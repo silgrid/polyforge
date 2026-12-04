@@ -275,6 +275,7 @@ func (e *w174Env) oneDaemon(t *testing.T, bound time.Duration) int {
 }
 
 func TestW174EnsureIdempotentCanonicalArgv(t *testing.T) {
+	skipObsoleteUnderTS(t)
 	e := w174NewEnv(t, true)
 	code, out, errOut := e.ensure(t)
 	if code != 0 {
@@ -340,6 +341,7 @@ func TestW174EnsureIdempotentCanonicalArgv(t *testing.T) {
 // the configured one. A daemon started by hand with an explicit flag
 // overrides the table.
 func TestW174DaemonHonoursDaemonTable(t *testing.T) {
+	skipObsoleteUnderTS(t)
 	e := w174NewEnv(t, true)
 	root := filepath.Join(e.home, "harness root")
 	opDir := filepath.Join(e.home, "operator-agent")
@@ -425,6 +427,7 @@ func TestW174DaemonHonoursDaemonTable(t *testing.T) {
 }
 
 func TestW174EnsureConcurrentStartsOneLoopOneDaemon(t *testing.T) {
+	skipObsoleteUnderTS(t)
 	e := w174NewEnv(t, true)
 	const n = 6
 	codes := make([]int, n)
@@ -465,6 +468,7 @@ func TestW174EnsureConcurrentStartsOneLoopOneDaemon(t *testing.T) {
 }
 
 func TestW174LoopRestartsKilledDaemon(t *testing.T) {
+	skipObsoleteUnderTS(t)
 	e := w174NewEnv(t, true)
 	if code, out, errOut := e.ensure(t); code != 0 {
 		t.Fatalf("ensure: exit %d %s %s", code, out, errOut)
@@ -494,6 +498,7 @@ func TestW174LoopRestartsKilledDaemon(t *testing.T) {
 // its clean-exit branch (written right before its break) and its shell
 // is gone, so it never reaches the restart pause or a next start.
 func TestW174GracefulStopEndsTheLoop(t *testing.T) {
+	skipObsoleteUnderTS(t)
 	e := w174NewEnv(t, true)
 	for _, how := range []string{"pf ops shutdown", "SIGTERM"} {
 		if code, out, errOut := e.ensure(t); code != 0 {
@@ -536,6 +541,7 @@ func TestW174GracefulStopEndsTheLoop(t *testing.T) {
 // the daemon running (it ignores the hangup); the graceful shutdown then
 // ends it and nothing revives it.
 func TestW174KilledLoopLeavesDaemonForGracefulStop(t *testing.T) {
+	skipObsoleteUnderTS(t)
 	e := w174NewEnv(t, true)
 	if code, out, errOut := e.ensure(t); code != 0 {
 		t.Fatalf("ensure: exit %d %s %s", code, out, errOut)
@@ -561,6 +567,7 @@ func TestW174KilledLoopLeavesDaemonForGracefulStop(t *testing.T) {
 // state — ensure starts the supervised daemon, which serves the Cell
 // with its execution plane closed (no workspace configured).
 func TestW174EnsureStartsWithEveryCellUnbound(t *testing.T) {
+	skipObsoleteUnderTS(t)
 	e := w174NewEnv(t, false)
 	code, out, errOut := e.ensure(t)
 	if code != 0 {
@@ -589,6 +596,7 @@ func TestW174EnsureStartsWithEveryCellUnbound(t *testing.T) {
 }
 
 func TestW174EnsureWithoutTmuxStartsOneUnsupervisedDaemon(t *testing.T) {
+	skipObsoleteUnderTS(t)
 	e := w174NewEnv(t, true)
 	// a PATH carrying the daemon's tools but no tmux (python3: the daemon
 	// refuses to start without the step scripts' interpreter)

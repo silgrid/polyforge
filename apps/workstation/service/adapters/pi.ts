@@ -3,18 +3,21 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { attachPi, PiCommandError, type PiFrames } from '@polyforge/harness/frame';
+import type { PiRecord } from '@polyforge/harness/parse';
+import { piExtensionHandshake, type PiExtensionLaunch } from '@polyforge/harness/picompat';
 import type { Adapter, HostToolsLaunch, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { label, modelRef, piEfforts, sameModel } from '../harness-options.ts';
 import type { Picks, RuntimeOptions } from '../harness-options.ts';
 import { readPi } from '../settings-service.ts';
-import { createPiExtensions, piAgentWorktree, piBackgroundTask, piExtensionHandshake, piForegroundAgent } from '../pi-extensions.ts';
-import type { PiExtensionLaunch, PiExtensions } from '../pi-extensions.ts';
+import { createPiExtensions, piAgentWorktree, piBackgroundTask, piForegroundAgent } from '../pi-extensions.ts';
+import type { PiExtensions } from '../pi-extensions.ts';
 import { piCatalog, piProjectCompaction, piReserveTokens, piRuntimeOptions } from './pi-options.ts';
 import { prepareRestrictedPi, restrictedPiCapability, restrictedPiMissing } from './pi-restricted.ts';
 import type { RestrictedPi } from './pi-restricted.ts';
 import { record } from '../http.ts';
-import { LineSplitter } from '../pi-extensions/common.ts';
 import { harnessLaunch, withMiseShims } from '../mise-shims.ts';
+import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { argumentDiff, boundToolResult } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { HistoryImage, RawImage } from '../history-images.ts';
@@ -22,7 +25,6 @@ import type { HistoryImage, RawImage } from '../history-images.ts';
 type RecordValue = Record<string, unknown>;
 type Command = 'get_state' | 'set_model' | 'set_thinking_level' | 'get_available_thinking_levels' |
   'prompt' | 'steer' | 'follow_up' | 'clear_queue' | 'abort' | 'get_commands' | 'get_session_stats';
-type Pending = { command: Command; resolve(response: RecordValue): void; reject(error: Error): void };
 type Turn = { admission?: Promise<void>; accepted: boolean; settled?: { aborted: boolean }; cancelRequested: boolean };
 type Dialog = { method: string; options: unknown; expiresAt?: number; timer?: NodeJS.Timeout };
 
@@ -32,7 +34,8 @@ const executable = () => {
 };
 const childEnv = () => {
   // Pi's bash tool finds the owner's mise toolchains first (mise-shims.ts); Pi itself runs on the station's Node (harnessLaunch).
-  const env = withMiseShims(process.env);
+  // `pf` there starts from the compile cache (compile-cache.ts).
+  const env: NodeJS.ProcessEnv = { ...withMiseShims(process.env), ...nodeCompileCacheEnv() };
   // Pi reads the operator's configuration from its default ~/.pi/agent only.
   for (const name of ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'PI_CODING_AGENT_DIR', 'CLAUDE_CONFIG_DIR']) delete env[name];
   return env;
@@ -113,14 +116,17 @@ class PiRuntime implements Runtime {
   private readonly input: RuntimeInput;
   private readonly child: ChildProcessWithoutNullStreams;
   private readonly childClosed: Promise<void>;
-  private readonly pending = new Map<string, Pending>();
+  private readonly closed = Promise.withResolvers<void>();
+  // The shared RPC frames (@polyforge/harness/frame attachPi): bounded stdout lines decoded by decodePi, commands
+  // paired with their responses by id, the exit reported once stdout caught up. Aborting `stopping` (with the reason)
+  // ends every command still waiting, as this runtime's shutdown and exit do.
+  private readonly frames: PiFrames;
+  private readonly stopping = new AbortController();
+  private exitStatus?: { code: number | null; signal: NodeJS.Signals | null };
   private readonly deliveries = new Set<Promise<void>>();
   private readonly dialogs = new Map<string, Dialog>();
   // Native arguments of calls still running, for a write's patch at its end.
   private readonly toolInputs = new Map<string, unknown>();
-  private sequence = 0;
-  private readonly lines = new LineSplitter(rpcLineLimit);
-  private stderr = '';
   private ready = false;
   private closing = false;
   private failure?: Error;
@@ -153,29 +159,34 @@ class PiRuntime implements Runtime {
     ]);
     this.child = spawn(launch.command, launch.args, { cwd: restricted?.cwd ?? hosted?.cwd ?? input.cwd,
       env: restricted?.env ?? { ...childEnv(), ...hosted?.env }, stdio: 'pipe', windowsHide: true });
-    this.child.stdout.setEncoding('utf8').on('data', (chunk: string) => this.read(chunk));
-    this.child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
-      if (!restricted) this.stderr = (this.stderr + chunk).slice(-2048);
+    this.child.once('exit', (code, signal) => { this.exitStatus = { code, signal }; });
+    // The end of stderr is the exit's diagnostic; a restricted Pi's is not kept.
+    this.frames = attachPi(this.child, record => this.read(record), {
+      maxLineBytes: rpcLineLimit, stderrBytes: restricted ? 0 : 2048,
+      log: text => console.warn(`[pi] ${text}`),
+      onOverlong: () => { if (!this.closing) this.shutdown(new Error('Pi RPC record exceeds the size limit')); },
+      onExit: info => void this.exited(info.stderrTail),
     });
     this.child.once('error', error => this.shutdown(error));
     this.child.stdin.on('error', error => this.shutdown(error));
     this.child.stdout.on('error', error => this.shutdown(error));
     this.child.stderr.on('error', error => this.shutdown(error));
-    const closed = Promise.withResolvers<void>();
-    this.childClosed = closed.promise;
-    this.child.once('close', async (code, signal) => {
-      clearTimeout(this.killTimer);
-      let error = this.failure;
-      if (!this.closing && (code !== 0 || !this.ready || this.running || this.turn)) {
-        const diagnostic = this.stderr.trim();
-        error = new Error(`Pi RPC exited (${signal ?? code})${diagnostic ? `: ${diagnostic}` : ''}`);
-      }
-      this.closing = true;
-      this.clear(error ?? new Error('Pi RPC exited'));
-      if (restricted) await restricted.cleanup().catch(() => {});
-      closed.resolve();
-      if (this.ready) this.input.onExit(error);
-    });
+    this.childClosed = this.closed.promise;
+  }
+
+  /** The frames reported the exit (every record of the process went through read()). */
+  private async exited(diagnostic: string) {
+    clearTimeout(this.killTimer);
+    const { code, signal } = this.exitStatus ?? { code: null, signal: null };
+    let error = this.failure;
+    if (!this.closing && (code !== 0 || !this.ready || this.running || this.turn)) {
+      error = new Error(`Pi RPC exited (${signal ?? code})${diagnostic ? `: ${diagnostic}` : ''}`);
+    }
+    this.closing = true;
+    this.clear(error ?? new Error('Pi RPC exited'));
+    if (this.restricted) await this.restricted.cleanup().catch(() => {});
+    this.closed.resolve();
+    if (this.ready) this.input.onExit(error);
   }
 
   async initialize(stateDir: string) {
@@ -370,69 +381,48 @@ class PiRuntime implements Runtime {
     this.failure = error;
     this.clear(error ?? new Error('Pi RPC closed'));
     // EOF requests disposal and gives Pi time to finish writing its session.
-    this.child.stdin.end();
+    this.frames.closeInput();
     this.killTimer = setTimeout(() => this.child.kill('SIGKILL'), 3_000);
     this.killTimer.unref();
   }
 
+  /** Ends every command still waiting with `error`, and every open dialog. */
   private clear(error: Error) {
-    for (const pending of this.pending.values()) pending.reject(error);
-    this.pending.clear();
+    if (!this.stopping.signal.aborted) this.stopping.abort(error);
     for (const id of this.dialogs.keys()) this.closeDialog(id);
   }
 
   private write(event: RecordValue): Promise<void> {
     if (this.closing) return Promise.reject(new Error('Pi RPC is closed'));
-    return new Promise((resolve, reject) => {
-      this.child.stdin.write(`${JSON.stringify(event)}\n`, error => error ? reject(error) : resolve());
-    });
+    return this.frames.write(event);
   }
 
+  /**
+   * One command and its response (`onSuccess` runs at the response's place in the stream). It rejects with Pi's
+   * refusal, with the reason this runtime stopped or exited, or — after shutting the runtime down — with why the
+   * command could not be written.
+   */
   private request(command: Command, payload: RecordValue = {}, onSuccess?: (response: RecordValue) => void): Promise<RecordValue> {
     if (this.closing) return Promise.reject(new Error('Pi RPC is closed'));
-    const id = String(++this.sequence);
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, {
-        command, reject,
-        resolve(response) {
-          onSuccess?.(response);
-          resolve(response);
-        },
-      });
-      void this.write({ ...payload, type: command, id }).catch((error: Error) => {
-        this.shutdown(error);
-      });
+    const { signal } = this.stopping;
+    return this.frames.request(signal, { ...payload, type: command }, onSuccess).catch((error: unknown) => {
+      if (signal.aborted) throw signal.reason;
+      if (!(error instanceof PiCommandError)) this.shutdown(error instanceof Error ? error : new Error(String(error)));
+      throw error;
     });
   }
 
-  private read(chunk: string) {
+  /** One stdout record (decodePi): a response is the frames' to pair; anything that is no JSON record ends the session. */
+  private read({ json, raw: event }: PiRecord) {
     if (this.closing) return;
-    for (const raw of this.lines.next(chunk)) {
-      if (this.closing) return;
-      const line = raw.trim();
-      if (!line) continue;
-      let event: RecordValue | undefined;
-      try { event = record(JSON.parse(line)); } catch { /* handled below */ }
-      if (typeof event?.type !== 'string') {
-        this.shutdown(new Error('Pi RPC returned an invalid JSONL record'));
-        return;
-      }
-      this.receive(event);
+    if (!json || typeof event.type !== 'string') {
+      this.shutdown(new Error('Pi RPC returned an invalid JSONL record'));
+      return;
     }
-    if (this.lines.tooLong && !this.closing) this.shutdown(new Error('Pi RPC record exceeds the size limit'));
+    if (event.type !== 'response') this.receive(event);
   }
 
   private receive(event: RecordValue) {
-    if (event.type === 'response') {
-      const id = event.id;
-      const pending = typeof id === 'string' ? this.pending.get(id) : undefined;
-      if (pending && typeof id === 'string') {
-        this.pending.delete(id);
-        if (pending.command === event.command && event.success === true) pending.resolve(event);
-        else pending.reject(new Error(typeof event.error === 'string' ? event.error.slice(0, 2000) : 'Invalid Pi RPC response'));
-      }
-      return;
-    }
     if (event.type === 'extension_ui_request') {
       if (this.restricted) {
         if (!this.ready && event.method === 'notify' && typeof event.message === 'string') {
@@ -639,7 +629,7 @@ export function createPiAdapter(select = executable as () => string | undefined,
       return binary ? restrictedPiCapability(binary, cwd, requested, stateDir)
         : Promise.resolve({ profiles: [], reason: restrictedPiMissing });
     },
-    extensionStatus() {
+    async extensionStatus() {
       const binary = select();
       return binary ? extensions.status(binary) : undefined;
     },
@@ -678,7 +668,7 @@ export function createPiAdapter(select = executable as () => string | undefined,
           return await native(launch);
         } catch (error) {
           // Pi exits on an extension it cannot load: this installation goes without them, starting with this session.
-          if (!extensions.startFailed(binary, error)) throw error;
+          if (!await extensions.startFailed(binary, error)) throw error;
           return native();
         }
       }

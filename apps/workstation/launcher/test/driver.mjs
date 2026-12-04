@@ -1,12 +1,13 @@
 // Runs inside a private network (and mount) namespace for supervise.test.mjs (the dev.25 fixtureHubDriver, adapted
 // to two stages): serves the signed channel, writes the image's channel.json (new format) for its port, then the
-// plan's steps — start `bundle.mjs boot` (until a launcher is ready, or with wait 'daemon' until a delayed fixture
-// daemon is up and waiting) or stop it (how long it took to exit, how many hub processes and processes of any release
+// plan's steps — start `bundle.mjs boot` (until a launcher is ready, or with wait 'station' until a delayed fixture
+// station is up and waiting) or stop it (how long it took to exit, how many hub processes and processes of any release
 // outlived it: those are killed), write or read a file under the state directory, mount a 16 MiB tmpfs on
 // <state>/aihub, run `bundle.mjs <args>` (in the background until a join), sleep, poll `<aihub|tailscale> status`
 // until a state, kill -9 the hub or tailscaled, list tailscaled's pids, ask it its BackendState (once, or while
 // background commands run), send one raw line to the control socket, list <state>/tailscale, read boot-state, or wait
-// for a file to appear — and prints every step's outcome with how long its command took.
+// for a file to appear, or ask the station's pf socket (engine) — and prints every step's outcome with how long its
+// command took.
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -86,16 +87,16 @@ for (const step of JSON.parse(plan)) {
     supervisor.stderr.on('data', chunk => { diagnostics += chunk; });
     supervisor.exited = new Promise(resolve => supervisor.once('exit', resolve));
     const marker = step.until ?? 'launcher ready';
-    const started = step.wait === 'daemon' ? () => existsSync(join(state, 'polyforge-data/daemon.waiting'))
+    const started = step.wait === 'station' ? () => existsSync(join(state, 'polyforge-data/station.waiting'))
       : () => diagnostics.slice(from).includes(marker);
-    for (let i = 0; i < 600 && !started(); i++) await delay(step.wait === 'daemon' ? 20 : 100);
+    for (let i = 0; i < 600 && !started(); i++) await delay(step.wait === 'station' ? 20 : 100);
   } else if (step.do === 'stop') {
     const began = Date.now();
     supervisor.kill('SIGTERM');
     const exit = await supervisor.exited;
     const ms = Date.now() - began;
     const hubs = hubPids().length;
-    // Any process a release runs (stage 1, the hub, the daemon, the station) that outlived stage 0.
+    // Any process a release runs (stage 1, the hub, the station, a dev.28 daemon) that outlived stage 0.
     const left = readdirSync('/proc').filter(name => /^\d+$/.test(name)).filter(pid => {
       try { return readFileSync('/proc/' + pid + '/cmdline', 'utf8').split('\0').some(arg => arg.startsWith(join(state, 'components/releases') + '/')); }
       catch { return false; }
@@ -130,7 +131,7 @@ for (const step of JSON.parse(plan)) {
     out.push({ step: 'boot-state', value: JSON.parse(readFileSync(join(state, 'components/boot-state.json'), 'utf8')) });
   } else if (step.do === 'procs') {
     // What stage 1's components inherited: fd 3, stage 0's variables, PF_STATION_LAUNCHER.
-    const kinds = { stage1: ['station/launcher/supervise.mjs'], station: ['station/src.ts'], daemon: ['--workflows-dir'], hub: ['--listen'] };
+    const kinds = { stage1: ['station/launcher/supervise.mjs'], station: ['station/station.mjs', 'station/src.ts'], daemon: ['supervise'], hub: ['--listen'] };
     const seen = {};
     for (const pid of readdirSync('/proc').filter(name => /^\d+$/.test(name))) {
       let argv;
@@ -186,6 +187,16 @@ for (const step of JSON.parse(plan)) {
     out.push({ step: 'ls', entries: readdirSync(tsRoot).sort().map(name => {
       const info = lstatSync(join(tsRoot, name));
       return { name, type: info.isSocket() ? 'socket' : info.isDirectory() ? 'dir' : 'file', mode: (info.mode & 0o777).toString(8) };
+    }) });
+  } else if (step.do === 'engine') {
+    // One request on the station's pf socket (the engine): {path, body?} → {status, data} (null when nothing answers).
+    out.push({ step: 'engine ' + step.path, answer: await new Promise(resolve => {
+      const body = step.body === undefined ? undefined : JSON.stringify(step.body);
+      request({ socketPath: join(state, 'polyforge-data/daemon.sock'), path: step.path, method: body ? 'POST' : 'GET',
+        headers: body ? { 'content-type': 'application/json' } : {} }, res => {
+        let raw = '';
+        res.on('data', chunk => { raw += chunk; }).once('end', () => resolve({ status: res.statusCode, data: JSON.parse(raw) }));
+      }).once('error', () => resolve(null)).end(body);
     }) });
   } else if (step.do === 'kill-hub') {
     for (const pid of hubPids()) process.kill(pid, 'SIGKILL');

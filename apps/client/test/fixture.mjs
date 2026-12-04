@@ -776,7 +776,36 @@ export function createFixture({ tls, assets } = {}) {
   // channel being { session } for a watch or { terminal } for a terminal. A session's events go to every channel watching it.
   const watchers = id => [...streams.values()].flatMap(page => [...page.channels]
     .filter(([, channel]) => channel.session === id).map(([name]) => ({ page, name })));
-  const emit = (id, value) => { for (const { page, name } of watchers(id)) event(page.response, { channel: name, event: value }); };
+  const emit = (id, value) => {
+    keepReply(rows.get(id), value);
+    for (const { page, name } of watchers(id)) event(page.response, { channel: name, event: value });
+  };
+  /**
+   * The reply streaming in a session (`row.reply`: its start's message and its text blocks so far), from the events the
+   * session emits: a watch that joins while it streams gets it whole, its stamp included, as its live snapshot.
+   */
+  function keepReply(row, value) {
+    if (!row) return;
+    if (value?.type === 'message_start' && value.message?.role === 'assistant') {
+      const blocks = {};
+      (Array.isArray(value.message.content) ? value.message.content : []).forEach((block, index) => {
+        if (block?.type === 'text') blocks[index] = block.text;
+      });
+      row.reply = { message: value.message, blocks };
+    } else if (value?.type === 'message_update' && row.reply) {
+      const { type, contentIndex: index, delta, content } = value.assistantMessageEvent ?? {};
+      if (type === 'text_delta') row.reply.blocks[index] = (row.reply.blocks[index] ?? '') + delta;
+      if (type === 'text_end') row.reply.blocks[index] = content;
+    } else if ((value?.type === 'message_end' && value.message?.role === 'assistant') || value?.type === 'agent_end') {
+      row.reply = undefined;
+    }
+  }
+  /** The streaming reply as one message: its blocks at their places, the places between them holding no text. */
+  const replySnapshot = ({ message, blocks }) => {
+    const content = [];
+    for (const [index, text] of Object.entries(blocks)) content[Number(index)] = { type: 'text', text };
+    return { ...message, content: Array.from(content, block => block ?? { type: 'thinking', thinking: '' }) };
+  };
   let pageSerial = 0;
   function streamRoute(response, method, pathname, input) {
     // Every page's terminals, as the workstation counts them and closes them all before an update.
@@ -822,7 +851,7 @@ export function createFixture({ tls, assets } = {}) {
       page.channels.set(name, { session: row.id });
       send({ type: 'connected', sessionId: row.id, isStreaming: row.running });
       if (row.dialog) send(row.dialog);
-      if (row.running) send({ type: 'message_start', message: assistant('流式') });
+      if (row.running) send({ type: 'message_start', message: row.reply ? replySnapshot(row.reply) : assistant('流式') });
       return json(response, { ok: true }) ?? true;
     }
     // A fake terminal: a prompt naming its directory (HOME, `~`, without a session; else the session's), then its
@@ -1514,7 +1543,8 @@ export function createFixture({ tls, assets } = {}) {
           row.context.push(turn);
           emit(id, { type: 'agent_start' });
           emit(id, { type: 'message_end', message: turn });
-          emit(id, { type: 'message_start', message: { role: 'assistant', content: [] } });
+          // Pi stamps its reply when the request starts.
+          emit(id, { type: 'message_start', message: { role: 'assistant', content: [], timestamp: Date.now() } });
           emit(id, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '流式' } });
           if (losePrompt) {
             losePrompt = false;

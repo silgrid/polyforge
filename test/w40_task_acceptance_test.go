@@ -113,6 +113,7 @@ func (r *w40Rig) pf(t *testing.T, args ...string) (string, int) {
 // `--models`, `--wait` and any task-type argument — rather than swallowing
 // them. RED at baseline because `pf task ...` is an unknown command.
 func TestW40TaskVerbFamilyAndUnsupportedArgs(t *testing.T) {
+	skipCutUnderTS(t)
 	r := w40Start(t, w40TaskYaml("task: { models: [pi:w40-ok/m] }"))
 
 	// `pf task list` is a recognized verb (an empty list is a legal answer).
@@ -145,6 +146,7 @@ func TestW40TaskVerbFamilyAndUnsupportedArgs(t *testing.T) {
 // instead of a project must be refused with a message naming the supported
 // selector (`--project`), and no agent may start.
 func TestW40TaskSpawnRefusesPathSelector(t *testing.T) {
+	skipCutUnderTS(t)
 	r := w40Start(t, w40TaskYaml("task: { models: [pi:w40-ok/m] }"))
 
 	out, code := r.pf(t, "task", "spawn", "--project", "/tmp/not-a-project", "hi")
@@ -163,6 +165,7 @@ func TestW40TaskSpawnRefusesPathSelector(t *testing.T) {
 // `steps.e2e.default.models` set, the spawn must be refused naming the
 // missing configuration key and must not silently pick a hardcoded model.
 func TestW40TaskNamedModelKeyRefusal(t *testing.T) {
+	skipCutUnderTS(t)
 	r := w40Start(t, "")
 
 	out, code := r.pf(t, "task", "spawn", "--project", "e2e", "hi")
@@ -180,6 +183,7 @@ func TestW40TaskNamedModelKeyRefusal(t *testing.T) {
 // TestW40TaskBudgetCeilingsRefused: a wall-clock or token budget above the
 // fixed ceiling (60m / 1000000) must be refused naming the ceiling.
 func TestW40TaskBudgetCeilingsRefused(t *testing.T) {
+	skipCutUnderTS(t)
 	r := w40Start(t, w40TaskYaml("task: { models: [pi:w40-ok/m] }"))
 
 	for _, args := range [][]string{
@@ -201,6 +205,7 @@ func TestW40TaskBudgetCeilingsRefused(t *testing.T) {
 // swapped for the invalid one after the daemon is up, so the bar pins the
 // live load, not daemon startup.
 func TestW40TaskYamlBudgetKeyRefused(t *testing.T) {
+	skipCutUnderTS(t)
 	r := w40Start(t, w40TaskYaml("task: { models: [pi:w40-ok/m] }"))
 	w33Yaml(t, r.d.workspace, w40TaskYaml("task: { models: [pi:w40-ok/m], max_tokens: 5 }"))
 
@@ -220,6 +225,7 @@ func TestW40TaskYamlBudgetKeyRefused(t *testing.T) {
 // immediately (before the task finishes), and the task is then observable
 // through `pf task list` and readable through `pf task show <id>`.
 func TestW40TaskSpawnReturnsIDAndIsListed(t *testing.T) {
+	skipCutUnderTS(t)
 	r := w40Start(t, w40TaskYaml("task: { models: [pi:w40-ok/m] }"))
 
 	out, code := r.pf(t, "task", "spawn", "--project", "e2e", "say hi")
@@ -250,6 +256,7 @@ func TestW40TaskSpawnReturnsIDAndIsListed(t *testing.T) {
 // merely not named as missing (code review: the old assertions threw away the
 // exit code and passed for any non-key refusal).
 func TestW40TaskZeroConfigDefaultFallback(t *testing.T) {
+	skipCutUnderTS(t)
 	r := w40Start(t, w40TaskYaml("default: { models: [pi:w40-ok/m] }"))
 
 	out, code := r.pf(t, "task", "spawn", "--project", "e2e", "hi")

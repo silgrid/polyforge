@@ -1,0 +1,39 @@
+[
+ {
+  "step": "start confirm",
+  "events": [],
+  "result": {
+   "permissionProfile": "confirm"
+  }
+ },
+ {
+  "step": "prompt exit",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "exit",
+     "timestamp": "<clock>"
+    }
+   }
+  ]
+ },
+ {
+  "step": "exit",
+  "events": [],
+  "result": {
+   "value": "Claude exited (17)"
+  }
+ },
+ {
+  "step": "start confirm, mode refused",
+  "events": [],
+  "result": {
+   "error": "Claude refused the option request"
+  }
+ }
+]

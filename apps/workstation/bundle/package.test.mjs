@@ -1,22 +1,25 @@
-// carries: apps/workstation/bundle/package.mjs
+// carries: apps/workstation/bundle/package.mjs, apps/workstation/bundle/station-src.ts
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, verify } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { createServer, request } from 'node:http';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { keyIdFor, verifyEnvelope } from '../channel/envelope.mjs';
 import { materialize } from '../boot/test/vectors/make-vectors.mjs';
 import { releaseTrees as referenceTrees } from '../boot/test/vectors/tree-digest.mjs';
-import { checkEntries, COMPONENTS, LAUNCHER_REQUIRED, scanRelease, scanTree, treeManifest, treeOf } from './package.mjs';
+import { AIHUB_ENTRY, checkEntries, COMPONENTS, LAUNCHER_REQUIRED, PF_SHEBANG, scanRelease, scanTree, treeManifest, treeOf } from './package.mjs';
 
 const script = fileURLToPath(new URL('./package.mjs', import.meta.url));
 const source = fileURLToPath(new URL('../service/', import.meta.url));
 const realLauncher = fileURLToPath(new URL('../launcher/', import.meta.url));
 const realMigrate = fileURLToPath(new URL('../migrate-v02/', import.meta.url));
+const placeholder = fileURLToPath(new URL('./station-src.ts', import.meta.url));
 const vectors = JSON.parse(readFileSync(fileURLToPath(new URL('../boot/test/vectors/vectors.json', import.meta.url)), 'utf8'));
 const version = '0.3.0-dev.26';
 const published = '2026-12-20T03:00:00Z';
@@ -116,14 +119,12 @@ async function fixture(t, arch = 'arm64') {
   await mkdir(join(launcher, 'test'), { recursive: true });
   await mkdir(join(launcher, 'lib'), { recursive: true });
 
-  // The packager inspects the ELF header and hashes the full fixture without executing it.
-  const pf = Buffer.alloc(72);
-  pf.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1]);
-  pf.writeUInt16LE(2, 16);
-  pf.writeUInt16LE(arch === 'arm64' ? 183 : 62, 18);
-  pf.writeUInt32LE(1, 20);
-  pf.write('fixture', 64);
+  // bin/pf is the TS pf (CONTRACT 附录 D1): one shebang JavaScript file the packager checks and asks its version.
+  const pf = Buffer.from(`${PF_SHEBANG}\nprocess.stdout.write(JSON.stringify({ version: 'v0.3.0-dev.26', commit: 'fixture' }) + '\\n');\n`);
   await writeFile(join(artifact, 'pf'), pf, { mode: 0o600 });
+  // The AIHub (附录 D2): the packager inspects the ELF header and hashes the full fixture without executing it.
+  const aihub = elf(arch);
+  await writeFile(join(artifact, 'aihub'), aihub, { mode: 0o600 });
   await writeFile(join(workflows, 'micro', 'workflow.yaml'), 'name: micro\n');
   await writeFile(join(workflows, 'micro', 'run.sh'), '#!/bin/sh\n', { mode: 0o755 });
   await writeFile(join(skill, 'SKILL.md'), '---\nname: polyforge\ndescription: fixture\n---\n');
@@ -145,14 +146,39 @@ async function fixture(t, arch = 'arm64') {
 
   function run(overrides = {}, signingKey = key, extra = []) {
     const options = {
-      version, channel: 'dev', arch, 'pf-artifact': artifact, 'pf-sha256': digest(pf), web, out: output, published,
+      version, channel: 'dev', arch, 'pf-artifact': artifact, 'aihub-sha256': digest(aihub), web, out: output, published,
       'requires-base': '1', 'key-name': 'test', launcher, ...overrides,
     };
     const args = Object.entries(options).filter(([, value]) => value !== null).flatMap(([name, value]) => [`--${name}`, value]);
     return spawnSync(process.execPath, [script, ...args, ...extra], { input: signingKey, encoding: 'utf8' });
   }
-  return { root, artifact, workflows, skill, formatSkill, web, launcher, output, pf, run };
+  return { root, artifact, workflows, skill, formatSkill, web, launcher, output, pf, aihub, run };
 }
+
+/** A 64-bit Linux ELF header for ARCH (the packager reads 64 bytes), and a payload. */
+function elf(arch) {
+  const bytes = Buffer.alloc(72);
+  bytes.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1]);
+  bytes.writeUInt16LE(2, 16);
+  bytes.writeUInt16LE(arch === 'arm64' ? 183 : 62, 18);
+  bytes.writeUInt32LE(1, 20);
+  bytes.write('fixture', 64);
+  return bytes;
+}
+
+/** A TCP port free on 127.0.0.1 now. */
+async function freePort() {
+  const server = createServer();
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  await new Promise(resolve => server.close(resolve));
+  return port;
+}
+
+const webAuth = (port, host) => new Promise(resolve => request({ host: '127.0.0.1', port, path: '/api/web-auth', headers: { host } }, res => {
+  res.resume();
+  res.once('end', () => resolve(res.statusCode));
+}).once('error', () => resolve(0)).end());
 
 // ------------------------------------------------------------------------------------------------ pf-tree-v1 vectors
 for (const vector of vectors.tree) {
@@ -207,7 +233,7 @@ for (const vector of vectors.releaseErrors) {
 // ------------------------------------------------------------------------------------------------ packaging
 for (const arch of ['arm64', 'amd64']) {
   test(`packages the ${arch} components, signed schema-2 envelope and old-format ZIP`, async t => {
-    const { root, pf, launcher, formatSkill, run } = await fixture(t, arch);
+    const { root, pf, aihub, launcher, formatSkill, run } = await fixture(t, arch);
     const built = run();
     assert.equal(built.status, 0, built.stderr);
     const out = join(root, 'release', arch);
@@ -266,7 +292,7 @@ for (const arch of ['arm64', 'amd64']) {
     // Contents: stage 1, the skills and the Pi extensions are in the station component (and only in the Bundle).
     const stationNames = zipNames(join(out, 'components', 'station.zip'));
     for (const expected of [
-      'station/src.ts', 'station/package.json', 'station/adapters/claude.ts', 'station/adapters/claude-workspace-mcp.mjs',
+      'station/station.mjs', 'station/hub-key.mjs', AIHUB_ENTRY, 'station/src.ts', 'station/package.json', 'station/adapters/claude-workspace-mcp.mjs',
       'station/adapters/pi-restricted-extension.mjs', 'station/adapters/workspace-worker.py',
       'station/skills/polyforge/SKILL.md', 'station/skills/polyforge/hooks/claude-session-start.sh', 'station/skills/output-format/SKILL.md',
       'station/pi-extensions/SOURCE.md', 'station/pi-extensions/PROTOCOL.md', 'station/pi-extensions/common.ts',
@@ -280,9 +306,15 @@ for (const arch of ['arm64', 'amd64']) {
     assert.deepEqual(stationNames.filter(name => name.startsWith('station/pi-extensions/')), (await piExtensionSources()).sort());
     assert.ok(stationNames.every(name => !/^station\/pi-extensions\/.*(?:\/test\/|\.test\.ts$|\.mjs$)/.test(name)));
     assert.ok(stationNames.every(name => !/\.test\.(?:ts|mjs)$|\.d\.mts$|(?:^|\/)(?:fixtures|test)\/|unrelated\.txt$/.test(name)));
+    // The service's TypeScript is inside station.mjs (build-station.mjs): only the Pi extensions and the placeholder are .ts.
+    assert.deepEqual(stationNames.filter(name => name.endsWith('.ts') && !name.startsWith('station/pi-extensions/')), ['station/src.ts']);
+    assert.deepEqual(stationNames.filter(name => name.startsWith('station/adapters/')),
+      ['station/adapters/claude-workspace-mcp.mjs', 'station/adapters/pi-restricted-extension.mjs', 'station/adapters/workspace-worker.py']);
     assert.deepEqual(zipNames(join(out, 'components', 'workflows.zip')), ['workflows/micro/run.sh', 'workflows/micro/workflow.yaml']);
     assert.deepEqual(zipNames(join(out, 'components', 'web.zip')), ['web/assets/index-test.js', 'web/index.html']);
     assert.equal((await stat(join(extracted, 'bin', 'pf'))).mode & 0o111, 0o100);
+    assert.equal((await stat(join(extracted, AIHUB_ENTRY))).mode & 0o111, 0o100);
+    assert.deepEqual(await readFile(join(extracted, AIHUB_ENTRY)), aihub);
     assert.equal((await stat(join(extracted, 'workflows', 'micro', 'run.sh'))).mode & 0o100, 0o100);
     assert.equal((await stat(join(extracted, 'station', 'skills', 'polyforge', 'hooks', 'claude-session-start.sh'))).mode & 0o100, 0o100);
     assert.equal((await stat(join(extracted, 'station', 'launcher', 'cli.mjs'))).mode & 0o111, 0);
@@ -290,19 +322,38 @@ for (const arch of ['arm64', 'amd64']) {
     // The output-format skill is the pf artifact's (the commit that built pf), beside the routing skill.
     assert.deepEqual(stationNames.filter(name => name.startsWith('station/skills/output-format/')), ['station/skills/output-format/SKILL.md']);
     assert.deepEqual(await readFile(join(extracted, 'station', 'skills', 'output-format', 'SKILL.md')), await readFile(join(formatSkill, 'SKILL.md')));
-    assert.deepEqual(await readFile(join(extracted, 'station', 'src.ts')), await readFile(join(source, 'src.ts')));
+    assert.deepEqual(await readFile(join(extracted, 'station', 'src.ts')), await readFile(placeholder));
     assert.deepEqual(await readFile(join(extracted, 'station', 'launcher', 'supervise.mjs')), await readFile(join(launcher, 'supervise.mjs')));
     const servicePackage = await readFile(join(extracted, 'station', 'package.json'));
     assert.deepEqual(servicePackage, await readFile(join(source, 'package.json')));
     assert.equal(JSON.parse(servicePackage).type, 'module');
     execFileSync(process.execPath, ['--input-type=module', '-e',
-      'await import("./station/adapters/pi.ts"); await import("./station/adapters/claude.ts");'
+      'const { bindHubKey } = await import("./station/hub-key.mjs"); if (typeof bindHubKey !== "function") process.exit(3);'
       + ' await import("./station/launcher/cli.mjs").then(m => m.lazy()); await import("./station/launcher/settle.mjs");'], { cwd: extracted });
-    // 数据迁移 (service/migrations.ts) starts from the Bundle alone: its scripts travel inside its modules.
-    execFileSync(process.execPath, ['--input-type=module', '-e', 'const { createMigrations } = await import("./station/migrations.ts");'
-      + ' const state = process.argv[1]; const none = { registered: () => [], disabledAt: () => false, scope: {} };'
-      + ' await createMigrations({ state, station: {}, workspaces: none, store: {}, available: async () => false, initialOptions: () => undefined, prompt() {} }).close();',
-    join(root, 'migrations-state')], { cwd: extracted });
+    // The station starts from the Bundle alone (no node_modules, no service sources) and serves; the launcher's argv.
+    const port = await freePort();
+    const home = join(root, 'station-home');
+    for (const dir of ['ws', 'web', 'config']) await mkdir(join(home, dir), { recursive: true });
+    await writeFile(join(home, 'web', 'index.html'), '<p>fixture</p>\n');
+    const station = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', join(extracted, 'station', 'station.mjs'),
+      '--config', join(home, 'config', 'cli.toml'), '--data-dir', join(home, 'data'), '--workflows-dir', join(extracted, 'workflows')], {
+      cwd: join(extracted, 'station'), stdio: ['ignore', 'ignore', 'pipe'],
+      env: { PATH: process.env.PATH, HOME: home, PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: `http://127.0.0.1:${port}`,
+        PF_STATION_HOST: '127.0.0.1', PF_STATION_PORT: String(port), PF_STATION_STATE: join(home, 'state'), PF_STATION_WORKSPACE: join(home, 'ws'),
+        PF_STATION_WEB: join(home, 'web'), PF_STATION_PF: join(extracted, 'bin', 'pf'), XDG_CONFIG_HOME: join(home, 'xdg'),
+        POLYFORGE_DATA_DIR: join(home, 'data'), PF_DAEMON_SOCKET: join(home, 'data', 'daemon.sock') } });
+    let stderr = '';
+    station.stderr.on('data', chunk => { stderr += chunk; });
+    const exited = new Promise(resolve => station.once('exit', resolve));
+    t.after(() => station.kill('SIGKILL'));
+    let status = 0;
+    for (let i = 0; i < 100 && status !== 200 && station.exitCode === null; i++) {
+      status = await webAuth(port, `127.0.0.1:${port}`);
+      if (status !== 200) await delay(100);
+    }
+    assert.equal(status, 200, stderr);
+    station.kill('SIGTERM');
+    await exited;
     assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', `
       const tools = [];
       const pi = { registerTool: tool => tools.push(tool.name), on() {}, sendMessage() {}, appendEntry() {} };
@@ -328,6 +379,7 @@ for (const arch of ['arm64', 'amd64']) {
     assert.deepEqual(legacyNames, payload.components.flatMap(c => zipNames(join(out, 'components', `${c.name}.zip`))));
     const legacyExtracted = join(root, 'legacy-extracted');
     execFileSync('python3', ['-I', '-c', oldExtractZip, legacyZip, legacyExtracted, String(512 * 1024 * 1024)]);
+    // What a dev.28 stage 1 (launcher/release.mjs verifyLayout) needs before it installs a download, the placeholder too.
     for (const member of ['bin/pf', 'station/src.ts', 'web/index.html']) assert.ok((await stat(join(legacyExtracted, member))).size > 0, member);
     assert.ok((await stat(join(legacyExtracted, 'workflows'))).isDirectory());
     await rm(join(extracted, '.release.json'));
@@ -521,8 +573,8 @@ test('rejects migration inputs the Bundle could not carry; test/ and e2e/ stay o
 
 test('checkEntries refuses extra roots, extra bin files, duplicates and a missing component or stage 1', () => {
   const good = [
-    ['/x', 'bin/pf'], ['/x', 'station/src.ts'], ...LAUNCHER_REQUIRED.map(name => ['/x', `station/launcher/${name}`]),
-    ['/x', 'web/index.html'], ['/x', 'workflows/micro/workflow.yaml'],
+    ['/x', 'bin/pf'], ['/x', 'station/station.mjs'], ['/x', 'station/hub-key.mjs'], ['/x', 'station/src.ts'], ['/x', AIHUB_ENTRY],
+    ...LAUNCHER_REQUIRED.map(name => ['/x', `station/launcher/${name}`]), ['/x', 'web/index.html'], ['/x', 'workflows/micro/workflow.yaml'],
   ];
   assert.doesNotThrow(() => checkEntries(good));
   for (const [entries, expected] of [
@@ -533,6 +585,10 @@ test('checkEntries refuses extra roots, extra bin files, duplicates and a missin
     [[...good, ['/x', 'web/index.html']], /Duplicate bundle entry: web\/index\.html/],
     [good.filter(([, name]) => !name.startsWith('workflows/')), /Empty component root: workflows\//],
     [good.filter(([, name]) => name !== 'station/launcher/settle.mjs'), /Missing bundle entry: station\/launcher\/settle\.mjs/],
+    [good.filter(([, name]) => name !== 'station/station.mjs'), /Missing bundle entry: station\/station\.mjs/],
+    [good.filter(([, name]) => name !== AIHUB_ENTRY), /Missing bundle entry: station\/aihub\/aihub/],
+    [good.filter(([, name]) => name !== 'station/src.ts'), /Missing bundle entry: station\/src\.ts/],
+    [[...good, ['/x', 'bin/aihub']], /bin\/ may hold only pf/],
     [[...good, ['/x', `station/${'a/'.repeat(31)}b`]], /too long/],
   ]) assert.throws(() => checkEntries(entries), expected);
 });
@@ -547,15 +603,16 @@ test('rejects invalid coordinates, options, signer and pf artifacts without writ
     [{ version: '0.3.0-dev.01' }, /SemVer/],
     [{ channel: '../escape' }, /channel/],
     [{ arch: 'x86_64' }, /architecture/],
-    [{ 'pf-sha256': 'bad-pin' }, /pinned lowercase SHA-256/],
+    [{ 'aihub-sha256': 'bad-pin' }, /pinned lowercase SHA-256 for aihub/],
     [{ 'requires-base': '0' }, /requires-base/],
     [{ 'requires-base': '1.5' }, /requires-base/],
     [{ published: '2026-12-20 03:00:00' }, /published must be a UTC time/],
     [{ 'key-name': 'Dev' }, /Invalid key name/],
     [{ 'expect-key-id': 'test-0000000000000000' }, /signing key is test-[0-9a-f]{16}, expected test-0000000000000000/],
     [{}, /Ed25519 private key/, wrongKey],
-    [{ arch: 'amd64' }, /Linux ELF executable for the requested architecture/],
-    [{ 'pf-sha256': '0'.repeat(64) }, /does not match the pinned digest/],
+    [{ arch: 'amd64' }, /aihub must be a 64-bit Linux ELF executable for the requested architecture/],
+    [{ 'aihub-sha256': '0'.repeat(64) }, /aihub SHA-256 does not match the pinned digest/],
+    [{ 'pf-sha256': '0'.repeat(64) }, /Usage: node package\.mjs/, key, 2],
     [{ published: null }, /Usage: node package\.mjs/, key, 2],
     [{ 'key-name': null }, /Usage: node package\.mjs/, key, 2],
   ]) {
@@ -567,6 +624,29 @@ test('rejects invalid coordinates, options, signer and pf artifacts without writ
   assert.equal(expected.status, 0, expected.stderr);
   await rm(join(output, 'arm64'), { recursive: true });
   assert.deepEqual(await readdir(output), []);
+});
+
+// CONTRACT 附录 D1/D2: bin/pf is the TS pf and the AIHub is station/aihub/aihub. A dev.28-shaped artifact (the Go pf
+// as bin/pf, no aihub) packs nothing.
+test('bin/pf must be the TS pf: the dev.28 ELF pf, another first line, a file node --check refuses and a missing aihub write nothing', async t => {
+  const { artifact, output, pf, run } = await fixture(t);
+  for (const [bytes, expected] of [
+    [elf('arm64'), /bin\/pf must be the TS pf: one JavaScript file whose first line is #!\/opt\/polyforge\/node\/bin\/node/],
+    [Buffer.from('#!/usr/bin/env node\nconsole.log(1);\n'), /bin\/pf must be the TS pf/],
+    [Buffer.from(`${PF_SHEBANG}\nconst = ;\n`), /bin\/pf does not pass node --check: SyntaxError/],
+    [Buffer.from(`${PF_SHEBANG}\nprocess.exit(1);\n`), /bin\/pf --json version gives no version/],
+  ]) {
+    await writeFile(join(artifact, 'pf'), bytes);
+    const result = run();
+    assert.equal(result.status, 1, bytes.toString('latin1', 0, 40));
+    assert.match(result.stderr, expected);
+  }
+  await writeFile(join(artifact, 'pf'), pf);
+  await rm(join(artifact, 'aihub'));
+  const result = run();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Expected a regular file: .*aihub|ENOENT.*aihub/);
+  assert.deepEqual(await readdir(output).catch(() => []), []);
 });
 
 test('rejects incomplete web builds and workflow symlinks', async t => {

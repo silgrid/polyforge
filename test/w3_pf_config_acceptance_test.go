@@ -23,6 +23,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -899,12 +900,14 @@ func TestW3ConfigReloadBadFileInert(t *testing.T) {
 	if err := os.WriteFile(cfg, []byte(broken), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, code := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "", "config", "reload")
-	if code == 0 {
+	// the station's reload route (the `pf config reload` verb is gone in
+	// dev.29, cut-list M5; the route it drove stays)
+	code, out := engineReload(d.sock, "")
+	if code == http.StatusOK {
 		t.Fatalf("a reload of a broken file succeeded: %q", out)
 	}
 	if !strings.Contains(strings.ToLower(out), "error") && !strings.Contains(out, "max_concurrent_jobs") {
-		t.Fatalf("the bad reload must report an error naming the key; got %q", out)
+		t.Fatalf("the bad reload must report an error naming the key; got HTTP %d %q", code, out)
 	}
 	if d.cmd == nil || d.cmd.Process.Pid != pid {
 		t.Fatalf("the daemon died or restarted on a bad reload")
@@ -1049,7 +1052,9 @@ func TestW3ConfigReloadFlagPinnedStepTimeout(t *testing.T) {
 
 // TestW3ConfigHandEditNeedsReload pins R8's hand-edit half: a hand edit to a
 // live key alone leaves the running daemon's effective config unchanged, and
-// an explicit `pf config reload` applies it (no watcher/polling).
+// an explicit reload applies it (no watcher/polling). The reload is the
+// engine's POST /config/reload (engineReload): dev.29 drops the `pf config
+// reload` verb that drove it (cut-list M5, allowed difference A-C4-5).
 func TestW3ConfigHandEditNeedsReload(t *testing.T) {
 	ws := t.TempDir()
 	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: ws, projects: []string{"e2e"}}})
@@ -1067,14 +1072,12 @@ func TestW3ConfigHandEditNeedsReload(t *testing.T) {
 
 	// The hand edit alone is inert: no watcher, no polling.
 	if got := w3Status(t, d.sock).Queue.MaxConcurrent; got != 4 {
-		t.Fatalf("a hand edit took effect without `pf config reload`: cap %d, want the default 4", got)
+		t.Fatalf("a hand edit took effect without an explicit reload: cap %d, want the default 4", got)
 	}
 
-	if out, code := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "", "config", "reload"); code != 0 {
-		t.Fatalf("config reload: exit %d (%q)", code, out)
-	}
+	engineReloadOK(t, d.sock, "")
 	if got := w3Status(t, d.sock).Queue.MaxConcurrent; got != 6 {
-		t.Fatalf("pf config reload did not apply the hand edit: cap %d, want 6", got)
+		t.Fatalf("the explicit reload did not apply the hand edit: cap %d, want 6", got)
 	}
 	if d.cmd.Process.Pid != pid {
 		t.Fatalf("the daemon restarted across an explicit reload (%d -> %d)", pid, d.cmd.Process.Pid)

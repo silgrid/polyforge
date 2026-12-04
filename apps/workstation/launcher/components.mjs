@@ -1,16 +1,18 @@
-// The daemon (`pf supervise`) and the station, the components every release runs, and the local requests that check
-// them; ported from the dev.25 runtime.mjs. pfEnv (hub.mjs) gives them the container environment without stage 0's
-// PF_BOOT_* variables but with PF_STATION_LAUNCHER (CONTRACT §I1.22 obligation 8); fd 3 never reaches them.
+// The station — its engine inside it (CONTRACT 附录 D4) — the component every release runs beside the built-in AIHub
+// and tailscaled, and the local requests that check it; ported from the dev.25 runtime.mjs. pfEnv (hub.mjs) gives it
+// the container environment without stage 0's PF_BOOT_* variables but with PF_STATION_LAUNCHER (§I1.22 obligation 8,
+// 附录 D3); fd 3 never reaches it.
 import { execFile, spawn } from 'node:child_process';
-import { cp, lstat, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { cp, lstat, mkdtemp, rm } from 'node:fs/promises';
 import { request } from 'node:http';
 import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { bootstrapDir, Failure, internalHost, stationPort, withMiseShims } from './common.mjs';
+import { Failure, internalHost, stationPort } from './common.mjs';
 import { pfEnv } from './hub.mjs';
+import { legacyDaemonArgs, pairTask, withMiseShims } from './legacy.mjs';
 
 const run = promisify(execFile);
 
@@ -50,18 +52,24 @@ export function stationRequest(origin, path, body, cookie, method) {
     headers: { host: url.host, origin: url.origin, ...(cookie ? { cookie } : {}) } }, body);
 }
 
-export function daemonRequest(socketPath, path, body) {
+/** A request on the station's pf socket (the daemon's routes and keys of dev.28, served by the station's engine). */
+export function engineRequest(socketPath, path, body) {
   return localRequest({ socketPath, path }, body);
 }
 
-export async function daemonIdentity(location) {
-  const socket = join(location.data, 'daemon.sock');
+/** The station's pf socket: pfEnv's PF_DAEMON_SOCKET, where the engine listens. */
+export const engineSocket = location => join(location.data, 'daemon.sock');
+
+/**
+ * Which station serves the pf socket: the station process this launcher started holds it itself (the engine runs in
+ * that process and listens there), so the identity is that child's pid and the socket's inode — another writer
+ * answering in its place, or a socket left behind, is a different identity.
+ */
+export async function engineIdentity(location, station) {
+  const socket = engineSocket(location);
   const info = await lstat(socket, { bigint: true });
-  if (!info.isSocket()) throw new Failure('daemon-unconfirmed');
-  const pid = (await readFile(join(location.data, 'daemon.lock'), 'utf8')).trim();
-  if (!/^[1-9]\d*$/.test(pid)) throw new Failure('daemon-unconfirmed');
-  process.kill(Number(pid), 0);
-  return { socket, identity: `${pid}:${info.dev}:${info.ino}` };
+  if (!info.isSocket() || !station?.proc?.pid || station.exited) throw new Failure('daemon-unconfirmed');
+  return { socket, identity: `${station.proc.pid}:${info.dev}:${info.ino}` };
 }
 
 export function statusReady(response, pfVersion) {
@@ -94,8 +102,12 @@ export function child(executable, args, options, stdio = 'ignore') {
   return task;
 }
 
+// One SIGTERM per process however often a stop is asked for: a second one ends the station's engine shutdown at once
+// (the engine's one-shot handler restores the default disposition, as Go's did).
 export function terminate(task) {
-  if (task && !task.exited) task.proc.kill('SIGTERM');
+  if (!task || task.exited || task.terminated) return;
+  task.terminated = true;
+  task.proc.kill('SIGTERM');
 }
 
 export async function untilReady(test, alive, deadline) {
@@ -107,58 +119,73 @@ export async function untilReady(test, alive, deadline) {
   throw new Failure('component-health-failed');
 }
 
-export async function startPair(pair, location, selected, origin) {
+/** The station's entry in a release (CONTRACT 附录 D: bundle/build-station.mjs builds it). */
+export const stationEntry = 'station/station.mjs';
+
+/**
+ * Starts `selected`'s station into `st` ({phase, pfVersion, web, task, identity}): bin/pf's version first (the one the
+ * station's /status must report), the Web files projected into a private tree, then the station with the engine's
+ * launch flags — the ones `pf supervise` gave the daemon (--config, --data-dir, --workflows-dir) — until its page, its
+ * login and its pf socket answer, all from that one process, within 20 s.
+ */
+export async function startStation(st, location, selected, origin) {
   const source = join(location.releases, selected.id);
   const pf = join(source, 'bin/pf');
   const env = pfEnv(location, pf);
-  pair.phase = 'pf-version';
+  st.phase = 'pf-version';
   const { stdout } = await run(pf, ['--json', 'version'], { env, timeout: 4000, maxBuffer: 16_384 });
-  pair.pfVersion = JSON.parse(stdout).version;
-  if (typeof pair.pfVersion !== 'string' || !pair.pfVersion) throw new Failure('component-health-failed');
+  st.pfVersion = JSON.parse(stdout).version;
+  if (typeof st.pfVersion !== 'string' || !st.pfVersion) throw new Failure('component-health-failed');
   // readConfig requires the Web root to be disjoint from the original session
   // state root. Project the selected Web files into a private ephemeral tree.
-  pair.phase = 'web-stage';
-  pair.web = await mkdtemp(join(tmpdir(), 'polyforge-web-'));
-  await cp(join(source, 'web'), pair.web, { recursive: true });
+  st.phase = 'web-stage';
+  st.web = await mkdtemp(join(tmpdir(), 'polyforge-web-'));
+  await cp(join(source, 'web'), st.web, { recursive: true });
   const deadline = performance.now() + 20_000;
-  pair.phase = 'daemon-readiness';
-  pair.daemon = child(pf, ['supervise', '--config', location.config, '--data-dir', location.data,
-    '--workflows-dir', join(source, 'workflows'), '--pi-web-dir', join(bootstrapDir, 'unbundled-pi-web')], { env: withMiseShims(env) });
-  await untilReady(async () => {
-    const daemon = await daemonIdentity(location);
-    const ready = statusReady(await daemonRequest(daemon.socket, '/status'), pair.pfVersion);
-    if (ready) pair.identity = daemon.identity;
-    return ready;
-  }, () => !pair.daemon.exited, deadline);
-  pair.phase = 'station-readiness';
-  pair.station = child(process.execPath, ['--disable-warning=ExperimentalWarning', join(source, 'station/src.ts')], {
-    cwd: join(source, 'station'), env: { ...env, PF_STATION_PASSWORD: process.env.PF_STATION_PASSWORD,
-      PF_STATION_HOST: internalHost, PF_STATION_PORT: String(stationPort), PF_STATION_WEB: pair.web, PF_STATION_PF: pf },
-  });
+  const station = { cwd: join(source, 'station'), env: { ...env, PF_STATION_PASSWORD: process.env.PF_STATION_PASSWORD,
+    PF_STATION_HOST: internalHost, PF_STATION_PORT: String(stationPort), PF_STATION_WEB: st.web, PF_STATION_PF: pf } };
+  if (selected.foster) {
+    // Transition (附录 B3, legacy.mjs): a fostered dev.22–25 release, its daemon first, then station/src.ts.
+    st.phase = 'daemon-readiness';
+    const daemon = child(pf, legacyDaemonArgs(location, source), { env: withMiseShims(env) });
+    st.task = pairTask(daemon);
+    await untilReady(async () => statusReady(await engineRequest((await engineIdentity(location, st.task)).socket, '/status'), st.pfVersion),
+      () => !st.task.exited, deadline);
+    st.phase = 'station-readiness';
+    st.task = pairTask(daemon, child(process.execPath, ['--disable-warning=ExperimentalWarning', join(source, 'station/src.ts')], station));
+  } else {
+    st.phase = 'station-readiness';
+    st.task = child(process.execPath, ['--disable-warning=ExperimentalWarning', join(source, stationEntry),
+      '--config', location.config, '--data-dir', location.data, '--workflows-dir', join(source, 'workflows')], station);
+  }
   await untilReady(async () => {
     const auth = await stationRequest(origin, '/api/web-auth');
     const web = await stationRequest(origin, '/app/', undefined, undefined, 'HEAD');
-    const daemon = await daemonIdentity(location);
-    return auth.status === 200 && auth.data?.enabled === true && auth.data.authenticated === false && web.status === 200 &&
-      Number(web.headers['content-length']) > 0 && daemon.identity === pair.identity &&
-      statusReady(await daemonRequest(daemon.socket, '/status'), pair.pfVersion);
-  }, () => !pair.daemon.exited && !pair.station.exited, deadline);
+    const engine = await engineIdentity(location, st.task);
+    const ready = auth.status === 200 && auth.data?.enabled === true && auth.data.authenticated === false && web.status === 200 &&
+      Number(web.headers['content-length']) > 0 && statusReady(await engineRequest(engine.socket, '/status'), st.pfVersion);
+    if (ready) st.identity = engine.identity;
+    return ready;
+  }, () => !st.task.exited, deadline);
 }
 
-export async function stopPair(pair, location) {
-  if (!pair) return;
-  terminate(pair.station);
-  terminate(pair.daemon);
+/**
+ * Stops the station (SIGTERM: its engine shuts down, W72, then it exits) and waits up to 65 s, then until nothing
+ * answers on the pf socket: a competing writer is never started beside one still serving it.
+ */
+export async function stopStation(st, location) {
+  if (!st) return;
+  terminate(st.task);
   const deadline = performance.now() + 65_000;
+  // A fostered legacy release's pair is gone once both its processes are (legacy.mjs).
+  let gone = !st.task;
+  void (st.task?.stopped ?? st.task?.done)?.then(() => { gone = true; });
   await untilReady(async () => {
-    if (pair.station && !pair.station.exited || pair.daemon && !pair.daemon.exited) return false;
-    if (!pair.daemon) return true;
-    // A supervised daemon should exit with pf supervise. Refuse to start a
-    // competing writer if the wrapper died leaving its child alive.
-    try { await daemonRequest(join(location.data, 'daemon.sock'), '/status'); return false; }
+    if (!gone) return false;
+    try { await engineRequest(engineSocket(location), '/status'); return false; }
     catch (error) { return ['ENOENT', 'ECONNREFUSED'].includes(error.code); }
   }, () => true, deadline);
-  if (pair.web) await rm(pair.web, { recursive: true, force: true }).catch(() => {});
+  if (st.web) await rm(st.web, { recursive: true, force: true }).catch(() => {});
 }
 
 export function listen(server, ...args) {

@@ -4,20 +4,22 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { channelKey, committedVolume, directory, fixturePf, here, inNamespace, installTailscale, jsonl, makeImage, publish,
   readSelection, releaseTree, writeChannel } from './fixtures.mjs';
+import { fixturePf28, releaseTree28 } from './fixtures-dev28.mjs';
 
 /**
  * A volume seeded with 0.3.0-dev.2 (pf v0.2.4, schema v0.3.0) and a channel offering 0.3.0-dev.3 (pf v0.2.5, which
  * embeds v0.3.1 too unless nextSchema says otherwise), with tailscaled installed when `tailscale` says how. `seed`
  * replaces the image's seed ({version, files}) and `volume` pre-commits a release ({version, files}) so the seed is
- * offered; `nextLauncher` breaks the candidate's stage 1. With the real (seedless) stage 0 the "seed" is a channel
+ * offered; `nextLauncher` breaks the candidate's stage 1; `from28` makes 0.3.0-dev.2 a dev.28 release (fixtures-dev28.mjs:
+ * the Go-era pf and station and the dev.28 stage 1), the release that upgrades to this launcher's shape. With the real (seedless) stage 0 the "seed" is a channel
  * release: the empty volume's first boot downloads it (driver.mjs serves manifest-first.json until there is a
  * selection), and with `seed` given the channel serves it instead of 0.3.0-dev.3 (a legacy volume's candidate). Returns the steps' outcomes, the hub commands each pf ran, the
  * fake tailscaled's events, the requests the fake station and daemon saw, and the state directory.
  */
 export async function hubRun(t, { plan, env = {}, nextHealthy = true, nextSchema = ['v0.3.0', 'v0.3.1'], tailscale, seed, volume,
-  nextLauncher, stage0File, nextMutate } = {}) {
+  nextLauncher, stage0File, nextMutate, from28 = false } = {}) {
   const root = await directory(t);
-  const seedFiles = seed?.files ?? await releaseTree('old', fixturePf('v0.2.4'));
+  const seedFiles = seed?.files ?? (from28 ? await releaseTree28('old', fixturePf28('v0.2.4')) : await releaseTree('old', fixturePf('v0.2.4')));
   const seedVersion = seed?.version ?? '0.3.0-dev.2';
   const image = await makeImage(root, { seedFiles, seedVersion, ...(stage0File && { stage0File }) });
   const { bootstrap, state } = image;
@@ -40,6 +42,9 @@ export async function hubRun(t, { plan, env = {}, nextHealthy = true, nextSchema
   const output = await inNamespace(join(here, 'driver.mjs'), [bootstrap, files, state, JSON.stringify(plan)],
     { FIXTURE_LOG: log, ...(stage0File && { DRIVER_LOCK: '1', PF_BOOT_TEST_SCALE: '0.2' }), ...env }, { mount: true });
   const entries = await jsonl(log);
+  // Stage 0 stops the whole process group (CONTRACT §I1.20): a station signalled once more ends its engine's shutdown.
+  const twice = entries.filter(entry => entry.event === 'second-sigterm');
+  if (twice.length) throw new Error(`a station got a second SIGTERM: ${JSON.stringify(twice)}\n${output.diagnostics}`);
   const ts = join(state, 'tailscale');
   return { ...output, root, state, before, hub: join(state, 'aihub'), entries, ts, tsEvents: await jsonl(join(ts, 'events.jsonl')),
     pf: entries.filter(entry => entry.from === 'pf').map(({ from, ...entry }) => entry),
@@ -47,7 +52,8 @@ export async function hubRun(t, { plan, env = {}, nextHealthy = true, nextSchema
     bootState: JSON.parse(await readFile(join(state, 'components/boot-state.json'), 'utf8').catch(() => 'null')) };
 }
 
-// The hub commands in order, one word each: init, serve, check, migrate, snapshot, restore, config, rotate (by version).
+// The hub commands in order, one word each: init, serve, check, migrate, snapshot, restore, config, rotate (by version;
+// a dev.28 release's pf and a dev.29 release's AIHub and hub-key log alike).
 export const commands = run => run.pf.map(entry => `${Object.keys(entry).find(key => key !== 'version' && key !== 'aside')
   .replace('migrate', entry.migrate === 'check' ? 'check' : 'migrate')}@${entry.version}`);
 

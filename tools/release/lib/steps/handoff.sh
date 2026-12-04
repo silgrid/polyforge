@@ -42,7 +42,7 @@ verify_from() {   # where the verify step's 14 checks came from
     "$(cat "$L/verify/reused-from.txt")" "$(sed -n 's/^recorded\t//p' "$(cat "$L/verify/reused-from.txt")" 2> /dev/null)"
   else echo '本次运行'; fi
 }
-pf_sha() { [[ -f $W/pf-artifact/SHA256SUMS ]] && grep " $1/pf\$" "$W/pf-artifact/SHA256SUMS" | cut -d ' ' -f1 || echo -; }
+pf_sha() { [[ -f $W/pf-artifact/SHA256SUMS ]] && grep " $1\$" "$W/pf-artifact/SHA256SUMS" | cut -d ' ' -f1 || echo -; }   # pf_sha amd64/pf
 pf_info() { [[ -f $W/pf-artifact/BUILD-INFO ]] && sed -n "s/^$1=//p" "$W/pf-artifact/BUILD-INFO" | head -n 1 || echo -; }
 installer=polyforge-host-installer-v$VERSION.tar.gz
 mac_zip=Polyforge-$VERSION-arm64.zip
@@ -53,8 +53,9 @@ host_file=polyforge-base-$VERSION-amd64.tar.zst
   echo "bundle=$VERSION channel=$CHANNEL mode=$MODE"
   echo "commit=$commit"
   echo "source=W/source fingerprint=$fingerprint ($files files, W/source-files.sha256)"
-  echo "pf=make dev-build version=$(pf_info version) commit=$(pf_info commit)"
-  for arch in "${ARCHES[@]}"; do echo "pf.$arch=$(pf_sha "$arch")"; done
+  echo "pf=TS build.mjs + make dev-build (aihub) version=$(pf_info version) commit=$(pf_info commit)"
+  echo "pf=$(pf_sha amd64/pf)"
+  for arch in "${ARCHES[@]}"; do echo "aihub.$arch=$(pf_sha "$arch/aihub")"; done
   for arch in "${ARCHES[@]}"; do
     echo "bundle.$arch.envelope=$(sha256sum "$W/bundle/$arch/manifest-$VERSION.json" 2> /dev/null | cut -d ' ' -f1 || echo -)"
     echo "bundle.$arch.dev2=$(mval "$W/release/$CHANNEL/$arch" sha256) $(mval "$W/release/$CHANNEL/$arch" size) B"
@@ -106,7 +107,7 @@ done
   echo "- L = \`$L\`（日志，scratch/raw 保留 3 天）"
   echo "- 提交 \`$commit\`（$subject）：发布 worktree 的 HEAD，整仓 git archive 成快照 \`W/source\`，指纹 \`$fingerprint\`，$files 个文件"
   echo "- 相对上次发布 ${LAST_VERSION:-（无）}（提交 ${LAST_COMMIT:-未记录}）：$(changes)"
-  echo "- pf：从同一提交 make dev-build；version $(pf_info version)，commit $(pf_info commit)；arm64 \`$(pf_sha arm64)\`，amd64 \`$(pf_sha amd64)\`"
+  echo "- pf：从同一提交构建（TS pf 一份 \`$(pf_sha amd64/pf)\`；AIHub 每架构 make dev-build：arm64 \`$(pf_sha arm64/aihub)\`，amd64 \`$(pf_sha amd64/aihub)\`）；version $(pf_info version)，commit $(pf_info commit)"
   echo "- 冒烟起点：上次 full ${FULL_VERSION:-?} 的镜像 ${FULL_IMAGE_amd64:-?}$( builds_images "$MODE" && printf '、%s' "${FULL_IMAGE_arm64:-?}")；频道 $DIST_CHANNEL，PUBLISHED $PUBLISHED"
   echo
   echo "## 制品与地址"

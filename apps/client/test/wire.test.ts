@@ -31,6 +31,21 @@ test('SSE decodes fragmented UTF-8 and CRLF and projects documented event fields
   assert.deepEqual(message({ role: 'assistant', content: [{ type: 'thinking' }, { type: 'text', text: '纯文本' }] }), { role: 'assistant', text: '纯文本' });
 });
 
+test('a reply\'s start carries its stamp, which tells its tokens-per-second measurement from another reply\'s', () => {
+  const at = 1_764_900_000_000;
+  // Pi stamps the message when the request starts; Claude's adapter stamps its reply the same way (adapters/claude.ts).
+  assert.deepEqual(agentEvent({ type: 'message_start', message: { role: 'assistant', content: [{ type: 'text', text: '流' }],
+    timestamp: at, provider: 'zai', model: 'glm-5.3' } }, 's'),
+  { type: 'snapshot', blocks: { 0: '流' }, reply: { timestamp: at, provider: 'zai', model: 'glm-5.3' } });
+  assert.deepEqual(agentEvent({ type: 'message_start', message: { role: 'assistant', content: [], timestamp: at } }, 's'),
+    { type: 'snapshot', blocks: {}, reply: { timestamp: at } });
+  // Without a time of its own the reply has no stamp; a model name that is no name is left out.
+  assert.deepEqual(agentEvent({ type: 'message_start', message: { role: 'assistant', content: [], provider: 'p' } }, 's'),
+    { type: 'snapshot', blocks: {} });
+  assert.deepEqual(agentEvent({ type: 'message_start', message: { role: 'assistant', content: [], timestamp: at, model: 'x'.repeat(129),
+    provider: 7 } }, 's'), { type: 'snapshot', blocks: {}, reply: { timestamp: at } });
+});
+
 test('messages keep a native time and tool rows keep bounded details', () => {
   assert.deepEqual(message({ role: 'user', content: 'hi', timestamp: 1_796_000_000_000 }), { role: 'user', text: 'hi', timestamp: 1_796_000_000_000 });
   for (const timestamp of [0, -1, 1.5, '2026-11-30T09:41:00Z', Number.MAX_VALUE]) {

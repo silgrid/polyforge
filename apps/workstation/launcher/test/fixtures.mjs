@@ -1,9 +1,10 @@
-// Shared fixtures of the launcher tests: the fake pf, station and tailscaled of the dev.25 runtime.test.mjs (unchanged),
-// release trees that carry this launcher as their station/launcher/, signed channels in the new format (CONTRACT
+// Shared fixtures of the launcher tests: the fakes of a dev.29 release (bin/pf, the AIHub, the station with its engine,
+// the hub-key library call) and of tailscaled, release trees that carry this launcher as their station/launcher/, signed channels in the new format (CONTRACT
 // §I6.2; Bundle envelopes with per-component ZIPs as bundle/package.mjs publishes them), and a temporary image whose
 // bundle.mjs is the stage 0 stand-in test/stage0.mjs (or the real boot/bootloader.mjs).
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -13,6 +14,8 @@ import { releaseTrees as referenceTrees } from '../../boot/test/vectors/tree-dig
 
 export const here = dirname(fileURLToPath(import.meta.url));
 export const launcherDir = join(here, '..');
+/** The placeholder every dev.29 Bundle carries as station/src.ts (bundle/package.mjs). */
+const stationPlaceholder = readFileSync(join(here, '..', '..', 'bundle', 'station-src.ts'), 'utf8');
 export const stage0 = join(here, 'stage0.mjs');
 export const bootloader = join(here, '..', '..', 'boot', 'bootloader.mjs');
 export const arch = { x64: 'amd64', arm64: 'arm64' }[process.arch];
@@ -111,48 +114,70 @@ export async function writeChannel(dir, published) {
   for (const [name, bytes] of published.files) await writeFile(join(dir, name), bytes);
 }
 
-// ---- dev.25 fakes, unchanged ----
+// ---- the dev.29 release shape (boot/CONTRACT.md 附录 D): fakes of bin/pf (the TS pf, which hands `pf aihub` to the
+// Go AIHub by execve), station/aihub/aihub (the AIHub: the dev.25 fake's aihub half, unchanged), station/station.mjs
+// (the station: its page and login, and its engine's pf socket with the dev.28 daemon's routes and keys) and
+// station/hub-key.mjs (the pf library call that binds the default Cell to the built-in AIHub, O-a). Like the real
+// build, which stamps one version into bin/pf and the station, the fake components read their parameters from the
+// release's bin/pf (its `// fixture-pf {...}` line). The dev.28 shape is fixtures-dev28.mjs. ----
+
+/** The release's fixture parameters ({version, statusVersion, embedded}), from bin/pf next to `from` (a station/ file). */
+const fixtureParams = String.raw`JSON.parse(/^\/\/ fixture-pf (.*)$/m.exec(readFileSync(new URL('../bin/pf', import.meta.url), 'utf8'))[1])`;
 
 export const fixturePf = (version = 'v0.2.4', statusVersion = version, embedded = ['v0.3.0']) => String.raw`#!/usr/bin/env node
-const { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require('node:fs');
-const { createServer } = require('node:http');
-const { basename, dirname, join } = require('node:path');
+// fixture-pf ${JSON.stringify({ version, statusVersion, embedded })}
+const { readFileSync } = require('node:fs');
+const { dirname, join } = require('node:path');
 const args = process.argv.slice(2);
-const embedded = ${JSON.stringify(embedded)};
-const log = entry => appendFileSync(process.env.FIXTURE_LOG, JSON.stringify({ from: 'pf', version: '${version}', ...entry }) + '\n');
-const mode = () => { try { return JSON.parse(readFileSync(join(process.env.PF_STATION_STATE, 'fixture.json'), 'utf8')); } catch { return {}; } };
-const flag = name => { const at = args.indexOf(name); return at < 0 ? args.find(arg => arg.startsWith(name + '='))?.slice(name.length + 1) : args[at + 1]; };
-const fail = (text, code = 1) => { process.stderr.write(text + '\n'); process.exit(code); };
 const config = join(process.env.XDG_CONFIG_HOME, 'polyforge/cli.toml');
 const readConfig = () => Object.fromEntries(readFileSync(config, 'utf8').split('\n').map(line => /^(\w+) = "(.*)"$/.exec(line))
   .filter(Boolean).map(match => [match[1], match[2]]));
-const writeConfig = values => writeFileSync(config, Object.entries(values).map(([key, value]) => key + ' = "' + value + '"\n').join(''));
+if (args[0] === 'aihub') {
+  // CONTRACT 附录 D2: the AIHub beside this pf, same pid, the arguments after "aihub".
+  const aihub = join(dirname(dirname(__filename)), 'station/aihub/aihub');
+  process.execve(aihub, [aihub, ...args.slice(1)], process.env);
+} else if (args.join(' ') === '--json version') {
+  process.stdout.write('{"version":"${version}"}\n');
+} else if (args.join(' ') === '--json config list') {
+  const values = readConfig();
+  process.stdout.write(JSON.stringify({ items: [{ key: 'server', value: values.server ?? 'http://localhost:8420', source: values.server ? 'file' : 'default' },
+    { key: 'api_key', source: values.api_key ? 'file' : 'default' }] }) + '\n');
+} else {
+  process.exit(2);
+}
+`;
+
+export const fixtureAihub = String.raw`#!/usr/bin/env node
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { basename, dirname, join } from 'node:path';
+const { version, embedded } = JSON.parse(/^\/\/ fixture-pf (.*)$/m.exec(readFileSync(join(dirname(process.argv[1]), '../../bin/pf'), 'utf8'))[1]);
+// As pf saw them: "aihub" and what followed it.
+const args = ['aihub', ...process.argv.slice(2)];
+const log = entry => appendFileSync(process.env.FIXTURE_LOG, JSON.stringify({ from: 'pf', version, ...entry }) + '\n');
+const mode = () => { try { return JSON.parse(readFileSync(join(process.env.PF_STATION_STATE, 'fixture.json'), 'utf8')); } catch { return {}; } };
+const flag = name => { const at = args.indexOf(name); return at < 0 ? args.find(arg => arg.startsWith(name + '='))?.slice(name.length + 1) : args[at + 1]; };
+const fail = (text, code = 1) => { process.stderr.write(text + '\n'); process.exit(code); };
 const data = flag('--data-dir');
 const db = data && join(data, 'aihub.db');
-// schema.json as pf writes it (G internal/aihub/migrate.go): {versions, applying?}. A version written before its
-// upgrade.sql commits (applying, AHREV L1) is in versions, and pending again for a pf that embeds it.
 const record = () => JSON.parse(readFileSync(join(data, 'schema.json'), 'utf8'));
 const versions = () => record().versions;
-// hang <point>: says so in <state>/hung and blocks until killed (a power loss there).
 const hang = point => {
   if (mode().hang !== point) return;
   writeFileSync(join(process.env.PF_STATION_STATE, 'hung'), point);
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 };
-// pf's opener (G 50c1d190): no store beside a staged one is an interrupted restore; nothing opens or creates it.
-if (data && args[0] === 'aihub' && args[1] !== 'restore' && args[1] !== 'snapshot' && !existsSync(data) && existsSync(data + '.restore')) {
+if (data && args[1] !== 'restore' && args[1] !== 'snapshot' && !existsSync(data) && existsSync(data + '.restore')) {
   log({ refused: 'aihub-restore-interrupted' });
   fail('pf aihub: aihub-restore-interrupted: ' + data + ' is missing and ' + data + '.restore exists');
 }
-if (args.join(' ') === '--json version') {
-  process.stdout.write('{"version":"${version}"}\n');
-} else if (args[0] === 'aihub' && args[1] === '--data-dir') {
+if (args[1] === '--data-dir') {
   log({ serve: flag('--listen') });
   if (mode().hub === 'crash') process.exit(1);
   setTimeout(() => createServer((req, res) => res.writeHead(401, { 'content-type': 'application/json' })
     .end('{"code":"AUTH-401","detail":"missing api key"}')).listen(8420, '127.0.0.1'), mode().hubDelay ?? 0);
   process.once('SIGTERM', () => process.exit(0));
-} else if (args[0] === 'aihub' && args[1] === 'init') {
+} else if (args[1] === 'init') {
   log({ init: args.slice(2).filter(arg => arg.startsWith('--') && arg.includes('=')) });
   mkdirSync(data, { recursive: true });
   if (!existsSync(db)) {
@@ -161,12 +186,11 @@ if (args.join(' ') === '--json version') {
   }
   writeFileSync(flag('--key-out'), 'fixture-issued-key-0123456789\n', { mode: 0o600 });
   process.stdout.write('aihub init: created the user usr_fixture1 (admin) and no project; the key is in ' + flag('--key-out') + ' (0600)\n');
-} else if (args[0] === 'aihub' && args[1] === 'migrate') {
+} else if (args[1] === 'migrate') {
   const check = args.includes('--check');
   log({ migrate: check ? 'check' : 'apply' });
   if (check) hang('check');
   if (!existsSync(db)) process.exit(0);
-  // unreadable: a record pf cannot read (exit 1 without aihub-schema-newer), as without schema.json.
   if (mode().migrate === 'unreadable') fail('pf aihub migrate: the schema record is unreadable');
   if (versions().some(item => !embedded.includes(item))) fail('pf aihub migrate: aihub-schema-newer: the store carries newer schema');
   const pending = embedded.filter(item => !versions().includes(item) || item === record().applying);
@@ -174,17 +198,14 @@ if (args.join(' ') === '--json version') {
   if (mode().migrate === 'fail') fail('pf aihub migrate: upgrade.sql failed');
   appendFileSync(db, 'migrated ' + pending.join(' ') + '\n');
   writeFileSync(join(data, 'schema.json'), JSON.stringify({ versions: embedded }));
-} else if (args[0] === 'aihub' && args[1] === 'snapshot') {
+} else if (args[1] === 'snapshot') {
   log({ snapshot: basename(flag('--out')) });
   if (readFileSync(db, 'utf8').includes('corrupt')) fail('pf aihub snapshot: aihub-integrity-failed: integrity_check answered "malformed"');
   cpSync(data, flag('--out'), { recursive: true });
   writeFileSync(join(flag('--out'), 'manifest.json'), '{}');
-} else if (args[0] === 'aihub' && args[1] === 'restore') {
+} else if (args[1] === 'restore') {
   log({ restore: basename(flag('--from')), aside: basename(flag('--aside')) });
   if (mode().restore === 'fail') fail('pf aihub restore: aihub-snapshot-invalid: digest mismatch');
-  // As pf since G 50c1d190: build <data>.restore, rename data aside, rename <data>.restore in; a rerun of the same
-  // command after a kill between the renames finishes it. restore 'interrupt' kills itself between them; hang
-  // restore-staged / restore-between / restore-done stops before the first rename, between them, or after both.
   const staged = data + '.restore';
   if (!existsSync(data) && existsSync(staged)) { renameSync(staged, data); process.exit(0); }
   rmSync(staged, { recursive: true, force: true });
@@ -197,94 +218,112 @@ if (args.join(' ') === '--json version') {
   hang('restore-between');
   renameSync(staged, data);
   hang('restore-done');
-} else if (args.join(' ') === '--json config list') {
-  const values = readConfig();
-  process.stdout.write(JSON.stringify({ items: [{ key: 'server', value: values.server ?? 'http://localhost:8420', source: values.server ? 'file' : 'default' },
-    { key: 'api_key', source: values.api_key ? 'file' : 'default' }] }) + '\n');
-} else if (args[0] === 'config' && args[1] === 'set') {
-  log({ config: args[2] });
-  writeConfig({ ...readConfig(), [args[2]]: args[3] });
-} else if (args.join(' ') === '--json cell rotate-key default') {
-  let key = '';
-  process.stdin.on('data', chunk => { key += chunk; }).on('end', () => {
-    log({ rotate: key.length });
-    writeConfig({ ...readConfig(), api_key: key });
-    process.stdout.write('{"profile":"default","status":"applied"}\n');
-  });
-} else if (args[0] === 'supervise') {
-  const socket = process.env.PF_DAEMON_SOCKET;
-  const status = { version: '${statusVersion}', shutting_down: false, jobs: [], queue: { pending: 0, running: 0 },
-    tasks: { running: 0 }, background_model_calls: { running: 0 }, cells: [{ profile: 'default', pending: 0, running: 0 }] };
-  rmSync(socket, { force: true });
-  const server = createServer((req, res) => {
-    let body = '';
-    req.on('data', chunk => { body += chunk; });
-    req.on('end', () => {
-      let reply = { ...status, cells: [{ profile: 'default', pending: 0, running: 0, ...mode().work }] };
-      let code = 200;
-      if (req.url === '/ops/drain') {
-        appendFileSync(process.env.FIXTURE_LOG, JSON.stringify({ from: 'daemon', path: req.url, body: JSON.parse(body) }) + '\n');
-        [code, reply] = process.env.FIXTURE_DRAIN === 'busy' ? [409, { error: 'busy' }] : [200, { upgrading: true, forced: false }];
-      }
-      res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(reply));
-    });
-  });
-  const { daemonDelay = 0, daemonTermDelay = 0 } = mode();
-  const dataDir = args[args.indexOf('--data-dir') + 1];
-  // One stop however often it is asked for, as pf supervise.
-  let stopping = false;
-  process.on('SIGTERM', () => {
-    if (stopping) return;
-    stopping = true;
-    setTimeout(() => { rmSync(socket, { force: true }); process.exit(0); }, daemonTermDelay);
-  });
-  // What the daemon's environment gives the agents it runs: PATH's first entry, mise's directories, stage 0's variables.
-  writeFileSync(join(dataDir, 'daemon-env.json'), JSON.stringify({ path0: process.env.PATH.split(':')[0],
-    mise: Object.fromEntries(Object.entries(process.env).filter(([key]) => key.startsWith('MISE_'))),
-    launcher: process.env.PF_STATION_LAUNCHER ?? null, boot: Object.keys(process.env).filter(key => key.startsWith('PF_BOOT_')) }));
-  // A delayed daemon says when it is up and waiting (its SIGTERM handler set) before it listens.
-  if (daemonDelay) writeFileSync(join(dataDir, 'daemon.waiting'), '');
-  setTimeout(() => server.listen(socket, () => writeFileSync(join(dataDir, 'daemon.lock'), process.pid + '\n')), daemonDelay);
 } else {
   process.exit(2);
 }
 `;
 
-export const fixtureStation = (label, healthy = true) => String.raw`import { appendFileSync, readFileSync } from 'node:fs';
+export const fixtureStation = (label, healthy = true) => String.raw`import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+const { statusVersion } = ${fixtureParams};
 const origin = new URL(process.env.PF_STATION_ORIGIN);
 const token = '${label}'.padEnd(43, 'x');
 const index = readFileSync(join(process.env.PF_STATION_WEB, 'index.html'));
 const log = entry => appendFileSync(process.env.FIXTURE_LOG, JSON.stringify({ from: '${label}', ...entry }) + '\n');
+const mode = () => { try { return JSON.parse(readFileSync(join(process.env.PF_STATION_STATE, 'fixture.json'), 'utf8')); } catch { return {}; } };
 const json = (res, code, value, headers = {}) =>
   res.writeHead(code, { 'content-type': 'application/json', 'x-fixture-station': '${label}', ...headers }).end(JSON.stringify(value));
-createServer((req, res) => {
-  let body = '';
-  req.on('data', chunk => { body += chunk; });
-  req.on('end', () => {
-    if (req.headers.host !== origin.host) return json(res, 403, { error: 'host' });
-    if (req.url === '/app/') return res.writeHead(200, { 'content-length': index.length }).end(req.method === 'HEAD' ? undefined : index);
-    if (req.headers.origin !== undefined && req.headers.origin !== origin.origin) return json(res, 403, { error: 'origin' });
-    const signedIn = req.headers.cookie === 'pi_web_session=' + token;
-    if (req.url === '/api/web-auth' && req.method === 'GET') return ${healthy} ? json(res, 200, { enabled: true, authenticated: signedIn }) : json(res, 503, {});
-    if (req.url === '/api/web-auth' && req.method === 'POST') {
-      if (JSON.parse(body).password !== process.env.PF_STATION_PASSWORD) return json(res, 401, { error: 'password' });
-      log({ path: req.url, host: req.headers.host, origin: req.headers.origin });
-      const secure = origin.protocol === 'https:' ? '; Secure' : '';
-      return json(res, 200, { ok: true }, { 'set-cookie': 'pi_web_session=' + token + '; HttpOnly; SameSite=Strict; Path=/' + secure });
-    }
-    if (req.url === '/api/workstation/maintenance' && req.method === 'POST') {
-      const { action } = JSON.parse(body);
-      log({ path: req.url, action, host: req.headers.host, origin: req.headers.origin, signedIn });
-      if (!signedIn) return json(res, 401, { error: 'login' });
-      if (req.headers.origin !== origin.origin) return json(res, 403, { error: 'origin required' });
-      return json(res, 200, { maintenance: action === 'enter' });
-    }
-    json(res, 404, { error: 'not found' });
-  });
-}).listen(Number(process.env.PF_STATION_PORT), process.env.PF_STATION_HOST);
-process.once('SIGTERM', () => process.exit(0));
+const body = req => new Promise(resolve => { let text = ''; req.on('data', chunk => { text += chunk; }).on('end', () => resolve(text)); });
+const web = createServer(async (req, res) => {
+  const text = await body(req);
+  if (req.headers.host !== origin.host) return json(res, 403, { error: 'host' });
+  if (req.url === '/app/') return res.writeHead(200, { 'content-length': index.length }).end(req.method === 'HEAD' ? undefined : index);
+  if (req.headers.origin !== undefined && req.headers.origin !== origin.origin) return json(res, 403, { error: 'origin' });
+  const signedIn = req.headers.cookie === 'pi_web_session=' + token;
+  if (req.url === '/api/web-auth' && req.method === 'GET') return ${healthy} ? json(res, 200, { enabled: true, authenticated: signedIn }) : json(res, 503, {});
+  if (req.url === '/api/web-auth' && req.method === 'POST') {
+    if (JSON.parse(text).password !== process.env.PF_STATION_PASSWORD) return json(res, 401, { error: 'password' });
+    log({ path: req.url, host: req.headers.host, origin: req.headers.origin });
+    const secure = origin.protocol === 'https:' ? '; Secure' : '';
+    return json(res, 200, { ok: true }, { 'set-cookie': 'pi_web_session=' + token + '; HttpOnly; SameSite=Strict; Path=/' + secure });
+  }
+  if (req.url === '/api/workstation/maintenance' && req.method === 'POST') {
+    const { action } = JSON.parse(text);
+    log({ path: req.url, action, host: req.headers.host, origin: req.headers.origin, signedIn });
+    if (!signedIn) return json(res, 401, { error: 'login' });
+    if (req.headers.origin !== origin.origin) return json(res, 403, { error: 'origin required' });
+    return json(res, 200, { maintenance: action === 'enter' });
+  }
+  json(res, 404, { error: 'not found' });
+});
+// The engine inside the station: the launch flags (--config, --data-dir, --workflows-dir) and the pf socket.
+const argv = process.argv.slice(2);
+const flag = name => argv[argv.indexOf(name) + 1];
+const dataDir = flag('--data-dir');
+const socket = process.env.PF_DAEMON_SOCKET;
+// The runtime records it found in the data dir (a dev.28 daemon left them; fixture-jobs.json stands for runtime-state.json).
+const jobsFile = join(dataDir, 'fixture-jobs.json');
+const jobs = () => { try { return JSON.parse(readFileSync(jobsFile, 'utf8')); } catch { return []; } };
+const engine = createServer(async (req, res) => {
+  const text = await body(req);
+  let reply = { version: statusVersion, shutting_down: false, jobs: jobs(), queue: { pending: 0, running: 0 }, tasks: { running: 0 },
+    background_model_calls: { running: 0 }, cells: [{ profile: 'default', pending: 0, running: 0, ...mode().work }] };
+  let code = 200;
+  if (req.url === '/ops/drain') {
+    log({ engine: req.url, body: JSON.parse(text) });
+    [code, reply] = process.env.FIXTURE_DRAIN === 'busy' ? [409, { error: 'busy' }] : [200, { upgrading: true, forced: false }];
+  } else if (req.url === '/profiles/default/verify-key') {
+    log({ engine: req.url });
+    reply = { profile: 'default', user: 'usr_fixture1' };
+  } else if (/^\/jobs\/[\w-]+\/resume-paused$/.test(req.url) && req.method === 'POST') {
+    // pf resume under the TS engine: the paused record goes on.
+    const id = req.url.split('/')[2];
+    log({ engine: req.url });
+    writeFileSync(jobsFile, JSON.stringify(jobs().map(job => job.id === id ? { id, status: 'running', resumed_by: '${label}' } : job)));
+    reply = { id, status: 'running' };
+  }
+  res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(reply));
+});
+const { stationDelay = 0, stationTermDelay = 0 } = mode();
+// What the station started with: its argv, PATH's first entry, mise's variables, PF_STATION_LAUNCHER, stage 0's.
+writeFileSync(join(dataDir, 'station-launch.json'), JSON.stringify({ argv, cwd: process.cwd(), path: process.env.PATH,
+  launcher: process.env.PF_STATION_LAUNCHER ?? null,
+  boot: Object.keys(process.env).filter(key => key.startsWith('PF_BOOT_')), socket, password: !!process.env.PF_STATION_PASSWORD }));
+// One stop per SIGTERM; a second SIGTERM kills (the engine's one-shot handler restores the default disposition).
+let stopping = false;
+process.on('SIGTERM', () => {
+  if (stopping) { log({ event: 'second-sigterm' }); process.exit(143); }
+  stopping = true;
+  setTimeout(() => { rmSync(socket, { force: true }); process.exit(0); }, stationTermDelay);
+});
+if (stationDelay) writeFileSync(join(dataDir, 'station.waiting'), '');
+setTimeout(() => {
+  rmSync(socket, { force: true });
+  engine.listen(socket);
+  web.listen(Number(process.env.PF_STATION_PORT), process.env.PF_STATION_HOST);
+}, stationDelay);
+`;
+
+export const fixtureHubKey = String.raw`import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+const { version } = ${fixtureParams};
+const log = entry => appendFileSync(process.env.FIXTURE_LOG, JSON.stringify({ from: 'pf', version, ...entry }) + '\n');
+const post = (socketPath, path, value) => new Promise((resolve, reject) => request({ socketPath, path, method: 'POST',
+  headers: { 'content-type': 'application/json' } }, res => { res.resume(); res.once('end', () => resolve(res.statusCode)); }).once('error', reject).end(JSON.stringify(value)));
+// As service/hub-key.ts: config set server, config set user_id, then the key verified by the station and written.
+export async function bindHubKey({ config, socket, server, userId, apiKey }) {
+  const read = () => { try { return Object.fromEntries(readFileSync(config, 'utf8').split('\n').map(line => /^(\w+) = "(.*)"$/.exec(line)).filter(Boolean).map(m => [m[1], m[2]])); } catch { return {}; } };
+  const write = values => writeFileSync(config, Object.entries(values).map(([key, value]) => key + ' = "' + value + '"\n').join(''));
+  log({ config: 'server' });
+  write({ ...read(), server });
+  log({ config: 'user_id' });
+  write({ ...read(), user_id: userId });
+  if (await post(socket, '/profiles/default/verify-key', { api_key: apiKey }) !== 200) throw new Error('verify-key refused');
+  log({ rotate: apiKey.length });
+  write({ ...read(), api_key: apiKey });
+  return { profile: 'default', path: config, hub_user: 'usr_fixture1', status: 'applied', outcomes: [] };
+}
 `;
 
 export const fixtureTailscaled = version => String.raw`#!/usr/bin/env node
@@ -350,11 +389,15 @@ export async function installTailscale(state, { versions, current, remote, fixtu
 }
 
 
+/** A dev.29 release's files but stage 1: the fakes above (their parameters from `pf`), web, workflows, the placeholder. */
 export function fixtureTree(label, pf = fixturePf(), healthy = true) {
   return {
     'bin/pf': [pf, 0o100755],
     'station/package.json': ['{"type":"module"}\n', 0o100644],
-    'station/src.ts': [fixtureStation(label, healthy), 0o100644],
+    'station/station.mjs': [fixtureStation(label, healthy), 0o100644],
+    'station/hub-key.mjs': [fixtureHubKey, 0o100644],
+    'station/aihub/aihub': [fixtureAihub, 0o100755],
+    'station/src.ts': [stationPlaceholder, 0o100644],
     'web/index.html': [`<title>${label}</title>`, 0o100644],
     'workflows/test/workflow.yaml': ['name: test', 0o100644],
   };
