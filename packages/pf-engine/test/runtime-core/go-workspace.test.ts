@@ -309,3 +309,50 @@ test('TestNewClaimCapsuleNamedBySlugAndFoundAfterRestart', { timeout: 20_000 }, 
     await rig.cleanup();
   }
 });
+
+// harness_claim_test.go: the workspace-yaml candidate refusals (LoadWorkspace); the lane-file cases of the same
+// tests need a lane written through Go's workflowtest and D1f's lane stage, and are left out
+
+for (const [name, yaml, want] of [
+  ['unprefixed candidate', 'steps:\n  proj:\n    fix: { models: [pi:prov/flash, example-gateway/model-a] }\n',
+    'steps.proj.fix.models[1]: "example-gateway/model-a" needs a harness prefix (pi:… or claude:…)'],
+  ['unknown prefix', 'steps:\n  proj:\n    default: { models: [codex:gpt-6] }\n', 'unknown harness prefix "codex"'],
+  ['empty model', 'steps:\n  proj:\n    default: { models: ["pi:"] }\n', 'names no model'],
+  ['retired harness key', 'steps:\n  proj:\n    fix: { models: [claude:claude-opus-5-5], harness: claude }\n', 'steps.proj.fix.harness: the `harness` key was removed'],
+] as const) {
+  test(`TestCandidateFormatRefusesBeforeClaim/${name}`, { timeout: 20_000 }, async () => {
+    const rig = await newTestRuntime({ workflowsDir: builtinWorkflows });
+    try {
+      await writeYaml(rig, yaml);
+      const err = await settled(start(rig.r, null, 'wi_h175bad', {}));
+      const ae = asPfError(err);
+      assert.equal(ae?.code, ERROR_CODES.ErrDaemonWorkspaceYaml, `${err}`);
+      assert.ok(ae!.detail.includes(want), ae!.detail);
+      assert.equal(rig.hub.claimCount(), 0);
+      assert.equal(rig.engine.starts.length, 0);
+    } finally {
+      await rig.cleanup();
+    }
+  });
+}
+
+for (const [name, yaml, want] of [
+  ['yaml claude off', 'steps:\n  proj:\n    fix: { models: [pi:prov/flash, claude:claude-opus-5-5:off] }\n',
+    'steps.proj.fix.models[1]: "claude:claude-opus-5-5:off": effort "off" is not accepted by claude (it accepts low|medium|high|xhigh|max)'],
+  ['yaml two efforts', 'steps:\n  proj:\n    default: { models: [pi:prov/flash:high:low] }\n', 'names two efforts'],
+] as const) {
+  test(`TestEffortRefusesBeforeClaim/${name}`, { timeout: 20_000 }, async () => {
+    const rig = await newTestRuntime({ workflowsDir: builtinWorkflows });
+    try {
+      await writeYaml(rig, yaml);
+      const err = await settled(start(rig.r, null, 'wi_h176bad', {}));
+      const ae = asPfError(err);
+      assert.equal(ae?.code, ERROR_CODES.ErrDaemonWorkspaceYaml, `${err}`);
+      assert.ok(ae!.detail.includes(want), ae!.detail);
+      assert.equal(rig.hub.claimCount(), 0);
+      assert.equal(rig.engine.starts.length, 0);
+    } finally {
+      await rig.cleanup();
+    }
+  });
+}
