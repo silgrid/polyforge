@@ -44,7 +44,7 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-test('prompts and replies carry pi-web\'s actions in its order, a prompt\'s always shown, with the time where pi-web shows it', async ({ page }) => {
+test('prompts and replies carry pi-web\'s actions in its order, shown on hover, with the time always where pi-web shows it', async ({ page }) => {
   const at = (minute: number) => Date.UTC(2026, 10, 30, 8, minute);
   await page.route('**/api/sessions/seed-pi?*', route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: [
@@ -72,19 +72,22 @@ test('prompts and replies carry pi-web\'s actions in its order, a prompt\'s alwa
   await expect(actions(page, '先查一下').locator('time')).toHaveCount(0);
   await expect(actions(page, '查完了').locator('time')).toHaveCount(1);
   const opacity = (text: string) => actions(page, text).getByRole('button', { name: '复制' }).evaluate(button => getComputedStyle(button).opacity);
+  // pi-web (owner 2026-12-03): every message's actions show on hover or focus, the time stays.
   await page.mouse.move(1, 1);
+  for (const text of ['第二问', '查完了', '先查一下']) await expect.poll(() => opacity(text)).toBe('0');
+  await prompt(page, '第二问').hover();
   await expect.poll(() => opacity('第二问')).toBe('1');
-  // D23-L1: a turn's answer keeps 复制 shown under it; the reply before it shows it on hover.
+  await prompt(page, '查完了').hover();
   await expect.poll(() => opacity('查完了')).toBe('1');
-  await expect.poll(() => opacity('先查一下')).toBe('0');
   await prompt(page, '先查一下').hover();
   await expect.poll(() => opacity('先查一下')).toBe('1');
   await expect(actions(page, '第二问').locator('time')).toBeVisible();
-  // The design's .plain buttons: 11px/600.
+  expect(await actions(page, '第二问').locator('time').evaluate(time => getComputedStyle(time).opacity)).toBe('1');
+  // pi-web's action buttons: 11px/400.
   expect(await actions(page, '第二问').getByRole('button', { name: '复制' }).evaluate(button => {
     const style = getComputedStyle(button);
     return [style.fontSize, style.fontWeight];
-  })).toEqual(['11px', '600']);
+  })).toEqual(['11px', '400']);
   // 复制 turns into 已复制 for a moment.
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await actions(page, '第二问').getByRole('button', { name: '复制' }).click();

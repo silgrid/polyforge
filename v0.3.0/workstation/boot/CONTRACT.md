@@ -730,3 +730,13 @@ station 判断能力时只能用 `PF_STATION_LAUNCHER` 与 stage 1 的 CLI（I4�
 - **B6（断电）**：首启写入顺序不变：安装 rename + fsync `releases/` → W selection → W boot-state；下载期间 boot-state 可能已存在（`installing`/`backoff`），selection 不存在时不做接管。候选安装：rename + fsync → W boot-state `seedCandidate` → 删除旧候选目录。新增不变量：7. selection 与 `seedCandidate` 只指向完整安装、已签名的 release（引用总在 rename 之后写）；8. legacy release 只由候选的 launcher 启动；下载中断电后重启，已下完的 ZIP 不再下载（`boot-downloads/` 续传），卷上只有「未选择」或「已安装并选择」两种状态。
 - **B7（日志码）**：新增 `release-install`（`id version`）、`install-failed`（`code n`）。`seed-install`、`seed-invalid` 不再出现。
 - **B8（测试开关不进 stage 1，TESTA 2026-12-03）**：§I1.8 的环境变量规则追加：除删 `PF_BOOT_*` 外，stage 0 还删除所有名字匹配 `^PF_\w*TEST` 的继承变量，常驻、settle、CLI 转发与 `run-pf` 都如此。唯一例外是 `PF_LAUNCHER_TEST_BOOTSTRAP` 的值（realpath）等于 stage 0 自己所在目录时原样保留（它只能指向本镜像的 bootstrap，不能换成别的信任锚；`launcher/test` 的测试镜像依赖它）。测试：`bootloader.test.mjs`「附录 B8」。
+
+## 附录 C：AIHub 回退时按需恢复快照（2026-12-03，owner 裁定 AHREV D1–D4）
+
+以下各条只追加、不改 ABI 1 的任何条款：AIHub 的快照与恢复属于「变更策略」中**不冻结**的 stage 1 逻辑，本附录只更正正文里对它的描述；与正文冲突时以本附录为准。
+
+- **C1（revert / fallback 只在必要时恢复快照）**：§I1.14 第 4 步「to 的 S1 负责恢复 AIHub 快照」与 §I1.22 第 2 条「revert/fallback 先恢复快照」改为「仅当目标 pf 判为更新的库时恢复」。具体地，to 的 S1（在线 revert、fallback）或 to 的 `settle.mjs`（离线 revert，§I1.18.3 O5）在 hub 对外服务之前，先用**自己的** pf 对库执行只读的 `pf aihub migrate --check`：
+  1. 退出码 0 或 3（接受）：保留数据，不恢复快照，不移入 quarantine；
+  2. 退出码 1 且 stderr 含 `aihub-schema-newer`（库的 `schema.json` 记录了它不认识的版本）：照旧恢复 `<UTC>-<to>-to-<from>` 快照，替换下来的库移入 quarantine，不删；
+  3. 其他失败（没有或读不出 `schema.json`、锁被占、pf 崩溃）：判不出，按 2 处理。
+  2、3 没有快照时 hub 保持停止（`aihub-restore-required`），与正文相同。在线 revert 的 from 端不再在静默之前因为没有快照而拒绝：它在停掉全部组件之后才用 to 的 pf 判定，不接受且没有快照时重新启动自己的组件，拒绝 `revert-no-snapshot`（§I1.18.3 的输出与退出码 3 不变）。执行回退的是**目标 release 自己的** stage 1，所以本条只在目标 ≥ 0.3.0-dev.28 时生效；回退到 dev.26 / dev.27 仍是「有快照就恢复」（owner D2，不写过渡代码）。测试：`launcher/test/units.test.mjs`「revertHub: …」（表驱动 11 例）、`cli.test.mjs`「settle keeps the store …」、`supervise.test.mjs`「an online revert …」3 例、`two-stage.test.mjs`（在线与离线保留数据、fallback 保留数据、revert 中断电矩阵 6 例）。

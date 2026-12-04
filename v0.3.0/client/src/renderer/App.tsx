@@ -18,8 +18,9 @@ import { JobsPane } from './JobsPane.tsx';
 import { HostMemoryNotice } from './HostMemoryNotice.tsx';
 import { MemoryView } from './MemoryView.tsx';
 import { WorkItemsView } from './WorkItemsView.tsx';
+import { WorkflowsView } from './WorkflowsView.tsx';
 import type { WorkItemFocus } from './WorkItemsView.tsx';
-import { emptyComposer, forkUnknownText, SessionView, toggleReference } from './SessionView.tsx';
+import { emptyComposer, forkUnknownText, SessionPanel, SessionView, toggleReference } from './SessionView.tsx';
 import type { ComposerState, ForkAttempt } from './SessionView.tsx';
 import { SettingsOnboarding, SettingsView, useWorkstationSettings } from './SettingsView.tsx';
 import { useWorkstationSessionDefaults } from './settings/workstation-settings-client.ts';
@@ -37,6 +38,8 @@ import { usePullRefresh } from './pull-refresh.ts';
 import { topFolder, WorkspaceAdd, WorkspaceDisable, WorkspaceInit, WorkspaceRename } from './WorkspaceAdd.tsx';
 import type { ClientState, SidePanelChoice } from './client-state.ts';
 import { RailMenu, SessionRow } from './SessionRows.tsx';
+import { exportWorkspace, ImportV02Dialog } from './settings/ImportV02.tsx';
+import type { StartedSession } from './settings/ImportV02.tsx';
 import type { SessionActivity } from './SessionRows.tsx';
 import { TeamMessages } from './TeamMessages.tsx';
 import type { TeamQuoteInsertion } from './TeamMessages.tsx';
@@ -54,7 +57,7 @@ const autoSignInKey = 'polyforge.signInAgain';
 /** How often the sidebar reads the session list while the page is visible. */
 const listPollMs = 5_000;
 
-type CenterPage = 'conversation' | 'memory' | 'work-items';
+type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows';
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'workspace-rename' | 'workspace-disable' | 'workspace-init';
 /** The workspace index of one connection; `index` stays while a reread runs or fails. */
 type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; loading: boolean };
@@ -64,7 +67,7 @@ const workspaceKey = (path: string) => `w:${path}`;
 const deletedKey = (name: string) => `x:${name}`;
 const directoryKey = (cwd: string) => `d:${cwd}`;
 // The workstation keeps each page's side panel choice under its own key.
-const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel' } as const satisfies
+const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel', workflows: 'workflowsPanel' } as const satisfies
   Record<CenterPage, keyof ClientState>;
 
 type Drawer = SidePanelChoice;
@@ -97,6 +100,8 @@ const icons = {
   more: 'M3.6 8h.01M8 8h.01M12.4 8h.01',
   workspace: 'M1.8 4h4.4l1.3 1.5h6.7v6.9H1.8zM5 9h6',
   archive: 'M2 3h12v3H2zM3 6v7h10V6M6.5 8.5h3',
+  // Two steps and the one after them: a lane's DAG.
+  flow: 'M2 3h3.5v3H2zM10.5 3H14v3h-3.5zM6.2 10h3.6v3H6.2zM5.5 4.5h5M3.8 6v1.8c0 .7.5 1.2 1.2 1.2H8v1M12.2 6v1.8c0 .7-.5 1.2-1.2 1.2H8',
 };
 
 function Icon({ name }: { name: keyof typeof icons }) {
@@ -150,6 +155,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   }>();
   const [teamUnread, setTeamUnread] = useState(0);
   const [created, setCreated] = useState<Session[]>([]);
+  // The workspace whose 「导入」 dialog is open (the sidebar workspace menu).
+  const [importTarget, setImportTarget] = useState<Workspace>();
   const createInFlight = useRef<symbol>(undefined);
   const [creating, setCreating] = useState(false);
   const [filter, setFilter] = useState('');
@@ -225,6 +232,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   // Each center page remembers its own side panel; an unset page uses its default (see `panel`).
   const drawers: Partial<Record<CenterPage, Drawer>> = {
     conversation: linkedPanel ?? clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
+    workflows: clientState.workflowsPanel,
   };
   const [centerPage, setCenterPage] = useState<CenterPage>('conversation');
   const conversations = useRef<HTMLDivElement>(null);
@@ -415,11 +423,12 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const onConversationPage = centerPage === 'conversation';
   const memoryOpen = centerPage === 'memory';
   const workItemsOpen = centerPage === 'work-items';
+  const workflowsOpen = centerPage === 'workflows';
   const conversationPanel = drawers.conversation ?? (viewport > 1000 ? 'jobs' : 'closed');
   // Until the memory page gets its own choice it keeps a wide non-jobs panel from the conversation page.
   const savedPanel: Drawer = onConversationPage ? conversationPanel
     : memoryOpen ? drawers.memory ?? (viewport > 1000 && conversationPanel !== 'jobs' ? conversationPanel : 'closed')
-      : drawers['work-items'] ?? 'closed';
+      : workItemsOpen ? drawers['work-items'] ?? 'closed' : drawers.workflows ?? 'closed';
   const panel = phoneShell() ? phonePanel : savedPanel;
   const panelOpen = panel !== 'closed';
   const { leftSidebarWidth, rightSidebarWidth } = clientState;
@@ -765,6 +774,11 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     setCenterPage('work-items');
   }
 
+  function showWorkflows() {
+    setMobileNav(false);
+    setCenterPage('workflows');
+  }
+
   function resizeSidebar(side: SidebarSide, width: number) {
     const value = side === 'left' ? clamp(176, width, 340) : clamp(280, width, rightMax);
     clientStore.update(side === 'left' ? { leftSidebarWidth: value } : { rightSidebarWidth: value });
@@ -780,6 +794,20 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     if (key) setExpandedGroup(key);
     else setGeneralExpanded(true);
     if (place.workspace) setWorkspacesExpanded(true);
+  }
+
+  /** A session the host started for the workspace menu's 「导入」/「导出」: listed at once and opened in the selected pane. */
+  function openStarted(session: StartedSession, workspace: string) {
+    if (!connection) return;
+    const row: Session = { ...session, archived: false, workspace, general: false };
+    setCreated(current => [row, ...current.filter(item => item.id !== row.id)]);
+    openSession(row);
+    void refresh(connection.key);
+  }
+
+  async function exportFrom(workspace: Workspace) {
+    try { openStarted(await exportWorkspace(workspace.path), workspace.path); }
+    catch (error) { toast(`未能开始导出：${errorText(error)}`, { tone: 'error' }); }
   }
 
   function openSession(row: Session, pane = layout.selected) {
@@ -1143,6 +1171,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           onClick={showWorkItems}><Icon name="jobs" />工单</button>
         <button className="shell-button shell-memory-nav" aria-current={memoryOpen ? 'page' : undefined}
           onClick={showMemory}><Icon name="folder" />记忆</button>
+        <button className="shell-button shell-workflows-nav" aria-current={workflowsOpen ? 'page' : undefined}
+          onClick={showWorkflows}><Icon name="flow" />工作流</button>
       </div>
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
@@ -1196,6 +1226,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
                   { label: '配置项目', run: () => configureWorkspace(path) },
                   { label: '重新初始化', run: () => openWorkspaceDialog('workspace-init', workspace) },
                   { label: '停用', run: () => openWorkspaceDialog('workspace-disable', workspace) },
+                  { label: '导入', run: () => { setMobileNav(false); setImportTarget(workspace); } },
+                  { label: '导出', run: () => void exportFrom(workspace) },
                 ]} />}
                 <button className="shell-button shell-icon-button" aria-label={`在 ${name} 新建会话`} disabled={!canCreate}
                   onClick={() => newSession(layout.selected, path)}><Icon name="plus" /></button>
@@ -1285,7 +1317,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         disabled={restoring} icon={Icon} onAdd={openHostDialog} onKeyRejected={row => openSettings('workstation', row.id)} />}
       <nav aria-label="面包屑" className="shell-crumbs">
         <span>Polyforge</span><span aria-hidden="true">/</span>
-        <span aria-current="page">{workItemsOpen ? '工单' : memoryOpen ? '记忆' : '会话'}</span>
+        <span aria-current="page">{workItemsOpen ? '工单' : memoryOpen ? '记忆' : workflowsOpen ? '工作流' : '会话'}</span>
       </nav>
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(['jobs', 'messages', 'files', 'shell'] as const).map(which =>
@@ -1358,6 +1390,20 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
             setCenterPage('conversation');
             setPanel('jobs', 'conversation');
           }} />
+        </div>}
+        {workflowsOpen && <div className="shell-center-page">
+          <WorkflowsView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction}
+            workspaces={workspaceIndex ? registered.filter(item => !item.disabled) : undefined} initialWorkspace={sessionWorkspace}
+            // The draft's workflow-author session in the shell's own session component (owner 12-03: the editor's AI
+            // conversation reuses the regular session code); the host keeps it out of the session list (WFS §5). Its
+            // composer is kept here per session like a conversation tab's, so unsent text outlives leaving the editor.
+            renderChat={connection ? ({ sessionId, workspace, lane, onChange }) => <SessionPanel key={`${connection.key}:${sessionId}`}
+              transport={transport} connection={connection} sessionId={sessionId} label="工作流编辑对话" showLocation={false}
+              session={{ id: sessionId, title: `编辑工作流 ${lane}`, cwd: workspace, harness: 'pi', archived: false, workspace, general: false }}
+              composer={composers?.sessions.get(sessionId) ?? emptyComposer}
+              updateComposer={update => updateSessionComposer(connection.key, sessionId, update)}
+              sendKey={preferences.chatSendKey} onManageConnections={() => openSettings('models')}
+              onToolEnd={tool => { if (tool.toolName.startsWith('wf_')) onChange(); }} onSettled={onChange} /> : undefined} />
         </div>}
       </div>
       <div id="workstation-panels" className="shell-panel-slot" hidden={!panelOpen} inert={mobileNav}>
@@ -1435,8 +1481,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       claudeLoginEnabled={Boolean(connection)}
       // Only a browser signs out: the Mac app signs each of its hosts in by itself.
       onSignOut={connection && !localBridge() && !clientApp() ? signOut : undefined}
-      workflowTiers={clientState.workflowTiers}
-      onSuggestWorkflowTier={(key, tier) => clientStore.update({ workflowTiers: { ...clientStore.snapshot().workflowTiers, [key]: tier } })}
       preferences={{ theme, ...preferences }} onChangePreferences={patch => {
         if (patch.theme) setTheme(patch.theme);
         clientStore.update(mergePreferences(preferences, patch));
@@ -1517,6 +1561,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         }) : <p className="muted">暂无会话</p>}
       </div>
     </Dialog>}
+    {importTarget && connection && <ImportV02Dialog key={importTarget.path} workspace={importTarget} onClose={() => setImportTarget(undefined)}
+      onOpened={session => openStarted(session, importTarget.path)} />}
     {dialog === 'workspace-add' && connection && <WorkspaceAdd key="workspace-add" transport={transport} connectionKey={connection.key}
       root={root} initialPath={addPath} onAdded={workspace => void addedWorkspace(workspace.path)} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-rename' && connection && workspaceTarget && <WorkspaceRename key="workspace-rename" transport={transport}

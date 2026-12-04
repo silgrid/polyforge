@@ -27,7 +27,7 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 | `tree.mjs` | stage 1 自己的 `pf-tree-v1` 实现（异步，不阻塞心跳），用 CONTRACT 向量测试 |
 | `release.mjs` | 安装下载的 release（§I2.4）：4 个组件 ZIP → `downloads/` → 每个组件只解压到自己的根目录 → `unzip -tq` → 写 `.release.json` → 重算树摘要并核对 → fsync → rename |
 | `segfetch.mjs` | 分段并行下载器（原 `bundle/segfetch.mjs` 移到这里，见下文「下载」） |
-| `hub.mjs` | 内置 AIHub（照搬 dev.25），新增 `revertHub`、恢复日志 `restore.json` |
+| `hub.mjs` | 内置 AIHub（照搬 dev.25），新增 `revertHub`（先用目标 pf 的 `storeVerdict` 判定）、隔离区列表 `listQuarantine`、恢复日志 `restore.json` |
 | `tailscale.mjs` | tailscaled 的辅助函数（照搬 dev.25） |
 | `components.mjs` | daemon、station、ingress、本机请求、空闲检查（照搬 dev.25）。daemon 的环境加 mise shims |
 | `control.mjs` | 控制套接字的服务端和客户端 |
@@ -46,7 +46,7 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 
    | 情形 | 动作 |
    |---|---|
-   | `trial` / `revert` / `fallback`，并且 `to` 是自己、phase 为 `trial` | 候选。hub 在 `payload.hubRan` 为真时用 strict 模式（fallback 一律宽松）。revert / fallback 在 hub 启动之前，先用自己的 pf 执行 `revertHub`。revert 失败：`FAIL`；fallback 失败：hub 保持停止，并报 `REASON aihub-restore-required` |
+   | `trial` / `revert` / `fallback`，并且 `to` 是自己、phase 为 `trial` | 候选。hub 在 `payload.hubRan` 为真时用 strict 模式（fallback 一律宽松）。revert / fallback 在 hub 启动之前，先用自己的 pf 执行 `revertHub`（自己的 pf 接受这个库就保留数据，否则恢复快照，见下文「切换」第 6 步）。revert 失败：`FAIL`；fallback 失败：hub 保持停止，并报 `REASON aihub-restore-required` |
    | `rollback`（`from` 是自己，phase 为 `rolled-back` / `rejected`） | 旧 release 清理新 release 动过的现场：`rollbackHub`（自己的 pf 恢复快照；候选新建的库移到 quarantine；没动过库就只丢快照）→ 删除 transition。恢复失败时保留 `upgrade.json`，hub 停在 `aihub-restore-required`，并报 `REASON aihub-restore-required`，pair 照常启动 |
    | `committed`，并且 `to` 是自己 | `commitHub`，删除 transition（与收到 `COMMITTED <id>` 时的处理相同） |
    | 没有 transition | `repairHub`（与 dev.25 相同，以自己为 current） |
@@ -59,6 +59,7 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 ## 切换（在线 upgrade / revert）
 
 1. upgrade 依次执行（与 dev.25 相同）：`check`、`requires.base` 门、下载安装、daemon 空闲、上次恢复已完成、快照空间、维护租约、drain、续租。
+   「daemon 空闲」：计数（queue、tasks、后台模型调用、每个 Cell 的 running/pending）全为 0，且 `jobs` 为空或全是**已落定的暂停**（`status: paused` 且 `pause_settled: true`：`pf pause` 已经完成收尾，即 SessionEnd(paused) 已送达 AIHub，没有挂起或 park 的 close，也没有正在进行的 resume）。这样的工单保留记录，但不占 agent 和槽位，所以不挡升级。暂停还没收尾完的工单，以及其余状态（running、needs_input、claiming 等），仍回答 `daemon-busy`。随后的 drain 由 daemon 按同一条件再判一次（pf `upgradeIdle`）。
 2. 之后**停掉全部四个组件**（hub、daemon、station、tailscaled），用当前 pf 拍快照（`aihub/upgrade.json`，格式不变）。
 3. 写 `transition.json`（`requested`，`payload {hubRan, snapshot}`），回答 `{status:'switching', transition, to}`，然后 **exit 75**。这一步不写 `selection.json`：指针只有 stage 0 写。
 4. 第 2–3 步之间失败（例如快照 integrity 失败、transition 写入失败）时什么都没切换：丢掉为这次切换拍的快照，重新启动自己的组件，回答 `rolled-back / <码>`。
@@ -66,9 +67,9 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 
 revert（§I1.18.3 在线）：
 
-- 前提：`selection.current` 是自己，`previous` 是 `--to`，没有进行中的 transition。hub 启用并且有库时，必须存在 `<UTC>-<previous>-to-<self>` 快照（否则拒绝：`revert-no-snapshot`）。
-- 静默步骤与 upgrade 相同，然后写 kind=`revert` 的 transition，`exit 75`。
-- 目标 release 以 revert 模式启动后先执行 `revertHub`：用自己的 pf 执行 `restore --aside quarantine/<UTC>-before-<快照>`，升级之后写入的数据进 quarantine，不删除。
+- 前提：`selection.current` 是自己，`previous` 是 `--to`，没有进行中的 transition。
+- 静默步骤与 upgrade 相同，停掉全部组件。hub 启用、有库、却没有 `<UTC>-<previous>-to-<self>` 快照时，这时才用**目标**的 pf 执行 `migrate --check`（hub 运行时占着库）：不接受（不是 0 或 3）→ 重新启动自己的组件，拒绝 `revert-no-snapshot`；接受 → 继续。然后写 kind=`revert` 的 transition（`payload.snapshot` = 快照名或 `null`），`exit 75`。
+- 目标 release 以 revert 模式启动后先执行 `revertHub`（见下文「切换」第 6 步）：自己的 pf 接受这个库就保留数据；否则用自己的 pf 执行 `restore --aside quarantine/<UTC>-before-<快照>`，升级之后写入的数据进 quarantine，不删除。
 
 owner Q4：tailscaled 不跨切换保持。旧 release 停掉它，接下来运行的 release 再拉起它，状态目录与登录不变。
 
@@ -147,7 +148,7 @@ stage 1 除了 daemon（`pf supervise`）和工作站服务，还监管第三个
 ```text
 {enabled, state: running|starting|stopped|failed|disabled, reason?, admin?: {userId, displayName, login?},
  address: '127.0.0.1:8420', usage?: {dataBytes, snapshotBytes, measuredAt}, snapshots: [{name, createdAt,
- kind: upgrade|enable, from?, to?}], log?: [最近 50 行，只在 failed 时]}
+ kind: upgrade|enable, from?, to?}], quarantine?: [{name, createdAt?}], log?: [最近 50 行，只在 failed 时]}
 ```
 
 CLI 失败时 exit 1，stderr 最后一行是原因码；`aihub-busy` 之前还有一行 `{"running":n,"pending":m}`。
@@ -176,7 +177,12 @@ CLI 失败时 exit 1，stderr 最后一行是原因码；`aihub-busy` 之前还�
    - 升级前还没有库：把候选建的库移到 quarantine；
    - phase 更早：只删快照。
    - 恢复失败：`upgrade.json` 保留，hub 保持停止，报 `REASON aihub-restore-required`，下次启动重试。
-6. **revert / fallback**：目标 release 执行 `revertHub`，用最新的 `<UTC>-<self>-to-<from>` 快照（在线 revert 记在 `payload.snapshot` 里）。替换下来的库进 `quarantine/<UTC>-before-<快照>`。没有快照时，只要自己的 pf 接受这个库的 schema（`migrate --check` 返回 0 或 3）就原样保留，否则报 `aihub-restore-required`。
+6. **revert / fallback**（离线 revert 的 `settle.mjs` 相同；CONTRACT 附录 C1）：目标 release 执行 `revertHub`，先用自己的 pf 执行 `migrate --check`（不改任何东西）：
+   - 0 或 3（接受）：保留数据，不恢复、不进 quarantine，只删 `upgrade.json`（否则 hub 启动时会被它拦住），快照不动；诊断 `aihub-kept`；
+   - exit 1 且 stderr 含 `aihub-schema-newer`（库里记录了它不认识的版本），或其他失败（没有 `schema.json`、文件损坏、锁被占、pf 崩溃）：恢复最新的 `<UTC>-<self>-to-<from>` 快照（在线 revert 记在 `payload.snapshot` 里），替换下来的库进 `quarantine/<UTC>-before-<快照>`，不删除；诊断 `aihub-reverted`。没有快照时报 `aihub-restore-required`，什么都不改。
+   - 判断依据是数据目录的 `schema.json`（pf 记录的已应用版本；G 在应用一个版本之前先记下它和 `applying`，提交后去掉 `applying`）。保留数据后，`deploy/sql` 的版本是唯一的兼容边界：旧 pf 读不了的数据变化必须作为一个新版本发布。
+   - 过渡期：回退到 dev.26 / dev.27 时执行的是**它们自己的** launcher，仍是「有快照就恢复」（owner D2，不写过渡代码）。
+   - `aihub status` 的 `quarantine` 列出 `aihub/quarantine/` 下每个目录（`createdAt` 取名字开头的 UTC 时间），没有条目时不带这个键；设置 → AIHub 卡片据此显示一行提示。
 
 ### 恢复日志（`aihub/restore.json`，G3 / pf 50c1d190）
 
@@ -213,7 +219,7 @@ restore 在两次 rename 之间被杀时，`data/` 不存在而 `data.restore/` 
 
 只出现在诊断行（`launcher <code>`）里的码：
 
-- `aihub-restored`、`aihub-reverted`、`aihub-restore-resumed`
+- `aihub-restored`、`aihub-reverted`、`aihub-kept`、`aihub-restore-resumed`
 - `aihub-snapshot-discarded`
 - `aihub-upgrade-committed`
 - `switch-requested-<kind>`、`switch-committed`
@@ -256,11 +262,11 @@ node --test workstation/launcher/test/two-stage.test.mjs   # 真 bootloader
 
 | 文件 | 覆盖 |
 |---|---|
-| `units.test.mjs` | 版本；空闲检查；`pf-tree-v1` 对照 CONTRACT 向量；复制的验签与原件一致；`channel.json` 与 payload；每个日志 phase 的 `repairHub`；候选建库的隔离；空间门槛（200 MiB tmpfs）；种子拒绝；`revertHub`；transition 的写权限；切换结果映射；mise 环境；Harness 配置迁移（原 `boot-station.test.mjs` 的 4 例） |
-| `cli.test.mjs` | `upgrade` 连不上监管进程时回答 unchanged；CLI 时限；切换后等 `lastOutcome`（upgraded / rolled-back / hub 停住）；dev.25 的 status 原样透传；revert 输出与退出码 0/3/5/2；`settle.mjs`；没有 stage 0 时不运行 |
+| `units.test.mjs` | 版本；空闲检查；`pf-tree-v1` 对照 CONTRACT 向量；复制的验签与原件一致；`channel.json` 与 payload；每个日志 phase 的 `repairHub`；候选建库的隔离；空间门槛（200 MiB tmpfs）；种子拒绝；`revertHub`（表驱动：`--check` 0/3/applying、newer/applying 未知版本、无 `schema.json`、读不出 × 有无快照、指定快照）与隔离区列表；transition 的写权限；切换结果映射；mise 环境；Harness 配置迁移（原 `boot-station.test.mjs` 的 4 例） |
+| `cli.test.mjs` | `upgrade` 连不上监管进程时回答 unchanged；CLI 时限；切换后等 `lastOutcome`（upgraded / rolled-back / hub 停住）；dev.25 的 status 原样透传；revert 输出与退出码 0/3/5/2；`settle.mjs`（pf 不接受时恢复、接受时保留）；没有 stage 0 时不运行 |
 | `release.test.mjs` | 信封、签名与 payload 绑定；`check` 的 base 门与有效源；组件安装：越界、符号链接、重名、反斜杠、跨根成员、多余 `bin/` 文件、树摘要不符、过大、摘要不符、404 立即失败、同一 release 复用 |
 | `segfetch.test.mjs` | 原 D 路 21 例，加 4xx 不重试（408/429 重试；404、403、410 只请求一次，单流和分段两条路径都测） |
-| `supervise.test.mjs` | `test/stage0.mjs`（stage 0 的测试替身）加假 pf、假 station、假 tailscaled。包括：dev.25 的 AIHub、升级、租约、种子、停止、tailscaled 各例；fd 3 时序与子进程环境；base 门；候选 stage 1 无法加载；在线 revert；恢复被打断后续完与没有日志时停住；daemon 的 mise 环境 |
-| `two-stage.test.mjs` | 真 `boot/bootloader.mjs` 加真 launcher：首启、提交、坏候选、健康失败回滚、试运行中断电、在线和离线 revert、dev.25 卷上 foster 采用种子、root 下 run-pf 切换用户 |
+| `supervise.test.mjs` | `test/stage0.mjs`（stage 0 的测试替身）加假 pf、假 station、假 tailscaled。包括：dev.25 的 AIHub、升级、租约、种子、停止、tailscaled 各例；fd 3 时序与子进程环境；base 门；候选 stage 1 无法加载；在线 revert（恢复快照并在 status 列出隔离区；没有快照时停组件后用目标 pf 预检：接受则保留数据、不接受则重启组件并拒绝 `revert-no-snapshot`）；恢复被打断后续完与没有日志时停住；daemon 的 mise 环境 |
+| `two-stage.test.mjs` | 真 `boot/bootloader.mjs` 加真 launcher：首启、提交、坏候选、健康失败回滚、试运行中断电、在线和离线 revert（恢复快照；pf 接受时保留数据）、fallback 保留数据、revert 中断电矩阵（判定中、restore 两次 rename 之前/之间/之后，在线 5 例 + 离线 1 例）、dev.25 卷上 foster 采用种子、root 下 run-pf 切换用户 |
 
 需要 `unshare --map-root-user --net --mount` 和 `ip`，否则相关用例跳过。真 tailscaled 用例要设 `PF_TEST_TAILSCALE_DIR`。

@@ -1,5 +1,15 @@
-/* Markdown in a reply (SafeSessionMarkdown), where the design draws plain text: the rules of plan §4 (owner, 2026-12-01),
-   theme tokens only, so light and dark both read. Token colours of highlighted code: code-highlight.css. */
+/* Markdown in a reply (SafeSessionMarkdown), drawn as pi-web's .markdown-body (owner 2026-12-03: the session reads as
+   pi-web; pi-web app/globals.css:1145-1330, 1473-1532), in this client's tokens so light and dark both read; also where
+   other pages show Markdown (memories, files). Token colours of highlighted code: code-highlight.css. */
+
+/* pi-web's --bg-subtle: the quiet fill of inline code, quotes, even table rows and the session's tool card bodies. */
+:root {
+  --session-subtle: rgb(0 0 0 / .03);
+}
+
+[data-theme='dark'] {
+  --session-subtle: rgb(255 255 255 / .04);
+}
 
 .session-markdown-raw {
   max-block-size: 420px;
@@ -15,7 +25,7 @@
 }
 
 .session-markdown {
-  line-height: 1.6;
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
 
@@ -23,78 +33,110 @@
   margin: 0;
 }
 
+/* pi-web: a paragraph 8px over the next block, a list 5px under the text before it. */
 .session-markdown > * + *,
 .session-markdown li > p + p {
-  margin-block-start: .65em;
+  margin-block-start: 8px;
+}
+
+.session-markdown > * + :is(ul, ol) {
+  margin-block-start: 5px;
 }
 
 .session-markdown p {
   white-space: pre-line;
 }
 
-/* Headings: a level each, then .9em above, none for the first. */
+/* Headings: pi-web's, 600 weight, 10px above (none for the first) and 5px under. */
 .session-markdown :is(h1, h2, h3, h4, h5, h6) {
-  line-height: 1.4;
+  color: var(--text);
+  font-weight: 600;
+  line-height: 1.35;
 }
 
 .session-markdown > :is(h1, h2, h3, h4, h5, h6):not(:first-child) {
-  margin-block-start: .9em;
+  margin-block-start: 10px;
 }
 
-.session-markdown h1 { font-size: 18px; font-weight: 700; }
-.session-markdown h2 { font-size: 16px; font-weight: 650; }
-.session-markdown h3 { font-size: 14px; font-weight: 650; }
+.session-markdown > :is(h1, h2, h3, h4, h5, h6) + * {
+  margin-block-start: 5px;
+}
 
-.session-markdown :is(h4, h5, h6) {
-  color: var(--dim);
-  font-size: 14px;
-  font-weight: 600;
+.session-markdown h1 { font-size: 1.16em; }
+.session-markdown h2 { font-size: 1.08em; }
+.session-markdown :is(h3, h4, h5, h6) {
+  color: color-mix(in srgb, var(--text) 88%, var(--muted));
+  font-size: .98em;
 }
 
 .session-markdown :is(ul, ol) {
-  padding-inline-start: 1.5em;
+  padding-inline-start: 22px;
+}
+
+.session-markdown ol {
+  padding-inline-start: calc(.8em + 2 * .62em);
+}
+
+.session-markdown li {
+  padding-inline-start: 2px;
 }
 
 .session-markdown li + li {
-  margin-block-start: .25em;
+  margin-block-start: 3px;
 }
 
 .session-markdown li::marker {
-  color: var(--muted);
+  color: color-mix(in srgb, var(--blue) 72%, var(--muted));
+  font-weight: 600;
 }
 
 .session-markdown li > :is(ul, ol) {
-  margin-block: .25em 0;
+  margin-block: 3px 0;
+}
+
+.session-markdown strong {
+  color: color-mix(in srgb, var(--text) 88%, var(--blue));
+  font-weight: 700;
 }
 
 .session-markdown blockquote {
   margin-inline: 0;
-  padding-inline-start: .75em;
-  border-inline-start: 3px solid var(--line);
-  color: var(--dim);
+  padding: 6px 11px;
+  border-inline-start: 3px solid color-mix(in srgb, var(--line) 75%, var(--muted));
+  border-radius: 0 6px 6px 0;
+  background: var(--session-subtle);
+  color: var(--muted);
 }
 
 .session-markdown a {
   color: var(--blue);
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--blue) 45%, transparent);
+  text-underline-offset: 3px;
+}
+
+.session-markdown a:hover {
+  text-decoration-color: var(--blue);
 }
 
 .session-markdown :not(pre) > code {
-  padding: 1px 4px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--sub);
-  font: 12.5px "IBM Plex Mono", ui-monospace, monospace;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--session-subtle);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent);
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: .92em;
 }
 
-/* A code block is a card: a --sub head band (the tool cards' colour) with the language and 复制, then the code. */
+/* A code block is pi-web's card: a --sub head with the language and 复制, then the code, long lines wrapped. */
 .session-code {
   max-inline-size: 100%;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: var(--surface);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--line) 42%, transparent);
 }
 
 .session-code-head {
@@ -102,15 +144,16 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 28px;
-  padding: 0 4px 0 10px;
+  padding: 5px 10px;
   border-block-end: 1px solid var(--line);
   background: var(--sub);
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .session-code-language {
   color: var(--muted);
-  font: 11px "IBM Plex Mono", ui-monospace, monospace;
+  font: 650 11px "IBM Plex Mono", ui-monospace, monospace;
 }
 
 .session-view .session-code-copy,
@@ -118,14 +161,14 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  min-height: 22px;
-  padding: 0 6px;
-  border: 0;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
   border-radius: 5px;
-  background: transparent;
+  background: var(--surface);
   color: var(--muted);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 400;
+  line-height: 1.25;
 }
 
 .session-code-copy:not(:disabled):hover,
@@ -134,59 +177,64 @@
 }
 
 .session-code-copy .session-icon {
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
 }
 
 .session-code pre {
   margin: 0;
-  padding: 8px 10px;
+  padding: 11px 13px;
   overflow: auto;
   background: var(--surface);
-  font: 12px/1.6 "IBM Plex Mono", ui-monospace, monospace;
-  white-space: pre;
-  overflow-wrap: normal;
+  font: 12.5px/1.62 "IBM Plex Mono", ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .session-code code {
   font: inherit;
 }
 
-/* Tables are as wide as their content, up to the column. */
+/* Tables: pi-web's frame across the column, rows ruled by lines only, the even ones on the quiet fill; a cell up to
+   240px before it wraps, a wider table scrolls inside its frame (no cell squeezed to a character per line). */
 .session-markdown-table {
-  max-inline-size: 100%;
-  inline-size: max-content;
+  inline-size: 100%;
   overflow: auto;
   border: 1px solid var(--line);
   border-radius: 7px;
 }
 
-/* Columns as wide as their text, a cell up to 22em before it wraps: a narrow column never squeezes a cell into one
-   character per line (owner 2026-12-03, phone screenshot); a wider table scrolls inside its frame. */
+.session-markdown > * + .session-markdown-table,
+.session-markdown > .session-markdown-table + * {
+  margin-block-start: 8px;
+}
+
 .session-markdown-table table {
+  min-inline-size: 100%;
   inline-size: max-content;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: calc(var(--pf-chat-font-size, 14px) - 1px);
 }
 
 .session-markdown-table :is(th, td) {
-  max-inline-size: 22em;
-  padding: 4px 9px;
+  max-inline-size: 240px;
+  padding: 6px 10px;
+  border: 0;
   border-block-end: 1px solid var(--line);
-  border-inline-end: 1px solid var(--line);
-  line-height: 1.45;
+  text-align: start;
   vertical-align: top;
   overflow-wrap: normal;
 }
 
 .session-markdown-table th {
   background: var(--sub);
-  font-size: 12px;
-  font-weight: 600;
-  text-align: start;
+  color: color-mix(in srgb, var(--text) 88%, var(--muted));
+  font-weight: 650;
 }
 
-.session-markdown-table :is(th, td):last-child {
-  border-inline-end: 0;
+.session-markdown-table tbody tr:nth-child(even) td {
+  background: var(--session-subtle);
 }
 
 .session-markdown-table tbody tr:last-child td {

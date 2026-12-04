@@ -46,6 +46,28 @@
   overflow-wrap: anywhere;
 }
 .file-explorer-note[role='alert'] { color: var(--red); }
+/* A file row's 「下载」 at its end: under the pointer or keyboard focus, always on a touch screen and a phone. */
+.file-explorer-item { display: flex; align-items: center; min-width: 0; }
+.file-explorer-item > .file-explorer-row { flex: 1 1 auto; min-width: 0; }
+.shell-button.file-explorer-download { flex: none; width: 24px; height: 24px; min-height: 0; opacity: 0; }
+.file-explorer-item:is(:hover, :focus-within) > .file-explorer-download, .file-explorer-download[aria-busy='true'] { opacity: 1; }
+@media (any-pointer: coarse) { .shell-button.file-explorer-download { opacity: 1; } }
+.file-explorer-download .shell-icon { width: 14px; height: 14px; }
+/* A refused download: why, at the panel's foot, until closed or the next download. */
+.file-explorer-download-failure {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex: none;
+  padding: 6px 4px 6px 10px;
+  border-top: 1px solid var(--line);
+  color: var(--red);
+  font-size: 12px;
+  line-height: 18px;
+}
+.file-explorer-download-failure > span { flex: 1; min-width: 0; padding-block: 3px; overflow-wrap: anywhere; }
+.file-explorer-download-failure > .shell-icon-button { flex: none; width: 24px; min-height: 24px; }
 @media (max-width: 700px) {
   .shell-button.file-explorer-row, .app-shell[data-compact] .shell-button.file-explorer-row { height: 36px; line-height: 36px; }
+  .shell-button.file-explorer-download { width: 36px; height: 36px; opacity: 1; }
 }

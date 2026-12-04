@@ -3,7 +3,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
+import type { Adapter, HostToolsLaunch, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { label, modelRef, piEfforts, sameModel } from '../harness-options.ts';
 import type { Picks, RuntimeOptions } from '../harness-options.ts';
 import { readPi } from '../settings-service.ts';
@@ -45,6 +45,11 @@ const nativeTools = ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', 'ask
 const bundledExtensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
 const nativeArgs = (extensions?: PiExtensionLaunch) =>
   ['--tools', [...nativeTools, ...(extensions?.tools ?? [])].join(','), ...(extensions?.args ?? [])];
+// A hosted-tools session (HostToolsLaunch, the workflow-author session) keeps the operator's models and credentials
+// only: none of their skills, extensions, context files, prompt templates or themes, no built-in tool, and exactly
+// the one extension's tools under the launch's system prompt.
+const hostedArgs = (hosted: HostToolsLaunch) => ['--no-skills', '--no-extensions', '--no-context-files', '--no-themes', '--no-tools',
+  '--tools', hosted.tools.join(','), '--system-prompt', hosted.systemPrompt, '-e', hosted.extension];
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const rpcLineLimit = 32 * 1024 * 1024;
 
@@ -109,20 +114,24 @@ class PiRuntime implements Runtime {
   private observed: RuntimeOptions = {};
   private restrictedReady = false;
   private readonly restricted?: RestrictedPi;
+  private readonly hosted?: HostToolsLaunch;
+  private hostedReady = false;
   // Background commands and sub-agents of the Bundle extensions still running; they end with this Pi process.
   private readonly background = new Set<string>();
 
   constructor(input: RuntimeInput, stateDir: string, binary: string, restricted?: RestrictedPi, extensions?: PiExtensionLaunch) {
     this.input = input;
     this.restricted = restricted;
+    const hosted = restricted ? undefined : input.hosted;
+    this.hosted = hosted;
     const launch = harnessLaunch(restricted?.bin ?? binary, [
       '--mode', 'rpc', '--session-dir', stateDir,
       ...(restricted ? [] : ['--session-id', input.id]),
       '--offline', '--no-approve', '--no-mcp', ...(restricted ? ['--no-skills'] : []), '--no-prompt-templates',
-      ...(restricted?.args ?? nativeArgs(extensions)),
+      ...(restricted?.args ?? (hosted ? hostedArgs(hosted) : nativeArgs(extensions))),
     ]);
-    this.child = spawn(launch.command, launch.args,
-      { cwd: restricted?.cwd ?? input.cwd, env: restricted?.env ?? childEnv(), stdio: 'pipe', windowsHide: true });
+    this.child = spawn(launch.command, launch.args, { cwd: restricted?.cwd ?? hosted?.cwd ?? input.cwd,
+      env: restricted?.env ?? { ...childEnv(), ...hosted?.env }, stdio: 'pipe', windowsHide: true });
     this.child.stdout.setEncoding('utf8').on('data', (chunk: string) => this.read(chunk));
     this.child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       if (!restricted) this.stderr = (this.stderr + chunk).slice(-2048);
@@ -164,6 +173,10 @@ class PiRuntime implements Runtime {
             !sameModel(this.restricted.selected, this.observed.model) || !this.restrictedModelMatches(state)) {
           throw new Error('Pi did not confirm the restricted tools, commands and model.');
         }
+      }
+      if (this.hosted) {
+        const commands = record((await this.request('get_commands')).data)?.commands;
+        if (!this.hostedReady || !Array.isArray(commands) || commands.length) throw new Error('Pi did not confirm the session\'s only tools and commands.');
       }
       if (this.input.requested) await this.configure(this.input.requested);
       if (this.restricted) this.input.authorizePermissionApplication?.();
@@ -232,7 +245,7 @@ class PiRuntime implements Runtime {
   }
 
   private validatePrompt(text: string): void {
-    if (this.restricted && text.trimStart().startsWith('/')) throw new Error('Slash commands are disabled in restricted Pi.');
+    if ((this.restricted || this.hosted) && text.trimStart().startsWith('/')) throw new Error('Slash commands are disabled in restricted Pi.');
   }
 
   async prompt(text: string, images?: readonly ImageAttachment[]): Promise<void> {
@@ -411,6 +424,8 @@ class PiRuntime implements Runtime {
         }
         if (!this.ready || this.restricted.profile !== 'confirm' || event.method !== 'confirm' ||
             event.title !== 'Approve workspace write') return;
+      } else if (this.hosted) {
+        if (this.hostedCall(event)) return;
       } else if (piExtensionHandshake(event)) {
         // A Bundle extension announcing itself (checked by pi-extensions.ts); not a message for the page.
         return;
@@ -555,6 +570,30 @@ class PiRuntime implements Runtime {
     this.input.onEvent(event);
   }
 
+  /**
+   * A hosted-tools session's own requests (HostToolsLaunch): before it is ready, the extension's handshake, which must
+   * carry the launch's nonce and exactly its tools; then each tool call's bridge dialog, answered by the host. True when
+   * the event was one of them (the page never sees these); any other notify of the handshake phase is dropped too.
+   */
+  private hostedCall(event: RecordValue): boolean {
+    const hosted = this.hosted!;
+    if (event.method === 'notify') {
+      if (this.ready || typeof event.message !== 'string') return false;
+      let hello: RecordValue | undefined;
+      try { hello = record(JSON.parse(event.message)); } catch { /* not the handshake */ }
+      const tools = hello?.tools;
+      if (hello?.polyforgeExtension === hosted.id && hello.nonce === hosted.nonce && Array.isArray(tools) &&
+          tools.length === hosted.tools.length && hosted.tools.every(tool => tools.includes(tool))) this.hostedReady = true;
+      return true;
+    }
+    if (event.method !== 'input' || event.title !== hosted.bridge || typeof event.id !== 'string') return false;
+    const id = event.id;
+    const request = typeof event.placeholder === 'string' ? event.placeholder : '';
+    void hosted.call(request).then(value => value, () => JSON.stringify({ ok: false, error: 'The host could not answer the tool call.' }))
+      .then(value => { if (!this.closing) this.sendDialogResponse(id, { value }); });
+    return true;
+  }
+
   private sendDialogResponse(id: string, response: RecordValue): void {
     void this.write({ type: 'extension_ui_response', id, ...response }).catch((error: Error) => this.shutdown(error));
   }
@@ -596,6 +635,12 @@ export function createPiAdapter(select = executable as () => string | undefined,
       const binary = select();
       if (!binary) throw new Error('Pi executable not found.');
       const stateDir = resolve(input.stateDir);
+      if (input.hosted) {
+        // Its one extension is the launch's, not the Bundle's (no self-check); no permission profile applies.
+        const runtime = new PiRuntime(input, stateDir, binary);
+        await runtime.initialize(stateDir);
+        return runtime;
+      }
       if (input.permissionProfile === undefined) {
         const native = async (launch?: PiExtensionLaunch) => {
           const runtime = new PiRuntime(input, stateDir, binary, undefined, launch);

@@ -11,8 +11,9 @@
  * pi-web isMessageGroupAnchor starts a turn there instead).
  *
  * Each model call of a turn is a reply row of its own, so a turn reads as one reply under one head: the harness and
- * the model, right after the anchor. The replies after it continue it; one whose model differs from the reply shown
- * before it marks the switch.
+ * the model. A turn in progress (or with nothing folded) shows it right after the anchor; a folded turn shows it after
+ * the fold line, right over its answer, where pi-web puts the model label of a reply (owner 2026-12-03). The replies
+ * continue it; one whose model differs from the reply shown before it marks the switch.
  */
 import type { ModelRef } from '../shared/harness-options.ts';
 
@@ -30,7 +31,10 @@ export type TurnRow = {
 /** The head of a turn with any reply or tool call; `model`: its first recorded model, else the runtime's while it runs. */
 type TurnHead = { model?: ModelRef };
 
-/** `head` goes before the first row after the anchor; `switched` holds the replies that show their model, read in order. */
+/**
+ * `head`: the turn's one head — before the first row after the anchor in a flat turn, over the answer after the fold line
+ * in a folded one. `switched` holds the replies that show their model, read in order.
+ */
 type Heading<T> = { head?: TurnHead; switched: ReadonlySet<T> };
 
 /**

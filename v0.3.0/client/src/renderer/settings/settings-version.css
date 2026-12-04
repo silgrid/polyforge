@@ -3,7 +3,8 @@
 .pf-version {
   position: fixed;
   inset: auto;
-  width: min(272px, calc(100vw - 16px));
+  /* 10% narrower than the former 272px (owner 2026-12-03); every text still keeps its one line. */
+  width: min(245px, calc(100vw - 16px));
   margin: 0;
   padding: 0;
   overflow: auto;

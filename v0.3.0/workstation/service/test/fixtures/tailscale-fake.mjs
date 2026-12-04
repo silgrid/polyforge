@@ -7,7 +7,8 @@
 //                   machine-approve; no-url: it never prints a login link; up-fails: it exits 1 at once;
 //   https-disabled  `serve --https` prints the control server's text and an enable link and waits for https-enable;
 //                   https-no-wait: it prints them and exits 1; serve-fails: serve exits 1;
-//   logout-fails    `logout` exits 1; serve-status-delay: `serve status` answers (what it read first) after that many ms.
+//   logout-fails    `logout` exits 1; serve-status-delay: `serve status` answers (what it read first) after that many ms;
+//   serve-delay     `serve --bg` waits that many ms before it stores the serve config.
 // Each call's arguments (after --socket) are appended to fake/calls; a waiting `up` or `serve` writes its pid to
 // fake/<command>.pid. It never stores a funnel: `serve status --json` has no AllowFunnel unless something else wrote it.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -122,6 +123,7 @@ if (command === 'status') {
     await until('https-enable');
     process.stdout.write('Success.\n');
   }
+  if (has('serve-delay')) await sleep(Number(readFileSync(join(ctl, 'serve-delay'), 'utf8')));
   const port = https ? '443' : '80';
   state.serve = { TCP: { [port]: https ? { HTTPS: true } : { HTTP: true } }, Web: { [`${state.dns}:${port}`]: { Handlers: { '/': { Proxy: target } } } } };
   write(state);

@@ -16,6 +16,7 @@ import { checkEntries, COMPONENTS, LAUNCHER_REQUIRED, scanRelease, scanTree, tre
 const script = fileURLToPath(new URL('./package.mjs', import.meta.url));
 const source = fileURLToPath(new URL('../service/', import.meta.url));
 const realLauncher = fileURLToPath(new URL('../launcher/', import.meta.url));
+const realMigrate = fileURLToPath(new URL('../migrate-v02/', import.meta.url));
 const vectors = JSON.parse(readFileSync(fileURLToPath(new URL('../boot/test/vectors/vectors.json', import.meta.url)), 'utf8'));
 const version = '0.3.0-dev.26';
 const published = '2026-12-20T03:00:00Z';
@@ -413,6 +414,98 @@ test('rejects a missing or incomplete stage 1 launcher and launcher modules the 
   await rm(join(launcher, 'linked.mjs'));
   assert.equal(existsSync(join(root, 'release', 'arm64')), false);
   assert.equal(run().status, 0);
+});
+
+/** Every file below the repository's migrate-v02/ outside test/ and e2e/, as {source path: Bundle name}. */
+async function migrateSources(dir = realMigrate, rel = '') {
+  const found = {};
+  for (const item of await readdir(join(dir, rel), { withFileTypes: true })) {
+    const path = rel ? `${rel}/${item.name}` : item.name;
+    if (item.isDirectory()) {
+      if (item.name !== 'test' && item.name !== 'e2e') Object.assign(found, await migrateSources(dir, path));
+    } else {
+      found[join(dir, path)] = path.startsWith('skills/import-v02/') ? `station/skills/import-v02/${path.slice('skills/import-v02/'.length)}` : `station/migrate-v02/${path}`;
+    }
+  }
+  return found;
+}
+
+test('ships the v0.2 migration tools: station/migrate-v02 and the import skill at station/skills/import-v02, without tests', async t => {
+  const { root, output, run } = await fixture(t);
+  const built = run();
+  assert.equal(built.status, 0, built.stderr);
+  const zip = join(output, 'arm64', 'components', 'station.zip');
+  const names = zipNames(zip);
+  const sources = await migrateSources();
+  const shipped = names.filter(name => name.startsWith('station/migrate-v02/') || name.startsWith('station/skills/import-v02/'));
+  assert.deepEqual(shipped, Object.values(sources).sort());
+  for (const name of ['station/migrate-v02/export-v02.mjs', 'station/migrate-v02/import-v02.mjs', 'station/migrate-v02/manifest.schema.json',
+    'station/migrate-v02/skills/export-v02/SKILL.md', 'station/skills/import-v02/SKILL.md', 'station/pi-extensions/workflow-author/index.ts']) {
+    assert.ok(names.includes(name), name);
+  }
+  assert.ok(names.every(name => !/^station\/(?:migrate-v02|skills\/import-v02)\/(?:.*\/)?(?:test|e2e)\//.test(name)));
+  const extracted = join(root, 'migrate-extracted');
+  execFileSync('unzip', ['-q', zip, '-d', extracted]);
+  for (const [path, name] of Object.entries(sources)) {
+    assert.deepEqual(await readFile(join(extracted, name)), await readFile(path), name);
+    assert.equal((await stat(join(extracted, name))).mode & 0o777, 0o644, name);
+  }
+  // The places the skills and the station look the scripts up (SKILL.md 脚本位置; station.ts kit = skills/polyforge/../../migrate-v02).
+  assert.ok(existsSync(join(extracted, 'station', 'skills', 'import-v02', '..', '..', 'migrate-v02', 'import-v02.mjs')));
+  assert.ok(existsSync(join(extracted, 'station', 'migrate-v02', 'skills', 'export-v02', '..', '..', 'export-v02.mjs')));
+  // Both scripts load from the Bundle (node: modules only) and answer their usage line.
+  const usage = spawnSync(process.execPath, [join(extracted, 'station', 'migrate-v02', 'import-v02.mjs')], { encoding: 'utf8' });
+  assert.equal(JSON.parse(usage.stdout).code, 'usage', usage.stderr);
+  const exportUsage = spawnSync(process.execPath, [join(extracted, 'station', 'migrate-v02', 'export-v02.mjs')], { encoding: 'utf8' });
+  assert.equal(JSON.parse(exportUsage.stdout).error.code, 'usage', exportUsage.stderr);
+});
+
+test('rejects migration inputs the Bundle could not carry; test/ and e2e/ stay out', async t => {
+  const { root, output, run } = await fixture(t);
+  const migrate = join(root, 'migrate');
+  for (const [path, name] of Object.entries(await migrateSources())) {
+    const dest = join(migrate, name.replace(/^station\/(?:migrate-v02\/|skills\/import-v02\/)/, name.startsWith('station/skills/') ? 'skills/import-v02/' : ''));
+    await mkdir(join(dest, '..'), { recursive: true });
+    await writeFile(dest, await readFile(path));
+  }
+  await mkdir(join(migrate, 'test', 'fixtures'), { recursive: true });
+  await writeFile(join(migrate, 'test', 'fixtures', 'v024-ddl.sql'), 'create table x(y);\n');
+  await mkdir(join(migrate, 'e2e'), { recursive: true });
+  await writeFile(join(migrate, 'e2e', 'run.sh'), '#!/bin/sh\n', { mode: 0o755 });
+  let result = run({ migrate: join(root, 'no-migrate') });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Missing the v0\.2 migration directory/);
+  for (const name of ['export-v02.mjs', 'import-v02.mjs', 'manifest.schema.json', 'skills/export-v02/SKILL.md', 'skills/import-v02/SKILL.md']) {
+    const moved = join(root, 'moved');
+    await writeFile(moved, await readFile(join(migrate, name)));
+    await rm(join(migrate, name));
+    result = run({ migrate });
+    assert.equal(result.status, 1, name);
+    assert.match(result.stderr, new RegExp(`Missing migration file: migrate-v02/${name.replaceAll('.', '\\.')}`));
+    await writeFile(join(migrate, name), await readFile(moved));
+  }
+  for (const [file, content, expected] of [
+    ['run.sh', '#!/bin/sh\n', /Unexpected migration input: .*run\.sh/],
+    ['npm.mjs', "import tar from 'tar';\n", /imports tar: only node: modules/],
+    ['outside.mjs', "import { verifyEnvelope } from '../channel/envelope.mjs';\n", /imports \.\.\/channel\/envelope\.mjs/],
+    ['tested.mjs', "import './test/import-helpers.mjs';\n", /imports \.\/test\/import-helpers\.mjs/],
+  ]) {
+    await writeFile(join(migrate, file), content);
+    result = run({ migrate });
+    assert.equal(result.status, 1, file);
+    assert.match(result.stderr, expected);
+    await rm(join(migrate, file));
+  }
+  await symlink(join(migrate, 'export-v02.mjs'), join(migrate, 'linked.mjs'));
+  result = run({ migrate });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Expected a regular file: .*linked\.mjs/);
+  await rm(join(migrate, 'linked.mjs'));
+  assert.equal(existsSync(join(output, 'arm64')), false);
+  result = run({ migrate });
+  assert.equal(result.status, 0, result.stderr);
+  const names = zipNames(join(output, 'arm64', 'components', 'station.zip'));
+  assert.ok(names.every(name => !/(?:\/test\/|\/e2e\/|\.sql$|run\.sh$)/.test(name)));
 });
 
 test('checkEntries refuses extra roots, extra bin files, duplicates and a missing component or stage 1', () => {

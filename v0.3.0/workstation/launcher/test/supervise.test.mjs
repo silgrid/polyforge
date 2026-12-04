@@ -725,7 +725,7 @@ test('a candidate whose stage 1 cannot even load is rolled back, and the old rel
   await assert.rejects(stat(join(run.state, 'components/transition.json')), { code: 'ENOENT' });
 });
 
-test('an online revert switches back to the previous release, which restores the hub snapshot first', { skip: skipHub }, async t => {
+test('an online revert switches back to the previous release, whose pf refuses the newer store and restores the hub snapshot first', { skip: skipHub }, async t => {
   const run = await hubRun(t, { env: owner, plan: [
     { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
     { do: 'write', path: 'aihub/data/aihub.db', value: 'data written under dev.3\n', append: true },
@@ -739,13 +739,63 @@ test('an online revert switches back to the previous release, which restores the
   assert.deepEqual([reverted.code, reverted.stdout.status, reverted.stdout.mode, reverted.stdout.reason, reverted.stdout.current.version],
     [0, 'reverted', 'online', null, '0.3.0-dev.2']);
   assert.deepEqual([run.selection.current.version, run.selection.previous, run.selection.pending], ['0.3.0-dev.2', null, null]);
-  // dev.2's own pf restored the store from before the upgrade; what dev.3 wrote waits in quarantine.
-  assert.deepEqual(commands(run).slice(-3), ['restore@v0.2.4', 'check@v0.2.4', 'serve@v0.2.4']);
+  // dev.2's own pf judged the store first (v0.3.1 is newer than it knows), then restored the store from before the
+  // upgrade; what dev.3 wrote waits in quarantine, and aihub status lists it.
+  assert.deepEqual(commands(run).slice(-4), ['check@v0.2.4', 'restore@v0.2.4', 'check@v0.2.4', 'serve@v0.2.4']);
+  assert.match(run.diagnostics, /launcher aihub-reverted/);
   assert.equal(await readFile(join(run.hub, 'data/aihub.db'), 'utf8'), 'store\n');
   const [aside] = (await readdir(join(run.hub, 'quarantine'))).filter(name => name.includes('-before-'));
   assert.match(await readFile(join(run.hub, 'quarantine', aside, 'aihub.db'), 'utf8'), /data written under dev\.3/);
   assert.equal(status.stdout.state, 'running');
+  assert.deepEqual(status.stdout.quarantine, [{ name: aside, createdAt: status.stdout.quarantine[0].createdAt }]);
+  assert.match(status.stdout.quarantine[0].createdAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
   assert.deepEqual([launcher.stdout.release.version, launcher.stdout.mode], ['0.3.0-dev.2', 'revert']);
   assert.equal(run.bootState.lastOutcome.outcome, 'reverted');
+  await assert.rejects(stat(join(run.state, 'components/transition.json')), { code: 'ENOENT' });
+});
+
+// AHREV (CONTRACT 附录 C1): without the upgrade's snapshot the revert no longer refuses up front. It quiesces and stops
+// the components as any switch, then asks the target's own pf about the store: accepted, the switch goes on and the
+// target keeps the data; refused as newer, this release starts its components again and refuses revert-no-snapshot.
+test('an online revert without the upgrade snapshot keeps the data the previous release\'s pf accepts', { skip: skipHub }, async t => {
+  const run = await hubRun(t, { env: owner, nextSchema: ['v0.3.0'], plan: [
+    { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
+    { do: 'write', path: 'aihub/data/aihub.db', value: 'data written under dev.3\n', append: true },
+    { do: 'rename', from: 'aihub/snapshots', to: 'snapshots-elsewhere' },
+    { do: 'cli', args: ['revert', '--expect-current', '$current', '--to', '$previous'] },
+    { do: 'cli', args: ['aihub', 'status'] }, { do: 'stop' },
+  ] });
+  const [upgrade, reverted, status] = run.out;
+  assert.deepEqual(upgrade.stdout, { status: 'upgraded', version: '0.3.0-dev.3' }, run.diagnostics);
+  assert.deepEqual([reverted.code, reverted.stdout.status, reverted.stdout.current.version], [0, 'reverted', '0.3.0-dev.2'],
+    JSON.stringify(reverted));
+  // dev.3 asked dev.2's pf after the stop; dev.2 asked again before its hub served (and once more as every start does).
+  assert.deepEqual(commands(run).slice(-4), ['check@v0.2.4', 'check@v0.2.4', 'check@v0.2.4', 'serve@v0.2.4']);
+  assert.match(run.diagnostics, /launcher aihub-kept/);
+  assert.equal(await readFile(join(run.hub, 'data/aihub.db'), 'utf8'), 'store\ndata written under dev.3\n');
+  await assert.rejects(stat(join(run.hub, 'quarantine')), { code: 'ENOENT' });
+  assert.deepEqual([status.stdout.state, status.stdout.quarantine], ['running', undefined]);
+  assert.deepEqual([run.selection.current.version, run.selection.previous, run.bootState.lastOutcome.outcome], ['0.3.0-dev.2', null, 'reverted']);
+});
+
+test('an online revert without the upgrade snapshot of a store the previous pf refuses stops, starts again and refuses', { skip: skipHub }, async t => {
+  const run = await hubRun(t, { env: owner, plan: [
+    { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
+    { do: 'write', path: 'aihub/data/aihub.db', value: 'data written under dev.3\n', append: true },
+    { do: 'rename', from: 'aihub/snapshots', to: 'snapshots-elsewhere' },
+    { do: 'cli', args: ['revert', '--expect-current', '$current', '--to', '$previous'] },
+    { do: 'cli', args: ['aihub', 'status'] }, { do: 'probe' }, { do: 'stop' },
+  ] });
+  const [upgrade, refused, status, probe] = run.out;
+  assert.deepEqual(upgrade.stdout, { status: 'upgraded', version: '0.3.0-dev.3' }, run.diagnostics);
+  assert.deepEqual([refused.code, refused.stdout.status, refused.stdout.reason, refused.stdout.current.version, refused.stderr.at(-1)],
+    [3, 'refused', 'revert-no-snapshot', '0.3.0-dev.3', 'revert-no-snapshot'], JSON.stringify(refused));
+  // Quiesced (the daemon drained) and stopped first; dev.2's pf refused the store; dev.3 started its components again.
+  assert.equal(run.entries.filter(entry => entry.from === 'daemon' && entry.path === '/ops/drain').length, 2);
+  assert.deepEqual(commands(run).slice(-3), ['check@v0.2.4', 'check@v0.2.5', 'serve@v0.2.5']);
+  assert.deepEqual([status.stdout.state, probe.station], ['running', 'new']);
+  assert.equal(await readFile(join(run.hub, 'data/aihub.db'), 'utf8'), 'store\nmigrated v0.3.1\ndata written under dev.3\n');
+  await assert.rejects(stat(join(run.hub, 'quarantine')), { code: 'ENOENT' });
+  assert.deepEqual([run.selection.current.version, run.selection.previous.version, run.selection.pending], ['0.3.0-dev.3', '0.3.0-dev.2', null]);
   await assert.rejects(stat(join(run.state, 'components/transition.json')), { code: 'ENOENT' });
 });

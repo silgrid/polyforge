@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsComponentsCheck, SettingsHarnessChange, SettingsHarnessDefaults,
-  SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsSnapshot, SettingsTier, SettingsValidation,
+  SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsSnapshot, SettingsTier,
   SettingsViewProps } from './types.ts';
 import { fetchWithLogin } from '../host-login.ts';
 
@@ -97,7 +97,7 @@ function readPiAuthorizations(value: unknown): SettingsPiAuthorization[] | undef
 
 async function readSettings(signal: AbortSignal): Promise<SettingsSnapshot> {
   const row = await request('/api/settings', signal);
-  const lists = ['harnessDefaults', 'cells', 'tiers', 'workflows'] as const;
+  const lists = ['harnessDefaults', 'cells', 'tiers'] as const;
   for (const field of lists) {
     if (row[field] !== undefined && !Array.isArray(row[field])) throw new Error('主机返回了无效的设置列表。');
   }
@@ -119,7 +119,7 @@ async function readSettings(signal: AbortSignal): Promise<SettingsSnapshot> {
   return { ...row as SettingsSnapshot, harnessCatalogs, piAuthorizations, failures: readFailures(row.failures) };
 }
 
-const failureAreas = new Set(['cells', 'tiers', 'workflows', 'version']);
+const failureAreas = new Set(['cells', 'tiers', 'version']);
 
 /** Each area's failure with pf's cause; anything else is left out. */
 function readFailures(value: unknown): SettingsFailures | undefined {
@@ -154,9 +154,9 @@ async function addCell({ id, server, apiKey }: SettingsCellInput): Promise<Setti
   }
   // Keep only the public projection, even if the receipt contains extra fields.
   const { name, state, server: address, description, configPath, workspaces, machineId, running, pending, limit,
-    effectiveLimit, draining, executionDisabled, heartbeat } = cell;
+    effectiveLimit, draining, executionDisabled, executionDisabledReason, heartbeat } = cell;
   return { id, name, state, server: address, description, configPath, workspaces, machineId, running, pending, limit,
-    effectiveLimit, draining, executionDisabled, heartbeat };
+    effectiveLimit, draining, executionDisabled, executionDisabledReason, heartbeat };
 }
 
 const rotateStatuses = new Set<unknown>(['pending-drain', 'applied', 'unchanged', 'saved', 'overridden'] satisfies SettingsRotateStatus[]);
@@ -196,17 +196,6 @@ async function removeCell({ id }: { id: string }): Promise<void> {
     throw error.source === 'pf' ? new DetailedError('无法移除 AIHub，未做更改。', error.message) : new Error(error.message);
   }
   if (result.kind !== 'cell-remove' || result.id !== id) throw new Error('无法确认 AIHub 是否已移除，请刷新列表核对。');
-}
-
-async function validateWorkflow(): Promise<SettingsValidation> {
-  const result = await request('/api/settings/workflows/validate', undefined, 'POST');
-  if (typeof result.ok !== 'boolean' || !Number.isSafeInteger(result.contract) || !Array.isArray(result.lanes) || !result.lanes.length ||
-      !result.lanes.every(lane => lane && typeof lane.name === 'string' && typeof lane.ok === 'boolean' &&
-        Array.isArray(lane.errors) && lane.errors.every((error: { code?: unknown }) => typeof error?.code === 'string')) ||
-      result.ok !== result.lanes.every(lane => lane.ok)) {
-    throw new Error('主机未返回有效的工作流校验报告。');
-  }
-  return result as SettingsValidation;
 }
 
 async function checkComponents(signal: AbortSignal): Promise<SettingsComponentsCheck> {
@@ -433,7 +422,6 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     settingsLoading: loading,
     settingsError: error,
     onRefreshSettings: scope ? refresh : undefined,
-    onValidateWorkflow: current?.snapshot ? validateWorkflow : undefined,
     onSaveTier,
     onAddCell,
     onSetCellLimit,

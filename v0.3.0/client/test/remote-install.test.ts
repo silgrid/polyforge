@@ -6,7 +6,8 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import type { ChildProcess } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
+import { createServer } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -236,6 +237,8 @@ async function sshServer(options: ServerOptions = {}) {
   return {
     dir, port, execs, authorized, blob,
     target: { host: '127.0.0.1', port, user: 'root' },
+    /** The SSH connections open now. */
+    get open() { return connections.size; },
     /** Ends every SSH connection, as a network drop would. */
     drop() { for (const connection of connections) connection.end(); },
     close() {
@@ -783,6 +786,63 @@ test('a page that goes away while a request still reads the server starts nothin
     assert.equal(core.running, false);
     assert.ok(!server.execs.some(exec => exec.script.includes('install-workstation.sh')));
     assert.deepEqual(calls.add, []);
+  } finally { await server.close(); }
+});
+
+/** Waits until `ready()` holds, polling every 20 ms; false after `ms`. */
+async function until(ready: () => boolean, ms = 5000): Promise<boolean> {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 20))) if (ready()) return true;
+  return ready();
+}
+
+test('closing the dialog abandons its login: close(attempt) drops the connection at once, and no session is left', async () => {
+  // A server that takes the TCP connection, reads and never says a word: the login would wait for its ready timeout.
+  const sockets = new Set<Socket>();
+  const silent = createServer(socket => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket)).on('error', () => {}).resume();
+  });
+  silent.listen(0, '127.0.0.1');
+  await new Promise(resolve => silent.once('listening', resolve));
+  const target = { host: '127.0.0.1', port: (silent.address() as AddressInfo).port, user: 'root' };
+  const { core } = installer({ login: { readyTimeout: 20_000, keepaliveInterval: 0 } });
+  try {
+    const login = core.connect(1, { ...target, auth: { method: 'key' }, attempt: 'a'.repeat(32) });
+    assert.ok(await until(() => sockets.size === 1));
+    const began = Date.now();
+    // Another page cannot abandon it; the page that started it can.
+    await core.close(2, 'a'.repeat(32));
+    assert.equal(await within(300, login), 'stuck');
+    await core.close(1, 'a'.repeat(32));
+    assert.equal(code(await within(2000, login) as object), 'cancelled');
+    assert.ok(Date.now() - began < 2000, `${Date.now() - began} ms`);
+    assert.ok(await until(() => sockets.size === 0), 'the server still has the connection');
+    // A page that goes away abandons its logins too.
+    const again = core.connect(1, { ...target, auth: { method: 'key' }, attempt: 'b'.repeat(32) });
+    assert.ok(await until(() => sockets.size === 1));
+    core.closeOwner(1);
+    assert.equal(code(await within(2000, again) as object), 'cancelled');
+    assert.ok(await until(() => sockets.size === 0));
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    await new Promise(resolve => silent.close(resolve));
+  }
+});
+
+test('closing the dialog during the precheck drops its SSH connection at once: cancelled, the session gone', async () => {
+  // dockerd hangs: without the close the precheck would wait for reportWait.
+  const server = await sshServer({ env: { FAKE_DOCKER_HANG: '1' } });
+  const { core } = installer({ reportWait: 30_000 });
+  try {
+    const id = await session(core, server);
+    const precheck = core.precheck(1, id, plan);
+    assert.ok(await until(() => server.execs.length > 0 && server.open > 0));
+    const began = Date.now();
+    await core.close(1, id);
+    assert.equal(code(await within(3000, precheck) as object), 'cancelled');
+    assert.ok(Date.now() - began < 3000, `${Date.now() - began} ms`);
+    assert.ok(await until(() => server.open === 0), 'the server still has the connection');
+    assert.equal(code(await core.precheck(1, id, plan)), 'not-found');
   } finally { await server.close(); }
 });
 

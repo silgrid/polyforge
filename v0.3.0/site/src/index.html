@@ -34,7 +34,7 @@
       <h1 id="hero-title">团队按标准工作流，<br>和智能体一起开发</h1>
       <p class="lead">团队级多智能体协作平台：工单走标准工作流，个人和团队进度一目了然。</p>
       <div class="actions">
-        <a class="button primary big" href="{{macLatestUrl}}" download><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>下载 Mac 版</a>
+        <a class="button primary big" href="{{macPrimaryUrl}}" download><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>下载 Mac 版</a>
         <a class="button big" href="#how">看看团队怎么用</a>
       </div>
       <div class="cmd hero-cmd">
@@ -205,8 +205,8 @@
             </div>
             <div class="mac-col">
             <p class="step-label">或者浏览器下载</p>
-            <p><a class="button primary" href="{{macLatestUrl}}" download>下载 {{macFile}}</a></p>
-            {{browserHint}}
+            <p><a class="button primary" href="{{macPrimaryUrl}}" download>下载 {{macPrimaryFile}}</a></p>
+            {{macZipLink}}{{browserHint}}
             </div>
             <details class="more">
               <summary>详细信息</summary>
@@ -226,8 +226,7 @@
               <dl class="facts">
                 <dt>签名</dt><dd>{{macSigning}}</dd>
                 <dt>发布</dt><dd>{{published}}</dd>
-                <dt>固定地址</dt><dd><code>{{macLatestUrl}}</code> <span class="note">总指向本频道当前版本</span></dd>
-                <dt>sha256</dt><dd><code id="sha-mac">{{macSha}}</code> <button type="button" class="copy" data-copy="sha-mac" aria-live="polite">复制</button></dd>
+{{macLinkFacts}}
               </dl>
             </details>
           </article>

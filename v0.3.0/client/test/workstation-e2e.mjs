@@ -78,7 +78,7 @@ if (!profile) {
   if (verb === 'version') out({ version: '0.2.6-e2e' });
   if (verb === 'cell' && action === 'list') out({ profiles: cells.map(cell => ({ profile: cell, state: 'serving', workspaces: Object.keys(state.mappings[cell] ?? {}) })) });
   if (verb === 'config' && action === 'list') out({ items: [{ key: 'step_tiers.review', source: 'file', value: ['pi:test-model'] }] });
-  if (verb === 'workflows' && action === 'validate') out({ ok: true, contract: 2, lanes: [{ name: 'fixture-lane', ok: true, errors: [] }] });
+  if (verb === 'workflows' && action === 'validate') out({ ok: true, contract: 2, lanes: [{ name: 'fixture-lane', dir: '/fixture/workflows/fixture-lane', ok: true, errors: [] }] });
   if (verb === 'workflows' && action === '--cwd') out({ daemon_reachable: true, workflows_dir: '/fixture/workflows', workspace: process.cwd(), bundles: [{ name: 'fixture-lane', source: 'builtin', steps: [{ id: 'build', model_candidates: ['pi:test-model'] }] }] });
   if (verb === 'init') { assert.equal(args[0], process.cwd()); out(initDoc(args[0])); }
   assert.fail('Unexpected host pf call ' + JSON.stringify(process.argv.slice(2)));
@@ -490,7 +490,7 @@ async function run() {
     await sidebar.getByRole('button', { name: '设置', exact: true }).click();
     const bindDialog = page.getByRole('dialog', { name: '设置', exact: true });
     await bindDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: 'Polyforge', exact: true }).click();
-    // Workspaces are their own tab beside Cells and Workflow.
+    // Workspaces are their own tab beside Cells and 项目 (the workflows have their own page, dev.28).
     await bindDialog.getByRole('navigation', { name: 'Polyforge 配置', exact: true }).getByRole('button', { name: '工作空间', exact: true }).click();
     await bindDialog.getByRole('navigation', { name: '工作空间列表', exact: true }).getByRole('button', { name: /^project/ }).click();
     const messagesCell = bindDialog.getByRole('region', { name: '工作空间详情' }).getByRole('region', { name: 'AIHub messages-e2e', exact: true });
@@ -737,11 +737,17 @@ async function run() {
     const settingsState = await settings.json();
     assert.equal(settingsState.version, '0.2.6-e2e');
     assert.equal(settingsState.cells[0].id, 'fixture-cell');
-    assert.equal(settingsState.workflows[0].id, 'fixture-lane');
-    const workflowValidation = await page.request.post(`${origin}/api/settings/workflows/validate`, { headers: { origin } });
-    assert.equal(workflowValidation.status(), 200);
-    assert.equal((await workflowValidation.json()).ok, true);
-    console.log('PASS settings returns authorized Cell and Workflow fixtures and a validation report');
+    // The lanes left the settings for the rail's 工作流 page (dev.28 WF design §8): the workspace's lane set, as pf judges it.
+    assert.equal(Object.hasOwn(settingsState, 'workflows'), false);
+    await sidebar.getByRole('button', { name: '工作流', exact: true }).click();
+    await check(page.getByRole('navigation', { name: '工作流列表', exact: true }).getByRole('region', { name: '内置工作流', exact: true })
+      .locator('.wf-row strong')).toHaveText(['fixture-lane']);
+    const lanes = await page.request.get(`${origin}/api/workflows?${new URLSearchParams({ workspace: project })}`);
+    assert.equal(lanes.status(), 200);
+    assert.deepEqual((await lanes.json()).builtin.map(row => [row.name, row.steps, row.ok]), [['fixture-lane', 1, true]]);
+    await sidebar.getByRole('button', { name: / Claude Code$/ }).click();
+    await check(composer).toBeVisible();
+    console.log('PASS settings returns authorized Cell fixtures, and the 工作流 page lists the lane set pf judges');
 
     // Settings → 主机 has two layers (IMGUPD, dev.27): 「镜像版本」 (this host runs from a source tree, no image) and
     // 「Bundle 版本」, whose popover checks as it opens. This host is not run by the Bundle (no

@@ -15,7 +15,7 @@ node site/build.mjs --mac-envelope manifest-<版本>.json [--android-envelope an
 - 输出：`index.html`、`verify/index.html`、`404.html`、`style.css`、`copy.js`、`favicon.svg`、`install-mac.sh`、`SHA256SUMS`。输出目录必须不存在或为空。
 - 发布顺序：主页最后上线（plan v2 §4.4），所以脚本里钉的版本永远已经在 dl 上。
 
-- 下载按钮用固定地址 `<dl>/channels/<频道>/mac/latest`、`…/android/latest`（下载站 302 到频道上线签名清单当前指向的带版本文件，见 R/vm/PROVISION.md「Stable "latest" URLs」）；按钮文字、版本、大小、sha256 仍取自信封，固定地址和 sha256 在「详细信息」里。`/verify/` 页仍链接带版本的文件（它校验的就是那一个文件）。
+- 下载按钮用固定地址 `<dl>/channels/<频道>/mac/latest`、`…/android/latest`；Mac 信封带 `dmg` 时（dev.28 起，owner 12-03），首屏「下载 Mac 版」和 Mac 卡主按钮改指 DMG 的固定地址 `…/mac/latest.dmg`，显示的大小是 DMG 的，zip 降为卡里一行「或下载 zip 包」（仍是 `…/mac/latest`），提示一行「打开后拖进「应用程序」」（ad-hoc 时接「首次被拦：按住 Control 点按 → 「打开」」），「详细信息」里先列 DMG 的固定地址和 sha256、再列 zip 的，`/verify/` 多列 DMG 的带版本链接、大小、sha256 和 `shasum` 核对命令；`install-mac.sh` 仍钉 zip。固定地址由下载站 302 到频道上线签名清单当前指向的带版本文件（`latest.dmg` 指向清单 `dmg.file`，见 R/vm/PROVISION.md「Stable "latest" URLs」）；按钮文字、版本、大小、sha256 仍取自信封，固定地址和 sha256 在「详细信息」里。`/verify/` 页仍链接带版本的文件（它校验的就是那一个文件）。
 - 下载区分两个频道：**stable**（正式版，目前固定显示「正式版尚未发布，可先使用开发版」）和 **dev**（Mac 应用 + `install-mac.sh` 命令；给了 `--android-envelope` 时再列 Android APK，否则显示「Android 版尚未发布」）。正式版上线时再给 build.mjs 加 stable 的信封参数。
 
 ### 依赖的信封字段（`mac/manifest-<版本>.json`）
@@ -34,6 +34,7 @@ node site/build.mjs --mac-envelope manifest-<版本>.json [--android-envelope an
 | `sha256` | 64 位小写十六进制 |
 | `minMacOS` | 如 `"14.0"` |
 | `signing` | `"adhoc"` 或 `"developer-id"`（决定页面上的首次打开说明） |
+| `dmg` | 可选：同一个 app 的 DMG，恰好 `file`（`[A-Za-z0-9][A-Za-z0-9._+-]*.dmg`，与 zip 同在 `<dl>/channels/<频道>/mac/`）、`size`（正整数，≤ 1 GiB）、`sha256` 三项。dev.27 及以前的信封没有它，页面只给 zip |
 
 ### Android 信封字段（`android/manifest-<版本>.json`，可选）
 

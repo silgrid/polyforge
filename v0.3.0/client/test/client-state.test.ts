@@ -49,7 +49,8 @@ test('only known, valid saved values are taken', () => {
     theme: 'dark', chatFontSize: '18', chatContentWidth: 'tiled', compact: true, leftSidebarWidth: 300,
     conversationPanel: 'files', paneLayout: { tree: {} },
     // The session directory itself is always open: a saved '' is dropped.
-    fileTrees: { s1: ['docs'] }, workflowTiers: { a: 'strong' },
+    // The removed browser-only tier suggestions (workflowTiers, Settings → Polyforge → Workflow) are not read back.
+    fileTrees: { s1: ['docs'] },
     fileTabs: { s1: { paths: ['a.md', 'b.ts'], active: 'b.ts' }, s2: { paths: ['c.md'], active: '' } },
     dataWorkspace: '/workspace/polyforge', sessionHideRules: ['Execute', 'execute', 'Review'], showFilteredSessions: true, sessionRecentDays: 30,
   });

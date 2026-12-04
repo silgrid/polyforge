@@ -4,10 +4,9 @@ import type { WorkspaceIndex } from '../../shared/workspaces.ts';
 import { ConfirmDialog, ErrorDetail } from '../ui/index.ts';
 import { FailureReason } from '../ReadFailure.tsx';
 import { useSettingsFeedback } from './feedback.tsx';
-import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, InlineSelect, useInlineGroup } from './inline.tsx';
-import type { SettingsCell, SettingsCellTimeout, SettingsRotateResult, SettingsRotateStatus, SettingsValidation, SettingsViewProps } from './types.ts';
+import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlineGroup } from './inline.tsx';
+import type { SettingsCell, SettingsCellTimeout, SettingsRotateResult, SettingsRotateStatus, SettingsViewProps } from './types.ts';
 import { Button, Empty, failureDetail, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
-import { WorkflowGraph } from './WorkflowGraph.tsx';
 import { WorkspacesTab } from './SettingsWorkspaces.tsx';
 import { SettingsProjects } from './SettingsProjects.tsx';
 import { useHostAihub } from './aihub-client.ts';
@@ -15,7 +14,7 @@ import type { HostAihubRead } from './aihub-client.ts';
 import { AihubEmpty, BuiltinDetails, BuiltinRow, builtinRowId } from './SettingsAihub.tsx';
 import { AihubIntro } from './AihubIntro.tsx';
 
-export type PolyforgeTab = 'cells' | 'projects' | 'workspaces' | 'workflow';
+export type PolyforgeTab = 'cells' | 'projects' | 'workspaces';
 
 export function SettingsPolyforge({ props, tab, selectTab, focusWorkspace }: {
   props: SettingsViewProps;
@@ -38,120 +37,14 @@ export function SettingsPolyforge({ props, tab, selectTab, focusWorkspace }: {
       <button type="button" aria-pressed={tab === 'cells'} onClick={() => selectTab('cells')}><Icon name="grid" /> AIHub</button>
       <button type="button" aria-pressed={tab === 'projects'} onClick={() => selectTab('projects')}><Icon name="person" /> 项目</button>
       <button type="button" aria-pressed={tab === 'workspaces'} onClick={() => selectTab('workspaces')}><Icon name="folder" /> 工作空间</button>
-      <button type="button" aria-pressed={tab === 'workflow'} onClick={() => selectTab('workflow')}><Icon name="flow" /> Workflow</button>
     </nav>
-    {/* The built-in AIHub's first use (§7.5): on the tabs that show it, read again on each tab switch. */}
-    {tab !== 'workflow' && <AihubIntro revision={tab} hub={aihub.data} index={props.workspaces} connected={Boolean(props.workstation?.connected)}
+    {/* The built-in AIHub's first use (§7.5): on every tab, read again on each tab switch. */}
+    <AihubIntro revision={tab} hub={aihub.data} index={props.workspaces} connected={Boolean(props.workstation?.connected)}
       local={Boolean(props.workstation?.local)} onLoadProjects={props.onLoadProjects}
-      onNext={tab === 'workspaces' ? undefined : () => selectTab('workspaces')} />}
-    {tab === 'workflow' ? <Workflow props={props} /> : tab === 'projects' ? <SettingsProjects props={props} aihub={aihub} /> : tab === 'workspaces'
+      onNext={tab === 'workspaces' ? undefined : () => selectTab('workspaces')} />
+    {tab === 'projects' ? <SettingsProjects props={props} aihub={aihub} /> : tab === 'workspaces'
       ? <WorkspacesTab props={props} selected={workspace} onSelect={selectWorkspace} aihub={aihub.data} />
       : <Cells props={props} id={cell} select={selectCell} aihub={aihub} />}
-  </>;
-}
-
-function Workflow({ props }: { props: SettingsViewProps }) {
-  const [id, select] = useState<string>();
-  const action = useSettingsAction();
-  const [validation, setValidation] = useState<SettingsValidation>();
-  const { onValidateWorkflow, workstation, onRefreshSettings, onSuggestWorkflowTier } = props;
-  const read = props.polyforgeSettingsRead;
-  const issue = props.issues?.workflows;
-  const readDetail = workstation?.connected && !read?.loading ? read?.error : undefined;
-  const readMessage = !workstation?.connected ? '未连接主机' :
-    read?.loading ? '正在读取工作流…' :
-    read?.error ? '无法读取工作流，请重试。' :
-    !props.workflows && !issue ? (onRefreshSettings ? '主机未返回工作流列表。' : '当前连接不支持读取工作流。') : undefined;
-  const tierOptions = [{ value: 'default', label: 'default' }, ...(props.tiers ?? []).filter(tier => tier.id !== 'default').map(tier => ({ value: tier.id, label: tier.name }))];
-  const workflows = props.workflows ?? [];
-  const selected = workflows.find(item => item.id === id) ?? workflows[0];
-  const groups = [
-    { name: '内置', rows: workflows.filter(item => !item.workspace) },
-    { name: '工作空间自定义', rows: workflows.filter(item => item.workspace) },
-  ];
-  function readSuggestion(key: string) {
-    const value = props.workflowTiers?.[key];
-    return tierOptions.some(tier => tier.value === value) ? value : undefined;
-  }
-
-  return <>
-    <PageHead title="Workflow" />
-    {readMessage && <div className="pf-settings-read-state">
-      {readDetail ? <ErrorDetail className="pf-settings-error" detail={readDetail}>{readMessage}</ErrorDetail>
-        : <p className={read?.error ? 'pf-settings-error' : 'pf-settings-muted'} role={read?.error ? 'alert' : 'status'}>{readMessage}</p>}
-      {workstation?.connected && !read?.loading && onRefreshSettings && <Button onClick={() => void onRefreshSettings()}>重试</Button>}
-    </div>}
-    {issue && <div className="pf-settings-read-state">
-      <p className="pf-settings-muted">{issue}</p>
-      <FailureReason failure={props.failures?.workflows} />
-      {!readMessage && workstation?.connected && onRefreshSettings && <Button onClick={() => void onRefreshSettings()}>重试</Button>}
-    </div>}
-    {(props.workflows || onValidateWorkflow) && <div className="pf-settings-split pf-settings-workflows">
-      <nav aria-label="工作流列表">
-        {props.workflows && groups.map(group => <section className="pf-settings-workflow-group" key={group.name}>
-          <h3>{group.name}</h3>
-          {group.rows.map(item => <button type="button" key={item.id} className="pf-settings-list-row" aria-pressed={selected?.id === item.id}
-            onClick={() => select(item.id)}>
-            <span className="pf-settings-grow">{item.name}<small>{item.workspace ? `${item.workspace} · 自定义` : '内置 · 只读'}</small></span>
-            <small>{item.steps.length} 步</small>
-          </button>)}
-          {group.rows.length === 0 && <Empty>暂无工作流</Empty>}
-        </section>)}
-      </nav>
-      <section className="pf-settings-detail" aria-label="工作流详情">
-        {selected ? <>
-          <PageHead title={selected.title ? `${selected.name} · ${selected.title}` : selected.name}
-            description={selected.description ?? (selected.workspace ? `工作空间 ${selected.workspace}` : '内置工作流 · 只读')} />
-          <h3>步骤预览</h3>
-          <p className="pf-settings-muted">实线表示前进（<code>advance</code>）{selected.rewind.length ? '，虚线表示回退' : ''}。</p>
-          {workstation && props.tiers && onSuggestWorkflowTier && <p className="pf-settings-muted">能力档建议仅存为界面偏好，不改主机配置。</p>}
-          {selected.steps.length ? <WorkflowGraph workflow={selected} tier={step => {
-            const key = JSON.stringify([selected.id, step.id]);
-            return workstation && props.tiers && onSuggestWorkflowTier ? <InlineSelect layout="bare" label={`${step.id} 能力档建议`}
-              value={readSuggestion(key) ?? step.tier ?? 'default'} disabled={!workstation.connected} options={tierOptions}
-              onChange={value => onSuggestWorkflowTier(key, value)} />
-              : step.tier && <small className="pf-settings-badge">{step.tier}</small>;
-          }} /> : <Empty>暂无步骤</Empty>}
-          {selected.steps.some(step => step.candidates?.length || step.effective?.length) && <details className="pf-settings-config">
-            <summary>查看模型候选与生效来源</summary>
-            <ul>{selected.steps.filter(step => step.candidates?.length || step.effective?.length).map(step => <li key={step.id}>
-              <code>{step.id}</code>
-              {step.candidates?.length ? <p>步骤声明 · {step.candidates.join(' → ')}</p> : null}
-              {step.effective?.map(chain => <p key={chain.project}>{chain.project} · {chain.models.join(' → ')}（{chain.from}）</p>)}
-            </li>)}</ul>
-          </details>}
-          <h3>回退关系 <code>rewind</code></h3>
-          {selected.rewind.length ? <>
-            <p className="pf-settings-muted">门禁未通过时回到目标步骤重跑。
-              {selected.maxRewinds ? `自动回退最多 ${selected.maxRewinds} 次，之后询问负责人。` : ''}</p>
-            <ul className="pf-settings-rewinds" aria-label="回退关系">
-              {selected.rewind.map(edge => <li key={`${edge.from}-${edge.to}`}>
-                <span className="pf-settings-rewind-route"><code>{edge.from}</code><span aria-hidden="true">⇢</span><span className="pf-settings-sr">回退至</span><code>{edge.to}</code></span>
-                <span className="pf-settings-muted">{edge.from} 未通过时回到 {edge.to}</span>
-              </li>)}
-              {selected.resumeReset && <li>
-                <span className="pf-settings-rewind-route"><code>resume_reset</code><span aria-hidden="true">⇢</span><span className="pf-settings-sr">回退至</span><code>{selected.resumeReset}</code></span>
-                <span className="pf-settings-muted">负责人恢复后，若子工单快照有变化，从 {selected.resumeReset} 重新执行。</span>
-              </li>}
-            </ul>
-          </> : <Empty>未配置回退，门禁失败即结束工单</Empty>}
-          {selected.configPath && <details className="pf-settings-config"><summary>查看配置位置</summary><code>{selected.configPath}</code></details>}
-        </> : props.workflows && <Empty>暂无工作流</Empty>}
-        {(selected || onValidateWorkflow) && <div className="pf-settings-workflow-validation">
-          <Button disabled={!onValidateWorkflow || action.pending || !workstation?.connected || read?.loading || Boolean(read?.error)}
-            onClick={() => onValidateWorkflow && void action.run(async () => {
-              setValidation(undefined);
-              setValidation(await onValidateWorkflow());
-            })}>{action.pending ? '正在校验…' : '校验工作流'}</Button>
-          {action.error ? <p className="pf-settings-error" role="alert">{action.error}</p> :
-            <p className="pf-settings-muted" role="status">{validation ? `校验${validation.ok ? '通过' : '未通过'} · 契约 v${validation.contract}` :
-              onValidateWorkflow ? '尚未校验。' : '当前连接不支持校验。'}</p>}
-          {validation?.lanes.filter(lane => !lane.ok).map(lane => <ul className="pf-settings-errors" key={lane.name} aria-label={`${lane.name} 校验问题`}>
-            {lane.errors.map((error, index) => <li key={index}>{lane.name} · <code>{error.code}</code>{error.line ? ` · 第 ${error.line} 行` : ''}{error.path ? ` · ${error.path}` : ''}</li>)}
-          </ul>)}
-        </div>}
-      </section>
-    </div>}
   </>;
 }
 
@@ -312,6 +205,31 @@ function validAIHubAddress(value: string) {
   } catch { return false; }
 }
 
+const executionReasons: Record<NonNullable<SettingsCell['executionDisabledReason']>, string> = {
+  'no-workspace': '没有映射工作空间',
+  'no-model-source': '未声明模型凭据来源',
+  'model-source-unusable': '声明的模型凭据来源不可用',
+};
+
+/** 「工单执行」: whether pf lets the Cell run work items, and why not when the host knows (settings-service.ts). */
+function executionText(cell: SettingsCell) {
+  if (cell.executionDisabled === undefined) return '未知';
+  if (!cell.executionDisabled) return '正常';
+  return cell.executionDisabledReason ? `已禁用：${executionReasons[cell.executionDisabledReason]}` : '已禁用';
+}
+
+/**
+ * How to open a closed execution plane. A workspace mapped to one of the Cell's projects opens it at once (pf reload); a
+ * model source is read only when the Host starts, so declaring the shared one needs a restart.
+ */
+function ExecutionFix({ cell }: { cell: SettingsCell }) {
+  if (cell.executionDisabledReason === 'no-workspace') {
+    return <p className="pf-settings-note" role="note">在侧栏工作空间的「⋯ → 配置项目」里选这个 AIHub 的项目，映射后即可执行工单，不用重启主机。</p>;
+  }
+  if (!cell.executionDisabledReason) return null;
+  return <p className="pf-settings-note" role="note">在主机终端执行 <code>pf --profile {cell.id} config set model.source shared-default</code>，然后重启主机（Mac 本机：退出应用再打开；Linux：重启主机容器），这个 AIHub 就能执行工单。</p>;
+}
+
 function CellDetails({ cell, mappings, onSave, onSaveTimeout, rotate, remove }: {
   cell: SettingsCell; onSave: SettingsViewProps['onSetCellLimit']; onSaveTimeout: SettingsViewProps['onSetCellTimeout'];
   /** The Cell's projects per directory; undefined while unknown. */
@@ -333,9 +251,10 @@ function CellDetails({ cell, mappings, onSave, onSaveTimeout, rotate, remove }: 
       <dt>机器 ID</dt><dd><code>{cell.machineId ?? '未知'}</code></dd>
       <dt>最近心跳</dt><dd>{cell.heartbeat === 'ok' ? '正常' : cell.heartbeat === 'error' ? '异常' : '未知'}</dd>
       <dt>工单</dt><dd>{cell.running ?? '未知'} 运行 · {cell.pending ?? '未知'} 排队</dd>
-      <dt>工单执行</dt><dd>{cell.executionDisabled === undefined ? '未知' : cell.executionDisabled ? '已禁用' : '正常'}</dd>
+      <dt>工单执行</dt><dd>{executionText(cell)}</dd>
       <dt>有效并发上限</dt><dd>{cell.effectiveLimit === 0 ? '沿用主机上限' : cell.effectiveLimit ?? '未知'}</dd>
     </dl>
+    {cell.executionDisabled && <ExecutionFix cell={cell} />}
     <CellConfig cell={cell} onSave={onSave} onSaveTimeout={onSaveTimeout} rotate={rotate && <RotateToken cell={cell} run={rotate.run} />} />
     <section className="pf-settings-group" aria-label="工作空间映射">
       <SectionHead title="工作空间映射" />

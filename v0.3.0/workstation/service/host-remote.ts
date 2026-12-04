@@ -51,7 +51,7 @@ export type RemoteState = 'unsupported' | 'off' | 'installing' | 'starting' | 'w
   'waiting-https' | 'connected' | 'needs-reauth' | 'error';
 type RemoteJobKind = 'install' | 'update' | 'login' | 'serve';
 type RemoteJobStep = 'resolve' | 'download' | 'verify' | 'extract' | 'check' | 'restart' | 'start' | 'login' | 'serve';
-type RemoteJobView = {
+type RemoteJob = {
   kind: RemoteJobKind; step: RemoteJobStep; download?: { received: number; total?: number }; version?: string; elapsedMs: number;
 };
 /** GET /api/host/remote (the route contract the settings page builds on; handoff §1). */
@@ -72,7 +72,7 @@ export type HostRemoteView = {
   /** The link to open: the login (waiting-login) or Tailscale's HTTPS-certificate enable link (waiting-https). */
   authUrl?: string;
   adminUrl?: string;
-  job?: RemoteJobView;
+  job?: RemoteJob;
   installed?: string;
   latest?: string;
   reason?: string;
@@ -416,6 +416,8 @@ export function createHostRemote({ state, origins, serveHttp = false, bootstrap 
   /** What tailscaled and the launcher say, without a job's overlay; it self-heals serve and sets the remote origin. */
   async function live(fresh: boolean): Promise<Live> {
     if (!supervised()) return { state: 'unsupported', reason: 'not-supervised' };
+    // A job that started or ended while this read ran may have served after the read saw serve missing.
+    const seen = changes;
     const launcher = await launcherStatus(fresh);
     if ('error' in launcher) {
       return launcher.error === 'invalid-command' ? { state: 'unsupported', reason: 'launcher-outdated' }
@@ -436,8 +438,9 @@ export function createHostRemote({ state, origins, serveHttp = false, bootstrap 
       case 'Running': {
         if (!status.dns) return { state: 'starting', launcher, status };
         if (await serveStatus(version, status.dns, fresh)) return { state: 'connected', launcher, status };
-        // Self-heal: a logout and a new login drop serve's config (plan §1 2h); serve it again, once at a time.
-        if (!job && !quick && !closing.signal.aborted && now() >= healBlockedUntil) launch('heal', heal);
+        // Self-heal: a logout and a new login drop serve's config (plan §1 2h); serve it again, once at a time, and only from
+        // a reading no job overtook (the view reads again then).
+        if (!job && !quick && changes === seen && !closing.signal.aborted && now() >= healBlockedUntil) launch('heal', heal);
         return { state: 'starting', launcher, status };
       }
       case 'NeedsLogin':
@@ -470,7 +473,7 @@ export function createHostRemote({ state, origins, serveHttp = false, bootstrap 
       ...(current.launcher ? { enabled: current.launcher.enabled } : {}) };
   }
 
-  function jobView(current: Job): RemoteJobView {
+  function jobView(current: Job): RemoteJob {
     return { kind: current.kind, step: current.step, elapsedMs: Math.round(now() - current.started),
       ...(current.received !== undefined ? { download: { received: current.received, ...(current.total ? { total: current.total } : {}) } } : {}),
       ...(current.version ? { version: current.version } : {}) };

@@ -1,0 +1,68 @@
+// The host pages' downloads (Electron's will-download on their sessions, index.ts). A host page may download its own
+// host's session files — the files panel's 「下载」, GET /api/sessions/<id>/file-download (workstation/service/files.ts) —
+// and its export kit — 「导入」's 「下载导出工具」, GET /api/import-v02/kit (workstation/service/import-v02-upload.ts) —
+// and nothing else: every other download stays refused. An allowed one goes through the system's save panel, opened
+// in the Downloads folder, with the window's progress bar (the Dock icon on macOS) while it runs.
+import { join } from 'node:path';
+
+const hostDownloadPath = /^\/api\/(?:sessions\/[A-Za-z0-9_-]{1,128}\/file-download|import-v02\/kit)$/;
+
+/** Whether every URL a download went through (redirects included) is one of those downloads of the page's host `origin`. */
+export function allowsHostDownload(origin: string, urls: readonly string[]): boolean {
+  let host: string;
+  try { host = new URL(origin).origin; } catch { return false; }
+  return urls.length > 0 && urls.every(url => {
+    try {
+      const target = new URL(url);
+      return target.origin === host && !target.username && !target.password && hostDownloadPath.test(target.pathname);
+    } catch { return false; }
+  });
+}
+
+/** The parts of Electron's DownloadItem a saved download uses. */
+export interface HostDownload {
+  getFilename(): string;
+  getSavePath(): string;
+  getReceivedBytes(): number;
+  getTotalBytes(): number;
+  setSaveDialogOptions(options: { title?: string; defaultPath?: string }): void;
+  on(event: 'updated', listener: () => void): unknown;
+  once(event: 'done', listener: (event: unknown, state: 'completed' | 'cancelled' | 'interrupted') => void): unknown;
+}
+
+/**
+ * Saves allowed downloads. `downloads` is the Downloads folder; `progress` gets the share done over every download under
+ * way (-1 once none runs, 2 — indeterminate — while no size is known); `finished` a completed file's path; `failed` a
+ * sentence for a download that broke off. A save panel the user cancels says nothing.
+ */
+export function createHostDownloads({ downloads, progress, finished, failed }: {
+  downloads: () => string;
+  progress: (fraction: number) => void;
+  finished: (path: string) => void;
+  failed: (message: string) => void;
+}) {
+  const running = new Set<HostDownload>();
+  const report = () => {
+    let received = 0;
+    let total = 0;
+    for (const item of running) {
+      received += item.getReceivedBytes();
+      total += item.getTotalBytes();
+    }
+    progress(!running.size ? -1 : total > 0 ? Math.min(1, received / total) : 2);
+  };
+  return {
+    save(item: HostDownload) {
+      const name = item.getFilename();
+      item.setSaveDialogOptions({ title: '下载文件', defaultPath: join(downloads(), name) });
+      running.add(item);
+      item.on('updated', report);
+      item.once('done', (_event, state) => {
+        running.delete(item);
+        report();
+        if (state === 'completed') finished(item.getSavePath());
+        else if (state === 'interrupted') failed(`「${name}」没有下载完：连接中断或主机拒绝了下载。请在文件栏重新下载。`);
+      });
+    },
+  };
+}

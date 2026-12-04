@@ -1,7 +1,8 @@
 // Stage 1's offline settle (boot/CONTRACT.md §I1.8, §I1.18.3 O5): stage 0 runs it, without fd 3, for an offline revert
-// while the container is stopped. The revert target (this release) restores the hub snapshot of the upgrade it is
-// leaving with its own pf (hub.mjs revertHub), then exits 0; any failure exits 1 with the reason code as the last
-// stderr line, and stage 0 rolls the selection back (revert-settle-failed). Nothing here starts a component.
+// while the container is stopped. The revert target (this release) settles the hub with its own pf (hub.mjs revertHub:
+// a store that pf accepts stays, else the snapshot of the upgrade it is leaving comes back), then exits 0; any failure
+// exits 1 with the reason code as the last stderr line, and stage 0 rolls the selection back (revert-settle-failed).
+// Nothing here starts a component.
 import { bootRelease, diagnostic, paths, reasonOf, underStage0 } from './common.mjs';
 import { revertHub } from './hub.mjs';
 import { readTransition } from './transition.mjs';

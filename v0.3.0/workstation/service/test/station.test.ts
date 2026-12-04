@@ -13,6 +13,7 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { gunzipSync } from 'node:zlib';
 import { WriteRefused } from '../../../client/src/shared/contract.ts';
 import { PiWeb } from '../../../client/src/shared/pi-web.ts';
 import { agentEvent, sse } from '../../../client/src/shared/wire.ts';
@@ -141,7 +142,8 @@ async function serve(t: TestContext, config: ReturnType<typeof readConfig>, adap
     const req = request(target, { method: options?.method, headers: Object.fromEntries(headers), signal: options?.signal ?? undefined }, res => {
       const responseHeaders = new Headers();
       for (let i = 0; i < res.rawHeaders.length; i += 2) responseHeaders.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
-      const body = options?.method === 'HEAD' ? null : Readable.toWeb(res) as ReadableStream<Uint8Array>;
+      // HEAD and 304 carry no body (a Response with one throws).
+      const body = options?.method === 'HEAD' || res.statusCode === 304 ? null : Readable.toWeb(res) as ReadableStream<Uint8Array>;
       resolve(new Response(body, { status: res.statusCode, headers: responseHeaders }));
     });
     req.on('error', reject);
@@ -1400,15 +1402,28 @@ test('PiWeb exercises both harnesses without starting one on create, list, histo
   await claudeEvents.close();
 });
 
-test('the page\'s content-hashed assets are cached for good; the page itself never is', { timeout: 10_000 }, async t => {
+// static.ts (WEBPERF, dev.28): assets compressed and kept for good; the page revalidated by ETag every time (304).
+test('the page\'s content-hashed assets are cached for good and compressed; the page itself is revalidated every time', { timeout: 10_000 }, async t => {
   const { config, web } = await setup(t);
   await mkdir(join(web, 'assets'));
-  await writeFile(join(web, 'assets', 'index-B08spV5M.js'), 'export {};\n');
+  const script = Array.from({ length: 200 }, (_, i) => `export const v${i} = ${i};\n`).join('');
+  await writeFile(join(web, 'assets', 'index-B08spV5M.js'), script);
   const { raw } = await serve(t, config, fakeAdapter().adapter);
-  const asset = await raw('/app/assets/index-B08spV5M.js');
+  const asset = await raw('/app/assets/index-B08spV5M.js', { headers: { 'accept-encoding': 'gzip' } });
   assert.equal(asset.status, 200);
   assert.equal(asset.headers.get('cache-control'), 'public, max-age=31536000, immutable');
-  for (const page of ['/app/', '/app/sessions/x']) assert.equal((await raw(page)).headers.get('cache-control'), 'no-store');
+  assert.equal(asset.headers.get('content-encoding'), 'gzip');
+  assert.equal(asset.headers.get('vary'), 'accept-encoding');
+  assert.equal(gunzipSync(Buffer.from(await asset.arrayBuffer())).toString(), script);
+  for (const page of ['/app/', '/app/sessions/x']) {
+    const shell = await raw(page);
+    assert.equal(shell.headers.get('cache-control'), 'no-cache', page);
+    const etag = shell.headers.get('etag');
+    assert.ok(etag, page);
+    const same = await raw(page, { headers: { 'if-none-match': etag } });
+    assert.equal(same.status, 304, page);
+    assert.equal(same.headers.get('cache-control'), 'no-cache', page);
+  }
   assert.equal((await raw('/app/assets/missing.js')).headers.get('cache-control'), 'no-store');
 });
 

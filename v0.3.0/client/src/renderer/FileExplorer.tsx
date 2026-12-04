@@ -3,6 +3,7 @@ import type { ComponentType, CSSProperties } from 'react';
 import { errorText } from '../shared/contract.ts';
 import { maxFileTabs } from './client-state.ts';
 import type { FileTabs } from './client-state.ts';
+import { downloadSessionFile } from './file-download.ts';
 import { fileIcon } from './file-types.ts';
 import type { FileIconName } from './file-types.ts';
 import { FileView } from './FileView.tsx';
@@ -35,6 +36,11 @@ const fileIconPaths: Record<FileIconName | 'folder', string> = {
 function FileTypeIcon({ name }: { name: FileIconName | 'folder' }) {
   return <svg className="shell-icon file-type-icon" data-icon={name} viewBox="0 0 16 16" fill="none" stroke="currentColor"
     strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={fileIconPaths[name]} /></svg>;
+}
+
+function DownloadIcon() {
+  return <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
+    strokeLinejoin="round" aria-hidden="true"><path d="M8 2v8.5m-3.5-3.5L8 10.5 11.5 7M2.5 13.5h11" /></svg>;
 }
 
 function isEntry(value: unknown): value is Entry {
@@ -78,6 +84,9 @@ type TreeProps = {
   onOpen: (path: string) => void;
   expanded: ReadonlySet<string>;
   onToggle: (path: string, open: boolean) => void;
+  /** The files being prepared for download (their buttons are busy) and a row's 「下载」. */
+  downloading: ReadonlySet<string>;
+  onDownload: (path: string) => void;
 };
 
 /** Each level indents by 14px with a margin (the hover tint moves with it) and draws one 1px guide line. */
@@ -93,10 +102,12 @@ function Directory({ path, depth = 0, ...props }: TreeProps & { path: string; de
     {entries.length ? <ul className="file-explorer-list" role="list" style={{ '--depth': depth } as CSSProperties}>
       {entries.map(entry => entry.kind === 'directory'
         ? <Folder key={entry.path} entry={entry} depth={depth} {...props} />
-        : <li key={entry.path}><button type="button" className="shell-button file-explorer-row" title={entry.path} style={indent(depth)}
-          aria-current={props.activePath === entry.path ? 'true' : undefined} onClick={() => props.onOpen(entry.path)}>
+        : <li key={entry.path} className="file-explorer-item"><button type="button" className="shell-button file-explorer-row"
+          title={entry.path} style={indent(depth)} aria-current={props.activePath === entry.path ? 'true' : undefined} onClick={() => props.onOpen(entry.path)}>
           <span className="file-explorer-twisty" /><FileTypeIcon name={fileIcon(entry.path)} /><span>{entry.name}</span>
-        </button></li>)}
+        </button><button type="button" className="shell-button shell-icon-button file-explorer-download" aria-label={`下载 ${entry.name}`}
+          title="下载" disabled={props.downloading.has(entry.path)} aria-busy={props.downloading.has(entry.path) || undefined}
+          onClick={() => props.onDownload(entry.path)}><DownloadIcon /></button></li>)}
     </ul> : <p className="file-explorer-note" {...note}>此目录为空。</p>}
     {truncated && <p className="file-explorer-note" role="status" {...note}>目录列表已截断。</p>}
   </>;
@@ -137,6 +148,9 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const panelId = useId();
   const aside = useRef<HTMLElement>(null);
   const [evicted, setEvicted] = useState<{ name: string; serial: number }>();
+  // 「下载」: the files whose download is being prepared, and the last outcome (a refusal shows; a start is announced).
+  const [downloading, setDownloading] = useState<ReadonlySet<string>>(new Set());
+  const [downloadNote, setDownloadNote] = useState<{ text: string; failed: boolean; serial: number }>();
   // When each tab was last shown, for closing the least recently viewed one past the limit.
   const viewed = useRef(new Map<string, number>());
   const viewSerial = useRef(0);
@@ -176,6 +190,26 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     onTabsChange({ paths: next, active: path });
   }
 
+  async function download(path: string) {
+    if (!session || downloading.has(path)) return;
+    const name = path.split('/').at(-1) ?? path;
+    const note = (text: string, failed: boolean) => setDownloadNote(last => ({ text, failed, serial: (last?.serial ?? 0) + 1 }));
+    setDownloading(paths => new Set(paths).add(path));
+    setDownloadNote(undefined);
+    try {
+      await downloadSessionFile(session.id, path);
+      note(`已开始下载 ${name}。`, false);
+    } catch (error) {
+      note(`无法下载 ${name}：${errorText(error)}`, true);
+    } finally {
+      setDownloading(paths => {
+        const next = new Set(paths);
+        next.delete(path);
+        return next;
+      });
+    }
+  }
+
   function closeFile(path: string) {
     const index = open.paths.indexOf(path);
     const next = open.paths.filter(item => item !== path);
@@ -200,13 +234,21 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     <div id={panelId} className="file-explorer-panel" role="tabpanel" aria-labelledby={sidePanelTabId(panelId, activeIndex)}>
       <div className="file-explorer-body" hidden={active !== tree}>
         {session ? <nav aria-label="项目文件树"><Directory path="" sessionId={session.id} revision={revision} icon={Icon}
-          activePath={lastFile && open.paths.includes(lastFile) ? lastFile : undefined} onOpen={openFile} expanded={expanded} onToggle={toggle} /></nav>
+          activePath={lastFile && open.paths.includes(lastFile) ? lastFile : undefined} onOpen={openFile} expanded={expanded} onToggle={toggle}
+          downloading={downloading} onDownload={path => void download(path)} /></nav>
           : <div className="shell-panel-empty"><FileTypeIcon name="folder" /><p>未打开会话</p></div>}
       </div>
-      {session && active !== tree && <FileView key={active} sessionId={session.id} path={active} revision={revision} onInsert={onInsert} />}
+      {session && active !== tree && <FileView key={active} sessionId={session.id} path={active} revision={revision} onInsert={onInsert}
+        downloading={downloading.has(active)} onDownload={() => void download(active)} />}
     </div>
+    {downloadNote?.failed && <div className="file-explorer-download-failure" role="alert">
+      <span>{downloadNote.text}</span>
+      <button type="button" className="shell-button shell-icon-button" aria-label="关闭提示" title="关闭提示"
+        onClick={() => setDownloadNote(undefined)}><Icon name="close" /></button>
+    </div>}
     <span className="shell-visually-hidden" role="status">
       {evicted && <span key={evicted.serial}>已关闭最久未看的 {evicted.name}（最多同时打开 {maxFileTabs} 个文件）。</span>}
+      {downloadNote && !downloadNote.failed && <span key={`download-${downloadNote.serial}`}>{downloadNote.text}</span>}
     </span>
   </aside>;
 }

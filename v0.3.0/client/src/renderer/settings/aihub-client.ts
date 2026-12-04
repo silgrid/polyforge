@@ -11,6 +11,8 @@ type AihubAdmin = { userId: string; displayName: string; login?: string };
 type AihubSnapshot = { name: string; createdAt?: string; kind?: 'upgrade' | 'enable'; from?: string; to?: string };
 type AihubUsage = { dataBytes?: number; snapshotBytes?: number; measuredAt?: string };
 type AihubRefusal = { action: 'start' | 'stop'; code: string; running?: number; pending?: number };
+/** A store the host moved aside (never deleted) when a revert or a failed upgrade brought a snapshot back. */
+type AihubQuarantine = { name: string; createdAt?: string };
 export type HostAihub = {
   /** Under the Bundle bootstrap: the built-in AIHub can be started here. */
   supported: boolean;
@@ -25,6 +27,8 @@ export type HostAihub = {
   dataPath: string | null;
   usage?: AihubUsage;
   snapshots: AihubSnapshot[];
+  /** Only when there is at least one. */
+  quarantine?: AihubQuarantine[];
   log?: string[];
   pending?: 'start' | 'stop';
   refused?: AihubRefusal;
@@ -59,6 +63,12 @@ function snapshotOf(value: unknown): AihubSnapshot[] {
     ...(text(row.from) ? { from: row.from as string } : {}), ...(text(row.to) ? { to: row.to as string } : {}) }];
 }
 
+function quarantineOf(value: unknown): AihubQuarantine[] {
+  const row = object(value);
+  if (!row || !text(row.name)) return [];
+  return [{ name: row.name as string, ...(text(row.createdAt) ? { createdAt: row.createdAt as string } : {}) }];
+}
+
 /** The route's answer, field by field; throws when it is not one. */
 export function hostAihubOf(value: unknown): HostAihub {
   const row = object(value);
@@ -68,6 +78,7 @@ export function hostAihubOf(value: unknown): HostAihub {
   const admin = object(row.admin);
   const usage = object(row.usage);
   const refused = object(row.refused);
+  const quarantine = Array.isArray(row.quarantine) ? row.quarantine.flatMap(quarantineOf) : [];
   const identity = row.identity === 'builtin' || row.identity === 'placeholder' || row.identity === 'foreign' ? row.identity : undefined;
   return {
     supported: row.supported, ...(identity ? { identity } : {}), ...(text(row.defaultServer) ? { defaultServer: row.defaultServer as string } : {}),
@@ -79,6 +90,7 @@ export function hostAihubOf(value: unknown): HostAihub {
       ...(size(usage.snapshotBytes) !== undefined ? { snapshotBytes: size(usage.snapshotBytes) } : {}),
       ...(text(usage.measuredAt) ? { measuredAt: usage.measuredAt as string } : {}) } } : {}),
     snapshots: Array.isArray(row.snapshots) ? row.snapshots.flatMap(snapshotOf) : [],
+    ...(quarantine.length ? { quarantine } : {}),
     ...(Array.isArray(row.log) ? { log: row.log.filter((line): line is string => typeof line === 'string') } : {}),
     ...(row.pending === 'start' || row.pending === 'stop' ? { pending: row.pending } : {}),
     ...(refused && (refused.action === 'start' || refused.action === 'stop') && typeof refused.code === 'string' ? { refused: {

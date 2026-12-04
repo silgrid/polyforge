@@ -175,7 +175,12 @@ function userContent(frame: Frame): ClaudeForkEntry['content'] | undefined {
   return content.length ? content : undefined;
 }
 
-function conversation(text: string, source: ClaudeForkSource) {
+/**
+ * The conversation rows of transcript `text` and its active chain, root first. Every row must belong to session
+ * `source` and its cwd, with a unique UUID and its parent before it; anything else throws `invalid-transcript`. The v0.2
+ * import (import-v02-sessions.ts) checks a moved transcript with it before publishing.
+ */
+export function conversation(text: string, source: ClaudeForkSource) {
   const rows = new Map<string, Row>();
   let explicitLeaf: string | undefined;
   let last: Row | undefined;

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
 import { aihubReason } from '../src/shared/bundle-update-reasons.ts';
+import { centre, regionAt } from './app-region.ts';
 import type { PrecheckResult, RemoteInstallEvent } from '../src/shared/client-app-bridge.ts';
 import { authorizedKeyCommand } from '../src/shared/workstation-install.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
@@ -13,7 +14,8 @@ import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 // array is used up one call at a time) and sends install events through window.__emit.
 type Row = { id: string; local: boolean; name: string; origin: string; current: boolean; status: string };
 type Call = [string, ...unknown[]];
-type Fake = { rows: Row[]; remote?: 'full' | 'partial' | 'none'; local?: Record<string, unknown> };
+// chrome: the Mac app's inset title bar (polyforgeClient.windowChrome, main/window-chrome.ts), whose toolbar row moves the window.
+type Fake = { rows: Row[]; remote?: 'full' | 'partial' | 'none'; local?: Record<string, unknown>; chrome?: boolean };
 
 const { ssh, check, docker, installer: installerCopy, resources, aihub: aihubCopy } = WORKSTATION_COPY;
 const localRow = (current = true): Row => ({ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', current, status: 'online' });
@@ -54,7 +56,7 @@ const emit = (page: Page, event: RemoteInstallEvent) =>
   page.evaluate(value => (window as unknown as { __emit: (event: unknown) => void }).__emit(value), event);
 
 async function fakeApp(page: Page, fake: Fake) {
-  await page.addInitScript(({ rows, installer, key, remote, local, identity, passing }) => {
+  await page.addInitScript(({ rows, installer, key, remote, local, identity, passing, chrome }) => {
     const win = window as unknown as Record<string, unknown>;
     const calls: unknown[][] = [];
     const listeners = new Set<(event: unknown) => void>();
@@ -63,6 +65,12 @@ async function fakeApp(page: Page, fake: Fake) {
     win.__fakeResults = results;
     win.__emit = (event: unknown) => { for (const listener of listeners) listener(event); };
     const record = (name: string, ...args: unknown[]) => { calls.push([name, ...args]); };
+    // A call the dialog may abandon carries its `attempt`: recorded on its own ('<name>-attempt'), the input without it.
+    const withAttempt = (name: string, input: unknown) => {
+      const { attempt, ...rest } = input as { attempt?: unknown };
+      record(name, rest);
+      if (attempt !== undefined) record(`${name}-attempt`, attempt);
+    };
     const next = (name: string, fallback: unknown) => {
       const value = results[name];
       if (Array.isArray(value)) return value.length ? value.shift() : fallback;
@@ -75,12 +83,13 @@ async function fakeApp(page: Page, fake: Fake) {
     const remoteInstall = {
       identity: async () => { record('identity'); return identity; },
       targets: async () => { record('targets'); return next('targets', {}); },
-      connect: async (input: unknown) => { record('connect', input); return next('connect', { ok: true, session: 's-1', hostKey: {}, keyAdded: false }); },
+      connect: async (input: unknown) => { withAttempt('connect', input); return settle(next('connect', { ok: true, session: 's-1', hostKey: {}, keyAdded: false })); },
       // A test's PrecheckResult comes back as the bridge's SshResult.
       precheck: async (session: string, plan: unknown) => {
         record('precheck', session, plan);
-        const value = next('precheck', passing) as Record<string, unknown>;
-        return 'ok' in value ? value : { ok: true, ...value };
+        const value = next('precheck', passing);
+        if (value === 'pending') return settle(value);
+        return 'ok' in (value as object) ? value : { ok: true, ...(value as object) };
       },
       hosts: async (session: string) => { record('hosts', session); return next('hosts', { ok: true, facts: passing.facts, hosts: [] }); },
       installDocker: async (session: string, options: unknown) => {
@@ -114,13 +123,15 @@ async function fakeApp(page: Page, fake: Fake) {
     };
     win.polyforgeClient = {
       setThemeSource() {},
+      ...(chrome && { windowChrome: { titleBar: 'inset', trafficLights: { width: 78 }, fullScreen: false, onFullScreenChange: () => () => {} } }),
       workstations: {
         list: async () => rows,
         refresh: async () => rows,
         onChange: () => () => {},
         generateKey: async () => { record('generateKey'); return key; },
-        test: async (input: unknown) => { record('test', input); return { ok: true }; },
-        add: async (draft: unknown) => { record('add', draft); return { ok: true, id: 'r-1111111111111111' }; },
+        test: async (input: unknown) => { withAttempt('test', input); return settle(next('test', { ok: true })); },
+        add: async (draft: unknown) => { withAttempt('add', draft); return settle(next('add', { ok: true, id: 'r-1111111111111111' })); },
+        abort: async (attempt: string) => { record('abort', attempt); },
         open: async (id: string) => { record('open', id); return { ok: true }; },
         update: async () => ({ ok: true }),
         remove: async () => ({ ok: true }),
@@ -137,7 +148,7 @@ async function fakeApp(page: Page, fake: Fake) {
       setResources: async (limits: unknown) => { record('setResources', limits); return next('setResources', { ok: true }); },
       restartLocal: async () => { record('restartLocal'); return settle(next('restartLocal', 'pending')); },
     };
-  }, { rows: fake.rows, installer, key: generatedKey, remote: fake.remote ?? 'full', local: fake.local, identity, passing });
+  }, { rows: fake.rows, installer, key: generatedKey, remote: fake.remote ?? 'full', local: fake.local, identity, passing, chrome: fake.chrome });
 }
 
 async function openSignedIn(page: Page, fake: Fake) {
@@ -791,6 +802,87 @@ test('without the whole SSH bridge 「新建 Docker 主机」 is the copied comm
     await expect(add.getByRole('button', { name: '添加并打开' })).toBeVisible();
     await expect(add.getByRole('button', { name: '登录并检查' })).toHaveCount(0);
     expect(await named(page, 'identity')).toEqual([]);
+  }
+});
+
+test('the Mac app\'s inset title bar: the dialog\'s × over the toolbar row still closes it', async ({ page }) => {
+  // The Mac window's default size (main/index.ts 1280 × 840): the wizard is tall enough that its head, × included, sits
+  // over the toolbar row, which moves the window (app-shell.css). A press there never reached the page (owner 12-03).
+  await page.setViewportSize({ width: 1280, height: 840 });
+  const add = await openAdd(page, { rows: [localRow(), office], chrome: true });
+  await expect(page.locator('html')).toHaveAttribute('data-titlebar', 'inset');
+  const close = add.getByRole('button', { name: '关闭', exact: true });
+  const title = add.getByRole('heading', { name: '添加远程主机' });
+  // Under the dialog's head the row moves the window; the head, its × and title, takes the press itself.
+  for (const point of [await centre(close), await centre(title)]) {
+    expect(await regionAt(page, point, { underneath: true }), 'the toolbar row under the head').toBe('drag');
+    expect(await regionAt(page, point)).toBe('no-drag');
+  }
+  // Only the head reaches the row: the body starts below it.
+  const toolbar = (await page.locator('.shell-topbar').boundingBox())!;
+  expect((await add.locator('.desktop-dialog-body').boundingBox())!.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height);
+  // The dialog itself stays unmarked: marked, Electron frees the whole window and the rows beside it stop moving it.
+  expect(await add.evaluate(element => getComputedStyle(element).getPropertyValue('-webkit-app-region'))).toBe('none');
+  await close.click();
+  await expect(add).toHaveCount(0);
+});
+
+test('× and Esc close the dialog at any time: a login, a precheck or a test still running is abandoned, and it opens again clean', async ({ page }) => {
+  // The login never answers: × closes, and the app is told to abandon that very login.
+  let add = await openAdd(page);
+  await fillHost(page);
+  await setResults(page, { connect: ['pending'] });
+  await add.getByRole('button', { name: '登录并检查' }).click();
+  await expect(currentStep(page)).toHaveText('②登录');
+  await add.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(add).toHaveCount(0);
+  const [[login]] = await named(page, 'connect-attempt') as [[string]];
+  expect(login).toMatch(/^[0-9a-f]{32}$/);
+  expect(await named(page, 'close')).toEqual([[login]]);
+  // Opened again: ① with nothing filled in, nothing pending.
+  await menuSummary(page).click();
+  await page.getByRole('group', { name: '主机', exact: true }).getByRole('button', { name: '添加远程主机' }).click();
+  add = addDialog(page);
+  await expect(currentStep(page)).toHaveText('①填信息');
+  await expect(add.getByLabel('主机名称')).toHaveValue('');
+  await expect(add.getByRole('button', { name: '登录并检查' })).toBeEnabled();
+
+  // The precheck never answers: Esc closes as × does, and ends the session the precheck runs on.
+  await fillHost(page);
+  await setResults(page, { precheck: ['pending'] });
+  await add.getByRole('button', { name: '登录并检查' }).click();
+  await expect(currentStep(page)).toHaveText('③预检结果');
+  await expect(add.getByRole('status')).toHaveText(WORKSTATION_COPY.wizard.checking);
+  await page.keyboard.press('Escape');
+  await expect(add).toHaveCount(0);
+  expect((await named(page, 'close')).slice(1)).toEqual([['s-1']]);
+
+  // 手动安装's 测试 never answers: 取消 closes too (enabled while it runs), and the app abandons that test.
+  add = await openAdd(page);
+  await fillHost(page);
+  await setResults(page, { test: ['pending'] });
+  await add.getByText(ssh.manualInstall).click();
+  await add.getByRole('button', { name: '测试', exact: true }).click();
+  await expect(add.getByRole('button', { name: '处理中…' })).toBeVisible();
+  await add.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(add).toHaveCount(0);
+  const [[tested]] = await named(page, 'test-attempt') as [[string]];
+  expect(tested).toMatch(/^[0-9a-f]{32}$/);
+  expect(await named(page, 'abort')).toEqual([[tested]]);
+});
+
+test('without the SSH bridge (an older app) × closes the add form while 测试 or 添加 still runs, abandoning it', async ({ page }) => {
+  for (const [button, call] of [['测试', 'test'], ['添加并打开', 'add']] as const) {
+    const add = await openAdd(page, { rows: [localRow(), office], remote: 'none' });
+    await fillHost(page);
+    await setResults(page, { [call]: ['pending'] });
+    await add.getByRole('button', { name: button, exact: true }).click();
+    await expect(add.getByRole('button', { name: '处理中…' })).toBeVisible();
+    await add.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(add).toHaveCount(0);
+    const [[sent]] = await named(page, `${call}-attempt`) as [[string]];
+    expect(sent).toMatch(/^[0-9a-f]{32}$/);
+    expect(await named(page, 'abort')).toEqual([[sent]]);
   }
 });
 

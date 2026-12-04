@@ -1,14 +1,17 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
-import type { CSSProperties, FormEvent, KeyboardEvent } from 'react';
-import { CommandOutcomeUnknown, errorText, harnessLabel, runtimeCapability, WriteRefused } from '../shared/contract.ts';
-import type { Answer, BackgroundTask, Connection, ContextUsage, DeliveryMode, Dialog, EventPacket, History, ImageAttachment, Lease, Message, Session, Transport } from '../shared/contract.ts';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import type { CSSProperties, FormEvent } from 'react';
+import { CommandOutcomeUnknown, errorText, harnessLabel, runtimeCapability } from '../shared/contract.ts';
+import type { Answer, BackgroundTask, Connection, ContextUsage, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, Session, Transport } from '../shared/contract.ts';
 import { randomUuid } from '../shared/wire.ts';
-import { copyText } from './clipboard.ts';
-import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
-import { ContextUsageDetail } from './ContextUsageDetail.tsx';
 import { usePullRefresh } from './pull-refresh.ts';
 import { checkAttachmentLimits, pastedFiles, prepareAttachments, SessionAttachments } from './SessionAttachments.tsx';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
+import { ContextMeter } from './SessionContextMeter.tsx';
+import { DialogCard } from './SessionDialog.tsx';
+import type { OpenDialog } from './SessionDialog.tsx';
+import { MessageRow, StreamedReply, StreamingMessage } from './SessionMessage.tsx';
+import type { Blocks, MessageActions } from './SessionMessage.tsx';
+import { SessionPermissionPicker, useSessionPermissions } from './SessionPermissions.tsx';
 import { emptyToolRuns, reduceToolRuns, SessionTools } from './SessionTools.tsx';
 import type { MessageLook } from './SessionTools.tsx';
 import { SessionRunningList } from './SessionRunningList.tsx';
@@ -22,14 +25,12 @@ import { SessionModelControls } from './SessionModelControls.tsx';
 import type { HarnessChoice } from './SessionModelControls.tsx';
 import type { ModelRef } from '../shared/harness-options.ts';
 import { useSessionOptions } from './useSessionOptions.ts';
-import { fileKind, previewSessionFile, sentAttachments, uploadSessionFile } from './session-upload.ts';
-import type { FilePreview, SentAttachment } from './session-upload.ts';
+import { sentAttachments, uploadSessionFile } from './session-upload.ts';
+import { sessionPlace } from './session-place.ts';
 import { call } from './transport.ts';
 import { ErrorDetail, toast } from './ui/index.ts';
-import { fetchWithLogin } from './host-login.ts';
 import './pull-refresh.css';
 import './session-view.css';
-import './session-permissions.css';
 
 const idle: Lease = { running: false, awaiting: false };
 const empty: History = { messages: [], tools: [], entryIds: [], hasMore: false };
@@ -38,11 +39,7 @@ const retryDelays = [300, 900, 1_800];
 const outageDelays = [1_000, 2_000, 4_000, 8_000, ...Array<number>(9).fill(10_000)];
 const stableStreamMs = 15_000;
 const messageKey = (message: Message, index: number) => message.entryId !== undefined ? `entry-${message.entryId}` : `index-${index}`;
-const messageTime = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const tokenCount = new Intl.NumberFormat('zh-CN');
-const usagePercent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 2 });
 const emptyQueue = { steeringCount: 0, followUpCount: 0, steering: [] as string[], followUp: [] as string[] };
-const copiedMs = 1_500;
 
 export const forkUnknownText = '新会话结果未知，请刷新会话列表核对。';
 /** 「新会话」 from a user message: the history row it starts before, while the workstation creates it or its outcome is unknown. */
@@ -87,32 +84,6 @@ function historyBefore(history: History, entryId: string): History {
   };
 }
 
-type OpenDialog = { dialog: Dialog; watch: string; attempted?: true };
-
-type Blocks = Record<number, string>;
-
-/**
- * The reply still streaming, kept out of SessionView's state: a chunk renders only the streaming row (StreamingMessage),
- * not the view and its history (review R1-15). The view keeps only whether there is streamed text.
- */
-class StreamedReply {
-  private blocks: Blocks = {};
-  text = '';
-  private readonly listeners = new Set<(text: string) => void>();
-
-  /** Returns whether any text is streamed now. */
-  update(next: Blocks | ((blocks: Blocks) => Blocks)): boolean {
-    this.blocks = typeof next === 'function' ? next(this.blocks) : next;
-    this.text = Object.values(this.blocks).join('\n');
-    for (const listener of this.listeners) listener(this.text);
-    return this.text !== '';
-  }
-
-  subscribe(listener: (text: string) => void) {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
-  }
-}
 
 /**
  * A memory quoted into the next message; its text is appended only when the message is sent.
@@ -175,10 +146,33 @@ type SessionLocation = { project?: string; workstation: string };
 type ReadingPosition = { follow: boolean; top: number; anchor?: { key: string; offset: number } };
 const readingPositions = new Map<string, ReadingPosition>();
 
-export function SessionView({ transport, session, connection, onSettled, composer, updateComposer, onFork, fork, onForgetFork,
-  sendKey = 'enter', location, harnessChoice, onManageConnections, readOnly }: {
-  transport: Transport; session: Session; connection: Connection; onSettled: () => void;
-  composer: ComposerState; updateComposer: (update: (current: ComposerState) => ComposerState) => void;
+/** A tool call that ended in this page's stream (SessionPanel's `onToolEnd`). */
+export type ToolEnd = { toolCallId: string; toolName: string; isError: boolean; output?: string };
+
+/**
+ * The session component: its history stream, rows, tool rows, composer and controls (lanes/D26-dist/SESS/interface.md).
+ * The conversation page shows it as SessionView; another page embeds it by session id.
+ */
+export type SessionPanelProps = {
+  transport: Transport;
+  connection: Connection;
+  /** The session shown: looked up in `connection.list` unless `session` is given. */
+  sessionId: string;
+  /** The session's row, for one the host's list does not carry (yet). */
+  session?: Session;
+  /** The composer state the host keeps (the conversation page keeps one per session); without it the panel keeps its own. */
+  composer?: ComposerState;
+  updateComposer?: (update: (current: ComposerState) => ComposerState) => void;
+  /** The root: the page's <main> (the conversation page), or a named region inside the host's page (default). */
+  landmark?: 'main' | 'region';
+  /** The root's accessible name. */
+  label?: string;
+  /** The 「工作空间 · 主机」 place above the composer; the state and 总结 stay without it. */
+  showLocation?: boolean;
+  /** A turn ended (finished, stopped or failed). */
+  onSettled?: () => void;
+  /** A tool call reported its end on this page's stream (not for the history's calls). */
+  onToolEnd?: (tool: ToolEnd) => void;
   /** 「新会话」 from the user message of history row `entryId`; App opens the new session in a new tab. */
   onFork?: (entryId: string) => Promise<void>;
   fork?: ForkAttempt;
@@ -194,7 +188,43 @@ export function SessionView({ transport, session, connection, onSettled, compose
    * that carries this one's gist (「另起新会话继续」).
    */
   readOnly?: { workspace: string; onContinue?: (draft: string) => void };
+};
+
+type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'composer' | 'updateComposer'> & {
+  session: Session; composer: ComposerState; updateComposer: (update: (current: ComposerState) => ComposerState) => void;
+};
+
+/** The conversation page's session: the panel as the page's main landmark, its composer kept by App per session. */
+export function SessionView(props: Omit<SessionPanelProps, 'sessionId' | 'landmark' | 'composer' | 'updateComposer'> & {
+  session: Session; composer: ComposerState; updateComposer: PanelProps['updateComposer']; onSettled: () => void;
 }) {
+  return <SessionPanel {...props} sessionId={props.session.id} landmark="main" />;
+}
+
+export function SessionPanel({ sessionId, session: given, composer, updateComposer, ...props }: SessionPanelProps) {
+  const session = given ?? props.connection.list.sessions.find(row => row.id === sessionId);
+  if (!session) {
+    const Root = props.landmark === 'main' ? 'main' : 'section';
+    return <Root className="session-view" aria-label={props.label ?? '当前会话'}>
+      <p className="session-empty-note" role="status">会话不在主机会话列表中。</p>
+    </Root>;
+  }
+  // Another session (or host) is another panel: no state of the one before carries over.
+  const key = `${props.connection.key}:${session.id}`;
+  return composer && updateComposer
+    ? <SessionBody key={key} {...props} session={session} composer={composer} updateComposer={updateComposer} />
+    : <OwnComposer key={key} {...props} session={session} />;
+}
+
+/** A host that keeps no composer state: the panel keeps it, for this session only. */
+function OwnComposer(props: Omit<PanelProps, 'composer' | 'updateComposer'>) {
+  const [composer, setComposer] = useState(emptyComposer);
+  return <SessionBody {...props} composer={composer} updateComposer={setComposer} />;
+}
+
+function SessionBody({ transport, session, connection, onSettled, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
+  sendKey = 'enter', location, harnessChoice, onManageConnections, readOnly, landmark = 'region', label = '当前会话',
+  showLocation = true }: PanelProps) {
   const { id } = session;
   const { key } = connection;
   const unavailable = runtimeCapability(session.harness, connection.claude);
@@ -251,7 +281,8 @@ export function SessionView({ transport, session, connection, onSettled, compose
     older: () => Promise<void>;
     answer: (request: OpenDialog, answer: Answer) => Promise<void>;
   } | null>(null);
-  const notify = useRef(onSettled);
+  // The host's callbacks, read when the stream reports (the stream's effect does not restart for a new callback).
+  const notify = useRef({ onSettled, onToolEnd });
   const thread = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const summaryId = useId();
@@ -264,7 +295,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
   const follow = useRef(restoring.current?.follow ?? true);
   const savePosition = useRef(0);
   const beforePrepend = useRef<{ height: number; top: number } | null>(null);
-  useLayoutEffect(() => { notify.current = onSettled; }, [onSettled]);
+  useLayoutEffect(() => { notify.current = { onSettled, onToolEnd }; }, [onSettled, onToolEnd]);
   useLayoutEffect(() => { composerUpdate.current = updateComposer; }, [updateComposer]);
   useLayoutEffect(() => {
     const el = thread.current;
@@ -531,6 +562,10 @@ export function SessionView({ transport, session, connection, onSettled, compose
         case 'tool': {
           const seq = ++arrival.current;
           dispatchTools(event.phase === 'start' ? { ...event, seenAt: Date.now(), seq } : { ...event, seq });
+          if (event.phase === 'end') {
+            notify.current.onToolEnd?.({ toolCallId: event.toolCallId, toolName: event.toolName, isError: Boolean(event.isError),
+              ...(event.output !== undefined ? { output: event.output } : {}) });
+          }
           break;
         }
         case 'queue':
@@ -547,7 +582,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
           setBlocks({});
           void sync(false);
           void readHistory();
-          notify.current();
+          notify.current.onSettled?.();
           break;
         case 'notice':
           setError(event.text);
@@ -821,7 +856,8 @@ export function SessionView({ transport, session, connection, onSettled, compose
   const sendKeys = sendKey === 'modifier' ? 'Control+Enter Meta+Enter' : 'Enter';
   // Pi queues a follow-up (adapters/pi.ts deliver); Claude has no native follow-up (adapters/claude.ts deliver).
   const followUpKeys = session.harness === 'pi' ? 'Alt+Enter' : undefined;
-  const place = location ? `${location.project || '普通对话'} · ${location.workstation}` : session.cwd || harness;
+  // A tailnet host by its first label; the full name and the working directory in the title (owner 2026-12-03).
+  const place = sessionPlace(location, session.cwd, harness);
   // Before the first message the Harness can still change: the conversation then starts in a session of the other one.
   const unstarted = !loading && !history.hasMore && !messages.length && !streamed && !status.running && !status.awaiting && !sending &&
     !sendUnknown;
@@ -873,7 +909,8 @@ export function SessionView({ transport, session, connection, onSettled, compose
     if (event.repeat || sendUnknown === 'review') return;
     void submit(status.running ? (followUp ? 'followUp' : 'steer') : undefined);
   }} placeholder={status.running && !status.awaiting
-    ? session.harness === 'pi' ? '输入消息以引导或排队…' : '输入消息以引导…'
+    // Short enough for one line beside 引导, 后续消息 and 停止 on a 360 px phone (owner 2026-12-03).
+    ? session.harness === 'pi' ? '引导或排队消息…' : '输入以引导…'
     : `给 ${harness} 发消息…`} maxLength={messageLimit} />;
 
   // The rows' actions stay the same functions across renders, so a finished row renders again only when it changes.
@@ -904,12 +941,11 @@ export function SessionView({ transport, session, connection, onSettled, compose
         : undefined} />;
   }
 
-  /** A turn's head (design panes.js <strong>${harness}</strong>), with its model: 「pi · glm-5.3」. */
+  /** A turn's head, pi-web's small line over a reply (no avatar, owner 2026-12-03): the harness and its model, 「pi/glm-5.3」. */
   function renderHead(model?: ModelRef) {
     const shown = model && modelDisplay(catalogModels, model);
     return <div className="session-turn-head">
-      <span className="session-avatar" aria-hidden="true"><SessionIcon name="spark" /></span>
-      <h2>{harness}{shown && <span className="session-model-name" title={shown.title}> · {shown.name}</span>}</h2>
+      <h2>{harness}{shown && <span className="session-model-name" title={shown.title}>/{shown.name}</span>}</h2>
     </div>;
   }
 
@@ -941,8 +977,10 @@ export function SessionView({ transport, session, connection, onSettled, compose
     input.current?.focus({ preventScroll: true });
   }
 
-  return <main className="session-view" aria-label="当前会话" data-rail={turns.length > 0 || undefined}>
-    <h1 className="session-sr-only">{session.title}</h1>
+  const Root = landmark === 'main' ? 'main' : 'section';
+  const Title = landmark === 'main' ? 'h1' : 'h2';
+  return <Root className="session-view" aria-label={label} data-rail={turns.length > 0 || undefined}>
+    <Title className="session-sr-only">{session.title}</Title>
     <div className="session-transcript-frame">
       <section ref={thread} className="session-thread" aria-label="会话历史" {...historyPull.handlers} onScroll={event => {
         const el = event.currentTarget;
@@ -1035,12 +1073,12 @@ export function SessionView({ transport, session, connection, onSettled, compose
             onClick={() => readOnly.onContinue!(continuation(session, readOnly.workspace, messages))}>另起新会话继续</button>}
         </div> : <p className="muted">已归档会话不可发送消息。</p>)}
       </div>
-      <div className="session-meta">
-        <span className="session-location">
+      <div className="session-meta" data-place={showLocation || undefined}>
+        {showLocation ? <span className="session-location">
           <SessionIcon name="computer" />
-          <span title={session.cwd || place}>{place}</span>
+          <span title={place.title}>{place.text}</span>
           <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>
-        </span>
+        </span> : <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>}
         <span className="session-state" data-tone={tone} role="status">{unavailable ? '只读' : needsConfirmation ? '待你确认' : state}</span>
         {needsConfirmation && showStop && !session.archived && stopButton}
         <button className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}
@@ -1088,7 +1126,7 @@ export function SessionView({ transport, session, connection, onSettled, compose
       args={detail.toolKey ? (tools.current.get(detail.toolKey) ?? tools.previous.find(run => run.key === detail.toolKey)
         ?? history.tools.find(tool => tool.key === detail.toolKey))?.args : undefined}
       onClose={() => setDetail(undefined)} onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}
-  </main>;
+  </Root>;
 }
 
 function readPosition(el: HTMLElement, follow: boolean): ReadingPosition {
@@ -1105,321 +1143,6 @@ function readPosition(el: HTMLElement, follow: boolean): ReadingPosition {
   }
   const item = items[low];
   return { follow, top: el.scrollTop, anchor: item ? { key: item.dataset.messageKey!, offset: item.getBoundingClientRect().top - top } : undefined };
-}
-
-const permissionLabels = { confirm: '按需确认', workspace: '项目内授权', 'read-only': '只读' } as const;
-type PermissionProfile = keyof typeof permissionLabels;
-// A restricted profile offers only the workspace file tools: no terminal commands, network or files outside the project.
-const permissionDescriptions: Record<PermissionProfile, string> = {
-  confirm: '只能访问项目文件，修改需逐项确认；不能运行命令或联网。',
-  workspace: '只能访问项目文件，可直接修改；不能运行命令或联网。',
-  'read-only': '只能读取项目文件；不能修改、运行命令或联网。',
-};
-/**
- * What a session without a profile runs with: the Pi and Claude native defaults run terminal commands unconfirmed and
- * load skills. `harness` is the session view's value: `pi`, else the harness label.
- */
-const nativeDescription = (harness: string) => {
-  const name = harness === 'pi' ? 'Pi' : harness === harnessLabel('claude') ? 'Claude' : undefined;
-  return name ? `下次启动按 ${name} 原生默认：可直接运行命令并加载技能。` : '下次启动由原生运行时决定权限。';
-};
-type PermissionFacts = {
-  requested?: PermissionProfile;
-  active?: PermissionProfile;
-  available: PermissionProfile[];
-  reason?: string;
-};
-
-function isPermissionProfile(value: unknown): value is PermissionProfile {
-  return typeof value === 'string' && Object.hasOwn(permissionLabels, value);
-}
-
-async function readPermissions(path: string, signal: AbortSignal, profile?: PermissionProfile | null): Promise<PermissionFacts> {
-  const response = await fetchWithLogin(path, {
-    credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal, timeoutMs: 8_000,
-    ...(profile !== undefined ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ profile }) } : {}),
-  });
-  const body: unknown = await response.json().catch(() => null);
-  const result = body && typeof body === 'object' ? body as Record<string, unknown> : {};
-  const reason = typeof result.reason === 'string' ? result.reason.trim() || undefined : undefined;
-  if (!response.ok || !Array.isArray(result.available)) {
-    throw new Error(reason ?? '主机未返回权限档状态。');
-  }
-  return {
-    requested: isPermissionProfile(result.requested) ? result.requested : undefined,
-    active: isPermissionProfile(result.active) ? result.active : undefined,
-    available: [...new Set(result.available.filter(isPermissionProfile))],
-    reason,
-  };
-}
-
-/** The session's permission profile; read while `enabled` (a session that can still run). */
-function useSessionPermissions(id: string, enabled: boolean, running: boolean) {
-  const path = enabled ? `/api/sessions/${encodeURIComponent(id)}/permissions` : undefined;
-  const [value, setValue] = useState<PermissionFacts>();
-  const [readable, setReadable] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [readRequest, refresh] = useReducer((request: number) => request + 1, 0);
-  const write = useRef<AbortController | null>(null);
-  const readAfterWrite = useRef(false);
-  const revision = useRef(0);
-
-  useEffect(() => () => { write.current?.abort(); }, [path]);
-  useEffect(() => {
-    if (!path) return;
-    if (write.current) {
-      readAfterWrite.current = true;
-      return;
-    }
-    const read = new AbortController();
-    const version = revision.current;
-    const isCurrent = () => !read.signal.aborted && revision.current === version;
-    setReadable(false);
-    void readPermissions(path, read.signal).then(next => {
-      if (!isCurrent()) return;
-      setValue(next);
-      setReadable(true);
-    }, () => { if (isCurrent()) setReadable(false); });
-    return () => read.abort();
-  }, [path, running, readRequest]);
-
-  async function change(profile: PermissionProfile | null) {
-    if (!path || running || write.current || !readable || !value) return;
-    if (profile === null ? !value.requested : !value.available.includes(profile)) return;
-    const request = new AbortController();
-    write.current = request;
-    revision.current++;
-    setSaving(true);
-    try {
-      const next = await readPermissions(path, request.signal, profile);
-      if (request.signal.aborted) return;
-      setValue(next);
-      const text = profile === null && !next.requested ? '下次启动使用原生默认权限'
-        : profile && next.requested === profile ? `已请求「${permissionLabels[profile]}」` : '权限档已更新';
-      toast(next.reason ? `${text}：${next.reason}` : text);
-    } catch (failure) {
-      if (request.signal.aborted) return;
-      const detail = failure instanceof Error && failure.name === 'Error' ? `：${failure.message}` : '';
-      toast(`权限档未更改${detail}`, { tone: 'error' });
-    } finally {
-      if (write.current === request) write.current = null;
-      if (!request.signal.aborted) {
-        setSaving(false);
-        if (readAfterWrite.current) {
-          readAfterWrite.current = false;
-          refresh();
-        }
-      }
-    }
-  }
-
-  return { value: path ? value : undefined, readable: Boolean(path) && readable, saving, change, refresh };
-}
-
-type SessionPermissions = ReturnType<typeof useSessionPermissions>;
-
-function SessionPermissionPicker({ permissions, harness, running, blocked }: {
-  permissions: SessionPermissions; harness: string; running: boolean; blocked: boolean;
-}) {
-  const { value, readable, saving, change } = permissions;
-  const [open, setOpen] = useState(false);
-  const chip = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const menuId = useId();
-  const title = `${harness} · 会话权限`;
-  const displayed = value?.requested ?? value?.active;
-  const caption = displayed ? permissionLabels[displayed] : '权限档 —';
-  // A requested profile the workstation no longer offers can still be cleared from the menu.
-  const stale = Boolean(value?.requested && !value.available.includes(value.requested));
-  const hasMenu = Boolean(value?.available.length) || stale;
-  const disabled = blocked || running || saving || !readable || !hasMenu;
-  const expanded = open && !disabled;
-  const activeFact = value?.active && value.active !== value.requested ? `；当前生效 ${permissionLabels[value.active]}` : '';
-  const hint = !value ? '主机未报告会话权限档' : running ? '运行中，停止或完成后可调整权限档'
-    : saving ? '正在请求权限档…' : !readable || !hasMenu ? '主机未报告可选权限档'
-      : `会话权限，当前为${caption}${activeFact}${value.reason ? `；${value.reason}` : ''}`;
-
-  useLayoutEffect(() => {
-    const popup = menu.current;
-    const anchor = chip.current;
-    const pane = anchor?.closest('.session-view');
-    if (!expanded || !popup || !anchor || !pane) return;
-    // As wide as its rows, up to 320px and the pane (desktop-surfaces.css .composer-choice-menu).
-    const place = () => {
-      const bounds = pane.getBoundingClientRect();
-      const button = anchor.getBoundingClientRect();
-      const left = Math.max(0, bounds.left) + 8;
-      const right = Math.min(window.innerWidth, bounds.right) - 8;
-      popup.style.maxWidth = `${Math.max(0, Math.min(320, right - left))}px`;
-      popup.style.bottom = `${window.innerHeight - button.top + 7}px`;
-      popup.style.maxHeight = `${Math.max(0, Math.min(260, button.top - Math.max(0, bounds.top) - 14))}px`;
-      popup.style.left = `${Math.max(left, Math.min(button.left, right - popup.offsetWidth))}px`;
-    };
-    popup.showPopover();
-    place();
-    (popup.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? popup.querySelector('button'))?.focus({ preventScroll: true });
-    const resize = new ResizeObserver(place);
-    resize.observe(pane);
-    resize.observe(anchor);
-    window.addEventListener('scroll', place, true);
-    window.addEventListener('resize', place);
-    return () => {
-      resize.disconnect();
-      window.removeEventListener('scroll', place, true);
-      window.removeEventListener('resize', place);
-      if (popup.matches(':popover-open')) popup.hidePopover();
-    };
-  }, [expanded]);
-
-  function close() {
-    setOpen(false);
-    chip.current?.focus();
-  }
-
-  function navigate(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-      return;
-    }
-    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')];
-    const selected = items.indexOf(document.activeElement as HTMLButtonElement);
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
-      : (selected + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-    items[next]?.focus();
-  }
-
-  return <>
-    <button ref={chip} className="session-chip session-permission" type="button" disabled={disabled}
-      aria-label={value ? `会话权限，${value.requested ? `已请求 ${permissionLabels[value.requested]}` : '已请求 未报告'}，当前生效 ${value.active ? permissionLabels[value.active] : '未报告'}` : '权限档未报告'}
-      aria-haspopup={hasMenu ? 'menu' : undefined} aria-expanded={hasMenu ? expanded : undefined}
-      aria-controls={hasMenu ? menuId : undefined} popoverTarget={hasMenu ? menuId : undefined} title={hint}
-      onClick={event => { event.preventDefault(); setOpen(!open); }} onKeyDown={event => {
-        if (event.key === 'ArrowDown' && !disabled) { event.preventDefault(); setOpen(true); }
-      }}><SessionIcon name="shield" /><span>{caption}</span></button>
-    {value && hasMenu && <div ref={menu} id={menuId} className="session-permission-menu" popover="auto"
-      role="menu" aria-label={title} onToggle={event => { if (event.newState === 'closed') setOpen(false); }} onKeyDown={navigate}
-      onBlur={event => { if (event.relatedTarget !== chip.current && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-      <div className="session-permission-heading" aria-hidden="true">{title}</div>
-      {value.reason && <p className="session-permission-note">{value.reason}</p>}
-      {value.available.map(profile => <button key={profile} type="button" role="menuitemradio" tabIndex={-1}
-        aria-label={`${permissionLabels[profile]}${profile === value.active ? '，当前生效' : ''}`}
-        aria-description={permissionDescriptions[profile]} aria-checked={profile === value.requested} onClick={() => {
-          close();
-          if (!disabled) void change(profile);
-        }}>
-        <span>{permissionLabels[profile]}{profile === value.active && <em>当前生效</em>}<small>{permissionDescriptions[profile]}</small></span>
-        {profile === value.requested && <span aria-hidden="true">✓</span>}
-      </button>)}
-      {stale && <button type="button" role="menuitem" tabIndex={-1} aria-label="恢复原生默认权限"
-        aria-description={nativeDescription(harness)} onClick={() => {
-        close();
-        if (!disabled) void change(null);
-      }}>
-        <span>恢复原生默认权限<small>{value.requested && `「${permissionLabels[value.requested]}」不可用。`}{nativeDescription(harness)}</small></span>
-      </button>}
-    </div>}
-  </>;
-}
-
-function DialogCard({ request: { dialog, attempted }, onAnswer }: { request: OpenDialog; onAnswer: (value: Answer) => Promise<void> }) {
-  const titleId = useId();
-  const [text, setText] = useState(dialog.method === 'editor' ? dialog.prefill ?? '' : '');
-  const [expired, setExpired] = useState(false);
-  const [submission, setSubmission] = useState<'submitting' | 'submitted' | 'unknown' | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    if (dialog.expiresAt === undefined) return;
-    const expiresAt = dialog.expiresAt;
-    let timer: ReturnType<typeof setTimeout>;
-    const check = () => {
-      const remaining = expiresAt - Date.now();
-      if (remaining <= 0) setExpired(true);
-      else timer = setTimeout(check, Math.min(remaining, 2_147_483_647));
-    };
-    check();
-    return () => clearTimeout(timer);
-  }, [dialog.expiresAt]);
-
-  async function submit(value: Answer) {
-    if (expired || attempted || submission) return;
-    setSubmission('submitting');
-    setError('');
-    try {
-      await onAnswer(value);
-      setSubmission('submitted');
-    } catch (failure) {
-      setSubmission(failure instanceof CommandOutcomeUnknown ? 'unknown' : null);
-      // Refused (a lost login the page could not renew; the host recorded nothing): the answer can go again, as a
-      // work item answer says it (JobAnswer.tsx).
-      const reason = errorText(failure).trim();
-      setError(failure instanceof WriteRefused ? `已拒绝：${reason}${/[。！？.!?]$/.test(reason) ? '' : '。'}${
-        dialog.method === 'input' || dialog.method === 'editor' ? '原文已保留。' : '请重新选择。'}` : errorText(failure));
-    }
-  }
-
-  return <fieldset className="session-dialog" aria-labelledby={titleId} data-confirm={dialog.method === 'confirm' || undefined} disabled={expired || attempted || submission !== null}>
-    <div className="session-dialog-body">
-      <SessionIcon name={dialog.method === 'confirm' ? 'shield' : 'prompt'} />
-      <div className="session-dialog-content">
-        <p className="session-dialog-title" id={titleId}>{dialog.title}</p>
-        {dialog.method === 'confirm' && <p>{dialog.message}</p>}
-        {dialog.method === 'input' && <input aria-label={dialog.title} placeholder={dialog.placeholder} maxLength={100_000} value={text} onChange={event => setText(event.target.value)} />}
-        {dialog.method === 'editor' && <textarea aria-label={dialog.title} maxLength={100_000} value={text} onChange={event => setText(event.target.value)} />}
-        <div className="session-actions">
-          {dialog.method === 'confirm' ? <>
-            <button type="button" className="primary" aria-label="确认" onClick={() => void submit({ confirmed: true })}>允许本次</button>
-            <button type="button" onClick={() => void submit({ confirmed: false })}>拒绝</button>
-          </> : <>
-            {dialog.method === 'select' ? dialog.options.map((option, index) => <button key={index} type="button" onClick={() => void submit({ value: option })}>{option}</button>)
-              : <button type="button" className="primary" onClick={() => void submit({ value: text })}>提交答复</button>}
-            <button type="button" onClick={() => void submit({ cancelled: true })}>取消答复</button>
-          </>}
-        </div>
-        {expired && <p role="status">请求期限已过。</p>}
-        {submission === 'submitted' && <p role="status">已提交答复，等待主机确认。</p>}
-        {attempted && <p role="status">此请求已答复过，请查看会话状态。</p>}
-        {error && <p role="alert">{error}</p>}
-      </div>
-    </div>
-  </fieldset>;
-}
-
-/** The composer's context meter: percent of the window, and used / window tokens; unknown parts read —. */
-function contextMeter(usage?: ContextUsage) {
-  const { usedTokens, contextWindow } = usage ?? {};
-  if (usedTokens === undefined && contextWindow === undefined) return { ratio: 0, percent: '—', tokens: '用量未报告', hint: '主机未报告上下文用量或上限' };
-  const ratio = usedTokens !== undefined && contextWindow ? usedTokens / contextWindow : undefined;
-  const percent = ratio === undefined ? '—' : ratio > 0 && ratio < .0001 ? '<0.01%' : usagePercent.format(ratio);
-  const tokens = `${usedTokens === undefined ? '—' : tokenCount.format(usedTokens)} / ${contextWindow ? tokenCount.format(contextWindow) : '—'}`;
-  return { ratio: Math.min(ratio ?? 0, 1), percent, tokens, hint: `上下文用量，${percent}，${tokens} tokens` };
-}
-
-/** The usage ring; it opens the usage detail (design: index.html composer-context-meter, lanes/audit-context/plan.md §3). */
-function ContextMeter({ usage, harness }: { usage?: ContextUsage; harness: Session['harness'] }) {
-  const meter = contextMeter(usage);
-  const detailId = useId();
-  const detail = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  // Esc closes the detail; it must not reach the composer, where Esc stops a running turn. The popover state is
-  // read from the element: its toggle event, and so `open`, can arrive after a quick Esc.
-  const keepEscape = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && detail.current?.matches(':popover-open')) event.stopPropagation();
-  };
-  return <>
-    <button type="button" className="session-chip session-context-meter" aria-label={meter.hint} title={`${meter.hint} · 查看详情`}
-      aria-haspopup="dialog" aria-expanded={open} aria-controls={detailId} popoverTarget={detailId} onKeyDown={keepEscape}>
-      <span className="session-context-ring" style={{ '--context-used': `${meter.ratio * 100}%` } as CSSProperties} aria-hidden="true" />
-      <span><strong>{meter.percent}</strong><small>{meter.tokens}</small></span>
-    </button>
-    <div ref={detail} id={detailId} className="session-context-detail" popover="auto" role="dialog" aria-labelledby={`${detailId}-title`}
-      onToggle={event => setOpen(event.newState === 'open')} onKeyDown={keepEscape}>
-      <ContextUsageDetail usage={usage} harness={harness} titleId={`${detailId}-title`} />
-    </div>
-  </>;
 }
 
 function excerpt(text: string, limit: number) {
@@ -1461,117 +1184,3 @@ function SessionSummary({ id, open, messages, history, cwd, location }: {
   </section>;
 }
 
-/** A file the message referenced by upload path, with a lazily read text preview. */
-function AttachmentRecord({ attachment, sessionId }: { attachment: SentAttachment; sessionId: string }) {
-  const [open, setOpen] = useState(false);
-  const [preview, setPreview] = useState<{ value: FilePreview } | { error: string }>();
-  useEffect(() => {
-    if (!open || preview) return;
-    const controller = new AbortController();
-    previewSessionFile(sessionId, attachment.path, controller.signal).then(value => setPreview({ value }), failure => {
-      if (!controller.signal.aborted) setPreview({ error: errorText(failure) });
-    });
-    return () => controller.abort();
-  }, [open, preview, sessionId, attachment.path]);
-  return <details className="session-attachment-record" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>
-      <SessionIcon name="file" />
-      <span className="session-attachment-record-title" title={attachment.path}>附件 · {attachment.name}</span>
-      <span className="session-attachment-kind">{fileKind(attachment.name)}</span>
-      <SessionIcon name="down" />
-    </summary>
-    <div className="session-attachment-record-body">
-      <p><code>{attachment.path}</code></p>
-      {!preview ? <p role="status">正在读取预览…</p>
-        : 'error' in preview ? <p role="alert">{preview.error}</p>
-          : <>
-            <pre tabIndex={0} aria-label={`附件预览 ${attachment.name}`}>{preview.value.text}</pre>
-            {preview.value.truncated && <p>仅预览开头 64 KB。</p>}
-          </>}
-    </div>
-  </details>;
-}
-
-/** The streaming reply's row: it renders for each chunk on its own, and keeps the thread's tail in view (`onGrow`). */
-function StreamingMessage({ reply, sessionId, onError, onGrow }: {
-  reply: StreamedReply; sessionId: string; onError: (message: string) => void; onGrow: () => void;
-}) {
-  const [text, setText] = useState(reply.text);
-  useLayoutEffect(() => {
-    setText(reply.text);
-    return reply.subscribe(setText);
-  }, [reply]);
-  useLayoutEffect(() => { onGrow(); }, [text, onGrow]);
-  const value = useMemo<Message>(() => ({ role: 'assistant', text }), [text]);
-  return <MessageRow value={value} sessionId={sessionId} streaming onError={onError} />;
-}
-
-/** A user message's 「从此处编辑」 and 「新会话」, the same functions for every row and render. */
-type MessageActions = { edit: (message: Message) => void; cancelEdit: () => void; fork: (entryId: string) => void };
-
-/** Memoized: a finished row renders again only when its own props change, not for each streamed chunk or call update. */
-const MessageRow = memo(function MessageRow({ value, switchedName, switchedTitle, targetId, selected, onError, streaming = false,
-  messageKey, sessionId, final = false, actions, edit, fork }: {
-  value: Message; targetId?: string; selected?: boolean; onError: (message: string) => void; streaming?: boolean;
-  /** A reply continues its turn under the turn's head; one written by another model than the reply before it names it. */
-  switchedName?: string;
-  switchedTitle?: string;
-  /** Identifies the row when a tab restores its reading position. */
-  messageKey?: string;
-  /** The session whose working directory holds the message's attachments (their previews). */
-  sessionId: string;
-  /**
-   * A reply that answers its ended turn keeps its actions row under it, with its time (pi-web: the time on the last reply
-   * of a turn); the replies before it, and those of a turn still running, float 复制 at their top right instead.
-   */
-  final?: boolean;
-  actions?: MessageActions;
-  /** 「从此处编辑」 for a user message in the history: `editing` while the composer holds its edit, `locked` when it cannot start. */
-  edit?: 'ready' | 'locked' | 'editing';
-  /** 「新会话」 for a user message in the history: `busy` while it creates the session, `locked` when it cannot start. */
-  fork?: 'ready' | 'locked' | 'busy';
-}) {
-  const assistant = value.role === 'assistant';
-  const [copied, setCopied] = useState(false);
-  const sent = assistant ? undefined : sentAttachments(value.text);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), copiedMs);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  async function copy() {
-    try {
-      await copyText(value.text);
-      setCopied(true);
-    } catch { onError('复制失败，请手动复制。'); }
-  }
-  // pi-web's message actions: 复制 · 从此处编辑 · 新会话 · time under a prompt; 复制 · time under a turn's answer.
-  const time = value.timestamp !== undefined && (!assistant || final) && !streaming
-    ? <time dateTime={new Date(value.timestamp).toISOString()}>{messageTime.format(value.timestamp)}</time> : null;
-  const canCopy = !streaming && Boolean(value.text.trim());
-  return <article className="session-message" data-role={value.role} data-streaming={streaming || undefined} id={targetId}
-    data-message-key={messageKey} data-selected={selected || undefined} data-editing={edit === 'editing' || undefined}
-    data-intermediate={assistant && !final || undefined} tabIndex={targetId ? -1 : undefined}>
-    {(assistant || sent?.text) && <div className="session-message-body">
-      {!assistant && <h2 className="session-sr-only">你</h2>}
-      {switchedName !== undefined && <p className="session-model-switch" title={switchedTitle}>改用 <span className="session-model-name">{switchedName}</span></p>}
-      {assistant ? <SafeSessionMarkdown text={value.text} streaming={streaming} /> : <p className="session-message-text">{sent?.text}</p>}
-    </div>}
-    {sent && sent.attachments.length > 0 && <ul className="session-attachment-records" aria-label="消息附件">
-      {sent.attachments.map(item => <li key={item.path}><AttachmentRecord attachment={item} sessionId={sessionId} /></li>)}
-    </ul>}
-    {(canCopy || time || edit || fork) && <div className="session-message-actions" role="group" aria-label="消息操作">
-      {canCopy && <button className="session-plain" type="button" title="复制消息" data-copied={copied || undefined} onClick={() => void copy()}>
-        <SessionIcon name={copied ? 'check' : 'copy'} />{copied ? '已复制' : '复制'}</button>}
-      {edit && actions && (edit === 'editing'
-        ? <button className="session-plain" type="button" title="取消编辑" data-active onClick={actions.cancelEdit}><SessionIcon name="close" />取消</button>
-        : <button className="session-plain" type="button" title="从此处编辑，此会话内创建分支" disabled={edit === 'locked'}
-          onClick={() => actions.edit(value)}><SessionIcon name="back" />从此处编辑</button>)}
-      {fork && actions && value.entryId !== undefined && <button className="session-plain" type="button"
-        title={fork === 'busy' ? '正在创建新会话…' : '新会话，从此处创建独立副本'} disabled={fork !== 'ready'} data-active={fork === 'busy' || undefined}
-        onClick={() => actions.fork(value.entryId!)}>
-        <SessionIcon name="flow" />{fork === 'busy' ? '创建中…' : '新会话'}</button>}
-      {time}
-    </div>}
-  </article>;
-});

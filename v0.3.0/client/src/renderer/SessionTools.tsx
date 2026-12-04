@@ -119,24 +119,28 @@ function oneLine(text: string, limit = 120): string {
 }
 
 /** A readable action for known Pi and Claude tools; other tools keep their name. */
-export function toolTitle(name: string, args?: ToolArgs): string {
+/** What a known call does: its verb, and the path, command or pattern it does it to (a tool card's head). */
+function toolAction(name: string, args?: ToolArgs): { verb: string; subject?: string } | undefined {
   const path = argText(args, 'file_path', 'path', 'notebook_path');
-  const action = (verb: string, subject?: string) => subject ? `${verb} ${oneLine(subject)}` : undefined;
-  let title: string | undefined;
+  const action = (verb: string, subject?: string) => subject ? { verb, subject: oneLine(subject) } : undefined;
   switch (name.replace(/^mcp__.+?__/, '').toLowerCase()) {
-    case 'read': case 'workspace_read': title = action('读取', path); break;
-    case 'write': case 'workspace_write': title = action('写入', path); break;
-    case 'edit': case 'multiedit': case 'notebookedit': title = action('编辑', path); break;
-    case 'bash': case 'powershell': title = action('运行', argText(args, 'command')); break;
-    case 'grep': title = action('搜索', argText(args, 'pattern')); break;
-    case 'glob': case 'find': title = action('查找', argText(args, 'pattern') ?? path); break;
-    case 'ls': case 'workspace_list': title = action('列出', path); break;
-    case 'webfetch': title = action('获取', argText(args, 'url')); break;
-    case 'websearch': title = action('搜索网页', argText(args, 'query')); break;
-    case 'agent': case 'task': title = action('子 Agent ·', argText(args, 'description')); break;
-    case 'todowrite': title = '更新计划任务'; break;
+    case 'read': case 'workspace_read': return action('读取', path);
+    case 'write': case 'workspace_write': return action('写入', path);
+    case 'edit': case 'multiedit': case 'notebookedit': return action('编辑', path);
+    case 'bash': case 'powershell': return action('运行', argText(args, 'command'));
+    case 'grep': return action('搜索', argText(args, 'pattern'));
+    case 'glob': case 'find': return action('查找', argText(args, 'pattern') ?? path);
+    case 'ls': case 'workspace_list': return action('列出', path);
+    case 'webfetch': return action('获取', argText(args, 'url'));
+    case 'websearch': return action('搜索网页', argText(args, 'query'));
+    case 'agent': case 'task': return action('子 Agent ·', argText(args, 'description'));
+    case 'todowrite': return { verb: '更新计划任务' };
   }
-  return title ?? name;
+}
+
+export function toolTitle(name: string, args?: ToolArgs): string {
+  const action = toolAction(name, args);
+  return action ? [action.verb, action.subject].filter(Boolean).join(' ') : name;
 }
 
 type PlanItem = { text: string; status: keyof typeof planLabel };
@@ -296,12 +300,14 @@ const ToolCard = memo(function ToolCard({ run, inline, settled, open }: { run: T
   if (run.diff) return <EditCard run={run} />;
   const output = run.result ?? run.partial;
   const preview = output?.trim().split('\n', 1)[0];
+  const action = toolAction(run.name, run.args);
   const title = toolTitle(run.name, run.args);
+  // pi-web's card head: what the call does in the card's tone, then what it does it to in the preview's type.
   return <details className="session-tool" data-tool-key={run.key} data-state={run.status} data-inline={inline || undefined}>
     <summary>
       <span className="session-tool-label">
-        <SessionIcon name="terminal" />
-        <span title={run.name}>{title !== run.name ? title : inline ? run.name : `工具调用 · ${run.name}`}</span>
+        <span title={run.name}>{action ? <>{action.verb}{action.subject && <> <span className="session-tool-subject">{action.subject}</span></>}</>
+          : inline ? run.name : `工具调用 · ${run.name}`}</span>
       </span>
       {preview && <span className="session-tool-preview" aria-hidden="true">{preview}</span>}
       <span className="session-tool-status">{toolStateLabel[run.status]}</span>
@@ -495,25 +501,23 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     const { final } = turn;
     return [
       ...(turn.anchor ? renderRows([turn.anchor]) : []),
-      head,
       // Re-keyed when the answer arrives, as pi-web does: a turn first shown unanswered folds once it is answered, and
       // a turn a wake-up continued folds again under its new answer.
       <ProcessFold key={`process:${id}`} id={id} label={processLabel(turn)} defaultOpen={!turn.answered}
         reveal={reveal !== undefined && turn.process.some(row => row.run?.key === reveal)}
-        after={open => [...renderRows(turn.outside),
+        // The head comes after the fold line and the open process, right over the answer, as pi-web's model label sits
+        // over its reply (owner 2026-12-03).
+        after={open => [...renderRows(turn.outside), head,
           // Folded, the answer follows the head: it shows its model when that is not the head's.
           ...(final ? renderRows([final], { final, switched: open ? turn.switched : turn.finalSwitchedFolded ? new Set([final]) : undefined }) : [])]}>
         {renderRows(turn.process, turn)}
       </ProcessFold>,
     ];
   });
-  // The at-work line continues the turn under its head, or stands for the reply to come.
-  const continued = Boolean(turns.at(-1)?.head);
-
   return <section className="session-tools" aria-label="工具活动">
     {nodes}
-    {working && <div className="session-working" role="status" data-continued={continued || undefined}>
-      {!continued && <span className="session-avatar" aria-hidden="true"><SessionIcon name="spark" /></span>}
+    {/* The at-work line continues the turn under its head, or stands for the reply to come. */}
+    {working && <div className="session-working" role="status">
       <span>正在处理</span><span className="session-working-dots" aria-hidden="true"><i /><i /><i /></span>
     </div>}
   </section>;

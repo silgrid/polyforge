@@ -4,7 +4,7 @@ import type { HarnessSetup } from '../useHarnessSetup.ts';
 import type { ThemeChoice } from '../ui/theme.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, ModelProbe, ModelProbeResult, SetModelsInput } from './connection-types.ts';
 
-export type SettingsEntry = 'general' | 'models' | 'workstation' | 'cells' | 'projects' | 'workflow' | 'workspaces';
+export type SettingsEntry = 'general' | 'models' | 'workstation' | 'cells' | 'projects' | 'workspaces';
 export type SettingsAction<T = void> = (input: T) => void | Promise<void>;
 export type SettingsChoice = { value: string; label: string };
 
@@ -85,22 +85,6 @@ export type SettingsHarnessChange = {
   value: string;
 };
 
-export type SettingsWorkflow = {
-  id: string;
-  name: string;
-  title?: string;
-  workspace?: string;
-  description?: string;
-  steps: readonly { id: string; tier?: string; skippable?: boolean; gate?: boolean; rewindOnly?: boolean; candidates?: readonly string[];
-    effective?: readonly { project: string; models: readonly string[]; from: string }[] }[];
-  /** Gate rewinds (on_fail.target); empty when the lane has none. */
-  rewind: readonly { from: string; to: string }[];
-  resumeReset?: string;
-  maxRewinds?: number;
-  validation?: string;
-  configPath?: string;
-};
-
 export type SettingsCell = {
   id: string;
   name: string;
@@ -116,6 +100,8 @@ export type SettingsCell = {
   effectiveLimit?: number;
   draining?: boolean;
   executionDisabled?: boolean;
+  /** Why pf keeps the execution plane closed, when the host knows the reason (settings-service.ts executionDisabledReason). */
+  executionDisabledReason?: 'no-workspace' | 'no-model-source' | 'model-source-unusable';
   heartbeat?: string;
   /** Go durations set in the Cell file; null inherits pf's default; undefined is unknown. */
   stepTimeout?: string | null;
@@ -142,9 +128,9 @@ export type SettingsTier = { id: string; name: string; candidates?: readonly str
  * Why a settings area cannot be read; `station` is the workstation's failed start precondition (an outdated Mac app or
  * image).
  */
-export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'workflows' | 'tiers' | 'version' | 'models' | 'claudeModels' | 'skill' | 'station', string>>;
+export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'version' | 'models' | 'claudeModels' | 'skill' | 'station', string>>;
 /** A settings area pf did not answer: pf's cause on one line and what 「复制详情」 copies, as a list read's failure. */
-export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'workflows' | 'version', ListFailure>>;
+export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'version', ListFailure>>;
 type SettingsComponentVersions = { current: string; latest: string; previous?: string | null };
 /** The host's Bundle against its channel (GET /api/settings/components); a host not run by the Bundle has no check. */
 export type SettingsComponentsCheck = SettingsComponentVersions & {
@@ -155,10 +141,7 @@ export type SettingsComponentsCheck = SettingsComponentVersions & {
    */
   blocked?: string; requiredBase?: number; blockedMessage?: string;
 };
-export type SettingsValidation = { ok: boolean; contract: number; lanes: readonly {
-  name: string; ok: boolean; errors: readonly { code: string; line?: number; path?: string }[];
-}[] };
-export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'workflows' | 'tiers' |
+export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'tiers' |
   'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations' | 'failures'> & {
   version?: string;
   bundleVersion?: string;
@@ -203,11 +186,6 @@ export type SettingsViewProps = {
   harnessDefaults?: readonly SettingsHarnessDefaults[];
   sessionDefaultsRead?: { loading: boolean; error?: string };
   onChangeHarnessDefault?: SettingsAction<SettingsHarnessChange>;
-  workflows?: readonly SettingsWorkflow[];
-  onValidateWorkflow?: () => Promise<SettingsValidation>;
-  /** Step capability tier suggestions picked on the Workflow page, keyed by `JSON.stringify([workflow, step])`. */
-  workflowTiers?: Readonly<Record<string, string>>;
-  onSuggestWorkflowTier?: (key: string, tier: string) => void;
   cells?: readonly SettingsCell[];
   canAddCells?: boolean;
   tiers?: readonly SettingsTier[];

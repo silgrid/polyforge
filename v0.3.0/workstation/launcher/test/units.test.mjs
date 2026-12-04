@@ -16,7 +16,7 @@ import { readChannel, bundlePayload } from '../channel.mjs';
 import { newer, withMiseShims } from '../common.mjs';
 import { idleStatus } from '../components.mjs';
 import * as vendored from '../envelope.mjs';
-import { hubSnapshotFits, repairHub, revertHub } from '../hub.mjs';
+import { hubSnapshotFits, listQuarantine, repairHub, revertHub } from '../hub.mjs';
 import { adoptLegacyHome } from '../legacy-home.mjs';
 import { seedRefusal, upgradeAnswer, waitOutcome } from '../switch.mjs';
 import { releaseTrees, treeManifest } from '../tree.mjs';
@@ -85,6 +85,27 @@ test('idle preflight reads v0.2.4 aggregate status and refuses missing evidence'
   assert.equal(idleStatus({ ...idle, cells: [...idle.cells, { running: 0, pending: 1 }] }), false);
   assert.throws(() => idleStatus({ ...idle, tasks: undefined }), /daemon-idle-unconfirmed/);
   assert.throws(() => idleStatus({ ...idle, cells: [] }), /daemon-idle-unconfirmed/);
+});
+
+// A `pf pause`d job keeps its record in jobs[] with status `paused` but holds no agent and no slot, so the counts
+// stay 0. Only a settled pause (`pause_settled: true` — its close finished) is idle; the daemon's upgrade drain asks
+// the same (G daemon/upgradedrain.go upgradeIdle, runtime JobInfo.PauseSettled).
+test('idle preflight lets an upgrade pass when every remaining job is a settled pause', () => {
+  const idle = { jobs: [], queue: { pending: 0, running: 0, max_concurrent: 4 }, tasks: { running: 0, limit: 2 },
+    background_model_calls: { running: 0, bound: 2 }, cells: [{ profile: 'default', running: 0, pending: 0 }] };
+  const paused = { work_item_id: 'wi-1', profile: 'default', status: 'paused', pause_settled: true };
+  assert.equal(idleStatus(idle), true);
+  assert.equal(idleStatus({ ...idle, jobs: [paused, { ...paused, work_item_id: 'wi-2' }] }), true);
+  // a pause still ending (its SessionEnd on the wire, pending, parked) carries no pause_settled
+  const { pause_settled: _, ...ending } = paused;
+  assert.equal(idleStatus({ ...idle, jobs: [paused, { ...ending, work_item_id: 'wi-2' }] }), false);
+  assert.equal(idleStatus({ ...idle, jobs: [{ ...paused, pause_settled: 'true' }] }), false);
+  for (const status of ['running', 'needs_input', 'claiming', 'recovering', 'sealing', 'end_pending', 'done']) {
+    assert.equal(idleStatus({ ...idle, jobs: [paused, { ...paused, work_item_id: 'wi-2', status }] }), false, status);
+  }
+  assert.equal(idleStatus({ ...idle, jobs: [paused, { work_item_id: 'wi-2' }] }), false);
+  assert.equal(idleStatus({ ...idle, jobs: [paused], queue: { ...idle.queue, pending: 1 } }), false);
+  assert.equal(idleStatus({ ...idle, jobs: [paused], cells: [{ profile: 'default', running: 0, pending: 1 }] }), false);
 });
 
 test('pf-tree-v1 gives every CONTRACT vector its manifest and tree, and rejects every error vector (§I2.5)', async t => {
@@ -269,36 +290,109 @@ test('stage 1 declines the seed while an earlier switch still needs its restore,
   assert.deepEqual(await ran(), []);
 });
 
-test('a revert or fallback target restores the newest snapshot of the switch it leaves with its own pf', async t => {
+// revertHub (AHREV, CONTRACT 附录 C1): the revert or fallback target asks its own pf first (`migrate --check`, read-only).
+// It accepts the store (0, or 3 = it would migrate) → the data stays, nothing goes to quarantine, only the switch's
+// journal goes; it refuses it as newer (aihub-schema-newer) or cannot tell (no schema.json, an unreadable record) → the
+// newest `<self>-to-<from>` snapshot (or the one an online revert named) comes back with self's pf and the store moves
+// to quarantine/<UTC>-before-<snapshot>; without a snapshot → aihub-restore-required, nothing changed.
+const older = '20261201T000000Z-0.3.0-dev.2-to-0.3.0-dev.3';
+const newest = '20261202T000000Z-0.3.0-dev.2-to-0.3.0-dev.3';
+const enabled = '20261203T000000Z-enable-0.3.0-dev.3';
+const revertCases = [
+  { name: 'check 0 keeps the store', schema: { versions: ['v0.3.0'] }, expect: 'kept' },
+  { name: 'check 3 keeps the store', schema: { versions: [] }, expect: 'kept' },
+  { name: 'a version this pf embeds still applying (check 3) keeps the store', schema: { versions: ['v0.3.0'], applying: 'v0.3.0' }, expect: 'kept' },
+  { name: 'a named snapshot is not restored while pf accepts the store', schema: { versions: ['v0.3.0'] }, payload: older, expect: 'kept' },
+  { name: 'a newer store restores the newest snapshot of the switch', schema: { versions: ['v0.3.0', 'v0.3.1'] }, expect: newest },
+  { name: 'a newer store restores the snapshot an online revert named', schema: { versions: ['v0.3.0', 'v0.3.1'] }, payload: older, expect: older },
+  { name: 'a version this pf does not know still applying is newer', schema: { versions: ['v0.3.0', 'v0.3.1'], applying: 'v0.3.1' }, expect: newest },
+  { name: 'a newer store without a snapshot is aihub-restore-required', schema: { versions: ['v0.3.0', 'v0.3.1'] }, snapshots: [enabled], expect: 'refused' },
+  { name: 'no schema.json restores the snapshot', schema: null, expect: newest },
+  { name: 'no schema.json without a snapshot is aihub-restore-required', schema: null, snapshots: [], expect: 'refused' },
+  { name: 'an unreadable record restores the snapshot', schema: { versions: ['v0.3.0'] }, mode: { migrate: 'unreadable' }, expect: newest },
+];
+for (const c of revertCases) {
+  test(`revertHub: ${c.name}`, async t => {
+    const { root, paths, current, ran } = await volume(t, '0.3.0-dev.2');
+    const from = { version: '0.3.0-dev.3', id: randomUUID() };
+    const hub = paths.aihub;
+    await mkdir(join(hub, 'data'), { recursive: true });
+    await writeFile(join(hub, 'state.json'), JSON.stringify({ enabled: true }));
+    await writeFile(join(hub, 'data/aihub.db'), 'store\nnew data\n');
+    if (c.schema) await writeFile(join(hub, 'data/schema.json'), JSON.stringify(c.schema));
+    for (const name of c.snapshots ?? [older, newest, enabled]) {
+      await mkdir(join(hub, 'snapshots', name), { recursive: true });
+      await writeFile(join(hub, 'snapshots', name, 'aihub.db'), `store ${name}\n`);
+      await writeFile(join(hub, 'snapshots', name, 'schema.json'), JSON.stringify({ versions: ['v0.3.0'] }));
+      await writeFile(join(hub, 'snapshots', name, 'manifest.json'), '{}');
+    }
+    if (c.mode) await writeFile(join(root, 'fixture.json'), JSON.stringify(c.mode));
+    // The switch's journal its commit cleanup never removed: it would hold the hub (startHub) unless revertHub drops it.
+    const journal = JSON.stringify({ pending: from, from: current, phase: 'candidate-touched', snapshot: newest });
+    await writeFile(join(hub, 'upgrade.json'), journal);
+    const snapshotsBefore = await readdir(join(hub, 'snapshots')).catch(() => []);
+    const calls = async () => (await ran()).map(entry => entry.restore ? `restore ${entry.restore}` : entry.migrate);
+    if (c.expect === 'refused') {
+      await assert.rejects(revertHub(paths, current, from, c.payload), /aihub-restore-required/);
+      assert.deepEqual(await calls(), ['check']);
+      assert.equal(await readFile(join(hub, 'data/aihub.db'), 'utf8'), 'store\nnew data\n');
+      assert.equal(await readFile(join(hub, 'upgrade.json'), 'utf8'), journal);
+      await assert.rejects(stat(join(hub, 'quarantine')), { code: 'ENOENT' });
+      return;
+    }
+    if (c.expect === 'kept') {
+      assert.equal(await revertHub(paths, current, from, c.payload), null);
+      assert.deepEqual(await calls(), ['check']);
+      assert.equal(await readFile(join(hub, 'data/aihub.db'), 'utf8'), 'store\nnew data\n');
+      await assert.rejects(stat(join(hub, 'quarantine')), { code: 'ENOENT' });
+      assert.deepEqual(await listQuarantine(paths), []);
+    } else {
+      assert.equal(await revertHub(paths, current, from, c.payload), c.expect);
+      assert.deepEqual(await calls(), ['check', `restore ${c.expect}`]);
+      assert.equal(await readFile(join(hub, 'data/aihub.db'), 'utf8'), `store ${c.expect}\n`);
+      const [aside, ...more] = await readdir(join(hub, 'quarantine'));
+      assert.deepEqual(more, []);
+      assert.match(aside, new RegExp(`^\\d{8}T\\d{6}Z-before-${c.expect.replaceAll('.', '\\.')}$`));
+      assert.equal(await readFile(join(hub, 'quarantine', aside, 'aihub.db'), 'utf8'), 'store\nnew data\n');
+      const [, y, mo, d, h, mi, s] = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/.exec(aside);
+      assert.deepEqual(await listQuarantine(paths), [{ name: aside, createdAt: `${y}-${mo}-${d}T${h}:${mi}:${s}Z` }]);
+    }
+    // Either way the switch's journal and the restore journal are gone, and no snapshot was used up or deleted.
+    for (const file of ['upgrade.json', 'restore.json']) await assert.rejects(stat(join(hub, file)), { code: 'ENOENT' });
+    assert.deepEqual(await readdir(join(hub, 'snapshots')), snapshotsBefore);
+    // Run again on what it left (a restart): a kept store stays, a restored one is the snapshot, which pf accepts.
+    if (!c.mode) assert.equal(await revertHub(paths, current, from, c.payload), null);
+  });
+}
+
+test('revertHub touches nothing while the hub is disabled or has no store', async t => {
   const { paths, current, ran } = await volume(t, '0.3.0-dev.2');
   const from = { version: '0.3.0-dev.3', id: randomUUID() };
   const hub = paths.aihub;
-  await writeFile(join(hub, '..', 'aihub-placeholder'), '').catch(() => {});
   await mkdir(join(hub, 'data'), { recursive: true });
   await writeFile(join(hub, 'state.json'), JSON.stringify({ enabled: true }));
-  await writeFile(join(hub, 'data/aihub.db'), 'store\nmigrated v0.3.1\nnew data\n');
-  await writeFile(join(hub, 'data/schema.json'), JSON.stringify({ versions: ['v0.3.0', 'v0.3.1'] }));
-  // Without a snapshot the newer store cannot be served by the older pf.
-  await assert.rejects(revertHub(paths, current, from), /aihub-restore-required/);
-  for (const name of ['20261201T000000Z-0.3.0-dev.2-to-0.3.0-dev.3', '20261202T000000Z-0.3.0-dev.2-to-0.3.0-dev.3', '20261203T000000Z-enable-0.3.0-dev.3']) {
-    await mkdir(join(hub, 'snapshots', name), { recursive: true });
-    await writeFile(join(hub, 'snapshots', name, 'aihub.db'), `store ${name}\n`);
-    await writeFile(join(hub, 'snapshots', name, 'schema.json'), JSON.stringify({ versions: ['v0.3.0'] }));
-    await writeFile(join(hub, 'snapshots', name, 'manifest.json'), '{}');
-  }
-  await writeFile(join(hub, 'upgrade.json'), JSON.stringify({ pending: from, from: current, phase: 'snapshotted', snapshot: null }));
-  assert.equal(await revertHub(paths, current, from), '20261202T000000Z-0.3.0-dev.2-to-0.3.0-dev.3');
-  assert.equal(await readFile(join(hub, 'data/aihub.db'), 'utf8'), 'store 20261202T000000Z-0.3.0-dev.2-to-0.3.0-dev.3\n');
-  const [aside] = await readdir(join(hub, 'quarantine'));
-  assert.match(aside, /^\d{8}T\d{6}Z-before-20261202T000000Z-0\.3\.0-dev\.2-to-0\.3\.0-dev\.3$/);
-  assert.match(await readFile(join(hub, 'quarantine', aside, 'aihub.db'), 'utf8'), /new data/);
-  for (const file of ['upgrade.json', 'restore.json']) await assert.rejects(stat(join(hub, file)), { code: 'ENOENT' });
-  assert.deepEqual((await ran()).map(entry => Object.keys(entry).find(key => !['from', 'version', 'aside'].includes(key))), ['migrate', 'restore']);
-  // A store the older pf accepts (migrate --check 0) stays without a snapshot; a disabled hub is never touched.
-  await rm(join(hub, 'snapshots'), { recursive: true });
   assert.equal(await revertHub(paths, current, from), null);
+  await writeFile(join(hub, 'data/aihub.db'), 'store\n');
+  await writeFile(join(hub, 'data/schema.json'), JSON.stringify({ versions: ['v0.3.0', 'v0.3.1'] }));
   await writeFile(join(hub, 'state.json'), JSON.stringify({ enabled: false }));
   assert.equal(await revertHub(paths, current, from), null);
+  assert.deepEqual(await ran(), []);
+});
+
+// aihub status's quarantine list (AHREV L2): every directory under aihub/quarantine by name, with the time its name
+// starts with (the switch's or the restore's); nothing when there is none.
+test('the quarantine list names every store moved aside, with the time its name carries', async t => {
+  const { paths } = await volume(t);
+  assert.deepEqual(await listQuarantine(paths), []);
+  const q = join(paths.aihub, 'quarantine');
+  for (const name of ['20261203T010203Z-before-20261202T000000Z-0.3.0-dev.2-to-0.3.0-dev.3', '20261202T000000Z-0.3.0-dev.2-to-0.3.0-dev.3',
+    'by-hand']) await mkdir(join(q, name), { recursive: true });
+  await writeFile(join(q, 'stray-file'), '');
+  assert.deepEqual(await listQuarantine(paths), [
+    { name: '20261202T000000Z-0.3.0-dev.2-to-0.3.0-dev.3', createdAt: '2026-12-02T00:00:00Z' },
+    { name: '20261203T010203Z-before-20261202T000000Z-0.3.0-dev.2-to-0.3.0-dev.3', createdAt: '2026-12-03T01:02:03Z' },
+    { name: 'by-hand' },
+  ]);
 });
 
 test('stage 1 creates a transition only as requested and only when none exists, and deletes only its own phases', async t => {

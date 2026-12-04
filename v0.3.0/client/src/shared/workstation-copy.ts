@@ -105,6 +105,7 @@ export const WORKSTATION_COPY = {
     removeNoSwitch: (name: string, reason: string) => `没能切换到${TERM.local}，「${name}」没有移除：${reason}`,
     switchFailed: `无法打开${TERM.local}。`,
     switchInterrupted: `已改为打开其他${TERM.host}。`,
+    cancelled: '已取消。',
   },
   expired: `${TERM.host}登录已过期。`,
   expiredAction: '重新登录',

@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { access, lstat, open, realpath, stat } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { piCatalog } from './adapters/pi-options.ts';
 import { cellRows, count, fileHash, readCellConfig, readRegistry, registryTimeoutMs, serverUrl } from './cells.ts';
@@ -13,7 +13,7 @@ import { defaultCellFacts, defaultCellIdentity, readBuiltinRecord } from './host
 import type { Catalog } from './harness-options.ts';
 import { HttpError, record } from './http.ts';
 import { failureReport, readFailure } from './pf-failure.ts';
-import { declined, pfEnv, pfMissing, runPf } from './pf-run.ts';
+import { pfEnv, pfMissing, runPf } from './pf-run.ts';
 import type { PfResult } from './pf-run.ts';
 import { bundleBootstrap, bundleVersionPattern } from './supervisor.ts';
 
@@ -113,6 +113,18 @@ function sameDuration(a: string | null, b: string | null) {
   return a === null || b === null ? a === b : durationNs(a) === durationNs(b);
 }
 
+/**
+ * Why pf keeps a Cell's execution plane closed, by how its reason begins (pf daemon cells.go, main.go
+ * unusableModelSource): a fixed code the page words and pairs with the fix. pf's text never reaches the page; a reason
+ * this station does not know has no code (the page shows 已禁用 alone).
+ */
+function executionDisabledReason(value: unknown) {
+  if (typeof value !== 'string') return;
+  if (value.startsWith('no workspace configured')) return 'no-workspace' as const;
+  if (value.startsWith('no model-credential source declared')) return 'no-model-source' as const;
+  if (value.startsWith('the declared model-credential source ')) return 'model-source-unusable' as const;
+}
+
 /** Every Cell the registry lists; undefined when one of them is not readable. */
 function cellsFrom(doc: ReturnType<typeof record>) {
   const rows = cellRows(doc);
@@ -125,6 +137,7 @@ function cellsFrom(doc: ReturnType<typeof record>) {
       workspaces, machineId: valueOrUndefined(row.machine_id), running: count(row.running), pending: count(row.pending),
       limit: count(row.cell_max_concurrent_jobs) ?? 0, effectiveLimit: count(row.max_concurrent) ?? 0,
       draining: row.draining === true, executionDisabled: Boolean(row.execution_disabled),
+      executionDisabledReason: executionDisabledReason(row.execution_disabled),
       heartbeat: row.heartbeat === 'ok' ? 'ok' : text(row.heartbeat) ? 'error' : undefined });
   }
   return cells;
@@ -152,7 +165,7 @@ function tiersFrom(doc: ReturnType<typeof record>) {
  * not that table: a declared tier no step names is not listed.
  */
 function builtinTierNames(workflows: ReturnType<typeof workflowsFrom>) {
-  const named = new Set(workflows?.filter(workflow => !workflow.workspace).flatMap(workflow =>
+  const named = new Set(workflows?.filter(workflow => workflow.builtin).flatMap(workflow =>
     workflow.steps.flatMap(step => step.tier && step.tier !== 'default' ? [step.tier] : [])));
   return ['default', ...[...named].sort()];
 }
@@ -181,44 +194,30 @@ function tierOutcome(doc: ReturnType<typeof record>) {
   return outcome && outcome.status === 'applied';
 }
 
+/**
+ * Each lane's steps as the tier catalog and the model references read them (`pf workflows --cwd`): a step's tier, its
+ * own candidates and every project's effective chain; `builtin` marks the Bundle's lanes. Undefined when pf did not
+ * report the lanes. (The lanes themselves are the 工作流 page's, workflows.ts.)
+ */
 function workflowsFrom(doc: ReturnType<typeof record>) {
-  if (doc?.daemon_reachable !== true || !Array.isArray(doc.bundles) || !text(doc.workflows_dir, 4096) || !isAbsolute(doc.workflows_dir)) return;
-  const workspace = valueOrUndefined(doc.workspace, 4096);
-  const ids = new Set<string>();
+  if (doc?.daemon_reachable !== true || !Array.isArray(doc.bundles)) return;
   const workflows = [];
   for (const entry of doc.bundles) {
     const row = record(entry);
-    if (!row || !text(row.name) || !lanePattern.test(row.name) || ids.has(row.name) || !Array.isArray(row.steps)) return;
-    const source = row.source;
-    if (source !== 'builtin' && (source !== 'workspace' || !workspace || !isAbsolute(workspace))) return;
-    ids.add(row.name);
+    if (!row || !text(row.name) || !lanePattern.test(row.name) || !Array.isArray(row.steps) || (row.source !== 'builtin' && row.source !== 'workspace')) return;
     const steps = [];
-    const stepIds = new Set<string>();
     for (const entry of row.steps) {
       const step = record(entry);
-      if (!step || !text(step.id) || stepIds.has(step.id)) return;
-      const candidates = strings(step.model_candidates);
+      if (!step || !text(step.id)) return;
       const effective = [];
-      for (const [project, raw] of Object.entries(record(step.effective) ?? {})) {
-        const chain = record(raw);
-        const models = strings(chain?.models);
-        if (text(project) && models && text(chain?.from, 512)) effective.push({ project, models, from: chain.from });
+      for (const raw of Object.values(record(step.effective) ?? {})) {
+        const models = strings(record(raw)?.models);
+        if (models) effective.push(models);
       }
-      stepIds.add(step.id);
       const tier = text(step.model_tier, 40) && /^[a-z][a-z0-9-]*$/.test(step.model_tier) ? step.model_tier : undefined;
-      steps.push({ id: step.id, candidates, skippable: step.skippable === true, effective, ...(tier ? { tier } : {}),
-        ...(step.gate === true ? { gate: true } : {}), ...(step.rewind_only === true ? { rewindOnly: true } : {}),
-        ...(text(step.on_fail) && stepIds.has(step.on_fail) && step.on_fail !== step.id ? { onFail: step.on_fail } : {}) });
+      steps.push({ id: step.id, candidates: strings(step.model_candidates), effective, tier });
     }
-    const description = valueOrUndefined(row.description, 4096);
-    const rewind = steps.flatMap(({ id, onFail }) => onFail ? [{ from: id, to: onFail }] : []);
-    const resumeReset = text(row.resume_reset) && stepIds.has(row.resume_reset) ? row.resume_reset : undefined;
-    const maxRewinds = count(row.max_rewinds);
-    workflows.push({ id: row.name, name: row.name, steps: steps.map(({ onFail: _target, ...step }) => step),
-      ...(description ? { description } : {}), rewind, ...(resumeReset ? { resumeReset } : {}),
-      ...(maxRewinds ? { maxRewinds } : {}),
-      ...(source === 'workspace' && workspace ? { workspace: basename(workspace) } : {}),
-      configPath: join(source === 'workspace' && workspace ? join(workspace, '.polyforge', 'workflows') : doc.workflows_dir, row.name, 'workflow.yaml') });
+    workflows.push({ id: row.name, builtin: row.source === 'builtin', steps });
   }
   return workflows;
 }
@@ -249,31 +248,11 @@ function modelReferencesFrom(tierDoc: ReturnType<typeof record>, workflowDoc: Re
     for (const tier of tiers) if (names(tier.candidates)) references.add(`能力档 ${tier.id}`);
     for (const workflow of workflows) {
       for (const step of workflow.steps) {
-        if (names(step.candidates) || step.effective.some(chain => names(chain.models))) references.add(`Workflow ${workflow.id} · 步骤 ${step.id}`);
+        if (names(step.candidates) || step.effective.some(models => names(models))) references.add(`Workflow ${workflow.id} · 步骤 ${step.id}`);
       }
     }
     return [id, [...references]] as const;
   }));
-}
-
-function validationFrom(doc: ReturnType<typeof record>) {
-  const contract = count(doc?.contract);
-  if (!doc || typeof doc.ok !== 'boolean' || !contract || !Array.isArray(doc.lanes) || !doc.lanes.length) return;
-  const lanes = [];
-  for (const entry of doc.lanes) {
-    const lane = record(entry);
-    if (!lane || !text(lane.name) || typeof lane.ok !== 'boolean') return;
-    const errors = [];
-    if (!(lane.errors === null && lane.ok) && !Array.isArray(lane.errors)) return;
-    for (const raw of lane.errors ?? []) {
-      const error = record(raw);
-      if (!error || !text(error.code) || !/^WFC-\d+$/.test(error.code)) return;
-      errors.push({ code: error.code, line: count(error.line), path: valueOrUndefined(error.path, 512) });
-    }
-    lanes.push({ name: lane.name, ok: lane.ok, errors });
-  }
-  if (doc.ok !== lanes.every(lane => lane.ok)) return;
-  return { ok: doc.ok, contract, lanes };
 }
 
 // Queries only the native Pi catalog and startup state. This probe does not
@@ -430,19 +409,11 @@ export function createSettingsService({ bin, cwd, selectPi, catalogClaude, piCon
     env.HOME && isAbsolute(env.HOME) ? join(env.HOME, '.config') : undefined;
   const cliConfigDir = configBase && join(configBase, 'polyforge');
 
-  /** A pf JSON document, or undefined on any failure; pf's diagnostics stay private. `reportsFailure`: exit 1 with `ok:false` is a document too. */
-  async function pf(args: string[], reportsFailure = false, secretStdin?: string, timeoutMs = readTimeoutMs) {
+  /** A pf JSON document, or undefined on any failure; pf's diagnostics stay private. */
+  async function pf(args: string[], secretStdin?: string, timeoutMs = readTimeoutMs) {
     if (!configured) return undefined;
     const result = await runPf(bin, ['--json', ...args], { cwd, stdin: secretStdin, secret: secretStdin, timeoutMs });
-    if (result.kind === 'json') {
-      const doc = record(result.value);
-      return reportsFailure && doc?.ok !== true ? undefined : doc;
-    }
-    if (reportsFailure && declined(result)) {
-      const doc = record(result.value);
-      return doc?.ok === false ? doc : undefined;
-    }
-    return undefined;
+    return result.kind === 'json' ? record(result.value) : undefined;
   }
 
   /** pf's answer to one of the page's reads (`missing` without a usable pf), its registry and Cell configs shared (cells.ts). */
@@ -506,8 +477,6 @@ export function createSettingsService({ bin, cwd, selectPi, catalogClaude, piCon
       cells: cells ? undefined : '无法读取 AIHub 列表。',
       cellAdd: cellAdd.issue,
       tiers: tiers ? undefined : '无法读取能力档。',
-      workflows: !workflows ? '无法读取工作流。' : workflowDoc?.reason ||
-        (Array.isArray(workflowDoc?.bundle_errors) && workflowDoc.bundle_errors.length) ? '部分工作流无法加载，可校验查看原因。' : undefined,
       version: version ? undefined : '无法读取 Polyforge 版本。',
       models: piModels ? '模型来自 Pi 目录，可用性需单独核验。' : '无法读取 Pi 模型目录。',
       skill,
@@ -521,10 +490,9 @@ export function createSettingsService({ bin, cwd, selectPi, catalogClaude, piCon
     const failures = {
       ...(!cells && { cells: failure('AIHub 列表', cellRead, ['cell', 'list'], registryTimeoutMs, '可读的 AIHub 列表（profiles）') }),
       ...(!tiers && { tiers: failure('能力档', tierRead, ['config', 'list', '--host'], readTimeoutMs, '可读的能力档（items）') }),
-      ...(!workflows && { workflows: failure('工作流', workflowRead, ['workflows', '--cwd', cwd], readTimeoutMs, '可读的工作流（bundles）') }),
       ...(!version && { version: failure('Polyforge 版本', versionRead, ['version'], readTimeoutMs, '版本号（version）') }),
     };
-    return { cells, tiers, workflows, version, ...(bundle && { bundleVersion: bundle.current, bundlePreviousVersion: bundle.previous }), issues,
+    return { cells, tiers, version, ...(bundle && { bundleVersion: bundle.current, bundlePreviousVersion: bundle.previous }), issues,
       ...(Object.keys(failures).length && { failures }),
       canWriteTiers: Boolean(tiers && fileHash(tierDoc)), canWriteCells: Boolean(cells), canAddCells: Boolean(cellAdd.dir),
       ...native, harnessCatalogs, piAuthorizations };
@@ -533,7 +501,6 @@ export function createSettingsService({ bin, cwd, selectPi, catalogClaude, piCon
   // Concurrent view refreshes share bounded probes. Logout/request authorization
   // is checked per caller after the shared subprocesses finish.
   let reading: ReturnType<typeof read> | undefined;
-  let validating: Promise<ReturnType<typeof validationFrom>> | undefined;
   let checking: ReturnType<typeof readComponents> | undefined;
 
   /**
@@ -588,7 +555,7 @@ export function createSettingsService({ bin, cwd, selectPi, catalogClaude, piCon
       throw new HttpError(409, '能力档配置已变化，请刷新后重试。');
     }
     const edit = next.length ? ['set', key, JSON.stringify(next)] : ['unset', key];
-    const receipt = await pf(['config', ...edit, '--host', '--expect-hash', hash], false, undefined, editTimeoutMs);
+    const receipt = await pf(['config', ...edit, '--host', '--expect-hash', hash], undefined, editTimeoutMs);
     const after = tiersFrom(await list());
     verify();
     // A set reads back the same list; an unset reads back no row.
@@ -618,7 +585,7 @@ export function createSettingsService({ bin, cwd, selectPi, catalogClaude, piCon
       throw new HttpError(409, 'AIHub 并发上限已变化，请刷新后重试。');
     }
     const edit = limit === 0 ? ['unset', cellLimitKey] : ['set', cellLimitKey, String(limit)];
-    const receipt = await pf(['--profile', id, 'config', ...edit, '--expect-hash', hash], false, undefined, editTimeoutMs);
+    const receipt = await pf(['--profile', id, 'config', ...edit, '--expect-hash', hash], undefined, editTimeoutMs);
     const confirmed = cellsFrom(await listCells())?.find(row => row.id === id);
     verify();
     if (!receipt || !confirmed || confirmed.limit !== limit) {
@@ -646,7 +613,7 @@ export function createSettingsService({ bin, cwd, selectPi, catalogClaude, piCon
       throw new HttpError(409, 'AIHub 超时设置已变化，请刷新后重试。');
     }
     const edit = value === null ? ['unset', timeoutKey] : ['set', timeoutKey, value as string];
-    const receipt = await pf(['--profile', id, 'config', ...edit, '--expect-hash', hash], false, undefined, editTimeoutMs);
+    const receipt = await pf(['--profile', id, 'config', ...edit, '--expect-hash', hash], undefined, editTimeoutMs);
     const confirmed = cellTimeout(await pf(['--profile', id, 'config', 'list']), timeoutKey);
     verify();
     if (!receipt || confirmed === undefined || !sameDuration(confirmed, value as string | null)) {
@@ -678,7 +645,10 @@ export function createSettingsService({ bin, cwd, selectPi, catalogClaude, piCon
     if (existing) throw new HttpError(409, '此 AIHub 的配置已存在，请刷新列表核对。');
     if (existing === undefined) throw new HttpError(503, cellConfigUnavailable);
 
-    const receipt = await pf(['cell', 'add', id, '--server', origin], false, `${apiKey}\n`, 12_000);
+    // `shared-default`: the Cell's steps use the default Cell's model credentials (pf syncs pi's auth.json/models.json from
+    // it; claude runs on ~/.claude for every Cell) — the host's one harness config. With no source pf keeps the Cell's
+    // execution plane closed, and `[model] source` is restart-only, so it is set here, at creation.
+    const receipt = await pf(['cell', 'add', id, '--server', origin, '--model-source', 'shared-default'], `${apiKey}\n`, 12_000);
     const applied = Array.isArray(receipt?.outcomes) && receipt.outcomes.some(entry => {
       const row = record(entry);
       return row?.key === `cell ${id}` && row.status === 'applied';
@@ -687,7 +657,7 @@ export function createSettingsService({ bin, cwd, selectPi, catalogClaude, piCon
     const deadline = performance.now() + 4000;
     do {
       verify();
-      const readback = await pf(['cell', 'list'], false, undefined, Math.max(1, Math.floor(deadline - performance.now())));
+      const readback = await pf(['cell', 'list'], undefined, Math.max(1, Math.floor(deadline - performance.now())));
       verify();
       const cell = cellsFrom(readback)?.find(row => row.id === id);
       const observed = Array.isArray(readback?.profiles) && readback.profiles.map(record).find(row => row?.profile === id);
@@ -794,13 +764,6 @@ export function createSettingsService({ bin, cwd, selectPi, catalogClaude, piCon
     async modelReferences(provider: string, modelIds: readonly string[]) {
       const [tierDoc, workflowDoc] = await Promise.all([pf(['config', 'list', '--host']), pf(['workflows', '--cwd', cwd])]);
       return modelReferencesFrom(tierDoc, workflowDoc, provider, modelIds);
-    },
-    async validate(verify: () => void) {
-      validating ??= pf(['workflows', 'validate'], true).then(validationFrom).finally(() => { validating = undefined; });
-      const result = await validating;
-      verify();
-      if (!result) throw new HttpError(502, '无法取得工作流校验报告。');
-      return result;
     },
   };
 }

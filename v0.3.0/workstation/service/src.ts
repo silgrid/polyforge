@@ -9,7 +9,8 @@ async function main(): Promise<void> {
   try {
     // In a Bundle the station runs from <release>/station, whose skills/polyforge is pf's routing skill (session-skills.ts);
     // run from source there is none and nothing is linked.
-    config = { ...readConfig(), skill: fileURLToPath(new URL('./skills/polyforge', import.meta.url)) };
+    config = { ...readConfig(), skill: fileURLToPath(new URL('./skills/polyforge', import.meta.url)),
+      workflowAuthorExtension: fileURLToPath(new URL('./pi-extensions/workflow-author/index.ts', import.meta.url)) };
   }
   catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : 'Invalid workstation configuration.'}\n`);

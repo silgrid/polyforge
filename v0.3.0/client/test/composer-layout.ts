@@ -1,5 +1,6 @@
-// carries: v0.3.0/client/src/renderer/SessionView.tsx, v0.3.0/client/src/renderer/SessionAttachments.tsx, v0.3.0/client/src/renderer/SessionModelControls.tsx, v0.3.0/client/src/renderer/session-view.css, v0.3.0/client/src/renderer/session-model-controls.css, v0.3.0/client/src/renderer/session-markdown.css
-// Shared by session-composer-layout.spec.ts (desktop) and mobile-session.spec.ts (phones): one composer for both
+// carries: v0.3.0/client/src/renderer/SessionView.tsx, v0.3.0/client/src/renderer/SessionAttachments.tsx, v0.3.0/client/src/renderer/SessionModelControls.tsx, v0.3.0/client/src/renderer/session-view.css, v0.3.0/client/src/renderer/session-place.ts, v0.3.0/client/src/renderer/session-model-controls.css, v0.3.0/client/src/renderer/session-markdown.css
+// Shared by session-composer-layout.spec.ts / session-composer-compact.spec.ts (desktop) and mobile-session.spec.ts /
+// mobile-composer-compact.spec.ts (phones): one composer for both
 // (owner 2026-12-03, pi-web's ComposerBox): the place and the state above the box, only the textarea and 发送/停止 in it,
 // and one slim row under it: 添加附件, model, Effort, 权限档 and the context use.
 import { expect } from '@playwright/test';
@@ -31,8 +32,9 @@ const messages = [
     { model: model.id, provider: model.provider }),
 ];
 
-/** seed-pi with a reply that carries two tables, a catalog for the pickers and a reported permission profile. */
-export async function openComposerSession(page: Page, request: APIRequestContext) {
+/** seed-pi with a reply that carries two tables, a catalog for the pickers and a reported permission profile; the page at
+ * `origin` (the fixture's own by default, `tailnet.origin` for the phone app's name). */
+export async function openComposerSession(page: Page, request: APIRequestContext, origin = '') {
   expect((await request.post('/__fixture/reset', { data: { usage: { usedTokens: 41_200, contextWindow: 200_000 } } })).ok()).toBe(true);
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages, entryIds: messages.map((_, index) => `entry-${index}`), hasMore: false } } }));
@@ -43,7 +45,7 @@ export async function openComposerSession(page: Page, request: APIRequestContext
     if (body?.type !== 'get_harness_options') return route.continue();
     return route.fulfill({ json: { requested: { model, effort: 'high' }, runtime: {}, locked: false, ...(body.catalog ? { catalog } : {}) } });
   });
-  await page.goto('/');
+  await page.goto(`${origin}/`);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
@@ -148,4 +150,101 @@ export async function checkTables(page: Page) {
   const width = page.viewportSize()!.width;
   if (width < 700) expect(wide.scroll).toBeGreaterThan(wide.client);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+}
+
+/** The fixture under a tailnet name, as the phone app opens a host (https://<host>.<tailnet>.ts.net): the browser maps the
+ * name to the fixture and treats it as secure. A spec takes it with `test.use({ launchOptions: { args: tailnet.args } })`. */
+const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866);
+const tsHost = 'polyforge-gcp-dev.tailaf005a.ts.net';
+export const tailnet = {
+  host: tsHost, short: 'polyforge-gcp-dev', origin: `http://${tsHost}:${port}`,
+  args: [`--host-resolver-rules=MAP ${tsHost} 127.0.0.1`, `--unsafely-treat-insecure-origin-as-secure=http://${tsHost}:${port}`],
+};
+
+/** The composer one size smaller (owner 2026-12-03, COMPOSER): 引导, 后续消息 and 停止/发送 shrink, the box keeps its height.
+ * `before` is what the box and the buttons measured before (lanes/D26-dist/COMPOSER/measure/before.txt). */
+export const composerSize = {
+  before: { touch: { box: 56, button: 44 }, desktop: { box: 46.3, button: 30 }, font: '12px' },
+  after: { touch: { button: 37 }, desktop: { button: 26 }, font: '11px' },
+};
+type Kind = 'touch' | 'desktop';
+
+/** The 「工作空间 · 主机」 line: a tailnet name shows its first label, the full name is in the line's title. */
+export async function checkShortHost(page: Page) {
+  const place = page.locator('.session-location > span[title]');
+  await expect(place).toHaveText(new RegExp(` · ${tailnet.short}$`));
+  expect(await place.getAttribute('title')).toContain(` · ${tailnet.host}:${port}`);
+}
+
+/** No rule over the dock: neither the dock, its column, the notices nor the meta row draws a top border. */
+export async function checkNoRule(page: Page) {
+  const borders = await page.evaluate(() => ['.session-dock', '.session-dock-column', '.session-notices', '.session-meta'].map(selector => {
+    const style = getComputedStyle(document.querySelector(selector)!);
+    return { selector, top: style.borderTopStyle === 'none' ? 0 : parseFloat(style.borderTopWidth) };
+  }));
+  for (const item of borders) expect(item, item.selector).toEqual({ selector: item.selector, top: 0 });
+}
+
+/** The message box's placeholder: the lines it takes (its height against a one-character placeholder's) and whether its
+ * whole text fits the box's text width; `text` replaces it for the measurement and is put back. */
+export async function placeholderFit(page: Page, text?: string) {
+  return page.locator('.session-composer textarea').evaluate((area: HTMLTextAreaElement, replacement) => {
+    const own = area.placeholder;
+    if (replacement !== undefined) area.placeholder = replacement;
+    const shown = area.placeholder;
+    const height = area.getBoundingClientRect().height;
+    area.placeholder = 'x';
+    const oneLine = area.getBoundingClientRect().height;
+    area.placeholder = own;
+    const style = getComputedStyle(area);
+    const context = document.createElement('canvas').getContext('2d')!;
+    context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const room = area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    return { text: shown, lines: Math.round(height / oneLine * 100) / 100, fits: context.measureText(shown).width <= room };
+  }, text);
+}
+
+/** The box at its former height and the named buttons in it one size smaller (an icon button square), in 11px text. */
+export async function checkCompactBox(page: Page, kind: Kind, names: string[]) {
+  const before = composerSize.before[kind].box;
+  const size = composerSize.after[kind].button;
+  expect(size).toBeLessThan(composerSize.before[kind].button);
+  const box = await page.locator('.session-composer-box').boundingBox();
+  expect(Math.abs(box!.height - before), `box height ${box!.height}, ${before} before`).toBeLessThanOrEqual(0.5);
+  for (const name of names) {
+    const button = page.locator('.session-composer-box').getByRole('button', { name, exact: true });
+    const value = (await button.boundingBox())!;
+    expect(value.height, `${name} height`).toBe(size);
+    if (name === '发送' || name === '停止') expect(value.width, `${name} width`).toBe(size);
+    await expect(button).toHaveCSS('font-size', composerSize.after.font);
+    // On the textarea's one row, centred on it: no second row of buttons under the text.
+    const area = (await page.locator('.session-composer textarea').boundingBox())!;
+    expect(Math.abs(value.y + value.height / 2 - (area.y + area.height / 2)), `${name} centred on the text row`).toBeLessThanOrEqual(1);
+  }
+}
+
+/** Idle and running, the composer is the compact one: short host, no rule, one-line placeholders, smaller buttons. */
+export async function checkCompactComposer(page: Page, request: APIRequestContext, info: TestInfo, kind: Kind) {
+  await checkShortHost(page);
+  await checkNoRule(page);
+  expect(await placeholderFit(page)).toEqual({ text: '给 pi 发消息…', lines: 1, fits: true });
+  // However long a placeholder gets, it keeps one line and ends in an ellipsis.
+  expect((await placeholderFit(page, '输入消息以引导当前回复，或排队一条在 Agent 完成后送达的后续消息'.repeat(3))).lines).toBe(1);
+  await checkCompactBox(page, kind, ['发送']);
+  await composerShots(page, info, 'composer-idle');
+
+  const message = page.getByRole('textbox', { name: '消息', exact: true });
+  await message.fill('继续整理');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('[data-streaming]')).toBeVisible();
+  await expect(page.locator('.session-composer-box').getByRole('button', { name: '引导', exact: true })).toBeVisible();
+  // Running with an empty draft: the placeholder is short enough for one line beside 引导, 后续消息 and 停止.
+  expect(await placeholderFit(page)).toEqual({ text: '引导或排队消息…', lines: 1, fits: true });
+  await checkCompactBox(page, kind, ['引导', '后续消息', '停止']);
+  await composerShots(page, info, 'composer-running');
+  await message.fill('再看一下表格');
+  await checkCompactBox(page, kind, ['引导', '后续消息', '停止']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
 }

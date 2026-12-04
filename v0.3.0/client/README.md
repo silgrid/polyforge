@@ -2,7 +2,7 @@
 
 Electron 安装包提供窗口和启动页：启动页列出本机（内置 Kiri 的 Mac 包）和已保存的远程主机，也可「连接已有主机」，详见下文「远程主机」。主机在 `/app/` 提供 React 界面，界面和 Pi Web 的 API 共用同一个源（HTTPS 或普通 HTTP）。主机更新界面后，在 Electron 内按 `⌘R`（Linux 按 `Ctrl+R`）刷新即可。
 
-界面状态（主题、使用偏好、窗格与标签、侧栏宽度与开合、侧栏会话过滤、文件树展开、文件标签、数据视图的工作空间、能力档建议和 AIHub 主题）保存在主机的 `/api/client-state`，登录后载入，改动后自动保存；浏览器存储不保存这些状态，所以 Mac 版的内存会话在应用重启后也能恢复。登录前界面使用默认值。
+界面状态（主题、使用偏好、窗格与标签、侧栏宽度与开合、侧栏会话过滤、文件树展开、文件标签、数据视图的工作空间和 AIHub 主题）保存在主机的 `/api/client-state`，登录后载入，改动后自动保存；浏览器存储不保存这些状态，所以 Mac 版的内存会话在应用重启后也能恢复。登录前界面使用默认值。
 
 主题默认「跟随系统」（按系统的浅色／深色并随之切换），设置 → 常规可改为浅色或深色，顶栏的主题按钮切换当前显示的主题并保存为该选择。界面框架（侧栏、顶栏、标签、按钮、菜单、设置导航、弹窗头尾）不参与文字选择，`⌘A`／`Ctrl+A` 只选中消息、代码、工具输出、预览和记忆、工单正文；按钮与菜单项用默认箭头光标，只有链接显示手形。新 Mac 应用在 preload 提供 `window.polyforgeClient.windowChrome = { titleBar: 'inset', trafficLights: { width } }` 时，界面在 `<html>` 上标 `data-titlebar="inset"`：顶栏可拖动窗口（其中的控件和弹层仍可点击），窗口左上角为红绿灯留出 `width` 宽的空位（全屏时红绿灯隐藏，空位随之取消，按 `onFullScreenChange` 跟随）；旧应用与浏览器没有这个字段，界面不变。Mac 应用提供 `setThemeSource` 时，界面在载入已保存的主题后及每次更改时把主题选择（system／light／dark）告诉它，用于窗口底色与下次启动。新 Mac 应用另在每个主机页面的主框架提供 `window.polyforgeClient.workstations`（主机列表、切换、添加、重新登录，见「远程主机」）；没有它时（旧应用、浏览器）界面只显示当前主机。
 
@@ -17,7 +17,7 @@ npm run package:linux
 xvfb-run -a npm run test:desktop
 ```
 
-`npm test` 包含类型检查、协议单元测试和 Playwright 同源测试。`npm run build:web` 生成工作站发布目录 `out/web/`。`npm run package:linux` 在 `release/` 生成 `polyforge-client_0.3.0_amd64.deb`。桌面冒烟测试需要 OpenSSL、GTK 及 Electron 运行库，使用本地 HTTPS 测试服务验证桌面加载和刷新。`out/web/` 由 Bundle 打包器放进工作站 Bundle 的 `web/`（见 [Bundle 说明](../workstation/bundle/README.md)），工作站安装见 [安装说明](../workstation/README.md)。真机（Mac、Android、iPhone）怎么收包、安装、逐项检查和回传诊断，见 [真机测试](../TESTING-real-devices.md)。
+`npm test` 包含类型检查、协议单元测试和 Playwright 同源测试。`test/mac-dmg.test.ts` 在 Linux 上设了 `PF_DMG_TOOLS`（见下文「macOS Apple Silicon」）才真正生成并读回 DMG，没设时跳过这两项。`npm run build:web` 生成工作站发布目录 `out/web/`。`npm run package:linux` 在 `release/` 生成 `polyforge-client_0.3.0_amd64.deb`。桌面冒烟测试需要 OpenSSL、GTK 及 Electron 运行库，使用本地 HTTPS 测试服务验证桌面加载和刷新。`out/web/` 由 Bundle 打包器放进工作站 Bundle 的 `web/`（见 [Bundle 说明](../workstation/bundle/README.md)），工作站安装见 [安装说明](../workstation/README.md)。真机（Mac、Android、iPhone）怎么收包、安装、逐项检查和回传诊断，见 [真机测试](../TESTING-real-devices.md)。
 
 ### 失败证据
 
@@ -68,11 +68,28 @@ xvfb-run -a npm run test:desktop
 
 ### macOS Apple Silicon（macOS 13+）
 
-在 `client/` 用 Node.js 22.12+ 构建本地测试 ZIP。在 Mac 上执行 `npm ci --include=dev` 和 `npm run package:mac`。打包脚本在 `.cache/` 中生成 ARM64 bundle，完成 ad-hoc 签名后再归档，输出 `release/polyforge-client_0.3.0_mac_arm64-adhoc.zip` 和对应的 blockmap。任一输出已存在时打包会退出。需要重建时，请使用单独的构建副本。
+在 `client/` 用 Node.js 22.12+ 构建本地测试 ZIP。在 Mac 上执行 `npm ci --include=dev` 和 `npm run package:mac`。打包脚本在 `.cache/` 中生成 ARM64 bundle，完成 ad-hoc 签名后再归档，输出 `release/polyforge-client_0.3.0_mac_arm64-adhoc.zip` 和对应的 blockmap，以及同一个 bundle 的 `release/polyforge-client_0.3.0_mac_arm64-adhoc.dmg` 和 `….dmg.sha256`（`sha256sum` 格式）。DMG 给浏览器下载用：卷名 Polyforge，里面是 `Polyforge.app` 和指向 `/Applications` 的链接，打开后把应用拖进「应用程序」；没有 `.DS_Store`（窗口大小、图标位置、背景图），Finder 按默认视图显示。zip 继续给 `install-mac.sh` 和应用内更新用。DMG 本身不签名，也不改变 Gatekeeper：ad-hoc 签名的应用从 DMG 拖装后，首次打开的拦截与 zip 版相同。打包最后把 zip 和 DMG 各自解开，与签名后的 bundle 逐项比对路径、权限、符号链接和内容，不一致就失败（`scripts/mac-dmg.mjs`）。macOS 上 DMG 由 `hdiutil` 生成（UDZO）。任一输出已存在时打包会退出。需要重建时，请使用单独的构建副本。
 
-Linux x86_64 上先下载并校验上游 `rcodesign`，再执行同一打包命令：
+Linux x86_64 上先下载并校验上游 `rcodesign`，并准备 DMG 工具，再执行同一打包命令。DMG 工具是 hfsprogs 的 `mkfs.hfsplus`（apt）和从固定 commit 构建的 libdmg-hfsplus（Mozilla 维护的分支，Firefox 在 Linux 上做 DMG 用的同一套工具）的 `dmg`、`hfsplus`；`PF_DMG_TOOLS` 指向放这三个可执行文件的目录。脚本用 `hfsplus addall --symlinks=clone_link` 把 bundle 写进 HFS+ 映像（符号链接保持为链接，权限照抄），再用 `dmg -c zlib build` 压成 UDZO：
 
 ```sh
+sudo apt-get install -y hfsprogs cmake libbz2-dev zlib1g-dev
+mkdir -p .cache/dmg-tools/src
+commit=e18579b391950589b9ed16ee630c54ce4319bb29
+(
+  cd .cache/dmg-tools &&
+  curl -fsSL "https://codeload.github.com/mozilla/libdmg-hfsplus/tar.gz/$commit" -o libdmg-hfsplus.tar.gz &&
+  printf '%s  %s\n' f86ff29e206b1ebe68cd30bb88c2e32aeabd28eb2c0cd18aa09045c5ae3d879c libdmg-hfsplus.tar.gz | sha256sum -c - &&
+  tar -xzf libdmg-hfsplus.tar.gz -C src --strip-components=1
+) &&
+cmake -S .cache/dmg-tools/src -B .cache/dmg-tools/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=ON \
+  -DCMAKE_DISABLE_FIND_PACKAGE_LibLZMA=ON -DCMAKE_DISABLE_FIND_PACKAGE_LZFSE=ON &&
+cmake --build .cache/dmg-tools/build --target dmg-bin hfsplus &&
+mkdir -p .cache/dmg-tools/bin &&
+install -m 0755 .cache/dmg-tools/build/dmg/dmg .cache/dmg-tools/build/hfs/hfsplus .cache/dmg-tools/bin/ &&
+ln -sf /usr/sbin/mkfs.hfsplus .cache/dmg-tools/bin/mkfs.hfsplus
+export PF_DMG_TOOLS="$PWD/.cache/dmg-tools/bin"
+
 mkdir -p .cache/rcodesign
 asset=apple-codesign-0.29.0-x86_64-unknown-linux-musl
 base=https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0
@@ -146,8 +163,8 @@ SHA 和签名通过后，用 Finder 解压同一份已校验的下载件，再�
 - 版本弹层遇到 M 的 stage 1 拒绝最新版本时（`/api/settings/components` 的 `blocked`）：`base-required` 见上文「需要先更新镜像」；其他码写「有新版本 X，暂时不能在应用内更新」和主机给的 `blockedMessage`，没有「更新」按钮。设置 → Polyforge → AIHub：老启动器（dev.22–24 镜像）的主机回答 `supported:false, reason:'launcher-outdated'`，页面写明「主机镜像太旧，不支持内置 AIHub。请先更新主机镜像：…」，不提供启动。stage 0/1 新增的原因码（`base-required`、`transition-pending`、`release-*`、`trial-*`、`state-write-failed` 等）在 `src/shared/bundle-update-reasons.ts` 都有中文句子。
 - 在本机页面里更新本机时，工具栏下方显示当前阶段和细进度条。结束后用提示告知结果：回退或失败用错误样式，已取消只清掉进度。页面被更新刷新后，会补显一次结果。远程主机页面和浏览器里更新主机（`src/renderer/host-update.ts`）也一样（Mac 应用菜单「检查主机更新…」对远程主机打开品牌的版本弹层，走同一流程）：依次显示开始、下载并验证、切换、等待主机服务重启；服务重启后页面重新连接，按结果刷新到新版本（回退也刷新），刷新后补显一次结果；主机未更新时弹层写明原因，登录失效时刷新后按平常方式重新登录。两个版本弹层共用这一次更新，另一个页面发起的更新在打开弹层时也会显示。旧版 Mac 应用的本机页面仍没有这项显示。
 - 设置 → 常规 → 使用偏好 → 侧栏：「隐藏规则」每行一个关键词（Shift+Enter 换行，Enter 保存），会话名称或首条消息包含它（不区分大小写）即不列出；「显示已过滤的会话」仍列出它们；「只显示最近 N 天」按会话最近活动时间（主机报告的 `modified`；未报告的会话不隐藏；默认 15，0 为全部，范围 0–365，超出范围不保存并在原地提示）。打开、运行中或等待答复的会话始终列出，侧栏底部显示被隐藏的数量。
-- 内置 AIHub 的首次使用提示（`settings/AihubIntro.tsx`）：Mac 上内置 AIHub 默认启动（`PF_STATION_AIHUB_DEFAULT=on`），但不会自己建项目。所以内置 AIHub 正在运行、它里面还没有项目、也没有工作空间绑定到它时，设置 → Polyforge 除 Workflow 外的页签（AIHub、项目、工作空间）顶部显示一块「内置 AIHub 已就绪」（每次切换页签重读项目）：管理员名、数据存放位置（本机写「导出数据时一并备份」），以及下一步（不在「工作空间」页签时有「去绑定工作空间」，切过去）。「不再提示」按主机记住：存在主机的界面状态 `builtinAihubIntro`（`/api/client-state`，`{dismissed: true, at}`），所有浏览器和 Mac 应用都不再显示；读不到时不显示。工作空间里内置 AIHub 的项目下有「新建项目〈目录名〉并绑定」：目录名可用作项目名时一键完成，否则（或想换名）原地输入名称，Enter 新建并绑定；主机先在内置 AIHub 新建项目（自己成为维护者），再绑定到这个工作空间，哪一步失败就写明哪一步（项目已建但未绑定时，勾选上方列出的项目即可重试）。
-- 设置 → Polyforge 的「工作空间」页签（与「AIHub」「Workflow」并列）原地编辑：名称在原处改、Enter 保存；「启用」开关即时生效；每个运行中或降级的 AIHub 的项目勾选即保存（候选来自 `pf projects list`；读不到列表时手动填写、Enter 保存），主机逐个校验项目、以 `--expect-hash` 写入 pf 映射并运行 pf init；未通过校验时勾选退回并写明原因，Cell 文件已变化时提示刷新后重试。清空一个 AIHub 的项目即解除映射，即使这是该 AIHub 唯一的工作空间（AIHub 变为未绑定）。同一个 AIHub 里一个项目只能绑定一个目录：已绑在别处的项目注明「已绑定到工作空间 X」，勾选时显示「项目 X 已绑定到工作空间 Y」，并给出「从 Y 解绑后绑到这里」（内部两步：先从 Y 解绑，再绑到这里，中途失败时项目处于未绑定，可直接重试）。列表栏 240px：先列启用的工作空间，「已停用」区列出停用的，每项一个「启用」。详情页底部「删除工作空间」只在这里：确认框先检查能否删除（有在途工单、未精简的 capsule、运行中的会话或终端时列出原因并拦下，可「重新检查」），列出要解绑的 AIHub·项目、要删除的目录和保留为只读历史的会话数，写明「删除后无法恢复（Mac 上没有废纸篓）」，输入工作空间名称后才能「永久删除」：主机逐个 AIHub 删记忆策略表并解绑（带哈希校验），再删目录，最后注销登记。列表里每个工作空间的副标题和详情页头都是它的主机位置（Mac 本机的详情页头另有「在访达中查看（只读）」）。pf 有映射但未登记的目录可在此「登记」：只有主机根目录下的一级文件夹能登记，更深的目录注明不能登记。「AIHub 详情」的「更换 Token」在主机已连接且 AIHub 配置有效时出现：新 Token 只经 stdin 交给 `pf cell rotate-key`，由 AIHub 校验后写入，提交后输入框立即清空。非默认 AIHub 的详情有「移除 AIHub」：二次确认后由主机运行 `pf cell remove`，Host 停止该 Cell、删除它的本机配置文件（含工作空间映射），状态目录保留；Cell 仍有工单、排队提交或运行中的任务时 pf 拒绝，界面一句说明，pf 原文折叠在「详情」里；成功后回到 AIHub 列表并刷新。
+- 内置 AIHub 的首次使用提示（`settings/AihubIntro.tsx`）：Mac 上内置 AIHub 默认启动（`PF_STATION_AIHUB_DEFAULT=on`），但不会自己建项目。所以内置 AIHub 正在运行、它里面还没有项目、也没有工作空间绑定到它时，设置 → Polyforge 的页签（AIHub、项目、工作空间）顶部显示一块「内置 AIHub 已就绪」（每次切换页签重读项目）：管理员名、数据存放位置（本机写「导出数据时一并备份」），以及下一步（不在「工作空间」页签时有「去绑定工作空间」，切过去）。「不再提示」按主机记住：存在主机的界面状态 `builtinAihubIntro`（`/api/client-state`，`{dismissed: true, at}`），所有浏览器和 Mac 应用都不再显示；读不到时不显示。工作空间里内置 AIHub 的项目下有「新建项目〈目录名〉并绑定」：目录名可用作项目名时一键完成，否则（或想换名）原地输入名称，Enter 新建并绑定；主机先在内置 AIHub 新建项目（自己成为维护者），再绑定到这个工作空间，哪一步失败就写明哪一步（项目已建但未绑定时，勾选上方列出的项目即可重试）。
+- 设置 → Polyforge 的「工作空间」页签（与「AIHub」「项目」并列）原地编辑：名称在原处改、Enter 保存；「启用」开关即时生效；每个运行中或降级的 AIHub 的项目勾选即保存（候选来自 `pf projects list`；读不到列表时手动填写、Enter 保存），主机逐个校验项目、以 `--expect-hash` 写入 pf 映射并运行 pf init；未通过校验时勾选退回并写明原因，Cell 文件已变化时提示刷新后重试。清空一个 AIHub 的项目即解除映射，即使这是该 AIHub 唯一的工作空间（AIHub 变为未绑定）。同一个 AIHub 里一个项目只能绑定一个目录：已绑在别处的项目注明「已绑定到工作空间 X」，勾选时显示「项目 X 已绑定到工作空间 Y」，并给出「从 Y 解绑后绑到这里」（内部两步：先从 Y 解绑，再绑到这里，中途失败时项目处于未绑定，可直接重试）。列表栏 240px：先列启用的工作空间，「已停用」区列出停用的，每项一个「启用」。详情页底部「删除工作空间」只在这里：确认框先检查能否删除（有在途工单、未精简的 capsule、运行中的会话或终端时列出原因并拦下，可「重新检查」），列出要解绑的 AIHub·项目、要删除的目录和保留为只读历史的会话数，写明「删除后无法恢复（Mac 上没有废纸篓）」，输入工作空间名称后才能「永久删除」：主机逐个 AIHub 删记忆策略表并解绑（带哈希校验），再删目录，最后注销登记。列表里每个工作空间的副标题和详情页头都是它的主机位置（Mac 本机的详情页头另有「在访达中查看（只读）」）。pf 有映射但未登记的目录可在此「登记」：只有主机根目录下的一级文件夹能登记，更深的目录注明不能登记。「AIHub 详情」的「工单执行」在 pf 不让这个 AIHub 执行工单时写明原因（没有映射工作空间、未声明模型凭据来源、声明的模型凭据来源不可用；主机不认识的原因只写「已禁用」），下方一行给出办法：映射工作空间（即时生效），或在主机终端执行 `pf --profile <ID> config set model.source shared-default` 后重启主机。「AIHub 详情」的「更换 Token」在主机已连接且 AIHub 配置有效时出现：新 Token 只经 stdin 交给 `pf cell rotate-key`，由 AIHub 校验后写入，提交后输入框立即清空。非默认 AIHub 的详情有「移除 AIHub」：二次确认后由主机运行 `pf cell remove`，Host 停止该 Cell、删除它的本机配置文件（含工作空间映射），状态目录保留；Cell 仍有工单、排队提交或运行中的任务时 pf 拒绝，界面一句说明，pf 原文折叠在「详情」里；成功后回到 AIHub 列表并刷新。
 - 两种 Harness 共享 `/api/sessions`、会话详情与删除未用会话、`/api/agent/new` 的 `ensure_session`，单会话的 `prompt`、`abort`、`lease` 路由，以及页面事件流 `/api/stream`。Claude Code 是否可用只看主机的 Harness 安装状态（`GET /api/harnesses`，连接时读一次，之后随每次安装状态的读取更新）：已安装，或已安装且正在更新，才能运行；读不到时 Claude 会话只能查看历史。未知 Harness 可查看历史。
 - Android 应用里的主机页面（`mobile-shell.ts`：桥的 `platform: 'android'`，或 UA 带 `PolyforgeAndroid/`，`<html data-shell="android">`）：返回键按浮层栈逐层后退（对话框、弹层、菜单、抽屉、面板、详情的「返回列表」、数据页，最后交给应用）；不显示文件、终端、设置、AIHub，也不显示页面自己的主机菜单（切换主机走应用的主机列表）；打开设置的入口只提示「手机上没有设置，请在电脑上打开 Polyforge 设置。」，没有可用 Harness 时新建会话只提示一句「没有可用的 Harness，请在电脑上打开 Polyforge 设置安装。」；记忆页在手机宽度下是「列表 → 详情」两级。
 - 每个主机页面只有一条长连接：页面事件流（`GET /api/stream`）。会话窗格的订阅（同时最多 4 个）和 Shell 终端都是这条流上的通道，用短请求打开、关闭和输入，所以 HTTP/1.1 下也不会占满浏览器对同一主机的 6 条连接；同一主机开多个页面（浏览器标签）时各有各的流。流断开时，每个窗格按下面的恢复流程重新订阅，新订阅共用重新建立的一条流；终端不随旧流结束：主机让它继续运行最多 5 分钟，页面在新流上把它接回来（见下方 Shell）。
@@ -200,6 +217,7 @@ Mac 应用可以同时保存本机和多台远程主机。整个应用只有一�
 - 应用密钥：`userData/ssh/`（0700）下的 `id_ed25519`（OpenSSH 格式、无口令，由应用用 Node 的加密生成）和 `id_ed25519.pub`，都是 0600，所有服务器共用一把。读不出时另存为 `id_ed25519.invalid-<时间>` 并重新生成，页面提示要重新加到服务器。两种登录方式：把公钥手动加进服务器（页面给出一行追加命令）；或者用密码登录一次（密码不保存、不记日志），主进程随即幂等地把公钥追加进 `/root/.ssh/authorized_keys`（目录 700、文件 600，有 `restorecon` 时恢复 SELinux 标签），再用公钥重新登录确认。
 - 服务器指纹：只用应用自己的 `userData/ssh/known_hosts`（OpenSSH 格式，0600，端口不是 22 时写成 `[主机]:端口`），不读不写 `~/.ssh/known_hosts`。没见过的服务器先返回 `host-unknown` 和指纹，用户确认后带上指纹重连，密钥交换通过后立刻记住。指纹变了返回 `host-changed`，带新旧两个指纹，用户勾选核对后带 `replace` 才替换。已记住的服务器优先协商同一种主机密钥算法。
 - 每次请求都用应用公钥重新登录，用完就断；会话只记服务器地址和预检结果，绑定发起的页面，安装或直接连接成功后自动结束。`identity`、`targets` 任何主机页面都能调，其余只有当前显示的页面能调；页面关闭或刷新时，它发起的安装会收到 Ctrl-C。
+- 关闭「添加远程主机」（×、Esc、「取消」，随时都能点，owner 2026-12-03）：还在进行的登录、预检、测试或添加会被放弃。页面给每次登录、测试、添加带一个 `attempt` 编号；关闭时主进程立刻断开对应的连接：`remoteInstall.close(会话)` 断开会话上正在跑的请求的 SSH 连接，`close(attempt)` 断开还没登录完的连接，`workstations.abort(attempt)` 中止发往主机的 HTTP 请求。这些请求都以 `cancelled` 结束，主进程里不留连接，再打开对话框是全新状态。添加在保存之前被放弃就什么都不存，已经开始保存的照常完成。服务器上已经启动的只读查询会在连接断开后自行结束。正在运行的安装或 Docker 安装先弹确认，确认后发 Ctrl-C 再关闭。
 - 预检：第一项是 `id -u` 必须为 0，不是 root 就只返回这一项。其余是系统与架构、bash 4、基础命令、Docker（Podman、snap、rootless 都拦下）、Docker 服务、引擎架构、Compose v2、端口、磁盘、目录属主、容器用户（「容器用户：root（与 SSH 登录用户一致）」：主机以运行安装器的 SSH 登录用户运行，与工作空间目录属谁无关；`station/` 属别的用户时注明将改属）、能否访问下载站（对安装包做一次 `curl --proto =https -r 0-0`；主机镜像和 Caddy 镜像也从同一个下载站来，不再探测 ghcr.io 和 Docker Hub）、SELinux 和 cgroup，同时列出服务器上已有的 Polyforge 主机。没有 Docker 时，依赖 Docker 的项不返回，并按发行版和 systemd 给出能否自动安装。
 - 自动安装 Docker：只在预检确认没有 Docker 且支持自动安装时执行，运行的正是页面预览给用户确认过的 `dockerInstallScript`（先写 `/etc/docker/daemon.json`：data-root、json-file 日志 10m × 3，再跑 get.docker.com）。服务器上已有 Docker 时一概不动（`docker-present`）。
 - 安装主机：服务器自己用 curl 下载安装包（只走 https）并用 `sha256sum -c` 核对，不符就停在下载阶段、不运行安装器；安装器的进度行（`Checking/Downloading/Loading the …`、`Copying the old volumes …`、`Starting the host (…`、`The host did not become healthy on the new image …`、`Starting the built-in AIHub...`，见 `workstation/README.md` 的 SSH 输出约定）在「安装」阶段显示为阶段条下的一行中文（`installerProgress`）；安装器退出码 10（新镜像没通过健康检查、已回到上一镜像）显示「新的主机镜像没能启动，主机已回到上一镜像继续运行，数据未受影响。可以直接连接这台主机；请把这个情况反馈给我们。」；密钥要等脚本输出 `install` 阶段标记后才写进 stdin，不进 argv、不分配 tty；输出按行去掉转义序列、遮住密钥，每 100 ms 推给发起的页面。取消时对远端进程组发 `kill -INT`（等于按 Ctrl-C）；如果这次安装开始前服务器上没有它的 Compose 项目，安装器退出后再删掉这个项目的容器、网络和卷，数据目录和工作区目录不动；原来就有的项目（重装、升级）不清理。安装器成功并报出同一地址后，发 `verify`、`open` 两个阶段，调用 `addHost` 添加并打开（主机列表只存五个安装字段，CPU、内存上限在主机的 Compose 配置里，内置 AIHub 的开关在主机的数据目录里）；Mac 连不上时再在服务器本机探测一次，区分「放行端口」和「主机没有响应」。
@@ -217,7 +235,8 @@ Mac 应用可以同时保存本机和多台远程主机。整个应用只有一�
 - 文件：最左是固定的文件树标签，显示会话目录名，提示里是完整路径；后面是打开的文件。
   - 文件树：行高 24px（紧凑列表 22px），行间无间隙。每级缩进 14px，每级有一条参考线。图标按类型分为文件夹、文件、Markdown、代码、JSON、图片、配置，都是单色线框。树从会话目录的内容开始，会话目录本身始终展开。header 的「刷新文件」重读已展开的目录和当前打开的文件（读到前保留原内容）；面板收起再打开不会自动重读。目录读不到时用中文说明（目录不存在、无权读取、主机暂时无法读取），与文件视图一致。
   - 文件标签：点文件会打开它的标签并切过去；已经打开的文件只切换。同名文件在标签上补上一级目录（`README.md · docs`）。标签可用 ×、鼠标中键或 Delete 关闭。每个会话最多 10 个文件标签，打开第 11 个时，自动关闭最久没看的那个（当前标签不会被关），并用读屏提示告知。每个会话的已打开文件和当前标签存在 client-state 的 `fileTabs` 里，刷新后恢复；内容在标签显示时重新读取。换会话就换成那个会话的标签。
-  - 文件视图顶部有一条 28px 工具条：相对路径、「预览 / 源码」（JSON 为「格式化 / 原文」，只对 Markdown、JSON、SVG 出现）和「插入草稿」（在草稿末尾加 `@路径`）。按扩展名决定怎么显示：
+  - 下载：文件行末尾有下载按钮（桌面在指针移上或键盘聚焦时出现，触屏和窄屏一直显示，窄屏 36×36），打开的文件工具条上有「下载」，任何大小、任何类型的文件都能下载，目录没有这个按钮。`file-download.ts` 先带登录续期读 1 个字节（`Range: bytes=0-0`），主机拒绝就在面板底部用中文说明（文件不存在或已被移走、无权读取、文件正在被改动、主机暂时无法读取、无法连接主机），可关闭；通过后用隐藏的链接交给浏览器下载，进度、暂停和断点续传（按字节范围）都是浏览器的，手机浏览器和主屏幕网页应用相同。Mac 应用里由主进程接管（`src/main/host-downloads.ts`）：只放行本主机页面对本主机 `file-download` 路由和「导入」里「下载导出工具」（`/api/import-v02/kit`）的下载（重定向链上每一跳都要符合），其余下载照旧一律拒绝；弹系统保存面板、默认位置是「下载」文件夹，下载中窗口（Dock 图标）显示进度，完成后 Dock 的「下载」堆栈跳一下，中断时弹窗说明。接口见[主机服务说明](../workstation/service/README.md)的 Session files 一节。
+  - 文件视图顶部有一条 28px 工具条：相对路径、「预览 / 源码」（JSON 为「格式化 / 原文」，只对 Markdown、JSON、SVG 出现）、「下载」和「插入草稿」（在草稿末尾加 `@路径`）。按扩展名决定怎么显示：
     - Markdown：用会话消息同一个渲染器（react-markdown + remark-gfm），不渲染原始 HTML，图片显示为文字。
     - 代码（ts/tsx/js/jsx/json/sh/py/go/css/yaml/md/diff/toml/rs/sql/html/xml 等）：带行号，不自动换行。语法高亮用 `refractor`（Prism 语法）。高亮模块 `code-highlight.ts` 按需加载：refractor 核心和每种语法各是一个单独的 chunk，打开第一个代码文件时才下载。token 颜色在 `code-highlight.css` 里，用主题变量写成，浅色和深色都适用。会话消息里的代码块也可以复用这个模块。
     - JSON：逐个 token 重新缩进，大整数、`1.50` 这类字面量保持原样；解析失败就显示原文，并提示「JSON 无法解析」。
@@ -232,7 +251,7 @@ Mac 应用可以同时保存本机和多台远程主机。整个应用只有一�
     - 空文件显示「此文件为空」。
     - 文件不存在或读取失败时，标签保留，在标签里显示原因。
     - 以上各种情况都保留「插入草稿」。
-  - 读取接口：`GET /api/sessions/<id>/files`、`file-preview` 和 `file-image`，见[主机服务说明](../workstation/service/README.md)。
+  - 读取接口：`GET /api/sessions/<id>/files`、`file-preview`、`file-image` 和 `file-download`，见[主机服务说明](../workstation/service/README.md)。
 - Shell：每个终端一个标签「终端 N」（编号只增不减），标签上的圆点表示连接中（含重新连接中）、运行中、已退出或出错，提示里是主机名、起始目录和状态。
   - 第一次打开 Shell 时自动在主目录（HOME）启动「终端 1」。header 的「+」在主目录新建终端；「+」旁的下拉菜单有「在主目录新建终端」和「在会话目录新建终端」（当前会话的目录，没有打开会话时不可用）。
   - 每个页面最多 4 个终端，满了「+」置灰；整台主机最多 8 个（含其他页面和登录），超出时显示主机的说明。
@@ -244,16 +263,22 @@ Mac 应用可以同时保存本机和多台远程主机。整个应用只有一�
   - 命令以主机账户的权限运行。主机侧的路由与限制见[主机服务说明](../workstation/service/README.md)的 Event stream 一节。
 - 团队消息：不分标签，header 保留标题，高度相同。页面可见时每 15 秒在原处重读一次会话列表（未读数随之更新）和打开的对话，页面重新显示时立即重读；后台重读失败时保留已显示的内容。
 
+## 工作流
+
+左侧栏「工单」「记忆」下的「工作流」（`WorkflowsView.tsx` 与 `workflow-*.tsx`，路由见 [主机服务说明](../workstation/service/README.md) 的工作流段）按所选工作空间列出「内置 · 只读」「自定义」「草稿」三组，可按名称、描述和步骤 id 搜索；行上写步数和状态（校验失败、被内置遮蔽、有未发布草稿；草稿的内容与工作空间里正在用的完全相同时不算未发布）。选中后右侧是只读详情：验收/独占/回退上限/落地锁徽标、步骤图（前进轨、仅回退轨、门禁回退虚线、落地锁底色、人工确认点与可人工合并标记）、步骤表（Skill 与定义是否回落内置 `_shared`、门禁与回退目标、能力档→本机生效模型及来源、预算、标记、资源与 AIHub 授权）、校验结果和文档（README 与每步定义、Skill）。内置工作流只有「复制为自定义」；自定义工作流有「编辑」（打开或新建它的草稿）和「删除」（先列出仍用它的未完成工单，确认后删除，删除前内容留在主机历史里）。
+
+「新建自定义工作流」从空白或复制内置/自定义工作流开始一个草稿。编辑页左边是与 AI 的对话（草稿专属的 workflow-author 会话，用常规会话组件 `SessionPanel` 显示，没有「新会话」入口；输入框里没发出的话像会话标签页一样由页面按会话保留，离开编辑页再回来还在），右边是该版本的步骤图（点步骤打开检查器）和「改动」（对比发布版或上一版本）、「校验」（含最近一次被拒修改的原因）、「测试案例」（运行模拟、场景列表、泳道时间线，并在步骤图上高亮经过的步骤、回退与人工点）、「文档」、「手动编辑」（与 AI 的修改同一通道，保存时先校验，通过才成为新版本）。AI 或手动修改后主机推送的事件让右侧即时重读。「发布…」打开发布审阅：主机重新校验后给出完整改动、校验结果、模拟摘要、使用它的未完成工单和需要逐项确认的项（每个 `scripts/*.py` 全文红框显示、每个高风险键一行），全部勾选并确认「已审阅」才能发布；审阅期间内容变了，主机退回新的预览，需重新审阅。手机和窄于 900px 的窗口只能浏览列表、详情和草稿，不能编辑和发布。
+
 ## 工单栏
 
 连接主机后，点击「工单」查看当前主机上的活动工单（右侧栏「进行中的工单」标签；「进行中的任务」标签见上一节）。打开工单可读所属 AIHub、步骤状态和待答问题，并可修改下次派发设置（步骤启用、Harness、模型、Effort）。工单栏使用主机的 `/api/polyforge/cards`（工单列表）、`/api/polyforge/watch`、`/api/polyforge/answer` 和 `/api/polyforge/override`（读写派发设置，每次写入调用一次 `pf override`），需要主机返回明确的 Cell。顶栏「工单」按钮上的进行中数量来自 `GET /api/polyforge/running`：主机只执行一次 `pf ops status`，界面在窗口可见时每 60 秒读取一次。「完整工单」跳到工单页并选中该工单；团队消息里的工单引用（`wi_…` 或 `项目#编号`）同样跳到工单页。
 
 工单页的「工单状态」是带复选框的多选下拉（`CheckboxSelect.tsx`）：选项是「运行中」「等待答复」「排队中」「已暂停」「已阻塞」「已完成」「失败」「已取消」，上方另有「全部」「进行中」两个快捷项；默认全部。收起时按钮写「状态」（全部，即未筛选）、「进行中」（正好是五个未结束的状态）、单个状态名或「N 项」；至少保留一个状态（最后一个勾选项和当前生效的快捷项不可点）。键盘：按钮上 Enter／空格／↓ 打开并聚焦第一个可改的复选框，↑／↓ 移动，空格勾选，Esc 关闭并回到按钮；点外面或焦点移出也关闭。所选状态在主机上读成一份分页列表（每页 50 条，按创建时间从新到旧，即 AIHub 摘要列表的顺序）：全部是 `status=all`，正好未结束的四个 AIHub 状态是 `status=active`，只选「等待答复」是 `status=awaiting`，其他组合把所需的 AIHub 状态用逗号连起来（如「运行中」+「已完成」是 `status=running,wrapped`），由主机像 `active` 一样把各状态列表合并成一个顺序翻页。「等待答复」没有对应的 AIHub 状态，按「有待答问题」筛选：`status=awaiting` 列出本机 daemon 正在运行、当前步骤在等负责人答复的工单（`pf ops status` 与 `pf watch --once` 的待答问题），不分页；和别的状态一起选时主机读 running、paused、blocked，页面按行显示的状态筛掉没选的。这类工单都标「等待答复」，只选「运行中」时不列它。主机用新版 pf 的 `pf queue --summary --limit 50 [--after <cursor>]` 读取（不带正文，详情点开时再用 `pf file show` 读）；旧版 pf 或旧版 AIHub 不支持摘要或分页时，页面显示原因（如「本机 pf 版本过旧……」「AIHub 版本过旧……」），不会退回读取全量。团队消息或右栏链到的工单不在已读到的页里（例如已结束）时，页面按编号或 `项目#编号` 单独读取并打开它。
 
-工单行标题前标出类型（「普通」即 develop 执行方案，不标）：有子工单（摘要行的 `child_count`，需 AIHub 带 polyforge#286 的子票计数）或执行方案为 epic 的是「Epic」，没有执行方案的是「登记」（只作记录，不执行），integrate、release、micro 分别是「集成」「发布」「微改」，其他执行方案（工作空间自己的）标方案名。「类型」下拉按类型筛选已读到的页，和搜索一样：列表末尾仍在视野里时继续读下一页，直到列表填满或「已全部加载」。AIHub 的列表只能按一个执行方案精确筛选，选不出「登记」（无方案）和「Epic」（有子工单），所以不交给主机筛选。
+工单行标题前标出类型（「普通」即 develop 工作流，不标）：有子工单（摘要行的 `child_count`，需 AIHub 带 polyforge#286 的子票计数）或工作流为 epic 的是「Epic」，没有工作流的是「登记」（只作记录，不执行），integrate、release、micro 分别是「集成」「发布」「微改」，其他工作流（工作空间自定义的）标工作流名。「类型」下拉按类型筛选已读到的页，和搜索一样：列表末尾仍在视野里时继续读下一页，直到列表填满或「已全部加载」。AIHub 的列表只能按一个工作流精确筛选，选不出「登记」（无工作流）和「Epic」（有子工单），所以不交给主机筛选。
 
 「执行步骤」按主机读到的情况说明，不再一律显示「无法读取执行步骤」：还没有开始执行、登记工单不执行、由其他机器执行（本机看不到步骤）、已取消或已结束而本机没有执行记录、执行它的机器暂时没有回应（如 CORE-504）都是灰字说明；真正读取失败时显示「无法读取工单运行状态。」、主机给出的原因和「复制详情」，并可「重试」。工单页和记忆页没有「返回会话」按钮，由左侧栏的会话离开；进入工单页时焦点在页面上，按 Tab 到「工单」「任务」分段。读取失败时，「无法读取工单」「无法读取任务」「无法读取运行工单」下面多一行主机给出的原因（`reason`：哪个 AIHub·项目，pf 的错误码与说明、超时或无法解析的输出），旁边的「复制详情」复制这一行和主机的详情（`detail`：每次失败的 pf 命令、退出码和输出末尾，凭据已遮盖）。主机读取工单队列和任务列表最多等 65 秒，工单栏读取 `cards` 和 `tasks` 相应地最多等 100 秒。
 
-工单页可以建工单：「标题」和「目标」必填，「执行方案」选填，默认留空：留空时按钮是「登记」（只登记，不执行），填了方案按钮是「加入队列」。`POST /api/polyforge/work-items` 只调用一次 `pf file create`（标题作 `--goal`，目标经 stdin 作正文，执行方案作 `--bundle`），不调用 `pf submit`，新工单不会自动提交执行。
+工单页可以建工单：「标题」和「目标」必填，「工作流」默认「不执行，只登记」：这时按钮是「登记」（只登记，不执行），选了工作流按钮是「加入队列」。工作流的候选是该工作空间的工作流（`GET /api/workflows?workspace=`，分「内置」「自定义」两组，自定义的写「· 自定义」，选中时提示仅本主机可执行；读不到时只能登记，可「重新读取工作流」）。`POST /api/polyforge/work-items` 只调用一次 `pf file create`（标题作 `--goal`，目标经 stdin 作正文，工作流作 `--bundle`），不调用 `pf submit`，新工单不会自动提交执行。
 
 界面提交前会重新读取问题。主机按实际接收时的当前步骤处理原文。界面根据回执显示记录和投递情况，右栏和工单页在收到回执或问题已变化时都会重读工单，步骤进展也可点「刷新工单」核对。回执未知时，当前连接保留答复原文，同一个问题的提交按钮保持锁定。

@@ -604,7 +604,12 @@ type Session = {
   /** From the last precheck: 'present' once Docker is there. */
   docker?: DockerInstallOffer | 'present';
   run?: Run;
+  /** The request in flight before it has a run: close() aborts it, which drops its login or connection at once. */
+  abort?: AbortController;
 };
+
+/** A page's own id for a login still running (connect's `attempt`): what close() abandons before there is a session. */
+const attemptId = /^[A-Za-z0-9_-]{16,64}$/;
 
 /**
  * What a host install needs after the installer: the key, the name, the address and the plan it was given, and the
@@ -650,6 +655,12 @@ const failure = (code: SshFailureCode, extra: Partial<SshFailure> = {}): SshFail
 const timedOut = () => failure('timeout', { message: sshCopy.commandTimeout });
 const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms).unref?.());
 const newId = () => randomBytes(8).toString('hex');
+/** `signal` aborting drops `connection` at once; nothing once the connection has ended. */
+function dropOnAbort(signal: AbortSignal, connection: SshConnection) {
+  const drop = () => connection.destroy();
+  signal.addEventListener('abort', drop, { once: true });
+  void connection.closed.then(() => signal.removeEventListener('abort', drop));
+}
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object';
 
 /** Only the plan's own fields, whatever else the page sent; `aihub` only when it is exactly true (else no --aihub). */
@@ -686,6 +697,8 @@ function planOrigin(plan: Pick<WorkstationInstall, 'scheme' | 'host' | 'port'>):
 export class RemoteInstaller {
   private readonly sessions = new Map<string, Session>();
   private readonly runs = new Map<string, Run>();
+  /** Logins still running, by the page's attempt id. */
+  private readonly attempts = new Map<string, { owner: number; abort: AbortController }>();
   private store?: Promise<SshStore>;
   private readonly deps: RemoteInstallDeps;
   private readonly jobs: ImageUpgradeJobs;
@@ -736,6 +749,7 @@ export class RemoteInstaller {
 
   private loginFailure(result: Exclude<LoginResult, { ok: true }>, auth: 'key' | 'password'): SshFailure {
     const { code, hostKey, knownHostKey } = result;
+    if (code === 'cancelled') return failure(code);
     if (code === 'auth-rejected') {
       return auth === 'key' ? failure(code, { message: sshCopy.keyNotOnServer })
         : failure(code, { message: sshCopy.passwordRejected, field: 'password' });
@@ -744,19 +758,29 @@ export class RemoteInstaller {
     return failure(code, { ...(hostKey && { hostKey }), ...(knownHostKey && { knownHostKey }) });
   }
 
-  /** Logs in to `target`; a key the user confirmed is remembered once the key exchange has passed. */
-  private async login(target: SshTarget, auth: LoginAuth, trust?: string, replace?: boolean): Promise<LoginResult> {
+  /**
+   * Logs in to `target`; a key the user confirmed is remembered once the key exchange has passed. `signal` abandons it
+   * ('cancelled'), and drops the connection if it aborts after the login.
+   */
+  private async login(target: SshTarget, auth: LoginAuth, trust?: string, replace?: boolean, signal?: AbortSignal): Promise<LoginResult> {
     const store = await this.sshStore();
     const { login } = await this.ssh();
     const known = await store.knownHost(target);
-    const result = await login(target, auth, { known, trust, replace }, this.deps.login);
+    const result = await login(target, auth, { known, trust, replace }, this.deps.login, signal);
     if (result.learn) await store.rememberHost(target, result.learn);
+    if (result.ok && signal) {
+      if (signal.aborted) {
+        result.connection.destroy();
+        return { ok: false, code: 'cancelled' };
+      }
+      dropOnAbort(signal, result.connection);
+    }
     return result;
   }
 
   private async keyLogin(session: Session): Promise<{ ok: true; connection: SshConnection } | SshFailure> {
     const key = await (await this.sshStore()).appKey();
-    const result = await this.login(session.target, { privateKey: key.privateKey });
+    const result = await this.login(session.target, { privateKey: key.privateKey }, undefined, undefined, session.abort?.signal);
     return result.ok ? { ok: true, connection: result.connection } : this.loginFailure(result, 'key');
   }
 
@@ -772,28 +796,49 @@ export class RemoteInstaller {
     finally { login.connection.end(); }
   }
 
-  /** A request on `id` from `owner`, one at a time per session. */
+  /**
+   * A request on `id` from `owner`, one at a time per session. Closing the session meanwhile aborts it: its login or
+   * connection is dropped at once (whatever it ran on the server loses its channel) and it ends as 'cancelled'.
+   */
   private async request<T extends object>(owner: number, id: unknown, task: (session: Session) => Promise<T | SshFailure>): Promise<T | SshFailure> {
     const session = typeof id === 'string' ? this.sessions.get(id) : undefined;
     if (!session || session.owner !== owner) return failure('not-found');
     if (session.busy) return failure('busy');
     session.busy = true;
-    try { return await task(session); }
-    catch (error) {
+    const abort = new AbortController();
+    session.abort = abort;
+    try {
+      const result = await task(session);
+      return abort.signal.aborted && (result as { ok?: boolean }).ok === false ? failure('cancelled') : result;
+    } catch (error) {
+      if (abort.signal.aborted) return failure('cancelled');
       console.error('SSH request failed:', (error as Error).message);
       return failure('remote-failed');
-    } finally { if (!session.run) session.busy = false; }
-  }
-
-  async connect(owner: number, input: unknown): Promise<SshResult<{ session: string; hostKey: SshHostKey; keyAdded: boolean }>> {
-    try { return await this.openSession(owner, input); }
-    catch (error) {
-      console.error('SSH login failed:', (error as Error).message);
-      return failure('remote-failed');
+    } finally {
+      if (session.abort === abort) session.abort = undefined;
+      if (!session.run) session.busy = false;
     }
   }
 
-  private async openSession(owner: number, input: unknown): Promise<SshResult<{ session: string; hostKey: SshHostKey; keyAdded: boolean }>> {
+  /** Logs in; with the page's `attempt` id, close(owner, attempt) abandons the login while it runs. */
+  async connect(owner: number, input: unknown): Promise<SshResult<{ session: string; hostKey: SshHostKey; keyAdded: boolean }>> {
+    const attempt = isRecord(input) && typeof input.attempt === 'string' && attemptId.test(input.attempt) && !this.attempts.has(input.attempt)
+      ? input.attempt : undefined;
+    const abort = new AbortController();
+    if (attempt) this.attempts.set(attempt, { owner, abort });
+    try {
+      const result = await this.openSession(owner, input, abort.signal);
+      if (!abort.signal.aborted) return result;
+      if (result.ok) this.sessions.delete(result.session);
+      return failure('cancelled');
+    } catch (error) {
+      if (abort.signal.aborted) return failure('cancelled');
+      console.error('SSH login failed:', (error as Error).message);
+      return failure('remote-failed');
+    } finally { if (attempt && this.attempts.get(attempt)?.abort === abort) this.attempts.delete(attempt); }
+  }
+
+  private async openSession(owner: number, input: unknown, signal: AbortSignal): Promise<SshResult<{ session: string; hostKey: SshHostKey; keyAdded: boolean }>> {
     const value = (isRecord(input) ? input : {}) as Record<string, unknown>;
     const target = parseSshTarget({ host: value.host, port: value.port, user: value.user });
     if (!target.ok) return remoteIssueFailure(target);
@@ -804,13 +849,13 @@ export class RemoteInstaller {
     const replace = value.replace === true;
     const where: SshTarget = { host: target.host, port: target.port, user: target.user };
     const key = await (await this.sshStore()).appKey();
-    const first = await this.login(where, auth.method === 'key' ? { privateKey: key.privateKey } : { password: auth.password }, trust, replace);
+    const first = await this.login(where, auth.method === 'key' ? { privateKey: key.privateKey } : { password: auth.password }, trust, replace, signal);
     if (!first.ok) return this.loginFailure(first, auth.method);
     let keyAdded = false;
     if (auth.method === 'password') {
       const added = await this.authorize(first.connection, key).finally(() => first.connection.end());
       if (!added.ok) return added;
-      const check = await this.login(where, { privateKey: key.privateKey });
+      const check = await this.login(where, { privateKey: key.privateKey }, undefined, undefined, signal);
       if (!check.ok) return check.code === 'auth-rejected' ? failure('key-not-accepted') : this.loginFailure(check, 'key');
       check.connection.end();
       keyAdded = true;
@@ -1344,15 +1389,27 @@ export class RemoteInstaller {
     if (run && run.owner === owner) await this.stop(run, cancelWait);
   }
 
+  /**
+   * Ends the session `id`: its run gets Ctrl-C, or the request in flight is aborted. An `id` that is a login attempt
+   * still running abandons that login.
+   */
   async close(owner: number, id: unknown): Promise<void> {
+    const attempt = typeof id === 'string' ? this.attempts.get(id) : undefined;
+    if (attempt && attempt.owner === owner) {
+      this.attempts.delete(id as string);
+      attempt.abort.abort();
+      return;
+    }
     const session = typeof id === 'string' ? this.sessions.get(id) : undefined;
     if (!session || session.owner !== owner) return;
     this.sessions.delete(session.id);
     if (session.run) await this.stop(session.run, cancelWait);
+    else session.abort?.abort();
   }
 
-  /** The page went away: its runs get Ctrl-C and its sessions end. */
+  /** The page went away: its logins are abandoned, its runs get Ctrl-C and its sessions end. */
   closeOwner(owner: number): void {
+    for (const [id, attempt] of [...this.attempts]) if (attempt.owner === owner) void this.close(owner, id);
     for (const session of [...this.sessions.values()]) if (session.owner === owner) void this.close(owner, session.id);
     for (const run of [...this.runs.values()]) if (run.owner === owner) void this.stop(run, cancelWait);
   }

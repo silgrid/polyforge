@@ -83,14 +83,11 @@
   clip-path: inset(50%);
 }
 
-/* A card's title (design session-showcase.css .showcase-detail-title 650); an inline call reads as text. */
-.session-tool:not([data-inline]) .session-tool-label > span:last-child {
-  font-weight: 650;
-}
-
+/* A path in a card's title reads as pi-web's preview: 11px mono in the muted colour, after the call's name. */
 .session-tool-path {
+  color: var(--muted);
   font-weight: 400;
-  font-size: 12px;
+  font-size: 11px;
 }
 
 /* Each line is a block so a changed line is shaded across the whole width. */

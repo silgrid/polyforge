@@ -32,10 +32,17 @@ export type AihubAdmin = { userId: string; displayName: string; login?: string }
 type BuiltinRecord = { enabled: boolean; identity?: AihubAdmin & { createdAt?: string } };
 export type AihubSnapshot = { name: string; createdAt?: string; kind?: 'upgrade' | 'enable'; from?: string; to?: string };
 export type AihubUsage = { dataBytes?: number; snapshotBytes?: number; measuredAt?: string };
+/**
+ * A store the supervisor moved aside, never deleted (<state>/aihub/quarantine/<name>): when a revert or a failed upgrade
+ * restored a snapshot (launcher/hub.mjs listQuarantine). `createdAt` is the UTC time its name starts with.
+ */
+export type AihubQuarantine = { name: string; createdAt?: string };
 /** The supervisor's status of the built-in AIHub (launcher/hub.mjs). */
 type AihubStatus = {
   enabled: boolean; state: AihubState; reason?: string; admin?: AihubAdmin; address?: string;
   usage?: AihubUsage; snapshots: AihubSnapshot[];
+  /** Present only when there is at least one. */
+  quarantine?: AihubQuarantine[];
   /** The hub log's last lines, sent while it failed. */
   log?: string[];
 };
@@ -57,6 +64,8 @@ export type HostAihubView = {
   dataPath: string | null;
   usage?: AihubUsage;
   snapshots: AihubSnapshot[];
+  /** The stores moved aside (oldest first, the newest 20), only when there is at least one: 设置 → AIHub says where they went. */
+  quarantine?: AihubQuarantine[];
   log?: string[];
   /** A start or stop this station still waits on (it answered 202). */
   pending?: 'start' | 'stop';
@@ -71,10 +80,13 @@ const states = new Set<AihubState>(['running', 'starting', 'stopped', 'failed', 
 const reasonPattern = /^[a-z][a-z0-9-]{0,63}$/;
 const userIdPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const snapshotPattern = /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,127}$/;
+/** A quarantine entry's name: the launcher's `<UTC>-before-<snapshot>` or a snapshot's name (hub.mjs allows 200). */
+const quarantinePattern = /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,199}$/;
 const versionPattern = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const maxRecordBytes = 64 * 1024;
 const maxLogLines = 50;
 const maxSnapshots = 20;
+const maxQuarantine = 20;
 /** How long a POST waits for the supervisor's answer before it answers 202 and the page polls (the socket call goes on). */
 const answerWaitMs = 20_000;
 /** The supervisor bounds a start at 120 s and a stop at 20 s; the socket gets a little more. */
@@ -158,6 +170,14 @@ function snapshotOf(value: unknown): AihubSnapshot | undefined {
   return { name, ...(createdAt ? { createdAt } : {}), ...(kind ? { kind } : {}), ...(from ? { from } : {}), ...(to ? { to } : {}) };
 }
 
+function quarantineOf(value: unknown): AihubQuarantine | undefined {
+  const doc = record(value);
+  const name = doc?.name;
+  if (typeof name !== 'string' || !quarantinePattern.test(name)) return;
+  const createdAt = line(doc?.createdAt, 64);
+  return { name, ...(createdAt ? { createdAt } : {}) };
+}
+
 /** The supervisor's status, checked field by field; undefined when it is not one. */
 export function statusFrom(value: unknown): AihubStatus | undefined {
   const doc = record(value);
@@ -173,12 +193,13 @@ export function statusFrom(value: unknown): AihubStatus | undefined {
     ...(line(usageDoc.measuredAt, 64) ? { measuredAt: line(usageDoc.measuredAt, 64) } : {}),
   };
   const snapshots = Array.isArray(doc.snapshots) ? doc.snapshots.flatMap(item => snapshotOf(item) ?? []).slice(0, maxSnapshots) : [];
+  const quarantine = Array.isArray(doc.quarantine) ? doc.quarantine.flatMap(item => quarantineOf(item) ?? []).slice(-maxQuarantine) : [];
   // Printable text only: the log is the hub's own output.
   const log = Array.isArray(doc.log) ? doc.log.flatMap(item => typeof item === 'string'
     ? [item.replace(/[\x00-\x1f\x7f]/g, '').slice(0, 300)] : []).filter(Boolean).slice(-maxLogLines) : undefined;
   return { enabled: doc.enabled === true, state: state as AihubState, ...(reason ? { reason } : {}), ...(admin ? { admin } : {}),
     ...(address ? { address } : {}), ...(usage && Object.keys(usage).length ? { usage } : {}), snapshots,
-    ...(log?.length ? { log } : {}) };
+    ...(quarantine.length ? { quarantine } : {}), ...(log?.length ? { log } : {}) };
 }
 
 const actionText = { start: '启动', stop: '停止' } as const;

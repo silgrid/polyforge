@@ -34,7 +34,7 @@ test('a reply\'s fenced code is coloured by its language and keeps its text', as
   await expect(blocks.last()).toHaveText('plain text\n');
 });
 
-test('a reply\'s Markdown takes plan §4: a code card with its language and 复制, heading levels, tables as wide as their content', async ({ page, request }) => {
+test('a reply\'s Markdown reads as pi-web\'s: a code card with its language and 复制, heading levels, tables across the column', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   const reply = ['# 一级', '## 二级', '### 三级', '#### 四级', '', '> 引用的话', '', '[链接](https://example.test)', '',
     '```ts', 'const a = 1;', '```', '', '| 列 | 值 |', '| --- | --- |', '| a | 1 |'].join('\n');
@@ -53,12 +53,13 @@ test('a reply\'s Markdown takes plan §4: a code card with its language and 复�
     const style = getComputedStyle(node);
     return [style.fontSize, style.fontWeight];
   });
-  expect(await type('h1')).toEqual(['18px', '700']);
-  expect(await type('h2')).toEqual(['16px', '650']);
-  expect(await type('h3')).toEqual(['14px', '650']);
-  expect(await type('h4')).toEqual(['14px', '600']);
+  // pi-web .markdown-body (owner 2026-12-03): 1.16em, 1.08em, then .98em, all 600, on the 14px reply text.
+  expect(await type('h1')).toEqual(['16.24px', '600']);
+  expect(await type('h2')).toEqual(['15.12px', '600']);
+  expect(await type('h3')).toEqual(['13.72px', '600']);
+  expect(await type('h4')).toEqual(['13.72px', '600']);
   expect(await markdown.locator('blockquote').evaluate(node => getComputedStyle(node).borderInlineStartWidth)).toBe('3px');
-  expect(await markdown.locator('a').evaluate(node => getComputedStyle(node).textUnderlineOffset)).toBe('2px');
+  expect(await markdown.locator('a').evaluate(node => getComputedStyle(node).textUnderlineOffset)).toBe('3px');
 
   const card = markdown.locator('.session-code');
   await expect(card.locator('.session-code-language')).toHaveText('ts');
@@ -70,8 +71,8 @@ test('a reply\'s Markdown takes plan §4: a code card with its language and 复�
   await expect(card.getByRole('button', { name: '已复制' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('const a = 1;');
 
-  // As wide as its content, not the column.
+  // pi-web's frame runs across the column.
   const [table, column] = await Promise.all([markdown.locator('.session-markdown-table').boundingBox(), markdown.boundingBox()]);
-  expect(table!.width).toBeLessThan(column!.width / 2);
-  expect(await type('th')).toEqual(['12px', '600']);
+  expect(Math.abs(table!.width - column!.width)).toBeLessThanOrEqual(1);
+  expect(await type('th')).toEqual(['13px', '650']);
 });

@@ -3,8 +3,10 @@
 // as boot-station.sh holds it, PF_BOOT_TEST_SCALE=0.2) with the real stage 1 (this launcher inside every signed
 // release), the fake pf / station, and a signed channel, in a private network and mount namespace. Covers the seedless
 // first boot (the channel's Bundle downloaded by stage 0, boot/CONTRACT.md 附录 B2), an upgrade committed through stage 0, a candidate that cannot load, a candidate that fails health
-// with the hub restored by the old release, a power loss mid-trial, online and offline revert, the channel's Bundle
-// taken over a dev.22–25 volume as the candidate that fosters it (附录 B3), and (as root) run-pf becoming PF_STATION_USER — ported from the dev.25 runtime.test.mjs.
+// with the hub restored by the old release, a power loss mid-trial, online and offline revert (restoring the snapshot
+// of a store the older pf refuses, keeping one it accepts: 附录 C1), a fallback, a power loss at each step of a revert's
+// hub restore, the channel's Bundle taken over a dev.22–25 volume as the candidate that fosters it (附录 B3), and (as
+// root) run-pf becoming PF_STATION_USER — ported from the dev.25 runtime.test.mjs.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -103,6 +105,126 @@ test('online and offline revert through the real stage 0 bring back the previous
   assert.equal(afterOffline.value, 'store\n');
   await noTransition(run);
 });
+
+// 附录 C1 (AHREV): the same two reverts when dev.3 changed no schema (nextSchema v0.3.0): dev.2's pf accepts the store, so
+// both keep what dev.3 wrote, and nothing goes to quarantine.
+test('online and offline revert through the real stage 0 keep the hub data the previous release\'s pf accepts', { skip: skipHub }, async t => {
+  const run = await hubRun(t, { ...real, env: owner, nextSchema: ['v0.3.0'], plan: [
+    { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
+    { do: 'write', path: 'aihub/data/aihub.db', value: 'written under dev.3\n', append: true },
+    { do: 'cli', args: ['revert', '--expect-current', '$current', '--to', '$previous'] },
+    { do: 'read', path: 'aihub/data/aihub.db' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
+    { do: 'write', path: 'aihub/data/aihub.db', value: 'written under dev.3 again\n', append: true }, { do: 'stop' },
+    { do: 'cli', args: ['revert', '--expect-current', '$current', '--to', '$previous'] },
+    { do: 'cli', args: ['status'] }, { do: 'read', path: 'aihub/data/aihub.db' },
+  ] });
+  const [first, online, afterOnline, second, , offline, status, afterOffline] = run.out;
+  assert.deepEqual(first.stdout, { status: 'upgraded', version: '0.3.0-dev.3' }, run.diagnostics);
+  assert.deepEqual([online.code, online.stdout.status, online.stdout.mode, online.stdout.current.version], [0, 'reverted', 'online', '0.3.0-dev.2'],
+    JSON.stringify(online));
+  assert.equal(afterOnline.value, 'store\nwritten under dev.3\n');
+  assert.match(run.diagnostics, /launcher aihub-kept/);
+  assert.deepEqual(second.stdout, { status: 'upgraded', version: '0.3.0-dev.3' });
+  assert.deepEqual([offline.code, offline.stdout.status, offline.stdout.mode, offline.stdout.current.version], [0, 'reverted', 'offline', '0.3.0-dev.2'],
+    JSON.stringify(offline));
+  assert.deepEqual([status.stdout.selection.current.version, status.stdout.selection.previous], ['0.3.0-dev.2', null]);
+  assert.equal(afterOffline.value, 'store\nwritten under dev.3\nwritten under dev.3 again\n');
+  await assert.rejects(stat(join(run.hub, 'quarantine')), { code: 'ENOENT' });
+  // No restore ran; the snapshots of both upgrades are kept (the newest two).
+  assert.equal(commands(run).filter(item => item.startsWith('restore')).length, 0);
+  assert.equal((await readdir(join(run.hub, 'snapshots'))).length, 2);
+  await noTransition(run);
+});
+
+// §I1.14 through the real stage 0: dev.3's tree no longer matches its signed digest, which stage 0 treats as a crash loop
+// (§I1.15) and falls back to dev.2; dev.2's revertHub keeps the store its pf accepts (附录 C1).
+test('a fallback through the real stage 0 keeps the hub data the previous release\'s pf accepts', { skip: skipHub }, async t => {
+  const run = await hubRun(t, { ...real, env: owner, nextSchema: ['v0.3.0'], plan: [
+    { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
+    { do: 'write', path: 'aihub/data/aihub.db', value: 'written under dev.3\n', append: true }, { do: 'stop' },
+    { do: 'write', path: 'components/releases/$current/station/src.ts', value: 'tampered\n' },
+    { do: 'start', until: 'launcher switch-committed' }, { do: 'cli', args: ['aihub', 'status'] }, { do: 'stop' },
+  ] });
+  const [upgrade, , status] = run.out;
+  assert.deepEqual(upgrade.stdout, { status: 'upgraded', version: '0.3.0-dev.3' }, run.diagnostics);
+  assert.match(run.diagnostics, /bootloader fallback [\s\S]*launcher aihub-kept[\s\S]*launcher switch-committed/);
+  assert.deepEqual([run.bootState.lastOutcome.kind, run.bootState.lastOutcome.outcome], ['fallback', 'fallback']);
+  assert.deepEqual([run.selection.current.version, run.selection.previous, run.selection.pending], ['0.3.0-dev.2', null, null]);
+  assert.equal(status.stdout.state, 'running');
+  assert.equal(await readFile(join(run.hub, 'data/aihub.db'), 'utf8'), 'store\nwritten under dev.3\n');
+  await assert.rejects(stat(join(run.hub, 'quarantine')), { code: 'ENOENT' });
+  await noTransition(run);
+});
+
+// Power loss during a revert (AHREV §7, as boot/bootloader.powerloss.test.mjs cuts power around each write): dev.2's pf
+// hangs at `point` (the fake pf writes <state>/hung), stage 0 and every process of the volume are SIGKILLed, and the next
+// boot rolls the unfinished revert back to dev.3 (§I1.21 invariant 6). revertHub's writes are restore.json, pf restore's
+// two renames and the removal of upgrade.json (none here: the upgrade committed); the judgement before them changes
+// nothing. Afterwards the store is the one from before the revert, or (once restore.json was written) the snapshot that
+// dev.3's start finished restoring from the journal (resumeRestore) and migrated again — with the replaced store whole in
+// quarantine: never lost, never mixed. `again`: a second revert after the restart reaches the same conclusion.
+const original = { changed: 'store\nmigrated v0.3.1\nwritten under dev.3\n', unchanged: 'store\nwritten under dev.3\n' };
+async function revertPowerLoss(t, { point, offline = false, unchanged = false, again = false }) {
+  const revert = { do: 'cli', args: ['revert', '--expect-current', '$current', '--to', '$previous'] };
+  const run = await hubRun(t, { ...real, env: owner, ...(unchanged && { nextSchema: ['v0.3.0'] }), plan: [
+    { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] },
+    { do: 'write', path: 'aihub/data/aihub.db', value: 'written under dev.3\n', append: true },
+    ...offline ? [{ do: 'stop' }] : [],
+    { do: 'write', path: 'fixture.json', value: JSON.stringify({ hang: point }) },
+    { ...revert, background: true }, { do: 'wait-file', path: 'hung', ms: 60_000 }, { do: 'read', path: 'hung' },
+    { do: 'kill-all' }, { do: 'join' }, { do: 'write', path: 'fixture.json', value: '{}' },
+    { do: 'start' }, { do: 'boot-state' }, { do: 'read', path: 'components/selection.json' },
+    { do: 'cli', args: ['aihub', 'status'] }, { do: 'read', path: 'aihub/data/aihub.db' }, { do: 'read', path: 'aihub/restore.json' },
+    ...again ? [revert, { do: 'read', path: 'aihub/data/aihub.db' }] : [], { do: 'stop' },
+  ] });
+  const step = name => run.out.filter(item => item.step === name);
+  const [upgrade] = step('upgrade 0.3.0-dev.3');
+  assert.deepEqual(upgrade.stdout, { status: 'upgraded', version: '0.3.0-dev.3' }, run.diagnostics);
+  assert.equal(step('read hung')[0].value, point, run.diagnostics);
+  const [status] = step('aihub status');
+  const [store, ...later] = step('read aihub/data/aihub.db');
+  assert.equal(status.stdout.state, 'running', run.diagnostics);
+  assert.equal(step('read aihub/restore.json')[0].value, null);
+  await assert.rejects(stat(join(run.hub, 'data.restore')), { code: 'ENOENT' });
+  // The unfinished revert was rolled back: dev.3 runs again, dev.2 is still its previous release.
+  const { lastOutcome } = step('boot-state')[0].value;
+  assert.deepEqual([lastOutcome.kind, lastOutcome.outcome], ['revert', 'rolled-back'], JSON.stringify(lastOutcome));
+  const selection = JSON.parse(step('read components/selection.json')[0].value);
+  assert.deepEqual([selection.current.version, selection.previous.version, selection.pending], ['0.3.0-dev.3', '0.3.0-dev.2', null]);
+  return { run, status, store: store.value, later: later.map(item => item.value), reverts: step(revert.args.join(' ')) };
+}
+
+// The power loss came before any write: dev.3 runs on its own store, and a second revert decides as the first would have.
+for (const unchanged of [true, false]) {
+  test(`a power loss while the revert target judges the hub store leaves it as it was (${unchanged ? 'kept' : 'restored'} on the next revert)`, { skip: skipHub }, async t => {
+    const { run, status, store, later, reverts } = await revertPowerLoss(t, { point: 'check', unchanged, again: true });
+    assert.equal(store, unchanged ? original.unchanged : original.changed);
+    assert.equal(status.stdout.quarantine, undefined);
+    assert.deepEqual([run.bootState.lastOutcome.kind, run.bootState.lastOutcome.outcome], ['revert', 'reverted']);
+    assert.deepEqual([reverts.at(-1).code, reverts.at(-1).stdout.status], [0, 'reverted'], JSON.stringify(reverts.at(-1)));
+    assert.equal(later[0], unchanged ? original.unchanged : 'store\n');
+    assert.equal(commands(run).filter(item => item.startsWith('restore')).length, unchanged ? 0 : 1);
+  });
+}
+
+// The power loss came after restore.json: whichever rename it cut before, after or between, dev.3's start finishes that
+// restore with its own pf (or, both renames done, only drops the journal), so the store is the snapshot, migrated again.
+for (const [point, offline] of [['restore-staged', false], ['restore-between', false], ['restore-done', false], ['restore-between', true]]) {
+  test(`a power loss at ${point} during an ${offline ? 'offline' : 'online'} revert ends with the snapshot restored and the store whole in quarantine`, { skip: skipHub }, async t => {
+    const { run, status, store } = await revertPowerLoss(t, { point, offline });
+    assert.equal(store, 'store\nmigrated v0.3.1\n');
+    const [aside, ...more] = await readdir(join(run.hub, 'quarantine'));
+    assert.deepEqual(more, []);
+    assert.match(aside, /^\d{8}T\d{6}Z-before-\d{8}T\d{6}Z-0\.3\.0-dev\.2-to-0\.3\.0-dev\.3$/);
+    assert.equal(await readFile(join(run.hub, 'quarantine', aside, 'aihub.db'), 'utf8'), original.changed);
+    assert.deepEqual(JSON.parse(await readFile(join(run.hub, 'quarantine', aside, 'schema.json'), 'utf8')).versions, ['v0.3.0', 'v0.3.1']);
+    assert.deepEqual(status.stdout.quarantine.map(item => item.name), [aside]);
+    // The restore ran once more from its journal unless both renames were done.
+    assert.deepEqual(commands(run).filter(item => item.startsWith('restore')),
+      point === 'restore-done' ? ['restore@v0.2.4'] : ['restore@v0.2.4', 'restore@v0.2.5']);
+    if (point !== 'restore-done') assert.match(run.diagnostics, /launcher aihub-restore-resumed/);
+  });
+}
 
 test('first boot of the seedless stage 0 on a dev.22–25 volume: the downloaded candidate\'s stage 1 fosters the legacy release, takes it and commits', { skip: skipHub }, async t => {
   const seedPf = fixturePf('v0.3.0-dev.26');

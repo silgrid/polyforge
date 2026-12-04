@@ -1,8 +1,9 @@
 // The built-in AIHub (polyforge#286): the host's own `pf aihub`, the third supervised component beside the daemon and
 // the station, and its snapshot / migrate / restore transaction around a Bundle switch. Its data lives in
 // <state>/aihub; only stage 1 writes state.json and upgrade.json. Ported unchanged from the dev.25 runtime.mjs (the
-// journal format stays, so a dev.22–25 image taking the volume back can still settle it); new here: revertHub, the
-// restore a revert or fallback target runs with its own pf before it serves (CONTRACT §I1.22 obligation 2).
+// journal format stays, so a dev.22–25 image taking the volume back can still settle it); new here: revertHub, what a
+// revert or fallback target does with its own pf before it serves — keep a store that pf accepts, else restore the
+// switch's snapshot (CONTRACT §I1.22 obligation 2, 附录 C1).
 import { closeSync, existsSync, openSync } from 'node:fs';
 import { appendFile, chmod, lstat, mkdir, open, readdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
@@ -473,27 +474,53 @@ export async function upgradeSnapshot(location, from, to) {
   return (await snapshotNames(location)).filter(name => name.endsWith(`-${from.version}-to-${to.version}`)).at(-1);
 }
 
-// A revert or fallback target (`self`, the older release) before its hub serves (CONTRACT §I1.13 X5, §I1.14): the
-// store goes back to the snapshot the switch from `self` to `from` took, with self's own pf, the replaced store
-// moving to quarantine/<UTC>-before-<snapshot> (never deleted). `snapshot` names it (an online revert recorded it);
-// without one the newest matching snapshot is used. Nothing to do while the hub is disabled or has no store. With no
-// snapshot at all, the store stays only when self's pf accepts its schema (`migrate --check` 0 or 3), else
-// aihub-restore-required. A journal of that switch is dropped: the restore supersedes it. Returns the snapshot
-// restored, or null.
+// What `release`'s own pf says of the store (`migrate --check`, which changes nothing): `accepts` (0, or 3 = it would
+// migrate first), `newer` (exit 1 with aihub-schema-newer: schema.json records a version it does not know — the same
+// gate its server opens with), else `unknown` (no schema.json, an unreadable one, a held lock, a crash). The store
+// exists (the caller checked).
+export async function storeVerdict(location, release) {
+  const paths = hubPaths(location);
+  const pf = releasePf(location, release);
+  const check = await pfRun(pf, ['aihub', 'migrate', '--data-dir', paths.data, '--check'], pfEnv(location, pf), { log: paths.log });
+  if (check.code === 0 || check.code === 3) return 'accepts';
+  return check.stderr.includes('aihub-schema-newer') ? 'newer' : 'unknown';
+}
+
+// A revert or fallback target (`self`, the older release) before its hub serves (CONTRACT §I1.13 X5, §I1.14, 附录 C1).
+// Nothing to do while the hub is disabled or has no store. Self's own pf judges the store first (storeVerdict):
+// - accepts → the data stays (aihub-kept): only the switch's journal goes, which would otherwise hold the hub
+//   (startHub); no snapshot is used up;
+// - newer or unknown → the store goes back to the snapshot the switch from `self` to `from` took, with self's pf, the
+//   replaced store moving to quarantine/<UTC>-before-<snapshot> (never deleted). `snapshot` names it (an online revert
+//   recorded it); without one the newest matching snapshot is used; with none at all, aihub-restore-required and
+//   nothing changes. The restore supersedes the switch's journal.
+// Returns the snapshot restored, or null.
 export async function revertHub(location, self, from, snapshot) {
   const paths = hubPaths(location);
   if (!readHubState(location).enabled || !existsSync(paths.db)) return null;
-  const pf = releasePf(location, self);
-  const env = pfEnv(location, pf);
-  const name = snapshot && snapshotPattern.test(snapshot) && existsSync(join(paths.snapshots, snapshot, 'manifest.json'))
-    ? snapshot : await upgradeSnapshot(location, self, from);
-  if (!name) {
-    const check = await pfRun(pf, ['aihub', 'migrate', '--data-dir', paths.data, '--check'], env, { log: paths.log });
-    if (check.code !== 0 && check.code !== 3) throw new Failure('aihub-restore-required');
+  if (await storeVerdict(location, self) === 'accepts') {
+    await rm(paths.journal, { force: true });
+    diagnostic('aihub-kept');
     return null;
   }
-  await restoreSnapshot(location, pf, env, name, `${utcStamp()}-before-${name}`);
+  const name = snapshot && snapshotPattern.test(snapshot) && existsSync(join(paths.snapshots, snapshot, 'manifest.json'))
+    ? snapshot : await upgradeSnapshot(location, self, from);
+  if (!name) throw new Failure('aihub-restore-required');
+  const pf = releasePf(location, self);
+  await restoreSnapshot(location, pf, pfEnv(location, pf), name, `${utcStamp()}-before-${name}`);
   await rm(paths.journal, { force: true });
   diagnostic('aihub-reverted');
   return name;
+}
+
+// aihub status's quarantine list: each store moved aside (aihub/quarantine/<name>/, never deleted) by name, with the
+// UTC time its name starts with (the switch's or the restore's) when it has one.
+export async function listQuarantine(location) {
+  let entries;
+  try { entries = await readdir(hubPaths(location).quarantine, { withFileTypes: true }); }
+  catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  return entries.filter(entry => entry.isDirectory()).map(entry => entry.name).sort().map(name => {
+    const stamp = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-/.exec(name);
+    return stamp ? { name, createdAt: `${stamp[1]}-${stamp[2]}-${stamp[3]}T${stamp[4]}:${stamp[5]}:${stamp[6]}Z` } : { name };
+  });
 }

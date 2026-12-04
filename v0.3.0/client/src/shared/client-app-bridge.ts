@@ -54,7 +54,9 @@ export type ClientWorkstation = {
 export type WorkstationFailureCode =
   | 'invalid' | 'duplicate' | 'not-found' | 'busy'
   | 'unreachable' | 'timeout' | 'tls' | 'not-workstation' | 'host-mismatch'
-  | 'key-rejected' | 'rate-limited' | 'load-failed';
+  | 'key-rejected' | 'rate-limited' | 'load-failed'
+  /** The page abandoned the call (abort): its dialog closed meanwhile. */
+  | 'cancelled';
 
 /** A failure comes back as a value, so its sentence reaches the page without Electron's IPC error wrapping. */
 export type WorkstationFailure = {
@@ -82,10 +84,18 @@ export type ClientWorkstations = {
   onChange(listener: (rows: ClientWorkstation[]) => void): () => void;
   /** A new key: base64url of 32 random bytes. */
   generateKey(): Promise<string>;
-  /** Saves nothing: reachable, a Polyforge host, Host matches, key accepted. With `id` and no `key`, uses the saved key. */
-  test(input: { origin: string; key?: string; id?: WorkstationId }): Promise<WorkstationResult>;
-  /** Checks, signs in, saves, then opens; any failure saves nothing. */
-  add(draft: WorkstationDraft): Promise<WorkstationResult<{ id: WorkstationId }>>;
+  /**
+   * Saves nothing: reachable, a Polyforge host, Host matches, key accepted. With `id` and no `key`, uses the saved key.
+   * `attempt`: the page's id for this call, which abort() abandons.
+   */
+  test(input: { origin: string; key?: string; id?: WorkstationId; attempt?: string }): Promise<WorkstationResult>;
+  /** Checks, signs in, saves, then opens; any failure saves nothing. `attempt` as test's: abandoned before saving, nothing is saved. */
+  add(draft: WorkstationDraft & { attempt?: string }): Promise<WorkstationResult<{ id: WorkstationId }>>;
+  /**
+   * Abandons this page's test or add `attempt` still running (its dialog closed): its requests to the host stop at once
+   * and it ends as 'cancelled'; an add already saving goes on. Absent before dev.28: the call then runs to its end.
+   */
+  abort?(attempt: string): Promise<void>;
   /** Shows `id` in the app's window, signing in with its saved key first; the calling page is detached and kept. */
   open(id: WorkstationId): Promise<WorkstationResult>;
   /** Changes the name, address or key; a new address of the shown host reopens it; `options.open` opens it after saving. */
@@ -305,8 +315,9 @@ export type RemoteInstall = {
   /**
    * Logs in. An unknown server returns 'host-unknown' with its key; call again with `trust` set to that fingerprint
    * (and `replace` for a changed one). A password login adds the app key to /root/.ssh/authorized_keys and checks it.
+   * `attempt`: the page's id for this login, which close() abandons while it runs (16–64 of A–Z a–z 0–9 _ -).
    */
-  connect(input: SshTarget & { auth: SshAuth; trust?: string; replace?: boolean }):
+  connect(input: SshTarget & { auth: SshAuth; trust?: string; replace?: boolean; attempt?: string }):
     Promise<SshResult<{ session: string; hostKey: SshHostKey; keyAdded: boolean }>>;
   /** Read-only checks for `plan` ('root' first), the server's facts and its Polyforge hosts. Reconnects first. */
   precheck(session: string, plan: InstallPlan): Promise<SshResult<PrecheckResult>>;
@@ -350,7 +361,10 @@ export type RemoteInstall = {
   onImageUpgrade?(listener: (host: WorkstationId, job: ImageUpgradeJob | null) => void): () => void;
   /** Calls `listener` with every run's events; returns the unsubscribe function. */
   onEvent(listener: (event: RemoteInstallEvent) => void): () => void;
-  /** Ends the session (also when the page goes away). */
+  /**
+   * Ends the session (also when the page goes away): its run gets Ctrl-C, or the request still running on it is
+   * abandoned, its SSH connection dropped at once ('cancelled'). A login `attempt` still running is abandoned the same way.
+   */
   close(session: string): Promise<void>;
 };
 
@@ -420,6 +434,7 @@ export const CLIENT_WORKSTATIONS = {
   removeCurrent: 'client-workstations:remove-current',
   signInAgain: 'client-workstations:sign-in-again',
   installerSource: 'client-workstations:installer-source',
+  abort: 'client-workstations:abort',
 } as const;
 
 /**

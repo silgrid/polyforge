@@ -84,6 +84,12 @@
 .desktop-dialog-message { white-space: pre-wrap; }
 .desktop-dialog-footer { justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--line); }
 .desktop-dialog-footer .desktop-button { min-height: 28px; padding: 3px 10px; font-size: 12px; }
+/* The Mac app's inset title bar (app-shell.css): the toolbar and brand rows move the window, and a press there never
+   reaches the page. The window keeps a drag region under whatever is drawn over it unless that marks itself no-drag
+   (-webkit-app-region is not inherited), and a tall dialog's head, × included, sits over those rows (12px from the top;
+   the body starts below them). So a modal dialog's head band — these and Settings' (.pf-settings-head) — is no-drag.
+   Not the dialog itself: Electron then frees the whole window, and the rows beside a dialog no longer move it. */
+dialog:modal > header { -webkit-app-region: no-drag; }
 
 /* Fields: 12px label, 30px controls, radius 5 (desktop-surfaces.css:67-73, index.html:18). */
 .desktop-field, .desktop-field > label { display: grid; gap: 4px; min-width: 0; }

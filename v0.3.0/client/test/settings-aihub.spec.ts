@@ -119,6 +119,57 @@ test('running: the built-in AIHub is first with its details; no token or remove,
   await expect(detail(page).getByLabel('AIHub Token')).toBeVisible();
 });
 
+// 「工单执行」 says why pf keeps a Cell from running work items and how to open it (settings-service.ts
+// executionDisabledReason); a reason the host has no code for reads 已禁用 alone.
+const restartFix = '在主机终端执行 pf --profile team config set model.source shared-default，然后重启主机（Mac 本机：退出应用再打开；Linux：重启主机容器），这个 AIHub 就能执行工单。';
+const executionCases: { reason?: string; disabled?: boolean; value: string; fix?: string }[] = [
+  { reason: 'no-model-source', value: '已禁用：未声明模型凭据来源', fix: restartFix },
+  { reason: 'model-source-unusable', value: '已禁用：声明的模型凭据来源不可用', fix: restartFix },
+  { reason: 'no-workspace', value: '已禁用：没有映射工作空间',
+    fix: '在侧栏工作空间的「⋯ → 配置项目」里选这个 AIHub 的项目，映射后即可执行工单，不用重启主机。' },
+  { value: '已禁用' },
+  { disabled: false, value: '正常' },
+];
+for (const { reason, disabled = true, value, fix } of executionCases) {
+  test(`工单执行 「${value}」 ${fix ? 'with its fix' : 'alone'}`, async ({ page }, testInfo) => {
+    await open(page, { settings: { cells: [builtinCell(), cell('team', { server: 'https://team.example.test/', executionDisabled: disabled,
+      ...(reason && { executionDisabledReason: reason }) })], canAddCells: true, canWriteCells: true }, aihub: { view: running } });
+    await list(page).getByRole('button').filter({ hasText: 'team' }).click();
+    const facts = detail(page).locator('dl').first();
+    await expect(facts.locator('dt', { hasText: '工单执行' }).locator('xpath=following-sibling::dd[1]')).toHaveText(value);
+    const note = detail(page).getByRole('note').filter({ hasText: '执行工单' });
+    if (fix) await expect(note).toHaveText(fix);
+    else await expect(note).toHaveCount(0);
+    if (reason === 'no-model-source') await shoot(page, testInfo, 'execution-disabled');
+  });
+}
+
+// AHREV (owner D4): when a revert or a failed upgrade brought a snapshot back, the store it replaced went to quarantine
+// (never deleted); the details say so in one line naming the newest one, and say nothing while quarantine is empty.
+const quarantineCells = { cells: [builtinCell(), publicCell], canAddCells: true, canWriteCells: true };
+const quarantineNote = (page: Page) => detail(page).getByRole('note').filter({ hasText: '隔离区' });
+
+test('no line about quarantine while it is empty', async ({ page }, testInfo) => {
+  await open(page, { settings: quarantineCells, aihub: { view: running } });
+  await expect(detail(page).getByRole('heading', { name: '内置 AIHub', exact: true })).toBeVisible();
+  await expect(detail(page).getByRole('definition').first()).toHaveText('运行中');
+  await expect(quarantineNote(page)).toHaveCount(0);
+  await shoot(page, testInfo, 'quarantine-none');
+});
+
+test('one line names the newest store quarantine holds; the hub is otherwise as before', async ({ page }, testInfo) => {
+  const newest = '20261203T010203Z-before-20261202T000000Z-0.3.0-dev.25-to-0.3.0-dev.26';
+  await open(page, { settings: quarantineCells, aihub: { view: { ...running, quarantine: [
+    { name: '20261130T080000Z-0.3.0-dev.24-to-0.3.0-dev.25', createdAt: '2026-11-30T08:00:00Z' },
+    { name: newest, createdAt: '2026-12-03T01:02:03Z' }, { name: 'by-hand' }] } } });
+  await expect(quarantineNote(page)).toHaveText(`上次回退或升级失败时，已恢复升级前的快照；之后写入的工单、记忆移到了隔离区（${newest}），没有删除。`);
+  await expect(quarantineNote(page)).toHaveCount(1);
+  // A notice, not a failure: the hub still runs and its start/stop is as before.
+  await expect(detail(page).getByRole('alert')).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: '停止', exact: true })).toBeEnabled();
+  await shoot(page, testInfo, 'quarantine-one');
+});
+
 test('a stop asks first and says the data stays; a refusal names the work items; then it starts again', async ({ page }, testInfo) => {
   await open(page, { settings: { cells: [builtinCell(), publicCell], canAddCells: true, canWriteCells: true },
     aihub: { view: running, refuse: { stop: { code: 'aihub-busy', running: 1, pending: 2 } } } });

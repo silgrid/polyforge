@@ -119,7 +119,7 @@ test('the Bundle update asks before it closes running terminals, and shows why t
   expect(f.posts.map(post => post.body)).toEqual([{ version: '0.3.0-dev.21' }, { version: '0.3.0-dev.21' },
     { version: '0.3.0-dev.21', closeTerminals: true }]);
   // The host kept its version: one sentence for the bootstrap's reason, and 「更新」 again.
-  await expect(panel(page).getByRole('alert')).toHaveText('主机未更新：pf 还有任务在运行，请等任务结束后重试。', { timeout: 10_000 });
+  await expect(panel(page).getByRole('alert')).toHaveText('主机未更新：pf 还有任务在运行。请等任务结束，或先暂停工单（pf pause）并等暂停完成，再重试。', { timeout: 10_000 });
   await expect(update).toBeEnabled();
   await expect(strip(page)).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('host-update-refused.png') });
@@ -127,7 +127,7 @@ test('the Bundle update asks before it closes running terminals, and shows why t
   await page.keyboard.press('Escape');
   await expect(panel(page)).toBeHidden();
   await rail(page).locator('.shell-brand-button').click();
-  await expect(panel(page).getByRole('alert')).toHaveText('主机未更新：pf 还有任务在运行，请等任务结束后重试。');
+  await expect(panel(page).getByRole('alert')).toHaveText('主机未更新：pf 还有任务在运行。请等任务结束，或先暂停工单（pf pause）并等暂停完成，再重试。');
 });
 
 test('an update another window started shows on opening; a rollback reloads the page and says the version stayed', async ({ page }) => {

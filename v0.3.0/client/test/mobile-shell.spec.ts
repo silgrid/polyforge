@@ -3,6 +3,7 @@
 // a fake window.polyforgeClient stands in for the app's bridge, and `back` presses its back button.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
+import { checkCompactBox } from './composer-layout.ts';
 
 declare global {
   interface Window { __pfBack?: () => boolean; __pfBackSubscriptions?: number }
@@ -99,7 +100,9 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(tool(page, '工单')).toBeVisible();
   // Nor the page's own host menu: the app's host list switches hosts (AND2).
   await expect(page.getByRole('banner').locator('.shell-station-menu')).toHaveCount(0);
-  await fingerSized(navButton(page));
+  // The top bar's buttons follow its 15% shorter height (owner 2026-12-03): 37 px, a 32 px target at least
+  // (mobile-chrome-height.spec.ts); approve and answer below stay 44, the composer's 停止 is one size smaller.
+  expect((await navButton(page).boundingBox())!.height).toBeGreaterThanOrEqual(32);
   await shot(page, info, '01-home');
   // Nothing to close and no history: the app goes on (its host list or the background).
   expect(await back(page)).toBe(false);
@@ -142,7 +145,9 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await shot(page, info, '05-answer');
   await choice.click();
   await expect(page.getByText('选择发布渠道')).toHaveCount(0);
-  await fingerSized(page.getByRole('button', { name: '停止', exact: true }));
+  // The composer's own buttons one size smaller, the box at its former height (owner 2026-12-03, COMPOSER): 停止 37 px
+  // (composer-layout.ts; mobile-composer-compact.spec.ts checks the whole composer area).
+  await checkCompactBox(page, 'touch', ['停止']);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 
   // An image from the phone (the app's file chooser fills the same <input type=file>).

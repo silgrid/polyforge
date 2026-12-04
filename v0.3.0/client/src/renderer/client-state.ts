@@ -35,6 +35,7 @@ export type ClientState = ShellPreferences & {
   conversationPanel?: SidePanelChoice;
   memoryPanel?: SidePanelChoice;
   workItemsPanel?: SidePanelChoice;
+  workflowsPanel?: SidePanelChoice;
   /** The last panes and tabs (see `savePaneLayout`); `restorePaneLayout` checks it against the session list. */
   paneLayout?: unknown;
   /** The workspace the data views' ScopePicker last picked; it falls back to it when the current session has none. */
@@ -49,12 +50,10 @@ export type ClientState = ShellPreferences & {
   fileTrees: Readonly<Record<string, readonly string[]>>;
   /** Open file tabs of the file panel per session, in tab order; `active` is the shown file, '' the tree. */
   fileTabs: Readonly<Record<string, FileTabs>>;
-  /** Step capability tier suggestions, keyed by the Workflow page. */
-  workflowTiers: Readonly<Record<string, string>>;
 };
 
 export const defaultClientState: ClientState = {
-  ...defaultPreferences, theme: 'system', aihubTheme: 'light', fileTrees: {}, fileTabs: {}, workflowTiers: {},
+  ...defaultPreferences, theme: 'system', aihubTheme: 'light', fileTrees: {}, fileTabs: {},
   sessionHideRules: [], showFilteredSessions: false, sessionRecentDays: defaultRecentDays,
 };
 
@@ -78,7 +77,7 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
     const value = saved[key];
     if (typeof value === 'number' && Number.isFinite(value) && value > 0) result[key] = value;
   }
-  for (const key of ['conversationPanel', 'memoryPanel', 'workItemsPanel'] as const) {
+  for (const key of ['conversationPanel', 'memoryPanel', 'workItemsPanel', 'workflowsPanel'] as const) {
     if (panelChoices.has(saved[key])) result[key] = saved[key] as SidePanelChoice;
   }
   if (object(saved.paneLayout)) result.paneLayout = saved.paneLayout;
@@ -104,8 +103,6 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
       return [[id, { paths, active: typeof active === 'string' && paths.includes(active) ? active : '' }]];
     }));
   }
-  const tiers = object(saved.workflowTiers);
-  if (tiers) result.workflowTiers = Object.fromEntries(Object.entries(tiers).filter(entry => typeof entry[1] === 'string')) as Record<string, string>;
   return result;
 }
 

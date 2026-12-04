@@ -661,7 +661,7 @@ test('turn rail moves between markers with arrow keys and Esc returns from the t
   await expect(markers.nth(1)).toBeFocused();
 });
 
-test('at narrow and moderate widths the rule above the composer, the meta row and the composer share the message column', async ({ page }) => {
+test('at narrow and moderate widths the notices, the meta row and the composer share the message column, with no rule above them', async ({ page }) => {
   await connect(page);
   await page.getByRole('button', { name: 'Pi 历史' }).click();
   await expect(page.getByText('Pi 历史回答')).toBeVisible();
@@ -679,24 +679,25 @@ test('at narrow and moderate widths the rule above the composer, the meta row an
       const transcript = document.querySelector('.session-transcript')!;
       const style = getComputedStyle(transcript);
       const box = transcript.getBoundingClientRect();
-      const rule = document.querySelector('.session-dock-column')!;
+      const stack = document.querySelector('.session-dock-column')!;
       return {
         column: { left: box.left + parseFloat(style.paddingLeft), right: box.right - parseFloat(style.paddingRight) },
-        rule: edges('.session-dock-column'), meta: edges('.session-meta'), composer: edges('.session-composer'),
-        dock: edges('.session-dock'), border: getComputedStyle(rule).borderTopWidth,
+        stack: edges('.session-dock-column'), meta: edges('.session-meta'), composer: edges('.session-composer'),
+        dock: edges('.session-dock'), border: getComputedStyle(stack).borderTopStyle,
         prompt: edges('.session-message[data-role="user"] .session-message-body'),
       };
     });
-    for (const part of [geometry.rule, geometry.meta, geometry.composer]) {
+    for (const part of [geometry.stack, geometry.meta, geometry.composer]) {
       expect(Math.abs(part.left - geometry.column.left), `${width}@${viewport}`).toBeLessThanOrEqual(1);
       expect(Math.abs(part.right - geometry.column.right), `${width}@${viewport}`).toBeLessThanOrEqual(1);
     }
     expect(Math.abs(geometry.prompt.right - geometry.column.right)).toBeLessThanOrEqual(1);
-    expect(geometry.border).toBe('1px');
-    // The rule is centered and no longer spans the pane.
+    // No rule above the meta row (owner 2026-12-03).
+    expect(geometry.border).toBe('none');
+    // The column is centered and does not span the pane.
     if (inset) {
-      expect(geometry.rule.left - geometry.dock.left).toBeGreaterThan(20);
-      expect(geometry.dock.right - geometry.rule.right).toBeGreaterThan(20);
+      expect(geometry.stack.left - geometry.dock.left).toBeGreaterThan(20);
+      expect(geometry.dock.right - geometry.stack.right).toBeGreaterThan(20);
     }
   }
 });

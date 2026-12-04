@@ -450,6 +450,25 @@ test('self-heal: a serve config that went away is published again on a later rea
   assert.equal((await h.calls()).filter(call => call === 'serve --bg --https=443 http://127.0.0.1:30141').length, 1);
 });
 
+// The self-heal test's flake under load (INTEG3): a read whose `serve status` predates a heal that ends meanwhile saw serve
+// missing only because that heal had not served yet; it must not start a second one. Here the heal's serve stores its
+// config 150 ms late and every `serve status` answers 400 ms late with what it read first, so the view's re-read (after
+// the heal started) reads before the heal served and answers after it ended.
+test('self-heal: a read that a heal overtook does not heal again', linux, async t => {
+  const h = await host(t, { timeouts: { cacheMs: 600 } });
+  await h.connect();
+  assert.equal((await h.view()).state, 'connected');
+  const state = h.fakeState();
+  delete state.serve;
+  await writeFile(join(h.fake, 'state.json'), JSON.stringify(state));
+  await h.ctl('serve-status-delay', '400');
+  await h.ctl('serve-delay', '150');
+  await delay(700);
+  await h.view();
+  await h.until(view => view.state === 'connected' && view.job === undefined, 'connected again');
+  assert.equal((await h.calls()).filter(call => call === 'serve --bg --https=443 http://127.0.0.1:30141').length, 1);
+});
+
 test('disable stops tailscaled, keeps the login and the last address; enable reconnects without a login', linux, async t => {
   const h = await host(t);
   await h.connect();

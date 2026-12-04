@@ -388,11 +388,14 @@
 }
 /* Without hover the sidebar's search toggle shows at rest, as its other buttons do. */
 @media (hover: none) { .shell-filter-toggle:not(:focus-visible):not([aria-expanded='true']) { opacity: 1; } }
-/* A finger's targets (44 px, plan-android §2.4) on a phone's touch screen. */
+/* A finger's targets (44 px, plan-android §2.4) on a phone's touch screen. The top bar and the tab headers are 85% of
+   their old height there (owner 2026-12-03): the bar 48 → 41 px, its buttons 44 → 37, the session tab bar and every
+   side panel's header 42 → 36 (session-panes.css shrinks the tab bar's buttons); the safe areas stay outside them. */
 @media (max-width: 700px) and (pointer: coarse) {
-  .shell-top-tools .shell-icon-button, .shell-mobile-nav { width: 44px; height: 44px; }
-  .shell-station-menu summary, .shell-rail .shell-button, .shell-station-popover .shell-button { min-height: 44px; }
-  .app-shell { --shell-toolbar-height: 48px; }
+  .shell-top-tools .shell-icon-button, .shell-mobile-nav { width: 44px; height: 37px; }
+  .shell-station-menu summary { min-height: 37px; }
+  .shell-rail .shell-button, .shell-station-popover .shell-button { min-height: 44px; }
+  .app-shell { --shell-toolbar-height: 41px; --shell-tabs-height: 36px; }
 }
 /* The phone apps offer sessions, approvals, answers, work items and memory (plan-android §4; the iPhone app the same):
    no files, terminal, settings or AIHub on the phone. Only a phone app sets data-shell. */

@@ -1,12 +1,12 @@
 /* The running list's colours by kind and the detail drawer of Pi background work (SessionRunningDetail.tsx).
    Colours come from the document tokens plus two of this file, set per theme: sub-agents violet, tasks teal (pi-web's
    running list). */
-main.session-view {
+.session-view {
   --session-agent: #6d28d9;
   --session-task: #0f766e;
 }
 
-[data-theme='dark'] main.session-view {
+[data-theme='dark'] .session-view {
   --session-agent: #c4b5fd;
   --session-task: #5eead4;
 }

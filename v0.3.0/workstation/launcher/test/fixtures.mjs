@@ -129,7 +129,16 @@ const readConfig = () => Object.fromEntries(readFileSync(config, 'utf8').split('
 const writeConfig = values => writeFileSync(config, Object.entries(values).map(([key, value]) => key + ' = "' + value + '"\n').join(''));
 const data = flag('--data-dir');
 const db = data && join(data, 'aihub.db');
-const versions = () => JSON.parse(readFileSync(join(data, 'schema.json'), 'utf8')).versions;
+// schema.json as pf writes it (G internal/aihub/migrate.go): {versions, applying?}. A version written before its
+// upgrade.sql commits (applying, AHREV L1) is in versions, and pending again for a pf that embeds it.
+const record = () => JSON.parse(readFileSync(join(data, 'schema.json'), 'utf8'));
+const versions = () => record().versions;
+// hang <point>: says so in <state>/hung and blocks until killed (a power loss there).
+const hang = point => {
+  if (mode().hang !== point) return;
+  writeFileSync(join(process.env.PF_STATION_STATE, 'hung'), point);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+};
 // pf's opener (G 50c1d190): no store beside a staged one is an interrupted restore; nothing opens or creates it.
 if (data && args[0] === 'aihub' && args[1] !== 'restore' && args[1] !== 'snapshot' && !existsSync(data) && existsSync(data + '.restore')) {
   log({ refused: 'aihub-restore-interrupted' });
@@ -155,9 +164,12 @@ if (args.join(' ') === '--json version') {
 } else if (args[0] === 'aihub' && args[1] === 'migrate') {
   const check = args.includes('--check');
   log({ migrate: check ? 'check' : 'apply' });
+  if (check) hang('check');
   if (!existsSync(db)) process.exit(0);
+  // unreadable: a record pf cannot read (exit 1 without aihub-schema-newer), as without schema.json.
+  if (mode().migrate === 'unreadable') fail('pf aihub migrate: the schema record is unreadable');
   if (versions().some(item => !embedded.includes(item))) fail('pf aihub migrate: aihub-schema-newer: the store carries newer schema');
-  const pending = embedded.filter(item => !versions().includes(item));
+  const pending = embedded.filter(item => !versions().includes(item) || item === record().applying);
   if (check) { if (pending.length) { process.stdout.write(pending.map(item => 'pending ' + item + '\n').join('')); process.exit(3); } process.exit(0); }
   if (mode().migrate === 'fail') fail('pf aihub migrate: upgrade.sql failed');
   appendFileSync(db, 'migrated ' + pending.join(' ') + '\n');
@@ -171,16 +183,20 @@ if (args.join(' ') === '--json version') {
   log({ restore: basename(flag('--from')), aside: basename(flag('--aside')) });
   if (mode().restore === 'fail') fail('pf aihub restore: aihub-snapshot-invalid: digest mismatch');
   // As pf since G 50c1d190: build <data>.restore, rename data aside, rename <data>.restore in; a rerun of the same
-  // command after a kill between the renames finishes it. restore 'interrupt' kills itself between them.
+  // command after a kill between the renames finishes it. restore 'interrupt' kills itself between them; hang
+  // restore-staged / restore-between / restore-done stops before the first rename, between them, or after both.
   const staged = data + '.restore';
   if (!existsSync(data) && existsSync(staged)) { renameSync(staged, data); process.exit(0); }
   rmSync(staged, { recursive: true, force: true });
   cpSync(flag('--from'), staged, { recursive: true });
   rmSync(join(staged, 'manifest.json'));
   mkdirSync(dirname(flag('--aside')), { recursive: true });
+  hang('restore-staged');
   renameSync(data, flag('--aside'));
   if (mode().restore === 'interrupt') process.kill(process.pid, 'SIGKILL');
+  hang('restore-between');
   renameSync(staged, data);
+  hang('restore-done');
 } else if (args.join(' ') === '--json config list') {
   const values = readConfig();
   process.stdout.write(JSON.stringify({ items: [{ key: 'server', value: values.server ?? 'http://localhost:8420', source: values.server ? 'file' : 'default' },

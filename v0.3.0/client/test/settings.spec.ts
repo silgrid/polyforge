@@ -36,7 +36,7 @@ const generalSection = (page: Page, name: string) =>
 const versionTrigger = (page: Page) => settings(page).locator('button[aria-haspopup="dialog"]', { hasText: '检查更新' });
 const versionPanel = (page: Page) => page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
 const versionNumber = (page: Page) => versionPanel(page).locator('.pf-version-number strong');
-const polyTab = (page: Page, name: 'AIHub' | '工作空间' | 'Workflow') =>
+const polyTab = (page: Page, name: 'AIHub' | '工作空间') =>
   settings(page).getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button', { name, exact: true });
 /** The Profile a Cell's details show (its first key-value pair). */
 const cellProfile = (page: Page) => settings(page).getByRole('region', { name: 'AIHub 详情' }).locator('dl').first().getByRole('definition').first();
@@ -141,7 +141,6 @@ test.beforeAll(async ({}, info) => {
         ] });
       }
       if (pathname === '/api/settings/components' && request.method === 'GET') return json(response, await service.checkComponents(verify));
-      if (pathname === '/api/settings/workflows/validate' && request.method === 'POST') return json(response, await service.validate(verify));
       if (pathname === '/api/settings/config' && request.method === 'POST') {
         const input = await readJson(request, 24 * 1024);
         if (['cell-add', 'cell-rotate-key', 'cell-remove'].includes(input.kind as string) && request.headers.origin !== origin) {
@@ -339,13 +338,14 @@ test('「检查更新」 opens the version popover under it and checks at once; 
   await trigger.click();
   await expect(panel.getByRole('status')).toHaveText('已是最新版本');
   expect(checks).toEqual([currentBundle.version]);
-  // Under the button, right edges aligned, about 270px wide, in the menu's radius and shadow.
+  // Under the button, right edges aligned, about 245px wide (10% under the former 272, owner 2026-12-03), in the menu's
+  // radius and shadow.
   const box = (await panel.boundingBox())!;
   expect(box.y - (button.y + button.height)).toBeGreaterThan(0);
   expect(box.y - (button.y + button.height)).toBeLessThan(10);
   expect(Math.abs(box.x + box.width - (button.x + button.width))).toBeLessThan(1);
-  expect(box.width).toBeGreaterThanOrEqual(260);
-  expect(box.width).toBeLessThanOrEqual(280);
+  expect(box.width).toBeGreaterThanOrEqual(240);
+  expect(box.width).toBeLessThanOrEqual(250);
   await expect(panel).toHaveCSS('border-radius', '7px');
   await expect(panel.getByRole('heading', { name: 'Bundle 版本', exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: '检查更新', exact: true })).toHaveCSS('height', '28px');
@@ -410,9 +410,14 @@ test('the version popover shows the installed previous version on every opening,
   const trigger = versionTrigger(page);
   const panel = versionPanel(page);
   const rollback = panel.getByText('版本回退', { exact: true });
+  // The failed check reads the host's settings again: the read-state line above the page shows until it settles and the
+  // popover, under its button, moves with the page. A click aimed before the line goes lands beside the popover and
+  // closes it (a click outside), so each click waits for the read to settle.
+  const settled = () => expect(settings(page).getByText('正在读取主机设置…')).toHaveCount(0);
   for (let opening = 1; opening <= 2; opening++) {
     await trigger.click();
     await expect(panel.getByRole('alert')).toBeVisible();
+    await settled();
     expect(checks).toBe(opening);
     await expect(versionNumber(page)).toHaveText('0.3.0-dev.6');
     const shown = panel.getByText('上一版本 0.3.0-dev.5。', { exact: true });
@@ -426,6 +431,8 @@ test('the version popover shows the installed previous version on every opening,
   // A failed check still reads the installed versions again.
   writeFileSync(selection, JSON.stringify({ current: currentBundle, previous: null, pending: null }));
   await trigger.click();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await settled();
   await rollback.click();
   await expect(panel.getByText('主机无上一版记录。', { exact: true })).toBeVisible();
 });
@@ -600,9 +607,6 @@ test('the settings dialog is 80% of its earlier width, 88% of its earlier height
     ['能力档', () => category(page, '能力档').click()],
     ['Polyforge · AIHub', () => category(page, 'Polyforge').click()],
     ['Polyforge · 工作空间', () => polyTab(page, '工作空间').click()],
-    ['Polyforge · Workflow develop', () => polyTab(page, 'Workflow').click()],
-    ['Polyforge · Workflow integrate', () => settings(page).getByRole('button', { name: /integrate/ }).click()],
-    ['Polyforge · Workflow docs-check', () => settings(page).getByRole('button', { name: /docs-check/ }).click()],
   ];
   for (const [width, height] of [[1280, 800], [1440, 900]]) {
     await page.setViewportSize({ width, height });
@@ -1214,7 +1218,7 @@ test('groups models by provider and keeps confirmed capabilities and defaults ac
   await page.screenshot({ path: info.outputPath('client-managed-models-mobile.png') });
 });
 
-test('edits Cell and tier settings in place, validates Workflow, and saves a browser suggestion', async ({ page }, info) => {
+test('edits Cell settings in place; the Workflow tab is gone (工作流 is its own page)', async ({ page }, info) => {
   const writes: Record<string, unknown>[] = [];
   page.on('request', request => {
     if (request.method() === 'POST' && request.url() === `${origin}/api/settings/config`) writes.push(request.postDataJSON());
@@ -1222,7 +1226,8 @@ test('edits Cell and tier settings in place, validates Workflow, and saves a bro
   await signIn(page);
   await openSettings(page);
   await category(page, 'Polyforge').click();
-  await expect(settings(page).getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button')).toHaveText(['AIHub', '项目', '工作空间', 'Workflow']);
+  // The workflows moved to the rail's 「工作流」 page (dev.28 WF design §8): Settings → Polyforge has no Workflow tab.
+  await expect(settings(page).getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button')).toHaveText(['AIHub', '项目', '工作空间']);
   const feedback = settings(page).locator('.pf-settings-footer').getByRole('status');
   const cellDetail = settings(page).getByRole('region', { name: 'AIHub 详情' });
   await expect(cellDetail.getByText('https://hub.example.test/')).toBeVisible();
@@ -1297,37 +1302,9 @@ test('edits Cell and tier settings in place, validates Workflow, and saves a bro
     { kind: 'cell-timeout', id: 'default', key: 'stall_window', value: '-1m', expected: null },
     { kind: 'cell-timeout', id: 'default', key: 'stall_window', value: null },
   ]);
-  await category(page, 'Polyforge').click();
-  await polyTab(page, 'Workflow').click();
-  const graph = settings(page).getByRole('region', { name: '前进路径与同轨回退' });
-  await expect(graph.getByRole('list', { name: '首轮前进路径' }).locator('code')).toHaveText(['build', 'review', 'sync', 'merge']);
-  await expect(graph.locator('.pf-settings-dag-rewind')).toHaveCount(2);
-  await expect(graph.locator('.pf-settings-dag-rewind[data-from="merge"][data-to="sync"]')).toHaveCSS('grid-column-start', '3');
-  await expect(graph.getByLabel('sync 能力档建议').locator('option:checked')).toHaveText('cheap');
-  await expect(settings(page).getByRole('list', { name: '回退关系' }).getByRole('listitem'))
-    .toHaveText([/^review.*回退至.*build/, /^merge.*回退至.*sync/]);
-  await expect(settings(page).getByText('自动回退最多 3 次', { exact: false })).toBeVisible();
-  await page.screenshot({ path: info.outputPath('client-workflow-develop.png') });
-  await settings(page).getByRole('button', { name: /integrate/ }).click();
-  await expect(graph.getByRole('list', { name: '回退后补跑路径' }).locator('code')).toHaveText(['repair', 'review', 'full-gate']);
-  await expect(graph.getByRole('list', { name: '首轮前进路径' }).locator('code')).toHaveText(['collect', 'full-gate', 'close']);
-  await page.screenshot({ path: info.outputPath('client-workflow-graph.png') });
-  await settings(page).getByRole('button', { name: /docs-check/ }).click();
-  await expect(settings(page).getByText('未配置回退，门禁失败即结束工单')).toBeVisible();
-  await settings(page).getByLabel('review 能力档建议').selectOption('strong');
-  await expectFits(page, 'Workflow docs-check');
-  await settings(page).getByRole('button', { name: '校验工作流' }).click();
-  await expect(settings(page).getByText('校验未通过 · 契约 v1')).toBeVisible();
-  await expect(settings(page).getByText('WFC-110')).toBeVisible();
-  await page.screenshot({ path: info.outputPath('client-workflow-settings.png') });
-  await settings(page).getByRole('button', { name: '完成' }).click();
-  await openSettings(page);
-  await category(page, 'Polyforge').click();
-  await settings(page).getByRole('button', { name: 'Workflow', exact: true }).click();
-  await settings(page).getByRole('button', { name: /docs-check/ }).click();
-  await expect(settings(page).getByLabel('review 能力档建议')).toHaveValue('strong');
-  const disk = JSON.parse(readFileSync(info.outputPath('station', 'fake-state.json'), 'utf8'));
-  expect(disk).toEqual({ limit: 3, step_timeout: '45m', tiers: { strong: ['pi:fixture/swift:high'] } });
+  // The last write (the emptied field) may still be on its way to the host: read the disk until it lands.
+  await expect.poll(() => JSON.parse(readFileSync(info.outputPath('station', 'fake-state.json'), 'utf8')))
+    .toEqual({ limit: 3, step_timeout: '45m', tiers: { strong: ['pi:fixture/swift:high'] } });
 });
 
 test('recovers from a read failure and does not claim a conflicting write saved', async ({ page }, info) => {
@@ -1702,8 +1679,7 @@ test('shows disconnected, denied and unavailable settings with a usable read ret
   const add = dialog.getByRole('button', { name: '添加 AIHub', exact: true });
   await expect(add).toBeDisabled();
   await expect(dialog.getByText('未连接主机', { exact: true })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Workflow', exact: true }).click();
-  await expect(dialog.getByText('未连接主机', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Workflow', exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: '完成' }).click();
 
   // The settings are read once, on connecting, and the dialog shows that read: it is still pending, then refused.
@@ -1718,29 +1694,21 @@ test('shows disconnected, denied and unavailable settings with a usable read ret
     await openSettings(page);
     await category(page, 'Polyforge').click();
     await expect(add).toBeDisabled();
-    await dialog.getByRole('button', { name: 'Workflow', exact: true }).click();
-    await expect(dialog.getByRole('status')).toHaveText('正在读取工作流…');
   } finally { finishRead(); }
-  await expect(dialog.getByRole('alert')).toContainText('无法读取工作流');
-  await dialog.getByRole('button', { name: 'AIHub', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('当前账号无权读取或添加 AIHub');
-  await dialog.getByRole('button', { name: 'Workflow', exact: true }).click();
 
   await page.unroute(`${origin}/api/settings`);
   await page.route(`${origin}/api/settings`, async route => {
     const response = await route.fetch();
     const snapshot = await response.json();
-    await route.fulfill({ response, json: { ...snapshot, workflows: undefined, issues: {
-      ...snapshot.issues, workflows: '无法读取工作流。',
+    await route.fulfill({ response, json: { ...snapshot, issues: {
+      ...snapshot.issues,
       skill: '~/.claude/skills/polyforge 已存在且不是主机建立的链接，主机未替换。',
     } } });
   });
   writeFileSync(info.outputPath('station', 'no-daemon'), '1');
   await dialog.getByRole('button', { name: '重试' }).click();
-  await expect(dialog.getByText('无法读取工作流。', { exact: true })).toBeVisible();
   await expect(dialog.getByText('尚未接入。', { exact: true })).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: '校验工作流' })).toBeEnabled();
-  await dialog.getByRole('button', { name: 'AIHub', exact: true }).click();
   await expect(add).toBeDisabled();
   await expect(dialog.getByText(/无法连接 Polyforge 服务/)).toBeVisible();
   // The station did not replace the operator's own skill entry; the Cells page says so.
@@ -1749,8 +1717,6 @@ test('shows disconnected, denied and unavailable settings with a usable read ret
   await page.unroute(`${origin}/api/settings`);
   await dialog.getByRole('button', { name: '刷新 AIHub 列表' }).click();
   await expect(add).toBeEnabled();
-  await dialog.getByRole('button', { name: 'Workflow', exact: true }).click();
-  await expect(dialog.getByRole('button', { name: /docs-check/ })).toBeVisible();
 });
 
 // A settings read pf did not answer (owner 2026-12-02, Q8 #14): the page's sentence, then pf's cause with 「复制详情」, as the

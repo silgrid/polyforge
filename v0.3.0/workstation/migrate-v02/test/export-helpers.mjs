@@ -1,0 +1,464 @@
+// Test helpers for export-v02.mjs: a fake v0.2.4 workstation (fake HOME, data dir, local AIHub, workspace), a fake v0.3
+// host (station state with its session store and built-in AIHub), a fake pf, an independent tar reader and a small
+// JSON-Schema checker. The v0.2 sample database is the v0.2.4 DDL verbatim (export-fixtures/v024-ddl.sql), the v0.3 one
+// the current G DDL verbatim (export-fixtures/v030-ddl.sql).
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync, utimesSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+export const SCRIPT = join(here, '..', 'export-v02.mjs');
+export const SCHEMA = JSON.parse(readFileSync(join(here, '..', 'manifest.schema.json'), 'utf8'));
+const DDL = readFileSync(join(here, 'export-fixtures', 'v024-ddl.sql'), 'utf8');
+const DDL_V030 = readFileSync(join(here, 'export-fixtures', 'v030-ddl.sql'), 'utf8');
+
+/** Written into every credential file; must never show up in a package or in the script's output. */
+export const SENTINEL = 'PFSENTINEL-c7e1d0a9';
+/** Written into the step transcripts; must never show up in a package. */
+export const STEP_MARKER = 'PFSTEPMARKER-55aa';
+
+export const PI_ID = '0193a0b1-1111-7000-8000-00000000a001';
+export const PI_ID2 = '0193a0b1-1111-7000-8000-00000000a002';
+export const CLAUDE_ID = '6f1c2d3e-4b5a-4c6d-8e7f-000000000c01';
+export const ALL_LOCAL = 'sessions,files,repos,work-items,memories,messages,capsules';
+export const LONG_REL = `deep/${'d'.repeat(60)}/${'e'.repeat(60)}/long-name-file.txt`;
+
+const sha = data => createHash('sha256').update(data).digest('hex');
+export { sha };
+
+function put(path, data, mode) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, data);
+  if (mode) chmodSync(path, mode);
+}
+
+export function gitIn(cwd, ...args) {
+  const result = spawnSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.test', '-c', 'init.defaultBranch=main',
+    '-c', 'commit.gpgsign=false', '-c', 'protocol.file.allow=always', ...args], { cwd, encoding: 'utf8', env: gitEnv() });
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')} in ${cwd}: ${result.stderr}`);
+  return result.stdout;
+}
+
+export function gitEnv(extra = {}) {
+  return { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', ...extra };
+}
+
+function commitAll(cwd, message) {
+  gitIn(cwd, 'add', '-A');
+  gitIn(cwd, 'commit', '-q', '-m', message);
+}
+
+/** The credential files a v0.2.4 workstation may hold, each carrying the sentinel. */
+function credentials(f) {
+  let n = 0;
+  const cred = path => put(path, `${SENTINEL}-${++n}\n`);
+  for (const name of ['auth.json', 'models.json', 'mcp-auth.json', 'web-push.json']) cred(join(f.home, '.pi', 'agent', name));
+  for (const name of ['.credentials.json', 'settings.json', 'settings.local.json']) cred(join(f.home, '.claude', name));
+  cred(join(f.home, '.claude.json'));
+  cred(join(f.home, '.config', 'polyforge', 'cli.toml'));
+  cred(join(f.home, '.config', 'polyforge', 'cli-public.toml'));
+  cred(join(f.home, '.config', 'polyforge', 'cells', 'team', 'machine-key'));
+  cred(join(f.home, '.ssh', 'id_ed25519'));
+  cred(join(f.home, '.ssh', 'config'));
+  cred(join(f.home, '.config', 'gh', 'hosts.yml'));
+  for (const name of ['.git-credentials', '.netrc', '.npmrc']) cred(join(f.home, name));
+  cred(join(f.home, '.docker', 'config.json'));
+  cred(join(f.data, 'machine-key'));
+  cred(join(f.data, 'cells', 'default', 'machine-key'));
+  cred(join(f.data, 'step-agent', 'auth.json'));
+  cred(join(f.data, 'step-agent', 'models.json'));
+  cred(join(f.data, 'claude-config', 'settings.json'));
+  cred(join(f.data, 'claude-config', '.credentials.json'));
+  cred(join(f.aihub, 'bootstrap-admin.key'));
+  // Inside the export roots: the name rules are the second gate.
+  cred(join(f.ws, '.env'));
+  cred(join(f.ws, 'app', '.env.local'));
+  cred(join(f.ws, 'certs', 'server.pem'));
+  cred(join(f.ws, 'certs', 'server.key'));
+  cred(join(f.ws, '.claude', 'settings.local.json'));
+  cred(join(f.ws, 'deploy', 'id_rsa'));
+  cred(join(f.ws, 'scratch', 'raw', '20261201T000000Z-batch-a1', 'token.key'));
+}
+
+function sessions(f) {
+  const header = (id, ts, cwd) => JSON.stringify({ type: 'session', version: 3, id, timestamp: ts, cwd });
+  const entry = (id, parentId, text) => JSON.stringify({ type: 'message', id, parentId, timestamp: '2026-11-01T10:00:01.000Z',
+    message: { role: 'user', content: [{ type: 'text', text }] } });
+  // A live session mid-append: the last line has no newline yet.
+  put(join(f.home, '.pi', 'agent', 'sessions', '--workspace--', `2026-11-01T10-00-00-000Z_${PI_ID}.jsonl`),
+    `${header(PI_ID, '2026-11-01T10:00:00.000Z', '/workspace')}\n${entry('e1', null, 'hello pi')}\n{"type":"message","id":"e2","par`);
+  put(join(f.home, '.pi', 'agent', 'sessions', '--workspace-notes--', `2026-11-02T08-00-00-000Z_${PI_ID2}.jsonl`),
+    `${header(PI_ID2, '2026-11-02T08:00:00.000Z', '/workspace/notes')}\n${entry('e1', null, 'second')}\n`);
+  put(join(f.home, '.pi', 'agent', 'sessions', '--workspace--', 'readme.txt'), 'not a session\n');
+  const line = (type, extra) => JSON.stringify({ type, sessionId: CLAUDE_ID, cwd: '/workspace', timestamp: '2026-11-03T09:00:00.000Z', ...extra });
+  const project = join(f.home, '.claude', 'projects', '-workspace');
+  put(join(project, `${CLAUDE_ID}.jsonl`), `${line('user', { message: { role: 'user', content: 'hi claude' } })}\n${line('assistant', { message: { role: 'assistant', content: 'hello' } })}\n`);
+  put(join(project, CLAUDE_ID, 'subagents', 'agent-a1.jsonl'), `${line('user', { isSidechain: true })}\n`);
+  put(join(project, CLAUDE_ID, 'subagents', 'agent-a1.meta.json'), '{"agentType":"general"}\n');
+  put(join(project, 'memory', 'MEMORY.md'), '# claude memory\n');
+  put(join(f.home, '.pi', 'agent', 'claude-sessions.json'), `${JSON.stringify({ version: 1, sessions: [
+    { id: CLAUDE_ID, cwd: '/workspace', name: 'Claude chat', model: 'opus', effort: 'default', created: '2026-11-03T09:00:00.000Z',
+      modified: '2026-11-03T09:05:00.000Z', firstMessage: 'hi claude', usage: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, cost: 0 } },
+  ] }, null, 2)}\n`);
+  // Step transcripts (daemon-owned, under the data dir): never exported.
+  put(join(f.data, 'step-agent-sessions', '--workspace-capsules-wi1--', 'step.jsonl'), `${header('step-1', '2026-11-04T00:00:00.000Z', '/workspace/capsules/wi1')}\n{"marker":"${STEP_MARKER}"}\n`);
+  put(join(f.data, 'claude-config', 'projects', '-workspace-capsules-wi1', 'step.jsonl'), `{"marker":"${STEP_MARKER}"}\n`);
+}
+
+function workspace(f) {
+  put(join(f.ws, 'AGENTS.md'), '# workspace notes\n');
+  put(join(f.ws, 'notes', 'plan.md'), 'plan\n');
+  put(join(f.ws, 'bin', 'run.sh'), '#!/bin/sh\necho run\n', 0o755);
+  put(join(f.ws, '中文名.md'), '中文内容\n');
+  put(join(f.ws, LONG_REL), 'long\n');
+  put(join(f.ws, 'empty.txt'), '');
+  put(join(f.ws, '.polyforge', 'workflows', 'mylane', 'workflow.yaml'), 'name: mylane\n');
+  symlinkSync('AGENTS.md', join(f.ws, 'link-to-agents'));
+  put(join(f.ws, 'capsules', 'workstation-1', 'capsule.json'), '{"never":"exported"}\n');
+  // scratch: three categories, a loose top-level file, an earlier export batch
+  put(join(f.ws, 'scratch', 'raw', '20261201T000000Z-batch-a1', 'data.json'), '{"raw":1}\n');
+  put(join(f.ws, 'scratch', 'tasks', 'task-t1', 'out.log'), 'task log\n');
+  put(join(f.ws, 'scratch', 'sessions', '20261202T000000Z-s1', 'notes.md'), 'session scratch\n');
+  put(join(f.ws, 'scratch', 'loose.txt'), 'loose\n');
+  put(join(f.ws, 'scratch', 'raw', '20261130T000000Z-v02-export-deadbeef', 'pf-v02-export-old.tar.gz'), 'old package\n');
+  const old = new Date('2026-11-20T00:00:00Z');
+  utimesSync(join(f.ws, 'scratch', 'tasks', 'task-t1', 'out.log'), old, old);
+
+  // .repo/proj: pushed main, an unpushed feature commit, a tracked change, untracked files (one a credential)
+  const origin = join(f.root, 'remotes', 'proj.git');
+  mkdirSync(origin, { recursive: true });
+  gitIn(origin, 'init', '-q', '--bare');
+  const proj = join(f.ws, '.repo', 'proj');
+  mkdirSync(proj, { recursive: true });
+  gitIn(proj, 'init', '-q');
+  put(join(proj, 'README.md'), 'proj v1\n');
+  commitAll(proj, 'v1');
+  gitIn(proj, 'remote', 'add', 'origin', origin);
+  gitIn(proj, 'push', '-q', '-u', 'origin', 'main');
+  gitIn(proj, 'checkout', '-q', '-b', 'feature');
+  put(join(proj, 'feature.txt'), 'unpushed work\n');
+  commitAll(proj, 'unpushed feature');
+  put(join(proj, 'README.md'), 'proj v1\nlocal edit\n');
+  put(join(proj, 'notes.txt'), 'untracked notes\n');
+  put(join(proj, '.env'), `${SENTINEL}-repo\n`);
+  gitIn(proj, 'remote', 'set-url', 'origin', `https://user:${SENTINEL}@example.test/proj.git`);
+
+  // .repo/clean: everything pushed, nothing changed
+  const cleanOrigin = join(f.root, 'remotes', 'clean.git');
+  mkdirSync(cleanOrigin, { recursive: true });
+  gitIn(cleanOrigin, 'init', '-q', '--bare');
+  const clean = join(f.ws, '.repo', 'clean');
+  mkdirSync(clean, { recursive: true });
+  gitIn(clean, 'init', '-q');
+  put(join(clean, 'a.txt'), 'a\n');
+  commitAll(clean, 'a');
+  gitIn(clean, 'remote', 'add', 'origin', cleanOrigin);
+  gitIn(clean, 'push', '-q', '-u', 'origin', 'main');
+
+  // a nested repository outside .repo, no remote
+  const sub = join(f.ws, 'tools', 'sub');
+  mkdirSync(sub, { recursive: true });
+  gitIn(sub, 'init', '-q');
+  put(join(sub, 'tool.py'), 'print(1)\n');
+  commitAll(sub, 'tool');
+}
+
+/** A v0.2.4 AIHub database (the verbatim DDL) with the rows the export reads; returns the open writer connection. */
+function database(f) {
+  mkdirSync(f.aihub, { recursive: true });
+  const db = new DatabaseSync(join(f.aihub, 'aihub.db'));
+  db.exec('PRAGMA journal_mode=WAL;');
+  db.exec(DDL);
+  const t = '2026-11-01T00:00:00Z';
+  db.prepare("INSERT INTO users VALUES ('usr_ws','Workstation','workstation@polyforge.local','human','writer',?)").run(t);
+  db.prepare("INSERT INTO api_keys (id,user_id,name,key_hash,created_at) VALUES ('key_1','usr_ws','default',?,?)").run(sha('not-a-real-key'), t);
+  db.prepare("INSERT INTO projects (id,name,created_at,updated_at) VALUES ('prj_ws','workstation',?,?),('prj_other','other',?,?)").run(t, t, t, t);
+  const wi = db.prepare(`INSERT INTO work_items (id,seq,project_id,goal,content,status,reporter,bundle_name,created_at,updated_at,closed_at)
+    VALUES (?,?,?,?,?,?,'usr_ws',?,?,?,?)`);
+  wi.run('wi_paused', 1, 'prj_ws', 'paused goal', 'body', 'paused', 'develop', t, t, null);
+  wi.run('wi_running', 2, 'prj_ws', 'running goal', 'body', 'running', 'develop', t, t, null);
+  wi.run('wi_queued', 3, 'prj_ws', 'queued goal', 'body', 'queued', null, t, t, null);
+  wi.run('wi_blocked', 4, 'prj_ws', 'blocked goal', 'body', 'blocked', 'develop', t, t, null);
+  wi.run('wi_done', 5, 'prj_ws', 'done goal', 'body', 'wrapped', 'develop', t, t, t);
+  wi.run('wi_other', 1, 'prj_other', 'other goal', 'body', 'paused', 'develop', t, t, null);
+  const ev = db.prepare('INSERT INTO wi_events (work_item_id,created_at,actor,event_type,payload) VALUES (?,?,?,?,?)');
+  ev.run('wi_paused', t, 'usr_ws', 'step_started', '{"step":"analyze"}');
+  ev.run('wi_paused', t, 'usr_ws', 'step_started', '{"step":"build"}');
+  ev.run('wi_paused', t, 'usr_ws', 'paused', 'not json');
+  db.prepare("INSERT INTO wi_comments (id,work_item_id,author,body,created_at) VALUES ('cmt_1','wi_paused','usr_ws','a comment',?)").run(t);
+  db.prepare("INSERT INTO wi_comments (id,work_item_id,author,body,reply_to,created_at) VALUES ('cmt_2','wi_paused','usr_ws','a reply','cmt_1',?)").run(t);
+  db.prepare("INSERT INTO wi_dependencies VALUES ('wi_paused','wi_queued','blocks',?)").run(t);
+  db.prepare("UPDATE work_items SET labels = '[\"migr\"]', attrs = '{\"x\":{\"y\":1}}', priority = 'high', milestone = 'm1', parent_id = 'wi_done', repo_inventory = '[{\"name\":\"proj\"}]' WHERE id = 'wi_paused'").run();
+  const mem = db.prepare(`INSERT INTO memories (id,project_id,owner_user_id,work_item_id,type,title,visibility,authority_path,content_sha,content_len,status,created_at,updated_at,content)
+    VALUES (?,'prj_ws','usr_ws',?,'fact.test',?,'project','memory/x',?,?,?,?,?,?)`);
+  mem.run('mem_1', 'wi_paused', 'one', sha('MEMBODY-one'), 11, 'active', t, t, 'MEMBODY-one');
+  mem.run('mem_2', null, 'two', sha('MEMBODY-two'), 11, 'active', t, t, 'MEMBODY-two');
+  mem.run('mem_3', null, 'gone', sha('MEMBODY-gone'), 12, 'redacted', t, t, 'MEMBODY-gone');
+  db.prepare("INSERT INTO memory_fts (mem_id, body) VALUES ('mem_1','MEMBODY-one'),('mem_2','MEMBODY-two')").run();
+  db.prepare("UPDATE memories SET tags = '[\"t1\"]', related = '[\"mem_2\"]' WHERE id = 'mem_1'").run();
+  db.prepare("INSERT INTO conversations (id,direct_key,created_at) VALUES ('cnv_1','usr_a|usr_ws',?)").run(t);
+  db.prepare("INSERT INTO messages (id,conversation_id,sender_id,text,created_at) VALUES ('msg_1','cnv_1','usr_ws','MSGBODY-team',?)").run(t);
+  return db;
+}
+
+function capsules(f) {
+  const work = join(f.root, 'capsule-work');
+  mkdirSync(work, { recursive: true });
+  gitIn(work, 'init', '-q');
+  put(join(work, 'capsule.json'), '{"bundle_name":"develop"}\n');
+  commitAll(work, 'capsule');
+  for (const wi of ['wi_paused', 'wi_running']) {
+    const bare = join(f.aihub, 'git', `${wi}.git`);
+    mkdirSync(bare, { recursive: true });
+    gitIn(bare, 'init', '-q', '--bare');
+    gitIn(work, 'push', '-q', bare, `HEAD:refs/heads/main`, `HEAD:refs/pf-task/${wi}/1`, `HEAD:refs/pf-wip/${wi}`);
+  }
+  const empty = join(f.aihub, 'git', 'wi_blocked.git');
+  mkdirSync(empty, { recursive: true });
+  gitIn(empty, 'init', '-q', '--bare');
+}
+
+/**
+ * The fake pf: answers a call with answers/<args, non-alphanumerics as _>.json when that file exists, logs every call,
+ * refuses the rest (exit 2) — so a write verb would fail loudly.
+ */
+function fakePf(f) {
+  const answers = join(f.root, 'answers');
+  mkdirSync(answers, { recursive: true });
+  answer(f, ['version'], { version: 'v0.2.4' });
+  if (f.mode === 'local') {
+    setStatus(f, { machine_id: 'm1', auto: false, jobs: [{ work_item_id: 'wi_paused', slug: 'workstation#1', status: 'paused' }],
+      queue: { pending: 0, running: 0, max_concurrent: 4 }, env_names: ['ANTHROPIC_API_KEY'] });
+  } else {
+    // The team AIHub: one paused ticket this machine holds, one blocked ticket whose capsule dir is still here, one
+    // paused ticket of another machine.
+    setStatus(f, { machine_id: 'm-ext', auto: false, jobs: [{ work_item_id: 'wi_ext1', slug: 'team#7', status: 'paused' }],
+      queue: { pending: 0, running: 0 }, cells: [{ profile: 'default', machine_id: 'm-ext' }] });
+    answer(f, ['queue', '--status', 'running', '--limit', '1000'], { items: [], total: 0 });
+    answer(f, ['queue', '--status', 'paused', '--limit', '1000'], { items: [
+      { id: 'wi_ext1', slug: 'team#7', project: 'team', status: 'paused', bundle_name: 'develop', session_machine: 'm-ext', clean_pause: true, goal: 'secret goal one' },
+      { id: 'wi_elsewhere', slug: 'team#8', project: 'team', status: 'paused', bundle_name: 'develop', session_machine: 'm-other', goal: 'not ours' },
+    ], total: 2 });
+    answer(f, ['queue', '--status', 'blocked', '--limit', '1000'], { items: [
+      { id: 'wi_ext2', slug: 'team#9', project: 'team', status: 'blocked', bundle_name: 'review', session_machine: null, goal: 'secret goal two' },
+    ], total: 1 });
+    answer(f, ['watch', 'wi_ext1', '--once'], { work_item: 'wi_ext1', execution: { workflow_status: 'paused', current_step: 'build' } });
+    answer(f, ['watch', 'wi_ext2', '--once'], { work_item: 'wi_ext2', execution: { workflow_status: 'blocked', current_step: 'verify' } });
+    put(join(f.ws, 'capsules', 'team-9', 'capsule.json'), '{"never":"exported"}\n');
+  }
+  put(f.pf, `#!/bin/sh
+printf '%s\\n' "$*" >> '${join(f.root, 'pf-calls.log')}'
+key=$(printf '%s' "$*" | tr -c 'A-Za-z0-9' '_')
+if [ -f '${answers}/'"$key.json" ]; then cat '${answers}/'"$key.json"; exit 0; fi
+echo "fake pf: unexpected $*" >&2
+exit 2
+`, 0o755);
+}
+
+/** Makes the fake pf answer `pf --json <args…>` with `value`. */
+export function answer(f, args, value) {
+  const key = ['--json', ...args].join(' ').replace(/[^A-Za-z0-9]/g, '_');
+  writeFileSync(join(f.root, 'answers', `${key}.json`), JSON.stringify(value));
+}
+
+export function setStatus(f, status) {
+  answer(f, ['ops', 'status'], status);
+}
+
+/** Builds a whole fake v0.2.4 workstation under `root` in the given mode. */
+export function makeWorkstation(root, mode) {
+  const f = { root, mode, home: join(root, 'home'), data: join(root, 'home', '.local', 'share', 'polyforge'),
+    aihub: join(root, 'aihub'), ws: join(root, 'workspace'), pf: join(root, 'bin', 'pf'), sys: join(root, 'sys') };
+  // The image's read-only seed (its version is the image's) and the components volume's current link.
+  put(join(f.sys, 'opt', 'polyforge', 'seed', 'releases', 'v0.2.4', 'package.json'), '{}');
+  mkdirSync(join(f.sys, 'components', 'releases', 'v0.2.4'), { recursive: true });
+  symlinkSync('releases/v0.2.4', join(f.sys, 'components', 'current'));
+  put(join(f.data, 'workstation', 'first-boot.json'), `${JSON.stringify({ phase: 'done', mode, defaultCell: 'default',
+    server: mode === 'local' ? 'http://127.0.0.1:8420' : 'https://hub.example.test:8443/', project: mode === 'local' ? 'workstation' : 'team',
+    userReady: true, keyReady: true, imageManaged: true, updatedAt: '2026-11-01T00:00:00Z' })}\n`);
+  credentials(f);
+  sessions(f);
+  workspace(f);
+  f.db = database(f);
+  if (mode === 'local') capsules(f);
+  fakePf(f);
+  return f;
+}
+
+/** Every record of one JSONL member of a package. */
+export function jsonl(member) {
+  return member.data.toString('utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
+}
+
+export const V03 = {
+  pi: '0b5d2c1e-7a3f-4b2c-8d1e-000000000301',
+  claude: '0b5d2c1e-7a3f-4b2c-8d1e-000000000302',
+  other: '0b5d2c1e-7a3f-4b2c-8d1e-000000000303',
+  author: '0b5d2c1e-7a3f-4b2c-8d1e-000000000304',
+  native: '0193b0b1-2222-7000-8000-00000000b001',
+};
+
+/**
+ * A v0.3 host: station state (<state>/sessions/<uuid>/{meta.json,runtime/…}, a secret under <state>/imports), the
+ * built-in AIHub at <state>/aihub/data (current schema), Claude transcripts in the station HOME, one workspace.
+ */
+export function makeV03Host(root) {
+  const state = join(root, 'state');
+  const f = { root, platform: 'v0.3', mode: 'local', home: join(root, 'home'), data: join(root, 'home', '.local', 'share', 'polyforge'),
+    state, aihub: join(state, 'aihub', 'data'), ws: join(root, 'ws'), pf: join(root, 'bin', 'pf'), sys: join(root, 'sys') };
+  put(join(f.sys, 'opt', 'polyforge', 'bootstrap', 'base.json'), JSON.stringify({ level: 3, version: '0.3.0-dev.27', platform: 'linux/amd64', node: '24.22.2', stage0: 2 }));
+  put(join(state, 'components', 'selection.json'), JSON.stringify({ current: { version: '0.3.0-dev.28', id: '0.3.0-dev.28-abc' }, previous: null }));
+  put(join(f.aihub, 'schema.json'), JSON.stringify({ versions: ['v0.3.0'] }));
+  credentials(f);
+  put(join(state, 'imports', 'deadbeef', 'token'), `{"token":"${SENTINEL}-token"}`);
+  put(join(state, 'aihub', '.issue', 'key'), `${SENTINEL}-hubkey\n`);
+  const meta = (id, extra) => put(join(state, 'sessions', id, 'meta.json'), JSON.stringify({ id, createdAt: 1764700000000, inFlight: false, ...extra }));
+  const piHeader = (cwd) => JSON.stringify({ type: 'session', version: 3, id: V03.native, timestamp: '2026-12-01T00:00:00.000Z', cwd });
+  meta(V03.pi, { harness: 'pi', cwd: f.ws, firstMessage: 'hello v03', title: 'Pi 会话' });
+  put(join(state, 'sessions', V03.pi, 'runtime', `2026-12-01T00-00-00-000Z_${V03.native}.jsonl`), `${piHeader(f.ws)}\n{"type":"message","id":"e1","parentId":null}\n`);
+  put(join(state, 'sessions', V03.pi, 'history.jsonl'), '{"projection":true}\n');
+  meta(V03.claude, { harness: 'claude', cwd: join(f.ws, 'notes'), title: 'Claude 会话', archived: true });
+  put(join(f.home, '.claude', 'projects', '-ws-notes', `${V03.claude}.jsonl`), `${JSON.stringify({ type: 'user', sessionId: V03.claude, cwd: join(f.ws, 'notes'), timestamp: '2026-12-02T00:00:00.000Z' })}\n`);
+  put(join(f.home, '.claude', 'projects', '-ws-notes', V03.claude, 'subagents', 'agent-x.jsonl'), '{"sidechain":true}\n');
+  put(join(f.home, '.claude', 'projects', '-elsewhere', 'f00dfeed-0000-4000-8000-000000000999.jsonl'), '{"other":"workspace"}\n');
+  meta(V03.other, { harness: 'pi', cwd: join(root, 'elsewhere') });
+  put(join(state, 'sessions', V03.other, 'runtime', 'x.jsonl'), `${piHeader(join(root, 'elsewhere'))}\n`);
+  meta(V03.author, { harness: 'pi', cwd: f.ws, kind: 'workflow-author', draftId: 'draft1' });
+  put(join(state, 'sessions', V03.author, 'runtime', 'y.jsonl'), `${piHeader(f.ws)}\n`);
+  put(join(state, 'sessions', '.new-abc123', 'meta.json'), '{}');
+  put(join(f.ws, 'AGENTS.md'), '# v03 workspace\n');
+  put(join(f.ws, 'notes', 'n.md'), 'note\n');
+  put(join(f.ws, 'scratch', 'tasks', 't9', 'out.log'), 'log\n');
+
+  mkdirSync(f.aihub, { recursive: true });
+  const db = new DatabaseSync(join(f.aihub, 'aihub.db'));
+  db.exec(`PRAGMA journal_mode=WAL; ${DDL_V030}`);
+  const t = '2026-12-01T00:00:00Z';
+  db.prepare("INSERT INTO users VALUES ('usr_admin','Host Admin','admin@polyforge.local','human','admin',?)").run(t);
+  db.prepare("INSERT INTO projects (id,name,created_at,updated_at) VALUES ('prj_pf','polyforge',?,?)").run(t, t);
+  const wi = db.prepare(`INSERT INTO work_items (id,seq,project_id,goal,content,status,reporter,bundle_name,created_at,updated_at)
+    VALUES (?,?,'prj_pf',?,?,?,'usr_admin',?,?,?)`);
+  wi.run('wi_v3open', 1, 'v03 open goal', 'body', 'paused', 'develop', t, t);
+  wi.run('wi_v3done', 2, 'v03 done goal', 'body', 'wrapped', 'develop', t, t);
+  db.prepare("INSERT INTO conversations (id,kind,name,created_by,created_at) VALUES ('cnv_g','group','team room','usr_admin',?)").run(t);
+  db.prepare("INSERT INTO conversation_members (conversation_id,user_id,joined_at) VALUES ('cnv_g','usr_admin',?)").run(t);
+  db.prepare("INSERT INTO messages (id,conversation_id,sender_id,text,created_at) VALUES ('msg_g','cnv_g','usr_admin','group hello',?)").run(t);
+  db.prepare(`INSERT INTO memories (id,project_id,owner_user_id,type,title,visibility,authority_path,content_sha,content_len,status,created_at,updated_at,content)
+    VALUES ('mem_v3','prj_pf','usr_admin','fact.v03','v03','project','memory/v3',?,5,'active',?,?,'v03 m')`).run(sha('v03 m'), t, t);
+  db.close();
+  const work = join(root, 'capsule-work');
+  mkdirSync(work, { recursive: true });
+  gitIn(work, 'init', '-q');
+  put(join(work, 'capsule.json'), '{"bundle_name":"develop"}\n');
+  commitAll(work, 'capsule');
+  const bare = join(f.aihub, 'git', 'wi_v3open.git');
+  mkdirSync(bare, { recursive: true });
+  gitIn(bare, 'init', '-q', '--bare');
+  gitIn(work, 'push', '-q', bare, 'HEAD:refs/heads/main');
+  mkdirSync(join(root, 'answers'), { recursive: true });
+  answer(f, ['version'], { version: 'v0.3.0-dev.28' });
+  setStatus(f, { machine_id: 'm-host', auto: false, jobs: [], queue: { pending: 0, running: 0 } });
+  put(f.pf, `#!/bin/sh
+printf '%s\\n' "$*" >> '${join(root, 'pf-calls.log')}'
+key=$(printf '%s' "$*" | tr -c 'A-Za-z0-9' '_')
+if [ -f '${join(root, 'answers')}/'"$key.json" ]; then cat '${join(root, 'answers')}/'"$key.json"; exit 0; fi
+echo "fake pf: unexpected $*" >&2
+exit 2
+`, 0o755);
+  return f;
+}
+
+/** The flags a v0.3 export runs with when it is not relying on PF_STATION_STATE and the cwd. */
+export function hostFlags(f) {
+  return ['--home', f.home, '--pi-agent-dir', join(f.home, '.pi', 'agent'), '--claude-dir', join(f.home, '.claude'), '--pf', f.pf, '--system-root', f.sys];
+}
+
+export function locationFlags(f) {
+  return ['--home', f.home, '--workspace', f.ws, '--data-dir', f.data, '--aihub-dir', f.aihub,
+    '--pi-agent-dir', join(f.home, '.pi', 'agent'), '--claude-dir', join(f.home, '.claude'), '--pf', f.pf, '--system-root', f.sys];
+}
+
+/** Runs the exporter as the AI would: a child process; answers the exit code, the parsed stdout JSON and the raw streams. */
+export function runExport(f, args, { env: extra = {}, cwd = f.root } = {}) {
+  const env = gitEnv({ HOME: f.home });
+  delete env.PI_CODING_AGENT_DIR;
+  delete env.CLAUDE_CONFIG_DIR;
+  delete env.POLYFORGE_DATA_DIR;
+  delete env.PF_STATION_STATE;
+  Object.assign(env, extra);
+  const result = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env, cwd, maxBuffer: 256 * 1024 * 1024 });
+  let json = null;
+  try { json = JSON.parse(result.stdout); } catch { /* reported by the caller */ }
+  return { status: result.status, json, stdout: result.stdout, stderr: result.stderr };
+}
+
+export function pfCalls(f) {
+  try { return readFileSync(join(f.root, 'pf-calls.log'), 'utf8').split('\n').filter(Boolean); } catch { return []; }
+}
+
+/** An independent reader of the package (gunzip + tar): members in order with their header facts and bytes. */
+export function readPackage(path) {
+  const tar = gunzipSync(readFileSync(path));
+  const members = [];
+  let pax = null;
+  let zero = 0;
+  for (let off = 0; off < tar.length;) {
+    const h = tar.subarray(off, off + 512);
+    off += 512;
+    if (h.every(b => b === 0)) { zero++; continue; }
+    if (zero) throw new Error('data after an end block');
+    const str = (o, l) => h.subarray(o, o + l).toString('utf8').replace(/\0.*$/s, '');
+    const type = String.fromCharCode(h[156]);
+    let size = parseInt(str(124, 12), 8);
+    const data = () => tar.subarray(off, off + size);
+    if (type === 'x') {
+      pax = {};
+      const text = data().toString('utf8');
+      for (const m of text.matchAll(/(\d+) ([^=]+)=([^\n]*)\n/g)) pax[m[2]] = m[3];
+      off += size + ((512 - (size % 512)) % 512);
+      continue;
+    }
+    if (type !== '0') throw new Error(`typeflag ${type}`);
+    if (pax?.size) size = Number(pax.size);
+    const path = pax?.path ?? str(0, 100);
+    members.push({ path, size, mode: parseInt(str(100, 8), 8), magic: h.subarray(257, 263).toString('latin1'), data: Buffer.from(data()) });
+    pax = null;
+    off += size + ((512 - (size % 512)) % 512);
+  }
+  return { members, tar, endBlocks: zero };
+}
+
+/** A JSON-Schema checker for the keywords manifest.schema.json uses; answers the list of violations. */
+export function schemaErrors(schema, value, root = schema, at = '$') {
+  if (schema.$ref) return schemaErrors(root.$defs[schema.$ref.replace('#/$defs/', '')], value, root, at);
+  const errors = [];
+  const typeOf = v => (v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v);
+  if (schema.type) {
+    const types = [].concat(schema.type);
+    const t = typeOf(value);
+    if (!types.includes(t) && !(t === 'integer' && types.includes('number'))) return [`${at}: type ${t} not in ${types}`];
+  }
+  if ('const' in schema && value !== schema.const) errors.push(`${at}: not ${JSON.stringify(schema.const)}`);
+  if (schema.enum && !schema.enum.includes(value)) errors.push(`${at}: ${JSON.stringify(value)} not in enum`);
+  if (typeof value === 'string') {
+    if (schema.pattern && !new RegExp(schema.pattern, 'u').test(value)) errors.push(`${at}: ${JSON.stringify(value)} fails ${schema.pattern}`);
+    if (schema.minLength && value.length < schema.minLength) errors.push(`${at}: too short`);
+  }
+  if (typeof value === 'number' && schema.minimum !== undefined && value < schema.minimum) errors.push(`${at}: below minimum`);
+  if (Array.isArray(value)) {
+    if (schema.minItems && value.length < schema.minItems) errors.push(`${at}: fewer than ${schema.minItems} items`);
+    if (schema.items) value.forEach((item, i) => errors.push(...schemaErrors(schema.items, item, root, `${at}[${i}]`)));
+  }
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    for (const key of schema.required ?? []) if (!(key in value)) errors.push(`${at}: missing ${key}`);
+    for (const [key, item] of Object.entries(value)) {
+      if (schema.properties?.[key]) errors.push(...schemaErrors(schema.properties[key], item, root, `${at}.${key}`));
+      else if (schema.additionalProperties === false) errors.push(`${at}: unexpected ${key}`);
+    }
+  }
+  return errors;
+}

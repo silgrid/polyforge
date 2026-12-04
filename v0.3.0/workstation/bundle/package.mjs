@@ -21,6 +21,7 @@ import { createEnvelope, keyIdFor, verifyEnvelope } from '../channel/envelope.mj
 const here = dirname(fileURLToPath(import.meta.url));
 const service = join(here, '..', 'service');
 const defaultLauncher = join(here, '..', 'launcher');
+const defaultMigrate = join(here, '..', 'migrate-v02');
 const machines = new Map([['amd64', 62], ['arm64', 183]]);
 // envelope.mjs's version rule (no v prefix, no build metadata); pre-release numbers without leading zeros (SemVer).
 const versionPattern = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
@@ -34,6 +35,8 @@ const skillPrefix = 'station/skills/polyforge';
 export const COMPONENTS = Object.freeze([['pf', 'bin'], ['station', 'station'], ['web', 'web'], ['workflows', 'workflows']]);
 /** Stage 1 entry points stage 0 requires (CONTRACT.md §I1.7 step 7). */
 export const LAUNCHER_REQUIRED = Object.freeze(['supervise.mjs', 'cli.mjs', 'settle.mjs']);
+/** The v0.2 migration files the station and the two skills use (migrateEntries). */
+export const MIGRATE_REQUIRED = Object.freeze(['export-v02.mjs', 'import-v02.mjs', 'manifest.schema.json', 'skills/export-v02/SKILL.md', 'skills/import-v02/SKILL.md']);
 // Limits of the dev.22–25 extractor (runtime.mjs maxArchive/maxExpanded, 20000 members, 512-byte names, 32 parts),
 // also the new launcher's totals (plan-v2 §4.2): a Bundle over them would be refused by somebody.
 export const LIMITS = Object.freeze({ archive: 256 * 1024 * 1024, expanded: 512 * 1024 * 1024, members: 20000, nameBytes: 512, parts: 32 });
@@ -258,19 +261,65 @@ export async function launcherEntries(launcherDir) {
   for (const name of LAUNCHER_REQUIRED) {
     if (!entries.some(entry => entry[1] === `station/launcher/${name}`)) throw new Error(`Missing stage 1 launcher file: launcher/${name}`);
   }
-  const names = new Set(entries.map(entry => entry[1]));
+  await checkImports(entries, new Set(entries.map(entry => entry[1])), 'Launcher');
+  return entries;
+}
+
+/** The import/export problems of the .mjs ENTRIES ([path, name]): only builtins and relative paths to NAMES. */
+async function checkImports(entries, names, what) {
   for (const [path, name] of entries) {
     if (!name.endsWith('.mjs')) continue;
     for (const [, , specifier] of (await readFile(path, 'utf8')).matchAll(importPattern)) {
       if (specifier.startsWith('./') || specifier.startsWith('../')) {
         const target = posix.normalize(posix.join(posix.dirname(name), specifier));
-        if (!names.has(target)) throw new Error(`Launcher module ${name} imports ${specifier}, which the Bundle would not contain.`);
+        if (!names.has(target)) throw new Error(`${what} module ${name} imports ${specifier}, which the Bundle would not contain.`);
       } else if (!isBuiltin(specifier)) {
-        throw new Error(`Launcher module ${name} imports ${specifier}: only node: modules and launcher files are in a Bundle.`);
+        throw new Error(`${what} module ${name} imports ${specifier}: only node: modules and ${what.toLowerCase()} files are in a Bundle.`);
       }
     }
   }
-  return entries;
+}
+
+/**
+ * The v0.2 migration (V/workstation/migrate-v02, lanes MIG-EXP/MIG-IMP) → the station tree. Include rule, explicit:
+ *   - skills/import-v02/** → station/skills/import-v02/** (the station links skills/<name>, session-skills.ts; the
+ *     SKILL finds the script at ../../migrate-v02/import-v02.mjs);
+ *   - everything else → station/migrate-v02/** (the export skill stays beside its script: the station links
+ *     migrate-v02/skills/export-v02 and serves export-v02.mjs + that SKILL.md as the export kit, import-v02-upload.ts);
+ *   - `*.mjs`, `*.md`, `*.json` at any depth, mode 0644; directories `test` and `e2e` and `*.test.mjs` left out;
+ *     anything else (or a symlink) is refused;
+ *   - MIGRATE_REQUIRED must exist; a module imports only node: modules or another shipped migration file.
+ */
+export async function migrateEntries(migrateDir) {
+  let root;
+  try { root = await directory(migrateDir); } catch (error) {
+    if (error.code === 'ENOENT') throw new Error(`Missing the v0.2 migration directory: ${migrateDir}`);
+    throw error;
+  }
+  const entries = [];
+  async function walk(dir, rel) {
+    for (const item of (await readdir(dir, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const path = join(dir, item.name);
+      const child = rel ? `${rel}/${item.name}` : item.name;
+      if (!entryName.test(item.name)) throw new Error(`Unexpected migration input: ${path}`);
+      if (item.isDirectory()) {
+        if (item.name !== 'test' && item.name !== 'e2e') await walk(path, child);
+      } else if (/\.test\.mjs$/.test(item.name)) {
+        continue;
+      } else if (/\.(?:mjs|md|json)$/.test(item.name)) {
+        const name = child.startsWith('skills/import-v02/') ? `station/skills/import-v02/${child.slice('skills/import-v02/'.length)}` : `station/migrate-v02/${child}`;
+        entries.push(Object.assign(await fileEntry(path, name, 0o644), { rel: child }));
+      } else {
+        throw new Error(`Unexpected migration input: ${path}`);
+      }
+    }
+  }
+  await walk(root, '');
+  for (const name of MIGRATE_REQUIRED) {
+    if (!entries.some(entry => entry.rel === name)) throw new Error(`Missing migration file: migrate-v02/${name}`);
+  }
+  await checkImports(entries, new Set(entries.map(entry => entry[1])), 'Migration');
+  return entries.map(([path, name, mode]) => [path, name, mode]);
 }
 
 /**
@@ -328,9 +377,9 @@ async function fileDigest(path) {
 
 const usage = 'Usage: node package.mjs --version V --channel C --arch amd64|arm64 --pf-artifact DIR --pf-sha256 HEX --web DIR\n'
   + '  --out DIR --published YYYY-MM-DDTHH:MM:SSZ --requires-base N --key-name NAME [--expect-key-id ID]\n'
-  + '  [--origin https://… (repeatable, 1–8)] [--launcher DIR] [--stage0 N (default 2)] [--security true|false] < PRIVATE_KEY_PEM';
+  + '  [--origin https://… (repeatable, 1–8)] [--launcher DIR] [--migrate DIR] [--stage0 N (default 2)] [--security true|false] < PRIVATE_KEY_PEM';
 const single = ['version', 'channel', 'arch', 'pf-artifact', 'pf-sha256', 'web', 'out', 'published', 'requires-base', 'key-name', 'expect-key-id', 'launcher',
-  'stage0', 'security'];
+  'migrate', 'stage0', 'security'];
 const required = ['version', 'channel', 'arch', 'pf-artifact', 'pf-sha256', 'web', 'out', 'published', 'requires-base', 'key-name'];
 
 function parseArgs(args) {
@@ -383,6 +432,7 @@ async function main(args) {
   const workflows = await directory(join(artifact, 'workflows'));
   const web = await directory(resolve(o.web));
   const launcherInput = resolve(o.launcher ?? defaultLauncher);
+  const migrateInput = resolve(o.migrate ?? defaultMigrate);
   const pf = await fileEntry(join(artifact, 'pf'), 'bin/pf', 0o755);
   const webIndex = await fileEntry(join(web, 'index.html'), 'web/index.html', 0o644);
   const webEntries = await tree(await directory(join(web, 'assets')), 'web/assets', webAsset);
@@ -403,7 +453,7 @@ async function main(args) {
   if (!skillEntries.some(entry => entry[1] === `${skillPrefix}/SKILL.md`)) {
     throw new Error('Expected skills/polyforge/SKILL.md in the pf artifact, from the commit that built pf.');
   }
-  const entries = [pf, ...await stationEntries(), ...await launcherEntries(launcherInput), webIndex, ...webEntries, ...workflowEntries, ...skillEntries];
+  const entries = [pf, ...await stationEntries(), ...await launcherEntries(launcherInput), ...await migrateEntries(migrateInput), webIndex, ...webEntries, ...workflowEntries, ...skillEntries];
   entries.sort((a, b) => Buffer.compare(Buffer.from(a[1]), Buffer.from(b[1])));
   checkEntries(entries);
   const key = await signingKey();
@@ -415,7 +465,8 @@ async function main(args) {
   await mkdir(resolve(o.out), { recursive: true });
   const out = await directory(resolve(o.out));
   const launcherReal = await realpath(launcherInput);
-  if ([artifact, web, service, launcherReal].some(input => contains(input, out))) {
+  const migrateReal = await realpath(migrateInput);
+  if ([artifact, web, service, launcherReal, migrateReal].some(input => contains(input, out))) {
     throw new Error('The output directory must be outside the bundle inputs.');
   }
   const dest = join(out, arch);

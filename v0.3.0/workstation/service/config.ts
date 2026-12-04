@@ -20,6 +20,8 @@ export type Config = {
   pf: string;
   /** The Bundle's polyforge skill the station links into the harnesses' user-level skill directories (src.ts sets it). */
   skill?: string;
+  /** The workflow-author session's Pi extension (pi-extensions/workflow-author/index.ts; src.ts sets it, workflows.ts). */
+  workflowAuthorExtension?: string;
   /**
    * The failed start precondition (station-preflight.ts) that src.ts found, if any: an outdated Mac app or image.
    * Transition code: delete at the v0.3.0 release.

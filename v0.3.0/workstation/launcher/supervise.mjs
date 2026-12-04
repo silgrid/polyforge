@@ -15,9 +15,10 @@ import { daemonIdentity, daemonRequest, idleStatus, ingress, listen, startPair, 
   terminate, untilReady } from './components.mjs';
 import { controlServer } from './control.mjs';
 import { openHealth } from './health.mjs';
-import { commitHub, hubAddress, hubPaths, hubRetryable, hubSnapshotFits, hubStartAnswerMs, hubStopMs, listSnapshots,
-  logTail, readHubState, readJournal, refuseUnsettledHub, releasePf, repairHub, restoreSnapshot, revertHub, rollbackHub,
-  snapshotForUpgrade, snapshotPattern, startHub, bindHubKey, upgradeSnapshot, writeHubFile, pfEnv } from './hub.mjs';
+import { commitHub, hubAddress, hubPaths, hubRetryable, hubSnapshotFits, hubStartAnswerMs, hubStopMs, listQuarantine,
+  listSnapshots, logTail, readHubState, readJournal, refuseUnsettledHub, releasePf, repairHub, restoreSnapshot, revertHub,
+  rollbackHub, snapshotForUpgrade, snapshotPattern, startHub, storeVerdict, bindHubKey, upgradeSnapshot, writeHubFile,
+  pfEnv } from './hub.mjs';
 import { adoptLegacyHome } from './legacy-home.mjs';
 import { stage } from './release.mjs';
 import { seedRefusal } from './switch.mjs';
@@ -387,8 +388,11 @@ async function supervise() {
     }
   }
 
-  // §I1.18.3 online: the switch back to selection.previous, by the same quiescing as an upgrade. The target restores
-  // the hub snapshot of the upgrade that brought this release (revertHub) before it serves.
+  // §I1.18.3 online: the switch back to selection.previous, by the same quiescing as an upgrade. The target runs
+  // revertHub before it serves: it keeps a store its pf accepts, else restores the hub snapshot of the upgrade that
+  // brought this release (CONTRACT 附录 C1). Without that snapshot the target's pf is asked here, once everything is
+  // stopped (the hub holds the store while it runs): a store it does not accept refuses the revert (revert-no-snapshot)
+  // and this release starts its components again.
   async function revert(expectCurrent, to) {
     const refused = reason => ({ status: 'refused', mode: 'online', reason, current: ref(self) });
     if (recovering) return refused('restart-required');
@@ -401,24 +405,26 @@ async function supervise() {
     if (!pair?.station || pair.station.exited || pair.daemon.exited) return refused('components-not-ready');
     const hubStore = readHubState(location).enabled && existsSync(hubFiles.db);
     const snapshot = hubStore ? await upgradeSnapshot(location, selection.previous, self) : null;
-    if (hubStore && !snapshot) return refused('revert-no-snapshot');
     const q = {};
     let restartStarted = false;
+    let refusal;
     try {
       await quiesce(q);
       restartStarted = true;
       const hubRan = await stopForSwitch();
-      const t = await requestTransition(location, { kind: 'revert', from: self, to: selection.previous,
-        payload: { hubRan, snapshot: snapshot ?? null } });
-      requestSwitch(t);
-      return { status: 'switching', mode: 'online', transition: t.id, current: ref(self) };
-    } catch (error) {
-      const reason = reasonOf(error, 'revert-operation-failed');
-      if (restartStarted && !stopping) {
-        try { await resume(); } catch { recovering = true; }
-      } else await releaseLease(q);
-      return refused(reason);
-    }
+      if (hubStore && !snapshot && await storeVerdict(location, selection.previous) !== 'accepts') refusal = 'revert-no-snapshot';
+      else {
+        const t = await requestTransition(location, { kind: 'revert', from: self, to: selection.previous,
+          payload: { hubRan, snapshot: snapshot ?? null } });
+        requestSwitch(t);
+        return { status: 'switching', mode: 'online', transition: t.id, current: ref(self) };
+      }
+    } catch (error) { refusal = reasonOf(error, 'revert-operation-failed'); }
+    // Nothing switched: once the components were stopped this release starts them again.
+    if (restartStarted && !stopping) {
+      try { await resume(); } catch { recovering = true; }
+    } else await releaseLease(q);
+    return refused(refusal);
   }
 
   function measureUsage() {
@@ -445,11 +451,12 @@ async function supervise() {
     else phase = 'starting';
     measureUsage();
     const { identity } = state;
+    const quarantine = await listQuarantine(location);
     return { enabled: state.enabled, state: phase, ...(phase === 'failed' && { reason: hub.reason }),
       ...(identity && { admin: { userId: identity.userId, displayName: identity.displayName,
         ...(identity.login && { login: identity.login }) } }),
       address: hubAddress, ...(usage && { usage }), snapshots: await listSnapshots(location),
-      ...(phase === 'failed' && { log: await logTail(hubFiles.log) }) };
+      ...(quarantine.length && { quarantine }), ...(phase === 'failed' && { log: await logTail(hubFiles.log) }) };
   }
 
   async function saveEnabled(enabled) {

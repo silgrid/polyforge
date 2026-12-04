@@ -44,9 +44,9 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
   // The page's own root carries the theme in App; a fixture without App gets it from here.
   const shownTheme = useResolvedTheme(props.preferences?.theme);
   const [page, setPage] = useState<Category>(initialPage === 'models' ? 'models' :
-    initialPage === 'cells' || initialPage === 'projects' || initialPage === 'workflow' || initialPage === 'workspaces' ? 'polyforge' : 'general');
+    initialPage === 'cells' || initialPage === 'projects' || initialPage === 'workspaces' ? 'polyforge' : 'general');
   const [general, setGeneral] = useState<GeneralSection>(initialPage === 'workstation' ? 'workstation' : 'appearance');
-  const [polyTab, setPolyTab] = useState<PolyforgeTab>(initialPage === 'projects' || initialPage === 'workflow' || initialPage === 'workspaces' ? initialPage : 'cells');
+  const [polyTab, setPolyTab] = useState<PolyforgeTab>(initialPage === 'projects' || initialPage === 'workspaces' ? initialPage : 'cells');
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);

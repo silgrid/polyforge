@@ -1,0 +1,22 @@
+/* The sidebar workspace menu's 「导入」 dialog (ImportV02.tsx). The client's tokens, so light and dark follow data-theme. */
+.pf-import-v02-dialog .desktop-dialog-body { display: grid; gap: 12px; }
+.pf-import-v02-dialog p { margin: 0; }
+.pf-import-v02-dialog code { padding: 1px 5px; border-radius: 4px; background: var(--sub); font-size: 12px; overflow-wrap: anywhere; word-break: break-all; }
+.pf-import-v02-dialog h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.pf-import-v02-dialog > * > button[data-kind="primary"], .pf-import-v02-dialog .desktop-dialog-body > button { justify-self: start; }
+.pf-import-v02-muted { color: var(--muted); font-size: 12px; }
+.pf-import-v02-error { color: var(--red); font-size: 12px; }
+.pf-import-v02-progress { display: grid; gap: 6px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sub); }
+.pf-import-v02-file { overflow-wrap: anywhere; }
+.pf-import-v02-file small, .pf-import-v02-pending small { display: block; color: var(--muted); font-size: 12px; }
+.pf-import-v02-progress progress { width: 100%; height: 8px; accent-color: var(--blue); }
+.pf-import-v02-pending ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.pf-import-v02-pending li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.pf-import-v02-pending li > span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.pf-import-v02-kit { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); min-width: 0; }
+.pf-import-v02-download { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.pf-import-v02-download > small { flex: 1 1 240px; min-width: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.pf-import-v02-link { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px;
+  color: inherit; background: var(--surface); font-size: 12px; text-decoration: none; }
+.pf-import-v02-link:hover { background: var(--hover); }
+.pf-import-v02-link:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }

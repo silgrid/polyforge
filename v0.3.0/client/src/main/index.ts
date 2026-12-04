@@ -22,6 +22,7 @@ import { draftIssue, issueFailure, keyIssue } from '../shared/workstation-instal
 import { APP_NAME, applicationMenu, nameApp } from './app-menu.ts';
 import { createAppUpdate } from './app-update.ts';
 import { appRelease, webFetch } from './channel.ts';
+import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
 import { createStage } from './host-stage.ts';
 import type { Stage } from './host-stage.ts';
 import { installerSource, latestInstallerSource } from './installer-source.ts';
@@ -86,6 +87,14 @@ const remotesLoaded = remotes.load().catch(error => {
 });
 // First-paint cache only: the page's client-state holds the theme and re-sends it through setThemeSource on load.
 const themeCache = themeSourceCache(userData);
+/** The files panel's downloads (host-downloads.ts): progress on the window, the Dock's Downloads stack, a broken one said. */
+const hostDownloads = createHostDownloads({
+  downloads: () => app.getPath('downloads'),
+  progress: fraction => { if (stage) stage.window.setProgressBar(fraction); },
+  finished: path => app.dock?.downloadFinished(path),
+  failed: message => void (stage ? dialog.showMessageBox(stage.window, { type: 'warning', message, buttons: ['好'] })
+    : dialog.showMessageBox({ type: 'warning', message, buttons: ['好'] })),
+});
 /** A probe older than this is repeated in the background when a page or the launcher lists the hosts. */
 const statusLifetime = 30_000;
 const loadTimeout = 30_000;
@@ -283,10 +292,10 @@ function probeStale() {
 }
 
 /** Signs `origin`'s partition in with `key`; `name` names the host in the failure sentences. */
-function signInRemote(origin: string, name: string, key: string, reuse: boolean) {
+function signInRemote(origin: string, name: string, key: string, reuse: boolean, signal?: AbortSignal) {
   const profile = workstationSession(origin, false);
   return signIn({
-    request: netRequest(net, profile, origin), name, key, reuse,
+    request: netRequest(net, profile, origin, undefined, signal), name, key, reuse,
     hasCookie: async () => (await profile.cookies.get({ url: origin, name: 'pi_web_session' })).length > 0,
   });
 }
@@ -848,7 +857,8 @@ const text = (value: unknown) => typeof value === 'string' ? value : undefined;
  * Checks, signs in, saves and opens a new remote host; nothing stays saved when any step fails. `open: false` (the SSH
  * install whose built-in AIHub failed to start, remote-install.ts) saves it without switching to it.
  */
-function addHost(input: { name: unknown; origin: unknown; key: unknown; install?: unknown }, options?: { open?: boolean }) {
+function addHost(input: { name: unknown; origin: unknown; key: unknown; install?: unknown }, options?: { open?: boolean },
+  signal?: AbortSignal) {
   return withSwitch<{ id: WorkstationId }>(async () => {
     await remotesLoaded;
     // The page may be another version: check everything again with the page's own rules.
@@ -863,7 +873,9 @@ function addHost(input: { name: unknown; origin: unknown; key: unknown; install?
     const origin = workstationOrigin(draft.origin);
     const name = draft.name.trim();
     // Always checks the key: a test before may have signed in with another one.
-    const signedIn = await signInRemote(origin, name, draft.key, false);
+    const signedIn = await signInRemote(origin, name, draft.key, false, signal);
+    // Abandoned by the page (abortAttempt): nothing is saved; once saving, it goes on.
+    if (signal?.aborted) return cancelled();
     if (!signedIn.ok) return signedIn;
     const added = await remotes.add({ name, origin, key: draft.key, ...(draft.install && { install: draft.install }) });
     if (!added.ok) return issueFailure(added);
@@ -1018,7 +1030,27 @@ handlePage(CLIENT_WORKSTATIONS.refresh, false, async host => {
   return workstationRows(host.id);
 });
 handlePage(CLIENT_WORKSTATIONS.generateKey, false, () => randomBytes(32).toString('base64url'));
-handlePage(CLIENT_WORKSTATIONS.test, false, async (_host, input): Promise<WorkstationResult> => {
+// 测试 and 添加 a page may abandon (its add dialog closed meanwhile), by the page's own attempt id: the requests to the
+// host stop at once. Only the page that started one can abandon it.
+const attempts = new Map<string, { host: HostView; abort: AbortController }>();
+const cancelled = (): WorkstationFailure => ({ ok: false, code: 'cancelled', message: failText.cancelled });
+async function withAttempt<T>(host: HostView, id: unknown, task: (signal?: AbortSignal) => Promise<T>): Promise<T> {
+  const attempt = typeof id === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(id) && !attempts.has(id) ? id : undefined;
+  if (!attempt) return task();
+  const abort = new AbortController();
+  attempts.set(attempt, { host, abort });
+  try { return await task(abort.signal); }
+  finally { if (attempts.get(attempt)?.abort === abort) attempts.delete(attempt); }
+}
+handlePage(CLIENT_WORKSTATIONS.abort, false, (host, id) => {
+  const found = typeof id === 'string' ? attempts.get(id) : undefined;
+  if (!found || found.host !== host) return;
+  attempts.delete(id as string);
+  found.abort.abort();
+});
+handlePage(CLIENT_WORKSTATIONS.test, false, (host, input) => withAttempt(host, (input as { attempt?: unknown } | null)?.attempt,
+  signal => testHost(input, signal)));
+async function testHost(input: unknown, signal?: AbortSignal): Promise<WorkstationResult> {
   const { origin: address, key: given, id } = (input ?? {}) as Record<string, unknown>;
   let origin: string;
   try { origin = workstationOrigin(address); }
@@ -1034,13 +1066,14 @@ handlePage(CLIENT_WORKSTATIONS.test, false, async (_host, input): Promise<Workst
     if (!stored) return issueFailure(keyIssue('')!);
     key = stored;
   }
-  const result = await signInRemote(origin, saved?.name ?? new URL(origin).host, key, false);
+  const result = await signInRemote(origin, saved?.name ?? new URL(origin).host, key, false, signal);
+  if (signal?.aborted) return cancelled();
   noteResult(remotes.list().find(row => row.origin === origin)?.id, result);
   return result;
-});
-handlePage(CLIENT_WORKSTATIONS.add, true, (_host, draft) => {
-  const { name, origin, key, install } = (draft ?? {}) as Record<string, unknown>;
-  return addHost({ name, origin, key, install });
+}
+handlePage(CLIENT_WORKSTATIONS.add, true, (host, draft) => {
+  const { name, origin, key, install, attempt } = (draft ?? {}) as Record<string, unknown>;
+  return withAttempt(host, attempt, signal => addHost({ name, origin, key, install }, undefined, signal));
 });
 handlePage(CLIENT_WORKSTATIONS.open, true, (_host, id) => typeof id === 'string' ? openHost(id, 'page') : notFound());
 handlePage(CLIENT_WORKSTATIONS.update, true, (_host, id, change, options) => updateHost(id, change, options));
@@ -1156,7 +1189,12 @@ void app.whenReady().then(() => {
   nativeTheme.themeSource = themeCache.initial;
   nativeTheme.on('updated', applyWindowBackground);
   app.on('session-created', profile => {
-    profile.on('will-download', event => event.preventDefault());
+    // A host page's own session files (the files panel's 「下载」) go to the save panel; nothing else downloads.
+    profile.on('will-download', (event, item, contents) => {
+      const host = allHosts().find(view => view.contents === contents);
+      if (host && allowsHostDownload(host.origin, item.getURLChain())) hostDownloads.save(item);
+      else event.preventDefault();
+    });
   });
   if (process.platform === 'darwin') app.setAboutPanelOptions({ applicationName: APP_NAME });
   Menu.setApplicationMenu(Menu.buildFromTemplate(applicationMenu(process.platform, {

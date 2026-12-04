@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { KIRI_ARCHIVE, KIRI_VERSION } from '../src/main/kiri-pin.mjs';
 import { readBase } from '../../workstation/kiri/start.mjs';
+import { buildDmg, dmgContents, dmgTools, fileSha256, sameTree, treeOf } from './mac-dmg.mjs';
 
 const run = (command, args) => execFileSync(command, args, { stdio: 'inherit' });
 const [mode, ...extraArgs] = process.argv.slice(2);
@@ -35,6 +36,8 @@ if (!macOS && (process.platform !== 'linux' || !rcodesign)) {
 }
 
 if (!macOS) accessSync(resolve(rcodesign), constants.X_OK);
+// The DMG beside the zip (mac-dmg.mjs): hdiutil on macOS, PF_DMG_TOOLS on Linux.
+const dmgTool = dmgTools(process.env, process.platform);
 
 // The packager supplies the host image as export-base.mjs wrote it (base.json, the trusted manifest, and base.tar.zst,
 // the seedless image: base + stage 0 only, boot/CONTRACT.md 附录 B; the first start downloads the channel's Bundle, so
@@ -83,8 +86,10 @@ const { version, build: { productName } } = JSON.parse(readFileSync('package.jso
 // electron-builder names the bundle after build.productName (also the Dock name and CFBundleName).
 const appName = `${productName}.app`;
 const variant = runtime ? '-kiri-bundled' : '';
-const artifact = `polyforge-client_${version}_mac_arm64${variant}-${identity ? 'signed' : 'adhoc'}.zip`;
-const files = [artifact, `${artifact}.blockmap`];
+const stem = `polyforge-client_${version}_mac_arm64${variant}-${identity ? 'signed' : 'adhoc'}`;
+const artifact = `${stem}.zip`;
+const dmgArtifact = `${stem}.dmg`;
+const files = [artifact, `${artifact}.blockmap`, dmgArtifact, `${dmgArtifact}.sha256`];
 for (const file of files) {
   if (lstatSync(join('release', file), { throwIfNoEntry: false })) {
     throw new Error(`Refusing to overwrite release/${file}`);
@@ -92,7 +97,7 @@ for (const file of files) {
 }
 
 if (mode === '--preflight') {
-  console.log(`Preflight OK: ${artifact}`);
+  console.log(`Preflight OK: ${artifact}, ${dmgArtifact}`);
   process.exit(0);
 }
 
@@ -149,11 +154,20 @@ try {
 
   const zip = join(stage, artifact);
   run('electron-builder', ['--mac', 'zip', ...builderArgs, '--prepackaged', app]);
+  // The zip and the DMG carry this very bundle: what each unpacks to has the signed app's paths, modes, links and bytes.
+  const appTree = treeOf(app, appName);
+  const unpacked = join(stage, 'verify');
+  const archivedApp = join(unpacked, appName);
+  // install-mac.sh unpacks the zip with ditto.
+  if (macOS) run('/usr/bin/ditto', ['-x', '-k', zip, unpacked]);
+  else run('unzip', ['-q', zip, '-d', unpacked]);
+  sameTree(treeOf(archivedApp, appName), appTree, artifact);
+  const dmg = join(stage, dmgArtifact);
+  buildDmg({ app, out: dmg, volume: productName, tools: dmgTool, work: join(stage, 'dmg-build') });
+  sameTree(dmgContents({ dmg, tools: dmgTool, work: join(stage, 'dmg-check') }), [...appTree, 'Applications\tl /Applications'].sort(), dmgArtifact);
+  writeFileSync(join(stage, `${dmgArtifact}.sha256`), `${fileSha256(dmg)}  ${dmgArtifact}\n`, { flag: 'wx' });
   if (identity) {
-    // Verify what the zip unpacks to (install-mac.sh unpacks it with ditto), with the certificate and sealed resources.
-    const unpacked = join(stage, 'verify');
-    const archivedApp = join(unpacked, appName);
-    run('/usr/bin/ditto', ['-x', '-k', zip, unpacked]);
+    // Verify the unpacked zip with the certificate and sealed resources.
     run('/usr/bin/codesign', ['--verify', '--deep', '--strict', archivedApp]);
     const requirement = `anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf = H"${identity}"`;
     run('/usr/bin/codesign', ['--verify', `-R=${requirement}`, archivedApp]);

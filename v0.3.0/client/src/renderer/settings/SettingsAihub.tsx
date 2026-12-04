@@ -1,7 +1,8 @@
 // 设置 → Polyforge → AIHub: the host's built-in AIHub (polyforge#286 P1). pf runs it as the `default` Cell on
 // localhost:8420 inside the host; the page names it 「内置 AIHub」, lists it first with its state, shows its details and
 // starts or stops it (a stop asks first). With no other AIHub and the built-in one never started, the tab is the empty
-// state 「此主机还没有 AIHub」. The status comes from GET /api/host/aihub (aihub-client.ts).
+// state 「此主机还没有 AIHub」. The status comes from GET /api/host/aihub (aihub-client.ts). While the host's quarantine
+// holds a store a revert or a failed upgrade replaced (never deleted), one line says where it went (AHREV, owner D4).
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { aihubReason } from '../../shared/bundle-update-reasons.ts';
@@ -62,6 +63,15 @@ function snapshotText(hub: HostAihub) {
   const why = latest.kind === 'upgrade' ? `升级前${latest.from && latest.to ? `（${latest.from} → ${latest.to}）` : ''}`
     : latest.kind === 'enable' ? '启用前' : latest.name;
   return `${time(latest.createdAt) || latest.name} · ${why}`;
+}
+
+/**
+ * The one line about quarantine, naming its newest store, or undefined while it holds none. Every entry there is a store
+ * a snapshot replaced (a revert whose older pf could not read the data, a failed upgrade, a manual restore).
+ */
+function quarantineText(hub: HostAihub): string | undefined {
+  const newest = [...hub.quarantine ?? []].sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '')).at(-1);
+  return newest && `上次回退或升级失败时，已恢复升级前的快照；之后写入的工单、记忆移到了隔离区（${newest.name}），没有删除。`;
 }
 
 /** The row at the top of the AIHub list. */
@@ -134,6 +144,7 @@ export function BuiltinDetails({ read, connected, local, config }: {
         <dt>占用</dt><dd>{hub.usage ? `数据 ${bytes(hub.usage.dataBytes)} · 快照 ${bytes(hub.usage.snapshotBytes)}` : '未知'}</dd>
         <dt>最近快照</dt><dd>{snapshotText(hub)}</dd>
       </dl>
+      {quarantineText(hub) && <p className="pf-settings-note pf-aihub-quarantine" role="note">{quarantineText(hub)}</p>}
       {(hub.state === 'failed' || hub.state === 'unknown') && hub.reason && <div className="pf-aihub-failure" role="alert">
         <p>{aihubReason(hub.reason)}</p>
       </div>}

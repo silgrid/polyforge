@@ -185,6 +185,25 @@ test('the supervisor\'s status is checked field by field: unknown states and mal
   assert.equal(statusFrom({ state: 'running', reason: 'Not A Code' })?.reason, undefined);
 });
 
+// AHREV L4: the stores the supervisor moved aside (launcher/hub.mjs listQuarantine, never deleted) reach the page, checked
+// field by field, so 设置 → AIHub can say where they went; no list, an empty one or only malformed rows leave the key out.
+test('the supervisor\'s quarantine list reaches GET checked field by field, and is left out when empty', linux, async t => {
+  const aside = { name: '20261203T010203Z-before-20261202T000000Z-0.3.0-dev.2-to-0.3.0-dev.3', createdAt: '2026-12-03T01:02:03Z' };
+  for (const quarantine of [undefined, [], 'x', [{ name: '../escape' }, { createdAt: aside.createdAt }]]) {
+    assert.equal(statusFrom({ enabled: true, state: 'running', quarantine })?.quarantine, undefined, JSON.stringify(quarantine));
+  }
+  assert.deepEqual(statusFrom({ enabled: true, state: 'running', quarantine: [{ name: 'by-hand', createdAt: 7 }, aside,
+    { name: `x${'y'.repeat(300)}` }] })?.quarantine, [{ name: 'by-hand' }, aside]);
+  // The newest 20 by name (the names start with their UTC time).
+  const many = Array.from({ length: 25 }, (_, index) => ({ name: `202612${String(index + 1).padStart(2, '0')}T000000Z-enable-0.3.0` }));
+  assert.deepEqual(statusFrom({ enabled: true, state: 'running', quarantine: many })?.quarantine, many.slice(-20));
+  const host = await bundleHost(t, { record: { enabled: true, identity: admin }, defaultConfig: config(true),
+    answers: { status: { value: { ...running, quarantine: [aside] } } } });
+  const route = await serveAihub(t, host);
+  assert.deepEqual(await route.get(), { supported: true, identity: 'builtin', dataPath: '/srv/polyforge/station/aihub/data', ...running,
+    quarantine: [aside] });
+});
+
 test('GET reports the supervisor\'s status, the identity and the host data path; a host without the Bundle has none', linux, async t => {
   const host = await bundleHost(t, { record: { enabled: true, identity: admin }, defaultConfig: config(true),
     answers: { status: { value: running } } });

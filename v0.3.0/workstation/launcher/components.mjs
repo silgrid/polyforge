@@ -75,8 +75,10 @@ export function idleStatus(data) {
       data.cells.some(cell => !Number.isSafeInteger(cell.pending) || !Number.isSafeInteger(cell.running))) {
     throw new Failure('daemon-idle-unconfirmed');
   }
-  return data.jobs.length === 0 && counts.every(count => count === 0) &&
-    data.cells.every(cell => cell.pending === 0 && cell.running === 0);
+  // A settled `pf pause` (status `paused`, `pause_settled: true` — its close finished) holds no agent, no slot and
+  // no pending hub call; the daemon's upgrade drain judges the same. Any other job keeps the daemon busy.
+  return data.jobs.every(job => job?.status === 'paused' && job.pause_settled === true) &&
+    counts.every(count => count === 0) && data.cells.every(cell => cell.pending === 0 && cell.running === 0);
 }
 
 export function child(executable, args, options, stdio = 'ignore') {

@@ -153,25 +153,21 @@ test('a stopped turn keeps its process open', async ({ page, request }) => {
   await expect(message(page, '先读配置。')).toBeVisible();
 });
 
-test('tool cards carry the --sub header band at 38px, and turns sit 25px apart with 9px inside a turn', async ({ page }) => {
+test('tool cards take pi-web\'s tone with a one-line header, and blocks sit 16px apart with the head 4px over its turn', async ({ page }) => {
   await routeHistory(page, () => finished);
   await openPi(page);
   await fold(page).click();
   const card = thread(page).locator('details.session-tool:not([data-inline])').first();
   const summary = card.locator('summary');
-  const band = () => summary.evaluate(node => {
-    const view = node.closest('.session-view')!;
-    const probe = document.createElement('span');
-    probe.style.background = 'var(--sub)';
-    view.append(probe);
-    const sub = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    return { background: getComputedStyle(node).backgroundColor, sub, height: node.getBoundingClientRect().height };
-  });
-  const light = await band();
-  expect(light.background).toBe(light.sub);
-  expect(light.height).toBeLessThanOrEqual(38);
-  // Tool rows line up with the reply text, right of the avatar.
+  // pi-web ToolCallCard: a green-toned frame and fill, no band behind the header, a single 31px line.
+  const look = () => card.evaluate(node => ({
+    border: getComputedStyle(node).borderTopColor, fill: getComputedStyle(node).backgroundColor,
+    band: getComputedStyle(node.querySelector('summary')!).backgroundColor,
+  }));
+  const light = await look();
+  expect(light).toEqual({ border: 'rgba(34, 197, 94, 0.25)', fill: 'rgba(34, 197, 94, 0.04)', band: 'rgba(0, 0, 0, 0)' });
+  expect((await box(summary)).height).toBeLessThanOrEqual(32);
+  // Tool rows start where the reply text starts: the column's edge (no avatar).
   const [reply, cardBox] = await Promise.all([box(message(page, '先读一下清单').locator('.session-message-body')), box(card)]);
   expect(Math.abs(cardBox.x - reply.x)).toBeLessThanOrEqual(1);
 
@@ -179,20 +175,24 @@ test('tool cards carry the --sub header band at 38px, and turns sit 25px apart w
     const [a, b] = await Promise.all([box(upper), box(lower)]);
     return Math.round(b.y - (a.y + a.height));
   };
-  expect(await gap(message(page, '三项通过'), message(page, '好的'))).toBe(25);
-  // A turn's head (D23-L1: once per turn, its own row) comes 9px after the prompt; the fold 9px after it, and a reply
-  // right under it 3px after, as the reply text sat under the name.
+  // pi-web: every block 16px under the one before it, a new turn too; the head (D23-L1: once per turn) 4px over the
+  // reply it heads — after the fold line and the open process, right over the answer (owner 2026-12-03).
+  expect(await gap(message(page, '三项通过'), message(page, '好的'))).toBe(16);
   const heads = thread(page).locator('.session-turn-head');
-  expect(await gap(message(page, '核对首期验收清单'), heads.first())).toBe(9);
-  expect(await gap(heads.first(), fold(page))).toBe(9);
-  expect(await gap(message(page, '好的'), heads.last())).toBe(9);
-  expect(await gap(heads.last(), message(page, '收到。'))).toBe(3);
+  expect(await gap(message(page, '核对首期验收清单'), fold(page))).toBe(16);
+  expect(await gap(thread(page).locator('details.session-tool').last(), heads.first())).toBe(16);
+  expect(await gap(heads.first(), message(page, '三项通过'))).toBe(4);
+  // Folded, the head follows the fold line.
+  await fold(page).click();
+  expect(await gap(fold(page), heads.first())).toBe(16);
+  await fold(page).click();
+  expect(await gap(message(page, '好的'), heads.last())).toBe(16);
+  expect(await gap(heads.last(), message(page, '收到。'))).toBe(4);
 
+  // The tone is the same in dark, as pi-web's.
   await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  const dark = await band();
-  expect(dark.background).toBe(dark.sub);
-  expect(dark.background).not.toBe(light.background);
+  expect(await look()).toEqual(light);
 });
 
 test('running sub-agents list above the composer with their time, open their card, and leave the list when they end', async ({ page, request }) => {
@@ -290,7 +290,7 @@ test('a turn\'s head shows its model and a reply by another model names it where
   await openPi(page);
   // D23-L1: each turn has one head, with its first reply's model; a reply by another model names it where it switched.
   const heads = thread(page).locator('.session-turn-head').getByRole('heading');
-  await expect(heads).toHaveText(['pi · glm-5.3', 'pi · kimi-k2', 'pi']);
+  await expect(heads).toHaveText(['pi/glm-5.3', 'pi/kimi-k2', 'pi']);
   await expect(heads.first().locator('.session-model-name')).toHaveAttribute('title', 'zai / glm-5.3');
   await expect(message(page, 'Sonnet 的回答').locator('.session-model-switch')).toHaveText('改用 Sonnet 4.5');
   await fold(page).click();
@@ -301,7 +301,8 @@ test('a turn\'s head shows its model and a reply by another model names it where
     const style = getComputedStyle(node);
     return [style.fontSize, style.fontWeight];
   });
-  expect(name).toEqual(['12px', '400']);
+  // One small line: the model in the head's own 11px (pi-web's model label).
+  expect(name).toEqual(['11px', '400']);
 });
 
 test('a running turn with nothing streaming and no call running says it is at work', async ({ page, request }) => {

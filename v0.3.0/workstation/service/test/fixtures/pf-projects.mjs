@@ -5,7 +5,7 @@
 // LAST_MAINTAINER), or, for a hub marked `old`, the way an AIHub before it does (no /api/v1/me, admin-only lists and
 // creation, `search` read as a user id). A refusal writes nothing. `faults["<profile>/<verb>"]` replaces one verb's
 // answer: `{refuse: code, detail?, exit?}`, `{stderr: text, exit?}`, `{timeout: true}` or `{garbage: true}`.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const here = dirname(process.argv[1]);
@@ -14,7 +14,12 @@ const argv = process.argv.slice(2);
 appendFileSync(join(here, 'calls.jsonl'), `${JSON.stringify({ argv, cwd: process.cwd(),
   leakedEnv: ['PF_PROFILE', 'PF_USER_ID', 'PF_STATION_PASSWORD', 'PF_API_KEY', 'NODE_OPTIONS'].filter(key => process.env[key] !== undefined) })}\n`);
 const world = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, 'utf8')) : { cells: [], hubs: {} };
-const save = () => writeFileSync(stateFile, JSON.stringify(world));
+// Atomic: the route runs whoami beside a write (projects.ts), and a reader must never see a truncated hub.json.
+const save = () => {
+  const temp = `${stateFile}.${process.pid}.tmp`;
+  writeFileSync(temp, JSON.stringify(world));
+  renameSync(temp, stateFile);
+};
 const out = value => { process.stdout.write(`${JSON.stringify(value)}\n`); process.exit(0); };
 const refuse = (code, detail, extra, exit = 1) => {
   process.stderr.write(`${JSON.stringify({ code, detail, ...(extra ? { extra } : {}) })}\n`);

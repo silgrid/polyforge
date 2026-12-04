@@ -142,7 +142,7 @@ test('revert answers in the §I1.18.3 shape with exit codes 0, 3 and 5, and 2 fo
   assert.deepEqual([unreachable.code, unreachable.json.status, unreachable.last], [3, 'refused', 'supervisor-unavailable']);
 });
 
-test('settle restores the snapshot of the revert it settles with its own pf, and fails without its transition', async t => {
+test('settle restores the snapshot of the revert it settles with its own pf when that pf refuses the store, and fails without its transition', async t => {
   const state = await directory(t);
   const c = join(state, 'components');
   await mkdir(join(c, 'releases', current.id, 'bin'), { recursive: true });
@@ -168,6 +168,9 @@ test('settle restores the snapshot of the revert it settles with its own pf, and
   assert.equal(settled.code, 0, settled.last);
   assert.equal(await readFile(join(hub, 'data/aihub.db'), 'utf8'), 'store\n');
   assert.equal((await readdir(join(hub, 'quarantine'))).length, 1);
+  assert.equal(settled.last, 'launcher settled');
+  assert.deepEqual((await readFile(join(state, 'log.jsonl'), 'utf8')).trim().split('\n').map(line => Object.keys(JSON.parse(line))[2]),
+    ['migrate', 'restore']);
   // Settle never deletes the transition (stage 0 does after exit 0) and never writes stdout.
   assert.equal(JSON.parse(await readFile(join(c, 'transition.json'), 'utf8')).phase, 'trial');
   assert.equal(settled.stdout, '');
@@ -175,6 +178,35 @@ test('settle restores the snapshot of the revert it settles with its own pf, and
   await writeFile(join(hub, 'data/schema.json'), JSON.stringify({ versions: ['v0.3.0', 'v0.3.1'] }));
   const failed = await entry('settle.mjs', [], { ...env, PF_STATION_STATE: state });
   assert.deepEqual([failed.code, failed.last], [1, 'aihub-restore-required']);
+});
+
+// 附录 C1: a store the target's pf accepts (no schema change since the upgrade) stays as it is; nothing is restored and
+// nothing goes to quarantine, though the snapshot is there.
+test('settle keeps the store its own pf accepts and restores nothing', async t => {
+  const state = await directory(t);
+  const c = join(state, 'components');
+  await mkdir(join(c, 'releases', current.id, 'bin'), { recursive: true });
+  await writeFile(join(c, 'releases', current.id, 'bin/pf'), fixturePf('v0.2.4'), { mode: 0o755 });
+  const hub = join(state, 'aihub');
+  const name = '20261202T000000Z-0.3.0-dev.2-to-0.3.0-dev.3';
+  await mkdir(join(hub, 'data'), { recursive: true });
+  await mkdir(join(hub, 'snapshots', name), { recursive: true });
+  await writeFile(join(hub, 'state.json'), JSON.stringify({ enabled: true }));
+  await writeFile(join(hub, 'data/aihub.db'), 'store\nwritten under dev.3\n');
+  await writeFile(join(hub, 'data/schema.json'), JSON.stringify({ versions: ['v0.3.0'] }));
+  await writeFile(join(hub, 'snapshots', name, 'aihub.db'), 'store\n');
+  await writeFile(join(hub, 'snapshots', name, 'schema.json'), JSON.stringify({ versions: ['v0.3.0'] }));
+  await writeFile(join(hub, 'snapshots', name, 'manifest.json'), '{}');
+  const from = { version: '0.3.0-dev.3', id: randomUUID() };
+  const id = randomUUID();
+  await writeFile(join(c, 'transition.json'), JSON.stringify({ schema: 1, id, kind: 'revert', from, to: current, phase: 'trial', reason: null,
+    createdAt: 'x', updatedAt: 'x', trialStartedAt: 'x', payload: {} }));
+  const settled = await entry('settle.mjs', [], { ...bootEnv(state, 'settle', { PF_BOOT_TRANSITION: id }), FIXTURE_LOG: join(state, 'log.jsonl') });
+  assert.deepEqual([settled.code, settled.stdout, settled.last], [0, '', 'launcher settled']);
+  assert.equal(await readFile(join(hub, 'data/aihub.db'), 'utf8'), 'store\nwritten under dev.3\n');
+  assert.deepEqual(await readdir(hub), ['aihub.log', 'data', 'snapshots', 'state.json']);
+  assert.deepEqual(await readdir(join(hub, 'snapshots')), [name]);
+  assert.deepEqual((await readFile(join(state, 'log.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line).migrate), ['check']);
 });
 
 test('supervise.mjs runs only under stage 0', async t => {

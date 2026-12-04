@@ -42,22 +42,27 @@ export function networkErrorKind(message: string): AuthNetworkError['kind'] {
 /**
  * An AuthRequest to `${origin}${path}` through Electron's network stack in `profile`, the host's partition: the
  * system trust store as the page uses it, and the partition's cookies. `origin` makes Chromium send the Origin header
- * and count the request same-origin (Sec-Fetch-Site), which the host requires of a POST or DELETE.
+ * and count the request same-origin (Sec-Fetch-Site), which the host requires of a POST or DELETE. `signal` abandons
+ * the request (the page's dialog closed): it is aborted at once and fails as unreachable.
  */
-export function netRequest(net: Pick<Net, 'request'>, profile: Session, origin: string, path = '/api/web-auth'): AuthRequest {
+export function netRequest(net: Pick<Net, 'request'>, profile: Session, origin: string, path = '/api/web-auth', signal?: AbortSignal): AuthRequest {
   return ({ method, body, credentials, timeout }) => new Promise((resolve, reject) => {
     let request: ClientRequest;
     let done = false;
+    const abandon = () => finish(new AuthNetworkError('unreachable', 'Abandoned.'));
     const finish = (error?: AuthNetworkError, value?: { status: number; body: string; retryAfter?: string }) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', abandon);
       if (error) {
         try { request.abort(); } catch { /* already ended */ }
         reject(error);
       } else resolve(value!);
     };
     const timer = setTimeout(() => finish(new AuthNetworkError('timeout')), timeout);
+    if (signal?.aborted) return abandon();
+    signal?.addEventListener('abort', abandon, { once: true });
     try {
       request = net.request({
         method, url: `${origin}${path}`, session: profile, origin, credentials, redirect: 'error', cache: 'no-store',

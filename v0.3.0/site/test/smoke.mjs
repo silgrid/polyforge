@@ -42,7 +42,8 @@ check('CSP equals the Caddyfile site block', () => {
 
 const work = mkdtempSync(join(tmpdir(), 'pf-site-smoke-'));
 const key = makeKey();
-const mac = macPayload();
+// The production shape from dev.28 on (owner 12-03): the mac envelope names the DMG beside the zip.
+const mac = macPayload({ dmg: { file: 'Polyforge-0.3.0-dev.25-arm64.dmg', size: 320355699, sha256: 'd3'.repeat(32) } });
 const out = join(work, 'out');
 const result = build({ envelopeText: envelope(key, mac), androidEnvelopeText: envelope(key, androidPayload({ minHost: '0.3.0-dev.26' })), publicKeyPem: key.publicPem,
   out, dl: DL, site: SITE });
@@ -135,9 +136,11 @@ try {
         if (path === '/') {
           const text = await page.textContent('body');
           const href = await page.getAttribute('a[download]', 'href');
-          check(`${label}: version, size, sha256 and download link from the envelope`, () => {
-            assert.equal(href, `${DL}/channels/dev/mac/latest`);
-            assert.ok(text.includes(mac.version) && text.includes(mac.file) && text.includes(mac.sha256) && text.includes((mac.size / 1e6).toFixed(1)));
+          const zipLinks = await page.$$eval(`#mac a[download][href="${DL}/channels/dev/mac/latest"]`, links => links.map(a => a.textContent));
+          check(`${label}: version, size, sha256 and download link (DMG first, zip beside it) from the envelope`, () => {
+            assert.equal(href, `${DL}/channels/dev/mac/latest.dmg`);
+            assert.deepEqual(zipLinks, ['zip 包']);
+            assert.ok(text.includes(mac.version) && text.includes(mac.dmg.file) && text.includes(mac.dmg.sha256) && text.includes(mac.sha256) && text.includes((mac.dmg.size / 1e6).toFixed(1)));
           });
           const apk = androidPayload();
           const apkHref = await page.getAttribute('a[download][href*="/android/"]', 'href');

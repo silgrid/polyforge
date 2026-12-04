@@ -149,3 +149,44 @@ test('a newer release that needs a newer host image (blocked: base-required) off
   await expect(panel(page).getByRole('note')).toHaveText('0.3.0-dev.27 暂时不能在应用内更新（held-by-owner）。');
   await expect(panel(page).getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
 });
+
+/** The lines a text takes (its own text nodes only, an icon beside it is no line) and whether it is cut. */
+const textLines = (locator: Locator) => locator.evaluate(el => {
+  const tops = new Set<number>();
+  for (const node of el.childNodes) {
+    if (node.nodeType !== Node.TEXT_NODE) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    for (const rect of range.getClientRects()) if (rect.width > 0) tops.add(Math.round(rect.top));
+  }
+  return { lines: tops.size, cut: el.scrollWidth > el.clientWidth };
+});
+
+test('the popover is 10% narrower than its former 272 px, and its texts keep one line each (owner 2026-12-03)', async ({ page }) => {
+  await page.route('**/api/settings', route => route.fulfill({ json: { version: 'v0.3.0-dev.28', bundleVersion: '0.3.0-dev.28',
+    bundlePreviousVersion: '0.3.0-dev.27' } }));
+  let latest = '0.3.0-dev.28';
+  await page.route('**/api/settings/components', route => route.fulfill({ json: { kind: 'bundle', current: '0.3.0-dev.28', latest,
+    upgradable: latest !== '0.3.0-dev.28' } }));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page);
+  const trigger = rail(page).locator('.shell-brand-button');
+  await trigger.click();
+  await expect(panel(page).getByRole('status')).toHaveText('已是最新版本');
+  await panel(page).locator('.pf-version-rollback summary').click();
+  await expect(panel(page).getByText('通过主机安装渠道执行回退。', { exact: true })).toBeVisible();
+  const width = (await panel(page).boundingBox())!.width;
+  expect(Math.abs(width - 272 * 0.9), `width ${width}`).toBeLessThanOrEqual(1);
+  const texts = ['.pf-version-head h2', '.pf-version-number strong', '.pf-version-line', '.pf-version-releases',
+    '.pf-version-rollback summary span', '.pf-version-rollback > p:nth-of-type(1)', '.pf-version-rollback > p:nth-of-type(2)'];
+  for (const selector of texts) expect(await textLines(panel(page).locator(selector)), selector).toEqual({ lines: 1, cut: false });
+  await expect(panel(page).locator('.pf-version-rollback > p')).toHaveText(['上一版本 0.3.0-dev.27。', '通过主机安装渠道执行回退。']);
+  expect(await panel(page).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // An update on offer: 「可更新到 X」 and 更新 fit as well.
+  latest = '0.3.0-dev.29';
+  await panel(page).getByRole('button', { name: '检查更新', exact: true }).click();
+  await expect(panel(page).getByRole('status')).toHaveText('可更新到 0.3.0-dev.29');
+  for (const selector of ['.pf-version-number strong', '.pf-version-line'])
+    expect(await textLines(panel(page).locator(selector)), selector).toEqual({ lines: 1, cut: false });
+  await expect(panel(page).getByRole('button', { name: '更新', exact: true })).toBeVisible();
+});

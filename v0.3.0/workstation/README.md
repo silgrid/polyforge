@@ -266,6 +266,30 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs check
 docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs upgrade 0.3.0-dev.14
 ```
 
+## 从 v0.2 迁移
+
+v0.2.4 工作站（内置 AIHub 或团队 AIHub 两种模式都支持）和另一台 v0.3 主机的数据，按工作空间迁进 v0.3：数据按记录并入（id 会变，原作者、原时间写在正文开头），导入前已有的东西不动，导入可以一键撤销。导出和导入都是会话里的 AI 执行 Bundle 自带、钉了 sha256 的脚本（`station/migrate-v02/`，源码 `migrate-v02/`），AI 只讲解、逐项问、汇报；写入只经 pf 动词和主机的会话导入接口，不直写数据库。
+
+1. **拿导出工具**：左侧工作空间行「⋯ → 导入」，对话框里点「下载导出工具」，得到 `export-v02-kit.tar.gz` 和它的 sha256。
+2. **v0.2.4 上导出**：在 Pi Web 文件浏览器里把工具上传到家目录，开一个会话让 AI 核对 sha256、解压到 `/root/.pi/agent/skills/`（Claude Code 用 `/root/.claude/skills/`），再说「用 export-v02 skill 导出」。AI 先列出各类数据（会话、工作空间文件、仓库的未推送分支与改动、工单、记忆、团队消息、未完成工单的进度，scratch 逐项）逐类问要不要，再打包。凭据文件（模型 key、AIHub key、ssh、GitHub token、OAuth）一律不进包；聊天记录、scratch 里夹带的密钥不检测。包和 `.sha256` 在这个会话工作目录下的 `pf-v02-export/<时间>-<8 位>/`（Pi Web 文件浏览器一定能打开会话的工作目录），用 Pi Web 文件浏览器下载。
+3. **v0.3 上导入**：「⋯ → 导入」选包，分块上传（断线自动续传），主机核对 sha256 后在会话列表新建「导入 v0.2 数据 · <8 位>」对话。AI 先讲来源、数量、冲突和能否续跑，逐项问冲突（保留现有 / 另存 `.v02` / 覆盖），再执行。
+4. **续跑未完成的工单**：内置模式的包带着工单进度，AI 用导入脚本的 `resume`（`pf submit --adopt-capsule`）接到新工单上，从中断的步骤继续，已完成的步骤不重跑；团队 AIHub 模式下工单本来就在服务器上，照 `v02-import/<8 位>/RESUME.md` 由维护者 `pf ops end-session`，再在新主机 `pf submit`。
+5. **撤销**：对导入对话说「撤销 v0.2 导入」。删掉本次导入且没被改动过的会话、文件、仓库、scratch，取消还没开始的登记工单，redact 导入的记忆（不可恢复）；导入后续聊过的会话、已续跑的工单、改过的文件保留并逐条列出。撤销后可以再导入同一个包。
+6. **v0.3 → v0.3**：「⋯ → 导出」新建导出对话，导出当前工作空间（同一种包，在工作空间的 `scratch/raw/<时间>-v02-export-<8 位>/`），在右侧栏「文件」里点「下载」取包和 `.sha256`，再到另一台主机「⋯ → 导入」。
+
+已知限制：
+
+- dev.28 之前在「设置 → AIHub」新增的团队 AIHub 没有声明模型凭据来源，工单不能执行（`pf submit` 报 `DAEMON-409 … no model-credential source declared`）：照提示 `pf --profile <名字> config set model.source shared-default` 后重启主机。dev.28 起新增的自动声明 `shared-default`。
+- 续跑的工单需要主机有 git 身份（`git config --global user.name/user.email`），和普通工单一样。
+
+端到端验证（真实的 v0.2.4 工作站镜像、Pi Web、Pi、Claude、pf 与 AIHub，v0.3 由本树打包的 Bundle 经 stage 1 启动；模型是本机替身，步骤 agent 是 G 的 fake harness，不连外网）：
+
+```bash
+sudo workstation/migrate-v02/e2e/run.sh --g-repo <polyforge 检出> [--only kit,local,external,v03] [--work <目录>]
+```
+
+内置、外部两种模式各走一遍验收 ①–④（导出 → Pi Web 下载 → 「⋯ → 导入」 → 续聊、文件、recall、续跑 → 撤销 → 重导），再走一遍 v0.3 → v0.3。需要 root、Docker（含 compose）、Node 24、Go、`unshare`，以及本机的 `pi` 与 `claude`；Docker 资源都以 `MIGE_PREFIX`（默认 `pf-migrate-e2e-`）开头，结束时删除（`--keep` 保留）。报告在 `<work>/report.txt`，`KNOWN` 行是迁移之外、按产品提示绕过的缺陷。
+
 ## 本地验证
 
 ```bash

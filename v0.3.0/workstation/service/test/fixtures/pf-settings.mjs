@@ -45,15 +45,16 @@ if (args[0] === '--mode') {
         cell_max_concurrent_jobs: current.limit, max_concurrent: current.limit || 8, api_key: 'fixture-secret' },
       ...(current.added ? [current.added] : []),
     ] });
-  } else if (command[0] === 'cell' && command[1] === 'add' && command.length === 5 && command[3] === '--server') {
-    const [, , profile, , server] = command;
+  } else if (command[0] === 'cell' && command[1] === 'add' && command[3] === '--server' &&
+      (command.length === 5 || (command.length === 7 && command[5] === '--model-source'))) {
+    const [, , profile, , server, , modelSource] = command;
     const stdin = readFileSync(0, 'utf8');
     if (!['fixture-add-key\n', 'fixture-invalid-key\n'].includes(stdin) ||
         Object.values(process.env).some(value => value.includes(stdin.trim())) || args.some(arg => arg.includes(stdin.trim()))) process.exit(7);
     console.error(`diagnostic ${stdin.trim()}`);
     if (existsSync('write-failed')) process.exit(1);
     const file = join(configDir, `cli-${profile}.toml`);
-    writeFileSync(file, '# fixture\n', { mode: 0o600, flag: 'wx' });
+    writeFileSync(file, `# fixture\n${modelSource ? `\n[model]\nsource = ${JSON.stringify(modelSource)}\n` : ''}`, { mode: 0o600, flag: 'wx' });
     if (existsSync('saved-only')) {
       writeFileSync('no-daemon', '1');
       console.log(`saved; no daemon answers (${stdin.trim()})`);
@@ -61,7 +62,9 @@ if (args[0] === '--mode') {
       const invalid = stdin.startsWith('fixture-invalid');
       current.added = { profile, file, server, valid: true, workspaces: [], machine_id: 'fixture-new-id',
         heartbeat: invalid ? `unauthorized: ${stdin.trim()}` : 'ok', state: invalid ? 'degraded' : 'serving',
-        execution_disabled: 'no workspace', api_key: stdin.trim() };
+        // Like pf (daemon cellConfig): a named Cell without [model] source stays closed for good — a later workspace
+        // mapping does not open it; with one it is closed only until a workspace is mapped.
+        execution_disabled: modelSource ? 'no workspace configured' : 'no model-credential source declared', api_key: stdin.trim() };
       writeFileSync(stateFile, JSON.stringify(current));
       emit({ outcomes: [{ key: `cell ${profile}`, status: 'applied', detail: stdin.trim() }] });
     }
@@ -84,9 +87,6 @@ if (args[0] === '--mode') {
         docs: { from: 'bundle docs-check step review', models: ['pi:fixture/swift:high'] },
       } }] },
     ] });
-  } else if (command.join(' ') === 'workflows validate') {
-    emit({ ok: false, contract: 1, lanes: [{ name: 'broken', ok: false, errors: [{ code: 'WFC-110', line: 2, path: 'steps', message: 'fixture-secret' }] }] });
-    process.exitCode = 1;
   } else if (command.join(' ') === 'version') {
     emit({ version: 'v0.2.27', capabilities: ['cells-v1', 'cell-rotate-key-v1'], credentials: 'fixture-secret' });
   } else if (command[0] === 'cell' && command[1] === 'rotate-key' && command.length === 3) {

@@ -228,7 +228,7 @@ test('browser devices share the apps\' limits: the 32 devices and the per-origin
   assert.equal(limited.body.code, 'rate-limited');
 });
 
-test('the host serves the page\'s service worker at /app/sw.js: script type, no-store, scope /app/, versioned by the page it serves', async t => {
+test('the host serves the page\'s service worker at /app/sw.js: script type, no-cache, scope /app/, versioned by the page it serves', async t => {
   const root = await stateDir(t);
   const web = join(root, 'web');
   await mkdir(join(web, 'assets'), { recursive: true });
@@ -239,7 +239,9 @@ test('the host serves the page\'s service worker at /app/sw.js: script type, no-
   const worker = await send('GET', '/app/sw.js');
   assert.equal(worker.status, 200);
   assert.equal(worker.headers['content-type'], 'text/javascript; charset=utf-8');
-  assert.equal(worker.headers['cache-control'], 'no-store');
+  // Revalidated every time (static.ts, WEBPERF): its ETag answers 304 while the page is unchanged.
+  assert.equal(worker.headers['cache-control'], 'no-cache');
+  assert.ok(worker.headers.etag);
   assert.equal(worker.headers['service-worker-allowed'], undefined, 'served inside /app/: its default scope is /app/');
   const version = /const version = '([a-f0-9]{16})';/.exec(worker.text)?.[1];
   assert.ok(version, worker.text.slice(0, 200));

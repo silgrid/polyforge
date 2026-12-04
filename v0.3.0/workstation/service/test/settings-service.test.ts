@@ -44,8 +44,9 @@ test('projects the native catalog and pf settings without secrets and checks aut
   assert.equal(data.issues.cellAdd, undefined);
   assert.equal(data.cells?.[0]?.limit, 2);
   assert.equal(data.tiers?.find(tier => tier.id === 'strong')?.candidates[0], 'pi:fixture/swift:high');
-  assert.equal(data.workflows?.[2]?.steps[1]?.effective[0]?.project, 'docs');
-  assert.equal(data.workflows?.[2]?.configPath, '/fixture/work/.polyforge/workflows/docs-check/workflow.yaml');
+  // The lanes are the 工作流 page's (workflows.ts), not part of the settings snapshot.
+  assert.equal('workflows' in data, false);
+  assert.equal('workflows' in data.issues, false);
   assert.equal(data.cells?.[0]?.stepTimeout, null);
   assert.equal(data.cells?.[0]?.stallWindow, null);
   const known = { id: 'swift', name: 'Fast Model', contextTokens: 16000, imageInput: true, inputPrice: 2.5, outputPrice: 4,
@@ -103,24 +104,6 @@ test('projects Claude effort metadata while keeping internal catalog fields priv
   assert.doesNotMatch(JSON.stringify(data), /fixture-secret|resolvedModel/);
 });
 
-test('projects lane descriptions, gate rewinds, rewind-only steps and step tiers from pf workflows', async context => {
-  const { service } = await setup(context);
-  const [develop, integrate, custom] = (await service.read(verify)).workflows ?? [];
-  assert.deepEqual(develop, { id: 'develop', name: 'develop', description: 'Fixture develop lane.', maxRewinds: 3,
-    rewind: [{ from: 'review', to: 'build' }, { from: 'merge', to: 'sync' }],
-    configPath: '/fixture/workflows/develop/workflow.yaml', steps: [
-      { id: 'build', candidates: undefined, skippable: false, effective: [] },
-      { id: 'review', candidates: undefined, skippable: false, effective: [], gate: true },
-      { id: 'sync', candidates: undefined, skippable: false, effective: [], tier: 'cheap' },
-      { id: 'merge', candidates: undefined, skippable: false, effective: [], tier: 'cheap', gate: true },
-    ] });
-  assert.deepEqual(integrate?.steps.filter(step => step.rewindOnly).map(step => step.id), ['repair', 'review']);
-  assert.deepEqual(integrate?.rewind, [{ from: 'review', to: 'repair' }, { from: 'full-gate', to: 'repair' }]);
-  // A lane without a description or any gate still reports its (empty) rewind list.
-  assert.equal(custom?.description, undefined);
-  assert.deepEqual(custom?.rewind, []);
-});
-
 test('edits Cell step and stall timeouts with pf CAS and confirms the normalized readback', async context => {
   const { service, trace } = await setup(context);
   const step = { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '45m', expected: null };
@@ -171,13 +154,6 @@ test('refuses a Cell timeout that keeps the same duration with its own message',
     { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '1h30m' });
 });
 
-test('accepts real CLI validation failures and strips raw diagnostic text', async context => {
-  const { service } = await setup(context);
-  assert.deepEqual(await service.validate(verify), {
-    ok: false, contract: 1, lanes: [{ name: 'broken', ok: false, errors: [{ code: 'WFC-110', line: 2, path: 'steps' }] }],
-  });
-});
-
 test('a host the Bundle does not run has no update check, and pf is not asked for one', async context => {
   const { service, trace } = await setup(context);
   await assert.rejects(service.checkComponents(verify), { status: 502, message: '无法读取主机版本或频道。' });
@@ -197,7 +173,7 @@ test('a read pf could not answer names pf\'s cause and what 「复制详情」 c
   // Without a usable pf every pf read says so.
   const unconfigured = await createSettingsService({ bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined }).read(verify);
   assert.deepEqual(Object.fromEntries(Object.entries(unconfigured.failures ?? {}).map(([key, value]) => [key, value.reason])), {
-    cells: 'AIHub 列表：主机未找到 pf。', tiers: '能力档：主机未找到 pf。', workflows: '工作流：主机未找到 pf。', version: 'Polyforge 版本：主机未找到 pf。',
+    cells: 'AIHub 列表：主机未找到 pf。', tiers: '能力档：主机未找到 pf。', version: 'Polyforge 版本：主机未找到 pf。',
   });
 });
 
@@ -302,7 +278,7 @@ test('writes a tier whose model IDs hold colons, as pf reads them, and still ref
 });
 
 test('adds a Cell via stdin and only returns the registered Cell projection', async context => {
-  const { service, trace } = await setup(context);
+  const { configDir, service, trace } = await setup(context);
   const receipt = await service.write(newCell, verify);
   assert.equal(receipt.kind, 'cell-add');
   assert.equal(receipt.cell?.id, 'second');
@@ -312,10 +288,14 @@ test('adds a Cell via stdin and only returns the registered Cell projection', as
   assert.equal(receipt.cell?.machineId, 'fixture-new-id');
   assert.deepEqual(receipt.cell?.workspaces, []);
   assert.equal(receipt.cell?.executionDisabled, true);
+  assert.equal(receipt.cell?.executionDisabledReason, 'no-workspace');
+  // The page's Cell shares the default Cell's model credentials (pf `[model] source = "shared-default"`): without a source
+  // pf keeps its execution plane closed for good, and a workspace mapped later does not open it.
+  assert.match(await readFile(join(configDir, 'cli-second.toml'), 'utf8'), /\[model\]\nsource = "shared-default"/);
   const calls = await trace();
   assert.deepEqual(calls, [
     ['--json', 'cell', 'list'],
-    ['--json', 'cell', 'add', 'second', '--server', 'https://hub-2.example.test'],
+    ['--json', 'cell', 'add', 'second', '--server', 'https://hub-2.example.test', '--model-source', 'shared-default'],
     ['--json', 'cell', 'list'],
   ]);
   assert.doesNotMatch(JSON.stringify([receipt, calls, await service.read(verify)]), /fixture-add-key|apiKey|api_key/);
@@ -420,6 +400,28 @@ test('removes a Cell through pf cell remove, which deletes its file and leaves i
   // A revoked login after pf ran is still reported as such.
   await writeFile(join(cwd, 'fake-state.json'), JSON.stringify({ limit: 2, tiers: {}, added: { profile: 'second', file, state: 'serving', workspaces: [] } }));
   await assert.rejects(service.write(removal, () => { throw new Error('revoked'); }), /revoked/);
+});
+
+// 设置 → AIHub 「工单执行」 names why pf keeps a Cell's execution plane closed (daemon cells.go / main.go reasons), as a fixed
+// code the page turns into a sentence and a fix; pf's text itself never reaches the page.
+test('projects why a Cell cannot run work items as a fixed reason code', async context => {
+  const { cwd, service } = await setup(context);
+  const reasons: [string | undefined, string | undefined][] = [
+    ['no workspace configured — add a [workspace."<path>"] mapping to this Cell\'s file and reload', 'no-workspace'],
+    ['no model-credential source declared — set [model] source ("shared-default" or an absolute directory) in this Cell\'s file and restart the Host', 'no-model-source'],
+    ['the declared model-credential source "x" is not an absolute directory — fix [model] source in this Cell\'s file', 'model-source-unusable'],
+    ['the declared model-credential source /srv/m is unusable (no readable auth.json: open /srv/m/auth.json: no such file or directory) — fix [model] source in this Cell\'s file', 'model-source-unusable'],
+    ['a reason this station does not know', undefined],
+    [undefined, undefined],
+  ];
+  for (const [why, code] of reasons) {
+    await writeFile(join(cwd, 'fake-state.json'), JSON.stringify({ limit: 2, tiers: {}, added: { profile: 'second', file: join(cwd, 'cli-second.toml'),
+      state: 'serving', workspaces: [], ...(why && { execution_disabled: why }) } }));
+    const cell = (await service.read(verify)).cells?.find(row => row.id === 'second');
+    assert.equal(cell?.executionDisabled, why !== undefined, why);
+    assert.equal(cell?.executionDisabledReason, code, why);
+    assert.doesNotMatch(JSON.stringify(cell), /model-credential|workspace configured|auth\.json|does not know/);
+  }
 });
 
 test('refuses to remove the default Cell or a malformed name before pf runs', async context => {

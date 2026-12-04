@@ -45,14 +45,20 @@ async function fakeApp(page: Page, fake: Fake) {
     win.__fakeResults = {};
     const result = (name: string, fallback: unknown) => (win.__fakeResults as Record<string, unknown>)[name] ?? fallback;
     const record = (name: string, ...args: unknown[]) => { calls.push([name, ...args]); };
+    // The add dialog's 测试 and 添加 carry an `attempt` (abandoned when it closes): recorded on its own, the input without it.
+    const withAttempt = (name: string, input: unknown) => {
+      const { attempt, ...rest } = (input ?? {}) as { attempt?: unknown };
+      record(name, rest);
+      if (attempt !== undefined) record(`${name}-attempt`, attempt);
+    };
     win.__setRows = (next: typeof rows) => { shown = next; for (const listener of listeners) listener(shown); };
     win.polyforgeClient = oldApp ? { setThemeSource() {} } : { setThemeSource() {}, workstations: {
       list: async () => { record('list'); return shown; },
       refresh: async () => { record('refresh'); return shown; },
       onChange: (listener: (rows: unknown) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
       generateKey: async () => { record('generateKey'); return key; },
-      test: async (input: unknown) => { record('test', input); return result('test', { ok: true }); },
-      add: async (draft: unknown) => { record('add', draft); return result('add', { ok: true, id: 'r-1111111111111111' }); },
+      test: async (input: unknown) => { withAttempt('test', input); return result('test', { ok: true }); },
+      add: async (draft: unknown) => { withAttempt('add', draft); return result('add', { ok: true, id: 'r-1111111111111111' }); },
       open: async (id: string) => { record('open', id); return (result('open', {}) as Record<string, unknown>)[id] ?? { ok: true }; },
       update: async (...args: unknown[]) => { record('update', ...args); return result('update', { ok: true }); },
       remove: async (id: string) => {

@@ -82,14 +82,14 @@ test('Pi: one head per turn and texts interleaved with tool cards live, after th
   await runCall(request, 'seed-pi', 2, 'bash', { command: 'pf queue' }, true);
   await emit(request, 'seed-pi', { type: 'message_end', message: reply('连不上（DAEMON-503），换个方式。', 'glm-5.3', 'zai') });
   await runCall(request, 'seed-pi', 3, 'bash', { command: 'pf doctor' });
-  const live = ['user:查看工单队列', 'head:pi · glm-5.3', 'say:我先读一下技能说明。', 'tool:读取 skills/polyforge/SKILL.md', 'tool:运行 pf queue',
+  const live = ['user:查看工单队列', 'head:pi/glm-5.3', 'say:我先读一下技能说明。', 'tool:读取 skills/polyforge/SKILL.md', 'tool:运行 pf queue',
     'say:连不上（DAEMON-503）', 'tool:运行 pf doctor'];
   // Running: the turn stays open, in the order it happened, under one head; the at-work line continues it.
   await expect.poll(() => order(page, '查看工单队列', piTexts)).toEqual([...live, 'working']);
   await expect(fold(page)).toHaveCount(0);
   await expect(page.locator('.session-working .session-avatar')).toHaveCount(0);
   // The turn before keeps its own head.
-  await expect(heads(page)).toHaveText(['pi', 'pi · glm-5.3']);
+  await expect(heads(page)).toHaveText(['pi', 'pi/glm-5.3']);
 
   rows = [...rows, ['u1', user('查看工单队列')], ['a1', reply('我先读一下技能说明。', 'glm-5.3', 'zai')],
     ['t1', call(1, 'read', { path: 'skills/polyforge/SKILL.md' })], ['t2', call(2, 'bash', { command: 'pf queue' }, true)],
@@ -98,12 +98,12 @@ test('Pi: one head per turn and texts interleaved with tool cards live, after th
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   // Ended: the process folds under one line between the head and the answer.
-  const ended = ['user:查看工单队列', 'head:pi · glm-5.3', 'fold', 'say:流式回答完成'];
+  const ended = ['user:查看工单队列', 'fold', 'head:pi/glm-5.3', 'say:流式回答完成'];
   await expect.poll(() => order(page, '查看工单队列', piTexts)).toEqual(ended);
   await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*2 条消息 · 3 次工具调用$/);
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
   await fold(page).click();
-  const opened = ['user:查看工单队列', 'head:pi · glm-5.3', 'fold', ...live.slice(2), 'say:流式回答完成'];
+  const opened = ['user:查看工单队列', 'fold', ...live.slice(2), 'head:pi/glm-5.3', 'say:流式回答完成'];
   await expect.poll(() => order(page, '查看工单队列', piTexts)).toEqual(opened);
   await expect(heads(page)).toHaveCount(2);
 
@@ -131,7 +131,7 @@ test('Claude: one head per turn and texts interleaved with tool cards, live and 
   await runCall(request, 'seed-claude', 11, 'Bash', { command: 'git status' });
   await emit(request, 'seed-claude', { type: 'message_end', message: sonnet('有两处改动。') });
   await runCall(request, 'seed-claude', 12, 'Read', { file_path: 'README.md' });
-  const live = ['user:列出改动', 'head:Claude Code · Sonnet 4.5', 'say:先看一下状态。', 'tool:运行 git status', 'say:有两处改动。',
+  const live = ['user:列出改动', 'head:Claude Code/Sonnet 4.5', 'say:先看一下状态。', 'tool:运行 git status', 'say:有两处改动。',
     'tool:读取 README.md'];
   await expect.poll(() => order(page, '列出改动', texts)).toEqual([...live, 'working']);
 
@@ -139,11 +139,11 @@ test('Claude: one head per turn and texts interleaved with tool cards, live and 
     ['c5', sonnet('有两处改动。')], ['c6', call(12, 'Read', { file_path: 'README.md' })], ['c7', sonnet('流式回答完成')]];
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
-  await expect.poll(() => order(page, '列出改动', texts)).toEqual(['user:列出改动', 'head:Claude Code · Sonnet 4.5', 'fold', 'say:流式回答完成']);
+  await expect.poll(() => order(page, '列出改动', texts)).toEqual(['user:列出改动', 'fold', 'head:Claude Code/Sonnet 4.5', 'say:流式回答完成']);
   await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*2 条消息 · 2 次工具调用$/);
   await fold(page).click();
-  await expect.poll(() => order(page, '列出改动', texts)).toEqual(['user:列出改动', 'head:Claude Code · Sonnet 4.5', 'fold', ...live.slice(2),
-    'say:流式回答完成']);
+  await expect.poll(() => order(page, '列出改动', texts)).toEqual(['user:列出改动', 'fold', ...live.slice(2),
+    'head:Claude Code/Sonnet 4.5', 'say:流式回答完成']);
 });
 
 test('a model switched mid-turn shows its name where it changed, folded or open, live or read back', async ({ page, request }) => {
@@ -158,7 +158,7 @@ test('a model switched mid-turn shows its name where it changed, folded or open,
   const say = (text: string) => thread(page).getByRole('article').filter({ hasText: text });
   const marker = (text: string) => say(text).locator('.session-model-switch');
   // Folded, the answer follows the head directly: it names the model that took over.
-  await expect.poll(() => order(page, '换模型核对', texts)).toEqual(['user:换模型核对', 'head:pi · glm-5.3', 'fold', 'say:kimi 的结论']);
+  await expect.poll(() => order(page, '换模型核对', texts)).toEqual(['user:换模型核对', 'fold', 'head:pi/glm-5.3', 'say:kimi 的结论']);
   await expect(marker('kimi 的结论')).toHaveText('改用 kimi-k2');
   await expect(marker('kimi 的结论')).toHaveAttribute('title', 'moonshot / kimi-k2');
   // Open, the switch shows on the reply where it happened, and only there.
@@ -166,7 +166,7 @@ test('a model switched mid-turn shows its name where it changed, folded or open,
   await expect(marker('kimi 接着看。')).toHaveText('改用 kimi-k2');
   await expect(marker('先用 glm 看。')).toHaveCount(0);
   await expect(marker('kimi 的结论')).toHaveCount(0);
-  await expect(heads(page)).toHaveText(['pi · glm-5.3']);
+  await expect(heads(page)).toHaveText(['pi/glm-5.3']);
 
   // Live: a reply from another model than the turn's head shows the switch as it arrives.
   await page.getByLabel('消息', { exact: true }).fill('再看一次');
@@ -177,7 +177,7 @@ test('a model switched mid-turn shows its name where it changed, folded or open,
   await emit(request, 'seed-pi', { type: 'message_end', message: reply('换成 Sonnet 看。', 'claude-sonnet-4-5-20250929', 'anthropic') });
   await expect(marker('换成 Sonnet 看。')).toHaveText('改用 Sonnet 4.5');
   await expect(marker('glm 先看。')).toHaveCount(0);
-  await expect(heads(page).last()).toHaveText('pi · glm-5.3');
+  await expect(heads(page).last()).toHaveText('pi/glm-5.3');
 });
 
 test('a turn read back mid-run continues in order: its stored rows first, then what arrives live, under its one head', async ({ page, request }) => {
@@ -200,7 +200,7 @@ test('a turn read back mid-run continues in order: its stored rows first, then w
   await runCall(request, 'seed-pi', 32, 'bash', { command: 'pf doctor' });
   await emit(request, 'seed-pi', { type: 'message_end', message: reply('配置缺一项。', 'glm-5.3', 'zai') });
   await runCall(request, 'seed-pi', 33, 'edit', { path: 'workspace.yaml' });
-  await expect.poll(() => order(page, '检查配置', texts)).toEqual(['user:检查配置', 'head:pi · glm-5.3', 'say:先读配置。', 'tool:读取 workspace.yaml',
+  await expect.poll(() => order(page, '检查配置', texts)).toEqual(['user:检查配置', 'head:pi/glm-5.3', 'say:先读配置。', 'tool:读取 workspace.yaml',
     'tool:运行 pf doctor', 'say:配置缺一项。', 'tool:编辑 workspace.yaml', 'working']);
   await expect(heads(page)).toHaveCount(2);
 });
@@ -231,8 +231,13 @@ test('only a turn\'s answer keeps the 复制 row under it; the replies before it
   expect(await look('两份都核对完了。')).toMatchObject({ position: 'static' });
   expect((await look('两份都核对完了。')).extra).toBeGreaterThanOrEqual(24);
   await expect(group('两份都核对完了。').locator('time')).toHaveCount(1);
-  // Its 复制 is shown all the time, without hover (owner: 只有每轮的最终回答下面常驻复制按钮).
-  expect(await group('两份都核对完了。').getByRole('button', { name: '复制', exact: true }).evaluate(node => getComputedStyle(node).opacity)).toBe('1');
+  // Its 复制 shows on hover or focus, its time always (pi-web, owner 2026-12-03).
+  const copyShown = () => group('两份都核对完了。').getByRole('button', { name: '复制', exact: true }).evaluate(node => getComputedStyle(node).opacity);
+  await expect.poll(copyShown).toBe('0');
+  expect(await group('两份都核对完了。').locator('time').evaluate(node => getComputedStyle(node).opacity)).toBe('1');
+  await article('两份都核对完了。').hover();
+  await expect.poll(copyShown).toBe('1');
+  await page.mouse.move(1, 1);
 
   // Open, a reply before the answer takes no height for 复制: it floats at the top right, hidden until hover.
   await fold(page).click();
@@ -276,6 +281,8 @@ test('only a turn\'s answer keeps the 复制 row under it; the replies before it
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   expect(await look('流式回答完成')).toMatchObject({ position: 'static', opacity: '1' });
-  expect(await group('流式回答完成').getByRole('button', { name: '复制', exact: true }).evaluate(node => getComputedStyle(node).opacity)).toBe('1');
+  // Its 复制 on hover, as every message's (pi-web); the time shows.
+  await page.mouse.move(1, 1);
+  await expect.poll(() => group('流式回答完成').getByRole('button', { name: '复制', exact: true }).evaluate(node => getComputedStyle(node).opacity)).toBe('0');
   await expect(group('流式回答完成').locator('time')).toHaveCount(1);
 });

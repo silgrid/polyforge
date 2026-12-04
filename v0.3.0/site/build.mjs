@@ -6,8 +6,9 @@
 //        [--channel dev] [--dl-origin https://dl.polyforge.silgrid.ai] [--site-origin https://polyforge.silgrid.ai]
 // The envelope ({key, payload, signature}) is verified with the public key before anything is read from it; the
 // version, size, sha256 and file names on the pages and the values pinned in install-mac.sh all come from its
-// payload. Home page download buttons use the stable URL <dl>/channels/<channel>/<mac|android>/latest (the VM answers
-// 302 to the versioned file the live signed pointer names, R/vm/PROVISION.md); /verify/ links the versioned files. Nothing is fetched at build time. Writes DIR/{index.html, verify/index.html, 404.html, style.css, copy.js,
+// payload. Home page download buttons use the stable URL <dl>/channels/<channel>/<mac|android>/latest, and the Mac DMG's
+// <dl>/channels/<channel>/mac/latest.dmg when the mac envelope names one (the VM answers 302 to the versioned file the
+// live signed pointer names, R/vm/PROVISION.md); /verify/ links the versioned files. Nothing is fetched at build time. Writes DIR/{index.html, verify/index.html, 404.html, style.css, copy.js,
 // favicon.svg, install-mac.sh, SHA256SUMS}; DIR must not exist or be empty.
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -64,6 +65,14 @@ export function readMacEnvelope(text, keys, channel) {
   want(typeof p.sha256 === 'string' && /^[0-9a-f]{64}$/.test(p.sha256), 'sha256');
   want(typeof p.minMacOS === 'string' && /^\d+(\.\d+){0,2}$/.test(p.minMacOS), 'minMacOS');
   want(p.signing === 'adhoc' || p.signing === 'developer-id', 'signing');
+  // Optional (owner 12-03): the DMG of the same app beside the zip in <dl>/channels/<channel>/mac/. Envelopes up to
+  // dev.27 have none: the page then offers the zip only. That zip-only page is transition code for a site-only rebuild
+  // or a revert while such an envelope is live; make dmg required once the dev and stable channels can no longer go
+  // live on a mac envelope without one (dev.27 and older pruned).
+  const dmg = p.dmg;
+  want(dmg === undefined || (dmg !== null && typeof dmg === 'object' && !Array.isArray(dmg) && Object.keys(dmg).sort().join() === 'file,sha256,size' &&
+    typeof dmg.file === 'string' && /^[A-Za-z0-9][A-Za-z0-9._+-]*\.dmg$/.test(dmg.file) && Number.isSafeInteger(dmg.size) && dmg.size > 0 &&
+    dmg.size <= GiB && typeof dmg.sha256 === 'string' && /^[0-9a-f]{64}$/.test(dmg.sha256)), 'dmg');
   return p;
 }
 
@@ -188,6 +197,12 @@ export function build({ envelopeText, androidEnvelopeText, publicKeyPem, out, ch
   const installer = renderInstaller({ mac, keys, dl, channel });
   const installerSha = createHash('sha256').update(installer).digest('hex');
   const macBase = `${dl}/channels/${channel}/mac`;
+  const adhoc = mac.signing === 'adhoc';
+  // With a DMG (owner 12-03) the browser download is the DMG (open, drag onto Applications) at its own stable URL
+  // <mac>/latest.dmg; the zip (install-mac.sh, the in-app update) stays one link away.
+  const dmg = mac.dmg;
+  const copySha = (id, sha) => `<code id="${id}">${sha}</code> <button type="button" class="copy" data-copy="${id}" aria-live="polite">复制</button>`;
+  const latestFact = url => `<dt>固定地址</dt><dd><code>${esc(url)}</code> <span class="note">总指向本频道当前版本</span></dd>`;
   const blocks = androidBlocks(android, `${dl}/channels/${channel}/android`);
   const src = name => readFileSync(join(here, 'src', name), 'utf8');
   const values = {
@@ -197,9 +212,22 @@ export function build({ envelopeText, androidEnvelopeText, publicKeyPem, out, ch
     channelLabel: channel === 'dev' ? '开发版（dev 频道）' : esc(`${channel} 频道`),
     published: esc(mac.published.slice(0, 10)),
     macUrl: esc(`${macBase}/${mac.file}`),
-    macLatestUrl: esc(`${macBase}/latest`),
+    macPrimaryUrl: esc(dmg ? `${macBase}/latest.dmg` : `${macBase}/latest`),
+    macPrimaryFile: esc(dmg ? dmg.file : mac.file),
+    macZipLink: dmg ? `<p class="note">或下载 <a href="${esc(`${macBase}/latest`)}" download>zip 包</a></p>\n            ` : '',
+    macLinkFacts: dmg ? `                ${latestFact(`${macBase}/latest.dmg`)}
+                <dt>sha256</dt><dd>${copySha('sha-mac-dmg', dmg.sha256)}</dd>
+                <dt>zip 地址</dt><dd><code>${esc(`${macBase}/latest`)}</code></dd>
+                <dt>zip sha256</dt><dd>${copySha('sha-mac', mac.sha256)}</dd>` : `                ${latestFact(`${macBase}/latest`)}
+                <dt>sha256</dt><dd>${copySha('sha-mac', mac.sha256)}</dd>`,
+    macDmgRows: dmg ? `
+  <tr><th>DMG</th><td><a href="${esc(`${macBase}/${dmg.file}`)}">${esc(dmg.file)}</a></td></tr>
+  <tr><th>DMG 大小</th><td>${dmg.size} 字节</td></tr>
+  <tr><th>DMG sha256</th><td><code class="fp">${dmg.sha256}</code></td></tr>` : '',
+    macDmgCheck: dmg ? `\nshasum -a 256 ${esc(dmg.file)}\n# 应当输出 ${dmg.sha256}` : '',
+    macDmgFields: dmg ? '；DMG 对 dmg 里的同名三项' : '',
     macFile: esc(mac.file),
-    macSizeMb: mb(mac.size),
+    macSizeMb: mb(dmg ? dmg.size : mac.size),
     macSize: String(mac.size),
     macSha: mac.sha256,
     minMacOS: esc(mac.minMacOS),
@@ -219,8 +247,9 @@ export function build({ envelopeText, androidEnvelopeText, publicKeyPem, out, ch
     androidBlock: blocks.index,
     androidVerifyBlock: blocks.verify,
     // Browser downloads carry the quarantine flag: an ad-hoc app is blocked on first open, so say how right here.
-    browserHint: mac.signing === 'adhoc' ? '<p class="note">首次打开被拦：按住 Control 点按 → 「打开」</p>' : '',
-    gatekeeperSteps: mac.signing === 'adhoc' ? `                <div>
+    browserHint: dmg ? `<p class="note">打开后拖进「应用程序」${adhoc ? '；首次被拦：按住 Control 点按 → 「打开」' : ''}</p>`
+      : adhoc ? '<p class="note">首次打开被拦：按住 Control 点按 → 「打开」</p>' : '',
+    gatekeeperSteps: adhoc ? `                <div>
                   <p class="d-head">首次打开（浏览器下载）</p>
                   <ol class="steps">
                     <li>在「访达」按住 Control 点按应用</li>
@@ -228,7 +257,7 @@ export function build({ envelopeText, androidEnvelopeText, publicKeyPem, out, ch
                     <li>macOS 15：系统设置 → 隐私与安全性 → 「仍要打开」</li>
                   </ol>
                 </div>` : '',
-    macSigning: mac.signing === 'adhoc' ? 'ad-hoc，还没有 Apple 公证' : 'Developer ID，已经 Apple 公证',
+    macSigning: adhoc ? 'ad-hoc，还没有 Apple 公证' : 'Developer ID，已经 Apple 公证',
   };
   const page = name => fill(src(name), values);
   const files = {

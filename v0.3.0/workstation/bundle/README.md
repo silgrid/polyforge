@@ -41,6 +41,7 @@ node workstation/bundle/package.mjs --version 0.3.0-dev.26 --channel dev --arch 
 | `--expect-key-id` | 可选。stdin 的私钥算出的 key id 必须等于它，否则什么都不写 |
 | `--origin` | 可选，可重复 1–8 次，值互不相同。必须是纯 `https://` origin（没有路径，结尾不带 `/`）。写进 payload 的 `origins`（CONTRACT §I6.3） |
 | `--launcher` | 可选，stage 1 源码目录，缺省为 `workstation/launcher/` |
+| `--migrate` | 可选，v0.2 迁移工具源码目录，缺省为 `workstation/migrate-v02/` |
 
 退出码：0 表示成功，stdout 是架构目录的完整路径；1 表示输入无效或打包失败，此时不留任何输出；2 表示用法错误。`<out>/<arch>` 已存在时拒绝（换一个新的暂存根目录）。
 
@@ -81,7 +82,7 @@ node workstation/bundle/package.mjs --version 0.3.0-dev.26 --channel dev --arch 
 | 组件 | 成员 |
 |---|---|
 | `pf` | 只有 `bin/pf`，模式 0755 |
-| `station` | `service/package.json`；`service/*.ts`；`service/adapters/*.{ts,mjs,py}`（以上都不含 `*.test.ts`、`*.spec.ts`、`*.d.ts`）<br>`station/pi-extensions/`：`service/pi-extensions/` 整棵树，去掉 `test/` 目录和 `*.test.ts`/`*.spec.ts`，其余文件只能是 `.ts` 或 `.md`<br>`station/skills/polyforge/`：取自 pf 制品<br>`station/launcher/`：stage 1，规则见下 |
+| `station` | `service/package.json`；`service/*.ts`；`service/adapters/*.{ts,mjs,py}`（以上都不含 `*.test.ts`、`*.spec.ts`、`*.d.ts`）<br>`station/pi-extensions/`：`service/pi-extensions/` 整棵树，去掉 `test/` 目录和 `*.test.ts`/`*.spec.ts`，其余文件只能是 `.ts` 或 `.md`<br>`station/skills/polyforge/`：取自 pf 制品<br>`station/launcher/`：stage 1，规则见下<br>`station/migrate-v02/`、`station/skills/import-v02/`：v0.2 迁移工具，规则见下 |
 | `web` | `web/index.html`；`web/assets/` 下的 Vite 资源（扩展名白名单） |
 | `workflows` | pf 制品的 `workflows/` 整棵树（至少有一个 `workflows/<lane>/workflow.yaml`） |
 
@@ -92,6 +93,13 @@ node workstation/bundle/package.mjs --version 0.3.0-dev.26 --channel dev --arch 
 - 遇到其他文件、符号链接或不合规的文件名，打包失败。
 - 顶层必须有 `supervise.mjs`、`cli.mjs`、`settle.mjs`（CONTRACT §I1.7 第 7 步）。
 - 每个收录的模块只能 import `node:` 内置模块，或者用相对路径 import 另一个收录的 launcher 模块。Bundle 里没有 `node_modules`，`../` 出了 launcher 目录也找不到东西（例如 `../channel/envelope.mjs`），这两种情况都会让打包失败。
+
+**v0.2 迁移工具（`workstation/migrate-v02/`）的收录规则**（`migrateEntries`）：
+
+- `skills/import-v02/**` → `station/skills/import-v02/**`（工作站把它链接成 `import-v02` skill；SKILL 按 `../../migrate-v02/import-v02.mjs` 找脚本）；其余 → `station/migrate-v02/**`（导出 skill 留在脚本旁：工作站链接 `migrate-v02/skills/export-v02`，「下载导出工具」取 `export-v02.mjs` 与这份 SKILL.md）。
+- 收录任意深度的 `*.mjs`、`*.md`、`*.json`，模式 0644；跳过名为 `test`、`e2e` 的目录和 `*.test.mjs`；其他文件、符号链接或不合规的文件名，打包失败。
+- 必须有 `export-v02.mjs`、`import-v02.mjs`、`manifest.schema.json`、`skills/export-v02/SKILL.md`、`skills/import-v02/SKILL.md`。
+- import 规则同 launcher：只能是 `node:` 内置模块或另一个收录的迁移文件。
 
 pf 的 skill 和两个 Pi 扩展只在 Bundle 里，镜像不带。工作站每次启动时，把 `station/skills/polyforge` 链接到 `~/.claude/skills/polyforge` 和 `~/.pi/agent/skills/polyforge`：目标已经是运维自己的目录，或者是指向别处的链接时，不替换，并在设置 → Polyforge → Cells 给出提示。Pi 扩展只在原生 Pi 会话里用 `pi -e station/pi-extensions/<id>/index.ts` 加载，随 Bundle 一起切换和回退。`station/package.json` 的 `type: module` 让 `station/src.ts` 按 ESM 加载。
 
@@ -124,6 +132,7 @@ node --test workstation/bundle/package.test.mjs
 - 可复现。
 - origins 校验。
 - launcher 缺失、缺入口、多余文件、越界或 npm import、符号链接都被拒；多余根目录和 `bin/` 多余文件被拒。
+- 迁移工具：真实 `migrate-v02/` 逐字节进 `station/migrate-v02/` 与 `station/skills/import-v02/`，不带 `test/`、`e2e/`，两个脚本能从 Bundle 加载；缺必需文件、多余类型、越界或 npm import、符号链接都被拒。
 - 参数、私钥和 pf 制品校验。
 - 生产 ESM 导入（含两个 Pi 扩展和 launcher）。
 - `workstation/launcher/` 存在时，用真实目录打包一次；不存在时跳过。

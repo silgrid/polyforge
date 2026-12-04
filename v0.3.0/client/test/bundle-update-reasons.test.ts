@@ -112,6 +112,8 @@ test('every code a page can meet reads as a sentence of its own', () => {
     const uses = source.split('\n').filter(line => line.includes(`'${code}'`));
     assert.ok(uses.length > 0 && uses.every(line => line.includes(`diagnostic('${code}')`)), `${code}: ${uses.join(' | ')}`);
   }
+  // A running work item holds the upgrade until it ends or its pause settles (GATE28: launcher components.mjs idleStatus).
+  assert.equal(updateRefusal('daemon-busy', '主机'), '主机未更新：pf 还有任务在运行。请等任务结束，或先暂停工单（pf pause）并等暂停完成，再重试。');
   assert.match(aihubReason('daemon-idle-unconfirmed'), /无法确认/);
   assert.match(aihubReason('aihub-snapshot-invalid'), /快照/);
   assert.match(rollbackReason('component-health-failed') ?? '', /健康检查/);

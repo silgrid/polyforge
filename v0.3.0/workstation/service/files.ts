@@ -1,10 +1,14 @@
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, open, opendir, realpath, type FileHandle } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, relative, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import type { ImageAttachment } from './adapters/types.ts';
 import { authorizedCwd } from './config.ts';
 import { HttpError } from './http.ts';
 import { matchesMime } from './images.ts';
+import type { RouteHandler } from './workspace-index.ts';
 
 const maxEntries = 200;
 const maxScannedEntries = 1_000;
@@ -151,29 +155,29 @@ async function readFile(directory: FileHandle, leaf: string, location: string, p
   return { path, text, truncated, size };
 }
 
-export async function readSessionFiles(workspace: string, cwd: string, query: string, route: Route) {
-  const path = requestPath(query, route !== 'files');
+
+/**
+ * Runs `use` on the held directory `segments` below the session's `cwd`. The walk starts at the canonical workspace,
+ * as for uploads: child lookups use held directories and each open refuses symlinks, including intermediate ones.
+ * `recheck` confirms the walked paths still name the held directories. Filesystem failures answer as HTTP errors.
+ */
+async function inSessionDirectory<T>(workspace: string, cwd: string, segments: string[],
+  use: (directory: FileHandle, location: string, recheck: () => Promise<void>) => Promise<T>): Promise<T> {
   if (authorizedCwd(workspace, cwd) !== cwd) {
     throw new HttpError(403, 'Session working directory is no longer authorized.');
   }
   if (process.platform !== 'linux') throw new HttpError(503, 'Session file reads require Linux procfs.');
-
-  const segments = path ? path.split('/') : [];
-  const leaf = route !== 'files' ? segments.pop()! : undefined;
   try {
-    // Walk from the canonical workspace, as for uploads. Child lookups use held
-    // directories and each open refuses symlinks, including intermediate ones.
     await using root = await openDirectory(workspace, relative(workspace, cwd).split(sep).filter(Boolean));
     await checkEntry(root, cwd);
     await using nested = segments.length ? await openDirectory(`${fdPath(root)}/.`, segments) : undefined;
     const directory = nested ?? root;
     const location = join(cwd, ...segments);
     if (nested) await checkEntry(nested, location);
-    const result = leaf ? await readFile(directory, leaf, join(location, leaf), path, route === 'file-image') :
-      await listDirectory(directory, path, segments.length);
-    await checkEntry(directory, location);
-    if (nested) await checkEntry(root, cwd);
-    return result;
+    return await use(directory, location, async () => {
+      await checkEntry(directory, location);
+      if (nested) await checkEntry(root, cwd);
+    });
   } catch (error) {
     if (error instanceof HttpError) throw error;
     const code = (error as NodeJS.ErrnoException).code;
@@ -181,4 +185,111 @@ export async function readSessionFiles(workspace: string, cwd: string, query: st
     if (code === 'EACCES' || code === 'EPERM') throw new HttpError(403, 'Cannot access session file path.');
     throw new HttpError(500, 'Could not read session files.');
   }
+}
+
+export async function readSessionFiles(workspace: string, cwd: string, query: string, route: Route) {
+  const path = requestPath(query, route !== 'files');
+  const segments = path ? path.split('/') : [];
+  const leaf = route !== 'files' ? segments.pop()! : undefined;
+  return inSessionDirectory(workspace, cwd, segments, async (directory, location, recheck) => {
+    const result = leaf ? await readFile(directory, leaf, join(location, leaf), path, route === 'file-image') :
+      await listDirectory(directory, path, segments.length);
+    await recheck();
+    return result;
+  });
+}
+
+const downloadChunkBytes = 256 * 1024;
+
+/** RFC 6266 with the exact name in RFC 8187 UTF-8 (`filename*`); the quoted fallback keeps printable ASCII only. */
+function contentDisposition(name: string): string {
+  const fallback = name.replace(/[^\x20-\x7e]|["\\%]/gu, '_');
+  const exact = encodeURIComponent(name).replace(/['()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${exact}`;
+}
+
+/**
+ * The one byte range a GET asks for (RFC 9110 §14): a span, 'unsatisfiable', or undefined for the whole file — also for
+ * several ranges, a malformed one, an If-Range that names another version, and an empty file.
+ */
+function byteRange(req: IncomingMessage, size: number, etag: string, modified: string) {
+  const header = req.headers.range;
+  if (req.method !== 'GET' || header === undefined || size === 0) return;
+  const ifRange = req.headers['if-range'];
+  if (ifRange !== undefined && ifRange !== etag && ifRange !== modified) return;
+  const match = /^bytes=(\d{0,15})-(\d{0,15})$/.exec(header.trim());
+  if (!match || (!match[1] && !match[2])) return;
+  if (!match[1]) {
+    const suffix = Number(match[2]);
+    return suffix ? { start: Math.max(0, size - suffix), end: size - 1 } : 'unsatisfiable' as const;
+  }
+  const start = Number(match[1]);
+  const last = match[2] ? Number(match[2]) : Infinity;
+  if (last < start) return;
+  return start < size ? { start, end: Math.min(last, size - 1) } : 'unsatisfiable' as const;
+}
+
+/**
+ * The files panel's 「下载」: one regular file under the session's working directory, found as the previews find theirs
+ * (a directory, a symlink, a special file or a path outside the directory is refused), streamed with its UTF-8 name,
+ * length and validators; a GET may ask for one byte range (a resumed download). `verify` checks the host login before
+ * the reply and before each chunk: a download ends with its login. A file that shrinks meanwhile cuts the reply off,
+ * so it never ends as a short complete file.
+ */
+async function sendSessionFile(workspace: string, cwd: string, req: IncomingMessage, res: ServerResponse, url: URL,
+  verify: () => void): Promise<void> {
+  const path = requestPath(url.search, true);
+  const segments = path.split('/');
+  const leaf = segments.pop()!;
+  await inSessionDirectory(workspace, cwd, segments, async (directory, location, recheck) => {
+    const named = join(location, leaf);
+    await using pinned = await open(`${fdPath(directory)}/${leaf}`, pathFlags);
+    if (!(await pinned.stat()).isFile()) throw notFound();
+    await checkEntry(pinned, named);
+    await using file = await open(fdPath(pinned), constants.O_RDONLY);
+    const { dev, ino, size: bytes, mtimeNs, mtimeMs } = await file.stat({ bigint: true });
+    await checkEntry(pinned, named);
+    await recheck();
+    verify();
+    const size = Number(bytes);
+    const etag = `"${createHash('sha256').update(`${dev}:${ino}:${bytes}:${mtimeNs}`).digest('hex').slice(0, 32)}"`;
+    const modified = new Date(Number(mtimeMs)).toUTCString();
+    const range = byteRange(req, size, etag, modified);
+    if (range === 'unsatisfiable') {
+      res.setHeader('content-range', `bytes */${size}`);
+      throw new HttpError(416, 'Requested range not satisfiable.');
+    }
+    const { start, end } = range ?? { start: 0, end: size - 1 };
+    const length = end - start + 1;
+    res.writeHead(range ? 206 : 200, {
+      'content-type': 'application/octet-stream', 'content-length': String(length), 'content-disposition': contentDisposition(leaf),
+      'accept-ranges': 'bytes', etag, 'last-modified': modified, ...(range && { 'content-range': `bytes ${start}-${end}/${size}` }),
+    });
+    if (req.method === 'HEAD' || length === 0) {
+      res.end();
+      return;
+    }
+    let sent = 0;
+    await pipeline(file.createReadStream({ start, end, highWaterMark: downloadChunkBytes, autoClose: false }), async function* (chunks) {
+      for await (const chunk of chunks as AsyncIterable<Buffer>) {
+        verify();
+        sent += chunk.length;
+        yield chunk;
+      }
+      if (sent !== length) throw new HttpError(409, 'Session file changed during the download.');
+    }, res);
+  });
+}
+
+/** GET or HEAD /api/sessions/<id>/file-download?path=<relative path>: a session file's download (sendSessionFile). */
+export function sessionFileDownload(workspace: string, session: (id: string) => { cwd: string } | undefined): RouteHandler {
+  return async (req, res, url, { verify }) => {
+    const match = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/file-download$/.exec(url.pathname);
+    if (!match) return false;
+    if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed.');
+    const found = session(match[1]);
+    if (!found) throw new HttpError(404, 'Session not found.');
+    await sendSessionFile(workspace, found.cwd, req, res, url, verify);
+    return true;
+  };
 }

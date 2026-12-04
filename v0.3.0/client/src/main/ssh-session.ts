@@ -67,7 +67,7 @@ type HostKeyPolicy = {
   replace?: boolean;
 };
 type LoginFailureCode =
-  | 'unreachable' | 'timeout' | 'host-unknown' | 'host-changed' | 'auth-rejected' | 'password-not-allowed';
+  | 'unreachable' | 'timeout' | 'host-unknown' | 'host-changed' | 'auth-rejected' | 'password-not-allowed' | 'cancelled';
 type LoginFailure = { ok: false; code: LoginFailureCode; hostKey?: SshHostKey; knownHostKey?: SshHostKey; learn?: Buffer };
 /** `learn`: a key the user confirmed that passed the key exchange; remember it, whether or not the login went on to succeed. */
 export type LoginResult = { ok: true; connection: SshConnection; hostKey: SshHostKey; learn?: Buffer } | LoginFailure;
@@ -77,10 +77,13 @@ export type LoginOptions = { readyTimeout?: number; keepaliveInterval?: number; 
 /**
  * Logs in to `target`. The server's key must be the remembered one, or carry the confirmed fingerprint; any other key
  * ends the key exchange at once ('host-unknown' or 'host-changed' with both keys), so nothing waits on the user while
- * the handshake runs. A password is tried as 'password', then as the one answer of 'keyboard-interactive'.
+ * the handshake runs. A password is tried as 'password', then as the one answer of 'keyboard-interactive'. `signal`
+ * abandons the login: the connection is dropped at once and it ends as 'cancelled'.
  */
-export function login(target: SshTarget, auth: LoginAuth, policy: HostKeyPolicy, options: LoginOptions = {}): Promise<LoginResult> {
+export function login(target: SshTarget, auth: LoginAuth, policy: HostKeyPolicy, options: LoginOptions = {},
+  signal?: AbortSignal): Promise<LoginResult> {
   return new Promise(resolve => {
+    if (signal?.aborted) return resolve({ ok: false, code: 'cancelled' });
     const client = new ssh2.Client();
     let presented: Buffer | undefined;
     let refused: 'host-unknown' | 'host-changed' | undefined;
@@ -90,9 +93,17 @@ export function login(target: SshTarget, auth: LoginAuth, policy: HostKeyPolicy,
     const tried = new Set<string>();
     let settled = false;
     const learnt = () => handshaken && accepted && !(policy.known && policy.known.equals(accepted)) ? accepted : undefined;
+    const abandon = () => {
+      if (settled) return;
+      settled = true;
+      client.destroy();
+      resolve({ ok: false, code: 'cancelled' });
+    };
+    signal?.addEventListener('abort', abandon, { once: true });
     const fail = (code: LoginFailureCode) => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener('abort', abandon);
       client.end();
       const learn = learnt();
       resolve({
@@ -106,6 +117,7 @@ export function login(target: SshTarget, auth: LoginAuth, policy: HostKeyPolicy,
     client.on('ready', () => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener('abort', abandon);
       const learn = learnt();
       resolve({ ok: true, connection: new SshConnection(client), hostKey: hostKey(accepted!), ...(learn && { learn }) });
     });

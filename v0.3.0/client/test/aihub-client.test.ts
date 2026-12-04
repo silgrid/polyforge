@@ -45,6 +45,17 @@ test('the route\'s status is read field by field; an answer without a known stat
   }
 });
 
+// AHREV L4: the stores the host moved aside (host-aihub.ts `quarantine`, only when there is one) come through name by name.
+test('the route\'s quarantine list is read row by row and left out when nothing usable is in it', () => {
+  const base = { supported: true, enabled: true, state: 'running', dataPath: null, snapshots: [] };
+  const aside = { name: '20261203T010203Z-before-20261202T000000Z-0.3.0-dev.2-to-0.3.0-dev.3', createdAt: '2026-12-03T01:02:03Z' };
+  assert.deepEqual(hostAihubOf({ ...base, quarantine: [aside, { name: 'by-hand', createdAt: 7 }, { nope: true }, 'x'] }).quarantine,
+    [aside, { name: 'by-hand' }]);
+  for (const quarantine of [undefined, [], [{ createdAt: aside.createdAt }], 'x']) {
+    assert.equal('quarantine' in hostAihubOf({ ...base, quarantine }), false, JSON.stringify(quarantine));
+  }
+});
+
 test('the workspace index carries the default Cell\'s built-in state or placeholder mark; candidates may be stopped', () => {
   const base = { root: '/workspace', hostRoot: null, workspaces: [], unregistered: [] };
   const index = { ...base, cells: [{ profile: 'default', state: 'degraded', configHash: null, builtin: 'stopped' },

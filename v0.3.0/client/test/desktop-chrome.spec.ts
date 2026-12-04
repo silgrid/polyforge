@@ -1,6 +1,7 @@
-// carries: v0.3.0/client/src/renderer/ui/window-chrome.ts, v0.3.0/client/src/renderer/ui/theme.ts, v0.3.0/client/src/renderer/main.tsx, v0.3.0/client/src/renderer/style.css, v0.3.0/client/src/renderer/app-shell.css, v0.3.0/client/src/renderer/client-state.ts, v0.3.0/client/src/shared/client-app-bridge.ts
+// carries: v0.3.0/client/src/renderer/desktop-surfaces.css, v0.3.0/client/src/renderer/settings-view.css, v0.3.0/client/src/renderer/ui/window-chrome.ts, v0.3.0/client/src/renderer/ui/theme.ts, v0.3.0/client/src/renderer/main.tsx, v0.3.0/client/src/renderer/style.css, v0.3.0/client/src/renderer/app-shell.css, v0.3.0/client/src/renderer/client-state.ts, v0.3.0/client/src/shared/client-app-bridge.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { centre, regionAt } from './app-region.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const style = (page: Page, selector: string, property: string) =>
@@ -83,6 +84,23 @@ test('the Mac app\'s inset title bar moves the window by the toolbar and leaves 
   await page.setViewportSize({ width: 700, height: 800 });
   expect(await style(page, '.shell-topbar', 'padding-left')).toBe('78px');
   expect((await page.locator('.shell-topbar').boundingBox())!.height).toBe(42);
+});
+
+test('the Mac app\'s inset title bar: Settings\' × over the toolbar row of the shortest window still closes it', async ({ page }) => {
+  await desktopBridge(page, { titleBar: 'inset', trafficLights: { width: 78 }, fullScreen: false });
+  await signIn(page);
+  await rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  // The app's minimum window height (main/index.ts minHeight 460): Settings is 436px high, its head 12px from the top,
+  // over the 42px toolbar row that moves the window; wide, the × is clear of the toolbar's own buttons. A press there
+  // never reached the page (owner 12-03).
+  await page.setViewportSize({ width: 1920, height: 460 });
+  const close = settings.getByRole('button', { name: '关闭设置' });
+  const point = await centre(close);
+  expect(await regionAt(page, point, { underneath: true }), 'the toolbar row under the ×').toBe('drag');
+  expect(await regionAt(page, point)).toBe('no-drag');
+  await close.click();
+  await expect(settings).toHaveCount(0);
 });
 
 test('a window that starts full screen leaves no room; a bad width changes nothing', async ({ page }) => {

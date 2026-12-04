@@ -48,6 +48,14 @@ const sessionGone = (value: unknown) => (value as { ok?: boolean; code?: string 
 /** How long ⑤ 完成 stays before the dialog closes; the new host's window is already in front. */
 const DONE_CLOSE_MS = 1500;
 
+/**
+ * The page's id for a call the dialog may abandon (connect's and the hosts bridge's `attempt`): 32 hex digits, from
+ * getRandomValues, which a host page over plain HTTP has too.
+ */
+function newAttempt(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export type WorkstationDialogProps = {
   hosts: ClientHosts;
   onClose(): void;
@@ -111,6 +119,10 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   const [doneRun, setDoneRun] = useState<string>();
   const [focusPassword, setFocusPassword] = useState(false);
   const session = useRef<{ id: string; target: SshTarget }>(undefined);
+  // × and Esc close the dialog at any time (owner 12-03): what is still running is abandoned (abandonAll), and a
+  // late answer changes nothing once `closed` is set.
+  const closed = useRef(false);
+  const abandon = useRef(new Set<() => void>());
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const stepRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
@@ -134,9 +146,10 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     remote.identity().then(found => { if (active) setIdentity(found); }, error => { if (active) setIdentityError(bridgeFailure(error).message); });
     return () => { active = false; };
   }, [wizardOn, remote, identity]);
-  // Leaving the dialog ends its SSH session and any run still going.
+  // Leaving the dialog abandons what still runs, ends its SSH session (the app drops a request on it) and any run.
   useEffect(() => () => {
     clearTimeout(closeTimer.current);
+    abandonAll();
     if (!remote) return;
     if (live.current.running && live.current.runId) void remote.cancel(live.current.runId).catch(() => {});
     if (session.current) void remote.close(session.current.id).catch(() => {});
@@ -214,15 +227,52 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     setMoved(typed.scheme || typed.port !== undefined ? copy.moved(typed.scheme, typed.port) : '');
   }
 
+  /**
+   * Runs `call` so that closing the dialog meanwhile abandons it with `abandonIt`; the caller drops the answer when
+   * `closed` is set by then.
+   */
+  async function abandonable<T>(call: () => Promise<T>, abandonIt: () => void): Promise<T> {
+    abandon.current.add(abandonIt);
+    try { return await call(); } finally { abandon.current.delete(abandonIt); }
+  }
+
+  function abandonAll() {
+    closed.current = true;
+    const running = [...abandon.current];
+    abandon.current.clear();
+    for (const abandonIt of running) abandonIt();
+  }
+
+  /** 「测试」 and the add through the hosts bridge, abandoned by its own `attempt` (an older app runs it to its end). */
+  function hostCall<T>(call: (attempt: string) => Promise<T>): Promise<T> {
+    const attempt = newAttempt();
+    return abandonable(() => call(attempt), () => {
+      const abort = hosts.bridge.abort;
+      if (typeof abort === 'function') void abort(attempt).catch(() => {});
+    });
+  }
+
+  /** A login, abandoned by its own `attempt` (close); one that still comes back after the close is ended at once. */
+  async function connect(input: Parameters<NonNullable<typeof remote>['connect']>[0]) {
+    if (!remote) return { ok: false as const, code: 'not-found' as const, message: sshCopy.fail['not-found'] };
+    const attempt = newAttempt();
+    const result = await abandonable(() => settleRemote(() => remote.connect({ ...input, attempt })),
+      () => void remote.close(attempt).catch(() => {}));
+    if (closed.current && result.ok) void remote.close(result.session).catch(() => {});
+    return result;
+  }
+
   /** 「测试」 needs the address and key (and a new Docker host's port); the submit needs every host field. */
-  async function runHost(which: 'test' | 'save', fields: readonly FormField[], call: (origin: string) => Promise<WorkstationResult>) {
+  async function runHost(which: 'test' | 'save', fields: readonly FormField[], call: (origin: string, attempt: string) => Promise<WorkstationResult>) {
     if (pending) return;
     if (which === 'save') setAttempted(true);
     else touch(...fields);
     changed();
     if (!parsed.ok || (which === 'save' ? hostIssues.size > 0 : fields.some(field => hostIssues.has(field)))) return;
     setPending(which);
-    const result = await call(parsed.origin);
+    const origin = parsed.origin;
+    const result = await hostCall(attempt => call(origin, attempt));
+    if (closed.current) return;
     setPending(undefined);
     if (!result.ok) setFailure(result);
     else if (which === 'test') setTested(true);
@@ -231,13 +281,13 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   }
 
   function test() {
-    void runHost('test', install ? ['address', 'port', 'key'] : ['address', 'key'], origin => settle(() => hosts.bridge.test({
-      origin, ...(key && { key }),
+    void runHost('test', install ? ['address', 'port', 'key'] : ['address', 'key'], (origin, attempt) => settle(() => hosts.bridge.test({
+      origin, ...(key && { key }), attempt,
     })));
   }
 
   function add() {
-    void runHost('save', [], origin => settle(() => hosts.bridge.add(draft(origin))));
+    void runHost('save', [], (origin, attempt) => settle(() => hosts.bridge.add({ ...draft(origin), attempt })));
   }
 
   function submit() {
@@ -276,6 +326,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
 
   function closeDialog() {
     clearTimeout(closeTimer.current);
+    abandonAll();
     closeSession();
     onClose();
   }
@@ -295,6 +346,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     setPending('host');
     setStartError(undefined);
     const result = await settle(() => hosts.bridge.open(id));
+    if (closed.current) return;
     setPending(undefined);
     if (result.ok) closeDialog();
     else setStartError(result);
@@ -305,9 +357,10 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     const current = session.current;
     if (!remote || !current) return { ok: false, code: 'not-found', message: sshCopy.fail['not-found'] };
     const first = await settleRemote(() => call(current.id));
-    if (!sessionGone(first)) return first;
-    const again = await settleRemote(() => remote.connect({ ...current.target, auth: { method: 'key' } }));
+    if (!sessionGone(first) || closed.current) return first;
+    const again = await connect({ ...current.target, auth: { method: 'key' } });
     if (!again.ok) return again;
+    if (closed.current) return { ok: false, code: 'cancelled', message: sshCopy.fail.cancelled };
     session.current = { id: again.session, target: current.target };
     return settleRemote(() => call(again.session));
   }
@@ -329,7 +382,8 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     closeSession();
     setStep('login');
     setLogin({ target: where, pending: true });
-    const result = await settleRemote(() => remote.connect({ ...where, auth, ...trust }));
+    const result = await connect({ ...where, auth, ...trust });
+    if (closed.current) return;
     if (result.ok) {
       // The app key is on the server now: a later login uses it, and the password is gone.
       setSshForm(form => ({ ...form, method: 'key', password: '' }));
@@ -379,6 +433,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     setStartError(undefined);
     setHostError(undefined);
     const result = await onSession(id => remote.precheck(id, wanted));
+    if (closed.current) return;
     if (stay) reset();
     setStep('precheck');
     setPrecheck(result.ok ? { result } : { failure: result });
@@ -392,6 +447,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     const result = await onSession(id => request.kind === 'host'
       ? remote.install(id, { name: name.trim(), plan: request.plan, key: request.key })
       : remote.installDocker(id, request.options));
+    if (closed.current) return;
     setPending(undefined);
     if (!result.ok) return setStartError(result);
     setLastRun(request);
@@ -428,6 +484,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     const result = !found.ok ? found : host
       ? await onSession(id => remote.connectExisting(id, { container: host.container, name: name.trim() }))
       : { ok: false as const, code: 'not-found' as const, message: WORKSTATION_COPY.fail.notFound };
+    if (closed.current) return;
     setPending(undefined);
     if (result.ok) finished();
     else setStartError(result);
@@ -448,15 +505,19 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     setHostError(undefined);
     const input = { container: host.container, name: name.trim() };
     const result = await onSession(id => action === 'start' ? remote.startExisting(id, input) : remote.connectExisting(id, input));
+    if (closed.current) return;
     setPending(undefined);
     setHostAction(undefined);
     if (result.ok) finished();
     else setHostError({ container: host.container, failure: result });
   }
 
+  /**
+   * ×, Esc and 取消: close at once, abandoning a login, precheck, test or add still running (owner 12-03); a running
+   * install or Docker install asks first, then is cancelled (the confirm below).
+   */
   function requestClose() {
     if (running) return setConfirm('close');
-    if (pending || login?.pending || precheck.pending) return;
     closeDialog();
   }
 
@@ -489,14 +550,14 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
 
   // A Mac app without the SSH bridge (dev builds before the wizard). 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）
   const legacyFooter = <>
-    <Button disabled={busy} onClick={onClose}>{copy.cancel}</Button>
+    <Button onClick={requestClose}>{copy.cancel}</Button>
     <Button disabled={busy || installer === undefined} onClick={test}>{pending === 'test' ? copy.pending : copy.test}</Button>
     <Button kind="primary" type="submit" disabled={busy || installer === undefined}>
       {pending === 'save' ? copy.pending : copy.add}</Button>
   </>;
   const loginFailure = login?.failure;
   const footer = !wizardOn ? legacyFooter : step === 'form' ? <>
-    <Button disabled={busy} onClick={requestClose}>{copy.cancel}</Button>
+    <Button onClick={requestClose}>{copy.cancel}</Button>
     <Button kind="primary" type="submit" disabled={busy || !generatedKey}>{sshCopy.connect}</Button>
   </> : step === 'login' ? <>
     <Button disabled={busy} onClick={backToForm}>{checkCopy.back}</Button>
@@ -712,7 +773,7 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
   </>;
 
   return <Dialog title={copy.addTitle} className="workstation-dialog" size={wizardOn ? 'large' : undefined}
-    onClose={() => { if (wizardOn) requestClose(); else if (!pending) onClose(); }} onSubmit={submit} footer={footer}>
+    onClose={requestClose} onSubmit={submit} footer={footer}>
     {installer === undefined ? <p className="workstation-dialog-note" role="status">{copy.pending}</p>
       : !wizardOn ? legacyForm : step === 'form' ? wizardForm : later}
     {confirm && <ConfirmDialog title={confirm === 'close' ? installerCopy.closeConfirm : installerCopy.cancel}

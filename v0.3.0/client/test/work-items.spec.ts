@@ -103,6 +103,8 @@ async function mock(page: Page, options: {
   /** The session's workspace also maps `longProject`, which holds one work item with a long title (`longRow`). */
   long?: boolean;
   overrideRefusal?: string; create?: 'ok' | 'refused' | 'unknown' | 'garbled'; pane?: boolean;
+  /** GET /api/workflows (the create form's 工作流 choices) fails. */
+  workflowsFail?: boolean;
   team?: { aboutWi: string; text: string }; transcript?: 'ready' | 'running' | 'not-found' | 'unrounded' | 'starting';
 } = {}) {
   /** The host's watch answer of a work item other than wi_286 (default `{ status: null }`); setWatch changes it. */
@@ -190,6 +192,14 @@ async function mock(page: Page, options: {
     }
     if (request.method() !== 'GET') return route.fulfill({ status: 405 });
     if (pathname === '/api/settings') return send({ harnessCatalogs: catalogs });
+    // The workspace's lane set (workstation/service/workflows.ts, WFS interface §1.1): the built-in lanes and its own.
+    if (pathname === '/api/workflows') {
+      if (options.workflowsFail) return send({ error: 'pf 不可用。' }, 503);
+      const row = (name: string, source: string) => ({ name, source, description: '', steps: 3, ok: true, errors: 0, shadowed: false, version: null, drafts: [] });
+      return send({ workspace: searchParams.get('workspace'), workflowsDir: '/release/workflows',
+        builtin: ['develop', 'epic', 'integrate', 'micro', 'release'].map(name => row(name, 'builtin')),
+        custom: [row('docs-review', 'workspace'), row('nope', 'workspace')], drafts: [] });
+    }
     if (options.team && pathname === '/api/team-messages') return send({ owner: 'me', contacts: [{ id: 'zhou', name: '周遥' }],
       projects: [{ name: 'polyforge', members: ['zhou'] }], conversations: [{ id: 'conv-zhou', kind: 'direct', peer: 'zhou', name: '周遥', unread: 0 }] });
     if (options.team && pathname === '/api/team-messages/conv-zhou') return send({ unread: 0, messages: [
@@ -1002,14 +1012,20 @@ async function openCreate(page: Page) {
   return page.getByRole('dialog', { name: '建工单' });
 }
 
-test('建工单：标题与目标必填，执行方案默认留空即「登记」，填了方案才「加入队列」，没有创建后提交', async ({ page }, testInfo) => {
-  const { created } = await mock(page, { create: 'ok' });
+test('建工单：标题与目标必填，工作流默认不执行即「登记」，选了工作流才「加入队列」，没有创建后提交', async ({ page }, testInfo) => {
+  const { created, requests } = await mock(page, { create: 'ok' });
   await page.goto(url);
   const dialog = await openCreate(page);
   await expect(dialog.getByRole('combobox', { name: 'AIHub · 项目' })).toHaveValue(pairKey('public', 'polyforge'));
   await expect(dialog.getByRole('combobox', { name: 'AIHub · 项目' }).locator('option')).toHaveText(['public.polyforge', 'lab.sandbox']);
-  const lane = dialog.getByRole('combobox', { name: '执行方案' });
+  // 「工作流」 (formerly 执行方案, dev.28 WF design §6): the workspace's lane set, built-in then its own (自定义).
+  const lane = dialog.getByRole('combobox', { name: '工作流' });
   await expect(lane).toHaveValue('');
+  await expect(lane.locator('option')).toHaveText(['不执行，只登记', 'develop', 'epic', 'integrate', 'micro', 'release',
+    'docs-review · 自定义', 'nope · 自定义']);
+  expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['内置', '自定义']);
+  expect(requests).toContain(`GET /api/workflows?${new URLSearchParams({ workspace: home })}`);
+  await expect(dialog.getByText('仅本主机可执行', { exact: false })).toHaveCount(0);
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);
   const register = dialog.getByRole('button', { name: '登记', exact: true });
   await expect(register).toBeDisabled();
@@ -1019,7 +1035,7 @@ test('建工单：标题与目标必填，执行方案默认留空即「登记�
   await expect(register).toBeDisabled();
   await dialog.getByRole('textbox', { name: '目标' }).fill('核对升级章节。\n## Acceptance\n- AC1 章节齐全');
   await expect(register).toBeEnabled();
-  await lane.fill('develop');
+  await lane.selectOption('develop');
   await expect(register).toHaveCount(0);
   const add = dialog.getByRole('button', { name: '加入队列' });
   await expect(add).toBeEnabled();
@@ -1033,25 +1049,46 @@ test('建工单：标题与目标必填，执行方案默认留空即「登记�
     content: '核对升级章节。\n## Acceptance\n- AC1 章节齐全', bundle: 'develop' }]);
 });
 
-test('建工单被拒绝时保留表单，显示拒绝说明，pf 的原因收在详情里', async ({ page }) => {
+test('建工单被拒绝时保留表单，显示拒绝说明，pf 的原因收在详情里', async ({ page }, testInfo) => {
   const { created } = await mock(page, { create: 'refused' });
   await page.goto(url);
   const dialog = await openCreate(page);
   await dialog.getByRole('textbox', { name: '标题' }).fill('登记一个设计问题');
   await dialog.getByRole('textbox', { name: '目标' }).fill('记录待定的设计问题。');
-  await dialog.getByRole('combobox', { name: '执行方案' }).fill('nope');
+  await dialog.getByRole('combobox', { name: '工作流' }).selectOption('nope');
+  // A workspace lane runs on this host only: another host that claims the work item cannot load it.
+  await expect(dialog.getByText('自定义工作流仅本主机可执行', { exact: false })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('client-work-create-custom-lane-1440x980.png') });
   await dialog.getByRole('button', { name: '加入队列' }).click();
   const refusal = dialog.getByRole('alert');
   await expect(refusal.locator('p')).toHaveText('主机拒绝创建工单。');
   await refusal.getByText('详情').click();
   await expect(refusal.locator('pre')).toHaveText('CORE-400: bundle "nope" is not a lane of project polyforge');
   await expect(dialog.getByRole('textbox', { name: '标题' })).toHaveValue('登记一个设计问题');
-  await dialog.getByRole('combobox', { name: '执行方案' }).fill('');
+  await dialog.getByRole('combobox', { name: '工作流' }).selectOption('');
   await dialog.getByRole('button', { name: '登记', exact: true }).click();
   await expect(dialog).toBeHidden();
   const target = { workspace: home, profile: 'public', project: 'polyforge' };
   expect(created).toEqual([{ ...target, goal: '登记一个设计问题', content: '记录待定的设计问题。', bundle: 'nope' },
     { ...target, goal: '登记一个设计问题', content: '记录待定的设计问题。' }]);
+});
+
+test('建工单读不到工作流时只能登记，说明原因并可重试', async ({ page }) => {
+  const { created, requests } = await mock(page, { create: 'ok', workflowsFail: true });
+  await page.goto(url);
+  const dialog = await openCreate(page);
+  const lane = dialog.getByRole('combobox', { name: '工作流' });
+  await expect(dialog.getByRole('alert')).toContainText('无法读取工作流');
+  await expect(lane.locator('option')).toHaveText(['不执行，只登记']);
+  const reads = () => requests.filter(request => request.startsWith('GET /api/workflows')).length;
+  expect(reads()).toBe(1);
+  await dialog.getByRole('button', { name: '重新读取工作流' }).click();
+  await expect.poll(reads).toBe(2);
+  await dialog.getByRole('textbox', { name: '标题' }).fill('登记一个问题');
+  await dialog.getByRole('textbox', { name: '目标' }).fill('先登记。');
+  await dialog.getByRole('button', { name: '登记', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(created).toEqual([{ workspace: home, profile: 'public', project: 'polyforge', goal: '登记一个问题', content: '先登记。' }]);
 });
 
 test('建工单结果未知：关闭对话框即重新读取工单列表，并留有刷新入口', async ({ page }) => {

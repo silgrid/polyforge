@@ -5,8 +5,8 @@
 // outlived it: those are killed), write or read a file under the state directory, mount a 16 MiB tmpfs on
 // <state>/aihub, run `bundle.mjs <args>` (in the background until a join), sleep, poll `<aihub|tailscale> status`
 // until a state, kill -9 the hub or tailscaled, list tailscaled's pids, ask it its BackendState (once, or while
-// background commands run), send one raw line to the control socket, list <state>/tailscale, or read boot-state —
-// and prints every step's outcome with how long its command took.
+// background commands run), send one raw line to the control socket, list <state>/tailscale, read boot-state, or wait
+// for a file to appear — and prints every step's outcome with how long its command took.
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -30,12 +30,14 @@ const env = { ...process.env, PF_STATION_STATE: state, POLYFORGE_DATA_DIR: join(
   XDG_CONFIG_HOME: join(state, 'polyforge-config'), PF_STATION_ORIGIN: process.env.FIXTURE_ORIGIN ?? 'https://station.example.test:8443/',
   PF_STATION_PASSWORD: 'fixture password', PF_LAUNCHER_TEST_BOOTSTRAP: bootstrap };
 const bundle = join(bootstrap, 'bundle.mjs');
-// $current / $previous in a command's arguments: those ids of selection.json at the time it runs.
+// $current / $previous in a command's arguments, or as a segment of a write or rename path: those ids of
+// selection.json at the time it runs.
 const resolve = args => args.map(arg => {
   if (arg !== '$current' && arg !== '$previous') return arg;
   const selection = JSON.parse(readFileSync(join(state, 'components/selection.json'), 'utf8'));
   return selection[arg.slice(1)]?.id ?? 'none';
 });
+const at = path => join(state, ...resolve(path.split('/')));
 const cli = raw => {
   const args = resolve(raw);
   const began = Date.now();
@@ -71,8 +73,8 @@ for (const step of JSON.parse(plan)) {
     mkdirSync(join(state, 'aihub'), { recursive: true });
     execFileSync('mount', ['-t', 'tmpfs', '-o', 'size=16m', 'tmpfs', join(state, 'aihub')]);
   } else if (step.do === 'write') {
-    mkdirSync(join(state, step.path, '..'), { recursive: true });
-    writeFileSync(join(state, step.path), step.value, { flag: step.append ? 'a' : 'w' });
+    mkdirSync(join(at(step.path), '..'), { recursive: true });
+    writeFileSync(at(step.path), step.value, { flag: step.append ? 'a' : 'w' });
   } else if (step.do === 'start') {
     const from = diagnostics.length;
     // The real bootloader wants the supervisor lock held by its caller, as boot-station.sh does (fd 9, CONTRACT §I1.12 B1).
@@ -152,7 +154,12 @@ for (const step of JSON.parse(plan)) {
     await delay(300);
     out.push({ step: 'kill-all' });
   } else if (step.do === 'rename') {
-    renameSync(join(state, step.from), join(state, step.to));
+    renameSync(at(step.from), at(step.to));
+  } else if (step.do === 'wait-file') {
+    // Until a file appears under the state directory (a fixture says where it got to), up to ms.
+    const began = Date.now();
+    while (!existsSync(join(state, step.path)) && Date.now() - began < step.ms) await delay(50);
+    out.push({ step: 'wait-file ' + step.path, found: existsSync(join(state, step.path)), ms: Date.now() - began });
   } else if (step.do === 'kill-ts') {
     for (const pid of tsPids()) process.kill(pid, 'SIGKILL');
   } else if (step.do === 'pids') {

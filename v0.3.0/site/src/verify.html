@@ -43,14 +43,14 @@
 <table class="kv">
   <tr><th>文件</th><td><a href="{{macUrl}}">{{macFile}}</a></td></tr>
   <tr><th>大小</th><td>{{macSize}} 字节</td></tr>
-  <tr><th>sha256</th><td><code class="fp">{{macSha}}</code></td></tr>
+  <tr><th>sha256</th><td><code class="fp">{{macSha}}</code></td></tr>{{macDmgRows}}
   <tr><th>签名清单</th><td><a href="{{envelopeUrl}}">{{envelopeFile}}</a></td></tr>
 </table>
 
 <ol class="vsteps">
 <li><h3>核对 sha256</h3>
 <pre><code>shasum -a 256 {{macFile}}
-# 应当输出 {{macSha}}</code></pre></li>
+# 应当输出 {{macSha}}{{macDmgCheck}}</code></pre></li>
 <li><h3>校验签名清单（需要 OpenSSL 3）</h3>
 <p class="note">macOS 自带的 <code>/usr/bin/openssl</code> 是 LibreSSL，不能校验 Ed25519：用 OpenSSL 3（如 Homebrew <code>openssl@3</code>）或 Linux。</p>
 <pre><code>curl -fsSLO {{envelopeUrl}}
@@ -62,7 +62,7 @@ sed -n 's/.*"signature" *: *"\([^"]*\)".*/\1/p' {{envelopeFile}} | openssl base6
 openssl pkeyutl -verify -pubin -inkey {{keyFile}} -rawin -in payload.json -sigfile payload.sig
 # 应当输出 Signature Verified Successfully
 cat payload.json
-# 其中的 file、size、sha256 应当与上表和你下载的文件一致</code></pre></li>
+# 其中的 file、size、sha256 应当与上表和你下载的文件一致{{macDmgFields}}</code></pre></li>
 </ol>
 <p class="note">只信任与本页指纹一致的公钥。本页和公钥来自同一台服务器：请经另一渠道（发布说明、团队消息）再核对指纹。</p>
 

@@ -34,6 +34,7 @@ if (process.isMainFrame) {
     removeCurrent: id => ipcRenderer.invoke(channel.removeCurrent, id),
     signInAgain: options => ipcRenderer.invoke(channel.signInAgain, options),
     installerSource: () => ipcRenderer.invoke(channel.installerSource),
+    abort: attempt => ipcRenderer.invoke(channel.abort, attempt),
   };
   // Installing a remote host over SSH: structured values only; the main process builds every remote command and
   // answers a session or run only to the page that started it.

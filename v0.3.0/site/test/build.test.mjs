@@ -389,3 +389,45 @@ test('Android 「主机需 … 或更新」 comes from the optional minHost of t
   // A malformed minHost is refused like any other bad field.
   for (const minHost of ['', 'dev.26', '0.3.0-dev.26<b>', 26, null]) rejects(/android payload: bad minHost/, {}, { android: { minHost } });
 });
+
+test('Mac DMG (owner 12-03): with the envelope\'s optional dmg the DMG is the main download, the zip one link away', () => {
+  const dmg = { file: 'Polyforge-0.3.0-dev.25-arm64.dmg', size: 345678901, sha256: 'd3'.repeat(32) };
+  const mac = macPayload();
+  const dl = 'https://dl.polyforge.silgrid.ai/channels/dev/mac';
+  const { dir } = run({ dmg });
+  const index = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+  // Hero 「下载 Mac 版」 is the first download link and the DMG's stable URL; the size shown is the DMG's.
+  assert.match(index, /<a class="button primary big" href="https:\/\/dl\.polyforge\.silgrid\.ai\/channels\/dev\/mac\/latest\.dmg" download>/);
+  assert.equal(index.indexOf(' download>'), index.indexOf('mac/latest.dmg" download>') + 'mac/latest.dmg"'.length);
+  assert.ok(index.split('class="hero-meta"')[1].split('</p>')[0].includes('345.7 MB'));
+  const card = index.split('id="mac"')[1].split('</article>')[0];
+  const [summary, more] = card.split('<details class="more">');
+  assert.ok(summary.includes(`<a class="button primary" href="${dl}/latest.dmg" download>下载 ${dmg.file}</a>`), 'Mac card button → DMG');
+  assert.ok(summary.includes(`<a href="${dl}/latest" download>zip 包</a>`), 'the zip stays as a secondary link');
+  assert.ok(summary.includes('345.7 MB') && !summary.includes(dmg.sha256) && !summary.includes(mac.sha256));
+  const notes = [...summary.matchAll(/<p class="note">([\s\S]*?)<\/p>/g)].map(m => m[1]);
+  assert.ok(notes.includes('打开后拖进「应用程序」；首次被拦：按住 Control 点按 → 「打开」'), notes.join(' | '));
+  for (const note of notes) assert.ok(stepWidth(note) <= 24, `note ${stepWidth(note)} wide: ${plain(note)}`);
+  const facts = factList(more.match(/<dl class="facts">([\s\S]*?)<\/dl>/)[1]);
+  assert.deepEqual(Object.keys(facts), ['签名', '发布', '固定地址', 'sha256', 'zip 地址', 'zip sha256']);
+  assert.ok(facts.固定地址.startsWith(`<code>${dl}/latest.dmg</code>`) && facts['zip 地址'].startsWith(`<code>${dl}/latest</code>`));
+  assert.equal(facts.sha256, `<code id="sha-mac-dmg">${dmg.sha256}</code> <button type="button" class="copy" data-copy="sha-mac-dmg" aria-live="polite">复制</button>`);
+  assert.equal(facts['zip sha256'], `<code id="sha-mac">${mac.sha256}</code> <button type="button" class="copy" data-copy="sha-mac" aria-live="polite">复制</button>`);
+  // install-mac.sh (and the in-app update) keep the zip.
+  assert.ok(readFileSync(join(dir, 'out', 'install-mac.sh'), 'utf8').includes(`PF_FILE='${mac.file}'`));
+  // /verify/ links the versioned DMG with its size and sha256 and shows the check.
+  const verify = readFileSync(join(dir, 'out', 'verify/index.html'), 'utf8');
+  assert.ok(verify.includes(`<a href="${dl}/${dmg.file}">${dmg.file}</a>`) && verify.includes(`${dmg.size} 字节`) && verify.includes(`<code class="fp">${dmg.sha256}</code>`));
+  assert.ok(verify.includes(`shasum -a 256 ${dmg.file}\n# 应当输出 ${dmg.sha256}`));
+  rmSync(dir, { recursive: true });
+
+  // Notarized: no first-open hint, the drag hint stays.
+  const signed = run({ dmg, signing: 'developer-id' });
+  const signedCard = readFileSync(join(signed.dir, 'out', 'index.html'), 'utf8').split('id="mac"')[1].split('<details')[0];
+  assert.deepEqual([...signedCard.matchAll(/<p class="note">([\s\S]*?)<\/p>/g)].map(m => m[1]).filter(n => !n.includes('zip')), ['打开后拖进「应用程序」']);
+  rmSync(signed.dir, { recursive: true });
+
+  // A malformed dmg is refused like any other bad field.
+  for (const bad of [null, 'x.dmg', {}, { ...dmg, file: 'Polyforge.zip' }, { ...dmg, file: '../x.dmg' }, { ...dmg, size: 0 }, { ...dmg, size: 2 ** 31 },
+    { ...dmg, sha256: 'D3'.repeat(32) }, { ...dmg, extra: 1 }]) rejects(/payload: bad dmg/, { dmg: bad });
+});

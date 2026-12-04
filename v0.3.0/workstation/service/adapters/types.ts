@@ -11,9 +11,30 @@ export interface RuntimeInput {
   /** Claude only: a truncating resume keeps the native conversation up to this entry (「从此处编辑」). */
   resumeAt?: string;
   authorizePermissionApplication?(): void;
+  /** Pi only: the session's whole tool set is one extension's, its calls answered by the host (workflows.ts). */
+  hosted?: HostToolsLaunch;
   onEvent(event: Record<string, unknown>): void;
   onExit(error?: Error): void;
 }
+
+/**
+ * A Pi session whose only tools are one extension's (the workflow-author session, workflows.ts): Pi loads nothing of
+ * the operator's but its models and credentials, runs in `cwd` under the system prompt file `systemPrompt`, and starts
+ * only after the extension's session_start handshake `{polyforgeExtension: id, nonce, tools}` names exactly `tools`.
+ * Each tool call reaches the host as an input dialog titled `bridge` whose placeholder is the request; `call` answers it
+ * instead of the page.
+ */
+export type HostToolsLaunch = {
+  id: string;
+  extension: string;
+  tools: readonly string[];
+  cwd: string;
+  systemPrompt: string;
+  env: Record<string, string>;
+  nonce: string;
+  bridge: string;
+  call(request: string): Promise<string>;
+};
 
 export interface ImageAttachment {
   type: 'image';

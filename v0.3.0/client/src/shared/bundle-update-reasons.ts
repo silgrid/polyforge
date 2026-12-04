@@ -9,7 +9,8 @@ const notMaintained = '主机未能进入维护状态，请稍后重试。';
 const notDownloaded = '无法下载或验证更新，请检查网络后重试。';
 const refusals: Record<string, string> = {
   'maintenance-busy': busy,
-  'daemon-busy': 'pf 还有任务在运行，请等任务结束后重试。',
+  // A running work item holds the upgrade until it ends or its pause has settled (launcher components.mjs idleStatus).
+  'daemon-busy': 'pf 还有任务在运行。请等任务结束，或先暂停工单（pf pause）并等暂停完成，再重试。',
   'operation-in-progress': '主机正在进行另一次更新或重启，请稍后重试。',
   'components-not-ready': '主机服务尚未就绪，请稍后重试。',
   'channel-version-changed': '更新频道的版本刚刚变化，请重新检查更新。',

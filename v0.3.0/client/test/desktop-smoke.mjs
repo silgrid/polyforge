@@ -445,8 +445,25 @@ try {
   assert.equal(await remote.evaluate(() => window.polyforgeClient.remoteInstall.imageUpgradeJob('r-00000000000000ff')), null);
   assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.startImageUpgrade('r-00000000000000ff'))).code, 'not-found');
   assert.equal(await remote.evaluate(() => window.polyforgeClient.remoteInstall.dismissImageUpgrade('r-00000000000000ff')), undefined);
-  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.workstations).sort()), ['add', 'generateKey',
+  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.workstations).sort()), ['abort', 'add', 'generateKey',
     'installerSource', 'list', 'onChange', 'open', 'refresh', 'remove', 'removeCurrent', 'signInAgain', 'test', 'update']);
+  // 测试 and 添加 that the page abandons (its add dialog closed, owner 12-03): the request to the host stops at once
+  // instead of after its 5 s probe wait, 添加 saves nothing, and an id another page or no call has changes nothing.
+  const abandoned = await remote.evaluate(async origin => {
+    const bridge = window.polyforgeClient.workstations;
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const started = Date.now();
+    const tested = bridge.test({ origin, key: 'k-0123456789', attempt: 'c'.repeat(32) });
+    await wait(300);
+    await bridge.abort('e'.repeat(32));
+    await bridge.abort('c'.repeat(32));
+    const added = bridge.add({ name: '卡住', origin, key: 'k-0123456789', attempt: 'd'.repeat(32) });
+    await wait(300);
+    await bridge.abort('d'.repeat(32));
+    return { codes: [(await tested).code, (await added).code], ms: Date.now() - started };
+  }, stalled);
+  assert.deepEqual(abandoned.codes, ['cancelled', 'cancelled']);
+  assert.ok(abandoned.ms < 3000, `${abandoned.ms} ms`);
   await remote.evaluate(() => window.polyforgeClient.setThemeSource('system'));
   await expect.poll(themeSource).toBe('system');
 

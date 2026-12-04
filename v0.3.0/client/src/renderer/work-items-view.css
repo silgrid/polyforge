@@ -213,6 +213,8 @@
   .work-page-head { margin-bottom: 8px; }
   .work-columns, .work-list-pane, .work-detail { row-gap: 6px; }
   .work-segments button, .work-page-head .work-create-open { min-height: 44px; }
+  /* The page's 工单/任务 tabs 85% of their height, as the top bar (owner 2026-12-03): 48 → 41 px with the 1 px padding and border. */
+  .work-section-tabs button { min-height: 37px; }
   .work-row { gap: 6px; min-height: 48px; }
   .work-row-text small { margin-top: 1px; }
   .work-detail-summary { gap: 6px; padding: 10px; border-radius: 12px; }

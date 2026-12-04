@@ -11,7 +11,7 @@ import { createClientState, maxClientStateRequestBytes } from './client-state.ts
 import { createDevices } from './devices.ts';
 import { authorizedCwd } from './config.ts';
 import type { Config } from './config.ts';
-import { readSessionFiles } from './files.ts';
+import { readSessionFiles, sessionFileDownload } from './files.ts';
 import { forkSession, rewindSession } from './fork.ts';
 import { createGitHub } from './github.ts';
 import { createHarnesses } from './harnesses.ts';
@@ -25,6 +25,8 @@ import { createHostUpdate } from './host-update.ts';
 import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
 import { maxSessionCommandBytes, readImages } from './images.ts';
+import { importV02Sessions } from './import-v02-sessions.ts';
+import { createImportV02Upload } from './import-v02-upload.ts';
 import { createMemoryRoute } from './memory.ts';
 import { createOrigins, remoteRefusal } from './origins.ts';
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
@@ -48,6 +50,7 @@ import type { Harness, Session } from './store.ts';
 import { createTeamMessagesRoute } from './team-messages.ts';
 import { maxUploadBytes, storeUpload } from './uploads.ts';
 import { createWorkItemsRoute } from './work-items.ts';
+import { createWorkflows } from './workflows.ts';
 import { matchWorkspace } from './workspace-index.ts';
 import type { RouteHandler } from './workspace-index.ts';
 import { createWorkspaces } from './workspaces.ts';
@@ -168,6 +171,22 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   harnesses.onSettled(() => catalogsChanged(undefined));
   const events = createEventStreams({ active: token => auth.active(token), session: id => store.sessions.get(id),
     host: session => hostFor(session), shells: workspaceShell });
+  // 主机页「工作流」(workflows.ts): lanes, drafts, publish; a draft's workflow-author session is a Pi session with only
+  // the wf_* tools, created by POST /api/sessions and left out of the session list.
+  const authorSessions = (draftId: string) => [...store.sessions.values()].filter(session => session.kind === 'workflow-author' && session.draftId === draftId);
+  const workflows = createWorkflows({ state, pf: config.pf, extension: config.workflowAuthorExtension,
+    registered: () => workspaces.registered(), scope: workspaces.scope,
+    broadcast: frame => events.broadcast(frame), sessions: {
+      of: draftId => authorSessions(draftId).map(session => session.id),
+      draftOf: id => store.sessions.get(id)?.draftId,
+      busy: id => sessionBusy(id),
+      drop: id => dropSession(id),
+    } });
+  routes.push(workflows.handle);
+  const authorAdapter = workflows.adapter(adapters.pi);
+  // The sidebar workspace menu's 「导入」/「导出」 (import-v02-upload.ts): the v0.2 package upload, the export kit, the conversations.
+  routes.push(createImportV02Upload({ state, station: config, workspaces, store, available, initialOptions: harness => sessionDefaults.initialOptions(harness), prompt: (session, text) => hostFor(session).prompt(text), kit: config.skill && join(config.skill, '..', '..', 'migrate-v02') }).handle);
+  routes.push(sessionFileDownload(workspace, id => store.sessions.get(id))); // 文件栏「下载」(files.ts)
   // An OOM kill in the host's cgroup tells every open page (host-memory.ts).
   const hostMemory = watchHostMemory(frame => events.broadcast(frame));
   const forks = new Set<Promise<Session>>();
@@ -227,7 +246,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     let host = hosts.get(session.id);
     if (!host) {
       // A runtime killed by SIGKILL reads the OOM count at once: an OOM kill reaches the pages without the poll's wait.
-      host = new SessionHost(store, session, adapters[session.harness], workspace, () => void hostMemory.check().catch(() => undefined));
+      host = new SessionHost(store, session, session.kind === 'workflow-author' ? authorAdapter : adapters[session.harness], workspace,
+        () => void hostMemory.check().catch(() => undefined));
       hosts.set(session.id, host);
     }
     return host;
@@ -436,6 +456,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     }
 
     if (await devices.handleOpen(req, res, path, origin)) return;
+    // The v0.2 import's session routes (import-v02-sessions.ts) take the import's own token, never the host login.
+    if (await importV02Sessions(req, res, url, { state, store, initial: harness => sessionDefaults.initialOptions(harness), busy: sessionBusy, stop: id => hosts.get(id)?.stopForDelete(), drop: dropSession })) return;
 
     const token = auth.authenticated(req);
     if (!token) throw refused(401, loginRequired, { accepted: false });
@@ -459,7 +481,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       // writes after decoding the command, before any runtime or store effects.
       // Watching a session and closing a channel of the page's event stream write nothing; a terminal does.
       if (method !== 'GET' && method !== 'HEAD' &&
-          !(method === 'POST' && (agent || path === '/api/settings/workflows/validate' || /\/(?:watch|close)$/.test(streamRoute.exec(path)?.[0] ?? '')))) {
+          !(method === 'POST' && (agent || /\/(?:watch|close)$/.test(streamRoute.exec(path)?.[0] ?? '')))) {
         admitWrite();
       }
       return await handleApi(req, res, url, origin, token, agent, admitWrite);
@@ -560,12 +582,11 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       }
       throw new HttpError(405, 'Method not allowed.');
     }
-    if (path === '/api/settings' || path === '/api/settings/workflows/validate' || path === '/api/settings/config' || path === '/api/settings/components') {
+    if (path === '/api/settings' || path === '/api/settings/config' || path === '/api/settings/components') {
       const verify = () => authorizeRequest(token);
       if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
       if (path === '/api/settings' && method === 'GET') return json(res, 200, await settings.read(verify));
       if (path === '/api/settings/components' && method === 'GET') return json(res, 200, await settings.checkComponents(verify));
-      if (path === '/api/settings/workflows/validate' && method === 'POST') return json(res, 200, await settings.validate(verify));
       if (path === '/api/settings/config' && method === 'POST') {
         const input = await readJson(req, 24 * 1024);
         if ((input.kind === 'cell-add' || input.kind === 'cell-rotate-key' || input.kind === 'cell-remove') && req.headers.origin !== origin.origin) {
@@ -624,7 +645,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     if (path === '/api/sessions' && method === 'GET') {
       const runningSessionIds: string[] = [];
       const awaitingSessionIds: string[] = [];
-      const sessions = [...store.sessions.values()].sort((a, b) => b.createdAt - a.createdAt).map(session => {
+      const sessions = [...store.sessions.values()].filter(session => !session.kind).sort((a, b) => b.createdAt - a.createdAt).map(session => {
         const status = hosts.get(session.id)?.status();
         if (status?.running) runningSessionIds.push(session.id);
         if (status?.awaitingInput) awaitingSessionIds.push(session.id);
@@ -642,6 +663,30 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         };
       });
       return json(res, 200, { sessions, runningSessionIds, awaitingSessionIds, defaultCwd: workspace, ...(stationIssue && { stationIssue }) });
+    }
+    // POST /api/sessions {kind:'workflow-author', draftId}: the draft's one workflow-author session, made on the first
+    // call (workflows.ts; lanes/D26-dist/WFS/interface.md §5). Its cwd is the draft's workspace; Pi runs in the draft.
+    if (path === '/api/sessions' && method === 'POST') {
+      const input = await readJson(req, 1024);
+      const { draftId } = input;
+      if (Object.keys(input).length !== 2 || input.kind !== 'workflow-author' || typeof draftId !== 'string') {
+        throw new HttpError(400, 'Expected {kind: "workflow-author", draftId}.', { ok: false, outcome: 'refused' });
+      }
+      const draft = workflows.draft(draftId);
+      if (!draft) throw new HttpError(404, '草稿不存在。', { ok: false, outcome: 'refused', code: 'not-found' });
+      const answer = (session: Session, created: boolean) => json(res, 200, { success: true, sessionId: session.id, harness: session.harness,
+        cwd: session.cwd, kind: 'workflow-author', draftId, created });
+      const existing = authorSessions(draftId)[0];
+      if (existing) return answer(existing, false);
+      const cwd = authorizedCwd(workspace, draft.workspace);
+      if (!cwd || !workspaces.workspaceOf(cwd)) throw new HttpError(409, '草稿所属的工作空间已不在主机上。', { ok: false, outcome: 'refused' });
+      if (workspaces.disabledAt(cwd)) throw new HttpError(409, '工作空间已停用，请先在「设置 → 工作空间」启用。', { ok: false, outcome: 'refused' });
+      if (!await available('pi')) throw new HttpError(503, 'Session harness is unavailable.', { ok: false, outcome: 'refused' });
+      authorizeRequest(token);
+      const again = authorSessions(draftId)[0];
+      if (again) return answer(again, false);
+      const { requested } = sessionDefaults.initialOptions('pi') ?? {};
+      return answer(store.create('pi', cwd, requested ? { requested } : undefined, { kind: 'workflow-author', draftId }), true);
     }
     if (path === '/api/agent/new' && method === 'POST') {
       const input = await readJson(req);

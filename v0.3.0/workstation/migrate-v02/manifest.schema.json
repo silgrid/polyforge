@@ -1,0 +1,294 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:polyforge:pf-v02-export:1",
+  "title": "manifest.json of a v0.2 workstation export package (format pf-v02-export/1)",
+  "description": "First member of the package's tar (inside one gzip member). Written by export-v02.mjs, read by import-v02.mjs. Frozen contract: lanes/D26-dist/MIG-EXP/interface.md. Every object is closed; nullable fields are present with null.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "exportId", "createdAt", "exporter", "source", "totals", "entries", "records", "capsules", "sessions", "repos", "files", "scratch", "selection", "externalWorkItems", "excluded"],
+  "properties": {
+    "format": { "const": "pf-v02-export/1" },
+    "exportId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+    "createdAt": { "$ref": "#/$defs/isoTime" },
+    "exporter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "sha256", "node"],
+      "properties": {
+        "name": { "const": "export-v02.mjs" },
+        "version": { "type": "string", "pattern": "^1\\.[0-9]+\\.[0-9]+$" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "node": { "type": "string", "pattern": "^v[0-9]+\\." }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["environment", "mode", "project", "server", "serverHost", "pfVersion", "versions", "workspace", "home"],
+      "properties": {
+        "environment": { "description": "Increment 3: where the data came from.", "enum": ["v0.2-workstation", "v0.3-host"] },
+        "mode": { "enum": ["local", "external"] },
+        "project": { "type": ["string", "null"] },
+        "server": { "type": ["string", "null"], "pattern": "^[a-z][a-z0-9+.-]*://[^/@\\s]+$" },
+        "serverHost": { "type": ["string", "null"] },
+        "pfVersion": { "type": ["string", "null"] },
+        "versions": {
+          "description": "Increment 4: what the source machine runs, null when not readable. v0.2.4: image = the image seed's version, components = /components/current's; v0.3: image/imageBaseLevel/imageStage0/imagePlatform from /opt/polyforge/bootstrap/base.json, bundle from <state>/components/selection.json.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["image", "imageBaseLevel", "imageStage0", "imagePlatform", "components", "bundle"],
+          "properties": {
+            "image": { "type": ["string", "null"] },
+            "imageBaseLevel": { "type": ["integer", "null"] },
+            "imageStage0": { "type": ["integer", "null"] },
+            "imagePlatform": { "type": ["string", "null"] },
+            "components": { "type": ["string", "null"] },
+            "bundle": { "type": ["string", "null"] }
+          }
+        },
+        "workspace": { "$ref": "#/$defs/absPath" },
+        "home": { "$ref": "#/$defs/absPath" }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entries", "bytes"],
+      "properties": {
+        "entries": { "type": "integer", "minimum": 0 },
+        "bytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "size", "sha256", "kind"],
+        "properties": {
+          "path": { "$ref": "#/$defs/memberPath" },
+          "size": { "type": "integer", "minimum": 0 },
+          "sha256": { "$ref": "#/$defs/sha256" },
+          "kind": { "enum": ["records", "capsule", "session", "session-sidecar", "file", "repo-bundle", "repo-diff", "repo-untracked", "scratch"] }
+        }
+      }
+    },
+    "records": {
+      "description": "Increment 3 (owner 12-03 v4): the local AIHub's data as JSON lines (format pf-v02-records/1, field list in MIG-EXP/interface.md increment 3); null in external mode or when no record category was chosen. files/counts name only the files present.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["format", "files", "counts"],
+      "properties": {
+        "format": { "const": "pf-v02-records/1" },
+        "files": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["projects", "users", "schema"],
+          "properties": {
+            "schema": { "const": "records/schema.json" },
+            "projects": { "const": "records/projects.jsonl" },
+            "users": { "const": "records/users.jsonl" },
+            "workItems": { "const": "records/work-items.jsonl" },
+            "dependencies": { "const": "records/dependencies.jsonl" },
+            "comments": { "const": "records/comments.jsonl" },
+            "events": { "const": "records/events.jsonl" },
+            "memories": { "const": "records/memories.jsonl" },
+            "conversations": { "const": "records/conversations.jsonl" },
+            "messages": { "const": "records/messages.jsonl" }
+          }
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["projects", "users"],
+          "properties": {
+            "projects": { "type": "integer", "minimum": 0 },
+            "users": { "type": "integer", "minimum": 0 },
+            "workItems": { "type": "integer", "minimum": 0 },
+            "dependencies": { "type": "integer", "minimum": 0 },
+            "comments": { "type": "integer", "minimum": 0 },
+            "events": { "type": "integer", "minimum": 0 },
+            "memories": { "type": "integer", "minimum": 0 },
+            "conversations": { "type": "integer", "minimum": 0 },
+            "messages": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "capsules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["workItemId", "slug", "status", "lane", "path", "refs"],
+        "properties": {
+          "workItemId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
+          "slug": { "type": "string", "pattern": "^.+#[0-9]+$" },
+          "status": { "enum": ["queued", "paused", "blocked"] },
+          "lane": { "type": ["string", "null"] },
+          "path": { "type": "string", "pattern": "^capsules/[A-Za-z0-9_-]{1,128}\\.bundle$" },
+          "refs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "oid"],
+              "properties": {
+                "name": { "type": "string", "pattern": "^refs/" },
+                "oid": { "type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "id", "path", "cwd", "created", "modified", "bytes", "truncated", "sidecars", "piWeb", "station"],
+        "properties": {
+          "kind": { "enum": ["pi", "claude"] },
+          "id": { "type": "string", "minLength": 1 },
+          "path": { "$ref": "#/$defs/memberPath" },
+          "cwd": { "type": ["string", "null"] },
+          "created": { "type": ["string", "null"] },
+          "modified": { "$ref": "#/$defs/isoTime" },
+          "bytes": { "type": "integer", "minimum": 0 },
+          "truncated": { "type": "boolean" },
+          "sidecars": { "type": "array", "items": { "$ref": "#/$defs/memberPath" } },
+          "piWeb": { "type": ["object", "null"] },
+          "station": { "description": "Increment 3: a v0.3 host session's meta.json, verbatim; null for a v0.2 session.", "type": ["object", "null"] }
+        }
+      }
+    },
+    "repos": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "location", "head", "remotes", "branches", "dirty", "bundle", "diff", "untracked", "reason"],
+        "properties": {
+          "path": { "$ref": "#/$defs/memberPath" },
+          "location": { "enum": ["repo-dir", "nested"] },
+          "head": { "type": ["string", "null"] },
+          "remotes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "url"],
+              "properties": { "name": { "type": "string" }, "url": { "type": "string" } }
+            }
+          },
+          "branches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "upstream", "unpushed"],
+              "properties": {
+                "name": { "type": "string" },
+                "upstream": { "type": ["string", "null"] },
+                "unpushed": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "dirty": { "type": "boolean" },
+          "bundle": { "type": ["string", "null"] },
+          "diff": { "type": ["string", "null"] },
+          "untracked": { "type": "array", "items": { "$ref": "#/$defs/memberPath" } },
+          "reason": { "enum": ["unpushed", "no-remote", "dirty", "all-pushed-clean", "empty"] }
+        }
+      }
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count", "bytes"],
+      "properties": {
+        "count": { "type": "integer", "minimum": 0 },
+        "bytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "scratch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["offered", "selected"],
+      "properties": {
+        "offered": { "type": "array", "items": { "type": "string" } },
+        "selected": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "selection": {
+      "description": "Increment 1 (owner 12-03): what the user chose to bring over. true = packed, false = skipped (absent from the package; a skipped database category is deleted from the copy), null = not offered in this mode (external: the database categories and capsules live on the team AIHub). Scratch is chosen entry by entry: scratch.selected.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["categories"],
+      "properties": {
+        "categories": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sessions", "files", "repos", "workItems", "memories", "messages", "capsules"],
+          "properties": {
+            "sessions": { "type": "boolean" },
+            "files": { "type": "boolean" },
+            "repos": { "type": "boolean" },
+            "workItems": { "type": ["boolean", "null"] },
+            "memories": { "type": ["boolean", "null"] },
+            "messages": { "type": ["boolean", "null"] },
+            "capsules": { "type": ["boolean", "null"] }
+          }
+        }
+      }
+    },
+    "externalWorkItems": {
+      "description": "Increment 2 (12-03): external mode only (null in local mode). The unfinished work items this v0.2 machine worked on, from read-only pf (team AIHub queue running/paused/blocked, kept when this daemon holds the session or the workspace has the capsule dir; current step from pf watch --once). Metadata only. hubQueried=false: a queue list could not be read, items may be incomplete.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["hubQueried", "items"],
+      "properties": {
+        "hubQueried": { "type": "boolean" },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["workItemId", "slug", "project", "status", "lane", "step", "paused", "heldHere"],
+            "properties": {
+              "workItemId": { "type": "string", "minLength": 1 },
+              "slug": { "type": ["string", "null"] },
+              "project": { "type": ["string", "null"] },
+              "status": { "type": "string" },
+              "lane": { "type": ["string", "null"] },
+              "step": { "type": ["string", "null"] },
+              "paused": { "type": "boolean" },
+              "heldHere": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "excluded": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "reason", "count"],
+        "properties": {
+          "path": { "type": "string" },
+          "reason": { "type": "string" },
+          "count": { "type": ["integer", "null"], "minimum": 0 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "isoTime": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$" },
+    "absPath": { "type": "string", "pattern": "^/" },
+    "memberPath": { "type": "string", "pattern": "^(?!/)(?!.*(^|/)\\.{1,2}(/|$))(?!.*//)(?!.*\\\\)[^\\u0000]+(?<!/)$" }
+  }
+}

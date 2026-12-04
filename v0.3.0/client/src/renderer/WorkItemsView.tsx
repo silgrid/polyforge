@@ -15,6 +15,8 @@ import type { TranscriptSource } from './StepTranscript.tsx';
 import { candidateLabel, dateTime, durationLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
 import type { DispatchClient, DispatchModels } from './WorkStepPreview.tsx';
 import { fetchWithLogin } from './host-login.ts';
+import { listWorkflows } from './workflow-client.ts';
+import type { WorkflowList } from './workflow-client.ts';
 import './list-filters.css';
 import './work-items-view.css';
 
@@ -435,7 +437,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
       <dl className="work-fields">
         <dt>项目</dt><dd>{item.project || '未指定'}</dd>
         {profile && <><dt>AIHub</dt><dd>{profile}</dd></>}
-        {!task && item.bundle_name && <><dt>执行方案</dt><dd>{item.bundle_name}</dd></>}
+        {!task && item.bundle_name && <><dt>工作流</dt><dd>{item.bundle_name}</dd></>}
         {!task && progress?.currentStep && <><dt>当前步骤</dt><dd>{stepLabel(progress.currentStep)}</dd></>}
         {!task && progress?.context?.model && <><dt>当前模型</dt><dd>{progress.context.model}</dd></>}
         {task && item.model && <><dt>模型</dt><dd>{candidateLabel(item.model)}</dd></>}
@@ -484,23 +486,31 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
 
 /**
  * The design's 建工单: the Cell·项目 of the workspace, title and goal, both required. The title is pf's one-line --goal
- * and the goal text the ticket body (what to deliver and how to accept it). The lane starts empty: pf then files a
- * registration ticket the daemon never claims (「登记」); a lane queues it to run (「加入队列」).
+ * and the goal text the ticket body (what to deliver and how to accept it). The 工作流 (the lane) starts empty: pf then
+ * files a registration ticket the daemon never claims (「登记」); a lane queues it to run (「加入队列」). The lanes offered
+ * are the workspace's lane set (GET /api/workflows): the built-in ones, then its own, which only this host can run.
  */
-function CreateWorkItem({ workspace, pairs, initial, lanes, onClose, onCreated }: {
-  workspace: string; pairs: readonly ScopeOption[]; initial: string; lanes: string[];
+function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated }: {
+  workspace: string; pairs: readonly ScopeOption[]; initial: string;
   onClose: (unknown: boolean) => void; onCreated: (item: Row) => void;
 }) {
-  const id = useId();
   const [pairKey, setPairKey] = useState(initial);
   const pair = pairs.find(row => row.key === pairKey);
   const [goal, setGoal] = useState('');
   const [content, setContent] = useState('');
-  const [bundle, setBundle] = useState('');
+  const [lane, setLane] = useState('');
   const [state, setState] = useState<{ sending?: true; error?: string; detail?: string; unknown?: true }>({});
-  const lane = bundle.trim();
-  const valid = pair?.project !== undefined && goal.trim() !== '' && !/[\r\n]/.test(goal) && [...goal.trim()].length <= 500 && content.trim() !== '' &&
-    (!lane || /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(lane));
+  const [lanes, setLanes] = useState<{ value?: WorkflowList; error?: string }>({});
+  const [lanesRead, setLanesRead] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setLanes({});
+    listWorkflows(workspace, controller.signal).then(value => { if (!controller.signal.aborted) setLanes({ value }); },
+      error => { if (!controller.signal.aborted) setLanes({ error: errorText(error) }); });
+    return () => controller.abort();
+  }, [workspace, lanesRead]);
+  const custom = lanes.value?.custom.some(row => row.name === lane) ?? false;
+  const valid = pair?.project !== undefined && goal.trim() !== '' && !/[\r\n]/.test(goal) && [...goal.trim()].length <= 500 && content.trim() !== '';
   const locked = Boolean(state.sending || state.unknown);
   const close = () => { if (!state.sending) onClose(Boolean(state.unknown)); };
 
@@ -537,9 +547,17 @@ function CreateWorkItem({ workspace, pairs, initial, lanes, onClose, onCreated }
       placeholder="例如 检查发布说明" onChange={event => setGoal(event.target.value.replace(/[\r\n]+/g, ' '))} /></Field>
     <Field label="目标"><textarea aria-label="目标" required rows={5} value={content} readOnly={locked}
       placeholder="要交付什么？如何验收？" onChange={event => setContent(event.target.value)} /></Field>
-    <Field label="执行方案"><input aria-label="执行方案" list={`${id}-lanes`} value={bundle} readOnly={locked}
-      placeholder="留空则只登记，不执行" spellCheck={false} onChange={event => setBundle(event.target.value)} /></Field>
-    <datalist id={`${id}-lanes`}>{lanes.map(name => <option key={name} value={name} />)}</datalist>
+    <Field label="工作流" hint={custom ? '自定义工作流仅本主机可执行：工单被别的主机认领时找不到它，会卡在队列里。' : undefined}>
+      <select aria-label="工作流" value={lane} disabled={locked} onChange={event => setLane(event.target.value)}>
+        <option value="">不执行，只登记</option>
+        {lanes.value && lanes.value.builtin.length > 0 && <optgroup label="内置">
+          {lanes.value.builtin.map(row => <option key={row.name} value={row.name}>{row.name}</option>)}</optgroup>}
+        {lanes.value && lanes.value.custom.length > 0 && <optgroup label="自定义">
+          {lanes.value.custom.map(row => <option key={row.name} value={row.name}>{`${row.name} · 自定义`}</option>)}</optgroup>}
+      </select></Field>
+    {!lanes.value && !lanes.error && <p className="desktop-field-hint" role="status">正在读取工作流…</p>}
+    {lanes.error && <ErrorDetail detail={lanes.error}>无法读取工作流，现在只能登记。</ErrorDetail>}
+    {lanes.error && <Button size="small" className="work-create-lanes-retry" onClick={() => setLanesRead(value => value + 1)}>重新读取工作流</Button>}
     {state.error && <ErrorDetail className="desktop-form-error" detail={state.detail}>{state.error}</ErrorDetail>}
   </Dialog>;
 }
@@ -597,7 +615,6 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const returnFocus = useRef<string | undefined>(undefined);
   const workspace = range.workspace?.path;
   const pairs = range.options.filter(option => option.project !== undefined);
-  const lanes = [...new Set(rows.flatMap(row => row.bundle_name ? [row.bundle_name] : []))].sort((a, b) => a.localeCompare(b));
   // The list and the detail scroll on their own: another list starts at its top, another selection at the detail's top.
   useLayoutEffect(() => { if (listPane.current) listPane.current.scrollTop = 0; }, [path]);
   useLayoutEffect(() => {
@@ -660,7 +677,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       {!task && listing && workspace && pairs.length > 0 && <Button kind="primary" className="work-create-open" icon={<Icon name="plus" />}
         onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }}>建工单</Button>}
     </header>
-    {creating && workspace && <CreateWorkItem workspace={workspace} pairs={pairs} initial={creating} lanes={lanes} onClose={unknown => {
+    {creating && workspace && <CreateWorkItem workspace={workspace} pairs={pairs} initial={creating} onClose={unknown => {
       setCreating(undefined);
       if (!unknown) return;
       // The work item may exist: read the list again, and keep a way to read it once more.

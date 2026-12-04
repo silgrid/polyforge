@@ -108,11 +108,13 @@ function TextView({ path, text, truncated, size, mode }: { path: string; text: s
 }
 
 /**
- * A file tab's content: a 28px bar (path, 预览/源码, 插入草稿) over the file rendered by its type. A new `revision` reads
- * the file again; the last read stays meanwhile.
+ * A file tab's content: a 28px bar (path, 预览/源码, 下载, 插入草稿) over the file rendered by its type. A new `revision`
+ * reads the file again; the last read stays meanwhile. 「下载」 is the panel's (FileExplorer.tsx), as on the file's row.
  */
-export function FileView({ sessionId, path, revision, onInsert }: {
+export function FileView({ sessionId, path, revision, onInsert, downloading = false, onDownload }: {
   sessionId: string; path: string; revision: number; onInsert: (reference: string) => void;
+  /** The file's download is being prepared. */
+  downloading?: boolean; onDownload: () => void;
 }) {
   const kind = fileKind(path);
   const [loaded, setLoaded] = useState<Loaded>();
@@ -136,6 +138,8 @@ export function FileView({ sessionId, path, revision, onInsert }: {
         {(['preview', 'source'] as const).map((value, index) => <button key={value} type="button" aria-pressed={mode === value}
           onClick={() => setMode(value)}>{labels[index]}</button>)}
       </div>}
+      <button type="button" className="file-view-download" disabled={downloading} aria-busy={downloading || undefined}
+        onClick={onDownload}>下载</button>
       <button type="button" className="file-view-insert" onClick={() => {
         onInsert(`@${/[\s"\\]/.test(path) ? JSON.stringify(path) : path}`);
         setInserted(count => count + 1);

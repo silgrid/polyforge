@@ -70,12 +70,27 @@ test('the page links a manifest (Polyforge, standalone, /app/ start and scope, l
     .toEqual(['#1a1a1c', '#1a1a1c']);
 });
 
-test('the host serves /app/sw.js no-store; the page registers it with scope /app/, it caches the app shell and never /api', async ({ page, context }) => {
+// static.ts (WEBPERF, dev.28): the page's text files go out compressed; the browser decodes them and the page starts.
+test('the host sends the page and its scripts and styles compressed; the page starts', async ({ page }) => {
+  await reset(page);
+  const encodings = new Map<string, string | undefined>();
+  page.on('response', response => {
+    const path = new URL(response.url()).pathname;
+    if (path === '/app/' || /^\/app\/assets\/index-[^/]+\.(?:js|css)$/.test(path)) encodings.set(path, response.headers()['content-encoding']);
+  });
+  await page.goto(`${base}/app/`);
+  await expect(page.getByRole('button', { name: '设置主机' })).toBeVisible();
+  expect([...encodings.keys()].filter(path => path.startsWith('/app/assets/')).length).toBe(2);
+  for (const [path, encoding] of encodings) expect(['br', 'gzip'], path).toContain(encoding);
+});
+
+test('the host serves /app/sw.js no-cache with an ETag; the page registers it with scope /app/, it caches the app shell and never /api', async ({ page, context }) => {
   await reset(page);
   const script = await page.request.get(`${base}/app/sw.js`);
   expect(script.status()).toBe(200);
   expect(script.headers()['content-type']).toBe('text/javascript; charset=utf-8');
-  expect(script.headers()['cache-control']).toBe('no-store');
+  expect(script.headers()['cache-control']).toBe('no-cache');
+  expect(script.headers()['etag']).toBeTruthy();
 
   await page.goto(`${base}/app/`);
   const registration = await page.evaluate(async () => {
