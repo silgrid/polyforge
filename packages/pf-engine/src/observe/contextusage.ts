@@ -5,20 +5,41 @@
 //
 // Each dispatch owns one ContextSource, built at step_started from the fact's immutable values and published with
 // the dispatch state, so a new step reads its own session and a dispatch's end drops the reading. It is read on
-// demand by the status and watch faces; reads of one source run one at a time and fold only the bytes the harness
-// appended since the previous read. It carries only tokens/window/percent, the model id and as_of — no transcript
-// content, no credential.
+// demand by the status and watch faces; reads of one source run one at a time (Go: the source's own lock) and fold
+// only the bytes the harness appended since the previous read. It carries only tokens/window/percent, the model id
+// and as_of — no transcript content, no credential.
 
 import type { protocol } from '@polyforge/pf-core/contract';
+import * as harness from '@polyforge/pf-core/harness';
+import { contextUsage, newContextReader, type ContextReader } from '../sessionjsonl/index.ts';
 import type { StepStarted } from '../supervise/index.ts';
 import type { LocateLive } from './monitor.ts';
 
 /** Go: contextSource — one dispatch's context-usage reader. */
 export class ContextSource {
-  /** Go: newContextSource — a resumed pi dispatch appends to the capsule transcript the fact names; every other dispatch's live transcript is located on demand. */
+  readonly #capsuleDir: string;
+  readonly #spawnAt: Date | undefined;
+  readonly #harness: string;
+  readonly #session: string;
+  readonly #locate: LocateLive | null;
+  /** the located live transcript ("" until found) */
+  #path = '';
+  readonly #reader: ContextReader;
+  #tail: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Go: newContextSource — a resumed pi dispatch appends to the capsule transcript the fact names; every other
+   * dispatch's live transcript is located on demand.
+   */
   constructor(capsuleDir: string, f: StepStarted, locate: LocateLive | null) {
-    void capsuleDir, f, locate;
-    throw new Error('unimplemented: ContextSource');
+    const h = (f.harness === '' ? harness.Pi : f.harness) === harness.Claude ? harness.Claude : harness.Pi; // Go harness.Of
+    this.#capsuleDir = capsuleDir;
+    this.#spawnAt = f.startedAt;
+    this.#harness = f.harness;
+    this.#session = f.harnessSession ?? '';
+    this.#locate = locate;
+    this.#reader = newContextReader(h);
+    if (f.resumed && h !== harness.Claude) this.#path = f.transcriptPath ?? '';
   }
 
   /**
@@ -27,7 +48,17 @@ export class ContextSource {
    * percent of it the tokens fill.
    */
   read(windows: ReadonlyMap<string, number> | null): Promise<protocol.ContextUsage | null> {
-    void windows;
-    throw new Error('unimplemented: ContextSource.read');
+    const run = this.#tail.then(() => this.#read(windows));
+    this.#tail = run.catch(() => {});
+    return run;
+  }
+
+  async #read(windows: ReadonlyMap<string, number> | null): Promise<protocol.ContextUsage | null> {
+    if (this.#path === '' && this.#locate !== null) {
+      this.#path = await this.#locate(this.#capsuleDir, this.#spawnAt, this.#harness, this.#session).catch(() => '');
+    }
+    if (this.#path === '') return null;
+    // the wire shape is sessionjsonl's one mapping (polyforge#230), shared with the task lane's running-task context
+    return contextUsage(await this.#reader.read(this.#path), windows);
   }
 }
