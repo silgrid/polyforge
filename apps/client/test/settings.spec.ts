@@ -13,6 +13,7 @@ import type { SettingsHarnessDefaults } from '../src/renderer/settings/types.ts'
 import { HttpError, readJson } from '../../workstation/service/http.ts';
 import { createHostImage } from '../../workstation/service/host-image.ts';
 import { createSettingsService } from '../../workstation/service/settings-service.ts';
+import { fixturePf } from '../../workstation/service/test/pf-fixture.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 import { scopeButton, scopeChoices } from './scope-picker.ts';
@@ -184,10 +185,10 @@ test.beforeEach(async ({ page }, info) => {
   chmodSync(bin, 0o700);
   const configHome = join(cwd, 'config');
   mkdirSync(join(configHome, 'polyforge'), { recursive: true });
-  // pf runs with the service's environment at call time (pf-run.ts pfEnv), so the test's Cell files stay in place until it ends.
+  // The fixture pf runs with the service's environment at call time (pf-run.ts pfEnv), so the test's Cell files stay in place until it ends.
   originalConfigHome = process.env.XDG_CONFIG_HOME;
   process.env.XDG_CONFIG_HOME = configHome;
-  service = createSettingsService({ bin, cwd, selectPi: () => bin, state: cwd });
+  service = createSettingsService({ pf: fixturePf(bin), bin, cwd, selectPi: () => bin, state: cwd });
   rejectReads = false;
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
 });
