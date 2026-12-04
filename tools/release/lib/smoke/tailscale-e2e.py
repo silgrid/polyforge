@@ -521,7 +521,16 @@ class Run:
         os.mkdir(self.secret, 0o700)
         for sub in ('hs', 'phone-a', 'phone-b'):
             os.mkdir(os.path.join(self.secret, sub), 0o700)
-        with open(self.args.headscale, 'rb') as handle:
+        # Headscale: linked or copied into the work directory and checked there. The docker daemon may not see deps/
+        # (a daemon on the host with the release data outside the paths it shares with this machine: the dev.29 run),
+        # only the work directory, so nothing is bind-mounted from deps/.
+        self.headscale_bin = os.path.join(self.work, 'headscale')
+        try:
+            os.link(self.args.headscale, self.headscale_bin)
+        except OSError:
+            shutil.copyfile(self.args.headscale, self.headscale_bin)
+            os.chmod(self.headscale_bin, 0o755)
+        with open(self.headscale_bin, 'rb') as handle:
             digest = hashlib.sha256(handle.read()).hexdigest()
         if digest != HEADSCALE_SHA256:
             raise RuntimeError(f'{self.args.headscale}: sha256 {digest}, want {HEADSCALE_SHA256}')
@@ -621,7 +630,7 @@ class Run:
         image, work = self.args.image, self.work
         docker('network', 'create', self.net)
         docker('run', '--detach', '--name', self.hs, '--network', self.net, '--user', '0:0', '--entrypoint', '/e2e/headscale',
-               '--mount', f'type=bind,src={self.args.headscale},dst=/e2e/headscale,readonly',
+               '--mount', f'type=bind,src={self.headscale_bin},dst=/e2e/headscale,readonly',
                '--mount', f'type=bind,src={self.secret}/hs,dst=/etc/headscale,readonly',
                '--tmpfs', '/var/lib/headscale', '--tmpfs', '/var/run/headscale', image, 'serve')
         docker('run', '--detach', '--name', self.stage, '--network', self.net, '--entrypoint', 'python3',
