@@ -9,7 +9,7 @@
 // never swallows its event (WakeUp wakes every waiter at once).
 
 import { setTimeout as delay } from 'node:timers/promises';
-import { capsule } from '@polyforge/pf-core';
+import { capsule, config } from '@polyforge/pf-core';
 import { asError, WrappedError } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import type { driver } from '../../seams/index.ts';
@@ -124,7 +124,7 @@ const modelInfraNouns = new Set([
 export function unresolvedModel(text: string): boolean {
   if (unresolvedModelAdjacent.test(text)) return true;
   for (const m of text.matchAll(unresolvedModelNamed)) {
-    if (!modelInfraNouns.has(m[1]!.toLowerCase())) return true;
+    if (!modelInfraNouns.has(config.gotext.goToLower(m[1]!))) return true;
   }
   return false;
 }
@@ -191,14 +191,7 @@ export function classifyTextWith(text: string, exited: boolean, rules: driver.Te
   return ['', ''];
 }
 
-/** unicode.IsSpace's runes (Go strings.TrimSpace): the six ASCII spaces, U+0085, U+00A0 and White_Space above. */
-const SPACE = '\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
-const TRIM = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, 'gu');
-
-/** Go: strings.TrimSpace. */
-function trimSpace(s: string): string {
-  return s.replace(TRIM, '');
-}
+const trimSpace = config.gotext.trimSpace;
 
 /** Go: the error's Error() text. */
 function errText(err: unknown): string {

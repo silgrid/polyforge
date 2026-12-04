@@ -1,12 +1,38 @@
 // Go: internal/polyforge/driver/start.go — runs a Driver as the runtime's agent: the handle the runtime kills and
 // the observe lane watches for the driver's exit (polyforge#286 dev.29 D2c, F19).
 
-import type { capsule } from '@polyforge/pf-core';
+import { setTimeout as delay } from 'node:timers/promises';
+import { join } from 'node:path';
+import { capsule } from '@polyforge/pf-core';
+import { durationString } from '@polyforge/pf-core/aihub';
 import type { protocol } from '@polyforge/pf-core/contract';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import type { driver, observe, runtime } from '../../seams/index.ts';
 import type { Spawner } from '../../spawn/index.ts';
 import type { Defaults, Link } from '../../supervise/index.ts';
-import type { DriverCore } from '../state/index.ts';
+import { blockOnContract, newStepSpawnAdapter, snapshotContractMismatch, type StepSpawnAdapter } from '../prompt/index.ts';
+import { StatusBlocked, type DriverCore } from '../state/index.ts';
+import { newDriver, resumeCurrent, run } from './driver.ts';
+import { ownerMessage } from './interact-pending.ts';
+
+/** Go: errNoDriver — a handle's answer when no driver runs behind it (a capsule parked on its contract version). */
+const errNoDriver = new Error(
+  'driver: no driver runs this work item: its lane snapshot targets another workflow contract version (blocked, kind contract)',
+);
+
+/** Each handle's finisher (start's own): records run()'s outcome and settles exit(). */
+const finishers = new WeakMap<Handle, (err: unknown) => void>();
+
+/** Whether err is the cancellation (Go: errors.Is(err, context.Canceled)): an AbortError on its cause chain. */
+function isCanceled(err: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let e: unknown = err; e !== null && e !== undefined && !seen.has(e); e = (e as { cause?: unknown }).cause) {
+    seen.add(e);
+    if ((e as { name?: unknown }).name === 'AbortError') return true;
+    if (typeof e !== 'object') break;
+  }
+  return false;
+}
 
 /**
  * Go: Handle — a running run(): the runtime's agent handle (spawn.Handle) plus the exit signal the observe monitor
@@ -14,10 +40,23 @@ import type { DriverCore } from '../state/index.ts';
  * start path's own.
  */
 export class Handle implements runtime.AgentHandle, observe.Handle, runtime.DriverAnswerFace {
+  readonly #drv: DriverCore | null;
+  readonly #cancel: () => void;
+  readonly #started: string;
+  readonly #exit = Promise.withResolvers<void>();
+  #done = false;
+  #err: unknown = null;
+
   /** Takes the start path's parts: the driver (null = none runs: a contract park), the stop and the label. */
   constructor(drv: DriverCore | null, cancel: () => void, started: string) {
-    void drv, cancel, started;
-    throw new Error('unimplemented: Handle');
+    this.#drv = drv;
+    this.#cancel = cancel;
+    this.#started = started;
+    finishers.set(this, (err) => {
+      this.#err = err;
+      this.#done = true;
+      this.#exit.resolve();
+    });
   }
 
   /**
@@ -26,31 +65,31 @@ export class Handle implements runtime.AgentHandle, observe.Handle, runtime.Driv
    * it rejects with the no-driver error (Go errNoDriver, text verbatim).
    */
   ownerMessage(signal: AbortSignal, text: string, by: string): Promise<protocol.OwnerMessageAck> {
-    void signal, text, by;
-    throw new Error('unimplemented: Handle.ownerMessage');
+    if (this.#drv === null) return Promise.reject(errNoDriver);
+    return ownerMessage(this.#drv, signal, text, by);
   }
 
   /** Go: Exit — settles once run() has returned and the driver writes nothing more (the confirmed exit). */
   exit(): Promise<void> {
-    throw new Error('unimplemented: Handle.exit');
+    return this.#exit.promise;
   }
 
   /** Go: PID — the station's own pid (the driver runs in-process). */
   pid(): number {
-    throw new Error('unimplemented: Handle.pid');
+    return process.pid;
   }
 
   /** Go: StartedAt — `driver-<spawnN+1>`. */
   startedAt(): string {
-    throw new Error('unimplemented: Handle.startedAt');
+    return this.#started;
   }
 
   alive(): boolean {
-    throw new Error('unimplemented: Handle.alive');
+    return !this.#done;
   }
 
   done(): boolean {
-    throw new Error('unimplemented: Handle.done');
+    return this.#done;
   }
 
   /**
@@ -58,9 +97,16 @@ export class Handle implements runtime.AgentHandle, observe.Handle, runtime.Driv
    * old driver's journal appends land after the relaunch read the journal. Rejects with run()'s error when that was
    * not the cancellation, or with `driver: did not exit within <bound>` when the bound passed first.
    */
-  terminate(boundMs: number): Promise<void> {
-    void boundMs;
-    throw new Error('unimplemented: Handle.terminate');
+  async terminate(boundMs: number): Promise<void> {
+    this.#cancel();
+    const bound = new AbortController();
+    const exited = await Promise.race([
+      this.#exit.promise.then(() => true),
+      delay(Math.max(boundMs, 0), false, { signal: bound.signal }).catch(() => false),
+    ]);
+    bound.abort();
+    if (!exited) throw new Error(`driver: did not exit within ${durationString(BigInt(Math.trunc(boundMs)) * 1_000_000n)}`);
+    if (this.#err !== null && !isCanceled(this.#err)) throw this.#err;
   }
 }
 
@@ -115,8 +161,100 @@ export interface StartConfig {
  * run: aborting it stops the driver like terminate().
  */
 export async function start(signal: AbortSignal, cfg: StartConfig): Promise<Handle> {
-  void signal, cfg;
-  throw new Error('unimplemented: start');
+  const capsuleDir = cfg.capsuleDir ?? '';
+  const bundleName = cfg.bundleName ?? '';
+  if (capsuleDir === '' || bundleName === '') throw new Error('driver: capsule dir or bundle name empty');
+  const wiID = cfg.wi ?? '';
+  const wi: Required<driver.WIInfo> = { id: wiID, capsuleDir, bundleName, sessionHandle: cfg.sessionHandle ?? '' };
+  const started = `driver-${(cfg.spawnN ?? 0) + 1}`;
+  // a lane snapshot of another workflow contract version cannot run here: park it blocked (kind contract) and run
+  // nothing — a resume parks it again
+  const reason = await snapshotContractMismatch(join(capsuleDir, capsule.DirWorkflows, bundleName));
+  if (reason !== '') {
+    try {
+      await blockOnContract(join(capsuleDir, capsule.ExecutionJSON), wiID, reason);
+    } catch (err) {
+      throw new WrappedError('driver: contract block: ', err);
+    }
+    const h = new Handle(null, () => undefined, started);
+    finishers.get(h)!(null);
+    return h;
+  }
+  let adapter: StepSpawnAdapter;
+  try {
+    adapter = await newStepSpawnAdapter({
+      wi,
+      spawner: cfg.spawner ?? null,
+      link: cfg.link ?? null,
+      claudeConfigDir: cfg.claudeConfigDir ?? '',
+      language: cfg.language ?? null,
+    });
+  } catch (err) {
+    throw new WrappedError('driver: adapter: ', err);
+  }
+  // step ordinals continue from the capsule's spawn journal (the fence's source of truth, never silently fresh)
+  let stepSeed: number;
+  try {
+    stepSeed = await capsule.spawnJournalMaxN(capsuleDir);
+  } catch (err) {
+    throw new WrappedError('driver: spawn journal unreadable: ', err);
+  }
+  cfg.link?.reset(); // a new driver epoch: no fence or verdict of a predecessor leaks in
+  let drv: DriverCore;
+  try {
+    drv = await newDriver({
+      wi,
+      bundleDir: adapter.bundleDir,
+      workflow: adapter.workflow,
+      spawner: adapter,
+      spawnN: stepSeed,
+      log: cfg.log ?? null,
+      link: cfg.link ?? null,
+      ...(cfg.limits !== undefined ? { limits: cfg.limits } : {}),
+      limitsFunc: cfg.limitsFunc ?? null,
+      textRulesFunc: cfg.textRulesFunc ?? null,
+      compose: cfg.compose ?? null,
+      epicChildren: cfg.epicChildren ?? null,
+      params: cfg.params ?? null,
+      interrupted: cfg.interrupted ?? null,
+      stepEnded: cfg.stepEnded ?? null,
+      admission: cfg.admission ?? null,
+      forge: cfg.forge ?? null,
+      intervalLeases: cfg.intervalLeases ?? null,
+      ownerWait: cfg.ownerWait ?? null,
+      hubWrites: cfg.hubWrites ?? null,
+      language: cfg.language ?? null,
+      laneVerifiable: cfg.laneVerifiable ?? null,
+    });
+  } catch (err) {
+    throw new WrappedError('driver: ', err);
+  }
+  // a capsule that arrives BLOCKED would make run() exit at once, forever: every claim of a parked capsule is the
+  // owner's resume, so the frozen step is re-dispatched in place
+  if (drv.exec.workflow_status === StatusBlocked) {
+    try {
+      await resumeCurrent(drv);
+    } catch (err) {
+      throw new WrappedError('driver: owner resume of the parked workflow: ', err);
+    }
+  }
+  const stop = new AbortController();
+  const dsignal = AbortSignal.any([signal, stop.signal]);
+  const h = new Handle(drv, () => stop.abort(), started);
+  const finish = finishers.get(h)!;
+  void (async () => {
+    let err: unknown = null;
+    try {
+      await run(drv, dsignal);
+    } catch (e) {
+      err = e ?? new Error('driver: Run failed with an empty error');
+    }
+    // a returned run writes nothing more — the runtime may hand the capsule to another writer now (a relaunch)
+    await stopWrites(drv);
+    finish(err);
+    if (err !== null) process.stderr.write(`driver: ${wiID}: Run: ${err instanceof Error ? err.message : String(err)}\n`);
+  })();
+  return h;
 }
 
 /**
@@ -133,6 +271,7 @@ export const ErrDriverStopped: Error = new Error(
  * failed persist's error stays the answer when it came first). Waits for an in-flight transition (d.mu).
  */
 export async function stopWrites(d: DriverCore): Promise<void> {
-  void d;
-  throw new Error('unimplemented: stopWrites');
+  await d.mu.run(() => {
+    if (d.failed === null) d.failed = ErrDriverStopped;
+  });
 }
