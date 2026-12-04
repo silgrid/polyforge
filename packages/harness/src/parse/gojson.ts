@@ -122,7 +122,9 @@ export function goFits(value: unknown, kind: GoKind): boolean {
   switch (kind) {
     case 'string': return typeof value === 'string';
     case 'bool': return typeof value === 'boolean';
-    case 'int': return typeof value === 'number' && Number.isInteger(value);
+    // Go int64: an integral number in range (a literal with a fraction or an exponent, 1.0 or 1e3, also fails in Go but
+    // parses to the same JS number: claude and pi never write one).
+    case 'int': return typeof value === 'number' && Number.isInteger(value) && value >= -(2 ** 63) && value < 2 ** 63;
     case 'float': return typeof value === 'number';
   }
   if ('struct' in kind) return goShapeFits(value, kind.struct);
