@@ -20,8 +20,9 @@ Global flags come before the verb; `pf --version` prints the build
 version (`pf --json version` adds the protocol `capabilities` list:
 `cells-v1`, `config-host-cell-v1` — local, answerable with the station
 down; a build stamped with its source commit — the development builds,
-polyforge#136 — adds `commit` as one more field of the same machine line,
-omitted on a release build whose tag already names the commit).
+polyforge#136 — adds `commit`, the source commit the build was cut from, as
+one more field of the same machine line, omitted on a release build whose
+tag already names the commit).
 
 **`pf` and the station (dev.29, polyforge#286).** `pf` is the command line
 only: a single-file program the host's Node runs. Everything that executes —
