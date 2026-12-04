@@ -157,7 +157,7 @@ test('a watch whose stream was cut mid-reply catches up with exactly what it mis
   f.turn.emit!(delta('d'));
   f.turn.emit!({ type: 'agent_settled' });
   const after = await f.packetsUntil(resumedAt, packet => packet.event.type === 'settled');
-  assert.deepEqual(after[0], { watch: 'view', event: { type: 'connected', running: true, resumed: true } });
+  assert.deepEqual(after[0], { watch: 'view', event: { type: 'connected', running: true, resumed: true, resumable: true } });
   assert.deepEqual(texts(f.packets), ['a', 'b', 'c', 'd'], 'every delta once, in order');
   assert.ok(!after.some(packet => packet.event.type === 'lost'));
   // Catching up read no history: only the new stream and its watch went to the host.

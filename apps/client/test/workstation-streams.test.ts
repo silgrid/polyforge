@@ -447,6 +447,23 @@ test('a stream that ends under its channels takes the stream link down; its retr
   assert.equal(connectionSnapshot().down, false);
 });
 
+test('a host without a journal (no epoch) makes a watch that cannot catch up: its connected says nothing of it', async t => {
+  const { ws, connect, streams, packets, posts } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const view = { key, id: 'pi-a', watch: 'pi-view' };
+  await ws.call('watch', view);
+  await settle();
+  streams[0].emit(view.watch, connected(view.id), { type: 'agent_start' });
+  await settle();
+  assert.deepEqual(packets[0], { watch: view.watch, event: { type: 'connected', running: true } });
+  streams[0].fail();
+  await settle();
+  await ws.call('watch', { ...view, resume: true });
+  await settle();
+  assert.deepEqual(posts.at(-1)?.body, { channel: view.watch, session: view.id });
+});
+
 test('a dropped watch resumes from the last seq it saw: the host sends only what it missed, and its open input request stays answerable', async t => {
   const { ws, connect, streams, posts, packets, leases } = fixture();
   t.after(() => ws.close());
@@ -468,8 +485,11 @@ test('a dropped watch resumes from the last seq it saw: the host sends only what
     { channel: view.watch, seq: 7, event: { type: 'queue_update', steeringCount: 1, followUpCount: 0 } });
   await settle();
   const events = packets.filter(packet => packet.watch === view.watch).map(({ event }) => event);
-  assert.deepEqual(events.map(event => event.type), ['connected', 'started', 'dialog', 'lost', 'connected', 'queue']);
-  assert.deepEqual(events[4], { type: 'connected', running: true, resumed: true });
+  // The open input request comes again after the catch-up's `connected`: the view cleared it while the watch was lost.
+  assert.deepEqual(events.map(event => event.type), ['connected', 'started', 'dialog', 'lost', 'connected', 'dialog', 'queue']);
+  assert.deepEqual(events[0], { type: 'connected', running: true, resumable: true });
+  assert.deepEqual(events[4], { type: 'connected', running: true, resumed: true, resumable: true });
+  assert.deepEqual(events[5], events[2]);
   leases.set(view.id, awaiting);
   assert.deepEqual(await ws.call('answer', { ...view, ...answer }), watched);
 
@@ -481,7 +501,7 @@ test('a dropped watch resumes from the last seq it saw: the host sends only what
   assert.deepEqual(posts.at(-1)?.body, { channel: view.watch, session: view.id, epoch, since: 7 });
   streams[2].write({ channel: view.watch, event: { ...journaled(view.id, 40), epoch: '00000000-0000-4000-8000-000000000000' } });
   await settle();
-  assert.deepEqual(packets.at(-1), { watch: view.watch, event: { type: 'connected', running: true } });
+  assert.deepEqual(packets.at(-1), { watch: view.watch, event: { type: 'connected', running: true, resumable: true } });
   // A watch that does not ask to resume, or a token never seen, starts fresh.
   await ws.call('unwatch', { key, watch: view.watch });
   await ws.call('watch', { ...view, watch: 'fresh', resume: true });

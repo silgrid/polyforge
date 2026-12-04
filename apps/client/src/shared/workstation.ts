@@ -642,6 +642,12 @@ export class Workstation {
     this.emit({ watch: watch.token, event: { type: 'lost', text } });
   }
 
+  /** An open input request to its view, marked when an answer to it was sent already (its outcome unknown). */
+  private publishDialog(state: Active, watch: Watch, dialog: Dialog, publish: (event: Event) => void) {
+    const attempted = this.attemptedAnswers.has(this.answerKey(state, watch, dialog.id));
+    publish({ type: 'dialog', dialog, ...(attempted && { attempted: true as const }) });
+  }
+
   private watchListener(state: Active, watch: Watch): ChannelListener {
     const publish = (event: Event) => { if (this.isCurrent(state, watch)) this.emit({ watch: watch.token, event }); };
     return {
@@ -659,13 +665,16 @@ export class Workstation {
             watch.epoch = epoch;
             if (!projected.resumed) watch.seq = head as number;
           } else watch.epoch = watch.seq = undefined;
+          // The host keeps this session's journal: if this watch is lost, the view may catch up instead of starting over.
+          publish(watch.epoch === undefined ? projected : { ...projected, resumable: true });
+          // The view cleared its open input requests when the watch was lost; the ones it caught up with come again.
+          if (projected.resumed) for (const dialog of watch.dialogs.values()) this.publishDialog(state, watch, dialog, publish);
+          return;
         }
         if (!watch.ready || !projected) return;
         if (projected.type === 'dialog') {
-          const { dialog } = projected;
-          watch.dialogs.set(dialog.id, dialog);
-          const attempted = this.attemptedAnswers.has(this.answerKey(state, watch, dialog.id));
-          publish(attempted ? { ...projected, attempted: true } : projected);
+          watch.dialogs.set(projected.dialog.id, projected.dialog);
+          this.publishDialog(state, watch, projected.dialog, publish);
           return;
         }
         if (projected.type === 'dialog-closed') {

@@ -230,8 +230,11 @@ export type ToolEvent = { type: 'tool' } & ToolIdentity & (
 );
 export type Event =
   | ToolEvent
-  /** `resumed`: the watch caught up with what it missed while its connection was down; the view keeps what it shows. */
-  | { type: 'connected'; running: boolean; resumed?: true }
+  /**
+   * `resumed`: the watch caught up with what it missed while its connection was down; the view keeps what it shows.
+   * `resumable`: the host keeps the session's journal, so this watch, if lost, may catch up the same way.
+   */
+  | { type: 'connected'; running: boolean; resumed?: true; resumable?: true }
   | { type: 'dialog'; dialog: Dialog; attempted?: true }
   | { type: 'dialog-closed'; id: string }
   | { type: 'compaction-end'; aborted: boolean }

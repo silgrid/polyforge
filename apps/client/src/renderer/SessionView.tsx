@@ -365,7 +365,8 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     // `resolve(resumed)`: the watch connected, having caught up with what the view missed (README「Event stream」) or not.
     let watcher: { token: string; promise: Promise<boolean>; resolve: (resumed: boolean) => void; reject: (error: Error) => void } | undefined;
-    // The watch that has connected, and the token a lost one watches again with to catch up from where it stood.
+    // The watch that has connected on a host that keeps the session's journal, and the token a lost one watches again
+    // with to catch up from where it stood.
     let connectedToken: string | undefined;
     let resumeToken: string | undefined;
     let flushing = false;
@@ -426,9 +427,10 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
       if (connectedAt && Date.now() - connectedAt >= stableStreamMs) retryIndex = 0;
       connectedAt = 0;
       streamFailed = true;
+      // No input request can be answered until the watch is back; one it catches up with comes again.
+      setDialogs([]);
       if (!resumeToken) {
         dispatchTools({ type: 'stream-gap' });
-        setDialogs([]);
         setTasks([]);
       }
       setReady(false);
@@ -562,7 +564,7 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
       switch (event.type) {
         case 'connected': {
           connectedAt = Date.now();
-          connectedToken = token;
+          connectedToken = event.resumable ? token : undefined;
           // It asked to catch up and the host no longer keeps what it missed: what the view showed running may have ended.
           const gap = resumeToken !== undefined && !event.resumed;
           resumeToken = undefined;
