@@ -2,7 +2,7 @@
 // polls it, the ④ line for each status, a refusal's sentence by its code, and the history merged across hosts.
 import { MIGRATION_COPY as copy } from '../../shared/migration-copy.ts';
 import { MigrationError } from './migration-api.ts';
-import type { JobStatus, JobView } from './migration-api.ts';
+import type { JobStatus, JobView, MacLocalSource } from './migration-api.ts';
 
 /** '805 MB', '1.2 GB': binary units, one decimal below 100. */
 export function bytes(value: number): string {
@@ -33,6 +33,33 @@ export function stage(job: JobView): 'login' | 'choose' | 'transfer' | 'import' 
 /** The statuses that change on their own: the panel reads them every second while it shows them. */
 export function moving(status: JobStatus): boolean {
   return status === 'transferring' || status === 'reconnecting' || status === 'waiting-pump' || status === 'verifying';
+}
+
+/** The mac-local jobs the Mac app moves bytes for (MIGX-MAC/interface.md §3 pumpLocal); one already in place is not. */
+export function pumpable(status: JobStatus): boolean {
+  return status === 'transferring' || status === 'reconnecting' || status === 'waiting-pump';
+}
+
+/** A typed source address as the host takes it: no spaces, an IPv6 address without the brackets a URL puts around it. */
+export function sourceAddress(typed: string): string {
+  const address = typed.trim();
+  return /^\[[^\]]*\]$/.test(address) ? address.slice(1, -1) : address;
+}
+
+/** An SSH source's name in the job (`user@host`), within the host's 255 characters. */
+export function sshLabel(user: string, host: string): string {
+  return `${user}@${host}`.slice(0, 255);
+}
+
+/**
+ * The mac-local job a create made although its answer never came (the main process gives up after 30 s while the host
+ * hashes a package already in place, MIGX-SVC handoff U10): the newest of the host's jobs (listed newest first) with the
+ * same workspace and source that moves or is ready to import.
+ */
+export function madeJob(jobs: readonly JobView[], input: { workspace: string; source: MacLocalSource }): JobView | undefined {
+  const { container, path } = input.source;
+  return jobs.find(row => row.source.kind === 'mac-local' && row.workspace.path === input.workspace && row.source.path === path
+    && (row.source.container ?? '') === (container ?? '') && (pumpable(row.status) || row.status === 'verifying' || row.status === 'importable'));
 }
 
 /** The jobs the host deletes (DELETE /api/migrations/<id>): none that holds a transfer or waits for a login. */
@@ -72,10 +99,13 @@ export type FailureContext = { name: string; address?: string; port?: number };
 export function failureText(error: unknown, at: FailureContext): string {
   if (!(error instanceof MigrationError)) return error instanceof Error ? error.message : String(error);
   switch (error.code) {
-    case 'auth-failed': return copy.source.passwordWrong;
+    // The host words each refused login itself (a wrong password, a key not installed yet, a key refused after the login).
+    case 'auth-failed': return typeof error.body.error === 'string' && error.body.error ? error.body.error : copy.source.passwordWrong;
     case 'unreachable':
     case 'timeout':
-      return error.status === 502 && at.address ? copy.source.unreachable(at.address, at.port ?? 22) : copy.failure.unreachable(at.name);
+      // A 502 is the source machine the host could not reach; no answer at all is the host itself.
+      if (error.status === 502) return at.address ? copy.source.unreachable(at.address, at.port ?? 22) : error.message;
+      return copy.failure.unreachable(at.name);
     case 'key-rejected': return copy.failure.keyRejected(at.name);
     case 'docker-denied': return copy.source.dockerDenied;
     case 'docker-absent': return copy.source.dockerAbsent;

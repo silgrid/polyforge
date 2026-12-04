@@ -94,6 +94,7 @@ export const MIGRATION_COPY = {
     containerStopped: '这个容器没有运行，列不出数据包。可以先在旧环境启动它，或直接输入数据包路径。',
     notFound: '没有找到数据包。请确认已在旧环境完成导出，或输入导出时给出的路径。',
     notPackage: '这个文件不是导出的数据包（读不到 manifest.json）。',
+    noSha: '这个数据包旁边没有 .sha256 校验文件，传完无法核对。请在旧环境重新导出，或选择带校验文件的数据包。',
     container: '容器',
     machineDir: '机器本身的目录',
     containerOption: (name: string, running: boolean, candidate: boolean) =>

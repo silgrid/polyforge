@@ -6,6 +6,11 @@
 import { fetchWithLogin } from '../host-login.ts';
 import { clientApp } from '../client-workstations.ts';
 import { MIGRATION_COPY } from '../../shared/migration-copy.ts';
+import type {
+  ClientMigration, LocalEngine, LocalEngineId, LocalSourceKind, MigrationFailure as BridgeFailure,
+} from '../../shared/client-app-bridge.ts';
+
+export type { LocalEngine, LocalEngineId, LocalSourceKind };
 
 export const migrationsPath = '/api/migrations';
 export const kitPath = '/api/migrations/kit';
@@ -106,36 +111,19 @@ export const sameOriginRequest: HostRequest = async (method, path, body) => {
   return answer(response.status, parsed);
 };
 
-// ---- The Mac app's CLIENT_MIGRATION bridge (window.polyforgeClient.migration), as frozen in lanes/D29/MIGX-MAC/
-// interface.md §1. A copy of its types until lane MIGX-MAC's shared/client-app-bridge.ts reaches this branch; then
-// these give way to `import type { ClientMigration, … } from '../../shared/client-app-bridge.ts'`. ----
-export type LocalEngineId = 'docker-desktop' | 'docker' | 'orbstack' | 'colima';
-/** 'mac': this Mac's own files (a bare-metal v0.2 pf), a typed path only. */
-export type LocalSourceKind = LocalEngineId | 'mac';
-export type LocalEngine = { id: LocalEngineId; socket: string; version: string };
-export type MigrationFailure = {
-  ok: false; code: string; message?: string; status?: number; body?: unknown; jobId?: string; detail?: string; retryAfter?: number;
-};
+// ---- The Mac app's CLIENT_MIGRATION bridge (window.polyforgeClient.migration; lanes/D29/MIGX-MAC/interface.md §1). ----
+/** A bridge call's failure; 'refused': the main process rejected the call (a write from a page that is not the shown one). */
+export type MigrationFailure = Omit<BridgeFailure, 'code'> & { code: BridgeFailure['code'] | 'refused' };
 export type MigrationResult<T extends object = object> = ({ ok: true } & T) | MigrationFailure;
 export type RelayResult = MigrationResult<{ status: number; body: unknown }>;
-export type MigrationBridge = {
-  relay(host: string, request: { method: Method; path: string; body?: unknown }): Promise<RelayResult>;
-  connectSaved(input: { target: string; source: string; workspace: string }): Promise<MigrationResult<{ job: unknown }>>;
-  removeKey(input: { source: string; jobId: string }): Promise<MigrationResult>;
-  saveKit(host: string): Promise<MigrationResult<{ file: string; sha256: string }>>;
-  localEngines(): Promise<MigrationResult<{ engines: LocalEngine[] }>>;
-  localContainers(engine: LocalEngineId): Promise<MigrationResult<{ containers: MigrationContainer[] }>>;
-  localPackages(input: { engine: LocalSourceKind; container?: string; path?: string }): Promise<MigrationResult<{ packages: MigrationPackage[] }>>;
-  pumpLocal(input: { jobId: string; engine: LocalSourceKind; container?: string; path: string }): Promise<MigrationResult>;
-  cancelLocal(jobId: string): Promise<RelayResult>;
-};
+export type MigrationBridge = ClientMigration;
 
 const bridgeMembers = ['relay', 'connectSaved', 'removeKey', 'saveKit', 'localEngines', 'localContainers', 'localPackages', 'pumpLocal',
   'cancelLocal'] as const satisfies readonly (keyof MigrationBridge)[];
 
 /** The Mac app's migration bridge when it offers all of it; a browser and an older app have none (their target is this host only). */
 export function migrationBridge(): MigrationBridge | undefined {
-  const bridge = (clientApp() as { migration?: Partial<MigrationBridge> } | undefined)?.migration;
+  const bridge: Partial<MigrationBridge> | undefined = clientApp()?.migration;
   return bridge && bridgeMembers.every(name => typeof bridge[name] === 'function') ? bridge as MigrationBridge : undefined;
 }
 
@@ -161,7 +149,7 @@ export function relayAnswer(result: RelayResult, name: string): Record<string, u
 }
 
 /** The page's words for a bridge failure without the main process's own sentence (MIGX-MAC/interface.md §1). */
-const bridgeText: Record<string, (name: string, detail?: string) => string> = {
+const bridgeText: Partial<Record<MigrationFailure['code'], (name: string, detail?: string) => string>> = {
   refused: () => MIGRATION_COPY.failure.refused,
   unreachable: name => MIGRATION_COPY.failure.unreachable(name),
   timeout: name => MIGRATION_COPY.failure.unreachable(name),

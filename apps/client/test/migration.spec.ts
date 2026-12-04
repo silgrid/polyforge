@@ -365,6 +365,12 @@ test.describe('desktop 1280', () => {
     await expect(sourceStep(page).getByRole('alert')).toHaveText(keyRejected);
     await expect(transferStep(page)).toContainText(copy.transfer.needsAuth);
     await expect(transferStep(page).getByRole('button', { name: copy.transfer.relogin, exact: true })).toBeVisible();
+    // The host moved the job on meanwhile (here: canceled) and refuses the retry as out of state: the page reads the job again.
+    await control(page, { patch: { status: 'canceled', keyRemoved: true },
+      refuse: { retry: { status: 409, code: 'state', error: '只有失败或需重新登录的任务可以重试。' } } });
+    await transferStep(page).getByRole('button', { name: copy.transfer.relogin, exact: true }).click();
+    await expect(transferStep(page)).toContainText(copy.transfer.canceled);
+    await expect(transferStep(page).getByRole('button', { name: copy.transfer.relogin, exact: true })).toHaveCount(0);
     const created = (await requests(page)).find(row => row.method === 'POST' && row.path === '/api/migrations');
     expect(created?.body).toEqual({ workspace: '/fixture/work', source: { kind: 'ssh', host: 'fd00::5', port: 22, user: 'root', label: 'root@fd00::5' } });
     await plainWords(page);

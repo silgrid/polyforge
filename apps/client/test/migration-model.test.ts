@@ -6,7 +6,7 @@ import test from 'node:test';
 import { bridgeError, MigrationError, relayAnswer, settleBridge } from '../src/renderer/migration/migration-api.ts';
 import type { JobView } from '../src/renderer/migration/migration-api.ts';
 import {
-  bytes, duration, failureText, mergeHistory, moving, pumpable, removable, sourceAddress, sshLabel, stage, transferLine,
+  bytes, duration, failureText, madeJob, mergeHistory, moving, pumpable, removable, sourceAddress, sshLabel, stage, transferLine,
 } from '../src/renderer/migration/migration-model.ts';
 import { MIGRATION_COPY as copy } from '../src/shared/migration-copy.ts';
 
@@ -89,6 +89,9 @@ test('a refusal reads as the design\'s sentence for its code, else the host\'s o
   const keyRejected = '那台机器拒绝了临时钥匙（可能已过期或被删除），请重新登录。';
   assert.equal(failureText(failure(409, 'auth-failed', { error: keyRejected }), at), keyRejected);
   assert.equal(failureText(failure(502, 'unreachable'), at), copy.source.unreachable('10.0.0.5', 22));
+  // A 502 is the source machine: without its address at hand the host's own sentence names it, never the host itself.
+  const sourceDown = '目标主机连不上 fd00::5:22。请确认它能访问那台机器。（No route to host）';
+  assert.equal(failureText(failure(502, 'unreachable', { error: sourceDown }), { name: 'gpu-01' }), sourceDown);
   assert.equal(failureText(failure(403, 'docker-denied'), at), copy.source.dockerDenied);
   assert.equal(failureText(failure(404, 'docker-absent'), at), copy.source.dockerAbsent);
   assert.equal(failureText(failure(409, 'container-stopped'), at), copy.source.containerStopped);
@@ -103,6 +106,23 @@ test('a refusal reads as the design\'s sentence for its code, else the host\'s o
   assert.equal(failureText(failure(0, 'key-rejected'), at), copy.failure.keyRejected('gpu-01'));
   assert.equal(failureText(failure(409, 'conflict', { error: '这个工作空间里已有另一个包的导入目录。' }), at), '这个工作空间里已有另一个包的导入目录。');
   assert.equal(failureText(new Error('boom'), at), 'boom');
+});
+
+test('a mac-local job the host made while the main process gave up waiting is found again by its source and workspace', () => {
+  const input = { workspace: '/workspace/work', source: { kind: 'mac-local' as const, engine: 'docker-desktop' as const,
+    container: 'c'.repeat(64), path: '/workspace/pf.tar.gz', size: 5, sha256: 'a'.repeat(64) } };
+  const local = (patch: Partial<JobView>) => job({ source: { kind: 'mac-local', label: 'c'.repeat(64), container: 'c'.repeat(64),
+    path: '/workspace/pf.tar.gz' }, status: 'transferring', ...patch });
+  // Newest first, as the host lists them: the newest one that fits, whether it moves or the package was already in place.
+  const jobs = [local({ id: 'aaaaaaaaaaaaaaa1', status: 'canceled' }), local({ id: 'aaaaaaaaaaaaaaa2' }), local({ id: 'aaaaaaaaaaaaaaa3' })];
+  assert.equal(madeJob(jobs, input)?.id, 'aaaaaaaaaaaaaaa2');
+  assert.equal(madeJob([local({ id: 'aaaaaaaaaaaaaaa4', status: 'importable' })], input)?.id, 'aaaaaaaaaaaaaaa4');
+  // Another package, container, workspace or source kind is not it.
+  assert.equal(madeJob([local({ source: { kind: 'mac-local', label: 'x', container: 'c'.repeat(64), path: '/workspace/other.tar.gz' } })], input), undefined);
+  assert.equal(madeJob([local({ source: { kind: 'mac-local', label: 'x', path: '/workspace/pf.tar.gz' } })], input), undefined);
+  assert.equal(madeJob([local({ workspace: { path: '/workspace/alpha', name: 'alpha' } })], input), undefined);
+  assert.equal(madeJob([job({ status: 'transferring' })], input), undefined);
+  assert.equal(madeJob([local({ status: 'failed' })], input), undefined);
 });
 
 test('the history merges every host\'s jobs newest first and names the hosts it could not read', () => {

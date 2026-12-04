@@ -406,7 +406,7 @@ function createMigrations(options = {}, startSession) {
     const rate = received ? 440_401_920 : 0;
     job.progress = { received, size, rate, eta: rate ? Math.ceil((size - received) / rate) : null, stalledFor: 0, attempt: job.progress?.attempt ?? 0 };
   };
-  const key = (id) => `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKey${id.slice(-4)} pf-migx:${id}`;
+  const keyLine = (id) => `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKey${id.slice(-4)} pf-migx:${id}`;
   // The service's checks of a new job's source (migrations.ts create), its sentences.
   const invalidSource = (input) => {
     if (input?.kind === 'mac-local') {
@@ -470,7 +470,7 @@ function createMigrations(options = {}, startSession) {
         if (!options.placed) progress(job, 0);
       } else {
         const { host: address, port, user, label, knownHost } = input.source;
-        const line = `${key(id)}:${host.name}`;
+        const line = `${keyLine(id)}:${host.name}`;
         job = { ...base, source: { kind: 'ssh', label, host: address, port, user }, status: 'login', knownHostGiven: Boolean(knownHost), publicKey: line,
           oneLiner: `umask 077; mkdir -p ~/.ssh && printf '%s\\n' 'restrict,expiry-time="202612050102Z" ${line}' >> ~/.ssh/authorized_keys`,
           ...(knownHost ? {} : { hostKey: { line: `${address} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHostKey`, fingerprint: source.fingerprint } }) };
@@ -548,7 +548,7 @@ function createMigrations(options = {}, startSession) {
       if (refusal(response, 'retry')) return true;
       if (job.status === 'needs-auth' && job.source.kind === 'ssh') {
         // A new key, and the host key to confirm again when the job was not given one.
-        const line = `${key(job.id).replace('FixtureKey', 'FixtureKeyAgain')}:${host.name}`;
+        const line = `${keyLine(job.id).replace('FixtureKey', 'FixtureKeyAgain')}:${host.name}`;
         Object.assign(job, { status: 'login', publicKey: line, keyRemoved: false,
           oneLiner: `umask 077; mkdir -p ~/.ssh && printf '%s\\n' 'restrict,expiry-time="202612060102Z" ${line}' >> ~/.ssh/authorized_keys`,
           ...(job.knownHostGiven ? {} : { hostKey: { line: `${job.source.host} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHostKey`, fingerprint: source.fingerprint } }) });
