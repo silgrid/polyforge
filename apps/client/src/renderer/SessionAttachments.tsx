@@ -1,5 +1,6 @@
 import { useId, useRef, type ReactNode } from 'react';
 import type { ImageAttachment } from '../shared/contract.ts';
+import { ImageZoom } from './ImageZoom.tsx';
 import { SessionIcon } from './SessionIcon.tsx';
 import './session-attachments.css';
 
@@ -101,7 +102,8 @@ function AttachmentList({ value, label, onRemove, disabled }: {
   if (!value.length) return null;
   return <ul className="session-attachments-list" aria-label={label}>
     {value.map((item, index) => <li key={index}>
-      {item.kind === 'image' ? <img src={`data:${item.image.mimeType};base64,${item.image.data}`} alt="" /> : <SessionIcon name="file" />}
+      {item.kind === 'image' ? <ImageZoom src={`data:${item.image.mimeType};base64,${item.image.data}`} name={item.name}>
+        <img src={`data:${item.image.mimeType};base64,${item.image.data}`} alt="" /></ImageZoom> : <SessionIcon name="file" />}
       <span className="session-attachment-info">
         <span className="session-attachment-name" title={item.name}>{item.name}</span>
         <small>{describeSize(item.size)}</small>

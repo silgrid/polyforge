@@ -32,7 +32,8 @@
   background: var(--sub);
 }
 
-.session-attachments-list > li > :is(img, .session-icon) {
+.session-attachments-list > li > :is(.image-zoom-trigger, .session-icon),
+.session-attachments-list > li > .image-zoom-trigger > img {
   flex: none;
   width: 24px;
   height: 24px;

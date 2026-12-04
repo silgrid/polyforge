@@ -34,6 +34,16 @@ export function isTailscaleLoginPage(address: string): boolean {
 }
 
 /**
+ * Whether `address` is a blob: URL the host's own page made (`origin`: same scheme, host and port, no credentials): the
+ * image zoom's 「打开原图」 and 「下载」 (renderer/ImageZoom.tsx) hand over an image the page holds that way.
+ */
+export function isPageBlob(origin: string, address: string): boolean {
+  if (!address.startsWith('blob:')) return false;
+  const inner = URL.parse(address.slice(5));
+  return Boolean(inner && inner.origin === origin && !inner.username && !inner.password);
+}
+
+/**
  * The permissions a host page may have: writing and reading the clipboard (copyText's navigator.clipboard.writeText,
  * Shell's 粘贴 through navigator.clipboard.readText). Everything else stays refused.
  */

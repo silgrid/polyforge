@@ -247,3 +247,14 @@
 .session-markdown-table tbody tr:last-child td {
   border-block-end: 0;
 }
+
+/* A reply's image (SafeSessionMarkdown MarkdownImage) at pi-web MessageView's size; a click zooms it (image-zoom.css). */
+.session-markdown-image { display: inline-block; margin-block: 4px; }
+.session-markdown-image img {
+  display: block;
+  max-width: min(100%, 720px);
+  max-height: 520px;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}

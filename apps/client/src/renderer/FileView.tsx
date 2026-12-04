@@ -3,6 +3,7 @@ import { errorText } from '../shared/contract.ts';
 import { codeLanguageForPath, highlightLimits, lineCount, useHighlightedCode, withinHighlightLimits } from './code-highlight.ts';
 import type { CodeLanguage } from './code-highlight.ts';
 import { fileKind, formatBytes, formatJson } from './file-types.ts';
+import { ImageZoom } from './ImageZoom.tsx';
 import { PictureFailure, PictureView, useSvgPicture } from './MarkdownDiagram.tsx';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { readSessionRoute, sessionRouteFailure } from './session-upload.ts';
@@ -60,8 +61,10 @@ function ImageView({ name, mime, data, size }: { name: string; mime: string; dat
   const [dimensions, setDimensions] = useState<string>();
   return <figure className="file-image">
     <div className="file-image-frame">
-      <img src={`data:${mime};base64,${data}`} alt={name}
-        onLoad={event => setDimensions(`${event.currentTarget.naturalWidth}×${event.currentTarget.naturalHeight}`)} />
+      <ImageZoom src={`data:${mime};base64,${data}`} name={name}>
+        <img src={`data:${mime};base64,${data}`} alt={name}
+          onLoad={event => setDimensions(`${event.currentTarget.naturalWidth}×${event.currentTarget.naturalHeight}`)} />
+      </ImageZoom>
     </div>
     <figcaption>{[dimensions, formatBytes(size)].filter(Boolean).join(' · ')}</figcaption>
   </figure>;
