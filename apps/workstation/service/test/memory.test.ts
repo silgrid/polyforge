@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/memory.ts apps/workstation/service/data-scope.ts
+// carries: apps/workstation/service/memory.ts apps/workstation/service/data-scope.ts apps/workstation/service/test/pf-fixture.ts
 import assert from 'node:assert/strict';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
 import { createMemoryReader, createMemoryRoute } from '../memory.ts';
 import { serveRoute, stubScope, unregistered } from './data-routes.ts';
+import { fixturePf, offlinePf } from './pf-fixture.ts';
 
 const invalid = { ok: false, reason: 'invalid' };
 const unavailable = { ok: false, reason: 'unavailable' };
@@ -35,7 +36,7 @@ async function fixture(t: TestContext) {
   await chmod(pf, 0o700);
   const scope = { profile: 'cell-1', project: 'polyforge', cwd };
   return {
-    root, scope, reader: createMemoryReader(pf),
+    root, scope, reader: createMemoryReader(fixturePf(pf)),
     replies: (replies: Record<string, Reply>) => writeFile(join(root, 'replies.json'), JSON.stringify(replies)),
     calls: async () => {
       const log = await readFile(join(root, 'calls.jsonl'), 'utf8').catch((error: NodeJS.ErrnoException) => {
@@ -161,7 +162,7 @@ test('spawn, exit, decoding and buffer failures return only unavailable', async 
     await replies({ recall: reply });
     assert.deepEqual(await reader.list(scope), unavailable);
   }
-  assert.deepEqual(await createMemoryReader(join(root, 'missing')).list(scope), unavailable);
+  assert.deepEqual(await createMemoryReader(offlinePf()).list(scope), unavailable);
 });
 
 test('a pf that never exits is terminated by the reader timeout', { timeout: 10000 }, async t => {
@@ -181,7 +182,7 @@ async function routeFixture(t: TestContext, readable = true) {
     { workspace: b, profile: 'cell-2', project: 'docs' },
   ];
   const { scope, state } = stubScope(readable ? pairs : undefined, [a, b]);
-  const route = await serveRoute(t, createMemoryRoute(join(f.root, "trusted pf ' $fixture.mjs"), scope));
+  const route = await serveRoute(t, createMemoryRoute(fixturePf(join(f.root, "trusted pf ' $fixture.mjs")), scope));
   return { ...f, ...route, a, b, pairs, state };
 }
 

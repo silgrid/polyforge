@@ -10,8 +10,8 @@ import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
 import { failureReport, readFailure } from './pf-failure.ts';
 import type { ReadFailure } from './pf-failure.ts';
-import { declined, pfReason, requestAborted, runPf } from './pf-run.ts';
-import type { PfRefusal, PfResult } from './pf-run.ts';
+import { declined, pfReason, requestAborted } from './pf-run.ts';
+import type { Pf, PfCall, PfOverrideAction, PfRefusal, PfResult, PfTranscriptSelection } from './pf-run.ts';
 import type { Pair, RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 const workItemId = /^wi_[A-Za-z0-9]{1,64}$/;
@@ -432,13 +432,13 @@ function overrideRow(value: unknown) {
     ...(reason ? { modelOverrideReason: reason } : {}), ...(row.pending === true ? { pending: true } : {}) };
 }
 
-/** The owner's per-step change as pf override argv: one action, every value pinned to the grammar. */
-function overrideArgs(input: Data): string[] {
+/** The owner's per-step change as a pf override: one action, every value pinned to the grammar. */
+function overrideChange(input: Data): { step: string; action: PfOverrideAction } {
   const { step, action, models } = input;
   if (!matches(step, stepId)) throw refused(400, '步骤名称无效。');
   if (action === 'clear-models' || action === 'skip' || action === 'unskip') {
     if (models !== undefined) throw refused(400, '派发设置参数无效。');
-    return [`--step=${step}`, `--${action}`];
+    return { step, action: action === 'clear-models' ? { clearModels: true } : action === 'skip' ? { skip: true } : { unskip: true } };
   }
   if (action !== 'models' || !Array.isArray(models) || models.length < 1 || models.length > 8) throw refused(400, '派发设置参数无效。');
   const chain = models.map(value => {
@@ -454,7 +454,7 @@ function overrideArgs(input: Data): string[] {
     return `${harness}:${model}${effort ? `:${effort}` : ''}`;
   });
   if (new Set(chain).size !== chain.length) throw refused(400, '模型候选重复。');
-  return [`--step=${step}`, `--models=${chain.join(',')}`];
+  return { step, action: { models: chain.join(',') } };
 }
 
 function ownerAck(raw: Data | undefined) {
@@ -611,7 +611,7 @@ function transcriptPage(raw: Data | undefined, wi: string) {
  * (Cell, project) pair of the scope (or the one the query names); a single
  * item names its Cell and is refused when its project lies outside the scope.
  */
-export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
+export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
   /** `listTimeoutMs`: the time limit of the queue and task-list reads (listTimeout); tests shorten it. */
   { listTimeoutMs = listTimeout }: { listTimeoutMs?: number } = {}): RouteHandler {
   const answering = new Set<string>();
@@ -621,16 +621,15 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
   /** A GET's end (requestAborted): its pf reads still waiting for a slot leave the queue when its client is gone. */
   const reading = new AsyncLocalStorage<AbortSignal>();
 
-  function run(target: Target, args: string[], timeout = readTimeout, input?: string): Promise<Run> {
+  function run(target: Target, call: PfCall, timeout = readTimeout): Promise<Run> {
     if (!isAbsolute(target.cwd) || !isProfile(target.profile)) {
-      return Promise.resolve({ kind: 'missing' });
+      return Promise.resolve({ kind: 'refused', detail: 'pf 的工作目录或 AIHub 无效。', exit: null });
     }
-    return runPf(pf, ['--profile', target.profile, '--json', ...args], { cwd: target.cwd, stdin: input, timeoutMs: timeout,
-      signal: reading.getStore() });
+    return pf.call(call, { cwd: target.cwd, timeoutMs: timeout, signal: reading.getStore() });
   }
 
-  async function read(target: Target, args: string[], verify: Verify) {
-    const result = await run(target, args);
+  async function read(target: Target, call: PfCall, verify: Verify) {
+    const result = await run(target, call);
     verify();
     return decoded(result);
   }
@@ -641,9 +640,9 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
    * predates the summary list fails the read; it is never read whole instead.
    */
   async function summaryPage(pair: Scoped, status: string, limit: number, after: string, verify: Verify) {
-    const args = ['queue', '--project', pair.project, '--summary', ...(status ? ['--status', status] : []), '--limit', String(limit),
-      ...(after ? ['--after', after] : [])];
-    const result = await run(pair, args, listTimeoutMs);
+    const call: PfCall = { verb: 'queue', profile: pair.profile, project: pair.project, ...(status ? { status } : {}), limit,
+      ...(after ? { after } : {}) };
+    const result = await run(pair, call, listTimeoutMs);
     verify();
     const raw = decoded(result);
     // Hub's Go slice can be null for an empty result, accompanied by total 0.
@@ -652,7 +651,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
     if (Array.isArray(items) && (next === '' || matches(next, pfCursor))) {
       return { rows: projectRows(items, value => workRow(value, pair)), next };
     }
-    return { failure: readFailure(pairName(pair), '读取工单队列', pair, args, result, listTimeoutMs,
+    return { failure: readFailure(pairName(pair), '读取工单队列', pair.cwd, call, result, listTimeoutMs,
       Array.isArray(items) ? '翻页游标（next_cursor）' : '工单列表（items）') };
   }
 
@@ -756,14 +755,14 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
    * lies outside the Cell's projects in scope.
    */
   async function findWork(cell: Cell, ref: string, verify: Verify): Promise<Found> {
-    const args = ['file', 'show', ref];
-    const result = await run(cell, args);
+    const call: PfCall = { verb: 'file show', profile: cell.profile, ref };
+    const result = await run(cell, call);
     verify();
     if (declined(result) && result.code === 'CORE-404') return {};
     const value = decoded(result);
     // `failure`: why it could not be read, for a reader that reports it (the watch).
     const unreadable = (shape: string) => ({ unavailable: true as const,
-      failure: readFailure(cell.profile, '读取工单', cell, args, result, readTimeout, shape) });
+      failure: readFailure(cell.profile, '读取工单', cell.cwd, call, result, readTimeout, shape) });
     if (!value || (value.id !== ref && value.slug !== ref)) return unreadable('此工单的记录（id 或 slug）');
     const project = value.project;
     if (!isProject(project) || !cell.projects.includes(project)) return { foreign: true };
@@ -786,25 +785,23 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
       throw new HttpError(404, workMissing);
     }
     const { item } = found;
-    // Pi Web's additional --demand flag arms background summarization.
-    const args = ['watch', item.id, '--once'];
-    const result = await run(cell, args);
+    const call: PfCall = { verb: 'watch', profile: cell.profile, wi: item.id };
+    const result = await run(cell, call);
     verify();
     const raw = decoded(result);
     const status = watchStatus(raw, item);
     if (status) return { status };
     const note = watchNote(raw, item) ?? (declined(result) && result.code ? watchElsewhere.get(result.code) : undefined);
     if (note) return { status: null, note: result.kind === 'refused' ? `${note}（${result.code}）。` : note };
-    return failed(readFailure(cell.profile, '读取执行步骤', cell, args, result, readTimeout, '可读的执行快照（work_item、known 与 execution）'));
+    return failed(readFailure(cell.profile, '读取执行步骤', cell.cwd, call, result, readTimeout, '可读的执行快照（work_item、known 与 execution）'));
   }
 
   /** The Cell's daemon jobs in its projects in scope, as one `pf ops status` lists them, or why they could not be read. */
   async function daemonJobs(cell: Cell, verify: Verify) {
-    const args = ['ops', 'status'];
-    const result = await run(cell, args);
+    const call: PfCall = { verb: 'ops status', profile: cell.profile };
+    const result = await run(cell, call);
     verify();
-    const failure = () => readFailure(cell.profile, '读取运行状态', cell, args, result, readTimeout, '运行队列（queue 与 jobs）');
-    if (result.kind === 'missing') return { missing: true as const, failure: failure() };
+    const failure = () => readFailure(cell.profile, '读取运行状态', cell.cwd, call, result, readTimeout, '运行队列（queue 与 jobs）');
     const ops = decoded(result);
     if (!record(ops?.queue) || !Array.isArray(ops?.jobs)) return { failure: failure() };
     return { jobs: projectRows(ops.jobs, value => {
@@ -826,7 +823,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
     if (!daemon.jobs) return daemon;
     // One snapshot per job names its step and question; ops status carries neither.
     const states = await Promise.all(daemon.jobs.slice(0, watchedJobs).map(job =>
-      read(cell, ['watch', job.id, '--once'], verify).then(raw => jobState(raw, job.id, job.slug))));
+      read(cell, { verb: 'watch', profile: cell.profile, wi: job.id }, verify).then(raw => jobState(raw, job.id, job.slug))));
     return { ...daemon, jobs: daemon.jobs.map((job, index) => ({ ...job, ...states[index], context: states[index]?.context ?? job.context })) };
   }
   type ActiveJobs = Awaited<ReturnType<typeof activeJobs>>;
@@ -835,7 +832,6 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
   async function running(cells: Cell[], verify: Verify) {
     const daemons = await mapLimited(cells, pairConcurrency, cell => daemonJobs(cell, verify));
     const report = failureReport(daemons.flatMap(daemon => daemon.failure ? [daemon.failure] : []), jobsUnavailable);
-    if (daemons.every(daemon => daemon.missing)) return { running: null, unavailable: jobsUnavailable, ...report };
     const failed = cells.filter((_, index) => !daemons[index].jobs);
     if (failed.length === cells.length) return { running: null, error: jobsUnavailable, ...report };
     return { running: daemons.reduce((sum, daemon) => sum + (daemon.jobs?.filter(job => activeJobStatuses.has(job.status)).length ?? 0), 0),
@@ -845,7 +841,6 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
   async function cards(cells: Cell[], verify: Verify) {
     const actives = await mapLimited(cells, pairConcurrency, cell => activeJobs(cell, verify));
     const report = failureReport(actives.flatMap(active => active.failure ? [active.failure] : []), jobsUnavailable);
-    if (actives.every(active => active.missing)) return { pfPresent: false, cards: null, unavailable: jobsUnavailable, ...report };
     const failed = cells.filter((_, index) => !actives[index].jobs);
     if (failed.length === cells.length) return { pfPresent: true, cards: null, error: jobsUnavailable, ...report };
     // Goals come from the unfinished summary lists of the pairs that have jobs only (a running job's work item is
@@ -900,13 +895,13 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
 
   /** Every Cell's task list (`pf task list` takes no status or limit: the whole list), or why it could not be read. */
   async function tasks(cells: Cell[], verify: Verify) {
-    const args = ['task', 'list'];
     const lists = await mapLimited(cells, pairConcurrency, async cell => {
-      const result = await run(cell, args, listTimeoutMs);
+      const call: PfCall = { verb: 'task list', profile: cell.profile };
+      const result = await run(cell, call, listTimeoutMs);
       verify();
       const raw = decoded(result)?.tasks;
       return Array.isArray(raw) ? { rows: projectRows(raw, value => taskRow(value, cell)) }
-        : { failure: readFailure(cell.profile, '读取任务列表', cell, args, result, listTimeoutMs, '任务列表（tasks）') };
+        : { failure: readFailure(cell.profile, '读取任务列表', cell.cwd, call, result, listTimeoutMs, '任务列表（tasks）') };
     });
     const failures = lists.flatMap(list => list.failure ? [list.failure] : []);
     const report = failureReport(failures, taskUnavailable);
@@ -920,7 +915,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
     if (unavailable) throw new HttpError(503, dispatchUnavailable);
     if (foreign) throw new HttpError(403, workOutOfScope);
     if (!item) throw new HttpError(404, workMissing);
-    const result = await run(cell, ['override', wi]);
+    const result = await run(cell, { verb: 'override', profile: cell.profile, wi });
     verify();
     if (declined(result)) {
       const message = pfMessage(result);
@@ -940,12 +935,12 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
     if (!item) throw refused(404, workMissing);
   }
 
-  async function override(cell: Cell, wi: string, args: string[], verify: Verify) {
+  async function override(cell: Cell, wi: string, change: { step: string; action: PfOverrideAction }, verify: Verify) {
     if (overriding.has(wi)) throw refused(409, '此工单已有派发设置正在保存。');
     overriding.add(wi);
     try {
       await writable(cell, wi, verify);
-      const result = await run(cell, ['override', wi, ...args], writeTimeout);
+      const result = await run(cell, { verb: 'override write', profile: cell.profile, wi, ...change }, writeTimeout);
       verifyWritten(verify);
       const answer = decoded(result);
       const step = overrideRow(answer?.step);
@@ -971,9 +966,8 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
     if (creating.has(pair.profile)) throw refused(409, '已有工单正在创建，请稍候。');
     creating.add(pair.profile);
     try {
-      // The equals form keeps a leading dash; the body rides stdin so '@path' is never read as a file.
-      const result = await run(pair, ['file', 'create', `--project=${pair.project}`, `--goal=${goal.trim()}`,
-        ...(bundle ? [`--bundle=${bundle}`] : []), '--content=-'], writeTimeout, content);
+      const result = await run(pair, { verb: 'file create', profile: pair.profile, project: pair.project, goal: goal.trim(),
+        ...(bundle ? { bundle } : {}), content }, writeTimeout);
       verifyWritten(verify);
       const created = workRow(decoded(result), pair);
       if (created) return { ok: true, item: created };
@@ -990,8 +984,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
     answering.add(wi);
     try {
       await writable(cell, wi, verify);
-      // The equals form preserves leading dashes and all of the original words.
-      const result = await run(cell, ['answer', wi, `--text=${text}`], answerTimeout);
+      const result = await run(cell, { verb: 'answer', profile: cell.profile, wi, text }, answerTimeout);
       verifyWritten(verify);
       if (result.kind === 'json') {
         const ack = ownerAck(decoded(result));
@@ -1005,12 +998,12 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
   }
 
   /** `pf watch <wi> --transcript`: the item's project is checked first. */
-  async function transcript(cell: Cell, wi: string, selection: string[], verify: Verify) {
+  async function transcript(cell: Cell, wi: string, selection: PfTranscriptSelection, verify: Verify) {
     const { item, unavailable, foreign } = await findWork(cell, wi, verify);
     if (unavailable) throw new HttpError(503, transcriptUnavailable);
     if (foreign) throw new HttpError(403, workOutOfScope);
     if (!item) throw new HttpError(404, workMissing);
-    const result = await run(cell, ['watch', wi, '--transcript', ...selection]);
+    const result = await run(cell, { verb: 'watch transcript', profile: cell.profile, wi, selection });
     verify();
     if (declined(result) && result.code === 'CORE-404') return { transcript: null, unavailable: transcriptNoCapsule };
     if (declined(result) && result.code === 'DAEMON-400') throw refused(400, pfMessage(result) ?? '步骤记录的选择参数无效。');
@@ -1019,8 +1012,8 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
     return { transcript: page };
   }
 
-  /** The transcript selection as pf flags; a conflict or an out-of-range value is refused before any pf call. */
-  function transcriptSelection(query: URLSearchParams): string[] {
+  /** The transcript selection pf reads; a conflict or an out-of-range value is refused before any pf call. */
+  function transcriptSelection(query: URLSearchParams): PfTranscriptSelection {
     const step = query.get('step');
     const round = selectorParam(query.get('round'), transcriptMaxSelector);
     const spawn = selectorParam(query.get('spawn'), transcriptMaxSelector);
@@ -1035,8 +1028,8 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
     if (limit !== null && (!/^[1-9][0-9]{0,3}$/.test(limit) || Number(limit) > transcriptMaxLimit)) {
       throw refused(400, '步骤记录的选择参数越界。');
     }
-    return [...(step !== null ? ['--step', step] : []), ...(round ? ['--round', round] : []), ...(spawn ? ['--spawn', spawn] : []),
-      ...(after !== null ? ['--after', after] : []), ...(limit !== null ? ['--limit', limit] : [])];
+    return { ...(step !== null ? { step } : {}), ...(round ? { round } : {}), ...(spawn ? { spawn } : {}),
+      ...(after !== null ? { after } : {}), ...(limit !== null ? { limit } : {}) };
   }
 
   /** The Cell a single-item request names; refused when the Cell has no pair in scope. */
@@ -1064,8 +1057,8 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
           !matches(input.wi, workItemId)) {
         throw refused(400, '派发设置参数无效。');
       }
-      const args = overrideArgs(input);
-      return override(await cellFor(input.profile, workspaceParam(input.workspace), verify), input.wi as string, args, verify);
+      const change = overrideChange(input);
+      return override(await cellFor(input.profile, workspaceParam(input.workspace), verify), input.wi as string, change, verify);
     }
     const { goal, content, bundle, profile, project, workspace } = input;
     if (Object.keys(input).some(key => !['goal', 'content', 'bundle', 'profile', 'project', 'workspace'].includes(key)) ||
@@ -1124,7 +1117,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
     if ((id && !(kind === 'tasks' ? matches(id, taskId) : ref)) || (single && !id && !matches(wi, workItemId))) {
       throw refused(400, '工单或任务 ID 无效。');
     }
-    const selection = kind === 'transcript' ? transcriptSelection(query) : [];
+    const selection = kind === 'transcript' ? transcriptSelection(query) : {};
     const workspace = workspaceParam(query.get('workspace'));
     const profile = query.get('profile');
     const project = query.get('project');
@@ -1140,7 +1133,7 @@ export function createWorkItemsRoute(pf: string, scope: WorkspaceScope,
       } else if (kind === 'watch') {
         json(res, 200, await watchRead(cell, wi as string, verify));
       } else if (kind === 'tasks') {
-        const result = await run(cell, ['task', 'show', id]);
+        const result = await run(cell, { verb: 'task show', profile: cell.profile, id });
         verify();
         if (declined(result) && result.code === 'DAEMON-404') throw new HttpError(404, '未找到此任务。');
         const value = decoded(result);

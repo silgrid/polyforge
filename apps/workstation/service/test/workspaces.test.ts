@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/workspaces.ts apps/workstation/service/pf-run.ts apps/workstation/service/workspace-index.ts
+// carries: apps/workstation/service/workspaces.ts apps/workstation/service/pf-run.ts apps/workstation/service/workspace-index.ts apps/workstation/service/test/pf-fixture.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
@@ -12,6 +12,7 @@ import type { TestContext } from 'node:test';
 import { HttpError, json } from '../http.ts';
 import type { WorkspaceActivity } from '../workspace-index.ts';
 import { createWorkspaces } from '../workspaces.ts';
+import { fixturePf } from './pf-fixture.ts';
 
 type Call = { argv: string[]; cwd: string; stdin: string };
 type Reply = { status: number; body: Record<string, any> };
@@ -35,7 +36,7 @@ async function fixture(t: TestContext, world: Record<string, unknown> = {}) {
   t.after(() => { for (const server of servers) server.close(); });
 
   async function start(host?: string | null, activity?: WorkspaceActivity) {
-    const service = createWorkspaces({ pf: bin, root, state, host, activity, now: () => clock.now });
+    const service = createWorkspaces({ pf: fixturePf(bin), root, state, host, activity, now: () => clock.now });
     const server = createServer((req, res) => {
       const url = new URL(req.url!, 'http://station.test');
       service.handle(req, res, url, { token: 'fixture-token', verify: () => {}, origin: new URL(url.origin) })

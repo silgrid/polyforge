@@ -18,6 +18,7 @@ import type { ModelConnection } from '../model-connections.ts';
 import { HttpError } from '../http.ts';
 import { createSettingsService } from '../settings-service.ts';
 import { createStation } from '../station.ts';
+import { fixturePf } from './pf-fixture.ts';
 
 const chatModel = 'fixture/team-chat';
 const authDraft = { action: 'add', harness: 'pi', protocol: 'openai-completions', name: '团队网关',
@@ -363,7 +364,7 @@ test('one set-models write reads pf once however many models it removes, and a r
     if (configHome === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = configHome;
   });
-  const settings = createSettingsService({ bin: pf, cwd: fx.cwd, selectPi: () => undefined });
+  const settings = createSettingsService({ pf: fixturePf(pf), bin: pf, cwd: fx.cwd, selectPi: () => undefined });
   const service = createModelConnections({ ...fx, modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
   const calls = join(fx.cwd, 'calls.jsonl');
   const pfCalls = async () => (await readFile(calls, 'utf8')).trim().split('\n').map(line => (JSON.parse(line) as string[]).slice(1, 3).join(' ')).sort();
