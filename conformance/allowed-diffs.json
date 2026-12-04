@@ -482,11 +482,12 @@
    "id": "C8-3",
    "lane": "C8",
    "source": "lanes/D29/C8/handoff.md §5",
-   "go": "an old root-level .polyforge.yaml fails with a `pf config migrate` hint",
-   "ts": "the same fail without the hint",
-   "why": "B2/D6 delete legacy.go",
+   "go": "an old root-level .polyforge.yaml section (summarize:, memory_policy:) is refused as `line N: `<key>:`[, …] moved to cli.toml and is no longer read from the workspace yaml — run `pf config migrate` (it moves the values into cli.toml and deletes the section)` (workspace/legacy.go LegacyReason); the doctor's workspace yaml row and every loader carry it",
+   "ts": "the same refusal, each section's key and line kept, without the ` — run `pf config migrate` …` hint (pf-core src/config/wsyaml.ts legacyReason)",
+   "why": "B2/D6 delete legacy.go's migration and `pf config migrate`; the refusal text stays (T0FIX item 1)",
    "affects": [
-    "Go e2e: TestW286LegacyYamlRefused (hint part)"
+    "Go e2e: TestW286LegacyYamlRefused (hint part)",
+    "xval: packages/pf-core/test/config-xval.test.ts (the `.polyforge.yaml` corpus: Go's reason minus the hint)"
    ]
   },
   {

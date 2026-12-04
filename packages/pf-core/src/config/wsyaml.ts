@@ -22,10 +22,11 @@
 // entry, a bad candidate, the retired `harness` and removed `attrs` keys and
 // the removed `integrate:` section are refusals naming the yaml path.
 //
-// dev.29 cut (cut-list D6): legacy.go is gone, so a root `summarize:` or
-// `memory_policy:` section (moved to cli.toml by v0.3) is refused by the
-// generic unknown-top-level-key rule instead of Go's `pf config migrate`
-// pointer — that verb is deleted with it.
+// dev.29 cut (cut-list D6): legacy.go's migration is gone, so a root
+// `summarize:` or `memory_policy:` section (moved to cli.toml by v0.3) is
+// refused with Go's LegacyReason text — each section's key and line —
+// without its `pf config migrate` pointer: that verb is deleted with it
+// (allowed difference C8-3).
 
 import { readFileSync } from 'node:fs';
 import { Decoder, YAMLError, decodeBool, decodeString, MappingNode, SequenceNode, ScalarNode, AliasNode, type Node } from '../yaml/index.ts';
@@ -48,6 +49,9 @@ export const TiersKey = 'tiers';
 export const IntegrateKey = 'integrate';
 /** The rewrite of a refused `integrate:` section. */
 export const IntegrateRemovedHint = 'removed: the daemon no longer files integration batches on its own — a person files a batch with `pf file create --bundle integrate --project <p>` and `pf submit`, so `auto` and `quiet` govern nothing; delete the whole `integrate:` section';
+/** The retired root sections (moved to cli.toml), in the order Go's refusal names them (Go: LegacyKeys). */
+export const SummarizeKey = 'summarize';
+export const MemoryPolicyKey = 'memory_policy';
 /** The one takeover mode a step entry's `by` knows. */
 export const ByHuman = 'human';
 /** The rewrite of a step entry's `attrs` key. */
@@ -168,6 +172,9 @@ function parse(raw: Uint8Array): { cfg: WorkspaceConfig | null; reason: string }
       case TiersKey:
         tiersNode = kv.val;
         break;
+      case SummarizeKey:
+      case MemoryPolicyKey:
+        return { cfg: null, reason: legacyReason(root) };
       default:
         return { cfg: null, reason: `unknown top-level key ${goQuote(kv.key)} (only \`steps\` and \`tiers\`)` };
     }
@@ -403,6 +410,19 @@ function deref(n: Node): Node {
 
 function isNull(n: Node): boolean {
   return n.kind === ScalarNode && n.tag === '!!null';
+}
+
+/**
+ * Go: LegacyReason(LegacySections(raw)) without the deleted MigrateHint — every retired root section of the
+ * (already strict-mapped: scalar keys only) root, in file order, by its key's 1-based line.
+ */
+function legacyReason(root: Node): string {
+  const parts: string[] = [];
+  for (let i = 0; i + 1 < root.content.length; i += 2) {
+    const k = root.content[i]!;
+    if (k.value === SummarizeKey || k.value === MemoryPolicyKey) parts.push(`line ${k.line}: \`${k.value}:\``);
+  }
+  return parts.join(', ') + ' moved to cli.toml and is no longer read from the workspace yaml';
 }
 
 /**
