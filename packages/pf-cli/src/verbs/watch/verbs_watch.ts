@@ -18,7 +18,7 @@
 
 import { pathEscape, queryEscape, GoValues } from '@polyforge/pf-core/aihub';
 import { api, decode, ERROR_CODES, marshal, protocol } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError } from '@polyforge/pf-core/errors';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import type { FlagSet } from '../../kernel/flag.ts';
@@ -49,7 +49,7 @@ export const watchOnce: Op<WatchOnceInput, protocol.WatchSnapshot> = async (ctx,
   try {
     return decode(protocol.WatchSnapshot, raw.toString('utf8')) ?? ({} as protocol.WatchSnapshot);
   } catch (e) {
-    throw new Error(`decode the watch snapshot: ${(e as Error).message}`, { cause: e });
+    throw new WrappedError('decode the watch snapshot: ', e);
   }
 };
 
@@ -202,7 +202,7 @@ async function watchTranscriptVerb(cli: CliContext, fs: FlagSet, wi: string): Pr
   try {
     ans = decode(protocol.TranscriptAnswer, raw.toString('utf8')) ?? ({} as protocol.TranscriptAnswer);
   } catch (e) {
-    throw new Error(`watch: decode the transcript: ${(e as Error).message}`, { cause: e });
+    throw new WrappedError('watch: decode the transcript: ', e);
   }
   cli.stdout.write(renderTranscript(wi, ans));
 }

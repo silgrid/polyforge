@@ -18,7 +18,7 @@
 import { marshal } from '@polyforge/pf-core/contract';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
-import type { FlagSet } from '../../kernel/flag.ts';
+import { padRunes, type FlagSet } from '../../kernel/flag.ts';
 import { out } from '../../render/index.ts';
 import { runDoctorChecks } from './ladder.ts';
 import { DoctorReport, type DoctorCheck, type DoctorSection } from './report.ts';
@@ -26,12 +26,6 @@ import { DoctorReport, type DoctorCheck, type DoctorSection } from './report.ts'
 /** Go countFails. */
 export function countFails(checks: readonly DoctorCheck[]): number {
   return checks.filter((c) => c.status === 'fail').length;
-}
-
-/** Go's "%-6s" (pads by runes). */
-function padRunes(s: string, n: number): string {
-  const len = [...s].length;
-  return len >= n ? s : s + ' '.repeat(n - len);
 }
 
 /** The human report: a named Cell's rows under a header naming the Cell and its file; the default Cell's carry none. */

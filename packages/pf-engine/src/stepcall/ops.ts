@@ -7,6 +7,7 @@
 // shape only — what is written is the step's.
 
 import { go, marshal, GoRawJSON, type GoType, api } from '@polyforge/pf-core/contract';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import { goQuote, goTrimSpace, jsonValid, unmarshalAny } from '../sessionjsonl/goio.ts';
 
 // The hub verbs (`pf step hub <verb>`; a call line's verb is VerbHubPrefix + the verb).
@@ -180,7 +181,7 @@ export function resolveRefs(op: Op, refs: ReadonlyMap<string, string>): Op {
     try {
       v = unmarshalAny(out.value?.text ?? '');
     } catch (e) {
-      throw new Error(`the attrs value is unreadable: ${(e as Error).message}`, { cause: e });
+      throw new WrappedError('the attrs value is unreadable: ', e);
     }
     out.value = new GoRawJSON(marshal(go.any, walkStrings(v, resolve)));
   }

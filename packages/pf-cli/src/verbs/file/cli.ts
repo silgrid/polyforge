@@ -9,13 +9,14 @@ import { api, cli as clic, decode, go } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
-import { goQuote, OptString, parseCommandArgs, StringList } from '../../kernel/flag.ts';
+import { goQuote, OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import type { RawJSON } from '../../kernel/op.ts';
 import { finishAs } from '../../render/index.ts';
 import { runCreate } from './create.ts';
-import { readStdin, readValueOrStdin, subFlags } from './input.ts';
+import { readStdin, readValueOrStdin } from '../../shared/input.ts';
+import { displayName } from '../../shared/wi.ts';
 import { fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList, fileDepRm, fileEdit, fileShow, reasonErr } from './ops.ts';
-import { displayName, DepsView, renderComment, renderDeps, renderWIDetail } from './render.ts';
+import { DepsView, renderComment, renderDeps, renderWIDetail } from './render.ts';
 
 /** `pf help file` (Go cmdFile.Usage, byte for byte). */
 export const fileUsage =

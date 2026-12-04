@@ -24,6 +24,7 @@ import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { formatRFC3339NanoUTC, parseRFC3339Nano } from '@polyforge/pf-core/capsule';
 import { decode, formatTime, go, GoTyped, GO_ZERO_TIME, marshalIndent, protocol } from '@polyforge/pf-core/contract';
 import { at as crashAt } from '@polyforge/pf-core/crashpoint';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import { EvSubmitDropped } from '@polyforge/pf-engine/observe';
 import { StateClaiming } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';
@@ -477,7 +478,7 @@ export async function loadDaemonState(c: Pick<ModesCell, 'dataDir' | 'modes'>): 
   try {
     st = decode(daemonStateType, raw.toString('utf8'));
   } catch (err) {
-    throw new Error(`daemon: ${daemonStateFile} unparsable: ${messageOf(err)}`, { cause: err });
+    throw new WrappedError(`daemon: ${daemonStateFile} unparsable: `, err);
   }
   setAutoRaw(c.modes, st.auto ?? false);
 }

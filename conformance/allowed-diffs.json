@@ -1,0 +1,740 @@
+{
+ "schema": "polyforge#286 dev.29 allowed differences, v1",
+ "doc": "The one list of the TS pf's registered differences from the Go pf (polyforge#286 dev.29; CDEDUP item 5). Each entry: id, lane, source (the handoff/interface that registered it), go, ts, why, affects (goldens/tests). Machine-applied parts: rewrite (Go text → TS text on a recorded run's stdout/stderr; from/to literal, or re/to a JS regex with flags, default g), dropFiles (a regex of recorded file/tree paths that no longer appear), accept (a list of {runs by test name, the replay problem regexes that must cover every problem of such a run}), xval (Go-side text rewrites of the config cross-check). packages/pf-cli/test/replay/allowed.ts reads it; the replay gates and run.ts --allowed use it. T reads it directly.",
+ "diffs": [
+  {
+   "id": "A1",
+   "lane": "C0",
+   "source": "C0 interface.md §2",
+   "go": "DAEMON-410 remedies name the deleted `pf daemon ensure` and list the deleted `pf profile` as a local command",
+   "ts": "the remedies name the station (the workstation launcher runs it); `pf profile` is not listed",
+   "why": "cut-list §1.5 deletes `pf daemon`/`pf profile`; the station replaces the daemon",
+   "affects": [
+    "golden: every DAEMON-410 run — TestDaemonUnreachableExits1 1, TestDaemonFaceVerbExitCodeGoldens 6/14/22/30/38, TestFileCreateAcceptanceCarrierDaemonUnreachable 1, TestResumePausedDaemonUnreachableGuidance 1, TestW350UnreadableIndexFailsBusinessClosed 1/2, TestWrapNoBundleClosesAtHub 3",
+    "test: packages/pf-cli/test/kernel/run.test.ts"
+   ],
+   "rewrite": [
+    {
+     "from": "start or repair the daemon with `pf daemon ensure` and retry, or name the Cell with --profile; local commands (pf config, pf doctor, pf init, pf profile) work without it",
+     "to": "start or repair the station (the workstation launcher runs it) and retry, or name the Cell with --profile; local commands (pf config, pf doctor, pf init) work without it"
+    },
+    {
+     "from": "start it with `pf daemon ensure`; local commands (pf config, pf doctor, pf init, pf profile) work without it",
+     "to": "start the station (the workstation launcher runs it); local commands (pf config, pf doctor, pf init) work without it"
+    }
+   ]
+  },
+  {
+   "id": "A2",
+   "lane": "C0",
+   "source": "lanes/D29/C0/handoff.md §4",
+   "go": "`pf` usage lists profile, cell, migrate, components, daemon, supervise",
+   "ts": "the usage lists only the verbs the TS pf has",
+   "why": "cut-list O1/D6/§1.5",
+   "affects": [
+    "golden: bare `pf`/`pf help` runs (cut by known.ts, §1.5)",
+    "test: packages/pf-cli/test/kernel/run.test.ts (usage from TestUsageErrors with the rewrites applied)"
+   ],
+   "rewrite": [
+    {
+     "re": "^ {2}(profile|migrate|daemon|supervise|components|cell) {2,}.*\\n",
+     "flags": "gm",
+     "to": ""
+    }
+   ]
+  },
+  {
+   "id": "A3",
+   "lane": "C0",
+   "source": "lanes/D29/C0/handoff.md §4",
+   "go": "a deleted verb runs",
+   "ts": "`pf: unknown command \"<verb>\"`, exit 2",
+   "why": "cut-list O1/D6/§1.5",
+   "affects": [
+    "golden: runs of deleted verbs (cut by known.ts)"
+   ]
+  },
+  {
+   "id": "A4",
+   "lane": "C0",
+   "source": "lanes/D29/C0/handoff.md §4",
+   "go": "`pf aihub` is the same binary",
+   "ts": "bin/pf execve's the Bundle's aihub binary; the help face stays in-process",
+   "why": "plan-arch: the AIHub server is a separate artifact",
+   "affects": [
+    "test: packages/pf-cli/test/kernel/run.test.ts (aihub help)"
+   ]
+  },
+  {
+   "id": "C0-headers",
+   "lane": "C0",
+   "source": "lanes/D29/C0/handoff.md §4",
+   "go": "engine-face requests carry Go net/http's User-Agent and Accept-Encoding",
+   "ts": "engine-face requests carry neither and add `Connection: close`; the /aihub face keeps `Accept-Encoding: gzip`",
+   "why": "F6; the station reads none of these headers",
+   "affects": [
+    "test: packages/pf-cli/test/kernel/transport.test.ts"
+   ]
+  },
+  {
+   "id": "C0-int64",
+   "lane": "C0",
+   "source": "lanes/D29/C0/handoff.md §4",
+   "go": "int64 flags",
+   "ts": "a JS number: precision lost above 2^53",
+   "why": "coding rule; the values the CLI takes are small",
+   "affects": []
+  },
+  {
+   "id": "C1-D2",
+   "lane": "C1",
+   "source": "lanes/D29/C1/handoff.md §3",
+   "go": "a malformed --stdin JSON reports encoding/json's text (e.g. `unexpected end of JSON input`)",
+   "ts": "pf-core gojson's text (e.g. `json: invalid character at offset 0`); the prefix `stdin JSON: `, exit 1 and no request are the same",
+   "why": "the decoder is pf-core gojson (A0); byte equality needs Go's scanner texts there",
+   "affects": [
+    "xval: 5 C1 cross-check scenarios; no golden"
+   ]
+  },
+  {
+   "id": "C1-D3",
+   "lane": "C1",
+   "source": "lanes/D29/C1/handoff.md §3",
+   "go": "non-UTF-8 bytes in --content/@file/stdin are sent as Go marshals them (\\ufffd escapes)",
+   "ts": "decoded to U+FFFD before sending; the decoded JSON means the same",
+   "why": "【推】 not tested; byte equality needs GoStr through the op",
+   "affects": []
+  },
+  {
+   "id": "C1-D4",
+   "lane": "C1",
+   "source": "lanes/D29/C1/handoff.md §3",
+   "go": "`file edit --stdin` with `null` panics (nil map write)",
+   "ts": "read as an empty object",
+   "why": "Go crashes on that edge",
+   "affects": []
+  },
+  {
+   "id": "C2-utf8",
+   "lane": "C2",
+   "source": "lanes/D29/C2/handoff.md §5",
+   "go": "invalid UTF-8 in `remember -`/@file content: one U+FFFD per invalid byte",
+   "ts": "one U+FFFD per maximal invalid subsequence (WHATWG)",
+   "why": "【推】 no golden covers it",
+   "affects": []
+  },
+  {
+   "id": "C3-1",
+   "lane": "C3",
+   "source": "lanes/D29/C3/handoff.md §4",
+   "go": "`projects patch` has --repos only",
+   "ts": "adds `--repos-json <json|@file|->` (whole list with descriptions; exclusive with --repos); usage and PrintDefaults gain it",
+   "why": "owner 12-04: repo descriptions are editable (a dev.30 feature, allowed in dev.29)",
+   "affects": [
+    "test: packages/pf-cli/test/verbs-admin/projects.test.ts"
+   ]
+  },
+  {
+   "id": "C3-2",
+   "lane": "C3",
+   "source": "lanes/D29/C3/handoff.md §4",
+   "go": "no op layer",
+   "ts": "op projectsPatch takes ProjectRepo[] with descriptions; an empty name/url is refused before any request",
+   "why": "F1 calls the op directly",
+   "affects": [
+    "test: packages/pf-cli/test/verbs-admin/projects.test.ts"
+   ]
+  },
+  {
+   "id": "C3-4",
+   "lane": "C3",
+   "source": "lanes/D29/C3/handoff.md §4",
+   "go": "`pf help msg` lists `msg analyze`/`msg prompt`; they run",
+   "ts": "the two lines are gone; `msg` alone and `msg analyze|prompt` name only send|list|members|group|ack|show|contacts, exit 1, nothing sent",
+   "why": "cut-list D2",
+   "affects": [
+    "test: packages/pf-cli/test/verbs-admin/msg.test.ts",
+    "golden: msg analyze/prompt runs (cut by known.ts)"
+   ]
+  },
+  {
+   "id": "A-C4-1",
+   "lane": "C4",
+   "source": "lanes/D29/C4/handoff.md §6",
+   "go": "the config writers leave <file>.lock / .polyforge.lock beside every file they write",
+   "ts": "the writer lock is a directory removed after the write: no lock file stays",
+   "why": "ruling R1 (one mkdir lock shared with the station)",
+   "affects": [
+    "golden: 54 recorded lock entries — TestInitVerb 1-3, TestW18InitWritesTheRoutedCellsPolicyFile 1/3, TestW291*, TestW36/W433/W51/W521/W78, TestSteps*, TestDoctor* init runs"
+   ],
+   "dropFiles": "(?:^|/)(?:cli(?:-[a-z0-9-]+)?\\.toml\\.lock|\\.polyforge\\.lock)$"
+  },
+  {
+   "id": "A-C4-2",
+   "lane": "C4",
+   "source": "lanes/D29/C4/handoff.md §6",
+   "go": "`config set steps.…` and the `pf workflows` listing say `start it (pf daemon ensure)`",
+   "ts": "`start the station (the workstation launcher runs it)`",
+   "why": "TS-SPLIT §9.1 text list (A1's wording)",
+   "affects": [
+    "golden: TestWorkflowsReadDaemonUnreachable 1, TestW18WorkflowsListsTheRoutedCellsMapping 5"
+   ],
+   "rewrite": [
+    {
+     "from": "; start it (pf daemon ensure) and retry",
+     "to": "; start the station (the workstation launcher runs it) and retry"
+    },
+    {
+     "from": "; start it (pf daemon ensure)",
+     "to": "; start the station (the workstation launcher runs it)"
+    }
+   ]
+  },
+  {
+   "id": "A-C4-3",
+   "lane": "C4",
+   "source": "lanes/D29/C4/handoff.md §6 (C7 §6.2)",
+   "go": "`pf help workflows`: validate falls back on the installed release's lanes when the daemon does not answer",
+   "ts": "the sentence is gone",
+   "why": "TS-SPLIT §9.1 C-4 removed the release fallback",
+   "affects": [
+    "golden: TestWorkflowsUsageGlobalJSONBeforeVerb 1"
+   ],
+   "rewrite": [
+    {
+     "from": "working directory): the built-in lanes the daemon runs (its workflows dir; the\ninstalled release's when the daemon does not answer) and the workspace's user\nlanes (.polyforge/workflows/<lane>/). Every defect prints with its WFC code,\nfile:line and YAML path; any defect exits 1.\n",
+     "to": "working directory): the built-in lanes the daemon runs (its workflows dir) and the\nworkspace's user lanes (.polyforge/workflows/<lane>/). Every defect prints with its\nWFC code, file:line and YAML path; any defect exits 1.\n"
+    }
+   ]
+  },
+  {
+   "id": "A-C4-4",
+   "lane": "C4",
+   "source": "lanes/D29/C4/handoff.md §6",
+   "go": "config set/unset take --expect-state",
+   "ts": "no --expect-state: `(only --expect-hash, --workspace and --cwd)`; a missing yaml needs `--expect-hash absent`",
+   "why": "TS-SPLIT §9.1 K-3",
+   "affects": [
+    "xval: packages/pf-cli/test/verbs-config/xval.test.ts",
+    "golden: --expect-state runs (cut by known.ts)"
+   ],
+   "xval": [
+    {
+     "from": "(only --expect-hash, --expect-state, --workspace and --cwd)",
+     "to": "(only --expect-hash, --workspace and --cwd)"
+    },
+    {
+     "from": "creating it needs --expect-hash absent (or an --expect-state whose file_sha256 is null)",
+     "to": "creating it needs --expect-hash absent"
+    }
+   ]
+  },
+  {
+   "id": "A-C4-5",
+   "lane": "C4",
+   "source": "lanes/D29/C4/handoff.md §6",
+   "go": "config subcommands get, set, unset, list, workspace, validate, reload, migrate",
+   "ts": "`(get, set, unset, list, validate)`; workspace/reload/migrate are unknown subcommands",
+   "why": "K-2, M5, D6",
+   "affects": [
+    "xval: packages/pf-cli/test/verbs-config/xval.test.ts",
+    "golden: config workspace/reload/migrate runs (cut by known.ts)"
+   ],
+   "xval": [
+    {
+     "from": "(get, set, unset, list, workspace, validate, reload, migrate)",
+     "to": "(get, set, unset, list, validate)"
+    }
+   ]
+  },
+  {
+   "id": "A-C4-6",
+   "lane": "C4",
+   "source": "lanes/D29/C4/handoff.md §6",
+   "go": "`pf cell …` runs",
+   "ts": "`pf: unknown command \"cell\"`, exit 2; no cell line in the usage",
+   "why": "O1/O-a (as A3)",
+   "affects": [
+    "test: packages/pf-cli/test/kernel/run.test.ts"
+   ]
+  },
+  {
+   "id": "A-C4-7",
+   "lane": "C4",
+   "source": "lanes/D29/C4/handoff.md §6",
+   "go": "a failed lock says `open <p>.lock: …`",
+   "ts": "`config: lock <p>: mkdir <p>.wlock: …`",
+   "why": "R1",
+   "affects": []
+  },
+  {
+   "id": "A-C4-8",
+   "lane": "C4",
+   "source": "lanes/D29/C4/handoff.md §6",
+   "go": "`pf cell rotate-key` with no daemon: DAEMON-410 `… on <sock>` plus an unbound note on stderr",
+   "ts": "op cellRotateKey: DAEMON-410 with the transport text, the station remedy, no stderr note",
+   "why": "O-a: an op, no CLI shell",
+   "affects": [
+    "test: packages/pf-cli/test/verbs-config"
+   ]
+  },
+  {
+   "id": "C5-1",
+   "lane": "C5",
+   "source": "lanes/D29/C5/handoff.md §5",
+   "go": "`pf ops` has models, unclassified, role, shutdown",
+   "ts": "usage without them; `ops: expected status|auto|max|drain|end-session`; `ops models|unclassified|role|shutdown` → GET /profiles then `ops: unknown action \"<x>\"`, exit 1",
+   "why": "cut-list D3, Y1/Y2 (deferred), R2",
+   "affects": [
+    "golden: the cut ops runs (known.ts)"
+   ]
+  },
+  {
+   "id": "C5-2",
+   "lane": "C5",
+   "source": "lanes/D29/C5/handoff.md §5",
+   "go": "`pf task spawn` and its flags",
+   "ts": "usage without spawn; `task: expected list|show|cancel (see `pf help task`)`; `task: unknown action %q (expected list|show|cancel|analysis-write)`; `task spawn --project …` is an undefined flag, exit 2",
+   "why": "cut-list D10",
+   "affects": [
+    "golden: task spawn runs (cut by known.ts)"
+   ]
+  },
+  {
+   "id": "C5-3",
+   "lane": "C5",
+   "source": "lanes/D29/C5/handoff.md §5",
+   "go": "`pf ops status` may say \"(shutting down)\"",
+   "ts": "never",
+   "why": "TS-SPLIT §9.1 C-5 (no shutdown)",
+   "affects": []
+  },
+  {
+   "id": "C6-W1",
+   "lane": "C6",
+   "source": "lanes/D29/C6/handoff.md §4",
+   "go": "`pf watch` flags include -all and -demand; -json names decisions/dismiss",
+   "ts": "no -all/-demand; -json: `machine-readable output for --once / --transcript`",
+   "why": "cut-list D1, D4",
+   "affects": [
+    "golden: TestRetiredWatchFacesAreGone 1-3, TestDaemonFaceVerbExitCodeGoldens 16",
+    "test: packages/pf-cli/test/verbs-watch/watch.test.ts"
+   ],
+   "accept": [
+    {
+     "runs": {
+      "TestRetiredWatchFacesAreGone": [
+       1,
+       2,
+       3
+      ],
+      "TestDaemonFaceVerbExitCodeGoldens": [
+       16
+      ]
+     },
+     "problems": [
+      "^stderr line \\d+: want \" {2}-all\", got \" {2}-artifact string\"$"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "C6-W2",
+   "lane": "C6",
+   "source": "lanes/D29/C6/handoff.md §4",
+   "go": "the work-item-required refusal ends `, or use `pf watch decisions``",
+   "ts": "the pointer is gone",
+   "why": "cut-list D1",
+   "affects": [
+    "golden: TestRetiredWatchFacesAreGone 4, TestDaemonFaceVerbExitCodeGoldens 15",
+    "test: packages/pf-cli/test/verbs-watch/watch.test.ts"
+   ],
+   "accept": [
+    {
+     "runs": {
+      "TestRetiredWatchFacesAreGone": [
+       4
+      ],
+      "TestDaemonFaceVerbExitCodeGoldens": [
+       15
+      ]
+     },
+     "problems": [
+      "^stderr line 1: want \"pf: watch: a work item id is required \\(pf watch <wi> --once\\), or use `pf watch decisions`\", got \"pf: watch: a work item id is required \\(pf watch <wi> --once\\)\"$"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "C6-W3",
+   "lane": "C6",
+   "source": "lanes/D29/C6/handoff.md §4",
+   "go": "the retired words list/subscribe/unsubscribe/adopt/ack (and decisions/dismiss) are refused by name",
+   "ts": "read as work item ids: the station answers (CORE-404, or DAEMON-410 with no station)",
+   "why": "TS-SPLIT §9.1 C-2 (main session)",
+   "affects": [
+    "golden: TestRetiredWatchFacesAreGone 5-9, 11-15",
+    "test: packages/pf-cli/test/verbs-watch/watch.test.ts"
+   ],
+   "accept": [
+    {
+     "runs": {
+      "TestRetiredWatchFacesAreGone": [
+       5,
+       6,
+       7
+      ]
+     },
+     "problems": [
+      "^stderr line 1: first difference at offset 9: want \"pf: watch (adopt|subscribe|unsubscribe): retired with the chat subscriptions — .*\", got \"pf: watch: expected one work item id \\(with --once\\)\"$"
+     ]
+    },
+    {
+     "runs": {
+      "TestRetiredWatchFacesAreGone": [
+       8,
+       9,
+       11,
+       12,
+       13,
+       14,
+       15
+      ]
+     },
+     "problems": [
+      "^unrecorded request: GET /profiles$",
+      "^stderr line 1: first difference at offset 4: want \"pf: watch (list|ack|subscribe|unsubscribe|adopt): retired with the chat subscriptions — .*\", got \"pf: DAEMON-410: the Host\\'s effective workspace index could not be read \\(GET /profile…\"$"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "C6-W4",
+   "lane": "C6",
+   "source": "lanes/D29/C6/handoff.md §4",
+   "go": "the watch usage carries [--demand], decisions, dismiss",
+   "ts": "removed",
+   "why": "cut-list D1, D4",
+   "affects": [
+    "test: packages/pf-cli/test/verbs-watch/watch.test.ts"
+   ]
+  },
+  {
+   "id": "C6-S1",
+   "lane": "C6",
+   "source": "lanes/D29/C6/handoff.md §4",
+   "go": "`pf step ask` refuses invalid UTF-8 in argv",
+   "ts": "node decodes argv to U+FFFD first and sends it; stdin bytes are still refused",
+   "why": "runtime limit (CR marks the run utf8)",
+   "affects": [
+    "golden: TestStepAskChecksTheQuestion 4 (skipped: utf8)",
+    "test: packages/pf-cli/test/verbs-step/step.test.ts"
+   ]
+  },
+  {
+   "id": "C7-C4",
+   "lane": "C7",
+   "source": "lanes/D29/C7/handoff.md §6.1",
+   "go": "with no answering station the lane root falls back on <data>/release/current/workflows",
+   "ts": "`no lane set — the station does not answer or names no workflows dir; start the station (the workstation launcher runs it)`",
+   "why": "TS-SPLIT §9.1 C-4",
+   "affects": [
+    "test: packages/pf-cli/test/verbs-workflows/units.test.ts"
+   ]
+  },
+  {
+   "id": "C8-1",
+   "lane": "C8",
+   "source": "lanes/D29/C8/handoff.md §5",
+   "go": "doctor remedies name `pf daemon ensure`, `pf ops shutdown`, `pf cell list`",
+   "ts": "the station wording (`start the station (the workstation launcher runs it)` …)",
+   "why": "cut-list §1.5, R2, O1",
+   "affects": [
+    "xval: C8 Go/TS doctor cross-check (lanes/D29/C8)"
+   ]
+  },
+  {
+   "id": "C8-2",
+   "lane": "C8",
+   "source": "lanes/D29/C8/handoff.md §5",
+   "go": "doctor rows prerequisites, daemon supervision, model health, retired env, daemon env, harness claude, harness guidance, claude statusline, pi package, install layout, v1 leftovers, chat state; flags --harness, --prune-chat-state, --fix-harness-prompts, --fix-install-layout",
+   "ts": "rows and flags removed; PrintDefaults and usage follow",
+   "why": "cut-list D7, Y1, Y3, §2; owner 12-04 ruling ② (harness claude)",
+   "affects": [
+    "golden: TestDoctorUsageErrorExit2 1-2",
+    "Go e2e: W14, W218, W159 (claude part) not applicable to the TS pf"
+   ],
+   "accept": [
+    {
+     "runs": {
+      "TestDoctorUsageErrorExit2": [
+       1,
+       2
+      ]
+     },
+     "problems": [
+      "^stderr line \\d+: want \" {2}-(fix-harness-prompts|fix-install-layout|harness|prune-chat-state)\\b.*\", got \" {2}-[a-z-]+.*\"$"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "C8-3",
+   "lane": "C8",
+   "source": "lanes/D29/C8/handoff.md §5",
+   "go": "an old root-level .polyforge.yaml fails with a `pf config migrate` hint",
+   "ts": "the same fail without the hint",
+   "why": "B2/D6 delete legacy.go",
+   "affects": [
+    "Go e2e: TestW286LegacyYamlRefused (hint part)"
+   ]
+  },
+  {
+   "id": "C8-4",
+   "lane": "C8",
+   "source": "lanes/D29/C8/handoff.md §5",
+   "go": "capsulegc Remove anchors on os.Root",
+   "ts": "checks each path component first, then a no-follow rm (a check-then-remove window)",
+   "why": "no os.Root in Node",
+   "affects": []
+  },
+  {
+   "id": "C8-5",
+   "lane": "C8",
+   "source": "lanes/D29/C8/handoff.md §5",
+   "go": "GET /status decode: json.Unmarshal fills around a bad field",
+   "ts": "field-by-field decode, a bad field is zero",
+   "why": "【推】 only a malformed station answer differs",
+   "affects": []
+  },
+  {
+   "id": "C8-6",
+   "lane": "C8",
+   "source": "lanes/D29/C8/handoff.md §5",
+   "go": "client timeout text `context deadline exceeded (Client.Timeout exceeded while awaiting headers)`",
+   "ts": "C0 udsExchange's text",
+   "why": "【未验证】",
+   "affects": []
+  },
+  {
+   "id": "E0-1",
+   "lane": "E0",
+   "source": "lanes/D29/E0/handoff.md §3",
+   "go": "the step/task origin refusals name the caller's pid",
+   "ts": "they name the dispatch `(step <s>, spawn <n>)` / `the caller belongs to the task process tree of <task id>`; `belongs to the step process tree` stays",
+   "why": "tokens carry no pid (plan-arch §3)",
+   "affects": [
+    "test: packages/pf-station/test/guard"
+   ]
+  },
+  {
+   "id": "E0-2",
+   "lane": "E0",
+   "source": "lanes/D29/E0/handoff.md §3",
+   "go": "a step request whose X-PF-Profile names another Cell is refused 403",
+   "ts": "the header is ignored: the token's Cell answers",
+   "why": "plan-arch §3 (a token binds its Cell)",
+   "affects": [
+    "Go test: TestStepRequestIsRoutedByOwnership (header part)"
+   ]
+  },
+  {
+   "id": "D1a-1",
+   "lane": "D1a",
+   "source": "lanes/D29/D1a/handoff.md §5",
+   "go": "a torn runtime-state.json: `runtime: state file unparsable: unexpected end of JSON input`",
+   "ts": "the same prefix, gojson's syntax text (`json: invalid character at offset N`)",
+   "why": "daemon log only; byte equality needs A0's gojson",
+   "affects": []
+  },
+  {
+   "id": "D1a-2",
+   "lane": "D1a",
+   "source": "lanes/D29/D1a/handoff.md §5",
+   "go": "read failures say `open <path>: permission denied`",
+   "ts": "Node errno text for target-branch.json and loadState",
+   "why": "log / DAEMON-507 detail only",
+   "affects": []
+  },
+  {
+   "id": "D1a-3",
+   "lane": "D1a",
+   "source": "lanes/D29/D1a/handoff.md §5",
+   "go": "invalid UTF-8 in capsule files: one U+FFFD per byte",
+   "ts": "one per maximal invalid subsequence",
+   "why": "Go writes no invalid UTF-8 there",
+   "affects": []
+  },
+  {
+   "id": "D1a-5",
+   "lane": "D1a",
+   "source": "lanes/D29/D1a/handoff.md §5",
+   "go": "a hand-edited pending override entry `null` is a nil value",
+   "ts": "skipped",
+   "why": "every Go reader skips nil too",
+   "affects": []
+  },
+  {
+   "id": "CDEDUP-1",
+   "lane": "CDEDUP",
+   "source": "lanes/D29/CDEDUP/handoff.md (C4 §8)",
+   "go": "--server/--api-key/PF_SERVER/PF_API_KEY refusal recommends `pf cell add`",
+   "ts": "`(`pf [--profile NAME] config set server <url>` and `printf %s \"$KEY\" | pf [--profile NAME] config set api_key`, or add the Cell in the workstation's settings)`",
+   "why": "O1/O-a: `pf cell` has no CLI shell; a Cell is added from the workstation settings",
+   "affects": [
+    "golden: TestConnectionOverridesAreRefused 1"
+   ],
+   "rewrite": [
+    {
+     "from": "config set server <url>`, `printf %s",
+     "to": "config set server <url>` and `printf %s"
+    },
+    {
+     "from": "config set api_key`, or `pf cell add`)",
+     "to": "config set api_key`, or add the Cell in the workstation's settings)"
+    }
+   ]
+  },
+  {
+   "id": "CDEDUP-2",
+   "lane": "CDEDUP",
+   "source": "lanes/D29/CDEDUP/handoff.md (C5 §5)",
+   "go": "the submit analysis refusal says `analyze it (a read-only `pf task spawn` errand; …)`",
+   "ts": "`analyze it (a read-only subagent of your own session; …)`",
+   "why": "cut-list D10 deletes `pf task spawn`",
+   "affects": [
+    "golden: TestPF27SubmitAnalysisCheck 1/2/6/8, TestW47SubmitAnalysisCheckSparesProgressTicket 3"
+   ],
+   "rewrite": [
+    {
+     "from": "analyze it (a read-only `pf task spawn` errand; ",
+     "to": "analyze it (a read-only subagent of your own session; "
+    }
+   ]
+  },
+  {
+   "id": "CDEDUP-3",
+   "lane": "CDEDUP",
+   "source": "lanes/D29/CDEDUP/handoff.md (C4 §8)",
+   "go": "unknown profile: `(create it with `pf cell add <p> …` or write that file and run `pf --profile <p> config reload`)`",
+   "ts": "`(add the Cell in the workstation's settings, which writes that file)`",
+   "why": "O1/O-a and M5: `pf cell add` and `config reload` are gone",
+   "affects": [
+    "golden: TestW17UnknownNamedCellRefusedBeforeTheWire 1",
+    "test: packages/pf-core/test/config-cellcfg.test.ts"
+   ],
+   "rewrite": [
+    {
+     "re": "\\(create it with `pf cell add ([A-Za-z0-9_-]+) …` or write that file and run `pf --profile \\1 config reload`\\)",
+     "to": "(add the Cell in the workstation's settings, which writes that file)"
+    }
+   ]
+  },
+  {
+   "id": "CDEDUP-4",
+   "lane": "CDEDUP",
+   "source": "lanes/D29/CDEDUP/handoff.md (C0 §5, C4 §8)",
+   "go": "`pf --json version` capabilities add cell-lifecycle-v1, cell-migration-v1, cell-rotate-key-v1",
+   "ts": "`[\"cells-v1\",\"config-host-cell-v1\"]`",
+   "why": "the cell CLI (O1/O-a) and `pf migrate` (D6) are gone; no reader in the tree (launcher and export read only `version`)",
+   "affects": [
+    "test: packages/pf-cli/test/kernel/run.test.ts, build.test.ts"
+   ]
+  },
+  {
+   "id": "CDEDUP-5",
+   "lane": "CDEDUP",
+   "source": "lanes/D29/CDEDUP/handoff.md (C5 §6, C6 §5)",
+   "go": "verb table summaries: watch names the decision feed / Pi Web panel; ops names the model profile and graceful shutdown; task says Spawn … (spawn, list, show, cancel)",
+   "ts": "watch: one snapshot or one step agent's conversation; ops: status, auto-pull, max jobs; end-session recovery; task: the one-shot task agents (list, show, cancel)",
+   "why": "cut-list D1, D3, Y1, R2, D10",
+   "affects": [
+    "golden: bare `pf`/`pf help` (cut, §1.5)",
+    "test: packages/pf-cli/test/kernel/run.test.ts (usage)"
+   ],
+   "rewrite": [
+    {
+     "from": "Daemon ops: local job status, the read-only model profile, auto-pull switch, max concurrent jobs, graceful shutdown; end-session recovery",
+     "to": "Daemon ops: local job status, auto-pull switch, max concurrent jobs; end-session recovery"
+    },
+    {
+     "from": "Watch work items: one snapshot of a work item, one step agent's conversation, or the machine's decision feed (the human decisions the Pi Web panel shows)",
+     "to": "Watch work items: one snapshot of a work item, or one step agent's conversation"
+    },
+    {
+     "from": "Spawn a one-shot task agent over a project's workspace (spawn, list, show, cancel)",
+     "to": "The one-shot task agents over a project's workspace (list, show, cancel)"
+    }
+   ]
+  },
+  {
+   "id": "CDEDUP-6",
+   "lane": "CDEDUP",
+   "source": "lanes/D29/CDEDUP/handoff.md",
+   "go": "`pf help ops`: a `pf config set`/`pf config reload` overrides `ops max`",
+   "ts": "a `pf config set` overrides it",
+   "why": "M5: `config reload` is gone",
+   "affects": []
+  },
+  {
+   "id": "E5-1",
+   "lane": "E5",
+   "source": "lanes/D29/E5/handoff.md §4",
+   "go": "POST /profiles (or a profiled config reload) of a profile with no Cell file: `… exists — write it (or `pf cell add <p> …`) first`",
+   "ts": "`… exists — write it (or add the Cell in the workstation's settings) first`",
+   "why": "O1/O-a: `pf cell add` has no CLI shell (as CDEDUP-1/3)",
+   "affects": [
+    "test: packages/pf-station/test/cells/routes.test.ts"
+   ]
+  },
+  {
+   "id": "E5-2",
+   "lane": "E5",
+   "source": "lanes/D29/E5/handoff.md §4",
+   "go": "a Cell without api_key: `… set one with `pf config set api_key` (stdin) and run `pf config reload``",
+   "ts": "`… set one with `pf config set api_key` (stdin)`",
+   "why": "M5: `pf config reload` is gone; `pf config set` asks the station to apply at once",
+   "affects": [
+    "test: packages/pf-station/test/cells/routes.test.ts (GET /profiles reason, /aihub refusal detail)"
+   ]
+  },
+  {
+   "id": "E5-3",
+   "lane": "E5",
+   "source": "lanes/D29/E5/handoff.md §4",
+   "go": "a station request body of the wrong JSON shape: `body: json: cannot unmarshal <kind> into Go struct field <T>.<f> of type <t>`",
+   "ts": "`body: ` + gojson decode's text",
+   "why": "the daemon routes decode through A0's gojson; malformed requests only",
+   "affects": []
+  },
+  {
+   "id": "E5-4",
+   "lane": "E5",
+   "source": "lanes/D29/E5/handoff.md §4",
+   "go": "admissions pass drainGate (a mutex) and the connection switch decides safe-idle under it",
+   "ts": "drainRefusal and beginAdmit run in one synchronous step on the event loop; the switch decides and clears on the same loop",
+   "why": "single-threaded station: the same no-slip invariant without a lock",
+   "affects": [
+    "Go test: TestW350SwitchWaitsForAnAdmissionHalfWay, TestW350SwitchWaitsForAnAdmittingReservation (restated)"
+   ]
+  },
+  {
+   "id": "E5-5",
+   "lane": "E5",
+   "source": "lanes/D29/E5/handoff.md §4",
+   "go": "an unhosted daemon owns its task bound and heavy-run admission (ownTaskSlots, SharedAdmission == nil)",
+   "ts": "every Cell is hosted: the bounds are the Host's (CellPorts.hostSlots, setVerifyLimits)",
+   "why": "the TS station always hosts its Cells",
+   "affects": []
+  },
+  {
+   "id": "E5-6",
+   "lane": "E5",
+   "source": "lanes/D29/E5/handoff.md §4",
+   "go": "the /aihub proxy relays a Hub answer without Content-Type through net/http, which sniffs one for a non-empty body",
+   "ts": "no Content-Type is added",
+   "why": "the Hub always sets one; relaying unchanged is the proxy's contract",
+   "affects": []
+  }
+ ]
+}

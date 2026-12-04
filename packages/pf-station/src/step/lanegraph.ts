@@ -1,27 +1,13 @@
 // lanegraph.ts — the two capsule readings the step face shares with the watch face (polyforge#286 dev.29 E1; Go:
-// internal/polyforge/daemon/watchsnap.go:436-464 capsuleLaneGraph, readExecutionFile). E3's watchsnap imports them
-// from here rather than keeping a second copy.
+// internal/polyforge/daemon/watchsnap.go:436-450 capsuleLaneGraph). readExecutionFile is E2's (jobs/watchsnap.ts):
+// one copy, read here too.
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { capsule } from '@polyforge/pf-core';
 import { decode } from '@polyforge/pf-core/contract';
 import { effectiveSkips, loadWorkflowGraph, type Workflow } from '@polyforge/pf-engine/driver/state';
-
-/** Go readExecutionFile: one execution.json parsed; null when absent, unreadable or torn. */
-export async function readExecutionFile(path: string): Promise<capsule.Execution | null> {
-  let raw: string;
-  try {
-    raw = await readFile(path, 'utf8');
-  } catch {
-    return null;
-  }
-  try {
-    return decode(capsule.Execution, raw) ?? {};
-  } catch {
-    return null;
-  }
-}
+import { readExecutionFile } from '../jobs/watchsnap.ts';
 
 /** The capsule's execution record (null when absent or torn). */
 export function readCapsuleExecution(capsuleDir: string): Promise<capsule.Execution | null> {

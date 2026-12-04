@@ -9,10 +9,11 @@ import { configVerb } from './config.ts';
 import { initVerb } from './init.ts';
 
 export * from './cell.ts';
-export { applyConfigEdit, configDaemon, configReload, configUsage, renderConfigOutcome, renderConfigWrite, type ConfigWriteResult } from './config.ts';
+export { applyConfigEdit, configReload, configUsage, renderConfigOutcome, renderConfigWrite, type ConfigWriteResult } from './config.ts';
+export { configDaemon } from './scope.ts';
 export { checkExpectation, checkFileExpectation, expectsAbsent, parseConfigWriteArgs, type ConfigExpectation } from './cas.ts';
 export { checkKeyScope, configKeyProject, scopePath, selectConfigScope, type ConfigScope } from './scope.ts';
-export { readDaemonFacts, statusFacts, stepsWritable, type DaemonFacts } from './facts.ts';
+export { readDaemonFacts, stepsWritable, type DaemonFacts } from '../../shared/lanes.ts';
 
 /** The verbs of this module, keyed by verb name. */
 export const verbs: Record<string, Verb> = { config: configVerb, init: initVerb };

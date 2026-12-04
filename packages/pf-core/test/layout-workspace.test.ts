@@ -492,10 +492,10 @@ test('TestIsRepoCloneAndRepoCloneDir: a .git directory or pointer file is a clon
 
 // --- TaskScratch (Go: internal/polyforge/task/w121_task_scratch_test.go, the TaskScratch parts) ---
 
-test('TestW121TaskScratchDirs (TaskScratch part): scratch/tasks/<id>/ and scratch/raw/<UTC time>-<id>-<hex>/ created', (t) => {
+test('TestW121TaskScratchDirs (TaskScratch part): scratch/tasks/<id>/ and scratch/raw/<UTC time>-<id>-<hex>/ created', async (t) => {
   const ws = tempDir(t);
   const now = nowSec();
-  const { taskDir, rawDir } = taskScratch(ws, 'tk_1', now);
+  const { taskDir, rawDir } = await taskScratch(ws, 'tk_1', now);
   assert.equal(taskDir, path.join(ws, ScratchDir, ScratchTasksDir, 'tk_1'));
   assert.ok(fs.statSync(taskDir).isDirectory(), 'the task directory was not created');
   const raw = fs.readdirSync(path.join(ws, ScratchDir, ScratchRawDir));
@@ -503,23 +503,23 @@ test('TestW121TaskScratchDirs (TaskScratch part): scratch/tasks/<id>/ and scratc
   assert.match(raw[0]!, /^\d{8}T\d{6}Z-tk_1-[0-9a-f]+$/);
   assert.equal(rawDir, path.join(ws, ScratchDir, ScratchRawDir, raw[0]!));
   // a second task id beside it, and the same id again: the task dir is reused, a new raw batch is made
-  taskScratch(ws, 'tk_1', now);
+  await taskScratch(ws, 'tk_1', now);
   assert.equal(fs.readdirSync(path.join(ws, ScratchDir, ScratchRawDir)).length, 2);
 });
 
-test('TestW121TaskScratchRefusal (TaskScratch part): a broken scratch and unsafe ids are refused', (t) => {
+test('TestW121TaskScratchRefusal (TaskScratch part): a broken scratch and unsafe ids are refused', async (t) => {
   const ws = tempDir(t);
   fs.writeFileSync(path.join(ws, ScratchDir), 'a file');
-  assert.throws(() => taskScratch(ws, 'tk_1', nowSec()), (err: Error) => err.message.includes('scratch'));
+  await assert.rejects(taskScratch(ws, 'tk_1', nowSec()), (err: Error) => err.message.includes('scratch'));
   for (const bad of ['', '.', '..', 'a/b', 'a\\b', '/abs']) {
-    assert.throws(() => taskScratch(tempDir(t), bad, nowSec()), {
+    await assert.rejects(taskScratch(tempDir(t), bad, nowSec()), {
       message: `task scratch: ${JSON.stringify(bad)} is not one safe path segment`,
     }, `TaskScratch accepted the unsafe id ${JSON.stringify(bad)}`);
   }
   const ws2 = tempDir(t);
   init(ws2);
   fs.writeFileSync(path.join(ws2, ScratchDir, ScratchTasksDir, 'tk_2'), 'x');
-  assert.throws(() => taskScratch(ws2, 'tk_2', nowSec()), {
+  await assert.rejects(taskScratch(ws2, 'tk_2', nowSec()), {
     message: `${path.join(ws2, ScratchDir, ScratchTasksDir, 'tk_2')} exists and is not a plain directory (a symlink or a file)`,
   });
 });
