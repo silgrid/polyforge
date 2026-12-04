@@ -5,7 +5,7 @@
 // harness-configuration move from the former boot-station.sh.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { chmod, lstat, mkdir, readdir, readFile, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import * as original from '../../channel/envelope.mjs';
 import { readChannel, bundlePayload } from '../channel.mjs';
-import { newer, withMiseShims } from '../common.mjs';
+import { newer } from '../common.mjs';
 import { idleStatus } from '../components.mjs';
 import * as vendored from '../envelope.mjs';
 import { hubSnapshotFits, listQuarantine, repairHub, revertHub } from '../hub.mjs';
@@ -21,7 +21,7 @@ import { adoptLegacyHome } from '../legacy-home.mjs';
 import { seedRefusal, upgradeAnswer, waitOutcome } from '../switch.mjs';
 import { releaseTrees, treeManifest } from '../tree.mjs';
 import { readTransition, requestTransition, settleTransition } from '../transition.mjs';
-import { directory, fixturePf, here, skipHub } from './fixtures.mjs';
+import { directory, fixtureAihub, fixturePf, here, skipHub } from './fixtures.mjs';
 
 const vectors = JSON.parse(readFileSync(join(here, '../../boot/test/vectors/vectors.json'), 'utf8'));
 
@@ -32,14 +32,16 @@ function location(root) {
     config: join(root, 'config/cli.toml'), data: join(root, 'data'), aihub: join(root, 'aihub'), tailscale: join(root, 'tailscale') };
 }
 
-// A volume with release `version` (the fixture pf as bin/pf); the fixture pf logs to log.jsonl and reads
-// <root>/fixture.json, as in the dev.25 cases.
+// A volume with release `version` (the fixture pf as bin/pf, the fixture AIHub it hands `pf aihub` to); both log to
+// log.jsonl and read <root>/fixture.json, as in the dev.25 cases.
 async function volume(t, version = '0.3.0-dev.2') {
   const root = await directory(t);
   const paths = location(root);
   const current = { version, id: randomUUID() };
   await mkdir(join(paths.releases, current.id, 'bin'), { recursive: true });
   await writeFile(join(paths.releases, current.id, 'bin/pf'), fixturePf('v0.2.4'), { mode: 0o755 });
+  await mkdir(join(paths.releases, current.id, 'station/aihub'), { recursive: true });
+  await writeFile(join(paths.releases, current.id, 'station/aihub/aihub'), fixtureAihub, { mode: 0o755 });
   await mkdir(dirnameOf(paths.config), { recursive: true });
   await writeFile(paths.config, '');
   const log = join(root, 'log.jsonl');
@@ -445,14 +447,6 @@ test('a CLI learns a switch outcome from boot-state and answers in the dev.25 up
   assert.equal(await waitOutcome(paths, randomUUID(), { ms: 100, pollMs: 20 }), undefined);
 });
 
-test('the daemon environment gets mise\'s shims, directories and trusted workspace root as service/mise-shims.ts gives them', () => {
-  const env = withMiseShims({ PATH: '/a:/home/x/.local/share/mise/shims:/b', HOME: '/home/x', MISE_CACHE_DIR: '/c' });
-  assert.deepEqual(env, { PATH: '/home/x/.local/share/mise/shims:/a:/b', HOME: '/home/x', MISE_CONFIG_DIR: '/home/x/.config/mise',
-    MISE_DATA_DIR: '/home/x/.local/share/mise', MISE_CACHE_DIR: '/c', MISE_STATE_DIR: '/home/x/.local/state/mise',
-    MISE_TRUSTED_CONFIG_PATHS: '/workspace' });
-  assert.equal(withMiseShims({ HOME: '/home/x', PF_STATION_WORKSPACE: '/srv/ws' }).MISE_TRUSTED_CONFIG_PATHS, '/srv/ws');
-});
-
 // ---- The harness-configuration move, ported from kiri/boot-station.test.mjs (dev.25) ----
 
 async function oldVolume(state) {
@@ -570,4 +564,14 @@ test('a symbolic link is never moved or followed into another tree, only logged'
     await gone(join(home, '.claude'));
     assert.equal(await readFile(join(elsewhere, '.claude.json'), 'utf8'), 'outside state');
   }
+});
+
+// The dev.28 stage 1 the G5 cases run (fixtures-dev28.mjs) is v0.3.0-dev.28's station/launcher/ byte for byte: a frozen
+// release, never edited here.
+test('the vendored dev.28 stage 1 is the frozen one (SHA256SUMS)', async () => {
+  const dir = join(here, 'fixtures', 'dev28-launcher');
+  const sums = (await readFile(join(dir, 'SHA256SUMS'), 'utf8')).trim().split('\n').map(line => line.split(/\s+/));
+  const names = (await readdir(dir)).filter(name => name !== 'SHA256SUMS').sort();
+  assert.deepEqual(sums.map(([, name]) => name).sort(), names);
+  for (const [sum, name] of sums) assert.equal(createHash('sha256').update(await readFile(join(dir, name))).digest('hex'), sum, name);
 });

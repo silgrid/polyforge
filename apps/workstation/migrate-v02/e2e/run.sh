@@ -2,7 +2,7 @@
 # carries: workstation/migrate-v02/*, workstation/service/migrations.ts, workstation/service/migration-ssh.ts, workstation/service/migration-samehost.ts, workstation/service/import-v02-upload.ts, workstation/service/import-v02-sessions.ts, workstation/service/session-skills.ts, workstation/bundle/package.mjs, client/src/renderer/migration/migration-api.ts
 # The v0.2 → v0.3 migration end to end (acceptance ①–④ of lanes/D26-dist/MIG-BRIEF.md), on real components only:
 # a v0.2.4 workstation image built from tag v0.2.4, its Pi Web, Pi and Claude, its pf and AIHub; a v0.3 Bundle packed
-# by bundle/package.mjs from this tree and a pf built from the G checkout, booted by stage 1; the station's routes
+# by bundle/package.mjs from this tree (its TS pf built from this tree, its AIHub from the G checkout), booted by stage 1; the station's routes
 # (「数据迁移」's /api/migrations with the page's own client); this machine's sshd and docker as the old machine the
 # v0.3 host pulls the package from; the import/export skills' scripts. Models are a local stand-in (models.mjs) and
 # step agents the fake harness (G test/fakepi): nothing leaves the machine. Phases (all by default, or --only a,b):
@@ -82,9 +82,11 @@ if [[ -z $artifact ]]; then
     mkdir -p "$artifact"
     commit=$(git -C "$g" rev-parse "$gref^{commit}")
     mkdir -p "$build/gsrc" && git -C "$g" archive "$commit" | tar -x -C "$build/gsrc"
-    # go:embed needs the built webui (gitignored): take the checkout's own.
+    # CONTRACT 附录 D: pf is the TS pf (one JavaScript file, this tree's build) and the AIHub the Go cmd/aihub of the
+    # G commit. go:embed needs the built webui (gitignored): take the checkout's own.
+    node "$V/../packages/pf-cli/scripts/build.mjs" --outfile "$artifact/pf" --version v0.3.0-dev.0 --commit "$commit" > "$build/pf-build.log"
     cp -a "$g/webui/dist" "$build/gsrc/webui/dist"
-    (cd "$build/gsrc" && GOWORK=off CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/silgrid/polyforge/internal/version.Version=v0.3.0-dev.0 -X github.com/silgrid/polyforge/internal/version.Commit=$commit" -o "$artifact/pf" ./cmd/pf)
+    (cd "$build/gsrc" && GOWORK=off CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/silgrid/polyforge/internal/version.Version=v0.3.0-dev.0 -X github.com/silgrid/polyforge/internal/version.Commit=$commit" -o "$artifact/aihub" ./cmd/aihub)
     git -C "$g" archive "$commit" workflows skills/polyforge skills/output-format | tar -x -C "$artifact"
   fi
 fi
@@ -118,7 +120,7 @@ if [[ ! -x $release/bin/pf ]]; then
   rm -rf "$build/bundle" "$release"
   (umask 077; node -e "process.stdout.write(require('crypto').generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'pem'}))" > "$build/key.pem")
   node "$V/workstation/bundle/package.mjs" --version 0.3.0-dev.0 --channel dev --arch amd64 --pf-artifact "$artifact" \
-    --pf-sha256 "$(sha256sum "$artifact/pf" | cut -d' ' -f1)" --web "$web" --out "$build/bundle" \
+    --aihub-sha256 "$(sha256sum "$artifact/aihub" | cut -d' ' -f1)" --web "$web" --out "$build/bundle" \
     --published 2026-12-03T00:00:00Z --requires-base 1 --key-name e2e < "$build/key.pem" > /dev/null
   rm -f "$build/key.pem"
   mkdir -p "$release"
@@ -186,10 +188,10 @@ v024_phase() { # v024_phase local|external → <work>/<mode>/{facts.json,package
   env+=(PI_WEB_PASSWORD="$(cat "$work/client/$mode/pw")")
   if [[ $mode == external ]]; then
     rm -rf "$dir/hub-data" "$dir/hub-key"; mkdir -m 700 "$dir/hub-key"
-    "$release/bin/pf" aihub init --data-dir "$dir/hub-data" --key-out "$dir/hub-key/key" --email=team@e2e.invalid --display-name=Team \
+    "$release/station/aihub/aihub" init --data-dir "$dir/hub-data" --key-out "$dir/hub-key/key" --email=team@e2e.invalid --display-name=Team \
       --role=admin --project=team --key-name=mige > "$dir/hub-init.log" 2>&1
-    docker run -d --name "${P}hub" --network "${P}net" --network-alias hub.mige.test -v "$release/bin/pf:/pf:ro" -v "$dir/hub-data:/data" \
-      --entrypoint /pf "$image" aihub --data-dir /data --listen 0.0.0.0:8421 >/dev/null
+    docker run -d --name "${P}hub" --network "${P}net" --network-alias hub.mige.test -v "$release/station/aihub/aihub:/aihub:ro" -v "$dir/hub-data:/data" \
+      --entrypoint /aihub "$image" --data-dir /data --listen 0.0.0.0:8421 >/dev/null
     env+=(WORKSTATION_AIHUB_SERVER=http://hub.mige.test:8421 WORKSTATION_AIHUB_KEY="$(cat "$dir/hub-key/key")" WORKSTATION_AIHUB_PROJECT=team)
   fi
   # Empty volumes: a project left by an earlier run of the same prefix goes first.

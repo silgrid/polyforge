@@ -32,6 +32,10 @@
 #   --product-root  default this checkout's apps/ (lib/common.sh APPS); --gates always uses this checkout's HEAD
 #   --work          default SCRATCH/sessions/<UTC>-286-precheck-<hex>
 set -uo pipefail
+# A session Pi Web 0.1.14 started carries NODE_ENV=production: npm ci then leaves out devDependencies and the client's
+# test servers run in another mode. Dropped before this script runs its first command (lib/common.sh, which every step
+# sources, drops it too).
+unset NODE_ENV
 # shellcheck source=lib/common.sh
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/common.sh"
 

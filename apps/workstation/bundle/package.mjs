@@ -9,14 +9,21 @@
 //     Transition: delete legacy/ (and its tests) once dev2 is frozen (plan-v2 S4, preflight DEV2_FROZEN=M).
 // The output is a function of the inputs, --published and the key: Ed25519 signatures are deterministic and the ZIPs
 // fix order, timestamps and permissions.
+// Since dev.29 (CONTRACT 附录 D) bin/pf is the TS pf, one shebang JavaScript file the same for both architectures; the
+// built-in AIHub is the Go executable station/aihub/aihub (`pf aihub` hands over to it), the one ELF file and the one
+// pinned digest; the station is the esbuild bundle station/station.mjs (build-station.mjs, A1 H1) built here from
+// the service sources, stamped with bin/pf's own version and commit.
 import { execFileSync } from 'node:child_process';
 import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
-import { createReadStream, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { createReadStream, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { isBuiltin } from 'node:module';
+import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEnvelope, keyIdFor, verifyEnvelope } from '../channel/envelope.mjs';
+import { buildStation, STATION_ENTRIES } from './build-station.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const service = join(here, '..', 'service');
@@ -32,6 +39,17 @@ const webAsset = /\.(?:avif|css|gif|ico|jpe?g|js|json|mjs|otf|png|svg|ttf|wasm|w
 // commit that built pf, like workflows/), and each must have its SKILL.md. Images carry neither the skills nor the Pi
 // extensions.
 const artifactSkills = Object.freeze(['polyforge', 'output-format']);
+/** bin/pf's first line (CONTRACT 附录 D1): the image's Node runs it, as stage 0's run-pf execve does. */
+export const PF_SHEBANG = '#!/opt/polyforge/node/bin/node';
+/** The built-in AIHub executable inside the station component (附录 D2). */
+export const AIHUB_ENTRY = 'station/aihub/aihub';
+/**
+ * station/src.ts of a dev.29+ Bundle: not the station (station/station.mjs is) but the file a stage 1 up to dev.28
+ * requires before it installs a download (launcher/release.mjs verifyLayout: a non-empty station/src.ts), so that
+ * stage 1 can stage this Bundle in the dev.28 → dev.29 upgrade. Transition code: delete it once no host runs a stage
+ * 1 older than dev.29.
+ */
+const stationPlaceholder = join(here, 'station-src.ts');
 
 /** Component name → release root (CONTRACT.md §I2.1, frozen). Payload order is this order. */
 export const COMPONENTS = Object.freeze([['pf', 'bin'], ['station', 'station'], ['web', 'web'], ['workflows', 'workflows']]);
@@ -114,12 +132,13 @@ export function scanRelease(dir) {
 
 // ------------------------------------------------------------------------------------------------ inputs
 // One ZIP writer for every archive of a run. It hashes the bytes it writes, so the trees and the old-format check
-// are computed from the archived bytes, and validates pf's ELF header and pinned digest (also on a cross-arch host).
+// are computed from the archived bytes, and validates the AIHub's ELF header and pinned digest (also on a cross-arch
+// host).
 const zipWriter = String.raw`
 import hashlib, json, os, stat, struct, sys, zipfile
 
 spec = json.load(sys.stdin)
-machine, expected_digest = int(spec['machine']), spec['pfSha256']
+machine, expected_digest, elf = int(spec['machine']), spec['aihubSha256'], spec['elf']
 result = []
 for archive in spec['archives']:
     members = []
@@ -134,12 +153,12 @@ for archive in spec['archives']:
                 if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
                     sys.exit(f'Expected a regular file for {name}.')
                 with bundle.open(info, 'w') as dest:
-                    if name == 'bin/pf':
+                    if name == elf:
                         header = source.read(64)
                         if (len(header) != 64 or header[:7] != b'\x7fELF\x02\x01\x01' or header[7] not in (0, 3)
                             or struct.unpack_from('<H', header, 16)[0] not in (2, 3)
                             or struct.unpack_from('<HI', header, 18) != (machine, 1)):
-                            sys.exit('pf must be a 64-bit Linux ELF executable for the requested architecture.')
+                            sys.exit('aihub must be a 64-bit Linux ELF executable for the requested architecture.')
                         digest.update(header)
                         size += len(header)
                         dest.write(header)
@@ -147,8 +166,8 @@ for archive in spec['archives']:
                         digest.update(chunk)
                         size += len(chunk)
                         dest.write(chunk)
-            if name == 'bin/pf' and digest.hexdigest() != expected_digest:
-                sys.exit('pf SHA-256 does not match the pinned digest.')
+            if name == elf and digest.hexdigest() != expected_digest:
+                sys.exit('aihub SHA-256 does not match the pinned digest.')
             members.append([name, digest.hexdigest(), size, mode])
     result.append(members)
 json.dump(result, sys.stdout)
@@ -207,22 +226,56 @@ async function piExtensionEntries() {
   return entries;
 }
 
-async function stationEntries() {
-  const entries = [await fileEntry(join(service, 'package.json'), 'station/package.json', 0o644)];
-  for (const [subdir, pattern] of [['', /\.ts$/], ['adapters', /\.(?:ts|mjs|py)$/]]) {
-    const dir = await directory(join(service, subdir));
-    for (const name of await readdir(dir)) {
-      if (entryName.test(name) && pattern.test(name) && !/\.(?:test|spec|d)\.ts$/.test(name)) {
-        const dest = subdir ? `station/${subdir}/${name}` : `station/${name}`;
-        entries.push(await fileEntry(join(dir, name), dest, 0o644));
-      }
+/** The files the station's code opens by path beside itself (build-station.mjs header), all required. */
+const STATION_FILES = Object.freeze(['adapters/claude-workspace-mcp.mjs', 'adapters/pi-restricted-extension.mjs', 'adapters/workspace-worker.py',
+  'pi-extensions/bg-tasks/index.ts', 'pi-extensions/subagents/index.ts', 'pi-extensions/workflow-author/index.ts']);
+
+/**
+ * The station component but stage 1, the AIHub, the skills and the migration tools: the two files build-station.mjs
+ * wrote into BUILT (station.mjs, hub-key.mjs), station/src.ts (the transition placeholder), package.json (`type:
+ * module` for the TypeScript the Pi extensions are), the adapters' runtime files (`*.mjs` that node or pi load by path,
+ * `*.py`) and the Pi extensions. No service/*.ts: station.mjs carries them.
+ */
+async function stationEntries(built) {
+  const entries = [await fileEntry(join(service, 'package.json'), 'station/package.json', 0o644),
+    await fileEntry(stationPlaceholder, 'station/src.ts', 0o644)];
+  for (const file of Object.keys(STATION_ENTRIES)) entries.push(await fileEntry(join(built, file), `station/${file}`, 0o644));
+  const adapters = await directory(join(service, 'adapters'));
+  const runtime = [];
+  for (const name of (await readdir(adapters)).sort()) {
+    if (entryName.test(name) && /\.(?:mjs|py)$/.test(name) && !/\.test\.mjs$/.test(name)) {
+      runtime.push(await fileEntry(join(adapters, name), `station/adapters/${name}`, 0o644));
     }
   }
-  entries.push(...await piExtensionEntries());
-  for (const name of ['src.ts', 'adapters/pi.ts', 'adapters/claude.ts', 'pi-extensions/bg-tasks/index.ts', 'pi-extensions/subagents/index.ts']) {
+  // Loaded outside the bundle, they can reach only node: modules and each other.
+  await checkImports(runtime, new Set(runtime.map(entry => entry[1])), 'Adapter');
+  entries.push(...runtime, ...await piExtensionEntries());
+  for (const name of STATION_FILES) {
     if (!entries.some(entry => entry[1] === `station/${name}`)) throw new Error(`Missing production service file: ${name}`);
   }
   return entries;
+}
+
+/**
+ * bin/pf (CONTRACT 附录 D1): one JavaScript file whose first line is PF_SHEBANG and that `node --check` accepts — the ELF
+ * pf of dev.28 and earlier is refused. Answers its `--json version` ({version, commit}), the stamp the station gets.
+ */
+export function checkPf(path) {
+  const bytes = readFileSync(path);
+  if (!bytes.subarray(0, PF_SHEBANG.length + 1).equals(Buffer.from(`${PF_SHEBANG}\n`))) {
+    throw new Error(`bin/pf must be the TS pf: one JavaScript file whose first line is ${PF_SHEBANG} (CONTRACT 附录 D1).`);
+  }
+  const checked = spawnSync(process.execPath, ['--check', path], { encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'] });
+  if (checked.status !== 0) throw new Error(`bin/pf does not pass node --check: ${checked.stderr.trim().split('\n').find(line => /Error/.test(line)) ?? 'syntax error'}`);
+  const home = mkdtempSync(join(tmpdir(), 'pf-package-version-'));
+  try {
+    const answer = spawnSync(process.execPath, [path, '--json', 'version'], { encoding: 'utf8', timeout: 30_000,
+      env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: home, NODE_COMPILE_CACHE: join(home, 'cache') } });
+    let parsed;
+    try { parsed = JSON.parse(answer.stdout); } catch { parsed = null; }
+    if (answer.status !== 0 || typeof parsed?.version !== 'string' || !parsed.version) throw new Error('bin/pf --json version gives no version.');
+    return { version: parsed.version, commit: typeof parsed.commit === 'string' ? parsed.commit : '' };
+  } finally { rmSync(home, { recursive: true, force: true }); }
 }
 
 // Relative and bare specifiers of static imports, re-exports and dynamic imports with a literal argument.
@@ -341,7 +394,8 @@ export function checkEntries(entries) {
     seen.add(name);
   }
   for (const root of roots) if (!entries.some(([, name]) => name.startsWith(`${root}/`))) throw new Error(`Empty component root: ${root}/`);
-  for (const name of [...LAUNCHER_REQUIRED.map(file => `station/launcher/${file}`), 'bin/pf', 'station/src.ts', 'web/index.html']) {
+  for (const name of [...LAUNCHER_REQUIRED.map(file => `station/launcher/${file}`), 'bin/pf', ...Object.keys(STATION_ENTRIES).map(file => `station/${file}`),
+    'station/src.ts', AIHUB_ENTRY, 'web/index.html']) {
     if (!seen.has(name)) throw new Error(`Missing bundle entry: ${name}`);
   }
   if (entries.length > LIMITS.members) throw new Error(`More than ${LIMITS.members} bundle entries.`);
@@ -377,12 +431,12 @@ async function fileDigest(path) {
   return { sha256: hash.digest('hex'), size };
 }
 
-const usage = 'Usage: node package.mjs --version V --channel C --arch amd64|arm64 --pf-artifact DIR --pf-sha256 HEX --web DIR\n'
+const usage = 'Usage: node package.mjs --version V --channel C --arch amd64|arm64 --pf-artifact DIR --aihub-sha256 HEX --web DIR\n'
   + '  --out DIR --published YYYY-MM-DDTHH:MM:SSZ --requires-base N --key-name NAME [--expect-key-id ID]\n'
   + '  [--origin https://… (repeatable, 1–8)] [--launcher DIR] [--migrate DIR] [--stage0 N (default 2)] [--security true|false] < PRIVATE_KEY_PEM';
-const single = ['version', 'channel', 'arch', 'pf-artifact', 'pf-sha256', 'web', 'out', 'published', 'requires-base', 'key-name', 'expect-key-id', 'launcher',
+const single = ['version', 'channel', 'arch', 'pf-artifact', 'aihub-sha256', 'web', 'out', 'published', 'requires-base', 'key-name', 'expect-key-id', 'launcher',
   'migrate', 'stage0', 'security'];
-const required = ['version', 'channel', 'arch', 'pf-artifact', 'pf-sha256', 'web', 'out', 'published', 'requires-base', 'key-name'];
+const required = ['version', 'channel', 'arch', 'pf-artifact', 'aihub-sha256', 'web', 'out', 'published', 'requires-base', 'key-name'];
 
 function parseArgs(args) {
   const named = { origin: [] };
@@ -420,7 +474,7 @@ async function main(args) {
   }
   if (!/^[a-z][a-z0-9-]{0,31}$/.test(channel)) throw new Error('Invalid release channel.');
   if (!machines.has(arch)) throw new Error('Expected architecture arm64 or amd64.');
-  if (!/^[a-f0-9]{64}$/.test(o['pf-sha256'])) throw new Error('Expected a pinned lowercase SHA-256 for pf.');
+  if (!/^[a-f0-9]{64}$/.test(o['aihub-sha256'])) throw new Error('Expected a pinned lowercase SHA-256 for aihub.');
   if (!/^[1-9][0-9]{0,8}$/.test(o['requires-base'])) throw new Error('Expected --requires-base as a positive integer.');
   const base = Number(o['requires-base']);
   // The stage 0 version of the image this release goes out with (base.json stage0) and the security flag (IMGUPD).
@@ -436,6 +490,8 @@ async function main(args) {
   const launcherInput = resolve(o.launcher ?? defaultLauncher);
   const migrateInput = resolve(o.migrate ?? defaultMigrate);
   const pf = await fileEntry(join(artifact, 'pf'), 'bin/pf', 0o755);
+  const stamp = checkPf(pf[0]);
+  const aihub = await fileEntry(join(artifact, 'aihub'), AIHUB_ENTRY, 0o755);
   const webIndex = await fileEntry(join(web, 'index.html'), 'web/index.html', 0o644);
   const webEntries = await tree(await directory(join(web, 'assets')), 'web/assets', webAsset);
   if (!(await lstat(webIndex[0])).size || !webEntries.some(entry => /\.m?js$/.test(entry[1]))) {
@@ -460,7 +516,16 @@ async function main(args) {
     }
     skillEntries.push(...entries);
   }
-  const entries = [pf, ...await stationEntries(), ...await launcherEntries(launcherInput), ...await migrateEntries(migrateInput), webIndex, ...webEntries, ...workflowEntries, ...skillEntries];
+  const built = await mkdtemp(join(tmpdir(), 'pf-station-build-'));
+  try { await pack({ o, version, channel, arch, base, stage0, security, origins, artifact, web, launcherInput, migrateInput, built,
+    entries: [pf, aihub, webIndex, ...webEntries, ...workflowEntries, ...skillEntries], stamp }); }
+  finally { await rm(built, { recursive: true, force: true }); }
+}
+
+/** Builds the station into BUILT, then lays out, signs and writes the Bundle (main's second half). */
+async function pack({ o, version, channel, arch, base, stage0, security, origins, artifact, web, launcherInput, migrateInput, built, entries: inputs, stamp }) {
+  await buildStation({ out: built, ...stamp });
+  const entries = [...inputs, ...await stationEntries(built), ...await launcherEntries(launcherInput), ...await migrateEntries(migrateInput)];
   entries.sort((a, b) => Buffer.compare(Buffer.from(a[1]), Buffer.from(b[1])));
   checkEntries(entries);
   const key = await signingKey();
@@ -493,7 +558,7 @@ async function main(args) {
     let written;
     try {
       written = JSON.parse(execFileSync('python3', ['-I', '-c', zipWriter], {
-        input: JSON.stringify({ machine: machines.get(arch), pfSha256: o['pf-sha256'], archives }),
+        input: JSON.stringify({ machine: machines.get(arch), aihubSha256: o['aihub-sha256'], elf: AIHUB_ENTRY, archives }),
         encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024,
       }));
     } catch (error) {
