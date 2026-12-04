@@ -22,7 +22,7 @@ import { checkExpectation, expectsAbsent, type ConfigExpectation } from './cas.t
 import { put, readErrorText, sha256Hex } from './common.ts';
 import type { ConfigScope } from './scope.ts';
 import { loadConfigView } from './view.ts';
-import { readDaemonFacts, stepsWritable } from './workflows.ts';
+import { readDaemonFacts, stepsWritable } from './facts.ts';
 
 /** The refusal of a yaml created without the caller saying it is absent. */
 const absentYAML = 'the workspace yaml is absent; creating it needs --expect-hash absent';
