@@ -208,3 +208,64 @@ test('the pane minimum width preference decides when desktop splits scroll', asy
   await expect(jump).toBeVisible();
   expect(await widths()).toEqual([380, 380, 380]);
 });
+
+// 设置 → 使用偏好 → 窗格最小宽度 is a slider as pi-web's (280–640 px, step 10): a saved preset ('380') reads as its number.
+for (const width of [1280, 1440]) {
+  test(`the pane minimum width slider drags and steps by keyboard, shows its px, and the saved value splits the panes (${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '380' } } })).ok()).toBe(true);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+    await open(page, 'Pi 历史');
+    await sidebar(page).getByRole('button', { name: '设置', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: '设置', exact: true });
+    await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+    const slider = settings.getByRole('slider', { name: '窗格最小宽度' });
+    const shown = settings.locator('output[for]').filter({ hasText: /px$/ });
+    await expect(slider).toHaveValue('380');
+    await expect(slider).toHaveAttribute('min', '280');
+    await expect(slider).toHaveAttribute('max', '640');
+    await expect(slider).toHaveAttribute('step', '10');
+    await expect(shown).toHaveText('380 px');
+
+    // Dragging applies as it moves, before the button is released.
+    const box = (await slider.boundingBox())!;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width * (100 / 360), y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.75, y, { steps: 8 });
+    const dragged = Number(await slider.inputValue());
+    expect(dragged).toBeGreaterThan(500);
+    expect(dragged % 10).toBe(0);
+    await expect(shown).toHaveText(`${dragged} px`);
+    await page.mouse.up();
+    await expect(slider).toHaveValue(String(dragged));
+
+    // The keyboard: arrows step 10 px, Home and End go to the ends.
+    await slider.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(shown).toHaveText(`${Math.min(640, dragged + 10)} px`);
+    await page.keyboard.press('Home');
+    await expect(slider).toHaveValue('280');
+    await expect(shown).toHaveText('280 px');
+    await page.keyboard.press('End');
+    await expect(shown).toHaveText('640 px');
+    for (let step = 0; step < 15; step += 1) await page.keyboard.press('ArrowLeft');
+    await expect(slider).toHaveValue('490');
+    await expect(shown).toHaveText('490 px');
+    await expect.poll(async () => (await (await page.request.get('/api/client-state')).json() as { state: Record<string, unknown> }).state.paneMinWidth)
+      .toBe('490');
+    await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+
+    // A width no preset had: three side-by-side panes keep 490 px each and the area scrolls.
+    const widths = () => panes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
+    await split(panes(page).first(), '左右分屏');
+    await split(selected(page), '左右分屏');
+    await expect(panes(page)).toHaveCount(3);
+    await expect(page.getByRole('combobox', { name: '跳到会话窗格' })).toBeVisible();
+    expect(await widths()).toEqual([490, 490, 490]);
+    await page.reload();
+    await expect(panes(page)).toHaveCount(3);
+    await expect.poll(widths).toEqual([490, 490, 490]);
+  });
+}
