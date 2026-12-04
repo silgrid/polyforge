@@ -17,10 +17,12 @@ async function fixture(t: TestContext) {
   const binary = join(dir, 'pi');
   await copyFile(new URL('./fixtures/pi.mjs', import.meta.url), `${binary}.mjs`);
   await chmod(`${binary}.mjs`, 0o700);
-  // PF_STATION_PI_FIXTURE_ARGS is set by the tests that log launches.
+  // PF_STATION_PI_FIXTURE_ARGS is set by the tests that log launches. pf's data dir is the fixture's: the sessions'
+  // NODE_COMPILE_CACHE lies under it.
   const old = new Map<string, string | undefined>([['PF_STATION_PI_FIXTURE_ARGS', process.env.PF_STATION_PI_FIXTURE_ARGS]]);
   for (const [key, value] of Object.entries({
     PF_STATION_PI: `${binary}.mjs`, PF_STATION_PASSWORD: 'station-fixture-secret', PI_WEB_PASSWORD: 'web-fixture-secret',
+    POLYFORGE_DATA_DIR: join(dir, 'pf data'),
   })) {
     old.set(key, process.env[key]);
     process.env[key] = value;
@@ -30,7 +32,8 @@ async function fixture(t: TestContext) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    await rm(dir, { recursive: true, force: true });
+    // A Node process still ending may write its compile cache meanwhile (rm retries ENOTEMPTY).
+    await rm(dir, { recursive: true, force: true, maxRetries: 5 });
   });
   const cwd = join(dir, 'work');
   const stateDir = join(dir, 'state');
@@ -87,10 +90,10 @@ test('Pi runs on the station\'s own Node whatever node PATH finds; its tools see
   const launches = await wrappedFixture(dir, `appendFileSync(${JSON.stringify(join(dir, 'runtime.jsonl'))}, JSON.stringify({
   execPath: process.execPath, PATH: process.env.PATH, MISE_DATA_DIR: process.env.MISE_DATA_DIR,
   MISE_CONFIG_DIR: process.env.MISE_CONFIG_DIR, MISE_CACHE_DIR: process.env.MISE_CACHE_DIR, MISE_STATE_DIR: process.env.MISE_STATE_DIR,
-  MISE_TRUSTED_CONFIG_PATHS: process.env.MISE_TRUSTED_CONFIG_PATHS }) + '\\n');`);
+  MISE_TRUSTED_CONFIG_PATHS: process.env.MISE_TRUSTED_CONFIG_PATHS, NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE }) + '\\n');`);
   // No extension self-check: the session's own launch is the only one.
-  const runtime = await createPiAdapter(undefined, { launch: async () => undefined, startFailed: () => false,
-    status: () => ({ state: 'enabled' }) }).start(input);
+  const runtime = await createPiAdapter(undefined, { launch: async () => undefined, startFailed: async () => false,
+    status: async () => ({ state: 'enabled' }) }).start(input);
   runtime.close();
   assert.equal(await exit, undefined);
   assert.equal((await launches()).length, 1);
@@ -103,6 +106,8 @@ test('Pi runs on the station\'s own Node whatever node PATH finds; its tools see
     [data, join(dir, 'mise config'), join(home, '.cache', 'mise'), join(home, '.local', 'state', 'mise')]);
   // mise trusts the workspaces' own .mise.toml (no `mise trust` prompt in a tool call).
   assert.equal(seen.MISE_TRUSTED_CONFIG_PATHS, join(dir, 'work space'));
+  // `pf` in the session starts from Node's compile cache: the default Cell's, which the station's step agents use too.
+  assert.equal(seen.NODE_COMPILE_CACHE, join(dir, 'pf data', 'cells', 'default', 'node-compile-cache'));
 });
 
 const extensionArgs = ['-e', '/bundle/station/pi-extensions/bg-tasks/index.ts', '-e', '/bundle/station/pi-extensions/subagents/index.ts'];
@@ -115,8 +120,8 @@ const baseTools = 'read,bash,grep,find,ls,edit,write,ask_question';
 function checkedExtensions(failed: unknown[] = [], ours = true): PiExtensions {
   return {
     launch: async () => ({ args: extensionArgs, tools: ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent'] }),
-    startFailed: (_binary, error) => { failed.push(error); return ours; },
-    status: () => ({ state: 'enabled' }),
+    startFailed: async (_binary, error) => { failed.push(error); return ours; },
+    status: async () => ({ state: 'enabled' }),
   };
 }
 
@@ -151,12 +156,12 @@ test('a native session loads the checked Bundle extensions with -e, allows their
   assert.deepEqual(await launches(), [nativeArgs(input, `${baseTools},bg_run,bg_status,bg_output,bg_stop,Agent`, extensionArgs)]);
 });
 
-test('Settings learns the extensions\' state from the adapter, for the Pi it would start', () => {
+test('Settings learns the extensions\' state from the adapter, for the Pi it would start', async () => {
   const asked: string[] = [];
   const extensions: PiExtensions = { ...checkedExtensions(),
-    status: binary => { asked.push(binary); return { state: 'degraded', reason: 'fixture' }; } };
-  assert.deepEqual(createPiAdapter(() => '/fixture/pi', extensions).extensionStatus?.(), { state: 'degraded', reason: 'fixture' });
-  assert.equal(createPiAdapter(() => undefined, extensions).extensionStatus?.(), undefined);
+    status: async binary => { asked.push(binary); return { state: 'degraded', reason: 'fixture' }; } };
+  assert.deepEqual(await createPiAdapter(() => '/fixture/pi', extensions).extensionStatus?.(), { state: 'degraded', reason: 'fixture' });
+  assert.equal(await createPiAdapter(() => undefined, extensions).extensionStatus?.(), undefined);
   assert.deepEqual(asked, ['/fixture/pi']);
 });
 
@@ -219,7 +224,7 @@ test('a Pi session\'s background work: the running list replays to a new watch; 
   await wrappedFixture(dir, `const sessionId = args[args.indexOf('--session-id') + 1];
 process.stdout.write(JSON.stringify({ type: 'entry_appended', entry: { type: 'custom', customType: 'polyforge.bg-task', id: 'e', parentId: null,
   data: { id: ${JSON.stringify(taskId)}, sessionId, command: 'sleep 30', status: 'running', startedAt: 1796122475000 } } }) + '\\n');`);
-  const noExtensions: PiExtensions = { launch: async () => undefined, startFailed: () => false, status: () => ({ state: 'pending' }) };
+  const noExtensions: PiExtensions = { launch: async () => undefined, startFailed: async () => false, status: async () => ({ state: 'pending' }) };
   const origin = new URL('http://127.0.0.1');
   const password = 'fixture-password';
   const station = createStation({

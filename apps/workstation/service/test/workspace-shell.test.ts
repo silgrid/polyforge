@@ -284,6 +284,8 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
   // mise trusts the workspaces' own .mise.toml: the workspace root, the directory the station serves.
   assert.equal(environment.match(/^MISE_TRUSTED_CONFIG_PATHS=([^\r\n]+?)\r?$/m)?.[1], f.workspace);
   for (const [name, value] of Object.entries(pf)) assert.equal(environment.match(new RegExp(`^${name}=([^\\r\\n]+?)\\r?$`, 'm'))?.[1], value, name);
+  // `pf` in the terminal starts from Node's compile cache: the default Cell's, which the station's step agents use too.
+  assert.equal(environment.match(/^NODE_COMPILE_CACHE=([^\r\n]+?)\r?$/m)?.[1], `${f.home}/.pf-data-fixture/cells/default/node-compile-cache`);
   // Bash prints a builtin's output before it hands the terminal to the next job, so a Ctrl-C sent on that output
   // can reach Bash instead of sleep. The job prints the marker itself once it owns the terminal.
   await terminal.input('sh -c \'printf "FORE%s\\n" GROUND; exec sleep 30\'\r');

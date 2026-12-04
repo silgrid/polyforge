@@ -1,10 +1,13 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { accessSync, constants, lstatSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs';
-import { mkdir, mkdtemp, open, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { ModelSourceShared } from '@polyforge/pf-core/config';
+import type { cli } from '@polyforge/pf-core/contract';
+import { claudeConfigDir, claudeStepEnv, readClaudeSettingsEnv } from '@polyforge/pf-engine/runtime/spawn';
 import { contains } from './config.ts';
 import { record } from './http.ts';
 import type { Harness } from './store.ts';
@@ -352,6 +355,210 @@ async function saveRegistry(state: string, url: string): Promise<void> {
   } finally { await rm(pending, { force: true }); }
 }
 
+// The per-Cell harness facts (polyforge#286 cut-list M4): Go's internal/polyforge/daemon/harnesses.go is merged here,
+// so this file is the one harness inventory. The station's `/status?harnesses=1` is answered by whoever assembles it
+// (E6/F1) with `statuses(cell)`; `cells.<cell>.harnesses` keeps its JSON shape, cli.HarnessStatus, unchanged. The
+// facts say what a Cell's steps will run on: whether each binary resolves on PATH, claude's version against the one
+// minimum (minimumHarnessVersions.claude — Go's minClaudeVersion 2.1.296 is gone), whether the credential variables
+// are SET, the harness dirs' existence, and the operator's ~/.claude/settings.json facts (its env block keys, its
+// permission rule counts) with their warnings. Values are read in memory only and never reported — set/unset,
+// present/absent and counts; no login is attempted, no model is called.
+// Not ported: Go's piModelsEnvRefs — it fed only the daemon env row `pf doctor` no longer has (C8: not applicable).
+
+/**
+ * One Cell's current harness settings, read anew by every `statuses` call (a reloaded claude_bin is what the next
+ * call reports and probes): `piBin` / `claudeBin` the configured commands ('' = `pi` / `claude` on PATH);
+ * `harnessRoot` the Cell's harness root (step-agent, step-agent-sessions); `operatorAgentDir` the Cell's
+ * model-credential source directory (the default Cell's: the operator agent dir); `profile` '' for the default Cell;
+ * `modelSource` the Cell's `[model] source` declaration: '', 'shared-default' or an absolute directory.
+ */
+export type HarnessCell = {
+  piBin: string; claudeBin: string; harnessRoot: string; operatorAgentDir: string; profile: string; modelSource: string;
+};
+
+/** Go: settingsEnvKeys — the settings.json env block keys reported as set/unset (never a value). */
+const settingsEnvKeys = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN',
+  'CLAUDE_CONFIG_DIR', 'BASH_DEFAULT_TIMEOUT_MS', 'BASH_MAX_TIMEOUT_MS'] as const;
+/** Go: settingsTokenPrefix — the OAuth setup-token prefix Claude Code mints (`claude setup-token`). */
+const settingsTokenPrefix = 'sk-ant-oat01-';
+const claudeVersionTimeoutMs = 10_000;
+type ClaudeVersion = { version: string; error: string };
+
+/**
+ * Go: claudeVersionAtLeast — whether the dotted numeric version `v` is at least `min`, the shorter padded with
+ * zeros; an unparsable one is false. Unlike compareVersions (tool-install.ts: the three parts of a release), any
+ * number of parts counts, and it alone judges a claude fact's `verified`.
+ */
+export function claudeVersionAtLeast(v: string, min: string): boolean {
+  const a = parseDotted(v);
+  const b = parseDotted(min);
+  if (!a || !b) return false;
+  for (let index = 0; index < Math.max(a.length, b.length); index++) {
+    const difference = (a[index] ?? 0) - (b[index] ?? 0);
+    if (difference !== 0) return difference > 0;
+  }
+  return true;
+}
+
+/** Go: parseDotted — "1.2.3" as its numbers, each as strconv.Atoi reads it (an optional sign, digits) and not negative. */
+function parseDotted(v: string): number[] | undefined {
+  const out: number[] = [];
+  for (const part of v.split('.')) {
+    if (!/^[+-]?\d+$/.test(part)) return;
+    const n = Number(part);
+    if (n < 0 || !Number.isSafeInteger(n)) return;
+    out.push(n);
+  }
+  return out;
+}
+
+const setOrUnset = (v: string | undefined) => v ? 'set' : 'unset';
+
+/** Go: filePresence — "present" / "absent" for one path's existence (a credential file stat'ed, never read). */
+function filePresence(path: string): 'present' | 'absent' {
+  try {
+    statSync(path);
+    return 'present';
+  } catch { return 'absent'; }
+}
+
+/** A harness dir's path (omitted when '') and whether it is a directory. */
+function dirFact(path: string): cli.HarnessDir {
+  let exists = false;
+  try { exists = path !== '' && statSync(path).isDirectory(); } catch { /* missing */ }
+  return path ? { path, exists } : { exists };
+}
+
+/** An executable file at `path` (followed through links), as Go's findExecutable checks it. */
+function executableAt(path: string): boolean {
+  try {
+    if (!statSync(path).isFile()) return false;
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch { return false; }
+}
+
+/**
+ * Go: exec.LookPath — a name with a slash is checked as it is; a bare name is searched in PATH's absolute
+ * directories (Go refuses a hit in a relative one, ErrDot), the first executable file wins. Undefined when none.
+ */
+function lookPath(file: string): string | undefined {
+  if (file.includes('/')) return executableAt(file) ? file : undefined;
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    if (!isAbsolute(dir)) continue;
+    const path = join(dir, file);
+    if (executableAt(path)) return path;
+  }
+}
+
+/**
+ * Go: modelSourceFacts — the Cell's model-credential source directory and its kind: the default Cell's is the
+ * operator agent dir ("operator"); a named Cell's follows its [model] source — "shared-default", an absolute
+ * directory ("directory"), or none declared ("none": the execution plane is closed).
+ */
+function modelSourceFacts(cell: HarnessCell): [string, string] {
+  const source = cell.operatorAgentDir;
+  if (cell.profile === '') return [source, 'operator'];
+  if (cell.modelSource === '') return [source, 'none'];
+  return [source, cell.modelSource === ModelSourceShared ? 'shared-default' : 'directory'];
+}
+
+/** A JSON object's field as Go's json.Unmarshal into a struct finds it: case-insensitively, the last match winning. */
+function goField(v: unknown, name: string): unknown {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return;
+  let out: unknown;
+  for (const [key, value] of Object.entries(v)) if (key.toLowerCase() === name) out = value;
+  return out;
+}
+
+/**
+ * Go: claudeSettingsRules — the settings' permission rule counts ({deny, ask}) and whether sandbox.enabled is true,
+ * read leniently as Go's json.Unmarshal fills its struct: a key of another shape counts as absent. No counts when the
+ * file is unreadable or no JSON object (the spawner's own read judges the file's usability).
+ */
+async function claudeSettingsRules(path: string): Promise<{ rules?: Record<string, number>; sandbox: boolean }> {
+  let doc: unknown;
+  try { doc = JSON.parse(await readFile(path, 'utf8')); } catch { return { sandbox: false }; }
+  if (doc !== null && (typeof doc !== 'object' || Array.isArray(doc))) return { sandbox: false };
+  const permissions = goField(doc, 'permissions');
+  const count = (rules: unknown) => Array.isArray(rules) ? rules.length : 0;
+  return { rules: { deny: count(goField(permissions, 'deny')), ask: count(goField(permissions, 'ask')) },
+    sandbox: goField(goField(doc, 'sandbox'), 'enabled') === true };
+}
+
+/**
+ * Go: claudeConfigFacts — the claude entry's harness dirs and the facts of the operator's <ccDir>/settings.json, its
+ * env block read in memory through readClaudeSettingsEnv, the claude spawner's own read; never a value. Absent: no
+ * facts, no warning. Unusable: no facts, the spawner's refusal as the warning. The warnings name what in the
+ * operator's settings shapes a claude step against the adapter: the env block applies over the step's process env, so
+ * a key of the adapter's own switches (claudeStepEnv) with another value overrides it; CLAUDE_CONFIG_DIR there moves
+ * the native sessions away from the dir the locators read; sandbox.enabled runs the steps' Bash sandboxed. The
+ * permission rule counts are facts: under dontAsk a deny or ask rule refuses the step's matching tool call.
+ */
+async function claudeConfigFacts(root: string, ccDir: string, cl: cli.HarnessStatus): Promise<void> {
+  cl.harness_dirs = {
+    step_agent: dirFact(join(root, 'step-agent')),
+    step_agent_sessions: dirFact(join(root, 'step-agent-sessions')),
+    claude_config: dirFact(ccDir),
+  };
+  let read: Record<string, string> | null;
+  try {
+    read = await readClaudeSettingsEnv(ccDir);
+  } catch (error) {
+    cl.settings_warning = `${error instanceof Error ? error.message : String(error)} — claude steps are refused until it is fixed`;
+    return;
+  }
+  if (!read) return;
+  const env = read;
+  const value = (name: string) => Object.hasOwn(env, name) ? env[name] : '';
+  cl.settings_env = Object.fromEntries(settingsEnvKeys.map(name => [name, setOrUnset(value(name))]));
+  const settings = join(ccDir, 'settings.json');
+  const warns: string[] = [];
+  if (value('ANTHROPIC_AUTH_TOKEN').startsWith(settingsTokenPrefix) && value('ANTHROPIC_BASE_URL') !== '') {
+    warns.push('OAuth token (sk-ant-oat01-, a `claude setup-token` mint) paired with a gateway BASE_URL — that combination ' +
+      'is rejected by Claude Code: use either the official API with no BASE_URL, or a gateway token; this is the doctor\'s ' +
+      'pairing clause');
+  }
+  if (value('CLAUDE_CONFIG_DIR') !== '') {
+    warns.push(`the env block of ${settings} sets CLAUDE_CONFIG_DIR: remove it — claude steps run on ${ccDir} and the ` +
+      'daemon reads their sessions there, while the env block value would move them');
+  }
+  const overrides = Object.entries(claudeStepEnv()).filter(([name, want]) => Object.hasOwn(env, name) && env[name] !== want)
+    .map(([name]) => name);
+  if (overrides.length) {
+    warns.push(`the env block of ${settings} sets ${overrides.join(', ')} to another value than the claude adapter's: the ` +
+      'env block wins over the step\'s environment, so claude steps lose that switch — remove the key or give it the ' +
+      'adapter\'s value');
+  }
+  const { rules, sandbox } = await claudeSettingsRules(settings);
+  if (rules) cl.settings_permissions = rules;
+  if (sandbox) {
+    warns.push(`${settings} turns sandbox.enabled on: claude steps' Bash then runs in Claude Code's sandbox too, which may ` +
+      'refuse a step\'s writes or network');
+  }
+  if (warns.length) cl.settings_warning = warns.join('; ');
+}
+
+/** Go's exec error text for a failed `--version`: `exit status N`, `signal: killed`, else the error's message. */
+function execErrorText(error: unknown): string {
+  const failed = error as { code?: unknown; signal?: unknown };
+  if (typeof failed.code === 'number') return `exit status ${failed.code}`;
+  if (typeof failed.signal === 'string') return `signal: ${failed.signal === 'SIGKILL' ? 'killed' : failed.signal}`;
+  return messageOf(error);
+}
+
+/** Go: claudeVersion's report — the first field of what `claude --version` printed, or why it failed. */
+function claudeVersionOf(reply: VersionReply): ClaudeVersion {
+  if ('error' in reply) return { version: '', error: `claude --version: ${execErrorText(reply.error)}` };
+  return { version: reply.stdout.trim().split(/\s+/)[0] ?? '', error: '' };
+}
+
+/** Go's omitempty: an optional field left '' or false is not set. */
+function omitEmpty(status: cli.HarnessStatus): cli.HarnessStatus {
+  return Object.fromEntries(Object.entries(status).filter(([key, value]) =>
+    key === 'bin' || key === 'found' || (value !== '' && value !== false && value !== undefined))) as cli.HarnessStatus;
+}
+
 /** `state`: where the chosen npm registry is kept (harness-registry.json); without one the choice lives in memory. */
 export function createHarnesses({ workspace, state }: { workspace: string; state?: string },
   install: Installer = installWithNpm, request: typeof fetch = fetch, home = homedir(), { probeTimeout = probeTimeoutMs } = {}) {
@@ -622,12 +829,69 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     if (state) await saveRegistry(state, url);
     registry = url;
   }
+  // Go: claudeVersion's cache — one entry keyed by the binary's path + inode + mtime + ctime, holding the probe itself:
+  // concurrent reads share one `--version`, an unchanged binary is never probed twice, a replaced one is probed anew.
+  let claudeProbe: { key: string; reply: Promise<ClaudeVersion> } | undefined;
+
+  /**
+   * Go: claudeVersion — `<path> --version` (10 s), probed as the snapshot probes: in a clean environment, HOME
+   * /dev/null, no account state.
+   */
+  async function claudeVersion(path: string): Promise<ClaudeVersion> {
+    let info;
+    try { info = await stat(path, { bigint: true }); } catch (error) { return { version: '', error: messageOf(error) }; }
+    const key = `${path}\0${info.ino}\0${info.mtimeNs}\0${info.ctimeNs}`;
+    if (claudeProbe?.key !== key) {
+      claudeProbe = { key, reply: versionReply('claude', path, '/dev/null', abort.signal, claudeVersionTimeoutMs).then(claudeVersionOf) };
+    }
+    return claudeProbe.reply;
+  }
+
+  /**
+   * Go: harnessStatuses — the harness facts `/status?harnesses=1` answers for one Cell (cli.HarnessStatus, the Go
+   * wire shape; an empty optional field is left unset, as Go's omitempty drops it). pi: its binary on PATH, its
+   * config root, its step-agent auth.json as set/unset (stat'ed, never read) and the Cell's model source. claude:
+   * the credential variables of this process as set/unset, the harness dirs, the operator's ~/.claude facts — every
+   * Cell's claude steps run on it, its OAuth login (.credentials.json) stat'ed, never read — and, when its binary
+   * resolves, its version against minimumHarnessVersions.claude.
+   */
+  async function statuses(cell: HarnessCell): Promise<{ pi: cli.HarnessStatus; claude: cli.HarnessStatus }> {
+    const pi: cli.HarnessStatus = { bin: cell.piBin || 'pi', found: false };
+    const piPath = lookPath(pi.bin);
+    if (piPath !== undefined) Object.assign(pi, { found: true, path: piPath });
+    pi.config_root = join(cell.harnessRoot, 'step-agent');
+    pi.credential = filePresence(join(cell.harnessRoot, 'step-agent', 'auth.json')) === 'present' ? 'set' : 'unset';
+    [pi.source, pi.source_kind] = modelSourceFacts(cell);
+    const cl: cli.HarnessStatus = {
+      bin: cell.claudeBin || 'claude', found: false,
+      auth_token_env: setOrUnset(process.env.ANTHROPIC_AUTH_TOKEN),
+      api_key_env: setOrUnset(process.env.ANTHROPIC_API_KEY),
+      base_url_env: setOrUnset(process.env.ANTHROPIC_BASE_URL),
+      background_tasks: 'disabled by the adapter (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1, --tools allowlist)',
+    };
+    const ccDir = claudeConfigDir();
+    await claudeConfigFacts(cell.harnessRoot, ccDir, cl);
+    cl.config_root = ccDir;
+    cl.credentials_file = ccDir === '' ? 'absent' : filePresence(join(ccDir, '.credentials.json')); // never a cwd-relative stat
+    cl.source = ccDir;
+    cl.source_kind = 'operator';
+    const claudePath = lookPath(cl.bin);
+    if (claudePath !== undefined) {
+      const { version, error } = await claudeVersion(claudePath);
+      const minimum = minimumHarnessVersions.claude;
+      Object.assign(cl, { found: true, path: claudePath, version, version_error: error, min_version: minimum,
+        verified: claudeVersionAtLeast(version, minimum) });
+    }
+    return { pi: omitEmpty(pi), claude: omitEmpty(cl) };
+  }
+
   async function close() {
     abort.abort();
     const pendingJobs = [...jobs.values()].map(job => job.pending);
-    await Promise.allSettled([...pendingJobs, ...probes.values()]);
+    await Promise.allSettled([...pendingJobs, ...probes.values(), ...claudeProbe ? [claudeProbe.reply] : []]);
   }
   /** `listener` runs when an install or update has ended, whatever its outcome. */
   const onSettled = (listener: () => void) => { settled.add(listener); };
-  return { executable, revision, ready, initialize, update, snapshot, setRegistry, close, onSettled, get busy() { return jobs.size > 0; } };
+  return { executable, revision, ready, initialize, update, snapshot, setRegistry, statuses, close, onSettled,
+    get busy() { return jobs.size > 0; } };
 }

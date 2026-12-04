@@ -70,7 +70,7 @@ assert.equal(mode === '--resume', existed);
 const history = existed ? readFileSync(transcript, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
 const log = entry => appendFileSync(process.env.PF_STATION_CLAUDE_FIXTURE_LOG, `${JSON.stringify({ ...entry, pid: process.pid })}\n`);
 log({ kind: 'launch', args, cwd: process.cwd(), resumedHistory: history, execPath: process.execPath, path: process.env.PATH,
-  miseData: process.env.MISE_DATA_DIR, miseTrusted: process.env.MISE_TRUSTED_CONFIG_PATHS });
+  miseData: process.env.MISE_DATA_DIR, miseTrusted: process.env.MISE_TRUSTED_CONFIG_PATHS, compileCache: process.env.NODE_COMPILE_CACHE });
 
 const emit = event => process.stdout.write(`${JSON.stringify({ session_id: id, ...event })}\r\n`);
 const stream = event => emit({ type: 'stream_event', event, parent_tool_use_id: null });

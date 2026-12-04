@@ -8,6 +8,7 @@ import type { Readable, Writable } from 'node:stream';
 import { authorizedCwd } from './config.ts';
 import { HttpError } from './http.ts';
 import type { Data } from './http.ts';
+import { nodeCompileCacheEnv } from './compile-cache.ts';
 import { miseEnv, shimmedPath } from './mise-shims.ts';
 import { pfConfigEnvironment } from './pf-run.ts';
 
@@ -94,7 +95,7 @@ def run(home, path):
             resize(0, cols, rows)
             # PATH (built by the service): mise's shims, then the harness commands (pi, claude), user installs in
             # $HOME/.local/bin as on the image's PATH, then the system's. pf's configuration variables, mise's
-            # directories and trusted workspace root, and IS_SANDBOX (set on a host that runs as root, for Claude Code's bypass-permissions root
+            # directories and trusted workspace root, Node's compile cache for pf, and IS_SANDBOX (set on a host that runs as root, for Claude Code's bypass-permissions root
             # check) pass through from this helper's environment.
             env = {
                 'PATH': path, 'LANG': 'C.UTF-8',
@@ -102,7 +103,7 @@ def run(home, path):
                 'HISTFILE': '/dev/null', 'PS1': r'\w \$ ',
             }
             for key in ('XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'PF_DAEMON_SOCKET', 'IS_SANDBOX', 'MISE_CONFIG_DIR',
-                        'MISE_DATA_DIR', 'MISE_CACHE_DIR', 'MISE_STATE_DIR', 'MISE_TRUSTED_CONFIG_PATHS'):
+                        'MISE_DATA_DIR', 'MISE_CACHE_DIR', 'MISE_STATE_DIR', 'MISE_TRUSTED_CONFIG_PATHS', 'NODE_COMPILE_CACHE'):
                 if key in os.environ:
                     env[key] = os.environ[key]
             os.execve('/bin/bash', ['bash', '--noprofile', '--norc', '-i'], env)
@@ -426,8 +427,9 @@ export class WorkspaceShell {
       const passed = Object.fromEntries([...pfConfigEnvironment, 'IS_SANDBOX'].flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]));
       const mise = miseEnv(process.env, home, this.workspace);
       const path = shimmedPath(`${home}/.local/bin:/usr/local/bin:/usr/bin:/bin`, join(mise.MISE_DATA_DIR, 'shims'));
+      // `pf` in the terminal starts from Node's compile cache, the one the station's step agents use (compile-cache.ts).
       child = spawn(python, ['-I', '-c', helper, String(dimensions.cols), String(dimensions.rows), home, path], {
-        cwd: '/', env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', ...passed, ...mise }, stdio: ['pipe', 'pipe', 'ignore', cwd],
+        cwd: '/', env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', ...passed, ...mise, ...nodeCompileCacheEnv() }, stdio: ['pipe', 'pipe', 'ignore', cwd],
       }) as Shell['child']; // The extra cwd descriptor falls outside Node's three-stream overloads.
     } finally {
       closeSync(cwd);
