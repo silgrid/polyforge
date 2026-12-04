@@ -105,11 +105,13 @@ async function fixture(t, arch = 'arm64') {
   const artifact = join(root, 'pf-artifact');
   const workflows = join(artifact, 'workflows');
   const skill = join(artifact, 'skills', 'polyforge');
+  const formatSkill = join(artifact, 'skills', 'output-format');
   const web = join(root, 'web');
   const launcher = join(root, 'launcher');
   const output = join(root, 'release');
   await mkdir(join(workflows, 'micro'), { recursive: true });
   await mkdir(join(skill, 'hooks'), { recursive: true });
+  await mkdir(formatSkill, { recursive: true });
   await mkdir(join(web, 'assets'), { recursive: true });
   await mkdir(join(launcher, 'test'), { recursive: true });
   await mkdir(join(launcher, 'lib'), { recursive: true });
@@ -126,6 +128,7 @@ async function fixture(t, arch = 'arm64') {
   await writeFile(join(workflows, 'micro', 'run.sh'), '#!/bin/sh\n', { mode: 0o755 });
   await writeFile(join(skill, 'SKILL.md'), '---\nname: polyforge\ndescription: fixture\n---\n');
   await writeFile(join(skill, 'hooks', 'claude-session-start.sh'), '#!/bin/sh\n', { mode: 0o755 });
+  await writeFile(join(formatSkill, 'SKILL.md'), '---\nname: output-format\ndescription: fixture\n---\n');
   await writeFile(join(web, 'index.html'), '<script type="module" src="/app/assets/index-test.js"></script>\n');
   await writeFile(join(web, 'assets', 'index-test.js'), 'console.log("fixture");\n');
   await writeFile(join(artifact, 'unrelated.txt'), 'not a bundle input\n');
@@ -148,7 +151,7 @@ async function fixture(t, arch = 'arm64') {
     const args = Object.entries(options).filter(([, value]) => value !== null).flatMap(([name, value]) => [`--${name}`, value]);
     return spawnSync(process.execPath, [script, ...args, ...extra], { input: signingKey, encoding: 'utf8' });
   }
-  return { root, artifact, workflows, skill, web, launcher, output, pf, run };
+  return { root, artifact, workflows, skill, formatSkill, web, launcher, output, pf, run };
 }
 
 // ------------------------------------------------------------------------------------------------ pf-tree-v1 vectors
@@ -204,7 +207,7 @@ for (const vector of vectors.releaseErrors) {
 // ------------------------------------------------------------------------------------------------ packaging
 for (const arch of ['arm64', 'amd64']) {
   test(`packages the ${arch} components, signed schema-2 envelope and old-format ZIP`, async t => {
-    const { root, pf, launcher, run } = await fixture(t, arch);
+    const { root, pf, launcher, formatSkill, run } = await fixture(t, arch);
     const built = run();
     assert.equal(built.status, 0, built.stderr);
     const out = join(root, 'release', arch);
@@ -260,12 +263,12 @@ for (const arch of ['arm64', 'amd64']) {
     const roundTrip = verifyEnvelope(Buffer.from(JSON.stringify(JSON.parse(await readFile(join(extracted, '.release.json'), 'utf8')).envelope)), publicKey, { keyId });
     assert.deepEqual(roundTrip.payloadBytes, verified.payloadBytes);
 
-    // Contents: stage 1, the skill and the Pi extensions are in the station component (and only in the Bundle).
+    // Contents: stage 1, the skills and the Pi extensions are in the station component (and only in the Bundle).
     const stationNames = zipNames(join(out, 'components', 'station.zip'));
     for (const expected of [
       'station/src.ts', 'station/package.json', 'station/adapters/claude.ts', 'station/adapters/claude-workspace-mcp.mjs',
       'station/adapters/pi-restricted-extension.mjs', 'station/adapters/workspace-worker.py',
-      'station/skills/polyforge/SKILL.md', 'station/skills/polyforge/hooks/claude-session-start.sh',
+      'station/skills/polyforge/SKILL.md', 'station/skills/polyforge/hooks/claude-session-start.sh', 'station/skills/output-format/SKILL.md',
       'station/pi-extensions/SOURCE.md', 'station/pi-extensions/PROTOCOL.md', 'station/pi-extensions/common.ts',
       'station/pi-extensions/bg-tasks/index.ts', 'station/pi-extensions/bg-tasks/supervisor.ts',
       'station/pi-extensions/subagents/index.ts', 'station/pi-extensions/subagents/guard.ts',
@@ -284,6 +287,9 @@ for (const arch of ['arm64', 'amd64']) {
     assert.equal((await stat(join(extracted, 'station', 'skills', 'polyforge', 'hooks', 'claude-session-start.sh'))).mode & 0o100, 0o100);
     assert.equal((await stat(join(extracted, 'station', 'launcher', 'cli.mjs'))).mode & 0o111, 0);
     assert.deepEqual(await readFile(join(extracted, 'bin', 'pf')), pf);
+    // The output-format skill is the pf artifact's (the commit that built pf), beside the routing skill.
+    assert.deepEqual(stationNames.filter(name => name.startsWith('station/skills/output-format/')), ['station/skills/output-format/SKILL.md']);
+    assert.deepEqual(await readFile(join(extracted, 'station', 'skills', 'output-format', 'SKILL.md')), await readFile(join(formatSkill, 'SKILL.md')));
     assert.deepEqual(await readFile(join(extracted, 'station', 'src.ts')), await readFile(join(source, 'src.ts')));
     assert.deepEqual(await readFile(join(extracted, 'station', 'launcher', 'supervise.mjs')), await readFile(join(launcher, 'supervise.mjs')));
     const servicePackage = await readFile(join(extracted, 'station', 'package.json'));
@@ -587,6 +593,19 @@ test('rejects a pf artifact without the polyforge skill of its commit', async t 
   result = run();
   assert.equal(result.status, 1);
   assert.match(result.stderr, /skills\/polyforge\/SKILL\.md in the pf artifact/);
+  assert.deepEqual(await readdir(output).catch(() => []), []);
+});
+
+test('rejects a pf artifact without the output-format skill of its commit', async t => {
+  const { formatSkill, output, run } = await fixture(t);
+  await rm(join(formatSkill, 'SKILL.md'));
+  let result = run();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /skills\/output-format\/SKILL\.md in the pf artifact/);
+  await rm(formatSkill, { recursive: true });
+  result = run();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /skills\/output-format\/SKILL\.md in the pf artifact/);
   assert.deepEqual(await readdir(output).catch(() => []), []);
 });
 
