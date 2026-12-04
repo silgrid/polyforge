@@ -43,8 +43,12 @@ package test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -199,35 +203,39 @@ func engineStatus(endpoint string) (*pfstatus.StatusResponse, json.RawMessage, e
 }
 
 // engineHarnesses answers the engine's view of the step harness binaries
-// of the default Cell (`pf --json doctor`'s cells.default.harnesses — the
-// read GET /status?harnesses=1 serves). doctor exits non-zero on a
-// failed check while still printing its document, so only an unparsable
-// or empty document is an error.
+// of the default Cell: GET /status?harnesses=1 on the engine's socket (the
+// read `pf --json doctor`'s cells.default.harnesses relays). It is read
+// here directly, not through the doctor, so the suite's harness facts do not
+// hang on the doctor's report (polyforge#286 owner ruling 12-04: the doctor's
+// `harness claude` row joins the workstation's harness list). A non-2xx
+// answer or an undecodable body is an error.
 func engineHarnesses(endpoint string) (map[string]pfstatus.HarnessStatus, error) {
-	pf := pfUnderTest()
-	cfg, err := hermeticConfigFile()
+	client := &http.Client{Timeout: 120 * time.Second, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", endpoint)
+		},
+	}}
+	resp, err := client.Get("http://daemon/status?harnesses=1")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("GET /status?harnesses=1: %v", err)
 	}
-	cmd := exec.Command(pf, "--config", cfg, "--json", "doctor")
-	cmd.Env = append(os.Environ(), underTest.cliEnv(endpoint)...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	_ = cmd.Run()
-	var doc struct {
-		Cells map[string]struct {
-			Harnesses  map[string]pfstatus.HarnessStatus `json:"harnesses"`
-			ProbeError string                            `json:"probe_error"`
-		} `json:"cells"`
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("GET /status?harnesses=1: %v", err)
 	}
-	if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
-		return nil, fmt.Errorf("pf --json doctor: %v (stdout %q stderr %q)", err, stdout.String(), stderr.String())
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET /status?harnesses=1: HTTP %d: %s", resp.StatusCode, body)
 	}
-	def, ok := doc.Cells["default"]
-	if !ok || def.ProbeError != "" {
-		return nil, fmt.Errorf("pf --json doctor: no default-Cell harness facts (probe error %q; stdout %q)", def.ProbeError, stdout.String())
+	var st pfstatus.StatusResponse
+	if err := json.Unmarshal(body, &st); err != nil {
+		return nil, fmt.Errorf("GET /status?harnesses=1: undecodable: %v (%s)", err, body)
 	}
-	return def.Harnesses, nil
+	if st.Harnesses == nil {
+		return nil, fmt.Errorf("GET /status?harnesses=1: no harness facts (%s)", body)
+	}
+	return st.Harnesses, nil
 }
 
 // engineWatch answers one work item's watch snapshot document (`pf --json

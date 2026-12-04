@@ -3,7 +3,7 @@ import { defaultPreferences, mergePreferences } from './shell-preferences.ts';
 import type { ShellPreferences } from './shell-preferences.ts';
 import { defaultRecentDays, hideRules, recentDays } from './session-filter.ts';
 import { isThemeChoice } from './ui/theme.ts';
-import type { Scheme, ThemeChoice } from './ui/theme.ts';
+import type { LightTheme, Scheme, ThemeChoice } from './ui/theme.ts';
 
 export type { Scheme, ThemeChoice };
 
@@ -28,6 +28,8 @@ export type FileTabs = { paths: readonly string[]; active: string };
 export type ClientState = ShellPreferences & {
   /** The client's theme; `system` (the default) follows the operating system. */
   theme: ThemeChoice;
+  /** The light palette the top bar's switch goes back to from 深色 (ui/theme.ts themeSwitch); unset is 浅色. */
+  lightTheme?: LightTheme;
   /** The AIHub page's own light or dark (AIHubView.tsx); it does not follow `theme`. */
   aihubTheme: Scheme;
   leftSidebarWidth?: number;
@@ -78,6 +80,7 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
     if (Object.hasOwn(saved, key)) Object.assign(result, { [key]: preferences[key] });
   }
   if (isThemeChoice(saved.theme)) result.theme = saved.theme;
+  if (saved.lightTheme === 'light' || saved.lightTheme === 'mist') result.lightTheme = saved.lightTheme;
   if (saved.aihubTheme === 'light' || saved.aihubTheme === 'dark') result.aihubTheme = saved.aihubTheme;
   for (const key of ['leftSidebarWidth', 'rightSidebarWidth', 'contactsWidth', 'fileTreeWidth'] as const) {
     const value = saved[key];
