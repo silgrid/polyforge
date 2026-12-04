@@ -813,6 +813,17 @@
    "affects": [
     "Go e2e: TestW14ModelHealthFileRebuild"
    ]
+  },
+  {
+   "id": "A-F3-1",
+   "lane": "F3",
+   "source": "lanes/D29/F3/handoff.md §5 item 8 (cut-list M4; main-session ruling 12-04: keep 2.1.326; registered by T0FIX)",
+   "go": "the daemon verifies the claude harness against minClaudeVersion 2.1.296 (internal/polyforge/daemon/harnesses.go:36): 2.1.296 and later is verified",
+   "ts": "the station verifies it against the workstation's one minimum 2.1.326 (apps/workstation/service/harnesses.ts minimumHarnessVersions.claude): 2.1.296–2.1.325 answers verified:false (a warning, dispatch not refused)",
+   "why": "cut-list M4 merges the two harness lists into one minimum; the workstation's install and update already refuse a Claude Code older than 2.1.326 (the first that answers get_context_usage)",
+   "affects": [
+    "Go e2e: TestW159RetiredHarnessKeyRefusedAndDoctor (TS branch: the fake answers 2.1.326)"
+   ]
   }
  ]
 }

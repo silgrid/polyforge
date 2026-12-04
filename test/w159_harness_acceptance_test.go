@@ -60,6 +60,18 @@ func w159HarnessRoot(t *testing.T, inst *v1Install, ws, claudeBin string, daemon
 	return d, cfg, ccDir
 }
 
+// w159VersionShim answers a claude binary whose `--version` line is
+// version and which is fakepi's claude persona for everything else.
+func w159VersionShim(t *testing.T, version string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "claude")
+	body := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo '" + version + " (Claude Code)'; exit 0; fi\nexec " + filepath.Join(v1Bins(t), "fakepi") + " \"$@\"\n"
+	if err := os.WriteFile(bin, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
 // w159Plan writes the fake's plan file verbatim (bad_models etc.).
 func w159Plan(t *testing.T, inst *v1Install, wi string, body map[string]any) {
 	t.Helper()
@@ -411,7 +423,16 @@ func TestW159RetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [claude-opus-5-5], harness: claude }\n")
-	d, cfg, _ := w159HarnessRoot(t, inst, ws, "")
+	// The minimum Claude version the engine verifies against: the Go
+	// daemon's 2.1.296 (fakepi's claude persona answers it), the TS
+	// station's 2.1.326 — cut-list M4 keeps the workstation's one minimum
+	// (allowed difference A-F3-1), so against the TS station the fake
+	// answers 2.1.326 through a --version shim.
+	claudeBin, claudeVersion := "", "2.1.296"
+	if underTest.kind() == engineTS {
+		claudeBin, claudeVersion = w159VersionShim(t, "2.1.326"), "2.1.326"
+	}
+	d, cfg, _ := w159HarnessRoot(t, inst, ws, claudeBin)
 	wi := w113NewWI(t, inst, "e2e", "w159 mismatch", envelopeMicro())
 	out, code := w113Pf(t, inst, w113Env{socket: d.sock}, "submit", wi)
 	w079Refused(t, d, inst, ws, wi, out, code, "steps.e2e.fix.harness: the `harness` key was removed")
@@ -445,8 +466,8 @@ func TestW159RetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 		if err != nil {
 			t.Fatalf("harness facts: %v", err)
 		}
-		if c := hs["claude"]; !c.Found || !c.Verified || c.Version != "2.1.296" {
-			t.Fatalf("the station's claude harness facts %+v, want the fake found and verified at 2.1.296", c)
+		if c := hs["claude"]; !c.Found || !c.Verified || c.Version != claudeVersion {
+			t.Fatalf("the station's claude harness facts %+v, want the fake found and verified at %s", c, claudeVersion)
 		}
 		d.stop()
 		d2, _, _ := w159HarnessRoot(t, inst, ws, "/nonexistent/claude-w159")
