@@ -8,7 +8,7 @@
 
 | 层 | 文件 | 内容 |
 |---|---|---|
-| 基础镜像 B | `base/Containerfile` | Ubuntu 24.04、私有 Node、python3、git、ssh、mise，用户 `node`，label `ai.silgrid.polyforge.base=1`、`…base.level`（见 [基础镜像 B](base/README.md)）。每个 level 只构建一次，之后按镜像 ID 复用 |
+| 基础镜像 B | `base/Containerfile` | Ubuntu 24.04、私有 Node、python3、git、ssh、curl、mise、govulncheck，用户 `node`，label `ai.silgrid.polyforge.base=1`、`…base.level`（见 [基础镜像 B](base/README.md)）。每个 level 只构建一次，之后按镜像 ID 复用 |
 | 主机镜像（迁移版 M 起） | `Containerfile` | `FROM` B，加 `/opt/polyforge/bootstrap/`：stage 0（`boot/bootloader.mjs` 装为 `bundle.mjs`）、`boot-station.sh`、`enter-station.sh`、`segfetch.mjs`、新格式 `channel.json`、`base.json`（stage0 2）；stage 0 第 2 版起不带种子（[两级启动器契约 §I1.1 与附录 B](../boot/CONTRACT.md#i11-镜像内文件optpolyforgebootstrap只读层)） |
 
 Mac（Kiri）用 `linux/arm64`，Linux 安装用 `linux/amd64`，是同一个 `Containerfile`。B 的 label 由主机镜像继承：`export-base.mjs` 只导出带这两个 label 的镜像，`start.mjs` 也只回收带 label 的镜像。
@@ -22,20 +22,20 @@ Mac（Kiri）用 `linux/arm64`，Linux 安装用 `linux/amd64`，是同一个 `C
 | `PF_IMAGE_VERSION` | 镜像自己的版本（构建它的那次发布），写进 `base.json`；与卷上的 Bundle 无关 |
 | `PF_REVISION` | 可选，源码版本 label `org.opencontainers.image.revision` |
 | `PF_CHANNEL_KEY_ID` | `channel.json` 的 `keyId` 必须等于它。默认 `dev-1a312310322d2bf5`（dev 频道）；只有用测试密钥签名的一次性测试镜像才传别的值 |
-| `PF_BASE_LEVEL` | B 的 level，默认 `2`，写进 `base.json`（`base/test-in-image.sh --host` 核对它与 label 相同） |
+| `PF_BASE_LEVEL` | B 的 level，默认 `3`，写进 `base.json`（`base/test-in-image.sh --host` 核对它与 label 相同） |
 
 ```sh
 cd apps
 docker buildx build --builder BUILDER --platform linux/arm64 \
-  --output type=docker,name=polyforge-base:l2-arm64 --output type=oci,dest=/abs/b-oci-arm64,tar=false \
+  --output type=docker,name=polyforge-base:l3-arm64 --output type=oci,dest=/abs/b-oci-arm64,tar=false \
   -f workstation/kiri/base/Containerfile .
 digest=$(node -p "require('/abs/b-oci-arm64/index.json').manifests[0].digest")
 docker buildx build --builder BUILDER --platform linux/arm64 --load \
   --build-context "base=oci-layout:///abs/b-oci-arm64@$digest" \
   --build-context bundle-channel=/abs/channel-config \
-  --build-arg PF_IMAGE_VERSION=0.3.0-dev.27 --build-arg PF_BASE_LEVEL=2 \
-  -f workstation/kiri/Containerfile -t polyforge-host:0.3.0-dev.27-arm64 .
-TMPDIR=/abs/shared-tmp workstation/kiri/base/test-in-image.sh polyforge-host:0.3.0-dev.27-arm64 --host
+  --build-arg PF_IMAGE_VERSION=0.3.0-dev.29 --build-arg PF_BASE_LEVEL=3 \
+  -f workstation/kiri/Containerfile -t polyforge-host:0.3.0-dev.29-arm64 .
+TMPDIR=/abs/shared-tmp workstation/kiri/base/test-in-image.sh polyforge-host:0.3.0-dev.29-arm64 --host
 ```
 
 构建分两个阶段：
