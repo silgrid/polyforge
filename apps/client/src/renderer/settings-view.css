@@ -55,7 +55,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   background: var(--sub);
 }
 .pf-settings-head { border-bottom: 1px solid var(--line); }
-.pf-settings-head h2 { display: flex; align-items: center; gap: 10px; font-size: calc(14px * var(--pf-ui-scale, 1)); }
+.pf-settings-head h2 { display: flex; align-items: center; gap: 10px; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; }
 .pf-settings-footer { justify-content: end; border-top: 1px solid var(--line); }
 .pf-settings-footer-notes { display: grid; flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-footer-notes p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -104,7 +104,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* Every page in the Harness page's style (owner, dev.19): no rule under a page's title; a list of 240px (dev.23) on the left of a
    rule and the details on its right (@media below); rows without lines between them; sections parted by rules (.pf-settings-group). */
 .pf-settings-content > section > .pf-settings-page-head { margin-bottom: 12px; }
-.pf-settings-page-head h2 { font-size: calc(19px * var(--pf-ui-scale, 1)); line-height: 1.45; }
+/* Headings over 13px keep their weight on a 普通屏 too (style.css --pf-ui-medium). */
+.pf-settings-page-head h2 { font-size: calc(19px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 1.45; }
 .pf-settings-page-head p { margin-top: 2px; }
 .pf-settings-detail .pf-settings-page-head h2 { font-size: calc(16px * var(--pf-ui-scale, 1)); }
 .pf-settings-detail .pf-settings-page-head .pf-settings-actions { margin-top: 6px; }
