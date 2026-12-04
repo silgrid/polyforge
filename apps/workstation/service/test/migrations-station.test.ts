@@ -57,7 +57,7 @@ test('through the station: login and same origin required; the list, a job and i
   const cookie = String(login.headers['set-cookie']).split(';', 1)[0];
   assert.equal((await raw('POST', '/api/migrations', { ...json, cookie, origin: 'http://evil.test' }, create)).status, 403);
   const listed = await raw('GET', '/api/migrations', { cookie });
-  assert.deepEqual([listed.status, listed.body], [200, { jobs: [], kit: null }]);
+  assert.deepEqual([listed.status, listed.body], [200, { jobs: [], kit: null, workspaces: [{ path: ws, name: 'alpha' }] }]);
   // Run from source, the station has no export kit.
   assert.equal((await raw('GET', '/api/migrations/kit', { cookie })).body.code, 'kit-missing');
   const made = await raw('POST', '/api/migrations', { ...json, cookie }, create);

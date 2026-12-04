@@ -325,7 +325,8 @@ test('mac-local: B hands out the .part, watches it grow, waits for the Mac app, 
   // The count the Mac app resumes from is the .part's size right now, in the job and in the list.
   const now = await b.ok('GET', `/api/migrations/${job.id}`);
   assert.deepEqual([now.job.received, now.job.progress.received, now.job.package.size, now.job.partPath], [200 * 1024, 200 * 1024, pkg.bytes.length, b.part(job.id)]);
-  assert.equal((await b.ok('GET', '/api/migrations')).jobs[0].progress.received, 200 * 1024);
+  const row = (await b.ok('GET', '/api/migrations')).jobs[0];
+  assert.deepEqual([row.progress.received, row.package.size, row.partPath], [200 * 1024, pkg.bytes.length, b.part(job.id)]);
   await b.until(job.id, row => row.status === 'waiting-pump');
   appendFileSync(job.partPath, pkg.bytes.subarray(200 * 1024, 400 * 1024));
   await b.until(job.id, row => row.status === 'transferring' && row.received === 400 * 1024);
@@ -367,6 +368,38 @@ test('the kit: 404 kit-missing without the Bundle files; the same gzip as the ex
   assert.match(got.headers.get('content-disposition')!, /filename="export-v02-kit.tar.gz"/);
   const list = await b.ok('GET', '/api/migrations');
   assert.deepEqual(list.kit, { file: 'export-v02-kit.tar.gz', size: got.body.bytes.length, sha256: sha(got.body.bytes) });
+});
+
+test('the list names the workspaces a package can go to: the page on another host reads them only through this route', async t => {
+  const b = await setup(t);
+  const other = join(b.work, 'beta');
+  const off = join(b.work, 'gamma');
+  await b.restart({ workspaces: { ...b.options.workspaces, registered: () => [{ path: b.ws, name: 'alpha' }, { path: other, name: 'beta' }, { path: off, name: 'gamma' }],
+    disabledAt: path => path === off } });
+  assert.deepEqual((await b.ok('GET', '/api/migrations')).workspaces, [{ path: b.ws, name: 'alpha' }, { path: other, name: 'beta' }]);
+  await b.restart({ workspaces: { ...b.options.workspaces, registered: () => undefined } });
+  assert.deepEqual((await b.ok('GET', '/api/migrations')).workspaces, []);
+});
+
+test('a key refused on a read or on start: 409 auth-failed (401 stays the host login\'s), the job needs a new login', async t => {
+  const b = await setup(t);
+  const pkg = writePackage(join(b.home, 'exports'));
+  const refused = async (call: (id: string) => Promise<{ status: number; body: Record<string, any> }>) => {
+    const job = await b.ready();
+    writeFileSync(join(b.home, '.ssh', 'authorized_keys'), '');
+    const answer = await call(job.id);
+    assert.deepEqual([answer.status, answer.body.code, answer.body.ok], [409, 'auth-failed', false]);
+    assert.match(answer.body.error, /拒绝了临时钥匙/);
+    assert.equal((await b.ok('GET', `/api/migrations/${job.id}`)).job.status, 'needs-auth');
+  };
+  await refused(id => b.call('GET', `/api/migrations/${id}/containers`));
+  await refused(id => b.call('GET', `/api/migrations/${id}/packages`));
+  await refused(id => b.call('GET', `/api/migrations/${id}/packages?path=${encodeURIComponent(pkg.path)}`));
+  await refused(id => b.call('POST', `/api/migrations/${id}/start`, { path: pkg.path }));
+  // The label is only shown: a long user@host fits.
+  const long = `root@${'a'.repeat(200)}.example`;
+  assert.equal((await b.ok('POST', '/api/migrations', { workspace: b.ws, source: b.sshSource({ label: long }) })).job.source.label, long);
+  assert.equal((await b.call('POST', '/api/migrations', { workspace: b.ws, source: b.sshSource({ label: 'x'.repeat(256) }) })).body.code, 'invalid');
 });
 
 test('requests: unknown fields and parameters 400, a wrong method 405, an unknown job 404, unregistered workspace 404', async t => {

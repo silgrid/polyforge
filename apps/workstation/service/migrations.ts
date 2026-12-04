@@ -596,12 +596,15 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
 
   // ── source machine commands for the routes ──
 
-  /** Maps an ssh failure in a route: the key refused moves the job to needs-auth (401); the network answers 502. */
+  /**
+   * Maps an ssh failure in a route after the login: the key refused moves the job to needs-auth, answered 409 (a 401 is
+   * the host login's: a page signs in again on it); the network answers 502.
+   */
   function routeFailure(job: Job, outcome: Outcome): HttpError | undefined {
     const failure = sshFailure(outcome);
     if (failure === 'auth' || failure === 'host-key') {
       needsAuth(job, failure);
-      return fail(401, 'auth-failed', failure === 'host-key' ? copy.hostKeyChanged : copy.keyRejected);
+      return fail(409, 'auth-failed', failure === 'host-key' ? copy.hostKeyChanged : copy.keyRejected);
     }
     if (failure) return fail(502, 'unreachable', `${copy.unreachable(targetOf(job).host, targetOf(job).port)}${lastLine(outcome.stderr) ? `（${lastLine(outcome.stderr)}）` : ''}`);
   }
@@ -714,7 +717,7 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
       if (typeof address !== 'string' || !/^(?!-)[A-Za-z0-9._:%-]{1,253}$/.test(address)) throw fail(400, 'invalid', '机器地址无效。');
       if (!Number.isSafeInteger(port) || (port as number) < 1 || (port as number) > 65535) throw fail(400, 'invalid', '端口无效。');
       if (typeof user !== 'string' || !/^[A-Za-z_][A-Za-z0-9._-]{0,31}$/.test(user)) throw fail(400, 'invalid', '用户名无效。');
-      if (!text(label, 64)) throw fail(400, 'invalid', '名称无效。');
+      if (!text(label, 255)) throw fail(400, 'invalid', '名称无效。');
       if (knownHost !== undefined && (!text(knownHost, 16 * 1024) || knownHost.trim().split(/\s+/).length < 3)) throw fail(400, 'invalid', 'knownHost 不是一行 known_hosts。');
       verify();
       const dir = jobDir(id);
@@ -897,7 +900,7 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
       if ('failure' in judged) {
         if (judged.failure !== 'network') {
           needsAuth(job, judged.failure);
-          throw fail(401, 'auth-failed', judged.failure === 'host-key' ? copy.hostKeyChanged : copy.keyRejected);
+          throw fail(409, 'auth-failed', judged.failure === 'host-key' ? copy.hostKeyChanged : copy.keyRejected);
         }
         throw fail(502, 'unreachable', `${copy.unreachable(targetOf(job).host, targetOf(job).port)}${judged.message ? `（${judged.message}）` : ''}`);
       }
@@ -996,9 +999,11 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
     const workspace = url.searchParams.get('workspace');
     const free = workspace === null ? undefined : await freeBytes(registered(workspace).path);
     const kit = await exportKit(options.kit);
+    // The workspaces a package can go to: a page on another host reaches this host through /api/migrations only.
+    const workspaces = (options.workspaces.registered() ?? []).filter(row => !options.workspaces.disabledAt(row.path)).map(({ path, name }) => ({ path, name }));
     verify();
     return { jobs: [...jobs.values()].sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id)).map(view),
-      kit: kit ? { file: kitFile, size: kit.bytes.length, sha256: kit.sha256 } : null, ...(free !== undefined && { free }) };
+      kit: kit ? { file: kitFile, size: kit.bytes.length, sha256: kit.sha256 } : null, workspaces, ...(free !== undefined && { free }) };
   }
 
   const reads: Record<string, (job: Job, url: URL, verify: () => void) => Promise<Data>> = { containers, packages };
