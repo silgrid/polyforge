@@ -252,7 +252,7 @@ test('lists a project\'s repos; a maintainer adds one in place, re-points it and
   expect(await writes(page)).toEqual(['repo-add', 'repo-add', 'repo-edit', 'repo-remove']);
 });
 
-test('a repo another client re-pointed since the page read it is not overwritten: the page says so and 刷新 shows the new address', async ({ page }) => {
+test('a repo another client re-pointed since the page read it is not overwritten: the page says so and 刷新 shows the new address', async ({ page }, info) => {
   await openProjects(page);
   await expect(repoUrl(page, 'polyforge')).toHaveValue('https://github.com/silgrid/polyforge.git');
   await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
@@ -260,6 +260,8 @@ test('a repo another client re-pointed since the page read it is not overwritten
   await repoUrl(page, 'polyforge').fill('https://git.example.test/mirror/polyforge.git');
   await repoUrl(page, 'polyforge').press('Enter');
   await expect(repo(page, 'polyforge').getByRole('alert')).toHaveText('仓库「polyforge」的地址已被他人修改，请刷新后重试。');
+  await reposSection(page).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('repo-stale.png') });
   // The removal names the address the page showed as well.
   await repo(page, 'polyforge').getByRole('button', { name: '删除', exact: true }).click();
   await page.getByRole('dialog', { name: '从项目删除仓库 polyforge？' }).getByRole('button', { name: '确认删除' }).click();
@@ -272,7 +274,7 @@ test('a repo another client re-pointed since the page read it is not overwritten
   expect(await writes(page)).toEqual(['repo-edit', 'repo-remove', 'repo-edit']);
 });
 
-test('a plain member reads the repos only; a repo description pf cannot keep leaves the list read-only and says why', async ({ page }) => {
+test('a plain member reads the repos only; a repo description pf cannot keep leaves the list read-only and says why', async ({ page }, info) => {
   await openProjects(page);
   await projectRow(page, 'workbench').click();
   await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
@@ -288,6 +290,8 @@ test('a plain member reads the repos only; a repo description pf cannot keep lea
   await projectRow(page, 'polyforge').click();
   await expect(repo(page, 'polyforge')).toContainText('主干代码');
   await expect(reposSection(page).getByRole('note')).toHaveText('此项目有仓库带说明，经 pf 修改会丢失说明，暂不能在此修改仓库。');
+  await reposSection(page).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('repo-described.png') });
   await expect(repoList(page).getByRole('textbox')).toHaveCount(0);
   await expect(reposSection(page).getByRole('button', { name: '添加仓库' })).toHaveCount(0);
   expect(await writes(page)).toEqual([]);

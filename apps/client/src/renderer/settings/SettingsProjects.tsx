@@ -114,7 +114,7 @@ export function SettingsProjects({ props, aihub }: { props: SettingsViewProps; a
   const blocked = !connected ? '未连接主机。' : list.loading && !list.data ? '正在读取项目…' : undefined;
   const selectedCell = shown && cells.find(cell => cell.profile === shown.profile);
   return <>
-    <PageHead title="项目" description="各 AIHub 上你可见的项目与成员。"
+    <PageHead title="项目" description="各 AIHub 上你可见的项目，及其成员与仓库。"
       actions={connected && <Button icon={<Icon name="refresh" />} disabled={list.loading} onClick={() => {
         // The open project is read again too: a refusal that asks for a refresh (a repo re-pointed elsewhere) means it.
         void loadList();
