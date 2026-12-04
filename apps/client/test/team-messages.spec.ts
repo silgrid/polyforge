@@ -13,6 +13,7 @@ import { build } from 'vite';
 import { createFixture } from './fixture.mjs';
 import { pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
+import { fontSize, screens } from './screens.ts';
 
 const endpoint = '/api/team-messages';
 const groupsEndpoint = '/api/team-groups';
@@ -503,9 +504,9 @@ test('unavailable and empty responses show distinct states', async ({ page }) =>
 
 const groupList = (page: Page) => panel(page).getByRole('region', { name: '群聊', exact: true });
 
-// The design's own type and geometry, as a 高清屏 shows them (a 普通屏 adjusts them: the 界面字号 test in app-navigation).
-test.describe('on a 高清屏', () => {
-  test.use({ deviceScaleFactor: 2 });
+// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('groups: create with a name and members, write into it, and only the creator deletes it', async ({ page }, testInfo) => {
     await signIn(page);
     await toggle(page).click();
@@ -514,9 +515,9 @@ test.describe('on a 高清屏', () => {
     const create = dialog.getByRole('button', { name: '建群', exact: true });
     // Mounted inside the 13px side panel, the dialog keeps ui/Dialog's look: 14px base, a 14px title and the 12px band
     // padding, not the panel's 13px text or its --shell-tabs-height head.
-    await expect(dialog).toHaveCSS('font-size', '14px');
+    await expect(dialog).toHaveCSS('font-size', fontSize(screen, 14));
     const head = dialog.locator('.desktop-dialog-head');
-    await expect(head.getByRole('heading', { name: '建群', exact: true })).toHaveCSS('font-size', '14px');
+    await expect(head.getByRole('heading', { name: '建群', exact: true })).toHaveCSS('font-size', fontSize(screen, 14));
     await expect(head).toHaveCSS('padding-left', '12px');
     const panelHead = page.locator('.team-messages > header');
     await expect(panelHead).toHaveCSS('height', '32px');

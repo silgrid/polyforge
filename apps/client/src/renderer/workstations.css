@@ -25,7 +25,7 @@
 .workstation-dialog-endpoint { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 8px; align-items: start; min-width: 0; }
 .workstation-dialog-endpoint > :is(small, p) { grid-column: 1 / -1; }
 .workstation-dialog-address { display: grid; grid-template-columns: auto minmax(0, 1fr); min-width: 0; }
-.workstation-dialog-address select { width: auto; min-height: 30px; border-start-end-radius: 0; border-end-end-radius: 0; border-inline-end: 0; }
+.workstation-dialog-address select { width: auto; min-height: calc(30px * var(--pf-ui-scale, 1)); border-start-end-radius: 0; border-end-end-radius: 0; border-inline-end: 0; }
 .workstation-dialog-address input { border-start-start-radius: 0; border-end-start-radius: 0; }
 .workstation-dialog-install { display: grid; gap: 8px; min-width: 0; padding: 9px; border: 1px solid var(--line); border-radius: 6px; }
 .workstation-dialog-install h3 { margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }

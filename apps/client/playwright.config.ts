@@ -1,3 +1,4 @@
+import { registerHooks } from 'node:module';
 import { resolve } from 'node:path';
 import { defineConfig } from '@playwright/test';
 
@@ -17,6 +18,20 @@ const phone = (width: number) => ({
 // list here (--reporter=line,./test/failure-evidence-reporter.mjs).
 const fixtureLog = resolve(`.cache/browser-fixture-${port}.log`);
 process.env.CLIENT_FIXTURE_LOG = fixtureLog;
+// The host service that specs and their servers import (../workstation/service) runs the @polyforge/* packages from
+// source, through their "source" export condition (packages/*/src), as `npm run test:unit` does with --conditions=source;
+// a checkout builds no dist/. The runner is already running when it reads this file, so a resolve hook adds the
+// condition to its own module resolution (it loads the specs to list them); everything it starts gets the flag through
+// NODE_OPTIONS: the workers, the fixture server and the host servers specs spawn (conn-host-server.mjs). That scope is
+// Playwright's own process tree. The real host service is started without the flag (F3), so a real Pi it spawns never
+// inherits a --conditions flag; under Playwright the Pi and Claude Code are fakes, which may inherit it.
+const sourceCondition = '--conditions=source';
+registerHooks({
+  resolve: (specifier, context, next) =>
+    next(specifier, context.conditions.includes('source') ? context : { ...context, conditions: [...context.conditions, 'source'] }),
+});
+const nodeOptions = (process.env.NODE_OPTIONS ?? '').split(/\s+/).filter(Boolean);
+if (!nodeOptions.includes(sourceCondition)) process.env.NODE_OPTIONS = [...nodeOptions, sourceCondition].join(' ');
 export default defineConfig({
   testDir: './test',
   testMatch: '**/*.spec.ts',

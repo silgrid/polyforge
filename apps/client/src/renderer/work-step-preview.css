@@ -65,7 +65,7 @@
 .step-dispatch-fields :is(select, input:not([type='checkbox'])) {
   width: 100%;
   min-width: 0;
-  min-height: 30px;
+  min-height: calc(30px * var(--pf-ui-scale, 1));
   padding: 3px 6px;
   font-size: calc(12px * var(--pf-ui-scale, 1));
 }

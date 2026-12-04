@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/**, apps/client/src/shared/**
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { fontSize, fontWeight, screens } from './screens.ts';
 
 // pi-web's message actions (MessageView): 复制 · 从此处编辑 · 新会话 · time under a prompt, always shown as the design
 // draws them; 复制 · time under a reply, shown on hover.
@@ -44,9 +45,9 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-// The design's own type and geometry, as a 高清屏 shows them (a 普通屏 adjusts them: the 界面字号 test in app-navigation).
-test.describe('on a 高清屏', () => {
-  test.use({ deviceScaleFactor: 2 });
+// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('prompts and replies carry pi-web\'s actions in its order, shown on hover, with the time always where pi-web shows it', async ({ page }) => {
     const at = (minute: number) => Date.UTC(2026, 10, 30, 8, minute);
     await page.route('**/api/sessions/seed-pi?*', route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
@@ -90,7 +91,7 @@ test.describe('on a 高清屏', () => {
     expect(await actions(page, '第二问').getByRole('button', { name: '复制' }).evaluate(button => {
       const style = getComputedStyle(button);
       return [style.fontSize, style.fontWeight];
-    })).toEqual(['11px', '400']);
+    })).toEqual([fontSize(screen, 11), fontWeight(screen, 400, 11)]);
     // 复制 turns into 已复制 for a moment.
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await actions(page, '第二问').getByRole('button', { name: '复制' }).click();

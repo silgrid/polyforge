@@ -17,6 +17,7 @@ import { fixturePf } from '../../workstation/service/test/pf-fixture.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 import { scopeButton, scopeChoices } from './scope-picker.ts';
+import { fontSize, fontWeight, screens } from './screens.ts';
 
 let server: Server;
 let origin: string;
@@ -315,9 +316,9 @@ test('opens the general, Harness and version surfaces with honest availability',
   await settings(page).getByRole('button', { name: '完成' }).click();
 });
 
-// The design's own type and geometry, as a 高清屏 shows them (a 普通屏 adjusts them: the 界面字号 test in app-navigation).
-test.describe('on a 高清屏', () => {
-  test.use({ deviceScaleFactor: 2 });
+// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('「检查更新」 opens the version popover under it and checks at once; Esc or a click outside closes it', async ({ page }, info) => {
     writeFileSync(info.outputPath('station', 'components', 'selection.json'), JSON.stringify({ current: currentBundle, previous: null, pending: null }));
     let latest = currentBundle.version;
@@ -352,11 +353,13 @@ test.describe('on a 高清屏', () => {
     expect(box.width).toBeLessThanOrEqual(250);
     await expect(panel).toHaveCSS('border-radius', '7px');
     await expect(panel.getByRole('heading', { name: 'Bundle 版本', exact: true })).toBeVisible();
-    await expect(panel.getByRole('button', { name: '检查更新', exact: true })).toHaveCSS('height', '28px');
+    // Layout rounds a scaled height to 1/64 px.
+    const check = panel.getByRole('button', { name: '检查更新', exact: true });
+    await expect.poll(async () => parseFloat(await check.evaluate(node => getComputedStyle(node).height))).toBeCloseTo(28 * screen.scale, 1);
     // Up to date: the version alone, large and bold, with a green round check.
     await expect(versionNumber(page)).toHaveText(currentBundle.version);
-    await expect(versionNumber(page)).toHaveCSS('font-size', '24px');
-    await expect(versionNumber(page)).toHaveCSS('font-weight', '700');
+    await expect(versionNumber(page)).toHaveCSS('font-size', fontSize(screen, 24));
+    await expect(versionNumber(page)).toHaveCSS('font-weight', fontWeight(screen, 700, 24));
     const badge = panel.locator('.pf-version-latest');
     await expect(badge).toBeVisible();
     await expect(badge).toHaveCSS('background-color', 'rgb(22, 100, 75)');
@@ -543,7 +546,8 @@ test('updates an owned local workstation from the version popover with an older 
   await expect(panel.getByRole('status')).toHaveText('可更新到 v0.2.27');
   await expect(versionNumber(page)).toHaveText('v0.2.26');
   await expect(update).toBeEnabled();
-  await expect(update).toHaveCSS('height', '28px');
+  // 28px on a 高清屏; this spec's device scale 1 is a 普通屏 (./screens.ts), layout rounding to 1/64 px.
+  await expect.poll(async () => parseFloat(await update.evaluate(node => getComputedStyle(node).height))).toBeCloseTo(28 * screens[0].scale, 1);
   await page.screenshot({ path: info.outputPath('version-local-updatable.png') });
   expect(updates).toBe(0);
 
