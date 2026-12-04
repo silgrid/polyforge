@@ -35,7 +35,7 @@ trap 'rm -f "$E/keys/test-private.pem"' EXIT   # the throwaway private key does 
 openssl genpkey -algorithm ed25519 -out "$E/keys/test-private.pem" 2> /dev/null
 openssl pkey -in "$E/keys/test-private.pem" -pubout -out "$E/keys/test-public.pem" 2> /dev/null
 export DIST_CHANNEL=test DIST_KEY_NAME=test DIST_KEY=$E/keys/test-private.pem DIST_PUBKEY=$E/keys/test-public.pem
-export ENVELOPE_MJS=$V/workstation/channel/envelope.mjs DRY=0
+export ENVELOPE_MJS=$APPS/workstation/channel/envelope.mjs DRY=0
 seed=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 base=0.0.$(date +%s)
 say "work $E；版本 $base-dev.1..6；测试公钥 $(node "$ENVELOPE_MJS" key-id --name test --public-key "$DIST_PUBKEY")"
@@ -103,11 +103,11 @@ abort_if_bad
 snap=$MIRROR/snapshots/$(cat "$E/w6/channel/run").json
 snap_sha=$(sha256sum < "$snap" | cut -d ' ' -f1)
 step 'revert：VM 回到 v6 之前' 0 pub_ssh revert test --snapshot - --confirm "$snap_sha" < "$snap"
-step 'revert：镜像目录同样回退' 0 pfc_at "$MIRROR/root" revert test --snapshot - --confirm "$snap_sha" < "$snap"
+step 'revert：镜像目录同样回退' 0 pfc_at "$MIRROR_ROOT" revert test --snapshot - --confirm "$snap_sha" < "$snap"
 step 'revert：https 上 mac 是 v5' 0 test "$(https_version mac)" = "$base-dev.5"
 step 'revert：https 上 bundle/amd64 是 v5' 0 test "$(https_version bundle/amd64)" = "$base-dev.5"
 pub_ssh status --json --verify > "$E/vm-after-revert.json"
-pfc_at "$MIRROR/root" status --json --verify > "$E/mirror-after-revert.json"
+pfc_at "$MIRROR_ROOT" status --json --verify > "$E/mirror-after-revert.json"
 step 'revert：VM 与镜像目录一致' 0 test "$(channel_view "$E/vm-after-revert.json" test)" = "$(channel_view "$E/mirror-after-revert.json" test)"
 
 pub_ssh ledger > "$E/ledger-1.tsv"
@@ -117,7 +117,7 @@ abort_if_bad
 
 # Clean up channels/test (plan: content goes, the ledger stays).
 step '清理：VM purge-test' 0 pub_ssh purge-test --confirm test
-step '清理：镜像目录 purge-test' 0 pfc_at "$MIRROR/root" purge-test --confirm test
+step '清理：镜像目录 purge-test' 0 pfc_at "$MIRROR_ROOT" purge-test --confirm test
 rm -f "$MIRROR"/snapshots/*-test-*.json
 pub_ssh ledger > "$E/ledger-final.tsv"
 step '清理后：ledger 仍只增不改' 0 bash -c 'head -c "$(wc -c < "$1")" "$2" | cmp - "$1"' _ "$E/ledger-1.tsv" "$E/ledger-final.tsv"

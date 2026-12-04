@@ -1,19 +1,15 @@
 #!/usr/bin/env bash
-# deps: the snapshot client's locked dependencies, without install scripts: those would build ssh2's and cpu-features'
-# Linux .node files, which electron-vite then bundles into out/ (test:desktop refuses any .node; a Mac package must not
-# carry them; dev.22 handoff §5.8). The Electron binary, needed by test:desktop and package:mac, is installed on its own.
-# The service has no dependencies. node_modules is outside the fingerprint.
+# deps: the frozen commit's locked dependencies, as every lane installs them: npm ci at W/source (the workspaces' single
+# lockfile, package-lock.json at the root), without install scripts, then the Electron binary and the client's
+# node_modules/electron link (common.sh snapshot_deps). node_modules is outside the fingerprint.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
 need_context
 
-client=$W/source/client
-run_to "$L/deps-client-npm-ci.log" flock "$HEAVY_LOCK" npm --prefix "$client" ci --include=dev --ignore-scripts --no-audit --no-fund
-if dry || [[ ! -x $client/node_modules/electron/dist/electron ]]; then
-  run_in "$client" "$L/deps-electron-install.log" node node_modules/electron/install.js
-fi
-check 'Electron 二进制就位' test -x "$client/node_modules/electron/dist/electron"
-check 'Playwright 可从快照 client 解析' test -d "$client/node_modules/playwright"
-check '没有编出原生 .node（ssh2、cpu-features）' test -z "$(dry || find "$client/node_modules" -name '*.node' -path '*/build/*' -print -quit)"
-dry || say "client 依赖就绪：$(jq -r '.packages | length' "$client/package-lock.json") 个包（lockfile）"
+src=$W/source
+snapshot_deps "$src" "$L/deps" || die "依赖安装失败（见 $L/deps-*.log）"
+check 'Electron 二进制就位（client/node_modules/electron/dist/electron）' test -x "$P/client/node_modules/electron/dist/electron"
+check 'Playwright 可从快照解析' test -d "$src/node_modules/playwright"
+check '没有编出原生 .node（ssh2、cpu-features）' test -z "$(dry || find "$src/node_modules" "$P/client/node_modules" -name '*.node' -path '*/build/*' -print -quit)"
+dry || say "依赖就绪：$(jq -r '.packages | length' "$src/package-lock.json") 个条目（仓库根 package-lock.json）"

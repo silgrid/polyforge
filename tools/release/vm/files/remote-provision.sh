@@ -37,11 +37,11 @@ test -x /usr/bin/rrsync || { echo "rrsync missing (rsync package)" >&2; exit 1; 
 install -m 0755 "$STAGE_DIR/pf-channel" /usr/local/bin/pf-channel
 install -m 0755 "$STAGE_DIR/pf-channel-ssh" /usr/local/bin/pf-channel-ssh
 sha256sum /usr/local/bin/pf-channel /usr/local/bin/pf-channel-ssh
-install -d -m 0700 -o "$PUB_USER" -g "$PUB_USER" "/home/$PUB_USER/.ssh"
-printf 'from="%s",restrict,command="/usr/local/bin/pf-channel-ssh" %s\n' "$SSH_ALLOW_FROM" "$PUB_KEY" \
-  > "/home/$PUB_USER/.ssh/authorized_keys"
-chown "$PUB_USER:$PUB_USER" "/home/$PUB_USER/.ssh/authorized_keys"
-chmod 0600 "/home/$PUB_USER/.ssh/authorized_keys"
+ssh_dir=/home/$PUB_USER/.ssh
+install -d -m 0700 -o "$PUB_USER" -g "$PUB_USER" "$ssh_dir"
+printf 'from="%s",restrict,command="/usr/local/bin/pf-channel-ssh" %s\n' "$SSH_ALLOW_FROM" "$PUB_KEY" > "$ssh_dir/authorized_keys"
+chown "$PUB_USER:$PUB_USER" "$ssh_dir/authorized_keys"
+chmod 0600 "$ssh_dir/authorized_keys"
 
 log "directories"
 install -d -m 0755 -o "$PUB_USER" -g "$PUB_USER" /srv/polyforge /srv/polyforge/dl /srv/polyforge/site /srv/polyforge/dl/speedtest

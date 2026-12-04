@@ -3,9 +3,10 @@
 把 Polyforge 开发版发布到自建分发频道（`https://dl.polyforge.silgrid.ai/channels/<频道>/`，主页 `https://polyforge.silgrid.ai`），并在 `/bundle/dev2` 冻结之前同时双发老格式（dev.22–25 的镜像从那里更新）。迁移版 M（0.3.0-dev.26）起的流程，见 `lanes/D26-dist/M-design.md` §6 R 行。顺序固定，每次都直接执行它，不再临场拼脚本。
 
 ```bash
-R=$(git rev-parse --show-toplevel)/tools/release
-$R/dev-release.sh full   --version 0.3.0-dev.26 --channel dev --pf-from-git <ref> --until rehearse   # 全部构建、冒烟、演练，不发布
+R=<发布 worktree>/tools/release                                                                         # 见「发布 worktree」：发布的就是它的 HEAD
+$R/dev-release.sh full   --version 0.3.0-dev.26 --channel dev --commit <sha> --until rehearse         # 全部构建、冒烟、演练，不发布
 $R/dev-release.sh full   --version 0.3.0-dev.26 --resume publish-legacy                                 # owner 批准后从发布续跑
+$R/dev-release.sh bundle --version 0.3.0-dev.29 --resume verify --only test-browser,test-local         # verify 只重跑失败的子项
 $R/dev-release.sh full   --version 0.3.0-dev.27 --channel dev --until rehearse                          # dev.27：镜像 + Bundle + 客户端一次发（第一次无种子发布）
 $R/dev-release.sh bundle --version 0.3.0-dev.28 --channel dev                                          # 只动了页面、主机服务、launcher 或 pf
 $R/dev-release.sh app    --version 0.3.0-dev.29 --channel dev                                          # 只动了 Mac 应用或安卓 App
@@ -19,10 +20,27 @@ $R/dev-release.sh site   --channel dev                                          
 
 - `--channel CH`：要发布的分发频道（现在只有 `dev`），**没有默认值**；记进 `W/release.env`，续跑不能换。
 - `--until STEP`：跑完 STEP 就停（例如 `rehearse`：什么都没发布，生成未完成的 handoff）；之后用 `--resume <下一步>` 接着跑。
-- `--pf-artifact DIR`：沿用已有的 pf 制品。目录里要有 `SHA256SUMS`、`<arch>/pf`、`skills`、`workflows`、`BUILD-INFO`，脚本会先核对 sha。
-- `--pf-from-git REF`：在 `PF_REPO`（默认 kit 所在的 checkout，`lib/common.sh` 的 `REPO`）里用 `git archive` 导出 REF（只读，不动仓库），再执行 `make dev-build VERSION=v<版本>` 编译。
-- 两个都不给：沿用上次发布的 pf，sha 必须与上次记录的一致。
+- `--commit SHA`：本次要发布的提交（可以是短 sha 或 ref，解析成完整 sha 记进 `W/release.env`）；HEAD 不是它就拒绝（dev-release.sh、preflight、freeze 各查一次）。不给：发布 HEAD。
+- `--only CHECK,...`：只和 `--resume verify` 一起用，见「verify 只重跑失败项」。
+- pf 不再有输入参数（`--pf-artifact`、`--pf-from-git` 已删除）：pf 与源码来自同一个提交（pf 步骤）。
 - 运行环境里的 `NODE_ENV` 一律清掉（`lib/common.sh`）：`NODE_ENV=production` 会让 `npm ci` 不装 devDependencies。
+
+## 发布 worktree（从提交发布，RELFLOW2，plan-repo §3 第 10 条、§4）
+
+一次发布发的是一个提交：kit 所在 checkout（`lib/common.sh` 的 `REPO` = `tools/release/../..`）的 HEAD。源码（freeze 把整个提交 `git archive` 成 `W/source`）、pf 与其中的 AIHub（pf 步骤从同一个 tar `make dev-build`）、页面（verify 的 build:web）都来自它。下文的 V 指这个提交里的 `apps/`：冻结后就是 `W/source/apps`（步骤里的 `$P`），precheck 读的是 checkout 的 `apps/`（`$APPS`）。
+
+R 只在专用的发布 worktree 里运行：detached 在要发布的提交上、干净（没有改动和未跟踪文件；被忽略的 node_modules 不算）。preflight 三项都查，freeze 再查一次：
+
+```bash
+PR=<集成 worktree>                                                     # 例如 repos/polyforge-286-pr，分支 polyforge/polyforge-286
+git -C "$PR" worktree add --detach "$(dirname "$PR")/release" <sha>    # 第一次：建发布 worktree（之后一直用它）
+git -C "$(dirname "$PR")/release" checkout --detach <新 sha>           # 下次发布：移到新提交（worktree 必须干净）
+"$(dirname "$PR")/release/tools/release/dev-release.sh" bundle --version 0.3.0-dev.N --channel dev --commit <sha>
+```
+
+- 发布 worktree 不需要 `npm ci`：依赖装在 `W/source` 里（deps 步骤，仓库根 `npm ci`）。
+- 发布途中要修 R：在 lane 分支改、合进集成分支、提交，再把发布 worktree 移到新提交。新旧提交之间的改动全部在 `tools/release/**` 里时可以直接 `--resume <step>`（用新的 R，快照仍是冻结的旧提交，dev-release.sh 会打印说明）；改到别处就只能 `--resume freeze`（重建快照，之后各步全部重跑），dev-release.sh 会拒绝更晚的续跑。
+- 只发主页（site）也从提交取 `apps/site` 与 `apps/workstation/channel/{envelope.mjs,segfetch.sh}`，同样要求干净、detached。
 
 ## 发布类型（SEEDLESS，dev.27 起）
 
@@ -59,15 +77,15 @@ image：`preflight baseline freeze deps verify verify-installer pf package bundl
 
 | 步骤 | 模式 | 内容 | 主要产物、日志 |
 |---|---|---|---|
-| preflight | 两种 | 工具；xtrace 关闭；私钥 0600（只看权限）；公钥的 key id = `dev-1a312310322d2bf5`（镜像 channel.json 的 keyId）。`/bundle/dev` 仍是 0.3.0-dev.13；`/bundle/dev2` 未冻结且本版本更新；本版本新于频道（镜像目录）的全部上线系列；实跑时只读问 VM（helper sha = kit、无锁、ledger +a、VM = 镜像目录）、两个站点证书 ≥ 14 天。full：caddy 钉值一致（本机 `caddy:2.10.2-alpine` 的 ID 与来源 digest、`artifacts/caddy/caddy.json`、`compose.linux.yaml` 不写别的 digest）；B 存档完整或待构建；本版本镜像 tag 不存在。 | `W/channel-before/<arch>/` |
+| preflight | 两种 | 发布 worktree：干净、HEAD detached、HEAD = `--commit`；提交里有根锁文件与 client/workstation/site 的入口文件。工具（有 pf 步骤时还要 go、make）；xtrace 关闭；私钥 0600（只看权限）；公钥的 key id = `dev-1a312310322d2bf5`（镜像 channel.json 的 keyId）。`/bundle/dev` 仍是 0.3.0-dev.13；`/bundle/dev2` 未冻结且本版本更新；本版本新于频道（镜像目录）的全部上线系列；实跑时只读问 VM（helper sha = kit、无锁、ledger +a、VM = 镜像目录）、两个站点证书 ≥ 14 天。full：caddy 钉值一致（本机 `caddy:2.10.2-alpine` 的 ID 与来源 digest、`artifacts/caddy/caddy.json`、`compose.linux.yaml` 不写别的 digest）；B 存档完整或待构建；本版本镜像 tag 不存在。 | `W/channel-before/<arch>/` |
 | baseline | 两种 | 清掉同版本早先运行的残留（只清 `pf286-devN-` 前缀），记录容器、卷、网络、镜像、运行中容器的 StartedAt。 | `W/baseline-*.txt` |
-| freeze | 两种 | 把 V 的 `client/`、`workstation/`、`site/` 复制到 `W/source`，算指纹；复制时 V 必须与快照逐字节相同。 | `W/source-files.sha256` 等 |
-| deps | 两种 | 快照 client 执行 `npm ci --ignore-scripts`，再单独装 Electron。 | `L/deps-*.log` |
-| verify | 两种 | typecheck、unit、browser、e2e:workstation、desktop、local、service typecheck/test、kiri+bundle、**boot**（stage 0 含断电矩阵与向量）、**launcher**（stage 1，含两级集成）、**channel**（envelope.mjs、segfetch.sh）、**site**（build.mjs、install-mac.sh）、build:web。本机 HTTP 的几项在只有 lo 的网络命名空间里跑。 | `L/verify/<项>.log`、`exit-codes.tsv`、`W/web` |
+| freeze | 两种 | 再查发布 worktree（干净、detached、HEAD = `--commit`），把整个提交 `git archive` 成 `W/source.tar` 并解到 `W/source`，记 `W/source-commit.txt`，算指纹（略过 node_modules、out、.cache、test-results、.build、.swiftpm 与 `apps/client/release`；文件与符号链接数必须等于提交的条目数）；与上次发布的提交（`LAST_COMMIT`）`git diff --name-status -M`。 | `W/source-commit.txt`、`W/source.tar`、`W/source-files.sha256`、`W/source-changes-vs-last.txt` |
+| deps | 两种 | `W/source` 根目录 `npm ci --include=dev --ignore-scripts`（workspaces 的唯一锁文件），client 的 `node_modules/electron` 链到根的 electron（`test/desktop-smoke.mjs` 从 client 目录找它），再单独装 Electron 二进制（`snapshot_deps`）。 | `L/deps-*.log` |
+| verify | 两种 | 14 项（`lib/verify-items.sh`，precheck --gates 用同一份命令）：typecheck、unit、browser、e2e:workstation、desktop、local、service typecheck/test、kiri+bundle、**boot**（stage 0 含断电矩阵与向量）、**launcher**（stage 1，含两级集成）、**channel**（envelope.mjs、segfetch.sh）、migrate、**site**（build.mjs、install-mac.sh）；然后 build:web。本机 HTTP 的几项在只有 lo 的网络命名空间里跑。INTEG 的门禁记录指纹一致且 14 项全 0 时复用不跑（见「复用集成门禁」）；`--resume verify --only` 只重跑列出的子项。 | `L/verify/<项>.log`、`exit-codes.tsv`、`reused-from.txt`、`W/web` |
 | verify-installer | full | `WORKSTATION_TEST_REAL_COMPOSE=1 test-install-workstation.sh` | `L/installer-real-compose.log` |
-| pf | 两种 | 沿用制品（核对 sha）或从 git 编译。 | `W/pf-artifact/` |
+| pf | 两种 | 把 freeze 的 `W/source.tar` 解到 `W/pf-src`，每架构 `make dev-build VERSION=v<版本> COMMIT=<冻结的提交>`（TS 版切换前仍是 Go pf），workflows 与 skills/polyforge 取自同一个 tar；`amd64/pf --json version` 核对版本与提交。 | `W/pf-artifact/` |
 | package | 两种 | `package.mjs --published <本次> --requires-base 1 --stage0 2 --security <SECURITY> --key-name dev --expect-key-id dev-…`，每架构：4 个组件 ZIP + 签名信封（stage 原样上传）+ 老格式 `legacy/`（不再有种子 `release.json`）；私钥只走 stdin。`W/release/dev2/<arch>/` 硬链接老格式三件。 | `W/bundle/<arch>/`、`W/release/dev2/<arch>/` |
-| bundle-check | 两种 | 信封验签与 payload（published、requires.base、4 组件、sha/size）；组件分别解包，树摘要用 stage 1 自己的 `launcher/tree.mjs` 重算；pf/skills/workflows = 制品，`station/launcher` = 快照 launcher 的发货文件，`station/migrate-v02` 与 `station/skills/import-v02` = 快照 `migrate-v02/` 的发货文件（无 test/、e2e/），`station/pi-extensions/workflow-author/index.ts` 与 `workflows/_authoring/SKILL.md` 在，其余 station = 快照 service，上次发布的 `export-v02.mjs` 是本次的或登记在 `import-v02.mjs` 的 `KNOWN_EXPORTER_SHAS`，web = `W/web`，页面 JS 无禁用文案；老格式 ZIP 解包与组件逐文件相同。 | `W/bundle-check/` |
+| bundle-check | 两种 | 信封验签与 payload（published、requires.base、4 组件、sha/size）；组件分别解包，树摘要用 stage 1 自己的 `launcher/tree.mjs` 重算；pf/skills/workflows = 制品，`station/launcher` = 快照 launcher 的发货文件，`station/migrate-v02` 与 `station/skills/import-v02` = 快照 `migrate-v02/` 的发货文件（无 test/、e2e/），`station/pi-extensions/workflow-author/index.ts` 与 `workflows/_authoring/SKILL.md` 在，其余 station = 快照 service，上次发布的 `export-v02.mjs` 是本次的或登记在 `import-v02.mjs` 的 `KNOWN_EXPORTER_SHAS`（`exporter_registered`），web = `W/web`，页面 JS 无禁用文案（`page_text_scan`；这两项 precheck 冻结前已经对 checkout 跑过）；老格式 ZIP 解包与组件逐文件相同。 | `W/bundle-check/` |
 | base | image、full | 基础镜像 B（level 2）：`artifacts/base/L2/<arch>/{oci/, base.json}` 已有就核对（blob 字节、记录、快照 B 源码 sha）复用；没有才用本次自己的 docker-container builder 构建 OCI 布局。B 源码变了直接停：重建 B 是升 level 或安全更新的决定。 | `artifacts/base/L1/<arch>/` |
 | images | image、full | `kiri/Containerfile`：`FROM` B（`--build-context base=oci-layout://…@digest`）+ stage 0（bundle.mjs、segfetch.mjs）、`PF_IMAGE_VERSION`=本版本，**无种子**，keyId 用 Containerfile 默认（dev）。门禁 `test-in-image.sh --host`（不带 `--key-id`，`TMPDIR=W/tmp`）：8 项门禁（含离线首启 backoff、本地测试频道首启到 READY）两架构必须过；amd64 的镜像内测试必须过，arm64（QEMU）的失败记进 `emulated-test-failures.txt` 留给真 Mac。另核对：层 = B + 2、label、channel.json、Env = B 的 Env + 3 个预期变量、User/入口。amd64 `docker save | zstd -19` 成 Linux 主机镜像。 | `KIRI_REPO:286-devN-<arch>`、`W/image-<arch>/`、`W/host/polyforge-base-<v>-amd64.tar.zst` |
 | caddy | full | `artifacts/caddy/` 里的 zstd docker save（只做一次，之后逐字节复用）与 `caddy.json`；每次核对 sha、大小、镜像 ID、平台。 | `W/caddy/` |
@@ -79,7 +97,7 @@ image：`preflight baseline freeze deps verify verify-installer pf package bundl
 | smoke-amd64 / smoke-arm64 | 两种 / full | dev.22–25 镜像经本地临时频道在线升级到本版本的老格式（`W/release/dev2`）：起点是上次 full 的镜像，上次 full 已是 M 时改用最后一个老镜像（`common.sh` 的 `LEGACY_*`，dev.25），前面按需加 dev2 发布前版本一跳。最后用同一卷换一个**不挂测试 channel.json**（镜像自带的老服务器地址）、带 Linux 安装器目录变量的容器：`GET /api/host/image` 必须报旧版镜像（`kind: 'legacy'`、种子版本），`GET /api/host/image/check` 必须给出迁移（`reasons: ['legacy']`），页面 设置 → 主机 必须显示「旧版镜像（…）」且检查后「有新镜像可用」（`lib/smoke/legacy-image-check.mjs`，dev.27 起替代横幅检查，过渡代码，随旧镜像退役删除）。M 起的镜像经分发频道的冒烟见 smoke-bundle。 |
 | migrate-e2e | bundle、image、full | 快照的 `workstation/migrate-v02/e2e/run.sh`：本次 pf 制品与页面打一份临时签名的 Bundle 经 stage 1 起主机（网络/挂载/pid 命名空间），v0.2.4 工作站镜像（tag v0.2.4 构建，`PFXmige-v024:local`）内置与外部 AIHub 两种模式各一遍：Pi Web 上传导出工具 → 导出 → Pi Web 下载 → 「⋯ → 导入」→ 续聊（真实 Pi/Claude + 本机模型替身）、文件、recall、续跑（fake harness）→ 撤销 → 重导；再 v0.3 → v0.3。FAIL 停发布，KNOWN（迁移之外的已知缺陷）写进 handoff | `W/migrate-e2e/report.txt`、`L/migrate-e2e.log` |
 | smoke-bundle | bundle、image、full | 本次 amd64 真实签名信封与 ZIP（不重签）放进本地分发频道副本，dev 公钥的 channel.json 挂到镜像上：`msmoke.py channel-upgrade` ① M 镜像（dev.26，有种子）首启跑种子 → `check` 看到本版本 → `upgrade` 提交、页面报本版本、数据在；② 现有无种子镜像（image/full 用本次的，其余用上次镜像发布的）空卷首启直接下载、验签、运行本版本。 | `L/smoke-bundle-{m,seedless}.log` | `L/smoke-<arch>.log`、`W/smoke-shots/<arch>/legacy-image.png` |
-| android-smoke | app、full | 本版本有 APK（`artifacts/android/<版本>/android.json`）才跑，否则直接 0。源码：`android-src.tar.gz`（`android-pin.sh` 第 4 个参数存档），否则 `ANDROID_SMOKE_SRC`，否则 V/android 当前内容 → `W/android-src`；离线构建 arm64 `debug` 与 x86_64 `redroid`；`android-smoke.py same-source`：重建的 arm64 APK 必须就是发布 APK（逐字节，或只有签名块不同），x86_64 构建的 versionName/versionCode/证书必须与发布 APK 相同。然后起**全新** Redroid（`pf286-smoke-redroid-<tag>`：自己的网络与 /data 卷，结束即删），用本次 Bundle 的 station 与 web 组件当主机（app 计划没有 Bundle：用镜像目录里验过签的频道上线 Bundle），两遍（各自全新安装、全新主机状态）：x86_64 构建（原生），再跑发布文件本身（钉住的 Redroid 镜像有 arm64 原生桥 libnb.so，经二进制翻译，不等于真 arm64 手机；设备没有 arm64-v8a 时 WARN 跳过）。每遍：冷启动、主机列表、手动填写 → 明文确认 → 主机页面经壳加载（已登录、`data-shell=android`、应用外壳渲染、无致命启动标记）、壳存了凭据；主机撤销设备 → 冷启动时壳提示「已被主机移除」、删掉 `cred-*`、列表标「已被移除」；logcat 无崩溃/ANR、无主机密钥。预算 10 分钟（`ANDROID_SMOKE_BUDGET`，实测约 95 s）。 | `W/android-smoke/out/{result.json,shots/<遍>/,logcat-*.txt,station-*.log,ui-*.xml}`、`L/android-smoke*.log` |
+| android-smoke | app、full | 本版本有 APK（`artifacts/android/<版本>/android.json`）才跑，否则直接 0。源码：`android-src.tar.gz`（`android-pin.sh` 第 4 个参数存档），否则 `ANDROID_SMOKE_SRC`，否则冻结提交的 `apps/android` → `W/android-src`；离线构建 arm64 `debug` 与 x86_64 `redroid`；`android-smoke.py same-source`：重建的 arm64 APK 必须就是发布 APK（逐字节，或只有签名块不同），x86_64 构建的 versionName/versionCode/证书必须与发布 APK 相同。然后起**全新** Redroid（`pf286-smoke-redroid-<tag>`：自己的网络与 /data 卷，结束即删），用本次 Bundle 的 station 与 web 组件当主机（app 计划没有 Bundle：用镜像目录里验过签的频道上线 Bundle），两遍（各自全新安装、全新主机状态）：x86_64 构建（原生），再跑发布文件本身（钉住的 Redroid 镜像有 arm64 原生桥 libnb.so，经二进制翻译，不等于真 arm64 手机；设备没有 arm64-v8a 时 WARN 跳过）。每遍：冷启动、主机列表、手动填写 → 明文确认 → 主机页面经壳加载（已登录、`data-shell=android`、应用外壳渲染、无致命启动标记）、壳存了凭据；主机撤销设备 → 冷启动时壳提示「已被主机移除」、删掉 `cred-*`、列表标「已被移除」；logcat 无崩溃/ANR、无主机密钥。预算 10 分钟（`ANDROID_SMOKE_BUDGET`，实测约 95 s）。 | `W/android-smoke/out/{result.json,shots/<遍>/,logcat-*.txt,station-*.log,ui-*.xml}`、`L/android-smoke*.log` |
 | knob-audit | 四种（full 缺制品即失败，其余按产出跳过） | `lib/knob-audit.py` + `lib/knobs.tsv`（每个测试开关：名字、种类、class bypass/trust/test/debug/build、可达方式、读它的文件）。① 清单：冻结快照 + Android 源码 + V/ios 里产品代码读的测试开关（测试意味的环境变量名、intent extra、test-only 注释、`BuildConfig.DEBUG`、`#if DEBUG`）必须全部登记，否则停。② 两个主机镜像的 inspect、发布的 Linux 镜像 tar、Mac 包里的 base.tar.zst：Env/Entrypoint/Cmd 不设任何开关。③ 安装包的 compose.linux.yaml、Caddyfile、install-workstation.sh、segfetch.sh，Mac 包的 `kiri/start.mjs`，镜像入口脚本：不设也不传（文件只能读自己的开关）。④ Bundle web/station 组件与 Mac 应用 out/：无测试文件、无测试挂钩名、无未登记开关名。⑤ 发布 APK：打印调试状态（现在是 debuggable 的 debug 构建），只有「能绕过签名/sha/TLS 校验且其他 App 可触发」的挂钩、额外信任的 CA（user、内嵌、debuggable 下的 debug-overrides）或非 arm64 构建才失败；其他 App 可触发的调试挂钩记 WARN。 | `W/knob-audit/report.txt` |
 | stage | 四种 | 由本次制品按发布类型写 `W/channel-input/items.json`（bundle：bundle-envelope ×2；app：mac-app + android-apk；image：base、deps、installer、key、mac-app；full：全部；base/installer/mac 带 `stage0`、`security`，base 不再有 `seedBundle`；android-apk 只随 app/full，且 `artifacts/android/<版本>/android.json` 存在、带源码存档时），`stage.mjs build --site-builder site/build.mjs`：一个进程签全部新信封，用本次 mac 信封与 android 信封（本次没有 APK 时用线上的）build 主页并一起上传，不再手工两遍。 | `W/channel/` |
 | rehearse | 两种 | 镜像目录的硬链接副本上完整 promote、验签、修剪 dry-run、回退演练。 | `W/channel/rehearse/` |
@@ -93,7 +111,7 @@ image：`preflight baseline freeze deps verify verify-installer pf package bundl
 
 ## 硬约束写在哪里
 
-- **凭据与本机环境不在 kit 里**（owner 12-03，kit 随 dev.29 进 monorepo）：私钥与公钥路径、VM 地址与发布账号及其密钥、root 密钥、镜像目录、发布数据目录、状态目录、scratch、三个 origin 都在仓库外的发布配置里（见「发布配置」），产品根与 pf 源就是 kit 所在的 checkout（`lib/common.sh` 的 `REPO`、`APPS`）；`test/run-tests.sh` 有一条检查 kit 代码里不再出现这些具体值。
+- **凭据与本机环境不在 kit 里**（owner 12-03，kit 随 dev.29 进 monorepo）：私钥与公钥路径、VM 地址与发布账号及其密钥、root 密钥、镜像目录、发布数据目录、状态目录、scratch、三个 origin 都在仓库外的发布配置里（见「发布配置」），发布的就是 kit 所在 checkout 的 HEAD（`lib/common.sh` 的 `REPO`，见「发布 worktree」）；`test/run-tests.sh` 有一条检查 kit 代码里不再出现这些具体值。
 - **私钥**：只有这些读者，都只经 stdin 或管道。
   - 签名：`sign_bundle`（lib/common.sh）把它作为 stdin 交给 package.mjs，不进 argv、环境、副本或日志；xtrace 打开时拒绝签名。
   - 安全门 gates 的门 1：`scan_with_key` 把 `DIST_KEY`（dev 即签名私钥）作为 stdin 交给 `lib/gates/secret-scan.py`，公钥由 openssl 从管道导出，`--expect-key-id` 核对是这一把；命中只输出类别、路径和匹配字节的 sha256 前 16 位。
@@ -159,7 +177,7 @@ pub_ssh status --json --verify                     # VM 现状
 pub_ssh ledger                                     # ledger 原文
 snap=$MIRROR/snapshots/<run>.json                  # 回到某次发布之前（VM 与镜像目录都要做）
 pub_ssh revert dev --snapshot - --confirm "$(sha256sum < "$snap" | cut -d ' ' -f1)" < "$snap"
-pfc_at "$MIRROR/root" revert dev --snapshot - --confirm "$(sha256sum < "$snap" | cut -d ' ' -f1)" < "$snap"
+pfc_at "$MIRROR_ROOT" revert dev --snapshot - --confirm "$(sha256sum < "$snap" | cut -d ' ' -f1)" < "$snap"
 pub_ssh revert dev mac --to-version 0.3.0-dev.27 --confirm 0.3.0-dev.27   # 只停发一个系列（镜像目录同样做）
 ```
 
@@ -173,18 +191,34 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 - 模板：`config/release.env.example`（只有 `<…>` 占位符，照抄会报占位符错误）。`install -D -m 600 config/release.env.example ~/.config/polyforge-release/release.env`，再逐行填。
 - 格式：`KEY=value`，`#` 注释；值按字面（不展开 `$`、反引号；去一层引号；开头的 `~/` 换成 `$HOME/`）。未知键、重复键、缺必需键、占位符、路径不是绝对路径、origin 带路径、文件组或他人可写，都一次列出全部问题并停下。
 - 必需：`PF_RELEASE_SIGNING_KEY`、`PF_RELEASE_PUBLIC_KEY`、`PF_RELEASE_DATA_DIR`（public/、Caddyfile、artifacts/、deps/）、`PF_RELEASE_MIRROR`、`PF_RELEASE_STATE_DIR`、`PF_RELEASE_SCRATCH`（sessions/、raw/）、`PF_RELEASE_LEGACY_ORIGIN`、`PF_RELEASE_DL_ORIGIN`、`PF_RELEASE_SITE_ORIGIN`、`PF_RELEASE_VM_HOST`、`PF_RELEASE_VM_PUB_USER`、`PF_RELEASE_VM_PUB_KEY`。可选：`PF_RELEASE_VM_ROOT_KEY`、`PF_RELEASE_VM_HOSTKEY`、`PF_RELEASE_VM_SSH_ALLOW_FROM`（只有 `vm/provision.sh` 用）、`PF_RELEASE_ANDROID_ENV`（android-smoke）。
-- 原有的环境变量覆盖照旧优先：`RELEASE_STATE_DIR`、`RELEASE_SESSIONS`、`RELEASE_RAW`、`RELEASE_ARTIFACTS`、`RELEASE_RUN_LOCK`、`MIRROR`、`PUB_SSH_KEY`、`PF_REPO`、`DIST_*`。
-- 单元测试自己写一份配置（`$T/release.env`）：只从本机配置取只读的公钥、发布数据目录和三个 origin，私钥、VM、发布账号、镜像目录、状态目录都是假的。
+- 原有的环境变量覆盖照旧优先：`RELEASE_STATE_DIR`、`RELEASE_SESSIONS`、`RELEASE_RAW`、`RELEASE_ARTIFACTS`、`RELEASE_RUN_LOCK`、`RELEASE_HEAVY_LOCK`、`RELEASE_GATE_RECORDS`、`MIRROR`、`PUB_SSH_KEY`、`DIST_*`。
+- 单元测试自己写一份配置（`$T/release.env`）：只从本机配置取只读的公钥、发布数据目录和三个 origin，私钥、VM、发布账号、镜像目录、状态目录都是假的；门禁记录与重任务锁也用临时目录。另外只把 VM 地址、发布账号、发布私钥的文件名、允许连接的地址读出来当 grep 的模式（plan-repo §9 P2 的防泄漏检查，kit 里包括文档都不得出现），不连接、不打印。
 
-## 冻结前检查（precheck.sh，INTEG 用，RELFLOW C）
+## 冻结前检查（precheck.sh，INTEG 用，RELFLOW C、RELFLOW2）
 
-`precheck.sh [--product-root V] [--client-out DIR] [--work DIR] [--ui-host ORIGIN --ui-session ID --ui-version V < 密码]`：在冻结之前对 V 跑 kit 自己的检查，所有项都跑完再一起报，只读 V，只写 `--work`（默认 `SCRATCH/sessions/<UTC>-286-precheck-<hex>`），报告 `report.txt`：
+`precheck.sh [--product-root V] [--client-out DIR] [--work DIR] [--gates] [--ui-host ORIGIN --ui-session ID --ui-version V < 密码]`（V 默认本 checkout 的 `apps/`）：在冻结之前对 V 跑 kit 自己的检查，所有项都跑完再一起报，只读 V，只写 `--work`（默认 `SCRATCH/sessions/<UTC>-286-precheck-<hex>`），报告 `report.txt`：
 
 1. verify-mac 静态：`lib/smoke/verify-mac.py --static`（发布时 mac 步骤用的同一个 `client_build_checks`）对 V 的客户端构建；构建比 `client/src` 旧就判为过期（先 `npm run build`）。
 2. 界面字面量：`lib/smoke/ui-literals.py`，ui-check.mjs 与 legacy-image-check.mjs 要找的每个按钮名、标题、文字都得在 `client/src` 里作为完整字符串或文本节点出现（dev.27 的「主机版本」→「Bundle 版本」、「当前版本」→「Bundle 版本」这类改名会在这里一次列出）。
 3. 开关清单：`lib/knob-audit.py inventory`，新的测试开关没登记就失败。
 4. 冒烟与门禁脚本的语法、扫描器自测。
 5. 给了 `--ui-host` 时：ui-check.mjs 以 keep-going 对一台运行中的本地主机跑（需要冒烟的种子数据；在主机所在的网络命名空间里跑）。
+6. 页面禁用字样：`client` 的 `npm run build:web` 到 `--work/web`（依赖是 checkout 根的 `npm ci`），再用 bundle-check 的同一个扫描（`page_text_scan`：「工作站」「客户端」「randomUUID」不得出现在页面 JS 里）。
+7. 迁移导出器登记：bundle-check 的同一个检查（`exporter_registered`），对 `STATE_DIR/last-release.env` 记的上次发布。
+8. 给了 `--gates` 时：集成门禁（见下节）。
+
+## 复用集成门禁（owner 12-04）
+
+INTEG 在集成 worktree 里跑 `tools/release/precheck.sh --gates`：工作树必须干净；把 HEAD `git archive` 到 `--work/gates/source`，照 deps 步骤装依赖（`snapshot_deps`：根 `npm ci`、electron 链接与二进制），跑 verify 的 14 项——命令只定义在 `lib/verify-items.sh` 一处，verify 步骤和这里用的是同一份——然后不论结果都写记录 `GATE_RECORDS/<提交>.txt`（默认发布数据目录下的 `gate-records/`，`RELEASE_GATE_RECORDS` 可改）：
+
+- 指纹：`commit`、`lock`（根 `package-lock.json` 的 sha256）、`node`、`npm`、`go`（`go version`）、`playwright`（装上的 playwright-core 版本与 `PLAYWRIGHT_BROWSERS_PATH` 下的浏览器目录）；
+- `recorded`、`work`，以及每项一行 `item <名字> <退出码> <日志路径>`。
+
+发布的 verify 步骤先在同样的位置找这个提交的记录，自己算一遍指纹（同一个 `gate_fingerprint`）：完全相同且 14 项都是 0，就采用记录、不重跑这 14 项（`exit-codes.tsv` 这 14 行的最后一列是记录路径，`L/verify/reused-from.txt`，handoff 写明「14 项来自复用 INTEG 门禁记录 …」）；有任何不同（提交、锁文件、工具链、缺项、非 0）就打印原因、14 项照常全量。build:web 每次都跑（它产出 Bundle 里的页面）；verify-installer、pf、package、bundle-check、六道门、各冒烟、drill、android-smoke、rehearse 都照跑。记录只为提交写，发布 worktree 必须 detached 在同一个提交上才能用上。
+
+## verify 只重跑失败项
+
+verify 有子项失败时，步骤最后一行给出命令：`dev-release.sh <模式> --version <v> --resume verify --only a,b`。`--only` 的名字是 14 项与 `build-web`；只重跑这些，其余沿用本次运行同一快照（`L/verify/snapshot.txt` = 冻结的提交与指纹）的上次结果，全部为 0 才算 verify 通过，之后照常往下跑。快照变了（从 freeze 续跑过）或某项在本次运行里还没有结果，就拒绝，要去掉 `--only` 全量跑。`exit-codes.tsv` 只追加，同一项以最后一行为准。
 
 ## 只发主页（site）
 
@@ -198,7 +232,7 @@ $R/dev-release.sh site --channel dev --until rehearse   # 演练完停下；之�
 
 - 计划 `stage rehearse publish-vm`（`plan_for site`）。版本不用给：取镜像目录里线上 `index.json` 的版本（`live_index_version`），只用来给 run 命名和 `promote --confirm`；给了 `--version` 就必须等于它。运行目录 `sessions/<UTC>-286-site-<版本>-<hex>`，日志 `raw/` 同名；不更新 `state/`。
 - **stage --site-only**（`lib/steps/stage.sh`）：
-  1. `W/source/` ← V 的 `site/` 与 `workstation/channel/{envelope.mjs,segfetch.sh}`（build.mjs 内联 segfetch.sh；rehearse/publish-vm 用这份 envelope.mjs 验签），指纹写 `W/source-files.sha256`。`SITE_V` 可换源（测试用）。
+  1. `W/source/apps/` ← 发布提交（HEAD，要求干净、detached、= `--commit`）的 `site/` 与 `workstation/channel/{envelope.mjs,segfetch.sh}`（`git archive` 这几个路径；build.mjs 内联 segfetch.sh；rehearse/publish-vm 用这份 envelope.mjs 验签），提交写 `W/source-commit.txt`，指纹写 `W/source-files.sha256`。`SITE_V` 可换成一个产品树（测试用）。
   2. VM 的主页文件（`pub_ssh status --json` 的 `.site`）必须与镜像目录相同，否则停（publish-vm 只比较频道，不比较主页）。
   3. `stage.mjs site`：build.mjs 用镜像目录的线上 mac（及 android）信封 build（build.mjs 用 `DIST_PUBKEY` 验签），逐个与线上 `site/<path>` 比较，**只把变了的和新增的**放进 `W/channel/upload`；`plan.json` 写 `siteOnly`、`changed/added/unchanged/liveOnly`（只在线上的文件不删）。
   4. `site_only_guard`（lib/common.sh）、`W/channel/site.diff`（`diff -u` 线上 → 新）。没有变化：写 `W/channel/noop`，运行在 stage 之后以 0 结束，不上传、不 promote、不存快照。
@@ -213,17 +247,19 @@ $R/dev-release.sh site --channel dev --until rehearse   # 演练完停下；之�
 
 1. 终端会打印失败的步骤、日志尾部，以及续跑命令。`W/handoff.md` 会标出「未完成」。
 2. 修好问题后，执行 `dev-release.sh <mode> --version <v> --resume <step>`。脚本会找到该版本最新的运行目录（也可以用 `RUN_DIR=...` 指定），并检查前面各步最近一次的退出码是否都为 0，再从 `<step>` 往后跑。
-3. 续跑沿用该次运行记录的 pf 输入和上次发布状态（`W/release.env`），不能中途更换。
-4. 如果改了 V 的代码：从 `freeze` 续跑（会重建快照，之后各步全部重跑），或者干脆新开一次运行。
-5. 发布做到一半时，从 `publish-legacy` 或 `publish-vm` 续跑即可：字节相同的会自动跳过（publish-vm 失败已回退时 exit 10，从 publish-vm 续跑补齐）。
+3. 续跑沿用该次运行记录的频道、`--commit` 和上次发布状态（`W/release.env`）；续跑可以另给 `--commit`（移动发布 worktree 之后）。
+4. 冻结之后的续跑要求 HEAD 仍是冻结的提交，或与它只差 `tools/release/**`（见「发布 worktree」）；改了产品代码就提交、移动发布 worktree，从 `freeze` 续跑（会重建快照，之后各步全部重跑），或者干脆新开一次运行。
+5. verify 失败只需重跑失败的子项：`--resume verify --only a,b`（见「verify 只重跑失败项」）。
+6. 发布做到一半时，从 `publish-legacy` 或 `publish-vm` 续跑即可：字节相同的会自动跳过（publish-vm 失败已回退时 exit 10，从 publish-vm 续跑补齐）。
 
 `W/steps.tsv` 每步一行，列为 step、rc、started、ended、log，只追加。同一步以最后一行为准。
 
 ## 发布状态（STATE_DIR，发布配置的 PF_RELEASE_STATE_DIR）
 
-- `last-release.env`：上次发布的版本、运行目录、pf 制品和 sha。
+- `last-release.env`：上次发布的版本、模式、运行目录、提交（`LAST_COMMIT`；dev.28 及以前没有，freeze 就不比较）。
 - `last-full.env`：上次**构建镜像**的发布（image 或 full）的版本、运行目录、两个架构的镜像和 ID。app 计划用它的 Mac 存档打包，smoke-bundle 用它的 amd64 镜像作现有无种子镜像；legacy-adopt / revert 的旧镜像改用 `common.sh` 的 `LEGACY_*`（dev.25，BANNER）（M 之前写的 `RUNTIME_TAG`/`RUNTIME_SRC` 两行已不再使用，下次 handoff 重写时去掉）。
-- `releases.tsv`：发布历史。
+- `releases.tsv`：发布历史，列为版本、模式、时间、W、指纹、提交（第 6 列 dev.29 起才有）。
+- 集成门禁记录不在这里，在发布数据目录的 `gate-records/`（见「复用集成门禁」）。
 - `scan-cache/`：安全门 1 的扫描缓存（`<扫描器 sha>/<公钥 SPKI sha>/seg-*.jsonl`，只有类别、成员路径、匹配摘要）；扫描器一改、换密钥，旧缓存自动不用；删掉只会让下一次扫描变慢。
 - kit 进 monorepo（dev.29）时这个目录要搬到仓库外（例如发布数据目录下的 `state/`），改配置里的一行。
 
@@ -231,8 +267,7 @@ $R/dev-release.sh site --channel dev --until rehearse   # 演练完停下；之�
 
 ```bash
 D22=$PF_RELEASE_SCRATCH/sessions/20261201T124332Z-286-dev22-04f6
-DEPS=$PF_RELEASE_DATA_DIR/deps
-$R/lib/seed-state.sh --full --version 0.3.0-dev.22 --run $D22 --pf-artifact $DEPS/pf-artifact-v0.3.0-dev.14
+$R/lib/seed-state.sh --full --version 0.3.0-dev.22 --run $D22   # 若那次发布对应某个提交，加 --commit <sha>
 ```
 
 seed-state.sh 只读文件。它要求 `$D22` 里有 `release/dev2/<arch>/`、`image-<arch>/image-id.txt`、`source-files.sha256`。
@@ -243,10 +278,11 @@ seed-state.sh 只读文件。它要求 `$D22` 里有 `release/dev2/<arch>/`、`i
 - `lib/config.sh`：读仓库外的发布配置（见「发布配置」）；`config/release.env.example`：只有占位符的模板。
 - `lib/common.sh`：把配置映射成 kit 的变量、常量（名字、频道）、纯函数、dry-run 感知的执行器、签名与扫描函数、看门狗（`run_watched`、`step_limits`）、`keep_going_step`。
 - `lib/gates/`：安全门 gates 的脚本：`secret-scan.py`（扫描、缓存、`--self-test`、`--fuzz`）、`secret-allow.tsv`（白名单）、`trust-chain.py`、`envelopes.mjs`。
-- `precheck.sh`：冻结前对 V 跑 kit 的检查（见「冻结前检查」）。
+- `precheck.sh`：冻结前对 checkout 跑 kit 的检查，`--gates` 写集成门禁记录（见「冻结前检查」「复用集成门禁」）。
 - `lib/steps/<step>.sh`：各步骤；`smoke.sh <arch>` 是两个冒烟共用的脚本。
+- `lib/verify-items.sh`：verify 的 14 项命令（`verify_item`、`sub`），verify 步骤与 `precheck.sh --gates` 共用。
 - `lib/smoke/`：冒烟、Mac 核对（`verify-mac.py`，`--static` 只查客户端构建）、界面字面量检查（`ui-literals.py`）、keep-going 帮手（`keepgoing.mjs`）、SSH e2e、对外访问 e2e 的辅助脚本（来自 dev.22 的版本并做了通用化），以及 M 的 `msmoke.py`（本地测试频道与 upgrade / rollback-broken / legacy-adopt / revert）。来源见 `SOURCES.txt`。<br>**这些脚本里的功能断言随功能演进，要在这里修改，不改流程。**
-- `lib/run-desktop-smoke.sh`：Electron 冒烟，默认 test:desktop，也跑 test:local（source 和 packaged 两种模式）。
+- `lib/run-desktop-smoke.sh`：Electron 冒烟，默认 test:desktop，也跑 test:local（source 和 packaged 两种模式；source 模式把 client 复制成同样的仓库布局：`apps/client`、根 `node_modules` 与 `tsconfig.base.json` 的链接或副本）。
 - `lib/seed-state.sh`：登记手工发布的版本。
 - `lib/templates/UPGRADE.md`：Mac 包的升级说明模板；`UPGRADE-<版本>.md`：该版本自己的说明（有就用它）。
 - `test/run-tests.sh`：纯逻辑的单元测试，用临时目录和一次性密钥模拟频道，PATH 里放了假 docker；也跑 `test/channel/` 和 `envelope.test.mjs`。
@@ -263,12 +299,11 @@ seed-state.sh 只读文件。它要求 `$D22` 里有 `release/dev2/<arch>/`、`i
 - **deps/**（`$PF_RELEASE_DATA_DIR/deps/`，1.3G）：都是从原位置 `cp -a` 复制来的，sha256 已与原件逐文件核对，原件保留未删。包括：
   - Playwright 浏览器、GTK 与 linux-libs、rcodesign、Kiri 运行时归档、certutil（trust-tools）；
   - `tailscale-e2e/`：pkgs.tailscale.com 的 1.104.7 镜像（`mirror/`：stable.json、distsign.pub(.sig)、amd64 tarball 及其 .sha256/.sig，2026-12-02 与线上逐字节相同）和 Headscale 0.29.8 的 linux/amd64 二进制（`headscale/`，sha256 与 GitHub 发布的 checksums.txt 一致，也钉在 e2e 里）；
-  - dev.14 的 pf 制品（`pf-artifact-v0.3.0-dev.14`）；dev.14 的 channel-context 与运行时层源码（`source-dev14`）仍在 deps/（SHA256SUMS 覆盖），M 起脚本不再读。
+  - dev.14 的 pf 制品（`pf-artifact-v0.3.0-dev.14`）、dev.14 的 channel-context 与运行时层源码（`source-dev14`）仍在 deps/（SHA256SUMS 覆盖），脚本不再读（pf 从发布提交编译）。
   - `SHA256SUMS` 和 `SYMLINKS.txt` 覆盖这些文件；`SOURCES.tsv` 记录每项来自哪里。
   - 脚本只从 deps/ 读取（lib/common.sh）。preflight 每次都会核对 sha 和符号链接。
 - 仍受 scratch 保留期（14 天）限制的只剩上次 full 的运行目录（preflight 要求它在）。
-- 发布状态里的默认 pf（`LAST_PF_DIR`）记的是 `--pf-artifact` 给的长期位置（如 deps/）；只有从 git 编译的 pf 才指向运行目录。
 - 冒烟和 smoke-local 用固定端口 30143、30144，靠重任务锁串行。不要与其他占用这两个端口的运行同时跑。对外访问 e2e 只发布到 127.0.0.1 的随机端口。
-- package 前要求快照指纹不变。如果测试在快照里写了 node_modules、out、release、.cache、test-results 以外的文件，这一步会失败，并给出漂移清单 `W/snapshot-drift.txt`。
+- package 前要求快照指纹不变。如果测试在快照里写了 node_modules、out、.cache、test-results（与 `apps/client/release`）以外的文件，这一步会失败，并给出漂移清单 `W/snapshot-drift.txt`。
 - 没有纳入流程的项（owner 的清单里没有）：Linux 真装（linux-real-install）、真实 Pi 下的 service 全量、Pi 扩展冒烟、arm64 权限 probe。Kiri 本机冒烟（client `test:local`）自 dev.25 起在 verify 里跑。
 - 主机更新路由（`/api/host/update`）只在 HTTP 上验：冒烟的主机按 Mac 的方式以 HTTP origin 运行，路由要求 Origin 等于这个 origin；HTTPS 前置只在 smoke-local 里有，而那里的主机首启从本地频道装的就是本版本，发布前没有更新的版本可升。冒烟里真跑的两次（同版本、频道没有的版本）都不重启主机；带重启的路由升级要从下一个版本的冒烟开始（那时起点主机已有路由）。

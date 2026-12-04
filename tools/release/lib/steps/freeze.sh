@@ -1,42 +1,46 @@
 #!/usr/bin/env bash
-# freeze: the release's scope. V's FREEZE_DIRS (client/, workstation/, site/, ios/; without node_modules, out, release, .cache, test-results)
-# are copied to W/source; every later step reads W/source only. At the copy V must equal W/source byte for byte.
-# Fingerprint: sha256 of W/source-files.sha256. Against the last release's snapshot: changed and added/removed files.
-# A resumed freeze starts over (W/source is replaced, so every later step runs again).
+# freeze: the release's scope is one commit, the HEAD of the checkout this kit lives in (plan-repo §4). The checkout
+# must be clean, detached and, given --commit, at that commit (preflight checked it; a resumed freeze checks again).
+# git archive of the whole commit → W/source.tar → W/source (every later step reads W/source only: P = W/source/apps;
+# pf builds from the same tar), W/source-commit.txt. Fingerprint: sha256 of W/source-files.sha256 (common.sh
+# fingerprint_snapshot; package checks the snapshot did not drift). Against the last release's commit (LAST_COMMIT):
+# git diff --name-status → W/source-changes-vs-last.txt. A resumed freeze starts over (W/source is replaced, so every
+# later step runs again).
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
 need_context
 
-excludes=()
-for name in "${PRUNE_NAMES[@]}"; do excludes+=(--exclude "$name"); done
-run rm -rf "$W/source"
+commit=$(release_head) || die '没有可冻结的提交'
+if dry; then
+  note "发布提交 = $REPO 的 HEAD $commit：实跑要求工作树干净、detached$( [[ -z $WANT_COMMIT ]] || printf '、等于 --commit %s' "$WANT_COMMIT")"
+  for c in checkout_clean checkout_detached; do why=$("$c") || note "实跑会停下：$why"; done
+else
+  for c in checkout_clean checkout_detached; do why=$("$c") || die "$why"; done
+  why=$(head_is "$WANT_COMMIT") || die "$why"
+fi
+run rm -rf "$W/source" "$W/source.tar"
 run mkdir -p "$W/source"
-dirs=()
-for d in "${FREEZE_DIRS[@]}"; do dirs+=("$V/$d"); done
-run rsync -a "${excludes[@]}" "${dirs[@]}" "$W/source/"
-note "指纹：W/source 下（略过 ${PRUNE_NAMES[*]}）每个文件的 sha256 → W/source-files.sha256，其 sha256 → W/source-fingerprint.txt"
-note "V 同法算 → W/v-files.sha256，必须与 W/source-files.sha256 逐字节相同"
-note "对比上次发布 ${LAST_VERSION:-<无>} 的快照 ${LAST_RUN:-<无>}/source-files.sha256 → W/source-{changed,added-removed}-vs-last.txt"
+run git -C "$REPO" archive --format=tar -o "$W/source.tar" "$commit"
+run tar -x -C "$W/source" -f "$W/source.tar"
+note "W/source-commit.txt ← $commit；指纹：W/source 下（略过 ${PRUNE_NAMES[*]}、${PRUNE_PATHS[*]}）每个文件的 sha256 → W/source-files.sha256，其 sha256 → W/source-fingerprint.txt"
+note "快照的文件与符号链接数必须等于提交里的条目数（git ls-tree -r）"
+note "对比上次发布的提交 ${LAST_COMMIT:-<无：dev.28 及以前从快照发布>}：git diff --name-status -M → W/source-changes-vs-last.txt"
 if dry; then exit 0; fi
 
+printf '%s\n' "$commit" > "$W/source-commit.txt"
 fingerprint=$(fingerprint_snapshot "$W/source" "$W")
-mkdir -p "$W/v-check"
-fingerprint_snapshot "$V" "$W/v-check" > /dev/null   # V's FREEZE_DIRS are the content we compare
-frozen_re=$(IFS='|'; echo "${FREEZE_DIRS[*]}")
-grep -E "  \./($frozen_re)/" "$W/v-check/source-files.sha256" > "$W/v-files.sha256" || true
-grep -E "^symlink \./($frozen_re)/" "$W/v-check/source-symlinks.txt" > "$W/v-symlinks.txt" || true
-rm -rf "$W/v-check"
-cmp "$W/source-files.sha256" "$W/v-files.sha256" || die 'V 在复制时与快照不同（V 正在被改？）'
-cmp "$W/source-symlinks.txt" "$W/v-symlinks.txt" || die 'V 的符号链接与快照不同'
+entries=$(git -C "$REPO" ls-tree -r --name-only "$commit" | wc -l)
+got=$(( $(wc -l < "$W/source-files.sha256") + $(wc -l < "$W/source-symlinks.txt") ))
+[[ $got == "$entries" ]] || die "快照有 $got 个文件与符号链接，提交 $commit 有 $entries 个条目（export-ignore？被略过的目录名下有跟踪文件？）"
+say "发布提交 $commit（$(git -C "$REPO" log -1 --format='%cI %s' "$commit")）"
 say "快照 W/source：$(wc -l < "$W/source-files.sha256") 个文件，符号链接 $(wc -l < "$W/source-symlinks.txt") 个，指纹 $fingerprint"
-if [[ -n ${LAST_RUN:-} && -f $LAST_RUN/source-files.sha256 ]]; then
-  diff <(cut -c67- "$LAST_RUN/source-files.sha256" | LC_ALL=C sort) <(cut -c67- "$W/source-files.sha256" | LC_ALL=C sort) \
-    > "$W/source-added-removed-vs-last.txt" || true
-  join -j 2 <(awk '{print $1, $2}' "$LAST_RUN/source-files.sha256" | LC_ALL=C sort -k2) \
-            <(awk '{print $1, $2}' "$W/source-files.sha256" | LC_ALL=C sort -k2) | awk '$2 != $3 {print $1}' \
-    > "$W/source-changed-vs-last.txt"
-  say "相对上次发布 $LAST_VERSION：改动 $(wc -l < "$W/source-changed-vs-last.txt") 个，增删 $(grep -c '^[<>]' "$W/source-added-removed-vs-last.txt" || true) 个"
+if [[ -z $LAST_COMMIT ]]; then
+  say "上次发布 ${LAST_VERSION:-（无）} 没有记录提交号（dev.28 及以前从快照发布），不比较"
+elif ! git -C "$REPO" cat-file -e "$LAST_COMMIT^{commit}" 2> /dev/null; then
+  say "本 checkout 里没有上次发布的提交 $LAST_COMMIT（先 git fetch），不比较"
 else
-  say '没有上次发布的快照可比'
+  git -C "$REPO" diff --name-status -M "$LAST_COMMIT" "$commit" > "$W/source-changes-vs-last.txt"
+  say "相对上次发布 $LAST_VERSION（$LAST_COMMIT）：$(cut -c1 "$W/source-changes-vs-last.txt" | LC_ALL=C sort | uniq -c |
+    awk '{ printf "%s%s %s", sep, $2, $1; sep = "，" }')（W/source-changes-vs-last.txt；M 改、A 增、D 删、R 改名）"
 fi

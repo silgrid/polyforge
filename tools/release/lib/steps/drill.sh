@@ -16,7 +16,7 @@ need_context
 image=$(host_tag arm64)
 msmoke=(python3 -I "$LIB/smoke/msmoke.py")
 run rm -rf "$W/drill-chan"
-run_to "$L/drill-prepare.log" flock "$HEAVY_LOCK" "${msmoke[@]}" prepare --work "$W/drill-chan" --source "$W/source" \
+run_to "$L/drill-prepare.log" flock "$HEAVY_LOCK" "${msmoke[@]}" prepare --work "$W/drill-chan" --source "$P" \
   --bundle "$W/bundle/arm64" --pf-artifact "$W/pf-artifact/arm64" --web "$W/web" --image "$image" --version "$VERSION" \
   --arch arm64 --tag "${PFX}drill" || die "arm64 测试频道准备失败（见 $L/drill-prepare.log）"
 failed=0

@@ -15,7 +15,7 @@ need_context
 
 if builds_images "$MODE"; then seedless=$(host_tag amd64); else seedless=${FULL_IMAGE_amd64:-}; fi
 check "M 起点镜像 $M_IMAGE_amd64 是记录的 $M_IMAGE_ID_amd64" test "$(dryval x docker image inspect --format '{{.Id}}' "$M_IMAGE_amd64")" = "$(dryval x echo "$M_IMAGE_ID_amd64")"
-check "amd64 信封用公钥验签" node "$W/source/workstation/channel/envelope.mjs" verify --public-key "$PUBKEY" --key-id "$DEV_KEY_ID" \
+check "amd64 信封用公钥验签" node "$P/workstation/channel/envelope.mjs" verify --public-key "$PUBKEY" --key-id "$DEV_KEY_ID" \
   --channel "$DIST_CHANNEL" "$(dryval "$W/bundle/amd64/manifest-$VERSION.json" echo "$W/bundle/amd64/manifest-$VERSION.json")"
 cases=("m $M_IMAGE_amd64 $M_VERSION")
 stage0=$(dryval 2 docker image inspect --format '{{index .Config.Labels "ai.silgrid.polyforge.stage0"}}' "${seedless:-none}" 2> /dev/null || true)

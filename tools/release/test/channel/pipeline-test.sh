@@ -64,7 +64,8 @@ export PATH=$T/bin:$PATH
 openssl genpkey -algorithm ed25519 -out "$T/test-private.pem" 2> /dev/null
 openssl pkey -in "$T/test-private.pem" -pubout -out "$T/test-public.pem" 2> /dev/null
 export MIRROR=$T/mirror DIST_CHANNEL=test DIST_KEY_NAME=test DIST_KEY=$T/test-private.pem DIST_PUBKEY=$T/test-public.pem
-export ENVELOPE_MJS=$V/workstation/channel/envelope.mjs DRY=0 DIST_MAX_DISK_PCT=101
+export ENVELOPE_MJS=$APPS/workstation/channel/envelope.mjs DRY=0 DIST_MAX_DISK_PCT=101
+MIRROR_ROOT=$MIRROR/root   # as common.sh derives it (the steps this test starts derive their own from MIRROR)
 seed=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 base=0.0.$(date +%s)
 
@@ -94,8 +95,8 @@ in_w() {   # in_w N CMD...: CMD with the context of version base-dev.N
   VERSION=$base-dev.$n W=$T/w$n L=$T/w$n/logs "$@"
 }
 # Stable "latest" alias (latest/<ch>/<series> = the file name the live pointer names) on the fake VM and in the mirror.
-alias_is() { [[ $(cat "$VMROOT/latest/test/$1" 2> /dev/null) == "$2" && $(cat "$MIRROR/root/latest/test/$1" 2> /dev/null) == "$2" ]] ||
-  { echo "alias $1: VM '$(cat "$VMROOT/latest/test/$1" 2> /dev/null)' mirror '$(cat "$MIRROR/root/latest/test/$1" 2> /dev/null)' want '$2'"; return 1; }; }
+alias_is() { [[ $(cat "$VMROOT/latest/test/$1" 2> /dev/null) == "$2" && $(cat "$MIRROR_ROOT/latest/test/$1" 2> /dev/null) == "$2" ]] ||
+  { echo "alias $1: VM '$(cat "$VMROOT/latest/test/$1" 2> /dev/null)' mirror '$(cat "$MIRROR_ROOT/latest/test/$1" 2> /dev/null)' want '$2'"; return 1; }; }
 vm_pointer_version() { python3 -I -c 'import base64,json,sys; print(json.loads(base64.b64decode(json.load(open(sys.argv[1]))["payload"]))["version"])' "$VMROOT/dl/channels/test/$1/manifest.json"; }
 
 ok 'v1：stage → rehearse → publish-vm' release 1 stage rehearse publish-vm
@@ -110,8 +111,8 @@ ok 'v1：bundle 没有别名（组件是 blob，没有单个文件）' test ! -e
 status_alias() { pub_ssh status --json | jq -r '.aliases["latest/test/mac"]'; }
 ok 'v1：VM 的 status --json 报告别名' test "$(status_alias)" = "Polyforge-$base-dev.1-arm64.zip"
 ok 'v1：上线文件 0444' bash -c '[[ $(stat -c %a "$1"/dl/channels/test/mac/Polyforge-'"$base"'-dev.1-arm64.zip) == 444 ]]' _ "$VMROOT"
-ok 'v1：镜像目录与 VM 一致，快照已存' bash -c 'diff <(cd "$1/dl" && find . -type f | sort) <(cd "$2/root/dl" && find . -type f | sort) && ls "$2"/snapshots/*.json' _ "$VMROOT" "$MIRROR"
-ok 'v1：incoming 已清空（VM 与镜像目录）' bash -c '[[ -z $(ls "$1/incoming") && -z $(ls "$2/root/incoming") ]]' _ "$VMROOT" "$MIRROR"
+ok 'v1：镜像目录与 VM 一致，快照已存' bash -c 'diff <(cd "$1/dl" && find . -type f | sort) <(cd "$3/dl" && find . -type f | sort) && ls "$2"/snapshots/*.json' _ "$VMROOT" "$MIRROR" "$MIRROR_ROOT"
+ok 'v1：incoming 已清空（VM 与镜像目录）' bash -c '[[ -z $(ls "$1/incoming") && -z $(ls "$2/incoming") ]]' _ "$VMROOT" "$MIRROR_ROOT"
 rc_is 'stage 拒绝真私钥对应的公钥' 1 env DIST_PUBKEY="$PUBKEY" bash -c 'export VERSION='"$base"'-dev.99 W='"$T"'/wx L='"$T"'/wx; mkdir -p $L; bash "$1"' _ "$LIB/steps/stage.sh"
 rc_is 'stage：私钥与给定公钥不配对时拒绝' 1 env DIST_KEY="$T/other.pem" bash -c 'openssl genpkey -algorithm ed25519 -out "$1" 2>/dev/null; export VERSION='"$base"'-dev.98 W='"$T"'/wy L='"$T"'/wy; mkdir -p $L/channel-input; bash "$2" "$L/channel-input" test $VERSION s; mv $L/channel-input $W/; bash "$3"' _ "$T/other.pem" "$VM_KIT/lib/dummy-items.sh" "$LIB/steps/stage.sh"
 rc_is 'stage：同号重发被拒（v1 已上线）' 1 bash -c 'export VERSION='"$base"'-dev.1 W='"$T"'/w1b L='"$T"'/w1b/logs; mkdir -p $L; cp -a '"$T"'/w1/channel-input $W/; bash "$1"' _ "$LIB/steps/stage.sh"
@@ -142,7 +143,7 @@ ok 'drop-incoming 清掉恶意上传' pub_ssh drop-incoming "$evil"
 ok 'v7：stage → rehearse' release 7 stage rehearse
 rc_is 'v7：公网后检查失败 → 回退，exit 10' 10 in_w 7 env FAKE_CURL_CORRUPT=1 bash "$LIB/steps/publish-vm.sh"
 ok 'v7 回退后 VM 指针仍是 v6' test "$(vm_pointer_version mac)" = "$base-dev.6"
-ok 'v7 回退后镜像目录与 VM 相同' bash -c 'diff <(cd "$1/dl" && find . -type f -exec sha256sum {} + | sort) <(cd "$2/root/dl" && find . -type f -exec sha256sum {} + | sort)' _ "$VMROOT" "$MIRROR"
+ok 'v7 回退后镜像目录与 VM 相同' bash -c 'diff <(cd "$1/dl" && find . -type f -exec sha256sum {} + | sort) <(cd "$2/dl" && find . -type f -exec sha256sum {} + | sort)' _ "$VMROOT" "$MIRROR_ROOT"
 ok 'v7 回退后 latest 别名仍是 v6（VM 与镜像目录）' alias_is mac "Polyforge-$base-dev.6-arm64.zip"
 ok 'v7 回退后主页文件仍是 v6' grep -qx "echo $base-dev.6" "$VMROOT/site/install-mac.sh"
 rc_is 'v7：主页文件公网字节不符 → 回退，exit 10' 10 in_w 7 env FAKE_CURL_CORRUPT_SITE=1 bash "$LIB/steps/publish-vm.sh"
@@ -167,12 +168,13 @@ ok 'ledger 只追加：早先的内容是现在的前缀，且更长' bash -c 'h
 ok '镜像目录同样 revert（与 VM 一致）' bash -c 'PF_CHANNEL_ROOT=$1/root python3 -I "$2" revert test --snapshot - --confirm "$(sha256sum < "$3" | cut -d " " -f1)" < "$3"' _ "$MIRROR" "$PF_CHANNEL" "$snap"
 
 # ---------------------------------------------------------------- dev-release.sh site (SITEONLY): only the home page
-# The page is rebuilt by a copy of V/site (SV, which the cases edit) from the fake channel's live mac envelope (v6).
+# The page is rebuilt by a copy of the checkout's apps/site (SV, which the cases edit; dev-release.sh's site stage takes
+# it from SITE_V instead of the commit) from the fake channel's live mac envelope (v6).
 # DIST_KEY names a file that does not exist: a site run that tried to read the private key would fail.
 SV=$T/sv
 mkdir -p "$SV/workstation/channel"
-cp -a "$V/site" "$SV/site"
-cp "$V/workstation/channel/envelope.mjs" "$V/workstation/channel/segfetch.sh" "$SV/workstation/channel/"
+cp -a "$APPS/site" "$SV/site"
+cp "$APPS/workstation/channel/envelope.mjs" "$APPS/workstation/channel/segfetch.sh" "$SV/workstation/channel/"
 mkdir -p "$T/sessions" "$T/raw"
 site_rel() {   # site_rel ARGS...: dev-release.sh site --channel test ARGS with the test's sessions, lock, sources, no key
   env -u ENVELOPE_MJS -u W -u L -u VERSION RELEASE_SESSIONS="$T/sessions" RELEASE_RAW="$T/raw" RELEASE_RUN_LOCK="$T/run.lock" \
@@ -181,7 +183,7 @@ site_rel() {   # site_rel ARGS...: dev-release.sh site --channel test ARGS with 
 site_rel_in() { local d=$1; shift; RUN_DIR=$d site_rel "$@"; }   # site_rel_in RUN_DIR ARGS...: resume that run
 site_rel_to() { local o=$1; shift; site_rel "$@" > "$o" 2>&1; }  # site_rel_to OUT ARGS...: output kept in OUT
 vm_tree() { (cd "$VMROOT" && find dl site -type f -exec sha256sum {} + | sort); }
-mirror_tree() { (cd "$MIRROR/root" && find dl site -type f -exec sha256sum {} + | sort); }
+mirror_tree() { (cd "$MIRROR_ROOT" && find dl site -type f -exec sha256sum {} + | sort); }
 touch "$T/seen-runs"
 newest_run() {   # the one run directory created since the last call (names can share a second: no sort by name)
   local d

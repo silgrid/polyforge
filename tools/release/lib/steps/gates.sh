@@ -28,7 +28,7 @@ up=$CW/upload
 report=$out/report.txt
 VM_CHECK=${RELEASE_VM_CHECK:-$VM_KIT/vm-check.sh}
 want_id=$(key_id "$DIST_PUBKEY" "$DIST_CHANNEL")
-live_key=$MIRROR/root/dl/keys/$DIST_CHANNEL.pem
+live_key=$MIRROR_ROOT/dl/keys/$DIST_CHANNEL.pem
 dev2=()
 if in_plan "$MODE" publish-legacy; then for arch in "${ARCHES[@]}"; do dev2+=("$W/release/$CHANNEL/$arch"); done; fi
 jobs=$(nproc 2> /dev/null || echo 4)
@@ -72,7 +72,7 @@ trust() {
     cmp -s "$live_key" "$DIST_PUBKEY" || { echo "镜像目录的线上公钥 $live_key 与 DIST_PUBKEY 不同"; return 1; }
     [[ $DIST_CHANNEL != dev || $want_id == "$DEV_KEY_ID" ]] || { echo "公钥的 key id $want_id 不是 $DEV_KEY_ID"; return 1; }
   fi
-  in_dry node "$LIB/gates/envelopes.mjs" "$W/source/workstation/channel/envelope.mjs" "$live_key" "$want_id" "$DIST_CHANNEL" \
+  in_dry node "$LIB/gates/envelopes.mjs" "$P/workstation/channel/envelope.mjs" "$live_key" "$want_id" "$DIST_CHANNEL" \
     "$VERSION" "$up/files" "${dev2[@]}" || return 1
   linux=$(find "$up/files/dl/channels/$DIST_CHANNEL/base" -name '*.tar.zst' 2> /dev/null | head -n 1)
   mac=$(find "$up/files/dl/channels/$DIST_CHANNEL/mac" -name '*.zip' 2> /dev/null | head -n 1)
@@ -104,7 +104,7 @@ if dry; then note "门 3 测试开关：knob-audit 步骤 rc 0，W/knob-audit/re
 apk=$(find "$up/files/dl/channels/$DIST_CHANNEL/android" -name '*.apk' 2> /dev/null | head -n 1)
 dry && stages_kind "$MODE" android && apk="$up/files/dl/channels/$DIST_CHANNEL/android/<本版本的 APK>"
 apk_gate() {
-  local checker=$V/android/e2e/check_apk_hooks.py bt
+  local checker=$P/android/e2e/check_apk_hooks.py bt
   [[ -f $W/android-src/e2e/check_apk_hooks.py ]] && checker=$W/android-src/e2e/check_apk_hooks.py
   bt=$(android_build_tools)
   # shellcheck disable=SC2016  # the literal $PATH is what the dry run shows
