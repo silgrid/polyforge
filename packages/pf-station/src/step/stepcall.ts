@@ -29,7 +29,8 @@ import { decodeArgs } from './args.ts';
 import { handoffVerb } from './stephandoff.ts';
 import { hubVerb } from './stephub.ts';
 import { forwardMemoryRead, forwardMemorySearchQuery, stepCaller, stepRememberAs, StepRememberRequest } from './stepmem.ts';
-import type { StepCell, StepDeps, StepJob } from './types.ts';
+import { defaultDriverReadings } from './driver.ts';
+import type { ResolvedStepDeps, StepCell, StepDeps, StepJob } from './types.ts';
 
 /** maxStepCallBytes bounds one call's request. */
 export const maxStepCallBytes = 1 << 20;
@@ -49,7 +50,7 @@ const StepCallRequest: GoType<StepCallRequest> = go.struct('daemon.stepCallReque
  * it, and what the verb leaves for the result line (set only on success).
  */
 export class StepCall {
-  readonly deps: StepDeps;
+  readonly deps: ResolvedStepDeps;
   readonly cell: StepCell;
   readonly j: StepJob;
   readonly call: stepcall.Line;
@@ -60,7 +61,7 @@ export class StepCall {
   /** the hub writes recorded pending */
   pending: stepcall.Op[] | null = null;
 
-  constructor(deps: StepDeps, cell: StepCell, j: StepJob, call: stepcall.Line, ex: capsule.Execution | null, signal: AbortSignal) {
+  constructor(deps: ResolvedStepDeps, cell: StepCell, j: StepJob, call: stepcall.Line, ex: capsule.Execution | null, signal: AbortSignal) {
     this.deps = deps;
     this.cell = cell;
     this.j = j;
@@ -132,7 +133,8 @@ const ApiError: GoType<{ code?: string; detail?: string }> = go.struct('api.Erro
  * The /step/call handler (Go Daemon.stepCallRoute): records, serves and settles one call. registerStep attaches
  * it to the station's ('POST', '/step/call', 'cell') row.
  */
-export function stepCallHandler(deps: StepDeps): RouteHandler {
+export function stepCallHandler(given: StepDeps): RouteHandler {
+  const deps: ResolvedStepDeps = { ...given, driver: { ...defaultDriverReadings(), ...given.driver } };
   const locks = new CapsuleLocks();
   return async (req: RouteRequest): Promise<EngineResponse> => {
     const cell = req.cell === null ? null : deps.cell(req.cell);

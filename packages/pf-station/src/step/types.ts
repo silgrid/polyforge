@@ -57,7 +57,7 @@ export interface StepCell {
 
 /**
  * The driver's readings of a capsule the step face needs (Go: package driver's exports and the daemon's
- * capsuleLaneGraph). D2a (driver/state) and D2d (driver/interact) own them; the station hands them in.
+ * capsuleLaneGraph). D2a (driver/state) and D2d (driver/interact) own them (defaultDriverReadings).
  */
 export interface DriverReadings {
   /** Go capsuleLaneGraph (watchsnap.go:436): the capsule's lane snapshot's step graph, its skips applied; null = unreadable */
@@ -70,13 +70,17 @@ export interface DriverReadings {
   roundAttempts(st: capsule.Step | null): capsule.Attempt[];
 }
 
+/** The step face's dependencies with every driver reading resolved. */
+export type ResolvedStepDeps = Omit<StepDeps, 'driver'> & { driver: DriverReadings };
+
 /** registerStep's dependencies. */
 export interface StepDeps {
   /** the step face's services of a routed Cell (the Cell the caller's token names) */
   cell(c: Cell): StepCell;
   /** the station's token registry: an accepted hand-off ends its dispatch's tokens */
   tokens: Pick<token.TokenIssuer, 'revokeDispatch'>;
-  driver: DriverReadings;
+  /** the driver's readings; absent ones are the production ones (D2a, D2d: driver.ts) */
+  driver?: Partial<DriverReadings>;
   /** the clock (stamps, durations); default new Date() */
   now?: () => Date;
 }

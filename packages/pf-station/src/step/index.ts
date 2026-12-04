@@ -10,11 +10,12 @@ import type { Router } from '../routes/index.ts';
 import { stepCallHandler } from './stepcall.ts';
 import type { StepDeps } from './types.ts';
 
-export type { StepDeps, StepCell, StepJob, StepJobInfo, StepHub, DriverReadings } from './types.ts';
+export type { StepDeps, ResolvedStepDeps, StepCell, StepJob, StepJobInfo, StepHub, DriverReadings } from './types.ts';
+export { defaultDriverReadings } from './driver.ts';
 export { stepCallHandler, stepCallChecks, stepRound, maxStepCallBytes, StepCall } from './stepcall.ts';
 export { decodeArgs } from './args.ts';
 export { handoffVerb, handoffUsage, evidencePaths, hitLines, clipRunes, resultSummary } from './stephandoff.ts';
-export { hubVerb, hubAllowed, hubAttrs, laneHubAllow, laneHubAttrs, stepHubSink } from './stephub.ts';
+export { hubVerb, laneHubAllow, laneHubAttrs, stepHubSink } from './stephub.ts';
 export {
   notStep, stepCaller, forwardMemorySearchQuery, forwardMemoryRead, stepRememberAs, stepWriterModel, StepRememberRequest,
   type QueryGet,

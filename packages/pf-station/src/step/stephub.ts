@@ -19,14 +19,13 @@
 // Security note (soft policy, one line): the proxy gives a step indirect AIHub write capability, bounded by the
 // per-step whitelist.
 
-import { capsule, workflow } from '@polyforge/pf-core';
+import { capsule } from '@polyforge/pf-core';
 import { pathEscape, GoValues, type AihubClient } from '@polyforge/pf-core/aihub';
 import { gotext } from '@polyforge/pf-core/config';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import type { Sink } from '@polyforge/pf-engine/pendingwrites';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
-import type { Workflow } from '@polyforge/pf-engine/driver/state';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerErrorOf, answerJSON } from '../routes/index.ts';
 import { decodeArgs } from './args.ts';
@@ -35,38 +34,14 @@ import { hubOf } from './stepmem.ts';
 import type { StepCall } from './stepcall.ts';
 import type { DriverReadings, StepCell, StepHub, StepJob } from './types.ts';
 
-/** The step spec of id in wf (Go Workflow.step: the first match; null for none or a nil workflow). */
-function stepOf(wf: Workflow | null, id: string): Workflow['steps'][number] | null {
-  return wf?.steps.find((s) => s.id === id) ?? null;
-}
-
-/**
- * Go Workflow.HubAllowed: the `pf step hub` verbs step id may call — its hub.verbs, wrap-attrs when it declares
- * wrap_attrs, attrs when its hub.attrs names a key (workflow.Step.HubAllowed); null for none or an unknown step.
- */
-export function hubAllowed(wf: Workflow | null, id: string): string[] | null {
-  const s = stepOf(wf, id);
-  if (s === null) return null;
-  const ws = new workflow.Step('', new Map());
-  ws.hub = s.hub ?? null;
-  ws.hubAttrs = s.hubAttrs ?? null;
-  ws.wrapAttrs = s.wrapAttrs ?? null;
-  return ws.hubAllowed();
-}
-
-/** Go Workflow.HubAttrs: the attrs keys step id may write (null for none or an unknown step). */
-export function hubAttrs(wf: Workflow | null, id: string): string[] | null {
-  return stepOf(wf, id)?.hubAttrs ?? null;
-}
-
 /** Go laneHubAllow: the production whitelist — the calling step's hub verbs in the capsule's lane snapshot. */
-export async function laneHubAllow(driver: DriverReadings, j: StepJob): Promise<string[] | null> {
-  return hubAllowed(await driver.laneGraph(j.capsuleDir), j.step);
+export async function laneHubAllow(driver: Pick<DriverReadings, 'laneGraph'>, j: StepJob): Promise<string[] | null> {
+  return (await driver.laneGraph(j.capsuleDir))?.hubAllowed(j.step) ?? null;
 }
 
 /** Go laneHubAttrs: the production attrs whitelist — the calling step's hub.attrs in the lane snapshot. */
-export async function laneHubAttrs(driver: DriverReadings, j: StepJob): Promise<string[] | null> {
-  return hubAttrs(await driver.laneGraph(j.capsuleDir), j.step);
+export async function laneHubAttrs(driver: Pick<DriverReadings, 'laneGraph'>, j: StepJob): Promise<string[] | null> {
+  return (await driver.laneGraph(j.capsuleDir))?.hubAttrs(j.step) ?? null;
 }
 
 /** Go stepHubVerbs: the hub verbs the dispatch may call (a Cell's stepHubAllow, else the lane's; null = none). */

@@ -17,8 +17,7 @@ import { GoRawJSON } from '@polyforge/pf-core/contract';
 import * as pendingwrites from '@polyforge/pf-engine/pendingwrites';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import { DEFAULT_PROFILE } from '../../src/routes/index.ts';
-import { handoffUsage, laneHubAllow, laneHubAttrs } from '../../src/step/index.ts';
-import { testDriver } from './driver.ts';
+import { defaultDriverReadings, handoffUsage, laneHubAllow, laneHubAttrs } from '../../src/step/index.ts';
 import { Fixture, T, c4Body, c4Lane, git, writeLane } from './fixtures.ts';
 
 const reentry = () => c4Body(stepcall.reentrySectionOf(stepcall.LangZhCN));
@@ -89,7 +88,7 @@ test("TestStepHubWhitelistIsTheLanesHub: the production whitelist is the step's 
   t.after(() => f.cleanup());
   const lane = join(f.capDir, capsule.DirWorkflows, 'develop', 'workflow.yaml');
   writeFileSync(lane, readFileSync(lane, 'utf8').replace('  - id: sync\n', '  - id: sync\n    hub: { verbs: [get, batch], attrs: [integration] }\n'));
-  const driver = testDriver();
+  const driver = defaultDriverReadings();
   const job = (step: string, capsuleDir = f.capDir) => ({ wi: f.wi, slug: '', project: 'proj', step, attempt: 1, capsuleDir });
   for (const [step, want] of [['sync', ['get', 'batch', 'attrs']], ['merge', ['wrap-attrs']], ['build', null], ['nowhere', null]] as const) {
     assert.deepEqual(await laneHubAllow(driver, job(step)), want, step);
