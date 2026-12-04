@@ -1,8 +1,14 @@
 // fakes.ts — the job routes' test bench (polyforge#286 dev.29 E2): a fake RuntimeFacade, AIHub, queue and observe
 // lane behind a real Router with registerJobs, and a working JobsEngine stand-in until D1d/D2d/D2b deliver theirs.
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { basename, dirname } from 'node:path';
+import { readStepOverrides } from '@polyforge/pf-core/capsule';
+import * as wfLane from '@polyforge/pf-core/workflow';
+import { applyAspectAt, mutateOverlay } from '@polyforge/pf-engine/runtime/state';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import type { api, protocol } from '@polyforge/pf-core/contract';
 import type { capsule } from '@polyforge/pf-core';
@@ -410,3 +416,208 @@ export async function writeCapsule(
 
 export { appendAsk };
 export type { protocol };
+
+// ---------------------------------------------------------------------------
+// The step-overlay fixtures of overrides*.test.ts — Go: common/workflow/workflowtest.WriteLane and the ovFixture of
+// daemon/overrides_test.go over this bench.
+
+/**
+ * Go workflowtest.WriteLane: <root>/<name>/workflow.yaml (the contract header, then front) and a minimal definition
+ * for every step the loader finds missing; throws on any other contract defect. Answers the lane dir.
+ */
+export function writeLane(root: string, name: string, front: string): string {
+  const dir = join(root, name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, wfLane.WorkflowFile), `contract: ${wfLane.ContractVersion}\nname: ${name}\ndescription: test lane ${name}\n` + front);
+  const { lane, errors } = wfLane.load(dir);
+  for (const e of errors) {
+    if (e.code !== wfLane.CodeDefinitionMissing) continue;
+    const id = basename(e.file).replace(/\.md$/, '');
+    const vars = [...(lane?.step(id)?.vars?.keys() ?? [])].sort();
+    let body = `---\nname: ${id}\ndescription: test definition ${id}\n---\n\nRun ${id}.\n`;
+    for (const v of vars) body += `{{${v}}}\n`;
+    mkdirSync(dirname(e.file), { recursive: true });
+    writeFileSync(e.file, body);
+  }
+  const left = wfLane.load(dir).errors;
+  if (left.length > 0) throw new Error(`workflowtest: lane ${dir} is not contract-valid: ${JSON.stringify(left)}`);
+  return dir;
+}
+
+/** Go ovLane: build → review (gate) → merge (skippable tail, wrap attr). */
+export const ovLane = `max_rewinds: 3
+steps:
+  - id: build
+  - id: review
+    gate: true
+    on_fail: { target: build }
+  - id: merge
+    skippable: true
+    wrap_attrs: [rec]
+`;
+
+/** Go w79Lane: build and review declare params, merge declares none. */
+export const w79Lane = `max_rewinds: 3
+steps:
+  - id: build
+    params:
+      image: base-img
+  - id: review
+    gate: true
+    on_fail: { target: build }
+    params:
+      image: base-img
+      flag: ""
+  - id: merge
+    skippable: true
+`;
+
+/** The fixture's step-agent models.json (provider ovtest, models m-ok and m-two). */
+export const ovModelsJSON = `{"providers":{"ovtest":{"baseUrl":"http://localhost:1","api":"openai-completions","models":[{"id":"m-ok"},{"id":"m-two"}]}}}`;
+
+/** A clock that moves one second per reading (the overlay's aspect times must order). */
+export function tickingClock(start = '2026-12-01T00:00:00Z'): () => Date {
+  let t = Date.parse(start);
+  return () => new Date((t += 1000));
+}
+
+const pausedNote = "recorded in the kept scene, not published: it governs this machine's resume, whose own publishes carry it into the capsule chain";
+const blockedNote = 'recorded locally; it lands with the next claim of the work item here (pf resume), which carries it into the fresh capsule';
+
+/**
+ * The runtime's overlay turn as the routes see it (D1a stepoverrides.ts applyStepOverrideTurn, without its git push,
+ * its events and its pending file): a running job's change lands in its capsule overlay (published), a paused one's
+ * there unpublished, and a work item no job holds lands in rt.pending — a clear also reaching the chain or param the
+ * sealed scene (ch.sealedDir) carries. now stamps every aspect.
+ */
+export function landOverrides(rt: FakeRuntime, now: () => Date): void {
+  rt.applyImpl = async (wi, ch) => {
+    const ji = rt.info(wi);
+    if (ji !== null) {
+      const { changed, entry } = await mutateOverlay(ji.capsuleDir, ch, now);
+      const paused = ji.state === 'paused';
+      return { posture: ji.state, changed, published: changed && !paused, note: changed && paused ? pausedNote : '', entry };
+    }
+    const step = ch.step ?? '';
+    let sealed = false;
+    if ((ch.clearModels || (ch.clearParam ?? '') !== '') && (ch.sealedDir ?? '') !== '') {
+      const e = (await readStepOverrides(ch.sealedDir!)).steps?.[step] ?? null;
+      if (e !== null) sealed = ch.clearModels ? e.models !== undefined && e.models !== null : !!e.params?.[ch.clearParam!] && !e.params[ch.clearParam!]!.cleared;
+    }
+    const cur: Record<string, capsule.StepOverride | null> = Object.fromEntries(rt.pending.get(wi) ?? []);
+    const res = applyAspectAt(cur, ch, true, sealed, now);
+    if (res.changed) rt.pending.set(wi, new Map(Object.entries(cur).filter((kv): kv is [string, capsule.StepOverride] => kv[1] !== null)));
+    return { posture: 'blocked', changed: res.changed, published: false, note: res.changed ? blockedNote : '', entry: res.entry };
+  };
+}
+
+/** One step's execution entry the fixture writes. */
+export interface OvExecStep {
+  status: string;
+  round?: number;
+  candidate?: string;
+}
+
+/** Go ovFixture: a work item running on the bench's Cell, its capsule under the project's workspace. */
+export interface OvFixture {
+  cell: BenchCell;
+  b: ReturnType<typeof bench>;
+  wi: string;
+  bundle: string;
+  ws: string;
+  capDir: string;
+  now: () => Date;
+  /** Go writeExec: the capsule's execution record */
+  writeExec(steps: Record<string, OvExecStep>, current: string): Promise<void>;
+  /** POST /jobs/{wi}/overrides: the status and the decoded answer */
+  post(req: protocol.OverrideWriteRequest, opts?: { wi?: string; bearer?: string }): Promise<{ status: number; body: any }>;
+  /** GET /jobs/{wi}/overrides */
+  view(wi?: string): Promise<{ status: number; body: any }>;
+  /** the view's row of step id (throws when the view refuses or has no such row) */
+  row(id: string): Promise<protocol.OverrideStepView>;
+  /** the capsule's overlay record (Go readOverlay) */
+  overlay(): Promise<capsule.StepOverrides>;
+  /** whether the capsule holds an overlay file at all */
+  hasOverlay(): Promise<boolean>;
+  /** the job's state moves (Go: pf pause → the retained paused record) */
+  pause(): void;
+  /** the job is dropped and aihub says status (Go: rt.Stop with the blocked or wrapped finish) */
+  close(status: string): void;
+}
+
+/**
+ * Go newOverrideFixture: the lane front (default ovLane) as the capsule's lane snapshot, its capsule.json (project
+ * proj) and an execution record (build in_progress — the current step —, review and merge pending), the Cell's
+ * step-agent models.json, the job running, and the runtime turn landOverrides answers.
+ */
+export async function ovFixture(
+  t: { after(fn: () => Promise<void> | void): void },
+  wi: string,
+  opts: { front?: string; catalog?: Record<string, string[]> } = {},
+): Promise<OvFixture> {
+  const root = await tempDir(t);
+  const ws = join(root, 'ws');
+  const capDir = join(ws, 'capsules', wi);
+  const harnessRoot = join(root, 'harness');
+  const bundle = 'ov-lane';
+  await mkdir(join(harnessRoot, 'step-agent'), { recursive: true });
+  await writeFile(join(harnessRoot, 'step-agent', 'models.json'), ovModelsJSON);
+  writeLane(join(capDir, 'workflows'), bundle, opts.front ?? ovLane);
+  await writeFile(join(capDir, 'capsule.json'), JSON.stringify({ work_item_id: wi, project: 'proj', bundle_name: bundle }));
+  const cell = benchCell({ harnessRoot });
+  cell.state.ws.set('proj', ws);
+  if (opts.catalog) cell.rt.catalog = new Map(Object.entries(opts.catalog));
+  cell.rt.jobs.set(wi, jobInfo({ workItem: wi, project: 'proj', state: 'running', capsuleDir: capDir, bundleName: bundle }));
+  const now = tickingClock();
+  landOverrides(cell.rt, now);
+  const b = bench(cell);
+  const f: OvFixture = {
+    cell,
+    b,
+    wi,
+    bundle,
+    ws,
+    capDir,
+    now,
+    async writeExec(steps, current) {
+      await mkdir(join(capDir, 'runtime-state'), { recursive: true });
+      await writeFile(
+        join(capDir, 'runtime-state', 'execution.json'),
+        JSON.stringify({ work_item_id: wi, workflow_status: 'running', current_step: current, steps }),
+      );
+    },
+    async post(req, o = {}) {
+      const r = await b.call('POST', `/jobs/${o.wi ?? wi}/overrides`, req, o.bearer === undefined ? {} : { bearer: o.bearer });
+      return { status: r.status, body: json(r) };
+    },
+    async view(id = wi) {
+      const r = await b.call('GET', `/jobs/${id}/overrides`);
+      return { status: r.status, body: json(r) };
+    },
+    async row(id) {
+      const v = await f.view();
+      if (v.status !== 200) throw new Error(`view: ${v.status} ${JSON.stringify(v.body)}`);
+      const row = (v.body.steps as protocol.OverrideStepView[]).find((s) => s.id === id);
+      if (row === undefined) throw new Error(`the view has no ${id} row: ${JSON.stringify(v.body.steps)}`);
+      return row;
+    },
+    overlay: () => readStepOverrides(capDir),
+    async hasOverlay() {
+      try {
+        await stat(join(capDir, 'runtime-state', 'step-overrides.json'));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    pause() {
+      cell.rt.jobs.get(wi)!.state = 'paused';
+    },
+    close(status) {
+      cell.rt.jobs.delete(wi);
+      cell.hub.put({ id: wi, project: 'proj', status });
+    },
+  };
+  await f.writeExec({ build: { status: 'in_progress', round: 1, candidate: 'pi:ovtest/m-build' }, review: { status: 'pending' }, merge: { status: 'pending' } }, 'build');
+  return f;
+}
