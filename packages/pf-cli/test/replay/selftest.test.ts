@@ -1,0 +1,251 @@
+// selftest.test.ts — the replay's own tests (polyforge#286 dev.29 CR): normalization both ways, the output
+// comparison, the fake engine, and a whole replay against fixtures/fake-pf.ts. Needs no Go and no TS pf.
+
+import assert from 'node:assert/strict';
+import { request } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { compareStream, jsonDiff, sameBody, samePath, segment } from './compare.ts';
+import { FakeEngine } from './engine.ts';
+import { parseGolden, type ReqRec } from './golden.ts';
+import { cutFor, ruleFor } from './known.ts';
+import { fill, norm, type Layout } from './normalize.ts';
+import { replayTest } from './replay.ts';
+
+const T = { timeout: 30_000 };
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+function layout(root = '/tmp/cr-x'): Layout {
+  const randDirs = new Map<string, string>();
+  return {
+    hostPath: '/usr/local/bin:/usr/bin:/bin',
+    repo: '/src/polyforge',
+    tmpRoot: `${root}/T`,
+    nnnRoot: `${root}/T/s0`,
+    procHome: `${root}/H`,
+    randDirs,
+    makeRandDir: (p) => `${root}/X-${p}`,
+    nowISO: '2026-12-04T08:00:00.000Z',
+    now: new Date('2026-12-04T08:00:00.000Z'),
+  };
+}
+
+describe('normalize', () => {
+  test('fill swaps every placeholder for the replay value', T, () => {
+    const L = layout();
+    assert.equal(fill('<tmp>/001/xdg <tmp>/pf.sock', L), '/tmp/cr-x/T/s0/001/xdg /tmp/cr-x/T/pf.sock');
+    assert.equal(fill('/tmp/pf-test-home-<n>/.local /tmp/pfp-<n>/s.sock', L), '/tmp/cr-x/H/.local /tmp/cr-x/X-pfp/s.sock');
+    assert.equal(fill('<repo>/workflows <PATH> http://127.0.0.1:<port> <now>', L), '/src/polyforge/workflows /usr/local/bin:/usr/bin:/bin http://127.0.0.1:1 2026-12-04T08:00:00.000Z');
+  });
+
+  test('norm undoes fill (the recorder normalization, rule for rule)', T, () => {
+    const L = layout();
+    for (const s of ['<tmp>/001/xdg/polyforge/cli.toml', '/tmp/pf-test-home-<n>/.local/share/polyforge', '/tmp/pfp-<n>/w17.sock', '<repo>/workflows/develop', 'PATH=<PATH>', 'dial 127.0.0.1:<port>']) {
+      assert.equal(norm(fill(s, L), L), s);
+    }
+  });
+
+  test('norm masks volatile values like record_test.go recNorm', T, () => {
+    const L = layout();
+    assert.equal(norm('{"sha256":"' + 'a'.repeat(64) + '"}', L), '{"sha256":"<sha256>"}');
+    assert.equal(norm('disk 71% used (1.5 GiB of 2 GiB)', L), 'disk <usage>');
+    assert.equal(norm('reclaimable 3 (12.5 MiB)', L), 'reclaimable 3 (<size>)');
+    assert.equal(norm('/tmp/pfp123456/s.sock', L), '/tmp/pfp-<n>/s.sock');
+  });
+
+  test('a stamp within two days is <now> unless a fixture carries it', T, () => {
+    const L = layout();
+    assert.equal(norm('at 2026-12-03T10:00:00Z', L), 'at <now>');
+    assert.equal(norm('at 2026-12-03T10:00:00Z', L, new Set(['2026-12-03T10:00:00Z'])), 'at 2026-12-03T10:00:00Z');
+    assert.equal(norm('at 2026-11-11T00:00:00Z', L), 'at 2026-11-11T00:00:00Z');
+  });
+});
+
+describe('compare', () => {
+  test('JSON compares semantically: spacing, key order and escapes do not matter', T, () => {
+    assert.equal(compareStream('stdout', '{\n  "a": 1,\n  "b": "\\u003cx\\u003e"\n}\n', '{"b":"<x>","a":1}\n'), null);
+  });
+
+  test('JSON values, null versus missing and array order do matter', T, () => {
+    assert.match(compareStream('stdout', '{"a":[1,2]}\n', '{"a":[2,1]}\n') ?? '', /\$\.a\[0\]/);
+    assert.match(compareStream('stdout', '{"a":null}\n', '{}\n') ?? '', /\$\.a: missing/);
+    assert.match(compareStream('stdout', '{"a":[1]}\n', '{"a":[1,2]}\n') ?? '', /want 1 elements, got 2/);
+    assert.match(jsonDiff({ a: 1 }, { a: '1' }) ?? '', /want number/);
+  });
+
+  test('text compares verbatim, the trailing newline included', T, () => {
+    assert.match(compareStream('stdout', 'ok\n', 'ok') ?? '', /ends early/);
+    assert.match(compareStream('stdout', 'a  b\n', 'a b\n') ?? '', /line 1/);
+  });
+
+  test('output mixing a JSON document and text lines is cut into segments', T, () => {
+    const mixed = '{\n  "id": "key_1"\n}\nNOTE: shown once.\n';
+    assert.deepEqual(segment(mixed).map((s) => s.kind), ['json', 'text', 'text']);
+    assert.equal(compareStream('stdout', mixed, '{"id":"key_1"}\nNOTE: shown once.\n'), null);
+    assert.equal(compareStream('stdout', '{"a":1}\n{"b":2}\n', '{"a": 1}\n{"b": 2}\n'), null);
+  });
+
+  test('a stderr envelope compares code, extra and detail', T, () => {
+    const want = '{"code":"CORE-409","detail":"x","extra":{"n":1}}\n';
+    assert.equal(compareStream('stderr', want, '{"detail":"x","code":"CORE-409","extra":{"n":1}}\n'), null);
+    assert.match(compareStream('stderr', want, '{"code":"CORE-410","detail":"x","extra":{"n":1}}\n') ?? '', /envelope code/);
+    assert.match(compareStream('stderr', want, '{"code":"CORE-409","detail":"y","extra":{"n":1}}\n') ?? '', /envelope detail/);
+    assert.match(compareStream('stderr', want, '{"code":"CORE-409","detail":"x","extra":{"n":2}}\n') ?? '', /envelope extra/);
+  });
+
+  test('a request matches on its target (query as a multiset) and its body (JSON semantically)', T, () => {
+    assert.ok(samePath('/a?x=1&y=2', '/a?y=2&x=1'));
+    assert.ok(samePath('/a?q=flaky+build', '/a?q=flaky%20build'));
+    assert.ok(!samePath('/a?x=1', '/a?x=2'));
+    assert.ok(sameBody('{"a":1,"b":2}', '{"b":2,"a":1}'));
+    assert.ok(!sameBody('{"a":1}', '{"a":2}'));
+  });
+});
+
+function rec(over: Partial<ReqRec>): ReqRec {
+  return { kind: 'daemon', test: 'T', run: 1, seq: 1, method: 'GET', path: '/status', headers: {}, body: '', status: 200, response_headers: { 'Content-Type': 'application/json' }, response: '{}', ...over };
+}
+
+function send(socketPath: string, method: string, path: string, body = '', headers: Record<string, string> = {}): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = request({ socketPath, method, path, headers }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (c: Buffer) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+describe('fake engine', () => {
+  const io = { fill: (s: string) => s, norm: (s: string) => s };
+
+  test('answers recorded requests in any order, each once', T, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cr-eng-'));
+    try {
+      const eng = new FakeEngine([rec({ seq: 1, path: '/a', response: '{"n":1}' }), rec({ seq: 2, method: 'POST', path: '/b', body: '{"x":1}', status: 409, response: '{"code":"CORE-409"}' })], io);
+      await eng.listen(join(dir, 's.sock'));
+      const b = await send(join(dir, 's.sock'), 'POST', '/b', '{ "x": 1 }');
+      const a = await send(join(dir, 's.sock'), 'GET', '/a');
+      await eng.close();
+      assert.deepEqual([a, b], [{ status: 200, body: '{"n":1}' }, { status: 409, body: '{"code":"CORE-409"}' }]);
+      assert.deepEqual(eng.problems, []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('the body picks among requests to the same target', T, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cr-eng-'));
+    try {
+      const eng = new FakeEngine([rec({ seq: 1, method: 'POST', path: '/b', body: '{"x":1}', response: 'one' }), rec({ seq: 2, method: 'POST', path: '/b', body: '{"x":2}', response: 'two' })], io);
+      await eng.listen(join(dir, 's.sock'));
+      const two = await send(join(dir, 's.sock'), 'POST', '/b', '{"x":2}');
+      const one = await send(join(dir, 's.sock'), 'POST', '/b', '{"x":1}');
+      await eng.close();
+      assert.deepEqual([one.body, two.body], ['one', 'two']);
+      assert.deepEqual(eng.problems, []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('an unrecorded request, a second use and a request never made are failures', T, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cr-eng-'));
+    try {
+      const eng = new FakeEngine([rec({ seq: 1, path: '/a' }), rec({ seq: 2, path: '/never' })], io);
+      await eng.listen(join(dir, 's.sock'));
+      await send(join(dir, 's.sock'), 'GET', '/a');
+      const again = await send(join(dir, 's.sock'), 'GET', '/a');
+      await eng.close();
+      assert.equal(again.status, 599);
+      assert.equal(eng.problems.length, 2);
+      assert.match(eng.problems[0] ?? '', /unrecorded request: GET \/a/);
+      assert.match(eng.problems[1] ?? '', /never made: GET \/never/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('the recorded X-PF headers must come along', T, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cr-eng-'));
+    try {
+      const eng = new FakeEngine([rec({ headers: { 'X-Pf-Profile': 'alpha' } })], io);
+      await eng.listen(join(dir, 's.sock'));
+      await send(join(dir, 's.sock'), 'GET', '/status', '', { 'X-PF-Profile': 'default', 'X-PF-User': 'u' });
+      await eng.close();
+      assert.match(eng.problems.join('\n'), /header x-pf-profile: want "alpha", got "default"/);
+      assert.match(eng.problems.join('\n'), /unexpected header x-pf-user/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('rules', () => {
+  const run = (argv: string[], stdout = '') => ({ kind: 'run' as const, test: 'T', run: 1, seq: 1, argv, stdin: '', env: {}, files: {}, exit: 0, stdout, stderr: '' });
+
+  test('the recording shows which runs cannot replay', T, () => {
+    assert.match(ruleFor(run(['--json', 'doctor'], '{"checks":[{"name":"disk watermark"}]}'))?.why ?? '', /host-dependent/);
+    assert.equal(ruleFor(run(['daemon']))?.exec, false);
+    assert.match(ruleFor(run(['step', 'remember', '@<tmp>/002/body.md']))?.why ?? '', /@file/);
+    assert.equal(ruleFor(run(['--json', 'queue'])), undefined);
+  });
+
+  test('cut-list verbs are not applicable to the TS pf', T, () => {
+    assert.match(cutFor(run(['--profile', 'alpha', 'ops', 'role', 'interactive']))?.why ?? '', /D3/);
+    assert.match(cutFor(run(['task', 'spawn', '--project', 'p']))?.why ?? '', /D10/);
+    assert.equal(cutFor(run(['task', 'list'])), undefined);
+  });
+});
+
+/** A two-run recording fake-pf.ts can satisfy. */
+function fakeGolden(stdout1: string, dropEcho = false): string {
+  const lines: object[] = [
+    { kind: 'daemon', test: 'TestFake', run: 1, seq: 1, method: 'GET', path: '/profiles', headers: {}, body: '', status: 200, response_headers: {}, response: '{"profiles":[],"index":[]}' },
+    {
+      kind: 'daemon', test: 'TestFake', run: 1, seq: 2, method: 'POST', path: '/echo', headers: { 'Content-Type': 'application/json', 'X-Pf-Profile': 'default' },
+      body: '{"word":"world"}', status: 200, response_headers: { 'Content-Type': 'application/json' }, response: '{"echo":"world","dir":"<tmp>/001"}',
+    },
+    {
+      kind: 'run', test: 'TestFake', run: 1, seq: 3, argv: ['echo', 'world'], stdin: '',
+      env: { PF_DAEMON_SOCKET: '<tmp>/001/polyforge.sock', XDG_CONFIG_HOME: '<tmp>/002/xdg' },
+      files: { '<tmp>/002/xdg/polyforge/cli.toml': 'server = "http://127.0.0.1:<port>"\n' }, exit: 0, stdout: stdout1, stderr: '',
+    },
+    { kind: 'run', test: 'TestFake', run: 2, seq: 4, argv: ['fail'], stdin: '', env: {}, files: {}, exit: 1, stdout: '', stderr: '{"code":"CORE-409","detail":"refused at <tmp>/004"}\n' },
+  ];
+  return lines.filter((_, i) => !(dropEcho && i === 1)).map((l) => JSON.stringify(l)).join('\n') + '\n';
+}
+
+describe('a whole replay against fake-pf', () => {
+  const pf = `'${process.execPath}' '${join(HERE, 'fixtures', 'fake-pf.ts')}'`;
+  const opt = { pf, repo: '/nonexistent-repo', hostPath: process.env.PATH ?? '', runTimeoutMs: 20_000 };
+  const good = '200 {"echo":"world","dir":"<tmp>/001"}\nserver = "http://127.0.0.1:<port>"\nhome <tmp>/003\n';
+
+  test('the recorded runs pass', T, async () => {
+    const r = await replayTest(parseGolden('TestFake', 'mem', fakeGolden(good)), opt);
+    assert.equal(r.status, 'pass', JSON.stringify(r.runs.map((x) => x.problems)));
+  });
+
+  test('a broken expectation turns the test red', T, async () => {
+    const r = await replayTest(parseGolden('TestFake', 'mem', fakeGolden(good.replace('world', 'WORLD'))), opt);
+    assert.equal(r.status, 'fail');
+    assert.match(r.runs[0]?.problems.join('\n') ?? '', /stdout line 1/);
+  });
+
+  test('a deleted recorded request turns the test red', T, async () => {
+    const r = await replayTest(parseGolden('TestFake', 'mem', fakeGolden(good, true)), opt);
+    assert.equal(r.status, 'fail');
+    assert.match(r.runs[0]?.problems.join('\n') ?? '', /unrecorded request: POST \/echo/);
+  });
+
+  test('a run the facts skip is reported with its reason', T, async () => {
+    const r = await replayTest(parseGolden('TestFake', 'mem', fakeGolden(good.replace('world', 'WORLD'))), opt, { skipRuns: new Map([[1, { why: 'because', exec: true }]]) });
+    assert.equal(r.status, 'pass');
+    assert.deepEqual(r.runs.map((x) => [x.status, x.reason]), [['skipped', 'because'], ['pass', undefined]]);
+  });
+});
