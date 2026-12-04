@@ -117,6 +117,9 @@ func TestV1S08DaemonRestart(t *testing.T) {
 	if h := acceptedHandoff(t, capDir, "review", 3); h.Handoff.Status != stepcall.StatusDone {
 		t.Fatalf("review's resumed dispatch handed off %s, want done", h.Handoff.Status)
 	}
+	// G5: the step handed off exactly once across the crash — the
+	// re-dispatch's, never the crashed engine's surviving dispatch's
+	handedOffOnce(t, capDir, "review", 3)
 	kinds := d2.eventKinds(t, wi)
 	if !contains(kinds, "job_started") || !contains(kinds, "job_stopped") {
 		t.Fatalf("restarted daemon's events miss the lifecycle: %v", kinds)
