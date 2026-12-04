@@ -1,6 +1,6 @@
 // prompt.test.ts — the analysis prompt and the face's route rows (polyforge#286 dev.29 E7). Go:
 // internal/polyforge/daemon/pf89_analysis_components_test.go, analysis_tier_test.go, pf101_concise_rule_test.go;
-// the embedded template's twin (analysis_prompt.go's go:embed); the eight rows against
+// the template module's twin of src/analysis/analysis_prompt.md (Go embedded it); the eight rows against
 // conformance/tables/uds-routes.json.
 
 import assert from 'node:assert/strict';
@@ -16,8 +16,8 @@ import { T, World, waitFor, writeLane } from './fixtures.ts';
 
 const repoRoot = join(import.meta.dirname, '..', '..', '..', '..');
 
-test('AnalysisPrompt is the twin of Go\'s embedded analysis_prompt.md, byte for byte', T, () => {
-  assert.equal(AnalysisPrompt, readFileSync(join(repoRoot, 'internal', 'polyforge', 'daemon', 'analysis_prompt.md'), 'utf8'));
+test('AnalysisPrompt is the twin of src/analysis/analysis_prompt.md, byte for byte', T, () => {
+  assert.equal(AnalysisPrompt, readFileSync(join(repoRoot, 'packages', 'pf-station', 'src', 'analysis', 'analysis_prompt.md'), 'utf8'));
 });
 
 test('the eight rows are uds-routes.json\'s task and analysis rows minus the cut spawn, all registered', T, () => {
