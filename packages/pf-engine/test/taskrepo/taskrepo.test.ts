@@ -1,0 +1,216 @@
+// Port of internal/polyforge/taskrepo/taskrepo_test.go (polyforge#286 dev.29 D3b).
+//
+// TestEveryGitCallGoesThroughCommand keeps Go's rule on the TS tree: it
+// parses the sources of the packages that replace internal/polyforge
+// (pf-engine, pf-station, pf-cli, harness) with the TypeScript compiler API
+// instead of go/ast, and refuses every node:child_process start whose
+// program argument is git (a 'git' / '…/git' literal or a const holding one)
+// outside the allowlist; each allowlist row must be met exactly once.
+
+import { setEnv, tempDir } from '../gitops/helpers.ts';
+import { test } from 'node:test';
+import ts from 'typescript';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { git, names } from '../../src/taskrepo/index.ts';
+
+// TestNamesAreTheRepoDirectories: every directory under repos/ not starting
+// with a dot, sorted; a file or a missing directory is none.
+test('TestNamesAreTheRepoDirectories', { timeout: 10_000 }, async (t) => {
+  const dir = tempDir(t);
+  for (const d of ['b', 'a', '.hidden']) {
+    fs.mkdirSync(path.join(dir, d), { mode: 0o755 });
+  }
+  fs.writeFileSync(path.join(dir, 'file'), '', { mode: 0o644 });
+  assert.deepEqual(await names(dir), ['a', 'b'], 'Names');
+  // Go answers nil; the TS surface answers [] (interface.md §2)
+  assert.deepEqual(await names(path.join(dir, 'none')), [], 'a missing directory');
+});
+
+const gitMissing = spawnSync('git', ['--version']).status !== 0;
+
+// TestGitIsHardened: an inherited GIT_DIR, the programs a repository's own
+// config can name (a hook, an fsmonitor, an external diff, an ssh command)
+// and a failing read's stderr — the read runs in dir's own repository, runs
+// none of those programs, and names git's refusal.
+test('TestGitIsHardened', { timeout: 60_000, skip: gitMissing && 'git not installed' }, async (t) => {
+  const dir = tempDir(t);
+  const run = (...args: string[]): void => {
+    const r = spawnSync('git', args, {
+      cwd: dir,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GIT_CONFIG_GLOBAL: os.devNull,
+        GIT_AUTHOR_NAME: 't',
+        GIT_AUTHOR_EMAIL: 't@example.invalid',
+        GIT_COMMITTER_NAME: 't',
+        GIT_COMMITTER_EMAIL: 't@example.invalid',
+      },
+    });
+    if (r.status !== 0) assert.fail(`git ${JSON.stringify(args)}: exit ${r.status}\n${r.stdout}${r.stderr}`);
+  };
+  const tracked = path.join(dir, 'file');
+  run('init', '-q');
+  fs.writeFileSync(tracked, 'one\n', { mode: 0o644 });
+  run('add', 'file');
+  run('commit', '-q', '-m', 'one');
+  fs.writeFileSync(tracked, 'two\n', { mode: 0o644 });
+  run('commit', '-q', '-am', 'two');
+  const marks = tempDir(t);
+  const planted = (name: string): { script: string; marker: string } => {
+    const marker = path.join(marks, name + '-ran');
+    const script = path.join(marks, name);
+    fs.writeFileSync(script, '#!/bin/sh\ntouch ' + marker + '\n', { mode: 0o755 });
+    return { script, marker };
+  };
+  const hook = planted('hook');
+  fs.renameSync(hook.script, path.join(dir, '.git', 'hooks', 'reference-transaction'));
+  const fsmonitor = planted('fsmonitor');
+  run('config', 'core.fsmonitor', fsmonitor.script);
+  const extDiff = planted('ext-diff');
+  run('config', 'diff.external', extDiff.script);
+  const sshCmd = planted('ssh');
+  run('config', 'core.sshCommand', sshCmd.script);
+  // The ssh git's own default names: on PATH, failing at once, no network.
+  const fakeBin = tempDir(t);
+  fs.writeFileSync(path.join(fakeBin, 'ssh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  setEnv(t, 'PATH', fakeBin + path.delimiter + (process.env.PATH ?? ''));
+  setEnv(t, 'GIT_DIR', path.join(tempDir(t), 'elsewhere'));
+
+  let out = '';
+  let err: unknown = null;
+  try {
+    out = await git(dir, 'rev-parse', '--verify', 'HEAD');
+  } catch (e) {
+    err = e;
+  }
+  assert.ok(err === null && out.trim().length === 40, `the read in dir's own repository: ${JSON.stringify(out)} ${String(err)}`);
+  await git(dir, 'update-ref', 'refs/heads/x', 'HEAD');
+  const errs: string[] = [];
+  if (fs.existsSync(hook.marker)) errs.push('a repo-local hook ran');
+  await git(dir, 'status', '--porcelain').catch(() => '');
+  if (fs.existsSync(fsmonitor.marker)) errs.push('a repo-local fsmonitor ran');
+  await git(dir, 'diff', 'HEAD~1', 'HEAD').catch(() => '');
+  if (fs.existsSync(extDiff.marker)) errs.push('a repo-local external diff ran');
+  await git(dir, 'ls-remote', 'ssh://example.invalid/x').catch(() => '');
+  if (fs.existsSync(sshCmd.marker)) errs.push('a repo-local ssh command ran');
+  // Go reports these with t.Error (the test goes on); all of them at once here
+  assert.deepEqual(errs, []);
+  let failing: unknown = null;
+  try {
+    await git(dir, 'rev-parse', '--verify', 'no-such-ref');
+  } catch (e) {
+    failing = e;
+  }
+  assert.ok(
+    failing instanceof Error && failing.message.includes('git rev-parse --verify no-such-ref: '),
+    `a failing read names git and its refusal: ${String(failing)}`,
+  );
+});
+
+// TestEveryGitCallGoesThroughCommand: no git is started outside
+// taskrepo.command (the hardening pins the programs a repo's config can
+// name). The one allowed process start is Cmd.run in taskrepo.ts, which
+// spawns the git that lookPath resolved; Go's second row (runtime/repos.go
+// gitClone) joins the list when the runtime port brings it.
+const gitStartsAllowed = new Set(['packages/pf-engine/src/taskrepo/taskrepo.ts run']);
+
+test('TestEveryGitCallGoesThroughCommand', { timeout: 60_000 }, () => {
+  const repoRoot = path.resolve(import.meta.dirname, '../../../..');
+  const roots = ['packages/pf-engine/src', 'packages/pf-station/src', 'packages/pf-cli/src', 'packages/harness/src'];
+  const files: string[] = [];
+  const walk = (dir: string): void => {
+    let ents: fs.Dirent[];
+    try {
+      ents = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of ents) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (e.name !== 'testdata' && e.name !== 'node_modules') walk(p);
+      } else if (/\.(ts|mts|mjs|js)$/.test(e.name) && !/\.test\.[mc]?[tj]s$/.test(e.name)) {
+        files.push(p);
+      }
+    }
+  };
+  for (const r of roots) walk(path.join(repoRoot, r));
+  assert.ok(files.length > 0, 'no TS source under the engine packages');
+  const isGit = (v: string): boolean => v === 'git' || v.endsWith('/git');
+  // process starts of node:child_process, by exported name
+  const starters = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync', 'fork']);
+  const hits = new Map<string, number>();
+  const bypasses: string[] = [];
+  for (const file of files) {
+    const rel = path.relative(repoRoot, file).split(path.sep).join('/');
+    const src = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+    // the local names a child_process start goes by: named imports and namespace imports
+    const named = new Map<string, string>();
+    const namespaces = new Set<string>();
+    const gitConsts = new Set<string>();
+    for (const st of src.statements) {
+      if (ts.isImportDeclaration(st) && ts.isStringLiteral(st.moduleSpecifier) && /^(node:)?child_process$/.test(st.moduleSpecifier.text)) {
+        const b = st.importClause?.namedBindings;
+        if (b && ts.isNamedImports(b)) {
+          for (const el of b.elements) {
+            const orig = (el.propertyName ?? el.name).text;
+            if (starters.has(orig)) named.set(el.name.text, orig);
+          }
+        } else if (b && ts.isNamespaceImport(b)) {
+          namespaces.add(b.name.text);
+        }
+        if (st.importClause?.name) namespaces.add(st.importClause.name.text);
+      }
+      if (ts.isVariableStatement(st) && (st.declarationList.flags & ts.NodeFlags.Const) !== 0) {
+        for (const d of st.declarationList.declarations) {
+          if (ts.isIdentifier(d.name) && d.initializer && ts.isStringLiteralLike(d.initializer) && isGit(d.initializer.text)) gitConsts.add(d.name.text);
+        }
+      }
+    }
+    if (named.size === 0 && namespaces.size === 0) continue;
+    const enclosing = (n: ts.Node): string => {
+      for (let p: ts.Node | undefined = n.parent; p; p = p.parent) {
+        if ((ts.isFunctionDeclaration(p) || ts.isMethodDeclaration(p)) && p.name && ts.isIdentifier(p.name)) return p.name.text;
+      }
+      return '<top>';
+    };
+    const visit = (n: ts.Node): void => {
+      if (ts.isCallExpression(n)) {
+        const f = n.expression;
+        const isStart =
+          (ts.isIdentifier(f) && named.has(f.text)) ||
+          (ts.isPropertyAccessExpression(f) && ts.isIdentifier(f.expression) && namespaces.has(f.expression.text) && starters.has(f.name.text));
+        if (isStart && n.arguments.length > 0) {
+          const key = rel + ' ' + enclosing(n);
+          let startsGit = false;
+          const scan = (m: ts.Node): void => {
+            if (startsGit) return;
+            if (ts.isStringLiteralLike(m) && isGit(m.text)) startsGit = true;
+            else if (ts.isIdentifier(m) && gitConsts.has(m.text)) startsGit = true;
+            else ts.forEachChild(m, scan);
+          };
+          scan(n.arguments[0]!);
+          if (gitStartsAllowed.has(key)) {
+            hits.set(key, (hits.get(key) ?? 0) + 1);
+          } else if (startsGit) {
+            bypasses.push(`${rel}:${src.getLineAndCharacterOfPosition(n.getStart()).line + 1} (${enclosing(n)})`);
+          }
+        }
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(src);
+  }
+  bypasses.sort();
+  const errs: string[] = [];
+  if (bypasses.length > 0) errs.push('git started outside taskrepo.command:\n  ' + bypasses.join('\n  '));
+  for (const key of gitStartsAllowed) {
+    if ((hits.get(key) ?? 0) !== 1) errs.push(`allowlist row ${JSON.stringify(key)} met ${hits.get(key) ?? 0} times, want exactly 1`);
+  }
+  assert.deepEqual(errs, []);
+});
