@@ -319,6 +319,43 @@ test('a stop during the first boot waits for it, then stops every component', { 
   assert.deepEqual(run.entries.filter(entry => entry.event === 'second-sigterm'), []);
 });
 
+// ---- The station's readiness verdict (F1: an engine that refuses its start leaves the pages up, no pf socket) ----
+
+// A committed release: after the 20 s readiness window the verdict is station-engine-down (pages answer, the pf socket
+// does not), launcher-status reports it with the retry delay, the station is started again after 1 s, 2 s, 4 s … (60 s
+// at most), and once the engine starts the release is ready and the status says running.
+test('an engine that refuses its start: station-engine-down after the readiness window, a growing retry, reported in launcher-status', { skip: skipHub }, async t => {
+  const run = await hubRun(t, { plan: [
+    { do: 'write', path: 'fixture.json', value: '{"engineRefuse":["old"]}' },
+    { do: 'start', until: 'launcher station-engine-down' }, { do: 'sleep', ms: 300 }, { do: 'cli', args: ['launcher-status'] },
+    { do: 'wait-log', text: 'launcher station-engine-down', ms: 1 },
+    { do: 'write', path: 'fixture.json', value: '{}' }, { do: 'wait-log', text: 'launcher ready', ms: 40_000 },
+    { do: 'cli', args: ['launcher-status'] }, { do: 'probe' }, { do: 'stop' },
+  ] });
+  const [failed, , ready, running, probe, stopped] = run.out;
+  assert.deepEqual(failed.stdout.station, { state: 'failed', reason: 'station-engine-down', failures: 1, retryMs: 1000 }, run.diagnostics);
+  assert.equal(ready.found, true, run.diagnostics);
+  assert.deepEqual(running.stdout.station, { state: 'running' });
+  assert.deepEqual([probe.station, stopped.exit, stopped.left], ['old', 0, 0]);
+  const starts = run.entries.filter(entry => entry.event === 'start').map(entry => entry.engine);
+  assert.equal(starts[0], 'refused');
+  assert.equal(starts.at(-1), 'serving');
+  assert.match(run.diagnostics, /launcher station-engine-down[\s\S]*launcher ready/);
+});
+
+// A candidate: the same verdict fails its trial (the reason the client knows, component-health-failed; the specific
+// code in the diagnostics), the old release comes back.
+test('a candidate whose engine refuses its start fails its trial with the verdict in the log', { skip: skipHub }, async t => {
+  const run = await hubRun(t, { plan: [
+    { do: 'start' }, { do: 'write', path: 'fixture.json', value: '{"engineRefuse":["new"]}' },
+    { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'probe' }, { do: 'stop' },
+  ] });
+  const [upgrade, probe] = run.out;
+  assert.deepEqual(upgrade.stdout, { status: 'rolled-back', version: '0.3.0-dev.2', reason: 'component-health-failed' }, run.diagnostics);
+  assert.match(run.diagnostics, /launcher station-engine-down/);
+  assert.equal(probe.station, 'old');
+});
+
 // ---- Upgrade behind an HTTPS origin and the maintenance lease ----
 
 test('upgrades behind an HTTPS origin with an authenticated, renewed maintenance lease', { skip: skipHub }, async t => {
@@ -330,7 +367,7 @@ test('upgrades behind an HTTPS origin with an authenticated, renewed maintenance
   assert.deepEqual([before.station, after.station, stopped.exit], ['old', 'new', 0]);
   assert.equal(run.selection.current.version, '0.3.0-dev.3');
   assert.equal(run.selection.previous.version, '0.3.0-dev.2');
-  assert.deepEqual(run.entries.filter(entry => entry.from !== 'pf'), [
+  assert.deepEqual(run.entries.filter(entry => entry.from !== 'pf' && entry.event !== 'start'), [
     { from: 'old', path: '/api/web-auth', ...httpsHeaders },
     { from: 'old', path: '/api/workstation/maintenance', action: 'enter', ...httpsHeaders, signedIn: true },
     { from: 'old', engine: '/ops/drain', body: { upgrade: true, force: false } },
@@ -346,7 +383,7 @@ test('releases the HTTPS maintenance lease when the engine refuses to drain', { 
   assert.deepEqual(upgrade.stdout, { status: 'recovery-required', version: '0.3.0-dev.2', reason: 'daemon-drained-busy' }, run.diagnostics);
   assert.deepEqual([before.station, after.station, stopped.exit], ['old', 'old', 0]);
   assert.equal(run.selection.current.version, '0.3.0-dev.2');
-  assert.deepEqual(run.entries.filter(entry => entry.from !== 'pf'), [
+  assert.deepEqual(run.entries.filter(entry => entry.from !== 'pf' && entry.event !== 'start'), [
     { from: 'old', path: '/api/web-auth', ...httpsHeaders },
     { from: 'old', path: '/api/workstation/maintenance', action: 'enter', ...httpsHeaders, signedIn: true },
     { from: 'old', engine: '/ops/drain', body: { upgrade: true, force: false } },
