@@ -48,10 +48,10 @@ export interface LiveProgress {
 
 /** Go: Activity{} — the zero value. */
 export function zeroActivity(): Activity {
-  throw new Error('unimplemented: zeroActivity');
+  return { step: '', spawnN: 0, inDispatch: false, candidate: '', waitCalls: 0, waitSeconds: 0, context: null };
 }
 
 /** Go: LiveProgress{} — the zero value. */
 export function zeroLiveProgress(): LiveProgress {
-  throw new Error('unimplemented: zeroLiveProgress');
+  return { inDispatch: false, step: '', command: '', commandAgeSec: 0, recentFiles: [], toolCalls: 0, waitCalls: 0, waitSeconds: 0, context: null };
 }
