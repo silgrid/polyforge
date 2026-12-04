@@ -14,6 +14,8 @@ import { auto, ResultT, run, type Result } from '../../src/simulate/index.ts';
 
 const repo = fileURLToPath(new URL('../../../../', import.meta.url)).replace(/\/$/, '');
 const lanes = ['develop', 'epic', 'integrate', 'micro', 'release'];
+/** what the byte-for-byte comparisons covered */
+const matched = { lanes: 0, scenarios: 0, events: 0 };
 
 interface Doc {
   ok: boolean;
@@ -62,5 +64,12 @@ for (const name of lanes) {
       for (let i = 0; i < Math.max(want.scenarios.length, have.scenarios.length); i++) assert.deepEqual(have.scenarios[i], want.scenarios[i], `scenario ${i}`);
       assert.equal(got, g.stdout);
     }
+    matched.lanes++;
+    matched.scenarios += scenarios.length;
+    for (const r of scenarios) matched.events += r.timeline.length;
   });
 }
+
+test('G1 covers the 5 lanes, 40 scenarios and 957 events the goldens hold', { timeout: 10_000 }, () => {
+  assert.deepEqual(matched, { lanes: 5, scenarios: 40, events: 957 });
+});
