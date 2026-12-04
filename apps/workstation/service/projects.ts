@@ -16,7 +16,8 @@ import type { RouteHandler } from './workspace-index.ts';
 // A project's repos are its task-repo inventory (AIHub projects.repos: name, url, description): a claim clones each into
 // the work item's capsule as repos/<name>. `pf projects patch <p> --repos name=url,…` replaces the whole list and has no
 // spelling for a description, so a repo change reads the list afresh, changes one entry and writes every entry back; a
-// list pf cannot write back as it is (a description, a comma) is shown read-only with the reason.
+// list pf cannot write back as it is (a description, a comma) is shown read-only with the reason. An edit or a removal
+// names the address the page showed (`was`): one another client re-pointed since is refused for a refresh, not overwritten.
 
 const listTimeoutMs = 30_000;
 const readTimeoutMs = 15_000;
@@ -290,9 +291,11 @@ function byStatusThenName(a: ProjectRow, b: ProjectRow): number {
   return a.name.localeCompare(b.name);
 }
 
+/** `was`: the address the page showed for the repo an edit or a removal names. */
 type RepoWrite =
-  | { action: 'repo-add' | 'repo-edit'; profile: string; project: string; name: string; url: string }
-  | { action: 'repo-remove'; profile: string; project: string; name: string };
+  | { action: 'repo-add'; profile: string; project: string; name: string; url: string }
+  | { action: 'repo-edit'; profile: string; project: string; name: string; was: string; url: string }
+  | { action: 'repo-remove'; profile: string; project: string; name: string; was: string };
 type WriteInput =
   | { action: 'create'; profile: string; name: string; description?: string }
   | { action: 'member-add' | 'member-role'; profile: string; project: string; user: string; role: ProjectRole }
@@ -320,7 +323,9 @@ function repoUrl(value: unknown): string {
 }
 
 function repoInput(input: Data, action: RepoWrite['action'], profile: string, keys: string): RepoWrite {
-  if (keys !== (action === 'repo-remove' ? 'action,name,profile,project' : 'action,name,profile,project,url')) {
+  const expected = { 'repo-add': 'action,name,profile,project,url', 'repo-edit': 'action,name,profile,project,url,was',
+    'repo-remove': 'action,name,profile,project,was' }[action];
+  if (keys !== expected) {
     throw refusedInput('仓库操作的请求无效。');
   }
   const { project, name } = input;
@@ -329,10 +334,14 @@ function repoInput(input: Data, action: RepoWrite['action'], profile: string, ke
     if (!newRepoName(name)) throw refusedInput(projectsText.repoName, 'name');
     return { action, profile, project, name, url: repoUrl(input.url) };
   }
-  // An existing repo is named as AIHub holds it; the fresh read decides whether it is there.
-  if (typeof name !== 'string' || !name || name.length > 4096 || controls.test(name)) throw refusedInput('仓库名称无效。', 'name');
-  if (action === 'repo-remove') return { action, profile, project, name };
-  return { action, profile, project, name, url: repoUrl(input.url) };
+  // An existing repo is named, with the address the page showed, as AIHub holds it; the fresh read decides whether it is
+  // there and unchanged.
+  const held = (value: unknown): value is string => typeof value === 'string' && value.length <= 4096 && !controls.test(value);
+  if (!held(name) || !name) throw refusedInput('仓库名称无效。', 'name');
+  if (!held(input.was)) throw refusedInput('仓库操作的请求无效。');
+  const was = input.was;
+  if (action === 'repo-remove') return { action, profile, project, name, was };
+  return { action, profile, project, name, was, url: repoUrl(input.url) };
 }
 
 /** pf could not start, or AIHub or pf declined (exit 1): the write changed nothing. */
@@ -517,9 +526,12 @@ export function createProjectsRoute({ pf, cwd, builtin }: {
     if (doc?.name !== input.project) throw new HttpError(502, '无法识别此 AIHub 返回的项目。');
     const { repos, block } = reposOf(doc.repos);
     if (block) throw new HttpError(409, block);
-    const listed = repos.some(repo => repo.name === input.name);
+    const listed = repos.find(repo => repo.name === input.name);
     if (input.action === 'repo-add' && listed) throw new HttpError(409, `此项目已有名为「${input.name}」的仓库。`, { field: 'name' });
     if (input.action !== 'repo-add' && !listed) throw new HttpError(409, `仓库「${input.name}」已不在此项目中，请刷新后重试。`);
+    if (input.action !== 'repo-add' && listed?.url !== input.was) {
+      throw new HttpError(409, `仓库「${input.name}」的地址已被他人修改，请刷新后重试。`);
+    }
     const next = input.action === 'repo-add' ? [...repos, { name: input.name, url: input.url }]
       : input.action === 'repo-edit' ? repos.map(repo => repo.name === input.name ? { name: repo.name, url: input.url } : repo)
       : repos.filter(repo => repo.name !== input.name);

@@ -339,9 +339,10 @@ function createProjectsHub(options = {}, aihub, created) {
     if (field) return refuse(response, 400, field === 'name' ? repoNameProblem(input.name) : repoUrlProblem(input.url), { field });
     if (!manages(cell, project)) return refuse(response, 403, projectText.manageRepos, { code: 'AUTH-403', detail: 'AUTH-403: project patch requires admin or project maintainer' });
     if (project.repos.some(repo => repo.description)) return refuse(response, 409, projectText.repoDescription);
-    const has = project.repos.some(repo => repo.name === input.name);
+    const has = project.repos.find(repo => repo.name === input.name);
     if (input.action === 'repo-add' && has) return refuse(response, 409, `此项目已有名为「${input.name}」的仓库。`, { field: 'name' });
     if (input.action !== 'repo-add' && !has) return refuse(response, 409, `仓库「${input.name}」已不在此项目中，请刷新后重试。`);
+    if (input.action !== 'repo-add' && has.url !== input.was) return refuse(response, 409, `仓库「${input.name}」的地址已被他人修改，请刷新后重试。`);
     const url = input.url?.trim();
     if (input.action === 'repo-add') project.repos.push({ name: input.name, url });
     else if (input.action === 'repo-edit') project.repos = project.repos.map(repo => repo.name === input.name ? { name: repo.name, url } : repo);

@@ -28,6 +28,9 @@ async function openProjects(page: Page, projects?: Record<string, unknown>) {
   await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  // A narrow page keeps 设置 in the session drawer.
+  const drawer = page.getByRole('button', { name: '会话导航', exact: true });
+  if (await drawer.isVisible()) await drawer.click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Polyforge', exact: true }).click();
   const tabs = settings(page).getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button');
@@ -249,6 +252,26 @@ test('lists a project\'s repos; a maintainer adds one in place, re-points it and
   expect(await writes(page)).toEqual(['repo-add', 'repo-add', 'repo-edit', 'repo-remove']);
 });
 
+test('a repo another client re-pointed since the page read it is not overwritten: the page says so and 刷新 shows the new address', async ({ page }) => {
+  await openProjects(page);
+  await expect(repoUrl(page, 'polyforge')).toHaveValue('https://github.com/silgrid/polyforge.git');
+  await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
+    repos: [{ name: 'polyforge', url: 'git@github.com:silgrid/polyforge.git' }] } });
+  await repoUrl(page, 'polyforge').fill('https://git.example.test/mirror/polyforge.git');
+  await repoUrl(page, 'polyforge').press('Enter');
+  await expect(repo(page, 'polyforge').getByRole('alert')).toHaveText('仓库「polyforge」的地址已被他人修改，请刷新后重试。');
+  // The removal names the address the page showed as well.
+  await repo(page, 'polyforge').getByRole('button', { name: '删除', exact: true }).click();
+  await page.getByRole('dialog', { name: '从项目删除仓库 polyforge？' }).getByRole('button', { name: '确认删除' }).click();
+  await expect(repo(page, 'polyforge').getByRole('alert')).toHaveText('仓库「polyforge」的地址已被他人修改，请刷新后重试。');
+  await settings(page).getByRole('button', { name: '刷新', exact: true }).click();
+  await expect(repoUrl(page, 'polyforge')).toHaveValue('git@github.com:silgrid/polyforge.git');
+  await repoUrl(page, 'polyforge').fill('https://git.example.test/mirror/polyforge.git');
+  await repoUrl(page, 'polyforge').press('Enter');
+  await expect(repo(page, 'polyforge').getByRole('status', { name: '已保存' })).toBeVisible();
+  expect(await writes(page)).toEqual(['repo-edit', 'repo-remove', 'repo-edit']);
+});
+
 test('a plain member reads the repos only; a repo description pf cannot keep leaves the list read-only and says why', async ({ page }) => {
   await openProjects(page);
   await projectRow(page, 'workbench').click();
@@ -309,4 +332,29 @@ test('fits at 1280x800 with the new-project, add-member and add-repo groups open
   await reposSection(page).getByLabel('地址', { exact: true }).fill(`https://git.example.test/${'x'.repeat(200)}.git`);
   await expectFits(page, 'repos');
   await page.screenshot({ path: info.outputPath('repos.png') });
+});
+
+test('fits at 390 wide with the repos and the add-repo group open', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openProjects(page);
+  await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge', repos: [
+    { name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git' },
+    { name: 'a-rather-long-repository-name-for-the-layout', url: `https://git.example.test/${'deeply/nested/'.repeat(8)}repo.git` },
+  ] } });
+  await projectRow(page, 'workbench').click();
+  await expect(reposSection(page).getByRole('note')).toHaveText('你在此项目是「可写」成员，只能查看仓库。');
+  await expectFits(page, 'read-only repos');
+  await reposSection(page).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('repos-390-readonly.png') });
+  await projectRow(page, 'polyforge').click();
+  await expect(repo(page, 'a-rather-long-repository-name-for-the-layout')).toBeVisible();
+  await reposSection(page).getByRole('button', { name: '添加仓库', exact: true }).click();
+  const form = reposSection(page).getByRole('group', { name: '添加仓库到 polyforge' });
+  await form.getByLabel('仓库名', { exact: true }).fill('a/b');
+  await form.getByLabel('地址', { exact: true }).fill(`https://git.example.test/${'x'.repeat(200)}.git`);
+  await form.getByLabel('地址', { exact: true }).press('Enter');
+  await expect(form.getByRole('alert')).toHaveCount(1);
+  await expectFits(page, 'repos and add-repo');
+  await reposSection(page).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('repos-390-add.png') });
 });

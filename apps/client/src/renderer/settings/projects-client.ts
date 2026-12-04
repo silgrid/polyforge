@@ -36,8 +36,10 @@ export type ProjectWrite =
   | { action: 'create'; profile: string; name: string; description?: string }
   | { action: 'member-add' | 'member-role'; profile: string; project: string; user: string; role: ProjectRole }
   | { action: 'member-remove'; profile: string; project: string; user: string }
-  | { action: 'repo-add' | 'repo-edit'; profile: string; project: string; name: string; url: string }
-  | { action: 'repo-remove'; profile: string; project: string; name: string };
+  | { action: 'repo-add'; profile: string; project: string; name: string; url: string }
+  // `was`: the address the page showed; the host refuses the change when another client re-pointed the repo since.
+  | { action: 'repo-edit'; profile: string; project: string; name: string; was: string; url: string }
+  | { action: 'repo-remove'; profile: string; project: string; name: string; was: string };
 
 // The host's input rules for a repo (projects.ts), checked here first so the page says what is wrong before sending.
 const repoNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
