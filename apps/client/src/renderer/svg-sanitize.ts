@@ -103,7 +103,8 @@ export function sanitizeSvg(code: string, { xml }: { xml: boolean }): SvgPicture
     FORBID_TAGS: ['foreignObject', 'script'],
     RETURN_DOM_FRAGMENT: true,
   });
-  const template = Array.from(fragment.children).find((node): node is SVGSVGElement => node instanceof SVGSVGElement);
+  // null: markup DOMPurify could not parse (typed since DOMPurify 3.5), which shows nothing either.
+  const template = Array.from(fragment?.children ?? []).find((node): node is SVGSVGElement => node instanceof SVGSVGElement);
   if (!template) return 'empty';
 
   let css = '';
