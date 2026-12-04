@@ -8,7 +8,8 @@ import type { Page } from '@playwright/test';
 const shots = process.env.CONN_BAR_SHOTS;
 const barText = '网络断开，正在重连…';
 const bar = (page: Page) => page.locator('.connection-bar');
-const oldNotices = /连接已断开|正在重连…|正在恢复连接/;
+/** The former notices: SessionView's 「连接已断开…」, the Android app's native 「正在恢复连接…」 bar. */
+const oldNotices = /连接已断开|正在恢复连接/;
 
 type Shell = Window & { __pfConn?: (down: boolean) => void; __pfRetries?: number; __pfBarSeen?: number };
 

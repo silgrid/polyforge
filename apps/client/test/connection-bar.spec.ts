@@ -8,10 +8,14 @@ import type { Page } from '@playwright/test';
 const shots = process.env.CONN_BAR_SHOTS;
 const barText = '网络断开，正在重连…';
 const bar = (page: Page) => page.locator('.connection-bar');
-/** Any sentence of the former per-place notices (SessionView's, the terminal panel's). */
-const oldNotices = /连接已断开|正在重连…|与主机的连接已断开/;
+/** Any sentence of the former per-place notices (SessionView's 「连接已断开…」, the terminal panel's 「与主机的连接已断开…」). */
+const oldNotices = /连接已断开/;
+// The page at a name that is not loopback (Chromium maps it to the fixture's port): only there does the system going
+// offline speak of the host; a page on 127.0.0.1 (the Mac app's local host) still reaches it without a network.
+const remoteName = 'conn-bar.test';
+const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866);
 
-test.use({ viewport: { width: 1280, height: 800 } });
+test.use({ viewport: { width: 1280, height: 800 }, launchOptions: { args: [`--host-resolver-rules=MAP ${remoteName} 127.0.0.1`] } });
 test.beforeEach(async ({ page, request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   // When the bar first appeared (page clock), however briefly.
@@ -23,8 +27,8 @@ test.beforeEach(async ({ page, request }) => {
   });
 });
 
-async function runningSession(page: Page) {
-  await page.goto('/');
+async function runningSession(page: Page, url = '/') {
+  await page.goto(url);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
@@ -78,14 +82,19 @@ test('a long drop shows the one bar at the top after 3 s; 「立即重试」 bri
 });
 
 test('the system going offline shows the bar; coming back online reconnects without a click', async ({ page, context, request }) => {
-  await runningSession(page);
+  await runningSession(page, `http://${remoteName}:${port}/`);
+  // The browser's own offline / online events, also where it has no network to lose (the suite's network namespace
+  // has only loopback: navigator.onLine is false from the start and setOffline fires neither event).
+  const system = (type: 'offline' | 'online') => page.evaluate(name => { window.dispatchEvent(new Event(name)); }, type);
   await context.setOffline(true);
+  await system('offline');
   await request.post('/__fixture/drop', { data: { id: 'seed-pi' } });
   await expect(bar(page)).toHaveText(new RegExp(`^${barText}`));
   await expect(bar(page)).toHaveAttribute('data-sources', /\bbrowser\b/);
   await expect(page.getByText(oldNotices)).toHaveCount(0);
   await page.waitForTimeout(1_000);
   await context.setOffline(false);
+  await system('online');
   await expect(bar(page)).toHaveText('已重新连接');
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   await expect(bar(page)).toHaveCount(0, { timeout: 4_000 });
