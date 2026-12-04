@@ -41,7 +41,7 @@ var pf286CutSurface = []struct {
 	{"`pf migrate cell-layout`", "plan-arch §4.2", regexp.MustCompile(`\bpf migrate\b|\bmigrate cell-layout\b`)},
 	{"`pf cell`", "cut-list O1, O-a", regexp.MustCompile(`\bpf (?:--profile \S+ )?cell\b`)},
 	{"`pf profile`", "cut-list O1", regexp.MustCompile(`\bpf profile\b`)},
-	{"`pf config migrate|reload|workspace`", "cut-list D6, M5; TS-SPLIT §9.1 K-2", regexp.MustCompile("(?:\\bpf (?:--\\S+ (?:\\S+ )?)*|`)config (?:migrate|reload|workspace)\\b")},
+	{"`pf config migrate|reload|workspace`", "cut-list D6, M5; TS-SPLIT §9.1 K-2", regexp.MustCompile("\\bpf (?:--\\S+ (?:\\S+ )?)*config (?:migrate|reload|workspace)\\b|`config (?:migrate|reload|workspace)(?:`| -)")},
 	{"`--expect-state`", "TS-SPLIT §9.1 K-3", regexp.MustCompile(`--expect-state\b`)},
 	{"`pf ops role|shutdown|models|unclassified`", "cut-list D3, Y1, Y2; R2", regexp.MustCompile(`\bops (?:role|shutdown|models|unclassified)\b`)},
 	{"`pf task spawn`", "cut-list D10", regexp.MustCompile(`\btask spawn\b`)},
@@ -127,7 +127,7 @@ func TestPF286CutSurfacePatternsBite(t *testing.T) {
 	}
 	for _, keep := range []string{
 		"`pf config set server`", "`--harness-dir`", "`POST /config/reload`", "`GET /status`", "`/task/analysis-write`",
-		"`pf --profile alpha queue`", "the station's `daemon.sock`", "`pf ops status`", "`pf watch <wi> --once`",
+		"`pf --profile alpha queue`", "the station's `daemon.sock`", "`config reload: the [workspace] mapping conflicts`", "`pf ops status`", "`pf watch <wi> --once`",
 	} {
 		for _, c := range pf286CutSurface {
 			if c.re.MatchString(keep) {
