@@ -10,7 +10,15 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { ask } from '../control.mjs';
-import { directory, fixturePf, launcherDir } from './fixtures.mjs';
+import { directory, fixtureAihub, fixturePf, launcherDir } from './fixtures.mjs';
+
+// A release's pf and the AIHub it hands `pf aihub` to (CONTRACT 附录 D2).
+async function writeRelease(dir) {
+  await mkdir(join(dir, 'bin'), { recursive: true });
+  await writeFile(join(dir, 'bin/pf'), fixturePf('v0.2.4'), { mode: 0o755 });
+  await mkdir(join(dir, 'station/aihub'), { recursive: true });
+  await writeFile(join(dir, 'station/aihub/aihub'), fixtureAihub, { mode: 0o755 });
+}
 
 const current = { version: '0.3.0-dev.2', id: randomUUID() };
 const previous = { version: '0.3.0-dev.1', id: randomUUID() };
@@ -145,8 +153,7 @@ test('revert answers in the §I1.18.3 shape with exit codes 0, 3 and 5, and 2 fo
 test('settle restores the snapshot of the revert it settles with its own pf when that pf refuses the store, and fails without its transition', async t => {
   const state = await directory(t);
   const c = join(state, 'components');
-  await mkdir(join(c, 'releases', current.id, 'bin'), { recursive: true });
-  await writeFile(join(c, 'releases', current.id, 'bin/pf'), fixturePf('v0.2.4'), { mode: 0o755 });
+  await writeRelease(join(c, 'releases', current.id));
   const hub = join(state, 'aihub');
   const name = '20261202T000000Z-0.3.0-dev.2-to-0.3.0-dev.3';
   await mkdir(join(hub, 'data'), { recursive: true });
@@ -185,8 +192,7 @@ test('settle restores the snapshot of the revert it settles with its own pf when
 test('settle keeps the store its own pf accepts and restores nothing', async t => {
   const state = await directory(t);
   const c = join(state, 'components');
-  await mkdir(join(c, 'releases', current.id, 'bin'), { recursive: true });
-  await writeFile(join(c, 'releases', current.id, 'bin/pf'), fixturePf('v0.2.4'), { mode: 0o755 });
+  await writeRelease(join(c, 'releases', current.id));
   const hub = join(state, 'aihub');
   const name = '20261202T000000Z-0.3.0-dev.2-to-0.3.0-dev.3';
   await mkdir(join(hub, 'data'), { recursive: true });

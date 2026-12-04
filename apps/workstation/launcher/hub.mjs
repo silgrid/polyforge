@@ -1,5 +1,6 @@
-// The built-in AIHub (polyforge#286): the host's own `pf aihub`, the third supervised component beside the daemon and
-// the station, and its snapshot / migrate / restore transaction around a Bundle switch. Its data lives in
+// The built-in AIHub (polyforge#286): the host's own `pf aihub` (the Go AIHub station/aihub/aihub that bin/pf hands
+// over to, CONTRACT 附录 D2), the component beside the station and tailscaled, and its snapshot / migrate / restore
+// transaction around a Bundle switch. Its data lives in
 // <state>/aihub; only stage 1 writes state.json and upgrade.json. Ported unchanged from the dev.25 runtime.mjs (the
 // journal format stays, so a dev.22–25 image taking the volume back can still settle it); new here: revertHub, what a
 // revert or fallback target does with its own pf before it serves — keep a store that pf accepts, else restore the
@@ -8,6 +9,7 @@ import { closeSync, existsSync, openSync } from 'node:fs';
 import { appendFile, chmod, lstat, mkdir, open, readdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { dirname, join, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { diagnostic, Failure, internalHost, productEnv, readJson, release, syncPath, utcStamp, writeJson } from './common.mjs';
 import { child, localRequest, untilReady } from './components.mjs';
 
@@ -98,14 +100,13 @@ export function refuseUnsettledHub(location) {
   if (readJournal(location)) throw new Failure('aihub-restore-required');
 }
 
-// Runs one local pf command; stdin carries the only secret (rotate-key). Its output goes to aihub.log, which
-// holds no key: pf never prints one.
-export function pfRun(pf, args, env, { input, log, timeout = 900_000 } = {}) {
+// Runs one local pf command. Its output goes to aihub.log, which holds no key: pf never prints one.
+export function pfRun(pf, args, env, { log, timeout = 900_000 } = {}) {
   return new Promise(resolve => {
     let stdout = '';
     let stderr = '';
     let settled = false;
-    const proc = spawn(pf, args, { env, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
+    const proc = spawn(pf, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
     const timer = setTimeout(() => proc.kill('SIGKILL'), timeout);
     proc.stdout.setEncoding('utf8').on('data', chunk => { stdout = (stdout + chunk).slice(-65_536); });
     proc.stderr.setEncoding('utf8').on('data', chunk => { stderr = (stderr + chunk).slice(-65_536); });
@@ -122,7 +123,6 @@ export function pfRun(pf, args, env, { input, log, timeout = 900_000 } = {}) {
     };
     proc.once('error', () => settle(-1));
     proc.once('close', code => settle(code ?? -1));
-    if (input !== undefined) proc.stdin.on('error', () => {}).end(input);
   });
 }
 
@@ -429,19 +429,31 @@ export async function startHub(location, selected, attach) {
   catch { throw new Failure(task.exited ? 'aihub-start-failed' : 'aihub-not-ready'); }
 }
 
-// Once the daemon runs: the issued key goes into the default Cell (server and user_id first, the key on stdin to
-// `pf cell rotate-key default`, which verifies it with the hub), then the only other copy is deleted.
+/** The release's pf library module bindHubKey calls (bundle/build-station.mjs builds it from service/hub-key.ts). */
+export const hubKeyModule = 'station/hub-key.mjs';
+
+// Once the station runs: the issued key goes into the default Cell, then the only other copy is deleted. The release's
+// own pf library does it in this process (O-a: `pf cell rotate-key` has no CLI verb any more): server and user_id set
+// as `pf config set` sets them, then the key verified by the station against the hub and written as `cell rotate-key
+// default` wrote it. The key never reaches an argv, a log or an error; aihub.log gets one line of the outcome.
 export async function bindHubKey(location, selected, identity) {
   const paths = hubPaths(location);
   if (!existsSync(paths.key)) return false;
   const pf = releasePf(location, selected);
   const env = pfEnv(location, pf);
-  for (const args of [['config', 'set', 'server', hubServer], ['config', 'set', 'user_id', identity.userId]]) {
-    if ((await pfRun(pf, args, env, { log: paths.log, timeout: 30_000 })).code !== 0) throw new Failure('aihub-identity-failed');
-  }
   const key = (await readFile(paths.key, 'utf8')).trim();
-  const rotated = await pfRun(pf, ['--json', 'cell', 'rotate-key', 'default'], env, { input: key, log: paths.log, timeout: 60_000 });
-  if (rotated.code !== 0) throw new Failure('aihub-identity-failed');
+  let line;
+  try {
+    const { bindHubKey: bind } = await import(pathToFileURL(join(location.releases, selected.id, hubKeyModule)).href);
+    const bound = await bind({ config: location.config, socket: env.PF_DAEMON_SOCKET, env, server: hubServer, userId: identity.userId,
+      apiKey: key, signal: AbortSignal.timeout(60_000) });
+    line = `hub-key: bound ${identity.userId} (api_key ${bound?.status})`;
+  } catch (error) {
+    line = `hub-key: failed: ${String(error?.message ?? error).split('\n')[0].replaceAll(key, '<key>').slice(0, 500)}`;
+    throw new Failure('aihub-identity-failed');
+  } finally {
+    await appendFile(paths.log, `${new Date().toISOString()} ${line}\n`, { mode: 0o600 }).catch(() => {});
+  }
   await rm(paths.issue, { recursive: true, force: true });
   return true;
 }

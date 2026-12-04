@@ -69,8 +69,10 @@ export async function syncTree(path) {
   await syncPath(path);
 }
 
+// The members a download must have before it is installed: station/station.mjs is the station since dev.29 (CONTRACT
+// 附录 D); a stage 1 up to dev.28 asks for station/src.ts here instead, which dev.29 Bundles keep as a placeholder.
 async function verifyLayout(path) {
-  for (const member of ['bin/pf', 'station/src.ts', 'web/index.html']) {
+  for (const member of ['bin/pf', 'station/station.mjs', 'web/index.html']) {
     const info = await lstat(join(path, member));
     if (!info.isFile() || info.size === 0) throw new Failure('archive-layout-invalid');
   }
