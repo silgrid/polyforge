@@ -3,6 +3,14 @@
 // — one write naming both versions and the upgrade section — and runs nothing (the start, D2c); a resume parks it
 // again (the wake, D2d); the watch face (E) renders the kind.
 
+import { readFile } from 'node:fs/promises';
+import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { Execution, formatRFC3339NanoUTC } from '@polyforge/pf-core/capsule';
+import { gotext } from '@polyforge/pf-core/config';
+import { decode } from '@polyforge/pf-core/contract';
+import { CodeContractMissing, CodeContractVersion, ContractVersion, UpgradeSection, load } from '@polyforge/pf-core/workflow';
+import { StatusBlocked, capsuleIDFor, marshalExecution } from '../state/index.ts';
+
 /** Go: BlockerKindContract — the blocked kind of a capsule whose lane snapshot targets another contract version. */
 export const BlockerKindContract = 'contract';
 
@@ -15,8 +23,7 @@ export const ContractRequiredAction =
 
 /** Go: ContractBlocked — whether a blocked reason is a contract block. */
 export function contractBlocked(reason: string): boolean {
-  void reason;
-  throw new Error('unimplemented: contractBlocked');
+  return reason.startsWith(contractReasonPrefix);
 }
 
 /**
@@ -24,8 +31,16 @@ export function contractBlocked(reason: string): boolean {
  * version other than workflow.ContractVersion ("" when it does not).
  */
 export async function snapshotContractMismatch(bundleDir: string): Promise<string> {
-  void bundleDir;
-  throw new Error('unimplemented: snapshotContractMismatch');
+  const { lane, errors } = load(bundleDir);
+  for (const e of errors) {
+    if (e.code !== CodeContractMissing && e.code !== CodeContractVersion) continue;
+    const got = lane !== null ? lane.contract : 0;
+    return (
+      `${contractReasonPrefix}the capsule's lane snapshot targets workflow contract ${got}, this daemon implements contract ${ContractVersion} (${e.code}); ` +
+      `it cannot run here — see docs/upgrade.md, section ${gotext.goQuote(UpgradeSection)}`
+    );
+  }
+  return '';
 }
 
 /**
@@ -34,6 +49,27 @@ export async function snapshotContractMismatch(bundleDir: string): Promise<strin
  * updated_at now. `now` overrides the clock (tests).
  */
 export async function blockOnContract(execPath: string, wi: string, reason: string, now?: () => Date): Promise<void> {
-  void execPath, wi, reason, now;
-  throw new Error('unimplemented: blockOnContract');
+  let ex: Execution = { capsule_id: capsuleIDFor(wi), work_item_id: wi, steps: {} };
+  let raw: string | null = null;
+  try {
+    raw = await readFile(execPath, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+  }
+  if (raw !== null) {
+    let got: Execution | undefined;
+    try {
+      got = decode(Execution, raw);
+    } catch (e) {
+      throw new Error(`driver: execution.json unparsable: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+    }
+    // json.Unmarshal into the seeded record: the fields the file carries replace the seeds
+    ex = { ...ex, ...(got ?? {}) };
+  }
+  ex.workflow_status = StatusBlocked;
+  ex.blocked_reason = reason;
+  const v = BigInt(ex.version ?? 0) + 1n;
+  ex.version = Number.isSafeInteger(Number(v)) ? Number(v) : v;
+  ex.updated_at = formatRFC3339NanoUTC(BigInt((now ?? (() => new Date()))().getTime()) * 1_000_000n);
+  await writeAsync(execPath, Buffer.from(marshalExecution(ex), 'utf8'), 0o644);
 }
