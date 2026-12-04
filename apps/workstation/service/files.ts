@@ -199,6 +199,94 @@ export async function readSessionFiles(workspace: string, cwd: string, query: st
   });
 }
 
+export type SearchLimits = { matches: number; scanned: number };
+const searchLimits: SearchLimits = { matches: 20, scanned: 200_000 };
+/** Folders the search does not enter: a repository's object store and installed packages. */
+const unsearched = new Set(['.git', 'node_modules']);
+
+/** Whether `name` in the held `directory` is a regular file, opened as the file routes open one (never through a symlink). */
+async function regularFile(directory: FileHandle, name: string): Promise<boolean> {
+  try {
+    await using pinned = await open(`${fdPath(directory)}/${name}`, pathFlags);
+    return (await pinned.stat()).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * GET /api/sessions/<id>/file-search?path=: the regular files below the session's working directory whose path is
+ * `path` or ends with `/` + `path` — a reply's file link whose path is not where it says. Breadth-first, each folder's
+ * names in order, so shallower places come first. A one-name `path` matches files of that name; a longer one is looked
+ * up below each folder named like its first segment as soon as the walk lists that folder, so a repository's path is
+ * found however deep the repository lies. At most `limits.matches` results and `limits.scanned` entries read (a lookup
+ * counts as one); `truncated` says a cap cut the list short. Folders are opened as the other file routes open them
+ * (held, never through a symlink); one it cannot open is left out, and .git and node_modules are not entered.
+ */
+export async function searchSessionFiles(workspace: string, cwd: string, query: string, limits = searchLimits) {
+  const path = requestPath(query, true);
+  const [first, ...rest] = path.split('/');
+  const leaf = rest.pop();
+  return inSessionDirectory(workspace, cwd, [], async (root, _location, recheck) => {
+    const matches: string[] = [];
+    let scanned = 0;
+    let truncated = false;
+    const count = () => {
+      truncated ||= ++scanned > limits.scanned;
+      return !truncated;
+    };
+    const found = (match: string) => {
+      if (matches.length === limits.matches) truncated = true;
+      else matches.push(match);
+    };
+    const held = (segments: string[]) => segments.length ? openDirectory(`${fdPath(root)}/.`, segments) : undefined;
+    const skipped = (error: unknown) => {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'EACCES' && code !== 'EPERM' && code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'ELOOP') throw error;
+    };
+    const queue: string[][] = [[]];
+    for (let next = 0; next < queue.length && !truncated; next += 1) {
+      const segments = queue[next];
+      const entries: { name: string; directory: boolean }[] = [];
+      try {
+        await using nested = await held(segments);
+        // Node accepts raw directory names even though @types/node omits this option for opendir.
+        await using reader = await opendir(fdPath(nested ?? root), { encoding: 'buffer' as BufferEncoding });
+        for (let entry; (entry = await reader.read());) {
+          if (!count()) break;
+          if (!entry.isDirectory() && !entry.isFile() || !Buffer.isBuffer(entry.name)) continue;
+          let name: string;
+          try { name = utf8.decode(entry.name); }
+          catch { continue; }
+          if (validName(name)) entries.push({ name, directory: entry.isDirectory() });
+        }
+      } catch (error) {
+        skipped(error);
+        continue;
+      }
+      entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+      for (const { name, directory } of entries) {
+        if (truncated) break;
+        if (!directory) {
+          if (leaf === undefined && name === first) found([...segments, name].join('/'));
+          continue;
+        }
+        if (unsearched.has(name)) continue;
+        if (segments.length + 2 <= maxPathDepth) queue.push([...segments, name]);
+        if (leaf === undefined || name !== first || segments.length + 1 + rest.length + 1 > maxPathDepth || !count()) continue;
+        try {
+          await using parent = await held([...segments, name, ...rest]);
+          if (parent && await regularFile(parent, leaf)) found([...segments, path].join('/'));
+        } catch (error) {
+          skipped(error);
+        }
+      }
+    }
+    await recheck();
+    return { path, matches, truncated };
+  });
+}
+
 const downloadChunkBytes = 256 * 1024;
 
 /** RFC 6266 with the exact name in RFC 8187 UTF-8 (`filename*`); the quoted fallback keeps printable ASCII only. */

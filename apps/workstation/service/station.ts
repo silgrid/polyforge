@@ -11,7 +11,7 @@ import { createClientState, maxClientStateRequestBytes } from './client-state.ts
 import { createDevices } from './devices.ts';
 import { authorizedCwd } from './config.ts';
 import type { Config } from './config.ts';
-import { readSessionFiles, sessionFileDownload } from './files.ts';
+import { readSessionFiles, searchSessionFiles, sessionFileDownload } from './files.ts';
 import { forkSession, rewindSession } from './fork.ts';
 import { createGitHub } from './github.ts';
 import { createHarnesses } from './harnesses.ts';
@@ -789,13 +789,15 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       authorizeRequest(token);
       return json(res, 200, result);
     }
-    const filesRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/(files|file-preview|file-image)$/.exec(path);
+    const filesRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/(files|file-preview|file-image|file-search)$/.exec(path);
     if (filesRoute) {
       if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
       const session = store.sessions.get(filesRoute[1]);
       if (!session) throw new HttpError(404, 'Session not found.');
-      const route = filesRoute[2] as 'files' | 'file-preview' | 'file-image';
-      const result = await readSessionFiles(workspace, session.cwd, url.search, route);
+      const route = filesRoute[2] as 'files' | 'file-preview' | 'file-image' | 'file-search';
+      // file-search: a reply's file link not found where it says (files.ts searchSessionFiles).
+      const result = route === 'file-search' ? await searchSessionFiles(workspace, session.cwd, url.search)
+        : await readSessionFiles(workspace, session.cwd, url.search, route);
       authorizeRequest(token);
       return json(res, 200, result);
     }
