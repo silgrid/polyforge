@@ -1,7 +1,7 @@
 // carries: apps/client/src/main/workstation-url.ts, apps/client/src/shared/client-app-bridge.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allowsAppNavigation, allowsPermission, HOST_PAGE_PERMISSIONS, isTailscaleLoginPage, workstationOrigin } from '../src/main/workstation-url.ts';
+import { allowsAppNavigation, allowsPermission, HOST_PAGE_PERMISSIONS, isPageBlob, isTailscaleLoginPage, workstationOrigin } from '../src/main/workstation-url.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 
 const { err } = WORKSTATION_COPY;
@@ -111,4 +111,14 @@ test('设置 → 对外访问 opens only https pages on exactly login.tailscale.
     'wss://login.tailscale.com/', 'login.tailscale.com/a/x', '']) {
     assert.equal(isTailscaleLoginPage(address), false, address);
   }
+});
+
+test('a page blob is a blob: URL its host\'s own page made: same scheme, host and port, no credentials', () => {
+  const origin = 'https://host.example.ts.net';
+  assert.equal(isPageBlob(origin, `${'blob:'}${origin}/9f1c2d3e-0000-4000-8000-000000000000`), true);
+  assert.equal(isPageBlob('http://127.0.0.1:30141', 'blob:http://127.0.0.1:30141/abc'), true);
+  for (const address of [
+    'blob:https://other.example/x', 'blob:http://host.example.ts.net/x', 'blob:https://host.example.ts.net:8443/x', 'blob:null/x',
+    'blob:https://user:pw@host.example.ts.net/x', `${origin}/app/x.png`, 'data:image/png;base64,iVBORw0KGgo=', 'not a url', '',
+  ]) assert.equal(isPageBlob(origin, address), false, address);
 });

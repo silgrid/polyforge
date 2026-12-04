@@ -156,8 +156,15 @@
   font: 650 11px "IBM Plex Mono", ui-monospace, monospace;
 }
 
-.session-view .session-code-copy,
-.session-code-copy {
+/* The head's buttons on its right: 复制, and a diagram's 「SVG」 and 源代码 / 预览 before it (markdown-diagram.css). */
+.session-code-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.session-view .session-code-action,
+.session-code-action {
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -171,12 +178,12 @@
   line-height: 1.25;
 }
 
-.session-code-copy:not(:disabled):hover,
-.session-code-copy[data-copied] {
+.session-code-action:not(:disabled):hover,
+.session-code-action[data-copied] {
   color: var(--blue);
 }
 
-.session-code-copy .session-icon {
+.session-code-action .session-icon {
   width: 11px;
   height: 11px;
 }
@@ -239,4 +246,15 @@
 
 .session-markdown-table tbody tr:last-child td {
   border-block-end: 0;
+}
+
+/* A reply's image (SafeSessionMarkdown MarkdownImage) at pi-web MessageView's size; a click zooms it (image-zoom.css). */
+.session-markdown-image { display: inline-block; margin-block: 4px; }
+.session-markdown-image img {
+  display: block;
+  max-width: min(100%, 720px);
+  max-height: 520px;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: 6px;
 }
