@@ -2,9 +2,9 @@
   "config": {
     "protocol_version": "v1.0.0",
     "scanner_name": "govulncheck",
-    "scanner_version": "v1.9.0",
+    "scanner_version": "v1.10.0",
     "db": "https://vuln.go.dev",
-    "db_last_modified": "2026-11-11T02:51:11Z",
+    "db_last_modified": "2026-11-24T15:56:00Z",
     "go_version": "go1.26.11",
     "scan_level": "symbol",
     "scan_mode": "source"
@@ -96,7 +96,7 @@
         "function": "renderMarkdownBody",
         "position": {
           "filename": "internal/aihub/server/markdown.go",
-          "offset": 1508,
+          "offset": 1477,
           "line": 40,
           "column": 35
         }
@@ -108,8 +108,8 @@
         "receiver": "*Server",
         "position": {
           "filename": "internal/aihub/server/web_api.go",
-          "offset": 11780,
-          "line": 366,
+          "offset": 14529,
+          "line": 428,
           "column": 38
         }
       },
@@ -132,8 +132,8 @@
         "receiver": "*Server",
         "position": {
           "filename": "internal/aihub/server/web.go",
-          "offset": 5358,
-          "line": 130,
+          "offset": 6878,
+          "line": 154,
           "column": 11
         }
       },
@@ -144,8 +144,8 @@
         "receiver": "*Server",
         "position": {
           "filename": "internal/aihub/server/server.go",
-          "offset": 10176,
-          "line": 204,
+          "offset": 13630,
+          "line": 259,
           "column": 8
         }
       }
