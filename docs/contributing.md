@@ -455,7 +455,9 @@ items that merged.
   [docs/reference/release.md](reference/release.md#the-test-gate).
 - **CI.** Two GitHub workflows, reachable by any push to `main` and any
   pull request: `.github/workflows/pf-ci.yml` runs the Go/console fast gates
-  (`make build vet fmt xrefs`) for every pull request outside `pi-web/**`
+  (`make build vet fmt xrefs`) and the npm workspaces' `ts-gates` job (the
+  root `npm ci`, `npm run typecheck`, `npm run test:unit`,
+  `npm run test:station`) for every pull request outside `pi-web/**`
   and every push to `main`, and `.github/workflows/pi-web-ci.yml` runs the
   pi-web package's checks (`npm ci`, lint, `tsc --noEmit`, `npm test`) and
   its browser e2e job from `pi-web/` for a change under `pi-web/**`. No

@@ -1,9 +1,12 @@
 {
+  // typeRoots: the workspaces' root install first (npm ci at the repository root), then the release kit's snapshot
+  // client install (tools/release/lib/steps/deps.sh installs client/ alone). Transition (polyforge#286 dev.29): drop
+  // the client entry once the kit runs npm ci at the repository root.
   "compilerOptions": {
     "target": "ES2024", "lib": ["ES2024", "ESNext.Promise", "ESNext.Array"],
     "module": "NodeNext", "moduleResolution": "NodeNext", "strict": true,
     "erasableSyntaxOnly": true, "allowImportingTsExtensions": true, "noEmit": true,
-    "skipLibCheck": true, "typeRoots": ["../../client/node_modules/@types"], "types": ["node"]
+    "skipLibCheck": true, "typeRoots": ["../../../node_modules/@types", "../../client/node_modules/@types"], "types": ["node"]
   },
   "include": ["**/*.ts", "**/*.mts"]
 }

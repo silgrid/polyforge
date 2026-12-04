@@ -5,6 +5,10 @@
 # go build, go vet, gofmt over tracked files, the design-doc xref check) for
 # every pull request outside pi-web/ and every push to main.
 #
+# ts-gates: the npm workspaces' gates (package.json: apps/client,
+# apps/workstation/service, packages/*) — the root lockfile's install, the
+# type check, the unit tests and the station-side suites — for the same events.
+#
 # python-unit, python-types, python-macos: the workflow step
 # scripts and their shared library — unittest under 3.12 and 3.9, mypy --strict for
 # 3.9, unittest on macOS — for the same events.
@@ -72,6 +76,46 @@ jobs:
         with:
           python-version: "3.x"
       - run: make build vet fmt xrefs
+
+  # ts-gates: see the header. The install runs no install scripts, as the
+  # release kit installs the client (tools/release/lib/steps/deps.sh). The
+  # steps run as root, as on the hosts the kit runs these suites on: the
+  # station suites' local-HTTP ones run in a loopback-only network namespace
+  # (tools/netns-run.sh needs root), and two of them refuse to run beside
+  # the runner's default route. Hence no npm cache restore into the runner's
+  # home.
+  ts-gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pf-as-root {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Run the gates' steps as root (the pf-as-root shell)
+        shell: bash
+        run: |
+          # The image's sudo (sudo-rs) ignores -E, so the step's whole
+          # environment travels through a file; HOME and the identity are
+          # root's.
+          sudo tee /usr/local/bin/pf-as-root >/dev/null <<'EOF'
+          #!/bin/sh
+          env_file=$(mktemp)
+          export -p >"$env_file"
+          exec sudo /bin/bash --noprofile --norc -c '. "$1"; rm -f "$1"; export HOME=/root USER=root LOGNAME=root; exec /bin/bash --noprofile --norc -eo pipefail "$2"' pf-as-root "$env_file" "$1"
+          EOF
+          sudo chmod 0755 /usr/local/bin/pf-as-root
+      - name: The workspaces' locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Type check
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm run test:unit
+      - name: Station-side suites
+        run: npm run test:station
 
   # python-unit, python-types, python-macos: the workflow
   # step scripts' shared library (workflows/_shared/scripts: pfstep and its
@@ -331,4 +375,4 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Dependency-audit gate (the engine's full-tier audit command)
-        run: sh workflows/_shared/scripts/audit-deps --go --npm 'apps/client' --npm 'apps/mobile' --npm 'pi-web' --npm 'pi-web/demo' --npm 'webui' --npm-prod-level moderate
+        run: sh workflows/_shared/scripts/audit-deps --go --npm '.' --npm 'apps/client' --npm 'apps/mobile' --npm 'pi-web' --npm 'pi-web/demo' --npm 'webui' --npm-prod-level moderate
