@@ -19,7 +19,7 @@ export interface CellEnvSource {
   pfDir: string;
   /** the Python interpreter resolved at the station's start (PF_PYTHON) */
   python: string;
-  /** this Cell's name (Go d.profile()) */
+  /** this Cell's name (Go d.profile(); "" = the default Cell) */
   profile: string;
   /** this Cell's AIHub server as configured (PF_CELL_SERVER) */
   server: string;
@@ -39,7 +39,7 @@ export function cellStepEnv(src: CellEnvSource): StepEnv {
     commandPath: src.commandPath(),
     pfDir: src.pfDir,
     python: src.python,
-    cell: src.profile,
+    cell: src.profile === '' ? config.DefaultProfile : src.profile,
     cellServer: src.server,
     deployEnv: deployEnvPath(src),
     cellTargets: src.cellTargets === null ? null : src.cellTargets(),
