@@ -6,7 +6,7 @@
 // the whole stdin, then EOF; the stdout records go to onLine; the stderr keeps its first TaskStderrBytes for the
 // failure's wording.
 
-import type { HarnessProcess, Stdio, StdioOptions } from './process.ts';
+import { attachStdio, type HarnessProcess, type Stdio, type StdioOptions } from './process.ts';
 
 /** Go boundedBuf{max: 8 << 10}: the stderr bytes a one-shot run keeps (its first ones). */
 export const TaskStderrBytes = 8 << 10;
@@ -16,9 +16,10 @@ export const TaskStderrBytes = 8 << 10;
  * tells), and reads the run; o.stderrKeep defaults to 'head' and o.stderrBytes to TaskStderrBytes.
  */
 export function attachOnce(proc: HarnessProcess, prompt: string, onLine: (line: string) => void, o: StdioOptions = {}): Stdio {
-  void proc;
-  void prompt;
-  void onLine;
-  void o;
-  throw new Error('unimplemented: attachOnce');
+  const stdio = attachStdio(proc, onLine, { stderrKeep: 'head', stderrBytes: TaskStderrBytes, ...o });
+  // Go exec copies a Reader stdin and ignores the pipe's EPIPE: a harness that stops reading early is told by its
+  // exit, never by the write (attachStdio holds the stdin error)
+  if (proc.stdin !== null && !stdio.inputClosed()) proc.stdin.write(prompt, () => {});
+  stdio.closeInput();
+  return stdio;
 }
