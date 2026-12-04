@@ -16,6 +16,18 @@
     "./contract": {
       "source": "./src/contract/index.ts",
       "default": "./dist/contract.mjs"
+    },
+    "./config": {
+      "source": "./src/config/index.ts",
+      "default": "./dist/config.mjs"
+    },
+    "./layout": {
+      "source": "./src/layout/index.ts",
+      "default": "./dist/layout.mjs"
+    },
+    "./atomicfile": {
+      "source": "./src/atomicfile/index.ts",
+      "default": "./dist/atomicfile.mjs"
     }
   },
   "scripts": {

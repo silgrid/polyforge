@@ -3,3 +3,6 @@
 // library (lane B).
 
 export * as contract from './contract/index.ts';
+export * as config from './config/index.ts';
+export * as layout from './layout/index.ts';
+export * as atomicfile from './atomicfile/index.ts';
