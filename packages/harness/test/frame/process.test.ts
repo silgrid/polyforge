@@ -32,6 +32,24 @@ test('every non-blank stdout line reaches onLine in order, the last ones before 
   assert.deepEqual(stdio.exitInfo(), info);
 });
 
+test('a busy consumer still sees every record the dead process left before the exit report', T, async t => {
+  // the sink blocks the event loop longer than the catch-up's probe interval at every record
+  const child = node(t, `
+    let n = 0;
+    const tick = () => { process.stdout.write('{"n":' + n + '}\\n'); if (++n < 30) setTimeout(tick, 1); else process.exit(0); };
+    tick();`);
+  const lines: string[] = [];
+  let atExit = -1;
+  const stdio = attachStdio(child, line => {
+    lines.push(line);
+    const until = Date.now() + 40;
+    while (Date.now() < until) { /* busy */ }
+  }, { onExit: () => { atExit = lines.length; } });
+  const info = await stdio.exited;
+  assert.equal(atExit, 30);
+  assert.equal(info.stdoutIncomplete, false);
+});
+
 test('onExit runs once, before done() turns true and exited settles', T, async t => {
   const child = node(t, 'process.exit(0)');
   const order: string[] = [];

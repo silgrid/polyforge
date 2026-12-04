@@ -119,10 +119,10 @@ const goSpace = '\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2
 const goTrim = new RegExp(`^[${goSpace}]+|[${goSpace}]+$`, 'g');
 const goBlank = new RegExp(`^[${goSpace}]*$`);
 
-/** The poll interval of a catch-up: an interval with no new bytes spans an I/O poll that found the pipe empty. */
+/** The poll interval of a catch-up. */
 const quietMs = 20;
 
-/** One pipe's catch-up state (Go pipeReader): bytes seen, EOF, and whether a read after the reap found it empty. */
+/** One pipe's catch-up state (Go pipeReader): chunks seen, and whether a read after the reap found the pipe empty. */
 interface Pipe {
   seq: number;
   caught: boolean;
@@ -143,12 +143,16 @@ function markCaught(p: Pipe): void {
 /**
  * Waits for p to catch up, from the reap: resolves true once it did, false once boundMs passed first. A pipe that
  * has not caught up by then is still watched, so a later exitInfo() sees a late catch-up (Go: the reader keeps going).
+ *
+ * Go declares the catch-up at the first read after the reap that finds the pipe empty. Node reads a pipe in the
+ * event loop's poll phase whenever it is readable, so the equivalent is a poll phase after the reap that delivered
+ * nothing: each probe waits quietMs (a timer), then compares in the check phase (setImmediate), which runs right
+ * after the poll phase of the same loop turn — never before it, however late a busy loop runs the timer.
  */
 function catchUp(p: Pipe, boundMs: number): Promise<boolean> {
   if (p.caught) return Promise.resolve(true);
   return new Promise(resolve => {
     let settled = false;
-    let last = p.seq;
     let timer: NodeJS.Timeout | undefined;
     const bound = setTimeout(() => {
       if (settled) return;
@@ -156,7 +160,7 @@ function catchUp(p: Pipe, boundMs: number): Promise<boolean> {
       timer?.unref();
       resolve(false);
     }, boundMs);
-    const finish = () => {
+    p.wake = () => {
       clearTimeout(timer);
       clearTimeout(bound);
       if (!settled) {
@@ -164,18 +168,16 @@ function catchUp(p: Pipe, boundMs: number): Promise<boolean> {
         resolve(true);
       }
     };
-    p.wake = finish;
-    const tick = () => {
-      if (p.caught) return;
-      if (p.seq === last) {
-        markCaught(p);
-        return;
-      }
-      last = p.seq;
-      timer = setTimeout(tick, quietMs);
+    const probe = () => {
+      const before = p.seq;
+      timer = setTimeout(() => setImmediate(() => {
+        if (p.caught) return;
+        if (p.seq === before) markCaught(p);
+        else probe();
+      }), quietMs);
       if (settled) timer.unref();
     };
-    timer = setTimeout(tick, quietMs);
+    probe();
   });
 }
 
