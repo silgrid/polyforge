@@ -4,6 +4,7 @@
 // implements. Everything else in supervision.go is D2a's (the failure decision) or D2c's (the loop's supervision).
 
 import type { driver } from '../../seams/index.ts';
+import { StderrIncompleteNote, StdoutIncompleteNote } from '../../spawn/index.ts';
 
 /** The fields of an ExitedError (its constructor's argument; absent = Go's zero value). */
 export interface ExitedErrorInit {
@@ -40,7 +41,7 @@ export class ExitedError extends Error {
   readonly stdoutIncomplete: boolean;
 
   constructor(init: ExitedErrorInit) {
-    super('unimplemented: ExitedError');
+    super(exitedText(init));
     this.name = 'ExitedError';
     this.step = init.step ?? '';
     this.spawnN = init.spawnN ?? 0;
@@ -51,8 +52,18 @@ export class ExitedError extends Error {
     this.turnOK = init.turnOK ?? false;
     this.stderrIncomplete = init.stderrIncomplete ?? false;
     this.stdoutIncomplete = init.stdoutIncomplete ?? false;
-    throw new Error('unimplemented: ExitedError');
   }
+}
+
+/** Go: (*ExitedError).Error. */
+function exitedText(e: ExitedErrorInit): string {
+  let msg = `driver: step ${e.step ?? ''} spawn ${e.spawnN ?? 0} exited without a result (code ${e.exitCode ?? 0}`;
+  if (e.signal) msg += ', ' + e.signal;
+  msg += ')';
+  if (e.lastError) msg += ': ' + e.lastError;
+  if (e.stderrIncomplete) msg += ' [' + StderrIncompleteNote + ']';
+  if (e.stdoutIncomplete) msg += ' [' + StdoutIncompleteNote + ']';
+  return msg;
 }
 
 /**
