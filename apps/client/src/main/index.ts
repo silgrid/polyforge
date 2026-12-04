@@ -499,7 +499,14 @@ function createHostView(id: WorkstationId, origin: string): HostView {
       Menu.buildFromTemplate([{ role: 'copy', label: '复制' }]).popup({ window: current.window, ...(params.frame && { frame: params.frame }) });
     }
   });
-  contents.on('will-prevent-unload', event => event.preventDefault());
+  // A host page asks before it goes only while the files panel holds unsaved edits (renderer/file-edit.ts): Electron
+  // shows no question of its own, so the app asks, and the page goes only when the owner chooses 离开.
+  contents.on('will-prevent-unload', event => {
+    const options = { type: 'warning' as const, buttons: ['离开', '留下'], defaultId: 1, cancelId: 1,
+      message: '文件栏有未保存的改动', detail: '离开或刷新此页会丢掉这些改动。' };
+    const choice = alive(current.window) ? dialog.showMessageBoxSync(current.window, options) : dialog.showMessageBoxSync(options);
+    if (choice === 0) event.preventDefault();
+  });
   contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
     if (isMainFrame && !allowsAppNavigation(origin, url)) fail('主机导航到了不允许的地址。');
   });
