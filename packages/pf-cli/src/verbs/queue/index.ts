@@ -1,0 +1,376 @@
+// verbs/queue — `pf queue`, `pf cancel`, `pf recall`, `pf remember` and
+// `pf memory` (polyforge#286 dev.29 C2; Go: internal/polyforge/cli/
+// verbs_aihub.go:1006-1924). Each verb parses its flags, runs the local
+// checks before any request (Go's order, so a refusal sends nothing),
+// resolves the Cell at the point Go builds its client, calls the op
+// (ops.ts — the station calls the same ops directly, F1) and renders.
+
+import { readFileSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
+import type { Plan } from '@polyforge/pf-core/config';
+import { api, cli as wire, decode, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { WrappedError } from '@polyforge/pf-core/errors';
+import type { CliContext } from '../../kernel/context.ts';
+import type { RawJSON } from '../../kernel/op.ts';
+import { FlagSet, goQuote, parseCommandArgs, StringList, type Ref } from '../../kernel/flag.ts';
+import type { Verb } from '../../kernel/command.ts';
+import { emit, finishAs, finishLine, itemList, MemorySearchHit, out, renderMemories } from '../../render/index.ts';
+import { errnoText } from '../../transport/uds.ts';
+import { missingLanesText, queueMissingLanes, readDaemonFacts, laneResolver, type FactsReader, type LaneMissing } from './lanes.ts';
+import {
+  cancel, decodeMemoryMeta, memoryRedact, pageCursor, queue, queueFilter, queueItems, readMemory, recall, recallCheck,
+  recallProjectRequired, redactRefusal, remember, rememberCheck, rememberProjectRequired, type QueueInput,
+} from './ops.ts';
+import { checkPlacementProject, projectRequired, unboundProjectRequired } from './placement.ts';
+import {
+  defaultMemoryShowCap, markNeedsInteraction, MemoryPage, memoryJSONWithContent, QueueDoc, QueueSummaryDoc, renderMemoryPage,
+  renderMemoryShow, renderWITable, summaryRow, type WIView,
+} from './render.ts';
+
+export { cancel, memoryRedact, memoryShow, queue, queueItems, recall, remember } from './ops.ts';
+export type { MemoryShown, QueueInput, RecallInput, RememberInput } from './ops.ts';
+export { memoryJSONWithContent } from './render.ts';
+
+const WIList = itemList(wire.WIView);
+const HitList = itemList(MemorySearchHit);
+
+/** raw decoded as t with json.Unmarshal's outcome: undefined when it does not decode (a JSON null is the zero struct). */
+function decodeOr<T>(t: GoType<T>, raw: Uint8Array | null): T | undefined {
+  try {
+    const v = decode(t, raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '');
+    return v === null || v === undefined ? ({} as T) : v;
+  } catch {
+    return undefined;
+  }
+}
+
+const str = (fs: FlagSet, name: string): string => (fs.lookup(name)!.value as unknown as Ref<string>).value;
+const bool = (fs: FlagSet, name: string): boolean => (fs.lookup(name)!.value as unknown as Ref<boolean>).value;
+const int = (fs: FlagSet, name: string): number => (fs.lookup(name)!.value as unknown as Ref<number>).value;
+
+/** The station's facts as Go reads them for the queue marks: GET /status on the Host socket, no Cell named (configDaemon). */
+const cliFacts = (cli: CliContext): FactsReader => () => readDaemonFacts(cli.engineFor('', cli.hostSocket()));
+
+// ---------------------------------------------------------------------------
+// queue
+// ---------------------------------------------------------------------------
+
+const queueVerb: Verb = {
+  usage: 'pf queue [--project P] [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N] [--summary]\n' +
+    'pf queue --project P [<filters>] [--limit N] [--summary] --after <cursor>\n' +
+    'pf queue --ready [--project P]\n\n' +
+    'Without --project: one merged list over ALL mapped projects (the\n' +
+    '[workspace] mapping in cli.toml); --project P is passed to aihub\n' +
+    'unvalidated (read-only: the mapping governs placement, not knowledge).\n' +
+    '--bundle and --attr pass straight through as aihub\'s list filters\n' +
+    '(?bundle=L, ?attr=<path>:<value>; each --attr is split at its first\n' +
+    '\'=\', the rest is the value verbatim, aihub checks the path), e.g.\n' +
+    'pf queue --bundle <lane> --attr x.y=z.\n\n' +
+    '--summary reads aihub\'s summary list (GET /api/v1/work-items/summary):\n' +
+    'the same rows and table without the ticket bodies — no content,\n' +
+    'attrs, labels or comments; each row\'s content_facts keep the marks.\n' +
+    'An AIHub that predates it answers CORE-404 and the verb fails (no\n' +
+    'fall back to the full list).\n\n' +
+    'A list answer is one page, newest first (created_at, then id), with\n' +
+    'next_cursor: the next page\'s --after value, "" on the last page.\n' +
+    '--after continues one project\'s list (--project required), with the\n' +
+    'same filters, --limit and --summary; an AIHub that predates paging\n' +
+    'answers no next_cursor and the verb fails.',
+  setup(fs) {
+    fs.string('project', '', 'project name (optional: absent = all mapped projects, merged; present = passed to aihub unvalidated)');
+    fs.bool('ready', false, 'show the ready queue instead of the list');
+    fs.string('status', '', 'filter: queued|running|paused|blocked|wrapped|failed|canceled');
+    fs.string('bundle', '', 'filter: the lane (bundle) name, passed to aihub as ?bundle= (list mode only)');
+    fs.var(new StringList(), 'attr', 'filter <path>=<value>: the attr at the dot path is that string, passed to aihub as ' +
+      '?attr=<path>:<value> (repeatable, all must hold; split at the first \'=\'; list mode only)');
+    fs.int('limit', 0, 'cap the list at N items (1..200; default list mode only — ' +
+      'cannot be combined with --ready; omitted = the server\'s default cap)');
+    fs.bool('summary', false, 'list the summary rows only — no content, attrs, labels or comments ' +
+      '(aihub\'s GET /work-items/summary; list mode only, cannot be combined with --ready)');
+    fs.string('after', '', 'continue the list after this cursor — a previous page\'s next_cursor ' +
+      '(passed to aihub as ?after=; needs --project, cannot be combined with --ready)');
+  },
+  async run(cli, fs, args) {
+    if (args.length !== 0) throw new Error(`queue: unexpected arguments [${args.join(' ')}]`);
+    const project = str(fs, 'project');
+    const input: QueueInput = {
+      project, ready: bool(fs, 'ready'), summary: bool(fs, 'summary'), status: str(fs, 'status'), bundle: str(fs, 'bundle'),
+      attrs: (fs.lookup('attr')!.value as StringList).items, limit: fs.changed('limit') ? int(fs, 'limit') : undefined, after: str(fs, 'after'),
+    };
+    // local checks ahead of any config resolution or wire call
+    queueFilter(input);
+    cli.bindProject(project); // --project names its Cell in a shared directory (polyforge#291)
+    if (project === '') {
+      // polyforge#291: in a directory several Cells map, the project-less queue lists every one of them
+      const cells = await cli.candidateCells();
+      if (cells !== null && cells.length > 1) return queueAcrossCells(cli, cells, input);
+    }
+    // polyforge#18: the mapping is the routed Cell's (an unreadable one is a loud refusal)
+    const { plan, file } = await cli.routedCellMapping();
+    if (project === '') {
+      // polyforge#113: no ambient default project — every mapped project, merged; no mapping at all is a loud refusal
+      if (plan.isEmpty()) throw unboundProjectRequired('queue', file);
+      return queueMerged(cli, plan, input);
+    }
+    // an explicit --project passes through to aihub unvalidated (exactly one query)
+    const raw = await queue(await cli.opContext(), input);
+    if (cli.json) {
+      emit(cli, raw);
+      return;
+    }
+    // the items segment; a summary row decodes into the same WIView (its content_facts mark it)
+    const l = decodeOr(WIList, raw);
+    if (l === undefined) return;
+    const items = l.items ?? [];
+    const facts = cliFacts(cli);
+    markNeedsInteraction(items, laneResolver(await facts(), plan));
+    cli.stdout.write(`${items.length} work item(s)\n`);
+    renderWITable(cli.stdout, items);
+    await renderMissingLanes(cli, facts, plan, items);
+    const next = pageCursor(raw);
+    if (next !== undefined && next !== '') cli.stdout.write(`\nmore work items: --after ${next}\n`);
+  },
+};
+
+/** The WFC-123 line under the human queue table. */
+async function renderMissingLanes(cli: CliContext, facts: FactsReader, m: Plan, items: readonly WIView[]): Promise<void> {
+  const rows = await queueMissingLanes(facts, m, items);
+  if (rows !== null && rows.length > 0) cli.stdout.write(`\n${missingLanesText(rows)}\n`);
+}
+
+/** The merged --json document over items: each item whole, or with summary its summary row. */
+function queueDoc(items: WIView[], missing: LaneMissing[] | null, summary: boolean): string {
+  if (summary) {
+    const rows = items.map(summaryRow);
+    return marshal(QueueSummaryDoc, { items: rows, total: rows.length, lanes_missing: missing });
+  }
+  // Go appends into a nil slice: no rows is null, not []
+  return marshal(QueueDoc, { items: items.length > 0 ? items : null, total: items.length, lanes_missing: missing });
+}
+
+/**
+ * queueMerged: queue without --project over a non-empty mapping — one
+ * presentation of every mapped project's list (PROJECT column; --json one
+ * merged items array with lanes_missing, the queued items whose lane is
+ * outside their workspace's lane set).
+ */
+async function queueMerged(cli: CliContext, m: Plan, input: QueueInput): Promise<void> {
+  const facts = cliFacts(cli);
+  const items = await queueItems(await cli.opContext(), m, input, facts);
+  if (cli.json) {
+    out(cli, queueDoc(items, await queueMissingLanes(facts, m, items), input.summary === true));
+    return;
+  }
+  cli.stdout.write(`${items.length} work item(s)\n`);
+  renderWITable(cli.stdout, items);
+  await renderMissingLanes(cli, facts, m, items);
+}
+
+/**
+ * queueAcrossCells: queue without --project in a directory several Cells
+ * map — each Cell's merged list through its own connection, in Cell order,
+ * each row naming its Cell (CELL column, `cell` in --json). A Cell with an
+ * empty mapping contributes nothing; a Cell's failure fails the verb.
+ */
+async function queueAcrossCells(cli: CliContext, cells: readonly string[], input: QueueInput): Promise<void> {
+  const items: WIView[] = [];
+  const missing: LaneMissing[] = [];
+  for (const profile of cells) {
+    const cctx = cli.forCell(profile);
+    let m: Plan;
+    try {
+      ({ plan: m } = await cctx.routedCellMapping());
+    } catch (e) {
+      throw new WrappedError(`queue: Cell ${profile}: `, e);
+    }
+    if (m.isEmpty()) continue;
+    const facts = cliFacts(cctx);
+    let got: WIView[];
+    try {
+      got = await queueItems(await cctx.opContext(), m, input, facts);
+    } catch (e) {
+      throw new WrappedError(`queue: Cell ${profile}: `, e);
+    }
+    for (const it of got) it.cell = profile;
+    items.push(...got);
+    missing.push(...((await queueMissingLanes(facts, m, got)) ?? []));
+  }
+  if (cli.json) {
+    out(cli, queueDoc(items, missing.length > 0 ? missing : null, input.summary === true));
+    return;
+  }
+  cli.stdout.write(`${items.length} work item(s) across Cells ${cells.join(', ')}\n`);
+  renderWITable(cli.stdout, items);
+  if (missing.length > 0) cli.stdout.write(`\n${missingLanesText(missing)}\n`);
+}
+
+// ---------------------------------------------------------------------------
+// cancel
+// ---------------------------------------------------------------------------
+
+const cancelVerb: Verb = {
+  usage: 'pf cancel <id>',
+  setup() {},
+  async run(cli, _fs, args) {
+    if (args.length !== 1) throw new Error('cancel: expected exactly one work item id');
+    cli.bindRef(args[0]!); // a <project>#<seq> names its Cell in a shared directory (polyforge#291)
+    const raw = await cancel(await cli.opContext(), { id: args[0]! });
+    finishAs(cli, raw, api.WorkItem, (wi) => cli.stdout.write(`cancelled ${wi.slug ?? ''} (status ${wi.status ?? ''})\n`));
+  },
+};
+
+// ---------------------------------------------------------------------------
+// recall
+// ---------------------------------------------------------------------------
+
+const recallVerb: Verb = {
+  usage: 'pf recall --project P <query> [--any] [--type T] [--tags a,b] [--limit N] [--writer-kind session|step]\n' +
+    '       pf recall --project P [--after CURSOR] [--sort updated|created] [--type T] [--tags a,b] [--limit N] [--writer-kind session|step]',
+  setup(fs) {
+    fs.string('project', '', 'project name (required; a bound Cell validates it against its [workspace] mapping, an unbound Cell leaves it to aihub)');
+    fs.string('q', '', 'query text (alternative to the positional argument); none = browse mode');
+    fs.string('type', '', 'memory type filter: exact (experience.debug), prefix (experience.*), or * (all types)');
+    fs.string('tags', '', 'comma-separated tags');
+    fs.int('limit', 20, 'max results / browse page size (1..200; default 20)');
+    fs.bool('any', false, 'ranked any-term match (memories sharing ANY of the query\'s words, best first) instead of the default every-word match; for long queries');
+    // no default for --sort: aihub refuses sort on a keyword search (MEM-400)
+    fs.string('after', '', 'browse mode: continue after a previous page\'s next cursor');
+    fs.string('sort', '', 'browse mode: updated (aihub\'s default) or created, both descending');
+    fs.string('writer-kind', '', 'writer filter: session or step (memories the daemon stamped as a session or a step dispatch)');
+  },
+  async run(cli, fs, args) {
+    const q = str(fs, 'q') !== '' ? str(fs, 'q') : args.join(' ');
+    const project = str(fs, 'project');
+    const input = {
+      project, q, any: bool(fs, 'any'), type: str(fs, 'type'), tags: str(fs, 'tags'), limit: int(fs, 'limit'),
+      after: str(fs, 'after'), sort: str(fs, 'sort'), writerKind: str(fs, 'writer-kind'),
+    };
+    // local checks ahead of any config resolution or wire call
+    const { browse } = recallCheck(input, cli.task !== '');
+    if (project === '') throw await projectRequired(cli, 'recall', recallProjectRequired());
+    try {
+      await checkPlacementProject(cli, 'recall', project);
+    } catch (e) {
+      if (cli.task === '') throw e;
+    }
+    const raw = await recall(await cli.opContext(), input);
+    if (browse) {
+      finishAs(cli, raw, MemoryPage, (p) => renderMemoryPage(cli.stdout, p));
+      return;
+    }
+    finishAs(cli, raw, HitList, (l) => {
+      const items = l.items ?? [];
+      cli.stdout.write(`${items.length} hit(s)\n`);
+      renderMemories(cli.stdout, items);
+    });
+  },
+};
+
+// ---------------------------------------------------------------------------
+// remember
+// ---------------------------------------------------------------------------
+
+const rememberVerb: Verb = {
+  usage: 'pf remember --project P --type T [--title S] [--visibility V] [--tags a,b] ' +
+    '[--work-item ID] [--related id,...] [--idempotency-key K] <content | - (stdin) | @file>',
+  setup(fs) {
+    fs.string('project', '', 'project name (required; a bound Cell validates it against its [workspace] mapping, an unbound Cell leaves it to aihub)');
+    fs.string('type', '', 'memory type (required, e.g. experience.debug, fact.note)');
+    fs.string('title', '', 'memory title');
+    fs.string('visibility', 'project', 'admin|private|project|team|public');
+    fs.string('tags', '', 'comma-separated tags');
+    fs.string('work-item', '', 'attributing work item id or <project>#<seq> slug (optional)');
+    fs.string('related', '', 'comma-separated ids of related memories (mem_…); stored as given — aihub does not check them');
+    fs.string('idempotency-key', '', 'retry key: the same key (same author and project) answers the original memory and writes nothing; once that memory is redacted it answers MEM-404');
+  },
+  async run(cli, fs, args) {
+    const type = str(fs, 'type');
+    rememberCheck({ type, related: str(fs, 'related') });
+    const project = str(fs, 'project');
+    if (project === '') throw await projectRequired(cli, 'remember', rememberProjectRequired());
+    await checkPlacementProject(cli, 'remember', project);
+    // the content: positional text, '-' for stdin, '@file' for a file
+    let content: string;
+    if (args.length === 1 && args[0] === '-') {
+      content = cli.stdin.readAll().toString('utf8');
+    } else if (args.length === 1 && args[0]!.startsWith('@')) {
+      const path = args[0]!.slice(1);
+      try {
+        content = readFileSync(isAbsolute(path) ? path : join(cli.cwd, path)).toString('utf8');
+      } catch (e) {
+        throw new Error(`open ${path}: ${errnoText((e as NodeJS.ErrnoException).code)}`, { cause: e });
+      }
+    } else if (args.length >= 1) {
+      content = args.join(' ');
+    } else {
+      throw new Error('remember: content is required (positional, \'-\' for stdin or \'@file\')');
+    }
+    const raw = await remember(await cli.opContext(), {
+      project, type, content, title: str(fs, 'title'), visibility: str(fs, 'visibility'), tags: str(fs, 'tags'),
+      workItem: str(fs, 'work-item'), related: str(fs, 'related'), idempotencyKey: str(fs, 'idempotency-key'),
+    });
+    finishAs(cli, raw, api.Memory, (m) => {
+      if ((m.id ?? '') !== '') cli.stdout.write(`stored ${m.id} (type ${m.type ?? ''}, visibility ${m.visibility ?? ''})\n`);
+    });
+  },
+};
+
+// ---------------------------------------------------------------------------
+// memory show / redact
+// ---------------------------------------------------------------------------
+
+/**
+ * memoryShowWith: `<name> <id> [--max-bytes N]` reading through read —
+ * `pf memory show` reads through the Cell's AIHub (a task through the
+ * station), `pf step memory show` through the step's call. --json is the
+ * server metadata verbatim plus a top-level "content" (the full body);
+ * the human face is the header, a blank line and the capped body.
+ */
+export async function memoryShowWith(cli: CliContext, name: string, args: readonly string[], read: (id: string) => Promise<{ meta: RawJSON | null; body: Buffer }>): Promise<void> {
+  const f = new FlagSet('pf ' + name, cli.stderr);
+  const maxBytes = f.int('max-bytes', defaultMemoryShowCap, 'human-mode body cap in bytes (default 262144; 0 = unlimited)');
+  const rest = parseCommandArgs(f, args);
+  if (rest.length !== 1) throw new Error(`${name}: expected exactly one memory id`);
+  const capBytes = maxBytes.value;
+  if (capBytes < 0) throw new Error(`${name}: --max-bytes must be >= 0 (0 = unlimited)`);
+  const { meta, body } = await read(rest[0]!);
+  const view = decodeMemoryMeta(meta);
+  if (cli.json) {
+    out(cli, memoryJSONWithContent(meta, body));
+    return;
+  }
+  renderMemoryShow(cli.stdout, view, body, capBytes);
+}
+
+const memoryVerb: Verb = {
+  usage: 'pf memory show <id> [--max-bytes N]\n       pf memory redact <id>',
+  setup() {},
+  async run(cli, _fs, args) {
+    if (args.length === 0) throw new Error('memory: expected show or redact (see `pf help memory`)');
+    const [sub, ...rest] = args;
+    switch (sub) {
+      case 'show':
+        return memoryShowWith(cli, 'memory show', rest, async (id) => readMemory(await cli.opContext(), id));
+      case 'redact': {
+        // a task agent's guard admits `memory` for show; redact is refused here, before any request
+        if (cli.task !== '') throw redactRefusal(cli.env.PF_TASK_ID ?? '');
+        const ids = parseCommandArgs(new FlagSet('pf memory redact', cli.stderr), rest);
+        if (ids.length !== 1) throw new Error('memory redact: expected exactly one memory id');
+        const raw = await memoryRedact(await cli.opContext(), { id: ids[0]! });
+        finishLine(cli, raw, `redacted ${ids[0]}\n`);
+        return;
+      }
+      default:
+        throw new Error(`memory: unknown action ${goQuote(sub!)}`);
+    }
+  },
+};
+
+/** The verbs of this module, by name (C0 interface.md §1.2). */
+export const verbs: Record<string, Verb> = {
+  queue: queueVerb,
+  cancel: cancelVerb,
+  recall: recallVerb,
+  remember: rememberVerb,
+  memory: memoryVerb,
+};
