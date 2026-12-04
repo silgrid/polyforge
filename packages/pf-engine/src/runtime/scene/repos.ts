@@ -156,7 +156,7 @@ async function sealedTaskStore(j: JobCore): Promise<{ store: string; err: Error 
  * carrier ref: "" means no carrier is recorded (first claim); a repo that HAS a carrier never proceeds on a clone
  * lacking the WI's commits, and a carrier that cannot be read is not evidence there is none.
  */
-async function restoreTaskRepoState(r: RuntimeCore, signal: AbortSignal | null, j: JobCore, store: Opts, name: string, dir: string): Promise<string> {
+export async function restoreTaskRepoState(r: RuntimeCore, signal: AbortSignal | null, j: JobCore, store: Opts, name: string, dir: string): Promise<string> {
   const ref = taskRefName(name);
   let sha = '';
   let err: unknown = null;
