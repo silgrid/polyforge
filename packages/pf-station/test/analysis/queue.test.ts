@@ -449,3 +449,26 @@ test('a shutdown that interrupts a spawn the walk is still waiting for keeps its
     await w.dispose();
   }
 });
+
+test('a request for a ticket the walk is spawning right now never makes a second analysis (Go add\'s duplicate rule)', T, async () => {
+  const w = await new World({ manager: 'fake' }).start();
+  try {
+    await w.fill(2);
+    w.hub.ticket('wi_dup', '## 背景\n\nx\n');
+    assert.equal((await w.enqueue('wi_dup')).state, 'queued');
+    let again: { state: string } | null = null;
+    w.afterCreate = async (t) => {
+      if (t.spec.analysis_of === 'wi_dup' && again === null) again = await w.enqueue('wi_dup');
+    };
+    w.runner.release();
+    await waitFor('the queued analysis dispatched', async () => {
+      await w.face.dispatch();
+      return (await w.tasksOf('wi_dup')).length > 0 && w.queueIDs().length === 0;
+    });
+    for (let i = 0; i < 5; i++) await w.face.dispatch();
+    assert.deepEqual(again, { state: 'queued' });
+    assert.equal((await w.tasksOf('wi_dup')).length, 1);
+  } finally {
+    await w.dispose();
+  }
+});

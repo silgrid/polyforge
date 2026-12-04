@@ -132,18 +132,26 @@ export class AnalysisQueue {
     return (this.#entries ?? []).some((e) => e.work_item_id === wi);
   }
 
+  /** Go add: appends e (a work item never queues twice); a persist failure is logged, never undoes the in-memory entry. */
+  add(e: AnalysisEntry): Promise<boolean> {
+    return this.#add(e, false);
+  }
+
   /**
-   * Go add: appends e (a work item never queues twice). A persist failure is logged, never undoes the in-memory
-   * entry. One exception to the duplicate rule (TS): the entry a walk is spawning right now is REPLACED in place —
-   * the interrupted task's re-queue of a spawn that a shutdown caught mid-flight, which the walk's own drop after the
-   * spawn must not remove (it drops by identity).
+   * The re-queue of an interrupted analysis (onAnalysisTaskTerminal): add, except that the entry a walk is spawning
+   * right now is REPLACED in place (TS) — a shutdown caught that spawn mid-flight and interrupted the task before the
+   * walk saw its answer; the walk's drop after the spawn goes by identity and leaves the re-queue alone.
    */
-  async add(e: AnalysisEntry): Promise<boolean> {
+  requeue(e: AnalysisEntry): Promise<boolean> {
+    return this.#add(e, true);
+  }
+
+  async #add(e: AnalysisEntry, replaceDispatching: boolean): Promise<boolean> {
     this.#refuseClosed();
     const list = (this.#entries ??= []);
     const i = list.findIndex((x) => x.work_item_id === e.work_item_id);
     if (i >= 0) {
-      if (!this.#dispatching.has(list[i]!)) return false;
+      if (!replaceDispatching || !this.#dispatching.has(list[i]!)) return false;
       list[i] = e;
     } else {
       list.push(e);
@@ -479,7 +487,7 @@ export async function onAnalysisTaskTerminal(face: AnalysisFace, t: Task): Promi
     const n = (t.spec.analysis_retries ?? 0) + 1;
     if (n <= analysisRequeueCap) {
       try {
-        await face.queue.add({ work_item_id: wi, project: t.spec.project, enqueued_at: formatTime(face.now()), retries: n });
+        await face.queue.requeue({ work_item_id: wi, project: t.spec.project, enqueued_at: formatTime(face.now()), retries: n });
       } catch (err) {
         face.ports.log(`daemon: analysis ${t.id} of ${wi}: the re-queue failed: ${(err as Error).message}`);
       }
