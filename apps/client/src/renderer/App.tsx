@@ -28,6 +28,7 @@ import { SettingsVersionPopover } from './settings/SettingsVersionPopover.tsx';
 import { useWorkstationConnections } from './settings/workstation-connections-client.ts';
 import type { SettingsEntry } from './SettingsView.tsx';
 import { SidebarResize } from './SidebarResize.tsx';
+import { rightSidebarMax, rightSidebarMin, shownRightSidebarWidth } from './sidebar-width.ts';
 import type { SidebarSide } from './SidebarResize.tsx';
 import { SessionPanes } from './SessionPanes.tsx';
 import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from './pane-layout.ts';
@@ -487,8 +488,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const panelOpen = panel !== 'closed';
   const { leftSidebarWidth, rightSidebarWidth } = clientState;
   const leftWidth = leftSidebarWidth === undefined ? clamp(184, viewport * .16, 224) : clamp(176, leftSidebarWidth, 340);
-  const rightMax = clamp(280, viewport - leftWidth - 5 - 340, 720);
-  const rightWidth = rightSidebarWidth === undefined ? clamp(300, viewport * .27, 460) : clamp(280, rightSidebarWidth, rightMax);
+  const rightMax = rightSidebarMax(viewport, leftWidth);
+  const rightWidth = shownRightSidebarWidth(viewport, leftWidth, rightSidebarWidth);
   const shellStyle = { '--shell-rail-width': `${leftWidth}px`, '--shell-panel-width': `${rightWidth}px` } as CSSProperties;
   const workspaceState = connection && workspaceRead?.key === connection.key ? workspaceRead : undefined;
   const workspaceIndex = workspaceState?.index;
@@ -841,7 +842,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   }
 
   function resizeSidebar(side: SidebarSide, width: number) {
-    const value = side === 'left' ? clamp(176, width, 340) : clamp(280, width, rightMax);
+    const value = side === 'left' ? clamp(176, width, 340) : clamp(rightSidebarMin, width, rightMax);
     clientStore.update(side === 'left' ? { leftSidebarWidth: value } : { rightSidebarWidth: value });
   }
 
@@ -1510,7 +1511,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         </div>}
       </div>
       <div id="workstation-panels" className="shell-panel-slot" hidden={!panelOpen} inert={mobileNav}>
-        {panelOpen && <SidebarResize side="right" width={rightWidth} min={280} max={rightMax} onResize={width => resizeSidebar('right', width)} />}
+        {panelOpen && <SidebarResize side="right" width={rightWidth} min={rightSidebarMin} max={rightMax} onResize={width => resizeSidebar('right', width)} />}
         <JobsPane key={connection ? `jobs:${connection.key}` : 'jobs:disconnected'} transport={transport}
           connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} focusRequest={runningJobFocus}
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel}
