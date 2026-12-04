@@ -171,6 +171,9 @@
  "pf27_submit_analysis": [
   "TestPF27SubmitAnalysisCheck"
  ],
+ "profile": [
+  "TestProfileResolverOrder"
+ ],
  "projects_delete": [
   "TestProjectsDeleteJSONPassthrough",
   "TestProjectsDeleteNonTTYRefuses",
@@ -499,6 +502,8 @@
   "TestW291SessionRoleRequestReachesEveryCell",
   "TestW291SharedCwdRoutesByProject",
   "TestW291SharedCwdWithoutProjectIsRefused",
+  "TestW350EffectiveIndexIsTheOnlyCwdSource",
+  "TestW350ExplicitRouteReplacesTheRefusal",
   "TestW350UnreadableIndexFailsBusinessClosed"
  ],
  "w350_resume_refusal": [

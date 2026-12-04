@@ -1,10 +1,12 @@
 // fake-pf.ts — a stand-in pf for the replay's own tests (selftest.test.ts): it exercises what a real pf
 // leans on — the env, a config file, the engine socket, stdout/stderr and the exit code — with no Go and no
 // TS pf. `fake-pf echo <word>`: GET /profiles, POST /echo {"word":<word>} on PF_DAEMON_SOCKET, print the
-// answer, the config file's first line and HOME; `fake-pf fail`: an envelope on stderr, exit 1.
+// answer, the config file's first line and HOME; `fake-pf fail`: an envelope on stderr, exit 1;
+// `fake-pf tree`: print the working directory, lanes/a/workflow.yaml and the symlink cur under it, whether
+// out.txt is there (then write it), PF_PROFILE, and GET /profiles on PF_DAEMON_SOCKET.
 
 import { request } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 function call(socketPath: string, method: string, path: string, body?: string): Promise<{ status: number; body: string }> {
@@ -26,6 +28,21 @@ async function main(argv: string[]): Promise<number> {
     return 1;
   }
   const sock = process.env.PF_DAEMON_SOCKET ?? '';
+  if (verb === 'tree') {
+    const out = [`cwd ${process.cwd()}`, `yaml ${readFileSync('lanes/a/workflow.yaml', 'utf8').trim()}`];
+    let link = '-';
+    try {
+      link = readlinkSync('cur');
+    } catch {
+      // no symlink
+    }
+    out.push(`link ${link}`, `out ${existsSync('out.txt') ? 'present' : 'absent'}`, `profile ${process.env.PF_PROFILE ?? '-'}`);
+    writeFileSync('out.txt', 'x');
+    const r = await call(sock, 'GET', '/profiles');
+    out.push(`profiles ${r.status} ${r.body}`);
+    process.stdout.write(out.join('\n') + '\n');
+    return 0;
+  }
   await call(sock, 'GET', '/profiles');
   const echo = await call(sock, 'POST', '/echo', JSON.stringify({ word }));
   const cfg = readFileSync(join(process.env.XDG_CONFIG_HOME ?? '', 'polyforge', 'cli.toml'), 'utf8').split('\n')[0];

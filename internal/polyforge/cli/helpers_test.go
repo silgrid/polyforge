@@ -96,7 +96,7 @@ func serveFakeDaemon(t *testing.T, handler http.Handler, kindOf func(*http.Reque
 	// Like a real Host, the fake answers the CLI resolver's GET /profiles
 	// (an empty effective index: every cwd resolves to default) — a
 	// business command never routes without reading it (profile.go).
-	srv := &http.Server{Handler: recordingHandler(t, kindOf, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := &http.Server{Handler: recordingHandler(t, sock, kindOf, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && r.URL.Path == "/profiles" {
 			_, _ = w.Write([]byte(`{"profiles":[],"index":[]}`))
 			return
@@ -135,7 +135,7 @@ func runPf(t *testing.T, env map[string]string, args ...string) (int, string, st
 		t.Setenv(k, v)
 	}
 	var stdout, stderr bytes.Buffer
-	n := recRunBegin(t)
+	n := recRunBegin(t, env)
 	code := Run(args, bytes.NewReader(nil), &stdout, &stderr)
 	recRunEnd(t, n, args, env, code, stdout.String(), stderr.String())
 	return code, stdout.String(), stderr.String()
@@ -246,31 +246,27 @@ func cellFront(t *testing.T, hub, key, inner string) string {
 	var toDaemon http.Handler = http.NotFoundHandler()
 	if inner != "" {
 		toDaemon = &httputil.ReverseProxy{
-			Director: func(r *http.Request) { r.URL.Scheme, r.URL.Host = "http", "daemon" },
+			Director: func(r *http.Request) {
+				r.URL.Scheme, r.URL.Host = "http", "daemon"
+				if recordDir != "" {
+					r.Header.Set(recRelayed, "1")
+				}
+			},
 			Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				var d net.Dialer
 				return d.DialContext(ctx, "unix", inner)
 			}},
 		}
 	}
-	// Under PF_RECORD_DIR the front records the CLI's /aihub/<path> calls
-	// (kind hub), the resolver's GET /profiles it answers itself and, with
-	// no daemon behind it, everything else; a relayed daemon call is
-	// recorded by the inner fake daemon.
-	kindOf := func(r *http.Request) string {
-		switch {
-		case strings.HasPrefix(r.URL.Path, "/aihub/"):
-			return "hub"
-		case r.URL.Path == "/profiles" || inner == "":
-			return "daemon"
-		}
-		return ""
-	}
+	// Under PF_RECORD_DIR the front records every call the CLI sends it —
+	// the /aihub/<path> calls as hub calls, the resolver's GET /profiles it
+	// answers itself and the daemon calls it relays as daemon calls (the
+	// inner fake daemon does not record a relayed call again).
 	return serveFakeDaemon(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/aihub/") {
 			toHub.ServeHTTP(w, r)
 			return
 		}
 		toDaemon.ServeHTTP(w, r)
-	}), kindOf)
+	}), asFront)
 }
