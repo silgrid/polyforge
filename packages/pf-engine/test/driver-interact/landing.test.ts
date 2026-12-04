@@ -1,0 +1,236 @@
+// landing.go's tests (polyforge#286 dev.29 D2d; Go: internal/polyforge/driver/landing_lock_test.go,
+// landing_lock_events_test.go): the interval's lease is taken before a dispatch inside it and released outside it;
+// an ask of a non-gate step releases it and re-enters at the enter step, a gate's ask resumes in place, an ask on the
+// enter step holds again without a rewind; the events carry the cycle, the keys and a controlled reason, never the
+// raw error. The station's manager is a fake (K0 driver.IntervalLeases; E4 implements it). The whole-Run landing
+// tests (interval and release, loss, exit, gate fail, cancel, skipped exit, renew loss, enter before the first
+// dispatch …) and TestLandingLockEventContract's Run wait for D2c's loop; their per-call halves are here.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { capsule } from '@polyforge/pf-core';
+import { marshal, go } from '@polyforge/pf-core/contract';
+import type { driver } from '../../src/seams/index.ts';
+import { transition, type StepSpec } from '../../src/driver/state/index.ts';
+import {
+  EvLeaseGranted,
+  EvLeaseLost,
+  EvLeaseQueued,
+  EvLeaseReleased,
+  EvLeaseRenewFailed,
+  emitLeaseLoss,
+  ensureLease,
+  inLeaseInterval,
+  leaseEventKeys,
+  leaseInfo,
+  releaseLease,
+  releaseLeaseForAsk,
+  watchLease,
+} from '../../src/driver/interact/index.ts';
+import { needs, readExec, spec, testEnv, testLane, type TestEnv } from './helpers.ts';
+import type { TestContext } from 'node:test';
+
+/** Go: fakeLander — the station's manager and its one lease group. */
+class FakeLander implements driver.IntervalLeases, driver.IntervalLease, driver.LeaseCycleInfo {
+  holds = 0;
+  releases = 0;
+  lost: Error | null = null;
+  sticky = false;
+  losings = 0;
+  queued = false;
+  held = false;
+  keyList: driver.LeaseKey[] = [];
+  cycleN = 0;
+  cycleID = '';
+  async hold(_s: AbortSignal, _wi: string, _dir: string, _repos: string[], queued: (q: driver.LeaseQueue) => void): Promise<driver.IntervalLease> {
+    this.holds++;
+    this.cycleN++;
+    this.cycleID = 'lc_test_' + String(this.cycleN);
+    this.held = true;
+    if (this.queued) {
+      for (const k of this.keyList.length > 0 ? this.keyList : [{ repo: '', branch: '', position: 3, since: null, queuedMs: 0 }]) {
+        queued({ repo: k.repo, branch: k.branch, position: k.position, since: new Date(), cycle: this.cycleID });
+      }
+    }
+    return this;
+  }
+  cycle(): string {
+    return this.cycleID;
+  }
+  keys(): driver.LeaseKey[] {
+    return [...this.keyList];
+  }
+  err(): Error | null {
+    const e = this.lost;
+    this.losings++;
+    if (!this.sticky || this.losings > 2) this.lost = null;
+    return e;
+  }
+  async check(): Promise<void> {
+    const e = this.err();
+    if (e) throw e;
+  }
+  release(): void {
+    if (this.held) this.releases++;
+    this.held = false;
+  }
+}
+
+/** Go: landingEnv — wi_land over a temp capsule, the lane's interval [enter, exit], the fake manager. */
+async function landingEnv(t: TestContext, enter: string, exit: string, ...steps: StepSpec[]): Promise<TestEnv & { fl: FakeLander }> {
+  const fl = new FakeLander();
+  const wf = testLane(4, ...steps);
+  wf.lockInterval = { enter, exit };
+  const e = await testEnv(t, [], { intervalLeases: fl }, { workflow: wf, wiID: 'wi_land' });
+  return { ...e, fl };
+}
+
+test('TestLandingAskReleasesAndReenters', { timeout: 20_000, skip: needs('D2c') }, async (t) => {
+  const { d, fl } = await landingEnv(t, 'sync', 'publish', spec('build'), spec('sync'), spec('merge'), spec('publish'));
+  await transition(d, { kind: 'init', spawnN: d.spawnN });
+  d.leaseHold = fl;
+  fl.held = true;
+  await releaseLeaseForAsk(d, 'merge');
+  assert.equal(fl.releases, 1, 'the ask released once');
+  assert.equal(await ensureLease(d, AbortSignal.timeout(5000), 'merge'), true, 'the re-entry is a rewind');
+  const ex = await readExec(d.execPath);
+  assert.equal(ex.current_step, 'sync', 'after the ask the position is the enter step');
+  assert.deepEqual(
+    (ex.rewind_stats?.rewinds ?? []).map((r) => r.class),
+    [capsule.RewindLockCycle],
+    'one landing record',
+  );
+});
+
+test('TestLandingGateAskResumesInPlace', { timeout: 20_000, skip: needs('D2c') }, async (t) => {
+  const { d, fl } = await landingEnv(t, 'sync', 'merge', spec('sync'), { id: 'merge', gate: true });
+  await transition(d, { kind: 'init', spawnN: d.spawnN });
+  d.leaseHold = fl;
+  fl.held = true;
+  await releaseLeaseForAsk(d, 'merge');
+  assert.equal((await readExec(d.execPath)).lease_reentry ?? '', '', 'a gate ask writes no re-entry marker');
+  assert.equal(fl.releases, 1);
+  assert.equal(d.leaseReentry, false);
+});
+
+test('TestLandingAskOnEnterHoldsAgain', { timeout: 20_000, skip: needs('D2c') }, async (t) => {
+  const { d, fl } = await landingEnv(t, 'sync', 'verification', spec('sync'), spec('verification'));
+  await transition(d, { kind: 'init', spawnN: d.spawnN });
+  d.leaseHold = fl;
+  fl.held = true;
+  await releaseLeaseForAsk(d, 'sync');
+  assert.equal(fl.releases, 1);
+  assert.equal(await ensureLease(d, AbortSignal.timeout(5000), 'sync'), false, 'the enter re-entry holds, not rewinds');
+  assert.equal(fl.held, true, 'the re-entered enter step holds the lease');
+  assert.equal(fl.holds, 1);
+});
+
+test('the lease events: queued once per key and cycle, granted with the keys, the loss pair with a controlled reason', { timeout: 20_000, skip: needs('D2c') }, async (t) => {
+  const { d, log, fl } = await landingEnv(t, 'sync', 'publish', spec('build'), spec('sync'), spec('merge'), spec('publish'), spec('after'));
+  await transition(d, { kind: 'init', spawnN: d.spawnN });
+  fl.queued = true;
+  fl.keyList = [
+    { repo: 'github.com/o/app', branch: 'epic/245', position: 3, since: null, queuedMs: 1200 },
+    { repo: 'github.com/o/lib', branch: 'epic/245', position: 1, since: null, queuedMs: 0 },
+  ];
+  const signal = AbortSignal.timeout(10_000);
+  assert.equal(await ensureLease(d, signal, 'sync'), false);
+  assert.equal(await ensureLease(d, signal, 'merge'), false, 'held: nothing to do');
+  fl.lost = new Error('renewing github.com/o/app: HTTP 503 token=TOKEN_SENTINEL');
+  // the loss re-enters at sync: a rewind to the enter step, then the second cycle's hold
+  assert.equal(await ensureLease(d, signal, 'merge'), true);
+  assert.equal(await ensureLease(d, signal, 'sync'), false);
+
+  const granted = log.of(EvLeaseGranted).map((e) => e.body);
+  assert.equal(granted.length, 2, 'one granted per cycle');
+  granted.forEach((b, i) => {
+    assert.ok(b.cycle_id, `granted ${i} names its cycle`);
+    assert.equal(b.reason, 'granted');
+    assert.equal(b.requeue_count, i);
+    assert.deepEqual(b.keys, [
+      { repo: 'github.com/o/app', branch: 'epic/245', position: 3, queued_ms: 1200 },
+      { repo: 'github.com/o/lib', branch: 'epic/245', position: 1, queued_ms: 0 },
+    ]);
+    assert.deepEqual([b.position, b.queued_ms], [3, 1200]);
+  });
+  const byCycle = new Map<string, Set<string>>();
+  for (const { body } of log.of(EvLeaseQueued)) {
+    assert.deepEqual([body.reason, body.step], ['waiting', 'sync']);
+    const keys = body.keys as { repo: string }[];
+    assert.equal(keys.length, 1);
+    const set = byCycle.get(body.cycle_id as string) ?? new Set();
+    assert.ok(!set.has(keys[0]!.repo), 'queued once per key and cycle');
+    set.add(keys[0]!.repo);
+    byCycle.set(body.cycle_id as string, set);
+  }
+  assert.equal(byCycle.size, 2);
+  for (const keys of byCycle.values()) assert.deepEqual([...keys].sort(), ['github.com/o/app', 'github.com/o/lib']);
+  const renew = log.of(EvLeaseRenewFailed);
+  assert.equal(renew.length, 1);
+  assert.equal(renew[0]!.body.reason, 'renew_failed');
+  assert.ok(renew[0]!.body.cycle_id);
+  assert.deepEqual(
+    log.of(EvLeaseLost).map((e) => e.body.reason),
+    ['lost'],
+  );
+  const raw = marshal(go.any, log.events);
+  assert.ok(!raw.includes('TOKEN_SENTINEL') && !raw.includes('error') && !raw.includes('token'), `an event leaked the raw error or a token: ${raw}`);
+});
+
+test('a step outside the interval holds nothing and releases what is held; a lane without one never holds', { timeout: 20_000 }, async (t) => {
+  const { d, log, fl } = await landingEnv(t, 'sync', 'merge', spec('build'), spec('sync'), spec('merge'), spec('after'));
+  const signal = AbortSignal.timeout(5000);
+  assert.equal(inLeaseInterval(d, 'build'), false);
+  assert.equal(inLeaseInterval(d, 'sync'), true);
+  assert.equal(inLeaseInterval(d, 'merge'), true);
+  assert.equal(await ensureLease(d, signal, 'build'), false);
+  assert.equal(fl.holds, 0, 'outside the interval takes none');
+  d.leaseHold = fl;
+  fl.held = true;
+  d.leaseHolds = 1;
+  assert.equal(await ensureLease(d, signal, 'after'), false);
+  assert.equal(fl.releases, 1);
+  assert.equal(d.leaseHold, null);
+  assert.deepEqual(log.of(EvLeaseReleased)[0]!.body, { reason: 'left the landing-lock interval', requeue_count: 0 });
+  // a lane without an interval
+  const plain = await testEnv(t, [spec('a')], { intervalLeases: fl });
+  assert.equal(await ensureLease(plain.d, signal, 'a'), false);
+  assert.equal(plain.log.count(EvLeaseReleased), 0, 'nothing held, nothing released');
+});
+
+test('releaseLease and emitLeaseLoss name the cycle and the keys; leaseInfo falls back for a manager without them', { timeout: 10_000 }, async (t) => {
+  const { d, log, fl } = await landingEnv(t, 'a', 'b', spec('a'), spec('b'));
+  fl.cycleID = 'lc_9';
+  fl.keyList = [{ repo: 'r', branch: 'main', position: 1, since: new Date(Date.UTC(2026, 10, 1)), queuedMs: 5 }];
+  d.leaseHold = fl;
+  fl.held = true;
+  d.leaseHolds = 3;
+  await emitLeaseLoss(d, 'a');
+  await releaseLease(d, 'lost');
+  await releaseLease(d, 'again'); // idempotent: nothing held
+  const keys = [{ repo: 'r', branch: 'main', position: 1, queued_ms: 5, since: '2026-11-01T00:00:00Z' }];
+  assert.deepEqual(log.events, [
+    { kind: EvLeaseRenewFailed, body: { step: 'a', requeue_count: 2, cycle_id: 'lc_9', keys, reason: 'renew_failed' } },
+    { kind: EvLeaseLost, body: { step: 'a', requeue_count: 2, cycle_id: 'lc_9', keys, reason: 'lost' } },
+    { kind: EvLeaseReleased, body: { reason: 'lost', requeue_count: 2, cycle_id: 'lc_9', keys } },
+  ]);
+  const bare: driver.IntervalLease = { err: () => null, check: async () => {}, release: () => {} };
+  assert.deepEqual(leaseInfo(bare, 'wi#1'), ['wi#1', null]);
+  assert.deepEqual(leaseEventKeys(null), []);
+});
+
+test('watchLease terminates the dispatch once the lease is lost, and stops with the dispatch', { timeout: 10_000 }, async (t) => {
+  const { d } = await testEnv(t, [spec('a')]);
+  let terminated = 0;
+  const run: driver.StepRun = { wait: () => new Promise(() => {}), terminate: async () => void terminated++ };
+  const lease = { lost: false, err: () => (lease.lost ? new Error('x') : null), check: async () => {}, release: () => {} };
+  const stop = new AbortController();
+  const watching = watchLease(d, run, lease, stop.signal);
+  setTimeout(() => (lease.lost = true), 50);
+  await watching;
+  assert.equal(terminated, 1);
+  const stop2 = new AbortController();
+  const w2 = watchLease(d, run, null, stop2.signal);
+  stop2.abort();
+  await w2;
+  assert.equal(terminated, 1, 'a stopped watch terminates nothing');
+});
