@@ -23,6 +23,7 @@ import { decodeGoString, encodeGoString, fsPath, goQuote, trimSpace, containsAny
 import { isNotExist, readFileError } from './go/oserr.ts';
 import { parseSectionHeader, parseTableHeader, stripTOMLComment, arrayClosed, isBareName, StepTiersSection } from './toml.ts';
 import { normalizeSummarizeModels } from './tables.ts';
+import { parseModelList } from './yamledit.ts';
 import { parseConfigKey, type ConfigKey } from './keys.ts';
 import { DefaultKey, defaultMemoryPolicy, type PolicyEntry } from './memorypolicy.ts';
 import { mappingWriteConflict, parseConfigText, projectTakenError, validateConfigForDaemon, type Config } from './load.ts';
@@ -369,29 +370,6 @@ export function parseProjectsValue(arg: string): string[] {
   }
   if (a === '[]' || a === '') return [];
   return a.split(',').map(trimSpace).filter((p) => p !== '');
-}
-
-/**
- * parseModelList for `summarize.models`: a flow list or a comma list. Go
- * parses a `[`-led value with yaml.v3; until the YAML module lands only a
- * JSON-shaped list of strings is taken here (a deviation, documented).
- */
-export function parseModelList(input: string): string[] {
-  const raw = trimSpace(input);
-  if (raw.startsWith('[')) {
-    let v: unknown;
-    try {
-      v = JSON.parse(raw);
-    } catch {
-      throw new Error('models list: a [..] value is read as a JSON list of strings until the YAML reader lands (dev.29 B2 deviation)');
-    }
-    if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) {
-      throw new Error('models list: a [..] value is read as a JSON list of strings until the YAML reader lands (dev.29 B2 deviation)');
-    }
-    return v as string[];
-  }
-  if (raw === '') return [];
-  return raw.split(',').map(trimSpace).filter((p) => p !== '');
 }
 
 /**

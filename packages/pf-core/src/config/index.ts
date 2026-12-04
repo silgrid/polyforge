@@ -15,4 +15,6 @@ export * from './liveconfig.ts';
 export * from './memorypolicy.ts';
 export * from './candidate.ts';
 export * from './wsyaml.ts';
+export * from './compose.ts';
+export * from './yamledit.ts';
 export * as gotext from './go/text.ts';
