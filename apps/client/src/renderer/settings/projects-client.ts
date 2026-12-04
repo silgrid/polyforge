@@ -23,20 +23,54 @@ export type ProjectsCell = {
   canCreate: boolean; createBlock?: string; projects?: ProjectRow[]; issue?: ProjectsIssue;
 };
 export type ProjectsList = { cells: ProjectsCell[]; unavailable?: string };
-export type ProjectDetail = { profile: string; project: ProjectRow; members: ProjectMemberRow[]; issue?: ProjectsIssue };
+/** One repo of the project's task-repo inventory: a claim clones `url` into the work item's capsule as repos/<name>. */
+export type ProjectRepoRow = { name: string; url: string; description?: string };
+export type ProjectDetail = {
+  profile: string; project: ProjectRow; members: ProjectMemberRow[]; repos: ProjectRepoRow[];
+  /** Why a manager cannot change the repos here (pf could not write the list back as it is). */
+  reposBlock?: string;
+  issue?: ProjectsIssue;
+};
 export type ProjectUser = { id: string; displayName: string };
 export type ProjectWrite =
   | { action: 'create'; profile: string; name: string; description?: string }
   | { action: 'member-add' | 'member-role'; profile: string; project: string; user: string; role: ProjectRole }
-  | { action: 'member-remove'; profile: string; project: string; user: string };
+  | { action: 'member-remove'; profile: string; project: string; user: string }
+  | { action: 'repo-add' | 'repo-edit'; profile: string; project: string; name: string; url: string }
+  | { action: 'repo-remove'; profile: string; project: string; name: string };
 
-/** A refusal in the host's words; pf's own text rides along as `detail` for the 「详情」 fold (ui.tsx useSettingsAction). */
-class ProjectsError extends Error {
+// The host's input rules for a repo (projects.ts), checked here first so the page says what is wrong before sending.
+const repoNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+export function repoNameProblem(name: string): string | undefined {
+  if (!repoNamePattern.test(name) || name.includes('..') || name.endsWith('.lock')) {
+    return '仓库名只能用字母、数字、.、- 和 _，以字母或数字开头，最多 64 个字符，不能含「..」或以 .lock 结尾。';
+  }
+}
+
+export function repoUrlProblem(url: string): string | undefined {
+  const text = url.trim();
+  if (!text) return '请填写仓库地址。';
+  if (text.length > 2048 || /[\s,\x00-\x1f\x7f-\x9f]/.test(text) || text.startsWith('-')) {
+    return '仓库地址不能含空白、逗号或控制字符，不能以 - 开头，最多 2048 个字符。';
+  }
+  if (/^https?:\/\/[^/]*@/i.test(text) || /^[a-z][a-z0-9+.-]*:\/\/[^/@]*:[^/@]*@/i.test(text)) {
+    return '地址里不要写账号、密码或令牌：认领工单的主机用自己的 git 凭据克隆。';
+  }
+}
+
+/**
+ * A refusal in the host's words; pf's own text rides along as `detail` for the 「详情」 fold (ui.tsx useSettingsAction),
+ * and `field` names the request field it is about (a repo's `name` or `url`).
+ */
+export class ProjectsError extends Error {
   readonly detail?: string;
+  readonly field?: string;
 
-  constructor(message: string, detail?: string) {
+  constructor(message: string, detail?: string, field?: string) {
     super(message);
     this.detail = detail;
+    this.field = field;
   }
 }
 
@@ -57,7 +91,7 @@ async function request(path: string, init: RequestInit = {}): Promise<Record<str
   const body = object(await response.json().catch(() => undefined));
   if (!response.ok || !body) {
     const text = (key: string) => typeof body?.[key] === 'string' ? body[key] as string : undefined;
-    throw new ProjectsError(text('error') ?? `主机请求失败（HTTP ${response.status}）。`, text('detail'));
+    throw new ProjectsError(text('error') ?? `主机请求失败（HTTP ${response.status}）。`, text('detail'), text('field'));
   }
   return body;
 }
@@ -94,8 +128,14 @@ function detailOf(value: unknown): ProjectDetail {
     return [{ id: member.id, displayName: typeof member.displayName === 'string' ? member.displayName : member.id, kind,
       role: member.role, me: member.me === true }];
   });
+  const repos = (Array.isArray(row.repos) ? row.repos : []).flatMap((raw): ProjectRepoRow[] => {
+    const repo = object(raw);
+    if (!repo || typeof repo.name !== 'string' || typeof repo.url !== 'string') return [];
+    return [{ name: repo.name, url: repo.url, ...(typeof repo.description === 'string' && repo.description ? { description: repo.description } : {}) }];
+  });
   const found = issue(row.issue);
-  return { profile: row.profile, project, members, ...(found ? { issue: found } : {}) };
+  return { profile: row.profile, project, members, repos, ...(typeof row.reposBlock === 'string' ? { reposBlock: row.reposBlock } : {}),
+    ...(found ? { issue: found } : {}) };
 }
 
 export async function readProjects(signal?: AbortSignal): Promise<ProjectsList> {

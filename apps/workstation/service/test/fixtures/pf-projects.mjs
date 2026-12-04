@@ -2,7 +2,7 @@
 // A fake pf for the project route tests: each Cell is an AIHub whose world lives in hub.json beside this script,
 // and every call (argv, cwd, leaked environment) is appended to calls.jsonl there. It answers the way pf and AIHub
 // do after polyforge#286 (`whoami`, `users search`, self-service `projects create`, display names on member rows,
-// LAST_MAINTAINER), or, for a hub marked `old`, the way an AIHub before it does (no /api/v1/me, admin-only lists and
+// LAST_MAINTAINER, `projects patch --repos` replacing the whole repo list the way cli.go parseRepoRefs reads it), or, for a hub marked `old`, the way an AIHub before it does (no /api/v1/me, admin-only lists and
 // creation, `search` read as a user id). A refusal writes nothing. `faults["<profile>/<verb>"]` replaces one verb's
 // answer: `{refuse: code, detail?, exit?}`, `{stderr: text, exit?}`, `{timeout: true}` or `{garbage: true}`.
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -110,6 +110,25 @@ function run() {
     const project = { id: `prj_${projectName}`, name: projectName, description: flag(rest, 'description') ?? '', status: 'active', repos: [],
       members: hub.old ? [] : [{ user_id: me.id, role: 'maintainer' }], created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' };
     hub.projects.push(project);
+    save();
+    return out(shown(project));
+  }
+  if (sub === 'patch') {
+    const [key, ...flags] = rest;
+    const project = find(key);
+    if (!project) refuse('CORE-404', `project ${key} not found`);
+    if (!scoped(project) || !manages(project)) refuse('AUTH-403', 'project patch requires admin or project maintainer');
+    const spelled = flag(flags, 'repos');
+    if (spelled !== undefined) {
+      const repos = [];
+      for (const pair of spelled.split(',').map(text => text.trim()).filter(Boolean)) {
+        const at = pair.indexOf('=');
+        const [repo, url] = at < 0 ? [pair, ''] : [pair.slice(0, at).trim(), pair.slice(at + 1).trim()];
+        if (!repo || !url) usage(`projects patch: -repos entry "${pair}" must be name=url`);
+        repos.push({ name: repo, url });
+      }
+      project.repos = repos;
+    }
     save();
     return out(shown(project));
   }
