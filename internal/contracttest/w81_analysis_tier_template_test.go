@@ -1,4 +1,4 @@
-// carries: internal/polyforge/daemon/analysis_prompt.md
+// carries: packages/pf-station/src/analysis/analysis_prompt.md
 
 package test
 
@@ -19,7 +19,7 @@ import (
 )
 
 func TestAnalysisTierTemplate(t *testing.T) {
-	rel := filepath.Join("internal", "polyforge", "daemon", "analysis_prompt.md")
+	rel := filepath.Join("packages", "pf-station", "src", "analysis", "analysis_prompt.md")
 	raw, err := os.ReadFile(filepath.Join(v1Root(t), rel))
 	if err != nil {
 		t.Fatalf("%s must exist — the analysis prompt template the daemon embeds: %v", rel, err)
