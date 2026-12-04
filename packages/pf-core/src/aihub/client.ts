@@ -1,0 +1,836 @@
+// client.ts — the shared HTTP client for the AIHub server (polyforge#286
+// dev.29 B3; Go: internal/polyforge/aihubclient, frozen as the conformance
+// oracle conformance/go/oracle/aihubclient). The station's engine (session
+// claim/attach/end, the machine face, leases), its data-plane proxy
+// (forward) and the CLI verbs use it.
+//
+// It is held to the Go client request for request and result for result
+// (conformance/tables/aihubclient-vectors.json; the live comparison in
+// test/aihub-live.test.ts): the same method, request URI, headers and body
+// bytes on the wire — net/http's own additions included (Accept-Encoding:
+// gzip with transparent decompression, Content-Length: 0 on a bodiless
+// POST/PUT/PATCH, the redirect policy: 301/302/303 turn into a bodiless GET,
+// 307/308 resend, the credential is dropped on a cross-host hop, a Referer
+// is added, ten hops at most) — the same Ed25519 machine signature, the
+// same 32 MiB answer bound and 60 s client timeout, and the same mapping of
+// a non-2xx answer to an api.Error: the server's envelope, else
+// HTTP-<status> with the first 200 runes of the body.
+//
+// Answers: a "raw" method answers the server's JSON value byte for byte
+// (whitespace around it cut, as json.RawMessage keeps it; null for an empty
+// body) so `--json` hands it through verbatim; a typed method decodes with
+// the contract's Go-semantics decoder. Errors: AihubError (a typed refusal,
+// api.Error), AihubTransportError (the request did not complete),
+// AihubDecodeError (a 2xx answer that is not the expected JSON).
+//
+// Reachability: station code and the CLI's own process only. A step agent
+// holds no AIHub key (AGENTS.md "No aihub credentials in step agents") and
+// reaches AIHub only through the station.
+
+import { request as httpRequest, type IncomingMessage } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { createGunzip } from 'node:zlib';
+import { randomBytes, type KeyObject } from 'node:crypto';
+import { api, decode, go, GoRawJSON, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '../contract/index.ts';
+import { goDecodeUTF8 } from '../capsule/gotext.ts';
+import { HEADER_MACHINE_ID, HEADER_SIGNATURE, HEADER_TIMESTAMP, sign } from '../machinesign/index.ts';
+import {
+  canonicalHeaderKey,
+  durationString,
+  GoValues,
+  parseURL,
+  pathEscape,
+  pathUnescape,
+  queryEscape,
+  requestURI,
+  resolveReference,
+  truncateRunes,
+  urlString,
+  type GoURL,
+} from './gostd.ts';
+import { CreateWorkItemRequest, WorkItemEvent, type MemorySearch, type WorkItemFilter } from './types.ts';
+
+/** The answer bound (Go: io.LimitReader 32 MiB): a longer answer is cut, not refused. */
+export const MAX_ANSWER_BYTES = 32 << 20;
+/** The client timeout (Go: http.Client{Timeout: 60 s}), redirects and the answer's body included. */
+export const DEFAULT_TIMEOUT_MS = 60_000;
+/** The content excerpt length a keyword search asks for. */
+export const SEARCH_EXCERPT_RUNES = 120;
+/** The children page a children list names (the server clamps to its own maximum). */
+const LIST_CHILDREN_LIMIT = 1000;
+const MAX_REDIRECTS = 10;
+
+/** A typed refusal: the server's api.Error envelope, or the status-synthesized HTTP-<status>. */
+export class AihubError extends Error {
+  readonly code: string;
+  readonly detail: string;
+  /** the envelope's extra, as written (json.RawMessage); undefined when absent */
+  readonly extra: GoRawJSON | undefined;
+  constructor(code: string, detail: string, extra?: GoRawJSON) {
+    super(code === '' ? detail : `${code}: ${detail}`);
+    this.name = 'AihubError';
+    this.code = code;
+    this.detail = detail;
+    this.extra = extra;
+  }
+  toAPIError(): api.Error {
+    const e: api.Error = { code: this.code };
+    if (this.detail) e.detail = this.detail;
+    if (this.extra !== undefined) e.extra = this.extra;
+    return e;
+  }
+}
+
+/** The request did not complete (connect, timeout, abort, a malformed URL, a broken body); Go's *url.Error. */
+export class AihubTransportError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'AihubTransportError';
+  }
+}
+
+/** A 2xx answer that is not the JSON the call expects (Go: json.Unmarshal's error). */
+export class AihubDecodeError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'AihubDecodeError';
+  }
+}
+
+export interface ClientOptions {
+  /** extra request headers stamped on every call (the CLI's station-mediated client routes with X-PF-Profile) */
+  header?: Record<string, string | string[]>;
+  /** the client timeout; default 60 s */
+  timeoutMs?: number;
+  /** the signing clock, unix milliseconds (tests pin it) */
+  now?: () => number;
+  /** the lease nonce source (tests pin it); default 16 random bytes in hex */
+  nonce?: () => string;
+}
+
+export interface CallOptions {
+  /** bounds this call below the client timeout (Go: DoContext's ctx) */
+  signal?: AbortSignal;
+}
+
+/** An answer as forward relays it: status, Content-Type and body, unchanged. */
+export interface Forwarded {
+  status: number;
+  contentType: string;
+  body: Buffer;
+}
+
+interface Answer {
+  status: number;
+  headers: Record<string, string[]>;
+  body: Buffer;
+}
+
+/** Go's http.Header: canonical key → values. */
+type Header = Map<string, string[]>;
+
+function hset(h: Header, k: string, v: string): void {
+  h.set(canonicalHeaderKey(k), [v]);
+}
+function hadd(h: Header, k: string, v: string): void {
+  const key = canonicalHeaderKey(k);
+  const vs = h.get(key);
+  if (vs) vs.push(v);
+  else h.set(key, [v]);
+}
+function hget(h: Header | Record<string, string[]>, k: string): string {
+  const vs = h instanceof Map ? h.get(canonicalHeaderKey(k)) : h[k.toLowerCase()];
+  return vs?.[0] ?? '';
+}
+
+/** A string's UTF-8 bytes as a binary (latin1) string: Node writes request lines and headers latin1. */
+const binary = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
+
+/** stripPassword: a URL for an error message, a userinfo password masked. */
+function errURL(u: GoURL): string {
+  const s = urlString(u);
+  const at = u.authority.lastIndexOf('@');
+  const colon = u.authority.indexOf(':');
+  if (at < 0 || colon < 0 || colon > at) return s;
+  return s.replace(u.authority.slice(0, at + 1), u.authority.slice(0, colon) + ':***@');
+}
+
+/** Go's urlErrorOp: "Get", "Post", ... */
+function op(method: string): string {
+  if (method === '') return 'Get';
+  return method[0] + method.slice(1).toLowerCase();
+}
+
+const JSON_WS = new Set([0x20, 0x09, 0x0a, 0x0d]);
+
+/** json.RawMessage of a 2xx body: the JSON value's bytes (validated), surrounding whitespace cut. */
+function rawJSON(data: Buffer): Buffer {
+  try {
+    decode(go.raw, goDecodeUTF8(data));
+  } catch (e) {
+    throw new AihubDecodeError((e as Error).message, { cause: e });
+  }
+  let a = 0;
+  let b = data.length;
+  while (a < b && JSON_WS.has(data[a]!)) a++;
+  while (b > a && JSON_WS.has(data[b - 1]!)) b--;
+  return data.subarray(a, b);
+}
+
+/** json.Unmarshal of a 2xx body into a T (an empty body leaves T's zero value). */
+function decodeAs<T>(t: GoType<T>, data: Buffer): T {
+  if (data.length === 0) return (t.kind === 'struct' ? {} : null) as T;
+  try {
+    const v = decode(t, goDecodeUTF8(data));
+    return (v === undefined && t.kind === 'struct' ? {} : v) as T;
+  } catch (e) {
+    throw new AihubDecodeError((e as Error).message, { cause: e });
+  }
+}
+
+/** A non-2xx answer as an api.Error: the typed envelope when present, a status-synthesized code otherwise. */
+function typedError(status: number, data: Buffer): AihubError {
+  let ae: api.Error | undefined;
+  try {
+    ae = decode(api.Error, goDecodeUTF8(data));
+  } catch {
+    ae = undefined;
+  }
+  if (ae && ae.code) return new AihubError(ae.code, ae.detail ?? '', ae.extra instanceof GoRawJSON ? ae.extra : undefined);
+  return new AihubError(`HTTP-${status}`, `HTTP ${status}: ${goDecodeUTF8(truncateRunes(data, 200))}`);
+}
+
+/**
+ * escapeWorkItemRef: one work-item reference (an id or a "<project>#<seq>"
+ * slug) as a single path segment; a pre-encoded spelling is decoded once
+ * first (the proxy forwards the escaped path byte for byte), a malformed
+ * escape stays literal and is escaped normally.
+ */
+export function escapeWorkItemRef(ref: string): string {
+  let b: Uint8Array;
+  try {
+    b = pathUnescape(ref);
+  } catch {
+    b = Buffer.from(ref, 'utf8');
+  }
+  return pathEscape(b);
+}
+
+/** WorkItemFilter.pathAt: the filter's query on a list route. */
+function filterPath(base: string, f: WorkItemFilter): string {
+  const q = new GoValues();
+  for (const [k, v] of [
+    ['project', f.project],
+    ['status', f.status],
+    ['bundle', f.bundle],
+    ['parent', f.parent],
+    ['after', f.after],
+  ] as const) {
+    if (v) q.set(k, v);
+  }
+  for (const a of f.attrs ?? []) q.add('attr', a);
+  if ((f.limit ?? 0) > 0) q.set('limit', String(f.limit));
+  return base + '?' + q.encode();
+}
+
+const WorkItems = go.struct<{ items?: api.WorkItem[] | null }>('aihubclient.items', () => [go.field('items', go.slice(api.WorkItem))]);
+const Events = go.struct<{ attrs?: { events?: WorkItemEvent[] | null } }>('aihubclient.events', () => [
+  go.field('attrs', go.struct('aihubclient.eventsAttrs', () => [go.field('events', go.slice(WorkItemEvent))])),
+]);
+
+const p = pathEscape;
+const wi = escapeWorkItemRef;
+
+/** One AIHub server's client. */
+export class AihubClient {
+  readonly baseURL: string;
+  /** extra headers stamped on every call (canonical keys) */
+  readonly header: Header = new Map();
+  /** the station's cross-machine identity; a null key = the machine face refuses (AUTH-401) */
+  machineID = '';
+  machineKey: KeyObject | null = null;
+  #apiKey: string;
+  readonly #timeoutMs: number;
+  readonly #now: () => number;
+  readonly #nonce: () => string;
+
+  constructor(baseURL: string, apiKey = '', opts: ClientOptions = {}) {
+    this.baseURL = baseURL;
+    this.#apiKey = apiKey;
+    for (const [k, v] of Object.entries(opts.header ?? {})) for (const x of Array.isArray(v) ? v : [v]) hadd(this.header, k, x);
+    this.#timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.#now = opts.now ?? Date.now;
+    this.#nonce = opts.nonce ?? (() => randomBytes(16).toString('hex'));
+  }
+
+  /** The credential every later request carries (a same-identity key rotation). */
+  get apiKey(): string {
+    return this.#apiKey;
+  }
+  setAPIKey(key: string): void {
+    this.#apiKey = key;
+  }
+
+  /** Binds the station's Ed25519 key and machine id to this client. */
+  setMachineIdentity(machineID: string, key: KeyObject): void {
+    this.machineID = machineID;
+    this.machineKey = key;
+  }
+
+  // ---- the transport ------------------------------------------------------
+
+  /** stamp: the credential (when held) and the extra headers. */
+  #stamp(): Header {
+    const h: Header = new Map();
+    if (this.#apiKey !== '') hset(h, 'Authorization', 'Bearer ' + this.#apiKey);
+    for (const [k, vs] of this.header) for (const v of vs) hadd(h, k, v);
+    return h;
+  }
+
+  /** One request through Go's http.Client policy: redirects, the timeout, gzip, the answer bound. */
+  async #roundTrip(method: string, path: string, body: Buffer | null, header: Header, signal?: AbortSignal): Promise<Answer> {
+    const signals = [AbortSignal.timeout(this.#timeoutMs)];
+    if (signal) signals.push(signal);
+    const sig = AbortSignal.any(signals);
+    let url: GoURL;
+    try {
+      url = parseURL(this.baseURL + path);
+    } catch (e) {
+      throw new AihubTransportError(`parse ${JSON.stringify(this.baseURL + path)}: ${(e as Error).message}`, { cause: e });
+    }
+    const first = url;
+    let curMethod = method;
+    let includeBody = true;
+    let stripSensitive = false;
+    let hdr = header;
+    let hops = 0;
+    for (;;) {
+      let ans: Answer;
+      try {
+        ans = await this.#send(curMethod, url, includeBody ? body : null, hdr, sig);
+      } catch (e) {
+        const why = sig.aborted
+          ? signal?.aborted
+            ? 'context canceled'
+            : 'context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+          : (e as Error).message;
+        throw new AihubTransportError(`${op(method)} ${JSON.stringify(errURL(url))}: ${why}`, { cause: e });
+      }
+      hops++;
+      // redirectBehavior
+      let nextMethod = curMethod;
+      if (ans.status === 301 || ans.status === 302 || ans.status === 303) {
+        if (curMethod !== 'GET' && curMethod !== 'HEAD') nextMethod = 'GET';
+        includeBody = false;
+      } else if (ans.status !== 307 && ans.status !== 308) {
+        return ans;
+      }
+      const loc = hget(ans.headers, 'location');
+      if (loc === '') return ans;
+      let next: GoURL;
+      try {
+        next = resolveReference(url, loc);
+      } catch (e) {
+        throw new AihubTransportError(`${op(method)} ${JSON.stringify(errURL(url))}: failed to parse Location header ${JSON.stringify(loc)}: ${(e as Error).message}`, { cause: e });
+      }
+      if (!stripSensitive && first.host !== next.host && !isDomainOrSubdomain(next.hostname, first.hostname)) stripSensitive = true;
+      // makeHeadersCopier: the initial request's headers, less the sensitive ones on a
+      // cross-host hop and the body's own once the body is dropped
+      const copied: Header = new Map();
+      for (const [k, vs] of header) {
+        const sensitive = ['Authorization', 'Www-Authenticate', 'Cookie', 'Cookie2', 'Proxy-Authorization', 'Proxy-Authenticate'].includes(k);
+        const bodyHeader = ['Content-Encoding', 'Content-Language', 'Content-Location', 'Content-Type'].includes(k);
+        if (!(sensitive && stripSensitive) && !(bodyHeader && !includeBody)) copied.set(k, vs);
+      }
+      if (!(url.scheme === 'https' && next.scheme === 'http')) {
+        const explicit = hget(copied, 'Referer');
+        hset(copied, 'Referer', explicit || urlString(url));
+      }
+      if (hops >= MAX_REDIRECTS) throw new AihubTransportError(`${op(method)} ${JSON.stringify(loc)}: stopped after 10 redirects`);
+      curMethod = nextMethod;
+      url = next;
+      hdr = copied;
+    }
+  }
+
+  /** One HTTP exchange: the request as net/http's Transport writes it, the answer read as it reads it. */
+  #send(method: string, url: GoURL, body: Buffer | null, header: Header, signal: AbortSignal): Promise<Answer> {
+    // Node adds no Host to an array of headers: the URL's host, as net/http writes it (an empty port dropped)
+    const flat: string[] = ['Host', binary(url.host.endsWith(':') ? url.host.slice(0, -1) : url.host)];
+    let ae = false;
+    let range = false;
+    for (const [k, vs] of header) {
+      if (k === 'Accept-Encoding') ae = true;
+      if (k === 'Range') range = true;
+      for (const v of vs) flat.push(k, binary(v.replace(/[\r\n]/g, ' ')));
+    }
+    if (body && body.length > 0) flat.push('Content-Length', String(body.length));
+    else if (method === 'POST' || method === 'PUT' || method === 'PATCH') flat.push('Content-Length', '0');
+    const gzip = !ae && !range && method !== 'HEAD';
+    if (gzip) flat.push('Accept-Encoding', 'gzip');
+    const req = (url.scheme === 'https' ? httpsRequest : httpRequest)({
+      protocol: url.scheme + ':',
+      hostname: url.hostname,
+      port: url.port || undefined,
+      method,
+      path: binary(requestURI(url)),
+      headers: flat as unknown as Record<string, string>,
+      signal,
+    });
+    return new Promise<Answer>((resolve, reject) => {
+      req.on('error', reject);
+      req.on('response', (res: IncomingMessage) => {
+        const headers = res.headersDistinct as Record<string, string[]>;
+        let stream: NodeJS.ReadableStream = res;
+        let gz: ReturnType<typeof createGunzip> | null = null;
+        if (gzip && (headers['content-encoding']?.[0] ?? '').toLowerCase() === 'gzip') {
+          gz = createGunzip();
+          res.pipe(gz);
+          stream = gz;
+        }
+        const chunks: Buffer[] = [];
+        let size = 0;
+        let rawSeen = 0;
+        let done = false;
+        const finish = (err?: Error) => {
+          if (done) return;
+          done = true;
+          if (err) {
+            // an empty gzip body reads as no body (Go's gzipReader answers io.EOF)
+            if (gz && rawSeen === 0) return resolve({ status: res.statusCode ?? 0, headers, body: Buffer.alloc(0) });
+            res.destroy();
+            return reject(err);
+          }
+          resolve({ status: res.statusCode ?? 0, headers, body: Buffer.concat(chunks, size) });
+        };
+        res.on('data', (c: Buffer) => (rawSeen += c.length));
+        res.on('error', finish);
+        stream.on('error', (e: Error) => finish(e));
+        stream.on('data', (c: Buffer) => {
+          if (done) return;
+          const room = MAX_ANSWER_BYTES - size;
+          if (c.length >= room) {
+            chunks.push(c.subarray(0, room));
+            size += room;
+            finish();
+            res.destroy();
+            gz?.destroy();
+            return;
+          }
+          chunks.push(c);
+          size += c.length;
+        });
+        stream.on('end', () => finish());
+      });
+      req.end(body && body.length > 0 ? body : undefined);
+    });
+  }
+
+  /** send: one authenticated request; the body (bounded) of a 2xx answer, a typed error otherwise. */
+  async #call(method: string, path: string, body: unknown, opts?: CallOptions): Promise<Buffer> {
+    const h = this.#stamp();
+    let raw: Buffer | null = null;
+    if (body !== undefined && body !== null) {
+      raw = Buffer.from(marshal(go.any, body));
+      hset(h, 'Content-Type', 'application/json');
+    }
+    const ans = await this.#roundTrip(method, path, raw, h, opts?.signal);
+    if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
+    return ans.body;
+  }
+
+  /** A raw-answer call: the JSON value's bytes, null for an empty body. */
+  async #raw(method: string, path: string, body?: unknown, opts?: CallOptions): Promise<Buffer | null> {
+    const data = await this.#call(method, path, body, opts);
+    return data.length === 0 ? null : rawJSON(data);
+  }
+
+  /** A typed call. */
+  async #typed<T>(t: GoType<T>, method: string, path: string, body?: unknown, opts?: CallOptions): Promise<T> {
+    return decodeAs(t, await this.#call(method, path, body, opts));
+  }
+
+  // ---- the generic doors ---------------------------------------------------
+
+  /**
+   * Do: a request whose body is any JSON-encodable value (a GoTyped keeps
+   * its Go type, a GoRawJSON is sent compacted; null/undefined is no body);
+   * with out, the answer decoded as Go decodes it.
+   */
+  async do<T = undefined>(method: string, path: string, body?: unknown, out?: GoType<T>, opts?: CallOptions): Promise<T | undefined> {
+    const data = await this.#call(method, path, body, opts);
+    return out && data.length > 0 ? decodeAs(out, data) : undefined;
+  }
+
+  /** Do with a json.RawMessage out: the answer's JSON value byte for byte (null for an empty body). */
+  doRaw(method: string, path: string, body?: unknown, opts?: CallOptions): Promise<Buffer | null> {
+    return this.#raw(method, path, body, opts);
+  }
+
+  /**
+   * forward: relays one raw request (path with query, body, content type)
+   * with this client's credential; every HTTP answer, 4xx/5xx included, is a
+   * result (the station's data-plane proxy primitive).
+   */
+  async forward(method: string, pathQuery: string, body: Uint8Array | null, contentType: string, opts?: CallOptions): Promise<Forwarded> {
+    const h = this.#stamp();
+    if (contentType !== '') hset(h, 'Content-Type', contentType);
+    const raw = body && body.length > 0 ? Buffer.from(body) : null;
+    const ans = await this.#roundTrip(method, pathQuery, raw, h, opts?.signal);
+    return { status: ans.status, contentType: hget(ans.headers, 'content-type'), body: ans.body };
+  }
+
+  /** The machine face's signed request: the credential plus the three X-PF-* headers. */
+  async #signed(method: string, path: string, body: unknown): Promise<Buffer> {
+    if (!this.machineKey || this.machineID === '') throw new AihubError(ERROR_CODES.ErrAuthUnauthorized, 'machine identity is not loaded');
+    const raw = body !== undefined && body !== null ? Buffer.from(marshal(go.any, body)) : Buffer.alloc(0);
+    const ts = Math.floor(this.#now() / 1000);
+    const h = this.#stamp();
+    if (body !== undefined && body !== null) hset(h, 'Content-Type', 'application/json');
+    hset(h, HEADER_MACHINE_ID, this.machineID);
+    hset(h, HEADER_TIMESTAMP, String(ts));
+    // the server verifies the decoded request path: a slug escapes its '#' on the wire
+    let signPath: Uint8Array = Buffer.from(path.split('?')[0]!, 'utf8');
+    try {
+      signPath = pathUnescape(signPath);
+    } catch {
+      // a malformed escape is signed as written
+    }
+    hset(h, HEADER_SIGNATURE, sign(this.machineKey, method, signPath, raw, ts, this.machineID));
+    const ans = await this.#roundTrip(method, path, raw, h);
+    if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
+    return ans.body;
+  }
+
+  /** SignedDo with a raw out. */
+  async signedDoRaw(method: string, path: string, body?: unknown): Promise<Buffer | null> {
+    const data = await this.#signed(method, path, body);
+    return data.length === 0 ? null : rawJSON(data);
+  }
+
+  /** SignedDo with a typed out (or none). */
+  async signedDo<T = undefined>(method: string, path: string, body?: unknown, out?: GoType<T>): Promise<T | undefined> {
+    const data = await this.#signed(method, path, body);
+    return out && data.length > 0 ? decodeAs(out, data) : undefined;
+  }
+
+  async #signedTyped<T>(t: GoType<T>, method: string, path: string, body?: unknown): Promise<T> {
+    return decodeAs(t, await this.#signed(method, path, body));
+  }
+
+  // ---- work items ----------------------------------------------------------
+
+  getWorkItem(idOrSlug: string): Promise<api.WorkItem> {
+    return this.#typed(api.WorkItem, 'GET', '/api/v1/work-items/' + wi(idOrSlug));
+  }
+
+  /** The work item's event history (the durable record of whether a ticket has run before). */
+  async getWorkItemEvents(idOrSlug: string): Promise<WorkItemEvent[] | null> {
+    const v = await this.#typed(Events, 'GET', '/api/v1/work-items/' + wi(idOrSlug) + '?include=events');
+    return v.attrs?.events ?? null;
+  }
+
+  /** The ready queue's executable items (auto-pull). */
+  async queue(project: string): Promise<api.WorkItem[] | null> {
+    return (await this.#typed(WorkItems, 'GET', '/api/v1/projects/' + p(project) + '/ready-queue')).items ?? null;
+  }
+
+  createWorkItem(req: CreateWorkItemRequest): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items', new GoTypedBody(CreateWorkItemRequest, req));
+  }
+
+  getWorkItemRaw(idOrSlug: string): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/work-items/' + wi(idOrSlug));
+  }
+
+  /** PATCH the whitelisted fields (goal, content, labels, priority, milestone, waiting_on, clean_pause, bundle_name). */
+  patchWorkItem(id: string, body: Record<string, unknown> | null): Promise<Buffer | null> {
+    return this.#raw('PATCH', '/api/v1/work-items/' + wi(id), new GoTypedBody(go.map(go.any), body));
+  }
+
+  /** Appends one comment (no edit, no delete). */
+  addComment(id: string, req: api.AddCommentRequest): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(id) + '/comments', new GoTypedBody(api.AddCommentRequest, req));
+  }
+
+  cancelWorkItem(id: string): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(id) + '/cancel', {});
+  }
+
+  /** The hub's terminal verdict on a work item with no bundle. */
+  wrapWorkItem(id: string, req: api.WrapRequest): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(id) + '/wrap', new GoTypedBody(api.WrapRequest, req));
+  }
+
+  /** limit 0 = the server's default cap. */
+  listWorkItemsRaw(project: string, status: string, limit: number): Promise<Buffer | null> {
+    return this.listWorkItemsFilteredRaw({ project, status, limit });
+  }
+
+  /** The children of parentID, newest first; a row whose parent_id is not parentID never enters the answer. */
+  async listChildren(parentID: string): Promise<api.WorkItem[] | null> {
+    const items = await this.listWorkItems({ parent: parentID, limit: LIST_CHILDREN_LIMIT });
+    return items === null ? null : items.filter((w) => w.parent_id === parentID);
+  }
+
+  async listWorkItems(f: WorkItemFilter): Promise<api.WorkItem[] | null> {
+    return (await this.#typed(WorkItems, 'GET', filterPath('/api/v1/work-items', f))).items ?? null;
+  }
+
+  listWorkItemsFilteredRaw(f: WorkItemFilter): Promise<Buffer | null> {
+    return this.#raw('GET', filterPath('/api/v1/work-items', f));
+  }
+
+  /** The summary rows (an AIHub before the route answers CORE-404 — the caller's, never a fallback). */
+  listWorkItemSummariesRaw(f: WorkItemFilter): Promise<Buffer | null> {
+    return this.#raw('GET', filterPath('/api/v1/work-items/summary', f));
+  }
+
+  /** One top-level attrs key (workflow contract 1): signed, fenced by req.if. */
+  writeAttrs(id: string, req: api.AttrsWriteRequest): Promise<api.WorkItem> {
+    return this.#signedTyped(api.WorkItem, 'PATCH', '/api/v1/work-items/' + wi(id) + '/attrs', new GoTypedBody(api.AttrsWriteRequest, req));
+  }
+
+  readyQueueRaw(project: string): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/projects/' + p(project) + '/ready-queue');
+  }
+
+  /** The `blocks` edge "blocking blocks blocked"; answers blocked's dependency view. */
+  addBlocksDependency(blocking: string, blocked: string): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(blocked) + '/dependencies', { blocking_wi_id: blocking, kind: 'blocks' });
+  }
+
+  removeBlocksDependency(blocking: string, blocked: string): Promise<Buffer | null> {
+    return this.#raw('DELETE', '/api/v1/work-items/' + wi(blocked) + '/dependencies/' + wi(blocking) + '/blocks');
+  }
+
+  dependenciesRaw(idOrSlug: string): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/work-items/' + wi(idOrSlug) + '/dependencies');
+  }
+
+  // ---- memories ------------------------------------------------------------
+
+  /** The memory retrieval: a keyword search (each hit with a 120-rune excerpt) or, with no q, browse mode. */
+  searchMemories(s: MemorySearch): Promise<Buffer | null> {
+    const v = new GoValues();
+    v.set('project', s.project);
+    if (s.q) v.set('q', s.q);
+    if (s.match) v.set('match', s.match);
+    if (s.sort) v.set('sort', s.sort);
+    if (s.after) v.set('after', s.after);
+    v.set('excerpt', String(SEARCH_EXCERPT_RUNES));
+    if (s.type) v.set('type', s.type);
+    if (s.tags && s.tags.length > 0) v.set('tags', s.tags.join(','));
+    if ((s.limit ?? 0) > 0) v.set('limit', String(s.limit));
+    if (s.writerKind) v.set('writer_kind', s.writerKind);
+    return this.#raw('GET', '/api/v1/memories/search?' + v.encode());
+  }
+
+  /** One memory's metadata (no content). */
+  getMemory(id: string): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/memories/' + p(id));
+  }
+
+  /** One memory's body: the bare text/markdown bytes, not JSON. */
+  getMemoryContent(id: string): Promise<Buffer> {
+    return this.#call('GET', '/api/v1/memories/' + p(id) + '?format=content', undefined);
+  }
+
+  // ---- admin -----------------------------------------------------------------
+
+  createUser(req: api.UserCreateRequest): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/users', new GoTypedBody(api.UserCreateRequest, req));
+  }
+  listUsers(): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/users');
+  }
+  getUser(id: string): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/users/' + p(id));
+  }
+  patchUser(id: string, req: api.UserPatchRequest): Promise<Buffer | null> {
+    return this.#raw('PATCH', '/api/v1/users/' + p(id), new GoTypedBody(api.UserPatchRequest, req));
+  }
+  /** The member picker's search (an admin or a project maintainer). */
+  searchUsers(q: string): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/users/search?' + new GoValues().set('q', q).encode());
+  }
+  /** The calling key's own identity. */
+  me(): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/me');
+  }
+  createApiKey(req: api.APIKeyCreateRequest): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/api-keys', new GoTypedBody(api.APIKeyCreateRequest, req));
+  }
+  listApiKeys(): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/api-keys');
+  }
+  revokeApiKey(id: string): Promise<Buffer | null> {
+    return this.#raw('DELETE', '/api/v1/api-keys/' + p(id));
+  }
+  createProject(req: api.ProjectCreateRequest): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/projects', new GoTypedBody(api.ProjectCreateRequest, req));
+  }
+  /** The caller's readable projects; includeDeactivated adds the deactivated ones. */
+  listProjects(includeDeactivated: boolean): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/projects' + (includeDeactivated ? '?include_deactivated=1' : ''));
+  }
+  getProject(idOrName: string): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/projects/' + p(idOrName));
+  }
+  patchProject(idOrName: string, req: api.ProjectPatchRequest): Promise<Buffer | null> {
+    return this.#raw('PATCH', '/api/v1/projects/' + p(idOrName), new GoTypedBody(api.ProjectPatchRequest, req));
+  }
+  /** Hard-deletes a project (admin); dryRun runs the checks and writes nothing. */
+  deleteProject(idOrName: string, dryRun: boolean): Promise<Buffer | null> {
+    return this.#raw('DELETE', '/api/v1/projects/' + p(idOrName) + (dryRun ? '?dry_run=1' : ''));
+  }
+  deactivateProject(idOrName: string): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/projects/' + p(idOrName) + '/deactivate');
+  }
+  restoreProject(idOrName: string): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/projects/' + p(idOrName) + '/restore');
+  }
+  /** The on-demand snapshot. */
+  backup(): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/admin/backup', {});
+  }
+
+  // ---- machines --------------------------------------------------------------
+
+  /** One signed machine heartbeat (upsert: the first one registers, presenting the key that signs it). */
+  heartbeat(req: api.MachineHeartbeat): Promise<api.MachineHeartbeatResult> {
+    return this.#signedTyped(api.MachineHeartbeatResult, 'POST', '/api/v1/machines/heartbeat', new GoTypedBody(api.MachineHeartbeat, req));
+  }
+  listMachinesRaw(): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/machines');
+  }
+
+  /** Long-polls the signed holder feed; waitMs > 0 is sent as a Go duration. */
+  inbox(faces: string, waitMs: number): Promise<api.MachineInbox> {
+    let path = '/api/v1/machines/inbox?faces=' + queryEscape(faces);
+    if (waitMs > 0) path += '&wait=' + durationString(BigInt(Math.round(waitMs * 1e6)));
+    return this.#signedTyped(api.MachineInbox, 'GET', path);
+  }
+
+  /** Answers one pending query from the holder inbox. */
+  async answerQuery(qid: string, body: api.QueryAnswerBody): Promise<void> {
+    await this.#signed('POST', '/api/v1/queries/' + p(qid) + '/answer', new GoTypedBody(api.QueryAnswerBody, body));
+  }
+
+  /** Asks AIHub to relay a progress (or, with an artifact path, an artifact) query. */
+  progressQuery(workItem: string, artifactPath: string): Promise<api.QueryAnswerBody> {
+    const path = '/api/v1/work-items/' + wi(workItem) + (artifactPath !== '' ? '/artifact-query' : '/progress-query');
+    return this.#signedTyped(api.QueryAnswerBody, 'POST', path, new GoTypedBody(api.ProgressQuery, { work_item: workItem, artifact_path: artifactPath }));
+  }
+
+  /** The admin-only public-key rebind. */
+  rekeyMachine(machineID: string, publicKey: string): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/machines/' + p(machineID) + '/rekey', new GoTypedBody(api.RekeyRequest, { public_key: publicKey }));
+  }
+
+  // ---- sessions (the claim/attach/end CAS) -----------------------------------
+
+  sessionClaim(req: api.SessionClaimRequest): Promise<api.SessionClaimResponse> {
+    return this.#typed(api.SessionClaimResponse, 'POST', '/api/v1/work-items/' + wi(req.work_item_id ?? '') + '/claim', new GoTypedBody(api.SessionClaimRequest, req));
+  }
+  sessionAttach(workItem: string, req: api.SessionAttachRequest): Promise<api.SessionClaimResponse> {
+    return this.#typed(api.SessionClaimResponse, 'POST', '/api/v1/work-items/' + wi(workItem) + '/session-attach', new GoTypedBody(api.SessionAttachRequest, req));
+  }
+  /** The admin/maintainer recovery door. */
+  async forceEndSession(workItem: string, reason: string): Promise<void> {
+    await this.#call('POST', '/api/v1/work-items/' + wi(workItem) + '/force-end-session', new GoTypedBody(api.ForceEndSessionRequest, { reason }));
+  }
+  /** The compare-only holder check. */
+  sessionVerify(workItem: string, sessionID: string): Promise<api.SessionVerifyResponse> {
+    return this.#typed(api.SessionVerifyResponse, 'POST', '/api/v1/work-items/' + wi(workItem) + '/session-verify', new GoTypedBody(api.SessionVerifyRequest, { session_id: sessionID }));
+  }
+  /** The session-fenced terminal verdict (and the paused transition). */
+  async sessionEnd(workItem: string, req: api.SessionEndRequest): Promise<void> {
+    await this.#call('POST', '/api/v1/work-items/' + wi(workItem) + '/session-end', new GoTypedBody(api.SessionEndRequest, req));
+  }
+  /** `pf resume` on a workflow parked blocked (req: the door's options). */
+  resumeBlockedWorkItem(idOrSlug: string, req: api.ResumeBlockedRequest = {}): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/resume-blocked', new GoTypedBody(api.ResumeBlockedRequest, req));
+  }
+
+  // ---- messaging -------------------------------------------------------------
+
+  sendMessage(req: api.SendMessage): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/messages', new GoTypedBody(api.SendMessage, req));
+  }
+  listConversations(): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/conversations');
+  }
+  getConversation(convID: string): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/conversations/' + p(convID));
+  }
+  createGroup(req: api.CreateGroup): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/conversations', new GoTypedBody(api.CreateGroup, req));
+  }
+  addGroupMembers(convID: string, members: string[] | null): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/conversations/' + p(convID) + '/members', new GoTypedBody(api.AddMembers, { members }));
+  }
+  leaveGroup(convID: string): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/conversations/' + p(convID) + '/leave');
+  }
+  deleteGroup(convID: string): Promise<Buffer | null> {
+    return this.#raw('DELETE', '/api/v1/conversations/' + p(convID));
+  }
+  /** One project's member face: the caller's human co-members. */
+  async projectContacts(project: string, opts?: CallOptions): Promise<api.ProjectMemberContact[] | null> {
+    return (await this.#typed(api.ProjectMemberContacts, 'GET', '/api/v1/projects/' + p(project) + '/members', undefined, opts)).contacts ?? null;
+  }
+  /** The member face with the caller's own row kept (the spawn-time reporter resolution). */
+  async projectContactsWithCaller(project: string, opts?: CallOptions): Promise<api.ProjectMemberContact[] | null> {
+    return (await this.#typed(api.ProjectMemberContacts, 'GET', '/api/v1/projects/' + p(project) + '/members?include_caller=true', undefined, opts)).contacts ?? null;
+  }
+  /** One conversation's history (after/before/limit ≤ 0 are left off). */
+  listMessages(convID: string, after: number, before: number, limit: number): Promise<Buffer | null> {
+    const v = new GoValues();
+    if (after > 0) v.set('after', String(after));
+    if (before > 0) v.set('before', String(before));
+    if (limit > 0) v.set('limit', String(limit));
+    const enc = v.encode();
+    return this.#raw('GET', '/api/v1/conversations/' + p(convID) + '/messages' + (enc ? '?' + enc : ''));
+  }
+  getMessage(id: string): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/messages/' + p(id));
+  }
+  /** Advances the caller's read cursor; the server's answer unchanged (not even trimmed). */
+  acknowledge(convID: string, seq: number): Promise<Buffer> {
+    return this.#call('POST', '/api/v1/messages/ack', new GoTypedBody(api.AckMessage, { conversation_id: convID, seq }));
+  }
+  /** Advances the caller's machine delivery cursor only. */
+  async deliverMessage(convID: string, seq: number): Promise<void> {
+    await this.#call('POST', '/api/v1/messages/delivered', new GoTypedBody(api.AckMessage, { conversation_id: convID, seq }));
+  }
+
+  // ---- leases (the landing lock's signed client half) ------------------------
+
+  /** Asks for (or polls) one lease; the plaintext token rides only the poll that granted it. */
+  acquireLease(kind: string, req: api.LeaseAcquire): Promise<api.LeaseGrant> {
+    return this.#lease(kind, 'acquire', api.LeaseAcquire, { ...req, nonce: this.#nonce() });
+  }
+  /** Extends the holder's lease with the grant token. */
+  renewLease(kind: string, req: api.LeaseRenew): Promise<api.LeaseGrant> {
+    return this.#lease(kind, 'renew', api.LeaseRenew, { ...req, nonce: this.#nonce() });
+  }
+  /** Releases the holder (with its token) or withdraws a queued request (by request id). */
+  releaseLease(kind: string, req: api.LeaseRelease): Promise<api.LeaseGrant> {
+    return this.#lease(kind, 'release', api.LeaseRelease, { ...req, nonce: this.#nonce() });
+  }
+  /** The grant or queue position one request id holds for this machine and ticket (never the token). */
+  lookupLease(requestID: string, workItem: string): Promise<api.LeaseGrant> {
+    return this.#signedTyped(api.LeaseGrant, 'GET', '/api/v1/leases/requests/' + p(requestID) + '?work_item=' + queryEscape(workItem));
+  }
+  #lease<T>(kind: string, verb: string, t: GoType<T>, body: T): Promise<api.LeaseGrant> {
+    return this.#signedTyped(api.LeaseGrant, 'POST', '/api/v1/leases/' + p(kind) + '/' + verb, new GoTypedBody(t, body));
+  }
+}
+
+/** isDomainOrSubdomain: whether sub is parent or a subdomain of it (Go's redirect credential rule). */
+function isDomainOrSubdomain(sub: string, parent: string): boolean {
+  if (sub === parent) return true;
+  if (/[:%]/.test(sub)) return false;
+  return sub.endsWith(parent) && sub[sub.length - parent.length - 1] === '.';
+}
