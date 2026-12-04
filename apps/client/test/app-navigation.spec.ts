@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { expectBrandMark } from './brand-mark.ts';
+import { fontSize, fontWeight, px, screens } from './screens.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
@@ -214,9 +215,9 @@ test('a reload reopens the last panes and tabs of this workstation and skips ses
   await expect(selected(page).getByRole('tab')).toHaveText(['未知会话']);
 });
 
-// The design's own type and geometry, as a 高清屏 shows them (a 普通屏 adjusts them: the 界面字号 test in app-navigation).
-test.describe('on a 高清屏', () => {
-  test.use({ deviceScaleFactor: 2 });
+// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('general preferences persist and reach the conversation, the panes and the navigation', async ({ page }) => {
     await signIn(page);
     await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
@@ -253,7 +254,7 @@ test.describe('on a 高清屏', () => {
       await expect(jump).toHaveCount(0);
       await expect(page.locator('.app-shell')).toHaveAttribute('data-compact', 'true');
       // Two lines since the time line under the title (D24): compact keeps them tight.
-      expect((await row.boundingBox())!.height).toBeLessThanOrEqual(32);
+      expect((await row.boundingBox())!.height).toBeLessThanOrEqual(32 * screen.scale);
     };
     await expectApplied();
     await expect.poll(() => savedState(page)).toMatchObject({
@@ -1086,9 +1087,9 @@ test('the brand shows the app icon beside the name, centred on it, signed out an
   }
 });
 
-// The design's own type and geometry, as a 高清屏 shows them (a 普通屏 adjusts them: the 界面字号 test in app-navigation).
-test.describe('on a 高清屏', () => {
-  test.use({ deviceScaleFactor: 2 });
+// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('the sidebar takes the design\'s type: 550 rows, 12px/700 section titles, a plain count and 10px harness labels', async ({ page, request }) => {
     expect((await request.post('/__fixture/reset', { data: { sessions: [{ id: 'general-1', name: '根目录闲聊', cwd: '/fixture' }] } })).ok()).toBe(true);
     await page.goto('/');
@@ -1099,13 +1100,13 @@ test.describe('on a 高清屏', () => {
     });
     const row = rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true });
     for (const item of [rail(page).getByRole('button', { name: '工单入口' }), row, rail(page).getByRole('button', { name: '设置', exact: true })]) {
-      expect(await type(item)).toMatchObject({ size: '12px', weight: '550' });
+      expect(await type(item)).toMatchObject({ size: fontSize(screen, 12), weight: fontWeight(screen, 550, 12) });
     }
     // 工作空间 and 普通对话 are one level of section title (owner 2026-12-01): both 12px/700 in the muted colour, each with
     // its chevron, the two chevrons and the two names in one column.
     const spaces = rail(page).getByRole('button', { name: '工作空间', exact: true });
     const general = rail(page).getByRole('button', { name: '普通对话', exact: true });
-    for (const item of [spaces, general]) expect(await type(item)).toMatchObject({ size: '12px', weight: '700' });
+    for (const item of [spaces, general]) expect(await type(item)).toMatchObject({ size: fontSize(screen, 12), weight: fontWeight(screen, 700, 12) });
     const color = (locator: Locator) => locator.evaluate(node => getComputedStyle(node).color);
     const workNav = rail(page).getByRole('button', { name: '工单入口' });
     await expect(workNav).not.toHaveAttribute('aria-current', 'page');
@@ -1115,10 +1116,10 @@ test.describe('on a 高清屏', () => {
     for (const part of ['svg', 'span']) {
       expect(Math.abs(await left(spaces.locator(part)) - await left(general.locator(part)))).toBeLessThanOrEqual(1);
     }
-    expect(await type(row.locator('small'))).toMatchObject({ size: '10px', weight: '550' });
+    expect(await type(row.locator('small'))).toMatchObject({ size: fontSize(screen, 10), weight: fontWeight(screen, 550, 10) });
     const head = project(page, '/fixture/work');
     const count = head.locator('.shell-group-count');
-    expect(await type(count)).toEqual({ size: '10px', weight: (await type(head)).weight, background: 'rgba(0, 0, 0, 0)' });
-    expect(await rail(page).evaluate(node => getComputedStyle(node).lineHeight)).toBe('21.7px');
+    expect(await type(count)).toEqual({ size: fontSize(screen, 10), weight: (await type(head)).weight, background: 'rgba(0, 0, 0, 0)' });
+    expect(await rail(page).evaluate(node => getComputedStyle(node).lineHeight)).toBe(px(screen, 21.7));
   });
 });
