@@ -11,6 +11,10 @@
   --session-subtle: rgb(255 255 255 / .04);
 }
 
+[data-theme='mist'] {
+  --session-subtle: rgb(24 65 50 / .04);
+}
+
 .session-markdown-raw {
   max-block-size: 420px;
   margin: 0;

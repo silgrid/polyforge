@@ -1,6 +1,6 @@
 /* The client's one token set (split-prototype client-chrome.css:3-43; green/amber/red from index.html:11-12;
    desktop surfaces from desktop-surfaces.css:2-13). The theme sits on the root element: useDocumentTheme
-   writes <html data-theme>. Dark tokens also apply under any [data-theme='dark'] node. */
+   writes <html data-theme>. Dark tokens also apply under any [data-theme='dark'] node; 雾青 is [data-theme='mist']. */
 :root {
   color-scheme: light;
   --font: Inter, Geist, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
@@ -71,6 +71,25 @@
   --desktop-dialog-shadow: 0 3px 10px rgb(0 0 0 / .4), 0 16px 42px rgb(0 0 0 / .35);
   --desktop-menu-shadow: 0 2px 5px rgb(0 0 0 / .25), 0 6px 18px rgb(0 0 0 / .30);
   --desktop-scrim: rgb(0 0 0 / .48);
+}
+/* 雾青: pi-web's mist (pi-web app/globals.css [data-theme="mist"]), a light palette. Each token takes the pi-web variable
+   of its role: --bg → surface, --bg-panel → sub, --tool-bg → canvas, --bg-hover → hover, --bg-selected → nav-active,
+   --border → line, --text-muted → dim, --text-dim → muted, --accent(-hover) → blue(-hover), --user-bg → blue-bg. pi-web
+   has no green, amber, red or shadows of its own for it: those stay the light ones. */
+[data-theme='mist'] {
+  color-scheme: light;
+  --canvas: #ecf3f0;
+  --surface: #f4f8f7;
+  --sub: #e9f0ee;
+  --hover: #e0eae7;
+  --text: #202e2b;
+  --dim: #455f56;
+  --muted: #52685f;
+  --line: #afc4ba;
+  --blue: #1e6559;
+  --blue-hover: #174f46;
+  --blue-bg: #e0efeb;
+  --nav-active: #d7e4df;
 }
 
 /* Reset and control baseline (index.html:13): desktop sizes, radius 5, a neutral hover. */
