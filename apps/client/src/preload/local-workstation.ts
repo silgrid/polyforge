@@ -54,6 +54,7 @@ if (process.isMainFrame) {
     startImageUpgrade: host => ipcRenderer.invoke(ssh.startImageUpgrade, host),
     imageUpgradeJob: host => ipcRenderer.invoke(ssh.imageUpgradeJob, host),
     dismissImageUpgrade: host => ipcRenderer.invoke(ssh.dismissImageUpgrade, host),
+    fetchHostCa: host => ipcRenderer.invoke(ssh.fetchHostCa, host),
     onImageUpgrade: listener => {
       const forward = (_event: unknown, host: WorkstationId, job: ImageUpgradeJob | null) => listener(host, job);
       ipcRenderer.on(ssh.imageUpgradeEvent, forward);

@@ -1,11 +1,12 @@
 // carries: apps/client/src/main/**, apps/client/src/preload/**, apps/client/src/launcher/**, apps/client/src/shared/{client-app-bridge,workstation-install,workstation-copy}.ts, apps/client/electron.vite.config.ts, apps/client/package.json
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { createServer as createHttpServer } from 'node:http';
+import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer } from 'node:https';
+import { connect as netConnect } from 'node:net';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +38,18 @@ openssl('x509', '-req', '-in', csr, '-CA', ca, '-CAkey', caKey, '-CAcreateserial
 const untrusted = join(scratch, 'untrusted.pem');
 openssl('req', '-x509', '-key', key, '-days', '1', '-subj', '/CN=127.0.0.1',
   '-addext', 'subjectAltName=IP:127.0.0.1', '-out', untrusted);
+// An HTTPS host's own internal CA as Caddy makes it (CONN-MAC): a root and an intermediate the system does not trust, the
+// server's certificate for 127.0.0.1 under the intermediate; and another root with a server certificate of its own.
+const own = name => join(scratch, `own-${name}`);
+await writeFile(own('ca.cnf'), 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n');
+await writeFile(own('leaf.cnf'), 'basicConstraints=critical,CA:FALSE\nsubjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n');
+for (const [name, subject, signer, ext] of [['root', 'Smoke Local Authority - Root', '', 'ca'], ['int', 'Smoke Local Authority - Intermediate', 'root', 'ca'],
+  ['leaf', '127.0.0.1', 'int', 'leaf'], ['other', 'Smoke Other Authority', '', 'ca'], ['otherleaf', '127.0.0.1', 'other', 'leaf']]) {
+  openssl('ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', own(`${name}.key`));
+  openssl('req', '-new', '-key', own(`${name}.key`), '-subj', `/CN=${subject}`, '-out', own(`${name}.csr`));
+  openssl('x509', '-req', '-in', own(`${name}.csr`), '-days', '1', '-extfile', own(`${ext}.cnf`), '-out', own(`${name}.pem`),
+    ...(signer ? ['-CA', own(`${signer}.pem`), '-CAkey', own(`${signer}.key`), '-CAcreateserial'] : ['-signkey', own(`${name}.key`)]));
+}
 // Chromium's Linux trust lookup uses XDG_DATA_HOME when ~/.pki/nssdb has not been created.
 // Import only into the temporary profile, with no certificate exceptions in the application or its launch flags.
 const certutil = process.env.CLIENT_SMOKE_CERTUTIL ?? 'certutil';
@@ -57,8 +70,8 @@ const launchOptions = {
 const servers = [];
 const tlsKey = await readFile(key);
 const tlsCert = await readFile(cert);
-async function serve(listener, { tls = true, certificate = tlsCert, port = 0 } = {}) {
-  const server = (tls ? createServer({ key: tlsKey, cert: certificate }, listener) : createHttpServer(listener)).listen(port, '127.0.0.1');
+async function serve(listener, { tls = true, certificate = tlsCert, key: privateKey = tlsKey, port = 0 } = {}) {
+  const server = (tls ? createServer({ key: privateKey, cert: certificate }, listener) : createHttpServer(listener)).listen(port, '127.0.0.1');
   servers.push(server);
   await once(server, 'listening');
   return { server, origin: `${tls ? 'https' : 'http'}://127.0.0.1:${server.address().port}` };
@@ -86,7 +99,7 @@ function sameOrigin(req, origin) {
  * the origin check, then /api/web-auth (GET open, POST { password } → pi_web_session for 12 h, an old token revoked,
  * 401, 429 after 8 failures a minute) and /api/whoami for a login check. `body` renders /app/ pages.
  */
-async function fakeHost(label, hostKey, { tls = false, hostName = '127.0.0.1', body, port } = {}) {
+async function fakeHost(label, hostKey, { tls = false, hostName = '127.0.0.1', body, port, certificate, key } = {}) {
   const host = { label, key: hostKey, tokens: new Set(), posts: [], pages: [], failures: 0, resetAt: 0, version: 1 };
   const listener = async (req, res) => {
     if (req.headers.host !== host.authority) return json(res, 403, { error: '请求的 Host 地址不属于此主机。' });
@@ -125,7 +138,8 @@ async function fakeHost(label, hostKey, { tls = false, hostName = '127.0.0.1', b
     host.tokens.add(next);
     json(res, 200, { ok: true }, { 'Set-Cookie': `pi_web_session=${next}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${tls ? '; Secure' : ''}` });
   };
-  const { server, origin } = await serve((req, res) => { void listener(req, res).catch(() => res.destroy()); }, { tls, port });
+  const { server, origin } = await serve((req, res) => { void listener(req, res).catch(() => res.destroy()); },
+    { tls, port, ...(certificate && { certificate }), ...(key && { key }) });
   host.server = server;
   host.origin = origin;
   host.port = server.address().port;
@@ -196,9 +210,10 @@ async function inWindow(app, url, script) {
 const cookies = (app, origin) => app.evaluate(async ({ session }, [name, url]) =>
   (await session.fromPartition(name).cookies.get({ url })).map(cookie => [cookie.name, cookie.secure, cookie.sameSite]), [partition(origin), origin]);
 /**
- * An ssh2 server on 127.0.0.1 for the SSH install bridge: it takes `publicKey` only and answers any command with a
- * fixed host report (root, Debian, Docker, no Polyforge host). Its Ed25519 host key is a well-formed one: ssh2's keygen
- * now and then drops a leading zero byte.
+ * An ssh2 server on 127.0.0.1 for the SSH install bridge: it takes `publicKey` only and answers the host report with a
+ * fixed one (root, Debian, Docker, the Polyforge hosts `server.stations` lists: [origin, key] each, running), a station's
+ * key read with its key, and the read of a front's internal CA with `server.ca` (PEM); anything else fails. Its Ed25519
+ * host key is a well-formed one: ssh2's keygen now and then drops a leading zero byte.
  */
 async function sshServer(publicKey) {
   let hostKey;
@@ -212,6 +227,11 @@ async function sshServer(publicKey) {
     'cpus\t2', 'memory\t4096000', 'docker\t/usr/bin/docker', 'info\tlinux|x86_64|29.1.0|/var/lib/docker|[]|2', 'compose\t2.40.3']
     .map(line => `@pf\t${line}\n`).join('');
   const commands = [];
+  const state = { stations: [], ca: '' };
+  /** The 10 fields of the report's line for station `index` (remote-install.ts reportHosts). */
+  const stationLine = ([origin], index) => [String(index).repeat(64), `pf-station-${String(index).repeat(24)}`, `/srv/${index}/.pf-station`,
+    `sha256:${'1'.repeat(64)}`, 'running', 'healthy', [{ Type: 'bind', Source: `/srv/${index}/station`, Destination: '/var/lib/polyforge/station' },
+      { Type: 'bind', Source: `/srv/${index}-ws`, Destination: '/workspace' }], 0, 0, `PF_STATION_ORIGIN=${origin}`].map(item => JSON.stringify(item)).join('\t');
   const server = new ssh2.Server({ hostKeys: [hostKey.text] }, client => {
     client.on('error', () => {});
     client.on('authentication', ctx => {
@@ -223,14 +243,20 @@ async function sshServer(publicKey) {
       const stream = acceptExec();
       commands.push(info.command);
       const script = Buffer.from(/^sh -c 'eval "\$\(printf %s ([A-Za-z0-9+/=]+) \| base64 -d\)"'$/.exec(info.command)?.[1] ?? '', 'base64').toString();
-      if (script.includes('PF_STATION_ORIGIN')) stream.write(report);
-      stream.exit(script.includes('PF_STATION_ORIGIN') ? 0 : 1);
+      let answer;
+      if (script.includes('PF_STATION_ORIGIN')) answer = report + state.stations.map((station, index) => `@pf\thost\t${stationLine(station, index + 1)}\n`).join('');
+      else if (script.includes('PF_STATION_PASSWORD')) {
+        const station = state.stations.find((_station, index) => script.includes(String(index + 1).repeat(64)));
+        if (station) answer = `PF_STATION_PASSWORD=${station[1]}\n`;
+      } else if (script.includes('/data/caddy/pki/authorities/local/root.crt') && state.ca) answer = state.ca;
+      if (answer) stream.write(answer);
+      stream.exit(answer ? 0 : 1);
       stream.end();
     })));
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   return {
-    port: server.address().port, commands,
+    port: server.address().port, commands, state,
     fingerprint: `SHA256:${createHash('sha256').update(hostKey.blob).digest('base64').replace(/=+$/, '')}`,
     close: () => server.close(),
   };
@@ -439,7 +465,7 @@ try {
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient)),
     ['setThemeSource', 'workstations', 'remoteInstall', 'onHostUpdateRequest']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.remoteInstall).sort()), ['cancel', 'close', 'connect',
-    'connectExisting', 'dismissImageUpgrade', 'hosts', 'identity', 'imageUpgradeJob', 'install', 'installDocker', 'onEvent',
+    'connectExisting', 'dismissImageUpgrade', 'fetchHostCa', 'hosts', 'identity', 'imageUpgradeJob', 'install', 'installDocker', 'onEvent',
     'onImageUpgrade', 'precheck', 'startExisting', 'startImageUpgrade', 'targets', 'updateResources']);
   // The image upgrade jobs answer through the main process: none for a host, a start for a host not saved is refused.
   assert.equal(await remote.evaluate(() => window.polyforgeClient.remoteInstall.imageUpgradeJob('r-00000000000000ff')), null);
@@ -468,7 +494,7 @@ try {
   await expect.poll(themeSource).toBe('system');
 
   const client = (target, call) => target.evaluate(`window.polyforgeClient.workstations.${call}`);
-  const officeRow = { id: officeId, local: false, name: '办公室', origin: office.origin, status: 'online' };
+  const officeRow = { id: officeId, local: false, name: '办公室', origin: office.origin, status: 'online', proxy: 'system' };
   assert.deepEqual(await client(remote, 'list()'), [{ ...officeRow, current: true }]);
   assert.match(await client(remote, 'generateKey()'), /^[A-Za-z0-9_-]{43}$/);
   // This app has no own host image (Linux): no installer source, so the page hides 「新建 Docker 主机」.
@@ -809,7 +835,147 @@ try {
   assert.deepEqual(fallback, { themeSource: 'system', dark: fallback.dark, backgrounds: [fallback.dark ? '#1e1e20' : '#f7f7f8'] });
   await expect(launcher.getByRole('status')).toHaveText('办公室 当前离线。', { timeout: 15_000 });
   await quit(app);
-  console.log('PASS: SSH install bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a command over SSH, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, external links (GitHub device page, release notes, Tailscale login site) only, host page clipboard granted and other permissions refused, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
+  // Each remote host's network (CONN-MAC), in an app of its own whose system proxy (http(s)_proxy, loopback included)
+  // is a forwarding proxy that records what it carries. 直连 per host, applied at once; an HTTPS host signed by its own
+  // internal CA, connected over SSH: the CA read over the same SSH is trusted in that host's partition only.
+  const proxied = [];
+  const tunnels = new Set();
+  const proxy = createHttpServer((req, res) => {
+    const target = new URL(req.url);
+    proxied.push(target.host);
+    const upstream = httpRequest({ host: target.hostname, port: target.port, method: req.method, path: `${target.pathname}${target.search}`,
+      headers: req.headers }, answer => { res.writeHead(answer.statusCode, answer.headers); answer.pipe(res); });
+    upstream.on('error', () => res.destroy());
+    req.pipe(upstream);
+  });
+  proxy.on('connect', (req, socket, head) => {
+    proxied.push(req.url);
+    const [host, port] = req.url.split(':');
+    const upstream = netConnect(Number(port), host, () => {
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      upstream.write(head);
+      upstream.pipe(socket);
+      socket.pipe(upstream);
+    });
+    for (const end of [socket, upstream]) {
+      tunnels.add(end);
+      end.on('error', () => { socket.destroy(); upstream.destroy(); });
+      end.on('close', () => tunnels.delete(end));
+    }
+  });
+  proxy.listen(0, '127.0.0.1');
+  servers.push(proxy);
+  await once(proxy, 'listening');
+  const proxyUrl = `http://127.0.0.1:${proxy.address().port}`;
+  const chain = `${await readFile(own('leaf.pem'), 'utf8')}${await readFile(own('int.pem'), 'utf8')}`;
+  const ownKey = await readFile(own('leaf.key'));
+  const plain = await fakeHost('直连测试', 'plain-key');
+  const vault = await fakeHost('保险库', 'vault-key', { tls: true, certificate: chain, key: ownKey });
+  const copy = await fakeHost('副本', 'copy-key', { tls: true, certificate: chain, key: ownKey });
+  const [ownRoot, otherRoot] = [await readFile(own('root.pem'), 'utf8'), await readFile(own('other.pem'), 'utf8')];
+  const { DESKTOP_SESSION: _session, XDG_CURRENT_DESKTOP: _desktop, ...plainEnv } = launchOptions.env;
+  const netData = join(scratch, 'userdata-net');
+  app = await electron.launch({
+    ...launchOptions,
+    args: launchOptions.args.map(arg => arg.startsWith('--user-data-dir=') ? `--user-data-dir=${netData}` : arg),
+    env: { ...plainEnv, http_proxy: proxyUrl, https_proxy: proxyUrl, HTTP_PROXY: proxyUrl, HTTPS_PROXY: proxyUrl, no_proxy: '<-loopback>', NO_PROXY: '<-loopback>' },
+  });
+  launcher = await app.firstWindow();
+  await expect(field(launcher, '主机地址')).toBeVisible();
+  const plainApp = `${plain.origin}/app/`;
+  const plainOpening = app.waitForEvent('window');
+  await addFromLauncher(launcher, '直连测试', plain.origin, plain.key);
+  const plainPage = await plainOpening;
+  await expect(plainPage.getByText('已登录')).toBeVisible();
+  await expect.poll(() => visible(app)).toEqual([plainApp]);
+  // Through the system proxy by default: the sign-in and the page went through it.
+  assert.ok(proxied.includes(`127.0.0.1:${plain.port}`), proxied.join(' '));
+  const [plainRow] = await client(plainPage, 'list()');
+  assert.deepEqual([plainRow.name, plainRow.proxy, plainRow.ca], ['直连测试', 'system', undefined]);
+  const pageFetch = target => target.evaluate(() => fetch('/api/web-auth', { cache: 'no-store' }).then(response => response.status, error => String(error)));
+  // 直连: saved, and the page's next request goes around the proxy at once; back to the system proxy the same way.
+  assert.deepEqual(await client(plainPage, `update(${JSON.stringify(plainRow.id)}, { proxy: 'direct' })`), { ok: true });
+  assert.equal((await client(plainPage, 'list()'))[0].proxy, 'direct');
+  assert.deepEqual(JSON.parse(await readFile(join(netData, 'remote-workstations.json'), 'utf8')).workstations.map(row => row.proxy), ['direct']);
+  let through = proxied.length;
+  assert.equal(await pageFetch(plainPage), 200);
+  assert.equal(await client(plainPage, `test(${JSON.stringify({ origin: plain.origin, id: plainRow.id })})`).then(result => result.ok), true);
+  assert.equal(proxied.length, through, proxied.slice(through).join(' '));
+  assert.deepEqual(await client(plainPage, `update(${JSON.stringify(plainRow.id)}, { proxy: 'system' })`), { ok: true });
+  through = proxied.length;
+  assert.equal(await pageFetch(plainPage), 200);
+  assert.ok(proxied.length > through);
+  assert.equal((await client(plainPage, `update(${JSON.stringify(plainRow.id)}, { proxy: 'pac' })`)).code, 'invalid');
+  // Not trusted by this Mac: added by address and key, the HTTPS host is refused.
+  assert.equal((await client(plainPage, `test(${JSON.stringify({ origin: vault.origin, key: vault.key })})`)).code, 'tls');
+  // Connected over SSH: the key and the front's CA read on the server, the host added and opened, its CA saved.
+  const netInstall = call => plainPage.evaluate(`window.polyforgeClient.remoteInstall.${call}`);
+  const netIdentity = await netInstall('identity()');
+  const caddy = await sshServer(netIdentity.publicKey);
+  try {
+    caddy.state.stations = [[vault.origin, vault.key]];
+    caddy.state.ca = ownRoot;
+    const login = { host: '127.0.0.1', port: caddy.port, user: 'root', auth: { method: 'key' }, trust: caddy.fingerprint };
+    const connected = await netInstall(`connect(${JSON.stringify(login)})`);
+    assert.equal(connected.ok, true, JSON.stringify(connected));
+    const listed = await netInstall(`hosts(${JSON.stringify(connected.session)})`);
+    assert.deepEqual(listed.hosts?.map(host => host.origin), [vault.origin], JSON.stringify(listed));
+    const vaultApp = `${vault.origin}/app/`;
+    const vaultOpening = app.waitForEvent('window');
+    const joined = await netInstall(`connectExisting(${JSON.stringify(connected.session)}, ${JSON.stringify({ container: listed.hosts[0].container, name: '保险库' })})`);
+    assert.equal(joined.ok, true, JSON.stringify(joined));
+    const vaultPage = await vaultOpening;
+    await expect(vaultPage.getByText('已登录')).toBeVisible();
+    await expect.poll(() => visible(app)).toEqual([vaultApp]);
+    assert.ok(caddy.commands.length >= 3);
+    const fingerprint = new X509Certificate(ownRoot).fingerprint256;
+    const vaultRow = (await client(vaultPage, 'list()')).find(row => row.id === joined.id);
+    assert.deepEqual([vaultRow.origin, vaultRow.proxy, vaultRow.ca], [vault.origin, 'system', { fingerprint }]);
+    const savedRows = JSON.parse(await readFile(join(netData, 'remote-workstations.json'), 'utf8')).workstations;
+    assert.equal(new X509Certificate(savedRows.find(row => row.id === joined.id).ca).fingerprint256, fingerprint);
+    // Its partition only: the same certificate at another address, the CA saved for none, is refused; nothing saved.
+    assert.equal((await client(vaultPage, `test(${JSON.stringify({ origin: copy.origin, key: copy.key })})`)).code, 'tls');
+    assert.equal((await client(vaultPage, `add(${JSON.stringify({ name: '副本', origin: copy.origin, key: copy.key })})`)).code, 'tls');
+    assert.equal((await client(vaultPage, 'list()')).length, 2);
+    // 重新取回证书: the CA read again replaces the saved one, and the host moves to a partition of that CA (Electron keeps
+    // each partition's verdicts). Another CA than the one its certificate is under: the host is refused from then on,
+    // while the page on screen stays as it was.
+    const vaultInstall = call => vaultPage.evaluate(`window.polyforgeClient.remoteInstall.${call}`);
+    const vaultTest = () => client(vaultPage, `test(${JSON.stringify({ origin: vault.origin, id: joined.id })})`);
+    const otherFingerprint = new X509Certificate(otherRoot).fingerprint256;
+    caddy.state.ca = otherRoot;
+    assert.deepEqual(await vaultInstall(`fetchHostCa(${JSON.stringify(joined.id)})`), { ok: true, fingerprint: otherFingerprint });
+    assert.deepEqual((await client(vaultPage, 'list()')).find(row => row.id === joined.id).ca, { fingerprint: otherFingerprint });
+    assert.equal((await vaultTest()).code, 'tls');
+    await delay(500);
+    assert.deepEqual(await visible(app), [vaultApp]);
+    assert.equal(await pageFetch(vaultPage), 200);
+    // The host's CA was made anew (its Caddy data volume, say): it serves a certificate under the new CA, which the app
+    // reads again; the host opens in that CA's partition, a new page in place of the old one.
+    vault.server.setSecureContext({ key: await readFile(own('otherleaf.key')), cert: await readFile(own('otherleaf.pem')) });
+    const vaultContents = (await windowState(app)).find(window => window.url === vaultApp).id;
+    const reopening = app.waitForEvent('window');
+    assert.deepEqual(await vaultInstall(`fetchHostCa(${JSON.stringify(joined.id)})`), { ok: true, fingerprint: otherFingerprint });
+    const rotatedPage = await reopening;
+    await expect(rotatedPage.getByText('已登录')).toBeVisible();
+    await expect.poll(async () => (await windowState(app)).filter(window => window.url === vaultApp).map(window => window.id)).toEqual(
+      [expect.any(Number)]);
+    assert.notEqual((await windowState(app)).find(window => window.url === vaultApp).id, vaultContents);
+    assert.deepEqual(await visible(app), [vaultApp]);
+    assert.deepEqual(await client(rotatedPage, `test(${JSON.stringify({ origin: vault.origin, id: joined.id })})`), { ok: true });
+    // A host without a saved SSH target has nothing to read it from; a hidden page may not ask.
+    const rotatedInstall = call => rotatedPage.evaluate(`window.polyforgeClient.remoteInstall.${call}`);
+    assert.equal((await rotatedInstall(`fetchHostCa(${JSON.stringify(plainRow.id)})`)).code, 'not-found');
+    assert.match((await inWindow(app, plainApp, `window.polyforgeClient.remoteInstall.fetchHostCa(${JSON.stringify(joined.id)})`)).error, /此页面无权管理主机/);
+    // The app's own session (the launcher's) trusts none of it.
+    assert.match(await app.evaluate(({ net }, url) => net.fetch(url).then(response => String(response.status), error => String(error)), `${vault.origin}/api/web-auth`),
+      /ERR_CERT|certificate|net::/i);
+  } finally {
+    caddy.close();
+  }
+  await quit(app);
+  for (const end of tunnels) end.destroy();
+  console.log('PASS: SSH install bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a command over SSH, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, per-host system proxy or direct, an HTTPS host internal CA read over SSH and trusted in its partition only, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, external links (GitHub device page, release notes, Tailscale login site) only, host page clipboard granted and other permissions refused, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
 } catch (error) {
   await evidence.fail(error);
   throw error;

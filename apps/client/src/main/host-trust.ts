@@ -1,4 +1,4 @@
-// How a remote host's page partition (main/index.ts workstationSession) reaches its host: through this Mac's system
+// How a remote host's page partition (main/index.ts remoteSession) reaches its host: through this Mac's system
 // proxy (the default) or directly, as saved for that host; and, for a host installed over HTTPS through SSH, which
 // certificates it accepts beyond the system's. Caddy signs such a host with its own internal CA (README of
 // apps/workstation, HTTPS 与外层代理); the app reads that CA's root certificate over SSH (remote-install.ts) and trusts
@@ -96,41 +96,42 @@ export type PartitionSession = {
 };
 
 /**
- * The remote host partitions' settings, read from `settings` (the saved host of an origin, or an add under way) each
- * time: the proxy mode before each use (prepare), the CA at each handshake (verdict). One partition per origin.
+ * A handshake in a partition of `origin` that trusts `ca`: accepted when the certificate is issued under it for the
+ * origin's own host name; anything else (no CA, another name, another CA) is Chromium's to decide: a certificate this
+ * Mac trusts, or a refusal.
+ */
+export function verdict(origin: string, ca: string | undefined, request: { hostname: string; certificate: ChainCertificate }): number {
+  const host = URL.parse(origin)?.hostname;
+  if (!ca || !host || bare(request.hostname) !== bare(host)) return CHROMIUM;
+  return issuedUnder(request.hostname, certificateChain(request.certificate), ca) ? ACCEPT : CHROMIUM;
+}
+
+/**
+ * The remote host partitions. A partition belongs to one origin and one CA (or none) for good: Electron's network
+ * service caches every verify proc's verdicts per partition, and a new proc does not clear them, so main/index.ts
+ * names a host's partition after its origin and its CA's fingerprint, and a host whose CA changes moves to a partition
+ * of its own. The proxy mode is the host's as `proxy` reads it before each use (prepare), applied again on a change.
  */
 export class HostPartitions {
-  private readonly settings: (origin: string) => HostNetwork;
+  private readonly proxy: (origin: string) => ProxyMode;
   private readonly prepared = new WeakMap<PartitionSession, { proxy?: ProxyMode; applied: Promise<void> }>();
 
-  constructor(settings: (origin: string) => HostNetwork) {
-    this.settings = settings;
+  constructor(proxy: (origin: string) => ProxyMode) {
+    this.proxy = proxy;
   }
 
   /**
-   * A handshake in `origin`'s partition: accepted when the host has a CA and the certificate is issued under it for the
-   * origin's own host name; anything else is Chromium's to decide (a certificate this Mac trusts, or a refusal).
+   * Before a request in `origin`'s partition `profile`, which trusts `ca` beyond the system's: its verify proc (once, the
+   * partition's first use fixes its CA) and its proxy mode; resolves once applied.
    */
-  verdict(origin: string, request: { hostname: string; certificate: ChainCertificate }): number {
-    const { ca } = this.settings(origin);
-    const host = URL.parse(origin)?.hostname;
-    if (!ca || !host || bare(request.hostname) !== bare(host)) return CHROMIUM;
-    return issuedUnder(request.hostname, certificateChain(request.certificate), ca) ? ACCEPT : CHROMIUM;
-  }
-
-  private verifyIn(profile: PartitionSession, origin: string) {
-    profile.setCertificateVerifyProc((request, callback) => callback(this.verdict(origin, request)));
-  }
-
-  /** Before a request in `origin`'s partition `profile`: its verify proc (once) and its proxy mode; resolves once applied. */
-  prepare(profile: PartitionSession, origin: string): Promise<void> {
+  prepare(profile: PartitionSession, origin: string, ca?: string): Promise<void> {
     let state = this.prepared.get(profile);
     if (!state) {
-      this.verifyIn(profile, origin);
+      profile.setCertificateVerifyProc((request, callback) => callback(verdict(origin, ca, request)));
       state = { applied: Promise.resolve() };
       this.prepared.set(profile, state);
     }
-    const { proxy } = this.settings(origin);
+    const proxy = this.proxy(origin);
     if (state.proxy !== proxy) {
       state.proxy = proxy;
       state.applied = state.applied.then(() => profile.setProxy({ mode: proxy }));
@@ -138,14 +139,9 @@ export class HostPartitions {
     return state.applied;
   }
 
-  /**
-   * After `origin`'s settings changed (its proxy mode, its CA): applies them, sets the verify proc again (Electron
-   * caches a proc's verdicts in the network service; a new proc starts without them) and closes the partition's open
-   * connections, so its page reconnects under the new settings at once.
-   */
-  async changed(profile: PartitionSession, origin: string): Promise<void> {
-    if (this.prepared.has(profile)) this.verifyIn(profile, origin);
-    await this.prepare(profile, origin);
+  /** After `origin`'s proxy mode changed: applied, and the partition's open connections closed, so its page reconnects at once. */
+  async changed(profile: PartitionSession, origin: string, ca?: string): Promise<void> {
+    await this.prepare(profile, origin, ca);
     await profile.closeAllConnections();
   }
 }

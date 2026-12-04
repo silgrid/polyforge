@@ -141,6 +141,8 @@ export const WORKSTATION_COPY = {
     connection: '连接状态',
     connected: '已连接',
     disconnected: '未连接',
+    /** A remote host's network block on its card: the proxy switch and an HTTPS host's internal CA. */
+    network: '网络',
     /** A remote host's proxy mode (ClientWorkstation.proxy), a switch on its card. */
     proxy: '直连（不经过系统代理）',
     proxyHint: `默认经这台 Mac 的系统代理访问这台${TERM.host}。${TERM.host}在内网或 VPN 里、经代理连不上时打开；切换后立即生效，页面会重新连接。`,
@@ -150,7 +152,7 @@ export const WORKSTATION_COPY = {
     caMissing: `没有保存这台${TERM.host}的内部证书；它的证书须由这台 Mac 的系统信任。`,
     caRefetch: '重新取回证书',
     caRefetching: '正在经 SSH 取回证书…',
-    caFetched: '已取回证书，页面已重新连接。',
+    caFetched: `已取回证书；证书有变化时，这台${TERM.host}的页面会重新打开。`,
     /** The image layer (owner 2026-12-03): base system + stage 0; the Bundle is the rail's version. */
     version: '镜像版本',
     bundleVersion: 'Bundle 版本',

@@ -373,8 +373,8 @@ export type RemoteInstall = {
   /**
    * Reads the internal CA of the saved HTTPS host `host` again over SSH (the saved target, the app key): the root
    * certificate of the Caddy front of the host's Compose project, found on the server by the host's address. It replaces
-   * the saved one, the host's page trusts it at once (its connections reopen), and nothing else trusts it. Refused for
-   * an HTTP host or one without a saved SSH target. Absent before dev.29.
+   * the saved one; the host's page opens again in a partition that trusts it (when it changed), and nothing else trusts
+   * it. Refused for an HTTP host or one without a saved SSH target. Absent before dev.29.
    */
   fetchHostCa?(host: WorkstationId): Promise<SshResult<{ fingerprint: string }>>;
   /** Calls `listener` with each change of any host's job (null: dismissed); returns the unsubscribe function. */
