@@ -274,6 +274,12 @@ type Operations = {
   jobOverride: [{ key: string; wi: string; profile: string; step: string; change: JobDispatchChange }, JobDispatchResult];
   history: [{ key: string; id: string; before?: string }, History];
   create: [{ key: string; harness: Harness; cwd: string }, Session];
+  /**
+   * The workflow draft's workflow-author session (POST /api/sessions {kind: 'workflow-author', draftId}): the host's one
+   * session of that draft, made on the first call. The host leaves it out of the session list; the connection keeps the
+   * answer, so the session's actions (history, watch, send…) reach it.
+   */
+  authorSession: [{ key: string; draftId: string }, Session];
   /** Deletes a session nobody used (no message, nothing running); the workstation refuses any other. */
   deleteSession: [{ key: string; id: string }, void];
   /** Renames a session; '' drops the name, so it is named by its first message again. Answers the name it lists. */
@@ -348,11 +354,20 @@ type Operations = {
 export type Action = keyof Operations;
 export type Input<A extends Action> = Operations[A][0];
 export type Output<A extends Action> = Operations[A][1];
-/** `refused`: the workstation refused the write and wrote nothing; `outcomeUnknown`: it may have taken effect. */
-export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; outcomeUnknown?: true; refused?: true };
+/**
+ * `refused`: the workstation refused the write and wrote nothing; `outcomeUnknown`: it may have taken effect;
+ * `unavailable`: the request never got the host service's answer (HostUnavailable).
+ */
+export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; outcomeUnknown?: true; refused?: true; unavailable?: true };
 export class CommandOutcomeUnknown extends Error {}
 /** A write the workstation refused (`outcome: 'refused'`): nothing was written; the message is its reason. */
 export class WriteRefused extends Error {}
+/**
+ * No answer from the host service itself: the connection was refused or reset, or a proxy in front of the host (Caddy,
+ * tailscale serve) answered 502/503/504 without the host's JSON — the network, or the host restarting. A read may go
+ * again; whether a write took effect is unknown.
+ */
+export class HostUnavailable extends Error {}
 export interface Transport {
   call<A extends Action>(action: A, input: Input<A>): Promise<Reply<Output<A>>>;
   onEvent(listener: (packet: EventPacket) => void): () => void;

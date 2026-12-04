@@ -1,4 +1,4 @@
-import { CommandOutcomeUnknown, WriteRefused } from '../shared/contract.ts';
+import { CommandOutcomeUnknown, HostUnavailable, WriteRefused } from '../shared/contract.ts';
 import type { Action, Input, Reply, Transport } from '../shared/contract.ts';
 import { Workstation } from '../shared/workstation.ts';
 
@@ -29,7 +29,8 @@ export async function call<A extends Action>(transport: Transport, action: A, in
     throw failure;
   }
   if (!result.ok) {
-    throw result.outcomeUnknown ? new CommandOutcomeUnknown(result.error) : result.refused ? new WriteRefused(result.error) : new Error(result.error);
+    throw result.outcomeUnknown ? new CommandOutcomeUnknown(result.error) : result.refused ? new WriteRefused(result.error)
+      : result.unavailable ? new HostUnavailable(result.error) : new Error(result.error);
   }
   return result.value;
 }

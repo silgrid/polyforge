@@ -385,10 +385,3 @@ export async function publishDraft(id: string, preview: PublishPreview): Promise
   if (typeof row.lane !== 'string') throw garbled();
   return { lane: row.lane, version: count(row.version) };
 }
-
-/** The draft's workflow-author session, created on first use (the host returns the same one after that, WFS §5). */
-export async function startAuthorSession(id: string): Promise<string> {
-  const row = await request('/api/sessions', { method: 'POST', body: { kind: 'workflow-author', draftId: id } });
-  if (typeof row.sessionId !== 'string' || !row.sessionId) throw garbled();
-  return row.sessionId;
-}
