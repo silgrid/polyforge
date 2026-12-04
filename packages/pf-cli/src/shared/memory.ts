@@ -6,6 +6,7 @@
 // every step's hot path: it imports only what the kernel already loaded.
 
 import { decode, go, quote, type GoType } from '@polyforge/pf-core/contract';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import type { CliContext } from '../kernel/context.ts';
 import { FlagSet, goQuote, parseCommandArgs, type Writer } from '../kernel/flag.ts';
 import type { RawJSON } from '../kernel/op.ts';
@@ -63,7 +64,7 @@ export function decodeMemoryMeta(meta: Uint8Array | null): MemoryMetaView {
   try {
     return decode(MemoryMetaView, bytes(meta)) ?? {};
   } catch (e) {
-    throw new Error(`memory show: metadata decode: ${(e as Error).message}`, { cause: e });
+    throw new WrappedError('memory show: metadata decode: ', e);
   }
 }
 

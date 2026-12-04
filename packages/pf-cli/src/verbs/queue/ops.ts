@@ -250,7 +250,7 @@ export function checkWriterKindConsistency(raw: Uint8Array | null, want: string)
   try {
     page = decode(WriterPage, bytes(raw));
   } catch (e) {
-    throw new Error(`recall: the server's answer is not a memory page: ${(e as Error).message}`, { cause: e });
+    throw new WrappedError("recall: the server's answer is not a memory page: ", e);
   }
   for (const it of page?.items ?? []) {
     if (it.writer_kind !== null && it.writer_kind !== undefined && it.writer_kind === want) continue;

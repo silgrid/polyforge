@@ -28,7 +28,7 @@ import {
   type ParamOverride, type StepOverrides,
 } from '@polyforge/pf-core/capsule';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError } from '@polyforge/pf-core/errors';
 import { contractErrorText, load as loadLane, type ContractError } from '@polyforge/pf-core/workflow';
 import type { CommitPushResult, Opts as GitOpts } from '@polyforge/pf-engine/gitops';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
@@ -494,8 +494,8 @@ export async function readPendingOverrides(r: RuntimeCore): Promise<PendingRecor
     cause = err;
   }
   if (cause !== undefined || m === null || m === undefined) {
-    const why = cause !== undefined ? msg(cause) : 'the record is not a JSON object';
-    throw new Error(`the pending step-override record does not parse (not overwriting it; fix or remove the file, then retry): ${why}`, { cause });
+    if (cause === undefined) cause = new Error('the record is not a JSON object');
+    throw new WrappedError('the pending step-override record does not parse (not overwriting it; fix or remove the file, then retry): ', cause);
   }
   return new Map(Object.entries(m));
 }
@@ -571,7 +571,7 @@ export async function writePendingStepOverrides(r: RuntimeCore, j: JobCore, sign
   try {
     all = await r.pendingMu.run(() => readPendingOverrides(r));
   } catch (err) {
-    throw new Error(`reading the recorded step overrides of ${j.wi}: ${msg(err)}`, { cause: err });
+    throw new WrappedError(`reading the recorded step overrides of ${j.wi}: `, err);
   }
   let entries = all.get(j.wi) ?? null;
   if (isEmptyRecord(entries)) return;
@@ -582,13 +582,13 @@ export async function writePendingStepOverrides(r: RuntimeCore, j: JobCore, sign
   try {
     ov = await readStepOverrides(j.capsuleDir);
   } catch (err) {
-    throw new Error(`merging the recorded step overrides into the fresh capsule: ${msg(err)}`, { cause: err });
+    throw new WrappedError('merging the recorded step overrides into the fresh capsule: ', err);
   }
   const merged = mergePendingAspects(ov, entries);
   try {
     await writeStepOverrides(j.capsuleDir, merged);
   } catch (err) {
-    throw new Error(`writing the fresh capsule's step overrides: ${msg(err)}`, { cause: err });
+    throw new WrappedError("writing the fresh capsule's step overrides: ", err);
   }
   if (!(await publish(signal, j, commitPush, 'step override: the pending record merged at claim', (perr) =>
     `runtime: ${j.wi}: the claim's publish of the merged step overrides failed (the pending record stays for the next claim; the job's publishes carry the merge): ${perr}\n`))) {

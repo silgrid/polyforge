@@ -6,6 +6,7 @@
 import { readFile } from 'node:fs/promises';
 import { capsule, config } from '@polyforge/pf-core';
 import { decode, go, type GoRawJSON } from '@polyforge/pf-core/contract';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import type { driver } from '../../seams/index.ts';
 import type { Handoff } from '../../stepcall/index.ts';
 import { hasStep, setStep, type DriverCore } from './core.ts';
@@ -60,7 +61,7 @@ export function parseOutput(raw: GoRawJSON | null): Record<string, unknown> {
   try {
     out = decode(go.map(go.any), raw.text) as Record<string, unknown> | null;
   } catch (e) {
-    throw new Error('output is not a JSON object: ' + (e as Error).message, { cause: e });
+    throw new WrappedError('output is not a JSON object: ', e);
   }
   return out ?? {};
 }
@@ -119,7 +120,7 @@ export async function loadExecution(path: string, wi: driver.WIInfo, wf: Workflo
   try {
     exec = decode(capsule.Execution, raw);
   } catch (e) {
-    throw new Error('driver: execution.json unparsable: ' + (e as Error).message, { cause: e });
+    throw new WrappedError('driver: execution.json unparsable: ', e);
   }
   exec.steps ??= {};
   const removed: string[] = [];

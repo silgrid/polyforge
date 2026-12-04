@@ -10,7 +10,7 @@
 
 import { statSync } from 'node:fs';
 import { cli as wire, decode, go, GoTyped } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError, WrappedError } from '@polyforge/pf-core/errors';
 import {
   ConfigCLIOnly, ConfigLines, configKeyDefs, configSchema, ConfigSectionClass, classOfKey, configClassOf, configSetValue, DefaultKey,
   DefaultLanguage, DefaultProfile, editConfigFile, gotext, HostSet, isWorkspaceKey, MemoryPolicyClass, MemoryPolicyLabel, parseConfigKey,
@@ -257,7 +257,7 @@ async function runConfigValidate(cli: CliContext, sc: ConfigScope): Promise<void
   try {
     validateConfigForDaemon(cfg);
   } catch (err) {
-    throw new Error(`config validate: ${(err as Error).message}`, { cause: err });
+    throw new WrappedError('config validate: ', err);
   }
   if (cli.json) return emitJSON(cli, { valid: true, path });
   put(cli.stdout, `config ok: ${path} is daemon-acceptable\n`);
@@ -273,7 +273,7 @@ async function runConfigValidateSet(cli: CliContext): Promise<void> {
   try {
     set = HostSet.load('');
   } catch (err) {
-    throw new Error(`config validate: ${(err as Error).message}`, { cause: err });
+    throw new WrappedError('config validate: ', err);
   }
   let hostReason = '';
   try {

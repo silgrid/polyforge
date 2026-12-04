@@ -101,7 +101,7 @@ export const cellAdd: Op<CellAddInput, CellAddResult> = async (ctx, input) => {
     try {
       writeConfigAtomic(path, text);
     } catch (err) {
-      throw new Error(`cell add: write ${path}: ${(err as Error).message}`, { cause: err });
+      throw new WrappedError(`cell add: write ${path}: `, err);
     }
   });
   return { path, applied: await hostCall(ctx, 'POST', '/profiles', { profile }) };
@@ -193,7 +193,7 @@ export const cellRotateKey: Op<CellRotateKeyInput, RotateKeyResult> = async (ctx
   try {
     rr = decode(cli.ConfigReloadResponse, applied.toString('utf8'));
   } catch (err) {
-    throw new Error(`cell rotate-key: the verified api key was written to ${path}, but the Host's apply answer is unreadable: ${(err as Error).message}`, { cause: err });
+    throw new WrappedError(`cell rotate-key: the verified api key was written to ${path}, but the Host's apply answer is unreadable: `, err);
   }
   if (rr.outcomes !== null) res.outcomes = rr.outcomes;
   for (const o of rr.outcomes ?? []) {
@@ -234,7 +234,7 @@ export const cellRemove: Op<CellRemoveInput, CellRemoveResult> = async (ctx, inp
       rmSync(gotext.fsPath(path));
     } catch (err) {
       if ((err as { code?: string }).code === 'ENOENT') return;
-      throw new Error(`cell remove: the Cell stopped but its file ${path} could not be removed: ${(err as Error).message}`, { cause: err });
+      throw new WrappedError(`cell remove: the Cell stopped but its file ${path} could not be removed: `, err);
     }
   });
   return { path, raw };

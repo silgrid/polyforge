@@ -101,6 +101,6 @@ test('blockOnContract parks the record blocked in one write', { timeout: 20_000,
   assert.deepEqual([ex['capsule_id'], ex['work_item_id'], ex['workflow_status'], ex['version']], ['cap_wi_new', 'wi_new', 'blocked', 1]);
   // an unparsable record is refused, untouched
   await writeFile(execPath, '{');
-  await assert.rejects(blockOnContract(execPath, 'wi_old', 'contract: z'), /^Error: driver: execution.json unparsable: /);
+  await assert.rejects(blockOnContract(execPath, 'wi_old', 'contract: z'), /^WrappedError: driver: execution.json unparsable: /);
   assert.equal(await readFile(execPath, 'utf8'), '{');
 });

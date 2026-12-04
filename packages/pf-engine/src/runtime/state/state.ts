@@ -11,6 +11,7 @@
 import { readFile } from 'node:fs/promises';
 import { decode, formatTime, marshalIndent } from '@polyforge/pf-core/contract';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import { CarrierAlerts } from '@polyforge/pf-engine/gitops';
 import {
   StateClaiming, StateDone, StateEndPending, StatePaused, StateRecovering, StateRunning, StateSealing,
@@ -165,7 +166,7 @@ export async function loadState(path: string): Promise<stateFile> {
   try {
     st = decode(stateFile, raw);
   } catch (err) {
-    throw new Error(`runtime: state file unparsable: ${(err as Error).message}`, { cause: err });
+    throw new WrappedError('runtime: state file unparsable: ', err);
   }
   return { version: int(st?.version), jobs: st?.jobs ?? null };
 }

@@ -19,6 +19,7 @@
 // cut-list D2: `msg analyze` and `msg prompt` are gone (usage, refusals).
 
 import { api, go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import { goQuote, parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
 import { finish, finishAs, finishLine, printTable } from '../../render/index.ts';
 import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow } from './ops.ts';
@@ -191,7 +192,7 @@ async function contactsAcrossCells(cli: CliContext, cells: readonly string[]): P
     try {
       ({ plan } = await cctx.routedCellMapping());
     } catch (e) {
-      throw new Error(`msg contacts: Cell ${profile}: ${(e as Error).message}`, { cause: e });
+      throw new WrappedError(`msg contacts: Cell ${profile}: `, e);
     }
     for (const c of (await msgContacts(await cctx.opContext(), { projects: plan.projects() })).contacts ?? []) {
       doc.contacts.push({ id: c.id, display_name: c.display_name, cell: profile });

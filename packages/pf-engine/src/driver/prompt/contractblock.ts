@@ -8,6 +8,7 @@ import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { Execution, formatRFC3339NanoUTC } from '@polyforge/pf-core/capsule';
 import { gotext } from '@polyforge/pf-core/config';
 import { decode } from '@polyforge/pf-core/contract';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import { CodeContractMissing, CodeContractVersion, ContractVersion, UpgradeSection, load } from '@polyforge/pf-core/workflow';
 import { StatusBlocked, capsuleIDFor, marshalExecution } from '../state/index.ts';
 
@@ -61,7 +62,7 @@ export async function blockOnContract(execPath: string, wi: string, reason: stri
     try {
       got = decode(Execution, raw);
     } catch (e) {
-      throw new Error(`driver: execution.json unparsable: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+      throw new WrappedError('driver: execution.json unparsable: ', e);
     }
     // json.Unmarshal into the seeded record: the fields the file carries replace the seeds
     ex = { ...ex, ...(got ?? {}) };
