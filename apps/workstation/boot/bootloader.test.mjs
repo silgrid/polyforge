@@ -986,6 +986,24 @@ describe('§I1.18 subcommands', concurrent, () => {
     const r = img.run(['run-pf', '--json', 'version']);
     assert.deepEqual([r.status, r.stdout], [0, 'fake-pf --json version password=unset\n']);
   });
+  // 附录 D1/D2 (dev.29): bin/pf is one shebang JavaScript file and `pf aihub …` hands over to station/aihub/aihub by
+  // execve. run-pf's execve runs it as any executable: one pid through run-pf → bin/pf → the AIHub, the AIHub's argv is
+  // what followed "aihub", PF_STATION_PASSWORD is gone. (The image's shebang is /opt/polyforge/node/bin/node; here the
+  // test's node.)
+  test('附录 D1/D2: run-pf runs a shebang-JS bin/pf, which hands `pf aihub` to station/aihub/aihub in the same process', t => {
+    const { img, prev } = volume(t);
+    const pf = `#!${process.execPath}\nconst { dirname, join } = require('node:path');\nconst args = process.argv.slice(2);\n`
+      + "if (args[0] === 'aihub') { const bin = join(dirname(dirname(process.argv[1])), 'station/aihub/aihub'); process.execve(bin, [bin, ...args.slice(1)], process.env); }\n"
+      + "process.stdout.write('js-pf ' + process.pid + ' ' + args.join(' ') + '\\n');\n";
+    const aihub = '#!/bin/sh\nprintf "aihub %s %s password=%s\\n" "$$" "$*" "${PF_STATION_PASSWORD-unset}"\n';
+    const cur = img.release(V(29), { tree: { files: { 'bin/pf': [pf, 0o700], 'station/aihub/aihub': [aihub, 0o700] } } });
+    img.write('selection.json', { current: cur, previous: prev, pending: null });
+    for (const [args, want] of [[['--json', 'version'], pid => `js-pf ${pid} --json version\n`],
+      [['aihub', 'migrate', '--data-dir', '/x', '--check'], pid => `aihub ${pid} migrate --data-dir /x --check password=unset\n`]]) {
+      const r = spawnSync(process.execPath, [img.bundle, 'run-pf', ...args], { env: img.env, encoding: 'utf8', timeout: 60000 });
+      assert.deepEqual([r.status, r.stdout], [0, want(r.pid)], r.stderr);
+    }
+  });
   // Only root can switch to another user (the image runs the tests as `node` too, MIMG).
   test('root with PF_STATION_USER=UID:GID becomes that user before forwarding', { skip: process.getuid() !== 0 && 'needs root' }, t => {
     const { img } = volume(t);
