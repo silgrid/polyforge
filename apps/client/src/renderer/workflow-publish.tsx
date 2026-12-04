@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText, WriteRefused } from '../shared/contract.ts';
-import { Button, Dialog, ErrorDetail } from './ui/index.ts';
+import { Button, Dialog, ErrorDetail, toast, useClosed } from './ui/index.ts';
 import { findings as readFindings, publishDraft, publishPreviewOf, readPublishPreview, WorkflowRefusal } from './workflow-client.ts';
 import type { Draft, Finding, PublishPreview } from './workflow-client.ts';
 import { reviewChecklist } from './workflow-model.ts';
@@ -10,7 +10,8 @@ import { DiffView, finalLabel, Findings, scenarioLabel } from './workflow-parts.
  * 发布审阅 (WF design §6, owner 12-03). The host checks the rev again for the preview and answers the whole diff against the
  * published lane, the findings and the review items; every script is shown in full and marked, each item is confirmed on
  * its own, and only a preview the host calls publishable can be published. A preview that went stale meanwhile (new
- * content, a changed script, another lane published) comes back from the host and is reviewed again.
+ * content, a changed script, another lane published) comes back from the host and is reviewed again. ×, Esc and 取消
+ * close it at any time (owner 12-03): the preview read is aborted; a publish under way goes on, and a toast says how it ended.
  */
 export function PublishReview({ draft, onClose, onPublished }: {
   draft: Draft; onClose: () => void; onPublished: (lane: string, version: number) => void;
@@ -21,12 +22,14 @@ export function PublishReview({ draft, onClose, onPublished }: {
   const [reviewed, setReviewed] = useState(false);
   const [state, setState] = useState<{ sending?: true; error?: string; detail?: string; failed?: Finding[]; stale?: true }>({});
   const [attempt, setAttempt] = useState(0);
+  const closed = useClosed();
   useEffect(() => {
-    let live = true;
+    const controller = new AbortController();
     setPreview(undefined);
     setReadError(undefined);
-    readPublishPreview(draft.id).then(value => { if (live) setPreview(value); }, error => { if (live) setReadError(errorText(error)); });
-    return () => { live = false; };
+    readPublishPreview(draft.id, controller.signal).then(value => { if (!controller.signal.aborted) setPreview(value); },
+      error => { if (!controller.signal.aborted) setReadError(errorText(error)); });
+    return () => controller.abort();
   }, [draft.id, attempt]);
 
   const items = preview ? reviewChecklist(preview.review) : [];
@@ -47,9 +50,15 @@ export function PublishReview({ draft, onClose, onPublished }: {
     setState({ sending: true });
     try {
       const result = await publishDraft(draft.id, preview);
-      onPublished(result.lane, result.version);
+      if (closed.current) toast(`已发布 ${result.lane} v${result.version}`);
+      else onPublished(result.lane, result.version);
     } catch (error) {
-      if (error instanceof WorkflowRefusal && error.code === 'stale-preview' && error.body.preview) {
+      if (closed.current) {
+        toast(error instanceof WorkflowRefusal && error.code === 'stale-preview' ? `草稿或工作流在审阅期间变了，${draft.lane} 没有发布。`
+          : error instanceof WorkflowRefusal && error.code === 'checks-failed' ? `主机重新校验未通过，${draft.lane} 没有发布。`
+            : error instanceof WriteRefused ? `主机拒绝发布 ${draft.lane}，工作空间里的工作流未改动：${error.message}`
+              : `无法确认 ${draft.lane} 是否已发布，请刷新列表核对：${errorText(error)}`, { tone: 'error' });
+      } else if (error instanceof WorkflowRefusal && error.code === 'stale-preview' && error.body.preview) {
         // What the person reviewed is no longer what would be written: review the new preview from the start.
         setPreview(publishPreviewOf(error.body.preview));
         setConfirmed(new Set());
@@ -64,9 +73,9 @@ export function PublishReview({ draft, onClose, onPublished }: {
     }
   }
 
-  return <Dialog title={`发布工作流 ${draft.lane}`} size="large" className="wf-publish" onClose={() => { if (!state.sending) onClose(); }}
+  return <Dialog title={`发布工作流 ${draft.lane}`} size="large" className="wf-publish" onClose={onClose}
     footer={<>
-      <Button disabled={Boolean(state.sending)} onClick={onClose}>取消</Button>
+      <Button onClick={onClose}>取消</Button>
       <Button kind="primary" disabled={!ready} onClick={() => void publish()}>{state.sending ? '正在发布…' : preview ? `发布 rev ${preview.rev}` : '发布'}</Button>
     </>}>
     {readError ? <ErrorDetail>{`无法读取发布预览：${readError}`}</ErrorDetail> : !preview ? <p className="wf-muted" role="status">正在重新校验并生成发布预览…</p> : <>

@@ -182,8 +182,10 @@ export class PiWeb {
     } finally { this.lifetime.signal.removeEventListener('abort', onClose); }
   }
 
-  private async json(path: string, method: Method = 'GET', body?: unknown, timeoutMs = 25_000) {
-    const response = await this.request(path, method, body, () => AbortSignal.timeout(timeoutMs));
+  /** `signal` aborts it beside its timeout. */
+  private async json(path: string, method: Method = 'GET', body?: unknown, timeoutMs = 25_000, signal?: AbortSignal) {
+    const response = await this.request(path, method, body,
+      () => signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs));
     return record(await response.json());
   }
 
@@ -285,8 +287,8 @@ export class PiWeb {
   }
 
   // Workspaces (/api/workspaces…). A refusal shows the workstation's own text; for a pf failure that is pf's text.
-  private async workspaceJson(path: string, method: Method = 'GET', body?: unknown, timeoutMs = 25_000) {
-    try { return await this.json(path, method, body, timeoutMs); }
+  private async workspaceJson(path: string, method: Method = 'GET', body?: unknown, timeoutMs = 25_000, signal?: AbortSignal) {
+    try { return await this.json(path, method, body, timeoutMs, signal); }
     catch (error) { throw workspaceRefusal(error); }
   }
 
@@ -330,8 +332,8 @@ export class PiWeb {
     return workspaceIndex(await this.workspaceJson('/api/workspaces', 'PATCH', { path, disabled }));
   }
 
-  async workspaceDeletePlan(path: string): Promise<WorkspaceDeletePlan> {
-    return workspaceDeletePlan(await this.workspaceJson(`/api/workspaces/delete?${new URLSearchParams({ path })}`, 'GET', undefined, 65_000));
+  async workspaceDeletePlan(path: string, signal: AbortSignal): Promise<WorkspaceDeletePlan> {
+    return workspaceDeletePlan(await this.workspaceJson(`/api/workspaces/delete?${new URLSearchParams({ path })}`, 'GET', undefined, 65_000, signal));
   }
 
   /**

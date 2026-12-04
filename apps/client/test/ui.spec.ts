@@ -90,7 +90,7 @@ test('Field links its hint to the control', async ({ page }) => {
   await expect(page.getByLabel('会话名称')).toHaveAccessibleDescription('最多 40 个字。');
 });
 
-test('ConfirmDialog starts on cancel, confirms, and ignores Esc while busy', async ({ page }) => {
+test('ConfirmDialog starts on cancel, confirms, and closes on Esc, 取消 or × even while busy: the action goes on and says how it ended', async ({ page }) => {
   await load(page);
   await page.getByRole('button', { name: '重置原型' }).click();
   const confirm = page.getByRole('dialog', { name: '重置原型？' });
@@ -108,19 +108,28 @@ test('ConfirmDialog starts on cancel, confirms, and ignores Esc while busy', asy
   await expect(page.getByRole('status')).toHaveText('已重置');
   expect(await events(page)).toEqual(['confirm:cancel', 'confirm:ok']);
 
-  await page.getByRole('button', { name: '移除 AIHub' }).click();
+  // Owner 12-03: a confirmed action under way (600 ms here) never holds the dialog. Esc, 取消 and × each close it at
+  // once; the action finishes behind it and its toast says how it ended.
   const remove = page.getByRole('dialog', { name: '移除 AIHub lab？' });
-  const action = remove.getByRole('button', { name: '确认移除' });
-  await expect(action).toHaveAttribute('data-kind', 'danger');
-  expect(await action.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(156, 51, 65)');
-  await action.click();
-  await expect(action).toBeDisabled();
-  await expect(remove.getByRole('button', { name: '取消' })).toBeDisabled();
-  await page.keyboard.press('Escape');
-  await expect(remove).toBeVisible();
-  await expect(remove).toHaveCount(0);
-  await expect(page.getByRole('status')).toHaveText('已移除 AIHub lab');
-  expect(await events(page)).toEqual(['confirm:cancel', 'confirm:ok', 'confirm:ok']);
+  const ways = [
+    ['Esc', () => page.keyboard.press('Escape')],
+    ['取消', () => remove.getByRole('button', { name: '取消' }).click()],
+    ['×', () => remove.getByRole('button', { name: '关闭', exact: true }).click()],
+  ] as const;
+  for (const [way, close] of ways) {
+    await page.getByRole('button', { name: '移除 AIHub' }).click();
+    const action = remove.getByRole('button', { name: '确认移除' });
+    await expect(action).toHaveAttribute('data-kind', 'danger');
+    expect(await action.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(156, 51, 65)');
+    await action.click();
+    await expect(action).toBeDisabled();
+    await expect(remove.getByRole('button', { name: '取消' }), way).toBeEnabled();
+    await close();
+    await expect(remove, way).toHaveCount(0);
+    await expect(page.getByRole('status'), way).toHaveText('已移除 AIHub lab');
+    await expect(page.getByRole('status')).toHaveCount(0, { timeout: 6_000 });
+  }
+  expect(await events(page)).toEqual(['confirm:cancel', 'confirm:ok', ...ways.flatMap(() => ['confirm:cancel', 'confirm:ok'])]);
 });
 
 test('a toast opens above an open dialog, and an error toast is an alert', async ({ page }) => {

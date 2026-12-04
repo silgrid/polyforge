@@ -9,7 +9,7 @@ import { CheckboxSelect, ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { ListEnd, usePagedRead } from './PagedList.tsx';
 import { FailureReason } from './ReadFailure.tsx';
 import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
-import { Button, Dialog, EmptyState, ErrorDetail, Field, toast } from './ui/index.ts';
+import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import type { DataScope, Scope, ScopeOption } from './ScopePicker.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
 import { candidateLabel, dateTime, durationLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
@@ -489,11 +489,14 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
  * and the goal text the ticket body (what to deliver and how to accept it). The 工作流 (the lane) starts empty: pf then
  * files a registration ticket the daemon never claims (「登记」); a lane queues it to run (「加入队列」). The lanes offered
  * are the workspace's lane set (GET /api/workflows): the built-in ones, then its own, which only this host can run.
+ * ×, Esc and 取消 close it at any time (owner 12-03); a create under way goes on, and a toast says how it ended
+ * (`closed` in onCreated; onUnknown when it may have made the work item).
  */
-function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated }: {
+function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnknown }: {
   workspace: string; pairs: readonly ScopeOption[]; initial: string;
-  onClose: (unknown: boolean) => void; onCreated: (item: Row) => void;
+  onClose: (unknown: boolean) => void; onCreated: (item: Row, closed: boolean) => void; onUnknown: () => void;
 }) {
+  const closed = useClosed();
   const [pairKey, setPairKey] = useState(initial);
   const pair = pairs.find(row => row.key === pairKey);
   const [goal, setGoal] = useState('');
@@ -512,7 +515,8 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated }: {
   const custom = lanes.value?.custom.some(row => row.name === lane) ?? false;
   const valid = pair?.project !== undefined && goal.trim() !== '' && !/[\r\n]/.test(goal) && [...goal.trim()].length <= 500 && content.trim() !== '';
   const locked = Boolean(state.sending || state.unknown);
-  const close = () => { if (!state.sending) onClose(Boolean(state.unknown)); };
+  const close = () => onClose(Boolean(state.unknown));
+  const unknownText = '无法确认工单是否已创建，请核对列表，勿重复创建。';
 
   async function create() {
     if (!pair?.project) return;
@@ -523,21 +527,31 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated }: {
         workspace, profile: pair.profile, project: pair.project, goal: goal.trim(), content, ...(lane ? { bundle: lane } : {}),
       } });
     } catch (error) {
-      setState(error instanceof WriteRefused ? { error: '主机拒绝创建工单。', detail: error.message } : { error: errorText(error), unknown: true });
+      if (!closed.current) {
+        setState(error instanceof WriteRefused ? { error: '主机拒绝创建工单。', detail: error.message } : { error: errorText(error), unknown: true });
+      } else if (error instanceof WriteRefused) toast(`主机拒绝创建工单：${error.message}`, { tone: 'error' });
+      else {
+        toast(unknownText, { tone: 'error' });
+        onUnknown();
+      }
       return;
     }
     let item: Row;
     try { item = parseRow(data.item, false); }
     catch {
       // pf answered with a record this page cannot read: the work item may exist all the same.
-      setState({ error: '无法确认工单是否已创建，请刷新核对，勿重复提交。', unknown: true });
+      if (!closed.current) setState({ error: '无法确认工单是否已创建，请刷新核对，勿重复提交。', unknown: true });
+      else {
+        toast(unknownText, { tone: 'error' });
+        onUnknown();
+      }
       return;
     }
-    onCreated(item);
+    onCreated(item, closed.current);
   }
 
   return <Dialog title="建工单" onClose={close} onSubmit={() => { if (valid && !locked) void create(); }} footer={<>
-    <Button disabled={Boolean(state.sending)} onClick={close}>{state.unknown ? '关闭并刷新列表' : '取消'}</Button>
+    <Button onClick={close}>{state.unknown ? '关闭并刷新列表' : '取消'}</Button>
     <Button kind="primary" type="submit" disabled={!valid || locked}>{state.sending ? '正在创建…' : lane ? '加入队列' : '登记'}</Button>
   </>}>
     <Field label="AIHub · 项目"><select value={pairKey} disabled={locked || pairs.length < 2} aria-label="AIHub · 项目"
@@ -599,6 +613,11 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const rows = paged.rows;
   const partials = paged.partials;
   const retry = paged.retry;
+  /** A create may have made the work item: read the list again, and keep a way to read it once more. */
+  const unknownCreate = () => {
+    setNotice({ text: '无法确认工单是否已创建，请核对列表，勿重复创建。', refresh: true });
+    retry();
+  };
   const search = query.trim().toLocaleLowerCase();
   // The type, like the search, filters the pages read so far: the list's end stays in view and reads on (ListEnd) until
   // the list fills or 「已全部加载」. The AIHub's list filters one lane exactly and cannot select 登记 (no lane) or an
@@ -679,14 +698,13 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
     </header>
     {creating && workspace && <CreateWorkItem workspace={workspace} pairs={pairs} initial={creating} onClose={unknown => {
       setCreating(undefined);
-      if (!unknown) return;
-      // The work item may exist: read the list again, and keep a way to read it once more.
-      setNotice({ text: '无法确认工单是否已创建，请核对列表，勿重复创建。', refresh: true });
-      retry();
-    }} onCreated={item => {
+      if (unknown) unknownCreate();
+    }} onUnknown={unknownCreate} onCreated={(item, closed) => {
+      toast(`已创建 ${displayRef(item)}`);
+      // Made after its dialog closed: the list shows it, the page stays as the owner left it.
+      if (closed) return retry();
       setCreating(undefined);
       setNotice(undefined);
-      toast(`已创建 ${displayRef(item)}`);
       setQuery('');
       onFilter(statusLabels);
       onType('');

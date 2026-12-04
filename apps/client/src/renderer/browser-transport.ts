@@ -23,10 +23,15 @@ export function browserTransport(): BrowserTransport & {
   const origin = location.origin;
   const renewal = loginRenewal({
     app: clientApp,
-    signIn: async password => {
+    signIn: async (password, signal) => {
       const api = new PiWeb(origin, 'browser');
+      const abort = () => api.close();
+      signal.addEventListener('abort', abort, { once: true });
       try { await api.authenticate({ address: origin, auth: 'cookie', password }); }
-      finally { api.close(); }
+      finally {
+        signal.removeEventListener('abort', abort);
+        api.close();
+      }
     },
     now: () => Date.now(),
   });

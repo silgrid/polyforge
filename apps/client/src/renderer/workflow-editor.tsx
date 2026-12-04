@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText, WriteRefused } from '../shared/contract.ts';
 import { onHostNotice } from '../shared/page-stream.ts';
-import { Button, ConfirmDialog, EmptyState, ErrorDetail, toast } from './ui/index.ts';
+import { Button, ConfirmDialog, EmptyState, ErrorDetail, toast, useClosed } from './ui/index.ts';
 import { deleteDraft, draftDiff, findings as readFindings, patchDraft, readDraft, simulateDraft, validateDraft,
   WorkflowRefusal } from './workflow-client.ts';
 import type { Draft, FileDiff, Finding } from './workflow-client.ts';
@@ -38,6 +38,10 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
   const [chatOpen, setChatOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [discarding, setDiscarding] = useState<{ busy?: true; error?: string }>();
+  // Whether the discard confirmation is still on screen: closing it never waits for the delete (owner 12-03).
+  const discardShown = useRef(discarding);
+  discardShown.current = discarding;
+  const closed = useClosed();
   const reading = useRef<AbortController>(undefined);
 
   const reload = useCallback(() => {
@@ -76,8 +80,10 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
       toast('已放弃草稿');
       onGone();
     } catch (failure) {
-      setDiscarding({ error: failure instanceof WorkflowRefusal && failure.code === 'session-busy'
-        ? '草稿的 AI 对话正在运行或等待答复，请先停止它。' : errorText(failure) });
+      const busy = failure instanceof WorkflowRefusal && failure.code === 'session-busy';
+      const error = busy ? '草稿的 AI 对话正在运行或等待答复，请先停止它。' : errorText(failure);
+      if (discardShown.current && !closed.current) setDiscarding({ error });
+      else toast(`${busy ? '没有放弃草稿' : '放弃草稿出错'}：${error}`, { tone: 'error' });
     }
   }
 
