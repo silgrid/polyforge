@@ -2,7 +2,7 @@
 // driver <-> supervisor contract (facts, verdicts, the per-WI Link), the harness translator seam (Sink,
 // Translator, ExitInfo), the global bounds (Defaults), the per-dispatch Tracker, the judging rules and the
 // wait-call counter. The harness translators (Go claude.go, pi.go) live in the harness package (HX1).
-// Durations are milliseconds; a Go zero time.Time is null.
+// Durations are milliseconds; a Go zero time.Time is undefined (an optional field).
 
 export {
   type Cause,

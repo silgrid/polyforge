@@ -21,6 +21,7 @@ import {
   shellPath, shellQuote, sshAuthIssue, sshImageUpgradeScript, sshInstallScript, validAihubOwner,
 } from '../shared/workstation-install.ts';
 import { memoryText, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import { hostCa } from './host-trust.ts';
 import { ImageUpgradeJobs, imageUpgradeQuitGate } from './image-upgrade-jobs.ts';
 import type { ImageJobSink } from './image-upgrade-jobs.ts';
 import { macOwner } from './mac-owner.ts';
@@ -260,6 +261,34 @@ export function cleanupScript(compose: string): string {
     '  sleep 1',
     'done',
     `[ "$round" = 0 ] || printf 'Removed what the cancelled install had created in Docker (Compose project %s); the directories were kept.\\n' ${compose}`,
+    '',
+  ].join('\n');
+}
+
+/** Where Caddy keeps the root certificate of its internal CA in the HTTPS front's data volume (README of apps/workstation). */
+export const CADDY_ROOT = '/data/caddy/pki/authorities/local/root.crt';
+
+/**
+ * Prints the root certificate of the internal CA of a host's HTTPS front: the running caddy container of the Compose
+ * project `project`, or of the project the installer names after `dataDir` (as projectScript does). Exits 3 when the
+ * project has no running front. Read-only: `docker exec … cat`, never a key.
+ */
+export function caScript(where: { project: string } | Pick<InstallPlan, 'dataDir'>): string {
+  let name: string[];
+  if ('project' in where) {
+    if (!project.test(where.project)) throw new TypeError('Not a host project.');
+    name = [`p=${where.project}`];
+  } else {
+    name = [`data=$(realpath -m -- ${shellPath(where.dataDir)} 2>/dev/null) && [ -n "$data" ] || exit 1`,
+      `p=pf-station-$(printf '%s' "$data" | sha256sum | cut -c1-24)`];
+  }
+  return [
+    'export LC_ALL=C',
+    `D='${DOCKER}'`,
+    ...name,
+    `c=$($D ps -q --filter ${projectFilter('$p')} --filter label=com.docker.compose.service=caddy 2>/dev/null | head -n 1)`,
+    '[ -n "$c" ] || exit 3',
+    `$D exec "$c" cat ${CADDY_ROOT}`,
     '',
   ].join('\n');
 }
@@ -570,18 +599,20 @@ export type RemoteInstallDeps = {
   saved(): readonly SavedHost[];
   /**
    * main/index.ts addHost: checks, signs in, saves and opens (the calling page is detached and kept); `open: false`
-   * saves without switching to it.
+   * saves without switching to it. `ca`: an HTTPS host's internal CA (PEM), which its partition trusts from the sign-in on.
    */
-  addHost(input: { name: string; origin: string; key: string; install?: WorkstationInstall }, options?: { open?: boolean }):
+  addHost(input: { name: string; origin: string; key: string; install?: WorkstationInstall; ca?: string }, options?: { open?: boolean }):
     Promise<WorkstationResult<{ id: WorkstationId }>>;
-  /** main/index.ts updateHost: a new key for a saved host, then open it (`open: true`) or not. */
-  updateHost(id: WorkstationId, change: { key: string }, options: { open: boolean }): Promise<WorkstationResult>;
+  /** main/index.ts updateHost: a new key (and an HTTPS host's CA) for a saved host, then open it (`open: true`) or not. */
+  updateHost(id: WorkstationId, change: { key: string; ca?: string }, options: { open: boolean }): Promise<WorkstationResult>;
+  /** main/index.ts: saves `ca` as the saved host `id`'s CA and applies it to its partition at once (fetchHostCa). */
+  trustCa?(id: WorkstationId, ca: string): Promise<WorkstationResult>;
   /** Sends a run's event to the page that started it. */
   emit(owner: number, event: RemoteInstallEvent): void;
   /** A host's image upgrade job changed (null: dismissed); for every host page. */
   notifyImageUpgrade?(host: WorkstationId, job: ImageUpgradeJob | null): void;
   login?: LoginOptions;
-  /** Between the tries of the first sign-in after an install (Caddy may still be getting its certificate). */
+  /** Between the tries of the first sign-in after an install, and of reading its CA (Caddy may still be getting its certificate). */
   retryDelay?: number;
   /** How long a report script may run (default reportWait). */
   reportWait?: number;
@@ -931,15 +962,35 @@ export class RemoteInstaller {
   }
 
   /**
-   * Adds the host (or gives a saved one the key) and opens it, unless `open` is false; remembers the SSH target for the
-   * settings.
+   * The internal CA of a host's HTTPS front (caScript), checked to be one CA certificate: `tries` reads, retryDelay apart,
+   * since Caddy writes it once it has started. Lines around the certificate (a shell's echo) are ignored.
    */
-  private async open(session: Session, input: { name: string; origin: string; key: string; install?: WorkstationInstall },
+  private async readCa(connection: SshConnection, where: Parameters<typeof caScript>[0], tries = 1):
+    Promise<{ pem: string; fingerprint: string } | SshFailure> {
+    for (let attempt = 1; ; attempt++) {
+      if (!connection.alive) return failure('disconnected');
+      const result = await this.query(connection, caScript(where));
+      if (result.timedOut) return timedOut();
+      if (result.lost) return failure('disconnected');
+      const begin = result.stdout.findIndex(line => line.trim() === '-----BEGIN CERTIFICATE-----');
+      const end = result.stdout.findLastIndex(line => line.trim() === '-----END CERTIFICATE-----');
+      const ca = result.code === 0 && begin >= 0 && end > begin ? hostCa(result.stdout.slice(begin, end + 1).join('\n')) : undefined;
+      if (ca) return ca;
+      if (attempt >= tries) return failure('remote-failed', { message: installerCopy.noCa, fix: installerCopy.noCaFix });
+      await delay(this.deps.retryDelay ?? 5000);
+    }
+  }
+
+  /**
+   * Adds the host (or gives a saved one the key) and opens it, unless `open` is false; remembers the SSH target for the
+   * settings. An HTTPS host's `ca` goes with it.
+   */
+  private async open(session: Session, input: { name: string; origin: string; key: string; install?: WorkstationInstall; ca?: string },
     open = true) {
     const saved = this.deps.saved().find(row => row.origin === input.origin);
     let result: WorkstationResult<{ id: WorkstationId }>;
     if (saved) {
-      const updated = await this.deps.updateHost(saved.id, { key: input.key }, { open });
+      const updated = await this.deps.updateHost(saved.id, { key: input.key, ...(input.ca && { ca: input.ca }) }, { open });
       result = updated.ok ? { ok: true, id: saved.id } : updated;
     } else result = await this.deps.addHost(input, { open });
     if (result.ok) {
@@ -976,7 +1027,15 @@ export class RemoteInstaller {
       !installPathIssue(host.dataDir, host.workspaceDir)
       ? { scheme: address.scheme, host: address.host, port: address.port, dataDir: host.dataDir, workspaceDir: host.workspaceDir }
       : undefined;
-    const opened = await this.open(session, { name: typeof name === 'string' ? name : '', origin: host.origin, key, ...(install && { install }) });
+    // An HTTPS host's internal CA, when its front has one to read; without it the sign-in needs a certificate this Mac
+    // trusts (an outer proxy's, say), as before.
+    const compose = found.found.projects.get(host.container);
+    const ca = address.ok && address.scheme === 'https' && compose ? await this.readCa(connection, { project: compose }) : undefined;
+    if (ca && 'ok' in ca && ca.code !== 'remote-failed') return ca;
+    if (!this.live(session)) return failure('cancelled');
+    const opened = await this.open(session, {
+      name: typeof name === 'string' ? name : '', origin: host.origin, key, ...(install && { install }), ...(ca && !('ok' in ca) && { ca: ca.pem }),
+    });
     // The new host's page is shown and this one detached: the session ends here, not by the page's close.
     if (opened.ok) this.sessions.delete(session.id);
     return opened;
@@ -1045,6 +1104,34 @@ export class RemoteInstaller {
 
   dismissImageUpgrade(id: unknown): boolean {
     return typeof id === 'string' && this.jobs.dismiss(id);
+  }
+
+  /**
+   * Reads the saved HTTPS host `id`'s internal CA again over its saved SSH target (RemoteInstall.fetchHostCa): its
+   * station found by address, the caddy front of the same Compose project, then trustCa saves and applies it.
+   */
+  async fetchHostCa(owner: number, id: unknown): Promise<SshResult<{ fingerprint: string }>> {
+    if (typeof id !== 'string' || !/^r-[0-9a-f]{16}$/.test(id)) return failure('invalid');
+    const host = this.deps.saved().find(row => row.id === id);
+    const target = host && (await this.targets())[id];
+    if (!host || !target || !this.deps.trustCa) return failure('not-found', { message: WORKSTATION_COPY.fail.notFound });
+    if (!host.origin.startsWith('https://')) return failure('invalid', { message: installerCopy.caHttp });
+    const session: Session = { id: newId(), owner, target, hostKey: { algorithm: '', fingerprint: '' }, busy: true };
+    this.sessions.set(session.id, session);
+    try {
+      return await this.withLogin(session, async connection => {
+        const found = await this.found(session, connection);
+        if ('ok' in found) return found;
+        const station = found.found.hosts.find(item => item.origin === host.origin);
+        const compose = station && found.found.projects.get(station.container);
+        if (!compose) return failure('remote-failed', { message: WORKSTATION_COPY.fail.notFound });
+        const ca = await this.readCa(connection, { project: compose });
+        if ('ok' in ca) return ca;
+        if (!this.live(session)) return failure('cancelled');
+        const trusted = await this.deps.trustCa!(host.id, ca.pem);
+        return trusted.ok ? { ok: true as const, fingerprint: ca.fingerprint } : failure('remote-failed', { message: trusted.message });
+      });
+    } finally { this.sessions.delete(session.id); }
   }
 
   /**
@@ -1322,7 +1409,14 @@ export class RemoteInstaller {
       return failure('install-failed', { message: installerCopy.originMismatch(printed ?? '?', host.origin) });
     }
     this.deps.emit(run.owner, { run: run.id, kind: 'host', type: 'phase', phase: 'verify' });
-    const draft = { name: host.name, origin: host.origin, key: host.secret, install: savedInstall(host.plan) };
+    // HTTPS: the front's internal CA, over the run's connection, which the new host's partition alone trusts.
+    let ca: string | undefined;
+    if (host.plan.scheme === 'https') {
+      const read = await this.readCa(run.connection, host.plan, 3);
+      if ('ok' in read) return read;
+      ca = read.pem;
+    }
+    const draft = { name: host.name, origin: host.origin, key: host.secret, install: savedInstall(host.plan), ...(ca && { ca }) };
     // The built-in AIHub failed to start (`AIHub: failed CODE`): add the host but stay on the dialog, which says why
     // and opens it on request; otherwise the new host opens at once.
     const aihub = installerOutcome(run.tail).aihub;
@@ -1491,6 +1585,7 @@ export function registerRemoteInstall(host: RemoteInstallHost): { forget(id: Wor
   handle(channel.startImageUpgrade, true, (_owner, id) => core.startImageUpgrade(id));
   handle(channel.imageUpgradeJob, false, (_owner, id) => core.imageUpgradeJob(id));
   handle(channel.dismissImageUpgrade, false, (_owner, id) => { core.dismissImageUpgrade(id); });
+  handle(channel.fetchHostCa, true, (owner, id) => core.fetchHostCa(owner, id));
   // The page that started a run may be detached by then (the new host opened): it may still cancel and close.
   handle(channel.cancel, false, (owner, id) => core.cancel(owner, id));
   handle(channel.close, false, (owner, id) => core.close(owner, id));

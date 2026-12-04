@@ -6,7 +6,8 @@
 // deleted silence_minutes/tool_minutes). Durations are milliseconds; every
 // Duration constant below keeps its Go name and holds milliseconds.
 
-import type { Granularity } from './translator.ts';
+import { DefaultModelErrorGrace } from './rules.ts';
+import { defaultSilence, type Granularity } from './translator.ts';
 
 /**
  * The global supervision bounds. An absent or non-positive field takes the
@@ -59,13 +60,23 @@ export const MinSlowModelCalls = 5;
  * as given).
  */
 export function fillDefaults(d: Defaults): FilledDefaults {
-  void d;
-  throw new Error('unimplemented: fillDefaults');
+  const pos = (v: number | undefined, def: number): number => (v !== undefined && v > 0 ? v : def);
+  return {
+    silenceMs: d.silenceMs ?? 0,
+    toolMs: pos(d.toolMs, 30 * 60_000),
+    stepTimeoutMs: pos(d.stepTimeoutMs, 90 * 60_000),
+    driverStallMs: pos(d.driverStallMs, 10 * 60_000),
+    modelErrorGraceMs: pos(d.modelErrorGraceMs, DefaultModelErrorGrace),
+    askWarmWindowMs: pos(d.askWarmWindowMs, DefaultAskWarmWindow),
+    askAutoReplyEnabled: d.askAutoReplyEnabled ?? null,
+    askAutoReplyTimeoutMs: pos(d.askAutoReplyTimeoutMs, DefaultAskAutoReplyTimeout),
+    slowModelMedianLatencyMs: pos(d.slowModelMedianLatencyMs, DefaultSlowModelMedianLatency),
+    slowModelP90LatencyMs: pos(d.slowModelP90LatencyMs, DefaultSlowModelP90Latency),
+  };
 }
 
 /** Go: Defaults.SilenceFor — X for a harness granularity, in ms. */
 export function silenceFor(d: Defaults, g: Granularity): number {
-  void d;
-  void g;
-  throw new Error('unimplemented: silenceFor');
+  if (d.silenceMs !== undefined && d.silenceMs > 0) return d.silenceMs;
+  return defaultSilence(g);
 }

@@ -9,6 +9,8 @@
 #                  channel (`msmoke.py local-channel`, PFXsshchan:test, LOCAL_CHANNEL_SUBNET), and the package is the
 #                  same package-installer.sh run over that image (W/ssh-pkg/out: every file the release package's but
 #                  image.json's base pin, checked); real.ts checks the installed host runs Bundle V (EXPECT_BUNDLE);
+#                  then an HTTPS install (dev.29, the add dialog's default; the release's Caddy image loaded from
+#                  W/caddy): the front's internal CA read over SSH, the only CA its sign-in trusts, no SNI to the IP;
 #  docker-install  「自动安装 Docker」 on a server without Docker: preview = script, get.docker.com, the precheck after.
 # The DinD image (pf286-sshd-dind:e2e, FROM ss-lane-sshd:286) is built once from lib/smoke/ssh/dind when missing.
 # Container and volume names start with PFX (removed by the scripts, and by docker-restore otherwise).
@@ -50,7 +52,7 @@ if ! dry; then
   rm -rf "$W/ssh-pkg/real" "$W/ssh-pkg/test" "$base.zst"
 fi
 run_in "$W" "$L/ssh-e2e-real.log" flock "$HEAVY_LOCK" env SRC="$P/client" PKG="$W/ssh-pkg/out/$archive" \
-  TAG="v$VERSION" IMAGE="$lchan:test" EXPECT_BUNDLE="$VERSION" PREFIX="${PFX}sshd" DIND_IMAGE="$DIND_IMAGE" \
+  TAG="v$VERSION" IMAGE="$lchan:test" EXPECT_BUNDLE="$VERSION" PREFIX="${PFX}sshd" DIND_IMAGE="$DIND_IMAGE" CADDY_TAR="$caddy" \
   "${node_ts[@]}" "$LIB/smoke/ssh/real.ts"
 run_to "$L/ssh-e2e-local-channel-down.log" "${msmoke[@]}" local-channel-down --work "$W/testchan" --prefix "$lchan"
 run_in "$W" "$L/ssh-e2e-docker-install.log" flock "$HEAVY_LOCK" env SRC="$P/client" PREFIX="${PFX}sshd" \

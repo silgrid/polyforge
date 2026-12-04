@@ -17,7 +17,15 @@ export class HttpError extends Error {
   }
 }
 
+const answers = new WeakMap<ServerResponse, (status: number, value: Data) => void>();
+
+/** Tells `listener` the JSON answer `json` writes to `res` (request-ids.ts keeps a write's answer by its request ID). */
+export function onAnswer(res: ServerResponse, listener: (status: number, value: Data) => void): void {
+  answers.set(res, listener);
+}
+
 export function json(res: ServerResponse, status: number, value: Data): void {
+  answers.get(res)?.(status, value);
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(value));
 }
