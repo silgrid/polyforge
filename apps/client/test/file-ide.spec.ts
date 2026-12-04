@@ -310,6 +310,34 @@ test('in one column the entry shows the file tab; the tree is already unfolded t
   await expect(row(page, 'main.ts')).toBeInViewport();
 });
 
+test('the entry selects the pane that shows the session: the files panel follows the selected pane', async ({ page }) => {
+  await signIn(page);
+  const selected = page.locator('.conversation-pane[data-selected="true"]');
+  await selected.locator('summary[aria-label="窗格布局"]').click();
+  await selected.getByRole('button', { name: '左右分屏', exact: true }).click();
+  await expect(selected).toHaveAttribute('data-session', '');
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Claude 历史' }).click();
+  await expect(selected).toHaveAttribute('data-session', 'seed-claude');
+  expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'README.md' })).toEqual({ ok: true, kind: 'file', path: 'README.md' });
+  await expect(selected).toHaveAttribute('data-session', 'seed-pi');
+  await expect(tab(page, 'README.md')).toHaveAttribute('aria-selected', 'true');
+  await expect(fileView(page)).toContainText('说明');
+  await expect(page.locator('.conversation-pane[data-session="seed-claude"]')).toBeVisible();
+});
+
+test('a collapsed wide panel reopens beside the tree as it was', async ({ page }) => {
+  await signIn(page);
+  await widestPanel(page);
+  await row(page, 'README.md').click();
+  await filesTool(page).click();
+  await expect(explorer(page)).toBeHidden();
+  await filesTool(page).click();
+  await expect(explorer(page).getByRole('button', { name: '关闭文件栏', exact: true })).toBeFocused();
+  await expect(tree(page)).toBeVisible();
+  await expect(row(page, 'README.md')).toHaveAttribute('aria-current', 'true');
+  await expect(fileView(page)).toContainText('说明');
+});
+
 test.describe('phone 390', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
