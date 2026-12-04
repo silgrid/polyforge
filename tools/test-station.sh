@@ -2,8 +2,9 @@
 # test-station.sh (npm run test:station): the station-side suites of the release kit's core verification
 # (tools/release/lib/steps/verify.sh: kiri-bundle, boot, launcher, channel, migrate, site), the same commands from
 # apps/, the local-HTTP ones in a loopback-only network namespace (tools/netns-run.sh). They import node: built-ins
-# only and need no install. Every suite runs; the summary names each one's exit code, and the script exits 1 when any
-# failed.
+# only, but for kiri-bundle: bundle/package.mjs builds the station with esbuild from the workspaces (CONTRACT 附录 D),
+# so it needs the root's npm ci. Every suite runs; the summary names each one's exit code, and the script exits 1 when
+# any failed.
 set -uo pipefail
 tools=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$tools/../apps" || exit
