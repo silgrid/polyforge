@@ -9,7 +9,9 @@ import assert from 'node:assert/strict';
 import { envelopeLine } from '@polyforge/pf-core/contract';
 import { versionJSON } from '../../src/kernel/index.ts';
 import { probeTable } from './probes.ts';
-import { runPf } from './helpers.ts';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { repoRoot, runPf } from './helpers.ts';
 
 const STEP = { PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' };
 const stepRefused = (verb: string) =>
@@ -68,4 +70,17 @@ test('run: the version face (--version, version, --json, arity)', { timeout: 10_
 test('run: a verb whose lane has not landed answers exit 2, naming the verb', { timeout: 10_000 }, async () => {
   const r = await runPf(['queue'], { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' });
   assert.deepEqual(r, { code: 2, stdout: '', stderr: 'pf: queue: not in this build of the TS pf yet\n' });
+});
+
+test('run: `pf` alone prints Go’s usage, less the rows of the verbs dev.29 deletes (exit 2); `pf help` the same on stdout', { timeout: 10_000 }, async () => {
+  const rows = readFileSync(join(repoRoot, 'conformance', 'golden', 'cli-unit', 'TestUsageErrors.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const go = rows.find((r) => r.kind === 'run' && r.argv.length === 0).stderr as string;
+  const want = go.replace(/^ {2}(profile|migrate|daemon|supervise|components) {2,}.*\n/gm, '');
+  assert.notEqual(want, go);
+  assert.deepEqual(await runPf([], {}), { code: 2, stdout: '', stderr: want });
+  assert.deepEqual(await runPf(['help'], {}), { code: 0, stdout: want, stderr: '' });
+  assert.deepEqual(await runPf(['--bogus'], {}), { code: 2, stdout: '', stderr: 'flag provided but not defined: -bogus\n' + want });
+  const ext = await runPf(['help', 'extensions'], {});
+  assert.equal(ext.code, 0);
+  assert.match(ext.stdout, /^Extension points — each documented in one docs\/extending\.md subsection:\n {2}repos\/<repo>\/AGENTS\.md \(else CLAUDE\.md\) {16}docs\/extending\.md › Per-repo rules\n/);
 });

@@ -56,7 +56,9 @@ const watch: Verb = {
   },
 };
 
-const probes: Record<string, Verb> = { cancel, pause, watch };
+/** The probe verbs by name (a scratch bin/pf build carries them as src/verbs/{queue,exec,watch}, golden.test.ts). */
+export const probeVerbs: Record<string, Verb> = { cancel, pause, watch };
+const probes = probeVerbs;
 
 /** The kernel's table with the probe verbs in place of the three rows. */
 export const probeTable: readonly Command[] = commands.map((c) => (probes[c.name] ? { ...c, load: async () => probes[c.name]! } : c));
