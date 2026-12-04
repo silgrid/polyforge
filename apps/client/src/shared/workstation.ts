@@ -1,9 +1,11 @@
-import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, WriteRefused } from './contract.ts';
+import { connectionLink } from './connection-status.ts';
+import type { ConnectionLink } from './connection-status.ts';
+import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, WriteRefused } from './contract.ts';
 import type { Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, JobAnswerResult, JobDetail, Session, TerminalCommand } from './contract.ts';
 import { jobDispatchChange, jobQuestion, validOwnerText, validProfile, validStep, validWorkItem } from './jobs-wire.ts';
 import { PageStream, terminalEvent } from './page-stream.ts';
 import type { ChannelListener } from './page-stream.ts';
-import { PiWeb, refusedAtLogin, validId } from './pi-web.ts';
+import { PiWeb, refusedAtLogin, TimedOut, validId } from './pi-web.ts';
 import { agentEvent, epochMs, randomUuid, record, validRequestId } from './wire.ts';
 import { validFolderName, validProjectName, validWorkspacePath } from './workspace-wire.ts';
 
@@ -13,7 +15,14 @@ const maxWatches = 4;
 /** The longest steer for a Pi sub-agent, in UTF-8 bytes (the host's limit, pi-steer.ts). */
 const steerMaxBytes = 8 * 1024;
 
-type Watch = { token: string; id: string; stream: PageStream; ready: boolean; dialogs: Map<string, Dialog> };
+/** `epoch` and `seq`: the session's journal and the last event of it this watch received (README「Event stream」). */
+type Watch = { token: string; id: string; stream: PageStream; ready: boolean; dialogs: Map<string, Dialog>; epoch?: string; seq?: number };
+/** Where a watch that ended stood, for the same token watching again with `resume` (its open input requests included). */
+type Cursor = { id: string; epoch: string; seq: number; dialogs: Map<string, Dialog> };
+const maxCursors = 8;
+// A stream lost under its channels is opened again after these delays (the last repeats) until one opens.
+const reopenDelays = [1_000, 2_000, 4_000, 8_000, 10_000];
+const epochPattern = /^[a-f0-9-]{36}$/;
 type Active = {
   key: string;
   api: PiWeb;
@@ -25,6 +34,12 @@ type Active = {
   stream?: PageStream;
   terminals: Map<string, PageStream>;
   sending: Set<string>;
+  cursors: Map<string, Cursor>;
+  /** The connection bar's `stream` link: down from a stream lost under its channels until a stream opens again. */
+  link: ConnectionLink;
+  streamDown: boolean;
+  reopenAttempt: number;
+  reopenTimer?: ReturnType<typeof setTimeout>;
 };
 
 function required(value: unknown, max: number, label: string): string {
@@ -104,6 +119,8 @@ export class Workstation {
     if (active) {
       active.watches.clear();
       active.terminals.clear();
+      clearTimeout(active.reopenTimer);
+      active.link.dispose();
       active.stream?.end();
       active.api.close();
     }
@@ -144,6 +161,7 @@ export class Workstation {
       return { ok: true as const, value: await this.perform(action, record(input)) };
     } catch (error) {
       return { ok: false as const, error: errorText(error), ...(error instanceof CommandOutcomeUnknown ? { outcomeUnknown: true as const } : {}),
+        ...(error instanceof AnswerLost ? { answerLost: true as const } : {}),
         ...(error instanceof WriteRefused ? { refused: true as const } : {}), ...(error instanceof HostUnavailable ? { unavailable: true as const } : {}) };
     }
   }
@@ -191,6 +209,7 @@ export class Workstation {
         if (watch.token !== input.watch) continue;
         state.watches.delete(watch.id);
         watch.stream.close(watch.token);
+        this.keepCursor(state, watch);
         break;
       }
       return;
@@ -315,16 +334,25 @@ export class Workstation {
         if (!previous && state.watches.size >= maxWatches) throw new Error(`同时订阅的会话已达上限（${maxWatches} 个）。`);
         // The replaced watch is closed first: the new one waits for that close (page-stream.ts).
         previous?.stream.close(previous.token);
+        // The same token watching again after its watch was lost catches up from where it stood.
+        const cursor = input.resume === true ? state.cursors.get(token) : undefined;
+        state.cursors.delete(token);
+        const from = cursor?.id === session.id ? cursor : undefined;
         const stream = this.stream(state);
-        const watch: Watch = { token, id: session.id, stream, ready: false, dialogs: new Map() };
+        const watch: Watch = { token, id: session.id, stream, ready: false, dialogs: from?.dialogs ?? new Map(),
+          ...(from && { epoch: from.epoch, seq: from.seq }) };
         state.watches.set(session.id, watch);
-        void stream.open('watch', token, { session: session.id }, this.watchListener(state, watch))
+        void stream.open('watch', token, { session: session.id, ...(from && { epoch: from.epoch, since: from.seq }) }, this.watchListener(state, watch))
           .catch(error => this.lose(state, watch, errorText(error)));
         return;
       }
       case 'send': {
         const watch = this.watched(state, session.id, input.watch);
         if (session.archived) throw new Error('归档会话无法发送。');
+        const { requestId, retry } = input;
+        if ((requestId !== undefined && !validId(requestId)) || (retry !== undefined && (retry !== true || requestId === undefined))) {
+          throw new Error('发送的请求标识无效。');
+        }
         const images = promptImages(input.images);
         const text = input.text;
         if (typeof text !== 'string' || text.length > 100_000 || text.includes('\0') || (!text.trim() && !images.length)) {
@@ -338,13 +366,20 @@ export class Workstation {
         if (state.sending.has(session.id)) throw new Error('消息正在提交。');
         state.sending.add(session.id);
         try {
-          const lease = await state.api.status(session.id);
-          this.watched(state, session.id, input.watch, watch);
-          if (lease.awaiting || (delivery === undefined ? lease.running : !lease.running)) throw new Error('会话状态已变化，请先核对当前运行状态。');
+          // A resend of an unknown outcome is not checked: if the first one ran, the session moved on, and the host
+          // answers the request ID as it did then.
+          if (retry !== true) {
+            // A lease read that got no answer in time is the network's, as one that got none at all: nothing was sent.
+            const lease = await state.api.status(session.id).catch((error: unknown) => {
+              throw error instanceof TimedOut ? new HostUnavailable(error.message, { cause: error }) : error;
+            });
+            this.watched(state, session.id, input.watch, watch);
+            if (lease.awaiting || (delivery === undefined ? lease.running : !lease.running)) throw new Error('会话状态已变化，请先核对当前运行状态。');
+          }
           await state.api.command(session.id, {
             type: 'prompt', message: text, ...(images.length ? { images } : {}), ...(delivery ? { streamingBehavior: delivery } : {}),
             ...(editOf !== undefined ? { editOf } : {}),
-          });
+          }, requestId as string | undefined);
         } finally { state.sending.delete(session.id); }
         return;
       }
@@ -536,10 +571,12 @@ export class Workstation {
       const harnesses = snapshot?.kind === 'snapshot' ? snapshot.harnesses : undefined;
       if (this.pending !== api) throw new Error('主机连接已切换。');
       const key = randomUuid();
-      this.active = {
+      const state: Active = {
         key, api, harnesses, sessions: new Map(list.sessions.map(session => [session.id, session])),
-        watches: new Map(), terminals: new Map(), sending: new Set(),
+        watches: new Map(), terminals: new Map(), sending: new Set(), cursors: new Map(),
+        link: connectionLink('stream', () => this.reopen(state)), streamDown: false, reopenAttempt: 0,
       };
+      this.active = state;
       return { key, address: api.origin, list, claude: effectiveClaude('unknown', harnesses) };
     } finally {
       if (this.pending === api) this.pending = undefined;
@@ -547,13 +584,53 @@ export class Workstation {
     }
   }
 
-  /** The page's event stream, opened on first use and again after it ended. */
+  /**
+   * The page's event stream, opened on first use and again after it ended. One lost under its channels takes the
+   * `stream` link down, and the page opens one again (at once on the link's retry, else after reopenDelays) until one
+   * opens, so the connection bar also clears when no view is left to watch again.
+   */
   private stream(state: Active): PageStream {
     if (!state.stream) {
-      const stream: PageStream = new PageStream(state.api, () => { if (state.stream === stream) state.stream = undefined; });
+      const stream: PageStream = new PageStream(state.api, {
+        opened: () => {
+          if (this.active !== state) return;
+          clearTimeout(state.reopenTimer);
+          state.streamDown = false;
+          state.reopenAttempt = 0;
+          state.link.up();
+        },
+        ended: lost => {
+          if (state.stream === stream) state.stream = undefined;
+          if (this.active !== state) return;
+          if (lost) {
+            state.streamDown = true;
+            state.link.down(lost);
+          }
+          if (!state.streamDown || state.stream) return;
+          clearTimeout(state.reopenTimer);
+          state.reopenTimer = setTimeout(() => this.reopen(state), reopenDelays[Math.min(state.reopenAttempt++, reopenDelays.length - 1)]);
+        },
+      });
       state.stream = stream;
     }
     return state.stream;
+  }
+
+  /** The `stream` link's retry: a stream again now, while it is down. */
+  private reopen(state: Active) {
+    clearTimeout(state.reopenTimer);
+    if (this.active === state && state.streamDown) this.stream(state);
+  }
+
+  /** Where a watch stood when it ended, for its token watching again with `resume`; nothing before its journal is known. */
+  private keepCursor(state: Active, watch: Watch) {
+    if (watch.epoch === undefined || watch.seq === undefined) return;
+    state.cursors.delete(watch.token);
+    state.cursors.set(watch.token, { id: watch.id, epoch: watch.epoch, seq: watch.seq, dialogs: watch.dialogs });
+    for (const token of state.cursors.keys()) {
+      if (state.cursors.size <= maxCursors) break;
+      state.cursors.delete(token);
+    }
   }
 
   /** The watch ended without the page asking: its view gets `lost` and may watch again. */
@@ -561,26 +638,43 @@ export class Workstation {
     if (!this.isCurrent(state, watch)) return;
     watch.ready = false;
     state.watches.delete(watch.id);
+    this.keepCursor(state, watch);
     this.emit({ watch: watch.token, event: { type: 'lost', text } });
+  }
+
+  /** An open input request to its view, marked when an answer to it was sent already (its outcome unknown). */
+  private publishDialog(state: Active, watch: Watch, dialog: Dialog, publish: (event: Event) => void) {
+    const attempted = this.attemptedAnswers.has(this.answerKey(state, watch, dialog.id));
+    publish({ type: 'dialog', dialog, ...(attempted && { attempted: true as const }) });
   }
 
   private watchListener(state: Active, watch: Watch): ChannelListener {
     const publish = (event: Event) => { if (this.isCurrent(state, watch)) this.emit({ watch: watch.token, event }); };
     return {
       lost: text => this.lose(state, watch, text),
-      event: value => {
+      event: (value, seq) => {
         if (!this.isCurrent(state, watch)) return;
         const projected = agentEvent(value, watch.id);
+        if (seq !== undefined) watch.seq = seq;
         if (projected?.type === 'connected') {
-          watch.dialogs.clear();
+          // A watch that caught up keeps its open input requests; a new one gets them again from the host.
+          if (!projected.resumed) watch.dialogs.clear();
           watch.ready = true;
+          const { epoch, seq: head } = record(value);
+          if (typeof epoch === 'string' && epochPattern.test(epoch) && (projected.resumed || (Number.isSafeInteger(head) && (head as number) >= 0))) {
+            watch.epoch = epoch;
+            if (!projected.resumed) watch.seq = head as number;
+          } else watch.epoch = watch.seq = undefined;
+          // The host keeps this session's journal: if this watch is lost, the view may catch up instead of starting over.
+          publish(watch.epoch === undefined ? projected : { ...projected, resumable: true });
+          // The view cleared its open input requests when the watch was lost; the ones it caught up with come again.
+          if (projected.resumed) for (const dialog of watch.dialogs.values()) this.publishDialog(state, watch, dialog, publish);
+          return;
         }
         if (!watch.ready || !projected) return;
         if (projected.type === 'dialog') {
-          const { dialog } = projected;
-          watch.dialogs.set(dialog.id, dialog);
-          const attempted = this.attemptedAnswers.has(this.answerKey(state, watch, dialog.id));
-          publish(attempted ? { ...projected, attempted: true } : projected);
+          watch.dialogs.set(projected.dialog.id, projected.dialog);
+          this.publishDialog(state, watch, projected.dialog, publish);
           return;
         }
         if (projected.type === 'dialog-closed') {

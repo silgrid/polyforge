@@ -20,7 +20,9 @@ const maxStreams = 64;
 const maxBufferedBytes = 4 * 1024 * 1024;
 // A terminal's output waits while this much of its stream is still unsent.
 const maxShellBacklog = 256 * 1024;
-const heartbeatMs = 15_000;
+/** The page counts a stream silent for 3 heartbeats as dropped (client/src/shared/page-stream.ts idleTimeoutMs). */
+export const heartbeatMs = 10_000;
+const epochPattern = /^[a-f0-9-]{36}$/;
 
 type Channel = { session: string; unsubscribe: () => void } | { terminal: string; sink: ShellSink };
 type Stream = { token: string; res: ServerResponse; channels: Map<string, Channel> };
@@ -28,7 +30,8 @@ type Stream = { token: string; res: ServerResponse; channels: Map<string, Channe
 /**
  * One event stream per page (`GET /api/stream`): every session the page watches and every terminal it runs is a
  * channel on it. Its first frame names it (`{type:'stream', id}`); every later frame is a heartbeat,
- * `{channel, event}`, `{channel, end: true}` when the service ends a channel by itself, or a host-wide frame without a
+ * `{channel, event}` (`{channel, seq, event}` for a session's event: its place in the session's journal, host.ts),
+ * `{channel, end: true}` when the service ends a channel by itself, or a host-wide frame without a
  * channel (`broadcast`). A stream belongs to the
  * login that opened it. When it closes, its watches end and its terminals are detached: they keep running for a while,
  * and a later stream of the same login may attach them again (workspace-shell.ts).
@@ -78,8 +81,18 @@ export function createEventStreams({ active, session, host, shells }: {
     });
   }
 
+  /**
+   * `epoch` and `since` (together or neither): the journal and the seq of the last event the page saw of this session,
+   * from its watch before its connection dropped. When the host still keeps every event after it, the channel gets those
+   * events and the live ones (`resumed: true`), without the state replay the page already has; otherwise it is a new
+   * watch and the page reads the history again.
+   */
   function watch(res: ServerResponse, stream: Stream, name: string, body: Data): void {
-    if (Object.keys(body).length !== 2 || typeof body.session !== 'string') throw new HttpError(400, 'Expected channel and session.');
+    const resume = body.epoch !== undefined || body.since !== undefined;
+    if (Object.keys(body).length !== (resume ? 4 : 2) || typeof body.session !== 'string' || (resume &&
+        (typeof body.epoch !== 'string' || !epochPattern.test(body.epoch) || !Number.isSafeInteger(body.since) || (body.since as number) < 0))) {
+      throw new HttpError(400, 'Expected channel, session, and an optional epoch with since.');
+    }
     if (stream.channels.has(name)) throw new HttpError(409, 'The channel is already open.');
     const target = session(body.session);
     if (!target) throw new HttpError(404, 'Session not found.');
@@ -87,9 +100,12 @@ export function createEventStreams({ active, session, host, shells }: {
       throw new HttpError(429, `An event stream watches at most ${maxStreamWatches} sessions.`);
     }
     const runtime = host(target);
-    const send = (event: Data) => { write(stream, { channel: name, event }); };
-    send({ type: 'connected', sessionId: target.id, isStreaming: runtime.status().running });
-    stream.channels.set(name, { session: target.id, unsubscribe: runtime.subscribe(send) });
+    const missed = resume ? runtime.missed(body.epoch as string, body.since as number) : undefined;
+    const send = (event: Data, seq?: number) => { write(stream, { channel: name, ...(seq !== undefined && { seq }), event }); };
+    send({ type: 'connected', sessionId: target.id, isStreaming: runtime.status().running, epoch: runtime.epoch, seq: runtime.head,
+      resumed: missed !== undefined });
+    for (const { seq, event } of missed ?? []) send(event, seq);
+    stream.channels.set(name, { session: target.id, unsubscribe: runtime.subscribe(send, !missed) });
     json(res, 200, { ok: true });
   }
 

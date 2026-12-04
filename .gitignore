@@ -15,6 +15,10 @@ webui/node_modules/
 # root; never tracked.
 /node_modules/
 
+# The TS pf packages' build output (exports "default": ./dist/*.mjs; pf-cli's
+# build): built, never tracked.
+packages/*/dist/
+
 # Python bytecode: the step scripts' tests leave none in a
 # clean run (entry scripts set sys.dont_write_bytecode), but a hand run of
 # the shared library may; nothing under __pycache__ is ever tracked.
