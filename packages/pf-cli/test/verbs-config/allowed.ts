@@ -10,6 +10,8 @@
 //           the wording of C0's DAEMON-410 remedy): `pf config set steps.…` and the `pf workflows` listing;
 //   A-C4-3  `pf help workflows` no longer describes the installed release's lanes as validate's fallback
 //           (TS-SPLIT §9.1 C-4 removed it; docs/reference/commands.md is H's).
+// and, for the other lanes' runs in the same groups, C0's registered A1 (C0 interface §2): the DAEMON-410
+// remedies name the station, and the local commands no longer list the deleted `pf profile`.
 
 import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,6 +21,14 @@ export const ALLOWED = {
   lockFile: /(?:^|\/)(?:cli(?:-[a-z0-9-]+)?\.toml\.lock|\.polyforge\.lock)$/,
   /** Go text → TS text, applied to every run's stdout and stderr in this order */
   text: [
+    [
+      'start or repair the daemon with `pf daemon ensure` and retry, or name the Cell with --profile; local commands (pf config, pf doctor, pf init, pf profile) work without it',
+      'start or repair the station (the workstation launcher runs it) and retry, or name the Cell with --profile; local commands (pf config, pf doctor, pf init) work without it',
+    ],
+    [
+      'start it with `pf daemon ensure`; local commands (pf config, pf doctor, pf init, pf profile) work without it',
+      'start the station (the workstation launcher runs it); local commands (pf config, pf doctor, pf init) work without it',
+    ],
     ['; start it (pf daemon ensure) and retry', '; start the station (the workstation launcher runs it) and retry'],
     ['; start it (pf daemon ensure)', '; start the station (the workstation launcher runs it)'],
     [
