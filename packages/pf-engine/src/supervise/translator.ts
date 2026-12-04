@@ -93,6 +93,5 @@ export interface Translator {
  * harnesses, 30 for message-level ones.
  */
 export function defaultSilence(g: Granularity): number {
-  void g;
-  throw new Error('unimplemented: defaultSilence');
+  return g === GranularityMessage ? 30 * 60_000 : 10 * 60_000;
 }

@@ -12,12 +12,12 @@ import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 // host list (polyforgeClient.workstations), its SSH install (polyforgeClient.remoteInstall) and, on this Mac's own host,
 // polyforgeLocalWorkstation. Every call is recorded; a test queues the next results through window.__fakeResults (an
 // array is used up one call at a time) and sends install events through window.__emit.
-type Row = { id: string; local: boolean; name: string; origin: string; current: boolean; status: string };
+type Row = { id: string; local: boolean; name: string; origin: string; current: boolean; status: string; proxy?: string; ca?: { fingerprint: string } };
 type Call = [string, ...unknown[]];
 // chrome: the Mac app's inset title bar (polyforgeClient.windowChrome, main/window-chrome.ts), whose toolbar row moves the window.
 type Fake = { rows: Row[]; remote?: 'full' | 'partial' | 'none'; local?: Record<string, unknown>; chrome?: boolean };
 
-const { ssh, check, docker, installer: installerCopy, resources, aihub: aihubCopy } = WORKSTATION_COPY;
+const { ssh, check, docker, installer: installerCopy, resources, aihub: aihubCopy, settings: settingsCopy } = WORKSTATION_COPY;
 const localRow = (current = true): Row => ({ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', current, status: 'online' });
 const office: Row = { id: 'r-0123456789abcdef', local: false, name: '办公室 Linux', origin: 'https://office.example.com:8443', current: false, status: 'online' };
 const lab: Row = { id: 'r-fedcba9876543210', local: false, name: '实验室', origin: 'http://lab.example.com:30141', current: false, status: 'online' };
@@ -118,6 +118,7 @@ async function fakeApp(page: Page, fake: Fake) {
         await new Promise(resolve => { win.__release = resolve; });
         return { ok: true };
       },
+      fetchHostCa: async (id: string) => { record('fetchHostCa', id); return next('fetchHostCa', { ok: true, fingerprint: 'EF:52' }); },
       onEvent: (listener: (event: unknown) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
       close: async (session: string) => { record('close', session); },
     };
@@ -133,7 +134,7 @@ async function fakeApp(page: Page, fake: Fake) {
         add: async (draft: unknown) => { withAttempt('add', draft); return settle(next('add', { ok: true, id: 'r-1111111111111111' })); },
         abort: async (attempt: string) => { record('abort', attempt); },
         open: async (id: string) => { record('open', id); return { ok: true }; },
-        update: async () => ({ ok: true }),
+        update: async (id: string, change: unknown) => { record('update', id, change); return next('update', { ok: true }); },
         remove: async () => ({ ok: true }),
         signInAgain: async () => ({ ok: true }),
         installerSource: async () => installer,
@@ -1151,4 +1152,56 @@ test('Settings → 所有主机: another remote host\'s limits are edited the sa
   await expect.poll(async () => (await named(page, 'targets')).length).toBe(2);
   await expect(settings(page).getByRole('group', { name: '资源上限' })).toHaveCount(0);
   expect(await named(page, 'connect')).toHaveLength(2);
+});
+
+test('Settings → 主机: a remote host\'s 网络, 直连 applied at once; an HTTPS host\'s CA trusted by its page only, 重新取回证书 over SSH', async ({ page }, info) => {
+  const fingerprint = Array.from({ length: 32 }, (_, index) => (index * 7 + 16).toString(16).toUpperCase().padStart(2, '0')).join(':');
+  const shown = { ...office, current: true, proxy: 'system', ca: { fingerprint } };
+  await openSignedIn(page, { rows: [localRow(false), shown, { ...lab, proxy: 'direct' }] });
+  await setResults(page, { targets: officeTarget });
+  await openHostSettings(page);
+  const network = settings(page).getByRole('region', { name: '当前主机' }).getByRole('group', { name: settingsCopy.network });
+  const direct = network.getByRole('switch', { name: settingsCopy.proxy });
+  await expect(direct).not.toBeChecked();
+  await expect(network.getByText(settingsCopy.proxyHint)).toBeVisible();
+  await expect(network.getByText(settingsCopy.caTrusted(fingerprint))).toBeVisible();
+  expect(settingsCopy.caTrusted(fingerprint)).toContain(`SHA-256 ${fingerprint.slice(0, 23)}…`);
+  await info.attach('host-network', { body: await network.screenshot(), contentType: 'image/png' });
+  // 直连 on: one update with the mode alone, no sign-in; refused, the switch goes back with the reason.
+  await setResults(page, { update: [{ ok: false, code: 'invalid', field: 'origin', message: WORKSTATION_COPY.err.network }] });
+  await direct.click();
+  await expect(network.getByText(WORKSTATION_COPY.err.network)).toBeVisible();
+  await expect(direct).not.toBeChecked();
+  await direct.click();
+  await expect(direct).toBeChecked();
+  expect(await named(page, 'update')).toEqual([[office.id, { proxy: 'direct' }], [office.id, { proxy: 'direct' }]]);
+  expect(await named(page, 'signInAgain')).toEqual([]);
+  // 重新取回证书: read over the saved SSH target; a failure says why.
+  await network.getByRole('button', { name: settingsCopy.caRefetch }).click();
+  await expect(network.getByText(settingsCopy.caFetched)).toBeVisible();
+  expect(await named(page, 'fetchHostCa')).toEqual([[office.id]]);
+  await setResults(page, { fetchHostCa: [{ ok: false, code: 'remote-failed', message: installerCopy.noCa }] });
+  await network.getByRole('button', { name: settingsCopy.caRefetch }).click();
+  await expect(network.getByText(installerCopy.noCa)).toBeVisible();
+  // Another host, over HTTP and direct: the switch on, no certificate and nothing to read again.
+  const all = settings(page).getByRole('region', { name: '所有主机' });
+  await all.getByRole('button', { name: /^实验室/ }).click();
+  const labNetwork = settings(page).getByRole('region', { name: '实验室' }).getByRole('group', { name: settingsCopy.network });
+  await expect(labNetwork.getByRole('switch', { name: settingsCopy.proxy })).toBeChecked();
+  await expect(labNetwork.getByText(settingsCopy.certificate)).toHaveCount(0);
+  await expect(labNetwork.getByRole('button', { name: settingsCopy.caRefetch })).toHaveCount(0);
+});
+
+test('Settings → 主机: an HTTPS host without a saved CA or SSH target says the system must trust it; a Mac app without the proxy field shows no 网络', async ({ page }) => {
+  await openSignedIn(page, { rows: [localRow(false), { ...office, current: true, proxy: 'system' }] });
+  await openHostSettings(page);
+  const network = settings(page).getByRole('region', { name: '当前主机' }).getByRole('group', { name: settingsCopy.network });
+  await expect(network.getByText(settingsCopy.caMissing)).toBeVisible();
+  await expect.poll(async () => (await named(page, 'targets')).length).toBeGreaterThan(0);
+  await expect(network.getByRole('button', { name: settingsCopy.caRefetch })).toHaveCount(0);
+  await page.goto('about:blank');
+  await openSignedIn(page, { rows: [localRow(false), { ...office, current: true }] });
+  await openHostSettings(page);
+  await expect(settings(page).getByRole('region', { name: '当前主机' })).toBeVisible();
+  await expect(settings(page).getByRole('group', { name: settingsCopy.network })).toHaveCount(0);
 });
