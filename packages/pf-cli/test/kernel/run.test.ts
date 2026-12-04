@@ -86,7 +86,7 @@ test('run: `pf` alone prints Go’s usage, less the rows of the verbs dev.29 del
 });
 
 test('run: --profile is refused inside a step and inside a task (Go TestStepRefusesProfileFlag)', { timeout: 10_000 }, async () => {
-  for (const env of [{ PF_WI_ID: 'wi_x' }, { PF_TASK_ID: 'task_x' }]) {
+  for (const env of [{ PF_WI_ID: 'wi_x' }, { PF_TASK_ID: 'task_x' }] as Record<string, string>[]) {
     const r = await runPf(['--profile', 'alpha', 'watch', 'wi_x', '--once'], { ...env, PF_DAEMON_ID: 'm-x' });
     assert.notEqual(r.code, 0);
     assert.ok(r.stderr.includes('DAEMON-403'), r.stderr);
