@@ -120,7 +120,8 @@ test.beforeEach(async ({ page }) => {
   writeFileSync(join(work, 'README.md'), '# 说明\n\n迁移包在 迁移/ 目录。\n');
   writeFileSync(join(work, 'notes.txt'), 'notes');
   downloads.length = 0;
-  expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
+  // One column (the tree a tab): a right panel dragged to 389px, below the 520px split the default opens with.
+  expect((await page.request.post(`${origin}/__fixture/reset`, { data: { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
 });
 
 test.afterEach(() => { rmSync(root, { recursive: true, force: true }); });

@@ -29,7 +29,9 @@ async function openFile(page: Page, name: string) {
 
 test.use({ viewport: { width: 1440, height: 980 } });
 test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  // The single column (the tree a tab beside the file tabs): a right panel dragged to 389px, below the 520px split that the
+  // default (560px at 1440) opens with; the two columns are file-ide.spec.ts's.
+  expect((await request.post('/__fixture/reset', { data: { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
   await page.goto('/');
   const login = page.getByRole('button', { name: '设置主机', exact: true });
   await login.click();

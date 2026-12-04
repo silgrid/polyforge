@@ -1564,7 +1564,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           tabs={session && clientState.fileTabs[session.id]} onTabsChange={tabs => {
             if (session) clientStore.update({ fileTabs: withFileTabs(clientStore.snapshot().fileTabs, session.id, tabs) });
           }}
-          viewport={viewport} treeWidth={clientState.fileTreeWidth} onTreeWidthChange={width => clientStore.update({ fileTreeWidth: width })}
+          // Above 1000px the panel is the width set here; below it is an overlay of its own width (app-shell.css).
+          viewport={viewport} width={viewport > 1000 ? rightWidth : undefined} treeWidth={clientState.fileTreeWidth} onTreeWidthChange={width => clientStore.update({ fileTreeWidth: width })}
           treeHidden={clientState.fileTreeHidden} onTreeHiddenChange={value => clientStore.update({ fileTreeHidden: value })}
           reveal={session && fileReveal?.sessionId === session.id ? fileReveal : undefined}
           onRevealDone={serial => setFileReveal(current => current?.serial === serial ? undefined : current)}

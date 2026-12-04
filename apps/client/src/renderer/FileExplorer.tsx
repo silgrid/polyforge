@@ -177,13 +177,19 @@ function foldersTo(path: string, kind: FileReveal['kind']) {
 // draggable divider, hidable) and the file tabs with the open file on the right, as an IDE; narrow and on a phone, one
 // column where the tree is the pinned first tab. Both share the open tabs, the expanded folders and the marked row.
 export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, expanded: paths = [], onExpandedChange,
-  tabs = noTabs, onTabsChange, viewport, treeWidth, onTreeWidthChange, treeHidden = false, onTreeHiddenChange, reveal, onRevealDone }: {
+  tabs = noTabs, onTabsChange, viewport, width: expectedWidth, treeWidth, onTreeWidthChange, treeHidden = false, onTreeHiddenChange, reveal,
+  onRevealDone }: {
   session?: Session; hidden: boolean; icon: Icon; onClose: () => void; onInsert: (reference: string) => void;
   expanded?: readonly string[]; onExpandedChange: (paths: string[]) => void;
   /** The session's open file tabs (client state); undefined is none. */
   tabs?: FileTabs; onTabsChange: (tabs: FileTabs) => void;
   /** The page's width: a phone-width page keeps one column. */
   viewport: number;
+  /**
+   * The panel's width as the App sets it (beside the conversations), before it is measured: the first render already has
+   * its layout, so nothing (the App's focus on 「关闭文件栏」) lands in a header the measured layout then replaces.
+   */
+  width?: number;
   /** The tree's dragged width beside the file, and whether it is hidden there (client state). */
   treeWidth?: number; onTreeWidthChange: (width: number) => void;
   treeHidden?: boolean; onTreeHiddenChange: (hidden: boolean) => void;
@@ -207,7 +213,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
 
   // The panel's own width decides the layout: the App's width setting does not apply to the overlay below 1000px. A
   // collapsed (hidden) panel keeps its last width, so it reopens in the layout it had.
-  const [panelWidth, setPanelWidth] = useState(0);
+  const [panelWidth, setPanelWidth] = useState(expectedWidth ?? 0);
   useLayoutEffect(() => {
     const node = aside.current;
     if (!node) return;
