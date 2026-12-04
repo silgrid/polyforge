@@ -1,29 +1,34 @@
-// carries: workstation/migrate-v02/*, workstation/service/import-v02-upload.ts, workstation/service/import-v02-sessions.ts, workstation/service/session-skills.ts, workstation/bundle/package.mjs
-// The migration e2e's v0.3 half (run.sh runs it inside `unshare -n -m -p -f`: loopback only, its own /etc/hosts, and
-// every process it starts dies with it). It boots real v0.3 hosts from an unpacked Bundle release — stage 1
-// (station/launcher/supervise.mjs) starts the built-in AIHub, `pf supervise` and the station — and drives them only
-// through what a user's client and the import/export conversations use: the station's HTTP routes (login, workspaces,
-// 「⋯ → 导入」's chunked upload with the client's own driver, 「⋯ → 导出」, sessions), the skills the station links and
-// the scripts they name, and pf. Commands:
-//   kit     --out DIR                       the import dialog's 「下载导出工具」 (export-v02-kit.tar.gz + its sha256)
-//   import  --mode local|external --package F --facts F --out DIR [--hub-data D --hub-key F]
-//                                           acceptance ②③④ for a v0.2.4 package
-//   v03     --out DIR                       v0.3 → v0.3: 「⋯ → 导出」 on one host, 「⋯ → 导入」 on another
-// Common: --work DIR (scratch), --release DIR (unpacked Bundle), --fakepi F (G HEAD test/fakepi). Writes
+// carries: workstation/migrate-v02/*, workstation/service/migrations.ts, workstation/service/migration-ssh.ts, workstation/service/migration-samehost.ts, workstation/service/import-v02-upload.ts, workstation/service/import-v02-sessions.ts, workstation/service/session-skills.ts, workstation/bundle/package.mjs, client/src/renderer/migration/migration-api.ts
+// The migration e2e's v0.3 half (run.sh runs it inside `unshare -n -m -p -f`: loopback only, its own /etc/hosts and
+// /etc/passwd, and every process it starts dies with it). It boots real v0.3 hosts from an unpacked Bundle release —
+// stage 1 (station/launcher/supervise.mjs) starts the built-in AIHub, `pf supervise` and the station — and drives them
+// only through what a user's page and the import/export conversations use: the station's HTTP routes (login,
+// workspaces, 「数据迁移」's /api/migrations with the page's own client (client migration-api.ts), 「⋯ → 导出」,
+// sessions), the skills the station links and the scripts they name, and pf. The old machine 「数据迁移」 pulls from is
+// this machine as SSH reaches it: an sshd on 127.0.0.1 in the namespace (Machine), root's login, the machine's docker.
+// Commands:
+//   kit     --out DIR                       数据迁移 ① 「下载」 (export-v02-kit.tar.gz + its sha256)
+//   import  --mode local|external --facts F --out DIR [--hub-data D --hub-key F]
+//                                           acceptance ②③④ for a v0.2.4 package, pulled from its running container
+//   v03     --out DIR                       v0.3 → v0.3: 「⋯ → 导出」 on one host, 「数据迁移」 on another
+// Common: --work DIR (scratch), --release DIR (unpacked Bundle), --fakepi F (G HEAD test/fakepi), --machine DIR (root's
+// home in this namespace: run.sh binds an /etc/passwd naming it, so the old machine's .ssh is that directory's). Writes
 // <out>/checks.json and exits 1 if any check failed. Never prints a credential.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { chmodSync, closeSync, cpSync, existsSync, mkdirSync, openAsBlob, openSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
+import { userInfo } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { readUploads, startExport, uploadPackage } from '../../../client/src/renderer/settings/import-v02-client.ts';
+import { answer, exportPath, kitPath, migrationApi } from '../../../client/src/renderer/migration/migration-api.ts';
 
 const e2e = dirname(fileURLToPath(import.meta.url));
 const [command, ...rest] = process.argv.slice(2);
 const opt = {};
 for (let i = 0; i < rest.length; i += 2) opt[rest[i].replace(/^--/, '')] = rest[i + 1];
-for (const name of ['work', 'release', 'fakepi', 'out']) if (!opt[name]) throw new Error(`--${name} is required`);
+for (const name of ['work', 'release', 'fakepi', 'out', 'machine']) if (!opt[name]) throw new Error(`--${name} is required`);
 mkdirSync(opt.out, { recursive: true });
 const origin = 'http://127.0.0.1:30141';
 const checks = [];
@@ -175,8 +180,13 @@ class Host {
     this.cookie = cookie.split(';')[0];
   }
 
-  /** The client's fetch for the import driver: same origin, the login cookie. */
-  get send() { return (path, init = {}) => fetch(`${origin}${path}`, { ...init, headers: { ...(init.headers ?? {}), cookie: this.cookie, origin } }); }
+  /** The panel's client (client migration-api.ts) over this host, same origin with the login cookie, as the page sends it. */
+  get migrations() {
+    return migrationApi(async (method, path, body) => {
+      const r = await this.api(method, path, body);
+      return answer(r.status, typeof r.data === 'object' ? r.data : undefined);
+    });
+  }
 
   async addWorkspace(name, profile, project) {
     if (this.aihub && profile === 'default') {
@@ -228,12 +238,64 @@ class Host {
     return { status: r.status, data, stdout: r.stdout, stderr: r.stderr };
   }
 
-  /** 「⋯ → 导入」: the dialog's upload of FILE with the client's driver; the host's answer. */
-  async upload(file) {
-    const blob = await openAsBlob(file);
-    const upload = new File([blob], basename(file), { lastModified: Math.floor(statSync(file).mtimeMs) });
-    return uploadPackage({ file: upload, workspace: this.ws, send: this.send, sleep: ms => delay(Math.min(ms, 1000)) });
+  /** 「⋯ → 导出」: the host opens the export conversation in this workspace (the page's exportWorkspace, same request). */
+  async exportConversation() {
+    const r = await this.api('POST', exportPath, { workspace: this.ws });
+    if (r.status !== 200) throw new Error(`export: ${r.status} ${JSON.stringify(r.data).slice(0, 300)}`);
+    return r.data.session;
   }
+}
+
+// ------------------------------------------------------------------------------------------------ the old machine
+const machinePath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+/**
+ * The machine the old environment runs on, as 数据迁移 reaches it: an sshd on 127.0.0.1:2222 in this namespace, root's
+ * login, docker on this machine's daemon (the v0.2.4 workstation's container). Root's home here is --machine (run.sh
+ * binds an /etc/passwd naming it), so this sshd's authorized_keys and the one-line command the user types on the machine
+ * only ever touch that directory's .ssh.
+ */
+class Machine {
+  constructor() {
+    this.home = opt.machine;
+    this.dir = join(opt.work, 'machine-sshd');
+    this.port = 2222;
+  }
+
+  async start() {
+    // Nothing below may reach the real root's .ssh: the namespace's passwd must name the throwaway home.
+    if (userInfo().homedir !== this.home) throw new Error(`root's home in this namespace is ${userInfo().homedir}, not ${this.home} (run.sh's /etc/passwd bind)`);
+    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    const key = join(this.dir, 'host_ed25519');
+    if (!existsSync(key)) {
+      const made = spawnSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'mige-machine', '-f', key], { encoding: 'utf8' });
+      if (made.status !== 0) throw new Error(`ssh-keygen: ${made.stderr}`);
+    }
+    const config = join(this.dir, 'sshd_config');
+    writeFileSync(config, [`Port ${this.port}`, 'ListenAddress 127.0.0.1', `HostKey ${key}`, `PidFile ${join(this.dir, 'sshd.pid')}`,
+      'PermitRootLogin prohibit-password', 'PasswordAuthentication no', 'KbdInteractiveAuthentication no', 'PubkeyAuthentication yes',
+      'AuthorizedKeysFile .ssh/authorized_keys', 'StrictModes no', 'UsePAM no', 'PrintMotd no', ''].join('\n'));
+    const sshd = ['/usr/sbin/sshd', '/usr/local/sbin/sshd'].find(path => existsSync(path));
+    if (!sshd) throw new Error('no sshd on this machine (openssh-server)');
+    const fd = openSync(join(opt.out, 'machine-sshd.log'), 'a');
+    this.child = spawn(sshd, ['-D', '-e', '-f', config], { stdio: ['ignore', fd, fd] });
+    closeSync(fd);
+    await until('the old machine\'s sshd', () => new Promise(done => {
+      const socket = connect(this.port, '127.0.0.1', () => { socket.destroy(); done(true); });
+      socket.on('error', () => done(false));
+    }), 30);
+  }
+
+  /** A command the user types in a shell on the old machine (root, its home). */
+  shell(command) {
+    return spawnSync('sh', ['-c', command], { env: { HOME: this.home, PATH: machinePath, LANG: 'C.UTF-8' }, encoding: 'utf8', timeout: 60_000 });
+  }
+
+  keys() {
+    const file = join(this.home, '.ssh', 'authorized_keys');
+    return existsSync(file) ? readFileSync(file, 'utf8') : '';
+  }
+
+  stop() { if (this.child?.exitCode === null) this.child.kill('SIGTERM'); }
 }
 
 // ------------------------------------------------------------------------------------------------ shared steps
@@ -249,16 +311,67 @@ function spawnJournal(capsule) {
   return existsSync(path) ? readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)) : [];
 }
 
-async function importConversation(host, answer, what) {
-  const conversation = answer.session;
-  check(`${what}: the upload completed and the host opened the import conversation`, conversation && typeof conversation.id === 'string', answer);
+/**
+ * 「数据迁移」 ②–④ the way the panel drives them (client migration-api.ts over the host's /api/migrations): the target
+ * workspace, the old machine over SSH logged in with the one-line command typed there, the container (or the machine's
+ * own directory) and the package, the transfer. Returns the job once importable, with the answer to 「开始传输」.
+ */
+async function migrate(host, machine, { container, path, sha, what }) {
+  const api = host.migrations;
+  const listed = await api.list(host.ws);
+  check(`${what}: 数据迁移 ② lists the workspace as a target with its free space`, listed.workspaces?.some(row => row.path === host.ws) && listed.free > 0,
+    { workspaces: listed.workspaces, free: listed.free });
+  const made = await api.create({ workspace: host.ws, source: { kind: 'ssh', host: '127.0.0.1', port: machine.port, user: 'root', label: 'root@127.0.0.1' } });
+  check(`${what}: ③ a new job waits for the login with the one-line command and the machine's host key to confirm`, made.status === 'login'
+    && typeof made.oneLiner === 'string' && /^SHA256:/.test(made.hostKey?.fingerprint ?? ''), { status: made.status, hostKey: made.hostKey });
+  const typed = machine.shell(made.oneLiner ?? 'false');
+  check(`${what}: ③ the one-line command, run on the old machine, installed the job's temporary key`, typed.status === 0
+    && new RegExp(`^restrict,expiry-time="\\d{12}Z" ssh-ed25519 \\S+ pf-migx:${made.id}:`, 'm').test(machine.keys()), typed.stderr);
+  const ready = await api.login(made.id, { method: 'installed', confirmHostKey: true });
+  check(`${what}: ③ logged in to the old machine (same machine, docker usable)`, ready.status === 'ready' && ready.sameMachine === true && ready.docker === 'direct',
+    { status: ready.status, sameMachine: ready.sameMachine, docker: ready.docker, error: ready.error });
+  let source;
+  if (container) {
+    const containers = await api.containers(made.id);
+    const row = containers.find(c => c.id === container);
+    check(`${what}: ③ the v0.2.4 workstation's container is listed, running and marked as the old environment`, row?.candidate === true && row.state === 'running',
+      row ?? containers.filter(c => c.candidate));
+    const found = await api.packages(made.id, container);
+    save(`${what}-packages.json`, found);
+    check(`${what}: ③ the package search in the container found the export with its .sha256 and manifest`,
+      found.some(p => p.path === path && p.sha256 === sha && p.manifest), found);
+    source = { container, path };
+  } else {
+    const found = await api.packages(made.id, undefined, path);
+    save(`${what}-packages.json`, found);
+    check(`${what}: ③ the path typed by hand reads as the export package with its .sha256 and manifest`,
+      found.length === 1 && found[0].path === path && found[0].sha256 === sha && found[0].manifest, found);
+    source = { path };
+  }
+  const started = await api.start(made.id, source);
+  const job = started.status === 'importable' ? started : await until(`${what}: the transfer`, async () => {
+    const now = await api.get(made.id);
+    return ['importable', 'failed', 'needs-auth', 'canceled'].includes(now.status) && (now.status !== 'importable' || now.keyRemoved) ? now : undefined;
+  }, 600).catch(error => ({ status: 'timeout', error: error.message }));
+  save(`${what}-job.json`, job);
+  check(`${what}: ④ the package arrived, its sha256 checked against the export's (importable)`, job.status === 'importable' && job.package?.sha256 === sha,
+    { status: job.status, package: job.package, error: job.error });
+  check(`${what}: ④ the temporary key is gone from the old machine`, job.keyRemoved === true && !machine.keys().includes(`pf-migx:${made.id}:`), machine.keys());
+  return { job, started };
+}
+
+/** ⑤ 「导入」 on an importable job: the import conversation the host opened, in the list; the import.json it hands the skill. */
+async function importConversation(host, result, what) {
+  const conversation = result.session;
+  check(`${what}: ⑤ 导入 opened the import conversation`, result.job.status === 'imported' && typeof conversation?.id === 'string'
+    && result.job.import?.sessionId === conversation.id, result);
   const listed = (await host.sessions()).sessions.find(s => s.id === conversation?.id);
   check(`${what}: the import conversation is in the session list under the workspace`, listed && listed.workspace && listed.cwd === host.ws
     && /^导入 v0\.2 数据 · [0-9a-f]{8}$/.test(listed.name), listed);
   const linked = ['import-v02', 'export-v02', 'polyforge'].every(skill =>
     existsSync(join(host.home, '.pi', 'agent', 'skills', skill, 'SKILL.md')) && existsSync(join(host.home, '.claude', 'skills', skill, 'SKILL.md')));
   check(`${what}: the import and export skills are linked for Pi and Claude`, linked);
-  return join(host.ws, answer.import.importJson);
+  return join(host.ws, result.job.import?.dir ?? 'missing', 'import.json');
 }
 
 // ------------------------------------------------------------------------------------------------ kit
@@ -266,14 +379,13 @@ async function cmdKit() {
   const host = new Host('kit', { aihub: false });
   try {
     await host.start();
-    const ws = await host.api('POST', '/api/workspaces', { name: 'kit', create: true, bindings: [] });
-    const meta = await readUploads(host.send, realpathSync(join(host.wsRoot, 'kit')));
-    check('kit: the import dialog offers the export tool', meta.kit && /^[0-9a-f]{64}$/.test(meta.kit.sha256), { ws: ws.status, kit: meta.kit });
-    const res = await fetch(`${origin}/api/import-v02/kit`, { headers: { cookie: host.cookie } });
+    const listed = await host.migrations.list();
+    check('kit: 数据迁移 ① offers the export tool', listed.kit && /^[0-9a-f]{64}$/.test(listed.kit.sha256) && listed.kit.file === 'export-v02-kit.tar.gz', listed.kit);
+    const res = await fetch(`${origin}${kitPath}`, { headers: { cookie: host.cookie } });
     const bytes = Buffer.from(await res.arrayBuffer());
     const header = res.headers.get('x-kit-sha256');
-    check('kit: 「下载导出工具」 serves export-v02-kit.tar.gz whose sha256 matches the dialog', res.ok && sha256(bytes) === header && header === meta.kit.sha256,
-      { status: res.status, header, meta: meta.kit?.sha256 });
+    check('kit: 「下载」 serves export-v02-kit.tar.gz whose sha256 matches what ① shows', res.ok && sha256(bytes) === header && header === listed.kit?.sha256
+      && /filename="export-v02-kit\.tar\.gz"/.test(res.headers.get('content-disposition') ?? ''), { status: res.status, header, listed: listed.kit?.sha256 });
     writeFileSync(join(opt.out, 'export-v02-kit.tar.gz'), bytes);
     writeFileSync(join(opt.out, 'export-v02-kit.sha256'), `${header}\n`);
   } finally { await host.stop(); }
@@ -287,7 +399,9 @@ async function cmdImport() {
   const modelServer = startModels(models);
   let hub;
   const host = new Host(`import-${mode}`, { aihub: mode === 'local' });
+  const machine = new Machine();
   try {
+    await machine.start();
     if (mode === 'external') {
       // The team AIHub the v0.2.4 workstation used, now reached from this host by the same name (hub.mige.test).
       hub = spawn(join(opt.release, 'bin', 'pf'), ['aihub', '--data-dir', opt['hub-data'], '--listen', '127.0.0.1:8421'],
@@ -313,11 +427,16 @@ async function cmdImport() {
     const preSession = await host.newSession('pi', 'v0.3 原有会话');
     const before = (await host.sessions()).sessions.map(s => s.id);
 
-    // ② 「⋯ → 导入」: upload, the import conversation, the skill.
-    const answer = await host.upload(opt.package);
-    save('upload.json', answer);
-    const importJson = await importConversation(host, answer, 'import');
-    check('import: the host recomputed the package sha256 (importId)', answer.import.importId === facts.package_sha, { got: answer.import.importId, want: facts.package_sha });
+    // ② 「数据迁移」: this host pulls the package from the v0.2.4 workstation's container on the old machine, then 「导入」
+    // opens the import conversation and links the skill.
+    const moved = await migrate(host, machine, { container: facts.container, path: facts.container_package, sha: facts.package_sha, what: 'import' });
+    check('import: the transfer went over SSH from the container (this host runs outside Docker, so not the same-machine copy)',
+      moved.started.transport === 'stream' && moved.started.fallbackReason === '目标主机不在 Docker 容器里', moved.started);
+    const result = await host.migrations.importJob(moved.job.id);
+    save('import.json', result);
+    const importJson = await importConversation(host, result, 'import');
+    check('import: the import id is the package sha256 the v0.2.4 export wrote', result.job.import?.importId === facts.package_sha,
+      { got: result.job.import?.importId, want: facts.package_sha });
 
     // The conversation's script: inspect (read only), the conflict question, apply.
     const inspected = host.run('import-v02', ['inspect', importJson]);
@@ -335,7 +454,7 @@ async function cmdImport() {
 
     // ③ sessions in the list and continued by the real harnesses.
     const after = (await host.sessions()).sessions;
-    const imported = after.filter(s => !before.includes(s.id) && s.id !== answer.session?.id);
+    const imported = after.filter(s => !before.includes(s.id) && s.id !== result.session?.id);
     save('sessions-after-import.json', imported);
     check('③ sessions: the v0.2 Pi, Pi Web Pi, Pi Web Claude and Claude sessions are in the list', imported.length === 4
       && imported.filter(s => s.harness === 'pi').length === 2 && imported.filter(s => s.harness === 'claude').length === 2,
@@ -368,7 +487,7 @@ async function cmdImport() {
     const scratchFound = spawnSync('sh', ['-c', `find '${ws}' -path '*20261201T000000Z-logs-ab12/log.txt' -o -path '*20261202T000000Z-s1/notes.md' -o -path '*t-1/out.txt'`], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean);
     check('③ scratch: the two chosen entries came over, the third did not', scratchFound.length === 2 && !scratchFound.some(f => f.includes('t-1/out.txt')), scratchFound);
 
-    const refs = spawnSync('sh', ['-c', `grep -l '已关闭的旧工单' '${dirname(join(ws, answer.import.importJson))}'/work-items/*.md`], { encoding: 'utf8' }).stdout.trim();
+    const refs = spawnSync('sh', ['-c', `grep -l '已关闭的旧工单' '${dirname(importJson)}'/work-items/*.md`], { encoding: 'utf8' }).stdout.trim();
     if (mode === 'local') check('③ work items: the closed v0.2 ticket is kept as a reference markdown, not a ticket', refs !== ''
       && !JSON.stringify(host.pfJson([...p, 'queue', '--limit', '200']).data ?? '').includes('已关闭的旧工单'), refs);
     // ③ memories and work items.
@@ -383,7 +502,7 @@ async function cmdImport() {
       check('③ resume (built-in): import-v02.mjs resume → pf submit --adopt-capsule accepted', resumed.status === 0 && resumed.data?.ok !== false, resumed.data ?? resumed.stderr);
       resumedId = resumed.data?.id ?? row?.id;
     } else {
-      const resumeMd = read(join(dirname(answer.import.importJson), 'RESUME.md')) ?? '';
+      const resumeMd = read(join(result.job.import?.dir ?? 'missing', 'RESUME.md')) ?? '';
       save('RESUME.md', resumeMd);
       const lines = resumeMd.split('\n').filter(line => /^pf /.test(line.trim()) && line.includes(facts.paused));
       check('③ resume (external): RESUME.md names end-session and submit for the paused ticket', lines.some(l => l.includes('ops end-session')) && lines.some(l => / submit /.test(l)), lines);
@@ -437,10 +556,14 @@ async function cmdImport() {
     }
     check('④ undo: the memory that was here before stays', recallPre.status === 0 && JSON.stringify(recallPre.data).includes('v0.3 原有记忆'), recallPre.data);
 
-    // ④ again: the same package imports again after the undo (a new upload, a new apply with new idempotency keys).
-    const again = await host.upload(opt.package);
-    save('upload-again.json', again);
-    check('re-import: the second upload of the same package is a duplicate with a new import conversation', again.duplicate === true && again.session?.id && again.session.id !== answer.session.id, again);
+    // ④ again: the same package imports again after the undo (a new 数据迁移 job, a new apply with new idempotency keys).
+    const second = await migrate(host, machine, { container: facts.container, path: facts.container_package, sha: facts.package_sha, what: 're-import' });
+    check('re-import: the package already in place goes straight to importable (no second transfer)', second.started.status === 'importable'
+      && second.started.transport === undefined, second.started);
+    const again = await host.migrations.importJob(second.job.id);
+    save('import-again.json', again);
+    check('re-import: 导入 again opens a new import conversation on the same import directory', again.session?.id && again.session.id !== result.session?.id
+      && again.job.import?.dir === result.job.import?.dir, again);
     // The new conversation asks the conflicts again (the undo cleared what the last one wrote).
     const reinspected = host.run('import-v02', ['inspect', importJson]);
     check('re-import: inspect ok', reinspected.status === 0 && reinspected.data?.ok !== false, reinspected.data ?? reinspected.stderr);
@@ -455,6 +578,7 @@ async function cmdImport() {
     }
   } finally {
     await host.stop();
+    machine.stop();
     if (hub) hub.kill('SIGTERM');
     modelServer.kill('SIGTERM');
   }
@@ -466,7 +590,9 @@ async function cmdV03() {
   const modelServer = startModels(models);
   const a = new Host('v03-source', { aihub: true });
   const b = new Host('v03-target', { aihub: true });
+  const machine = new Machine();
   let pkg;
+  let built;
   let sourceSessions;
   try {
     await a.start();
@@ -478,7 +604,7 @@ async function cmdV03() {
     check('v03 source: a memory on the source host', mem.status === 0, mem.stderr);
     sourceSessions = (await a.sessions()).sessions.filter(s => s.cwd === a.ws);
     // 「⋯ → 导出」: the host opens the export conversation; its script runs in that conversation's workspace and env.
-    const conversation = await startExport(a.send, a.ws);
+    const conversation = await a.exportConversation();
     const listed = (await a.sessions()).sessions.find(s => s.id === conversation.id);
     check('v03 source: 「⋯ → 导出」 opened the export conversation in the session list', listed && listed.name === '导出数据 · src' && listed.cwd === a.ws, listed);
     const probe = a.run('export-v02', ['probe']);
@@ -487,17 +613,21 @@ async function cmdV03() {
     const build = a.run('export-v02', ['build', '--expect-sha', probe.data?.exporter?.sha256 ?? '', '--categories', 'sessions,files,memories', '--scratch', 'none', '--harness', 'none']);
     save('v03-build.json', build.data ?? build.stdout);
     check('v03 source: build ok', build.status === 0 && build.data?.ok, build.data ?? build.stderr);
+    built = build.data;
     pkg = join(opt.out, basename(build.data.package));
     cpSync(build.data.package, pkg);
     cpSync(`${build.data.package}.sha256`, `${pkg}.sha256`);
     check('v03 source: the package and its .sha256 agree', readFileSync(`${pkg}.sha256`, 'utf8').startsWith(`${sha256(readFileSync(pkg))}  `));
   } finally { await a.stop(); }
   try {
+    await machine.start();
     await b.start();
     await b.addWorkspace('dst', 'default', 'beta');
-    const answer = await b.upload(pkg);
-    save('v03-upload.json', answer);
-    const importJson = await importConversation(b, answer, 'v03 target');
+    // 数据迁移 on the target: the source host's package where its export left it, a path typed by hand on the machine.
+    const moved = await migrate(b, machine, { path: built.package, sha: built.sha256, what: 'v03 target' });
+    const result = await b.migrations.importJob(moved.job.id);
+    save('v03-import.json', result);
+    const importJson = await importConversation(b, result, 'v03 target');
     const inspected = b.run('import-v02', ['inspect', importJson]);
     save('v03-inspect.json', inspected.data ?? inspected.stdout);
     check('v03 target: inspect ok and says the package is from a v0.3 host', inspected.status === 0 && JSON.stringify(inspected.data?.origin ?? '').includes('v0.3'), inspected.data?.origin ?? inspected.stderr);
@@ -505,7 +635,7 @@ async function cmdV03() {
     const applied = b.run('import-v02', ['apply', importJson, '--decisions', join(dirname(importJson), 'decisions.json')]);
     save('v03-apply.json', applied.data ?? applied.stdout);
     check('v03 target: apply ok', applied.status === 0 && applied.data?.ok !== false, applied.data ?? applied.stderr);
-    const imported = (await b.sessions()).sessions.filter(s => s.cwd === b.ws && s.id !== answer.session?.id);
+    const imported = (await b.sessions()).sessions.filter(s => s.cwd === b.ws && s.id !== result.session?.id);
     check('v03 target: the source host\'s sessions are in the list', imported.length === sourceSessions.length && imported.length >= 2,
       { imported: imported.map(s => s.name), source: sourceSessions.map(s => s.name) });
     const pi = imported.find(s => s.harness === 'pi');
@@ -518,6 +648,7 @@ async function cmdV03() {
     check('v03 target: the source host\'s file is in the workspace', existsSync(join(b.ws, 'v03-note.md')));
   } finally {
     await b.stop();
+    machine.stop();
     modelServer.kill('SIGTERM');
   }
 }

@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
-# carries: workstation/migrate-v02/*, workstation/service/import-v02-upload.ts, workstation/service/import-v02-sessions.ts, workstation/service/session-skills.ts, workstation/bundle/package.mjs
+# carries: workstation/migrate-v02/*, workstation/service/migrations.ts, workstation/service/migration-ssh.ts, workstation/service/migration-samehost.ts, workstation/service/import-v02-upload.ts, workstation/service/import-v02-sessions.ts, workstation/service/session-skills.ts, workstation/bundle/package.mjs, client/src/renderer/migration/migration-api.ts
 # The v0.2 → v0.3 migration end to end (acceptance ①–④ of lanes/D26-dist/MIG-BRIEF.md), on real components only:
 # a v0.2.4 workstation image built from tag v0.2.4, its Pi Web, Pi and Claude, its pf and AIHub; a v0.3 Bundle packed
-# by bundle/package.mjs from this tree and a pf built from the G checkout, booted by stage 1; the station's routes; the
-# import/export skills' scripts. Models are a local stand-in (models.mjs) and step agents the fake harness (G
-# test/fakepi): nothing leaves the machine. Phases (all by default, or --only a,b):
-#   kit       a v0.3 host's import dialog → 「下载导出工具」 (the kit the v0.2 user uploads)
+# by bundle/package.mjs from this tree and a pf built from the G checkout, booted by stage 1; the station's routes
+# (「数据迁移」's /api/migrations with the page's own client); this machine's sshd and docker as the old machine the
+# v0.3 host pulls the package from; the import/export skills' scripts. Models are a local stand-in (models.mjs) and
+# step agents the fake harness (G test/fakepi): nothing leaves the machine. Phases (all by default, or --only a,b):
+#   kit       a v0.3 host's 「数据迁移」 ① 「下载」 (the kit the v0.2 user uploads)
 #   local     v0.2.4 with its built-in AIHub: seed, upload the kit through Pi Web's file browser, export (probe → build),
-#             download the package through Pi Web; then a v0.3 host imports it (②③④)
+#             download the package through Pi Web (checked against its .sha256); then a v0.3 host's 「数据迁移」 pulls
+#             the package over SSH from the running v0.2.4 container and imports it (②③④)
 #   external  the same against a team AIHub (a v0.3 AIHub the workstation reaches as hub.mige.test)
-#   v03       v0.3 → v0.3: 「⋯ → 导出」 on one host, 「⋯ → 导入」 on another
+#   v03       v0.3 → v0.3: 「⋯ → 导出」 on one host, 「数据迁移」 (the path typed by hand) on another
 # Docker resources are named ${MIGE_PREFIX}* (default pf-migrate-e2e-) and removed on exit unless --keep; v0.3 hosts
-# run in `unshare -n -m -p -f` (loopback only, their own /etc/hosts; their processes die with the phase). Needs root,
-# Docker with compose, Node 24, Go, git, unshare, pi (1.4.0+) and claude (2.1.326+) on this machine.
+# run in `unshare -n -m -p -f` (loopback only; their own /etc/hosts; an /etc/passwd whose root home is a throwaway
+# directory, so the sshd host.mjs starts as the old machine never reads or writes the real root's .ssh; Docker's own
+# /etc mounts of a container this runs in unmounted; their processes die with the phase). Needs root, Docker with
+# compose, Node 24, Go, git, unshare, sshd (openssh-server), pi (1.4.0+) and claude (2.1.326+) on this machine.
 # Usage: run.sh --g-repo DIR [--g-ref REF] [--work DIR] [--only PHASES] [--keep]
 #               [--pf-artifact DIR] [--web DIR] [--fakepi-v03 F] [--fakepi-v024 F] [--v024-image IMAGE]
 #   --g-ref     the G commit pf and the fake harness are built from (default HEAD); v0.2.4 always from tag v0.2.4
@@ -125,12 +129,26 @@ check 'Bundle: station/pi-extensions/workflow-author/index.ts is in the release'
 check 'Bundle: workflows/_authoring/SKILL.md is in the release' test -f "$release/workflows/_authoring/SKILL.md"
 
 printf '127.0.0.1 localhost models.mige.test hub.mige.test\n::1 localhost\n' > "$work/hosts"
-netns() { # netns OUT-DIR host.mjs-args...: one v0.3 phase in its own network, mount and pid namespace
-  local out=$1; shift
-  unshare -n -m -p -f --mount-proc sh -c 'mount --bind "$0" /etc/hosts && ip link set lo up && exec node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$@"' \
-    "$work/hosts" "$here/host.mjs" "$@" --release "$release" --fakepi "$fakepi3" --out "$out" 2> "$out.log" || true
+# Inside a phase's namespace: Docker's own mounts of a container this script may run in go (the v0.3 host then runs as a
+# process on the machine, never naming that container), /etc/hosts and /etc/passwd are this run's, loopback is up.
+# shellcheck disable=SC2016
+ns_setup='for m in $(awk '"'"'$4 ~ /\/containers\/[0-9a-f]{64}\// {print $5}'"'"' /proc/self/mountinfo); do umount "$m" || exit 1; done
+mount --bind "$1" /etc/hosts && mount --bind "$2" /etc/passwd && ip link set lo up || exit 1
+shift 2
+exec node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$@"'
+netns() { # netns OUT-DIR COMMAND host.mjs-args...: one v0.3 phase in its own network, mount and pid namespace
+  local out=$1 machine rc=0; shift
+  # Root's home in the namespace (the old machine's, host.mjs Machine): a fresh directory, named by a copy of /etc/passwd.
+  machine=$(mktemp -d "$short/machine.XXXX")
+  sed "s#^root:\([^:]*\):0:0:\([^:]*\):[^:]*:#root:\1:0:0:\2:$machine:#" /etc/passwd > "$machine.passwd"
+  grep -q "^root:[^:]*:0:0:[^:]*:$machine:" "$machine.passwd" || { echo "FAIL $1: no root entry in /etc/passwd to point at $machine" | tee -a "$report" >&2; return 1; }
+  unshare -n -m -p -f --mount-proc sh -c "$ns_setup" sh "$work/hosts" "$machine.passwd" \
+    "$here/host.mjs" "$@" --release "$release" --fakepi "$fakepi3" --machine "$machine" --out "$out" 2> "$out.log" || rc=$?
   grep '^mige-host: \(PASS\|FAIL\|KNOWN\)' "$out.log" | sed 's/^mige-host: //' | tee -a "$report" >&2
-  grep -q '^mige-host: FAIL' "$out.log" && return 1 || return 0
+  if ((rc != 0)) && ! grep -q '^mige-host: FAIL' "$out.log"; then
+    echo "FAIL $1: host.mjs exited $rc before reporting a check (see $out.log)" | tee -a "$report" >&2
+  fi
+  ((rc == 0)) && ! grep -q '^mige-host: FAIL' "$out.log"
 }
 
 # ------------------------------------------------------------------------------------------------ kit
@@ -163,6 +181,7 @@ v024_phase() { # v024_phase local|external → <work>/<mode>/{facts.json,package
   mkdir -p "$dir" "$work/client/$mode"
   docker_up
   local -a env=(WORKSTATION_IMAGE="$image" PI_WEB_ALLOWED_HOSTS= WORKSTATION_AIHUB_SERVER= WORKSTATION_AIHUB_KEY= WORKSTATION_AIHUB_PROJECT=)
+  # The project stays up for the v0.3 import (its container is where 数据迁移 finds the package): v024_down after it.
   head -c 24 /dev/urandom | base64 | tr -d '/+=\n' > "$work/client/$mode/pw"
   env+=(PI_WEB_PASSWORD="$(cat "$work/client/$mode/pw")")
   if [[ $mode == external ]]; then
@@ -229,11 +248,14 @@ v024_phase() { # v024_phase local|external → <work>/<mode>/{facts.json,package
   node -e '
     const fs=require("fs"),[dir,mode,pkg]=process.argv.slice(1),kv=f=>Object.fromEntries(fs.readFileSync(f,"utf8").split("\n").filter(l=>l.includes("=")).map(l=>[l.slice(0,l.indexOf("=")),l.slice(l.indexOf("=")+1)]));
     fs.writeFileSync(dir+"/facts.json",JSON.stringify({mode,...kv(dir+"/seed.txt"),...kv(dir+"/piweb-sessions.txt"),...kv(dir+"/export.txt"),package:pkg,
-      list_before:kv(dir+"/probe-dir-before.txt").list_status,list_after:kv(dir+"/probe-dir-after.txt").list_status,download:fs.readFileSync(dir+"/download.txt","utf8").trim()},null,2))' "$dir" "$mode" "$file"
-  if [[ $keep == no ]]; then
-    (cd "$work/hostfiles" && env "${env[@]}" docker compose -p "$proj" -f compose.yaml -f "$work/override.yaml" --profile aihub down -v) >> "$dir/compose.log" 2>&1
-  fi
+      container:process.argv[4],container_package:process.argv[5],
+      list_before:kv(dir+"/probe-dir-before.txt").list_status,list_after:kv(dir+"/probe-dir-after.txt").list_status,download:fs.readFileSync(dir+"/download.txt","utf8").trim()},null,2))' "$dir" "$mode" "$file" "$c" "$pkg"
   docker rm -f "${P}hub" >/dev/null 2>&1 || true
+}
+v024_down() { # v024_down MODE: the v0.2.4 project of MODE removed with its volumes (unless --keep)
+  [[ $keep == no && -f $work/hostfiles/compose.yaml ]] || return 0
+  PI_WEB_PASSWORD=x WORKSTATION_IMAGE="$image" docker compose -p "${P}v024-$1" -f "$work/hostfiles/compose.yaml" -f "$work/override.yaml" \
+    --profile aihub down -v >> "$work/$1/compose.log" 2>&1 || true
 }
 
 for mode in local external; do
@@ -244,12 +266,12 @@ for mode in local external; do
   ((rc == 0)) || echo "FAIL $mode: the v0.2.4 phase stopped (exit $rc; see $work/$mode/*.log)" | tee -a "$report" >&2
   if [[ -f $work/$mode/facts.json ]]; then
     say "phase $mode: v0.3 import"
-    pkg=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).package' "$work/$mode/facts.json")
-    args=(import --mode "$mode" --package "$pkg" --facts "$work/$mode/facts.json" --work "$short/$mode")
+    args=(import --mode "$mode" --facts "$work/$mode/facts.json" --work "$short/$mode")
     [[ $mode == external ]] && args+=(--hub-data "$work/$mode/hub-data" --hub-key "$work/$mode/hub-key/key")
     mkdir -p "$work/$mode/v03"
     netns "$work/$mode/v03" "${args[@]}" || true
   fi
+  v024_down "$mode"
 done
 
 if phase v03; then
