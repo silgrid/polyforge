@@ -1,8 +1,8 @@
 // Port of internal/polyforge/runtime/adopt_test.go (polyforge#286 dev.29 D1f): the staging of an exported capsule
 // chain (stageAdopt) and the claim that grafts it into the new work item's empty chain (adoptStaged). The chain is
-// Go's: d1f_vectors_test.go TestD1FExportChain runs the Go pause path and `git bundle create --all` of the hub repo
-// (the shape a v0.2 export has), and records Go's own staging answer and the tree its graft published — the TS
-// adoption must answer and publish the same. The Go tests drive Start (D1d); here the claim is claimScene (the clone,
+// Go's: d1f_vectors_test.go TestD1FExportChain ran the Go pause path and `git bundle create --all` of the hub repo
+// (the shape a v0.2 export has), and recorded Go's own staging answer and the tree its graft published (frozen in
+// conformance/tables/d1f-adopt-export.json) — the TS adoption must answer and publish the same. The Go tests drive Start (D1d); here the claim is claimScene (the clone,
 // the graft, the materialize), and "ends blocked" is the claim's own refusal.
 
 import { test } from 'node:test';

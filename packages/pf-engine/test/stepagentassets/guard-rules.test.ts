@@ -411,7 +411,7 @@ test("judgeFullSuite: a whole-tree agent run matches a runner declared with a su
 	const full: RootProjection = { root: guardRoot, full: [entry(guardRoot, "go", "test")], cheap: [] };
 	assert.ok(judgeFullSuite(parseCommandSegments("GOWORK=off go test ./... -count=1", guardRoot), [full], "/caps"));
 	assert.equal(judgeFullSuite(parseCommandSegments("go test ./... -run TestX", guardRoot), [full], "/caps"), undefined);
-	assert.equal(judgeFullSuite(parseCommandSegments("go test ./internal/polyforge/runtime/ -count=1", guardRoot), [full], "/caps"), undefined);
+	assert.equal(judgeFullSuite(parseCommandSegments("go test ./internal/app/runtime/ -count=1", guardRoot), [full], "/caps"), undefined);
 });
 
 test("judgeFullSuite: the cd-tracking flag reaches a capsule-root command", () => {

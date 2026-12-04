@@ -328,7 +328,7 @@ test("build allows a targeted package run and a filtered run", async (t) => {
 	const capsule = fixtureRepo(t, { files: { "go.mod": "module example.com/r\n\ngo 1.21\n", "pkg/a.go": "package pkg\n" } });
 	const repo = path.join(capsule, "repos", "r");
 	assert.equal(await bashCall({ env: buildEnv(capsule) }, repo, "go test ./pkg/ -count=1"), undefined);
-	assert.equal(await bashCall({ env: buildEnv(capsule) }, repo, "go test ./internal/polyforge/... -count=1"), undefined);
+	assert.equal(await bashCall({ env: buildEnv(capsule) }, repo, "go test ./internal/app/... -count=1"), undefined);
 	assert.equal(await bashCall({ env: buildEnv(capsule) }, repo, "go test ./... -run TestX"), undefined);
 });
 

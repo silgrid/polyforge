@@ -1,7 +1,7 @@
 // The driver's own failure-text classification against Go (polyforge#286 dev.29 D2c, plan-test G1):
 // conformance/tables/d2c-classify.json holds, for every string literal of the Go tests that judge failure text,
 // what Go's classifyTextWith, classifyWaitFailureWith, verdictCauseWith, unresolvedModel and isHostError answer
-// (internal/polyforge/driver/d2c_vectors_test.go writes it). Every vector is replayed here through the port. The
+// (dev.28's internal/polyforge/driver/d2c_vectors_test.go wrote it). Every vector is replayed here through the port. The
 // named Go tests whose whole body is a classification table follow, ported by name.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
