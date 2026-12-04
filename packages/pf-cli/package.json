@@ -1,0 +1,26 @@
+{
+  "name": "@polyforge/pf-cli",
+  "version": "0.0.0",
+  "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "description": "The TS pf command line: argv, the station socket client, the verbs and their rendering; bundled into bin/pf by scripts/build.mjs (polyforge#286 dev.29)",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    "./*": {
+      "source": "./src/*/index.ts",
+      "default": "./dist/*.mjs"
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "npm run test:unit",
+    "test:unit": "node --conditions=source --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}
