@@ -27,9 +27,17 @@ import {
   renderMemoryShow, renderWITable, summaryRow, type WIView,
 } from './render.ts';
 
-export { cancel, memoryRedact, memoryShow, queue, queueItems, recall, remember } from './ops.ts';
+// the ops (F1 calls queue, recall and memoryShow directly)
+export { cancel, decodeMemoryMeta, memoryRedact, memoryShow, queue, queueItems, readMemory, recall, remember } from './ops.ts';
 export type { MemoryShown, QueueInput, RecallInput, RememberInput } from './ops.ts';
-export { memoryJSONWithContent } from './render.ts';
+// pieces other verbs port from the same Go code (file create's placement rules, the workflows faces'
+// lane facts, `pf step recall`/`pf step memory show`'s rendering): one copy, importable once merged
+export { checkPlacementProject, projectRequired, unboundProjectRequired } from './placement.ts';
+export { laneResolver, missingLanes, missingLanesText, projectLaneSets, readDaemonFacts, LaneMissing, type DaemonFacts, type FactsReader } from './lanes.ts';
+export {
+  leaseProjectionLine, markNeedsInteraction, memoryJSONWithContent, memoryWriterLine, MemoryMetaView, renderMemoryPage, renderMemoryShow,
+  renderWITable, type WIView,
+} from './render.ts';
 
 const WIList = itemList(wire.WIView);
 const HitList = itemList(MemorySearchHit);
@@ -298,7 +306,9 @@ const rememberVerb: Verb = {
       try {
         content = readFileSync(isAbsolute(path) ? path : join(cli.cwd, path)).toString('utf8');
       } catch (e) {
-        throw new Error(`open ${path}: ${errnoText((e as NodeJS.ErrnoException).code)}`, { cause: e });
+        // Go os.ReadFile: a directory opens and fails on read
+        const code = (e as NodeJS.ErrnoException).code;
+        throw new Error(code === 'EISDIR' ? `read ${path}: is a directory` : `open ${path}: ${errnoText(code)}`, { cause: e });
       }
     } else if (args.length >= 1) {
       content = args.join(' ');
