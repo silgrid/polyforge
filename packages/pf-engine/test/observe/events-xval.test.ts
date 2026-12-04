@@ -18,6 +18,9 @@ import { join } from 'node:path';
 import { go, marshal, protocol } from '@polyforge/pf-core/contract';
 import * as observe from '../../src/observe/index.ts';
 import { newEventLog, eventsFileName } from '../../src/observe/events.ts';
+import { PfError } from '@polyforge/pf-core/errors';
+import { OversizeRefusal } from '../../src/gitops/index.ts';
+import { FakeClock, newTickDrivenMonitor, writeExec } from './fake.ts';
 import { Gen, runGo, skipNoGo } from './xvalkit.ts';
 
 const TIMEOUT = { timeout: 120_000 };
@@ -238,5 +241,38 @@ test('hand-made files: torn, foreign and odd lines are read the same by both', {
     const ts = await tsRead(dir, wi, after);
     assert.equal(ts.entries, goEntries(answers[i]!), `sinceAfter(${JSON.stringify(wi)}, ${after})`);
     assert.equal(ts.lastSeq, answers[i]!.last_seq, `lastSeq(${JSON.stringify(wi)})`);
+  }
+});
+
+// The monitor's push_failed body for a size refusal is Go's byte for byte: the map's keys sorted, the refused
+// blobs in RefusedBlob's struct field order (Go encodes the typed slice), the refusal's error text.
+test('the push_failed body of a size refusal is Go\'s bytes', { ...TIMEOUT, skip: skipNoGo }, async (t) => {
+  const cases = [
+    {
+      limit: 16777216,
+      range: '1111111111111111111111111111111111111111..2222222222222222222222222222222222222222',
+      blobs: [
+        { path: 'artifacts/ci/trace.zip', blob: '3333333333333333333333333333333333333333', size: 30347165, commit: '4444444444444444444444444444444444444444' },
+        { path: '', blob: '5555555555555555555555555555555555555555', size: 17000000 },
+      ],
+      detail: 'remote: aihub: blob exceeds the 16777216-byte limit <&>',
+      version: 3,
+    },
+    { limit: 1, range: 'abc', blobs: [{ path: 'a b/c<d>.bin', blob: 'ff', size: 2, commit: 'ee' }], detail: '', version: 1 },
+  ];
+  const answers = runGo(cases.map((c) => ({ op: 'pushfailed', ...c })));
+  for (let i = 0; i < cases.length; i++) {
+    const c = cases[i]!;
+    const clk = new FakeClock(Date.UTC(2026, 11, 4));
+    const refusal = new OversizeRefusal(c.limit, c.range, c.blobs, new PfError('GIT-500', c.detail));
+    const { m } = await newTickDrivenMonitor(t, clk, 1000, (cfg) => {
+      cfg.push = (async () => ({ sha: '', pushed: false, timings: { commitMs: 0, pushMs: 0 }, err: refusal })) as typeof cfg.push;
+    });
+    writeExec(m, c.version, 'code');
+    await m.drainFacts();
+    await m.onPushResult(await m.pushTask!);
+    const e = (await m.log.sinceAfter('wi_test', 0)).find((x) => x.kind === observe.EvPushFailed);
+    assert.ok(e, 'a push_failed event');
+    assert.equal((e!.body as { text: string }).text, answers[i]!.body, `case ${i}`);
   }
 });

@@ -22,6 +22,8 @@ import (
 	"strconv"
 
 	oobserve "github.com/silgrid/polyforge/conformance/go/oracle/observe"
+	"github.com/silgrid/polyforge/internal/common/api"
+	"github.com/silgrid/polyforge/internal/polyforge/gitops"
 	"github.com/silgrid/polyforge/internal/polyforge/observe"
 )
 
@@ -37,6 +39,12 @@ type op struct {
 	Entries []entry `json:"entries"`
 	WI      string  `json:"wi"`
 	After   int64   `json:"after,string"`
+	// pushfailed: an OversizeRefusal over a GIT-500 push error
+	Limit   int64                `json:"limit"`
+	Range   string               `json:"range"`
+	Blobs   []gitops.RefusedBlob `json:"blobs"`
+	Detail  string               `json:"detail"`
+	Version int64                `json:"version"`
 }
 
 type answer map[string]any
@@ -84,6 +92,19 @@ func run(o op) (answer, error) {
 			}
 		}
 		return answer{"errors": errs}, nil
+	case "pushfailed":
+		// the push_failed body exactly as monitor.go onPushResult builds it (monitor.go:954-960)
+		var err error = &gitops.OversizeRefusal{Limit: o.Limit, Range: o.Range, Blobs: o.Blobs,
+			Push: &api.Error{Code: api.ErrGitInternal, Detail: o.Detail}}
+		body := map[string]any{"version": o.Version, "error": err.Error()}
+		for k, v := range gitops.PushFailureFacts(err) {
+			body[k] = v
+		}
+		raw, merr := json.Marshal(body)
+		if merr != nil {
+			return nil, merr
+		}
+		return answer{"body": string(raw)}, nil
 	case "read":
 		l, err := observe.NewEventLog(o.Dir)
 		if err != nil {

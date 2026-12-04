@@ -283,6 +283,7 @@ export class Monitor {
   // revalidation bookkeeping (M4); wall-clock ms, undefined = Go's zero time
   lastVerifyAt: number | undefined;
   verifyInFlight = false;
+  #verifyTask: Promise<VerifyResult> | null = null;
 
   constructor(wi: WIInfo, cfg: MonitorCfg, log: EventLog, ob: Queue<protocol.OBMsg>, link: Link) {
     this.wi = wi;
@@ -907,9 +908,12 @@ export class Monitor {
     void task.then((res) => this.#post({ kind: 'push', res }));
   }
 
-  /** A push task is running (Go: len(m.gate) == 1). */
-  get pushInFlight(): boolean {
-    return this.#pushInFlight !== null;
+  /**
+   * The running push task, null when none (Go: len(m.gate) == 1). A test that drives the ticks itself (no loop)
+   * settles it with `m.onPushResult(await m.pushTask)`.
+   */
+  get pushTask(): Promise<PushResult> | null {
+    return this.#pushInFlight;
   }
 
   /** Go: onPushResult — settles one push: published, or the exponential retry with its degradation event. */
@@ -1004,12 +1008,19 @@ export class Monitor {
         clearTimeout(timer);
       }
     })();
+    this.#verifyTask = task;
     void task.then((res) => this.#post({ kind: 'verify', res }));
+  }
+
+  /** The running verify task, null when none (a tick-driven test settles it with onVerifyResult). */
+  get verifyTask(): Promise<VerifyResult> | null {
+    return this.#verifyTask;
   }
 
   /** Go: onVerifyResult — settles one revalidation attempt. */
   async onVerifyResult(res: VerifyResult): Promise<void> {
     this.verifyInFlight = false;
+    this.#verifyTask = null;
     if (res.err !== null) {
       // transport-class failure: log and retry after the bounded backoff — never act on a network error
       const backoff = Math.min(verifyErrorBackoff, this.cfg.revalidateMs);
