@@ -65,8 +65,17 @@ test.beforeAll(async () => {
   }
 });
 test.afterAll(async () => {
-  station?.kill('SIGTERM');
-  if (root) await rm(root, { recursive: true, force: true });
+  test.setTimeout(90_000);
+  // The station writes its data directory until it has exited: wait for the exit (SIGKILL after 30 s) before removing it,
+  // or a slow shutdown under load races the rm (ENOTEMPTY, the dev.29 release run's verify).
+  if (station && station.exitCode === null && station.signalCode === null) {
+    const exited = new Promise<void>(done => station!.once('exit', () => done()));
+    station.kill('SIGTERM');
+    const timer = setTimeout(() => station?.kill('SIGKILL'), 30_000);
+    await exited;
+    clearTimeout(timer);
+  }
+  if (root) await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
