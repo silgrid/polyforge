@@ -1,0 +1,14 @@
+{
+  // Extends the workspaces' shared options (../../tsconfig.base.json). "files": [] keeps tsc from failing with
+  // TS18003 while the package has no sources yet; "include" still picks up every .ts under src, test and scripts.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "types": ["node"]
+  },
+  "files": [],
+  "include": ["src", "test", "scripts"]
+}
