@@ -5,23 +5,12 @@
 // (shebang node, one ESM file) and calls main(process.argv.slice(2)).
 
 import { enableCompileCache } from 'node:module';
-import { readFileSync, fstatSync } from 'node:fs';
 import { forwardAihub } from './kernel/aihub.ts';
 import { run } from './kernel/run.ts';
+import { readAllFd } from './kernel/tty.ts';
 
 /** fd 0 as the invocation's stdin (read whole on demand; Go's ctx.Stdin). */
-const stdin = {
-  fd: 0,
-  readAll(): Buffer {
-    try {
-      return readFileSync(0);
-    } catch (e) {
-      // a closed or absent stdin reads as empty (Go: io.ReadAll on a closed fd answers its error; verbs read "" then)
-      if ((e as NodeJS.ErrnoException).code === 'EAGAIN' || (e as NodeJS.ErrnoException).code === 'EBADF' || (e as NodeJS.ErrnoException).code === 'EOF') return Buffer.alloc(0);
-      throw e;
-    }
-  },
-};
+const stdin = { fd: 0, readAll: () => readAllFd(0) };
 
 /** The bin entry: the exit code is process.exitCode (no process.exit: stdout drains first). */
 export async function main(argv: readonly string[]): Promise<void> {
@@ -31,7 +20,6 @@ export async function main(argv: readonly string[]): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  void fstatSync;
   process.exitCode = await run(argv, { stdin, stdout: process.stdout, stderr: process.stderr, env: process.env, cwd: process.cwd() });
 }
 
