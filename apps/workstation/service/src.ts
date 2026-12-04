@@ -17,12 +17,14 @@ import { stationPreflight } from './station-preflight.ts';
  * fix it among them — with every pf call answering why; an engine that stops on its own ends the station, which the
  * launcher restarts (crash equals shutdown).
  */
-async function startEngine(launch: EngineLaunch, onStopped: (code: number) => void): Promise<{ engine: EngineHost } | { down: string }> {
+async function startEngine(launch: EngineLaunch, harnesses: ReturnType<typeof createHarnesses>, onStopped: (code: number) => void): Promise<{ engine: EngineHost } | { down: string }> {
   // The engine's environment: the station's (its secrets already removed), mise's shims first on PATH so the steps it
   // spawns find the toolchains Settings installed (the launcher's withMiseShims for the old daemon, plan-arch §5.1).
   const env = withMiseShims({ ...process.env });
   try {
-    const engine = await createEngine(launch, { env, home: homedir(), cwd: process.cwd(), log: line => process.stderr.write(`${line}\n`) });
+    // GET /status?harnesses=1 answers each Cell's harness facts from the station's own probes (harnesses.ts statuses).
+    const engine = await createEngine(launch, { env, home: homedir(), cwd: process.cwd(), log: line => process.stderr.write(`${line}\n`),
+      harnesses: cell => harnesses.statuses(cell) });
     await engine.start();
     void engine.done.then(onStopped);
     return { engine };
@@ -97,7 +99,7 @@ async function main(): Promise<void> {
   process.once('SIGTERM', () => void stop('SIGTERM'));
   server.listen(config.port, config.host, () => process.stdout.write(`Workstation listening on ${config.host}:${config.port}\n`));
   if (launch) {
-    const started = await startEngine(launch, code => {
+    const started = await startEngine(launch, harnesses, code => {
       engine = undefined;
       down = `stopped with exit code ${code}`;
       if (code !== 0) process.exitCode = code;

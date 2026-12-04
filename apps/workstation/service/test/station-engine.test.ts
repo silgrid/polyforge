@@ -1,6 +1,6 @@
 // carries: apps/workstation/service/src.ts apps/workstation/service/pf-direct.ts
 // The station as the launcher starts it (polyforge#286 dev.29 F1): one process — the pages and the engine — with E6's
-// launch flags. Its socket answers GET /status, its pages read pf in process over that engine (the Cell registry, the
+// launch flags. Its socket answers GET /status (with the harness facts the station probes), its pages read pf in process over that engine (the Cell registry, the
 // Host file, the lanes, the version), and SIGTERM drains it to exit 0 with the socket gone. Hermetic: HOME, the config
 // and the data dir in a fresh temp dir, no process.env inherited, an AIHub address nothing listens on.
 import assert from 'node:assert/strict';
@@ -82,6 +82,12 @@ test('the station starts its engine in process: the socket answers, the pages re
   const facts = JSON.parse(status.body);
   assert.equal(facts.machine_id, 'm-f1');
   assert.equal(facts.workflows_dir, workflows);
+  // The engine answers each Cell's harness facts from the station's own probes (harnesses.ts statuses, F3).
+  const withHarnesses = await socketGet(sock, '/status?harnesses=1');
+  assert.equal(withHarnesses.status, 200, withHarnesses.body);
+  const harnesses = JSON.parse(withHarnesses.body).harnesses;
+  assert.ok(harnesses?.pi && harnesses?.claude, withHarnesses.body);
+  assert.equal(harnesses.claude.found, false, 'the configured /nonexistent/claude is reported as not found');
   for (const until = Date.now() + 30_000; !said.includes('Workstation listening');) {
     assert.ok(Date.now() < until, said);
     await new Promise(resolve => setTimeout(resolve, 50));
