@@ -1,0 +1,148 @@
+// host (polyforge#286 dev.29 E6, F20): a real station process — the dev entry under `node --conditions=source`, a
+// hermetic environment (HOME, XDG_* and the data dir in a fresh temp dir; no process.env inherited), an AIHub
+// address nothing listens on — answers GET /status on its socket, refuses a second station on the same data dir,
+// and ends 0 on SIGTERM. Run it in a network namespace (tools/netns-run.sh).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { request } from 'node:http';
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const T = { timeout: 60_000 };
+const MAIN = fileURLToPath(new URL('../../src/main.ts', import.meta.url));
+const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url));
+
+interface World {
+  dir: string;
+  sock: string;
+  dataDir: string;
+  workspace: string;
+  config: string;
+  env: Record<string, string>;
+}
+
+async function world(): Promise<World> {
+  const dir = await mkdtemp(join(tmpdir(), 'pf-e6-'));
+  const home = join(dir, 'home');
+  const workspace = join(dir, 'ws');
+  await mkdir(home, { recursive: true });
+  await mkdir(workspace, { recursive: true });
+  const config = join(dir, 'cli.toml');
+  await writeFile(config, `[workspace."${workspace}"]\nprojects = ["p"]\n`, { mode: 0o600 });
+  return {
+    dir,
+    sock: join(dir, 'd.sock'),
+    dataDir: join(dir, 'data'),
+    workspace,
+    config,
+    env: { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), PATH: process.env.PATH ?? '/usr/bin:/bin' },
+  };
+}
+
+function flags(w: World, sock = w.sock): string[] {
+  return ['--socket', sock, '--data-dir', w.dataDir, '--config', w.config, '--server', 'http://127.0.0.1:9', '--api-key', 'k-e6',
+    '--machine-id', 'm-e6', '--workflows-dir', WORKFLOWS, '--pi-bin', '/nonexistent/pi', '--claude-bin', '/nonexistent/claude', '--heartbeat-every', '0'];
+}
+
+interface Run {
+  child: ChildProcess;
+  exit: Promise<number | null>;
+  stderr(): string;
+}
+
+function station(w: World, argv: string[], extraEnv: Record<string, string> = {}): Run {
+  const child = spawn(process.execPath, ['--conditions=source', MAIN, ...argv], { env: { ...w.env, ...extraEnv }, cwd: w.dir, stdio: ['ignore', 'ignore', 'pipe'] });
+  let err = '';
+  child.stderr!.on('data', (b: Buffer) => (err += b.toString()));
+  const exit = new Promise<number | null>((resolve) => child.on('exit', (code) => resolve(code)));
+  return { child, exit, stderr: () => err };
+}
+
+function get(sock: string, path: string): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = request({ socketPath: sock, path, method: 'GET', headers: { Connection: 'close' } }, (res) => {
+      let body = '';
+      res.on('data', (b: Buffer) => (body += b.toString()));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function waitStatus(r: Run, sock: string, ms = 30_000): Promise<{ status: number; body: string }> {
+  const until = Date.now() + ms;
+  let exited = false;
+  void r.exit.then(() => (exited = true));
+  for (;;) {
+    try {
+      return await get(sock, '/status');
+    } catch {
+      if (exited) throw new Error(`the station exited during startup: ${r.stderr()}`);
+      if (Date.now() > until) throw new Error(`the station never answered: ${r.stderr()}`);
+      await new Promise((res) => setTimeout(res, 50));
+    }
+  }
+}
+
+async function stop(r: Run): Promise<number | null> {
+  if (r.child.exitCode === null && r.child.signalCode === null) r.child.kill('SIGTERM');
+  return r.exit;
+}
+
+test('a station answers GET /status on its socket, and SIGTERM ends it 0', T, async () => {
+  const w = await world();
+  const r = station(w, flags(w));
+  try {
+    const res = await waitStatus(r, w.sock);
+    assert.equal(res.status, 200, res.body);
+    const doc = JSON.parse(res.body);
+    assert.equal(doc.machine_id, 'm-e6');
+    assert.equal(doc.auto, false);
+    assert.equal(doc.shutting_down, false);
+    assert.deepEqual(doc.workspaces, [w.workspace]);
+    assert.deepEqual(doc.jobs, []);
+    assert.equal(doc.queue.max_concurrent, 4);
+    assert.equal(doc.workflows_dir, WORKFLOWS);
+    assert.equal(doc.cells[0].profile, 'default');
+    assert.equal(doc.tasks.limit > 0, true);
+    assert.equal((await stat(w.sock)).isSocket(), true);
+    assert.equal(await stop(r), 0, r.stderr());
+    await assert.rejects(stat(w.sock), 'the socket is gone after the shutdown');
+  } finally {
+    await stop(r);
+    await rm(w.dir, { recursive: true, force: true });
+  }
+});
+
+test('a second station on the same data dir is refused; the first serves on', T, async () => {
+  const w = await world();
+  const first = station(w, flags(w));
+  try {
+    await waitStatus(first, w.sock);
+    const second = station(w, flags(w, join(w.dir, 'd2.sock')));
+    assert.notEqual(await second.exit, 0);
+    assert.match(second.stderr(), /data-dir lock|another daemon/);
+    assert.equal((await get(w.sock, '/status')).status, 200);
+  } finally {
+    await stop(first);
+    await rm(w.dir, { recursive: true, force: true });
+  }
+});
+
+test('usage errors exit 2; inside a workflow step the station refuses (exit 1)', T, async () => {
+  const w = await world();
+  try {
+    const bad = station(w, ['--no-such-flag']);
+    assert.equal(await bad.exit, 2);
+    assert.match(bad.stderr(), /flag provided but not defined: -no-such-flag/);
+    const inStep = station(w, flags(w), { PF_WI_ID: 'wi_x', PF_DAEMON_ID: 'm-x' });
+    assert.equal(await inStep.exit, 1);
+    assert.match(inStep.stderr(), /refused inside a workflow step/);
+  } finally {
+    await rm(w.dir, { recursive: true, force: true });
+  }
+});
