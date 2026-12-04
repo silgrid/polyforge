@@ -139,8 +139,11 @@ const flows = {
     },
     kind: 'boot',
     done: (img, s) => s.lastOutcome?.outcome === 'upgraded',
-    // Before the request (or with it lost) the offer replays: the channel's version ends up current either way.
-    expect: post => post.tr && consistent(post.tr, post.sel) && post.tr.phase !== 'requested' ? b7(post) : 'channel',
+    // Before the request (or with it lost) the offer replays: the channel's version ends up current either way, unless
+    // the fake stage 1 already made its one request (its marker, written before the transition: power lost in between
+    // leaves the marker alone), as in the online upgrade.
+    expect: (post, { from, img }) => post.tr && consistent(post.tr, post.sel) && post.tr.phase !== 'requested' ? b7(post) :
+      post.tr || !existsSync(img.file(`requested-${from.version}-seed`)) ? 'channel' : post.sel.current,
   },
 };
 
