@@ -109,7 +109,9 @@ export async function replayTest(g: GoldenTest, opt: ReplayOptions, facts: TestF
   const started = Date.now();
   const notes: string[] = [];
   if (facts.unreplayable) {
-    return { name: g.name, status: 'unreplayable', reason: facts.unreplayable, runs: [], notes, ms: 0 };
+    const why = facts.unreplayable;
+    const runs = g.runs.map((r): RunResult => ({ run: r.run, test: r.test, argv: r.argv, status: 'skipped', problems: [], reason: why }));
+    return { name: g.name, status: 'unreplayable', reason: why, runs, notes, ms: 0 };
   }
   if (g.runs.length === 0) {
     return {

@@ -23,6 +23,7 @@ export const WHY = {
   postState: 'the run writes a config file: the recording keeps the post-run copy, so the pre-run state is unknown',
   seam: 'package-variable seams set in-process (workstation image paths): no env or file equivalent',
   lock: 'the test process holds a flock (daemon.lock) for the run: not reproducible from the recording',
+  symlink: 'a symlink under HOME (release/current) the test made: the recording keeps regular files only',
 } as const;
 
 /** Reasons the recording itself shows (no table entry needed). A skipped run still runs for the state it
@@ -43,8 +44,119 @@ interface Known {
   runs?: Record<number, string>;
 }
 
-/** Tests and runs the rules do not cover, with why. */
-export const KNOWN: Record<string, Known> = {};
+function all(why: string): Known {
+  return { test: why };
+}
+
+function runs(why: string, ...n: number[]): Known {
+  return { runs: Object.fromEntries(n.map((i) => [i, why])) };
+}
+
+/** Tests and runs the rules do not cover, with why (grouped by their Go test file, cli/<group>_test.go). */
+export const KNOWN: Record<string, Known> = {
+  // components_version, verbs_components
+  TestComponentsVerbRejectsSeedVersionMismatch: all(WHY.seam),
+  TestComponentsVerbCancelAndStatus: all(WHY.seam),
+  TestComponentsVerbCheckAnswersCurrentAndLatest: all(WHY.seam),
+  TestComponentsVerbRollbackSwapsBackThroughTheFace: all(WHY.seam),
+  TestComponentsVerbUpgradeThroughTheFace: all(WHY.seam),
+  // config_workflows
+  TestWorkflowsReadDegradesOneBrokenBundle: all(WHY.lanes),
+  TestWorkflowsReadListsBundlesAndSteps: all(WHY.lanes),
+  TestWorkflowsReadListsLaneFacts: all(WHY.lanes),
+  TestWorkflowsReadReportsWriteGate: runs(WHY.lanes, 1),
+  TestWorkflowsUsageGlobalJSONBeforeVerb: runs(WHY.lanes, 2),
+  // config_workspace
+  TestConfigWorkspaceReadsDeclaredChainsMemoryPolicy: all(WHY.lanes),
+  TestConfigWorkspaceRefusesLegacySections: all(WHY.lanes),
+  TestConfigWorkspaceReportsDeclaredEmptyList: all(WHY.lanes),
+  TestConfigWorkspaceReportsOnlyDeclaredValues: all(WHY.lanes),
+  TestConfigWorkspaceUnreachableReportsIncomplete: all(WHY.lanes),
+  // doctor_repos, doctor_workspace
+  TestRepoClonesWarnOnlyNotInHarness: runs(WHY.symlink, 2),
+  TestDoctorMemoryPolicyWarnsUntilInit: runs(WHY.workspace, 2),
+  TestDoctorNotesLayoutOutdatedWarns: runs(WHY.workspace, 2),
+  TestDoctorWorkspaceAgentsNotes: runs(WHY.workspace, 2, 5),
+  TestDoctorWorkspaceLayoutCleanPasses: runs(WHY.workspace, 1),
+  TestDoctorWorkspaceNotesWithoutLayoutWarns: runs(WHY.workspace, 2),
+  TestInitVerb: runs(WHY.workspace, 1, 2, 3),
+  // file_create_acceptance_carrier, file_create_infer
+  TestFileCreateAcceptanceCarrierAdvisory: runs(WHY.lanes, 1, 2),
+  TestFileCreateAcceptanceCarrierJSONOutputUnchanged: all(WHY.lanes),
+  TestFileCreateInferenceMultiProjectAsksForFlag: all(WHY.cwd),
+  TestFileCreateInferenceNestedWorkspacesAskForFlag: all(WHY.cwd),
+  TestFileCreateInferenceSingleProject: all(WHY.cwd),
+  // pf27_queue_analysis, pf27_submit_analysis, submit_acceptance
+  TestPF27QueueAnalysisMarkFollowsTheLaneAcceptance: all(WHY.lanes),
+  TestPF27SubmitAnalysisCheck: runs(WHY.lanes, 7),
+  TestW460SubmitAcceptanceCheck: runs(WHY.lanes, 7),
+  // verbs_config, verbs_task, verbs_workflow
+  TestStepsCandidateRefusedByLoader: all(WHY.lanes),
+  TestStepsChainUnsetFallsBack: runs(WHY.lanes, 2),
+  TestStepsChainWriteRefusesStaleSha: all(WHY.lanes),
+  TestStepsWriteRefusesAStaleKey: runs(WHY.lanes, 1, 2),
+  TestTaskListAndShowRender: runs(WHY.clock, 1),
+  TestQueueListsWorkItemsOnMissingLanes: runs(WHY.lanes, 1, 2),
+  TestW433ValidateJudgesTheWorkspaceLaneSet: all(WHY.lanes),
+  TestW433ValidateRefusesANonLaneUnderTheUserLaneRoot: runs(WHY.lanes, 4),
+  TestWorkflowValidateJudgesLanes: runs(WHY.lanes, 1, 2, 3, 4),
+  // w17_routed_placement, w18_routed_reads
+  TestW17AcceptanceCarrierAdvisoryOnTheNamedCell: all(WHY.rawFake),
+  TestW17DefaultOnlyProjectRefusedOnTheRoutedCell: runs(WHY.rawFake, 4),
+  TestW17FileCreatePlacesThroughTheRoutedCell: all(WHY.rawFake),
+  TestW17RecallRememberPlaceThroughTheRoutedCell: all(WHY.rawFake),
+  TestW18InitWritesTheRoutedCellsPolicyFile: { runs: { 1: WHY.postState, 3: WHY.rawFake } },
+  TestW18MsgContactsReadTheRoutedCellsMapping: all(WHY.rawFake),
+  TestW18QueueMergesTheRoutedCellsMapping: all(WHY.rawFake),
+  TestW18SubmitAcceptanceCheckReadsTheRoutedMapping: all(WHY.rawFake),
+  TestW18ValidateJudgesTheRoutedCellsLaneSet: all(WHY.rawFake),
+  TestW18WorkflowsListsTheRoutedCellsMapping: runs(WHY.rawFake, 1, 2, 3, 4),
+  // w286_*
+  TestW286CheckModelsAndProtectedStops: all(WHY.lanes),
+  TestW286ScenarioPathsAreAbsolute: all(WHY.lanes),
+  TestW286ShowAnUnreadableLaneFile: runs(WHY.lanes, 1, 2, 3, 4),
+  TestW286ShowFileKindsAreOneLevel: all(WHY.lanes),
+  TestW286ValidateJudgesADraftMirrorAsAUserLane: all(WHY.lanes),
+  TestW286WorkflowsCheckPassesTheNotesLane: all(WHY.lanes),
+  TestW286WorkflowsCheckRules: all(WHY.lanes),
+  TestW286WorkflowsCheckSymlinkAndRefusals: runs(WHY.lanes, 1, 2),
+  TestW286WorkflowsEffectiveChainsReadTheHostCatalog: all(WHY.lanes),
+  TestW286WorkflowsShowBuiltinMirrorAndRefusals: runs(WHY.lanes, 1, 3, 4, 5),
+  TestW286WorkflowsShowUserLane: all(WHY.lanes),
+  TestW286WorkflowsSimulateRefusals: runs(WHY.lanes, 3, 4),
+  TestW286WorkflowsSimulateRunsScenarios: all(WHY.lanes),
+  // w291_shared_workspace, w350_migrate_lock, w350_resolver
+  TestW291ConfigSetNotesAnUnmappedStepProject: all(WHY.lanes),
+  TestW291ContactsAndTasksListEveryCell: all(WHY.rawFake),
+  TestW291CwdReadsAnswerTheUnion: all(WHY.rawFake),
+  TestW291InitWritesEveryCellsFile: runs(WHY.postState, 1),
+  TestW291QueueListsEveryCellOfTheDirectory: all(WHY.rawFake),
+  TestW350MigrateHoldsTheHostLock: all(WHY.lock),
+  TestW291ConfigScopeInSharedDirectory: runs(WHY.rawFake, 1, 2, 3, 4),
+  TestW291DiskIndexAmbiguity: all(WHY.rawFake),
+  TestW291InferenceBindsTheOnlyProject: all(WHY.rawFake),
+  TestW291SessionRoleRequestReachesEveryCell: all(WHY.rawFake),
+  TestW291SharedCwdRoutesByProject: all(WHY.rawFake),
+  TestW291SharedCwdWithoutProjectIsRefused: all(WHY.rawFake),
+  TestW350UnreadableIndexFailsBusinessClosed: runs(WHY.rawFake, 1, 2, 3),
+  // w36_by_key, w433_lane_set_wiring, w516_lane_acceptance
+  TestW36ConfigWritesTheByLeaf: runs(WHY.lanes, 1, 2, 3, 4),
+  TestW433ConfigSetJudgesTheWorkspaceLaneSet: all(WHY.lanes),
+  TestW516FileCreateCarrierHintFollowsTheLaneAcceptance: all(WHY.lanes),
+  TestW516QueueFollowsTheLaneAcceptance: all(WHY.lanes),
+  TestW516SubmitFollowsTheLaneAcceptance: runs(WHY.lanes, 1),
+  // w521_*, w72_file_create_analysis, w78_params
+  TestW521ConfigWorkspaceReportsSkip: all(WHY.lanes),
+  TestW521ConfigSetSkip: runs(WHY.lanes, 1, 2, 3, 4, 5, 6),
+  TestW521WorkflowsReportSkippableAndSkip: all(WHY.lanes),
+  TestW72FileCreateAnalysisNoticeJSON: all(WHY.lanes),
+  TestW72FileCreateAnalysisNoticeOnDaemonDown: all(WHY.lanes),
+  TestW72FileCreateEnqueuesAnalysis: all(WHY.lanes),
+  TestW72FileCreateSkipsAnalysisWhenExempt: runs(WHY.lanes, 1, 2),
+  TestW78ConfigSetStepParam: runs(WHY.lanes, 1, 2, 3, 4, 5),
+  TestW78ConfigWorkflowsParams: all(WHY.lanes),
+  TestW78ConfigWorkspaceParams: all(WHY.lanes),
+};
 
 /** The facts for one test. */
 export function factsFor(name: string): TestFacts {
