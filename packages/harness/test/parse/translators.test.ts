@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { claudeCanonicalError, decodeClaude, decodePi, newClaude, newPi } from '@polyforge/harness/parse';
+import { CauseToolHung, judge, Tracker } from '@polyforge/pf-engine/supervise';
 import { RecSink, readFixtureLines, superviseTestdata } from './helpers.ts';
 
 const opts = { timeout: 10_000 };
@@ -76,6 +77,24 @@ test('TestClaudeHeartbeatNeverExtendsATool (parse half: a heartbeat is life, nev
       tl.feed(`{"type":"tool_progress","tool_use_id":"${id}-heartbeat-${i}","tool_name":"${tool}","parent_tool_use_id":"${id}","elapsed_time_seconds":${30 * (i + 1)},"heartbeat":true,"session_id":"2398d2de-4464-4e31-a4fa-1d29c29403b1","uuid":"838a71e6-2bce-4a69-9a9d-81b9a62b3f9e"}`);
     }
     assert.deepEqual(rs.log, ['alive', `tool_start:${tool}:{"command":"sleep 3600"}`, ...Array(62).fill('alive')], tool);
+  }
+});
+
+test('TestClaudeHeartbeatNeverExtendsATool (whole, with D3c\'s Tracker): 31 minutes of heartbeats are tool_hung', opts, () => {
+  const Y = 30 * 60_000;
+  for (const tool of ['Bash', 'Agent']) {
+    let now = new Date(1_000_000);
+    const tr = new Tracker(1, () => now);
+    tr.begin({ kind: 'step_started', step: 's', spawnN: 1, harness: '', startedAt: now,
+      thresholds: { silenceMs: 10 * 60_000, toolMs: Y, stepTimeoutMs: 24 * 3600_000 } });
+    const tl = newClaude(tr);
+    const id = 'toolu_01XvWXEyemL3Lgb5QXAEM1Qk';
+    tl.feed(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"${id}","name":"${tool}","input":{"command":"sleep 3600"}}]},"parent_tool_use_id":null}`);
+    for (let i = 0; i < 62; i++) {
+      now = new Date(now.getTime() + 30_000);
+      tl.feed(`{"type":"tool_progress","tool_use_id":"${id}-heartbeat-${i}","tool_name":"${tool}","parent_tool_use_id":"${id}","elapsed_time_seconds":${30 * (i + 1)},"heartbeat":true}`);
+    }
+    assert.equal(judge(tr.snapshot(now), now, 60_000)?.cause, CauseToolHung, tool);
   }
 });
 

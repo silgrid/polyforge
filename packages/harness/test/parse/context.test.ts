@@ -1,12 +1,13 @@
-// context.test.ts — Go: internal/polyforge/task/context_test.go, the record half (polyforge#286 dev.29 HX1).
+// context.test.ts — Go: internal/polyforge/task/context_test.go (polyforge#286 dev.29 HX1).
 //
-// The fold (Go sessionjsonl.ContextReader) is D3a's port and not on this branch: a recording fold stands in for it, and
-// these cases pin what the tracker hands the fold — which stdout lines become which transcript entries, stamped with
-// the receive time. The token counts of the Go cases are the fold's and are checked where E8 joins the two.
+// The first cases pin what the tracker hands its fold with a recording fold: which stdout lines become which transcript
+// entries, stamped with the receive time. The last ones run the Go cases whole with the real fold, D3a's
+// sessionjsonl.ContextReader (merged): token counts, models and receive times.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { contextEntry, contextFoldHarness, newContextTracker, type ContextFold } from '@polyforge/harness/parse';
+import { contextUsage, newContextReader } from '@polyforge/pf-engine/sessionjsonl';
 
 const opts = { timeout: 10_000 };
 
@@ -74,4 +75,75 @@ test('contextEntry: pi consumes message_end with a message only; the fold harnes
   assert.equal(contextFoldHarness('claude'), 'claude');
   assert.equal(contextFoldHarness('pi'), 'pi');
   assert.equal(contextFoldHarness('other'), 'pi');
+});
+
+// ---- with the real fold (D3a's sessionjsonl.ContextReader, merged): the Go cases' token counts, models and times ----
+
+function realTracker(harness: string, now: () => Date) {
+  const tracker = newContextTracker(harness, newContextReader(contextFoldHarness(harness)), now);
+  const usageOf = (line: string) => {
+    const fed = tracker.feed(line);
+    return fed === null ? null : contextUsage(fed.context, null);
+  };
+  return { tracker, usageOf };
+}
+
+test('TestTaskContextPiMessageEnd (with the fold): 4200, then 4300, then 4310 after an errored reply', opts, () => {
+  const clock = new Date(Date.UTC(2026, 10, 22, 10, 0, 0));
+  const { usageOf } = realTracker('pi', () => clock);
+  let u = usageOf('{"type":"message_end","message":{"role":"assistant","provider":"openai","model":"m1","stopReason":"toolUse","content":[],"usage":{"input":1000,"output":200,"cacheRead":3000,"cacheWrite":0}}}');
+  assert.equal(u?.tokens, 4200);
+  assert.equal(u?.model, 'openai/m1');
+  assert.equal(u?.as_of, '2026-11-22T10:00:00Z');
+  u = usageOf(`{"type":"message_end","message":{"role":"toolResult","toolCallId":"c1","toolName":"read","content":[{"type":"text","text":"${'a'.repeat(400)}"}]}}`);
+  assert.equal(u?.tokens, 4300);
+  assert.equal(u?.model, 'openai/m1');
+  u = usageOf(`{"type":"message_end","message":{"role":"assistant","provider":"openai","model":"m1","stopReason":"error","content":[{"type":"text","text":"${'b'.repeat(40)}"}],"usage":{"input":9,"output":9,"cacheRead":9000,"cacheWrite":0}}}`);
+  assert.equal(u?.tokens, 4310);
+});
+
+test('TestTaskContextIgnoresPartialUsage (with the fold): nothing consumed, the usage stays unknown', opts, () => {
+  const { tracker, usageOf } = realTracker('pi', () => new Date(Date.UTC(2026, 10, 22, 10, 0, 0)));
+  for (const line of ['{"type":"turn_start"}',
+    '{"type":"message_update","usage":{"input":5,"output":5,"cacheRead":0,"cacheWrite":0},"assistantMessageEvent":{"type":"text_delta","delta":"hi"}}',
+    '{"type":"turn_end"}', 'not json at all']) assert.equal(usageOf(line), null, line);
+  assert.equal(contextUsage(tracker.context(), null), null);
+});
+
+test('TestTaskContextClaudeRecords (with the fold): 535, the repeat stays, 549; sidechain and synthetic change nothing', opts, () => {
+  const clock = new Date(Date.UTC(2026, 10, 22, 11, 0, 0));
+  const { usageOf } = realTracker('claude', () => clock);
+  const msg = (id: string, model: string, input: number, cacheCreate: number, cacheRead: number, output: number) => JSON.stringify({
+    type: 'assistant', message: { content: [], id, model, role: 'assistant',
+      usage: { cache_creation_input_tokens: cacheCreate, cache_read_input_tokens: cacheRead, input_tokens: input, output_tokens: output } } });
+  let u = usageOf(msg('m1', 'claude-model-x', 10, 20, 500, 5));
+  assert.equal(u?.tokens, 535);
+  assert.equal(u?.model, 'claude-model-x');
+  assert.equal(u?.as_of, '2026-11-22T11:00:00Z');
+  assert.equal(usageOf(msg('m1', 'claude-model-x', 10, 20, 500, 5))?.tokens, 535);
+  assert.equal(usageOf(msg('m2', 'claude-model-x', 12, 0, 530, 7))?.tokens, 549);
+  u = usageOf(JSON.stringify({ type: 'assistant', isSidechain: true, message: { id: 's1', role: 'assistant', model: 'claude-model-side', content: [],
+    usage: { input_tokens: 900000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1 } } }));
+  assert.equal(u?.tokens, 549);
+  assert.equal(u?.model, 'claude-model-x');
+  u = usageOf(JSON.stringify({ type: 'assistant', message: { id: 'm3', role: 'assistant', model: '<synthetic>', content: [],
+    usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 } } }));
+  assert.equal(u?.tokens, 549);
+  assert.equal(u?.model, 'claude-model-x');
+});
+
+test('TestTaskContextWindow (Go context.go contextUsage = the fold\'s Usage; TS callers use sessionjsonl.contextUsage)', opts, () => {
+  const folded = { tokens: 4300, tokensKnown: true, model: 'openai/m1', at: '2026-11-22T10:00:00Z' } as Parameters<typeof contextUsage>[0];
+  const u = contextUsage(folded, new Map([['openai/m1', 200000]]) as Parameters<typeof contextUsage>[1]);
+  assert.equal(u?.tokens, 4300);
+  assert.equal(u?.window, 200000);
+  assert.ok(u?.percent !== undefined && u.percent !== null && u.percent > 2.149 && u.percent < 2.151);
+  assert.deepEqual(Object.keys(u!).sort(), ['as_of', 'model', 'percent', 'tokens', 'window']);
+  const none = contextUsage(folded, null);
+  assert.equal(none?.window, undefined);
+  assert.equal(none?.percent, undefined);
+  assert.equal(none?.tokens, 4300);
+  assert.equal(contextUsage(folded, new Map([['other/model', 100000]]) as Parameters<typeof contextUsage>[1])?.window, undefined);
+  const unknown = contextUsage({ tokens: 0, tokensKnown: false, model: 'openai/m1', at: '' } as Parameters<typeof contextUsage>[0], null);
+  assert.deepEqual(unknown, { model: 'openai/m1' });
 });
