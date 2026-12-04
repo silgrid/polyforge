@@ -309,7 +309,8 @@ test('the station admits the route as a write: a login and the workstation Origi
 
 /** Starts the station fixture in a process group of its own; resolves its port and its sentinel child's pid. */
 async function startStation(t: TestContext, env: NodeJS.ProcessEnv): Promise<{ child: ChildProcess; port: number; sentinel: number }> {
-  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', stationFixture], {
+  // The station's modules import the workspace packages (@polyforge/*) by their source export.
+  const child = spawn(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning', stationFixture], {
     env, detached: true, stdio: ['ignore', 'pipe', 'inherit'] });
   t.after(() => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* gone */ } });
   let output = '';

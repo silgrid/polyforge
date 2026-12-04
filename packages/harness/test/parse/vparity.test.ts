@@ -226,6 +226,7 @@ test('V parity (Claude): the fixture CLI\'s stream through the shared decoder gi
     PF_STATION_CLAUDE_FIXTURE_PERMISSION: undefined,
     PF_STATION_CLAUDE_FIXTURE_USAGE: undefined,
     HOME: home,
+    POLYFORGE_DATA_DIR: join(root, 'pf data'),
     CLAUDE_CONFIG_DIR: undefined,
     CLAUDECODE: undefined,
     PATH: [dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter),
@@ -303,7 +304,9 @@ test('V parity (Pi): the fixture CLI\'s stream through the shared decoder forwar
   const stateDir = join(root, 'state');
   await mkdir(cwd);
   await mkdir(stateDir);
-  const restore = withEnv({ PF_STATION_PI: wrapper, PF_STATION_PASSWORD: undefined, PI_WEB_PASSWORD: undefined, PF_STATION_PI_FIXTURE_ARGS: undefined });
+  // pf's data dir is the test's: the session's NODE_COMPILE_CACHE lies under it (F3).
+  const restore = withEnv({ PF_STATION_PI: wrapper, PF_STATION_PASSWORD: undefined, PI_WEB_PASSWORD: undefined, PF_STATION_PI_FIXTURE_ARGS: undefined,
+    POLYFORGE_DATA_DIR: join(root, 'pf data') });
   t.after(async () => {
     restore();
     await rm(root, { recursive: true, force: true });

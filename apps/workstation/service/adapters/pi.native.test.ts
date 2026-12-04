@@ -21,7 +21,7 @@ function untimed(event: ReturnType<typeof agentEvent>) {
 import { createPiAdapter, pi } from './pi.ts';
 import { listPiForkAnchors, rewindPiSession } from './pi-fork.ts';
 import { createPiExtensions } from '../pi-extensions.ts';
-import type { PiExtensionStatus } from '../pi-extensions.ts';
+import type { PiExtensionStatus } from '@polyforge/harness/picompat';
 import { piBackgroundOutput, stopPiBackground } from '../pi-background.ts';
 import { projectNotice } from '../store.ts';
 import { subagentProjection } from '../tool-projection.ts';
@@ -533,15 +533,15 @@ test('Pi CLI RPC: checked Bundle extensions load with -e and add their tools; a 
   const broken = await bundle('broken', '', 'export default function (pi) { this is broken }');
   const without = await session(broken);
   await without.close();
-  assert.match(degradedReason(broken.status(binary)), /^Failed to load extension "pi-extensions\/subagents\/index\.ts"/);
+  assert.match(degradedReason(await broken.status(binary)), /^Failed to load extension "pi-extensions\/subagents\/index\.ts"/);
   assert.ok(!without.tools.some(tool => ['Agent', 'bg_run'].includes(tool)), JSON.stringify(without.tools));
-  t.diagnostic(`base tools: ${without.tools.join(',')}; ${degradedReason(broken.status(binary))}`);
+  t.diagnostic(`base tools: ${without.tools.join(',')}; ${degradedReason(await broken.status(binary))}`);
 
   const good = await bundle('good');
-  assert.deepEqual(good.status(binary), { state: 'pending' });
+  assert.deepEqual(await good.status(binary), { state: 'pending' });
   const withExtensions = await session(good);
   await withExtensions.close();
-  assert.deepEqual(good.status(binary), { state: 'enabled' });
+  assert.deepEqual(await good.status(binary), { state: 'enabled' });
   assert.deepEqual(withExtensions.tools,
     [...without.tools, 'Agent', 'bg_output', 'bg_run', 'bg_status', 'bg_stop', 'get_subagent_result', 'steer_subagent'].sort());
   assert.deepEqual(handshakes(withExtensions.events), []);
@@ -555,7 +555,7 @@ test('Pi CLI RPC: checked Bundle extensions load with -e and add their tools; a 
   const fallback = await session(refusing);
   await fallback.close();
   assert.deepEqual(fallback.tools, without.tools);
-  assert.match(degradedReason(refusing.status(binary)), /^Failed to load extension "pi-extensions\/subagents\/index\.ts".*fixture refuses this HOME/);
+  assert.match(degradedReason(await refusing.status(binary)), /^Failed to load extension "pi-extensions\/subagents\/index\.ts".*fixture refuses this HOME/);
   const later = await session(refusing);
   await later.close();
   assert.deepEqual(later.tools, without.tools);
@@ -576,7 +576,7 @@ test('Pi CLI RPC: the Bundle\'s own extensions pass the self-check; a background
   });
   const extensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
   const launch = await extensions.launch(binary);
-  assert.deepEqual(extensions.status(binary), { state: 'enabled' });
+  assert.deepEqual(await extensions.status(binary), { state: 'enabled' });
   assert.deepEqual(launch?.tools, ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent', 'steer_subagent', 'get_subagent_result']);
   const run = await session(extensions, 'run it in the background');
   assert.ok(['Agent', 'bg_output', 'bg_run', 'bg_status', 'bg_stop', 'steer_subagent', 'get_subagent_result'].every(tool => run.tools.includes(tool)), JSON.stringify(run.tools));

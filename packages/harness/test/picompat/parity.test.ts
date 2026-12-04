@@ -1,65 +1,17 @@
-// Parity of the merged self-check with the two implementations it replaces (polyforge#286 dev.29 HX2, cut-list
-// M3): V's createPiExtensions (apps/workstation/service/pi-extensions.ts) side by side on the same fake Pi and the
-// same Bundle, and Go's piEmbeddedResourceDigest (conformance/go/hx2xval) on the same trees — the step agent's
-// embedded resources included.
+// Parity of the merged self-check with Go's piEmbeddedResourceDigest (conformance/go/hx2xval) on the same trees — the
+// step agent's embedded resources included (polyforge#286 dev.29 HX2, cut-list M3). The side-by-side case against V's
+// own self-check went with V's copy (F3): the workstation's createPiExtensions is now this module over the Bundle's
+// set, and V's own suite (apps/workstation/service/test/pi-extensions.test.ts) holds it to V's behaviour.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { createPiSelfCheck, extensionTreeDigest } from '@polyforge/harness/picompat';
-import { createPiExtensions } from '../../../../apps/workstation/service/pi-extensions.ts';
+import { extensionTreeDigest } from '@polyforge/harness/picompat';
 import { repoRoot } from '../frame/helpers.ts';
-import { bundled, setup } from './helpers.ts';
 
 const T = { timeout: 120_000 };
-
-test('V parity: the same launch, state and Settings wording for every case V tests', T, async t => {
-  const cases: Record<string, string>[] = [
-    {},
-    { subagents: 'export default BROKEN' },
-    { subagents: '// HELLO subagents 1 Agent' },
-    { 'bg-tasks': '// no handshake' },
-    { 'bg-tasks': '// HELLO bg-tasks 2 bg_run,bg_status,bg_output,bg_stop,bg_kill' },
-    { subagents: '// HELLO subagents 2 Task' },
-  ];
-  for (const contents of cases) {
-    const v = await setup(t, contents);
-    const ours = await setup(t, contents);
-    const vChecks = createPiExtensions({ root: v.root, disabled: () => [] });
-    const mine = createPiSelfCheck({ set: { root: ours.root, extensions: bundled, label: 'Bundle 的 pi-extensions' } });
-    const vLaunch = await vChecks.launch(v.binary);
-    const myLaunch = await mine.launch(ours.binary);
-    const strip = (launch: typeof vLaunch, root: string) => launch && { ...launch, args: launch.args.map(arg => arg.replace(dirname(dirname(root)), '<dir>')) };
-    assert.deepEqual(strip(myLaunch, ours.root), strip(vLaunch, v.root), JSON.stringify(contents));
-    const vStatus = vChecks.status(v.binary);
-    const myStatus = await mine.status(ours.binary);
-    const unroot = (s: object) => JSON.parse(JSON.stringify(s));
-    assert.deepEqual(unroot(myStatus), unroot(vStatus), JSON.stringify(contents));
-    // the same Pi invocation (paths aside) and the same environment names
-    const [vRun] = await v.runs();
-    const [myRun] = await ours.runs();
-    assert.deepEqual(myRun!.args.map(a => a.replace(dirname(dirname(ours.root)), '<dir>')), vRun!.args.map(a => a.replace(dirname(dirname(v.root)), '<dir>')));
-    assert.deepEqual(Object.keys(myRun!.env).sort(), Object.keys(vRun!.env).sort());
-  }
-  // a Bundle without its directory, and the timeout's wording
-  const { dir, binary } = await setup(t);
-  assert.deepEqual(await createPiSelfCheck({ set: { root: join(dir, 'absent'), extensions: bundled, label: 'Bundle 的 pi-extensions' } }).status(binary), { state: 'pending' });
-  const vMissing = createPiExtensions({ root: join(dir, 'absent'), disabled: () => [] });
-  const myMissing = createPiSelfCheck({ set: { root: join(dir, 'absent'), extensions: bundled, label: 'Bundle 的 pi-extensions' } });
-  await vMissing.launch(binary);
-  await myMissing.launch(binary);
-  assert.deepEqual(await myMissing.status(binary), vMissing.status(binary));
-  const hang = { subagents: '// HELLO subagents 2 Agent,steer_subagent,get_subagent_result HANG' };
-  const vh = await setup(t, hang);
-  const mh = await setup(t, hang);
-  const vHang = createPiExtensions({ root: vh.root, timeoutMs: 400, disabled: () => [] });
-  const myHang = createPiSelfCheck({ set: { root: mh.root, extensions: bundled }, timeoutMs: 400 });
-  await vHang.launch(vh.binary);
-  await myHang.launch(mh.binary);
-  assert.deepEqual(await myHang.status(mh.binary), vHang.status(vh.binary));
-});
 
 let tool: string | undefined;
 function hx2xval(args: string[]): string {
