@@ -1,0 +1,563 @@
+// stephandoff.ts — `pf step handoff` (polyforge#286 dev.29 E1; Go: internal/polyforge/daemon/stephandoff.go). The
+// dispatch ends with one status and a body; the station checks the call's shape on the spot — the refusal is the
+// step's to fix, and nothing is written — then stamps the section's header from its own records and appends the
+// section to artifacts/handoff.md, and the call's result line records the accepted hand-off: the ledger, not the
+// document, is the station's record of it.
+//
+// What the station does NOT do: judge the body (its shape only: the template sections, the re-entry section, the
+// length), or read the owner's words — --per-owner is checked for existence in the record (an owner message to this
+// step in this round, by its stamp) and copied verbatim. Reacting to the status is the driver's.
+
+import { realpath, readFile, readdir, stat } from 'node:fs/promises';
+import { isAbsolute, join, relative, sep } from 'node:path';
+import { capsule, workflow } from '@polyforge/pf-core';
+import { durationString } from '@polyforge/pf-core/aihub';
+import { gotext } from '@polyforge/pf-core/config';
+import { ERROR_CODES, decode, go, marshal, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
+import * as stepcall from '@polyforge/pf-engine/stepcall';
+import * as taskrepo from '@polyforge/pf-engine/taskrepo';
+import type { StepSpec } from '@polyforge/pf-engine/driver/state';
+import type { EngineResponse } from '@polyforge/pf-cli/kernel';
+import { answerError, answerJSON } from '../routes/index.ts';
+import { decodeArgs } from './args.ts';
+import { stepRound, type StepCall } from './stepcall.ts';
+
+/** Go sort.Strings order: UTF-8 bytes. */
+function byteCompare(a: string, b: string): number {
+  return Buffer.compare(Buffer.from(a), Buffer.from(b));
+}
+
+/** Go fmt's %q. */
+const q = gotext.goQuote;
+
+/** Go handoffVerb: checks, stamps and appends one hand-off. */
+export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
+  const a = decodeArgs(stepcall.HandoffArgs, raw);
+  const status = a.status ?? '';
+  const body = a.body ?? '';
+  const to = a.to ?? '';
+  const perOwnerAt = a.per_owner ?? '';
+  const reason = a.reason ?? '';
+  const j = sc.j;
+  let lines: stepcall.Line[];
+  try {
+    lines = await stepcall.read(j.capsuleDir);
+  } catch (e) {
+    return answerError(ERROR_CODES.ErrDaemonInternal, 'handoff: ' + (e as Error).message);
+  }
+  const refuse = (why: string) => answerError(ERROR_CODES.ErrDaemonBadInput, 'handoff refused: ' + why);
+  const prev = stepcall.handoffOf(lines, j.step, j.attempt);
+  if (prev !== null) {
+    return answerError(
+      ERROR_CODES.ErrDaemonConflict,
+      `handoff refused: this dispatch (step ${j.step}, spawn ${j.attempt}) already handed off ${prev.handoff?.status ?? ''} (call ${prev.call ?? 0}) — a dispatch hands off once: end your turn`,
+    );
+  }
+  if (!stepcall.isStatus(status)) return refuse(`--status ${q(status)} is none of ${stepcall.Statuses.join(', ')}`);
+  if (/[\r\n]/.test(reason)) return refuse('--reason is one line');
+  if (status === stepcall.StatusRewind && gotext.trimSpace(to) === '') {
+    return refuse("rewind needs --to <step> (the step to run again; this step's own id re-runs it)");
+  }
+  if (status !== stepcall.StatusRewind && to !== '') return refuse('--to belongs to rewind only');
+  if (stepcall.needsOwner(status) && gotext.trimSpace(perOwnerAt) === '') {
+    return refuse(`${status} carries out the owner's word: --per-owner <at> names the owner message it rests on (its stamp in runtime-state/asks.jsonl)`);
+  }
+  if (status !== stepcall.StatusBlocked && status !== stepcall.StatusCancel) {
+    const [why, readable] = await laneRefusal(sc, status, to, perOwnerAt, reason, lines);
+    if (!readable) {
+      return answerError(ERROR_CODES.ErrDaemonInternal, "handoff: the capsule's lane snapshot is unreadable, so " + status + ' cannot be checked');
+    }
+    if (why !== '') return refuse(why);
+  }
+  const st = sc.stepRecord();
+  let asks: capsule.AskLine[];
+  try {
+    asks = await capsule.readAsks(j.capsuleDir);
+  } catch (e) {
+    return answerError(ERROR_CODES.ErrDaemonInternal, 'handoff: ' + (e as Error).message);
+  }
+  const owner = sc.deps.driver.ownerMessagesOfRound(asks, j.step, st);
+  let perOwner: capsule.AskLine | null = null;
+  if (perOwnerAt !== '') {
+    for (const m of owner) if ((m.at ?? '') === perOwnerAt) perOwner = m;
+    if (perOwner === null) {
+      return refuse(
+        `--per-owner ${perOwnerAt} names no owner message to step ${j.step} in its current round (runtime-state/asks.jsonl: the reply and message lines of this step since the round opened)`,
+      );
+    }
+  }
+  const lang = await capsule.dispatchLanguage(j.capsuleDir, j.step, j.attempt);
+  const bodyErr = stepcall.checkBody(body, stepcall.stepHandoffs(lines, j.step).length > 0, lang);
+  if (bodyErr !== null) return refuse(bodyErr.message);
+  let evidence: string[] | null;
+  try {
+    evidence = await evidencePaths(j.capsuleDir, a.evidence ?? null);
+  } catch (e) {
+    return refuse((e as Error).message);
+  }
+  const [h, rec] = await stamp(sc, st, status, to, reason, evidence, owner, perOwner);
+  try {
+    await stepcall.appendHandoff(j.capsuleDir, stepcall.renderSection(h, body));
+  } catch (e) {
+    return answerError(ERROR_CODES.ErrDaemonInternal, 'handoff: the section could not be appended: ' + (e as Error).message);
+  }
+  sc.handoff = rec;
+  return answerJSON(
+    200,
+    marshal(go.any, { call: sc.call.seq, step: j.step, round: h.round ?? 0, spawn: j.attempt, status, to, path: capsule.HandoffMD }),
+  );
+}
+
+/**
+ * Go laneRefusal: a status checked against the capsule's lane snapshot and the work item's record — done needs
+ * every wrap attr the step declares registered in its round (and, without the owner's release, a passing proof of
+ * each changed repo); fail is a gate's, and once the budget the FAIL's reason spends is spent a fail must cite the
+ * owner; waive is a waivable gate's; rewind's --to a step of the lane at or before this one. why "" = the status
+ * stands; readable false = the lane snapshot's workflow.yaml cannot be read. Only the step graph is read.
+ */
+async function laneRefusal(
+  sc: StepCall,
+  status: string,
+  to: string,
+  perOwner: string,
+  reason: string,
+  lines: readonly stepcall.Line[],
+): Promise<[why: string, readable: boolean]> {
+  const wf = await sc.deps.driver.laneGraph(sc.j.capsuleDir);
+  if (wf === null) return ['', false];
+  let self = -1;
+  wf.steps.forEach((s, i) => {
+    if (s.id === sc.j.step) self = i;
+  });
+  if (self < 0) return [`step ${sc.j.step} is no step of lane ${wf.name}`, true];
+  const spec = wf.steps[self]!;
+  switch (status) {
+    case stepcall.StatusDone: {
+      const registered = new Set<string>();
+      for (const op of stepcall.pendingOps(lines, spec.id, sc.call.round ?? 0)) if (op.verb === stepcall.HubWrapAttrs) registered.add(op.name ?? '');
+      const missing = (spec.wrapAttrs ?? []).filter((n) => !registered.has(n));
+      if (missing.length > 0) {
+        return [
+          `step ${spec.id} registers the wrap attr(s) ${missing.join(', ')} before it hands off done (the lane's wrap_attrs): run \`pf step hub wrap-attrs <name> @<file>\` for each, then hand off again`,
+          true,
+        ];
+      }
+      // the owner's explicit release: a done citing an owner message of this round skips the proof gate
+      if (perOwner === '') {
+        const why = await fastCheckRefusal(sc, spec);
+        if (why !== '') return [why, true];
+      }
+      break;
+    }
+    case stepcall.StatusFail: {
+      if (!spec.gate) return [`fail is a gate's verdict and ${spec.id} is no gate: a step that cannot go on hands off blocked`, true];
+      const spent = sc.deps.driver.failRewindBudgetSpent(wf, sc.ex, reason);
+      if (perOwner === '' && spec.onFail != null && spent !== '') {
+        return [
+          spent +
+            ': a fail without the owner\'s word can rewind no more — ask the owner first (`pf step ask`: one more round, accepting the FAIL on a waivable gate, or cancelling the work item) and hand off as the reply says, citing it with --per-owner',
+          true,
+        ];
+      }
+      break;
+    }
+    case stepcall.StatusWaive:
+      if (!spec.gate || !spec.waivable) return [`waive is a waivable gate's and ${spec.id} is not one (the lane does not declare it waivable)`, true];
+      break;
+    case stepcall.StatusRewind: {
+      const ids = wf.steps.slice(0, self + 1).map((s) => s.id);
+      if (ids.includes(to)) return ['', true];
+      return [`--to ${to} names no step at or before ${spec.id} in lane ${wf.name} (${ids.join(', ')})`, true];
+    }
+  }
+  return ['', true];
+}
+
+/** Go proofSpec: one proof key of a step's lane — its result path template, its command and the labels a refusal uses. */
+interface ProofSpec {
+  key: string;
+  label: string;
+  result: string;
+  command: string;
+}
+
+/** Go proofSpecs: a step's declared proofs in the order a refusal names them (fast-check, then the facts summary). */
+function proofSpecs(spec: StepSpec): ProofSpec[] {
+  const out: ProofSpec[] = [];
+  if (spec.fastCheckProof) out.push({ key: 'fast_check_proof', label: 'fast-check result', result: spec.fastCheckProof.result, command: spec.fastCheckProof.command });
+  if (spec.factsProof) out.push({ key: 'facts_proof', label: 'mechanical facts result', result: spec.factsProof.result, command: spec.factsProof.command });
+  return out;
+}
+
+/** The round-start HEADs of the calling step's current round (null = none recorded). */
+function roundStarts(sc: StepCall, round: number): Record<string, string> | null {
+  const sh = sc.stepRecord()?.start_heads ?? null;
+  return sh !== null && Number(sh.round ?? 0) === round ? (sh.heads ?? null) : null;
+}
+
+/**
+ * Go fastCheckRefusal: why a step declaring `fast_check_proof` or `facts_proof` may not hand off done ("" when it
+ * may): every task repo whose round's HEAD moved needs the lane's result file, a pf-step-result/1 whose verdict is
+ * pass and whose heads carry the repo at its current HEAD. A repo whose round start is its HEAD at hand-off is no
+ * change; a fast-forward (no local-only commit) is none either.
+ */
+async function fastCheckRefusal(sc: StepCall, spec: StepSpec): Promise<string> {
+  const proofs = proofSpecs(spec);
+  if (proofs.length === 0) return '';
+  const reposDir = join(sc.j.capsuleDir, capsule.DirRepos);
+  const starts = roundStarts(sc, stepRound(sc.ex, sc.j.step));
+  const problems: string[] = [];
+  const keys: string[] = [];
+  for (const pr of proofs) {
+    keys.push(pr.key);
+    for (const name of await taskrepo.names(reposDir)) {
+      const dir = join(reposDir, name);
+      const head = await repoHead(dir);
+      if (head === '') continue; // no HEAD, no commit of this step's: nothing to prove
+      const known = starts !== null && Object.hasOwn(starts, name);
+      if (known && starts![name] === head) continue; // the round did not move this repo
+      if (known && !(await hasLocalOnlyCommit(dir))) continue; // a fast-forward: HEAD carries no commit of this work item's
+      const problem = await proofProblem(sc, pr, name, head);
+      if (problem !== '') problems.push(problem);
+    }
+  }
+  if (problems.length === 0) return '';
+  return `step ${spec.id} hands off done only with a passing check of each repo it changed (the lane's ${keys.join(', ')}): ${problems.join('; ')} — then hand off again`;
+}
+
+/** The go os.PathError text of a Node fs failure (op as Go's call names it). */
+function pathErrorText(op: string, path: string, e: unknown): string {
+  const err = e as NodeJS.ErrnoException;
+  if (typeof err?.code === 'string') return new workflow.GoPathError(err.syscall === 'read' ? 'read' : op, path, err.code, err.errno).message;
+  return (e as Error).message;
+}
+
+/** A pf-step-result/1 file as the done gate reads it. */
+interface ProofResult {
+  schema?: string;
+  verdict?: string | null;
+  heads?: Record<string, string> | null;
+  summary?: string;
+  details?: { hits?: ProofHit[] | null };
+}
+/** Go proofHit: one deterministic hit a facts.py result carries in details.hits. */
+interface ProofHit {
+  item?: string;
+  repo?: string;
+  unit?: string;
+  path?: string;
+  reason?: string;
+}
+const ProofHit: GoType<ProofHit> = go.struct('daemon.proofHit', () => [
+  go.field('item', go.string),
+  go.field('repo', go.string),
+  go.field('unit', go.string),
+  go.field('path', go.string),
+  go.field('reason', go.string),
+]);
+const ProofResult: GoType<ProofResult> = go.struct('', () => [
+  go.field('schema', go.string),
+  go.field('verdict', go.ptr(go.string)),
+  go.field('heads', go.ptr(go.map(go.string))),
+  go.field('summary', go.string),
+  go.field('details', go.struct('', () => [go.field('hits', go.slice(ProofHit))])),
+]);
+
+/** Go proofProblem: the failing check of one changed repo ("" when its result is a passing pf-step-result/1 at HEAD). */
+async function proofProblem(sc: StepCall, pr: ProofSpec, name: string, head: string): Promise<string> {
+  const cmd = pr.command.replaceAll('{repo}', name);
+  const rel = pr.result.replaceAll('{repo}', name);
+  const abs = join(sc.j.capsuleDir, rel);
+  const run = `run \`${cmd}\` from the capsule root`;
+  const notResult = (why: string) => `repos/${name}: ${rel} is not a pf-step-result/1 result (${why}); ${run}`;
+  if (!insideCapsule(sc.j.capsuleDir, abs)) return notResult('the path leaves the capsule');
+  let real: string;
+  try {
+    real = await realpath(abs);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return `repos/${name}: no ${pr.label} at ${rel}; ${run}`;
+    return notResult('unreadable path: ' + pathErrorText('lstat', abs, e));
+  }
+  if (!insideCapsule(sc.j.capsuleDir, real)) return notResult('the path leaves the capsule');
+  let text: string;
+  try {
+    text = gotext.decodeGoString(await readFile(real));
+  } catch (e) {
+    return notResult(pathErrorText('open', real, e));
+  }
+  let r: ProofResult;
+  try {
+    r = decode(ProofResult, text) ?? {};
+  } catch (e) {
+    return notResult((e as Error).message);
+  }
+  if ((r.schema ?? '') !== 'pf-step-result/1') return notResult(`schema ${q(r.schema ?? '')}`);
+  if (r.heads == null) return notResult('no heads');
+  if (!Object.hasOwn(r.heads, name)) return `repos/${name}: ${rel} ran at no head of repos/${name}, but HEAD is ${head}; ${run}`;
+  if (r.heads[name] !== head) return `repos/${name}: ${rel} ran at ${r.heads[name]}, but HEAD is ${head}; ${run}`;
+  if (r.verdict == null) return notResult('no verdict');
+  if (r.verdict !== 'pass') {
+    let msg = `repos/${name}: ${rel} has verdict ${r.verdict}, not pass (${resultSummary(r.summary ?? '')})`;
+    const hits = hitLines(r.details?.hits ?? null);
+    if (hits !== '') msg += '; hits: ' + hits;
+    return msg + `; fix it, then ${run}`;
+  }
+  return '';
+}
+
+/** Go maxRefusalHits: the hits a refusal returns inline (the whole list stays in the result file). */
+const maxRefusalHits = 6;
+
+/** Go hitLines: a result's hits one line each, the tail named by count ("" when none). */
+export function hitLines(hits: readonly ProofHit[] | null): string {
+  if (hits === null || hits.length === 0) return '';
+  const lines: string[] = [];
+  for (let i = 0; i < hits.length; i++) {
+    if (i === maxRefusalHits) {
+      lines.push(`… and ${hits.length - maxRefusalHits} more`);
+      break;
+    }
+    const h = hits[i]!;
+    const bits = [h.item ?? ''];
+    if (h.repo) bits.push('repos/' + h.repo);
+    if (h.unit) bits.push('unit ' + h.unit);
+    if (h.path) bits.push(h.path);
+    lines.push(clipRunes(bits.join(' ') + ': ' + (h.reason ?? ''), 240));
+  }
+  return lines.join('; ');
+}
+
+/** Go clipRunes: s clipped to n runes, the cut marked. */
+export function clipRunes(s: string, n: number): string {
+  const r = Array.from(s.toWellFormed());
+  if (r.length <= n) return s;
+  return r.slice(0, n - 1).join('') + '…';
+}
+
+/** Go resultSummary: the one-line part of a result's summary a refusal quotes (fields joined, at most 200 runes). */
+export function resultSummary(s: string): string {
+  const fields = s.split(/[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/u).filter((f) => f !== '');
+  const one = fields.join(' ');
+  const r = Array.from(one.toWellFormed());
+  return r.length > 200 ? r.slice(0, 199).join('') + '…' : one;
+}
+
+/**
+ * Go hasLocalOnlyCommit: whether HEAD carries a commit no remote-tracking ref carries — a commit this work item
+ * made. An unreadable answer counts as a local commit, so the proof is demanded (never a silent waiver).
+ */
+async function hasLocalOnlyCommit(dir: string): Promise<boolean> {
+  try {
+    return (await taskrepo.git(dir, 'rev-list', '--max-count=1', 'HEAD', '--not', '--remotes')).trim() !== '';
+  } catch {
+    return true;
+  }
+}
+
+/** Go repoHead: a task repo's HEAD ("" when it has none or git cannot read it). */
+async function repoHead(dir: string): Promise<string> {
+  try {
+    return (await taskrepo.git(dir, 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}')).trim();
+  } catch {
+    return '';
+  }
+}
+
+/** Go insideCapsule: whether path stays inside the capsule root. */
+function insideCapsule(capsuleDir: string, path: string): boolean {
+  const rel = relative(capsuleDir, path);
+  if (isAbsolute(rel)) return false;
+  return rel !== '..' && !rel.startsWith('..' + sep);
+}
+
+/**
+ * Go stamp: the header's facts from the station's own records — the execution record (round, step start,
+ * candidate, the round's attempts, the HEADs its round started from), the spawn journal (the dispatch's start and
+ * harness when the record has none), the owner messages of the round, the task repos (each from its round start
+ * commit to its HEAD now; a repo with no recorded start is "start unknown") and the language the dispatch was told —
+ * and the ledger's record of the hand-off.
+ */
+async function stamp(
+  sc: StepCall,
+  st: capsule.Step | null,
+  status: string,
+  to: string,
+  reason: string,
+  evidence: string[] | null,
+  owner: capsule.AskLine[],
+  perOwner: capsule.AskLine | null,
+): Promise<[stepcall.Header, stepcall.Handoff]> {
+  const j = sc.j;
+  const now = sc.now();
+  const round = stepRound(sc.ex, j.step);
+  const h: stepcall.Header = {
+    call: sc.call.seq,
+    step: j.step,
+    round,
+    spawn: j.attempt,
+    endedAt: now.toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    status,
+    to,
+    reason,
+    ownerMessages: owner,
+    perOwner,
+    evidence,
+    language: await capsule.dispatchLanguage(j.capsuleDir, j.step, j.attempt),
+  };
+  h.usage = await handoffUsage(sc, j.capsuleDir, j.step, j.attempt);
+  const l = stepcall.labelsOf(h.language ?? '');
+  if (st !== null) {
+    h.startedAt = st.step_started_at ?? '';
+    h.model = st.candidate ?? '';
+  }
+  if (!h.startedAt || !h.model) {
+    let entries: capsule.SpawnJournalEntry[] = [];
+    try {
+      entries = await capsule.readSpawnJournal(j.capsuleDir);
+    } catch {
+      entries = [];
+    }
+    for (const e of entries) {
+      if ((e.step_id ?? '') === j.step && BigInt(e.spawn_n ?? 0) === BigInt(j.attempt)) {
+        if (!h.startedAt) h.startedAt = e.at ?? '';
+        if (!h.model) h.model = e.harness ?? '';
+      }
+    }
+  }
+  const t = capsule.parseRFC3339Nano(h.startedAt ?? '');
+  if (t !== null) h.duration = durationString(roundToSecond(BigInt(now.getTime()) * 1_000_000n - t));
+  h.events = sc.deps.driver.roundAttempts(st).map(attemptEvent);
+  const reposDir = join(j.capsuleDir, capsule.DirRepos);
+  const heads: Record<string, string> = {};
+  for (const name of await taskrepo.names(reposDir)) {
+    const sha = await repoHead(join(reposDir, name));
+    if (sha !== '') heads[name] = sha;
+  }
+  // each repo's start commit is the step round's own (the driver records the HEADs when the round's first dispatch
+  // starts): commits made before the round are never this section's
+  const starts = roundStarts(sc, round);
+  const repos: stepcall.RepoChange[] = [];
+  for (const n of Object.keys(heads).sort(byteCompare)) {
+    const start = starts?.[n] ?? '';
+    const end = heads[n]!;
+    repos.push({ repo: n, start, end, stat: await diffStat(join(reposDir, n), start, end, l) });
+  }
+  h.repos = repos.length > 0 ? repos : null;
+  const rec: stepcall.Handoff = { status, to, reason, evidence, heads, candidate: h.model ?? '', started_at: h.startedAt ?? '' };
+  if (perOwner !== null) rec.per_owner = perOwner.at ?? '';
+  return [h, rec];
+}
+
+/** Go Duration.Round(time.Second): halves away from zero. */
+function roundToSecond(ns: bigint): bigint {
+  const s = 1_000_000_000n;
+  const r = ns % s;
+  const neg = ns < 0n;
+  const abs = neg ? -r : r;
+  let out = ns - r;
+  if (abs + abs >= s) out += neg ? -s : s;
+  return out;
+}
+
+/**
+ * Go handoffUsage: the current dispatch's transcript and its persisted subagent sidecars. The header states
+ * inclusion explicitly even when the sidecar directory is empty.
+ */
+async function handoffUsage(sc: StepCall, capsuleDir: string, step: string, spawn: number): Promise<stepcall.UsageSummary> {
+  let entries: capsule.SpawnJournalEntry[] = [];
+  try {
+    entries = await capsule.readSpawnJournal(capsuleDir);
+  } catch {
+    entries = [];
+  }
+  let current: capsule.SpawnJournalEntry = {};
+  for (const e of entries) if ((e.step_id ?? '') === step && BigInt(e.spawn_n ?? 0) === BigInt(spawn)) current = e;
+  const locate = sc.cell.locateTranscript ?? null;
+  if (locate === null) return stepcall.readUsage(null, false);
+  const live = await locate(capsuleDir, entries);
+  if (live === '') return stepcall.readUsage(null, false);
+  const paths = [live];
+  let includes = false;
+  const rel = relative(capsuleDir, live);
+  if (!isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + sep)) {
+    const dir = capsule.subagentDir(live);
+    let items: import('node:fs').Dirent[] = [];
+    try {
+      items = await readdir(dir, { withFileTypes: true });
+    } catch {
+      items = [];
+    }
+    items.sort((x, y) => byteCompare(x.name, y.name));
+    for (const item of items) {
+      if (item.isDirectory() || !item.name.endsWith('.jsonl')) continue;
+      paths.push(join(dir, item.name));
+      includes = true;
+    }
+  }
+  return stepcall.readUsage(paths, includes, current.started_at ?? '');
+}
+
+/** Go attemptEvent: one archived attempt of the round, one line. */
+function attemptEvent(at: capsule.Attempt): string {
+  const stampAt = at.archived_at || at.interrupted_at || '';
+  let ev = stampAt + ' ' + (at.cause ?? '');
+  if (at.failure_cause) ev += '/' + at.failure_cause;
+  if (at.candidate) ev += ' (' + at.candidate + ')';
+  let d = gotext.trimSpace((at.detail ?? '').split('\n', 1)[0]!);
+  if (d !== '') {
+    const b = gotext.encodeGoString(d);
+    if (b.length > 160) d = gotext.decodeGoString(b.subarray(0, 160)) + '…';
+    ev += ': ' + d;
+  }
+  return ev;
+}
+
+/** Go diffStat: a repo's change between two commits as git's --shortstat says it (its other answers in labels l). */
+async function diffStat(dir: string, start: string, end: string, l: stepcall.Labels): Promise<string> {
+  if (start === '') return l.statStartUnknown;
+  if (start === end) return l.statNoCommits;
+  let out: string;
+  try {
+    out = await taskrepo.git(dir, 'diff', '--shortstat', start, end);
+  } catch {
+    return l.statUnavailable;
+  }
+  const s = out.trim();
+  return s !== '' ? s : l.statNoChanges;
+}
+
+/**
+ * Go evidencePaths: each --evidence path (absolute, or relative to the capsule root) resolved to an existing regular
+ * file inside the capsule, answered capsule-relative; throws the refusal's words.
+ */
+export async function evidencePaths(capsuleDir: string, paths: readonly string[] | null): Promise<string[] | null> {
+  if (paths === null || paths.length === 0) return null;
+  let root: string;
+  try {
+    root = await realpath(capsuleDir);
+  } catch (e) {
+    throw new Error('the capsule root is unreadable: ' + pathErrorText('lstat', capsuleDir, e));
+  }
+  const out: string[] = [];
+  for (const p of paths) {
+    if (gotext.trimSpace(p) === '') throw new Error('--evidence names an empty path');
+    const abs = isAbsolute(p) ? p : join(capsuleDir, p);
+    let real: string;
+    try {
+      real = await realpath(abs);
+    } catch {
+      throw new Error(`--evidence ${p}: no such file in the capsule`);
+    }
+    const rel = relative(root, real);
+    if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) throw new Error(`--evidence ${p} is outside the capsule`);
+    let isFile = false;
+    try {
+      isFile = (await stat(real)).isFile();
+    } catch {
+      isFile = false;
+    }
+    if (!isFile) throw new Error(`--evidence ${p} is not a file`);
+    out.push(rel === '' ? '.' : rel.split(sep).join('/'));
+  }
+  return out;
+}
