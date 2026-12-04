@@ -36,6 +36,7 @@ export type ClientState = ShellPreferences & {
   memoryPanel?: SidePanelChoice;
   workItemsPanel?: SidePanelChoice;
   workflowsPanel?: SidePanelChoice;
+  migrationPanel?: SidePanelChoice;
   /** The last panes and tabs (see `savePaneLayout`); `restorePaneLayout` checks it against the session list. */
   paneLayout?: unknown;
   /** The workspace the data views' ScopePicker last picked; it falls back to it when the current session has none. */
@@ -77,7 +78,7 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
     const value = saved[key];
     if (typeof value === 'number' && Number.isFinite(value) && value > 0) result[key] = value;
   }
-  for (const key of ['conversationPanel', 'memoryPanel', 'workItemsPanel', 'workflowsPanel'] as const) {
+  for (const key of ['conversationPanel', 'memoryPanel', 'workItemsPanel', 'workflowsPanel', 'migrationPanel'] as const) {
     if (panelChoices.has(saved[key])) result[key] = saved[key] as SidePanelChoice;
   }
   if (object(saved.paneLayout)) result.paneLayout = saved.paneLayout;
