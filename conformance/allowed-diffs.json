@@ -677,6 +677,66 @@
    "affects": []
   },
   {
+   "id": "E5-1",
+   "lane": "E5",
+   "source": "lanes/D29/E5/handoff.md §4",
+   "go": "POST /profiles (or a profiled config reload) of a profile with no Cell file: `… exists — write it (or `pf cell add <p> …`) first`",
+   "ts": "`… exists — write it (or add the Cell in the workstation's settings) first`",
+   "why": "O1/O-a: `pf cell add` has no CLI shell (as CDEDUP-1/3)",
+   "affects": [
+    "test: packages/pf-station/test/cells/routes.test.ts"
+   ]
+  },
+  {
+   "id": "E5-2",
+   "lane": "E5",
+   "source": "lanes/D29/E5/handoff.md §4",
+   "go": "a Cell without api_key: `… set one with `pf config set api_key` (stdin) and run `pf config reload``",
+   "ts": "`… set one with `pf config set api_key` (stdin)`",
+   "why": "M5: `pf config reload` is gone; `pf config set` asks the station to apply at once",
+   "affects": [
+    "test: packages/pf-station/test/cells/routes.test.ts (GET /profiles reason, /aihub refusal detail)"
+   ]
+  },
+  {
+   "id": "E5-3",
+   "lane": "E5",
+   "source": "lanes/D29/E5/handoff.md §4",
+   "go": "a station request body of the wrong JSON shape: `body: json: cannot unmarshal <kind> into Go struct field <T>.<f> of type <t>`",
+   "ts": "`body: ` + gojson decode's text",
+   "why": "the daemon routes decode through A0's gojson; malformed requests only",
+   "affects": []
+  },
+  {
+   "id": "E5-4",
+   "lane": "E5",
+   "source": "lanes/D29/E5/handoff.md §4",
+   "go": "admissions pass drainGate (a mutex) and the connection switch decides safe-idle under it",
+   "ts": "drainRefusal and beginAdmit run in one synchronous step on the event loop; the switch decides and clears on the same loop",
+   "why": "single-threaded station: the same no-slip invariant without a lock",
+   "affects": [
+    "Go test: TestW350SwitchWaitsForAnAdmissionHalfWay, TestW350SwitchWaitsForAnAdmittingReservation (restated)"
+   ]
+  },
+  {
+   "id": "E5-5",
+   "lane": "E5",
+   "source": "lanes/D29/E5/handoff.md §4",
+   "go": "an unhosted daemon owns its task bound and heavy-run admission (ownTaskSlots, SharedAdmission == nil)",
+   "ts": "every Cell is hosted: the bounds are the Host's (CellPorts.hostSlots, setVerifyLimits)",
+   "why": "the TS station always hosts its Cells",
+   "affects": []
+  },
+  {
+   "id": "E5-6",
+   "lane": "E5",
+   "source": "lanes/D29/E5/handoff.md §4",
+   "go": "the /aihub proxy relays a Hub answer without Content-Type through net/http, which sniffs one for a non-empty body",
+   "ts": "no Content-Type is added",
+   "why": "the Hub always sets one; relaying unchanged is the proxy's contract",
+   "affects": []
+  },
+  {
    "id": "D2e-1",
    "lane": "D2e",
    "source": "lanes/D29/D2e/handoff.md (C7 handoff §6.3)",

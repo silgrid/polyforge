@@ -39,8 +39,11 @@ export * from './routes.ts';
 export interface CellsDeps {
   /** the Host's Cell registry (also the Router's CellResolver) */
   registry: CellRegistry;
-  /** E1's session-writer stamp of a proxied session memory create (null = none wired: forwarded unstamped) */
-  stampSessionWriter: SessionWriterStamp | null;
+  /**
+   * the session-writer stamp of a proxied session memory create: undefined = E1's (sessionWriterStamp, the
+   * production wiring); null = none (a test's unstamped relay)
+   */
+  stampSessionWriter?: SessionWriterStamp | null;
 }
 
 /** The Cell face's rows (uds-routes.json): five Host rows and two Cell rows. */
@@ -56,6 +59,11 @@ export const CELLS_ROUTES = Object.freeze([
 
 /** Attaches the Cell face's seven rows (CELLS_ROUTES). */
 export function registerCells(router: Pick<Router, 'registerRoute'>, deps: CellsDeps): void {
-  void router, deps, addProfileRoute, cellConfigReloadRoute, configCheckRoute, hostConfigReloadRoute, profilesRoute, proxyRoute, verifyKeyRoute;
-  throw new Error('unimplemented: registerCells');
+  router.registerRoute('GET', '/profiles', 'host', profilesRoute(deps));
+  router.registerRoute('POST', '/profiles', 'host', addProfileRoute(deps));
+  router.registerRoute('POST', '/profiles/{profile}/verify-key', 'host', verifyKeyRoute(deps));
+  router.registerRoute('POST', '/config/reload', 'host', hostConfigReloadRoute(deps));
+  router.registerRoute('', '/aihub/{path...}', 'host', proxyRoute(deps));
+  router.registerRoute('POST', '/config/reload', 'cell', cellConfigReloadRoute(deps));
+  router.registerRoute('POST', '/config/check', 'cell', configCheckRoute(deps));
 }
