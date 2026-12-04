@@ -51,12 +51,20 @@ export const envNameRe = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /** Whether the station may hand the variable name to a step process: an allow-listed, shell-safe name. */
 export function daemonEnvAllowed(name: string): boolean {
-  throw new Error('unimplemented: daemonEnvAllowed');
+  if (!envNameRe.test(name)) return false;
+  return allowedNames.has(name) || daemonEnvPrefixes.some((p) => name.startsWith(p));
 }
+
+const allowedNames: ReadonlySet<string> = new Set(daemonEnvNames);
 
 /** The sorted, deduplicated variable names of environ (KEY=VALUE entries) — names only, never a value. */
 export function envNames(environ: readonly string[]): string[] {
-  throw new Error('unimplemented: envNames');
+  const seen = new Set<string>();
+  for (const kv of environ) {
+    const name = cutName(kv);
+    if (name !== '') seen.add(name);
+  }
+  return [...seen].sort(byteOrder);
 }
 
 /**
@@ -65,5 +73,26 @@ export function envNames(environ: readonly string[]): string[] {
  * containing PASSWORD/PASSWD; case-insensitive). Sorted, deduplicated. `pf doctor`'s reader (C8).
  */
 export function suspectDaemonEnv(names: readonly string[]): string[] {
-  throw new Error('unimplemented: suspectDaemonEnv');
+  const out = new Set<string>();
+  for (const n of names) {
+    if (out.has(n) || daemonEnvAllowed(n)) continue;
+    const up = n.toUpperCase();
+    if (up.startsWith('ANTHROPIC_') || credentialLooking(up)) out.add(n);
+  }
+  return [...out].sort(byteOrder);
+}
+
+function credentialLooking(up: string): boolean {
+  return ['TOKEN', 'KEY', 'SECRET'].some((s) => up.endsWith(s)) || up.includes('PASSWORD') || up.includes('PASSWD');
+}
+
+/** The name of one KEY=VALUE entry (Go's strings.Cut: the whole entry when it has no "="). */
+function cutName(kv: string): string {
+  const i = kv.indexOf('=');
+  return i < 0 ? kv : kv.slice(0, i);
+}
+
+/** Go's sort.Strings order: byte-wise (UTF-16 code units equal it for the ASCII names a shell allows). */
+function byteOrder(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }

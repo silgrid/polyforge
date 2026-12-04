@@ -1,6 +1,13 @@
 # HTTPS front of the Linux workstation (compose.linux.yaml, profile https).
 # Caddy signs the site with its internal CA and forwards the browser's Host
 # and Origin unchanged; the station accepts only PF_STATION_ORIGIN.
+# default_sni: browsers send no SNI to an IP address (RFC 6066), and behind
+# Docker's port publishing the connection's own address is the container's,
+# so without it a host installed with an IPv4 --host fails every handshake.
+{
+	default_sni {$WORKSTATION_HTTPS_HOST}
+}
+
 {$WORKSTATION_HTTPS_HOST} {
 	tls internal
 	reverse_proxy station:30141

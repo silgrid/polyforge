@@ -293,7 +293,7 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
   switch (event.type) {
     case 'connected':
       if (event.sessionId !== id || typeof event.isStreaming !== 'boolean') throw new Error('事件流的会话标识或状态不匹配。');
-      return { type: 'connected', running: event.isStreaming };
+      return { type: 'connected', running: event.isStreaming, ...(event.resumed === true && { resumed: true as const }) };
     case 'extension_ui_request': {
       const dialog = dialogRequest(event);
       if (dialog) return { type: 'dialog', dialog };

@@ -1767,7 +1767,8 @@ test('concurrent prompts have one writer; reconnect replays only the active dial
   assert.deepEqual(await api.status(id), { running: true, awaiting: true });
   await live.close();
   const resumed = await watch(api, id);
-  assert.deepEqual(await resumed.next(), { type: 'connected', sessionId: id, isStreaming: true });
+  const hello = await resumed.next() as Record<string, unknown>;
+  assert.deepEqual(hello, { type: 'connected', sessionId: id, isStreaming: true, epoch: hello.epoch, seq: hello.seq, resumed: false });
   assert.deepEqual(await resumed.next(), dialog);
   await assert.rejects(api.command(id, { type: 'extension_ui_response', id: String(dialog.id), value: 'bad' }));
   const answer = { type: 'extension_ui_response' as const, id: String(dialog.id), confirmed: false };
@@ -2255,7 +2256,8 @@ test('an unused session is deleted with its directory and stream; a used, runnin
   const page = await pageStream(raw, cookie);
   t.after(() => page.close());
   assert.equal((await page.post('watch', { channel: 'unused', session: unused.id })).status, 200);
-  assert.deepEqual((await page.frames.next()).value, { channel: 'unused', event: { type: 'connected', sessionId: unused.id, isStreaming: false } });
+  const hello = (await page.frames.next()).value as { channel: string; event: Record<string, unknown> };
+  assert.deepEqual(hello, { channel: 'unused', event: { type: 'connected', sessionId: unused.id, isStreaming: false, epoch: hello.event.epoch, seq: 0, resumed: false } });
   await api.deleteSession(unused.id);
   assert.deepEqual((await page.frames.next()).value, { channel: 'unused', end: true });
   assert.equal(existsSync(join(state, 'sessions', unused.id)), false);

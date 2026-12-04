@@ -9,10 +9,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { sse } from '../../../client/src/shared/wire.ts';
 import type { Adapter } from '../adapters/types.ts';
 import { readConfig } from '../config.ts';
-import { maxStreamWatches } from '../event-stream.ts';
+import { heartbeatMs, maxStreamWatches } from '../event-stream.ts';
+import { journalBytes, journalEvents } from '../host.ts';
 import { createStation } from '../station.ts';
 
-type Frame = { type?: string; id?: string; channel?: string; event?: Record<string, unknown>; end?: true };
+type Frame = { type?: string; id?: string; channel?: string; seq?: number; event?: Record<string, unknown>; end?: true };
 const password = 'event-stream-fixture';
 
 /** A runtime that answers each prompt with its own text and settles. */
@@ -23,6 +24,11 @@ const adapter: Adapter = {
       async prompt(text: string) {
         input.onEvent({ type: 'agent_start' });
         input.onEvent({ type: 'message_end', message: { role: 'user', content: text } });
+        // `flood <n>`: n streamed updates before the turn settles.
+        const flood = /^flood (\d+)$/.exec(text);
+        for (let i = 0; i < Number(flood?.[1] ?? 0); i++) {
+          input.onEvent({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: `d${i} ` } });
+        }
         input.onEvent({ type: 'agent_settled' });
       },
       async abort() { input.onEvent({ type: 'agent_settled', aborted: true }); },
@@ -107,8 +113,11 @@ test('one stream carries every watched session, each on its own channel; close e
   const page = await f.page(cookie);
   assert.equal((await page.request('watch', { channel: 'pane-a', session: a })).status, 200);
   assert.equal((await page.request('watch', { channel: 'pane-b', session: b })).status, 200);
-  assert.deepEqual(await page.next(), { channel: 'pane-a', event: { type: 'connected', sessionId: a, isStreaming: false } });
-  assert.deepEqual(await page.next(), { channel: 'pane-b', event: { type: 'connected', sessionId: b, isStreaming: false } });
+  const connected = (frame: Frame | undefined) => ({ ...frame, event: { ...frame?.event, epoch: typeof frame?.event?.epoch, seq: frame?.event?.seq } });
+  assert.deepEqual(connected(await page.next()),
+    { channel: 'pane-a', event: { type: 'connected', sessionId: a, isStreaming: false, epoch: 'string', seq: 0, resumed: false } });
+  assert.deepEqual(connected(await page.next()),
+    { channel: 'pane-b', event: { type: 'connected', sessionId: b, isStreaming: false, epoch: 'string', seq: 0, resumed: false } });
   await f.prompt(cookie, a, 'to a');
   await f.prompt(cookie, b, 'to b');
   const both = await page.read(settled('pane-b'));
@@ -209,4 +218,85 @@ test('a login is required, logout ends its streams, and a closed stream leaves n
   assert.equal((await fetch(`${f.origin}/api/web-auth`, { method: 'DELETE', headers: { cookie, origin: f.origin } })).status, 200);
   assert.equal(await page.next(), undefined);
   assert.equal((await fetch(`${f.origin}/api/stream`, { headers: { cookie } })).status, 401);
+});
+
+test('the host sends a heartbeat every 10 s', () => {
+  assert.equal(heartbeatMs, 10_000);
+});
+
+test('each session event carries its seq; a watch naming the last seq it saw gets only the events it missed, then live ones', async t => {
+  const f = await fixture(t);
+  const cookie = await f.login();
+  const id = await f.session(cookie);
+  const first = await f.page(cookie);
+  assert.equal((await first.request('watch', { channel: 'pane', session: id })).status, 200);
+  const hello = (await first.next())!;
+  assert.equal(hello.event?.type, 'connected');
+  const epoch = hello.event!.epoch as string;
+  assert.match(epoch, /^[a-f0-9-]{36}$/);
+  await f.prompt(cookie, id, 'seen');
+  const seen = await first.read(settled('pane'));
+  const seqs = seen.map(frame => frame.seq);
+  assert.ok(seqs.every(seq => Number.isSafeInteger(seq)), JSON.stringify(seen));
+  assert.deepEqual(seqs, seqs.map((_, index) => seqs[0]! + index), 'consecutive');
+  const last = seqs.at(-1)!;
+  // The page's connection drops; the session goes on without it.
+  first.abort();
+  await f.prompt(cookie, id, 'missed');
+
+  const second = await f.page(cookie);
+  assert.equal((await second.request('watch', { channel: 'pane', session: id, epoch, since: last })).status, 200);
+  const resumed = (await second.next())!;
+  assert.deepEqual(resumed.event, { type: 'connected', sessionId: id, isStreaming: false, epoch, seq: resumed.event!.seq, resumed: true });
+  const missed = await second.read(settled('pane'));
+  assert.deepEqual(texts(missed, 'pane'), ['missed']);
+  assert.equal(missed[0].seq, last + 1);
+  // No replay of the state a fresh watch gets: the page kept it.
+  assert.ok(missed.every(frame => frame.seq !== undefined), JSON.stringify(missed));
+  await f.prompt(cookie, id, 'live');
+  const live = await second.read(settled('pane'));
+  assert.deepEqual(texts(live, 'pane'), ['live']);
+  assert.equal(live[0].seq, missed.at(-1)!.seq! + 1);
+  // Bad resume fields are refused.
+  for (const body of [
+    { channel: 'x1', session: id, epoch }, { channel: 'x2', session: id, since: last },
+    { channel: 'x3', session: id, epoch: 'not-an-epoch', since: last }, { channel: 'x4', session: id, epoch, since: -1 },
+    { channel: 'x5', session: id, epoch, since: 1.5 },
+  ]) assert.equal((await second.request('watch', body)).status, 400, JSON.stringify(body));
+});
+
+test(`a gap beyond the kept ${journalEvents} events (${journalBytes / 1024 / 1024} MiB), another epoch or a seq ahead resumes nothing: a fresh watch`, async t => {
+  const f = await fixture(t);
+  const cookie = await f.login();
+  const id = await f.session(cookie);
+  const first = await f.page(cookie);
+  assert.equal((await first.request('watch', { channel: 'pane', session: id })).status, 200);
+  const epoch = (await first.next())!.event!.epoch as string;
+  await f.prompt(cookie, id, 'seen');
+  const seen = (await first.read(settled('pane'))).filter(frame => frame.seq !== undefined);
+  const last = seen.at(-1)!.seq!;
+  first.abort();
+  await f.prompt(cookie, id, `flood ${journalEvents + 10}`);
+
+  const second = await f.page(cookie);
+  const fresh = async (channel: string, body: Record<string, unknown>) => {
+    assert.equal((await second.request('watch', { channel, session: id, ...body })).status, 200);
+    const frame = (await second.next())!;
+    assert.equal(frame.channel, channel);
+    assert.equal(frame.event?.type, 'connected');
+    assert.equal(frame.event?.resumed, false, JSON.stringify(body));
+    assert.equal(frame.event?.epoch, epoch);
+    return frame.event!.seq as number;
+  };
+  const head = await fresh('gap', { epoch, since: last });
+  // The flood's turn published what the seen one did, plus its updates.
+  assert.equal(head, last + seen.length + journalEvents + 10);
+  assert.equal((await second.request('close', { channel: 'gap' })).status, 200);
+  await fresh('other-epoch', { epoch: '00000000-0000-4000-8000-000000000000', since: last });
+  assert.equal((await second.request('close', { channel: 'other-epoch' })).status, 200);
+  await fresh('ahead', { epoch, since: head + 1 });
+  assert.equal((await second.request('close', { channel: 'ahead' })).status, 200);
+  // The newest events are still kept: a watch at the head resumes with nothing missed.
+  assert.equal((await second.request('watch', { channel: 'head', session: id, epoch, since: head })).status, 200);
+  assert.equal((await second.next())?.event?.resumed, true);
 });

@@ -6,9 +6,9 @@
     <group android:translateX="27.5" android:translateY="27.5">
         <path android:pathData="M36 24V92" android:strokeColor="#FFFFFFFF" android:strokeWidth="10" android:strokeLineCap="round" />
         <path android:pathData="M44.5,45a21,21 0 1,1 42,0a21,21 0 1,1 -42,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="7" />
-        <path android:pathData="M58,24a7.5,7.5 0 1,1 15,0a7.5,7.5 0 1,1 -15,0" android:fillColor="#FFFFFFFF" />
-        <path android:pathData="M76.2,55.5a7.5,7.5 0 1,1 15,0a7.5,7.5 0 1,1 -15,0" android:fillColor="#FFFFFFFF" />
-        <path android:pathData="M39.8,55.5a7.5,7.5 0 1,1 15,0a7.5,7.5 0 1,1 -15,0" android:fillColor="#FFFFFFFF" />
-        <path android:pathData="M62.5,24a3,3 0 1,1 6,0a3,3 0 1,1 -6,0" android:fillColor="#FF2856D8" />
+        <path android:pathData="M59.5,24a6,6 0 1,1 12,0a6,6 0 1,1 -12,0" android:fillColor="#FFFFFFFF" />
+        <path android:pathData="M77.7,55.5a6,6 0 1,1 12,0a6,6 0 1,1 -12,0" android:fillColor="#FFFFFFFF" />
+        <path android:pathData="M41.3,55.5a6,6 0 1,1 12,0a6,6 0 1,1 -12,0" android:fillColor="#FFFFFFFF" />
+        <path android:pathData="M63.1,24a2.4,2.4 0 1,1 4.8,0a2.4,2.4 0 1,1 -4.8,0" android:fillColor="#FF2856D8" />
     </group>
 </vector>
