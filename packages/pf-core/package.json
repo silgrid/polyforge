@@ -13,29 +13,9 @@
       "source": "./src/index.ts",
       "default": "./dist/index.mjs"
     },
-    "./contract": {
-      "source": "./src/contract/index.ts",
-      "default": "./dist/contract.mjs"
-    },
-    "./config": {
-      "source": "./src/config/index.ts",
-      "default": "./dist/config.mjs"
-    },
-    "./layout": {
-      "source": "./src/layout/index.ts",
-      "default": "./dist/layout.mjs"
-    },
-    "./atomicfile": {
-      "source": "./src/atomicfile/index.ts",
-      "default": "./dist/atomicfile.mjs"
-    },
-    "./workflow": {
-      "source": "./src/workflow/index.ts",
-      "default": "./dist/workflow.mjs"
-    },
-    "./yaml": {
-      "source": "./src/yaml/index.ts",
-      "default": "./dist/yaml.mjs"
+    "./*": {
+      "source": "./src/*/index.ts",
+      "default": "./dist/*.mjs"
     }
   },
   "scripts": {
