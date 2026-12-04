@@ -1,10 +1,10 @@
 {
   "recording": "cli-unit (PFTS plan-test R2)",
-  "commit": "c68a257167921a76bfff29432805a77d32689e57",
-  "describe": "v0.2.4-59-gc68a2571",
+  "commit": "ad1177242e63841ef0c847f03c764ffa95bc4628",
+  "describe": "src/v0.3.0-dev.28-209-gad117724",
   "source_dirty_paths": 0,
   "go": "go1.26.11",
-  "command": "PF_RECORD_DIR=conformance/golden/cli-unit go test -count=1 ./internal/polyforge/cli/",
+  "command": "sh conformance/scripts/record-cli-unit.sh (PF_RECORD_DIR=conformance/golden/cli-unit go test -count=1 ./internal/polyforge/cli/, GOWORK=off, a go -overlay supplying a placeholder webui/dist/index.html)",
   "format": "internal/polyforge/cli/record_test.go (file comment)",
-  "files": 381
+  "files": 384
 }

@@ -53,7 +53,7 @@ import { installationLabels, useHarnessSetup } from './useHarnessSetup.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
 import { phoneShell, useBackLayer } from './mobile-shell.ts';
-import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, setAppThemeSource, toast, useDocumentTheme } from './ui/index.ts';
+import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, setAppThemeSource, themeScheme, toast, useDocumentTheme } from './ui/index.ts';
 import './pull-refresh.css';
 import './app-shell.css';
 // The app icon at 25 px: the small master (apps/brand, owner 2026-12-04: 32 px or less draws the stem and ring only),
@@ -233,6 +233,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const [clientState, clientStore] = useClientState();
   const { theme, chatFontSize, chatContentWidth, chatSendKey, paneMinWidth, compact } = clientState;
   const shownTheme = useDocumentTheme(theme);
+  const shownLight = themeScheme(shownTheme) === 'light';
   const preferences = { chatFontSize, chatContentWidth, chatSendKey, paneMinWidth, compact, ...terminalPreferences(clientState) };
   // A workstation page stays hidden until its saved state is known, instead of showing the default theme first.
   const [stateSettled, setStateSettled] = useState(false);
@@ -1465,10 +1466,11 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
             {which === 'jobs' && runningJobs ? <span className="shell-tool-count" title={runningJobsLabel} aria-hidden="true">
               {runningJobs > 99 ? '99+' : runningJobs}</span> : null}
           </button>)}
-        {/* Flips the theme shown now; the choice it saves replaces 「跟随系统」 until Settings picks it again. */}
-        <button className="shell-button shell-icon-button shell-theme" aria-label={shownTheme === 'light' ? '切换深色主题' : '切换浅色主题'}
-          title={shownTheme === 'light' ? '切换深色主题' : '切换浅色主题'} onClick={() => setTheme(shownTheme === 'light' ? 'dark' : 'light')}>
-          <Icon name={shownTheme === 'light' ? 'moon' : 'sun'} />
+        {/* Flips the scheme shown now (雾青 is light, so it goes to 深色); the choice it saves replaces 「跟随系统」 until
+            Settings picks it again. */}
+        <button className="shell-button shell-icon-button shell-theme" aria-label={shownLight ? '切换深色主题' : '切换浅色主题'}
+          title={shownLight ? '切换深色主题' : '切换浅色主题'} onClick={() => setTheme(shownLight ? 'dark' : 'light')}>
+          <Icon name={shownLight ? 'moon' : 'sun'} />
         </button>
       </div>
     </header>
@@ -1564,7 +1566,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           tabs={session && clientState.fileTabs[session.id]} onTabsChange={tabs => {
             if (session) clientStore.update({ fileTabs: withFileTabs(clientStore.snapshot().fileTabs, session.id, tabs) });
           }}
-          viewport={viewport} treeWidth={clientState.fileTreeWidth} onTreeWidthChange={width => clientStore.update({ fileTreeWidth: width })}
+          // Above 1000px the panel is the width set here; below it is an overlay of its own width (app-shell.css).
+          viewport={viewport} width={viewport > 1000 ? rightWidth : undefined} treeWidth={clientState.fileTreeWidth} onTreeWidthChange={width => clientStore.update({ fileTreeWidth: width })}
           treeHidden={clientState.fileTreeHidden} onTreeHiddenChange={value => clientStore.update({ fileTreeHidden: value })}
           reveal={session && fileReveal?.sessionId === session.id ? fileReveal : undefined}
           onRevealDone={serial => setFileReveal(current => current?.serial === serial ? undefined : current)}

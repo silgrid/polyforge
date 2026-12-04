@@ -11,7 +11,8 @@ import { createClientState, maxClientStateRequestBytes } from './client-state.ts
 import { createDevices } from './devices.ts';
 import { authorizedCwd } from './config.ts';
 import type { Config } from './config.ts';
-import { readSessionFiles, searchSessionFiles, sessionFileDownload } from './files.ts';
+import { readSessionFiles, searchSessionFiles, sessionFileDownload, sessionFileText } from './files.ts';
+import { sessionImageRoute } from './history-images.ts';
 import { forkSession, rewindSession } from './fork.ts';
 import { createGitHub } from './github.ts';
 import { createHarnesses } from './harnesses.ts';
@@ -190,6 +191,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   routes.push(createImportV02Upload({ state, station: config, workspaces, store, available, initialOptions: harness => sessionDefaults.initialOptions(harness), prompt: (session, text) => hostFor(session).prompt(text) }).handle);
   const migrations = createMigrations({ state, station: config, workspaces, store, available, initialOptions: harness => sessionDefaults.initialOptions(harness), prompt: (session, text) => hostFor(session).prompt(text), kit: config.skill && join(config.skill, '..', '..', 'migrate-v02') }); routes.push(migrations.handle);
   routes.push(sessionFileDownload(workspace, id => store.sessions.get(id))); // 文件栏「下载」(files.ts)
+  // 文件栏「保存」(files.ts): a deleted workspace's sessions are read-only history.
+  routes.push(sessionFileText(workspace, id => store.sessions.get(id), cwd => workspaces.deletedAt(cwd) ? readOnlySession : undefined));
+  routes.push(sessionImageRoute((id, name) => store.imagePath(id, name))); // 历史里的图片 (history-images.ts)
   // An OOM kill in the host's cgroup tells every open page (host-memory.ts).
   const hostMemory = watchHostMemory(frame => events.broadcast(frame));
   const forks = new Set<Promise<Session>>();
@@ -797,7 +801,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       const route = filesRoute[2] as 'files' | 'file-preview' | 'file-image' | 'file-search';
       // file-search: a reply's file link not found where it says (files.ts searchSessionFiles).
       const result = route === 'file-search' ? await searchSessionFiles(workspace, session.cwd, url.search)
-        : await readSessionFiles(workspace, session.cwd, url.search, route);
+        : await readSessionFiles(workspace, session.cwd, url.search, route, Boolean(workspaces.deletedAt(session.cwd)));
       authorizeRequest(token);
       return json(res, 200, result);
     }

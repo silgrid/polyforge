@@ -621,9 +621,12 @@ export function readConfigText(path: string): { text: string; exists: boolean } 
 const chains = new Map<string, Promise<unknown>>();
 
 /**
- * The station's single writer: runs fn (read → edit → validate → write) for
- * path after every earlier writer of the same path has settled, so two
- * read-modify-writes of one file never interleave inside the process.
+ * The one writer section of a config file (cli.toml, cli-<profile>.toml, a
+ * workspace .polyforge.yaml): runs fn (read → edit → validate → write) for
+ * path after every earlier writer of the same path in this process has
+ * settled AND while this process holds the file's cross-process lock
+ * (writelock.ts withWriteLock, F16), so two read-modify-writes of one file
+ * never interleave — inside one process or across the CLI and the station.
  */
 export function withConfigWriter<T>(path: string, fn: () => T | Promise<T>): Promise<T> {
   const prev = chains.get(path) ?? Promise.resolve();
@@ -679,6 +682,27 @@ export function editConfigFile(
     }
     return finalCfg;
   });
+}
+
+/**
+ * editWorkspaceYAMLFile: the locked section of a workspace `.polyforge.yaml`
+ * write (Go: config_yaml_edit.go runWorkspaceWrite, from lockConfigFile to
+ * atomicfile.Write) — under the cross-process writer lock of the yaml
+ * (writelock.ts: `.polyforge.wlock` beside it), re-read the file, run check
+ * on the current text (the CLI's --expect-hash and its absent-yaml rule),
+ * apply the edit, judge the result with the one strict workspace loader
+ * and land it atomically (an existing file keeps its mode, a new one is
+ * 0o644). A refusal writes nothing. ws is the mapped workspace root.
+ */
+export function editWorkspaceYAMLFile(
+  ws: string,
+  apply: (text: string) => string,
+  opts: { check?: (current: string, exists: boolean) => void } = {},
+): Promise<void> {
+  void ws;
+  void apply;
+  void opts;
+  throw new Error('unimplemented: editWorkspaceYAMLFile');
 }
 
 /**

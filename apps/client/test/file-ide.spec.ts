@@ -50,6 +50,11 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
+/** A dragged right panel width saved on the host before the page loads (client-state `rightSidebarWidth`). */
+async function savedPanelWidth(page: Page, width: number) {
+  expect((await page.request.post(`${origin}/__fixture/reset`, { data: { clientState: { rightSidebarWidth: width } } })).ok()).toBe(true);
+}
+
 async function signIn(page: Page, { phone = false } = {}) {
   await page.goto(origin);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -130,16 +135,50 @@ test.beforeEach(async ({ page }) => {
   writeFileSync(join(work, 'src', 'app', 'util.ts'), 'export const util = 1;\n');
   writeFileSync(join(work, 'docs', 'guide.md'), '# 指南\n\n第一段。\n\n## 第二节\n\n第二段。\n');
   writeFileSync(join(work, 'notes.txt'), Array.from({ length: 80 }, (_, index) => `第 ${index + 1} 行笔记`).join('\n'));
+  // Read-only text (FILEEDIT: mixed line breaks are not edited), shown and marked as plain text.
+  writeFileSync(join(work, 'mixed.log'), `第 1 行日志\r\n${Array.from({ length: 79 }, (_, index) => `第 ${index + 2} 行日志`).join('\n')}`);
   writeFileSync(join(work, 'README.md'), '# 说明\n');
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
 });
 
 test.afterEach(() => { rmSync(root, { recursive: true, force: true }); });
 
+for (const [viewport, panel] of [[1280, 560], [1440, 560], [2560, 922]] as const) {
+  test(`the files panel opens in two columns at ${viewport} without a drag (owner 12-04)`, async ({ page }) => {
+    await page.setViewportSize({ width: viewport, height: 900 });
+    await signIn(page);
+    // The default right panel: 36% of the viewport, at least 560px, within its maximum.
+    expect(await width(page, '.shell-panel-slot')).toBe(panel);
+    expect(await width(page, '.shell-center')).toBeGreaterThanOrEqual(340);
+    await expect(tree(page)).toBeVisible();
+    await expect(tab(page, 'work')).toHaveCount(0);
+    await row(page, 'README.md').click();
+    await expect(tree(page)).toBeVisible();
+    await expect(fileView(page)).toContainText('说明');
+    await shoot(page, `after-${viewport}-default`);
+  });
+}
+
+test('at 1024 the default panel is one column, as a dragged narrow width is', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await signIn(page);
+  // 1024 − 184 − 5 − 340 = 495: below the split's 520px.
+  expect(await width(page, '.shell-panel-slot')).toBe(495);
+  await expect(tab(page, 'work')).toBeVisible();
+  await expect(treeHandle(page)).toHaveCount(0);
+  await shoot(page, 'after-1024-default');
+});
+
+test('a saved panel width comes before the default: 389px at 1440 stays one column', async ({ page }) => {
+  await savedPanelWidth(page, 389);
+  await signIn(page);
+  expect(await width(page, '.shell-panel-slot')).toBe(389);
+  await expect(tab(page, 'work')).toBeVisible();
+  await expect(treeHandle(page)).toHaveCount(0);
+});
+
 test('a wide panel shows the tree beside the open file; a tree click opens its tab and marks its row', async ({ page }) => {
   await signIn(page);
-  // The default width (27% of 1440 = 389px) is one column: the tree is the pinned tab.
-  await expect(tab(page, 'work')).toBeVisible();
   await widestPanel(page);
   // 60% of 1440, the center keeping more than 340px.
   expect(await width(page, '.shell-panel-slot')).toBe(864);
@@ -219,8 +258,9 @@ test('the divider drags the tree within its bounds; the tree hides and comes bac
 });
 
 test('a narrow panel keeps one column; the widest panel splits at 1280 and 2560 without squeezing the center', async ({ page }) => {
+  await savedPanelWidth(page, 389);
   await signIn(page);
-  // One column at the default width: opening a file shows it instead of the tree.
+  // One column at a dragged 389px: opening a file shows it instead of the tree.
   await row(page, 'README.md').click();
   await expect(tab(page, 'README.md')).toHaveAttribute('aria-selected', 'true');
   await expect(row(page, 'docs')).toBeHidden();
@@ -269,13 +309,17 @@ test('the entry opens a file, unfolds the tree to it, shows its tab and marks th
   await expect(fileView(page).locator('.file-code-gutter [data-current-line]')).toHaveText('60');
   await shoot(page, 'after-1440-open-in-files-line');
 
-  // Markdown with a line shows its source; plain text marks the line itself.
+  // Markdown with a line shows its source; editable text marks it in the editor (FILEEDIT), read-only text itself.
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'docs/guide.md', line: 5 })).toEqual({ ok: true, kind: 'file', path: 'docs/guide.md' });
   await expect(tab(page, 'guide.md')).toHaveAttribute('aria-selected', 'true');
   await expect(fileView(page).getByRole('button', { name: '源码', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(fileView(page).locator('.file-code-gutter [data-current-line]')).toHaveText('5');
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: './notes.txt', line: 70 })).toEqual({ ok: true, kind: 'file', path: 'notes.txt' });
-  await expect(fileView(page).locator('mark.file-text-line')).toHaveText('第 70 行笔记');
+  await expect(fileView(page).getByRole('textbox', { name: '编辑 notes.txt', exact: true })).toBeVisible();
+  await expect(fileView(page).locator('.file-code-gutter [data-current-line]')).toHaveText('70');
+  await expect(fileView(page).locator('.file-code-line-mark')).toBeInViewport();
+  expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'mixed.log', line: 70 })).toEqual({ ok: true, kind: 'file', path: 'mixed.log' });
+  await expect(fileView(page).locator('mark.file-text-line')).toHaveText('第 70 行日志');
   await expect(fileView(page).locator('mark.file-text-line')).toBeInViewport();
   // A line past the end is said, not marked.
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'src/app/util.ts', line: 9 })).toEqual({ ok: true, kind: 'file', path: 'src/app/util.ts' });
@@ -299,6 +343,7 @@ test('the entry opens a file, unfolds the tree to it, shows its tab and marks th
 });
 
 test('in one column the entry shows the file tab; the tree is already unfolded to it', async ({ page }) => {
+  await savedPanelWidth(page, 389);
   await signIn(page);
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'src/app/main.ts', line: 100 })).toEqual({ ok: true, kind: 'file', path: 'src/app/main.ts' });
   await expect(tab(page, 'main.ts')).toHaveAttribute('aria-selected', 'true');
@@ -311,6 +356,7 @@ test('in one column the entry shows the file tab; the tree is already unfolded t
 });
 
 test('the entry selects the pane that shows the session: the files panel follows the selected pane', async ({ page }) => {
+  await savedPanelWidth(page, 389);
   await signIn(page);
   const selected = page.locator('.conversation-pane[data-selected="true"]');
   await selected.locator('summary[aria-label="窗格布局"]').click();
@@ -355,7 +401,8 @@ test.describe('phone 390', () => {
     expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'notes.txt', line: 40 })).toEqual({ ok: true, kind: 'file', path: 'notes.txt' });
     await expect(explorer(page)).toBeVisible();
     await expect(tab(page, 'notes.txt')).toHaveAttribute('aria-selected', 'true');
-    await expect(fileView(page).locator('mark.file-text-line')).toBeInViewport();
+    // Editable: the editor marks the line (FILEEDIT).
+    await expect(fileView(page).locator('.file-code-line-mark')).toBeInViewport();
     await shoot(page, 'after-390-phone-open-in-files');
   });
 });

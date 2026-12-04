@@ -28,7 +28,8 @@ async function signIn(page: Page) {
 
 test.use({ viewport: { width: 1440, height: 980 } });
 test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack' } })).ok()).toBe(true);
+  // The panes' widths below are measured beside a right panel dragged to 389px (the default before owner 12-04 widened it).
+  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
   await page.goto('/');
   await signIn(page);
 });
@@ -193,7 +194,7 @@ test('distinct panes stream simultaneously while focusing and splitting retain l
 });
 
 test('the pane minimum width preference decides when desktop splits scroll', async ({ page }) => {
-  expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '380' } } })).ok()).toBe(true);
+  expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '380', rightSidebarWidth: 389 } } })).ok()).toBe(true);
   // The browser login resumes on reload.
   await page.reload();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();

@@ -4,6 +4,7 @@ import { errorText } from '../shared/contract.ts';
 import { maxFileTabs } from './client-state.ts';
 import type { FileTabs } from './client-state.ts';
 import { downloadSessionFile } from './file-download.ts';
+import { fileEdits, isDirty, useDirtyPaths } from './file-edit.ts';
 import { fileIdeLayout, scrollIntoContainer } from './file-ide-layout.ts';
 import { fileIcon } from './file-types.ts';
 import type { FileIconName } from './file-types.ts';
@@ -13,6 +14,7 @@ import { readSessionRoute, sessionRouteFailure } from './session-upload.ts';
 import { SidebarResize } from './SidebarResize.tsx';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
 import type { SidePanelTab } from './SidePanelTabs.tsx';
+import { Button, Dialog, toast } from './ui/index.ts';
 import './file-explorer.css';
 
 type Entry = { name: string; path: string; kind: 'directory' | 'file' };
@@ -177,13 +179,19 @@ function foldersTo(path: string, kind: FileReveal['kind']) {
 // draggable divider, hidable) and the file tabs with the open file on the right, as an IDE; narrow and on a phone, one
 // column where the tree is the pinned first tab. Both share the open tabs, the expanded folders and the marked row.
 export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, expanded: paths = [], onExpandedChange,
-  tabs = noTabs, onTabsChange, viewport, treeWidth, onTreeWidthChange, treeHidden = false, onTreeHiddenChange, reveal, onRevealDone }: {
+  tabs = noTabs, onTabsChange, viewport, width: expectedWidth, treeWidth, onTreeWidthChange, treeHidden = false, onTreeHiddenChange, reveal,
+  onRevealDone }: {
   session?: Session; hidden: boolean; icon: Icon; onClose: () => void; onInsert: (reference: string) => void;
   expanded?: readonly string[]; onExpandedChange: (paths: string[]) => void;
   /** The session's open file tabs (client state); undefined is none. */
   tabs?: FileTabs; onTabsChange: (tabs: FileTabs) => void;
   /** The page's width: a phone-width page keeps one column. */
   viewport: number;
+  /**
+   * The panel's width as the App sets it (beside the conversations), before it is measured: the first render already has
+   * its layout, so nothing (the App's focus on 「关闭文件栏」) lands in a header the measured layout then replaces.
+   */
+  width?: number;
   /** The tree's dragged width beside the file, and whether it is hidden there (client state). */
   treeWidth?: number; onTreeWidthChange: (width: number) => void;
   treeHidden?: boolean; onTreeHiddenChange: (hidden: boolean) => void;
@@ -207,7 +215,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
 
   // The panel's own width decides the layout: the App's width setting does not apply to the overlay below 1000px. A
   // collapsed (hidden) panel keeps its last width, so it reopens in the layout it had.
-  const [panelWidth, setPanelWidth] = useState(0);
+  const [panelWidth, setPanelWidth] = useState(expectedWidth ?? 0);
   useLayoutEffect(() => {
     const node = aside.current;
     if (!node) return;
@@ -241,12 +249,38 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const expanded = new Set(paths);
   const toggle = (path: string, isOpen: boolean) => onExpandedChange([...paths.filter(item => item !== path), ...isOpen ? [path] : []]);
 
+  // The session's files with unsaved edits (file-edit.ts keeps them in the page): marked on their tabs, never closed
+  // without asking, and still there when the panel comes back to the session.
+  const dirty = useDirtyPaths(session?.id);
+  const [closing, setClosing] = useState<{ path: string; saving: boolean }>();
+  const asking = useRef<string>(undefined);
+  asking.current = closing?.path;
+  const current = useRef(session);
+  current.current = session;
+  useEffect(() => {
+    // A tab of an unsaved edit that client state no longer lists (its tabs were dropped meanwhile) comes back.
+    const missing = session ? fileEdits.dirtyPaths(session.id).filter(path => !open.paths.includes(path)) : [];
+    if (missing.length && open.paths.length + missing.length <= maxFileTabs) onTabsChange({ paths: [...open.paths, ...missing], active: open.active });
+    // The App mounts another panel for another session (or pane, or host): an unsaved edit left behind stays in the page.
+    return () => {
+      const left = current.current;
+      const count = left ? fileEdits.dirtyPaths(left.id).length : 0;
+      if (left && count) toast(`「${left.label}」里有 ${count} 个文件的改动未保存：已保留，回到该会话的文件栏即可保存。`);
+    };
+  }, []);
+
   function openFile(path: string) {
     let next = open.paths.includes(path) ? [...open.paths] : [...open.paths, path];
     if (next.length > maxFileTabs) {
-      // Restored tabs not yet viewed here count as viewed in tab order, before any viewed one.
+      // Restored tabs not yet viewed here count as viewed in tab order, before any viewed one. A tab with unsaved edits
+      // is never closed for room.
       const age = (item: string) => viewed.current.get(item) ?? open.paths.indexOf(item) - maxFileTabs;
-      const oldest = next.filter(item => item !== path).reduce((a, b) => age(b) < age(a) ? b : a);
+      const candidates = next.filter(item => item !== path && !dirty.includes(item));
+      if (!candidates.length) {
+        toast(`最多同时打开 ${maxFileTabs} 个文件，打开的都有未保存的改动：请先保存或关闭一个。`, { tone: 'error' });
+        return;
+      }
+      const oldest = candidates.reduce((a, b) => age(b) < age(a) ? b : a);
       next = next.filter(item => item !== oldest);
       viewed.current.delete(oldest);
       setEvicted(last => ({ name: tabLabel(oldest, open.paths), serial: (last?.serial ?? 0) + 1 }));
@@ -297,16 +331,39 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     }
   }
 
-  function closeFile(path: string) {
+  function removeTab(path: string) {
     const index = open.paths.indexOf(path);
     const next = open.paths.filter(item => item !== path);
     viewed.current.delete(path);
+    if (session) fileEdits.discard(session.id, path);
     onTabsChange({ paths: next, active: active === path ? next[index] ?? next[index - 1] ?? tree : active });
+  }
+
+  // A tab with unsaved edits asks first: 保存 (then closes once saved), 不保存, 取消.
+  function closeFile(path: string) {
+    if (dirty.includes(path)) setClosing({ path, saving: false });
+    else removeTab(path);
+  }
+
+  async function saveAndClose(path: string) {
+    if (!session) return;
+    setClosing({ path, saving: true });
+    await fileEdits.save(session.id, path);
+    const saved = !isDirty(fileEdits.get(session.id, path));
+    const stillAsking = asking.current === path;
+    if (stillAsking) setClosing(undefined);
+    if (saved && stillAsking) removeTab(path);
+    // Refused (changed elsewhere, or a failure): the tab shows why; a dialog closed meanwhile hears it in a toast.
+    else if (!saved) {
+      onTabsChange({ paths: open.paths, active: path });
+      if (!stillAsking) toast(`${tabLabel(path, open.paths)} 未保存。`, { tone: 'error' });
+    } else toast(`已保存 ${tabLabel(path, open.paths)}。`);
   }
 
   const fileTabs: SidePanelTab[] = open.paths.map(path => {
     const label = tabLabel(path, open.paths);
-    return { id: path, label, title: path, icon: <FileTypeIcon name={fileIcon(path)} />, closeLabel: `关闭 ${label}` };
+    return { id: path, label, title: path, icon: <FileTypeIcon name={fileIcon(path)} />, closeLabel: `关闭 ${label}`,
+      badge: dirty.includes(path) ? <span className="file-tab-dirty" role="img" aria-label="未保存" title="有未保存的改动">●</span> : undefined };
   });
   const sideTabs: SidePanelTab[] = layout.split ? fileTabs : [
     { id: tree, label: session?.label ?? '文件', title: session?.cwd || '会话目录', icon: <FileTypeIcon name="folder" />, pinned: true },
@@ -330,7 +387,12 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   </div>;
 
   return <aside ref={aside} className="shell-sidepanel shell-files-panel" aria-label="文件" hidden={hidden}
-    data-layout={layout.split ? 'split' : undefined}>
+    data-layout={layout.split ? 'split' : undefined} onKeyDown={event => {
+      // Ctrl/⌘+S anywhere in the panel (its tabs, the tree) saves the shown file; the file view handles its own first.
+      if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
+      event.preventDefault();
+      if (session && active !== tree && dirty.includes(active)) void fileEdits.save(session.id, active);
+    }}>
     {session && layout.split ? <div className="file-ide">
       {!treeHidden && <section className="file-ide-tree" aria-label="文件树" style={{ width: layout.treeWidth }}>
         <header className="file-ide-tree-head">
@@ -365,6 +427,18 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
       <button type="button" className="shell-button shell-icon-button" aria-label="关闭提示" title="关闭提示"
         onClick={() => setDownloadNote(undefined)}><Icon name="close" /></button>
     </div>}
+    {closing && session && <Dialog size="small" title={`关闭 ${tabLabel(closing.path, open.paths)}？`} onClose={() => setClosing(undefined)}
+      footer={<>
+        <Button onClick={() => setClosing(undefined)}>取消</Button>
+        <Button kind="danger" disabled={closing.saving} onClick={() => {
+          removeTab(closing.path);
+          setClosing(undefined);
+        }}>不保存</Button>
+        <Button kind="primary" autoFocus disabled={closing.saving} aria-busy={closing.saving || undefined}
+          onClick={() => void saveAndClose(closing.path)}>{closing.saving ? '正在保存…' : '保存'}</Button>
+      </>}>
+      <p className="desktop-dialog-message">{closing.path} 有未保存的改动。不保存就关闭会丢掉这些改动。</p>
+    </Dialog>}
     <span className="shell-visually-hidden" role="status">
       {evicted && <span key={evicted.serial}>已关闭最久未看的 {evicted.name}（最多同时打开 {maxFileTabs} 个文件）。</span>}
       {downloadNote && !downloadNote.failed && <span key={`download-${downloadNote.serial}`}>{downloadNote.text}</span>}

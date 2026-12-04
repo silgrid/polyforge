@@ -10,11 +10,28 @@
 #
 # It needs the Go source of pf (internal/polyforge/cli): dev.28 is the last
 # tree that has it.
+#
+# The cli package links webui, whose //go:embed all:dist needs the console's
+# frontend build (webui/dist, never tracked). The recording does not depend
+# on the console, so the script builds the package with a go -overlay that
+# supplies a placeholder webui/dist/index.html (the same one whether or not
+# a frontend build exists): a recording needs nothing beyond this script.
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$root/conformance/golden/cli-unit
 cd "$root"
 export GOWORK=off
+case $root in
+*'"'* | *'\'*)
+	echo "record-cli-unit: the checkout path $root cannot go into the overlay JSON" >&2
+	exit 2
+	;;
+esac
+ovl=$(mktemp -d "${TMPDIR:-/tmp}/record-cli-unit.XXXXXX")
+trap 'rm -rf "$ovl"' EXIT
+printf '<!doctype html><title>pf</title>\n' >"$ovl/index.html"
+printf '{"Replace":{"%s/webui/dist/index.html":"%s/index.html"}}\n' "$root" "$ovl" >"$ovl/overlay.json"
+export GOFLAGS="${GOFLAGS:+$GOFLAGS }-overlay=$ovl/overlay.json"
 rm -rf "$out"
 mkdir -p "$out"
 PF_RECORD_DIR=$out go test -count=1 ./internal/polyforge/cli/
@@ -28,7 +45,7 @@ cat >"$out/MANIFEST.json" <<JSON
   "describe": "$(git describe --tags --always 2>/dev/null || echo "$commit")",
   "source_dirty_paths": $dirty,
   "go": "$(go env GOVERSION)",
-  "command": "PF_RECORD_DIR=conformance/golden/cli-unit go test -count=1 ./internal/polyforge/cli/",
+  "command": "sh conformance/scripts/record-cli-unit.sh (PF_RECORD_DIR=conformance/golden/cli-unit go test -count=1 ./internal/polyforge/cli/, GOWORK=off, a go -overlay supplying a placeholder webui/dist/index.html)",
   "format": "internal/polyforge/cli/record_test.go (file comment)",
   "files": $files
 }

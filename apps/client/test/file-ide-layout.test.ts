@@ -18,12 +18,27 @@ test('the right panel reaches 60% of the viewport while the center keeps 340px b
   assert.equal(rightSidebarMax(400, 176), 280);
 });
 
-test('the right panel keeps its default width; a saved width is clamped by the new bounds', () => {
-  // Default unchanged: 27% of the viewport within 300–460.
-  assert.equal(shownRightSidebarWidth(1440, 224, undefined), 389);
-  assert.equal(shownRightSidebarWidth(1000, 184, undefined), 300);
-  assert.equal(shownRightSidebarWidth(2560, 224, undefined), 460);
-  // A saved width past the new maximum comes back at it, one below the floor at the floor.
+test('the right panel opens wide enough for the files panel\'s two columns where the window allows it (owner 12-04)', () => {
+  // Default: 36% of the viewport, at least 560px (the 520px split plus room), never past the maximum.
+  assert.equal(shownRightSidebarWidth(1440, 224, undefined), 560);
+  assert.equal(shownRightSidebarWidth(1280, 205, undefined), 560);
+  assert.equal(shownRightSidebarWidth(1920, 224, undefined), 691);
+  assert.equal(shownRightSidebarWidth(2560, 224, undefined), 922);
+  // Where the center's 340px leaves less, the maximum: one column at 1024.
+  assert.equal(shownRightSidebarWidth(1024, 184, undefined), 495);
+  assert.equal(fileIdeLayout(shownRightSidebarWidth(1024, 184, undefined), 1024).split, false);
+  // Every window whose maximum fits the two columns opens with them; the others open at their maximum.
+  for (let viewport = 1001; viewport <= 3840; viewport++) {
+    const left = Math.round(Math.max(184, Math.min(viewport * .16, 224)));
+    const width = shownRightSidebarWidth(viewport, left, undefined);
+    const max = rightSidebarMax(viewport, left);
+    assert.ok(width <= max && width >= 280, `${viewport}: ${width} within 280–${max}`);
+    assert.equal(fileIdeLayout(width, viewport).split, max >= fileSplitMin, `${viewport}: ${width} of ${max}`);
+  }
+});
+
+test('a saved (dragged) width comes first, clamped by the bounds', () => {
+  assert.equal(shownRightSidebarWidth(1440, 224, 389), 389);
   assert.equal(shownRightSidebarWidth(1440, 224, 2000), 864);
   assert.equal(shownRightSidebarWidth(1440, 224, 100), 280);
   assert.equal(shownRightSidebarWidth(1440, 224, 800), 800);

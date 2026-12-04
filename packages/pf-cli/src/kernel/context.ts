@@ -10,10 +10,19 @@
 // request; the resolution is made once per invocation, when the verb first
 // asks for a client (aihub(), engine() or opContext()).
 
+import { existsSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
-import type { AmbiguousCwdError, Config, CwdCandidate, IndexEntry, Plan } from '@polyforge/pf-core/config';
+import {
+  AmbiguousCwdError, candidates, cellFileName, defaultConfigPath, DefaultProfile, HostFileName, HostSet, loadCellFile,
+  loadFileConfig, matchCwd, unknownProfileDetail, validName, type Config, type CwdCandidate, type IndexEntry, type Plan,
+} from '@polyforge/pf-core/config';
+import { cli, decode, ERROR_CODES } from '@polyforge/pf-core/contract';
+import { asPfError, PfError } from '@polyforge/pf-core/errors';
+import { callEngine, INDEX_TIMEOUT_MS, newProxyClient, udsTransport } from '../transport/index.ts';
 import type { Writer } from './flag.ts';
 import type { EngineTransport, OpContext, OpIdentity } from './op.ts';
+import { stationToken } from './stepctx.ts';
 
 /** Profile sources, in resolution order. */
 export const ProfileSourceFlag = 'flag';
@@ -54,6 +63,31 @@ export interface CliInit {
   now?: () => Date;
 }
 
+/** One invocation's read of the station's effective index (Go: hostIndexRead). */
+interface IndexRead {
+  rows: IndexEntry[];
+  err: Error | null;
+}
+
+/** indexUnreadable (profile.go:165, the remedy reworded for dev.29): the Cell is unknown, nothing is sent (DAEMON-410). */
+export function indexUnreadable(cause: Error): PfError {
+  return new PfError(ERROR_CODES.ErrDaemonGone, `the Host's effective workspace index could not be read (GET /profiles: ${cause.message}), so this command's Cell is unknown and nothing was sent — start or repair the station (the workstation launcher runs it) and retry, or name the Cell with --profile; local commands (pf config, pf doctor, pf init) work without it`);
+}
+
+/** Go projectOfRef: the project of a <project>#<seq> or <project>-<seq> reference ("" for a wi_ id or any other shape). */
+export function projectOfRef(ref: string): string {
+  ref = ref.trim();
+  if (ref === '' || ref.startsWith('wi_')) return '';
+  for (const sep of ['#', '-']) {
+    const i = ref.lastIndexOf(sep);
+    if (i <= 0 || i === ref.length - 1) continue;
+    const tail = ref.slice(i + 1);
+    // strconv.ParseUint(tail, 10, 63)
+    if (/^[0-9]+$/.test(tail) && BigInt(tail) < 1n << 63n) return ref.slice(0, i);
+  }
+  return '';
+}
+
 /** One invocation (Go: cli.Context). */
 export class CliContext {
   cfg: Config;
@@ -76,6 +110,11 @@ export class CliContext {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
   readonly now: () => Date;
+  #resolved: Resolution | null = null;
+  #resolveErr: Error | null = null;
+  #projectHint = '';
+  #ambiguity: AmbiguousCwdError | null = null;
+  #index: IndexRead | null = null;
 
   constructor(init: CliInit) {
     this.cfg = init.cfg;
@@ -96,77 +135,231 @@ export class CliContext {
 
   /** The caller (identity of the OpContext). */
   identity(): OpIdentity {
-    throw new Error('unimplemented: CliContext.identity');
+    return { user: this.cfg.userID, step: this.step, task: this.task };
+  }
+
+  /** the token the process carries (PF_STEP_TOKEN / PF_TASK_TOKEN; "" = the user face) */
+  #token(): string {
+    return stationToken(this.env);
   }
 
   // ---- the Cell resolver (Go: profile.go) ----------------------------------
 
   /** Go bindProject: the project the invocation names, the resolver's cwd hint; the first bound wins, "" binds nothing. */
   bindProject(project: string): void {
-    throw new Error('unimplemented: CliContext.bindProject');
+    const p = project.trim();
+    if (p !== '' && this.#projectHint === '') this.#projectHint = p;
   }
   /** Go bindRef: binds the project of a <project>#<seq> or <project>-<seq> reference (a wi_ id binds nothing). */
   bindRef(ref: string): void {
-    throw new Error('unimplemented: CliContext.bindRef');
+    this.bindProject(projectOfRef(ref));
+  }
+  /** Go ambiguousCwd: DAEMON-400 naming the candidates; they are kept for the over-every-Cell verbs. */
+  #ambiguousCwd(err: unknown): PfError {
+    if (err instanceof AmbiguousCwdError) this.#ambiguity = err;
+    return new PfError(ERROR_CODES.ErrDaemonBadInput, (err as Error).message);
   }
   /** Go resolveProfile: allowDisk lets a local verb match the cwd against the files on disk when no station answers. */
   async resolveProfile(allowDisk: boolean): Promise<Resolution> {
-    throw new Error('unimplemented: CliContext.resolveProfile');
+    const flag = this.flagProfile.trim();
+    if (flag !== '') {
+      const bad = validName(flag);
+      if (bad !== '') throw new Error(bad);
+      return { profile: flag, source: ProfileSourceFlag };
+    }
+    const envP = (this.env.PF_PROFILE ?? '').trim();
+    if (envP !== '') {
+      const bad = validName(envP);
+      if (bad !== '') throw new Error(bad);
+      return { profile: envP, source: ProfileSourceEnv };
+    }
+    const cwd = this.cwd;
+    let idx: IndexEntry[] | null = null;
+    let idxErr: Error | null = null;
+    try {
+      idx = await this.hostIndex();
+    } catch (e) {
+      idxErr = e as Error;
+    }
+    if (idx !== null) {
+      let p: string | null;
+      try {
+        p = matchCwd(idx, cwd, this.#projectHint);
+      } catch (e) {
+        throw this.#ambiguousCwd(e);
+      }
+      if (p !== null) return { profile: p, source: ProfileSourceCwd };
+      return { profile: DefaultProfile, source: ProfileSourceDefault };
+    }
+    if (!allowDisk) throw indexUnreadable(idxErr!);
+    let set: HostSet | null = null;
+    try {
+      set = HostSet.load('');
+    } catch {
+      set = null;
+    }
+    if (set !== null) {
+      let p: string | null;
+      try {
+        p = matchCwd(set.diskIndex(), cwd, this.#projectHint);
+      } catch (e) {
+        throw this.#ambiguousCwd(e);
+      }
+      if (p !== null) return { profile: p, source: ProfileSourceDisk };
+    }
+    return { profile: DefaultProfile, source: ProfileSourceDefault };
   }
   /** Go cellProfile: the Cell this invocation's Cell-scoped requests go to (resolved once); a fail-closed answer is kept in resolveErr. */
   async cellProfile(): Promise<string> {
-    throw new Error('unimplemented: CliContext.cellProfile');
+    if (this.#resolved === null) {
+      let res: Resolution;
+      try {
+        res = await this.resolveProfile(false);
+      } catch (err) {
+        const ae = asPfError(err);
+        if (ae !== null && (ae.code === ERROR_CODES.ErrDaemonGone || this.#ambiguity !== null)) {
+          this.#resolveErr = err as Error;
+          res = { profile: '', source: '' };
+        } else {
+          res = { profile: this.flagProfile, source: ProfileSourceFlag };
+        }
+      }
+      this.#resolved = res;
+    }
+    return this.#resolved.profile;
   }
   /** the resolver's fail-closed answer (an unreadable index, an ambiguous cwd); null = none */
   get resolveErr(): Error | null {
-    throw new Error('unimplemented: CliContext.resolveErr');
+    return this.#resolveErr;
   }
   /** the last ambiguous cwd resolution (null = none) */
   get ambiguity(): AmbiguousCwdError | null {
-    throw new Error('unimplemented: CliContext.ambiguity');
+    return this.#ambiguity;
   }
   /** Go hostIndex: the station's effective workspace index (GET /profiles, 5 s bound), read once. */
   async hostIndex(): Promise<IndexEntry[]> {
-    throw new Error('unimplemented: CliContext.hostIndex');
+    if (this.#index === null) {
+      const read: IndexRead = { rows: [], err: null };
+      try {
+        const raw = await callEngine(udsTransport({ socket: this.hostSocket(), token: this.#token(), timeoutMs: INDEX_TIMEOUT_MS }), 'GET', '/profiles');
+        let out: cli.ProfilesResponse;
+        try {
+          out = decode(cli.ProfilesResponse, raw.toString('utf8'));
+        } catch (e) {
+          throw new Error(`GET /profiles: unreadable answer: ${(e as Error).message}`, { cause: e });
+        }
+        read.rows = (out?.index ?? []).map((r) => ({ profile: r.profile ?? '', workspace: r.workspace ?? '', projects: r.projects ?? [] }));
+      } catch (e) {
+        read.err = e as Error;
+      }
+      this.#index = read;
+    }
+    if (this.#index.err) throw this.#index.err;
+    return this.#index.rows;
   }
   /** Go explicitProfile: --profile or PF_PROFILE names the Cell. */
   explicitProfile(): boolean {
-    throw new Error('unimplemented: CliContext.explicitProfile');
+    return this.flagProfile.trim() !== '' || (this.env.PF_PROFILE ?? '').trim() !== '';
   }
   /** Go hostSocket: --socket > PF_DAEMON_SOCKET > the Host file's daemon_socket > the default. */
   hostSocket(): string {
-    throw new Error('unimplemented: CliContext.hostSocket');
+    if (this.flagSocket !== '') return this.flagSocket;
+    const v = this.env.PF_DAEMON_SOCKET ?? '';
+    if (v !== '') return v;
+    try {
+      const host = loadFileConfig('');
+      if (host.daemonSocket !== '') return host.daemonSocket;
+    } catch {
+      // an unreadable Host file: the resolved config's socket
+    }
+    return this.cfg.daemonSocket;
+  }
+  #hostPath(): string {
+    return this.configPath !== '' ? this.configPath : defaultConfigPath();
+  }
+  /** a named Cell's file, or the Host's typed DAEMON-404 refusal when no such Cell is configured */
+  #cellFile(host: Config, profile: string): { plan: Plan; file: string } {
+    const dir = dirname(this.#hostPath());
+    if (validName(profile) !== '') throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(profile, dir));
+    const path = join(dir, cellFileName(profile));
+    if (!existsSync(path)) throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(profile, dir));
+    const cfg = loadCellFile(host, path);
+    return { plan: cfg.mapping, file: basename(path) };
   }
   /** Go routedCellMapping: the [workspace] mapping of the routed Cell (fail-closed), and its file's base name. */
   async routedCellMapping(): Promise<{ plan: Plan; file: string }> {
-    throw new Error('unimplemented: CliContext.routedCellMapping');
+    if (this.step !== '' || this.task !== '') return { plan: this.cfg.mapping, file: HostFileName };
+    const profile = await this.cellProfile();
+    if (this.#resolveErr) throw this.#resolveErr;
+    if (profile === '' || profile === DefaultProfile) return { plan: this.cfg.mapping, file: HostFileName };
+    return this.#cellFile(this.cfg, profile);
   }
   /** Go routedCellPlanLocal: the routed Cell's mapping as the local verbs resolve it (disk index when no station answers). */
   async routedCellPlanLocal(): Promise<{ plan: Plan; file: string }> {
-    throw new Error('unimplemented: CliContext.routedCellPlanLocal');
+    const res = await this.resolveProfile(true);
+    const hostPath = this.#hostPath();
+    if (res.profile === '' || res.profile === DefaultProfile) {
+      return { plan: loadFileConfig(hostPath).mapping, file: HostFileName };
+    }
+    if (validName(res.profile) !== '') throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(res.profile, dirname(hostPath)));
+    return this.#cellFile(loadFileConfig(hostPath), res.profile);
   }
   /** Go candidateCells: the candidate profiles of an ambiguous cwd (sorted), else null. */
   async candidateCells(): Promise<string[] | null> {
-    throw new Error('unimplemented: CliContext.candidateCells');
+    if (this.step !== '' || this.task !== '') return null;
+    await this.cellProfile();
+    if (this.#resolveErr === null || this.#ambiguity === null) return null;
+    return this.#ambiguity.candidates.map((c) => c.profile);
   }
   /** Go forCell: a copy of the invocation routed to one Cell, the way --profile routes it. */
   forCell(profile: string): CliContext {
-    throw new Error('unimplemented: CliContext.forCell');
+    const c = new CliContext({
+      cfg: this.cfg, json: this.json, stdout: this.stdout, stderr: this.stderr, stdin: this.stdin, configPath: this.configPath,
+      flagServer: this.flagServer, flagAPIKey: this.flagAPIKey, flagSocket: this.flagSocket, flagUser: this.flagUser,
+      flagProfile: profile, env: this.env, cwd: this.cwd, now: this.now,
+    });
+    c.step = this.step;
+    c.task = this.task;
+    c.#projectHint = this.#projectHint;
+    c.#index = this.#index;
+    c.#resolved = { profile, source: ProfileSourceFlag };
+    return c;
   }
   /** Go dirCandidates: the Cells mapping dir or an ancestor (station index, else disk), for the --cwd reads. */
   async dirCandidates(dir: string): Promise<CwdCandidate[] | null> {
-    throw new Error('unimplemented: CliContext.dirCandidates');
+    if (this.explicitProfile() || this.configPath !== '' || this.step !== '' || this.task !== '') return null;
+    let idx: IndexEntry[];
+    try {
+      idx = await this.hostIndex();
+    } catch {
+      try {
+        idx = HostSet.load('').diskIndex();
+      } catch {
+        return null;
+      }
+    }
+    return candidates(idx, dir);
   }
 
   // ---- clients ---------------------------------------------------------------
 
   /** Go ctx.aihub(): the business client — through the station's /aihub proxy to the routed Cell, never a Hub. */
   async aihub(): Promise<AihubClient> {
-    throw new Error('unimplemented: CliContext.aihub');
+    let profile = '';
+    if (this.step === '' && this.task === '') {
+      profile = await this.cellProfile();
+      if (this.#resolveErr) return newProxyClient(this.cfg.daemonSocket, '', { refusal: this.#resolveErr });
+    }
+    return newProxyClient(this.cfg.daemonSocket, profile, { token: this.#token() });
   }
   /** Go ctx.daemon(): the station transport stamped with the routed Cell (none in a step or task). */
   async engine(): Promise<EngineTransport> {
-    throw new Error('unimplemented: CliContext.engine');
+    if (this.step === '' && this.task === '') {
+      const profile = await this.cellProfile();
+      if (this.#resolveErr) return udsTransport({ socket: this.cfg.daemonSocket, refusal: this.#resolveErr });
+      return udsTransport({ socket: this.cfg.daemonSocket, profile, token: this.#token() });
+    }
+    return udsTransport({ socket: this.cfg.daemonSocket, token: this.#token() });
   }
   /**
    * The station transport for an explicit route (Go: NewDaemonClient(sock)
@@ -175,10 +368,13 @@ export class CliContext {
    * config's daemon socket.
    */
   engineFor(profile: string, sock?: string): EngineTransport {
-    throw new Error('unimplemented: CliContext.engineFor');
+    return udsTransport({ socket: sock ?? this.cfg.daemonSocket, profile, token: this.#token() });
   }
   /** The OpContext over aihub() and engine(): resolves the Cell (once) at this call, like Go's client constructors. */
   async opContext(): Promise<OpContext> {
-    throw new Error('unimplemented: CliContext.opContext');
+    const hub = await this.aihub();
+    const engine = await this.engine();
+    const profile = this.step === '' && this.task === '' && this.#resolveErr === null ? (this.#resolved?.profile ?? '') : '';
+    return { hub, engine, profile, identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
   }
 }
