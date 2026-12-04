@@ -151,7 +151,8 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
     {(assistant || sent?.text) && <div className="session-message-body">
       {!assistant && <h2 className="session-sr-only">你</h2>}
       {switchedName !== undefined && <p className="session-model-switch" title={switchedTitle}>改用 <span className="session-model-name">{switchedName}</span></p>}
-      {assistant ? <SafeSessionMarkdown text={value.text} streaming={streaming} /> : <p className="session-message-text">{sent?.text}</p>}
+      {assistant ? <SafeSessionMarkdown text={value.text} streaming={streaming} sessionId={sessionId} />
+        : <p className="session-message-text">{sent?.text}</p>}
     </div>}
     {sent && sent.attachments.length > 0 && <ul className="session-attachment-records" aria-label="消息附件">
       {sent.attachments.map(item => <li key={item.path}><AttachmentRecord attachment={item} sessionId={sessionId} /></li>)}

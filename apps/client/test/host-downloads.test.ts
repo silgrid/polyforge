@@ -77,5 +77,27 @@ test('the app hands its host pages\' downloads to host-downloads.ts instead of r
   const main = readFileSync('src/main/index.ts', 'utf8');
   const handler = main.slice(main.indexOf("profile.on('will-download'"));
   assert.match(handler, /^profile\.on\('will-download', \(event, item, contents\) => \{/);
-  assert.match(handler.slice(0, 600), /allowsHostDownload\(host\.origin, item\.getURLChain\(\)\)\) hostDownloads\.save\(item\);\s+else event\.preventDefault\(\);/);
+  assert.match(handler.slice(0, 600),
+    /allowsHostDownload\(host\.origin, item\.getURLChain\(\), item\.getMimeType\(\)\)\) hostDownloads\.save\(item\);\s+else event\.preventDefault\(\);/);
+});
+
+test('an image the page holds — a blob of its own host, of an image type — downloads too (the image zoom\'s 「下载」)', () => {
+  const blob = `blob:${origin}/2b0c6a1e-0f5c-4a57-9a5e-5d2f8f6ad1aa`;
+  for (const mime of ['image/png', 'image/jpeg', 'image/gif', 'image/webp']) assert.equal(allowsHostDownload(origin, [blob], mime), true, mime);
+  for (const [urls, mime] of [
+    [[blob], undefined], [[blob], ''], [[blob], 'text/html'], [[blob], 'image/svg+xml'], [[blob], 'application/octet-stream'],
+    [['blob:https://other.example/1'], 'image/png'], [['blob:http://host.example.ts.net/1'], 'image/png'],
+    [['blob:https://user:pw@host.example.ts.net/1'], 'image/png'], [[blob, blob], 'image/png'],
+    [['data:image/png;base64,iVBORw0KGgo='], 'image/png'], [[`${origin}/app/a.png`], 'image/png'],
+  ] as const) assert.equal(allowsHostDownload(origin, urls, mime), false, `${JSON.stringify(urls)} ${mime}`);
+  // The session file route stays allowed whatever type the host names.
+  assert.equal(allowsHostDownload(origin, [download], 'application/octet-stream'), true);
+});
+
+test('「打开原图」: a host page opens its own image blob in a window that runs no script; every other window stays refused', () => {
+  const main = readFileSync('src/main/index.ts', 'utf8');
+  const handler = main.slice(main.indexOf('contents.setWindowOpenHandler(({ url }) => {'));
+  assert.match(handler.slice(0, 900), /if \(isPageBlob\(origin, url\)\) return \{ action: 'allow', overrideBrowserWindowOptions: imageWindow \};/);
+  assert.match(handler.slice(0, 900), /return \{ action: 'deny' \};/);
+  assert.match(main, /const imageWindow = \{[^;]*webPreferences: \{ \.\.\.isolatedPreferences, javascript: false \}/s);
 });

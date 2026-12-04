@@ -1,4 +1,4 @@
-import { Component, memo, useEffect, useState } from 'react';
+import { Component, createContext, memo, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { Components, Options } from 'react-markdown';
@@ -6,6 +6,9 @@ import remarkGfm from 'remark-gfm';
 import type { Element, ElementContent } from 'hast';
 import { copyText } from './clipboard.ts';
 import { useHighlightedCode } from './code-highlight.ts';
+import { sessionFileDownloadUrl } from './file-download.ts';
+import { ImageZoom } from './ImageZoom.tsx';
+import { markdownImage } from './image-zoom.ts';
 import { MarkdownDiagram } from './MarkdownDiagram.tsx';
 import { SessionIcon } from './SessionIcon.tsx';
 import './code-highlight.css';
@@ -16,6 +19,8 @@ const MAX_MARKDOWN_CHARS = 100_000;
 const remarkPlugins = [remarkGfm];
 
 const urlTransform: NonNullable<Options['urlTransform']> = (url, key) => {
+  // An image's source only as markdownImage takes it: a data image, or a picture in the session's directory.
+  if (key === 'src') return markdownImage(url) ? url : undefined;
   // Only absolute web links. Relative paths could navigate the workstation app.
   if (key !== 'href' || !/^https?:\/\//i.test(url) || /[\s\\]/.test(url)) return undefined;
   try {
@@ -29,6 +34,29 @@ const urlTransform: NonNullable<Options['urlTransform']> = (url, key) => {
 const nodeText = (node: ElementContent): string => node.type === 'text' ? node.value : node.type === 'element' ? node.children.map(nodeText).join('') : '';
 
 const copiedMs = 1_500;
+
+/** The session whose working directory a reply's relative image paths name; none outside a session's messages. */
+const ImageSession = createContext<string | undefined>(undefined);
+/** Inside a link the image is the link's: no zoom button within it (pi-web MarkdownBody's insideLink). */
+const InsideLink = createContext(false);
+
+/**
+ * A reply's `![alt](src)`: a data image, or a picture in the session's directory read through its file route, shown
+ * as pi-web shows one (MessageView) and zoomed on a click (ImageZoom.tsx). Anything else — a web address, an absolute
+ * path, an image that does not load — stays the 「[图片]」 placeholder.
+ */
+function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
+  const sessionId = useContext(ImageSession);
+  const insideLink = useContext(InsideLink);
+  const [failed, setFailed] = useState(false);
+  const image = src ? markdownImage(src) : undefined;
+  const url = image?.kind === 'data' ? image.src : image && sessionId ? sessionFileDownloadUrl(sessionId, image.path) : undefined;
+  if (!image || !url || failed) return <span>{alt ? `[图片：${alt}]` : '[图片]'}</span>;
+  const picture = <img src={url} alt={alt ?? ''} loading="lazy" onError={() => setFailed(true)} />;
+  if (insideLink) return <span className="session-markdown-image">{picture}</span>;
+  const name = image.kind === 'file' ? image.path.split('/').at(-1) : alt;
+  return <ImageZoom src={url} alt={alt} name={name} mime={image.mime} className="session-markdown-image">{picture}</ImageZoom>;
+}
 
 /**
  * A fenced block as a card: its language and 复制 over the code, coloured by the language (code-highlight.ts); plain until
@@ -57,10 +85,11 @@ function CodeBlock({ code, language, highlight }: { code: string; language?: str
 function markdownComponents(highlight: boolean): Components {
   return {
     a({ href, title, children }) {
-      return href ? <a href={href} title={title} target="_blank" rel="noopener noreferrer">{children}</a> : <>{children}</>;
+      return href ? <a href={href} title={title} target="_blank" rel="noopener noreferrer">
+        <InsideLink.Provider value>{children}</InsideLink.Provider></a> : <>{children}</>;
     },
-    img({ alt }) {
-      return <span>{alt ? `[图片：${alt}]` : '[图片]'}</span>;
+    img({ src, alt }) {
+      return <MarkdownImage src={typeof src === 'string' ? src : undefined} alt={alt} />;
     },
     pre({ node, children }) {
       const code = node?.children.find((child): child is Element => child.type === 'element' && child.tagName === 'code');
@@ -105,14 +134,20 @@ class MarkdownBoundary extends Component<{ text: string; children: ReactNode }, 
   }
 }
 
-export const SafeSessionMarkdown = memo(function SafeSessionMarkdown({ text, streaming = false }: { text: string; streaming?: boolean }) {
+export const SafeSessionMarkdown = memo(function SafeSessionMarkdown({ text, streaming = false, sessionId }: {
+  text: string; streaming?: boolean;
+  /** A session's message: its relative image paths name pictures in the session's working directory. */
+  sessionId?: string;
+}) {
   if (text.length > MAX_MARKDOWN_CHARS) return <RawMessage text={text} />;
   // Parse the full accumulated source so tables, fences and references can span deltas.
   // No rehype-raw: ReactMarkdown emits any raw HTML as escaped text.
   return <MarkdownBoundary key={streaming ? null : text} text={text}>
-    <div className="session-markdown">
-      <ReactMarkdown components={streaming ? streamingComponents : settledComponents} remarkPlugins={remarkPlugins}
-        urlTransform={urlTransform}>{text}</ReactMarkdown>
-    </div>
+    <ImageSession.Provider value={sessionId}>
+      <div className="session-markdown">
+        <ReactMarkdown components={streaming ? streamingComponents : settledComponents} remarkPlugins={remarkPlugins}
+          urlTransform={urlTransform}>{text}</ReactMarkdown>
+      </div>
+    </ImageSession.Provider>
   </MarkdownBoundary>;
 });

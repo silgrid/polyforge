@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/file-view.css, apps/client/src/renderer/file-types.ts, apps/client/src/renderer/code-highlight.ts, apps/client/src/renderer/code-highlight.css, apps/client/src/renderer/MarkdownDiagram.tsx, apps/client/src/renderer/svg-sanitize.ts
+// carries: apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/ImageZoom.tsx, apps/client/src/renderer/file-view.css, apps/client/src/renderer/file-types.ts, apps/client/src/renderer/code-highlight.ts, apps/client/src/renderer/code-highlight.css, apps/client/src/renderer/MarkdownDiagram.tsx, apps/client/src/renderer/svg-sanitize.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { file, image, listing, preview, routeFiles } from './file-explorer-fixture.ts';
@@ -118,6 +118,13 @@ test('images show from a data: URL; an SVG shows inline as the session\'s SVG fe
   await expect(logo).toHaveAttribute('src', `data:image/png;base64,${png.toString('base64')}`);
   await expect(view(page).locator('figcaption')).toHaveText(`1×1 · ${png.length} B`);
   expect(await logo.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(1);
+  // A click zooms it (ImageZoom.tsx, image-zoom.spec.ts); Esc closes, focus back on it.
+  const zoom = view(page).getByRole('button', { name: '放大查看：logo.png', exact: true });
+  await zoom.click();
+  await expect(page.getByRole('dialog', { name: '图片预览：logo.png' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: '图片预览：logo.png' })).toBeHidden();
+  await expect(zoom).toBeFocused();
 
   await open(page, 'icon.svg');
   const icon = view(page).getByRole('img', { name: 'icon.svg' });
