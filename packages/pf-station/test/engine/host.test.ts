@@ -146,3 +146,19 @@ test('usage errors exit 2; inside a workflow step the station refuses (exit 1)',
     await rm(w.dir, { recursive: true, force: true });
   }
 });
+
+test('an unreadable runtime state refuses the start for an operator (exit 78), the socket never bound', T, async () => {
+  const w = await world();
+  try {
+    const cell = join(w.dataDir, 'cells', 'default');
+    await mkdir(cell, { recursive: true });
+    await writeFile(join(w.dataDir, 'layout-version'), 'cells-v1\n');
+    await writeFile(join(cell, 'runtime-state.json'), '{"jobs": [unparsable');
+    const r = station(w, flags(w));
+    assert.equal(await r.exit, 78, r.stderr());
+    assert.match(r.stderr(), /restart reconciliation failed/);
+    await assert.rejects(stat(w.sock), 'no socket was bound');
+  } finally {
+    await rm(w.dir, { recursive: true, force: true });
+  }
+});

@@ -33,7 +33,7 @@ import { registerWatch } from '../watch/index.ts';
 import { Slots } from '@polyforge/pf-engine/task';
 import { TokenRegistry } from '@polyforge/pf-engine/token';
 import { defaultBarLoadThreshold, DefaultMaxConcurrentBars } from '@polyforge/pf-core/config';
-import { CellEngine, wipLimitMs, type HostServices } from './cell.ts';
+import { CellEngine, NeedsOperatorError, wipLimitMs, type HostServices } from './cell.ts';
 import { cellConfig, flagPinned, type CellBase, type CellConfig } from './cellconfig.ts';
 import { acquireDataDirLock, type DataDirLock } from './datalock.ts';
 import { ENGINE_EXIT, EngineRefusal, type DrainAnswer, type DrainRequest, type EngineHost, type EngineOptions } from './host.ts';
@@ -308,7 +308,7 @@ class Station implements EngineHost {
     } catch (err) {
       await this.#shutdownCells('default Cell start failure or socket refused');
       await this.#lock.release();
-      const refusal = err instanceof EngineRefusal ? err : new EngineRefusal((err as Error).message, /restart reconciliation failed/.test((err as Error).message) ? ENGINE_EXIT.NEEDS_OPERATOR : ENGINE_EXIT.FAILURE, { cause: err });
+      const refusal = err instanceof EngineRefusal ? err : new EngineRefusal((err as Error).message, err instanceof NeedsOperatorError ? ENGINE_EXIT.NEEDS_OPERATOR : ENGINE_EXIT.FAILURE, { cause: err });
       this.#doneResolve(refusal.exitCode);
       throw refusal;
     }

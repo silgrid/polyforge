@@ -585,7 +585,13 @@ export class CellEngine implements Cell {
    */
   async run(): Promise<void> {
     const log = this.host.log;
-    const mk = await loadOrCreateMachineKey(this.cfg.dataDir);
+    let mk;
+    try {
+      mk = await loadOrCreateMachineKey(this.cfg.dataDir);
+    } catch (err) {
+      // a corrupt key refuses the start (an operator fix); it is never regenerated silently
+      throw new NeedsOperatorError((err as Error).message, { cause: err });
+    }
     setMachineKey(this.core, mk);
     this.reportUserLanes();
     const gitRoot = join(this.cfg.dataDir, 'git');
@@ -603,7 +609,7 @@ export class CellEngine implements Cell {
       this.runCtl.abort();
       this.facade.close();
       this.#stoppedResolve();
-      throw new Error(`restart reconciliation failed: ${(err as Error).message}`, { cause: err });
+      throw new NeedsOperatorError(`restart reconciliation failed: ${(err as Error).message}`, { cause: err });
     }
     await replaySubmitQueue(this.#modesCell());
     await announceRestart(this.jobsCell);
@@ -955,6 +961,11 @@ export class CellEngine implements Cell {
 }
 
 // ---- package helpers ------------------------------------------------------------------------------------------------
+
+/** Go needsOperatorError: a Cell start failure only an operator can fix (the station exits ENGINE_EXIT.NEEDS_OPERATOR). */
+export class NeedsOperatorError extends Error {
+  override readonly name = 'NeedsOperatorError';
+}
 
 /** Go interruptedFromCause: the recovery lane's cause → the driver's interrupted-dispatch archive. */
 export function interruptedFromCause(cause: string): driver.InterruptedDispatch | null {
