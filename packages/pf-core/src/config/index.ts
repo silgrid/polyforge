@@ -10,6 +10,7 @@ export * from './daemon.ts';
 export * from './tables.ts';
 export * from './keys.ts';
 export * from './load.ts';
+export * from './env.ts';
 export * from './edit.ts';
 export * from './liveconfig.ts';
 export * from './memorypolicy.ts';

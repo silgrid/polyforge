@@ -15,16 +15,16 @@ import { dirname, join } from 'node:path';
 import { cli, decode, ERROR_CODES } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
 import {
-  cellFileName, ConfigLines, DefaultProfile, editConfigFile, gotext, mappingWriteConflict, normalizeServer, parseConfigText, renderCellFile,
+  cellFileName, ConfigLines, defaultConfigPath, DefaultProfile, editConfigFile, gotext, mappingWriteConflict, normalizeServer, parseConfigText, renderCellFile,
   unknownProfileDetail, validName, validNamedProfile, withConfigWriter, writeConfigAtomic,
 } from '@polyforge/pf-core/config';
 import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';
 import { callEngine } from '../../transport/index.ts';
-import { defaultConfigPathFor, readErrorText } from './common.ts';
+import { readErrorText } from './common.ts';
 
 /** The directory the Cell files live in: the Host file's (Go: filepath.Dir(DefaultConfigPath())). */
 function cellDir(ctx: OpContext): string {
-  return dirname(defaultConfigPathFor(ctx.env));
+  return dirname(defaultConfigPath(ctx.env));
 }
 
 /** A station request; null = no station answered (the exchange failed); a typed refusal throws. */
