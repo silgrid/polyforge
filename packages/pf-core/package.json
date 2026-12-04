@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
-  "description": "The TS pf's shared library: the Go pf's outside contract (wire types, error codes, crash points, UDS routes, PF_* env) and the Go-style JSON encoder (polyforge#286 dev.29)",
+  "description": "The TS pf's shared library: the Go pf's outside contract (wire types, error codes, crash points, UDS routes, PF_* env), the Go-style JSON encoder, the yaml.v3 parsing port and the workflow lane loader (polyforge#286 dev.29)",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -16,6 +16,14 @@
     "./contract": {
       "source": "./src/contract/index.ts",
       "default": "./dist/contract.mjs"
+    },
+    "./workflow": {
+      "source": "./src/workflow/index.ts",
+      "default": "./dist/workflow.mjs"
+    },
+    "./yaml": {
+      "source": "./src/yaml/index.ts",
+      "default": "./dist/yaml.mjs"
     }
   },
   "scripts": {
