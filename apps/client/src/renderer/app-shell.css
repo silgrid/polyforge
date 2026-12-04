@@ -183,7 +183,7 @@
 .shell-session-rename { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; padding: 2px 2px 2px 6px; }
 .shell-session-rename > .shell-session-status { margin-top: 0; }
 .shell-session-rename > .pf-inline { flex: 1; min-width: 0; }
-.shell-session-rename .pf-inline-input { min-height: 28px; padding: 3px 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.shell-session-rename .pf-inline-input { min-height: calc(28px * var(--pf-ui-scale, 1)); padding: 3px 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .shell-session-rename .pf-inline-error { font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-session-restore { flex: none; min-height: 24px; padding: 2px 7px; color: var(--blue); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-list-note { padding: 8px 6px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }

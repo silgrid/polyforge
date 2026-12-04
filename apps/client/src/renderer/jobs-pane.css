@@ -150,7 +150,7 @@
 .jobs-reply-input textarea {
   flex: 1;
   min-width: 0;
-  min-height: 44px;
+  min-height: calc(44px * var(--pf-ui-scale, 1));
   max-height: max(44px, min(18dvh, 140px));
   padding: 4px;
   border: 0;

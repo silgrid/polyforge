@@ -119,3 +119,23 @@ test('the interface and the conversation use the system font first, code the bun
   expect(fonts.length).toBeGreaterThan(0);
   for (const path of fonts) expect(path).toMatch(/^\/assets\/noto-sans-mono-latin[\w-]*\.woff2$/);
 });
+
+// Form controls' fixed heights follow 界面字号 too (style.css): on a 普通屏 at its default 13 px the npm registry select is
+// as tall as 「初始化」 beside it, both the design's 30px × 13/12.
+test('on a 普通屏 at 13 px the npm registry select and 「初始化」 are one height, 30px scaled', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { harnesses: {} } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  const pi = page.locator('[data-harness="pi"]').getByRole('region', { name: '安装状态', exact: true });
+  const height = (name: string, role: 'combobox' | 'button') =>
+    pi.getByRole(role, { name, exact: true }).evaluate(node => node.getBoundingClientRect().height);
+  await expect(pi.getByRole('status')).toHaveText('未安装');
+  const [select, button] = [await height('npm 源', 'combobox'), await height('初始化 Pi', 'button')];
+  expect(select).toBeCloseTo(30 * 13 / 12, 1);
+  expect(button).toBeCloseTo(30 * 13 / 12, 1);
+});
