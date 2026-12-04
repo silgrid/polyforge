@@ -13,7 +13,7 @@ v0.3 的新手主线是：安装 Polyforge Mac 应用；本机主机随应用启
 - **Mac 应用只在 Apple 芯片（arm64）的 macOS 上验证过。** 应用自带容器引擎（Kiri），本机以 linux/arm64 容器运行。Intel Mac 没有 Mac 应用。
 - **远程主机须为 Linux amd64，并装有 Docker 与 Compose v2。** 「添加远程主机」向导会检查服务器，也可以替你安装 Docker。Linux arm64 服务器作为远程主机未经验证。
 - **Windows 未经验证**，本页也不承诺支持 Windows。
-- **不再有在主机上直接安装的 `pf`**（dev.29）：没有一行安装命令，也不能在 Mac 上原生运行 `pf`。每台主机都是本机或应用添加的 Linux 远程主机，`pf` 在主机里面运行。[install](../install.md) 和 [macOS Quickstart](../quickstart-macos.md)（英文）是原先主机安装方式的文档。
+- **不再有在主机上直接安装的 `pf`**（dev.29）：没有一行安装命令，也不能在 Mac 上原生运行 `pf`。每台主机都是本机或应用添加的 Linux 远程主机，`pf` 在主机里面运行。[install](../install.md)（英文）是主机安装与升级的运维页；[macOS Quickstart](../quickstart-macos.md)（英文）只记录被取代的 macOS 原生方式。
 - **v0.2.x 单容器工作站镜像已退役。** v0.3.0 起的发布不再提供它，本页也不再讲它。仍在运行已发布 v0.2.x 镜像的机器可以继续使用，见 [running a published image](../workstation.md#running-a-published-image)（英文）。
 
 ## 1. 安装 Mac 应用

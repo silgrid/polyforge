@@ -400,11 +400,13 @@ func TestW254ArchitectureOverview(t *testing.T) {
 	}
 }
 
-// TestW254QuickstartsMovedIntact: both Quickstart guides — the developer
-// from-zero smoke run and the macOS single-machine run — live complete
-// under docs/ (no content deleted; the pinned markers are the survival
-// evidence, the full intactness is review's diff judgment), and README
-// keeps pointers to both.
+// TestW254QuickstartsMovedIntact: both Quickstart pages live under docs/
+// and README keeps pointers to both — the developer from-source run (its
+// pinned markers are the survival evidence, the full intactness is
+// review's diff judgment), and the macOS page, which since dev.29
+// (polyforge#286: the native macOS pf and the host-installed pf removed)
+// records the removed single-machine path and routes a Mac user to the
+// Mac app.
 func TestW254QuickstartsMovedIntact(t *testing.T) {
 	dev := w254Norm(w254Page(t, "docs/quickstart-developers.md"))
 	var missing []string
@@ -424,18 +426,17 @@ func TestW254QuickstartsMovedIntact(t *testing.T) {
 	mac := w254Norm(w254Page(t, "docs/quickstart-macos.md"))
 	missing = nil
 	for _, marker := range []string{
-		"pf-darwin-arm64 aihub --data-dir",
-		"xattr -c",
-		"codesign -f -s -",
-		"tmux new-session -d -s aihub",
-		"Killed: 9",
+		"Host installation (macOS)",
+		"removed the native macOS `pf` and every host-installed `pf`",
+		"](getting-started.md)",
+		"linux/arm64 container",
 	} {
 		if !strings.Contains(mac, marker) {
 			missing = append(missing, marker)
 		}
 	}
 	if len(missing) > 0 {
-		t.Fatalf("docs/quickstart-macos.md is the moved macOS single-machine Quickstart — no content may be deleted in the move — but it never carries: %s", strings.Join(missing, ", "))
+		t.Fatalf("docs/quickstart-macos.md records the removed native macOS path and routes a Mac user to the Mac app — but it never carries: %s", strings.Join(missing, ", "))
 	}
 	readme := w254Norm(w254Read(t, "README.md"))
 	for _, p := range []string{"docs/quickstart-developers.md", "docs/quickstart-macos.md"} {

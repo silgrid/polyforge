@@ -2,7 +2,10 @@ package test
 
 // w136_dev_channel_docs_test.go (polyforge#136): the documents that
 // describe the local development channel change in the same commit as
-// the channel (the repo's coupled-obligation rule). AC5's judged tokens:
+// the channel (the repo's coupled-obligation rule). dev.29 (polyforge#286)
+// removed the channel with the host-installed pf; the install and release
+// pages now state that and name the Bundle channel, and the released
+// upgrade.md sections stay as history. The original AC5's judged tokens:
 //
 //   - docs/install.md (the ops page): the --dev entry, its build
 //     prerequisites, the boundaries (this machine only; the two AIHubs
@@ -43,48 +46,31 @@ func TestW136DevChannelDocs(t *testing.T) {
 		return string(b)
 	}
 
-	// docs/install.md: the entry, the prerequisites, the boundaries, the
-	// formal-channel refusal and the way back
+	// dev.29 (polyforge#286, plan-arch §4.2) removed the host-installed pf
+	// and with it `tools/install.sh --dev`, its graded AIHub-side preflight
+	// (polyforge#188) and the comment-only pass (polyforge#219): a host's
+	// development builds come from the Bundle channel. docs/install.md
+	// states the removal; docs/reference/release.md names the Bundle
+	// channel and its one procedure; upgrade.md keeps the released
+	// sections below as history.
 	im := read(filepath.Join("docs", "install.md"))
-	// distinctive sentences, not bare tool names: the prerequisites carry
-	// their own wording (the node pin), the boundaries their precondition,
-	// and the way back its mechanism (review r1 N10)
-	for _, want := range []string{
-		"--dev", "green tag", "AIHub", "fast-forward",
-		"formal channel",
-		"`node` of the major the\ncheckout's `.nvmrc` pins",
-		"rebuild the formal release from its tag",
-	} {
-		if !strings.Contains(im, want) {
-			t.Fatalf("docs/install.md lacks %q: the ops page must document the development channel's entry, its build prerequisites, its boundaries and the way back to the formal channel", want)
-		}
+	if !strings.Contains(im, "one-line installer, its development channel") {
+		t.Fatal("docs/install.md must state that the one-line installer and its development channel are removed (dev.29)")
 	}
-	// the graded preflight (polyforge#188): the ops page names both lists
-	// and the two grades — the interface hits that refuse, the remaining
-	// AIHub-side hits that pass with one WARN, the fail-closed rule —
-	// and polyforge#219's one exception: the comment-only pass
-	for _, want := range []string{
-		"`tools/aihub-interface-paths.conf`", "`tools/aihub-paths.conf`",
-		"one WARN", "fail closed", "comment-only",
-	} {
-		if !strings.Contains(im, want) {
-			t.Fatalf("docs/install.md lacks %q: the ops page must document the development channel's graded AIHub-side preflight (polyforge#188)", want)
-		}
-	}
-
-	// docs/reference/release.md: the channel beside the formal release
 	rm := read(filepath.Join("docs", "reference", "release.md"))
-	for _, want := range []string{"--dev", "green tag", "AIHub", "fast-forward"} {
+	for _, want := range []string{
+		"## The development channel (the Bundle channel)",
+		"`tools/release/dev-release.sh` publishes",
+		"[tools/release/README.md](../../tools/release/README.md)",
+		"`--until rehearse` stops with nothing published",
+	} {
 		if !strings.Contains(rm, want) {
-			t.Fatalf("docs/reference/release.md lacks %q: the release page must name the development channel, its green-tag source and its boundaries", want)
+			t.Fatalf("docs/reference/release.md lacks %q: the release page must name the Bundle channel that replaced the --dev channel and point at its procedure", want)
 		}
 	}
-	// the graded preflight (polyforge#188): the release page names the
-	// interface list and the two grades too, with the comment-only
-	// exception (polyforge#219) beside them
-	for _, want := range []string{"`tools/aihub-interface-paths.conf`", "`tools/aihub-paths.conf`", "one WARN", "comment-only"} {
-		if !strings.Contains(rm, want) {
-			t.Fatalf("docs/reference/release.md lacks %q: the release page must document the development channel's graded AIHub-side preflight (polyforge#188)", want)
+	for _, gone := range []string{"tools/install.sh --dev", "`tools/aihub-interface-paths.conf`"} {
+		if strings.Contains(rm, gone) || strings.Contains(im, gone) {
+			t.Fatalf("docs/install.md or docs/reference/release.md still teaches %q, which dev.29 removed", gone)
 		}
 	}
 

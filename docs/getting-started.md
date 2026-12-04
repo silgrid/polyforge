@@ -41,8 +41,9 @@ on one AIHub (shown as "AIHub · project"). The full glossary is
 - **There is no host-installed `pf` any more** (dev.29): no install
   one-liner and no `pf` running natively on a Mac — every host is the
   local host or a Linux remote host the app adds, and `pf` runs inside
-  it. [Install](install.md) and [the macOS Quickstart](quickstart-macos.md)
-  were the host-installed path's pages.
+  it. [Install](install.md) is the hosts' install and upgrade page; [the
+  macOS Quickstart](quickstart-macos.md) only records the native macOS path
+  it replaced.
 - **The v0.2.x single-container workstation image is retired**: no release
   from v0.3.0 on publishes it, and this page no longer teaches it. A machine
   still on a published v0.2.x image keeps running from it —
