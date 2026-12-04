@@ -49,6 +49,7 @@ func w41FakeClaude(t *testing.T, dir, name string) string {
 func w41StatusClaudeBin(t *testing.T, sock string) string {
 	t.Helper()
 	hs, err := engineHarnesses(sock)
+	skipAwaitsReleaseEntry(t, err)
 	if err != nil {
 		t.Fatalf("harness facts on %s: %v", sock, err)
 	}
@@ -124,6 +125,7 @@ func w41StartDaemon(t *testing.T, cfg string) *w41Daemon {
 	cmd.Dir = dataDir
 	cmd.Stdout, cmd.Stderr = xf, xf
 	ownGroup(cmd)
+	underTest.prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

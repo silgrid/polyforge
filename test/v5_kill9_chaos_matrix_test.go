@@ -93,6 +93,11 @@ func assertConverged(t *testing.T, inst *v1Install, d *v1Daemon, wi string, spaw
 		if st := x.Steps[step]; st == nil || st.Status != "done" {
 			t.Fatalf("step %s: %+v, want done", step, st)
 		}
+		if spawns == 2 {
+			// one dispatch per step: G5, each handed off exactly once
+			// across the crash (handedOffOnce)
+			handedOffOnce(t, capDir, step, 0)
+		}
 	}
 	return x
 }

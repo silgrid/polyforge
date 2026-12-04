@@ -89,6 +89,7 @@ func TestV2StepCommandsDispatchByArgv0(t *testing.T) {
 }
 
 func TestV2StepCommandsInstallLinks(t *testing.T) {
+	skipObsoleteUnderTS(t)
 	in := w174NewInstall(t)
 	in.release(t, "v0.0.1-v2sc")
 	binDir := filepath.Dir(in.bin)

@@ -431,6 +431,34 @@ func TestW159RetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 	// token set) and never prints the token
 	w079Yaml(t, ws, w159Yaml)
 	doc = w079PfWant(t, inst, -1, w079Env{config: cfg}, "--json", "doctor")
+	if strings.Contains(doc, w159Token) {
+		t.Fatal("doctor output carries the token value")
+	}
+	if pfUnderTestKind() == engineTS {
+		// polyforge#286 dev.29: the doctor's `harness claude` row is gone —
+		// the claude harness facts are the station's harness list (owner
+		// ruling 12-04; allowed difference C8-2), read here as
+		// GET /status?harnesses=1 (the TS dev entry injects none: listed
+		// apart, awaiting the release entry)
+		hs, err := engineHarnesses(d.sock)
+		skipAwaitsReleaseEntry(t, err)
+		if err != nil {
+			t.Fatalf("harness facts: %v", err)
+		}
+		if c := hs["claude"]; !c.Found || !c.Verified || c.Version != "2.1.296" {
+			t.Fatalf("the station's claude harness facts %+v, want the fake found and verified at 2.1.296", c)
+		}
+		d.stop()
+		d2, _, _ := w159HarnessRoot(t, inst, ws, "/nonexistent/claude-w159")
+		hs, err = engineHarnesses(d2.sock)
+		if err != nil {
+			t.Fatalf("harness facts: %v", err)
+		}
+		if c := hs["claude"]; c.Found {
+			t.Fatalf("a claude binary that does not resolve is reported found: %+v", c)
+		}
+		return
+	}
 	parsed := w113DoctorJSON(t, doc)
 	var claudeCheck *w113DoctorCheck
 	for i := range parsed.Checks {
@@ -440,9 +468,6 @@ func TestW159RetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 	}
 	if claudeCheck == nil || claudeCheck.Status != "pass" || !strings.Contains(claudeCheck.Detail, "e2e/micro/fix: [claude:claude-opus-5-5, claude:claude-sonnet-5] (steps.e2e.fix.models)") || !strings.Contains(claudeCheck.Detail, "2.1.296") {
 		t.Fatalf("harness claude check %+v", claudeCheck)
-	}
-	if strings.Contains(doc, w159Token) {
-		t.Fatal("doctor output carries the token value")
 	}
 
 	// a daemon whose claude binary does not resolve: doctor fails it

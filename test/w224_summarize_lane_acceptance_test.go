@@ -290,7 +290,8 @@ func w224Summarize(t *testing.T, d *v1Daemon, models ...string) {
 		d.extraArgs = append(d.extraArgs, "--config", path)
 	}
 	if d.cmd != nil {
-		d.pf(t, "config", "reload")
+		// the engine's reload route (dev.29 drops `pf config reload`, cut-list M5)
+		engineReloadOK(t, d.sock, "")
 	}
 }
 
@@ -409,6 +410,7 @@ func w224GrepTree(t *testing.T, root, needle string) string {
 // request on a still-ungrown transcript STILL starts nothing — until the
 // transcript grows.
 func TestW224MarkedPollArmsTheLane(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	w224Summarize(t, d, "pi:e2e-w224-good")
@@ -496,6 +498,7 @@ func TestW224MarkedPollArmsTheLane(t *testing.T) {
 // and its success clears the error. No credential value appears in the
 // dispatch argv, the daemon log or any artifact.
 func TestW224FailedCallWalksToTheNextCandidate(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	home := w224ClaudeHome(t)
 	d := newV1Daemon(t, inst, w224OptArgs("--claude-bin", inst.fakepiPath), optEnv("HOME="+home))
@@ -628,13 +631,18 @@ func TestW224SummarizeKeyValidates(t *testing.T) {
 	d.pf(t, "submit", wi2)
 	waitStepStatus(t, d, wi2, "fix", "in_progress", 30*time.Second)
 	t.Cleanup(func() { killOrphans(wi2) })
-	out := w224Demand(t, inst, d, wi2)
-	if s := w224DecodeSnap(t, out); s.Summary != nil || s.SummaryError != nil || s.SummaryCapped != nil {
-		t.Fatalf("the unconfigured lane is not silently off: %+v (the four fields must simply stay absent)", s)
-	}
-	time.Sleep(3 * time.Second)
-	if s := w224SnapOf(t, inst, d, wi2); s.Summary != nil || s.SummaryError != nil {
-		t.Fatalf("the unconfigured lane made a call or an error: %+v", s)
+	// The marked request exists only in the Go pf: dev.29 deletes the
+	// summarize lane and `pf watch --demand` (cut-list D4, allowed
+	// difference C6-W1), whose [summarize] keys it still accepts.
+	if pfUnderTestKind() == engineGo {
+		out := w224Demand(t, inst, d, wi2)
+		if s := w224DecodeSnap(t, out); s.Summary != nil || s.SummaryError != nil || s.SummaryCapped != nil {
+			t.Fatalf("the unconfigured lane is not silently off: %+v (the four fields must simply stay absent)", s)
+		}
+		time.Sleep(3 * time.Second)
+		if s := w224SnapOf(t, inst, d, wi2); s.Summary != nil || s.SummaryError != nil {
+			t.Fatalf("the unconfigured lane made a call or an error: %+v", s)
+		}
 	}
 
 	// The list is read live (polyforge#33 superseded the claim-time
@@ -673,6 +681,7 @@ func TestW224SummarizeKeyValidates(t *testing.T) {
 // restart reset the delta position and the interval clock). No state
 // file and no watchers directory exists anywhere under the workspace.
 func TestW224RestartReArmsFresh(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	w224Summarize(t, d, "pi:e2e-w224-good")
@@ -751,6 +760,7 @@ func w224GlobState(t *testing.T, root string) string {
 // with the pre-call state, never waiting on the model call; the call
 // lands afterwards (the landing is the flight's proof).
 func TestW224InFlightCallDoesNotStallTheSnapshot(t *testing.T) {
+	skipCutUnderTS(t)
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	w224Summarize(t, d, "pi:e2e-w224-slow")

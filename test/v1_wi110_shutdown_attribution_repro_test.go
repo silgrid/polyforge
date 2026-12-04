@@ -139,30 +139,37 @@ func TestV1WI110ShutdownAttributionRepro(t *testing.T) {
 	cleanA := wi110Clean(logA)
 
 	// ---------------- Case B: route-originated shutdown ----------------
-	dB, _ := bootWithLiveWI("wi110 repro B: route-originated graceful shutdown")
-	// Dial the UDS face from THIS process and POST /shutdown: the
-	// connection's SO_PEERCRED peer pid is os.Getpid().
+	// Only an engine with a shutdown route: dev.29's TS station has none
+	// (BRIEF R2: POST /shutdown and `pf ops shutdown` are gone; allowed
+	// difference C5-1) — its one shutdown is the signal of case A.
+	routeCase := underTest.kind() == engineGo
 	peerPID := os.Getpid()
-	tr := &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			var nd net.Dialer
-			return nd.DialContext(ctx, "unix", dB.sock)
-		},
+	logB, cleanB := "", ""
+	if routeCase {
+		dB, _ := bootWithLiveWI("wi110 repro B: route-originated graceful shutdown")
+		// Dial the UDS face from THIS process and POST /shutdown: the
+		// connection's SO_PEERCRED peer pid is os.Getpid().
+		tr := &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				var nd net.Dialer
+				return nd.DialContext(ctx, "unix", dB.sock)
+			},
+		}
+		hc := &http.Client{Transport: tr, Timeout: 30 * time.Second}
+		resp, err := hc.Post("http://pf.invalid/shutdown", "application/json", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatalf("POST /shutdown over UDS: %v", err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("POST /shutdown answered %d, want 200", resp.StatusCode)
+		}
+		if !dB.exitedWithin(90 * time.Second) {
+			t.Fatalf("daemon did not exit gracefully after POST /shutdown (log tail: %s)", dB.logTail())
+		}
+		logB = wi110ReadLog(dB)
+		cleanB = wi110Clean(logB)
 	}
-	hc := &http.Client{Transport: tr, Timeout: 30 * time.Second}
-	resp, err := hc.Post("http://pf.invalid/shutdown", "application/json", strings.NewReader("{}"))
-	if err != nil {
-		t.Fatalf("POST /shutdown over UDS: %v", err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /shutdown answered %d, want 200", resp.StatusCode)
-	}
-	if !dB.exitedWithin(90 * time.Second) {
-		t.Fatalf("daemon did not exit gracefully after POST /shutdown (log tail: %s)", dB.logTail())
-	}
-	logB := wi110ReadLog(dB)
-	cleanB := wi110Clean(logB)
 
 	// ---------------- The attribution assertions ----------------
 	//
@@ -179,11 +186,13 @@ func TestV1WI110ShutdownAttributionRepro(t *testing.T) {
 		t.Logf("case A attribution line: %s", line)
 	}
 
-	if line := wi110RoutePidRe(peerPID).FindString(cleanB); line == "" {
-		failed = true
-		t.Errorf("CASE B (POST /shutdown over UDS from pid %d): the daemon log carries no shutdown-cause attribution naming the UDS peer credential — a route-originated graceful exit is indistinguishable from a signal-originated one (polyforge#110)", peerPID)
-	} else {
-		t.Logf("case B attribution line: %s", line)
+	if routeCase {
+		if line := wi110RoutePidRe(peerPID).FindString(cleanB); line == "" {
+			failed = true
+			t.Errorf("CASE B (POST /shutdown over UDS from pid %d): the daemon log carries no shutdown-cause attribution naming the UDS peer credential — a route-originated graceful exit is indistinguishable from a signal-originated one (polyforge#110)", peerPID)
+		} else {
+			t.Logf("case B attribution line: %s", line)
+		}
 	}
 
 	if failed {
