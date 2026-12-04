@@ -17,11 +17,22 @@ test('on a phone 雾青 sits beside the other swatches and repaints the page; a 
   await expect(html).toHaveAttribute('data-theme', 'mist');
   expect(await tokens(page)).toEqual(mistTokens);
   expect(await colour(settings)).toBe(mist('--surface'));
-  // One row of four, inside the page's width.
-  const boxes = await theme.locator('label').evaluateAll(labels => labels.map(label => label.getBoundingClientRect().toJSON()));
-  expect(boxes).toHaveLength(4);
-  expect(new Set(boxes.map(box => Math.round(box.top))).size).toBe(1);
-  expect(Math.max(...boxes.map(box => box.right))).toBeLessThanOrEqual(page.viewportSize()!.width);
+  // One row of four swatches, each inside its label and the row inside 设置's content.
+  const layout = await theme.evaluate(group => ({
+    row: group.getBoundingClientRect().toJSON(),
+    content: group.closest('.pf-settings-content')!.getBoundingClientRect().toJSON(),
+    labels: [...group.querySelectorAll('label')].map(label => ({
+      label: label.getBoundingClientRect().toJSON(), swatch: label.querySelector('.pf-settings-theme-swatch')!.getBoundingClientRect().toJSON(),
+    })),
+  }));
+  expect(layout.labels).toHaveLength(4);
+  expect(new Set(layout.labels.map(({ label }) => Math.round(label.top))).size).toBe(1);
+  for (const { label, swatch } of layout.labels) {
+    expect(swatch.left).toBeGreaterThanOrEqual(label.left - 0.5);
+    expect(swatch.right).toBeLessThanOrEqual(label.right + 0.5);
+    expect(label.right).toBeLessThanOrEqual(layout.row.right + 0.5);
+  }
+  expect(layout.row.right).toBeLessThanOrEqual(layout.content.right);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
