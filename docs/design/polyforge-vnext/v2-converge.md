@@ -5,6 +5,12 @@
 > The scope this document replaces: the supervision lane of `archive/04-local-runtime.md#§6.2`, the watch/adoption-related descriptions in `archive/v1.5-session-model.md`, and `skills/polyforge/scripts/watch.sh`.
 > Landing progress: the designs of sections 2–8 have all landed (the supervision rewrite and the `pf watch` progress fields included); see the status column of section 8, the mapping of section 10 and the "Known gaps" at the end.
 > Landing method: **fast landing** — switch straight to the new design, with no phased "run old and new in parallel and observe → then delete the old" migration (owner 2026-10-12).
+>
+> **dev.29 (polyforge#286, 2026-12-04)**: this record predates the TypeScript rewrite. The engine now runs inside the host's
+> station (no `pf daemon` process, no tmux loop, no `pf supervise`), step and task agents carry per-dispatch tokens instead of
+> being judged by their process tree, the decision feed and the summarize lane are removed, and the pi startup check is the
+> Pi extension self-check (the startup compatibility gate below). The live references are [docs/reference/](../../reference/commands.md)
+> and the dev.29 section of [upgrade.md](../../upgrade.md).
 
 ---
 
