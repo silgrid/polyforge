@@ -45,6 +45,9 @@ type op struct {
 	Keep    bool     `json:"keep"`
 	ChainOK bool     `json:"chain_ok"`
 	Refs    []string `json:"refs"`
+	// mkhub: the Manager's blob limits (0 = its defaults, the shipped ones)
+	MaxBlob     int64 `json:"max_blob"`
+	MaxTaskBlob int64 `json:"max_task_blob"`
 }
 
 type event struct {
@@ -100,6 +103,12 @@ func run(o op) result {
 	case "mkhub":
 		mgr, err := aihubgit.NewManager(o.Data, nil)
 		if err == nil {
+			if o.MaxBlob > 0 {
+				mgr.MaxBlobBytes = o.MaxBlob
+			}
+			if o.MaxTaskBlob > 0 {
+				mgr.MaxTaskBlobBytes = o.MaxTaskBlob
+			}
 			err = mgr.EnsureBare(o.Opts.WorkItemID)
 		}
 		if err == nil {

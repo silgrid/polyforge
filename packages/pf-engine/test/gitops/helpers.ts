@@ -323,9 +323,13 @@ export function runGo(ops: Record<string, unknown>[]): GoResult[] {
   return (JSON.parse(r.stdout) as { results: GoResult[] }).results;
 }
 
-/** mkHub lays the WI's hub bare repo through aihub's own git Manager (the production pre-receive hook); answers its dir. */
-export function mkHub(data: string, wi: string): string {
-  const [r] = runGo([{ op: 'mkhub', data, opts: { wi } }]);
+/**
+ * mkHub lays the WI's hub bare repo through aihub's own git Manager (the
+ * production pre-receive hook); answers its dir. limits overrides the
+ * Manager's MaxBlobBytes / MaxTaskBlobBytes (the Go tests' mgr.Max…).
+ */
+export function mkHub(data: string, wi: string, limits: { maxBlob?: number; maxTaskBlob?: number } = {}): string {
+  const [r] = runGo([{ op: 'mkhub', data, opts: { wi }, max_blob: limits.maxBlob ?? 0, max_task_blob: limits.maxTaskBlob ?? 0 }]);
   if (!r || r.err || !r.dir) throw new Error(`mkhub: ${r?.err}`);
   return r.dir;
 }
