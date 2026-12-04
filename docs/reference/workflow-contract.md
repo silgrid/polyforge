@@ -1,7 +1,10 @@
 # Workflow contract — reference (contract 1)
 
 The normative contract between a workflow lane and the daemon that runs
-it: what a lane may declare, how the one loader judges it, how a step
+it — since dev.29 (polyforge#286) the execution engine inside the host's
+station process; the socket (`daemon.sock`), the `PF_DAEMON_*` variables,
+the `DAEMON-*` codes and the `[daemon]` keys keep the name, and so does this
+page: what a lane may declare, how the one loader judges it, how a step
 talks to the daemon, the typed errors and how a contract version is
 deployed. The bundle-authoring chapter, [bundles.md](../bundles.md),
 teaches the format with a worked example; this page is the rule. The
@@ -585,7 +588,16 @@ interpreter is lost; unset, it inherits the daemon's own `PATH`
 ([config.md](config.md), `command_path`), and with the daemon-resolved
 container backend `PF_CONTAINER_ENGINE` (`[daemon] container_engine`,
 [config.md](config.md); unset outside a Host — the scripts' own docker
-default). A step's own copy of any of them
+default), and with `PF_STEP_TOKEN`, the dispatch's token (`pfst_…`, minted
+for this work item, step, round and spawn): `pf step` sends it as
+`Authorization: Bearer`, and it is the step's identity to the daemon
+([`pf step`](#pf-step)). It lives in the daemon's memory only — never on
+disk, in a log, an event or the capsule — and is revoked when the dispatch
+ends (its hand-off accepted, a seal, a pause, a wrap, a cancel, a newer
+spawn of the step); a daemon restart revokes every token, so an orphaned
+step's call is refused and the restart reconciliation re-dispatches the
+step. A one-shot task agent is started the same way with `PF_TASK_ID` and
+its own token, `PF_TASK_TOKEN` (`pftk_…`). A step's own copy of any of them
 never reaches it. `TMPDIR` is `<capsule>/artifacts/downloads/tmp/`, created before the harness starts; failure to create it rejects the spawn rather than falling back to shared `/tmp`. A tool or configuration that explicitly overwrites `TMPDIR` is outside this daemon guarantee. The complete variable table is in [Scripts](#scripts), while this section describes process inheritance and `PATH`.
 
 A pi step process also loads the daemon-owned step guard from its dedicated agent directory (`extensions/guard/`, polyforge#214): before a `bash` tool call runs, the guard blocks a command that starts a background job this call does not wait for (`&` with no later `wait` or `kill` in the same call, `nohup`, `setsid`, `disown`) or sleeps more than 3 s in one go — the tool result is an error whose text starts with `step guard: blocked` and names the sanctioned shape (foreground with a logged exit code, or a bounded wait inside the same call). In the `build` step (every lane whose step id is `build`) it also blocks a whole-suite test command — a full-phase test command of the repository's own `verify-scope --full --json` declaration at the command's effective directory, run against the whole tree — with the reason naming the written fast-check form (`fast_checks.py --repo <name> --close-scoped …`, run from the capsule root) and the test runner's own name filter; a command the declaration puts in a cheaper phase (fast, scoped or a base setup), a `fast_checks.py` command, and a targeted or filtered test run pass, and a projection that cannot be read fails open. After an `edit` or `write` of a `.go`/`.ts`/`.tsx`/`.mts`/`.cts`/`.js`/`.mjs`/`.cjs`/`.py`/`.json` file, a fast syntax check of that file runs and its finding is appended to the tool result; the check never blocks or fails the edit, and a type without a checker is returned untouched. Claude steps run no guard (`--safe-mode` skips hooks; `claude` is out of scope).
@@ -596,7 +608,7 @@ Every dispatch's prompt is six parts, in this order, and nothing else:
 
 1. **Identity and facts**: the work item, step, round and dispatch; the
    language to work in; the capsule root; the facts of this dispatch (a
-   pi build uses the daemon-owned worker only when `pi_subagents: on` and that dispatch's startup checks pass (the full built-in resource set, guard included, and the pi capability probe: version, required flags with `--no-approve`, the extension load and the subagent tool's registration, under one 10-second budget); off or empty keeps the main-agent path and probes nothing; a failing check refuses that dispatch with a classified reason and the prompt is built only from the verified capability, and every resume shape of such a dispatch (the full prompt, the short ended-without-hand-off reminder and the short owner-message resume — a changed value, the same value twice, an on→off or off→on change alike) restates the capability this dispatch verified and says it replaces the one stated earlier, so no conversation keeps acting on a stale switch; where downloads go); the lane's step
+   pi build uses the daemon-owned worker only when `pi_subagents: on` and that dispatch's startup checks pass (the full built-in resource set, guard included, and the Pi extension self-check: the installed pi, started with only the step agent's extensions, loads them and reports their handshakes before its first command, under one 10-second budget — [config.md](config.md), `pi_subagents`); off or empty keeps the main-agent path and checks nothing; a failing check refuses that dispatch with a classified reason and the prompt is built only from the verified capability, and every resume shape of such a dispatch (the full prompt, the short ended-without-hand-off reminder and the short owner-message resume — a changed value, the same value twice, an on→off or off→on change alike) restates the capability this dispatch verified and says it replaces the one stated earlier, so no conversation keeps acting on a stale switch; where downloads go); the lane's step
    order as it stands for this dispatch, its skipped steps and the last
    step that runs marked — the opening of `artifacts/handoff.md`
    carries the claim-time copy, so a mid-run `pf override --step <s>
@@ -641,8 +653,10 @@ contract: all of it is in `handoff.md` and the capsule's files.
 
 A step's one entry to the daemon. It works only in a step process: every
 subcommand is one `POST /step/call` (`{verb, args}`), and the daemon
-resolves the caller by its process tree, never by what it claims (any
-other caller is `DAEMON-403`). Every call is first appended to the call
+resolves the caller by the dispatch token it carries (`PF_STEP_TOKEN`,
+[Environment](#environment)), never by what the call claims: a call with no
+token, a task's token, or a token that names no live dispatch is
+`DAEMON-403`. Every call is first appended to the call
 ledger `runtime-state/step-calls.jsonl`, then run; a call whose arguments
 are wrong exits non-zero at once, naming why. The command's flags are
 [commands.md](commands.md)'s.
