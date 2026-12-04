@@ -19,7 +19,7 @@ import { LaneSet, UserLanesError } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/context.ts';
 import { goQuote } from '../../kernel/flag.ts';
 import { checkExpectation, expectsAbsent, type ConfigExpectation } from './cas.ts';
-import { readErrorText, sha256Hex } from './common.ts';
+import { put, readErrorText, sha256Hex } from './common.ts';
 import type { ConfigScope } from './scope.ts';
 import { loadConfigView } from './view.ts';
 import { readDaemonFacts, stepsWritable } from './workflows.ts';
@@ -120,7 +120,7 @@ function warnUnmappedStepProject(cli: CliContext, ws: string, project: string): 
     return;
   }
   if (dirProjects(set).get(resolvePath(ws))?.includes(project)) return;
-  cli.stderr.write(`note: project ${goQuote(project)} is mapped in ${ws} by no Cell of this Host — the steps.${project} keys govern nothing until a Cell maps it there (a [workspace.${goQuote(ws)}] projects entry)\n`);
+  put(cli.stderr, `note: project ${goQuote(project)} is mapped in ${ws} by no Cell of this Host — the steps.${project} keys govern nothing until a Cell maps it there (a [workspace.${goQuote(ws)}] projects entry)\n`);
 }
 
 /**

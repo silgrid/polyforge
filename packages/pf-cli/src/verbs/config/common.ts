@@ -4,7 +4,7 @@
 
 import { createHash } from 'node:crypto';
 import { encodeLine, go } from '@polyforge/pf-core/contract';
-import { HostFileName } from '@polyforge/pf-core/config';
+import { gotext, HostFileName } from '@polyforge/pf-core/config';
 import { isAbsolute, join } from 'node:path';
 import type { Writer } from '../../kernel/flag.ts';
 import type { Reader } from '../../kernel/context.ts';
@@ -13,6 +13,11 @@ import { readOneLine, readSecretLine, termiosOK } from '../../kernel/tty.ts';
 /** Go emitJSON: json.Encoder with SetIndent("", "  ") — HTML-escaped, one value, a trailing newline. */
 export function emitJSON(o: { stdout: Writer }, v: unknown): void {
   o.stdout.write(encodeLine(go.any, v, { indent: '  ' }));
+}
+
+/** Writes text the way Go writes a string: its bytes as they are (a Go string's invalid UTF-8 included). */
+export function put(w: Writer, text: string): void {
+  w.write(gotext.encodeGoString(text));
 }
 
 /** Go orUnset. */

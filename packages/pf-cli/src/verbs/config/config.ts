@@ -23,7 +23,7 @@ import type { EngineTransport } from '../../kernel/op.ts';
 import { goQuote } from '../../kernel/flag.ts';
 import { callEngine } from '../../transport/index.ts';
 import { checkFileExpectation, parseConfigWriteArgs, type ConfigExpectation } from './cas.ts';
-import { emitJSON, orUnset, readAPIKey } from './common.ts';
+import { emitJSON, orUnset, put, readAPIKey } from './common.ts';
 import { checkKeyScope, listedInScope, scopePath, selectConfigScope, type ConfigScope } from './scope.ts';
 import {
   daemonDefault, daemonListValue, daemonValue, fileFact, flatValue, hasDaemonKey, loadConfigView, memoryPolicyList, summarizeValueOf,
@@ -85,7 +85,7 @@ async function runConfigGet(cli: CliContext, sc: ConfigScope, args: readonly str
   checkKeyScope(cli, sc, 'get', k);
   const v = loadConfigView(cli, sc);
   const w = (line: string): void => {
-    cli.stdout.write(line + '\n');
+    put(cli.stdout, line + '\n');
   };
   if (k.kind === 'model') {
     const src = v.file.modelSource !== '' ? 'file' : 'default';
@@ -215,7 +215,7 @@ async function runConfigList(cli: CliContext, sc: ConfigScope): Promise<void> {
     return emitJSON(cli, { file: fileFact(v), items: [...items, ...wsItems].map((it) => new GoTyped(listItemType, it)), memory_policy: policy });
   }
   const w = (line: string): void => {
-    cli.stdout.write(line + '\n');
+    put(cli.stdout, line + '\n');
   };
   for (const it of items) {
     let val = '<unset>';
@@ -265,7 +265,7 @@ async function runConfigValidate(cli: CliContext, sc: ConfigScope): Promise<void
     throw new Error(`config validate: ${(err as Error).message}`, { cause: err });
   }
   if (cli.json) return emitJSON(cli, { valid: true, path });
-  cli.stdout.write(`config ok: ${path} is daemon-acceptable\n`);
+  put(cli.stdout, `config ok: ${path} is daemon-acceptable\n`);
 }
 
 /**
@@ -298,7 +298,7 @@ async function runConfigValidateSet(cli: CliContext): Promise<void> {
     emitJSON(cli, { valid: bad === 0, path: set.hostPath, cells: rows.map((r) => new GoTyped(validateRowType, r)) });
   } else {
     for (const r of rows) {
-      cli.stdout.write(r.valid ? `config ok: ${r.path} (Cell ${r.profile})\n` : `config INVALID: ${r.path} (Cell ${r.profile}): ${r.reason}\n`);
+      put(cli.stdout, r.valid ? `config ok: ${r.path} (Cell ${r.profile})\n` : `config INVALID: ${r.path} (Cell ${r.profile}): ${r.reason}\n`);
     }
   }
   if (bad > 0) throw new Error(`config validate: ${bad} of ${rows.length} files invalid`);
@@ -351,7 +351,7 @@ async function runConfigWrite(cli: CliContext, sc: ConfigScope, set: boolean, ar
     };
   }
   const res = await applyConfigEdit(cli, sc, k, apply, exp);
-  for (const note of res.notes) cli.stderr.write(note + '\n');
+  for (const note of res.notes) put(cli.stderr, note + '\n');
   renderConfigWrite(cli, res);
 }
 
@@ -484,14 +484,14 @@ export function renderConfigWrite(cli: CliContext, r: ConfigWriteResult): void {
     if (cli.json) {
       return emitJSON(cli, new GoTyped(reloadType, { outcomes: [{ key: r.label, class: r.cls, status: 'not-running', detail: 'no daemon is running; the change takes effect at the next daemon start' }] }));
     }
-    if (r.cls === ConfigCLIOnly) cli.stdout.write(`${r.label}: saved (cli-only); applies to the next pf invocation\n`);
-    else cli.stdout.write(`${r.label}: saved; takes effect at the next daemon start\n`);
+    if (r.cls === ConfigCLIOnly) put(cli.stdout, `${r.label}: saved (cli-only); applies to the next pf invocation\n`);
+    else put(cli.stdout, `${r.label}: saved; takes effect at the next daemon start\n`);
     return;
   }
   if (cli.json) return emitJSON(cli, new GoTyped(reloadType, r.reload));
   let found = (r.reload.outcomes ?? []).find((o) => o.key === r.label);
   if (found === undefined) found = { key: r.label, class: r.cls, status: r.nextClaim ? 'next-claim' : 'saved' };
-  cli.stdout.write(renderConfigOutcome(found) + '\n');
+  put(cli.stdout, renderConfigOutcome(found) + '\n');
 }
 
 /** Go renderConfigOutcome. */

@@ -21,6 +21,7 @@ import { goQuote } from '../../kernel/flag.ts';
 import { out } from '../../render/index.ts';
 import { configDaemon, configReload } from './config.ts';
 import { scopePath, selectConfigScope } from './scope.ts';
+import { put } from './common.ts';
 
 /** One Cell whose mapping carries the init directory (Go initTarget). */
 interface InitTarget {
@@ -109,7 +110,7 @@ export const initVerb: Verb = {
     }
     if (cli.json) return out(cli, marshal(go.any, new GoTyped(oneT, { ...res, memory_policy: policy, hint })));
     const w = (line: string): void => {
-    cli.stdout.write(line + '\n');
+    put(cli.stdout, line + '\n');
   };
     w(`workspace ${res.workspace}`);
     w(`  ${ScratchDir}/  ${res.scratch}`);
@@ -169,7 +170,7 @@ async function initCells(cli: CliContext, res: InitResult, ws: string, targets: 
     return out(cli, marshal(go.any, new GoTyped(cellsT, { ...res, memory_policy: summary, cells: targets, hint: hints.join('; ') })));
   }
   const w = (line: string): void => {
-    cli.stdout.write(line + '\n');
+    put(cli.stdout, line + '\n');
   };
   w(`workspace ${res.workspace}`);
   w(`  ${ScratchDir}/  ${res.scratch}`);
