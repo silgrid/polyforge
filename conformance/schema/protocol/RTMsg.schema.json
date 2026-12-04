@@ -1,0 +1,38 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/RTMsg.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "agent_pid": {
+      "type": "integer"
+    },
+    "detail": {
+      "type": "string"
+    },
+    "kind": {
+      "description": "Go type github.com/silgrid/polyforge/internal/common/protocol.RTMsgKind",
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "session_id": {
+      "type": "string"
+    },
+    "spawn_n": {
+      "type": "integer"
+    },
+    "unconfirmed": {
+      "type": "boolean"
+    },
+    "work_item": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind",
+    "spawn_n",
+    "work_item"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.RTMsg",
+  "type": "object"
+}

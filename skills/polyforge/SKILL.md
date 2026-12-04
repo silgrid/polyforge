@@ -84,6 +84,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | how did we handle X before / any past experience on X / 之前怎么处理过 X / 查一下记忆 | `verbs/recall.md` | AIHub |
 | remember this / save this lesson / note it down / 记下来 / 存个经验 / 写入项目记忆 | `verbs/remember.md` | AIHub |
 | show that memory's full body / open the stored note / 看看记忆正文 / 打开那条记忆 | `verbs/memory.md` | AIHub |
+| delete that memory / redact that note / take that memory back / 删掉那条记忆 / 撤销那条记忆 / 删除记忆 | `verbs/memory.md` (`pf memory redact <id>`: soft-deletes one memory, cannot be undone — show it and confirm with the owner first; a work item is `cancel`) | AIHub |
 | send a message to a user / send a DM / reach someone / 给 X 发消息 / 发私信 / 联系某人 | `verbs/message.md` (send) | AIHub |
 | check messages / inbox / 收信 / 看看有没有消息 / 有哪些消息 | `verbs/message.md` (list; `--before` pages backwards) | AIHub |
 | acknowledge / mark read / 标为已读 / 确认看过消息 | `verbs/message.md` (ack; read cursor only) | AIHub |
@@ -113,6 +114,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | daemon status / what's this machine running / what's happening / global state / 看看什么情况 / 全局状态 / auto-pull on/off / max concurrent jobs / shutdown / start the daemon / the daemon is down / 升级前自检 / 启停 / 拉起 daemon / 自动领取开关 / 调并发 / 优雅停机 | `verbs/ops.md` (start = `pf daemon ensure`) | daemon |
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/doctor.md` (`pf workflows validate`) | CLI (the daemon's own loader) |
+| write a workflow / edit a custom lane / design a new bundle / 写工作流 / 改工作流 / 新建自定义工作流 | Pi Web's workflow editor (the host page's Workflows view: an AI session drafts the lane, the checks gate every patch, a person reviews and publishes); a CLI user reads [docs/bundles.md](../../docs/bundles.md) and judges the draft with `pf workflows check` / `simulate` (`verbs/doctor.md`) | Pi Web; CLI |
 | init / install / upgrade / machine setup / 装机 / 升级 | `verbs/init.md` (machine pointer) | CLI |
 | init this workspace / initialize the workspace / write the workspace yaml / 初始化工作区 / 生成工作区配置 | `verbs/init.md` (workspace init) | CLI |
 | help / what skills / usage / 速查 / 怎么用 | `verbs/help.md` | CLI |

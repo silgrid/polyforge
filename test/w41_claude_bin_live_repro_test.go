@@ -21,7 +21,6 @@ package test
 // build red.
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -30,8 +29,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/internal/polyforge/cli"
 )
 
 // w41FakeClaude writes an executable that answers `--version` the way
@@ -47,18 +44,15 @@ func w41FakeClaude(t *testing.T, dir, name string) string {
 }
 
 // w41StatusClaudeBin answers the daemon's reported claude binary —
-// exactly the fact `pf doctor`'s harness claude row reads.
+// exactly the fact `pf doctor`'s harness claude row reads (read through
+// `pf --json doctor`, GET /status?harnesses=1 underneath).
 func w41StatusClaudeBin(t *testing.T, sock string) string {
 	t.Helper()
-	raw, err := cli.NewDaemonClient(sock).StatusWithHarnesses()
+	hs, err := engineHarnesses(sock)
 	if err != nil {
-		t.Fatalf("GET /status?harnesses=1 on %s: %v", sock, err)
+		t.Fatalf("harness facts on %s: %v", sock, err)
 	}
-	var st cli.StatusResponse
-	if err := json.Unmarshal(raw, &st); err != nil {
-		t.Fatalf("status undecodable: %v (%s)", err, raw)
-	}
-	return st.Harnesses["claude"].Bin
+	return hs["claude"].Bin
 }
 
 // w41ConfigFile writes a cli.toml with one [workspace] mapping and the
@@ -108,7 +102,6 @@ func w41StartDaemon(t *testing.T, cfg string) *w41Daemon {
 	fakepi := filepath.Join(v1Bins(t), "fakepi")
 	dataDir := t.TempDir()
 	args := []string{
-		"daemon",
 		"--socket", d.sock,
 		"--api-key", "w41key",
 		"--machine-id", "m-w41",
@@ -117,7 +110,7 @@ func w41StartDaemon(t *testing.T, cfg string) *w41Daemon {
 		"--pi-bin", fakepi,
 		"--config", cfg,
 	}
-	cmd := exec.Command(pfPath, args...)
+	cmd := underTest.command(pfPath, args)
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + d.home,

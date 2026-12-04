@@ -1,0 +1,27 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/EventEntry.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "at": {
+      "type": "string"
+    },
+    "body": {
+      "description": "json.RawMessage: any JSON value"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "seq": {
+      "type": "integer"
+    },
+    "work_item": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "at",
+    "kind"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.EventEntry",
+  "type": "object"
+}

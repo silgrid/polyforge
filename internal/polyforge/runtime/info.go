@@ -42,6 +42,15 @@ type JobInfo struct {
 	// AgentStartInput.OwnerWait): the job holds no running slot while it
 	// does (the daemon's slot accounting). Never set without a live agent.
 	AwaitingOwner bool
+	// PauseSettled: a SETTLED operator pause — a PAUSED record whose pause
+	// close finished (job.pauseSettled) and which is still that pause:
+	// clean_pause set (a resume's attach clears it first), no terminal
+	// close pending on it, no close parked on a live driver Run. The
+	// persisted PAUSED state comes first in pauseOp, so State alone also
+	// names a pause still pushing or ending; the upgrade drain counts
+	// only a settled pause as idle. In-memory, not a jobRecord field: a
+	// restored record reads unsettled until its reconcile asked the hub.
+	PauseSettled bool
 }
 
 // Info returns the snapshot of one job; ok=false when the work item has
@@ -91,6 +100,8 @@ func (j *job) info() JobInfo {
 		AgentStartedAt:     j.agentStartedAt,
 		Origin:             j.origin,
 		AwaitingOwner:      j.ownerWait && j.agent != nil,
+		PauseSettled: j.state == StatePaused && j.pauseSettled && j.cleanPause &&
+			!isTerminalStopReason(j.stopReason) && j.closePark == nil,
 	}
 }
 

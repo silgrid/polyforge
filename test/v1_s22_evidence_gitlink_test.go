@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/protocol"
-	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
+	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
 func TestV1S22LocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {

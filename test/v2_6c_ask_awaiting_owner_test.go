@@ -27,8 +27,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/capsule"
-	"github.com/silgrid/polyforge/internal/common/protocol"
+	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
+	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 )
 
 const v26cQuestion = "Which design should the fix take: lean or compatible?"

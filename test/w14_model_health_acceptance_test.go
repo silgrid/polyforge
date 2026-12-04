@@ -27,7 +27,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/protocol"
+	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 )
 
 // w14Seed writes a deterministic forged events stream into dataDir/events.
@@ -328,8 +328,8 @@ func TestW14OpsStatusModelHealthSummary(t *testing.T) {
 			t.Fatalf("pf ops status with an active warning must name %q and point at `pf ops models`; output:\n%s", want, out)
 		}
 	}
-	if code, body := w14Raw(t, warn.sock, "GET", "/status"); code != http.StatusOK || !strings.Contains(body, `"model_health"`) {
-		t.Fatalf("GET /status must carry the additive model_health object; code=%d body: %s", code, body)
+	if body, err := engineStatusRaw(warn.sock, 120*time.Second); err != nil || !strings.Contains(string(body), `"model_health"`) {
+		t.Fatalf("GET /status must carry the additive model_health object; err=%v body: %s", err, body)
 	}
 
 	clean := newV1Daemon(t, inst)

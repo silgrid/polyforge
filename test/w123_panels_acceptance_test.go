@@ -39,7 +39,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/task"
+	"github.com/silgrid/polyforge/conformance/go/oracle/task"
 )
 
 // w123Page is the browse answer's passthrough shape.

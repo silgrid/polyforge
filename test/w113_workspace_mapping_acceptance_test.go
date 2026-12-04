@@ -48,9 +48,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 	"github.com/silgrid/polyforge/internal/common/workflow/workflowtest"
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
-	"github.com/silgrid/polyforge/internal/polyforge/cli"
 )
 
 // ---------------------------------------------------------------------------
@@ -345,7 +344,6 @@ func (d *w113Daemon) boot(bound time.Duration) (served bool, output string, code
 	}
 	d.logFile = logf
 	args := []string{
-		"daemon",
 		"--socket", d.sock,
 		"--api-key", d.apiKey,
 		"--machine-id", d.machineID,
@@ -361,7 +359,7 @@ func (d *w113Daemon) boot(bound time.Duration) (served bool, output string, code
 		args = append(args, "--config", d.config)
 	}
 	args = append(args, d.extraArgs...)
-	cmd := exec.Command(d.pfPath, args...)
+	cmd := underTest.command(d.pfPath, args)
 	cmd.Env = d.processEnv()
 	cmd.Dir = d.dataDir
 	cmd.Stdout, cmd.Stderr = logf, logf
@@ -1216,8 +1214,7 @@ func TestW113DaemonNoMappingRefusesStartup(t *testing.T) {
 	d := w113NewDaemon(t, nil, w113DOptConfig(cfg))
 	d.start()
 	defer d.stop()
-	st := cli.NewDaemonClient(d.sock)
-	raw, err := st.Status()
+	raw, err := engineStatusRaw(d.sock, 120*time.Second)
 	if err != nil || !strings.Contains(string(raw), "no workspace configured") {
 		t.Fatalf("the mapping-less Host must serve with its execution plane closed: %v %s", err, raw)
 	}

@@ -1,0 +1,27 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/ParamsStepView.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "params": {
+      "items": {
+        "$ref": "ParamFinalView.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "status": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "params"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.ParamsStepView",
+  "type": "object"
+}

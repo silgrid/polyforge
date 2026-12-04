@@ -1,3 +1,5 @@
+//go:build gobox
+
 package test
 
 // v1_s18: the push backoff's degradation event. The real daemon backs a

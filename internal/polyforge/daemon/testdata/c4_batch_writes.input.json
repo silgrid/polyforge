@@ -1,0 +1,243 @@
+{
+  "golden": "c4_batch_writes.golden",
+  "work_item": "wi_batch",
+  "hub_items": [
+    {
+      "attrs": {
+        "integration": {
+          "fix_tickets": [
+            "proj#9"
+          ],
+          "red_rounds": 1,
+          "state": "landed"
+        }
+      },
+      "bundle_name": "develop",
+      "id": "wi_h",
+      "project": "proj",
+      "slug": "proj#2",
+      "status": "wrapped"
+    },
+    {
+      "attrs": {
+        "integration": {
+          "fix_tickets": [],
+          "red_rounds": 2,
+          "state": "landed"
+        }
+      },
+      "bundle_name": "develop",
+      "id": "wi_c",
+      "project": "proj",
+      "slug": "proj#3",
+      "status": "wrapped"
+    },
+    {
+      "attrs": {
+        "integration": {
+          "state": "landed"
+        }
+      },
+      "bundle_name": "develop",
+      "id": "wi_r",
+      "project": "proj",
+      "slug": "proj#4",
+      "status": "wrapped"
+    },
+    {
+      "attrs": {
+        "integration": {
+          "state": "landed"
+        }
+      },
+      "bundle_name": "develop",
+      "id": "wi_v",
+      "project": "proj",
+      "slug": "proj#5",
+      "status": "wrapped"
+    },
+    {
+      "attrs": {
+        "integration": {
+          "state": "landed"
+        }
+      },
+      "bundle_name": "develop",
+      "id": "wi_g",
+      "project": "proj",
+      "slug": "proj#6",
+      "status": "wrapped"
+    },
+    {
+      "attrs": {},
+      "bundle_name": "develop",
+      "content": "an earlier fix\n",
+      "id": "wi_t1",
+      "project": "proj",
+      "slug": "proj#9",
+      "status": "wrapped"
+    }
+  ],
+  "owner_message": {
+    "at": "2026-11-11T10:00:00Z",
+    "step": "collect",
+    "spawn": 1,
+    "kind": "message",
+    "text": "wi_c 的红是环境问题，清掉它。",
+    "by": "owner"
+  },
+  "hub_allow": [
+    "get",
+    "list",
+    "file",
+    "attrs",
+    "wrap-attrs",
+    "batch"
+  ],
+  "hub_attrs": [
+    "integration"
+  ],
+  "language": "zh-CN",
+  "batches": [
+    {
+      "step": "collect",
+      "spawn": 1,
+      "ops": [
+        {
+          "content": "the hold's fix: TestBroken red since proj#2\n\n## Sources\n- wi_h\n- https://forge.invalid/pr/2\n\n## Acceptance\n- TestBroken passes on the fixed head\n",
+          "goal": "fix proj#2's red",
+          "key": "hold-fix/wi_h/1",
+          "labels": [
+            "integration-fix"
+          ],
+          "lane": "develop",
+          "priority": "high",
+          "verb": "file"
+        },
+        {
+          "if": {
+            "integration.state": "landed"
+          },
+          "name": "integration",
+          "target": "wi_h",
+          "value": {
+            "fix_tickets": [
+              "proj#9",
+              "key:hold-fix/wi_h/1"
+            ],
+            "red_rounds": 1,
+            "state": "landed"
+          },
+          "verb": "attrs"
+        },
+        {
+          "if": {
+            "integration.state": "landed"
+          },
+          "name": "integration",
+          "per_owner": "2026-11-11T10:00:00Z",
+          "target": "wi_c",
+          "value": {
+            "fix_tickets": [],
+            "hold_cleared": {
+              "answered_at": "2026-11-11T10:00:00Z",
+              "answered_by": "owner",
+              "cleared_in": "wi_batch",
+              "reason": "wi_c 的红是环境问题，清掉它。"
+            },
+            "red_rounds": 2,
+            "state": "merged"
+          },
+          "verb": "attrs"
+        }
+      ]
+    },
+    {
+      "step": "revert",
+      "spawn": 1,
+      "ops": [
+        {
+          "if": {
+            "integration.state": "landed"
+          },
+          "name": "integration",
+          "target": "wi_v",
+          "value": {
+            "batch": "wi_batch",
+            "revert_merges": {
+              "app": "m-revert"
+            },
+            "revert_prs": [
+              "https://forge.invalid/pr/77"
+            ],
+            "state": "reverted"
+          },
+          "verb": "attrs"
+        }
+      ]
+    },
+    {
+      "step": "full-gate",
+      "spawn": 1,
+      "ops": [
+        {
+          "content": "TestFlaky broke in proj#4\n\n## Sources\n- wi_r\n- https://forge.invalid/pr/4\n\n## Units\n- app: TestFlaky\n\n## Acceptance\n- `TestFlaky` passes on the fixed head (the full gate, app, go test)\n",
+          "goal": "app: TestFlaky broke",
+          "key": "wi_batch/fix/wi_r/0",
+          "labels": [
+            "integration-fix"
+          ],
+          "lane": "develop",
+          "priority": "high",
+          "verb": "file"
+        },
+        {
+          "if": {
+            "integration.state": "landed"
+          },
+          "name": "integration",
+          "target": "wi_r",
+          "value": {
+            "batch": "wi_batch",
+            "fix_tickets": [
+              "key:wi_batch/fix/wi_r/0"
+            ],
+            "red_heads": {
+              "app": "c-red"
+            },
+            "red_rounds": 1,
+            "state": "landed"
+          },
+          "verb": "attrs"
+        }
+      ]
+    },
+    {
+      "step": "close",
+      "spawn": 1,
+      "ops": [
+        {
+          "if": {
+            "integration.state": "landed"
+          },
+          "name": "integration",
+          "target": "wi_g",
+          "value": {
+            "batch": "wi_batch",
+            "green_commit": "c-green",
+            "green_tag": "green/20261111-1",
+            "green_tags": {
+              "app": "green/20261111-1"
+            },
+            "state": "merged"
+          },
+          "verb": "attrs"
+        }
+      ]
+    }
+  ],
+  "notes": {
+    "golden": "the aihub work items after the batches (sorted by id, one JSON array), then a line `--- writes ---`, then every write aihub received, sorted",
+    "per_owner": "an op's per_owner names the owner message (its stamp) the write rests on; the write carries that message to aihub"
+  }
+}

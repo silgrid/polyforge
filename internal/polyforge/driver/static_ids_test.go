@@ -41,10 +41,12 @@ var coincidences = map[string]string{
 	"daemon/ensure.go:release":         "the release tree's directory",
 	"runtime/recover.go:release":       "a park kind (a job's release)",
 	"runtime/runtime.go:close":         "a lifecycle phase",
+	"runtime/adopt.go:verify":          "a git subcommand (`git bundle verify` on an adopted capsule chain)",
 	"cli/runtime_layout.go:release":    "the release tree's directory",
 	"cli/verbs_workflow.go:release":    "the release tree's directory",
 	"cli/verbs_step.go:evidence":       "the `pf step handoff --evidence` flag and its wire key",
 	"cli/verbs_cell.go:repair":         "a cell verb (a profile's repair: `pf cell repair <profile>`), predating the step id",
+	"cli/verbs_workflow_check.go:epic": "the lane key epic: the authoring lint refuses it in a custom lane (WFL-190), whatever the lane's name",
 	"workspace/workspace.go:integrate": "the removed .polyforge.yaml top-level section integrate:, refused with its rewrite hint",
 }
 

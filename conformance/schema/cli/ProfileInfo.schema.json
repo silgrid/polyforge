@@ -1,0 +1,75 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/ProfileInfo.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "cell_max_concurrent_jobs": {
+      "type": "integer"
+    },
+    "data_dir": {
+      "type": "string"
+    },
+    "draining": {
+      "type": "boolean"
+    },
+    "execution_disabled": {
+      "type": "string"
+    },
+    "file": {
+      "type": "string"
+    },
+    "heartbeat": {
+      "type": "string"
+    },
+    "machine_id": {
+      "type": "string"
+    },
+    "max_concurrent": {
+      "type": "integer"
+    },
+    "pending": {
+      "type": "integer"
+    },
+    "pending_change": {
+      "type": "string"
+    },
+    "profile": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "running": {
+      "type": "integer"
+    },
+    "server": {
+      "type": "string"
+    },
+    "state": {
+      "type": "string"
+    },
+    "valid": {
+      "type": "boolean"
+    },
+    "workspaces": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "file",
+    "pending",
+    "pending_change",
+    "profile",
+    "running",
+    "state",
+    "valid",
+    "workspaces"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.ProfileInfo",
+  "type": "object"
+}

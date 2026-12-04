@@ -1,0 +1,23 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/APIKeyCreateRequest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "project_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "user_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "user_id"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.APIKeyCreateRequest",
+  "type": "object"
+}

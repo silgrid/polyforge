@@ -1,0 +1,18 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/KeyVerifyResponse.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "profile": {
+      "type": "string"
+    },
+    "user": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "profile",
+    "user"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.KeyVerifyResponse",
+  "type": "object"
+}

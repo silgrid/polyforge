@@ -1,3 +1,5 @@
+//go:build gobox
+
 package test
 
 // v2 PR 6b: pi rpc steps stay resident across turns (design §5.2). The

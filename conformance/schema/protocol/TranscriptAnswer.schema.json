@@ -1,0 +1,57 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/TranscriptAnswer.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "after": {
+      "type": "integer"
+    },
+    "dispatches": {
+      "items": {
+        "$ref": "TranscriptDispatch.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "entries": {
+      "items": {
+        "$ref": "TranscriptEntry.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "more": {
+      "type": "boolean"
+    },
+    "next_after": {
+      "type": "integer"
+    },
+    "selection": {
+      "$ref": "TranscriptSelection.schema.json"
+    },
+    "slug": {
+      "type": "string"
+    },
+    "total": {
+      "type": "integer"
+    },
+    "work_item": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "after",
+    "dispatches",
+    "entries",
+    "more",
+    "next_after",
+    "selection",
+    "total",
+    "work_item"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.TranscriptAnswer",
+  "type": "object"
+}

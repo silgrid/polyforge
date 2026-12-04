@@ -107,10 +107,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 	"github.com/silgrid/polyforge/internal/common/api"
-	"github.com/silgrid/polyforge/internal/common/capsule"
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
-	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
 )
 
 // w404Docker is the gate's fake container engine (the release tests'

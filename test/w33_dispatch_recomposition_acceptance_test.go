@@ -56,7 +56,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/protocol"
+	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 )
 
 // ---------------------------------------------------------------------------

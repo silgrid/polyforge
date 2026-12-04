@@ -1,0 +1,17 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/ProgressQuery.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "artifact_path": {
+      "type": "string"
+    },
+    "work_item": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "work_item"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.ProgressQuery",
+  "type": "object"
+}

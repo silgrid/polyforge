@@ -1,0 +1,25 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/WatchPendingQuestion.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "asked_at": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "question": {
+      "type": "string"
+    },
+    "step": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "question",
+    "step"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.WatchPendingQuestion",
+  "type": "object"
+}

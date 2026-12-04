@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/crashpoint"
+	"github.com/silgrid/polyforge/conformance/go/oracle/crashpoint"
 )
 
 // armed is d with the crash point armed for its next start.
@@ -222,6 +222,69 @@ func TestV5Kill9ChaosMatrix(t *testing.T) {
 			inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
 		}
 	})
+
+	// pf286 MIG-G1: kill -9 at each step of `pf submit --adopt-capsule`'s
+	// graft — the chain published, the carriers pushed, the store retired
+	// (renamed, not yet removed). The restart replays the claim: it
+	// finishes the graft (or finds it done and sweeps the residue) and the
+	// work item continues at the exported chain's interrupted step.
+	for _, point := range []string{"adopt.published", "adopt.carriers", "adopt.retired"} {
+		t.Run("adopt graft "+point, func(t *testing.T) {
+			inst, remote := newV1InstallTaskRepo(t)
+			old := inst.newWI(t, "v5 chaos: the exported work item", []map[string]any{
+				{"do": "envelope", "id": "fix", "outcome": "completed", "name": "demo-src", "origin": remote.url,
+					"files": map[string]string{"repos/demo-src/wip_note.txt": "uncommitted\n"}},
+				{"do": "envelope", "id": "review", "park": true},
+			}, nil)
+			t.Cleanup(func() { killOrphans(old) })
+			d := newV1Daemon(t, inst)
+			d.start()
+			d.pf(t, "submit", old)
+			waitStepStatus(t, d, old, "review", "in_progress", 90*time.Second)
+			waitUntil(t, 30*time.Second, "the exported work item's review never parked", func() bool {
+				for _, rec := range fakeJournal(t, d.capsuleDir(old)) {
+					if rec["type"] == "park" && rec["step"] == "review" {
+						return true
+					}
+				}
+				return false
+			})
+			codeHead := strings.TrimSpace(gitRun(t, filepath.Join(d.capsuleDir(old), "repos", "demo-src"), "rev-parse", "HEAD"))
+			d.pf(t, "pause", old)
+			inst.waitWIStatus(t, old, "paused", 60*time.Second)
+			bundle := filepath.Join(t.TempDir(), "chain.bundle")
+			gitRun(t, inst.bareRepo(old), "bundle", "create", bundle, "--all")
+			wi := newRegistrationWI(t, inst, "v5 chaos: the adopting ticket", []map[string]any{
+				{"do": "envelope", "id": "fix", "outcome": "completed"},
+				{"do": "envelope", "id": "review", "park": true},
+				{"do": "envelope", "id": "review", "outcome": "completed"},
+			})
+			d.stop()
+
+			d2 := armed(d.restarted(), point)
+			d2.start()
+			d2.pfAnyExit("submit", wi, "--adopt-capsule", bundle)
+			d2.waitCrashed(90 * time.Second)
+
+			d3 := d.restarted()
+			d3.start()
+			inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+			capDir := d3.capsuleDir(wi)
+			spawns := spawnJournal(t, capDir)
+			if len(spawns) != 3 || spawns[2]["step_id"] != "review" {
+				t.Fatalf("spawn journal %v: want the exported fix and review plus one review re-dispatch (fix never again)", spawns)
+			}
+			if head := strings.TrimSpace(gitRun(t, filepath.Join(capDir, "repos", "demo-src"), "rev-parse", "HEAD")); head != codeHead {
+				t.Fatalf("the task repo stands on %s, want the exported fix commit %s", head, codeHead)
+			}
+			if got := strings.TrimSpace(gitRun(t, inst.bareRepo(wi), "rev-parse", "refs/pf-task/demo-src")); got != codeHead {
+				t.Fatalf("the adopting work item's carrier = %s, want %s", got, codeHead)
+			}
+			if ents, _ := os.ReadDir(filepath.Join(d3.dataDir, "cells", "default", "adopt")); len(ents) != 0 {
+				t.Fatalf("the adopt dir keeps %d entries after the converged restart", len(ents))
+			}
+		})
+	}
 
 	// kill -9 inside the seal's git commit: the dead commit's index.lock
 	// stays behind next to unflushed capsule state

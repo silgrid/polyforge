@@ -1,3 +1,5 @@
+//go:build gobox
+
 package test
 
 // v1_inproc_harness_test.go: the in-process runtime+observe rig for
@@ -33,14 +35,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
+	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 	"github.com/silgrid/polyforge/internal/common/api"
-	"github.com/silgrid/polyforge/internal/common/capsule"
-	"github.com/silgrid/polyforge/internal/common/protocol"
+	pfprotocol "github.com/silgrid/polyforge/internal/common/protocol"
+	pfaihub "github.com/silgrid/polyforge/internal/polyforge/aihubclient"
 	"github.com/silgrid/polyforge/internal/polyforge/driver"
 	"github.com/silgrid/polyforge/internal/polyforge/mapping"
 	"github.com/silgrid/polyforge/internal/polyforge/observe"
 	"github.com/silgrid/polyforge/internal/polyforge/runtime"
-	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
 	"github.com/silgrid/polyforge/internal/polyforge/supervise"
 )
 
@@ -149,10 +153,10 @@ func newInprocRig(t *testing.T, inst *v1Install, obsTune ...inprocObsTune) *inpr
 		return h, nil
 	}
 
-	rtMsgs := supervise.NewQueue[protocol.RTMsg]()
-	obMsgs := supervise.NewQueue[protocol.OBMsg]()
+	rtMsgs := supervise.NewQueue[pfprotocol.RTMsg]()
+	obMsgs := supervise.NewQueue[pfprotocol.OBMsg]()
 
-	rig.rt = runtime.New(rtCfg, inst.client, sp, rtMsgs, obMsgs)
+	rig.rt = runtime.New(rtCfg, pfaihub.New(inst.url, inst.adminKey), sp, rtMsgs, obMsgs)
 	obCfg := observe.Config{
 		RT: rtMsgs,
 		OB: obMsgs,
@@ -407,16 +411,5 @@ func (r *inprocRig) waitEvent(t *testing.T, wi, kind string, bound time.Duration
 			t.Fatalf("timeout: no %q event for %s (saw %v)", kind, wi, kinds)
 		}
 		time.Sleep(50 * time.Millisecond)
-	}
-}
-
-// eventBody decodes one event's body.
-func eventBody(t *testing.T, e protocol.EventEntry, v any) {
-	t.Helper()
-	if len(e.Body) == 0 {
-		t.Fatalf("event %s has no body", e.Kind)
-	}
-	if err := json.Unmarshal(e.Body, v); err != nil {
-		t.Fatalf("event %s body: %v", e.Kind, err)
 	}
 }

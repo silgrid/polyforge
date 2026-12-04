@@ -1,0 +1,29 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/Me.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "display_name": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "project_scope": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string"
+    },
+    "user_type": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "display_name",
+    "id",
+    "role",
+    "user_type"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.Me",
+  "type": "object"
+}

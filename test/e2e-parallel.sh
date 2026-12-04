@@ -13,6 +13,10 @@
 #   E2E_JOBS   concurrent test processes (default: the CPU count, at most 8)
 #   E2E_RUN    a Go regexp (RE2, matched by the test binary's -test.list)
 #              over top-level test names (default: all)
+#   E2E_TAGS   go build tags of the test binary (default: gobox — the
+#              graybox tests that link the Go engine in process; set it
+#              empty to run only the black-box suite, as against an
+#              engine under test, test/engine_host_test.go)
 #   E2E_SKIP   an EXTENDED regexp (grep -E, not RE2) over top-level test
 #              names not to run (default: none), e.g. '^(TestA|TestB)$' — how
 #              a verification run excludes the failures it proved
@@ -46,8 +50,15 @@ jobs=${E2E_JOBS:-$((cpus < 8 ? cpus : 8))}
 cache=${XDG_CACHE_HOME:-${HOME:-$work}/.cache}/polyforge/e2e-durations
 
 export GOWORK=off
-go test -c -o "$work/e2e.test" ./test
-go build -o "$work/bin/" ./cmd/pf ./test/fakepi
+tags=${E2E_TAGS-gobox}
+go test -c ${tags:+-tags "$tags"} -o "$work/e2e.test" ./test
+# the binaries a switch names (PF_UNDER_TEST, FAKEPI_BIN) are not built;
+# the harness links the given ones over these (test/engine_host_test.go)
+pkgs=""
+[ -n "${PF_UNDER_TEST:-}" ] || pkgs="./cmd/pf"
+[ -n "${FAKEPI_BIN:-}" ] || pkgs="$pkgs ./test/fakepi"
+mkdir -p "$work/bin"
+[ -z "$pkgs" ] || go build -o "$work/bin/" $pkgs
 mkdir -p "$work/logs"
 : >"$work/rc"
 

@@ -9,7 +9,8 @@ package driver
 // inputs, verify-first, output schema, rewind input, memories or delivery
 // contract). Part 1 names the dispatch's agent language.
 // The snapshots pin the whole text, one per language
-// (PF_WRITE_PROMPT_GOLDEN=1 rewrites them).
+// (PF_WRITE_PROMPT_GOLDEN=1 rewrites them); their inputs ride beside them
+// as testdata/<name>.input.json (prompt_c4_inputs_test.go).
 
 import (
 	"context"
@@ -67,11 +68,14 @@ func TestPromptIsTheSixFixedParts(t *testing.T) {
 	ad, sp, capDir := c4PromptEnv(t)
 	writeCapsuleFile(t, capDir, capsule.RecalledMemoriesJSON, `{"items":[{"id":"mem_1","type":"doc","title":"a recalled memory"}]}`)
 	msg := capsule.AskLine{At: "2026-11-11T10:00:00.000000001Z", Step: "fix", Spawn: 3, Kind: capsule.AskKindMessage, Text: "keep the tests", By: "owner"}
-	if _, err := ad.SpawnStep(context.Background(), StepSpawn{StepID: "fix", SpawnN: 4, Round: 2, Harness: harness.Pi,
-		PriorEndedWithoutResult: true, OwnerMessages: []capsule.AskLine{msg}}); err != nil {
+	step := StepSpawn{StepID: "fix", SpawnN: 4, Round: 2, Harness: harness.Pi,
+		PriorEndedWithoutResult: true, OwnerMessages: []capsule.AskLine{msg}}
+	inputs := capsuleFiles(t, capDir)
+	if _, err := ad.SpawnStep(context.Background(), step); err != nil {
 		t.Fatalf("SpawnStep: %v", err)
 	}
 	p, _ := sp.last()
+	assertPromptInputs(t, "prompt_c4.golden", ad, inputs, step, p)
 	prompt := p.InitialPrompt
 	want := []string{dispatchHeading, "# Prohibited actions", "# How a step runs (probe)", "# The hand-off body (probe)", definitionHeading, skillHeading, continuationHeading}
 	if got := topHeadings(prompt); strings.Join(got, "\n") != strings.Join(want, "\n") {
@@ -156,11 +160,14 @@ func TestPromptLanguageInstructionZhCN(t *testing.T) {
 	ad, sp, capDir := c4PromptEnv(t)
 	ad.Language = func() string { return "zh-CN" }
 	msg := capsule.AskLine{At: "2026-11-11T10:00:00.000000001Z", Step: "fix", Spawn: 3, Kind: capsule.AskKindMessage, Text: "keep the tests", By: "owner"}
-	if _, err := ad.SpawnStep(context.Background(), StepSpawn{StepID: "fix", SpawnN: 4, Round: 2, Harness: harness.Pi,
-		PriorEndedWithoutResult: true, OwnerMessages: []capsule.AskLine{msg}}); err != nil {
+	step := StepSpawn{StepID: "fix", SpawnN: 4, Round: 2, Harness: harness.Pi,
+		PriorEndedWithoutResult: true, OwnerMessages: []capsule.AskLine{msg}}
+	inputs := capsuleFiles(t, capDir)
+	if _, err := ad.SpawnStep(context.Background(), step); err != nil {
 		t.Fatalf("SpawnStep: %v", err)
 	}
 	p, _ := sp.last()
+	assertPromptInputs(t, "prompt_c4_zh-CN.golden", ad, inputs, step, p)
 	assertLanguageSentence(t, p.InitialPrompt, c4LanguageZhCN, c4LanguageEN)
 	assertPromptSnapshot(t, p.InitialPrompt, capDir, "prompt_c4_zh-CN.golden")
 }

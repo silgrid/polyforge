@@ -1,0 +1,1 @@
+{"body":"","headers":{},"kind":"daemon","method":"GET","path":"/profiles","response":"{\"profiles\":[],\"index\":[]}","response_headers":{},"run":0,"seq":1,"status":200,"test":"TestProjectsDeleteNonTTYRefuses"}

@@ -26,6 +26,8 @@ A bundle is a directory under the daemon's workflows dir:
         skills/<name>.md     # shared skills
       _schema/               # not a bundle: the lane file's JSON Schema
         workflow-1.schema.json
+      _authoring/            # not a bundle: the authoring skill Pi Web's
+        SKILL.md            # workflow editor gives its AI session
       develop/               # a shipped bundle
         workflow.yaml        # the lane: the steps, their order, budgets, candidates
         README.md            # the lane's narrative (the daemon never reads it)
@@ -462,6 +464,82 @@ in one workspace instead, place the same files at
 of the projects that workspace maps resolve it at their next claim, and
 `pf workflows validate` in the workspace judges it with the rest of its
 lane set.
+
+## Checking and simulating a custom lane
+
+A custom lane — a user lane one workspace keeps, written by hand or
+drafted in Pi Web's workflow editor (an AI session that edits a draft
+only through patches these checks pass; the session's instructions are
+the release's `workflows/_authoring/SKILL.md`) — is judged by three
+read-only verbs before it is published
+([commands reference](reference/commands.md#pf-workflows-show--one-lane-as-the-loader-read-it)):
+
+- `pf workflows show <lane> [--cwd <dir>]` prints the lane as the loader
+  read it: every key, where each step's definition and skill resolved
+  (the lane's own file or the shared tree's), every file with its sha256
+  and the model chain each step resolves to on this machine.
+- `pf workflows check <lane-dir>` is the authoring lint: rules stricter
+  than the contract, with `WFL-*` codes outside it. It wants a
+  `budget.wall_minutes` on every step, admits none of the epic keys
+  (`epic`, `children_branch`, `resume_reset`), keeps the files to the
+  authoring layout (`workflow.yaml`, `README.md`, `steps/*.md`,
+  `skills/*.md`, `fragments/*.md`, `tests/*.yaml`, `scripts/*.py`), and
+  reports the rewind bound, steps that resolve to no real model on this machine
+  and merge-class steps with no protected stop before them. A custom lane
+  may carry `scripts/*.py`: check lists every script with its sha256 and
+  the steps that run it, beside the high-risk keys (`hub.verbs`,
+  `hub.attrs`, `resources.locks`, `exclusive`, `landing_lock`,
+  `human_mergeable`, `waivable`, `*_proof.command`), and a person reads
+  every one in full before the lane is published.
+- `pf workflows simulate <lane-dir> --scenario <file|dir>` runs test
+  scenarios through the real execution driver over stub steps in a
+  temporary capsule. No daemon, aihub or repository is involved, and no
+  lane script, proof or command ever runs: a step's result is the
+  scenario's word, done when it says nothing. `--auto` adds generated
+  scenarios: all green, each gate failing once, the rewind budget spent,
+  each skippable step skipped, each human-mergeable step done by a person.
+
+A test scenario is a file `tests/<name>.yaml` of the lane — for the
+`apidocs` example above:
+
+```
+name: verify-fails-once
+work_item:
+  goal: Regenerate the client library's API reference
+  body: |
+    ## Acceptance
+    - AC1 every public entry point has a reference page — carried by regen
+    - AC2 the docs build is green — carried by verify
+script:
+  verify:
+    - fail: the docs build reports two broken links
+expect:
+  steps: [scan, regen, verify, regen, verify]
+  final: completed
+  rewinds: 1
+```
+
+`script` lists, per step, the outcome of each of its dispatches in order:
+`done` (or `{done: <summary>}`), `{fail: <reason>}` (a gate's),
+`{blocked: <reason>}` or `{ask: <question>, answer: <reply>}`; past the
+list a step hands off done. A fail on a spent rewind budget asks the owner
+first; `owner: waive`, `rewind` or `cancel` beside it is the owner's word,
+and without one the run stops awaiting the owner, as an unanswered ask
+does. `project.steps.<step>` sets what a project's workspace yaml would:
+`skip: true` on a skippable step, `by: human` on a human-mergeable one,
+`params`. `expect` names what the run must come to — the steps started, in
+order (`steps`), the final state (`final`: `completed`, `failed_gate`,
+`cancelled`, `blocked` or `awaiting_owner`), the number of asks and of
+rewinds — and a scenario whose expect does not hold fails. Check reads
+the same files statically: each is a valid scenario of the lane, and on a
+lane that requires acceptance each criterion of its work item names the
+step that carries it.
+
+Pi Web keeps a draft in a mirror of a workspace
+(`<drafts>/<id>/ws/.polyforge/workflows/<lane>/`), so
+`pf workflows validate` judges the draft as the user lane it will become,
+and publishing it writes the reviewed files to the workspace's
+`.polyforge/workflows/<lane>/`.
 
 ## Sedimenting a flow into a bundle
 

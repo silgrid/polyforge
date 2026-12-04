@@ -38,11 +38,12 @@ func TestStatusRetryFieldsDocumented(t *testing.T) {
 	}
 	// the retry fields are this change's own; the step-wait counters
 	// (wait_calls / wait_seconds) are pinned wherever StatusJob carries
-	// them (they land with the wait-call change)
+	// them (they land with the wait-call change); pause_settled is the
+	// upgrade drain's settled-pause marker (polyforge#286)
 	for _, f := range []struct {
 		tag      string
 		required bool
-	}{{"retry_in_sec", true}, {"retry_cause", true}, {"wait_calls", false}, {"wait_seconds", false}} {
+	}{{"retry_in_sec", true}, {"retry_cause", true}, {"wait_calls", false}, {"wait_seconds", false}, {"pause_settled", true}} {
 		if !tags[f.tag] {
 			if f.required {
 				t.Errorf("StatusJob has no `%s` field", f.tag)

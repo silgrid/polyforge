@@ -1,0 +1,1 @@
+{"body":"","headers":{},"kind":"daemon","method":"GET","path":"/status","response":"{\"machine_id\":\"m1\",\"auto\":false,\"workspaces\":[\"/srv/pf-ws\",\"/srv/pf-ws2\"],\"shutting_down\":false,\"jobs\":[],\"queue\":{\"pending\":0,\"running\":0,\"max_concurrent\":2}}","response_headers":{},"run":0,"seq":1,"status":200,"test":"TestDaemonClientStatusRoundtrip"}

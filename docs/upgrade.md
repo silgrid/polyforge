@@ -2024,9 +2024,17 @@ before:
   versions the binary embeds (from `v0.3.0` on) to a store with a
   `schema.json`, with `deploy.sh`'s semantics (probe first, one
   transaction with `foreign_keys` off, the probe 0 afterwards, a declared
-  `expected_deltas` checked) and records each in `schema.json`; `--check`
-  exits 3 when versions are pending. A store without `schema.json` is
-  refused: a deployed AIHub keeps migrating in `deploy.sh`'s window.
+  `expected_deltas` checked) and records each in `schema.json` ahead of
+  its `upgrade.sql`, marked `"applying"` until it committed (a store a
+  kill left marked lists that version pending until the next run's probe
+  settles it, and a pf that does not embed the version refuses the store
+  as newer; a failed run takes the version out again only when it cannot
+  be in the store, else it stays marked); `--check` exits 3 when versions
+  are pending. A store without `schema.json` is refused: a deployed AIHub
+  keeps migrating in `deploy.sh`'s window. An earlier v0.3.0 dev build
+  predates the mark: it reads a `v0.3.0` left marked as applied and starts
+  on the store — only a v0.2 store that `pf aihub init` recorded can be
+  left so — and this pf's next `pf aihub migrate` settles it.
 - **`pf aihub snapshot --data-dir D --out S`** and **`pf aihub restore
   --data-dir D --from S --aside Q`**: a `VACUUM INTO` copy checked by
   `integrity_check` with its row counts in `S/manifest.json`, git objects
@@ -2210,3 +2218,35 @@ What changes on an existing machine: nothing. A machine running a published
 v0.2.x image keeps booting with that image's own pf; a host never ran the
 verb. No SQL, no configuration change, no AIHub change. Upgrade `pf` as
 usual; a rollback needs nothing.
+
+## v0.3.0, the upgrade drain lets a settled pause through (polyforge#286)
+
+`pf ops drain --upgrade` (`POST /ops/drain`) no longer counts a work item
+whose `pf pause` finished as work. An online upgrade can now go: pause the
+running work items, upgrade, `pf resume` them — instead of waiting for
+every one of them to end.
+
+- A paused job is **settled** once its pause close finished: its
+  `SessionEnd(paused)` reached aihub (or, after a daemon restart, the hub's
+  verify confirmed the pause with `clean_pause` set), no close of the
+  record (a wrap or fail after the pause) is pending or parked, and no
+  resume has begun its attach. `GET /status` (`pf ops status --json`) marks
+  such a job `pause_settled: true`; a paused job without it is still
+  ending its pause, and the drain counts it as work.
+- A Host whose only jobs are settled pauses answers idle; any other job,
+  a queued or in-flight submit or a held task still answers `DAEMON-409`
+  naming the busy Cells, exactly as before.
+- The connection rotation's idle wait (`pending-drain`) is unchanged: it
+  still waits for no job record of any state.
+
+What changes on an existing machine: nothing to do. The marker is held in
+memory only — no `state.json` field, no SQL, no configuration or AIHub
+change; a restarted daemon re-derives it from the hub when it reconciles
+each paused record. An older pf ignores the additive `pause_settled`
+field; a rollback needs nothing.
+
+A pause that reports its `session-end(paused)` failed is not settled
+until the daemon restarts (its reconcile replays the pause; a repeated
+`pf pause` changes nothing), so the drain keeps answering `DAEMON-409`
+for it: restart the daemon (`pf ops shutdown`, then `pf daemon ensure`)
+and drain again, or drain with `--force`.

@@ -1,0 +1,54 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/WatchProgress.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "command": {
+      "type": "string"
+    },
+    "command_age_sec": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "context": {
+      "anyOf": [
+        {
+          "$ref": "ContextUsage.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "recent_files": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "tool_calls": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "wait_calls": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "wait_seconds": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.WatchProgress",
+  "type": "object"
+}

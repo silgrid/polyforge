@@ -25,7 +25,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
 // w350RunSplit runs the real pf binary with stdout and stderr separated, so
@@ -95,14 +95,16 @@ func w350Tasks(t *testing.T, h *w348Host, profile string) []map[string]any {
 	return doc.Tasks
 }
 
-// w350QueueRunning answers a Cell's real admission count from GET /status
-// (the profile header forwards to that Cell), never from a config file.
+// w350QueueRunning answers a Cell's real admission count from its status
+// (`pf --json --profile <cell> ops status`: GET /status with the profile
+// header, forwarded to that Cell), never from a config file.
 func w350QueueStats(t *testing.T, h *w348Host, profile string) map[string]any {
 	t.Helper()
-	status, body := w348UDS(t, h.sock, "GET", "/status", map[string]string{"X-PF-Profile": profile}, "")
-	if status != 200 {
-		t.Fatalf("GET /status for %s: %d (%s)", profile, status, body)
+	raw, err := engineCLI(h.sock, 120*time.Second, "--profile", profile, "ops", "status")
+	if err != nil {
+		t.Fatalf("GET /status for %s: %v", profile, err)
 	}
+	body := string(raw)
 	q, ok := w348Field(w348JSON(t, "status", body), "queue")
 	if !ok {
 		t.Fatalf("GET /status for %s carries no queue block: %s", profile, body)

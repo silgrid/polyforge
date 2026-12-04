@@ -1,3 +1,5 @@
+//go:build gobox
+
 package test
 
 // v1_s20: the long-run leak probe — scenario B of the dual-scenario

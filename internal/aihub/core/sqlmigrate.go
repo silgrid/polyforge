@@ -134,9 +134,33 @@ func ProbeSQLVersion(q sqlQueryer, v SQLVersion) (int64, error) {
 	return n, nil
 }
 
+// What a failed MigrateVersion proved about the version (errors.Is): a
+// failure after the probe answered a positive count and before the commit
+// wraps ErrVersionAbsent — the transaction rolled back, the store does not
+// carry the version; a failed commit wraps ErrCommitUnknown — SQLite does
+// not promise a failed COMMIT left nothing durable (and a script that
+// commits itself makes it err with its change in place), so only a later
+// probe can tell.
+// An error wrapping neither came before the probe answered: nothing of
+// this run touched the store, the version is where it was.
+var (
+	ErrVersionAbsent = errors.New("the version is absent from the store")
+	ErrCommitUnknown = errors.New("the commit's outcome is unknown")
+)
+
+// outcomeError is a MigrateVersion failure with what it proved: its text
+// is the cause's alone.
+type outcomeError struct {
+	cause, outcome error
+}
+
+func (e *outcomeError) Error() string   { return e.cause.Error() }
+func (e *outcomeError) Unwrap() []error { return []error{e.cause, e.outcome} }
+
 // MigrateVersion applies one version to the store at dataDir and answers
 // whether its upgrade.sql ran (false: the probe already answered 0, the
-// version is present). An error means nothing of the version committed.
+// version is present). An error commits nothing of the version unless it
+// wraps ErrCommitUnknown.
 func MigrateVersion(dataDir string, v SQLVersion) (applied bool, err error) {
 	deltas, err := ParseExpectedDeltas(v.ExpectedDeltas)
 	if err != nil {
@@ -159,6 +183,13 @@ func MigrateVersion(dataDir string, v SQLVersion) (applied bool, err error) {
 	if n == 0 {
 		return false, nil
 	}
+	// the probe found the version absent: a failure from here to the
+	// commit rolls back and leaves it absent
+	defer func() {
+		if err != nil && !errors.Is(err, ErrCommitUnknown) {
+			err = &outcomeError{cause: err, outcome: ErrVersionAbsent}
+		}
+	}()
 	before, err := tableCounts(tx, deltas)
 	if err != nil {
 		return false, fmt.Errorf("%s: expected_deltas before upgrade.sql: %w", v.Name, err)
@@ -181,7 +212,7 @@ func MigrateVersion(dataDir string, v SQLVersion) (applied bool, err error) {
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("%s: commit: %w", v.Name, err)
+		return false, &outcomeError{cause: fmt.Errorf("%s: commit: %w", v.Name, err), outcome: ErrCommitUnknown}
 	}
 	return true, nil
 }

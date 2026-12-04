@@ -275,7 +275,7 @@ func TestW40TaskZeroConfigDefaultFallback(t *testing.T) {
 func TestW40OpsStatusCarriesTasksSummary(t *testing.T) {
 	r := w40Start(t, "")
 
-	raw, err := r.d.client.Status()
+	raw, err := engineStatusRaw(r.d.sock, 120*time.Second)
 	if err != nil {
 		t.Fatalf("GET /status: %v", err)
 	}

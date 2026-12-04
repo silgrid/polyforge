@@ -1,0 +1,24 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/ProjectMember.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "display_name": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string"
+    },
+    "user_id": {
+      "type": "string"
+    },
+    "user_type": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "role",
+    "user_id"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.ProjectMember",
+  "type": "object"
+}

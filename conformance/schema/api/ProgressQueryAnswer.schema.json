@@ -1,0 +1,30 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/ProgressQueryAnswer.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "artifact": {
+      "anyOf": [
+        {
+          "$ref": "ArtifactAnswer.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "holder_machine": {
+      "type": "string"
+    },
+    "local": {
+      "type": "boolean"
+    },
+    "snapshot": {
+      "description": "json.RawMessage: any JSON value"
+    }
+  },
+  "required": [
+    "holder_machine"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.ProgressQueryAnswer",
+  "type": "object"
+}

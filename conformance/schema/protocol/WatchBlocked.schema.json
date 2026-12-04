@@ -1,0 +1,27 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/protocol/WatchBlocked.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "evidence": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "required_action": {
+      "type": "string"
+    },
+    "step": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "kind",
+    "reason"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/protocol.WatchBlocked",
+  "type": "object"
+}

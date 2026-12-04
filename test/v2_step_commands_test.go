@@ -19,17 +19,15 @@ import (
 	"testing"
 )
 
-// v2PfBinDir builds cmd/pf into a fresh bin dir and links the retired step
+// v2PfBinDir puts the pf under test (v1Bins: built from cmd/pf unless
+// PF_UNDER_TEST names one) into a fresh bin dir and links the retired step
 // commands (and a stranger) beside it, as an earlier tools/install.sh laid
 // them out.
 func v2PfBinDir(t *testing.T) string {
 	t.Helper()
 	bin := t.TempDir()
-	build := exec.Command("go", "build", "-o", filepath.Join(bin, "pf"), "./cmd/pf")
-	build.Dir = ".."
-	build.Env = append(os.Environ(), "GOWORK=off")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build ./cmd/pf: %v\n%s", err, out)
+	if err := linkOrCopy(filepath.Join(v1Bins(t), "pf"), filepath.Join(bin, "pf")); err != nil {
+		t.Fatalf("place the pf under test: %v", err)
 	}
 	// pf-verify, pf-run, pf-facts, pf-integrate and pf-gate: links a
 	// machine installed before the changes that made them

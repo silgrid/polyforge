@@ -56,7 +56,7 @@ every candidate Cell there instead: `queue` without `--project`,
 of the projects plus `project_cells`) and `workflows validate` (the
 directory's one lane set, `cells` in its `--json` report). The
 management verbs (`users`, `api-keys`, `machines`, `projects`, `backup`,
-`ops role`, `memory show`, `task show|cancel`) need `--profile` there —
+`ops role`, `memory show|redact`, `task show|cancel`) need `--profile` there —
 except the session-start request `ops role interactive --if-unset`,
 which asks every candidate Cell (one line, and one `cells` entry of
 `--json`, per Cell; a Cell's refusal fails the command naming it);
@@ -131,7 +131,11 @@ an explicit `--profile NAME` targets one Cell. `pf ops shutdown` is always
 Host-level: it stops every Cell and refuses `--profile`; so is `pf ops
 drain --upgrade [--force]` (polyforge#160): it sets the Host-wide upgrade
 drain — new work is refused on every Cell until the daemon restarts —
-and takes no `--profile`. `pf ops
+and takes no `--profile`; a settled `pf pause` (`pause_settled` on its
+`pf ops status --json` row) does not keep the Host busy (polyforge#286); a
+pause whose `session-end(paused)` failed settles only after a daemon
+restart (`pf ops shutdown`, then `pf daemon ensure`), else drain with
+`--force`. `pf ops
 unclassified` is always Host-level too: it lists the last 7 days'
 fallback-classified error texts of every Cell, deduplicated with counts,
 and refuses `--profile`.
@@ -143,9 +147,9 @@ One row per group, exactly as `pf help` prints it:
 | `pf help` group | Verbs |
 | --- | --- |
 | Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg` (`send`, `list`, `members`, `group create`/`add`/`leave`/`delete`, `ack`, `show`, `analyze`, `contacts`) |
-| Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `--transcript` — a step agent's conversation, below —, `decisions` — the machine's decision feed —, `dismiss`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--tier <name>`, `--clear-tier`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source, a capability tier expanded through the Host `[step_tiers]` catalog by the next dispatch (an explicit `--models` outranks it; `default` means unset), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts chains and tiers too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a queued work item's params included, riding the reserved `step_params` attrs key until its claim, and its tier riding this daemon's local pending override record; polyforge#270: a models/tier overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a queued work item's per-ticket layer is its `step_params` attrs key), `ops` (`status`, `models`, `auto`, `max`, `role` — the interactive/runner machine role, `--force` takes interactive over —, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits, automatic claims and task spawns are refused `DAEMON-409` while running work goes on; an idle Host answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the daemon restart —, `shutdown`, and `end-session` — aihub-direct, admin/maintainer), `task` (`spawn`, `list`, `show`, `cancel`), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes — below) |
+| Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `--transcript` — a step agent's conversation, below —, `decisions` — the machine's decision feed —, `dismiss`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--tier <name>`, `--clear-tier`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source, a capability tier expanded through the Host `[step_tiers]` catalog by the next dispatch (an explicit `--models` outranks it; `default` means unset), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts chains and tiers too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a queued work item's params included, riding the reserved `step_params` attrs key until its claim, and its tier riding this daemon's local pending override record; polyforge#270: a models/tier overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a queued work item's per-ticket layer is its `step_params` attrs key), `ops` (`status`, `models`, `auto`, `max`, `role` — the interactive/runner machine role, `--force` takes interactive over —, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits, automatic claims and task spawns are refused `DAEMON-409` while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the daemon restart —, `shutdown`, and `end-session` — aihub-direct, admin/maintainer), `task` (`spawn`, `list`, `show`, `cancel`), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes — below) |
 | Management face (M1–M5) | `whoami` (the calling key's own user, below), `users` (`search`: the member picker, below), `api-keys`, `projects` (`members list`/`add`/`set-role`/`remove`, below), `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `cell` (the Host's Cells: `list`, `add`, `update`, `repair`, `rotate-key`, `remove`, `cleanup`; owner-only, below), `config` (the one `cli.toml` writer and the daemon reload entry), `workflows` (the read-only workflow face, below) |
-| Diagnostics | `doctor` (examines every Cell — the default Cell's full report, then one section per named Cell, each Cell-level read carrying its `X-PF-Profile`; `--prune-scratch` removes the stale scratch batches inside the fixed categories (`raw/` past 3 days, `tasks/` and `sessions/` past 14 days, whole run directories; entries outside the categories are only ever reported); `--prune-chat-state` deletes the retired chat-subscription files the `retired chat state` row lists (`chats.json`, `chat-subs.json`, `chat-status/` and `migration/chat-subs.json.pre-migration` in the data dir, and the runtime dir's `chat-*` and `session-*.chat` files); `--prune-capsules` acts on the entries the `capsule retention` row calls reclaimable or retired — past the 14-day retention, holding no uncommitted or unpushed task-repo work: a wrapped work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json`, and terminal work items' external git dirs and failed or canceled ones' set-aside scenes are removed — a commit counts as pushed when either the task clone's own or the mapped workspace's `.repo/<name>` clone's remote-tracking refs reach it; a capsule holding such work, and the work item's git dirs, are kept and named; `--prune-rebuildables` removes the rebuildable build products the `rebuildable artifacts` row counted — the directories a repository declares at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repo-root-relative literal; read from the mapped workspace's `.repo/<name>` clone's committed default branch, the commit recorded in the report) from the `repos/*` task clones of terminal work items' capsules (wrapped, failed or canceled, live or set aside) no daemon job holds, without waiting for the 14-day retention — only all-ignored directories with no tracked or untracked-not-ignored content and no nested repository, anchored to their clones, never touching `artifacts/`, `capsule.json`, the git directories, the local commits or the git status (a repository with unpushed commits loses its ignored build products and nothing else; a repository that declares nothing changes nothing; never while the daemon is down); its `disk watermark` row reports each mapped workspace's filesystem use and `capsules/` bytes and warns above 70% used; a directory several Cells map is judged once by the directory-level rows (layout, scratch, disk watermark, repo clones, host prerequisites), in the first Cell of the report that maps it, and the capsule rows count only each Cell's own capsules there; with `--json` the doctor additionally answers a top-level `cells` object — one entry per Cell of the disk set with the daemon's structured per-Cell harnesses facts (config roots, pi's step-agent auth.json as set/unset, the model-credential source and its kind incl. shared-default, claude's env-block keys as set/unset and its residual OAuth login as present/absent) and the Cell's execution-disabled reason, a probe_error naming why a Cell's daemon did not answer, values never appearing (polyforge#142, 85a2; the account page reads it); `--fix-harness-prompts` appends the native-SVG diagram-guidance block to each installed harness's existing context file that lacks that block — legacy mermaid-only guidance, which the `harness diagram guidance` row warns as `legacy`, included and left as it is — append-only and idempotent, never creating a file; it appends the concise-output guidance block too (the `harness concise guidance` row); `--fix-install-layout` links `~/.claude/skills/polyforge` to the machine's current skill (`<data-dir>/release/current/skills/polyforge` on a host, `/components/current/skills/polyforge` in the workstation image, polyforge#175) when the `claude install layout` row finds it missing or linked elsewhere — only that entry, idempotent, a no-op on a correct link (the workstation's link to the station skill of the Bundle release this pf runs from, `<release>/station/skills/polyforge` beside `<release>/bin/pf`, is a correct link: the row passes it and the fix leaves it; the `pi package` and `pi install layout` rows pass the same station skill linked at `<pi agent dir>/skills/polyforge` — a v0.3 host's workstation form, which registers no pi package in pi's `settings.json` — and warn on a dangling link, a link to another release's skill, or neither form); a copied directory or a missing release is left to the layout's installer (`tools/install.sh` on a host; in the image the row's fix names the components volume, never `tools/install.sh`), and it never installs `pf` or a release), `version` (the verb form of `pf --version`), `profile` (the resolved Cell and its source; `--project P` is the project hint the cwd step uses in a directory several Cells map), `init` (a workspace's local layout; without `--profile`, `PF_PROFILE`, `--host` or `--config` it writes the default `[memory_policy]` block into every Cell file whose mapping carries the directory — `--json` adds `cells: [{profile, path, memory_policy}]`, one human line per Cell file; a directory no Cell maps keeps the routed Cell's file and its unmapped hint) |
+| Diagnostics | `doctor` (examines every Cell — the default Cell's full report, then one section per named Cell, each Cell-level read carrying its `X-PF-Profile`; `--prune-scratch` removes the stale scratch batches inside the fixed categories (`raw/` past 3 days, `tasks/` and `sessions/` past 14 days, whole run directories; entries outside the categories are only ever reported); `--prune-chat-state` deletes the retired chat-subscription files the `retired chat state` row lists (`chats.json`, `chat-subs.json`, `chat-status/` and `migration/chat-subs.json.pre-migration` in the data dir, and the runtime dir's `chat-*` and `session-*.chat` files); `--prune-capsules` acts on the entries the `capsule retention` row calls reclaimable or retired — past the 14-day retention, holding no uncommitted or unpushed task-repo work: a wrapped work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json`, and terminal work items' external git dirs, staged adopt chains (`pf submit --adopt-capsule`'s copy, left when no claim took it) and failed or canceled ones' set-aside scenes are removed — a commit counts as pushed when either the task clone's own or the mapped workspace's `.repo/<name>` clone's remote-tracking refs reach it; a capsule holding such work, and the work item's git dirs, are kept and named; `--prune-rebuildables` removes the rebuildable build products the `rebuildable artifacts` row counted — the directories a repository declares at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repo-root-relative literal; read from the mapped workspace's `.repo/<name>` clone's committed default branch, the commit recorded in the report) from the `repos/*` task clones of terminal work items' capsules (wrapped, failed or canceled, live or set aside) no daemon job holds, without waiting for the 14-day retention — only all-ignored directories with no tracked or untracked-not-ignored content and no nested repository, anchored to their clones, never touching `artifacts/`, `capsule.json`, the git directories, the local commits or the git status (a repository with unpushed commits loses its ignored build products and nothing else; a repository that declares nothing changes nothing; never while the daemon is down); its `disk watermark` row reports each mapped workspace's filesystem use and `capsules/` bytes and warns above 70% used; a directory several Cells map is judged once by the directory-level rows (layout, scratch, disk watermark, repo clones, host prerequisites), in the first Cell of the report that maps it, and the capsule rows count only each Cell's own capsules there; with `--json` the doctor additionally answers a top-level `cells` object — one entry per Cell of the disk set with the daemon's structured per-Cell harnesses facts (config roots, pi's step-agent auth.json as set/unset, the model-credential source and its kind incl. shared-default, claude's env-block keys as set/unset and its residual OAuth login as present/absent) and the Cell's execution-disabled reason, a probe_error naming why a Cell's daemon did not answer, values never appearing (polyforge#142, 85a2; the account page reads it); `--fix-harness-prompts` appends the native-SVG diagram-guidance block to each installed harness's existing context file that lacks that block — legacy mermaid-only guidance, which the `harness diagram guidance` row warns as `legacy`, included and left as it is — append-only and idempotent, never creating a file; it appends the concise-output guidance block too (the `harness concise guidance` row); `--fix-install-layout` links `~/.claude/skills/polyforge` to the machine's current skill (`<data-dir>/release/current/skills/polyforge` on a host, `/components/current/skills/polyforge` in the workstation image, polyforge#175) when the `claude install layout` row finds it missing or linked elsewhere — only that entry, idempotent, a no-op on a correct link (the workstation's link to the station skill of the Bundle release this pf runs from, `<release>/station/skills/polyforge` beside `<release>/bin/pf`, is a correct link: the row passes it and the fix leaves it; the `pi package` and `pi install layout` rows pass the same station skill linked at `<pi agent dir>/skills/polyforge` — a v0.3 host's workstation form, which registers no pi package in pi's `settings.json` — and warn on a dangling link, a link to another release's skill, or neither form); a copied directory or a missing release is left to the layout's installer (`tools/install.sh` on a host; in the image the row's fix names the components volume, never `tools/install.sh`), and it never installs `pf` or a release), `version` (the verb form of `pf --version`), `profile` (the resolved Cell and its source; `--project P` is the project hint the cwd step uses in a directory several Cells map), `init` (a workspace's local layout; without `--profile`, `PF_PROFILE`, `--host` or `--config` it writes the default `[memory_policy]` block into every Cell file whose mapping carries the directory — `--json` adds `cells: [{profile, path, memory_policy}]`, one human line per Cell file; a directory no Cell maps keeps the routed Cell's file and its unmapped hint) |
 | Process | `daemon` (run the work machine; `pf daemon ensure` starts it), `supervise` (run the container process supervisor — the workstation container's entry point, below), `aihub` (run the aihub server on the service host, and its local store subcommands — `pf aihub init` the initialization entry, `pf aihub migrate` the embedded schema migrations, `pf aihub snapshot` and `pf aihub restore`, below; `main.go` intercepts `pf aihub`, this verb serves `pf help aihub` only) |
 
 ## `pf submit` — the prechecks; `pf queue` — the interaction marks
@@ -249,6 +253,70 @@ it — has `queued (需要交互：子票失败)` beside any other mark; the mer
 detaching the child, `pf file edit <child> --parent ""` (a running child is
 refused `CHILD_RUNNING`); a refused `pf submit` of such a parent names the
 same command beside `pf file dep rm` for an edge.
+
+### `pf submit --adopt-capsule` — continue an exported capsule chain
+
+`pf submit <id> --adopt-capsule <chain.bundle> [--priority …] [--models …]`
+continues an exported capsule chain — a `git bundle create --all` of a work
+item's hub repo (`refs/heads/main`, `refs/pf-task/*`, `refs/pf-wip/*`), which
+the v0.2 workstation export writes for an unfinished, paused work item — as the
+queued registration ticket `<id>` (filed with `pf file create` and no
+`--bundle`, never claimed). The acceptance and analysis checks above do not
+apply: the chain carries the run they guard. In order:
+
+1. Inside a workflow step (or a task) the flag is refused `DAEMON-403` before
+   anything happens.
+2. The caller-key precheck of a plain submit (`CORE-404`; a terminal ticket
+   is refused).
+3. The local daemon stages the bundle (`POST /jobs/{wi}/adopt`, the path made
+   absolute): it verifies and imports it into the daemon's data dir and
+   judges this daemon's lane against it. Refusals stage nothing:
+   `DAEMON-400` (not an importable capsule chain), `DAEMON-409` with
+   `extra.reason` `ADOPT_NOT_QUEUED` (the ticket is not queued, or this daemon
+   holds it), `ADOPT_LANE_MISMATCH` (the ticket is bound to another lane than
+   the chain's), `ADOPT_LANE_UNFIT` (the lane cannot continue the chain: not
+   installed or not loading, a recorded step it lacks — `extra.missing_steps`
+   —, or a lane snapshot of another workflow contract — `extra.contract`; keep
+   the ticket a registration ticket).
+4. A ticket with no lane is bound to the chain's lane with the caller's own
+   key (the write `pf file edit --bundle` makes).
+5. The plain claim, answered like any submit.
+
+The claim grafts the staged chain into the ticket's empty hub repo: the chain
+head is checked out, the execution record is rewritten to the new work item's
+identity, the capsule is published, the carrier and WIP refs are pushed
+(non-forced), and the staged copy leaves its place by one rename — the
+graft's commit point; its removal follows, and the daemon's start sweeps one a
+crash cut short. From there it is an ordinary re-claim — the task repos restore
+from the carriers with the uncommitted work on top, and the driver continues
+from the recorded step (finished steps are not run again). The publish and each
+carrier push run under the claim's own context with the chain and carrier
+lanes' per-call bounds. A claim cut anywhere in the graft redoes or finishes it
+the next time. A claim whose lane is no longer the chain's (the ticket re-bound
+since the staging) is refused `DAEMON-409` `ADOPT_LANE_MISMATCH` and the ticket
+ends blocked, nothing published. When the claim waits on the queue (the answer
+is `state: queued`: no free slot), the ticket sits at aihub queued and already
+bound to the lane: on a shared AIHub another machine's auto-pull may take it
+there and start it from step 1, after which this machine's claim refuses
+`ADOPT_CHAIN_NOT_EMPTY`. A staged chain no claim took — the ticket canceled first — is
+removed by `pf doctor --prune-capsules` once the work item is terminal past the
+retention (the `capsule retention` row). A hub chain that already holds other history is refused
+`DAEMON-409` `ADOPT_CHAIN_NOT_EMPTY` and the ticket ends blocked (never
+overwritten; cancel it and adopt into a new registration ticket); a failed
+publish or carrier push leaves it blocked too, and `pf resume <id>` retries.
+The adoption is recorded as the `capsule_adopted` event.
+
+The human output adds one line before the submit answer, exactly
+`adopted capsule <head12> of <source_work_item> into <slug>: lane <lane>, resumes at step <current_step>[, done: <steps>][, task repos: <repos>][, uncommitted work: <repos>]` — the head's first 12 hex digits, each bracketed part only
+when non-empty, and `resumes at the first step` in place of
+`resumes at step <current_step>` when the chain carries no execution record —
+and `--json` adds an `adopt` object to the submit answer:
+`work_item_id`, `source_work_item`, `lane`, `head`, `current_step`,
+`workflow_status`, `steps_done`, `task_refs`, `wip_refs` and `lane_bound`
+(whether this command bound the lane). Exit 0 once submitted, 1 on a refusal,
+2 on a 5xx-class error. The ticket's project must list every repo the chain's
+`capsule.json` records, or the claim refuses `DAEMON-507` and the ticket ends
+blocked.
 
 ### The landing-lock projection (`pf queue` / `pf watch`)
 
@@ -2159,7 +2227,127 @@ refusal here: the directory's one lane set is judged and the report adds
 reads files and the daemon's `GET /status` only; it adds no daemon route. `pf
 doctor`'s `workflow lanes` row runs the same judgement over every mapped
 workspace and lists the queued work items bound to a lane their
-workspace's lane set does not carry (`WFC-123`).
+workspace's lane set does not carry (`WFC-123`). A lane directory's
+judgement reads its path's shape alone: Pi Web keeps a custom lane's draft
+in a mirror of a workspace (`<drafts>/<id>/ws/.polyforge/workflows/<lane>/`,
+a workspace no Cell maps), and validate judges it as the user lane it will
+become (polyforge#286).
+
+### `pf workflows show` — one lane as the loader read it
+
+`pf workflows show <lane> [--cwd <dir>]` prints one JSON document (with or
+without `--json`): the lane as the one lane loader read it, so a reader
+never parses a `workflow.yaml` itself. `<lane>` is a lane name — resolved
+in the lane set of the `--cwd` workspace (the built-in lanes first, then
+that workspace's user lanes; the built-in lanes alone without `--cwd`) —
+or a lane directory (an argument holding a `/` or opening with a `.`),
+judged like `pf workflows validate` judges one (a draft mirror included).
+The document carries the lane's identity (`name`, `dir`, `source`,
+`shared` — the shared tree its definitions fall back on —, `workflows_dir`),
+`ok` and the loader's `errors` (a lane with contract errors still prints),
+every lane key (`description`, `acceptance` — `required` when undeclared —,
+`exclusive`, `max_rewinds`, `uncounted_rewinds`, `landing_lock`, `epic`,
+`children_branch`, `resume_reset`, `defaults`), its steps in declared order
+with every step key (`gate`, `on_fail`, `waivable`, `skippable`,
+`rewind_only`, `protected_stop`, `human_mergeable`, `model_tier`,
+`model_candidates`, the tier's `tier_candidates`, `budget`, `resources`,
+`hub` with the daemon's `allowed` whitelist, `wrap_attrs`,
+`fast_check_proof`, `facts_proof`, `params`, `vars`), where each step's
+definition and skill resolved (`from`: `lane`, `shared` or `missing`; the
+skill's `description` and `commands`), and every file of the lane directory
+(`files`: `path`, `kind`, `size`, `sha256`; a symlink is listed, never
+followed). `host_effective` is each step's chain on this machine without a
+workspace (the Host `[step_tiers]` catalog, then the lane's own
+non-placeholder list); with `--cwd` inside a mapped workspace it adds
+`workspace`, `projects` and per step `effective`, `skip`, `by` and
+`param_values` — the listing's own resolution. Every field is present (an
+empty list, map or string when undeclared; `null` for an undeclared
+object). A lane directory whose `workflow.yaml` is missing, empty or no
+YAML still prints: `ok: false` with its `WFC-110`, no steps and its files.
+A lane name the set does not carry, a directory that does not exist and a
+`--cwd` that is no directory exit 1 with no document. A file's `kind` is
+`step`, `skill`, `fragment` or `test` one level under `steps/`, `skills/`,
+`fragments/` or `tests/` (deeper is `other`) and `script` anywhere under
+`scripts/`. It reads files and the daemon's `GET /status` only; it adds
+no daemon route.
+
+### `pf workflows check` — the authoring lint of a custom lane
+
+`pf [--json] workflows check <lane-dir> [--scenarios <dir>] [--cwd <dir>]`
+lints one lane directory with the authoring rules (`profile: authoring`):
+rules stricter than the workflow contract for a lane written for a
+workspace, which only lint — no lane's load or claim changes. Its codes
+(`WFL-*`) are outside the contract. A lane the loader refuses is one
+`WFL-100` and no other rule runs. The rules: the rewind bound
+`max_rewinds` puts on the longest rewind range (`WFL-140`), overlapping
+rewind ranges (`WFL-141`), a gate without `on_fail` (`WFL-142`), `on_fail`
+under `max_rewinds: 0` (`WFL-143`); a lane whose every step may be skipped
+(`WFL-150`); the test scenarios (`--scenarios`, else the lane's `tests/`)
+— each a valid scenario of the lane (`WFL-163`) and, on a lane that
+requires acceptance, each criterion of its work item naming a first-round
+step of the lane as its carrier (`WFL-160`, `WFL-161`, `WFL-162`; no
+scenario at all is `WFL-164`); a step that resolves on this machine to
+placeholder models only or to no model at all — through the Host
+`[step_tiers]` catalog (its tier row, else its `default` row), the `--cwd`
+workspace's yaml for each of its projects, or a lane list of real models
+(`WFL-170`; a configuration that does not load, `WFL-171`); `exclusive`
+(`WFL-180`) and a merge-class step with no `protected_stop` step before it
+(`WFL-181`);
+the epic keys a custom lane may not declare (`WFL-190`), a step without
+`budget.wall_minutes` (`WFL-191`), a file outside the authoring layout —
+`workflow.yaml`, `README.md`, `steps/*.md`, `skills/*.md`,
+`fragments/*.md`, `tests/*.yaml`, `scripts/*.py` (`WFL-192`) —, a symlink
+(`WFL-193`), a script no step references (`WFL-194`) and a lane's own
+definition overriding the shared one (`WFL-195`). `--json` emits
+validate's document plus `profile` and, per lane, `scenarios` and
+`review`, each finding carrying `severity` (`error`, `warning`, `info`)
+and `rule`: `{ok, contract, profile, workspace?, lanes: [{name, dir,
+source?, ok, errors: [{code, file, line?, path?, message, severity,
+rule}], review, scenarios}]}`. `review` is the list a person reads before
+the lane is published: every script under `scripts/` (`kind: script`,
+`path`, `sha256`, `size`, `referenced_by`: each step naming it in its
+skill's `commands`, a `*_proof.command`, its definition or its skill text)
+and every high-risk key (`kind: key`: `hub.verbs`, `hub.attrs`,
+`resources.locks`, `exclusive`, `landing_lock`, `human_mergeable`,
+`waivable`, `fast_check_proof.command`, `facts_proof.command`, with its
+file:line, YAML path and value). An error-level finding exits 1; a
+directory that is no lane exits 1 with no document. It reads files only
+and runs no lane script.
+
+### `pf workflows simulate` — run a lane's test scenarios
+
+`pf workflows simulate <lane-dir> [--scenario <file|dir>] [--auto]` runs
+test scenarios on one lane directory (judged like validate judges it; a
+lane that does not load exits 1 with no document) and prints one JSON
+document (with or without `--json`). `--scenario` names a scenario file
+or a directory of them (`*.yaml`, by name); `--auto` adds the generated
+scenarios — all green, each gate failing once, each gate with `on_fail`
+failing until the rewind budget is spent (the owner is asked and does not
+answer), each skippable step skipped, each human-mergeable step done by a
+person (`by: human`); at least one of the two is required. Each scenario
+runs through the real execution driver over in-process stub steps in a
+temporary capsule removed afterwards: no daemon starts, no aihub is
+reached, no repository is touched, and no lane script, proof or command
+runs — a step's result is the scenario's word, done when it says nothing.
+The `pf step handoff` rules the daemon applies are kept: a fail is a
+gate's, a fail on a spent rewind budget asks the owner first, a waive is a
+waivable gate's. The document is `{ok, contract, lane, dir, source,
+scenarios: [{name, file, auto, ok, error, final, steps, asks, rewinds,
+timeline, expect, mismatches}]}`: `final` is `completed`, `failed_gate`,
+`cancelled`, `blocked`, `awaiting_owner` or `limit` (200 dispatches or 30 s
+without a stop); `timeline` is the run's record — `step_start`, `handoff`,
+`rewind`, `ask`, `protected_stop`, `landing_lock`, `skipped`, `wrap`,
+`stop`. A person answers after the step went idle, so an ask inside the
+landing-lock interval releases the lock: a gate resumes in place, any
+other step re-enters the interval at its enter step. A scenario is
+invalid when it names a step the lane lacks, a fail on a non-gate, an
+owner's waive on a non-waivable gate, a skip, `by` or param the step does
+not declare, or an unknown key. A scenario that is invalid, hits a bound
+or whose `expect` does not hold fails, and the verb exits 1 with the
+document printed. The scenario format is the [bundle-authoring
+chapter](../bundles.md#checking-and-simulating-a-custom-lane)'s. It adds
+no daemon or aihub route; a step agent is refused it like every management
+verb.
 
 ## `pf supervise` — the container process supervisor (polyforge#160)
 
@@ -2264,9 +2452,24 @@ single-active lock on a connection with `foreign_keys` off: its
 `probe.sql` first (0 = already present, recorded without running), then
 `upgrade.sql` as ONE transaction, after which the probe must answer 0
 and a declared `expected_deltas` must match each table's row-count change
-exactly — else nothing of the version commits — and `schema.json` is
-rewritten atomically. A crash between a commit and that write heals on the
-next run: the probe finds the version present and records it.
+exactly — else nothing of the version commits. The record is written
+ahead, each write atomic: before its `upgrade.sql` runs the version joins
+`schema.json` marked `"applying": "<version>"`, and the mark is dropped
+once it committed. A version that failed is taken out again only when it
+cannot be in the store — its probe answered nonzero and nothing
+committed, or `schema.json` did not carry it before the run and the run
+reached no commit; a version an earlier run left marked (a kill after
+its commit leaves it applied) and one whose commit itself erred stay
+marked, the failure line saying so — so an applied version is never
+missing from the record. A store left with the mark lists that version
+pending (`--check`, the start gate's `aihub-schema-pending`) until the
+next run's probe settles it: 0 drops the mark without running the script
+(`recorded <version>`), else it is applied; a pf that does not embed the
+version reads it recorded and refuses the store `aihub-schema-newer`. An
+earlier v0.3.0 dev build, which predates the mark and reads the versions
+alone, reads a marked `v0.3.0` as applied and starts on the store; only a
+store `pf aihub init` recorded without `v0.3.0` (a v0.2 store) can be
+left that way, and this pf's next `pf aihub migrate` settles it.
 `--check` lists the pending versions (`pending <version>`, one per line)
 and changes nothing. Exit status: 0 up to date (or no store at `D` —
 nothing to migrate, nothing created), 3 versions pending (`--check`
@@ -2611,6 +2814,37 @@ check and the failure codes are in
 [skills/polyforge/verbs/recall.md](../../skills/polyforge/verbs/recall.md),
 the fragment that owns the verb's shapes. What memory is and how
 recalls reach a step: the [concepts page](../concepts.md).
+
+## `pf memory` and `pf remember` — memory reads, writes and redaction
+
+`pf help memory` and `pf help remember` print the usage; the shapes and
+failure codes are in
+[skills/polyforge/verbs/memory.md](../../skills/polyforge/verbs/memory.md)
+and [skills/polyforge/verbs/remember.md](../../skills/polyforge/verbs/remember.md).
+
+- `pf memory show <id>` reads one memory, metadata and body. `pf memory
+  redact <id>` soft-deletes one through aihub's
+  `POST /api/v1/memories/{id}/redact`: the author or an admin only
+  (`MEM-403` otherwise), irreversible — afterwards no read or search
+  serves it, and an unknown, invisible or already-redacted id answers
+  `MEM-404` alike. Of two redacts of one memory at once, the later may
+  get `MEM-409` (`memory is redacted`): it is redacted, treat it as done.
+  It prints `redacted <id>` (`--json`: the server's
+  `{"id":…,"status":"redacted"}`).
+- `pf remember --related id,...` stores the ids of related memories
+  (each must be a `mem_…` id with no whitespace, checked locally; aihub
+  stores them unchecked). `--idempotency-key K` makes a write safe to retry: the same
+  key by the same author in the same project answers the original memory
+  and writes nothing, a key another author or project holds is `MEM-409`
+  (`IDEMPOTENCY_KEY_REUSED`), and a key whose memory was redacted is
+  `MEM-404` — writing again needs a new key.
+- Reach: a human session only. Inside a workflow step all of `pf memory`
+  and `pf remember` is refused `DAEMON-403` (a step uses `pf step memory
+  show` and `pf step remember`); inside a task agent `pf memory show`
+  reads through `/task/memories`, while `pf memory redact` and `pf
+  remember` are refused `DAEMON-403` before any request; and the daemon's
+  `/aihub` proxy refuses an agent process on its own.
+
 ## `pf components` — 工作站容器内组件更新
 
 `pf components check` 查询当前与渠道最新版；`pf components status` 读取卷上的

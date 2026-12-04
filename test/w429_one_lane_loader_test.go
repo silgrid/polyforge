@@ -1,3 +1,5 @@
+//go:build gobox
+
 package test
 
 // w429_one_lane_loader_test.go (AC1): every reader of a lane

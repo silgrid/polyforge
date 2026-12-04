@@ -95,7 +95,8 @@ const (
 )
 
 // scanRetainedDirs lists the external git dirs and quarantined git dirs
-// under the Cell dir's git/ and the capsules, live and quarantined, of
+// under the Cell dir's git/, the staged adopt chains under its adopt/,
+// and the capsules, live and quarantined, of
 // every workspace of that Cell — of a workspace several Cells map
 // (polyforge#291), the capsules owns attributes to this Cell (by
 // capsule.json's project, else the <project>-<seq> name; nil owns
@@ -122,6 +123,21 @@ func scanRetainedDirs(dataDir string, wss []string, owns func(ws, project string
 			continue // askpass/ and anything else the runtime keeps there
 		}
 		out = append(out, statDir(d))
+	}
+	// the exported capsule chains `pf submit --adopt-capsule` staged
+	// (<data-dir>/adopt/<wi>.git): a claim removes its store once the hub
+	// holds the chain, so one left is a registration ticket's that no
+	// claim took — judged like the work item's external git dir. A dot
+	// entry is a staging cut short, never scanned.
+	adoptRoot := filepath.Join(dataDir, "adopt")
+	adopted, err := os.ReadDir(adoptRoot)
+	if err != nil && !os.IsNotExist(err) {
+		errs = append(errs, fmt.Sprintf("%s: %v", adoptRoot, err))
+	}
+	for _, e := range adopted {
+		if wi, ok := strings.CutSuffix(e.Name(), ".git"); ok && wi != "" && e.IsDir() && !strings.HasPrefix(wi, ".") {
+			out = append(out, statDir(retainedDir{Path: filepath.Join(adoptRoot, e.Name()), WI: wi}))
+		}
 	}
 	for _, ws := range wss {
 		capRoot := filepath.Join(ws, "capsules")
@@ -496,8 +512,8 @@ func capsuleRetentionCheck(r *doctorRun, dataDir string, now time.Time) (string,
 			parts = append(parts, fmt.Sprintf("%s %d", class, t.n))
 		}
 	}
-	detail := fmt.Sprintf("capsules, set-aside scenes and external git dirs under %s: %s — reclaimable/retired = a wrapped, failed or canceled work item's git dir / set-aside dir, or a wrapped work item's capsule, untouched for more than %d days and not a daemon job; a wrapped work item's capsule is slimmed to artifacts/ + capsule.json, the others are deleted (sized: what a prune frees)",
-		filepath.Join(dataDir, "git"), strings.Join(parts, ", "), int(gitDirRetention/(24*time.Hour)))
+	detail := fmt.Sprintf("capsules, set-aside scenes, external git dirs under %s and staged adopt chains under %s: %s — reclaimable/retired = a wrapped, failed or canceled work item's git dir / adopt chain / set-aside dir, or a wrapped work item's capsule, untouched for more than %d days and not a daemon job; a wrapped work item's capsule is slimmed to artifacts/ + capsule.json, the others are deleted (sized: what a prune frees)",
+		filepath.Join(dataDir, "git"), filepath.Join(dataDir, "adopt"), strings.Join(parts, ", "), int(gitDirRetention/(24*time.Hour)))
 	if !r.reachOK {
 		detail += "; aihub unreachable: every entry not retained by its age or a daemon job is unknown"
 	}

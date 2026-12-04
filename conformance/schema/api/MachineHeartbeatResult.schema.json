@@ -1,0 +1,40 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/MachineHeartbeatResult.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "interactive_refused": {
+      "type": "string"
+    },
+    "machine_face_version": {
+      "type": "integer"
+    },
+    "machine_id": {
+      "type": "string"
+    },
+    "multi_machine": {
+      "type": "boolean"
+    },
+    "operator_id": {
+      "type": "string"
+    },
+    "registered": {
+      "type": "boolean"
+    },
+    "role": {
+      "type": "string"
+    },
+    "superseded": {
+      "type": "boolean"
+    },
+    "superseded_by": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "machine_id",
+    "operator_id",
+    "registered"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.MachineHeartbeatResult",
+  "type": "object"
+}

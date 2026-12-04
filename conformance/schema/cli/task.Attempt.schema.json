@@ -1,0 +1,17 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/task.Attempt.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "candidate": {
+      "type": "string"
+    },
+    "cause": {
+      "type": "string"
+    },
+    "evidence": {
+      "type": "string"
+    }
+  },
+  "title": "github.com/silgrid/polyforge/internal/polyforge/task.Attempt",
+  "type": "object"
+}

@@ -287,6 +287,13 @@ func (drv *driveEnv) answerPrompt(id, message string) {
 		// (possibly from another harness) carries the previous
 		// transcript as read-only reference
 		"prompt_has_reference": strings.Contains(message, "Previous attempt (read-only reference)"),
+		// the trace of what the agent was handed (polyforge#286 R11):
+		// size, digest and the level-1 headings (the prompt's parts) —
+		// the full text of the dispatch's initial prompt is beside the
+		// journal (fakepi-prompt-<N>.txt), every prompt in the transcript
+		"prompt_bytes":    len(message),
+		"prompt_sha256":   promptDigest(message),
+		"prompt_headings": promptHeadings(message),
 	})
 	drv.appendTranscript(map[string]any{"t": "user", "at": nowStamp(), "n_in_session": drv.promptsSeen, "text": message})
 	// the prompt handed to the model is a user message in the stream

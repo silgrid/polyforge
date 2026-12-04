@@ -1,0 +1,21 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/cli/ResumePausedResponse.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "outcome": {
+      "type": "string"
+    },
+    "resumed": {
+      "type": "boolean"
+    },
+    "work_item_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "resumed",
+    "work_item_id"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/polyforge/cli.ResumePausedResponse",
+  "type": "object"
+}

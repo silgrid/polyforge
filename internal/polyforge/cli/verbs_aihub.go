@@ -7,9 +7,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/common/workflow"
@@ -1580,7 +1582,7 @@ var cmdRemember = &Command{
 	Group:   GroupData,
 	Summary: "Store a project memory (the write face of `recall`)",
 	Usage: "pf remember --project P --type T [--title S] [--visibility V] [--tags a,b] " +
-		"[--work-item ID] <content | - (stdin) | @file>",
+		"[--work-item ID] [--related id,...] [--idempotency-key K] <content | - (stdin) | @file>",
 	Setup: func(fs *flag.FlagSet) {
 		fs.String("project", "", "project name (required; a bound Cell validates it against its [workspace] mapping, an unbound Cell leaves it to aihub)")
 		fs.String("type", "", "memory type (required, e.g. experience.debug, fact.note)")
@@ -1588,11 +1590,17 @@ var cmdRemember = &Command{
 		fs.String("visibility", "project", "admin|private|project|team|public")
 		fs.String("tags", "", "comma-separated tags")
 		fs.String("work-item", "", "attributing work item id or <project>#<seq> slug (optional)")
+		fs.String("related", "", "comma-separated ids of related memories (mem_…); stored as given — aihub does not check them")
+		fs.String("idempotency-key", "", "retry key: the same key (same author and project) answers the original memory and writes nothing; once that memory is redacted it answers MEM-404")
 	},
 	Run: func(ctx *Context, fs *flag.FlagSet, args []string) error {
 		memType := stringFlag(fs, "type")
 		if strings.TrimSpace(memType) == "" {
 			return fmt.Errorf("remember: --type is required (e.g. experience.debug)")
+		}
+		related, err := relatedMemoryIDs(stringFlag(fs, "related"))
+		if err != nil {
+			return err
 		}
 		proj := stringFlag(fs, "project")
 		if proj == "" {
@@ -1639,6 +1647,12 @@ var cmdRemember = &Command{
 		if wi := stringFlag(fs, "work-item"); wi != "" {
 			body["work_item_id"] = wi
 		}
+		if len(related) > 0 {
+			body["related"] = related
+		}
+		if key := stringFlag(fs, "idempotency-key"); key != "" {
+			body["idempotency_key"] = key
+		}
 		var raw json.RawMessage
 		if err := ctx.aihub().Do("POST", "/api/v1/memories", body, &raw); err != nil {
 			return err
@@ -1652,30 +1666,83 @@ var cmdRemember = &Command{
 	},
 }
 
+// relatedMemoryIDs splits remember's --related list ("" = none). aihub
+// stores related ids as given, unchecked, so every element must at least
+// be a memory id (mem_…): a blank element, whitespace anywhere in it
+// (padding around a comma included) or another id kind is refused here,
+// before any wire call.
+func relatedMemoryIDs(list string) ([]string, error) {
+	if list == "" {
+		return nil, nil
+	}
+	ids := strings.Split(list, ",")
+	for _, id := range ids {
+		if !strings.HasPrefix(id, "mem_") || id == "mem_" || strings.IndexFunc(id, unicode.IsSpace) >= 0 {
+			return nil, fmt.Errorf("remember: --related takes comma-separated memory ids (mem_…); got %q", id)
+		}
+	}
+	return ids, nil
+}
+
 // ---------------------------------------------------------------------------
 // memory — per-id memory read (the body face `recall` cannot serve:
 // recall returns metadata per hit; a memory's body only comes back by
-// id, from the server's per-id face).
+// id, from the server's per-id face) and per-id redaction.
 // ---------------------------------------------------------------------------
 
 var cmdMemory = &Command{
 	Name:    "memory",
 	Group:   GroupData,
-	Summary: "Show one stored memory (metadata + body, by id)",
-	Usage:   "pf memory show <id> [--max-bytes N]",
+	Summary: "Show one stored memory (metadata + body, by id), or redact one",
+	Usage:   "pf memory show <id> [--max-bytes N]\n       pf memory redact <id>",
 	Setup:   func(fs *flag.FlagSet) {},
 	Run: func(ctx *Context, fs *flag.FlagSet, args []string) error {
 		if len(args) == 0 {
-			return fmt.Errorf("memory: expected show (see `pf help memory`)")
+			return fmt.Errorf("memory: expected show or redact (see `pf help memory`)")
 		}
 		sub, rest := args[0], args[1:]
 		switch sub {
 		case "show":
 			return memoryShow(ctx, rest)
+		case "redact":
+			return memoryRedact(ctx, rest)
 		default:
 			return fmt.Errorf("memory: unknown action %q", sub)
 		}
 	},
+}
+
+// memoryRedact soft-deletes one memory by id: one POST
+// /api/v1/memories/{id}/redact, aihub's existing face — the author or an
+// admin only, irreversible; afterwards no read or search serves it, and
+// the server answers an unknown, invisible and already-redacted id alike
+// (MEM-404). Human mode prints `redacted <id>`, --json the server body.
+//
+// Reach: a human session only, through the daemon's /aihub proxy. A step
+// never gets here (stepRefusal refuses the whole verb); a task agent's
+// guard admits `memory` for `show` (taskAllowed), so redact refuses a task
+// here, before any request; and the proxy refuses an agent process
+// DAEMON-403 on its own.
+func memoryRedact(ctx *Context, args []string) error {
+	if ctx.Task != "" {
+		return &api.Error{Code: api.ErrDaemonForbidden, Detail: fmt.Sprintf(
+			"pf memory redact refused inside a task agent: a task reads memories (`pf recall`, `pf memory show`) only; redaction is a human session's write (PF_TASK_ID=%s is set — unset it if this is not a task)",
+			os.Getenv("PF_TASK_ID"))}
+	}
+	rest, err := parseCommandArgs(subFlags(ctx, "memory redact"), args)
+	if err != nil {
+		return err
+	}
+	if len(rest) != 1 {
+		return fmt.Errorf("memory redact: expected exactly one memory id")
+	}
+	id := rest[0]
+	var raw json.RawMessage
+	if err := ctx.aihub().Do("POST", "/api/v1/memories/"+url.PathEscape(id)+"/redact", nil, &raw); err != nil {
+		return err
+	}
+	ctx.finishLine(raw, "redacted %s\n", id)
+	return nil
 }
 
 // defaultMemoryShowCap is the human-mode body cap: 256 KiB. A larger

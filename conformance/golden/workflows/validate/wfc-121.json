@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "--json",
+    "workflows",
+    "validate",
+    "internal/common/workflow/testdata/bad/wfc-121"
+  ],
+  "exit": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"contract\": 1,\n  \"lanes\": [\n    {\n      \"name\": \"wfc-121\",\n      \"dir\": \"internal/common/workflow/testdata/bad/wfc-121\",\n      \"ok\": false,\n      \"errors\": [\n        {\n          \"code\": \"WFC-121\",\n          \"file\": \"internal/common/workflow/testdata/bad/wfc-121/workflow.yaml\",\n          \"line\": 1,\n          \"path\": \"description\",\n          \"message\": \"the lane declares no description\"\n        }\n      ]\n    }\n  ]\n}\n",
+  "stderr": "pf: workflows validate: lanes with contract errors — see the report above\n"
+}

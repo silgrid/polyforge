@@ -1107,6 +1107,12 @@ func (d *Daemon) Run(ctx context.Context) (runErr error) {
 	if err := gitops.SweepCarrierTemps(filepath.Join(d.cfg.DataDir, "git")); err != nil {
 		fmt.Fprintf(os.Stderr, "daemon: carrier temp sweep: %v\n", err)
 	}
+	// And the adopt dir's dot-named residue (`pf submit --adopt-capsule`:
+	// a cut staging or lane read, a retired or replaced store whose
+	// removal did not finish); the staged stores stay.
+	if err := runtime.SweepAdoptResidue(d.cfg.DataDir); err != nil {
+		fmt.Fprintf(os.Stderr, "daemon: adopt residue sweep: %v\n", err)
+	}
 	// An explicit -auto must survive the restart it rode in on: without
 	// this persist, `-auto=false` over a persisted auto-on would be undone
 	// by the NEXT boot (the fx3 gap). Only the lock holder writes it.

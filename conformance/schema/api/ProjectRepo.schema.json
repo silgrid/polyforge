@@ -1,0 +1,21 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/ProjectRepo.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "description": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "url": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "url"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.ProjectRepo",
+  "type": "object"
+}

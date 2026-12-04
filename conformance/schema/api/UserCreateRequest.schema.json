@@ -1,0 +1,23 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/UserCreateRequest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "display_name": {
+      "type": "string"
+    },
+    "email": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string"
+    },
+    "user_type": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "display_name"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.UserCreateRequest",
+  "type": "object"
+}
