@@ -90,7 +90,7 @@ async function golden(name: string, transcript: unknown): Promise<void> {
 /** One step of a transcript: what the test did, the events since the previous step, and what the runtime answered. */
 type Step = { step: string; events: Frame[]; result?: unknown };
 /** A transcript: its steps and how many events they hold (every event lands in exactly one step). */
-type Log = Step[] & { at?: number };
+type Log = Step[] & { consumed?: number };
 
 /** Runs `action` and keeps, as one step, the events since the previous step up to when they stopped coming. */
 async function step(log: Log, events: Frame[], name: string, action: () => Promise<unknown>, ready?: () => boolean): Promise<void> {
@@ -107,8 +107,8 @@ async function step(log: Log, events: Frame[], name: string, action: () => Promi
 
 /** Adds a step without an action: the events since the previous step, and `result`. */
 function note(log: Log, events: Frame[], name: string, result?: unknown): void {
-  const from = log.at ?? 0;
-  log.at = events.length;
+  const from = log.consumed ?? 0;
+  log.consumed = events.length;
   log.push({ step: name, events: events.slice(from), ...(result !== undefined ? { result } : {}) });
 }
 
