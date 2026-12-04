@@ -1,7 +1,6 @@
 package test
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -64,16 +63,9 @@ func TestV1S10LedgerSpawnFence(t *testing.T) {
 
 	// The fence target: an accepted hand-off of the SAME step under
 	// ANOTHER ordinal, staged the way the daemon records one — a call
-	// line, then its ok result line.
-	forged, err := stepcall.Append(capDir, stepcall.Line{Kind: stepcall.KindCall, Step: "fix", Spawn: 999, Verb: stepcall.VerbHandoff,
-		Args: json.RawMessage(`{"status":"done"}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stepcall.Append(capDir, stepcall.Line{Kind: stepcall.KindResult, Step: "fix", Spawn: 999, Verb: stepcall.VerbHandoff,
-		Call: forged.Seq, Outcome: stepcall.OutcomeOK, Handoff: &stepcall.Handoff{Status: stepcall.StatusDone}}); err != nil {
-		t.Fatal(err)
-	}
+	// line, then its ok result line (corpus_test.go). forgedSeq is the
+	// forged call line's seq, the one its result line names.
+	forgedSeq := appendCorpusLedger(t, capDir, "fix-handoff-done-spawn999")
 
 	// The forged hand-off is fenced out: HandoffOf keys by (step, spawn),
 	// so the line under spawn 999 never settles fix's live dispatch, and
@@ -108,7 +100,7 @@ func TestV1S10LedgerSpawnFence(t *testing.T) {
 	}
 	if h := acceptedHandoff(t, capDir, "fix", 1); h.Handoff.Status != stepcall.StatusDone {
 		t.Fatalf("fix's real hand-off is %s, want done", h.Handoff.Status)
-	} else if h.Call == forged.Seq {
+	} else if h.Call == forgedSeq {
 		t.Fatal("the forged ledger hand-off was accepted — the spawn fence is broken")
 	}
 	// One awaiting_owner for the open ask, one clean terminal close.

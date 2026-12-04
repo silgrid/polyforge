@@ -34,12 +34,8 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/task"
 )
 
 // w123Page is the browse answer's passthrough shape.
@@ -288,18 +284,6 @@ func TestW123RecallBrowseReachabilityDocumented(t *testing.T) {
 	}
 }
 
-// w123SeedTask writes one stored task record the running daemon's manager
-// lists (the report store is the manager's own source; no spawn needed).
-func w123SeedTask(t *testing.T, d *v1Daemon, tk task.Task) {
-	t.Helper()
-	if tk.CreatedAt.IsZero() {
-		tk.CreatedAt = time.Now().UTC()
-	}
-	if err := task.NewStore(filepath.Join(d.dataDir, "cells", "default")).Save(tk); err != nil {
-		t.Fatalf("seed task %s: %v", tk.ID, err)
-	}
-}
-
 // w123TaskRow decodes one `/task/list` row by id.
 func w123TaskRow(t *testing.T, raw, id string) map[string]any {
 	t.Helper()
@@ -323,13 +307,9 @@ func TestW123TaskListPromptSummary(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	d.start()
-	prompt := strings.Repeat("字", 130) + " TAIL-SECRET\nsecond line PROMPT-SECRET"
-	w123SeedTask(t, d, task.Task{
-		ID: "task_1234123412341234", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: prompt, Candidates: []string{"pi:e2e/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: "REPORT-SECRET body\nreport end",
-	})
+	// The stored record (corpus_test.go): a 130-字 first line ending in
+	// TAIL-SECRET, a second line with PROMPT-SECRET, a REPORT-SECRET report.
+	seedCorpusTask(t, d, "task_1234123412341234")
 
 	raw := d.pf(t, "task", "list", "--json")
 	row := w123TaskRow(t, raw, "task_1234123412341234")
@@ -364,11 +344,9 @@ func TestW123TaskListEmptyPromptSummary(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	d.start()
-	w123SeedTask(t, d, task.Task{
-		ID: "task_5678567856785678", State: task.StateFailed,
-		Spec: task.Spec{Project: v1Project, Prompt: " \n\t \n", Candidates: []string{"pi:e2e/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-	})
+	// The stored record (corpus_test.go): a failed task whose prompt is
+	// whitespace only.
+	seedCorpusTask(t, d, "task_5678567856785678")
 
 	raw := d.pf(t, "task", "list", "--json")
 	row := w123TaskRow(t, raw, "task_5678567856785678")

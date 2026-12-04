@@ -29,15 +29,12 @@ package test
 //	two rules at once: one verdict, one failure   -> TestV2TwoRules...
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
 // failEvent is the step_failed event body.
@@ -297,15 +294,9 @@ func TestV2TwoRulesAtOnceOneVerdictOneFailure(t *testing.T) {
 		_, err := os.Stat(filepath.Join(capDir, "runtime-state", "execution.json"))
 		return err == nil
 	})
-	call, err := stepcall.Append(capDir, stepcall.Line{Kind: stepcall.KindCall, Step: "fix", Spawn: 2, Verb: stepcall.VerbHandoff,
-		Args: json.RawMessage(`{"status":"done"}`)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stepcall.Append(capDir, stepcall.Line{Kind: stepcall.KindResult, Step: "fix", Spawn: 2, Verb: stepcall.VerbHandoff,
-		Call: call.Seq, Outcome: stepcall.OutcomeOK, Handoff: &stepcall.Handoff{Status: stepcall.StatusDone}}); err != nil {
-		t.Fatal(err)
-	}
+	// The pair is fix's accepted `done` hand-off under spawn 2: its call
+	// line, then its ok result line (corpus_test.go).
+	appendCorpusLedger(t, capDir, "fix-handoff-done-spawn2")
 
 	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
 	vs := verdicts(t, d, wi)

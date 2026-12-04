@@ -1,0 +1,2 @@
+{"seq":9000000001,"at":"2000-01-01T00:00:00Z","kind":"call","step":"fix","spawn":2,"verb":"handoff","args":{"status":"done"}}
+{"seq":9000000002,"at":"2000-01-01T00:00:00Z","kind":"result","step":"fix","spawn":2,"verb":"handoff","call":9000000001,"outcome":"ok","handoff":{"status":"done"}}

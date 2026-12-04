@@ -266,12 +266,8 @@ func TestW167ReporterMachineFallbacks(t *testing.T) {
 		}
 	}
 
-	w123SeedTask(t, r.d, task.Task{
-		ID: "task_1670000000000001", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: "w167 legacy", Candidates: []string{"pi:w167/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: "legacy report",
-	})
+	// A pre-field (legacy) record: no caller_id, no reporter (corpus_test.go).
+	seedCorpusTask(t, r.d, "task_1670000000000001")
 	legacy := w123TaskRow(t, w167RowsRaw(t, r), "task_1670000000000001")
 	if got := w167String(t, legacy, "reporter"); got != "machine" {
 		t.Fatalf("legacy record: reporter = %q, want machine", got)
@@ -365,12 +361,8 @@ func TestW167IncludeCallerResolvesDaemonOwner(t *testing.T) {
 // S7: a short last non-empty line is report_tail verbatim (trimmed).
 func TestW167ReportTailShortLine(t *testing.T) {
 	r := w167Start(t)
-	w123SeedTask(t, r.d, task.Task{
-		ID: "task_1670000000000007", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: "w167 short tail", Candidates: []string{"pi:w167/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: "first line\n  the last short line  \n\n",
-	})
+	// Report "first line\n  the last short line  \n\n" (corpus_test.go).
+	seedCorpusTask(t, r.d, "task_1670000000000007")
 	row := w123TaskRow(t, w167RowsRaw(t, r), "task_1670000000000007")
 	if got := w167String(t, row, "report_tail"); got != "the last short line" {
 		t.Fatalf("report_tail = %q, want %q", got, "the last short line")
@@ -381,15 +373,10 @@ func TestW167ReportTailShortLine(t *testing.T) {
 // S8: an over-long last line is `…` plus its last 199 code points.
 func TestW167ReportTailLongLine(t *testing.T) {
 	r := w167Start(t)
-	line := strings.Repeat("字", 210) + "TAIL-" + strings.Repeat("尾", 80)
-	runes := []rune(line)
+	runes := []rune(w167LongTailLine())
 	want := "…" + string(runes[len(runes)-199:])
-	w123SeedTask(t, r.d, task.Task{
-		ID: "task_1670000000000008", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: "w167 long tail", Candidates: []string{"pi:w167/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: "header\n" + line,
-	})
+	// Report "header\n" + w167LongTailLine() (corpus_test.go).
+	seedCorpusTask(t, r.d, "task_1670000000000008")
 	row := w123TaskRow(t, w167RowsRaw(t, r), "task_1670000000000008")
 	if got := w167String(t, row, "report_tail"); got != want {
 		t.Fatalf("report_tail = %q (%d runes), want %q (%d runes)",
@@ -402,21 +389,13 @@ func TestW167ReportTailLongLine(t *testing.T) {
 // truncation marker.
 func TestW167ReportTailEmptyAndNoFallback(t *testing.T) {
 	r := w167Start(t)
-	for _, tk := range []task.Task{
-		{ID: "task_1670000000000009", State: task.StateRunning,
-			Spec: task.Spec{Project: v1Project, Prompt: "w167 running", Candidates: []string{"pi:w167/m"},
-				MaxDuration: time.Minute, MaxTokens: 1000}, Report: "running body"},
-		{ID: "task_1670000000000010", State: task.StateCompleted,
-			Spec: task.Spec{Project: v1Project, Prompt: "w167 empty", Candidates: []string{"pi:w167/m"},
-				MaxDuration: time.Minute, MaxTokens: 1000}},
-		{ID: "task_1670000000000011", State: task.StateFailed, Error: "w167-boom",
-			Spec: task.Spec{Project: v1Project, Prompt: "w167 error", Candidates: []string{"pi:w167/m"},
-				MaxDuration: time.Minute, MaxTokens: 1000}},
-		{ID: "task_1670000000000012", State: task.StateCapped, Truncated: true,
-			Spec: task.Spec{Project: v1Project, Prompt: "w167 truncated", Candidates: []string{"pi:w167/m"},
-				MaxDuration: time.Minute, MaxTokens: 1000}},
+	// 09 running with a report body, 10 completed with no report, 11 failed
+	// with error w167-boom, 12 capped and truncated (corpus_test.go).
+	for _, id := range []string{
+		"task_1670000000000009", "task_1670000000000010",
+		"task_1670000000000011", "task_1670000000000012",
 	} {
-		w123SeedTask(t, r.d, tk)
+		seedCorpusTask(t, r.d, id)
 	}
 	raw := w167RowsRaw(t, r)
 	for _, id := range []string{
@@ -438,12 +417,8 @@ func TestW167ReportTailEmptyAndNoFallback(t *testing.T) {
 // S10: a markdown last line is returned as plain text, unchanged.
 func TestW167ReportTailMarkdownLine(t *testing.T) {
 	r := w167Start(t)
-	w123SeedTask(t, r.d, task.Task{
-		ID: "task_1670000000000013", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: "w167 markdown", Candidates: []string{"pi:w167/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: "intro\n```json\n",
-	})
+	// Report "intro\n```json\n" (corpus_test.go).
+	seedCorpusTask(t, r.d, "task_1670000000000013")
 	row := w123TaskRow(t, w167RowsRaw(t, r), "task_1670000000000013")
 	if got := w167String(t, row, "report_tail"); got != "```json" {
 		t.Fatalf("markdown report_tail = %q, want %q", got, "```json")
@@ -454,12 +429,7 @@ func TestW167ReportTailMarkdownLine(t *testing.T) {
 // S11: the text table is unchanged; the two new fields are JSON-only.
 func TestW167TextTableUnchangedFieldsJSONOnly(t *testing.T) {
 	r := w167Start(t)
-	w123SeedTask(t, r.d, task.Task{
-		ID: "task_1670000000000014", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: "w167 table", Candidates: []string{"pi:w167/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: "table report line",
-	})
+	seedCorpusTask(t, r.d, "task_1670000000000014")
 	text := r.d.pf(t, "task", "list")
 	header := strings.Fields(strings.Split(strings.TrimSpace(text), "\n")[0])
 	if len(header) != 4 || header[0] != "ID" || header[1] != "PROJECT" || header[2] != "STATE" || header[3] != "AGE" {
@@ -478,19 +448,10 @@ func TestW167TextTableUnchangedFieldsJSONOnly(t *testing.T) {
 // most 800 bytes larger than a one-line report's row.
 func TestW167LargeReportRowBounded(t *testing.T) {
 	r := w167Start(t)
-	big := strings.Repeat("x", 2<<20)
-	w123SeedTask(t, r.d, task.Task{
-		ID: "task_1670000000000015", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: "w167 big", Candidates: []string{"pi:w167/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: big,
-	})
-	w123SeedTask(t, r.d, task.Task{
-		ID: "task_1670000000000016", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: "w167 small", Candidates: []string{"pi:w167/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: "one line",
-	})
+	// 15 carries a 2 MiB one-line report, 16 the report "one line"
+	// (corpus_test.go).
+	seedCorpusTask(t, r.d, "task_1670000000000015")
+	seedCorpusTask(t, r.d, "task_1670000000000016")
 	var doc struct {
 		Tasks []json.RawMessage `json:"tasks"`
 	}
@@ -525,15 +486,10 @@ func TestW167LargeReportRowBounded(t *testing.T) {
 // masking), and list still keeps the full report and prompt off.
 func TestW167ReportTailSameTextAsShow(t *testing.T) {
 	r := w167Start(t)
-	const prompt = "w167 prompt\nPROMPT-SECRET body"
-	first := "token: w167-SECRET-TOKEN"
-	last := "last line AKIAW167SECRET"
-	w123SeedTask(t, r.d, task.Task{
-		ID: "task_1670000000000017", State: task.StateCompleted,
-		Spec: task.Spec{Project: v1Project, Prompt: prompt, Candidates: []string{"pi:w167/m"},
-			MaxDuration: time.Minute, MaxTokens: 1000},
-		Report: first + "\n" + last,
-	})
+	prompt, first, last := w167S13Prompt, w167S13First, w167S13Last
+	// Prompt w167S13Prompt, report w167S13First + "\n" + w167S13Last
+	// (corpus_test.go).
+	seedCorpusTask(t, r.d, "task_1670000000000017")
 	raw := w167RowsRaw(t, r)
 	row := w123TaskRow(t, raw, "task_1670000000000017")
 	tail := w167String(t, row, "report_tail")
