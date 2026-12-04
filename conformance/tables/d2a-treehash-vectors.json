@@ -1,0 +1,47 @@
+{
+ "source": "internal/polyforge/driver/d2a_vectors_test.go TestD2aTreeHashProbe",
+ "frozen_from": "cc1e7f5929afc1cc6ad0f47ab0c41787f6fa67c6",
+ "method": "packages/pf-engine/test/driver-state/treehash.test.ts's subtests built their capsule trees (commit dates pinned at 2026-12-04T00:00:00Z) and `go test -run ^TestD2aTreeHashProbe$ ./internal/polyforge/driver` (GOWORK=off) hashed each with capsuleTreeHash; `trees` is each tree's dir name under the test's temp base and Go's hash (ERR: Go refused it)",
+ "trees": [
+  {
+   "tree": "deterministic",
+   "hash": "f987f716790d7b666050b7f6584ae53526f8a3d9a8e62ccd66faa9837bf53bab"
+  },
+  {
+   "tree": "dirty",
+   "hash": "066dde80199e7b8d0e8bbcfeb86b48970ef75b0956e08260fefec6699a1ab13d"
+  },
+  {
+   "tree": "staged",
+   "hash": "92b8b79da499c7102d0d15db3b0034d2000bd4dd34cff5f25f79306d98cc83b6"
+  },
+  {
+   "tree": "untracked",
+   "hash": "ebffdfc6eb12c18b3381d7f1e0daa577c6194f7ffda36e1ca18ec9179c9a52ed"
+  },
+  {
+   "tree": "symlink",
+   "hash": "c099a4d47cc78a3bd23c4797965c14223e3c8b9fa741495151170a8f148f98fe"
+  },
+  {
+   "tree": "zero",
+   "hash": "c268903904ee8df9aa5f027659e81bd062d97f577021486f9111f8fc205372c3"
+  },
+  {
+   "tree": "deleted",
+   "hash": "8a2e2d4a3790ad8cea20336e32c0cc75c5078b4f177c68442bf1d6d137368656"
+  },
+  {
+   "tree": "artifacts",
+   "hash": "376b27dfdd68274ca655eeb169aabc324b1fab0767a34b1836eacc542f614a14"
+  },
+  {
+   "tree": "non-git",
+   "hash": "ERR"
+  },
+  {
+   "tree": "repo-less",
+   "hash": "476710fcf2cabad1e9442795498fa3bcf4c00557810e4a302b8c6b477d3ff70f"
+  }
+ ]
+}

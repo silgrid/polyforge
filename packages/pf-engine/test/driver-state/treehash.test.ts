@@ -1,12 +1,13 @@
 // The capsule tree hash (polyforge#286 dev.29 D2a). A port of treehash_test.go's TestCapsuleTreeHash (its subtests
-// as steps), and the cross-implementation check: every tree the subtests build is hashed by the Go driver too
-// (TestD2aTreeHashProbe in internal/polyforge/driver/d2a_vectors_test.go, built on the spot with GOWORK=off) and
-// the hashes must be equal.
+// as steps), and the cross-implementation check: every tree the subtests build was hashed by the Go driver too
+// (dev.28's TestD2aTreeHashProbe, internal/polyforge/driver/d2a_vectors_test.go) and the hashes must be equal. Go's
+// hashes are frozen in conformance/tables/d2a-treehash-vectors.json; the trees' commit dates are pinned, so each
+// tree (and its HEAD) is the one Go hashed.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -27,9 +28,12 @@ async function initRepo(dir: string): Promise<void> {
   await gitIn(dir, 'config', 'user.name', 't');
 }
 
+/** The commits' dates are pinned, so a tree's HEAD — and its hash — is the same every run (the frozen Go hashes). */
+const pinnedDates = { GIT_AUTHOR_DATE: '2026-12-04T00:00:00Z', GIT_COMMITTER_DATE: '2026-12-04T00:00:00Z' };
+
 async function commit(dir: string, msg: string): Promise<void> {
   await gitIn(dir, 'add', '-A');
-  await gitIn(dir, 'commit', '--no-gpg-sign', '-q', '-m', msg);
+  execFileSync('git', ['-C', dir, 'commit', '--no-gpg-sign', '-q', '-m', msg], { env: { ...process.env, ...pinnedDates }, stdio: 'ignore' });
 }
 
 async function put(path: string, content: string): Promise<void> {
@@ -178,21 +182,10 @@ test('TestCapsuleTreeHash', { timeout: 300_000 }, async (t) => {
       await record(root);
     });
 
-    await t.test('the Go driver hashes every tree alike', async (tt) => {
-      if (spawnSync('go', ['version'], { encoding: 'utf8' }).status !== 0) {
-        tt.skip('no go toolchain');
-        return;
-      }
-      const out = join(base, 'go-hashes.txt');
-      const run = spawnSync('go', ['test', '-count=1', '-run', '^TestD2aTreeHashProbe$', './internal/polyforge/driver'], {
-        cwd: repoRoot,
-        encoding: 'utf8',
-        env: { ...process.env, GOWORK: 'off', PF_D2A_TREEHASH_ROOTS: seen.map((s) => s.root).join('\n'), PF_D2A_TREEHASH_OUT: out },
-      });
-      assert.equal(run.status, 0, `go test: ${run.stdout}${run.stderr}`);
-      const goHashes = (await readFile(out, 'utf8')).trim().split('\n');
-      assert.equal(goHashes.length, seen.length);
-      seen.forEach((s, i) => assert.equal(s.hash, goHashes[i], `${s.root}: TS ${s.hash} vs Go ${goHashes[i]}`));
+    await t.test('the Go driver hashed every tree alike', async () => {
+      const table = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'd2a-treehash-vectors.json'), 'utf8')) as { trees: { tree: string; hash: string }[] };
+      assert.deepEqual(seen.map((s) => s.root.slice(base.length + 1)), table.trees.map((x) => x.tree), 'the trees Go hashed');
+      seen.forEach((s, i) => assert.equal(s.hash, table.trees[i]!.hash, `${s.root}: TS ${s.hash} vs Go ${table.trees[i]!.hash}`));
       assert.ok(seen.length >= 9);
     });
   } finally {
