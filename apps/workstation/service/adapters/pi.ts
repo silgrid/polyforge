@@ -17,6 +17,7 @@ import { prepareRestrictedPi, restrictedPiCapability, restrictedPiMissing } from
 import type { RestrictedPi } from './pi-restricted.ts';
 import { record } from '../http.ts';
 import { harnessLaunch, withMiseShims } from '../mise-shims.ts';
+import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { argumentDiff, boundToolResult } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { HistoryImage, RawImage } from '../history-images.ts';
@@ -33,7 +34,8 @@ const executable = () => {
 };
 const childEnv = () => {
   // Pi's bash tool finds the owner's mise toolchains first (mise-shims.ts); Pi itself runs on the station's Node (harnessLaunch).
-  const env = withMiseShims(process.env);
+  // `pf` there starts from the compile cache (compile-cache.ts).
+  const env: NodeJS.ProcessEnv = { ...withMiseShims(process.env), ...nodeCompileCacheEnv() };
   // Pi reads the operator's configuration from its default ~/.pi/agent only.
   for (const name of ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'PI_CODING_AGENT_DIR', 'CLAUDE_CONFIG_DIR']) delete env[name];
   return env;

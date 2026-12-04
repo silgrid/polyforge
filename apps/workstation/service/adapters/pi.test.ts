@@ -72,7 +72,7 @@ test('Pi runs on the station\'s own Node whatever node PATH finds; its tools see
   await writeFile(join(shimmed, 'node'), '#!/bin/sh\necho not the station node >&2\nexit 3\n', { mode: 0o700 });
   const data = join(dir, 'mise data');
   const env = { PATH: `${shimmed}:${process.env.PATH}`, MISE_DATA_DIR: data, MISE_CONFIG_DIR: join(dir, 'mise config'),
-    XDG_CONFIG_HOME: join(dir, 'pf config'), PF_STATION_WORKSPACE: join(dir, 'work space') };
+    XDG_CONFIG_HOME: join(dir, 'pf config'), PF_STATION_WORKSPACE: join(dir, 'work space'), POLYFORGE_DATA_DIR: join(dir, 'pf data') };
   // An image sets all four MISE_*_DIR (kiri/base/Containerfile); this test names two and leaves the others to HOME.
   const unset = ['MISE_CACHE_DIR', 'MISE_STATE_DIR', 'MISE_TRUSTED_CONFIG_PATHS'];
   const old = [...Object.keys(env), ...unset].map(key => [key, process.env[key]] as const);
@@ -87,7 +87,7 @@ test('Pi runs on the station\'s own Node whatever node PATH finds; its tools see
   const launches = await wrappedFixture(dir, `appendFileSync(${JSON.stringify(join(dir, 'runtime.jsonl'))}, JSON.stringify({
   execPath: process.execPath, PATH: process.env.PATH, MISE_DATA_DIR: process.env.MISE_DATA_DIR,
   MISE_CONFIG_DIR: process.env.MISE_CONFIG_DIR, MISE_CACHE_DIR: process.env.MISE_CACHE_DIR, MISE_STATE_DIR: process.env.MISE_STATE_DIR,
-  MISE_TRUSTED_CONFIG_PATHS: process.env.MISE_TRUSTED_CONFIG_PATHS }) + '\\n');`);
+  MISE_TRUSTED_CONFIG_PATHS: process.env.MISE_TRUSTED_CONFIG_PATHS, NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE }) + '\\n');`);
   // No extension self-check: the session's own launch is the only one.
   const runtime = await createPiAdapter(undefined, { launch: async () => undefined, startFailed: async () => false,
     status: async () => ({ state: 'enabled' }) }).start(input);
@@ -103,6 +103,8 @@ test('Pi runs on the station\'s own Node whatever node PATH finds; its tools see
     [data, join(dir, 'mise config'), join(home, '.cache', 'mise'), join(home, '.local', 'state', 'mise')]);
   // mise trusts the workspaces' own .mise.toml (no `mise trust` prompt in a tool call).
   assert.equal(seen.MISE_TRUSTED_CONFIG_PATHS, join(dir, 'work space'));
+  // `pf` in the session starts from Node's compile cache: the default Cell's, which the station's step agents use too.
+  assert.equal(seen.NODE_COMPILE_CACHE, join(dir, 'pf data', 'cells', 'default', 'node-compile-cache'));
 });
 
 const extensionArgs = ['-e', '/bundle/station/pi-extensions/bg-tasks/index.ts', '-e', '/bundle/station/pi-extensions/subagents/index.ts'];
