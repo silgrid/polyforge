@@ -85,8 +85,8 @@ func fixtures() []task.Task {
 	tokens := int64(4300)
 	return []task.Task{
 		{
-			ID:   "task_00000000000000a1",
-			Spec: task.Spec{Project: "demo", Prompt: "hi <&>", Candidates: []string{"pi:a/b"}, MaxDuration: 40 * time.Minute, MaxTokens: 1000000},
+			ID:    "task_00000000000000a1",
+			Spec:  task.Spec{Project: "demo", Prompt: "hi <&>", Candidates: []string{"pi:a/b"}, MaxDuration: 40 * time.Minute, MaxTokens: 1000000},
 			State: task.StateRunning, CreatedAt: created, StartedAt: created, Candidate: "pi:a/b", TokensConsumed: 12,
 			Context: &protocol.ContextUsage{Tokens: &tokens, Model: "openai/m1", AsOf: "2026-12-04T02:00:01Z"},
 		},
@@ -100,8 +100,8 @@ func fixtures() []task.Task {
 			Attempts: []task.Attempt{{Candidate: "claude:opus", Cause: "harness_silent", Evidence: "no work-class signal within 10m0s of dispatch"}},
 		},
 		{
-			ID:   "task_00000000000000a3",
-			Spec: task.Spec{Project: "demo", Prompt: "old", MaxDuration: 5 * time.Minute, MaxTokens: 100000, ReadOnlyTools: true, Synchronous: true},
+			ID:    "task_00000000000000a3",
+			Spec:  task.Spec{Project: "demo", Prompt: "old", MaxDuration: 5 * time.Minute, MaxTokens: 100000, ReadOnlyTools: true, Synchronous: true},
 			State: task.StateFailed, CreatedAt: created.Add(-time.Hour).UTC(), Error: "pi:a/b: boom",
 		},
 	}
