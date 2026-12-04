@@ -22,6 +22,7 @@ import type { Adapter, HostToolsLaunch, RuntimeInput } from '../adapters/types.t
 import { readConfig } from '../config.ts';
 import { createStation } from '../station.ts';
 import { authorBridge, authorTools } from '../workflows.ts';
+import { fixturePf } from './pf-fixture.ts';
 
 const authorExtension = fileURLToPath(new URL('../pi-extensions/workflow-author/index.ts', import.meta.url));
 
@@ -166,7 +167,7 @@ async function station(t: TestContext) {
     workspaces: [{ path: ws, name: 'project', addedAt: '2026-12-03T00:00:00.000Z' }] }), { mode: 0o600 });
   // src.ts sets the extension beside itself; the station takes it from the config.
   const config = { ...readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: state,
-    PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf }), workflowAuthorExtension: authorExtension };
+    PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf }), workflowAuthorExtension: authorExtension, pfCalls: fixturePf(pf) };
   const starts: RuntimeInput[] = [];
   const fake: Adapter = {
     available: async () => true,
@@ -385,7 +386,7 @@ test('a real Pi runs the workflow-author session with exactly the wf_* tools, th
   });
   const sessionId = randomUUID();
   let draftId = '';
-  const workflows = createWorkflows({ state, pf, extension: authorExtension, registered: () => [{ path: ws }], scope: stubScope([], [ws]).scope, broadcast: () => {},
+  const workflows = createWorkflows({ state, pf: fixturePf(pf), extension: authorExtension, registered: () => [{ path: ws }], scope: stubScope([], [ws]).scope, broadcast: () => {},
     sessions: { of: () => [sessionId], draftOf: () => draftId, busy: () => false, drop: () => {} } });
   const { serveRoute } = await import('./data-routes.ts');
   const served = await serveRoute(t, workflows.handle);

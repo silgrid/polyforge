@@ -22,6 +22,7 @@ import { createSettingsService } from '../settings-service.ts';
 import { createStation } from '../station.ts';
 import { createWorkspaces } from '../workspaces.ts';
 import { serveRoute } from './data-routes.ts';
+import { fixturePf } from './pf-fixture.ts';
 
 const linux = { skip: process.platform !== 'linux', timeout: 30_000 };
 const password = 'host-aihub-fixture';
@@ -87,7 +88,7 @@ async function serveAihub(t: TestContext, host: Awaited<ReturnType<typeof bundle
   answerWait?: number; bootstrap?: string; env?: NodeJS.ProcessEnv } = {}) {
   const origin = new URL('http://127.0.0.1');
   let changed = 0;
-  const aihub = createHostAihub({ state: host.state, pf: host.pf, cwd: host.workspace, bootstrap: options.bootstrap ?? host.bootstrap,
+  const aihub = createHostAihub({ state: host.state, pf: fixturePf(host.pf), cwd: host.workspace, bootstrap: options.bootstrap ?? host.bootstrap,
     env: options.env ?? { PF_STATION_LAUNCHER: 'm1' },
     stateHost: options.stateHost === undefined ? '/srv/polyforge/station' : options.stateHost, answerWait: options.answerWait ?? 2000, onChanged: () => { changed++; } });
   const server = createServer((req, res) => {
@@ -362,6 +363,7 @@ test('the station serves the route behind its login and Origin, and admits a sta
   assert.equal(stationConfig.stateHost, '/srv/polyforge/station');
   assert.equal(readConfig({ ...env, PF_STATION_STATE_HOST: 'relative/path' }).stateHost, null);
   stationConfig.bootstrap = host.bootstrap;
+  stationConfig.pfCalls = fixturePf(host.pf);
   const station = createStation(stationConfig, { pi: adapter, claude: adapter });
   station.server.listen(0, '127.0.0.1');
   t.after(() => station.close());
@@ -411,7 +413,7 @@ test('projects: the placeholder default is left out, the built-in AIHub comes fi
     hubs: { public: { me: 'usr_owner', users, projects: [] }, default: { me: 'usr_owner', users, projects: [] } },
   }));
   let cell: DefaultCell = { identity: 'placeholder', state: 'unsupported' };
-  const served = await serveRoute(t, createProjectsRoute({ pf: bin, cwd: base,
+  const served = await serveRoute(t, createProjectsRoute({ pf: fixturePf(bin), cwd: base,
     builtin: async () => cell }));
   const calls = async () => (await readFile(join(base, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line).argv as string[]);
 
@@ -455,7 +457,7 @@ test('workspaces: the index marks the built-in AIHub and the placeholder; bindin
   await chmod(bin, 0o700);
   await writeFile(join(tools, 'pf-state.json'), JSON.stringify({ cells: [{ profile: 'default', state: 'degraded' }, { profile: 'public', state: 'serving' }] }));
   let cell: DefaultCell = { identity: 'builtin', state: 'stopped' };
-  const service = createWorkspaces({ pf: bin, root, state, builtin: async () => cell });
+  const service = createWorkspaces({ pf: fixturePf(bin), root, state, builtin: async () => cell });
   const served = await serveRoute(t, service.handle);
   const index = async () => { service.invalidate(); return (await served.raw('/api/workspaces')).body; };
 
@@ -496,7 +498,7 @@ test('settings: the default Cell names its identity, and the built-in AIHub\'s k
     { profile: 'default', state: 'degraded', valid: true, server: 'http://localhost:8420', workspaces: [] },
     { profile: 'public', state: 'serving', valid: true, server: 'https://hub.example.test:443', workspaces: [] },
   ] }));
-  const service = createSettingsService({ bin: host.pf, cwd: host.workspace, state: host.state, selectPi: () => undefined });
+  const service = createSettingsService({ pf: fixturePf(host.pf), bin: host.pf, cwd: host.workspace, state: host.state, selectPi: () => undefined });
   const verify = () => {};
   const identities = async () => (await service.read(verify)).cells?.map(cell => [cell.id, (cell as { identity?: string }).identity]);
   // No record, no key, localhost:8420: pf's placeholder. Another Cell has no mark.
@@ -536,7 +538,7 @@ test('Mac first use (PF_STATION_AIHUB_DEFAULT=on): the built-in AIHub runs with 
     cells: [{ profile: 'default', state: 'serving', server: 'http://localhost:8420' }],
     hubs: { default: { me: 'usr_owner', users, projects: [] } },
   }));
-  const projects = await serveRoute(t, createProjectsRoute({ pf: projectsPf, cwd: host.workspace, builtin: aihub.defaultCell }));
+  const projects = await serveRoute(t, createProjectsRoute({ pf: fixturePf(projectsPf), cwd: host.workspace, builtin: aihub.defaultCell }));
   const first = (await projects.raw('/api/settings/projects')).body.cells;
   assert.equal(first.length, 1);
   assert.deepEqual([first[0].profile, first[0].builtin, first[0].canCreate, first[0].projects, first[0].me.admin], ['default', true, true, [], true]);
@@ -554,7 +556,7 @@ test('Mac first use (PF_STATION_AIHUB_DEFAULT=on): the built-in AIHub runs with 
   await copyFile(new URL('./fixtures/pf-workspaces.mjs', import.meta.url), workspacesPf);
   await chmod(workspacesPf, 0o700);
   await writeFile(join(tools, 'pf-state.json'), JSON.stringify({ cells: [{ profile: 'default', state: 'serving' }], projects: ['work'] }));
-  const service = createWorkspaces({ pf: workspacesPf, root, state: host.state, builtin: aihub.defaultCell });
+  const service = createWorkspaces({ pf: fixturePf(workspacesPf), root, state: host.state, builtin: aihub.defaultCell });
   const workspaces = await serveRoute(t, service.handle);
   assert.equal((await workspaces.raw('/api/workspaces', { method: 'POST', body: { name: 'work', create: false, bindings: [] } })).status, 200);
   const index = (await workspaces.raw('/api/workspaces')).body;
@@ -590,7 +592,7 @@ test('a remote host stays off by default: disabled, the placeholder default is n
     cells: [{ profile: 'default', state: 'degraded', server: 'http://localhost:8420' }, { profile: 'public', state: 'serving', server: 'https://hub.example.test:443' }],
     hubs: { public: { me: 'usr_me', users, projects: [] } },
   }));
-  const projects = await serveRoute(t, createProjectsRoute({ pf: projectsPf, cwd: host.workspace, builtin: aihub.defaultCell }));
+  const projects = await serveRoute(t, createProjectsRoute({ pf: fixturePf(projectsPf), cwd: host.workspace, builtin: aihub.defaultCell }));
   assert.deepEqual((await projects.raw('/api/settings/projects')).body.cells.map((row: { profile: string }) => row.profile), ['public']);
   const asked = (await readFile(join(host.root, 'projects', 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line).argv as string[]);
   assert.ok(!asked.some(argv => argv[1] === 'default'));
@@ -602,7 +604,7 @@ test('a remote host stays off by default: disabled, the placeholder default is n
   await copyFile(new URL('./fixtures/pf-workspaces.mjs', import.meta.url), workspacesPf);
   await chmod(workspacesPf, 0o700);
   await writeFile(join(tools, 'pf-state.json'), JSON.stringify({ cells: [{ profile: 'default', state: 'degraded' }, { profile: 'public', state: 'serving' }] }));
-  const workspaces = await serveRoute(t, createWorkspaces({ pf: workspacesPf, root, state: host.state, builtin: aihub.defaultCell }).handle);
+  const workspaces = await serveRoute(t, createWorkspaces({ pf: fixturePf(workspacesPf), root, state: host.state, builtin: aihub.defaultCell }).handle);
   assert.equal((await workspaces.raw('/api/workspaces', { method: 'POST', body: { name: 'work', create: false, bindings: [] } })).status, 200);
   const index = (await workspaces.raw('/api/workspaces')).body;
   assert.deepEqual(index.cells.map((row: Record<string, unknown>) => [row.profile, row.builtin, row.placeholder]),

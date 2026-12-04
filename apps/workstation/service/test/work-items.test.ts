@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/work-items.ts apps/workstation/service/data-scope.ts
+// carries: apps/workstation/service/work-items.ts apps/workstation/service/data-scope.ts apps/workstation/service/pf-failure.ts apps/workstation/service/test/pf-fixture.ts
 import assert from 'node:assert/strict';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,10 +7,12 @@ import { after, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { deflateRawSync } from 'node:zlib';
-import { pfConcurrency, runPf } from '../pf-run.ts';
+import { createPf, pfConcurrency } from '../pf-run.ts';
+import type { Pf } from '../pf-run.ts';
 import { createWorkItemsRoute } from '../work-items.ts';
 import type { Pair } from '../workspace-index.ts';
 import { serveRoute, stubScope, unregistered } from './data-routes.ts';
+import { fixtureExecutor, fixturePf, offlinePf } from './pf-fixture.ts';
 
 const wi = 'wi_fixture1';
 const taskId = 'task_0123456789abcdef';
@@ -44,7 +46,7 @@ after(() => {
 
 /** One workspace a whose fixture-cell maps polyforge, unless pairs names the scope; b is a second registered workspace. */
 async function fixture(t: TestContext, options: { missing?: boolean; pairs?: (a: string, b: string) => Pair[]; unreadable?: boolean;
-  listTimeoutMs?: number; } = {}) {
+  listTimeoutMs?: number; pf?: (bin: string) => Pf } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-work-items-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const a = join(root, 'ws-a');
@@ -60,7 +62,8 @@ async function fixture(t: TestContext, options: { missing?: boolean; pairs?: (a:
   await replies();
   const pairs = options.pairs?.(a, b) ?? [{ workspace: a, profile: 'fixture-cell', project: 'polyforge' }];
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
-  const served = await serveRoute(t, createWorkItemsRoute(bin, scope, { listTimeoutMs: options.listTimeoutMs }));
+  const pf = options.missing ? offlinePf() : options.pf?.(bin) ?? fixturePf(bin);
+  const served = await serveRoute(t, createWorkItemsRoute(pf, scope, { listTimeoutMs: options.listTimeoutMs }));
   const lines = async (): Promise<Record<string, any>[]> => {
     const log = await readFile(join(root, 'work-items-calls.jsonl'), 'utf8').catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return '';
@@ -516,8 +519,10 @@ test('an empty or unreadable scope, a missing executable and malformed JSON degr
   assert.equal((await unreadable.raw(prefix + watch)).status, 503);
   assert.equal((await unreadable.raw(`${prefix}/answer`, post())).status, 503);
   assert.deepEqual(await unreadable.fullCalls(), []);
+  // No engine running: every Cell's jobs and tasks fail to read, with the station's reason.
   const missing = await fixture(t, { missing: true });
-  assert.equal((await missing.raw(`${prefix}/cards`)).body.pfPresent, false);
+  const down = (await missing.raw(`${prefix}/cards`)).body;
+  assert.deepEqual([down.cards, down.error], [null, '无法读取运行工单。']);
   assert.ok((await missing.raw(`${prefix}/tasks`)).body.unavailable);
   const f = await fixture(t);
   await f.replies({ queue: { json: { items: null, total: 0, next_cursor: '' } }, 'task list': { exit: 1, stderr: 'private failure' } });
@@ -901,9 +906,9 @@ test('a list pf cannot read carries why: pf\'s code and words, its time limit or
   const jobs = (await f.raw(`${prefix}/cards`)).body;
   assert.deepEqual([jobs.cards, jobs.error, jobs.reason], [null, '无法读取运行工单。', 'fixture-cell：pf 的输出缺少运行队列（queue 与 jobs）。']);
 
-  // No pf to run.
+  // No engine running.
   const missing = await fixture(t, { missing: true });
-  assert.equal((await missing.raw(`${prefix}/work-items`)).body.reason, 'fixture-cell·polyforge：主机未找到 pf。');
+  assert.equal((await missing.raw(`${prefix}/work-items`)).body.reason, 'fixture-cell·polyforge：pf 返回 DAEMON-410：the station engine is not running。');
   // One log entry per failed response: four queue lists, two task lists, the cards.
   assert.equal(logs().length, 7);
   assert.ok(logs().every(line => line.startsWith('[work-items] 无法读取')));
@@ -1085,16 +1090,10 @@ test('rows filed while paging may push the last row shown past its re-read page:
   assert.equal(second.nextCursor, undefined);
 });
 
-test('a pf or an AIHub without the summary list fails the read with its reason, never falls back to the whole list', async t => {
+test('an AIHub without the summary list fails the read with its reason, never falls back to the whole list', async t => {
   const logged = t.mock.method(console, 'error', () => {});
   const f = await fixture(t);
-  // pf before polyforge#286: its flag parser rejects --summary (exit 2, the usage's last line on stderr).
-  await f.replies({ queue: { exit: 2, stderr: 'flag provided but not defined: -summary\nUsage of pf queue:\n  -status string\n    \tfilter: queued|running\n' } });
-  const oldPf = (await f.raw(`${prefix}/work-items`)).body;
-  assert.deepEqual(oldPf.items, []);
-  assert.equal(oldPf.unavailable, '无法读取工单。');
-  assert.equal(oldPf.reason, 'fixture-cell·polyforge：本机 pf 版本过旧，不支持工单摘要分页（--summary / --after），请升级 pf。');
-  // A new pf on an AIHub before polyforge#286.
+  // An AIHub before polyforge#286.
   await f.replies({ queue: onExit('CORE-404', 'queue --summary: this AIHub has no work-item summary list (GET /api/v1/work-items/summary answered "not found": the AIHub predates it) — upgrade the AIHub, or run pf queue without --summary') });
   const oldHub = (await f.raw(`${prefix}/work-items?status=all`)).body;
   assert.match(oldHub.reason, /^fixture-cell·polyforge：AIHub 版本过旧，不支持工单摘要列表，请升级 AIHub（pf 返回 CORE-404：queue --summary: this AIHub/);
@@ -1110,7 +1109,7 @@ test('a pf or an AIHub without the summary list fails the read with its reason, 
   assert.deepEqual([rolledBack.items, rolledBack.nextCursor, rolledBack.unavailable], [[], undefined, '无法读取工单。']);
   assert.match(rolledBack.reason, /^fixture-cell·polyforge：AIHub 版本过旧，不支持工单列表分页，请升级 AIHub（pf：queue --after:/);
   assert.ok((await f.calls()).filter(([verb]) => verb === 'queue').every(call => call.includes('--summary')));
-  assert.equal(logged.mock.callCount(), 4);
+  assert.equal(logged.mock.callCount(), 3);
 });
 
 test('a later page that fails for one pair lists the others and drops it; one that fails for all is no page', async t => {
@@ -1183,11 +1182,17 @@ test('a single work item is read by its wi_ ID or by its slug, within the scope'
 });
 
 test('a list request that ends while its pf reads wait for a slot runs none of them later (R5-27)', async t => {
-  const f = await fixture(t);
-  const hang = join(f.a, '..', 'hang-pf.mjs');
-  await writeFile(hang, '#!/usr/bin/env node\nsetTimeout(() => {}, 60_000);\n', { mode: 0o700 });
-  // Every service-wide pf slot busy for about 1.5 s (each hanging pf is killed at its time limit).
-  const busy = Array.from({ length: pfConcurrency }, () => runPf(hang, [], { cwd: f.a, timeoutMs: 1500 }));
+  // The station's one pf: its `version` calls hang until their time limit, every other call runs the fixture.
+  let shared: Pf | undefined;
+  const f = await fixture(t, { pf: bin => {
+    const run = fixtureExecutor(bin);
+    shared = createPf((call, options) => call.verb === 'version'
+      ? new Promise(resolve => options.deadline.addEventListener('abort', () => resolve({ kind: 'refused', detail: 'hung', exit: null }), { once: true }))
+      : run(call, options));
+    return shared;
+  } });
+  // Every service-wide pf slot busy for about 1.5 s.
+  const busy = Array.from({ length: pfConcurrency }, () => shared!.call({ verb: 'version' }, { cwd: f.a, timeoutMs: 1500 }));
   const client = new AbortController();
   const list = f.raw(`${prefix}/work-items?project=polyforge`, { signal: client.signal });
   await delay(200);

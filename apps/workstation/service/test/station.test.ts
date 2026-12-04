@@ -24,6 +24,7 @@ import { readConfig } from '../config.ts';
 import { createStation } from '../station.ts';
 import { SessionStore } from '../store.ts';
 import { maxUploadBytes } from '../uploads.ts';
+import { fixturePf } from './pf-fixture.ts';
 
 const password = 'fixture only';
 const origin = 'https://station.test';
@@ -1649,6 +1650,7 @@ test('Cell creation, token rotation and removal require an operator cookie, trus
   await copyFile(new URL('./fixtures/pf-settings.mjs', import.meta.url), bin);
   await chmod(bin, 0o700);
   config.pf = bin;
+  config.pfCalls = fixturePf(bin);
   const environment = { XDG_CONFIG_HOME: configHome };
   const previous = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
   Object.assign(process.env, environment);
@@ -2431,7 +2433,7 @@ test('a Harness switch before the first message deletes the unused session, even
   }
 });
 
-test('workspace routes sit behind login, refuse writes during maintenance and report pf as unavailable without it', { timeout: 10_000 }, async t => {
+test('workspace routes sit behind login, refuse writes during maintenance and report pf as unavailable without an engine', { timeout: 10_000 }, async t => {
   const { config, workspace } = await setup(t);
   const { raw } = await serve(t, config, fakeAdapter().adapter);
   assert.equal((await raw('/api/workspaces')).status, 401);
@@ -2441,7 +2443,7 @@ test('workspace routes sit behind login, refuse writes during maintenance and re
   // The test environment names no PF_STATION_WORKSPACE_HOST.
   assert.equal(index.hostRoot, null);
   assert.deepEqual(index.workspaces, [{ path: join(workspace, 'project'), name: 'project', bindings: [] }]);
-  assert.match(index.unavailable, /主机未找到 pf/);
+  assert.match(index.unavailable, /DAEMON-410: the station engine is not running/);
   await expectMaintenance(await maintenance(raw, cookie, 'enter', { origin }), true);
   // Adding a new folder is refused in maintenance and makes nothing; listing folders is a read and still answers.
   const add = await raw('/api/workspaces', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },

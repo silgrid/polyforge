@@ -256,8 +256,9 @@ export function createPf(execute: PfExecutor): Pf {
       let timer: NodeJS.Timeout | undefined;
       const late = new Promise<PfResult>(resolve => {
         timer = setTimeout(() => {
-          deadline.abort(new Error(pfTimedOut));
+          // answered first: whatever the call makes of its abort comes after
           resolve({ kind: 'refused', detail: pfTimedOut, exit: null, timedOut: true });
+          deadline.abort(new Error(pfTimedOut));
         }, timeoutMs);
       });
       try { return await Promise.race([execute(call, { cwd, timeoutMs, deadline: deadline.signal }), late]); }

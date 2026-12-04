@@ -4,13 +4,18 @@
 // are tested against these fixtures; test/pf-direct.test.ts holds the same results against the real pf library.
 import { execFile } from 'node:child_process';
 import { createPf, pfArgv, pfEnv, pfOutcome, pfStdin } from '../pf-run.ts';
-import type { Pf, PfCall, PfResult } from '../pf-run.ts';
+import type { Pf, PfCall, PfExecutor, PfResult } from '../pf-run.ts';
 
 const maxOutputBytes = 8 * 1024 * 1024;
 
 /** Runs `bin` for each call; `seen` (when given) receives each call as made. */
 export function fixturePf(bin: string, seen?: PfCall[]): Pf {
-  return createPf((call, { cwd, deadline }) => new Promise<PfResult>(resolve => {
+  return createPf(fixtureExecutor(bin, seen));
+}
+
+/** The executor of fixturePf: one run of `bin` per call. */
+export function fixtureExecutor(bin: string, seen?: PfCall[]): PfExecutor {
+  return (call, { cwd, deadline }) => new Promise<PfResult>(resolve => {
     seen?.push(call);
     const { stdin, secret } = pfStdin(call);
     const child = execFile(bin, pfArgv(call), {
@@ -24,7 +29,7 @@ export function fixturePf(bin: string, seen?: PfCall[]): Pf {
     // the program may exit before reading stdin; a broken pipe is not a result
     child.stdin?.on('error', () => {});
     child.stdin?.end(stdin ?? '');
-  }));
+  });
 }
 
 export { offlinePf } from '../pf-run.ts';
