@@ -364,6 +364,7 @@ func (d *w113Daemon) boot(bound time.Duration) (served bool, output string, code
 	cmd.Dir = d.dataDir
 	cmd.Stdout, cmd.Stderr = logf, logf
 	ownGroup(cmd)
+	underTest.prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		d.t.Fatal(err)
 	}

@@ -125,6 +125,7 @@ func w41StartDaemon(t *testing.T, cfg string) *w41Daemon {
 	cmd.Dir = dataDir
 	cmd.Stdout, cmd.Stderr = xf, xf
 	ownGroup(cmd)
+	underTest.prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

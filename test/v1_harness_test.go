@@ -993,6 +993,7 @@ func (d *v1Daemon) launch() {
 	cmd.Stdout, cmd.Stderr = logf, logf
 	ownGroup(cmd)
 	d.launchedAt = time.Now()
+	underTest.prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		d.t.Fatal(err)
 	}

@@ -63,6 +63,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -84,6 +85,9 @@ type engineHost interface {
 	// cliEnv answers the env entries that address a pf CLI at the engine
 	// listening at endpoint (the --socket value of its launch).
 	cliEnv(endpoint string) []string
+	// prepare finishes one launch's process after its environment is set
+	// and before Start (every launcher calls it).
+	prepare(cmd *exec.Cmd)
 	// isEngineArgv reports whether a live process's argv is an engine of
 	// this host's kind (the Go `pf daemon` subcommand, the TS station's
 	// entry) — the scenarios that count engine processes per data dir.
@@ -120,6 +124,8 @@ func selectEngineHost(v string) engineHost {
 type goDaemonHost struct{}
 
 func (goDaemonHost) kind() string { return engineGo }
+
+func (goDaemonHost) prepare(*exec.Cmd) {}
 
 func (goDaemonHost) isEngineArgv(argv []string) bool {
 	for _, a := range argv {
@@ -181,7 +187,153 @@ func (h tsStationHost) command(_ string, flags []string) *exec.Cmd {
 	if len(argv) == 0 {
 		argv = tsStationDevEntry()
 	}
-	return exec.Command(argv[0], append(append([]string(nil), argv[1:]...), flags...)...)
+	flags, envFile := tsHarnessWrappers(flags)
+	cmd := exec.Command(argv[0], append(append([]string(nil), argv[1:]...), flags...)...)
+	if envFile != "" {
+		tsWrapperEnv.Store(cmd, envFile)
+	}
+	return cmd
+}
+
+// prepare writes the launch's harness environment file (tsHarnessWrappers).
+func (tsStationHost) prepare(cmd *exec.Cmd) {
+	v, ok := tsWrapperEnv.LoadAndDelete(cmd)
+	if !ok {
+		return
+	}
+	env := cmd.Env
+	if env == nil {
+		env = os.Environ()
+	}
+	_ = os.WriteFile(v.(string), []byte(tsHarnessEnvScript(env)), 0o600)
+}
+
+// The harness binaries' environment under the TS station. The Go engine
+// handed a step its own whole environment minus PF_*/POLYFORGE_* (the
+// operator's `pf daemon ensure` / `pf supervise` had already reduced it to
+// the allow-list); the TS station applies the allow-list itself
+// (pf-engine runtime/proc/env.ts daemonEnvNames, stepenv.ts), so what the
+// harness gives the engine for its fake harnesses — FAKEPI_PLANS,
+// FAKEPI_TEST_PID, a scenario's knobs, the git identity — would never reach
+// them. tsHarnessWrappers points --pi-bin / --claude-bin at a per-launch
+// wrapper that sources the launch's environment file and exec's the real
+// binary in place (same pid, same os.Executable, so fakepi still finds its
+// pf beside itself); prepare writes that file from the launch's
+// environment. A name the step already carries (the station's additions,
+// the allow-list) is never overridden — Go's order, the additions last —
+// and credential-looking names are never written (tsHarnessEnvScript).
+var (
+	tsWrapperEnv sync.Map // *exec.Cmd -> its environment file
+	tsWrapperSeq struct {
+		sync.Mutex
+		n int
+	}
+)
+
+// tsHarnessWrappers answers flags with each existing --pi-bin /
+// --claude-bin value replaced by a wrapper, and the environment file the
+// wrappers source ("" = nothing wrapped). The wrappers live in the run's
+// bin dir (removed at package exit).
+func tsHarnessWrappers(flags []string) ([]string, string) {
+	if v1BinDir == "" {
+		return flags, ""
+	}
+	out := append([]string(nil), flags...)
+	dir, envFile := "", ""
+	for i := 0; i < len(out); i++ {
+		name, val, inline := out[i], "", false
+		if k, v, ok := strings.Cut(name, "="); ok && (k == "--pi-bin" || k == "--claude-bin" || k == "-pi-bin" || k == "-claude-bin") {
+			name, val, inline = k, v, true
+		} else if (name == "--pi-bin" || name == "--claude-bin" || name == "-pi-bin" || name == "-claude-bin") && i+1 < len(out) {
+			val = out[i+1]
+		} else {
+			continue
+		}
+		if fi, err := os.Stat(val); err != nil || fi.IsDir() {
+			if !inline {
+				i++
+			}
+			continue
+		}
+		if dir == "" {
+			tsWrapperSeq.Lock()
+			tsWrapperSeq.n++
+			n := tsWrapperSeq.n
+			tsWrapperSeq.Unlock()
+			dir = filepath.Join(v1BinDir, fmt.Sprintf("ts-launch-%d", n))
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return flags, ""
+			}
+			envFile = filepath.Join(dir, "harness-env.sh")
+		}
+		wrapper := filepath.Join(dir, strings.TrimLeft(name, "-"))
+		script := "#!/bin/sh\n# T0 harness wrapper (engine_host_test.go tsHarnessWrappers)\n. " + shellQuote(envFile) + "\nexec " + shellQuote(val) + " \"$@\"\n"
+		if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
+			return flags, ""
+		}
+		if inline {
+			out[i] = name + "=" + wrapper
+		} else {
+			out[i+1] = wrapper
+			i++
+		}
+	}
+	return out, envFile
+}
+
+// tsStepAllowed mirrors the TS station's step allow-list (pf-engine
+// runtime/proc/env.ts daemonEnvNames + the LC_ family): names it passes or
+// sets itself, which a wrapper never touches.
+var tsStepAllowed = map[string]bool{}
+
+func init() {
+	for _, n := range strings.Fields(`PATH HOME USER LOGNAME SHELL TZ TMPDIR LANG PWD
+		http_proxy https_proxy no_proxy all_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY ALL_PROXY
+		SSL_CERT_FILE SSL_CERT_DIR npm_config_registry
+		XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
+		POLYFORGE_DATA_DIR POLYFORGE_SUPERVISOR
+		GOPATH GOROOT GOPROXY GOPRIVATE GONOSUMDB GONOPROXY GOFLAGS GOTOOLCHAIN GO111MODULE GOCACHE GOMODCACHE GOCOVERDIR
+		GIT_HTTP_LOW_SPEED_LIMIT GIT_HTTP_LOW_SPEED_TIME
+		DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_CERT_PATH DOCKER_TLS_VERIFY BUILDAH_ISOLATION`) {
+		tsStepAllowed[n] = true
+	}
+}
+
+var shellName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// tsHarnessEnvScript renders the entries of env a wrapper carries: not
+// PF_*/POLYFORGE_* (no engine hands those to a step), not allow-listed
+// (tsStepAllowed: the station's own), not credential-looking (never
+// written to disk), a shell-safe name; the last duplicate wins, as in
+// exec.Cmd.Env. Each export yields to a value the step already has.
+func tsHarnessEnvScript(env []string) string {
+	vals := map[string]string{}
+	var order []string
+	for _, kv := range env {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || !shellName.MatchString(k) || strings.HasPrefix(k, "PF_") || strings.HasPrefix(k, "POLYFORGE_") ||
+			tsStepAllowed[k] || strings.HasPrefix(k, "LC_") || credentialLooking(k) {
+			continue
+		}
+		if _, seen := vals[k]; !seen {
+			order = append(order, k)
+		}
+		vals[k] = v
+	}
+	var b strings.Builder
+	for _, k := range order {
+		fmt.Fprintf(&b, "[ -n \"${%s+x}\" ] || export %s=%s\n", k, k, shellQuote(vals[k]))
+	}
+	return b.String()
+}
+
+// credentialLooking: ANTHROPIC_*, or a name ending in TOKEN, KEY or SECRET,
+// or containing PASSWORD/PASSWD (case-insensitive) — the TS station's own
+// credential test (env.ts suspectDaemonEnv).
+func credentialLooking(name string) bool {
+	up := strings.ToUpper(name)
+	return strings.HasPrefix(up, "ANTHROPIC_") || strings.HasSuffix(up, "TOKEN") || strings.HasSuffix(up, "KEY") ||
+		strings.HasSuffix(up, "SECRET") || strings.Contains(up, "PASSWORD") || strings.Contains(up, "PASSWD")
 }
 
 func (tsStationHost) cliEnv(endpoint string) []string {
@@ -423,4 +575,52 @@ func engineReloadOK(t *testing.T, endpoint, profile string) string {
 // watch <wi> --once`).
 func engineWatch(endpoint, wi string) (json.RawMessage, error) {
 	return engineCLI(endpoint, 120*time.Second, "watch", wi, "--once")
+}
+
+// TestTSHarnessWrapperCarriesTheHarnessEnv pins tsHarnessWrappers: an
+// existing --pi-bin is replaced by a wrapper that exec's it with the
+// launch's harness names (FAKEPI_*, a scenario knob, the git identity),
+// never a PF_* name, an allow-listed one or a credential-looking one, and
+// never over a value the step already carries.
+func TestTSHarnessWrapperCarriesTheHarnessEnv(t *testing.T) {
+	v1Bins(t)
+	envBin, err := exec.LookPath("env")
+	if err != nil {
+		t.Skip("no env binary")
+	}
+	flags, envFile := tsHarnessWrappers([]string{"--socket", "/x.sock", "--pi-bin", envBin, "--claude-bin", "/nonexistent/claude-test-guard"})
+	if envFile == "" || flags[3] == envBin || flags[5] != "/nonexistent/claude-test-guard" {
+		t.Fatalf("wrapped flags %v (env file %q): want --pi-bin wrapped, the missing --claude-bin kept", flags, envFile)
+	}
+	launch := []string{"PATH=/launch/path", "FAKEPI_PLANS=/plans", "W53_KNOB=a 'quoted' value", "GIT_AUTHOR_NAME=pf-e2e",
+		"PF_E2E_RUN=x", "POLYFORGE_X=y", "ANTHROPIC_API_KEY=never", "MY_TOKEN=never", "FAKEPI_TEST_PID=1", "FAKEPI_TEST_PID=2"}
+	if err := os.WriteFile(envFile, []byte(tsHarnessEnvScript(launch)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(flags[3])
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_AUTHOR_NAME=set-by-the-station"}
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("the wrapper: %v", err)
+	}
+	got := map[string]string{}
+	for _, kv := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if k, v, ok := strings.Cut(kv, "="); ok {
+			got[k] = v
+		}
+	}
+	for k, want := range map[string]string{"FAKEPI_PLANS": "/plans", "W53_KNOB": "a 'quoted' value", "FAKEPI_TEST_PID": "2", "GIT_AUTHOR_NAME": "set-by-the-station", "PATH": os.Getenv("PATH")} {
+		if got[k] != want {
+			t.Errorf("%s = %q, want %q", k, got[k], want)
+		}
+	}
+	for _, k := range []string{"PF_E2E_RUN", "POLYFORGE_X", "ANTHROPIC_API_KEY", "MY_TOKEN"} {
+		if _, ok := got[k]; ok {
+			t.Errorf("the wrapper carried %s", k)
+		}
+	}
+	raw, _ := os.ReadFile(envFile)
+	if strings.Contains(string(raw), "never") {
+		t.Errorf("a credential-looking value reached the environment file: %s", raw)
+	}
 }

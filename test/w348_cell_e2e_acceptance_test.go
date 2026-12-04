@@ -347,6 +347,7 @@ func (h *w348Host) boot(bound time.Duration) (served bool, output string, code i
 	cmd.Dir = h.dataDir
 	cmd.Stdout, cmd.Stderr = logf, logf
 	ownGroup(cmd)
+	underTest.prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		h.t.Fatal(err)
 	}
@@ -1863,6 +1864,7 @@ func w348LaunchWithPlans(t *testing.T, h *w348Host, plans, workflowsDir string, 
 	cmd.Dir = h.dataDir
 	cmd.Stdout, cmd.Stderr = logf, logf
 	ownGroup(cmd)
+	underTest.prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
