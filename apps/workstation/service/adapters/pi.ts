@@ -16,6 +16,8 @@ import { record } from '../http.ts';
 import { LineSplitter } from '../pi-extensions/common.ts';
 import { harnessLaunch, withMiseShims } from '../mise-shims.ts';
 import { argumentDiff, boundToolResult } from '../tool-projection.ts';
+import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
+import type { HistoryImage, RawImage } from '../history-images.ts';
 
 type RecordValue = Record<string, unknown>;
 type Command = 'get_state' | 'set_model' | 'set_thinking_level' | 'get_available_thinking_levels' |
@@ -53,7 +55,9 @@ const hostedArgs = (hosted: HostToolsLaunch) => ['--no-skills', '--no-extensions
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const rpcLineLimit = 32 * 1024 * 1024;
 
-function projectUserMessage(value: unknown): unknown {
+type SaveImage = (image: RawImage) => HistoryImage;
+
+function projectUserMessage(value: unknown, save?: SaveImage): unknown {
   const message = record(value);
   if (message?.role !== 'user' || !Array.isArray(message.content) ||
       !message.content.some(item => record(item)?.type === 'image')) return value;
@@ -61,17 +65,31 @@ function projectUserMessage(value: unknown): unknown {
   const content: unknown[] = [];
   for (const item of message.content) {
     const block = record(item);
-    if (block?.type === 'image') content.push({ type: 'image' });
+    if (block?.type === 'image') content.push(keepImage(block, save));
     // Pi supplies an empty text block for image-only prompts.
     else if (block?.type !== 'text' || block.text !== '') content.push(item);
   }
   return { ...message, content };
 }
 
-function projectMessageEvent(event: RecordValue): RecordValue {
-  // Pi owns the native transcript. Strip user image payloads from service events.
-  const message = projectUserMessage(event.message);
+function projectMessageEvent(event: RecordValue, save?: SaveImage): RecordValue {
+  // Pi owns the native transcript: a user message's images leave the adapter as what the host keeps of them (the
+  // message's end, which the history records) or their marker, never as bytes.
+  const message = projectUserMessage(event.message, event.type === 'message_end' ? save : undefined);
   return message === event.message ? event : { ...event, message };
+}
+
+/** A tool result's first maxToolImages images kept through `save`, and the result with each image block as its marker. */
+function liftImages(result: unknown, save?: SaveImage): { result: unknown; images: HistoryImage[] } {
+  const value = record(result);
+  if (!value || !Array.isArray(value.content) || !value.content.some(item => record(item)?.type === 'image')) return { result, images: [] };
+  const images: HistoryImage[] = [];
+  const content = value.content.map(item => {
+    if (record(item)?.type !== 'image') return item;
+    if (images.length < maxToolImages) images.push(keepImage(item, save));
+    return { type: 'image' };
+  });
+  return { result: { ...value, content }, images };
 }
 
 function boundedToolResult(result: unknown): unknown {
@@ -118,9 +136,12 @@ class PiRuntime implements Runtime {
   private hostedReady = false;
   // Background commands and sub-agents of the Bundle extensions still running; they end with this Pi process.
   private readonly background = new Set<string>();
+  /** Keeps an image with the session's history (RuntimeInput.saveImage), when the host offers it. */
+  private readonly save?: SaveImage;
 
   constructor(input: RuntimeInput, stateDir: string, binary: string, restricted?: RestrictedPi, extensions?: PiExtensionLaunch) {
     this.input = input;
+    if (input.saveImage) this.save = image => input.saveImage!(image);
     this.restricted = restricted;
     const hosted = restricted ? undefined : input.hosted;
     this.hosted = hosted;
@@ -454,7 +475,11 @@ class PiRuntime implements Runtime {
         if (!this.restricted) agent = piForegroundAgent(toolName, event.result);
         // An isolated Agent call names its worktree in the details, which bounding drops (SA4).
         const worktree = this.restricted ? undefined : piAgentWorktree(toolName, event.result);
-        event = { ...event, result: boundedToolResult(event.result), ...(diff ? { diff } : {}), ...(worktree ? { worktree } : {}) };
+        // A read of a picture returns it inline: the host keeps it, the event carries its reference (history-images.ts).
+        const { result, images: lifted } = liftImages(event.result, this.save);
+        const images = toolImages(lifted);
+        event = { ...event, result: boundedToolResult(result), ...(diff ? { diff } : {}), ...(worktree ? { worktree } : {}),
+          ...(images.length ? { images } : {}) };
       }
       const update = agent && { type: 'subagent_update', toolCallId, toolName, agent };
       // The host saves a call's sub-agent with its end row, so the final state goes first; progress follows its frame.
@@ -491,7 +516,7 @@ class PiRuntime implements Runtime {
       for (const id of this.dialogs.keys()) this.closeDialog(id);
       if (error && !aborted) this.input.onEvent({ type: 'prompt_error', errorMessage: error });
     }
-    if (!unread(event)) this.input.onEvent(event.type === 'agent_end' ? { type: 'agent_end' } : projectMessageEvent(event));
+    if (!unread(event)) this.input.onEvent(event.type === 'agent_end' ? { type: 'agent_end' } : projectMessageEvent(event, this.save));
     // A listener can submit a new prompt as soon as an independent run settles.
     if (event.type === 'agent_settled' && turn?.accepted) this.finishPrompt(turn, event.aborted === true);
     if (event.type === 'agent_settled' || event.type === 'compaction_end') this.refreshUsage();

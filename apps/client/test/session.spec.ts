@@ -664,7 +664,10 @@ test('turn rail moves between markers with arrow keys and Esc returns from the t
   await expect(markers.nth(1)).toBeFocused();
 });
 
-test('at narrow and moderate widths the notices, the meta row and the composer share the message column, with no rule above them', async ({ page }) => {
+test('at narrow and moderate widths the notices, the meta row and the composer share the message column, with no rule above them', async ({ page, request }) => {
+  // The widths below were chosen beside the jobs panel at its former default (27% of 1300 = 351px); owner 12-04 widened the
+  // default to 560px, so the panel is kept at 351px as if dragged there.
+  expect((await request.post('/__fixture/reset', { data: { clientState: { rightSidebarWidth: 351 } } })).ok()).toBe(true);
   await connect(page);
   await page.getByRole('button', { name: 'Pi 历史' }).click();
   await expect(page.getByText('Pi 历史回答')).toBeVisible();

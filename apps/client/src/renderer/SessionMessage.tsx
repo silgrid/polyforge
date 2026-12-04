@@ -3,6 +3,7 @@ import type { MouseEvent } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { Message } from '../shared/contract.ts';
 import { copyText } from './clipboard.ts';
+import { HistoryImages } from './HistoryImages.tsx';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { SessionIcon } from './SessionIcon.tsx';
 import { fileKind, previewSessionFile, sentAttachments } from './session-upload.ts';
@@ -154,6 +155,8 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
       {assistant ? <SafeSessionMarkdown text={value.text} streaming={streaming} sessionId={sessionId} />
         : <p className="session-message-text">{sent?.text}</p>}
     </div>}
+    {/* The pictures the host kept with the message (history-images.ts): they stand for its 「[图片]」. */}
+    {value.images && <HistoryImages images={value.images} kind="消息图片" sessionId={sessionId} />}
     {sent && sent.attachments.length > 0 && <ul className="session-attachment-records" aria-label="消息附件">
       {sent.attachments.map(item => <li key={item.path}><AttachmentRecord attachment={item} sessionId={sessionId} /></li>)}
     </ul>}

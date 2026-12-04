@@ -44,7 +44,13 @@
   text-align: end;
   user-select: none;
 }
-.file-code-body { padding-inline: 10px; white-space: pre; tab-size: 4; }
+/* As wide as its longest line, so a marked line's band spans what scrolls into view sideways. */
+.file-code-body { position: relative; isolation: isolate; width: max-content; min-width: 100%; padding-inline: 10px; white-space: pre; tab-size: 4; }
+/* A target line (「在文件浏览器里打开」): a band behind its text, 18px lines below the 6px padding, and its number bold. */
+.file-code-line-mark { position: absolute; z-index: -1; inset-inline: 0; top: calc(6px + var(--line) * 18px); height: 18px;
+  background: var(--blue-bg); box-shadow: inset 2px 0 0 var(--blue); pointer-events: none; }
+.file-code-gutter [data-current-line] { color: var(--text); font-weight: 650; }
+.file-text-line { display: inline-block; width: 100%; vertical-align: top; background: var(--blue-bg); box-shadow: -2px 0 0 var(--blue); color: inherit; }
 .file-code-body code { font: inherit; }
 .file-view-text {
   margin: 0;
