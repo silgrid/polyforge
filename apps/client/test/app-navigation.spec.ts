@@ -1,6 +1,7 @@
-// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/workspace-add.css, apps/client/src/renderer/session-filter.ts, apps/client/src/shared/workspace-wire.ts, apps/client/src/renderer/pane-layout.ts, apps/client/src/renderer/shell-preferences.ts, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/pull-refresh.ts, apps/client/src/renderer/LocalUpdateStatus.tsx, apps/client/src/renderer/local-update-status.css
+// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/workspace-add.css, apps/client/src/renderer/session-filter.ts, apps/client/src/shared/workspace-wire.ts, apps/client/src/renderer/pane-layout.ts, apps/client/src/renderer/shell-preferences.ts, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/pull-refresh.ts, apps/client/src/renderer/LocalUpdateStatus.tsx, apps/client/src/renderer/local-update-status.css, apps/brand/icon-small.svg
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { expectBrandMark } from './brand-mark.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
@@ -920,6 +921,20 @@ test('the brand names the connected host\'s version and opens its version popove
   await expect(panel).toBeHidden();
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('the brand shows the app icon beside the name, centred on it, signed out and in, at 1280 and 1440', async ({ page }, info) => {
+  await page.route('**/api/settings', route => route.fulfill({ json: { version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.18' } }));
+  const brand = rail(page).locator('.shell-brand');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expectBrandMark(brand);
+  await signIn(page);
+  await expect(brand.locator('small')).toHaveText('0.3.0-dev.18');
+  for (const width of [1280, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expectBrandMark(brand);
+    await page.screenshot({ path: info.outputPath(`brand-${width}.png`), clip: { x: 0, y: 0, width: 360, height: 140 } });
+  }
 });
 
 test('the sidebar takes the design\'s type: 550 rows, 12px/700 section titles, a plain count and 10px harness labels', async ({ page, request }) => {

@@ -51,6 +51,9 @@ import { phoneShell, useBackLayer } from './mobile-shell.ts';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, setAppThemeSource, toast, useDocumentTheme } from './ui/index.ts';
 import './pull-refresh.css';
 import './app-shell.css';
+// The app icon at 25 px: the small master (apps/brand, owner 2026-12-04: 32 px or less draws the stem and ring only),
+// inlined by Vite as a data: URL (index.html's img-src allows it).
+import brandMark from '../../../brand/icon-small.svg';
 
 // When the page last asked the Mac app to sign it in again by itself; a login that fails at once stops the loop.
 const autoSignInKey = 'polyforge.signInAgain';
@@ -81,7 +84,6 @@ const panelLabels = { jobs: '工单', messages: '团队消息', files: '文件',
 const panelIcons = { jobs: 'jobs', messages: 'message', files: 'folder', shell: 'terminal' } as const;
 
 const icons = {
-  brand: 'M8 1.6 14 5v6l-6 3.4L2 11V5L8 1.6ZM2 5l6 3.5L14 5M8 8.5v5.9M5 3.3l6 3.5',
   station: 'M2 2.8h12v8.1H2zM8 11v2.2m-3 0h6',
   jobs: 'M4 5v6m2-2.7c3.2 0 5-1.7 5-3.3M4 5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm0 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm7-9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z',
   folder: 'M1.8 4h4.4l1.3 1.5h6.7v6.9H1.8z',
@@ -1237,9 +1239,9 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           loading={workstationSettings.settingsLoading} onCheck={workstationSettings.checkComponents} fromMenu
           onOpenImage={() => openSettings('workstation', undefined, 'image')} trigger={{ className: 'shell-brand-button',
             label: workstationSettings.bundleVersion ? `Bundle 版本 ${workstationSettings.bundleVersion}` : 'Bundle 版本',
-            children: <><span className="shell-brand-mark"><Icon name="brand" /></span>
+            children: <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} />
               <div>Polyforge{workstationSettings.bundleVersion && <small>{workstationSettings.bundleVersion}</small>}</div></> }} />
-        : <><span className="shell-brand-mark"><Icon name="brand" /></span><div>Polyforge</div></>}</div>
+        : <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} /><div>Polyforge</div></>}</div>
       <div className="shell-rail-links">
         <button className="shell-button" aria-label="工单入口" aria-current={workItemsOpen ? 'page' : undefined}
           onClick={showWorkItems}><Icon name="jobs" />工单</button>
