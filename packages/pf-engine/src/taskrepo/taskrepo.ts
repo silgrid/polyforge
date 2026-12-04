@@ -13,6 +13,26 @@
 // os/exec reads them); the child process is started asynchronously
 // (node:child_process execFile), never synchronously.
 
+import { execFile, type ChildProcess } from 'node:child_process';
+import * as fsp from 'node:fs/promises';
+import * as path from 'node:path';
+
+/** readTimeout bounds one git read (ms). */
+const readTimeoutMs = 10_000;
+
+/**
+ * hardening is the argv every git starts with: each program a repository's
+ * config can name is pinned to none (or to git's own default ssh). An empty
+ * diff.external makes a patch-form git diff fail closed instead of running
+ * anything; a caller that needs the patch passes --no-ext-diff.
+ */
+const hardening: readonly string[] = [
+  '-c', 'core.fsmonitor=false',
+  '-c', 'core.hooksPath=/dev/null',
+  '-c', 'core.sshCommand=ssh',
+  '-c', 'diff.external=',
+];
+
 /** The outcome of one finished command: its whole stdout and stderr (UTF-8) and its failure. */
 export interface CmdResult {
   stdout: string;
@@ -39,14 +59,31 @@ export class ExitError extends Error {
 }
 
 /**
+ * ctxError answers Go's ctx.Err() for an ended signal: "context deadline
+ * exceeded" when its reason is a TimeoutError (AbortSignal.timeout), else
+ * "context canceled".
+ */
+export function ctxError(signal: AbortSignal): Error {
+  const deadline = isDeadline(signal);
+  const e = new Error(deadline ? 'context deadline exceeded' : 'context canceled', { cause: signal.reason });
+  e.name = deadline ? 'TimeoutError' : 'AbortError';
+  return e;
+}
+
+/** Reports whether an ended signal ended for its deadline (a TimeoutError reason). */
+export function isDeadline(signal: AbortSignal): boolean {
+  const r: unknown = signal.reason;
+  return r instanceof Error && r.name === 'TimeoutError';
+}
+
+/**
  * One hardened git command, not started (Go's *exec.Cmd as taskrepo.Command
  * answers it). The caller may set stdin, setpgid and waitDelayMs before
  * running it, as Go callers set Stdin, SysProcAttr.Setpgid + Cancel and
- * WaitDelay.
+ * WaitDelay. The executable is looked up when the command runs (no
+ * synchronous fs on the engine's event loop).
  */
 export class Cmd {
-  /** the git executable (lookPath) */
-  readonly path: string;
   /** the arguments after argv[0]: the hardening flags, then the caller's */
   readonly args: readonly string[];
   /** the working directory ("" = the current one) */
@@ -62,8 +99,7 @@ export class Cmd {
   /** after the kill, how long to wait for the output pipes before giving up on them (0 = forever) */
   waitDelayMs = 0;
 
-  constructor(path: string, args: readonly string[], dir: string, env: string[], signal: AbortSignal | null) {
-    this.path = path;
+  constructor(args: readonly string[], dir: string, env: string[], signal: AbortSignal | null) {
     this.args = args;
     this.dir = dir;
     this.env = env;
@@ -71,14 +107,123 @@ export class Cmd {
   }
 
   /** Runs the command to its end (Go's Run with buffered Stdout/Stderr); never rejects. */
-  run(): Promise<CmdResult> {
-    throw new Error('unimplemented: Cmd.run');
+  async run(): Promise<CmdResult> {
+    if (this.signal?.aborted) {
+      return { stdout: '', stderr: '', err: ctxError(this.signal) };
+    }
+    const file = await resolveGit(this.env);
+    if (file instanceof Error) {
+      return { stdout: '', stderr: '', err: file };
+    }
+    if (this.signal?.aborted) {
+      return { stdout: '', stderr: '', err: ctxError(this.signal) };
+    }
+    return new Promise<CmdResult>((resolve) => {
+      let child: ChildProcess;
+      let onAbort: (() => void) | null = null;
+      let delay: NodeJS.Timeout | null = null;
+      const finish = (r: CmdResult): void => {
+        if (onAbort) this.signal?.removeEventListener('abort', onAbort);
+        if (delay) clearTimeout(delay);
+        resolve(r);
+      };
+      try {
+        child = execFile(
+          file,
+          [...this.args],
+          {
+            cwd: this.dir === '' ? undefined : this.dir,
+            env: envObject(this.env),
+            encoding: 'buffer',
+            maxBuffer: Infinity,
+            detached: this.setpgid,
+          },
+          (error, stdout, stderr) => {
+            const out = stdout.toString('utf8');
+            const errText = stderr.toString('utf8');
+            if (!error) {
+              finish({ stdout: out, stderr: errText, err: null });
+              return;
+            }
+            const e = error as NodeJS.ErrnoException & { code?: number | string | null; signal?: NodeJS.Signals | null };
+            if (typeof e.code === 'number') {
+              finish({ stdout: out, stderr: errText, err: new ExitError(e.code, null, errText) });
+            } else if (e.signal) {
+              finish({ stdout: out, stderr: errText, err: new ExitError(-1, e.signal, errText) });
+            } else {
+              finish({ stdout: out, stderr: errText, err: startError(file, e) });
+            }
+          },
+        );
+      } catch (err) {
+        finish({ stdout: '', stderr: '', err: startError(file, err) });
+        return;
+      }
+      if (this.stdin !== null) {
+        child.stdin?.on('error', () => {});
+        child.stdin?.end(this.stdin);
+      } else {
+        // Go's nil Stdin reads /dev/null: an immediate end of input
+        child.stdin?.end();
+      }
+      if (this.signal) {
+        onAbort = (): void => {
+          const pid = child.pid;
+          if (pid !== undefined) {
+            try {
+              if (this.setpgid) process.kill(-pid, 'SIGKILL');
+              else child.kill('SIGKILL');
+            } catch {
+              // already gone
+            }
+          }
+          if (this.waitDelayMs > 0) {
+            delay = setTimeout(() => {
+              child.stdout?.destroy();
+              child.stderr?.destroy();
+            }, this.waitDelayMs);
+          }
+        };
+        this.signal.addEventListener('abort', onAbort, { once: true });
+      }
+    });
   }
 
   /** Go's Output: resolves stdout; rejects with the ExitError (stderr filled) or the start error. */
-  output(): Promise<string> {
-    throw new Error('unimplemented: Cmd.output');
+  async output(): Promise<string> {
+    const r = await this.run();
+    if (r.err) throw r.err;
+    return r.stdout;
   }
+}
+
+/** startError is Go's Start failure text for the executable file. */
+function startError(file: string, err: unknown): Error {
+  const e = err as NodeJS.ErrnoException;
+  if (e?.code === 'ENOENT') return new Error(`fork/exec ${file}: no such file or directory`, { cause: err });
+  if (e?.code === 'EACCES') return new Error(`fork/exec ${file}: permission denied`, { cause: err });
+  return err instanceof Error ? err : new Error(String(err));
+}
+
+/** envObject turns a Go-style environment into node's object form (a later duplicate wins, as os/exec reads it). */
+export function envObject(env: readonly string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const kv of env) {
+    const i = kv.indexOf('=');
+    // os/exec keeps an entry without '=' as its own key; node cannot pass one
+    if (i <= 0) continue;
+    out[kv.slice(0, i)] = kv.slice(i + 1);
+  }
+  return out;
+}
+
+/** environ answers the process environment as Go's os.Environ list. */
+export function environ(): string[] {
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v !== undefined) out.push(k + '=' + v);
+  }
+  return out;
 }
 
 /**
@@ -88,24 +233,90 @@ export class Cmd {
  * PATH= entry), else the git on the process's PATH.
  */
 export function command(signal: AbortSignal | null, env: string[] | null, dir: string, ...args: string[]): Cmd {
-  void signal, env, dir, args;
-  throw new Error('unimplemented: command');
+  return new Cmd([...hardening, ...args], dir, env ?? envFor(null), signal);
 }
 
 /** Answers base (null = the process environment) minus every GIT_* and LC_ALL, plus GIT_CONFIG_NOSYSTEM=1, GIT_TERMINAL_PROMPT=0 and LC_ALL=C. */
 export function env(base: readonly string[] | null): string[] {
-  void base;
-  throw new Error('unimplemented: env');
+  return envFor(base);
+}
+
+function envFor(base: readonly string[] | null): string[] {
+  const src = base ?? environ();
+  const out: string[] = [];
+  for (const kv of src) {
+    if (kv.startsWith('GIT_') || kv.startsWith('LC_ALL=')) continue;
+    out.push(kv);
+  }
+  out.push('GIT_CONFIG_NOSYSTEM=1', 'GIT_TERMINAL_PROMPT=0', 'LC_ALL=C');
+  return out;
+}
+
+/** resolveGit is lookPath('git', env), falling back to the process PATH as exec.Command does; an Error when neither has one. */
+async function resolveGit(envList: readonly string[]): Promise<string | Error> {
+  const p = await lookPath('git', envList);
+  if (p !== 'git') return p;
+  // exec.Command("git") searches the process's own PATH
+  const found = await searchPath('git', process.env.PATH ?? '');
+  return found ?? new Error('exec: "git": executable file not found in $PATH');
+}
+
+/**
+ * lookPath answers the first executable regular file named name in an
+ * absolute directory of env's PATH (its last PATH= entry, as exec reads a
+ * duplicated name), else name.
+ */
+async function lookPath(name: string, envList: readonly string[]): Promise<string> {
+  let p = '';
+  for (const kv of envList) {
+    if (kv.startsWith('PATH=')) p = kv.slice(5);
+  }
+  return (await searchPath(name, p)) ?? name;
+}
+
+async function searchPath(name: string, pathList: string): Promise<string | null> {
+  if (pathList === '') return null;
+  for (const d of pathList.split(':')) {
+    if (!path.isAbsolute(d)) continue;
+    const p = path.join(d, name);
+    try {
+      const st = await fsp.stat(p);
+      if (st.isFile() && (st.mode & 0o111) !== 0) return p;
+    } catch {
+      // not here
+    }
+  }
+  return null;
 }
 
 /** Runs one hardened git read in dir and answers its stdout (rejecting with an error naming git's stderr when it fails). */
 export async function git(dir: string, ...args: string[]): Promise<string> {
-  void dir, args;
-  throw new Error('unimplemented: git');
+  const cmd = command(AbortSignal.timeout(readTimeoutMs), null, dir, '--no-optional-locks', '--literal-pathspecs', ...args);
+  const r = await cmd.run();
+  if (r.err) {
+    let msg = r.stderr.trim();
+    if (msg === '') msg = r.err.message;
+    throw new Error(`git ${args.join(' ')}: ${msg}`, { cause: r.err });
+  }
+  return r.stdout;
 }
 
 /** Answers the task repos under reposDir (sorted): every directory not starting with a dot; [] when it cannot be read. */
 export async function names(reposDir: string): Promise<string[]> {
-  void reposDir;
-  throw new Error('unimplemented: names');
+  let ents;
+  try {
+    ents = await fsp.readdir(reposDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  for (const e of ents) {
+    if (e.isDirectory() && !e.name.startsWith('.')) out.push(e.name);
+  }
+  return out.sort(byteCompare);
+}
+
+/** byteCompare orders strings as Go's sort.Strings does (UTF-8 bytes). */
+export function byteCompare(a: string, b: string): number {
+  return Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
 }
