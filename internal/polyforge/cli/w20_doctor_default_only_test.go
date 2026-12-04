@@ -113,7 +113,7 @@ func w20GoldenFixture(t *testing.T) (map[string]string, string) {
 		}
 		http.NotFound(w, r)
 	})
-	srv := &http.Server{Handler: mux}
+	srv := &http.Server{Handler: recordingHandler(t, sock, asFront, mux)}
 	go func() { _ = srv.Serve(l) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	cfg := "server = " + jsonBody(hub.URL) + "\napi_key = \"k\"\ndaemon_socket = " + jsonBody(sock) + "\n\n" +
