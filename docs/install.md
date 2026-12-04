@@ -93,6 +93,9 @@ interrupts running dispatches, and the engine's restart reconciliation
 treats them like a crash. A rollback to dev.28 keeps the built-in AIHub's
 data and the on-disk state. A data dir still on the pre-Cell layout is
 migrated on dev.28 first: dev.29 requires `layout-version=cells-v1`.
+dev.29's image is base level 3 (it adds `curl` and `govulncheck`), so an
+older host's settings offer an image update as well; the dev.29 Bundle
+still runs on the older image.
 
 The per-version history, the server-side schema changes included, is
 [upgrade.md](upgrade.md).
@@ -145,9 +148,11 @@ host, a preflight problem before any gate), never a skip:
   Settings › General › Development environment installs Node.js and Go
   through mise).
 - **govulncheck**, pinned:
-  `go install golang.org/x/vuln/cmd/govulncheck@v1.9.0` (needs Go 1.26 or
+  `go install golang.org/x/vuln/cmd/govulncheck@v1.10.0` (needs Go 1.26 or
   newer), then put `$(go env GOPATH)/bin` on `PATH`; `govulncheck -version`
-  names the scanner version and its database (`https://vuln.go.dev`).
+  names the scanner version and its database (`https://vuln.go.dev`). A
+  host's image of base level 3 or later already carries this release in
+  `/usr/local/bin`; the gate's `go` comes from mise, as above.
 
 The gate reads the public advisory data over the network (the npm registry's
 advisory endpoint and vuln.go.dev), so an unreachable source is a red bar

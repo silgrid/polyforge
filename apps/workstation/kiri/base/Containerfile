@@ -1,4 +1,5 @@
-# Base image B (plan-distribution v2 §6): Ubuntu 24.04, Polyforge's private Node, python3, git, ssh, mise.
+# Base image B (plan-distribution v2 §6): Ubuntu 24.04, Polyforge's private Node, python3, git, ssh, curl, mise,
+# govulncheck.
 # No pf, Bundle, seed, stage 0 or channel here: workstation/kiri/Containerfile puts them on top (README.md, "上层").
 # Build context: v0.3.0/ (only workstation/kiri/base/selfcheck.sh is sent; Containerfile.dockerignore).
 #   docker buildx build --platform linux/amd64 --load -f workstation/kiri/base/Containerfile -t IMAGE .
@@ -12,10 +13,18 @@ ARG NODE_SHA256_ARM64=eb187837a2230d4047161ac0be008584e16b46f726e9c9490ee35dc6b1
 ARG PF_MISE_VERSION=2026.12.0
 ARG MISE_SHA256_AMD64=9c6b07f7619e90d8447de6b329698fa692a62bec86319cb4709f86fab6822dc3
 ARG MISE_SHA256_ARM64=eca48bc6bf79aa2ab235c79649c2a1d8943021317706c13210c03cf4b5624ce3
+# The dependency-audit gate's Go scanner (golang.org/x/vuln/cmd/govulncheck), the release every other mention in the
+# repository names (pf doctor's install hint, docs/install.md, the verify image, CI; test/govulncheck_pin_test.go).
+ARG PF_GOVULNCHECK_VERSION=v1.10.0
+# The Go toolchain that builds govulncheck, in a throwaway stage only (B carries no Go): go.dev/dl/?mode=json's sha256
+# of go${PF_GO_VERSION}.linux-{amd64,arm64}.tar.gz. At least the go line of x/vuln's go.mod at that release.
+ARG PF_GO_VERSION=1.26.11
+ARG GO_SHA256_AMD64=9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec
+ARG GO_SHA256_ARM64=6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e
 # requires.base of a Bundle manifest is compared with this integer (plan v2 O4; M = 1). Level 2 (dev.27): the same
-# packages with the Ubuntu updates and security pockets applied at build time (apt-get upgrade below); Bundles keep
-# requires.base 1, so level-1 images (dev.26) still run them.
-ARG PF_BASE_LEVEL=2
+# packages with the Ubuntu updates and security pockets applied at build time (apt-get upgrade below). Level 3
+# (dev.29): curl and govulncheck added. Bundles keep requires.base 1, so level-1 images (dev.26) still run them.
+ARG PF_BASE_LEVEL=3
 
 # Downloads, checked against the pins by BuildKit itself (ADD --checksum) before anything uses them.
 FROM scratch AS dl-amd64
@@ -29,6 +38,37 @@ ADD --checksum=sha256:${NODE_SHA256_ARM64} https://nodejs.org/dist/v${PF_NODE_VE
 ADD --checksum=sha256:${MISE_SHA256_ARM64} https://github.com/jdx/mise/releases/download/v${PF_MISE_VERSION}/mise-v${PF_MISE_VERSION}-linux-arm64-musl /mise
 
 FROM dl-${TARGETARCH} AS dl
+
+# The Go toolchain for the build machine's architecture (it cross-compiles govulncheck), checked the same way.
+FROM scratch AS go-amd64
+ARG PF_GO_VERSION GO_SHA256_AMD64
+ADD --checksum=sha256:${GO_SHA256_AMD64} https://go.dev/dl/go${PF_GO_VERSION}.linux-amd64.tar.gz /go.tar.gz
+
+FROM scratch AS go-arm64
+ARG PF_GO_VERSION GO_SHA256_ARM64
+ADD --checksum=sha256:${GO_SHA256_ARM64} https://go.dev/dl/go${PF_GO_VERSION}.linux-arm64.tar.gz /go.tar.gz
+
+FROM go-${BUILDARCH} AS go
+
+# govulncheck for the target, built on the build machine (no emulation; CGO_ENABLED=0, one static binary). The module
+# and its dependencies come from proxy.golang.org, checked by the go command against sum.golang.org; GOTOOLCHAIN=local
+# keeps the pinned Go. Only the binary reaches B.
+FROM --platform=${BUILDPLATFORM} ${UBUNTU} AS govulncheck
+ARG TARGETARCH PF_GOVULNCHECK_VERSION
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+RUN --mount=from=go,target=/dl set -eu; \
+    umask 022; \
+    mkdir /tmp/go; \
+    tar -xzf /dl/go.tar.gz -C /tmp/go --strip-components=1 --no-same-owner; \
+    export GOTOOLCHAIN=local GOPATH=/tmp/gopath GOCACHE=/tmp/gocache GOPROXY=https://proxy.golang.org \
+      GOSUMDB=sum.golang.org CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH"; \
+    /tmp/go/bin/go install -trimpath -ldflags='-s -w' "golang.org/x/vuln/cmd/govulncheck@${PF_GOVULNCHECK_VERSION}"; \
+    # go install puts a cross-compiled binary under bin/<goos>_<goarch>/.
+    bin=/tmp/gopath/bin/govulncheck; \
+    [ -e "$bin" ] || bin=/tmp/gopath/bin/linux_${TARGETARCH}/govulncheck; \
+    install -D -m 0755 "$bin" /out/usr/local/bin/govulncheck
 
 # Unpacks and trims Node and strips mise in a throwaway stage, so B gets each as one layer without whiteouts.
 FROM ${UBUNTU} AS prep
@@ -56,24 +96,29 @@ RUN --mount=from=dl,target=/dl set -eu; \
     : > /out/usr/local/lib/mise/.disable-self-update
 
 FROM ${UBUNTU} AS base
-ARG TARGETARCH PF_NODE_VERSION PF_MISE_VERSION PF_BASE_LEVEL
+ARG TARGETARCH PF_NODE_VERSION PF_MISE_VERSION PF_GOVULNCHECK_VERSION PF_BASE_LEVEL
 LABEL ai.silgrid.polyforge.base="1" \
       ai.silgrid.polyforge.base.level="${PF_BASE_LEVEL}" \
       ai.silgrid.polyforge.base.node="${PF_NODE_VERSION}" \
-      ai.silgrid.polyforge.base.mise="${PF_MISE_VERSION}"
+      ai.silgrid.polyforge.base.mise="${PF_MISE_VERSION}" \
+      ai.silgrid.polyforge.base.govulncheck="${PF_GOVULNCHECK_VERSION}"
 # python3 (the full package: ctypes, pty, zipfile): the terminal's pty helper (service/workspace-shell.ts:21),
 # the restricted file worker (service/adapters/workspace-worker.py) and stage 1's ZIP extraction
 # (launcher/release.mjs:146). unzip: launcher/release.mjs:147 (`unzip -tq`) and the seed stage of
 # kiri/Containerfile. openssh-client: git over ssh. libatomic1: Node 26 and later, as mise installs them for the
-# user (ENV lane, dev.26), link against libatomic.so.1, which ubuntu:24.04 does not ship.
+# user (ENV lane, dev.26), link against libatomic.so.1, which ubuntu:24.04 does not ship. curl (level 3, owner
+# 2026-12-04): HTTP from the terminal and the agents' shells.
 # bash, util-linux (flock, setpriv), bsdutils (script), tar, gzip, mawk, findutils come with ubuntu:24.04.
 # apt-get upgrade (level 2): the pinned ubuntu:24.04 snapshot ages; every B build takes the archive's security and
 # updates pockets of its build day (R archives B per level and reuses it, so a refresh is a new level).
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
- && apt-get install -y --no-install-recommends ca-certificates git libatomic1 openssh-client python3 unzip \
+ && apt-get install -y --no-install-recommends ca-certificates curl git libatomic1 openssh-client python3 unzip \
  && rm -rf /var/lib/apt/lists/* /var/log/apt /var/log/dpkg.log /var/cache/debconf/*-old
 COPY --from=prep /out/ /
+# govulncheck (level 3): the dependency-audit gate's Go surface (docs/contributing.md, "Dependency-audit gate"); the
+# gate also needs a go command, which a project installs through mise.
+COPY --from=govulncheck /out/ /
 # HOME lives on the state volume, so harnesses installed under ~/.local, their default configuration
 # (~/.pi/agent, ~/.claude), git and ssh state, and mise's tools survive container replacement.
 # mise: config, data (installed tools, shims), cache and state go to HOME's XDG places, named explicitly because
@@ -97,6 +142,6 @@ RUN userdel --remove ubuntu 2> /dev/null \
  && install -d -m 0700 -o node -g node "$PF_STATION_STATE" "$HOME" \
  && install -d -m 0750 -o node -g node "$PF_STATION_WORKSPACE"
 RUN --network=none --mount=type=bind,source=workstation/kiri/base/selfcheck.sh,target=/run/pf-base-selfcheck.sh \
-    bash /run/pf-base-selfcheck.sh --build "$PF_NODE_VERSION" "$PF_MISE_VERSION" "$TARGETARCH"
+    bash /run/pf-base-selfcheck.sh --build "$PF_NODE_VERSION" "$PF_MISE_VERSION" "$PF_GOVULNCHECK_VERSION" "$TARGETARCH"
 USER node
 CMD ["/bin/bash"]

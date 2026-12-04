@@ -240,7 +240,7 @@ eq 'latest_alias：test 频道没有别名路由（Caddy 只给 dev、stable）'
 no 'latest_alias：文件名不合规' latest_alias dl/channels/dev/installer/manifest.json '../x'
 ok 'publish-vm：公网后检查核对 latest 别名（302 到指针的文件）' grep -q 'latest_alias "$rel"' "$LIB/steps/publish-vm.sh"
 eq 'Bundle requires.base 仍是 1（level-1 主机照常收到）' 1 echo "$BUNDLE_REQUIRES_BASE"
-eq '镜像 level 2、stage0 2、8 道镜像门禁' '2 2 8' echo "$BASE_LEVEL $STAGE0 $IMAGE_GATES"
+eq '镜像 level 3（dev.29：curl、govulncheck）、stage0 2、8 道镜像门禁' '3 2 8' echo "$BASE_LEVEL $STAGE0 $IMAGE_GATES"
 ok 'package（dry-run）：--requires-base 1 --stage0 2 --security false，不再产出 release.json' bash -c '
   out=$(DRY=1 MODE=bundle DIST_CHANNEL=dev DIST_KEY_NAME=dev DIST_PUBKEY=$2 DIST_KEY=$3 W=/w L=/l VERSION=0.3.0-dev.27 TAG=dev27 PFX=x PUBLISHED=2026-12-03T00:00:00Z \
     bash "$1/steps/package.sh" 2>&1); [[ $out == *"--requires-base 1 --stage0 2 --security false"* && $out == *"--aihub-sha256 "*amd64/aihub* && $out != *pf-sha256* ]]' _ "$LIB" "$PUBKEY" "$T/test-private.pem"
@@ -434,9 +434,9 @@ ok 'package（dry-run）：新 CLI（--published、--requires-base 1、--key-nam
   [[ $1 == *"package.mjs --version 0.3.0-dev.26 --channel dev --arch amd64"*"--out /w/bundle --published 2026-12-02T00:00:00Z --requires-base 1 --stage0 2 --security false --key-name dev --expect-key-id dev-1a312310322d2bf5"*"< $2 >> /l/package.log"* &&
      $1 != *PRIVATE* && $1 == *"ln /w/bundle/amd64/legacy/manifest.sig /w/release/dev2/amd64/manifest.sig"* ]]' _ "$PK" "$KEY"
 IM=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l DIST_CHANNEL=dev DIST_KEY_NAME=dev bash "$LIB/steps/images.sh" 2>&1)
-ok 'images（dry-run）：FROM B（L2）的 OCI 布局（按 digest），无种子（无 bundle 上下文、PF_IMAGE_VERSION），自己的 builder，test-in-image --host 不带 --key-id、TMPDIR 在 W，amd64 导出 zstd' bash -c '
-  [[ $1 == *"--build-context base=oci-layout://"*"/base/L2/amd64/oci@"* && $1 == *"buildx build --builder pf286-dev26-builder"* &&
-     $1 != *"build-context bundle="* && $1 != *PF_ARTIFACT_* && $1 == *"--build-arg PF_IMAGE_VERSION=0.3.0-dev.26 --build-arg PF_BASE_LEVEL=2"* &&
+ok 'images（dry-run）：FROM B（L3）的 OCI 布局（按 digest），无种子（无 bundle 上下文、PF_IMAGE_VERSION），自己的 builder，test-in-image --host 不带 --key-id、TMPDIR 在 W，amd64 导出 zstd' bash -c '
+  [[ $1 == *"--build-context base=oci-layout://"*"/base/L3/amd64/oci@"* && $1 == *"buildx build --builder pf286-dev26-builder"* &&
+     $1 != *"build-context bundle="* && $1 != *PF_ARTIFACT_* && $1 == *"--build-arg PF_IMAGE_VERSION=0.3.0-dev.26 --build-arg PF_BASE_LEVEL=3"* &&
      $1 == *"env TMPDIR=/w/tmp bash /w/source/apps/workstation/kiri/base/test-in-image.sh polyforge-workstation-kiri:286-dev26-amd64 --host >"* && $1 != *"--key-id"* &&
      $1 != *PF_CHANNEL_KEY_ID* && $1 == *"polyforge-base-0.3.0-dev.26-amd64.tar.zst"* && $1 == *"docker buildx rm pf286-dev26-builder"* ]]' _ "$IM"
 IN=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/installer.sh" 2>&1)
