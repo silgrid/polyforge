@@ -258,3 +258,31 @@
   border: 1px solid var(--line);
   border-radius: 6px;
 }
+
+/* A reply's file path (FileLinks.tsx): a button drawn as the reply's links, inline in the text, that opens the file in
+   the files panel. Its text stays selectable with the reply's (buttons are not, style.css). */
+.session-markdown button.session-file-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  user-select: text;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--blue) 45%, transparent);
+  text-underline-offset: 3px;
+}
+
+.session-markdown button.session-file-link:not(:disabled):hover {
+  background: none;
+  text-decoration-color: var(--blue);
+}
+
+.session-markdown .session-file-link > code {
+  color: inherit;
+}
