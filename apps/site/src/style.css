@@ -267,7 +267,11 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .platform .button.primary { width: 100%; }
 .hero-cmd + .hero-meta { margin-top: 0.7rem; }
 
-/* Colours: calm neutral, one accent blue. */
+/* Colours: calm neutral, one accent blue = the app icon's blue #2856d8 (apps/brand/icon-master.svg; build.test.mjs pins
+   it). The accent tokens are the earlier palette (accent #2b5ce6) moved onto the icon in OKLCH: every token takes the
+   icon's hue 264.8°, its chroma × 0.953 (icon / old accent); the light solid tokens (accent, hover, text, link, focus)
+   also take the icon's lightness step −0.024, so the old accent lands exactly on the icon; light tints (soft, line) and
+   all dark tokens keep their lightness. Text and button pairs stay ≥ 4.5:1 (WCAG AA). */
 :root {
   --bg: #ffffff;
   --bg-alt: #f7f8fa;
@@ -280,14 +284,14 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
   --hover: #f1f3f6;
   --btn-bg: #ffffff;
   --code: #f4f5f7;
-  --accent: #2b5ce6;
-  --accent-hover: #234fcc;
+  --accent: #2856d8;
+  --accent-hover: #2049bf;
   --accent-fg: #ffffff;
-  --accent-text: #2450cc;
-  --accent-soft: #edf2fe;
-  --accent-line: #c4d3fa;
-  --link: #2450cc;
-  --focus: #2b5ce6;
+  --accent-text: #214abf;
+  --accent-soft: #edf2fd;
+  --accent-line: #c2d4f8;
+  --link: #214abf;
+  --focus: #2856d8;
   --ok: #1f9d55;
   --ok-soft: #e5f5ec;
   --ok-text: #157140;
@@ -309,14 +313,14 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
     --hover: #1b1f26;
     --btn-bg: #15181d;
     --code: #1a1e24;
-    --accent: #5b86ff;
-    --accent-hover: #7398ff;
-    --accent-fg: #06102b;
-    --accent-text: #8eaaff;
-    --accent-soft: #172241;
-    --accent-line: #2b3d6e;
-    --link: #8eaaff;
-    --focus: #7398ff;
+    --accent: #5988fa;
+    --accent-hover: #709afb;
+    --accent-fg: #06102a;
+    --accent-text: #88adfb;
+    --accent-soft: #162340;
+    --accent-line: #2a3e6c;
+    --link: #88adfb;
+    --focus: #709afb;
     --ok: #3ccf7f;
     --ok-soft: #12291d;
     --ok-text: #6fe0a2;
