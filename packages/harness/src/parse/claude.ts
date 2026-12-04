@@ -23,7 +23,7 @@
 //	{"type":"control_request"|"control_response"|"control_cancel_request",...}   the host protocol (HX2)
 
 import type { ExitInfo, Granularity, Sink, Translator } from '@polyforge/pf-engine/supervise';
-import { GranularityToken, OutputText, OutputThinking, OutputToolCall } from '@polyforge/pf-engine/supervise';
+import { GranularityToken, OutputText, OutputThinking, OutputToolCall } from './supervise.ts';
 import { goShapeFits, goTrimSpace, goTruncateBytes, rawElements, rawMember, type GoShape } from './gojson.ts';
 
 /** A JSON object as parsed. */

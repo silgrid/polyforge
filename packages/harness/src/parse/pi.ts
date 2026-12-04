@@ -24,7 +24,7 @@
 // A provider failure rides the ordinary records as message.stopReason == "error" + message.errorMessage.
 
 import type { ExitInfo, Granularity, Sink, Translator } from '@polyforge/pf-engine/supervise';
-import { GranularityToken, OutputText, OutputThinking, OutputToolCall, PiSubagentTool } from '@polyforge/pf-engine/supervise';
+import { GranularityToken, OutputText, OutputThinking, OutputToolCall, PiSubagentTool } from './supervise.ts';
 import { boundedArgs, type Frame } from './claude.ts';
 import { goShapeFits, goTrimSpace, rawMember, type GoShape } from './gojson.ts';
 
