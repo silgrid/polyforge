@@ -202,7 +202,11 @@ export function stepCallHandler(deps: StepDeps): RouteHandler {
         );
       }
       // the accepted hand-off is on the ledger: the dispatch has ended, and its tokens with it
-      if (res.outcome === stepcall.OutcomeOK && sc.handoff !== null) deps.tokens.revokeDispatch(j.wi, j.step, j.attempt);
+      // (revoked by the claims the tokens were minted with, which name the dispatch exactly)
+      if (res.outcome === stepcall.OutcomeOK && sc.handoff !== null && req.identity.kind === 'step') {
+        const c = req.identity.claims;
+        deps.tokens.revokeDispatch(c.wi, c.step, c.spawnN);
+      }
       return ans;
     } finally {
       unlock?.();
