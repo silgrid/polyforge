@@ -1,0 +1,114 @@
+// carries: apps/client/src/main/workstation-url.ts, apps/client/src/shared/client-app-bridge.ts
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { allowsAppNavigation, allowsPermission, HOST_PAGE_PERMISSIONS, isTailscaleLoginPage, workstationOrigin } from '../src/main/workstation-url.ts';
+import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
+
+const { err } = WORKSTATION_COPY;
+
+test('a remote host is any root HTTP or HTTPS origin, written the way the installer writes it', () => {
+  for (const [address, origin] of [
+    ['https://office.example.com', 'https://office.example.com'],
+    ['https://Office.Example.COM:8443/', 'https://office.example.com:8443'],
+    ['  https://office.example.com:443  ', 'https://office.example.com'],
+    ['https://office.example.com.:8443', 'https://office.example.com:8443'],
+    ['http://10.0.0.5:30141', 'http://10.0.0.5:30141'],
+    ['HTTP://LAN-Box.local', 'http://lan-box.local'],
+    ['http://lan-box.local:80/', 'http://lan-box.local'],
+    ['http://127.0.0.1:8080', 'http://127.0.0.1:8080'],
+    ['http://localhost:30144', 'http://localhost:30144'],
+    ['https://[::1]:9443', 'https://[::1]:9443'],
+  ]) assert.equal(workstationOrigin(address), origin, address);
+});
+
+test('paths, queries, credentials, other schemes and this Mac\'s own host are refused with the page\'s sentence', () => {
+  for (const [address, message] of [
+    ['https://office.example.com/app/', err.root],
+    ['https://office.example.com/?', err.root],
+    ['https://office.example.com/a/..', err.root],
+    ['https://office.example.com#top', err.root],
+    ['https://user@office.example.com', err.root],
+    ['https://user:secret@office.example.com', err.root],
+    ['https://office.example.com\\app', err.root],
+    ['ftp://office.example.com', err.address],
+    ['office.example.com', err.address],
+    ['https://', err.address],
+    ['https://office example.com', err.address],
+    ['', err.address],
+    [`https://${'a'.repeat(2048)}.com`, err.address],
+    ['http://127.0.0.1:30143', err.isLocal],
+    ['http://127.0.0.1:30143/', err.isLocal],
+  ]) assert.throws(() => workstationOrigin(address), { message }, address);
+  for (const value of [undefined, null, 42, {}, ['https://office.example.com']]) {
+    assert.throws(() => workstationOrigin(value), { message: err.address });
+  }
+});
+
+test('a host window stays on its own origin\'s /app/ pages, over HTTP or HTTPS', () => {
+  const remote = 'https://office.example.com:8443';
+  const lan = 'http://10.0.0.5:30141';
+  const local = 'http://127.0.0.1:30143';
+  for (const [origin, address] of [
+    [remote, `${remote}/app/`],
+    [remote, `${remote}/app/sessions/abc?tab=files#top`],
+    [lan, `${lan}/app/`],
+    [lan, `${lan}/app/settings`],
+    [local, `${local}/app/`],
+    [local, `${local}/app/?view=memory`],
+  ]) assert.equal(allowsAppNavigation(origin, address), true, address);
+  for (const [origin, address] of [
+    [remote, `${remote}/outside`],
+    [remote, `${remote}/app`],
+    [remote, 'https://office.example.com/app/'],
+    [remote, 'http://office.example.com:8443/app/'],
+    [remote, `https://user@office.example.com:8443/app/`],
+    [remote, `${remote}/app/..%2f..%2fapi`],
+    [remote, `${remote}/app/%5Capi`],
+    [lan, 'https://10.0.0.5:30141/app/'],
+    [lan, 'http://10.0.0.6:30141/app/'],
+    [local, 'http://localhost:30143/app/'],
+    [local, 'file:///app/'],
+    [remote, 'not a url'],
+  ]) assert.equal(allowsAppNavigation(origin, address), false, address);
+});
+
+test('a host session grants its own origin the clipboard (write and read) and nothing else', () => {
+  const remote = 'https://office.example.com:8443';
+  const local = 'http://127.0.0.1:30143';
+  assert.deepEqual(HOST_PAGE_PERMISSIONS, ['clipboard-sanitized-write', 'clipboard-read']);
+  // A request carries the frame's URL, a check its origin (Chromium writes it with a trailing slash).
+  for (const [origin, requesting] of [[remote, `${remote}/app/`], [remote, `${remote}/`], [remote, remote], [local, `${local}/app/settings`]]) {
+    for (const permission of HOST_PAGE_PERMISSIONS) assert.equal(allowsPermission(origin, permission, requesting), true, `${permission} ${requesting}`);
+    // Embedded by the host itself: still the host's page.
+    assert.equal(allowsPermission(origin, 'clipboard-read', requesting, `${origin}/`), true);
+  }
+  // Every other permission, even for the host's own page: the pre-existing refusals stay.
+  for (const permission of ['deprecated-sync-clipboard-read', 'notifications', 'media', 'geolocation', 'openExternal', 'fullscreen',
+    'pointerLock', 'fileSystem', 'unknown', 'clipboard-write', '']) {
+    assert.equal(allowsPermission(remote, permission, `${remote}/app/`), false, permission);
+  }
+  // Another origin (scheme, host or port), a frame another origin embeds, an opaque or a missing requester.
+  for (const [requesting, embedding] of [
+    ['https://office.example.com/app/', undefined], ['http://office.example.com:8443/app/', undefined],
+    ['https://evil.example.com:8443/app/', undefined], ['https://office.example.com.evil.example.com:8443/', undefined],
+    [`${remote}/app/`, 'https://evil.example.com/'], [`${remote}/app/`, 'null'],
+    ['null', undefined], ['data:text/html,x', undefined], ['file:///app/', undefined], ['', undefined], [undefined, undefined],
+  ] as const) {
+    for (const permission of HOST_PAGE_PERMISSIONS) {
+      assert.equal(allowsPermission(remote, permission, requesting, embedding), false, `${permission} ${requesting} in ${embedding}`);
+    }
+  }
+});
+
+test('设置 → 对外访问 opens only https pages on exactly login.tailscale.com in the browser', () => {
+  for (const address of ['https://login.tailscale.com/a/1f2e3d4c5b6a', 'https://login.tailscale.com/admin/machines',
+    'https://login.tailscale.com/f/serve?node=n1234', 'https://LOGIN.tailscale.com/a/x', 'https://login.tailscale.com:443/a/x']) {
+    assert.equal(isTailscaleLoginPage(address), true, address);
+  }
+  for (const address of ['http://login.tailscale.com/a/x', 'https://login.tailscale.com.example.com/a/x', 'https://evil.login.tailscale.com/a/x',
+    'https://user@login.tailscale.com/a/x', 'https://user:pass@login.tailscale.com/a/x', 'https://login.tailscale.com:8443/a/x',
+    'https://login.tailscale.com./a/x', 'https://login-tailscale.com/a/x', 'https://tailscale.com/', 'javascript:alert(1)',
+    'wss://login.tailscale.com/', 'login.tailscale.com/a/x', '']) {
+    assert.equal(isTailscaleLoginPage(address), false, address);
+  }
+});

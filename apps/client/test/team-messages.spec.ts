@@ -1,0 +1,701 @@
+// carries: apps/client/src/renderer/TeamMessages.tsx, apps/client/src/renderer/team-messages.css, apps/client/src/renderer/App.tsx, apps/client/src/renderer/client-state.ts
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdirSync, readFileSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Server } from 'node:https';
+import { join, resolve } from 'node:path';
+import react from '@vitejs/plugin-react';
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { build } from 'vite';
+// @ts-expect-error The existing workstation fixture is JavaScript.
+import { createFixture } from './fixture.mjs';
+import { pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
+import { viteHarness } from './vite-harness.ts';
+
+const endpoint = '/api/team-messages';
+const groupsEndpoint = '/api/team-groups';
+const zhouId = 'team/zhou #1';
+const owner = 'target-me';
+// The App's sessions run in /fixture/work: that workspace maps two Cells. A test may add `other`, which maps public too.
+const home = '/fixture/work';
+const other = '/fixture/other';
+const workspaceIndex = { root: '/workspace', hostRoot: null, unregistered: [], cells: [], workspaces: [
+  { path: home, name: 'fixture', bindings: [{ profile: 'public', projects: ['polyforge', 'web', 'sandbox'] }, { profile: 'lab', projects: ['lab'] }] },
+] };
+const scope = (profile = 'public') => `?${new URLSearchParams({ workspace: home, profile })}`;
+const fixedDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
+const at = (time: string) => `${fixedDate}T${time}:00+08:00`;
+type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; sender?: string; senderName?: string };
+const message = (id: string, text: string, time: string, mine = false, aboutWi?: string): Message => ({
+  id, text, createdAt: at(time), mine, aboutWi,
+});
+const original = '我整理了首期验收项，先核对 Linux Web、远端连接和工单问答。';
+const multiline = '你看一下「消息」放进统一侧栏后，手机上能不能顺手完成回复？\n\n  保留原文末尾空格  ';
+const contacts = [{ id: 'target-zhou', name: '周遥' }, { id: 'target-chen', name: '陈嘉' }, { id: 'target-he', name: '何澄' }];
+type Preview = { text: string; createdAt: string; mine: boolean };
+type Conversation = { id: string; kind: 'direct' | 'group'; peer?: string; name: string; unread: number; last?: Preview;
+  members?: string[]; memberNames?: Record<string, string>; createdBy?: string };
+const conversations: Conversation[] = [
+  { id: zhouId, kind: 'direct', peer: contacts[0].id, name: contacts[0].name, unread: 2, last: { text: '收到，谢谢。', createdAt: at('09:42'), mine: true } },
+  { id: 'team-chen', kind: 'direct', peer: contacts[1].id, name: contacts[1].name, unread: 0,
+    last: { text: '连接与模型设置的回归已经跑完。', createdAt: at('09:40'), mine: false } },
+  // A group someone else created: the owner may write in it but not delete it.
+  { id: 'team-review', kind: 'group', name: '首期评审组', unread: 1, createdBy: contacts[0].id,
+    members: [owner, contacts[0].id, contacts[1].id], memberNames: { [owner]: '我', [contacts[0].id]: '周遥', [contacts[1].id]: '陈嘉' } },
+];
+const projects = [{ name: 'polyforge', members: [contacts[0].id, contacts[1].id] }, { name: 'web', members: [contacts[2].id] },
+  { name: 'sandbox', members: [] }];
+const histories = new Map<string, Message[]>([
+  [zhouId, [message('zhou-1', original, '09:38', false, 'polyforge#286'), message('zhou-2', multiline, '09:41', false, 'polyforge#286'),
+    message('zhou-3', '收到，谢谢。', '09:42', true)]],
+  ['team-chen', [message('chen-1', '连接与模型设置的回归已经跑完。', '09:40')]],
+  ['team-review', [{ ...message('review-1', '步骤能力档的审查已通过。', '09:35'), sender: contacts[0].id, senderName: '周遥' }]],
+]);
+
+function json(response: ServerResponse, body: unknown, status = 200, headers = {}) {
+  response.writeHead(status, { 'content-type': 'application/json', ...headers });
+  response.end(JSON.stringify(body));
+}
+
+let server: Server | undefined;
+let origin: string;
+let index: typeof conversations;
+let threads: typeof histories;
+let calls: { method?: string; path: string; search: string; cookie: boolean; auth?: string; input?: unknown }[];
+let groupMode: 'ok' | 'delete-fails-once';
+let mode: 'success' | 'unknown' | 'lost' | 'rejected';
+let unavailable: string | undefined;
+let failDetail: string | undefined;
+let detailGates: Map<string, Promise<void>>;
+let postGate: Promise<void> | undefined;
+
+const toggle = (page: Page) => page.getByRole('button', { name: '团队消息', exact: true });
+const panel = (page: Page) => page.getByRole('complementary', { name: '团队消息', exact: true });
+const thread = (page: Page) => panel(page).getByRole('region', { name: '消息对话', exact: true });
+const row = (page: Page, name: string) => panel(page).getByRole('button', { name, exact: true });
+const reply = (page: Page, name: string) => thread(page).getByRole('textbox', { name: `给 ${name} 的消息`, exact: true });
+const quote = (page: Page, text: string) => thread(page).getByRole('listitem').filter({ hasText: text })
+  .getByRole('button', { name: '引用到会话草稿', exact: true });
+const composer = (page: Page, id: string) => page.locator(`.conversation-pane[data-session="${id}"]`)
+  .getByRole('textbox', { name: '消息', exact: true });
+const selectedPane = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
+const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航', exact: true });
+const posts = () => calls.filter(call => call.method === 'POST' && call.path === endpoint).map(call => call.input);
+const groupCalls = () => calls.filter(call => call.path.startsWith(groupsEndpoint)).map(call => [call.method, call.path, call.input]);
+const reads = () => calls.filter(call => call.path.endsWith('/read')).map(call => [call.method, call.path, call.input]);
+
+async function signIn(page: Page) {
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码', { exact: true }).fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话', exact: true })).toBeVisible();
+}
+
+async function openRow(page: Page, name: string) {
+  await row(page, name).click();
+  await expect(thread(page).getByRole('heading', { name, exact: true })).toBeVisible();
+}
+
+test.use({ viewport: { width: 1440, height: 980 }, ignoreHTTPSErrors: true, timezoneId: 'Asia/Shanghai' });
+test.beforeAll(async ({}, testInfo) => {
+  const work = join(testInfo.project.outputDir, 'team-messages-https');
+  mkdirSync(work, { recursive: true });
+  const key = join(work, 'key.pem');
+  const cert = join(work, 'cert.pem');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
+    '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-days', '1'], { stdio: 'ignore' });
+  const assets = join(work, 'assets');
+  await build({ configFile: false, root: resolve('src/renderer'), base: './', plugins: [react()],
+    build: { outDir: assets, emptyOutDir: true }, logLevel: 'warn' });
+  const https: Server = createFixture({ assets, tls: { key: readFileSync(key), cert: readFileSync(cert) } });
+  server = https;
+  const fallback = https.listeners('request')[0];
+  https.removeListener('request', fallback as (request: IncomingMessage, response: ServerResponse) => void);
+  https.on('request', async (request, response) => {
+    const { pathname: path, search, searchParams } = new URL(request.url ?? '/', origin);
+    if (path === '/api/web-auth' && request.method === 'DELETE') {
+      return json(response, { ok: true }, 200, { 'set-cookie': 'pi_web_session=; Path=/; HttpOnly; Secure; Max-Age=0' });
+    }
+    const cookie = /(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '');
+    if (path === '/api/workspaces' && request.method === 'GET') return cookie ? json(response, workspaceIndex) : json(response, {}, 401);
+    const groups = path === groupsEndpoint || path.startsWith(`${groupsEndpoint}/`);
+    if (path !== endpoint && !path.startsWith(`${endpoint}/`) && !groups) {
+      fallback.call(https, request, response);
+      return;
+    }
+    const method = request.method;
+    let input: { to?: unknown; conversation?: unknown; text?: string; seq?: unknown; name?: string; members?: string[] } | undefined;
+    if (method === 'POST') {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk);
+      input = JSON.parse(Buffer.concat(chunks).toString());
+    }
+    calls.push({ method, path, search, cookie, auth: request.headers.authorization, input });
+    if (!cookie) return json(response, { error: '需要登录' }, 401);
+    // Every team request names the workspace and one of its Cells.
+    if (!workspaceIndex.workspaces.some(row => row.path === searchParams.get('workspace') &&
+      row.bindings.some(binding => binding.profile === searchParams.get('profile')))) {
+      return json(response, { error: '此 AIHub 不在工作空间的范围内。' }, 403);
+    }
+    if (searchParams.get('profile') === 'lab') {
+      if (method === 'GET' && path === endpoint) return json(response, { owner, contacts: [], conversations: [], projects: [] });
+      return json(response, { error: '会话不存在' }, 404);
+    }
+    if (groups) {
+      if (method === 'POST') {
+        const conversation: Conversation = { id: `group-${index.length}`, kind: 'group', name: input!.name!, unread: 0, createdBy: owner,
+          members: [owner, ...input!.members!], memberNames: Object.fromEntries([[owner, '我'],
+            ...input!.members!.map(id => [id, contacts.find(contact => contact.id === id)?.name ?? id])]) };
+        index.push(conversation);
+        threads.set(conversation.id, []);
+        return json(response, { conversation });
+      }
+      if (groupMode === 'delete-fails-once' && method === 'DELETE') {
+        groupMode = 'ok';
+        return json(response, { error: '主机暂时无法删除群聊。' }, 503);
+      }
+      const id = decodeURIComponent(path.slice(groupsEndpoint.length + 1));
+      const group = index.find(item => item.id === id && item.kind === 'group');
+      if (!group) return json(response, { error: '群聊不存在或你已不在群内。' }, 404);
+      if (group.createdBy !== owner) return json(response, { error: '只有群的创建者可以删除群聊。' }, 403);
+      index = index.filter(item => item !== group);
+      threads.delete(id);
+      return json(response, { deleted: true });
+    }
+    if (method === 'GET' && path === endpoint) return json(response, { owner, contacts, conversations: index, projects, unavailable });
+    if (method === 'GET') {
+      const id = decodeURIComponent(path.slice(endpoint.length + 1));
+      const messages = threads.get(id)?.slice();
+      const conversation = index.find(item => item.id === id);
+      if (failDetail === id) return json(response, { error: '暂时无法读取正文' }, 503);
+      if (!messages || !conversation) return json(response, { error: '会话不存在' }, 404);
+      await detailGates.get(id);
+      // Reading is pure; the client acknowledges the newest shown sequence through POST …/read.
+      return json(response, { messages, unread: conversation.unread, ...(messages.length ? { newestSeq: messages.length } : {}) });
+    }
+    if (method === 'POST' && path.endsWith('/read')) {
+      const conversation = index.find(item => item.id === decodeURIComponent(path.slice(endpoint.length + 1, -'/read'.length)));
+      if (!conversation || input?.seq !== threads.get(conversation.id)?.length) return json(response, { error: '无效的已读位置' }, 400);
+      conversation.unread = 0;
+      return json(response, { unread: 0 });
+    }
+    const peer = contacts.find(contact => contact.id === input?.to);
+    const group = index.find(item => item.kind === 'group' && item.id === input?.conversation);
+    if (method !== 'POST' || path !== endpoint || (!peer && !group) || !input?.text?.trim() || Object.keys(input).length !== 2) {
+      return json(response, { error: '无效收件人或内容' }, 400);
+    }
+    const outcome = mode;
+    if (outcome === 'rejected') return json(response, { error: '收件人暂不可用' }, 409);
+    const conversationId = group?.id ?? index.find(item => item.peer === peer!.id)?.id ?? `opened/${peer!.id}`;
+    const sent = message(`sent-${posts().length}`, input.text, '09:44', true);
+    if (!threads.has(conversationId)) {
+      threads.set(conversationId, []);
+      index.push({ id: conversationId, kind: 'direct', name: peer!.name, peer: peer!.id, unread: 0 });
+    }
+    threads.get(conversationId)!.push(sent);
+    await postGate;
+    if (outcome === 'lost') {
+      response.writeHead(200, { 'content-type': 'application/json', 'content-length': '10000' });
+      response.write('{"message":', () => response.destroy());
+      return;
+    }
+    if (outcome === 'unknown') return json(response, { error: '回执丢失', outcomeUnknown: true }, 502);
+    json(response, { message: sent, conversationId });
+  });
+  https.listen(0, '127.0.0.1');
+  await once(https, 'listening');
+  const address = https.address();
+  if (!address || typeof address === 'string') throw new Error('Missing test server port');
+  origin = `https://127.0.0.1:${address.port}`;
+});
+
+test.afterAll(async () => {
+  if (!server) return;
+  const closed = once(server, 'close');
+  server.close();
+  server.closeAllConnections();
+  await closed;
+});
+
+test.beforeEach(async ({ page }) => {
+  workspaceIndex.workspaces.splice(1);
+  index = structuredClone(conversations);
+  threads = structuredClone(histories);
+  calls = [];
+  mode = 'success';
+  groupMode = 'ok';
+  unavailable = undefined;
+  failDetail = undefined;
+  detailGates = new Map();
+  postGate = undefined;
+  expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
+  await page.goto(origin);
+});
+
+test('same-origin cookie inbox, unread counts, direct replies, and group conversations', async ({ page }, testInfo) => {
+  threads.get(zhouId)![1].text = multiline.split('\n')[0];
+  await toggle(page).click();
+  await expect(panel(page).getByText('请先登录主机。')).toBeVisible();
+  expect(calls).toEqual([]);
+  await signIn(page);
+  await expect(toggle(page)).toHaveAccessibleDescription('3 条未读');
+  await expect(row(page, '周遥')).toHaveAccessibleDescription('2 条未读');
+  await expect(row(page, '周遥')).toContainText('你：收到，谢谢。');
+  await expect(row(page, '陈嘉')).toContainText('连接与模型设置的回归已经跑完。');
+  await expect(row(page, '陈嘉').locator('time')).toHaveText('09:40');
+  await expect(row(page, '何澄')).toContainText('尚未开始会话');
+  expect(calls.filter(call => call.path !== endpoint)).toEqual([]);
+  await openRow(page, '周遥');
+  await expect(thread(page).getByRole('button', { name: '← 消息列表', exact: true })).toBeFocused();
+  await expect(thread(page).getByText(original, { exact: true })).toBeVisible();
+  await expect(quote(page, original)).toBeDisabled();
+  await expect(toggle(page)).toHaveAccessibleDescription('1 条未读');
+  expect(index.find(item => item.id === zhouId)!.unread).toBe(0);
+  expect(reads()).toEqual([['POST', `${endpoint}/${encodeURIComponent(zhouId)}/read`, { seq: threads.get(zhouId)!.length }]]);
+  await expect(row(page, '周遥')).toHaveAttribute('aria-pressed', 'true');
+  // The selected contact keeps its selected look under the pointer.
+  const background = () => row(page, '周遥').evaluate(element => getComputedStyle(element).backgroundColor);
+  const selected = await background();
+  await row(page, '周遥').hover();
+  await expect.poll(background).toBe(selected);
+  const [left, right] = await Promise.all([thread(page).boundingBox(), panel(page).getByRole('region', { name: '联系人分组' }).boundingBox()]);
+  expect(left!.x + left!.width).toBeCloseTo(right!.x);
+  await rail(page).getByRole('button', { name: 'Claude 历史 Claude Code', exact: true }).click();
+  await expect(page.getByText('Claude 历史回答', { exact: true })).toBeVisible();
+  await reply(page, '周遥').focus();
+  await page.screenshot({ path: testInfo.outputPath('client-team-messages-1440x980.png') });
+
+  await reply(page, '周遥').fill('周遥的草稿');
+  await page.getByRole('button', { name: '文件', exact: true }).click();
+  await expect(panel(page)).toBeHidden();
+  await toggle(page).click();
+  await expect(reply(page, '周遥')).toHaveValue('周遥的草稿');
+  await openRow(page, '首期评审组');
+  await expect(thread(page).getByText('步骤能力档的审查已通过。')).toBeVisible();
+  await expect(thread(page).locator('.team-messages-thread-head')).toContainText('3 人');
+  await expect(thread(page).getByRole('listitem').locator('.team-messages-meta strong')).toHaveText(['周遥']);
+  await expect(reply(page, '首期评审组')).toBeVisible();
+  // Only its creator deletes a group.
+  await expect(thread(page).getByRole('button', { name: '删群', exact: true })).toHaveCount(0);
+  await expect(toggle(page).getByTitle('1 条未读', { exact: true })).toHaveCount(0);
+
+  await openRow(page, '何澄');
+  // New unread messages arrive upstream: the count shown is the workstation's, not a local estimate.
+  index.find(item => item.id === zhouId)!.unread = 3;
+  await panel(page).getByRole('button', { name: '刷新团队消息', exact: true }).click();
+  await expect(toggle(page)).toHaveAccessibleDescription('3 条未读');
+  await expect(row(page, '周遥')).toHaveAccessibleDescription('3 条未读');
+  await expect(row(page, '首期评审组')).not.toHaveAccessibleDescription(/未读/);
+  await reply(page, '何澄').fill('草'.repeat(1366));
+  await expect(thread(page).getByRole('button', { name: '发送', exact: true })).toBeDisabled();
+  await expect(thread(page).getByRole('status')).toHaveText('正文最多 4096 字节，草稿已保留。');
+  expect(posts()).toEqual([]);
+  await reply(page, '何澄').fill('第一条消息');
+  await thread(page).getByRole('button', { name: '发送', exact: true }).click();
+  await expect(thread(page).getByRole('listitem').filter({ hasText: '第一条消息' })).toHaveCount(1);
+  await expect(reply(page, '何澄')).toHaveValue('');
+  await expect.poll(() => calls.map(call => call.path)).toContain(`${endpoint}/opened%2Ftarget-he`);
+  await expect(row(page, '何澄')).toContainText('你：第一条消息');
+  await openRow(page, '周遥');
+  await expect(reply(page, '周遥')).toHaveValue('周遥的草稿');
+  await expect(toggle(page)).not.toHaveAccessibleDescription(/未读/);
+  expect(posts()).toEqual([{ to: 'target-he', text: '第一条消息' }]);
+  expect(calls.some(call => call.path === `${endpoint}/team%2Fzhou%20%231`)).toBe(true);
+  expect(calls.every(call => call.cookie && !call.auth)).toBe(true);
+  // The panel reads the session's workspace through its first Cell.
+  expect(calls.every(call => call.search === scope())).toBe(true);
+});
+
+test('unknown outcome retains the draft, requires a readable refresh, and never resends on its own', async ({ page }) => {
+  await signIn(page);
+  await toggle(page).click();
+  await openRow(page, '周遥');
+  const sendButton = thread(page).getByRole('button', { name: '回复', exact: true });
+  const verify = thread(page).getByRole('button', { name: '刷新核对', exact: true });
+  const text = '回执丢失但后台已写入。';
+  mode = 'unknown';
+  await reply(page, '周遥').fill(text);
+  await sendButton.click();
+  await expect(thread(page).getByRole('alert')).toContainText('草稿已保留，请刷新核对');
+  await expect(reply(page, '周遥')).toHaveValue(text);
+  await expect(sendButton).toBeDisabled();
+  failDetail = zhouId;
+  await verify.click();
+  await expect(thread(page).getByText('暂时无法读取正文')).toBeVisible();
+  await expect(sendButton).toBeDisabled();
+  failDetail = undefined;
+  await verify.click();
+  await expect(thread(page).getByRole('status')).toContainText('请核对消息记录');
+  await expect(thread(page).getByRole('listitem').filter({ hasText: text })).toHaveCount(1);
+  await expect(reply(page, '周遥')).toHaveValue(text);
+  await expect(thread(page).getByRole('button', { name: '确认重新发送', exact: true })).toBeEnabled();
+  await panel(page).getByRole('button', { name: '关闭团队消息栏', exact: true }).click();
+  await toggle(page).click();
+  await expect(reply(page, '周遥')).toHaveValue(text);
+  expect(posts()).toEqual([{ to: 'target-zhou', text }]);
+});
+
+test('lost first-send response is reconciled by server conversation ID; explicit rejection remains retryable', async ({ page }) => {
+  await signIn(page);
+  await toggle(page).click();
+  await openRow(page, '何澄');
+  const send = thread(page).getByRole('button', { name: '发送', exact: true });
+  const draft = '  保留原始草稿  ';
+  await reply(page, '何澄').fill(draft);
+  mode = 'rejected';
+  await send.click();
+  await expect(thread(page).getByRole('alert')).toHaveText('收件人暂不可用');
+  await expect(send).toBeEnabled();
+  mode = 'lost';
+  await send.click();
+  await expect(thread(page).getByRole('alert')).toContainText('发送结果未知');
+  await thread(page).getByRole('button', { name: '刷新核对', exact: true }).click();
+  await expect(thread(page).getByRole('button', { name: '确认重新发送', exact: true })).toBeEnabled();
+  await expect(thread(page).getByRole('listitem').filter({ hasText: draft.trim() })).toHaveCount(1);
+  await expect(reply(page, '何澄')).toHaveValue(draft);
+  expect(posts()).toEqual([{ to: 'target-he', text: draft }, { to: 'target-he', text: draft }]);
+});
+
+test('quote follows the active split draft, preserving text and project memory', async ({ page, request }, testInfo) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
+  await composer(page, 'seed-pi').fill('左侧原草稿');
+  await selectedPane(page).locator('summary[aria-label="窗格布局"]').click();
+  await selectedPane(page).getByRole('button', { name: '左右分屏', exact: true }).click();
+  await rail(page).getByRole('button', { name: 'Claude 历史 Claude Code', exact: true }).click();
+  await composer(page, 'seed-claude').fill('右侧原草稿');
+  await toggle(page).click();
+  await openRow(page, '周遥');
+  await quote(page, '你看一下').click();
+  const rightDraft = `右侧原草稿\n\n[引用团队消息] 周遥 · 周遥 · polyforge#286\n${multiline.split('\n').map(line => line ? `> ${line}` : '>').join('\n')}`;
+  await expect(thread(page).getByRole('status')).toHaveText('已填入当前会话草稿。');
+  await expect(composer(page, 'seed-claude')).toHaveValue(rightDraft);
+  await expect(composer(page, 'seed-pi')).toHaveValue('左侧原草稿');
+  await composer(page, 'seed-pi').click();
+  await quote(page, original).click();
+  await expect(composer(page, 'seed-pi')).toHaveValue(`左侧原草稿\n\n[引用团队消息] 周遥 · 周遥 · polyforge#286\n> ${original}`);
+  await expect(composer(page, 'seed-claude')).toHaveValue(rightDraft);
+  await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '记忆', exact: true })).toBeVisible();
+  await expect(quote(page, original)).toBeDisabled();
+  // The sidebar's session row leaves the memory page (no 「返回会话」, owner 2026-12-02).
+  await rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
+  await expect(quote(page, original)).toBeEnabled();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const divider = panel(page).getByRole('separator', { name: '调整联系人列表宽度', exact: true });
+  await divider.press('Home');
+  await expect(divider).toHaveAttribute('aria-valuenow', '106');
+  await divider.press('ArrowLeft');
+  await expect(divider).toHaveAttribute('aria-valuenow', '122');
+  await expect.poll(async () => (await (await page.request.get(`${origin}/api/client-state`)).json()).state.contactsWidth).toBe(122);
+  await panel(page).getByRole('button', { name: '收起联系人', exact: true }).click();
+  await expect(row(page, '周遥')).toBeHidden();
+  await expect(reply(page, '周遥')).toBeInViewport();
+  await panel(page).getByRole('button', { name: '展开联系人', exact: true }).click();
+  await expect(row(page, '周遥')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('client-team-messages-390x844.png') });
+  expect(posts()).toEqual([]);
+  const trace = await (await request.get(`${origin}/__fixture/trace`, { ignoreHTTPSErrors: true })).json() as { type?: string }[];
+  expect(trace.filter(item => item.type === 'prompt')).toEqual([]);
+
+  // The workstation keeps the contacts width and the open side panel across reloads.
+  await page.setViewportSize({ width: 1440, height: 980 });
+  await page.reload();
+  await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+  await openRow(page, '周遥');
+  await expect(divider).toHaveAttribute('aria-valuenow', '122');
+});
+
+test('late history and send results stay with their conversation and connection', async ({ page }) => {
+  await signIn(page);
+  await toggle(page).click();
+  const delayedHistory = Promise.withResolvers<void>();
+  detailGates.set(zhouId, delayedHistory.promise);
+  await openRow(page, '周遥');
+  await expect.poll(() => calls.some(call => call.path === `${endpoint}/team%2Fzhou%20%231`)).toBe(true);
+  await openRow(page, '陈嘉');
+  await expect(thread(page).getByText('连接与模型设置的回归已经跑完。')).toBeVisible();
+  delayedHistory.resolve();
+  detailGates.delete(zhouId);
+  await expect(thread(page).getByText(original)).toHaveCount(0);
+
+  const delayedPost = Promise.withResolvers<void>();
+  postGate = delayedPost.promise;
+  await reply(page, '陈嘉').fill('只属于陈嘉的回执');
+  await thread(page).getByRole('button', { name: '回复', exact: true }).click();
+  await expect.poll(posts).toHaveLength(1);
+  await openRow(page, '周遥');
+  await reply(page, '周遥').fill('周遥草稿');
+  delayedPost.resolve();
+  postGate = undefined;
+  await expect(thread(page).getByRole('button', { name: '回复', exact: true })).toBeEnabled();
+  await expect(reply(page, '周遥')).toHaveValue('周遥草稿');
+  await expect(thread(page).getByText('只属于陈嘉的回执')).toHaveCount(0);
+  await openRow(page, '陈嘉');
+  await expect(thread(page).getByRole('listitem').filter({ hasText: '只属于陈嘉的回执' })).toHaveCount(1);
+  await expect(reply(page, '陈嘉')).toHaveValue('');
+
+  const delayedSignoutPost = Promise.withResolvers<void>();
+  postGate = delayedSignoutPost.promise;
+  await reply(page, '陈嘉').fill('旧连接在途消息');
+  await thread(page).getByRole('button', { name: '回复', exact: true }).click();
+  await expect.poll(posts).toHaveLength(2);
+  // Signing out is on Settings → 主机 (the station menu lists workstations only).
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '主机', exact: true }).click();
+  await settings.getByRole('button', { name: '退出登录', exact: true }).click();
+  await expect(panel(page).getByText('请先登录主机。')).toBeVisible();
+  index = structuredClone(conversations);
+  threads = new Map([[zhouId, [message('new-login', '新连接正文', '09:55')]]]);
+  await signIn(page);
+  await openRow(page, '周遥');
+  delayedSignoutPost.resolve();
+  await expect(thread(page).getByText('新连接正文')).toBeVisible();
+  await expect(reply(page, '周遥')).toHaveValue('');
+  await expect(thread(page).getByText('旧连接在途消息')).toHaveCount(0);
+  expect(posts()).toEqual([{ to: 'target-chen', text: '只属于陈嘉的回执' }, { to: 'target-chen', text: '旧连接在途消息' }]);
+});
+
+test('project groups list member contacts and open their direct conversation', async ({ page }) => {
+  await signIn(page);
+  await toggle(page).click();
+  const groups = panel(page).getByRole('region', { name: '项目', exact: true });
+  const group = (name: string) => groups.locator('summary').filter({ hasText: name });
+  await expect(group('polyforge')).toContainText('2 人');
+  await expect(group('web')).toContainText('1 人');
+  await expect(group('sandbox')).toContainText('0 人');
+  await expect(groups.getByRole('button', { name: '陈嘉', exact: true })).toBeHidden();
+  await group('sandbox').click();
+  await expect(groups.getByText('暂无联系人', { exact: true })).toBeVisible();
+  await group('web').click();
+  await groups.getByRole('button', { name: '何澄', exact: true }).click();
+  await expect(thread(page).getByRole('heading', { name: '何澄', exact: true })).toBeVisible();
+  await expect(groups.getByRole('button', { name: '何澄', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await group('polyforge').click();
+  await groups.getByRole('button', { name: '周遥', exact: true }).click();
+  await expect(thread(page).getByText(original)).toBeVisible();
+  await expect(panel(page).getByRole('region', { name: '单聊', exact: true }).getByRole('button', { name: '周遥', exact: true }))
+    .toHaveAttribute('aria-pressed', 'true');
+  expect(posts()).toEqual([]);
+});
+
+test('unavailable and empty responses show distinct states', async ({ page }) => {
+  unavailable = '主机暂未配置团队消息。';
+  await signIn(page);
+  await toggle(page).click();
+  await expect(panel(page).getByRole('status')).toHaveText(unavailable);
+  await expect(row(page, '周遥')).toHaveCount(0);
+  unavailable = undefined;
+  index = [];
+  await panel(page).getByRole('button', { name: '刷新团队消息', exact: true }).click();
+  await expect(row(page, '周遥')).toBeVisible();
+  await expect(panel(page).getByText('从右侧选择联系人或群聊')).toBeVisible();
+  expect(posts()).toEqual([]);
+});
+
+const groupList = (page: Page) => panel(page).getByRole('region', { name: '群聊', exact: true });
+
+test('groups: create with a name and members, write into it, and only the creator deletes it', async ({ page }, testInfo) => {
+  await signIn(page);
+  await toggle(page).click();
+  await groupList(page).getByRole('button', { name: '建群', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '建群' });
+  const create = dialog.getByRole('button', { name: '建群', exact: true });
+  // Mounted inside the 13px side panel, the dialog keeps ui/Dialog's look: 14px base, a 14px title and the 12px band
+  // padding, not the panel's 13px text or its --shell-tabs-height head.
+  await expect(dialog).toHaveCSS('font-size', '14px');
+  const head = dialog.locator('.desktop-dialog-head');
+  await expect(head.getByRole('heading', { name: '建群', exact: true })).toHaveCSS('font-size', '14px');
+  await expect(head).toHaveCSS('padding-left', '12px');
+  const panelHead = page.locator('.team-messages > header');
+  await expect(panelHead).toHaveCSS('height', '32px');
+  expect(await head.evaluate(element => getComputedStyle(element).height)).not.toBe('32px');
+  await expect(create).toBeDisabled();
+  await dialog.getByRole('textbox', { name: '群名' }).fill('发布小组');
+  await expect(create).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: '周遥' }).check();
+  await dialog.getByRole('checkbox', { name: '何澄' }).check();
+  await expect(dialog.getByText('成员（2 人）')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('client-team-group-create-1440x980.png') });
+  await create.click();
+  await expect(dialog).toBeHidden();
+  await expect(thread(page).getByRole('heading', { name: '发布小组', exact: true })).toBeVisible();
+  await expect(thread(page).locator('.team-messages-thread-head')).toContainText('3 人');
+  await expect(groupList(page).getByRole('button', { name: '发布小组', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await reply(page, '发布小组').fill('hi team');
+  await thread(page).getByRole('button', { name: '发送', exact: true }).click();
+  await expect(thread(page).getByRole('listitem').filter({ hasText: 'hi team' })).toHaveCount(1);
+  expect(posts()).toEqual([{ conversation: 'group-3', text: 'hi team' }]);
+
+  await thread(page).getByRole('button', { name: '删群', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '删除群「发布小组」？' });
+  await expect(confirm).toHaveAccessibleDescription('群内全部消息将一并删除，所有成员都看不到。');
+  // A delete confirms in red, as every delete or remove confirmation does.
+  await expect(confirm.getByRole('button', { name: '确认删群', exact: true })).toHaveAttribute('data-kind', 'danger');
+  await confirm.getByRole('button', { name: '确认删群', exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await expect(thread(page).getByRole('status')).toHaveText('已删除群「发布小组」。');
+  await expect(groupList(page).getByRole('button', { name: '发布小组', exact: true })).toHaveCount(0);
+  expect(groupCalls()).toEqual([['POST', groupsEndpoint, { name: '发布小组', members: ['target-zhou', 'target-he'] }],
+    ['DELETE', `${groupsEndpoint}/group-3`, undefined]]);
+  expect(calls.filter(call => call.path.startsWith(groupsEndpoint)).every(call => call.search === scope())).toBe(true);
+});
+
+test('a failed group removal keeps the confirmation open with the reason, and confirming again retries', async ({ page }) => {
+  index.push({ id: 'group-mine', kind: 'group', name: '发布小组', unread: 0, createdBy: owner,
+    members: [owner, contacts[0].id], memberNames: { [owner]: '我', [contacts[0].id]: '周遥' } });
+  threads.set('group-mine', []);
+  groupMode = 'delete-fails-once';
+  await signIn(page);
+  await toggle(page).click();
+  await groupList(page).getByRole('button', { name: '发布小组', exact: true }).click();
+  await thread(page).getByRole('button', { name: '删群', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '删除群「发布小组」？' });
+  await confirm.getByRole('button', { name: '确认删群', exact: true }).click();
+  await expect(confirm.getByRole('alert')).toHaveText('主机暂时无法删除群聊。');
+  await expect(groupList(page).getByRole('button', { name: '发布小组', exact: true })).toBeVisible();
+  await confirm.getByRole('button', { name: '重试删群', exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await expect(thread(page).getByRole('status')).toHaveText('已删除群「发布小组」。');
+  expect(groupCalls()).toEqual([['DELETE', `${groupsEndpoint}/group-mine`, undefined], ['DELETE', `${groupsEndpoint}/group-mine`, undefined]]);
+});
+
+test('a deleted or left group leaves the list with a notice; sender names fall back for members who left', async ({ page }) => {
+  threads.set('team-review', [
+    { ...message('review-1', '已离开的成员留下的话。', '09:30'), sender: contacts[2].id },
+    { ...message('review-2', '未知成员的话。', '09:31'), sender: 'usr_gone' },
+    { ...message('review-3', '主机已解析的名字。', '09:32'), sender: contacts[0].id, senderName: '周遥（评审）' },
+  ]);
+  await signIn(page);
+  await toggle(page).click();
+  await openRow(page, '首期评审组');
+  await expect(thread(page).getByRole('listitem').locator('.team-messages-meta strong')).toHaveText(['何澄', 'usr_gone', '周遥（评审）']);
+  // Another device deletes the group (or the owner left it): the next read drops it.
+  index = index.filter(item => item.id !== 'team-review');
+  await thread(page).getByRole('button', { name: '← 消息列表', exact: true }).click();
+  await row(page, '首期评审组').click();
+  await expect(panel(page).getByRole('status').filter({ hasText: '首期评审组' }))
+    .toHaveText('群「首期评审组」已被删除或你已不在群内，已从列表移除。');
+  await expect(row(page, '首期评审组')).toHaveCount(0);
+  await expect(groupList(page).getByText('暂无群聊')).toBeVisible();
+});
+
+test('another workspace appearing, or switching to one of the same Cell, keeps the draft and the open conversation', async ({ page }) => {
+  await signIn(page);
+  await toggle(page).click();
+  await openRow(page, '周遥');
+  await reply(page, '周遥').fill('切换工作空间前的草稿');
+  // A workspace added elsewhere: the shell reads the index again and the panel follows it in place.
+  workspaceIndex.workspaces.push({ path: other, name: 'other', bindings: [{ profile: 'public', projects: ['web'] }] });
+  // The list rereads by a wheel pulled past its top (the station menu has no refresh item).
+  const list = page.getByLabel('会话列表', { exact: true });
+  await list.evaluate(el => { el.scrollTop = 0; });
+  await list.hover();
+  await page.waitForTimeout(350);
+  await page.mouse.wheel(0, -120);
+  await expect.poll(async () => Object.keys(await scopeChoices(panel(page), 'AIHub'))).toEqual(['fixture', 'other']);
+  await expect(thread(page).getByRole('heading', { name: '周遥', exact: true })).toBeVisible();
+  await expect(reply(page, '周遥')).toHaveValue('切换工作空间前的草稿');
+  await pickScope(panel(page), 'public', { workspace: 'other', label: 'AIHub' });
+  await expect.poll(() => calls.some(call => call.search === `?${new URLSearchParams({ workspace: other, profile: 'public' })}`)).toBe(true);
+  await expect(thread(page).getByRole('heading', { name: '周遥', exact: true })).toBeVisible();
+  await expect(reply(page, '周遥')).toHaveValue('切换工作空间前的草稿');
+  expect(posts()).toEqual([]);
+});
+
+test('the panel reads one Cell of the session workspace; another Cell is read on its own', async ({ page }) => {
+  await signIn(page);
+  await toggle(page).click();
+  await expect(row(page, '周遥')).toBeVisible();
+  // One registered workspace: its Cells under its name, the first one read.
+  expect(await scopeChoices(panel(page), 'AIHub')).toEqual({ fixture: ['public', 'lab'] });
+  await expect(scopeButton(panel(page), 'AIHub')).toHaveText('public');
+  await pickScope(panel(page), 'lab', { label: 'AIHub' });
+  await expect(panel(page).getByText('暂无联系人或会话', { exact: true })).toBeVisible();
+  await expect(row(page, '周遥')).toHaveCount(0);
+  expect(calls.map(call => call.search)).toEqual([scope(), scope('lab')]);
+});
+
+// Work item links need App.tsx to pass onOpenWorkItem; the harness mounts the panel with it.
+test.describe('work item references', () => {
+  let vite: Awaited<ReturnType<typeof viteHarness>>;
+  let harness: string;
+  test.beforeAll(async ({}, testInfo) => {
+    vite = await viteHarness('test/team-memory-fixture.tsx', join(testInfo.project.outputDir, 'team-vite-cache'));
+    harness = `${vite.origin}/test/team-memory-fixture.html`;
+  });
+  test.afterAll(async () => { await vite?.close(); });
+
+  test('message references open work items; only mapped project slugs and wi IDs link', async ({ page }) => {
+    await page.route('**/api/workspaces', route => route.fulfill({ json: { ...workspaceIndex,
+      workspaces: [{ ...workspaceIndex.workspaces[0], path: '/workspace/polyforge' }] } }));
+    await page.route('**/api/client-state', route => route.fulfill({ json: { state: {} } }));
+    let readFails = true;
+    const readBodies: unknown[] = [];
+    await page.route('**/api/team-messages**', route => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname === endpoint) return route.fulfill({ json: {
+        owner, contacts: [contacts[0]], projects: [{ name: 'polyforge', members: [contacts[0].id] }],
+        conversations: [{ id: zhouId, kind: 'direct', peer: contacts[0].id, name: contacts[0].name, unread: 2 }],
+      } });
+      if (pathname.endsWith('/read')) {
+        readBodies.push(route.request().postDataJSON());
+        return readFails ? route.fulfill({ status: 502, json: { error: '无法标记会话已读。' } }) : route.fulfill({ json: { unread: 0 } });
+      }
+      return route.fulfill({ json: { unread: 2, newestSeq: 9, messages: [
+        message('ref-1', '请看 polyforge#286 和 wi_abc123；C#1、other#7、wi_bad-id 不是工单。', '09:38', false, 'polyforge#286'),
+      ] } });
+    });
+    await page.goto(harness);
+    const unread = page.getByRole('status', { name: '未读总数' });
+    await expect(unread).toHaveText('2');
+    // The read acknowledgement fails upstream: the server count stays.
+    await openRow(page, '周遥');
+    await expect.poll(() => readBodies).toEqual([{ seq: 9 }]);
+    await expect(row(page, '周遥')).toHaveAccessibleDescription('2 条未读');
+    readFails = false;
+    await panel(page).getByRole('button', { name: '刷新团队消息', exact: true }).click();
+    await expect(unread).toHaveText('0');
+    expect(readBodies).toEqual([{ seq: 9 }, { seq: 9 }]);
+
+    const bubble = thread(page).getByRole('listitem');
+    await expect(bubble.getByRole('button', { name: /^(polyforge#286|wi_abc123)$/ })).toHaveCount(3);
+    for (const text of ['C#1', 'other#7', 'wi_bad']) await expect(bubble.getByRole('button', { name: text })).toHaveCount(0);
+    await bubble.getByRole('button', { name: 'wi_abc123', exact: true }).click();
+    await bubble.getByRole('button', { name: 'polyforge#286', exact: true }).first().click();
+    await bubble.locator('.team-messages-actions').getByRole('button', { name: 'polyforge#286', exact: true }).click();
+    await expect(page.getByRole('status', { name: '打开的工单' })).toHaveText('wi_abc123 polyforge#286 polyforge#286');
+  });
+});
+
+test('a read the network or the host breaks says so in Chinese, never the browser\'s English', async ({ page }) => {
+  await page.route(url => url.pathname === endpoint, route => route.abort('internetdisconnected'));
+  await signIn(page);
+  await toggle(page).click();
+  await expect(panel(page).getByRole('alert')).toHaveText('无法连接主机，请稍后重试。');
+  await page.unroute(url => url.pathname === endpoint);
+  await page.route(url => url.pathname === endpoint, route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"owner":' }));
+  await panel(page).getByRole('button', { name: '刷新团队消息', exact: true }).click();
+  await expect(panel(page).getByRole('alert')).toHaveText('主机返回了无效的响应。');
+});
+
+test('the inbox reads again every 15 seconds while the page is visible: a new message shows without 刷新', async ({ page }) => {
+  await page.clock.install();
+  await page.reload();
+  await signIn(page);
+  await toggle(page).click();
+  await openRow(page, '陈嘉');
+  await expect(row(page, '周遥')).toHaveAccessibleDescription('2 条未读');
+  const listReads = () => calls.filter(call => call.method === 'GET' && call.path === endpoint).length;
+  const before = listReads();
+  index.find(item => item.id === zhouId)!.unread = 3;
+  threads.get('team-chen')!.push(message('chen-2', '回归报告已上传。', '09:45'));
+  await page.clock.fastForward(15_000);
+  await expect.poll(listReads).toBeGreaterThan(before);
+  await expect(row(page, '周遥')).toHaveAccessibleDescription('3 条未读');
+  await expect(thread(page).getByText('回归报告已上传。', { exact: true })).toBeVisible();
+});

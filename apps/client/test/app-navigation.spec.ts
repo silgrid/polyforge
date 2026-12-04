@@ -1,0 +1,956 @@
+// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/workspace-add.css, apps/client/src/renderer/session-filter.ts, apps/client/src/shared/workspace-wire.ts, apps/client/src/renderer/pane-layout.ts, apps/client/src/renderer/shell-preferences.ts, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/pull-refresh.ts, apps/client/src/renderer/LocalUpdateStatus.tsx, apps/client/src/renderer/local-update-status.css
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+
+const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
+const composer = (page: Page) => selected(page).getByRole('textbox', { name: '消息', exact: true });
+const topJobs = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '工单', exact: true });
+const jobsPanel = (page: Page) => page.getByRole('complementary', { name: '工单', exact: true });
+const tool = (page: Page, name: string) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
+const project = (page: Page, dir: string) => rail(page).getByTitle(dir, { exact: true });
+
+/**
+ * Signs in the way a host's page does: only the host password. `restored` expects the panes saved by an earlier visit
+ * instead of the empty first pane. A reload needs no sign-in: the browser login resumes.
+ */
+async function signIn(page: Page, restored = false) {
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  if (restored) await expect(page.getByRole('heading', { name: '连接主机' })).toHaveCount(0);
+  else await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+}
+
+async function split(page: Page) {
+  await selected(page).locator('summary[aria-label="窗格布局"]').click();
+  await selected(page).getByRole('button', { name: '上下分屏', exact: true }).click();
+}
+
+/** The UI state the workstation keeps for this page. */
+async function savedState(page: Page) {
+  const response = await page.request.get('/api/client-state');
+  expect(response.ok()).toBe(true);
+  return (await response.json() as { state: Record<string, unknown> }).state;
+}
+
+const browserStorage = (page: Page) => page.evaluate(() => ({ local: Object.keys(localStorage).sort(), session: Object.keys(sessionStorage) }));
+
+async function trace(page: Page) {
+  return await (await page.request.get('/__fixture/trace')).json() as { method: string; pathname: string; type?: string }[];
+}
+
+test.use({ viewport: { width: 1440, height: 980 } });
+test.beforeEach(async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack' } })).ok()).toBe(true);
+  await page.goto('/');
+});
+
+test('work-item navigation opens a full-width central page and the toolbar controls the running panel independently', async ({ page }) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  await composer(page).fill('返回会话后的草稿');
+  await split(page);
+  await rail(page).getByRole('button', { name: 'Claude 历史', exact: false }).click();
+  await composer(page).fill('另一个窗格的草稿');
+  await expect(jobsPanel(page)).toBeVisible();
+
+  const workNav = rail(page).getByRole('button', { name: '工单入口', exact: true });
+  const memoryNav = rail(page).getByRole('button', { name: '记忆', exact: true });
+  const workPage = page.locator('.shell-center-page');
+  const crumbs = page.getByRole('navigation', { name: '面包屑' });
+  await workNav.click();
+  await expect(workNav).toHaveAttribute('aria-current', 'page');
+  await expect(crumbs.getByText('工单', { exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(workPage).toBeVisible();
+  await expect(page.getByRole('region', { name: '会话分屏区域' })).toHaveCount(0);
+  await expect(jobsPanel(page)).toBeHidden();
+  const fullWidth = (await page.locator('.shell-main').boundingBox())!.width;
+  expect((await workPage.boundingBox())!.width).toBeCloseTo(fullWidth, 0);
+
+  await topJobs(page).click();
+  await expect(topJobs(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(jobsPanel(page).getByRole('tab', { name: /进行中的工单/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(workNav).toHaveAttribute('aria-current', 'page');
+  await expect(workPage).toBeVisible();
+  await topJobs(page).click();
+  await expect(jobsPanel(page)).toBeHidden();
+  expect((await workPage.boundingBox())!.width).toBeCloseTo(fullWidth, 0);
+
+  await memoryNav.click();
+  await expect(memoryNav).toHaveAttribute('aria-current', 'page');
+  await expect(workPage).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '记忆', exact: true })).toBeFocused();
+  await workNav.click();
+  await expect(memoryNav).not.toHaveAttribute('aria-current', 'page');
+  // Entering the page focuses the page itself, so the next Tab reaches its section tabs.
+  await expect(page.getByRole('main', { name: '工作', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('navigation', { name: '工作分类' }).getByRole('button', { name: '工单', exact: true })).toBeFocused();
+  await expect(workPage.getByRole('button', { name: '返回会话' })).toHaveCount(0);
+  // No 「返回会话」 (owner 2026-12-02): the sidebar's session row leaves the page; focus stays on that row, and the
+  // selected session and both drafts are kept.
+  const claudeRow = rail(page).getByRole('button', { name: 'Claude 历史', exact: false });
+  await claudeRow.click();
+  await expect(claudeRow).toBeFocused();
+  await expect(crumbs.getByText('会话', { exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
+  await expect(composer(page)).toHaveValue('另一个窗格的草稿');
+  await expect(page.locator('.conversation-pane[data-session="seed-pi"]').getByRole('textbox', { name: '消息', exact: true }))
+    .toHaveValue('返回会话后的草稿');
+});
+
+test('Shell toolbar opens and closes the terminal panel for the active workstation transport', async ({ page }) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  const tool = page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: 'Shell', exact: true });
+  const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+  await tool.click();
+  await expect(tool).toHaveAttribute('aria-expanded', 'true');
+  await expect(shell).toBeVisible();
+  // On the host's own page opening Shell starts a terminal in HOME; its 「+」 menu offers the open session's directory.
+  await expect(shell.getByRole('tab', { name: /^终端 1/ })).toHaveAttribute('title', / · 主目录 · 运行中$/);
+  await shell.locator('summary[aria-label="新建终端的位置"]').click();
+  await expect(shell.getByRole('menuitem', { name: '在会话目录新建终端', exact: true })).toHaveAttribute('title', '/fixture/work');
+  await shell.getByRole('button', { name: '关闭 Shell 栏', exact: true }).click();
+  await expect(tool).toHaveAttribute('aria-expanded', 'false');
+  await expect(shell).toBeHidden();
+});
+
+test('sidebar plus opens a tab directly in the selected pane and preserves navigation ownership', async ({ page }) => {
+  await signIn(page);
+  const dialog = page.getByRole('dialog');
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  await split(page);
+  const initialPane = selected(page);
+  await expect(initialPane).toHaveAttribute('data-session', '');
+  const requests: Array<{ type: string; cwd: string; harness: string }> = [];
+  let releaseFirst!: () => void;
+  const firstPending = new Promise<void>(resolve => { releaseFirst = resolve; });
+  await page.route('**/api/agent/new', async route => {
+    requests.push(route.request().postDataJSON());
+    if (requests.length === 1) await firstPending;
+    await route.continue();
+  });
+  const projectAdd = rail(page).getByRole('button', { name: '在 work 新建会话', exact: true });
+  const generalAdd = rail(page).getByRole('button', { name: '新建普通对话', exact: true });
+  const projectRows = rail(page).locator('.shell-directory').filter({
+    has: page.getByRole('button', { name: '在 work 新建会话', exact: true }),
+  });
+  const generalRows = rail(page).locator('.shell-general-rows');
+
+  await projectAdd.evaluate(button => {
+    (button as HTMLButtonElement).click();
+    (button as HTMLButtonElement).click();
+  });
+  try {
+    await expect.poll(() => requests.length).toBe(1);
+    await expect(generalAdd).toBeDisabled();
+    await expect(dialog).toHaveCount(0);
+    await page.locator('.conversation-pane').first().getByRole('tab', { name: 'Pi 历史', exact: true }).focus();
+    await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
+  } finally { releaseFirst(); }
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
+  await expect(composer(page)).toBeFocused();
+  await expect(projectRows.getByRole('button', { name: '新会话 Pi', exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('.conversation-pane').first()).toHaveAttribute('data-session', 'seed-pi');
+
+  await generalAdd.click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
+  await expect(composer(page)).toBeFocused();
+  await expect(dialog).toHaveCount(0);
+  await expect(generalRows.getByRole('button', { name: '新对话 Pi', exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(selected(page).getByRole('tab', { name: '新会话', exact: true })).toBeVisible();
+  // A general conversation runs in the workstation root; a workspace session in its directory.
+  expect(requests).toEqual([
+    { type: 'ensure_session', cwd: '/fixture/work', harness: 'pi' },
+    { type: 'ensure_session', cwd: '/fixture', harness: 'pi' },
+  ]);
+  expect((await trace(page)).filter(row => row.type === 'prompt' || row.type === 'resume')).toEqual([]);
+
+  await composer(page).fill('普通对话保留归属');
+  await selected(page).getByRole('button', { name: '发送', exact: true }).click();
+  await expect(selected(page).locator('[data-streaming]')).toBeVisible();
+  expect((await page.request.post('/__fixture/release', { data: { id: 'fixture-2' } })).ok()).toBe(true);
+  const renamed = generalRows.getByRole('button', { name: '普通对话保留归属 Pi', exact: true });
+  await expect(renamed).toBeVisible();
+  await expect(rail(page).getByRole('region', { name: '未初始化目录' })).toHaveCount(0);
+  // The workstation marks the session general by its cwd; nothing about it is kept in the page state.
+  expect(await savedState(page)).not.toHaveProperty('generalSessions');
+  // The reload reopens the layout the workstation keeps. The page saves it 300 ms after the last change; a reload
+  // sooner leaves it to the write sent on leaving, which can reach the workstation after the reloaded page's read.
+  await expect.poll(async () => JSON.stringify((await savedState(page)).paneLayout)).toContain('"active":"fixture-2"');
+  await page.reload();
+  await expect(renamed).toBeVisible();
+  await expect(page.locator('.conversation-pane')).toHaveCount(2);
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
+  expect((await trace(page)).filter(row => row.type === 'prompt')).toHaveLength(1);
+});
+
+test('a reload reopens the last panes and tabs of this workstation and skips sessions that are gone', async ({ page }) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  await selected(page).locator('summary[aria-label="窗格布局"]').click();
+  await selected(page).getByRole('button', { name: '左右分屏', exact: true }).click();
+  await rail(page).getByRole('button', { name: 'Claude 历史', exact: false }).click();
+  await rail(page).getByRole('button', { name: '未知会话', exact: false }).click();
+  await selected(page).getByRole('tab', { name: 'Claude 历史', exact: true }).click();
+  // The workstation keeps the layout; the browser keeps nothing.
+  await expect.poll(async () => JSON.stringify((await savedState(page)).paneLayout)).toContain('"active":"seed-claude"');
+  expect(await browserStorage(page)).toEqual({ local: [], session: [] });
+
+  // The browser login resumes on reload and reads the list at once, so the list is filtered before it.
+  await page.route(/\/api\/sessions$/, async route => {
+    const response = await route.fetch();
+    const body = await response.json() as { sessions: { id: string }[] };
+    await route.fulfill({ response, json: { ...body, sessions: body.sessions.filter(row => row.id !== 'seed-claude') } });
+  });
+  await page.reload();
+  const panes = page.locator('.conversation-pane');
+  await expect(panes).toHaveCount(2);
+  await expect(panes.first()).toHaveAttribute('data-session', 'seed-pi');
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-unknown');
+  await expect(selected(page).getByRole('tab')).toHaveText(['未知会话']);
+});
+
+test('general preferences persist and reach the conversation, the panes and the navigation', async ({ page }) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  const root = page.locator('html');
+  const fontSize = () => root.evaluate(node => node.style.getPropertyValue('--pf-chat-font-size'));
+  const send = page.locator('.conversation-pane[data-session="seed-pi"]').getByRole('button', { name: '发送', exact: true });
+  const jump = page.getByRole('combobox', { name: '跳到会话窗格' });
+  const row = rail(page).getByRole('button', { name: 'Pi 历史', exact: false });
+  await selected(page).locator('summary[aria-label="窗格布局"]').click();
+  await selected(page).getByRole('button', { name: '左右分屏', exact: true }).click();
+  await expect(jump).toBeVisible();
+  await expect(root).toHaveAttribute('data-chat-width', 'tiled');
+  expect(await fontSize()).toBe('14px');
+  await expect(send).toHaveAttribute('aria-keyshortcuts', 'Enter');
+  expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(28);
+
+  await rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await settings.getByLabel('对话字号').selectOption('18');
+  await settings.getByLabel('会话宽度').selectOption('narrow');
+  await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+  await settings.getByLabel('发送快捷键').selectOption('modifier');
+  await settings.getByLabel('窗格最小宽度').selectOption('280');
+  await settings.getByRole('switch', { name: '紧凑列表' }).check();
+  // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
+  await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
+  await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['常规', 'Harness', '能力档', 'Polyforge']);
+  await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+
+  const expectApplied = async () => {
+    await expect(root).toHaveAttribute('data-chat-width', 'narrow');
+    expect(await fontSize()).toBe('18px');
+    await expect(send).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
+    await expect(jump).toHaveCount(0);
+    await expect(page.locator('.app-shell')).toHaveAttribute('data-compact', 'true');
+    // Two lines since the time line under the title (D24): compact keeps them tight.
+    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(32);
+  };
+  await expectApplied();
+  await expect.poll(() => savedState(page)).toMatchObject({
+    chatFontSize: '18', chatContentWidth: 'narrow', chatSendKey: 'modifier', paneMinWidth: '280', compact: true,
+  });
+  await page.reload();
+  await expectApplied();
+});
+
+test('a fresh browser profile gets the preferences, panels and panes back from the workstation after signing in', async ({ page, browser, baseURL }) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  await split(page);
+  await rail(page).getByRole('button', { name: 'Claude 历史', exact: false }).click();
+  await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
+  await rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await settings.getByLabel('对话字号').selectOption('18');
+  await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+  await settings.getByRole('switch', { name: '紧凑列表' }).check();
+  await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await page.getByRole('separator', { name: '调整会话导航宽度', exact: true }).press('End');
+  await tool(page, '团队消息').click();
+  await expect.poll(() => savedState(page)).toMatchObject({
+    theme: 'dark', chatFontSize: '18', compact: true, leftSidebarWidth: 340, conversationPanel: 'messages',
+  });
+  await expect.poll(async () => JSON.stringify((await savedState(page)).paneLayout)).toContain('"active":"seed-claude"');
+  expect(await browserStorage(page)).toEqual({ local: [], session: [] });
+
+  // The desktop app opens a workstation in a memory-only profile: after a restart there is no cookie and no browser storage.
+  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 980 } });
+  try {
+    const next = await context.newPage();
+    await next.goto('/');
+    // The theme sits on the document element, so the page, dialogs and their backdrops share it.
+    const shell = next.locator('.app-shell');
+    const root = next.locator('html');
+    await expect(root).toHaveAttribute('data-theme', 'light');
+    await signIn(next, true);
+    await expect(root).toHaveAttribute('data-theme', 'dark');
+    await expect(shell).not.toHaveAttribute('data-theme');
+    await expect(shell).toHaveAttribute('data-compact', 'true');
+    expect(await next.locator('html').evaluate(node => (node as HTMLElement).style.getPropertyValue('--pf-chat-font-size'))).toBe('18px');
+    await expect(next.getByRole('separator', { name: '调整会话导航宽度', exact: true })).toHaveAttribute('aria-valuenow', '340');
+    await expect(next.getByRole('complementary', { name: '团队消息', exact: true })).toBeVisible();
+    const panes = next.locator('.conversation-pane');
+    await expect(panes).toHaveCount(2);
+    await expect(panes.first()).toHaveAttribute('data-session', 'seed-pi');
+    await expect(selected(next)).toHaveAttribute('data-session', 'seed-claude');
+  } finally { await context.close(); }
+});
+
+test('the jobs tool counts running work items and the breadcrumb starts at Polyforge', async ({ page, request }) => {
+  await signIn(page);
+  await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveText('Polyforge/会话');
+  await expect(tool(page, '工单').locator('.shell-tool-count')).toHaveText('1');
+  await expect(tool(page, '工单')).toHaveAccessibleDescription('1 个工单进行中');
+  expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  // No toolbar refresh or workstation shortcut: the list refreshes by pulling past its top with the wheel.
+  await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: /刷新会话|主机设置/ })).toHaveCount(0);
+  // Nor does the station menu: the pull and the refresh after each reply keep the list current. On the host's own
+  // page it lists that host only, by its host and port (本机 names the Mac's own host); signing out is on Settings → 主机.
+  const stationMenu = page.locator('.shell-station-menu summary');
+  await stationMenu.click();
+  await expect(page.locator('.shell-station-popover').getByRole('button')).toHaveText([/^127\.0\.0\.1:\d+/]);
+  // The current workstation is chosen already: picking it closes the menu and opens nothing.
+  await page.locator('.shell-station-popover').getByRole('button', { name: /^127\.0\.0\.1:\d+/ }).click();
+  await expect(page.locator('.shell-station-popover')).toBeHidden();
+  await expect(stationMenu).toBeFocused();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const list = rail(page).getByLabel('会话列表', { exact: true });
+  await list.hover();
+  // Scrolling down is no pull; a wheel gesture ends after 300ms without events.
+  await page.mouse.wheel(0, 30);
+  await page.waitForTimeout(500);
+  await expect(tool(page, '工单').locator('.shell-tool-count')).toHaveText('1');
+  await page.mouse.wheel(0, -120);
+  await expect(tool(page, '工单').locator('.shell-tool-count')).toHaveCount(0);
+  await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveText('Polyforge/工单');
+});
+
+test('without a workspace the sidebar says so in one line, and an empty list adds no line of its own', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [] } } })).ok()).toBe(true);
+  await signIn(page);
+  await expect(rail(page).getByRole('region', { name: '工作空间', exact: true })).toHaveText('暂无工作空间');
+  await expect(rail(page).getByText('暂无会话')).toHaveCount(0);
+});
+
+test('a local workstation update shows its steps in the window and ends with a toast; without the bridge nothing shows', async ({ page }) => {
+  const strip = page.locator('.local-update-status');
+  const notice = page.locator('.desktop-toast');
+  await expect(strip).toHaveCount(0);
+  // The desktop client's preload: update events, and the outcome of the update that reloaded this page, handed once.
+  await page.addInitScript(() => {
+    type Listener = (value: unknown) => void;
+    const phases = new Set<Listener>();
+    const results = new Set<Listener>();
+    let pending: unknown = { status: 'switched', message: '本机已更新到 0.3.1。' };
+    Object.assign(window, {
+      polyforgeLocalWorkstation: {
+        update: async () => {},
+        onUpdatePhase(listener: Listener) { phases.add(listener); return () => { phases.delete(listener); }; },
+        onUpdateResult(listener: Listener) {
+          results.add(listener);
+          queueMicrotask(() => { if (pending && results.size) { const result = pending; pending = undefined; listener(result); } });
+          return () => { results.delete(listener); };
+        },
+      },
+      fixtureLocalUpdate: { phase: (value: unknown) => phases.forEach(listener => listener(value)),
+        result: (value: unknown) => results.forEach(listener => listener(value)) },
+    });
+  });
+  await page.reload();
+  await expect(notice).toHaveText('本机已更新到 0.3.1。');
+  await expect(notice).toHaveAttribute('data-tone', 'info');
+  const send = (kind: 'phase' | 'result', value: unknown) => page.evaluate(([which, payload]) =>
+    (window as unknown as { fixtureLocalUpdate: Record<string, (value: unknown) => void> }).fixtureLocalUpdate[which as string](payload), [kind, value] as const);
+  await send('phase', { step: 'downloading', text: '正在下载本机 v0.3.2…' });
+  await expect(strip).toHaveText('正在下载本机 v0.3.2…');
+  await expect(strip.getByRole('progressbar', { name: '本机更新进度' })).toHaveAttribute('aria-valuenow', '2');
+  await send('phase', { step: 'installing', text: '正在安装新镜像，服务会短暂中断…' });
+  await expect(strip.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '3');
+  await send('result', { status: 'rolled-back', message: '本机更新失败，已恢复更新前的版本。' });
+  await expect(strip).toHaveCount(0);
+  await expect(notice).toHaveText('本机更新失败，已恢复更新前的版本。');
+  await expect(notice).toHaveAttribute('data-tone', 'error');
+  // A cancelled update only clears the strip.
+  await send('phase', { step: 'checking', text: '正在检查本机更新…' });
+  await expect(strip).toBeVisible();
+  await send('result', { status: 'cancelled', message: '' });
+  await expect(strip).toHaveCount(0);
+  await expect(notice).toHaveText('本机更新失败，已恢复更新前的版本。');
+});
+
+test('side panels take focus, close with Esc, keep a choice per page, and make covered panes inert', async ({ page }) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  const files = page.getByRole('complementary', { name: '文件', exact: true });
+  const team = page.getByRole('complementary', { name: '团队消息', exact: true });
+  await expect(jobsPanel(page)).toBeVisible();
+  await tool(page, '文件').click();
+  await expect(files.getByRole('button', { name: '关闭文件栏', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(files).toBeHidden();
+  await expect(tool(page, '文件')).toBeFocused();
+  await tool(page, '文件').click();
+  await composer(page).click();
+  await page.keyboard.press('Escape');
+  await expect(files).toBeVisible();
+
+  const workNav = rail(page).getByRole('button', { name: '工单入口', exact: true });
+  await workNav.click();
+  await expect(files).toBeHidden();
+  await tool(page, '团队消息').click();
+  await expect(team).toBeVisible();
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  await expect(files).toBeVisible();
+  await expect(team).toBeHidden();
+  await workNav.click();
+  await expect(team).toBeVisible();
+  await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
+  await expect(files).toBeVisible();
+
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  await page.setViewportSize({ width: 900, height: 900 });
+  const center = page.locator('.shell-center');
+  await expect(files).toBeVisible();
+  await expect(center).toHaveAttribute('inert', '');
+  await page.keyboard.press('Escape');
+  await expect(files).toBeHidden();
+  await expect(center).not.toHaveAttribute('inert', '');
+});
+
+test('Esc that ends an input method composition in a panel text box keeps the panel open', async ({ page }) => {
+  await signIn(page);
+  await jobsPanel(page).getByRole('button', { name: /polyforge#999/ }).click();
+  const reply = jobsPanel(page).getByRole('textbox', { name: '答复原文', exact: true });
+  await reply.fill('选第二个方案');
+  // Chromium reports isComposing; some input methods only send keyCode 229.
+  for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+    await reply.dispatchEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...init });
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await expect(jobsPanel(page)).toBeVisible();
+    await expect(topJobs(page)).toHaveAttribute('aria-expanded', 'true');
+  }
+  await expect(reply).toHaveValue('选第二个方案');
+  await reply.press('Escape');
+  await expect(jobsPanel(page)).toBeHidden();
+});
+
+test('workspace groups expand one at a time, follow the opened session, and the single pane adds a new session', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [
+    { path: '/fixture/work', name: 'work', bindings: [] }, { path: '/fixture/alpha', name: 'alpha', bindings: [] },
+  ] } } })).ok()).toBe(true);
+  await signIn(page);
+  await expect(project(page, '/fixture/work')).toHaveAttribute('aria-expanded', 'true');
+  await expect(project(page, '/fixture/alpha')).toHaveAttribute('aria-expanded', 'false');
+  await expect(rail(page).locator('.shell-general-group').getByText('暂无普通对话', { exact: true })).toBeVisible();
+  await rail(page).getByRole('button', { name: '在 alpha 新建会话', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
+  await expect(project(page, '/fixture/alpha')).toHaveAttribute('aria-expanded', 'true');
+  await expect(project(page, '/fixture/work')).toHaveAttribute('aria-expanded', 'false');
+  await expect(rail(page).getByRole('button', { name: 'Pi 历史', exact: false })).toHaveCount(0);
+
+  await project(page, '/fixture/work').click();
+  await expect(project(page, '/fixture/work')).toHaveAttribute('aria-expanded', 'true');
+  await expect(project(page, '/fixture/alpha')).toHaveAttribute('aria-expanded', 'false');
+  await selected(page).getByRole('tab', { name: '新会话', exact: true }).click();
+  await expect(project(page, '/fixture/alpha')).toHaveAttribute('aria-expanded', 'true');
+  await expect(project(page, '/fixture/work')).toHaveAttribute('aria-expanded', 'false');
+  await project(page, '/fixture/alpha').click();
+  await expect(rail(page).locator('.shell-directory-toggle[aria-expanded="true"]')).toHaveText(['普通对话']);
+});
+
+test('工作空间 folds every workspace group at once, as 普通对话 folds its rows; a search or a workspace session unfolds it', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: {
+    sessions: [{ id: 'general-1', name: '根目录闲聊', cwd: '/fixture' }],
+  } })).ok()).toBe(true);
+  await signIn(page);
+  const spaces = rail(page).getByRole('button', { name: '工作空间', exact: true });
+  const general = rail(page).getByRole('button', { name: '普通对话', exact: true });
+  const groups = rail(page).getByRole('region', { name: '工作空间', exact: true });
+  const generalRow = rail(page).locator('.shell-general-rows').getByRole('button', { name: '根目录闲聊 Pi', exact: true });
+  await expect(spaces).toHaveAttribute('aria-expanded', 'true');
+  await expect(project(page, '/fixture/work')).toBeVisible();
+
+  await spaces.click();
+  await expect(spaces).toHaveAttribute('aria-expanded', 'false');
+  await expect(groups).toHaveCount(0);
+  await expect(project(page, '/fixture/work')).toHaveCount(0);
+  await expect(rail(page).getByRole('button', { name: '添加工作空间', exact: true })).toBeVisible();
+  await expect(generalRow).toBeVisible();
+  // The two folds are independent of each other.
+  await general.click();
+  await expect(general).toHaveAttribute('aria-expanded', 'false');
+  await expect(generalRow).toHaveCount(0);
+  await expect(spaces).toHaveAttribute('aria-expanded', 'false');
+  await spaces.click();
+  await expect(spaces).toHaveAttribute('aria-expanded', 'true');
+  await expect(project(page, '/fixture/work')).toBeVisible();
+  await expect(general).toHaveAttribute('aria-expanded', 'false');
+
+  // Folded, a search still lists the workspace sessions it matches; opening one keeps 工作空间 open after the search.
+  await spaces.click();
+  await expect(groups).toHaveCount(0);
+  const filterToggle = rail(page).getByRole('button', { name: '筛选会话', exact: true });
+  await filterToggle.click();
+  await rail(page).getByRole('textbox', { name: '筛选会话', exact: true }).fill('Pi 历史');
+  await expect(spaces).toHaveAttribute('aria-expanded', 'true');
+  await rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
+  await filterToggle.click();
+  await expect(rail(page).getByRole('textbox', { name: '筛选会话', exact: true })).toHaveCount(0);
+  await expect(spaces).toHaveAttribute('aria-expanded', 'true');
+  await expect(project(page, '/fixture/work')).toBeVisible();
+});
+
+test('the sidebar groups sessions into workspaces with their Cell projects, general chats, and uninitialized directories', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: {
+    sessions: [
+      { id: 'general-1', name: '根目录闲聊', cwd: '/fixture' },
+      { id: 'loose-1', name: '临时目录会话', cwd: '/fixture/scratch/tmp' },
+    ],
+    workspaces: {
+      list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge', 'sandbox'] }] },
+        { path: '/fixture/alpha', name: 'alpha', bindings: [] }],
+      directories: ['/fixture/alpha', '/fixture/scratch', '/fixture/scratch/tmp'],
+    },
+  } })).ok()).toBe(true);
+  await signIn(page);
+  const spaces = rail(page).getByRole('region', { name: '工作空间', exact: true });
+  await expect(spaces.locator('.shell-directory-toggle')).toHaveText([/^work.*default·polyforge default·sandbox.*3$/, /^alpha.*未配置项目.*0$/]);
+  await expect(project(page, '/fixture/work')).toHaveAttribute('aria-expanded', 'true');
+  await expect(spaces.getByRole('button', { name: 'Pi 历史', exact: false })).toBeVisible();
+  await expect(rail(page).locator('.shell-general-rows').getByRole('button', { name: '根目录闲聊 Pi', exact: true })).toBeVisible();
+  const loose = rail(page).getByRole('region', { name: '未初始化目录', exact: true });
+  await expect(loose.locator('.shell-directory-toggle')).toHaveText(['tmp1']);
+  await expect(loose.getByRole('button', { name: /在 .* 新建会话/ })).toHaveCount(0);
+  await project(page, '/fixture/scratch/tmp').click();
+  await expect(loose.getByRole('button', { name: '临时目录会话 Pi', exact: true })).toBeVisible();
+
+  await expect(loose.getByRole('button', { name: '将 /fixture/scratch/tmp 添加为工作空间', exact: true })).toHaveCount(0);
+});
+
+test('a workspace header shows its folder, its name over its projects, and its count and 「+」 on the right; its rows and 普通对话 rows share one indent and guide line', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: {
+    sessions: [{ id: 'general-1', name: '根目录闲聊', cwd: '/fixture' }],
+  } })).ok()).toBe(true);
+  await signIn(page);
+  const box = async (locator: Locator) => (await locator.boundingBox())!;
+  const workHead = project(page, '/fixture/work');
+  const generalHead = rail(page).getByRole('button', { name: '普通对话', exact: true });
+  const workRow = rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true });
+  const generalRow = rail(page).locator('.shell-general-rows').getByRole('button', { name: '根目录闲聊 Pi', exact: true });
+
+  // A session row's icon and title start the same distance right of its group header in both groups, with a 1px guide
+  // line between the header's left edge and the row.
+  const indent = async (head: Locator, row: Locator) => {
+    const left = (await box(head)).x;
+    const guide = await row.evaluate(node => {
+      const rows = node.closest('.shell-directory-rows')!;
+      const style = getComputedStyle(rows);
+      return { x: rows.getBoundingClientRect().left, width: style.borderInlineStartWidth,
+        style: style.borderInlineStartStyle, color: style.borderInlineStartColor };
+    });
+    const icon = (await box(row.locator('svg'))).x;
+    expect(guide).toMatchObject({ width: '1px', style: 'solid' });
+    expect(guide.color).not.toBe('rgba(0, 0, 0, 0)');
+    expect(guide.x).toBeGreaterThan(left);
+    expect(guide.x).toBeLessThan(icon);
+    return { guide: guide.x - left, color: guide.color, icon: icon - left, title: (await box(row.locator('.shell-session-title'))).x - left };
+  };
+  const work = await indent(workHead, workRow);
+  const general = await indent(generalHead, generalRow);
+  expect(work.icon).toBeGreaterThan(0);
+  expect(general.color).toBe(work.color);
+  for (const edge of ['guide', 'icon', 'title'] as const) expect(Math.abs(general[edge] - work[edge])).toBeLessThanOrEqual(1);
+
+  // The workspace header: chevron, then a folder, then the name over its 「AIHub · 项目」 line. It has a session title's
+  // weight (design 550) and stands apart by its colour: an open group's name reads in the text colour, a row's muted.
+  const icons = workHead.locator('svg');
+  await expect(icons).toHaveCount(2);
+  const name = workHead.locator('.shell-workspace-label > span');
+  const tags = workHead.locator('.shell-workspace-tags');
+  await expect(name).toHaveText('work');
+  await expect(tags).toHaveText('未配置项目');
+  const [chevron, folder, nameBox, tagsBox] = await Promise.all([box(icons.nth(0)), box(icons.nth(1)), box(name), box(tags)]);
+  expect(folder.x).toBeGreaterThanOrEqual(chevron.x + chevron.width);
+  expect(nameBox.x).toBeGreaterThanOrEqual(folder.x + folder.width);
+  expect(Math.abs(tagsBox.x - nameBox.x)).toBeLessThanOrEqual(1);
+  expect(tagsBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 1);
+  const style = (locator: Locator) => locator.evaluate(node => ({ weight: getComputedStyle(node).fontWeight, color: getComputedStyle(node).color }));
+  const [header, title] = await Promise.all([style(name), style(workRow.locator('.shell-session-title'))]);
+  expect(header.weight).toBe(title.weight);
+  expect(header.color).not.toBe(title.color);
+
+  // Count then 「+」 on the right; the 「+」 is the rightmost control of both groups, in one column.
+  const count = workHead.locator('.shell-group-count');
+  await expect(count).toHaveText('3');
+  const countBox = await box(count);
+  const workPlus = await box(rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }));
+  const generalPlus = await box(rail(page).getByRole('button', { name: '新建普通对话', exact: true }));
+  expect(countBox.x).toBeGreaterThanOrEqual(nameBox.x + nameBox.width);
+  expect(countBox.x + countBox.width).toBeLessThanOrEqual(workPlus.x);
+  expect(Math.abs(workPlus.x + workPlus.width - (generalPlus.x + generalPlus.width))).toBeLessThanOrEqual(1);
+  // Under the pointer the workspace menu takes the count's place, still left of the 「+」, beside the header button
+  // rather than drawn over it.
+  await workHead.hover();
+  await expect(count).toBeHidden();
+  const summary = rail(page).locator('summary[aria-label="work 工作空间菜单"]');
+  const menu = await box(summary);
+  expect(menu.x).toBeLessThanOrEqual(countBox.x);
+  expect(menu.x + menu.width).toBeGreaterThanOrEqual(countBox.x + countBox.width);
+  expect(menu.x + menu.width).toBeLessThanOrEqual(workPlus.x);
+  const toggle = await box(workHead);
+  expect(menu.x).toBeGreaterThanOrEqual(toggle.x + toggle.width);
+  // Away from the pointer the count is back; Tab from the header button reaches the ⋯, which takes the same place.
+  await page.mouse.move(1000, 700);
+  await expect(count).toBeVisible();
+  await workHead.focus();
+  await page.keyboard.press('Tab');
+  await expect(summary).toBeFocused();
+  await expect(count).toBeHidden();
+  expect(Math.abs((await box(summary)).x - menu.x)).toBeLessThan(1);
+});
+
+test('a new tab takes its workspace from the context and starts general outside a workspace', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: {
+    sessions: [{ id: 'loose-1', name: '临时目录会话', cwd: '/fixture/scratch/tmp' }],
+    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }, { path: '/fixture/alpha', name: 'alpha', bindings: [] }],
+      directories: ['/fixture/alpha', '/fixture/scratch', '/fixture/scratch/tmp'] },
+  } })).ok()).toBe(true);
+  await signIn(page);
+  const requests: unknown[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/agent/new') requests.push(request.postDataJSON()); });
+  const plus = () => selected(page).getByRole('button', { name: '新建标签', exact: true });
+
+  // The pane's session is in the workspace work: the new tab starts there.
+  await rail(page).getByRole('button', { name: '未知会话', exact: false }).click();
+  await plus().click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
+  await expect(project(page, '/fixture/work')).toHaveAttribute('aria-expanded', 'true');
+  // A session outside any workspace gives no workspace: the new tab is a general conversation.
+  await project(page, '/fixture/scratch/tmp').click();
+  await rail(page).getByRole('button', { name: '临时目录会话 Pi', exact: true }).click();
+  await plus().click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
+  await expect(rail(page).locator('.shell-general-rows').getByRole('button', { name: '新对话 Pi', exact: true })).toHaveAttribute('aria-current', 'true');
+  // From a general conversation the next one is general again; a group's 「+」 uses its own workspace.
+  await plus().click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-3');
+  await rail(page).getByRole('button', { name: '在 alpha 新建会话', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-4');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(requests).toEqual([
+    { type: 'ensure_session', cwd: '/fixture/work', harness: 'pi' },
+    { type: 'ensure_session', cwd: '/fixture', harness: 'pi' },
+    { type: 'ensure_session', cwd: '/fixture', harness: 'pi' },
+    { type: 'ensure_session', cwd: '/fixture/alpha', harness: 'pi' },
+  ]);
+});
+
+test('before its first message a new tab switches Harness in the composer, deletes the left session, and the first message uses it', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] } } })).ok()).toBe(true);
+  await signIn(page);
+  const requests: unknown[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/agent/new') requests.push(request.postDataJSON()); });
+  const chip = selected(page).getByRole('button', { name: '选择 Harness', exact: true });
+  const tabs = selected(page).getByRole('tab');
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  // A session with messages offers no Harness choice.
+  await expect(selected(page).getByRole('button', { name: '选择模型', exact: true })).toBeVisible();
+  await expect(chip).toHaveCount(0);
+
+  await rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
+  await expect(tabs).toHaveText(['Pi 历史', '新会话']);
+  await expect(chip).toHaveText('pi');
+  await expect(chip).toHaveAttribute('title', '选择 Harness，当前为 pi');
+  await composer(page).fill('先写好的草稿');
+  await chip.click();
+  const menu = page.getByRole('listbox', { name: '选择 Harness', exact: true });
+  await expect(menu.getByRole('option')).toHaveCount(2);
+  await expect(menu.getByRole('option', { name: 'pi', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await menu.getByRole('option', { name: 'Claude Code', exact: true }).click();
+
+  // The tab keeps its place and draft, now on a Claude Code session; the left Pi session, which nobody used, is deleted.
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(chip).toHaveText('Claude Code');
+  await expect(composer(page)).toHaveValue('先写好的草稿');
+  await expect(composer(page)).toHaveAttribute('placeholder', '给 Claude Code 发消息…');
+  await expect(rail(page).getByRole('button', { name: '新会话 Pi', exact: true })).toHaveCount(0);
+  await expect(rail(page).getByRole('button', { name: / Claude Code$/ }).and(page.locator('[aria-current="true"]'))).toHaveCount(1);
+  const deletes = async () => (await trace(page)).filter(row => row.method === 'DELETE').map(row => row.pathname);
+  await expect.poll(deletes).toEqual(['/api/sessions/fixture-1']);
+
+  // Back to pi and on to Claude Code again: each switch starts a session and deletes the one it left.
+  await chip.click();
+  await page.getByRole('option', { name: 'pi', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-3');
+  await expect(chip).toHaveText('pi');
+  await chip.click();
+  await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-4');
+  await expect(composer(page)).toHaveValue('先写好的草稿');
+  await expect.poll(deletes).toEqual(['/api/sessions/fixture-1', '/api/sessions/fixture-2', '/api/sessions/fixture-3']);
+  await expect(rail(page).getByRole('button', { name: '新会话 Claude Code', exact: true })).toHaveCount(1);
+  await expect(page.locator('.desktop-toast')).toHaveCount(0);
+  expect(requests).toEqual([
+    { type: 'ensure_session', cwd: '/fixture/work', harness: 'pi' },
+    { type: 'ensure_session', cwd: '/fixture/work', harness: 'claude' },
+    { type: 'ensure_session', cwd: '/fixture/work', harness: 'pi' },
+    { type: 'ensure_session', cwd: '/fixture/work', harness: 'claude' },
+  ]);
+
+  await selected(page).getByRole('button', { name: '发送', exact: true }).click();
+  await expect(selected(page).locator('[data-streaming]')).toBeVisible();
+  // Once the conversation has its first message, the Harness is fixed.
+  await expect(chip).toHaveCount(0);
+  expect((await trace(page)).filter(row => row.type === 'prompt').map(row => row.pathname)).toEqual(['/api/agent/fixture-4']);
+  expect((await page.request.post('/__fixture/release', { data: { id: 'fixture-4' } })).ok()).toBe(true);
+  await expect(rail(page).getByRole('button', { name: '先写好的草稿 Claude Code', exact: true })).toBeVisible();
+
+  // The session picker of a split pane opens a new tab directly too, in that pane; an empty pane starts a general one.
+  await split(page);
+  await selected(page).getByRole('button', { name: '选择会话', exact: true }).click();
+  await page.getByRole('dialog', { name: '在当前窗格打开会话' }).getByRole('button', { name: '新建会话', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-5');
+  await expect(page.locator('.conversation-pane')).toHaveCount(2);
+  expect(requests.at(-1)).toEqual({ type: 'ensure_session', cwd: '/fixture', harness: 'pi' });
+});
+
+test('a refused delete of the left session keeps the new one, leaves the old one listed and only says so in a toast', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { deleteRefusals: 2,
+    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] } } })).ok()).toBe(true);
+  await signIn(page);
+  const chip = selected(page).getByRole('button', { name: '选择 Harness', exact: true });
+  await rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
+  await composer(page).fill('草稿');
+  await chip.click();
+  await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
+  await expect(page.locator('.desktop-toast')).toHaveText('空会话删除失败：会话正在运行，不能删除。');
+  await expect(page.locator('.desktop-toast')).toHaveAttribute('role', 'status');
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
+  await expect(selected(page).getByRole('tab')).toHaveCount(1);
+  await expect(chip).toHaveText('Claude Code');
+  await expect(composer(page)).toHaveValue('草稿');
+  // Back to pi, refused again: the left Claude Code session (listed by the workstation) stays in the sidebar.
+  await chip.click();
+  await page.getByRole('option', { name: 'pi', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-3');
+  await expect(page.locator('.desktop-toast')).toHaveText('空会话删除失败：会话正在运行，不能删除。');
+  await expect(rail(page).getByRole('button', { name: '新会话 Claude Code', exact: true })).toBeVisible();
+  await expect(composer(page)).toHaveValue('草稿');
+  await selected(page).getByRole('button', { name: '发送', exact: true }).click();
+  await expect(selected(page).locator('[data-streaming]')).toBeVisible();
+  expect((await trace(page)).filter(row => row.type === 'prompt').map(row => row.pathname)).toEqual(['/api/agent/fixture-3']);
+});
+
+/** The characters a paragraph shows on its last rendered line, measured one character at a time. */
+function lastLine(paragraph: Locator) {
+  return paragraph.evaluate(element => {
+    const chars: { text: string; middle: number }[] = [];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      for (let index = 0; index < node.length; index++) {
+        const range = document.createRange();
+        range.setStart(node, index);
+        range.setEnd(node, index + 1);
+        const rect = range.getBoundingClientRect();
+        if (rect.width) chars.push({ text: node.data[index], middle: rect.top + rect.height / 2 });
+      }
+    }
+    const last = Math.max(...chars.map(char => char.middle));
+    return chars.filter(char => last - char.middle < 6).map(char => char.text).join('').trim();
+  });
+}
+
+test('the workspace menu renames, initializes again, and disables a workspace (pf and the folder untouched)', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [
+    { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
+    { path: '/fixture/alpha', name: 'alpha', bindings: [] },
+  ] } } })).ok()).toBe(true);
+  await signIn(page);
+  const menu = async (name: string, item: string) => {
+    // As a pointer user: the ⋯ takes the count's slot once the header is hovered.
+    const summary = rail(page).locator(`summary[aria-label="${name} 工作空间菜单"]`);
+    await rail(page).locator('.shell-directory-head').filter({ has: page.locator(`summary[aria-label="${name} 工作空间菜单"]`) }).hover();
+    await summary.click();
+    await rail(page).getByRole('menu', { name: `${name} 工作空间菜单` }).getByRole('menuitem', { name: item, exact: true }).click();
+  };
+  await menu('work', '重命名');
+  const rename = page.getByRole('dialog', { name: '重命名工作空间' });
+  await rename.getByLabel('名称').fill('Polyforge 主仓');
+  await rename.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(rename).toHaveCount(0);
+  await expect(project(page, '/fixture/work')).toContainText('Polyforge 主仓');
+
+  await menu('Polyforge 主仓', '重新初始化');
+  const again = page.getByRole('dialog', { name: '重新初始化工作空间' });
+  await expect(again.getByRole('list', { name: '初始化结果' })).toHaveText(['AIHub default已初始化，并写入默认记忆策略。']);
+  await again.getByRole('button', { name: '完成', exact: true }).click();
+
+  await menu('Polyforge 主仓', '停用');
+  const disable = page.getByRole('dialog', { name: '停用工作空间' });
+  // The path takes its own line, and the kept phrase wraps as one piece: never a character or two alone on the
+  // sentence's last line, at the dialog's width or squeezed so a long name wraps.
+  await expect(disable.locator('.workspace-remove-path')).toHaveText('/fixture/work');
+  const sentence = disable.locator('.desktop-dialog-message > p').first();
+  expect(await lastLine(sentence)).toMatch(/^(停用 Polyforge 主仓？)?目录、文件和 AIHub 映射都保留。$/);
+  await disable.evaluate(dialog => { dialog.style.width = '200px'; });
+  expect(await lastLine(sentence)).toBe('目录、文件和 AIHub 映射都保留。');
+  await disable.evaluate(dialog => { dialog.style.width = ''; });
+  // pf keeps claiming work items into it while auto is on: the dialog says so, naming the mapped projects.
+  await expect(disable.getByRole('note')).toContainText('停用期间如果 pf 开着自动认领，仍可能往这个目录领取工单（AIHub default·polyforge）');
+  await disable.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(disable).toHaveCount(0);
+
+  await menu('alpha', '停用');
+  await disable.getByRole('button', { name: '停用', exact: true }).click();
+  await expect(disable).toHaveCount(0);
+  await expect(rail(page).getByTitle('/fixture/alpha', { exact: true })).toHaveCount(0);
+});
+
+test('the sidebar filter hides sessions by rule and last activity, shows the hidden count, and lists them again on request', async ({ page, request }) => {
+  const day = 24 * 60 * 60 * 1000;
+  expect((await request.post('/__fixture/reset', { data: {
+    sessions: [{ id: 'worker-1', name: 'Execute the pinned skill entry: build', cwd: '/fixture/work', modified: Date.now() - day }],
+    modified: { 'seed-unknown': Date.now() - 40 * day, 'seed-pi': Date.now() - day },
+  } })).ok()).toBe(true);
+  await signIn(page);
+  const note = rail(page).locator('.shell-filter-note');
+  await expect(rail(page).getByRole('button', { name: '未知会话', exact: false })).toHaveCount(0);
+  await expect(note).toHaveText('另有 1 个会话早于 15 天，未列出');
+
+  await rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+  // Typing saves nothing; Shift+Enter starts a line and Enter saves the rules, blank lines dropped.
+  const rules = settings.getByRole('textbox', { name: '隐藏规则', exact: true });
+  await rules.fill('EXECUTE');
+  await rules.press('Shift+Enter');
+  await rules.press('Shift+Enter');
+  await expect(rules).toHaveValue('EXECUTE\n\n');
+  await rules.press('Enter');
+  await expect(settings.getByRole('status', { name: '已保存' })).toBeVisible();
+  await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await expect(rail(page).getByRole('button', { name: /Execute the pinned/ })).toHaveCount(0);
+  await expect(note.getByRole('checkbox', { name: '显示已过滤的 1 个会话' })).not.toBeChecked();
+  await note.getByRole('checkbox', { name: '显示已过滤的 1 个会话' }).check();
+  await expect(rail(page).getByRole('button', { name: /Execute the pinned/ })).toBeVisible();
+  await expect.poll(() => savedState(page)).toMatchObject({ sessionHideRules: ['EXECUTE'], showFilteredSessions: true });
+
+  await rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+  await expect(settings.getByRole('textbox', { name: '隐藏规则', exact: true })).toHaveValue('EXECUTE');
+  await expect(settings.getByRole('switch', { name: '显示已过滤的会话' })).toBeChecked();
+  await settings.getByRole('switch', { name: '显示已过滤的会话' }).uncheck();
+  // A day count out of range is refused in red and not saved; Esc puts the saved one back, as does focus leaving.
+  const days = settings.getByRole('textbox', { name: '只显示最近 N 天', exact: true });
+  await expect(days).toHaveValue('15');
+  await days.fill('400');
+  await days.press('Enter');
+  await expect(settings.getByRole('alert')).toHaveText('请填写 0–365 的整数天数。');
+  await expect(days).toHaveAttribute('aria-invalid', 'true');
+  await days.press('Escape');
+  await expect(settings).toBeVisible();
+  await expect(days).toHaveValue('15');
+  await expect(settings.getByRole('alert')).toHaveCount(0);
+  await days.fill('3');
+  await settings.getByRole('switch', { name: '显示已过滤的会话' }).focus();
+  await expect(days).toHaveValue('15');
+  await days.fill('0');
+  await days.press('Enter');
+  await expect(days).toHaveValue('0');
+  await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await expect(rail(page).getByRole('button', { name: '未知会话', exact: false })).toBeVisible();
+  await expect(rail(page).getByRole('button', { name: /Execute the pinned/ })).toHaveCount(0);
+  await expect(note).toHaveText('显示已过滤的 1 个会话');
+  await expect.poll(() => savedState(page)).toMatchObject({ sessionHideRules: ['EXECUTE'], showFilteredSessions: false, sessionRecentDays: 0 });
+});
+
+test('the brand names the connected host\'s version and opens its version popover under it (as Settings → 主机 does)', async ({ page }, info) => {
+  const checks: string[] = [];
+  await page.route('**/api/settings', route => route.fulfill({
+    json: { version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.18', bundlePreviousVersion: '0.3.0-dev.17' } }));
+  await page.route('**/api/settings/components', route => {
+    checks.push(route.request().method());
+    return route.fulfill({ json: { kind: 'bundle', current: '0.3.0-dev.18', latest: '0.3.0-dev.19', upgradable: true } });
+  });
+  const brand = rail(page).locator('.shell-brand');
+  // Not connected: the name alone, no version, nothing to open.
+  await expect(brand).toHaveText('Polyforge');
+  await expect(brand.locator('small, button, summary, a, [tabindex]')).toHaveCount(0);
+  await brand.click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.pf-version')).toHaveCount(0);
+  await signIn(page);
+  // Connected: the host's Bundle version under the name, without a 「v」 or a prefix; the app's own version is gone.
+  await expect(brand.locator('small')).toHaveText('0.3.0-dev.18');
+  await expect(brand).toHaveText('Polyforge0.3.0-dev.18');
+  const trigger = brand.getByRole('button', { name: 'Bundle 版本 0.3.0-dev.18', exact: true });
+  await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+  expect(checks).toEqual([]);
+  await trigger.click();
+  const panel = page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
+  await expect(panel.getByRole('status')).toHaveText('可更新到 0.3.0-dev.19');
+  await expect(panel.locator('.pf-version-number strong')).toHaveText('0.3.0-dev.18');
+  expect(checks).toEqual(['GET']);
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  // Under the brand, left edges aligned, inside the window.
+  const button = (await trigger.boundingBox())!;
+  const box = (await panel.boundingBox())!;
+  expect(box.y - (button.y + button.height)).toBeGreaterThan(0);
+  expect(box.y - (button.y + button.height)).toBeLessThan(10);
+  expect(Math.abs(box.x - button.x)).toBeLessThan(1);
+  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.screenshot({ path: info.outputPath('brand-version.png') });
+  await panel.getByText('版本回退', { exact: true }).click();
+  await expect(panel.getByText('上一版本 0.3.0-dev.17。', { exact: true })).toBeVisible();
+  // Esc closes it and hands focus back to the brand.
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('the sidebar takes the design\'s type: 550 rows, 12px/700 section titles, a plain count and 10px harness labels', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { sessions: [{ id: 'general-1', name: '根目录闲聊', cwd: '/fixture' }] } })).ok()).toBe(true);
+  await page.goto('/');
+  await signIn(page);
+  const type = (locator: Locator) => locator.evaluate(node => {
+    const style = getComputedStyle(node);
+    return { size: style.fontSize, weight: style.fontWeight, background: style.backgroundColor };
+  });
+  const row = rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true });
+  for (const item of [rail(page).getByRole('button', { name: '工单入口' }), row, rail(page).getByRole('button', { name: '设置', exact: true })]) {
+    expect(await type(item)).toMatchObject({ size: '12px', weight: '550' });
+  }
+  // 工作空间 and 普通对话 are one level of section title (owner 2026-12-01): both 12px/700 in the muted colour, each with
+  // its chevron, the two chevrons and the two names in one column.
+  const spaces = rail(page).getByRole('button', { name: '工作空间', exact: true });
+  const general = rail(page).getByRole('button', { name: '普通对话', exact: true });
+  for (const item of [spaces, general]) expect(await type(item)).toMatchObject({ size: '12px', weight: '700' });
+  const color = (locator: Locator) => locator.evaluate(node => getComputedStyle(node).color);
+  const workNav = rail(page).getByRole('button', { name: '工单入口' });
+  await expect(workNav).not.toHaveAttribute('aria-current', 'page');
+  expect(await color(spaces)).toBe(await color(workNav));
+  expect(await color(general)).toBe(await color(spaces));
+  const left = async (locator: Locator) => (await locator.boundingBox())!.x;
+  for (const part of ['svg', 'span']) {
+    expect(Math.abs(await left(spaces.locator(part)) - await left(general.locator(part)))).toBeLessThanOrEqual(1);
+  }
+  expect(await type(row.locator('small'))).toMatchObject({ size: '10px', weight: '550' });
+  const head = project(page, '/fixture/work');
+  const count = head.locator('.shell-group-count');
+  expect(await type(count)).toEqual({ size: '10px', weight: (await type(head)).weight, background: 'rgba(0, 0, 0, 0)' });
+  expect(await rail(page).evaluate(node => getComputedStyle(node).lineHeight)).toBe('21.7px');
+});

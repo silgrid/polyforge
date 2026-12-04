@@ -1,0 +1,324 @@
+// carries: apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/file-explorer.css, apps/client/src/renderer/SidePanelTabs.tsx, apps/client/src/renderer/side-panel-tabs.css, apps/client/src/renderer/App.tsx, apps/client/src/renderer/client-state.ts
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { directory, file, listing, preview, routeFiles } from './file-explorer-fixture.ts';
+
+const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
+const pane = (page: Page, id: string) => page.locator(`.conversation-pane[data-session="${id}"]`);
+const composer = (page: Page, id: string) => pane(page, id).getByRole('textbox', { name: '消息', exact: true });
+const explorer = (page: Page) => page.getByRole('complementary', { name: '文件', exact: true });
+const tabs = (page: Page) => explorer(page).getByRole('tablist', { name: '文件标签', exact: true });
+const tab = (page: Page, name: string) => tabs(page).getByRole('tab', { name, exact: true });
+const fileView = (page: Page) => explorer(page).locator('.file-view');
+const entry = (page: Page, name: string) => explorer(page).getByRole('button', { name, exact: true });
+const jump = (page: Page, label: string) => page.getByRole('combobox', { name: '跳到会话窗格' }).selectOption({ label });
+const openSession = (page: Page, title: string) => page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: title }).click();
+const filesTool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true });
+
+async function split(page: Page) {
+  await selected(page).locator('summary[aria-label="窗格布局"]').click();
+  await selected(page).getByRole('button', { name: '左右分屏', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', '');
+}
+
+async function openFile(page: Page, name: string) {
+  await tab(page, 'work').click();
+  if (await entry(page, 'docs').getAttribute('aria-expanded') !== 'true') await entry(page, 'docs').click();
+  await entry(page, name).click();
+}
+
+test.use({ viewport: { width: 1440, height: 980 } });
+test.beforeEach(async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  await page.goto('/');
+  const login = page.getByRole('button', { name: '设置主机', exact: true });
+  await login.click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+});
+
+test('the selected split owns the tree, its file tabs and draft insertion', async ({ page, request }, testInfo) => {
+  const requests = await routeFiles(page);
+  await filesTool(page).click();
+  await expect(explorer(page).getByText('未打开会话', { exact: true })).toBeVisible();
+  await expect(tab(page, '文件')).toHaveAttribute('aria-selected', 'true');
+  expect(requests).toEqual([]);
+
+  await openSession(page, 'Pi 历史');
+  await composer(page, 'seed-pi').fill('左侧草稿');
+  await split(page);
+  await expect(explorer(page).getByText('未打开会话', { exact: true })).toBeVisible();
+  await openSession(page, 'Claude 历史');
+  await composer(page, 'seed-claude').fill('右侧草稿');
+  // The tree starts with the directory's contents: its name is the pinned tab, its path the tab's tooltip.
+  await expect(tab(page, 'work')).toHaveAttribute('title', '/fixture/work');
+  await expect(explorer(page).locator('.file-explorer-row').first()).toHaveText('docs');
+  await openFile(page, 'design brief #1.md');
+  await expect(tab(page, 'design brief #1.md')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab(page, 'design brief #1.md')).toBeFocused();
+  await expect(tab(page, 'design brief #1.md')).toHaveAttribute('title', 'docs/design brief #1.md');
+  await expect(entry(page, 'docs')).toBeHidden();
+  await expect(fileView(page).locator('.session-markdown')).toHaveText('文件名包含空格和井号。');
+  await fileView(page).getByRole('button', { name: '插入草稿', exact: true }).click();
+  await expect(composer(page, 'seed-claude')).toHaveValue('右侧草稿 @"docs/design brief #1.md" ');
+  await expect(composer(page, 'seed-pi')).toHaveValue('左侧草稿');
+
+  await jump(page, 'Pi 历史');
+  await expect(tabs(page).getByRole('tab')).toHaveCount(1);
+  await expect(fileView(page)).toHaveCount(0);
+  await openFile(page, 'upgrade.md');
+  await expect(fileView(page).getByRole('heading', { name: '升级说明' })).toBeVisible();
+  await expect(fileView(page)).toContainText('首启记录、工作机命令及模型设置的修改见本次更新。');
+  await page.screenshot({ path: testInfo.outputPath('client-file-explorer-1440x980.png') });
+  await fileView(page).getByRole('button', { name: '插入草稿', exact: true }).click();
+  await expect(composer(page, 'seed-pi')).toHaveValue('左侧草稿 @docs/upgrade.md ');
+  await expect(composer(page, 'seed-claude')).toHaveValue('右侧草稿 @"docs/design brief #1.md" ');
+  await tab(page, 'work').click();
+  await expect(entry(page, 'upgrade.md')).toHaveAttribute('aria-current', 'true');
+  // Opening an open file only activates its tab.
+  await entry(page, 'upgrade.md').click();
+  await expect(tabs(page).getByRole('tab')).toHaveCount(2);
+  await explorer(page).getByRole('button', { name: '关闭 upgrade.md', exact: true }).click();
+  await expect(tab(page, 'work')).toBeFocused();
+  await expect(tab(page, 'work')).toHaveAttribute('aria-selected', 'true');
+  await expect(fileView(page)).toHaveCount(0);
+
+  expect(requests).toContainEqual({ id: 'seed-pi', endpoint: 'files', path: '', method: 'GET' });
+  expect(requests).toContainEqual({ id: 'seed-pi', endpoint: 'files', path: 'docs', method: 'GET' });
+  expect(requests).toContainEqual({ id: 'seed-claude', endpoint: 'file-preview', path: 'docs/design brief #1.md', method: 'GET' });
+  const trace: { type?: string }[] = await (await request.get('/__fixture/trace')).json();
+  expect(trace.filter(call => call.type === 'prompt')).toEqual([]);
+});
+
+test('late directory and file responses stay in their original pane scope', async ({ page }) => {
+  const root = Promise.withResolvers<void>();
+  const oldPreview = Promise.withResolvers<void>();
+  let roots = 0;
+  const requests = await routeFiles(page, async request => {
+    if (request.id !== 'seed-pi') return;
+    if (request.endpoint === 'files' && request.path === '' && roots++ === 0) {
+      await root.promise;
+      return { json: { path: '', entries: [{ name: '旧目录', path: '旧目录', kind: 'directory' }], truncated: false } };
+    }
+    if (request.endpoint === 'file-preview') {
+      await oldPreview.promise;
+      return preview('docs/upgrade.md', '旧窗格的迟到预览。');
+    }
+  });
+
+  try {
+    await openSession(page, 'Pi 历史');
+    await filesTool(page).click();
+    await expect.poll(() => roots).toBe(1);
+    const cancelledRoot = page.waitForEvent('requestfailed', request => request.url().endsWith('/seed-pi/files?path='));
+    await split(page);
+    await cancelledRoot;
+    await openSession(page, 'Claude 历史');
+    await expect(entry(page, 'docs')).toBeVisible();
+    root.resolve();
+    await expect(entry(page, 'docs')).toBeVisible();
+    await expect(entry(page, '旧目录')).toHaveCount(0);
+
+    await jump(page, 'Pi 历史');
+    await openFile(page, 'upgrade.md');
+    await expect.poll(() => requests.some(request => request.id === 'seed-pi' && request.endpoint === 'file-preview')).toBe(true);
+    await expect(fileView(page).getByText('正在读取文件…', { exact: true })).toBeVisible();
+    const cancelledPreview = page.waitForEvent('requestfailed', request => request.url().includes('/seed-pi/file-preview?'));
+    await jump(page, 'Claude 历史');
+    await cancelledPreview;
+    await openFile(page, 'upgrade.md');
+    await expect(fileView(page).locator('.session-markdown')).toHaveText('右侧窗格中的独立文件。');
+    oldPreview.resolve();
+    await fileView(page).getByRole('button', { name: '插入草稿', exact: true }).click();
+    await expect(fileView(page).locator('.session-markdown')).toHaveText('右侧窗格中的独立文件。');
+    await expect(composer(page, 'seed-pi')).toHaveValue('');
+    await expect(composer(page, 'seed-claude')).toHaveValue('@docs/upgrade.md ');
+  } finally {
+    root.resolve();
+    oldPreview.resolve();
+  }
+});
+
+test('renders endpoint errors, a binary file, literal source and truncation', async ({ page }) => {
+  await routeFiles(page);
+  await openSession(page, 'Pi 历史');
+  await filesTool(page).click();
+  await entry(page, 'pi-web').click();
+  // The host's own words are English: the tree says it in the page's language, as the file view does.
+  await expect(explorer(page).getByRole('alert')).toHaveText('无权读取此目录。');
+  await entry(page, 'pi-web').click();
+  await openFile(page, 'workstation.md');
+  await expect(fileView(page).getByRole('status').first()).toHaveText('二进制文件（3.4 KB），不预览。');
+  await fileView(page).getByRole('button', { name: '插入草稿', exact: true }).click();
+  await expect(composer(page, 'seed-pi')).toHaveValue('@docs/workstation.md ');
+  await tab(page, 'work').click();
+  await entry(page, 'README.md').click();
+  // A cut-off Markdown file is shown as source, never rendered: the raw tag stays text.
+  await expect(fileView(page).getByText('已显示前 256 KB，共 391 KB。')).toBeVisible();
+  await expect(fileView(page).locator('.file-code-body')).toHaveText('<img src="/unexpected">\n真实预览内容');
+  await expect(fileView(page).locator('img')).toHaveCount(0);
+  await expect(fileView(page).getByRole('group', { name: '显示方式' })).toHaveCount(0);
+  await openSession(page, 'Claude 历史');
+  await expect(explorer(page).getByText('目录列表已截断。')).toBeVisible();
+  await expect(fileView(page)).toHaveCount(0);
+});
+
+test('collapsing and reopening the panel keeps the expanded folders and the open tab', async ({ page }) => {
+  const requests = await routeFiles(page);
+  const tools = page.getByRole('group', { name: '工作区工具' });
+  await openSession(page, 'Pi 历史');
+  await filesTool(page).click();
+  await openFile(page, 'upgrade.md');
+  await expect(fileView(page)).toContainText('首启记录');
+  const read = requests.length;
+
+  await filesTool(page).click();
+  await expect(explorer(page)).toBeHidden();
+  await filesTool(page).click();
+  await expect(explorer(page).getByRole('button', { name: '关闭文件栏', exact: true })).toBeFocused();
+  await expect(tab(page, 'upgrade.md')).toHaveAttribute('aria-selected', 'true');
+  await expect(fileView(page)).toContainText('首启记录');
+
+  await tools.getByRole('button', { name: '工单', exact: true }).click();
+  await expect(explorer(page)).toBeHidden();
+  await filesTool(page).click();
+  await expect(fileView(page)).toContainText('首启记录');
+  await tab(page, 'work').click();
+  await expect(entry(page, 'docs')).toHaveAttribute('aria-expanded', 'true');
+  await expect(entry(page, 'upgrade.md')).toHaveAttribute('aria-current', 'true');
+  expect(requests).toHaveLength(read);
+
+  // Another session has its own tabs.
+  await openSession(page, 'Claude 历史');
+  await expect(tabs(page).getByRole('tab')).toHaveCount(1);
+  await expect(fileView(page)).toHaveCount(0);
+});
+
+test('expanded folders and open file tabs come back from the host after a reload', async ({ page }) => {
+  await routeFiles(page);
+  await openSession(page, 'Pi 历史');
+  await filesTool(page).click();
+  await openFile(page, 'upgrade.md');
+  await expect(fileView(page)).toContainText('首启记录');
+  await expect.poll(async () => {
+    const { state } = await (await page.request.get('/api/client-state')).json();
+    return [state.fileTrees, state.fileTabs];
+  }).toEqual([{ 'seed-pi': ['docs'] }, { 'seed-pi': { paths: ['docs/upgrade.md'], active: 'docs/upgrade.md' } }]);
+
+  // The browser login resumes on reload.
+  await page.reload();
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
+  await expect(tab(page, 'upgrade.md')).toHaveAttribute('aria-selected', 'true');
+  await expect(fileView(page)).toContainText('首启记录');
+  await tab(page, 'work').click();
+  await expect(entry(page, 'docs')).toHaveAttribute('aria-expanded', 'true');
+  await expect(entry(page, 'pi-web')).toHaveAttribute('aria-expanded', 'false');
+  // A closed tab is forgotten as well.
+  await explorer(page).getByRole('button', { name: '关闭 upgrade.md', exact: true }).click();
+  await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.fileTabs).toEqual({});
+});
+
+test('tree rows are 24px without gaps; at most ten file tabs, the least recently viewed closing first', async ({ page }) => {
+  const names = Array.from({ length: 12 }, (_, index) => `note-${String(index + 1).padStart(2, '0')}.txt`);
+  await routeFiles(page, async request => {
+    if (request.id !== 'seed-pi') return;
+    if (request.endpoint === 'files' && request.path === 'many') {
+      return listing('many', [...names, 'upgrade.md'].map(name => file(`many/${name}`)));
+    }
+    if (request.endpoint === 'files' && request.path === '') {
+      return listing('', [{ path: 'docs', name: 'docs', kind: 'directory' }, { path: 'many', name: 'many', kind: 'directory' }, file('README.md')]);
+    }
+    if (request.endpoint === 'file-preview' && request.path?.startsWith('many/')) return preview(request.path, `内容 ${request.path}`);
+    if (request.endpoint === 'file-preview' && request.path === 'docs/upgrade.md') return preview(request.path, '另一个 upgrade');
+  });
+  await openSession(page, 'Pi 历史');
+  await filesTool(page).click();
+  await entry(page, 'many').click();
+  const rows = explorer(page).locator('.file-explorer-row');
+  await expect(rows).toHaveCount(3 + names.length + 1);
+  const boxes = await rows.evaluateAll(elements => elements.slice(0, 4).map(element => element.getBoundingClientRect()));
+  expect(boxes.map(box => box.height)).toEqual([24, 24, 24, 24]);
+  // No gap between rows; a nested row is indented by 14px.
+  expect(boxes[2].top - boxes[1].top).toBe(24);
+  expect(boxes[2].left - boxes[1].left).toBe(14);
+  await expect(entry(page, 'docs').locator('.file-type-icon')).toHaveAttribute('data-icon', 'folder');
+  await expect(entry(page, 'README.md').locator('.file-type-icon')).toHaveAttribute('data-icon', 'markdown');
+
+  for (const name of names.slice(0, 10)) {
+    await tab(page, 'work').click();
+    await entry(page, name).click();
+    await expect(fileView(page).locator('.file-view-text')).toHaveText(`内容 many/${name}`);
+  }
+  await expect(tabs(page).getByRole('tab')).toHaveCount(11);
+  // Look at the first file again: the second one is now the least recently viewed.
+  await tab(page, 'note-01.txt').click();
+  await tab(page, 'work').click();
+  await entry(page, 'note-11.txt').click();
+  await expect(tabs(page).getByRole('tab')).toHaveCount(11);
+  await expect(tab(page, 'note-02.txt')).toHaveCount(0);
+  await expect(tab(page, 'note-01.txt')).toBeVisible();
+  await expect(explorer(page).getByRole('status').filter({ hasText: '已关闭最久未看的 note-02.txt' })).toHaveCount(1);
+  await expect(tab(page, 'note-11.txt')).toHaveAttribute('aria-selected', 'true');
+
+  // Keyboard: arrows move between tabs, Delete closes the focused file tab; a middle click closes one too.
+  await tab(page, 'note-11.txt').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(tab(page, 'note-10.txt')).toBeFocused();
+  await expect(tab(page, 'note-10.txt')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Delete');
+  await expect(tab(page, 'note-10.txt')).toHaveCount(0);
+  await expect(tab(page, 'note-11.txt')).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(tab(page, 'work')).toBeFocused();
+  await page.keyboard.press('Delete');
+  await expect(tab(page, 'work')).toBeVisible();
+  await tab(page, 'note-03.txt').click({ button: 'middle' });
+  await expect(tab(page, 'note-03.txt')).toHaveCount(0);
+  await expect(tabs(page).getByRole('tab')).toHaveCount(9);
+
+  // Two open files with one name are told apart by their folder.
+  await tab(page, 'work').click();
+  await entry(page, 'docs').click();
+  await explorer(page).locator('.file-explorer-row[title="docs/upgrade.md"]').click();
+  await expect(tab(page, 'upgrade.md')).toHaveAttribute('title', 'docs/upgrade.md');
+  await tab(page, 'work').click();
+  await explorer(page).locator('.file-explorer-row[title="many/upgrade.md"]').click();
+  await expect(tab(page, 'upgrade.md · docs')).toHaveAttribute('title', 'docs/upgrade.md');
+  await expect(tab(page, 'upgrade.md · many')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a folder the host cannot read says why in the page\'s language: missing, refused or a host failure', async ({ page }) => {
+  await routeFiles(page, async ({ endpoint, path }) => endpoint !== 'files' ? undefined
+    : path === 'docs' ? { status: 404, json: { error: 'Session file or directory not found.' } }
+      : path === 'pi-web' ? { status: 500, json: { error: 'Could not read session files.' } } : undefined);
+  await openSession(page, 'Pi 历史');
+  await filesTool(page).click();
+  await entry(page, 'docs').click();
+  await expect(explorer(page).getByRole('alert')).toHaveText('目录不存在。');
+  await entry(page, 'docs').click();
+  await entry(page, 'pi-web').click();
+  await expect(explorer(page).getByRole('alert')).toHaveText('主机暂时无法读取目录（HTTP 500），请稍后重试。');
+});
+
+test('「刷新文件」 reads the tree and the open file again, so a file the agent wrote shows without another session', async ({ page }) => {
+  let written = false;
+  const requests = await routeFiles(page, async ({ id, endpoint, path }) => {
+    if (!written || id !== 'seed-pi') return;
+    if (endpoint === 'files' && path === '') return listing('', [directory('docs'), directory('pi-web'), file('README.md'), file('NOTES.md')]);
+    if (endpoint === 'file-preview' && path === 'docs/upgrade.md') return preview(path, '# 升级说明\n\n已补充回退步骤。');
+  });
+  await openSession(page, 'Pi 历史');
+  await filesTool(page).click();
+  await openFile(page, 'upgrade.md');
+  await expect(fileView(page)).toContainText('首启记录');
+  const refresh = explorer(page).getByRole('button', { name: '刷新文件', exact: true });
+  written = true;
+  await refresh.click();
+  await expect(fileView(page)).toContainText('已补充回退步骤。');
+  await expect(refresh).toBeFocused();
+  await tab(page, 'work').click();
+  await expect(entry(page, 'NOTES.md')).toBeVisible();
+  await expect(entry(page, 'docs')).toHaveAttribute('aria-expanded', 'true');
+  expect(requests.filter(request => request.endpoint === 'files' && request.path === '')).toHaveLength(2);
+});
