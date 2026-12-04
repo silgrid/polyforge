@@ -21,52 +21,19 @@
 // JSON field names and carry a Go type descriptor (gojson), so the bytes a
 // TS write lands are Go's.
 
+import { join } from 'node:path';
 import { go, protocol, type GoType, type api } from '@polyforge/pf-core/contract';
-import type { capsule, config } from '@polyforge/pf-core';
+import type { CancelIntent } from '@polyforge/pf-core/capsule';
+import type { LiveState, Plan } from '@polyforge/pf-core/config';
+import { Queue } from '@polyforge/pf-engine/supervise';
+import type { Opts as GitOpts } from '@polyforge/pf-engine/gitops';
+import type { runtime as seams } from '@polyforge/pf-engine/seams';
+import type { StepEnv } from '@polyforge/pf-engine/runtime/proc';
 
-// ---------------------------------------------------------------------------
-// Types other lanes own. Each is declared here only as far as this table
-// needs it and is replaced by an import of the owner's export once that
-// lane's freeze is merged (the interface.md change log records it).
-
-/** common/spawn.Handle — K0 `@polyforge/pf-engine/spawn` (F3). */
-export interface AgentHandle {
-  pid(): number;
-  startedAt(): string;
-  alive(): boolean;
-  done(): boolean;
-  terminate(boundMs: number): Promise<void>;
-}
-/** common/spawn.Spawner — K0 `@polyforge/pf-engine/spawn` (F3). */
-export interface Spawner {
-  spawn(signal: AbortSignal, p: unknown): Promise<AgentHandle>;
-}
-/** runtime.Aihub (runtime.go:46) — K0 `@polyforge/pf-engine/seams` (F3). */
-export type Aihub = object;
-/** runtime.AgentStartFunc (runtime.go:330) — K0 `@polyforge/pf-engine/seams` (F3). */
-export type AgentStartFunc = (signal: AbortSignal, input: unknown) => Promise<AgentHandle>;
-/** supervise.Queue[T] (supervise/contract.go:235) — D3c `@polyforge/pf-engine/supervise` (F11). */
-export interface Queue<T> {
-  push(v: T): void;
-  pop(): T | undefined;
-}
-/** gitops.CarrierAlerts (gitops.go:1809) — D3b `@polyforge/pf-engine/gitops` (F10). */
-export type CarrierAlerts = object;
-/** gitops.Opts (gitops.go:99) — D3b `@polyforge/pf-engine/gitops` (F10). */
-export interface GitOpts {
-  WorkItemID: string;
-  CapsuleDir: string;
-  GitDir: string;
-  RemoteURL: string;
-  Username: string;
-  /** the push password (the session id): askpass only, never argv or env */
-  Secret: string;
-  EventSink: ((kind: string, body: Record<string, unknown>) => void) | null;
-  CarrierAlerts: CarrierAlerts | null;
-  signal: AbortSignal | null;
-}
-/** runtime.StepEnv (stepenv.go:44) — D1b `@polyforge/pf-engine/runtime/proc` (F8). */
-export type StepEnv = object;
+type AgentHandle = seams.AgentHandle;
+type Spawner = seams.Spawner;
+type Aihub = seams.Aihub;
+type AgentStartFunc = seams.AgentStartFunc;
 
 // ---------------------------------------------------------------------------
 // The per-WI state machine (state.go:21-60).
@@ -145,8 +112,8 @@ export interface Config {
   agentStarter?: AgentStartFunc | null;
   machineID?: string;
   daemonSocket?: string;
-  mapping?: config.Plan | null;
-  live?: config.LiveState | null;
+  mapping?: Plan | null;
+  live?: LiveState | null;
   stepTiers?: (() => Map<string, string[]> | null) | null;
   /** runtime-state.json, claiming.json, manual-models.json, pending-step-overrides.json and the external git dirs live here */
   dataDir?: string;
@@ -166,7 +133,7 @@ export interface Config {
   endRetryWindowMs?: number;
   sessionRevalidateEveryMs?: number;
   eventTap?: ((wi: string, kind: string, body: Record<string, unknown>) => void) | null;
-  cancelRequested?: ((wi: string, intent: capsule.CancelIntent) => void) | null;
+  cancelRequested?: ((wi: string, intent: CancelIntent) => void) | null;
   releaseMonitor?: ((wi: string) => void | Promise<void>) | null;
   executionDisabled?: (() => string) | null;
   envSecrets?: string[] | null;
@@ -369,5 +336,51 @@ export const stateFile: GoType<stateFile> = go.struct('runtime.stateFile', () =>
 
 /** newSerialLock answers an unheld SerialLock. */
 export function newSerialLock(): SerialLock {
-  throw new Error('unimplemented: newSerialLock');
+  let tail: Promise<unknown> = Promise.resolve();
+  return {
+    run<T>(fn: () => Promise<T> | T): Promise<T> {
+      const run = tail.then(fn, fn);
+      tail = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      return run;
+    },
+  };
+}
+
+/**
+ * runtime.New's table (runtime.go:474) without Config.fill (D1d's New
+ * fills cfg first): empty job, mailbox and alias tables, unheld locks,
+ * statePath <dataDir>/runtime-state.json and a fresh actors' signal.
+ */
+export function newRuntimeCore(
+  cfg: Config,
+  hub: Aihub,
+  spawner: Spawner | null = null,
+  toOB: Queue<protocol.RTMsg> = new Queue<protocol.RTMsg>(),
+  fromOB: Queue<protocol.OBMsg> = new Queue<protocol.OBMsg>(),
+): RuntimeCore {
+  const ctl = new AbortController();
+  return {
+    cfg,
+    hub,
+    spawner,
+    toOB,
+    fromOB,
+    signal: ctl.signal,
+    cancel: () => ctl.abort(),
+    actors: new Set(),
+    jobs: new Map(),
+    boxes: new Map(),
+    aliases: new Map(),
+    manualMu: newSerialLock(),
+    pendingMu: newSerialLock(),
+    claimMu: newSerialLock(),
+    statePath: join(cfg.dataDir ?? '', 'runtime-state.json'),
+    persistGen: 0,
+    persistMu: newSerialLock(),
+    persistDone: 0,
+    persistErr: null,
+  };
 }
