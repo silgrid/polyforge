@@ -358,11 +358,15 @@ func (d *w113Daemon) boot(bound time.Duration) (served bool, output string, code
 	d.waitExit = make(chan error, 1)
 	go func() { d.waitExit <- cmd.Wait() }()
 
-	// Readiness is an answered request, not a bare dial (awaitAnsweredFace).
-	answered, exited, werr := awaitAnsweredFace(d.sock, time.Now().Add(bound), d.waitExit)
+	// Readiness is an answered request, not a bare dial (awaitStart).
+	answered, exited, degraded, werr := awaitStart(d.sock, d.logPath, time.Now().Add(bound), d.waitExit)
 	switch {
 	case answered:
 		return true, d.logTail(), 0
+	case degraded: // the release entry's refused start (A-F2-1): verified alive and serving its pages, then stopped
+		out := d.logTail()
+		d.stop()
+		return false, out, exitDegraded
 	case exited:
 		d.cmd = nil
 		c := -1
@@ -696,8 +700,8 @@ func TestW113MappingInvalidKeysRejected(t *testing.T) {
 				d.stop()
 				t.Fatalf("daemon started on invalid workspace key %q", c.key)
 			}
-			if dcode != w113ExitNeedsOperator {
-				t.Fatalf("daemon on invalid key %q: exit %d, want 78 (output %q)", c.key, dcode, doutput)
+			if dcode != refusedStartCode() {
+				t.Fatalf("daemon on invalid key %q: exit %d, want %d (output %q)", c.key, dcode, refusedStartCode(), doutput)
 			}
 			if !strings.Contains(doutput, c.want) {
 				t.Fatalf("daemon on invalid key %q: error does not name the offending key %q (output %q)", c.key, c.want, doutput)
@@ -752,7 +756,7 @@ func TestW113OldShapeConfigRefusedEverywhere(t *testing.T) {
 		d.stop()
 		t.Fatal("daemon started on an old-shape config")
 	}
-	assertRefused("pf daemon", doutput, dcode, w113ExitNeedsOperator)
+	assertRefused("pf daemon", doutput, dcode, refusedStartCode())
 	if d.socketExists() {
 		t.Fatal("daemon on an old-shape config still created its socket")
 	}
@@ -790,8 +794,8 @@ func TestW113AmbiguousInverseRejected(t *testing.T) {
 		d.stop()
 		t.Fatal("daemon started on an ambiguous mapping")
 	}
-	if dcode != w113ExitNeedsOperator {
-		t.Fatalf("daemon on ambiguous inverse: exit %d, want 78 (output %q)", dcode, doutput)
+	if dcode != refusedStartCode() {
+		t.Fatalf("daemon on ambiguous inverse: exit %d, want %d (output %q)", dcode, refusedStartCode(), doutput)
 	}
 	for _, tok := range []string{"acme-ops", "w113dupA", "w113dupB"} {
 		if !strings.Contains(doutput, tok) {
@@ -829,8 +833,8 @@ func TestW113DuplicateProjectInOneListRejected(t *testing.T) {
 		d.stop()
 		t.Fatal("daemon started on a duplicate project list")
 	}
-	if dcode != w113ExitNeedsOperator {
-		t.Fatalf("daemon on duplicate project: exit %d, want 78 (output %q)", dcode, doutput)
+	if dcode != refusedStartCode() {
+		t.Fatalf("daemon on duplicate project: exit %d, want %d (output %q)", dcode, refusedStartCode(), doutput)
 	}
 	for _, tok := range []string{"e2e", "w113dup"} {
 		if !strings.Contains(doutput, tok) {
@@ -969,8 +973,8 @@ func TestW113DaemonValidatesAllMappedWorkspaces(t *testing.T) {
 		d.stop()
 		t.Fatalf("daemon started with a missing mapped workspace %s", missing)
 	}
-	if code != w113ExitNeedsOperator {
-		t.Fatalf("daemon with missing workspace: exit %d, want 78 (output %q)", code, output)
+	if code != refusedStartCode() {
+		t.Fatalf("daemon with missing workspace: exit %d, want %d (output %q)", code, refusedStartCode(), output)
 	}
 	if !strings.Contains(output, "w113gone") {
 		t.Fatalf("daemon with missing workspace: refusal does not name it (output %q)", output)

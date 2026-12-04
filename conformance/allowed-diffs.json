@@ -826,6 +826,17 @@
    ]
   },
   {
+   "id": "A-F2-1",
+   "lane": "F2",
+   "source": "lanes/D29/F2/handoff.md (degraded mode; main-session product ruling 12-04: keep dev.28's recoverability; registered by T0FIX)",
+   "go": "`pf daemon` refusing to start for an operator-fixable reason (config, mapping, layout) prints `pf daemon: refusing to start: <reason>` and exits 78 (internal/polyforge/daemon/main.go:89-126); its socket is never created",
+   "ts": "the release entry (the workstation service, its engine in process: apps/workstation/service/src.ts) prints the same refusal line but does not exit: it keeps serving its pages degraded, retries the engine (engine-state.ts: 30 s doubling to 5 min, 1 s after a configuration write), the engine socket is not created, and the launcher's launcher-status reports station {state: degraded, reason: station-engine-down} (launcher/supervise.mjs). The dev entry (packages/pf-station/src/main.ts) exits 78 like Go",
+   "why": "F2 degraded mode: an operator fixes the refused configuration from the station's own settings pages, which an exiting station would take down",
+   "affects": [
+    "Go e2e: TestW113MappingInvalidKeysRejected, TestW113OldShapeConfigRefusedEverywhere, TestW113AmbiguousInverseRejected, TestW113DuplicateProjectInOneListRejected, TestW113DaemonValidatesAllMappedWorkspaces, TestW348InvalidNamedCellIsIsolatedButInvalidHostBlocks, TestW348OldLayoutIsRefusedAtStartup, TestW348VersionMismatchBlocksHostWhileLocalRepairWorks (release entry: test/engine_host_test.go awaitStart judges the degraded refusal instead of an exit code)"
+   ]
+  },
+  {
    "id": "GS-1",
    "lane": "GS",
    "source": "polyforge#286 dev.29 GS (the Go pf is deleted; CONTRACT appendix D2)",
