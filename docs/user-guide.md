@@ -3,9 +3,9 @@
 The daily-use guide for a team member on an already-running aihub. It starts
 where you start: a newcomer installs the Polyforge Mac app through the
 [newcomer mainline](getting-started.md) — the app, its local host and
-built-in AIHub, a remote host added by its wizard, a bound workspace — while a
-host machine joining an existing team installs with the one-liner under
-[Host installation](#install). From either entry it carries
+built-in AIHub, a remote host added by its wizard, a bound workspace — and a
+host joining an existing team connects to that team's AIHub from the
+host's settings ([Install](#install)). From there it carries
 you to competent daily use: filing work, submitting it, watching it run,
 answering its questions, closing it out. Every mechanism lives one link away;
 the [where to find what](#where-to-find-what) section maps each kind of
@@ -28,61 +28,51 @@ Standing up your own aihub is the
 
 ## Install
 
-**Host installation.** This section is the host-installed path — a `pf` binary
-on your own machine, for a team member joining an existing aihub. The Mac app
-already carries a whole host; newcomers with the app start at
-[getting started](getting-started.md) and never run this one-liner.
+**Host installation.** Every host comes from the Mac app: the local host
+on your Mac, or a Linux remote host the app adds — the
+[getting started](getting-started.md) page owns both. There is no
+host-installed `pf` any more (dev.29): no install one-liner, no native
+`pf` on macOS. A host runs the host Bundle; its launcher keeps three
+components alive — the **station**, the built-in AIHub and tailscaled.
+The station is the host's one resident process: the workstation service
+plus the execution engine, which this guide calls **the daemon** (the
+name survives in `daemon.sock`, the `PF_DAEMON_*` variables and the
+`DAEMON-*` codes; there is no daemon to start). Every `pf` command runs
+in the host's terminal.
 
-One line, any team machine. It needs `gh` authenticated (the one-liner reads
-`gh auth token`); the key is read with echo off, so it never lands in your
-shell history:
+A host joining an existing team connects to the team's AIHub from the
+host's settings (Settings › Polyforge › AIHub › Add AIHub, with your
+personal key). A new machine registers itself: when the key's user is a
+member of any project (or a global admin), the daemon's first signed
+heartbeat registers it; a refused heartbeat is AUTH-403 (no project
+membership, or the machine id is another operator's) or AUTH-401
+(signature or clock).
 
-```
-read -rs PF_KEY
-curl -s -H "Authorization: token $(gh auth token)" \
-  https://raw.githubusercontent.com/silgrid/polyforge/main/tools/install.sh \
-  | bash -s -- "$PF_KEY" <server-host>
-```
-
-It installs the `pf` binary, writes `~/.config/polyforge/cli.toml` (your key and
-the host), keeps a release checkout at `~/.local/share/polyforge/release/current`,
-wires the polyforge routing skill into each harness it finds, and ends with
-`pf doctor`. A new machine registers itself: when the key's user is a member
-of any project (or a global admin), the daemon's first signed heartbeat
-registers it. If that heartbeat is refused, the installer's note names the
-causes (AUTH-403: no project membership, or the machine id is another
-operator's; AUTH-401: signature or clock) and `daemon.log` shows which.
-
-The one step the installer leaves to you: add the `[workspace."<path>"]`
-mapping with the projects you work in through the one supported writer,
-`pf config set '[workspace."<path>"]' projects=a,b,c` — the installer writes
-only the flat connection keys and never fabricates a mapping. Until a Cell
+Then map a workspace to the projects you work in: Settings › Polyforge ›
+Workspaces, or the one supported command-line writer,
+`pf config set '[workspace."<path>"]' projects=a,b,c`. Until a Cell
 (cli.toml or a `cli-*.toml` beside it) has a real mapping every Cell is
-unbound: `pf daemon ensure` — and the installer — still start the daemon,
-which serves the reads (`pf recall --project P`, `pf queue --project P`,
-`pf msg`) and executes no work item (polyforge#286); the running daemon
-takes a mapping added later without a restart. One daemon serves several AIHubs, one Cell
-per profile: `printf '%s\n' "$KEY" | pf cell add <name> --server <url>
---model-source shared-default` adds one at runtime (no restart; `pf cell
-list` shows it), `pf --profile <name> …` addresses it, `pf cell repair
-<name>` retries a fixed file and `pf cell remove <name>` stops it (refused
-while it holds work; its state is kept — restoring the same name must
-point at the same AIHub, another AIHub needs a new name). Two Cells may
+unbound: the station still serves the reads (`pf recall --project P`,
+`pf queue --project P`, `pf msg`) and executes no work item
+(polyforge#286); a mapping added later applies without a restart. One
+host serves several AIHubs, one Cell per AIHub: Cells and their keys
+live in the workstation's settings, and `pf --profile <name> …`
+addresses one. Two Cells may
 map the same workspace directory when their projects there are disjoint;
 a command run there names its project (`--project`, a `<project>#<seq>`
 reference) or its Cell (`--profile`), else it is refused `DAEMON-400`
 with nothing sent. Every AIHub business command — `pf file`,
-`pf queue`, `pf recall`, `pf projects`, … — goes through the running daemon
-to the Cell's configured connection, so the daemon must be up for them;
-`pf config`, `pf init`, `pf profile` and `pf doctor` work without it. If
-the daemon is not up, run `pf daemon ensure` (or open a new harness session, which runs the
-same ensure), then `pf doctor`. Later edits go through `pf config` too; the
-running daemon applies live keys without a restart (`pf config reload` after a
-hand edit).
+`pf queue`, `pf recall`, `pf projects`, … — goes through the station
+to the Cell's configured connection, so the station must be up for them;
+`pf config`, `pf init` and `pf doctor` work without it. If
+the station is not up, start the station (the workstation launcher runs
+it), then `pf doctor`. Later edits go through `pf config set|unset` or
+the workstation's settings too; either asks the station to apply the
+write right after it.
 
-Prerequisites, the macOS notes, and what an upgrade does are the
-[install page](install.md); this guide does not restate them. Upgrading a work machine is re-running the same line (the
-server-side schema story is [upgrade.md](upgrade.md)).
+Upgrading a host is a Bundle update — the launcher's transaction; a
+host's updates show on Settings › General › Host. The dev.28 → dev.29
+steps and the server-side schema story are [upgrade.md](upgrade.md).
 
 ## Daily use in your harness
 
@@ -100,13 +90,12 @@ to the right `pf` verb: file a ticket for X, how is polyforge#140 going, pause
 that one. Ask for what you want in plain words; the skill routes, runs the verb,
 relays the result, and asks rather than guesses when the intent is ambiguous.
 
-Human decisions have one home: pi-web's Polyforge panel. Every decision a
-work item needs from you — a question to answer, a gate verdict, a failed or
-blocked run — and every background task's summary lands in the daemon's
-decision feed, which the panel shows (the ones that need you are counted in
-its status bar) and where you handle them. No harness session is woken and
-nothing needs wiring: in Claude Code or the terminal, `pf watch decisions`
-lists the same feed and `pf watch <id> --once` shows one work item. A
+Human decisions: the daemon's decision feed — and its list in pi-web's
+Polyforge panel — was removed in dev.29. `pf ops status` lists every work
+item the host runs with its status and the question it waits on, and
+`pf watch <id> --once` shows one work item with its pending question; the
+workstation's work-item views show the same. No harness session is woken
+and nothing needs wiring. A
 decision is for the human, not the agent: the agent relays the question and
 answers only with the human's own words.
 
@@ -161,13 +150,11 @@ forms.
   `repos/`, `runtime-state/`) that the daemon creates, drives, and commits to
   aihub. The contract is the design docs' [capsule
   section](design/polyforge-vnext/reference.md#8-capsule-and-git-chain-).
-- **Decision feed** -- the daemon's machine-wide list of human decisions
-  (questions, gates, failed / blocked / completed runs, background task
-  summaries) across every Cell, newest first; the entries that need you are
-  open until answered, resolved by the run itself, or dismissed. Pi-web's
-  Polyforge panel reads it; `pf watch decisions` prints it. The rules for
-  the agent are [SKILL.md](../skills/polyforge/SKILL.md)'s human-decisions
-  section.
+- **Decision feed** -- removed in dev.29: the daemon's machine-wide list of
+  human decisions is gone. What needs you is `pf ops status` plus
+  `pf watch <id> --once` (its pending question), and the workstation's
+  work-item views. The rules for the agent are
+  [SKILL.md](../skills/polyforge/SKILL.md)'s human-decisions section.
 
 ## The flow of a work item
 
@@ -178,16 +165,16 @@ The order the system actually runs:
    without `--bundle` it is a plain tracking ticket that never runs. Check the
    queue first (`pf queue --project <project>`) and file `--after <existing>`
    when the new one clearly waits on a running ticket.
-2. **Submit.** `pf submit <id>` claims it on this machine's daemon and the Go
-   execution driver takes over (the mechanism is the design docs' [execution
+2. **Submit.** `pf submit <id>` claims it on this host's daemon, which
+   drives it from there (the mechanism is the design docs' [execution
    section](design/polyforge-vnext/reference.md#7-execution-)'s subject).
 3. **Grill questions.** A lane's clarification checkpoint asks its questions
    after submit, when the run reaches it, as one table
    (`| 问题 | 推荐选项 | 理由 | 重点关注程度 |`: numbered question, recommended
    option, rationale, attention grade `★~★★★★★` — ★ routine confirmation, ★★★★★
-   a directional ruling), followed by 预期效果 and 注意事项 lines. They arrive as
-   a needs_input entry in the decision feed (pi-web's Polyforge panel); in a
-   harness session, `pf watch <id> --once` shows the question text verbatim.
+   a directional ruling), followed by 预期效果 and 注意事项 lines.
+   `pf watch <id> --once` shows the question text verbatim, and
+   `pf ops status` lists the work item with the question it waits on.
    The step asked with `pf step ask`; answer with no question id — `pf
    answer <id> --text "<your words>"`, row by row in your words — and the
    same command interjects into a running step, or wakes a parked one, at
@@ -196,11 +183,9 @@ The order the system actually runs:
    abandon the work item, say so (the agent hands off the cancel, citing
    your words) or run `pf cancel <id>`.
 4. **Watch.** `pf watch <id> --once` for a snapshot (status, current step,
-   latest events); the decision feed (pi-web's Polyforge panel, or
-   `pf watch decisions`) for everything that needs you, on every work item
-   of the machine. There is nothing to subscribe: the daemon records each
-   decision once, resolves it when the run answers or moves on, and
-   `pf watch dismiss <id>` marks an entry you have seen.
+   latest events, its pending question); `pf ops status` for every work item
+   the host runs, each with its status and the question it waits on.
+   There is nothing to subscribe.
 5. **The lane's work steps.** The bundle's own steps do the work: fix or code
    implements, review judges the change (before the machine bar — it never
    reads a verification report), the default branch is synced in (on both
@@ -265,8 +250,8 @@ re-schedule it for a queued or blocked ticket with
 `## 历次分析`, a new analysis task runs the current prompt, and its draft
 stays unconfirmed (auto-pull skips the ticket) until
 `pf file analysis confirm demo#7`. When the create says 未安排分析 (no daemon
-reachable), the session runs it instead: a read-only `pf task spawn` errand
-over the ticket and the code it touches, its report written in with
+reachable), the session runs it instead with its own sub-agents: a
+read-only pass over the ticket and the code it touches, its report written in with
 `pf file edit demo#7 --content @login-timeout.md` — or the owner explicitly
 waives it with one dated line 「免分析」 in that section. On a lane that
 requires acceptance, `pf submit` refuses a ticket without it
@@ -285,9 +270,8 @@ The lane runs build, then review, sync, verification, publish and merge:
   on a surprise, right after the plan — a dead end or contradiction the code
   reveals, a plan that diverges from the ticket, a ticket carrying
   `confirm_plan: true`, or a ticket without an acceptance list (its proposed
-  list, asked once with the plan). The question (build's `pf step ask`) arrives
-  in the decision feed with a recommended answer; read it and answer in
-  your own words:
+  list, asked once with the plan). The question (build's `pf step ask`)
+  carries a recommended answer; read it and answer in your own words:
   ```
   pf watch demo#7 --once
   pf answer demo#7 --text "Reproduce with 50 concurrent logins, the fix is in the session store"
@@ -405,10 +389,8 @@ The human moves, when a run is not simply going:
   submit it again on a healthy machine ([pf ops](../skills/polyforge/verbs/ops.md)
   owns the move).
 - **A suspicious machine**: `pf doctor` is the diagnostic first stop: config,
-  mapping, connectivity, daemon supervision, the harness integration, retired
-  chat-subscription state and diagram and concise-output guidance. It reports; it writes only on
-  an explicit flag (`--prune-scratch`, `--prune-capsules`, `--prune-rebuildables`,
-  `--prune-chat-state`, `--fix-harness-prompts`, `--fix-install-layout`).
+  mapping, connectivity. It reports; it writes only on
+  an explicit flag (`--prune-scratch`, `--prune-capsules`, `--prune-rebuildables`).
 
 [pause](../skills/polyforge/verbs/pause.md),
 [resume](../skills/polyforge/verbs/resume.md),
@@ -416,37 +398,26 @@ The human moves, when a run is not simply going:
 [doctor](../skills/polyforge/verbs/doctor.md) own the shapes and their failure
 branches.
 
-### The daemon refuses a pre-Cell data dir
+### A data dir still on the pre-Cell layout
 
-After the upgrade that introduces Cells, `pf daemon ensure` reports that the
-data dir carries the pre-Cell layout and names `pf migrate cell-layout`. Run
-`pf ops shutdown`, then `pf migrate cell-layout` (a plan; nothing written),
-then `pf migrate cell-layout --apply` (it copies the state into
-`cells/default`, keeps the machine id and key, and writes
-`layout-version` last — re-running it is safe; once the layout is complete
-a re-run says the data dir is already on the cell layout and changes
-nothing, so state written after the migration is never replaced), then
-`pf daemon ensure`. Until a Host has served the new layout (`pf daemon
-ensure` closes the window at its first start), `pf migrate cell-layout
---rollback` returns to the pre-migration copy — only while the new layout
-is byte-identical to that copy; anything written into it since is named and
-the rollback is refused, changing nothing; after that, repair forward
-(`pf doctor`), or as a last resort restore a backup
-you made yourself with `pf migrate cell-layout --restore-backup <dir>`,
-which first lists what would be replaced and acts only with `--confirm`.
+dev.29 carries no layout migration: it requires the Cell layout
+(`layout-version=cells-v1`). A data dir still on the pre-Cell layout is
+migrated on dev.28 first, before the host's Bundle moves to dev.29
+([upgrade.md](upgrade.md) carries the dev.28 → dev.29 steps).
 
 ### A Cell whose execution is disabled
 
-`pf cell list` (or `pf ops status`) shows `execution_disabled` with the
+`pf ops status` shows `execution_disabled` with the
 reason when a named Cell has no usable model-credential source: set
 `[model] source` in its `cli-<profile>.toml` to `shared-default` (reuse the
 default Cell's pi credentials — only the credential files are copied) or
 to an absolute directory carrying `auth.json` (claude steps need neither:
-every Cell's run on the operator's `~/.claude`),
-then restart the Host (a Cell disabled for having no workspace opens on
-`pf config reload` once a `[workspace]` mapping is added). Business commands
+every Cell's run on the operator's `~/.claude`), through the workstation's
+settings or `pf config set`; it is a restart-only key, which the
+station's next start applies (a Cell disabled for having no workspace
+opens once a `[workspace]` mapping is added). Business commands
 on that Cell keep working meanwhile. While it is disabled the Cell starts
-nothing: a submit, `pf task spawn`, `pf resume` and every `pf answer` are
+nothing: a submit, `pf resume` and every `pf answer` are
 refused naming the reason (a refused `pf resume`
 leaves the work item paused, its `clean_pause` still set, and a paused work
 item whose `clean_pause` was cleared elsewhere stays paused across a restart
@@ -492,10 +463,10 @@ anything. Deactivation and the hard delete are different moves:
 
 | The question | Where the answer lives |
 | --- | --- |
-| Install detail (prerequisites, macOS, what an upgrade does) | the [install page](install.md) |
+| Where hosts come from (the Mac app, a Linux remote host) | [getting started](getting-started.md) |
 | One verb's exact shapes, success and failure branches | `pf help <verb>`, then the [skill fragment](../skills/polyforge/verbs/help.md) that owns the verb |
 | Why it works that way (designs and decisions) | the [design docs](design/polyforge-vnext/reference.md) |
-| Upgrading (the server-side schema story) | [upgrade.md](upgrade.md), plus re-running the installer line |
+| Upgrading (the dev.28 → dev.29 steps, the server-side schema story) | [upgrade.md](upgrade.md), plus the host's Bundle update |
 | A project of your own (create it, manage its members) | `pf projects create` and `pf projects members` — `pf help projects` |
 | Admin and operator work (users, api-keys, deleting projects, machines, deploy) | the [quickstarts](quickstart-developers.md) and the management verbs (`pf users`, `pf api-keys`, `pf projects`, `pf machines`) — `pf projects delete` is the irreversible one: run `pf backup` first (and copy the server's `git/` directory; the backup does not include it) |
 | Releases | the [release reference](reference/release.md): maintainer-only, cut on explicit owner request |
