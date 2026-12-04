@@ -130,8 +130,8 @@ the user saying "init workspace".
 ## Verify
 
 ```
-pf doctor           # machine face: config + [workspace] mapping + workspace layout + connectivity + supervision + harness layout
-pf config list      # the cli.toml memory policy per workspace path (and the summarize lane)
+pf doctor           # machine face: config + [workspace] mapping + workspace layout + connectivity
+pf config list      # the cli.toml memory policy per workspace path
 cat <workspace>/.polyforge.yaml   # the model pins the daemon reads
 ```
 
