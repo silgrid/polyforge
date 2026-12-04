@@ -6,6 +6,7 @@
 // jobInfo (job.info is info).
 
 import type { protocol } from '@polyforge/pf-core/contract';
+import { Plan, missingTaskModelsError, summarizeLane as settingsLane, taskModels as wsTaskModels, type WorkspaceConfig } from '@polyforge/pf-core/config';
 import type { Opts as GitOpts } from '@polyforge/pf-engine/gitops';
 import { StatePaused, type AgentHandle, type JobCore, type JobState, type RuntimeCore } from './core.ts';
 
@@ -113,4 +114,37 @@ export function jobInfo(r: RuntimeCore, wi: string): JobInfo | null {
 /** Runtime.List: a snapshot of every locally managed job. */
 export function list(r: RuntimeCore): JobInfo[] {
   return [...r.jobs.values()].map(info);
+}
+
+/**
+ * Runtime.plan (runtime.go:704): the live mapping when the daemon bound
+ * one, else the startup mapping (never null). Here with the read face; D1d
+ * imports it.
+ */
+export function plan(r: RuntimeCore): Plan {
+  if (r.cfg.live) return r.cfg.live.getMapping();
+  return r.cfg.mapping ?? Plan.empty();
+}
+
+/**
+ * Runtime.TaskModels: the one-shot task lane's candidate list of project,
+ * read LIVE from its workspace yaml (loadWorkspace = Runtime.LoadWorkspace,
+ * D1d) and the Host's live [step_tiers] catalog; a yaml the loader refuses
+ * throws its typed error, no declared level the named refusal.
+ */
+export async function taskModels(
+  r: RuntimeCore,
+  project: string,
+  loadWorkspace: (project: string) => Promise<WorkspaceConfig | null>,
+): Promise<{ list: string[]; from: string }> {
+  const wcfg = await loadWorkspace(project);
+  const { list, from } = wsTaskModels(wcfg, project, r.cfg.stepTiers ? r.cfg.stepTiers() : null);
+  if (list === null) throw missingTaskModelsError(project);
+  return { list, from };
+}
+
+/** Runtime.SummarizeLane: the [summarize] table's models (null = off), language and per-WI spacing, from the live snapshot. */
+export function summarizeLane(r: RuntimeCore): { models: string[] | null; language: string; intervalSec: number } {
+  // a nil *liveconfig.State answers the absent table's lane
+  return r.cfg.live ? r.cfg.live.getSummarize() : settingsLane(null);
 }
