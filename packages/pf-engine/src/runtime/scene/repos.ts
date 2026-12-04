@@ -257,7 +257,7 @@ async function restoreTaskWIP(r: RuntimeCore, signal: AbortSignal | null, j: Job
  * of the fresh clone's index becomes a temporary GIT_INDEX_FILE and git carries the change over (`read-tree -m -u
  * <head> <wip>`), never following a symlink out of the work tree.
  */
-async function checkoutWIPTree(signal: AbortSignal | null, dir: string, head: string, wip: string): Promise<void> {
+export async function checkoutWIPTree(signal: AbortSignal | null, dir: string, head: string, wip: string): Promise<void> {
   const [gitDir, gerr] = await gitTask(signal, dir, 'rev-parse', '--absolute-git-dir');
   if (gerr !== null) throw gerr;
   const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'pf-wip-index-'));
