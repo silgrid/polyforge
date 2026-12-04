@@ -287,7 +287,7 @@ async function checkLocalGitlink(env: readonly string[] | null, dir: string): Pr
  * refuseGitlink drops the staged index (best-effort `git reset -q`) and
  * answers the typed GIT-412 LOCAL_GITLINK_DETECTED refusal.
  */
-async function refuseGitlink(env: readonly string[] | null, dir: string, found: string, p: string): Promise<Error> {
+export async function refuseGitlink(env: readonly string[] | null, dir: string, found: string, p: string): Promise<Error> {
   await seams.git(env, dir, 'reset', '-q');
   return gitlinkRefusal(found, 'No commit was created. ', p);
 }
