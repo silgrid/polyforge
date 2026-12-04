@@ -478,17 +478,18 @@ func TestW91SkillAndDoctorPointers(t *testing.T) {
 }
 
 // TestW91WebWorkbenchMode: the README's Web workbench section says Pi Web
-// ships with the GitHub Release and is installed by the installer's
-// --with-pi-web; it must also name the workstation image as the other path
-// that carries Pi Web, so a newcomer on the image does not read the host
-// installer's step as theirs (polyforge#166 计划审补充 3: the README
-// Web-workbench paragraph gains the host/image distinction).
+// ships with the GitHub Release (its tarball, not npm) and runs as a
+// service through its own deploy script; the host installer's
+// --with-pi-web path it once named is gone with tools/install.sh, and the
+// workstation image it named beside it is retired (polyforge#286 dev.29).
 func TestW91WebWorkbenchMode(t *testing.T) {
 	sec := w91Norm(w91Section(t, w91Read(t, "README.md"), "web workbench"))
-	if !regexp.MustCompile(`(?i)workstation image`).MatchString(sec) {
-		t.Fatalf("README's Web workbench section must name the workstation image as the path that carries Pi Web (the installer's --with-pi-web is the host path):\n%s", sec)
+	for _, want := range []string{"silgrid-pi-web-<tag>.tgz", "pi-web/deploy-piweb.sh"} {
+		if !strings.Contains(sec, want) {
+			t.Fatalf("README's Web workbench section must name %q (the release tarball and its own deploy path):\n%s", want, sec)
+		}
 	}
-	if !regexp.MustCompile(`(?i)\bhost\b`).MatchString(sec) {
-		t.Fatalf("README's Web workbench section must label --with-pi-web as the host path:\n%s", sec)
+	if strings.Contains(sec, "--with-pi-web") || strings.Contains(sec, "install.sh") {
+		t.Fatalf("README's Web workbench section still names the removed host installer:\n%s", sec)
 	}
 }

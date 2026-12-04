@@ -1073,20 +1073,6 @@ func TestW079RepoInventoryComesFromTheRegistry(t *testing.T) {
 	}
 }
 
-// TestW079InstallScriptStaysWorkspaceBlind pins the installer half of
-// the init split: tools/install.sh never learns about workspaces — no
-// .polyforge.yaml mention anywhere in the machine-install path. Green
-// before AND after.
-func TestW079InstallScriptStaysWorkspaceBlind(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(v1Root(t), "tools", "install.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(raw), "polyforge.yaml") {
-		t.Fatal("tools/install.sh learned about workspaces — machine install must stay workspace-blind")
-	}
-}
-
 // TestW079NoRestartTeachingNearYamlMentions pins the deletion half of
 // the fresh-read criterion: no doc that mentions the yaml teaches that
 // a daemon restart is needed for an edit to take effect (a line naming
