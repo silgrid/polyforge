@@ -221,7 +221,7 @@ async function same(call: PfCall, kind: 'json' | 'refused', cwd = run): Promise<
 
 const hashOf = (file: string) => createHash('sha256').update(readFileSync(join(root, 'tpl', 'home', '.config', 'polyforge', file))).digest('hex');
 
-test('the Host and Cell files: config list, get, set and unset, init and version answer as pf does', T, async () => {
+test('the Host and Cell files: config list, set and unset, init and version answer as pf does', T, async () => {
   const ws = join(run, 'ws');
   const host = hashOf('cli.toml');
   const lab = hashOf('cli-lab.toml');
@@ -229,8 +229,6 @@ test('the Host and Cell files: config list, get, set and unset, init and version
   await same({ verb: 'config list', profile: 'default' }, 'json');
   await same({ verb: 'config list', profile: 'lab' }, 'json');
   await same({ verb: 'config list', profile: 'nofile' }, 'json');
-  await same({ verb: 'config get', profile: 'lab', key: 'user_id' }, 'json');
-  await same({ verb: 'config get', profile: 'default', key: 'user_id' }, 'json');
   await same({ verb: 'config set', host: true, key: 'step_tiers.strong', value: '["pi:fixture/stronger","claude:opus:high"]', expectHash: host }, 'json');
   await same({ verb: 'config unset', host: true, key: 'step_tiers.strong', expectHash: host }, 'json');
   await same({ verb: 'config set', host: true, key: 'step_tiers.strong', value: '["pi:x/y"]', expectHash: 'a'.repeat(64) }, 'refused');
@@ -289,7 +287,7 @@ test('one Cell\'s AIHub business: whoami, projects, users and memory answer as p
 });
 
 test('team messages answer as pf does; the history cursor travels exact', T, async () => {
-  await same({ verb: 'config get', profile: 'default', key: 'user_id' }, 'json');
+  await same({ verb: 'whoami', profile: 'default' }, 'json');
   await same({ verb: 'msg contacts', profile: 'default' }, 'json');
   await same({ verb: 'msg contacts', profile: 'lab' }, 'json');
   await same({ verb: 'msg contacts', profile: 'nofile' }, 'refused');

@@ -6,6 +6,7 @@ import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
 import { declined, pfReason } from './pf-run.ts';
 import type { Pf, PfCall, PfResult } from './pf-run.ts';
+import { meOf } from './projects.ts';
 import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 const textMaxBytes = 4096; // internal/common/api/messaging.go
@@ -208,9 +209,13 @@ function createTeamCell(pf: Pf, profile: string) {
     return answer(await exec(target, call, timeout));
   }
 
+  /**
+   * The owner: the user the Cell's AIHub key answers for (`pf whoami`, as the projects page reads it). Not the local
+   * user_id — a Cell added in Settings has none, and where one is set and names someone else, the key's user is who
+   * AIHub sends and lists as.
+   */
   async function readOwner(target: Target): Promise<string | undefined> {
-    const row = await run(target, { verb: 'config get', profile, key: 'user_id' });
-    if (row?.key === 'user_id' && row.source === 'file' && token(row.value, userId)) return row.value;
+    return meOf(await run(target, { verb: 'whoami', profile }))?.id;
   }
 
   async function readContacts(target: Target, owner: string): Promise<Contact[] | undefined> {

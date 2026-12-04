@@ -123,7 +123,8 @@ function serverAddress(value: unknown): string | undefined {
   } catch { /* not an address */ }
 }
 
-function meOf(value: unknown): ProjectsMe | undefined {
+/** Who a Cell's AIHub key answers for (`pf whoami`): the user, or undefined for an answer of another shape. */
+export function meOf(value: unknown): ProjectsMe | undefined {
   const doc = record(value);
   const id = doc?.id;
   if (typeof id !== 'string' || !userIdPattern.test(id)) return;

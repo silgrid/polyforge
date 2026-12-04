@@ -68,7 +68,6 @@ export type PfCall =
   | { verb: 'cell remove'; profile: string }
   // the Host file and the Cell files
   | { verb: 'config list'; profile: string } | { verb: 'config list'; host: true }
-  | { verb: 'config get'; profile: string; key: string }
   | { verb: 'config set'; profile?: string; host?: true; key: string; value: string; workspace?: string; expectHash?: string }
   | { verb: 'config unset'; profile?: string; host?: true; key: string; workspace?: string; expectHash?: string }
   | { verb: 'init'; profile?: string; path: string }
@@ -122,7 +121,6 @@ export function pfArgv(call: PfCall): string[] {
     case 'cell rotate-key': return ['--json', 'cell', 'rotate-key', call.profile];
     case 'cell remove': return ['--json', 'cell', 'remove', call.profile];
     case 'config list': return 'host' in call ? ['--json', 'config', 'list', '--host'] : [...cell(call.profile), 'config', 'list'];
-    case 'config get': return [...cell(call.profile), 'config', 'get', call.key];
     case 'config set': return config(call, ['set', call.key, call.value]);
     case 'config unset': return config(call, ['unset', call.key]);
     case 'init': return [...(call.profile ? cell(call.profile) : ['--json']), 'init', call.path];

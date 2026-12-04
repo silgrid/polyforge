@@ -47,7 +47,6 @@ test('every call has its equivalent pf command line; an api key, a repo list or 
     [{ verb: 'cell remove', profile: 'second' }, ['--json', 'cell', 'remove', 'second']],
     [{ verb: 'config list', profile: p }, ['--profile', p, '--json', 'config', 'list']],
     [{ verb: 'config list', host: true }, ['--json', 'config', 'list', '--host']],
-    [{ verb: 'config get', profile: p, key: 'user_id' }, ['--profile', p, '--json', 'config', 'get', 'user_id']],
     [{ verb: 'config set', host: true, key: 'step_tiers.strong', value: '["pi:a/b"]', expectHash: 'h' },
       ['--json', 'config', 'set', 'step_tiers.strong', '["pi:a/b"]', '--host', '--expect-hash', 'h']],
     [{ verb: 'config unset', profile: p, key: 'memory_policy.x.record', workspace: '/w', expectHash: 'h' },

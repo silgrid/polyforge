@@ -20,7 +20,7 @@ const otherPeer = 'contact-fixture';
 const id = 'conv_fixture';
 const groupId = 'conv_group';
 const createdAt = '2026-11-29T15:50:03.123456789Z';
-const configArgs = ['config', 'get', 'user_id'];
+const whoamiArgs = ['whoami'];
 const contactsArgs = ['msg', 'contacts'];
 const listArgs = ['msg', 'list'];
 const historyArgs = (conv = id) => ['msg', 'list', '--conversation', conv, '--before', '9223372036854775807', '--limit', '50'];
@@ -52,7 +52,7 @@ const json = (body: unknown) => ({ kind: 'json', body });
 const refuse = (code: string, detail: string) => ({ kind: 'refuse', code, detail });
 const members = (...users: string[]) => users.map(user_id => ({ user_id, role: 'writer' }));
 const baseline = {
-  config: json({ key: 'user_id', source: 'file', value: owner, hidden: 'fixture-secret' }),
+  whoami: json({ id: owner, display_name: 'Owner', user_type: 'human', hidden: 'fixture-secret' }),
   contacts: json({ contacts: [{ id: otherPeer, display_name: ' 新联系人 ', hidden: 'fixture-secret' }] }),
   list: json({ conversations: [conversation] }),
   preview: json({ messages: [received], last_seq: 7 }),
@@ -193,10 +193,10 @@ test('projects contacts, member-only direct and group conversations, the owner a
     { id: sent.id, text: sent.text, createdAt, mine: true },
   ], unread: 3, newestSeq: sent.seq });
   const argv = await f.calls();
-  assert.deepEqual(argv[0], configArgs);
+  assert.deepEqual(argv[0], whoamiArgs);
   assert.deepEqual(argv.slice(1, -3).map(line).sort(), [contactsArgs, listArgs, projectArgs('polyforge'), projectArgs('web'),
     previewArgs(id), previewArgs('conv_no_name')].map(line).sort());
-  assert.deepEqual(argv.slice(-3), [configArgs, listArgs, historyArgs()]);
+  assert.deepEqual(argv.slice(-3), [whoamiArgs, listArgs, historyArgs()]);
   assert.equal((await f.raw(at(`${api}/conv_admin`))).status, 404);
   assert.equal((await f.raw(at(`${api}/conv_admin_group`))).status, 404);
   assert.equal((await f.calls()).filter(args => line(args) === line(historyArgs())).length, 1);
@@ -215,7 +215,7 @@ test('reading a conversation is pure; opening it acknowledges exactly the shown 
   const opened = await f.raw(read, { method: 'POST', body: { seq: sent.seq } });
   assert.equal(opened.status, 200);
   assert.deepEqual(opened.body, { unread: 0 });
-  assert.deepEqual((await f.calls()).slice(-3), [configArgs, listArgs, ackArgs(id, sent.seq)]);
+  assert.deepEqual((await f.calls()).slice(-3), [whoamiArgs, listArgs, ackArgs(id, sent.seq)]);
   // A message newer than the shown one stays unread until the next listing counts it.
   assert.deepEqual((await f.raw(read, { method: 'POST', body: { seq: 6 } })).body, { unread: 3 });
   assert.deepEqual((await acks()).at(-1), ackArgs(id, 6));
@@ -270,7 +270,7 @@ test('project groups are the Cell\'s projects in the scope and list only human c
     'project:polyforge': json({ id: 'prj_1', name: 'polyforge', members: [{ user_id: owner, role: 'maintainer' },
       { user_id: peer, role: 'writer' }, { user_id: 'machine-fixture', role: 'writer' }, { user_id: otherPeer, role: 'viewer' }] }),
     'project:web': json({ id: 'prj_2', name: 'web', members: [{ user_id: otherPeer, role: 'writer' }, { user_id: '--profile' }] }),
-    'second-cell/config': json({ key: 'user_id', source: 'file', value: owner }),
+    'second-cell/whoami': json({ id: owner }),
     'second-cell/list': json({ conversations: [] }),
   });
   const expected = [{ name: 'polyforge', members: [peer, otherPeer] }, { name: 'web', members: [otherPeer] }];
@@ -332,14 +332,30 @@ test('invalid route, send and group fields are refused before reading the scope 
   assert.deepEqual(f.state.asked, []);
 });
 
+test('the owner is who the Cell\'s AIHub key answers for (whoami): a Cell added in Settings has no local user_id', async t => {
+  const f = await fixture(t);
+  // Settings' cell add writes no user_id: the Cell's file has none, pf answers the empty default.
+  await f.replies({ config: json({ key: 'user_id', source: 'default', value: '' }),
+    whoami: json({ id: owner, display_name: 'Owner', user_type: 'human', hidden: 'fixture-secret' }) });
+  const listed = (await f.raw(at(api))).body;
+  assert.equal(listed.unavailable, undefined, listed.unavailable);
+  assert.equal(listed.owner, owner);
+  assert.equal((await f.raw(at(`${api}/${id}`))).status, 200);
+  assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: '确认' } })).status, 200);
+  // A local user_id that names someone else does not decide: the key's user does.
+  await f.replies({ config: json({ key: 'user_id', source: 'file', value: 'someone-else' }), whoami: json({ id: owner }) });
+  assert.equal((await f.raw(at(api))).body.owner, owner);
+  assert.ok(!(await f.calls()).some(args => args[0] === 'config'), 'the local user_id is never read');
+});
+
 test('absent identity and invalid history fail closed, while partial list failure is explicit', async t => {
   const f = await fixture(t);
-  await f.replies({ config: json({ key: 'user_id', value: owner, source: 'env' }) });
+  await f.replies({ whoami: json({ display_name: 'no id', user_type: 'human' }) });
   assert.match((await f.raw(at(api))).body.unavailable, /账号/);
   assert.equal((await f.raw(at(`${api}/${id}`))).status, 503);
   assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: 'hi' } })).status, 503);
   assert.equal((await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: [peer] } })).status, 503);
-  assert.deepEqual(await f.calls(), [configArgs, configArgs, configArgs, configArgs]);
+  assert.deepEqual(await f.calls(), [whoamiArgs, whoamiArgs, whoamiArgs, whoamiArgs]);
 
   await f.replies({ contacts: { kind: 'bad-utf8' } });
   const partial = await f.raw(at(api));
@@ -461,7 +477,7 @@ test('each Cell has its own instance: identity, previews and pf calls in its own
   const f = await fixture(t);
   const second = { ...conversation, id: 'conv_second', members: ['second-owner', peer] };
   await f.replies({
-    'second-cell/config': json({ key: 'user_id', source: 'file', value: 'second-owner' }),
+    'second-cell/whoami': json({ id: 'second-owner' }),
     'second-cell/list': json({ conversations: [second, conversation] }),
     'second-cell/preview': json({ messages: [{ ...received, conversation_id: 'conv_second' }] }),
   });

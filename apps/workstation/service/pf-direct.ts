@@ -202,7 +202,7 @@ export function createDirectPf(opts: DirectPfOptions): Pf {
 
     try {
       switch (call.verb) {
-        case 'config list': case 'config get': case 'config set': case 'config unset': case 'init':
+        case 'config list': case 'config set': case 'config unset': case 'init':
           return await runVerb(cli, configVerbs, argv);
         case 'workflows': case 'workflows validate': case 'workflows check': case 'workflows show': case 'workflows simulate':
           return await runVerb(cli, workflowsVerbs, argv);
