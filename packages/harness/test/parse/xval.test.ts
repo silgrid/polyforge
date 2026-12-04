@@ -160,6 +160,11 @@ const edgeLines = [
   '{"type":"message_update","assistantMessageEvent":"x"}', '{"type":"message_update","assistantMessageEvent":{"type":"toolcall_delta"}}',
   '{"type":"tool_execution_start","toolCallId":"c","toolName":"bash","args":  {  "command" : "ls"  }  }',
   '{"type":"tool_execution_start","toolCallId":"c","toolName":"bash"}', '{"type":"tool_execution_start","toolCallId":5}',
+  // duplicate keys: Go's json.RawMessage (and JSON.parse) keep the last
+  '{"type":"tool_execution_start","toolCallId":"c","toolName":"bash","args":{"a":1},"args": {"b" : 2}}',
+  '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"N","input":{"a":1},"input":{"b":2}}]}}',
+  '{"type":"assistant","message":{"content":[]},"message":{"content":[{"type":"tool_use","id":"t","name":"N","input":{"c":3}}]}}',
+  '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"N","input":{"x":1}}],"content":[{"type":"tool_use","id":"u","name":"M","input":[2]}]}}',
   '{"type":"tool_execution_update","toolCallId":"c","toolName":"subagent"}', '{"type":"tool_execution_end","toolName":"x"}',
   `{"type":"tool_execution_start","toolCallId":"c","toolName":"w","args":{"c":"${'界'.repeat(2730)}a"}}`,
   `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"W","input":{"c":"${'😀'.repeat(2048)}"}}]}}`,

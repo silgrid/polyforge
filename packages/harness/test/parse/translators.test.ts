@@ -243,6 +243,9 @@ test('translator: blank lines are no record; Go-rejected field types are noise; 
     ['{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Bash"},{"type":"tool_use","id":"u","name":"Read","input":null}]}}',
       ['alive', 'tool_start:Bash:', 'tool_start:Read:null']],
     ['{"type":"result","subtype":"error_max_turns","errors":["a",null,"b"]}', ['turn_end:false:claude-code error_max_turns: a  b']],
+    // duplicate keys: the last one's raw text, as Go's json.RawMessage keeps it
+    ['{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"N","input":{"a":1},"input": {"b" : 2}}]}}',
+      ['alive', 'tool_start:N:{"b" : 2}']],
   ];
   for (const [line, want] of cases) {
     const sink = new RecSink();
