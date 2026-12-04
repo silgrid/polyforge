@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, constants, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeSync } from 'node:fs';
-import { mkdir, open, readFile, rename, rm, stat, statfs, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, open, rename, rm, statfs, truncate, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -30,7 +30,8 @@ import type { RouteHandler } from './workspace-index.ts';
 type Status = 'login' | 'ready' | 'transferring' | 'reconnecting' | 'waiting-pump' | 'verifying' | 'importable' | 'imported' | 'canceled' | 'failed' | 'needs-auth';
 type Docker = Probe['docker'];
 type SshSource = { kind: 'ssh'; label: string; host: string; port: number; user: string; container?: string; path?: string };
-type MacSource = { kind: 'mac-local'; label: string; engine: string; container: string; path: string };
+/** `container` absent: a file on the Mac itself. */
+type MacSource = { kind: 'mac-local'; label: string; engine: string; container?: string; path: string };
 type Job = {
   version: 1; id: string; createdAt: number; updatedAt: number; host: string;
   workspace: { path: string; name: string };
@@ -221,10 +222,11 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
     const source = job.source.kind === 'ssh'
       ? { kind: 'ssh', label: job.source.label, host: job.source.host, port: job.source.port, user: job.source.user,
         ...(job.source.container && { container: job.source.container }), ...(job.source.path && { path: job.source.path }) }
-      : { kind: 'mac-local', label: job.source.label, container: job.source.container, path: job.source.path };
+      : { kind: 'mac-local', label: job.source.label, ...(job.source.container && { container: job.source.container }), path: job.source.path };
     const meter = live.get(job.id)?.meter;
     const size = job.package?.size ?? 0;
-    const received = meter ? meter.received : job.received;
+    // The Mac app resumes its pump from this count: for mac-local it is the .part's size at this moment.
+    const received = job.transport === 'mac-local' && occupying.has(job.status) ? partSize(job) : meter ? meter.received : job.received;
     const progress = occupying.has(job.status) && job.package ? {
       received, size, rate: Math.round(meter?.rate ?? 0),
       eta: meter && meter.rate > 0 ? Math.ceil(Math.max(0, size - received) / meter.rate) : null,
@@ -270,7 +272,8 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
       try { await work(abort.signal, meter); }
       catch (error) {
         if (!abort.signal.aborted && jobs.get(job.id) === job && occupying.has(job.status)) {
-          save(job, { status: 'failed', error: { code: 'internal', message: error instanceof Error ? error.message : String(error) } });
+          try { save(job, { status: 'failed', error: { code: 'internal', message: error instanceof Error ? error.message : String(error) } }); }
+          catch { /* the state directory is gone: nothing to record */ }
         }
       } finally {
         if (live.get(job.id) === entry) live.delete(job.id);
@@ -736,9 +739,11 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
       }
     }
     if (source.kind !== 'mac-local') throw fail(400, 'invalid', 'source.kind 只能是 ssh 或 mac-local。');
-    exactKeys(source, ['kind', 'engine', 'container', 'path', 'size', 'sha256']);
+    exactKeys(source, ['kind', 'engine', 'container', 'path', 'size', 'sha256'], ['kind', 'engine', 'path', 'size', 'sha256']);
     const { engine, container, path, size, sha256 } = source;
-    if (!text(engine, 512) || !containerName(container) || !absolutePath(path) || !count(size) || !digest(sha256)) throw fail(400, 'invalid', 'mac-local 的参数无效。');
+    if (!text(engine, 512) || (container !== undefined && !containerName(container)) || !absolutePath(path) || !count(size) || !digest(sha256)) {
+      throw fail(400, 'invalid', 'mac-local 的参数无效。');
+    }
     const other = holder();
     if (other) throw fail(409, 'busy', '这台主机正在进行另一个传输，请等它结束或取消后再试。', { busyJob: other.id });
     const dir = (await importDir(workspace.path, true))!;
@@ -753,7 +758,7 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
     if (late) throw fail(409, 'busy', '这台主机正在进行另一个传输，请等它结束或取消后再试。', { busyJob: late.id });
     await mkdir(jobDir(id), { mode: 0o700 });
     const job: Job = { version: 1, id, createdAt: now, updatedAt: now, host, workspace,
-      source: { kind: 'mac-local', label: container, engine, container, path }, transport: 'mac-local',
+      source: { kind: 'mac-local', label: container ?? path, engine, ...(container !== undefined && { container }), path }, transport: 'mac-local',
       status: already ? 'importable' : 'transferring', package: { name, size, sha256 }, expected: sha256, received: already ? size : 0, keyRemoved: true,
       ...(already && { file }) };
     if (!already) await (await open(partOf(job), constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o644)).close();
@@ -810,7 +815,8 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
     if (url.search) throw fail(400, 'invalid', '这个接口不接受查询参数。');
     requireReady(job);
     requireDocker(job);
-    const listed = await ssh(job, `${dockerOf(job)} ps -a --no-trunc --format '{{json .}}'`, { timeoutMs: 30_000 });
+    // Only the fields shown: `{{json .}}` makes docker size every container (over a minute on a busy machine).
+    const listed = await ssh(job, `${dockerOf(job)} ps -a --no-trunc --format '{{.ID}}{{"\\t"}}{{.Names}}{{"\\t"}}{{.Image}}{{"\\t"}}{{.State}}{{"\\t"}}{{.Labels}}'`, { timeoutMs: 30_000 });
     const error = routeFailure(job, listed);
     if (error) throw error;
     if (listed.code !== 0) {
@@ -819,14 +825,10 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
     }
     const self = job.sameMachine ? selfContainer() : undefined;
     const rows = listed.stdout.toString('utf8').split('\n').flatMap(line => {
-      try {
-        const row = JSON.parse(line);
-        if (typeof row?.ID !== 'string' || row.ID === self) return [];
-        const labels = typeof row.Labels === 'string' ? row.Labels : '';
-        const image = typeof row.Image === 'string' ? row.Image : '';
-        return [{ id: row.ID, name: String(row.Names ?? ''), image, state: String(row.State ?? ''),
-          candidate: /(?:^|,)com\.docker\.compose\.service=workstation/.test(labels) || /polyforge|workstation/i.test(image) }];
-      } catch { return []; }
+      const [id, name = '', image = '', state = '', labels = ''] = line.split('\t');
+      if (!/^[0-9a-f]{64}$/.test(id) || id === self) return [];
+      return [{ id, name, image, state,
+        candidate: /(?:^|,)com\.docker\.compose\.service=workstation/.test(labels) || /polyforge|workstation/i.test(image) }];
     });
     verify();
     return { containers: rows };
@@ -882,7 +884,7 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
       if (record && record.importId !== read.sidecar) throw fail(409, 'conflict', `${importDirName}/${pkg8} 已属于另一个数据包，请先移走它。`);
       const file = join(workspace.path, packagePath(read.sidecar, name));
       if (statSafe(file)?.size === read.size && await hashFile(file, new AbortController().signal) === read.sidecar) {
-        save(job, { ...patch, status: 'importable', transport: 'stream', file, received: read.size });
+        save(job, { ...patch, status: 'importable', transport: undefined, file, received: read.size });
         await cleanupRemote(job, { key: true, temp: true });
         return { job: view(job) };
       }

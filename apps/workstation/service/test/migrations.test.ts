@@ -81,15 +81,16 @@ test('containers: the source docker lists, B itself left out, workstation-like o
   const self = 'b'.repeat(64);
   const machineBoot = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
   const b = await setup(t, { bootId: () => machineBoot, selfContainer: () => self });
-  writeFileSync(join(b.ctl, 'ps.json'), [
-    { ID: 'a'.repeat(64), Names: 'pf-workstation-1', Image: 'ghcr.io/x/polyforge-workstation:0.2.4', State: 'running', Labels: 'com.docker.compose.service=workstation' },
-    { ID: self, Names: 'polyforge-station', Image: 'polyforge-host:0.3', State: 'running', Labels: '' },
-    { ID: 'c'.repeat(64), Names: 'redis', Image: 'redis:7', State: 'exited', Labels: 'com.docker.compose.service=cache' },
-  ].map(row => JSON.stringify(row)).join('\n'));
+  writeFileSync(join(b.ctl, 'ps.txt'), [
+    ['a'.repeat(64), 'pf-workstation-1', 'ghcr.io/x/polyforge-workstation:0.2.4', 'running', 'com.docker.compose.project=pf,com.docker.compose.service=workstation'],
+    [self, 'polyforge-station', 'polyforge-host:0.3', 'running', ''],
+    ['c'.repeat(64), 'redis', 'redis:7', 'exited', 'com.docker.compose.service=cache'],
+  ].map(row => row.join('\t')).join('\n'));
   const job = await b.ready();
   assert.equal(job.sameMachine, true);
   const listed = await b.ok('GET', `/api/migrations/${job.id}/containers`);
   assert.deepEqual(listed.containers.map((row: any) => [row.name, row.state, row.candidate]), [['pf-workstation-1', 'running', true], ['redis', 'exited', false]]);
+  assert.doesNotMatch(b.log(), /json \./);
   b.flag('docker-denied');
   const denied = await b.ready();
   assert.equal(denied.docker, 'denied');
@@ -277,7 +278,7 @@ test('one transfer at a time; the space check (no size cap); a <pkg8> holding an
   mkdirSync(join(b.ws, 'v02-import', pkg.digest.slice(0, 8), 'package'));
   writeFileSync(join(b.ws, 'v02-import', pkg.digest.slice(0, 8), 'package', pkg.name), pkg.bytes);
   const present = await b.ok('POST', `/api/migrations/${second.id}/start`, { path: pkg.path });
-  assert.deepEqual([present.job.status, present.job.keyRemoved, present.job.transport], ['importable', true, 'stream']);
+  assert.deepEqual([present.job.status, present.job.keyRemoved, present.job.transport], ['importable', true, undefined]);
 });
 
 test('a restart resumes a transfer from the .part; a stale lock is taken over; a live foreign holder keeps the job', async t => {
@@ -321,7 +322,10 @@ test('mac-local: B hands out the .part, watches it grow, waits for the Mac app, 
   assert.deepEqual([job.status, job.transport, job.partPath, job.received, job.keyRemoved], ['transferring', 'mac-local', b.part(job.id), 0, true]);
   assert.deepEqual(job.source, { kind: 'mac-local', label: 'workstation-1', container: 'workstation-1', path: '/root/exports/x.tar.gz' });
   appendFileSync(job.partPath, pkg.bytes.subarray(0, 200 * 1024));
-  await b.until(job.id, row => row.received === 200 * 1024);
+  // The count the Mac app resumes from is the .part's size right now, in the job and in the list.
+  const now = await b.ok('GET', `/api/migrations/${job.id}`);
+  assert.deepEqual([now.job.received, now.job.progress.received, now.job.package.size, now.job.partPath], [200 * 1024, 200 * 1024, pkg.bytes.length, b.part(job.id)]);
+  assert.equal((await b.ok('GET', '/api/migrations')).jobs[0].progress.received, 200 * 1024);
   await b.until(job.id, row => row.status === 'waiting-pump');
   appendFileSync(job.partPath, pkg.bytes.subarray(200 * 1024, 400 * 1024));
   await b.until(job.id, row => row.status === 'transferring' && row.received === 400 * 1024);
@@ -341,6 +345,10 @@ test('mac-local: B hands out the .part, watches it grow, waits for the Mac app, 
   assert.equal((await b.until(wrong.job.id, row => row.status === 'failed')).error.code, 'sha-mismatch');
   const retried = await b.ok('POST', `/api/migrations/${wrong.job.id}/retry`);
   assert.deepEqual([retried.job.status, b.size(b.part(wrong.job.id))], ['transferring', 0]);
+  await b.ok('POST', `/api/migrations/${wrong.job.id}/cancel`);
+  // A file on the Mac itself: no container.
+  const own = await b.ok('POST', '/api/migrations', { workspace: b.ws, source: { kind: 'mac-local', engine: 'mac', path: '/Users/me/Downloads/x.tar.gz', size: pkg.bytes.length, sha256: pkg.digest } });
+  assert.deepEqual([own.job.status, own.job.source], ['importable', { kind: 'mac-local', label: '/Users/me/Downloads/x.tar.gz', path: '/Users/me/Downloads/x.tar.gz' }]);
   assert.equal((await b.call('POST', `/api/migrations/${job.id}/pumped`, { size: 1 })).body.code, 'state');
 });
 

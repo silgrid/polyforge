@@ -216,7 +216,7 @@ test('one machine (Docker in Docker): direct write with the owner fixed, redo af
   const v02 = mx('docker', 'inspect', '-f', '{{.Id}}', 'v02');
   const pack = (mib: number, file: string) => mx('docker', 'exec', 'v02', 'sh', '-c',
     `mkdir -p /root/exports && head -c ${mib}M /dev/urandom > /root/exports/${file} && cd /root/exports && sha256sum ${file} > ${file}.sha256 && cut -d' ' -f1 ${file}.sha256`);
-  const digest = pack(2048, name);
+  const digest = pack(3072, name);
   mx('docker', 'run', '-d', '--name', 'hostB', '--user', '1000:1000', '-e', 'PF_STATION_USER=1000:1000', '-e', 'HOME=/tmp/h',
     '-v', '/srv/ws:/workspace', '-v', '/srv/b:/srv/b:ro', SSHD!, 'sh', '-c', 'mkdir -p /tmp/h && exec sleep infinity');
   mx('docker', 'run', '-d', '--name', 'hostV', '--user', '0:0', '-e', 'PF_STATION_USER=1000:1000', '-e', 'HOME=/tmp/h',
@@ -253,29 +253,44 @@ test('one machine (Docker in Docker): direct write with the owner fixed, redo af
     mx('rm', '-rf', `/srv/ws/w1/v02-import/${digest.slice(0, 8)}`);
   });
 
+
+  /** Waits on the machine until the copy of job `id` has written something, then runs `then` there (as fast as the machine can). */
+  const whenCopying = (id: string, then = 'true') => new Promise<void>((resolve, reject) => {
+    const waiter = spawn('docker', ['exec', M, 'sh', '-c',
+      `i=0; while [ ! -s /srv/ws/w1/v02-import/.part-${id} ]; do i=$((i+1)); [ $i -gt 6000 ] && exit 9; sleep 0.005; done; ${then}`], { stdio: 'ignore' });
+    waiter.on('exit', code => code === 0 ? resolve() : reject(new Error(`the copy of ${id} never started (${code})`)));
+  });
+  const clean = () => mx('rm', '-rf', `/srv/ws/w1/v02-import/${digest.slice(0, 8)}`);
+
   await t.test('kill -9 of B mid-copy: the next B kills the old copy through its pidfile and redoes it', async () => {
-    const job = await loggedIn(b);
-    await b.ok('POST', `/api/migrations/${job.id}/start`, { container: v02, path: `/root/exports/${name}` });
-    await b.until(job.id, row => row.progress?.received > 0, 30_000);
-    mx('docker', 'exec', 'hostB', 'sh', '-c', 'kill -9 $(cat /tmp/h/driver.pid)');
-    await new Promise(resolve => b.child.on('exit', resolve));
-    b = await boot('hostB');
-    await b.until(job.id, row => row.status === 'importable');
-    assert.equal(mx('sha256sum', final(digest)).split(' ')[0], digest);
-    assert.equal(mx('stat', '-c', '%u:%g', final(digest)), '1000:1000');
-    assert.equal(copies(), '0');
-    mx('rm', '-rf', `/srv/ws/w1/v02-import/${digest.slice(0, 8)}`);
+    try {
+      const job = await loggedIn(b);
+      const killed = whenCopying(job.id, 'docker exec hostB sh -c "kill -9 \\$(cat /tmp/h/driver.pid)"');
+      await b.ok('POST', `/api/migrations/${job.id}/start`, { container: v02, path: `/root/exports/${name}` });
+      await killed;
+      await new Promise(resolve => b.child.exitCode !== null || b.child.signalCode !== null ? resolve(undefined) : b.child.on('exit', resolve));
+      b = await boot('hostB');
+      await b.until(job.id, row => row.status === 'importable');
+      assert.equal(mx('sha256sum', final(digest)).split(' ')[0], digest);
+      assert.equal(mx('stat', '-c', '%u:%g', final(digest)), '1000:1000');
+      assert.equal(copies(), '0');
+      assert.equal(mx('sh', '-c', `test -e /tmp/pf-migx-${job.id}.pid && echo left || echo none`), 'none');
+    } finally { clean(); }
   });
 
   await t.test('cancel mid-copy: the copy is killed and its .part removed', async () => {
-    const job = await loggedIn(b);
-    await b.ok('POST', `/api/migrations/${job.id}/start`, { container: v02, path: `/root/exports/${name}` });
-    await b.until(job.id, row => row.progress?.received > 0, 30_000);
-    assert.equal((await b.ok('POST', `/api/migrations/${job.id}/cancel`)).job.status, 'canceled');
-    await delay(1500);
-    assert.equal(copies(), '0');
-    assert.equal(mx('sh', '-c', `ls -A /srv/ws/w1/v02-import | grep -c '^\\.part-' || true`), '0');
-    assert.equal(mx('sh', '-c', `test -e /srv/ws/w1/v02-import/${digest.slice(0, 8)} && echo left || echo none`), 'none');
+    try {
+      const job = await loggedIn(b);
+      const copying = whenCopying(job.id);
+      await b.ok('POST', `/api/migrations/${job.id}/start`, { container: v02, path: `/root/exports/${name}` });
+      await copying;
+      assert.equal((await b.ok('POST', `/api/migrations/${job.id}/cancel`)).job.status, 'canceled');
+      assert.equal(copies(), '0');
+      await delay(1500);
+      assert.equal(mx('sh', '-c', `ls -A /srv/ws/w1/v02-import | grep -c '^\\.part-' || true`), '0');
+      assert.equal(mx('sh', '-c', `test -e /srv/ws/w1/v02-import/${digest.slice(0, 8)} && echo left || echo none`), 'none');
+      assert.equal(mx('sh', '-c', `test -e /tmp/pf-migx-${job.id}.pid && echo left || echo none`), 'none');
+    } finally { clean(); }
   });
 
   await t.test('a target host on a named volume falls back to the stream and still lands the package', async () => {
@@ -284,7 +299,7 @@ test('one machine (Docker in Docker): direct write with the owner fixed, redo af
     const job = await loggedIn(v);
     const started = await v.ok('POST', `/api/migrations/${job.id}/start`, { container: v02, path: `/root/exports/${name}` });
     assert.deepEqual([started.job.transport, started.job.fallbackReason], ['stream', '目标工作空间是命名卷']);
-    await v.until(job.id, row => row.status === 'importable');
+    await v.until(job.id, row => row.status === 'importable', 300_000);
     assert.equal(mx('docker', 'exec', 'hostV', 'sha256sum', `/workspace/w1/v02-import/${digest.slice(0, 8)}/package/${name}`).split(' ')[0], digest);
     await v.stop();
   });

@@ -114,7 +114,7 @@ printf '%s\\n' "$*" >> "$CTL/docker.log"
 [ -e "$CTL/docker-denied" ] && { echo "permission denied while trying to connect to the Docker daemon socket" >&2; exit 1; }
 running() { [ "$(cat "$CTL/containers/$1/running" 2>/dev/null || echo true)" = true ]; }
 case "$1" in
-  ps) cat "$CTL/ps.json" 2>/dev/null; true;;
+  ps) cat "$CTL/ps.txt" 2>/dev/null; true;;
   info) cat "$CTL/secopt" 2>/dev/null || echo '["name=seccomp,profile=builtin"]';;
   inspect)
     shift; fmt=; [ "$1" = -f ] && { fmt=$2; shift 2; }; id=$1
@@ -145,7 +145,6 @@ export type Setup = Awaited<ReturnType<typeof setup>>;
 
 export async function setup(t: TestContext, overrides: Partial<MigrationsOptions> & { harness?: boolean } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-migx-')));
-  t.after(() => rm(root, { recursive: true, force: true }));
   const work = join(root, 'work');
   const ws = join(work, 'alpha');
   const state = join(root, 'state');
@@ -200,10 +199,12 @@ export async function setup(t: TestContext, overrides: Partial<MigrationsOptions
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
+  // Transfers stop before their files go.
   t.after(async () => {
     server.close();
     server.closeAllConnections();
     await migrations.close();
+    await rm(root, { recursive: true, force: true });
   });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const call = async (method: string, path: string, body?: unknown) => {

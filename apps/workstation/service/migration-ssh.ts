@@ -258,7 +258,11 @@ export function streamTo(tools: SshTools, args: readonly string[], part: string,
       if (!file.writableEnded) file.end();
       finish();
     };
-    child.on('error', error => { stderr += `\n${error.message}`; });
+    // A spawn that failed (no ssh) never exits.
+    child.on('error', error => {
+      stderr += `\n${error.message}`;
+      if (child.pid === undefined) end(null);
+    });
     // Killed on purpose (watchdog, abort): done at its exit, whatever still holds its stdout.
     child.on('exit', exit => {
       if (!killed) return;

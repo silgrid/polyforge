@@ -78,12 +78,14 @@ test('any condition missing falls back to the stream with its reason, and the st
     writeFileSync(join(b.ctl, 'secopt'), '["name=seccomp,profile=builtin","name=userns"]\n');
     const started = await b.ok('POST', `/api/migrations/${job.id}/start`, { container: 'v02', path: pkg.path });
     assert.deepEqual([started.job.transport, started.job.fallbackReason], ['stream', '机器上的 Docker 开了 userns 或 rootless']);
+    await b.until(job.id, row => row.status === 'importable');
   });
   await t.test('B itself not on the machine docker', async t => {
     const { b, pkg, job } = await machine(t);
     rmSync(join(b.ctl, 'containers', self), { recursive: true });
     const started = await b.ok('POST', `/api/migrations/${job.id}/start`, { container: 'v02', path: pkg.path });
     assert.deepEqual([started.job.transport, started.job.fallbackReason], ['stream', '机器上的 Docker 里找不到目标主机的容器']);
+    await b.until(job.id, row => row.status === 'importable');
   });
 });
 
