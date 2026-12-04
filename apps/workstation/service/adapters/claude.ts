@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { attachClaude } from '@polyforge/harness/frame';
+import { ClaudeContextUsage, claudeReportedModel, decodeClaude } from '@polyforge/harness/parse';
 import { DeliveryRefused } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { label } from '../harness-options.ts';
@@ -10,7 +12,6 @@ import { claudeOptionArgs, probeClaudeCatalog } from './claude-options.ts';
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
 import { claudePermissionCapability, confirmsRestrictedClaude, prepareRestrictedClaude } from './claude-restricted.ts';
 import { workspaceAllowed, workspaceRequest, workspaceServer, workspaceToolNames } from './claude-workspace-mcp.mjs';
-import { LineSplitter } from '../pi-extensions/common.ts';
 import { harnessLaunch, withMiseShims } from '../mise-shims.ts';
 import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
@@ -29,7 +30,6 @@ const maxFrame = 32 * 1024 * 1024;
 const allowOnce = '允许一次';
 const allowSession = '本会话内总是允许';
 const deny = '拒绝';
-const usageParts = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens'];
 
 // get_context_usage honors `detail: 'summary'` (a local estimate, no count_tokens request) from the versions verified
 // here on. An older CLI may ignore the field and count every category with the API, so it is not asked.
@@ -240,6 +240,20 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     ...(restricted?.args ?? []),
   ]);
   const child = spawn(launch.command, launch.args, { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], detached: true });
+  // The shared frames (@polyforge/harness/frame) read stdout in bounded lines, each decoded by decodeClaude, write stdin
+  // and report the exit once stdout caught up; the session's own protocol (turns, steers, approvals, the host's control
+  // requests) stays here, read at each record's place in the stream.
+  let exitStatus: { code: number | null; signal: NodeJS.Signals | null } | undefined;
+  child.once('exit', (code, signal) => { exitStatus = { code, signal }; });
+  const frames = attachClaude(child, ({ json, raw }) => {
+    if (closing || !json) return; // CLI startup notices can be non-JSON.
+    try { frame(raw); } catch (error) { fail(error); }
+  }, {
+    maxLineBytes: maxFrame,
+    log: text => console.warn(`[claude] ${text}`),
+    onOverlong: () => { if (!closing) fail(new Error('Claude frame exceeded workstation read limit')); },
+    onExit: () => exitReported(),
+  });
 
   let started = false;
   let closing = false;
@@ -247,7 +261,6 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   let failure: Error | undefined;
   let stopTimer: ReturnType<typeof setTimeout> | undefined;
   let killTimer: ReturnType<typeof setTimeout> | undefined;
-  const lines = new LineSplitter(maxFrame);
   let turn: Turn | undefined;
   let boundaryTimer: ReturnType<typeof setTimeout> | undefined;
   let interrupt: { id: string; acknowledged: boolean } | undefined;
@@ -272,11 +285,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   // Background work that ended since Claude's last turn began: Claude follows its end up with a turn of its own, which
   // opens with these notice rows (wake below). A prompt's turn takes them in instead.
   let wakes: Frame[] = [];
-  let usedTokens: number | undefined;
-  let contextWindow: number | undefined;
-  // The latest top-level request's usage, keyed by its message id: its frames report the output count as it grows.
-  let step: { id?: string; parts: Record<string, number> } = { parts: {} };
-  let totals: UsageStats['totals'];
+  // What the context holds and what the session spent (@polyforge/harness/parse ClaudeContextUsage).
+  const usage = new ClaudeContextUsage();
   let autoCompact: number | false | undefined;
   let categories: UsageCategory[] | undefined;
   let askUsage = false;
@@ -287,9 +297,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
 
   function write(frame: Frame): Promise<void> {
     if (closing || exited || !child.stdin.writable) return Promise.reject(new Error('Claude process is closed'));
-    return new Promise((accept, reject) => {
-      child.stdin.write(`${JSON.stringify(frame)}\n`, error => error ? reject(error) : accept());
-    });
+    return frames.write(frame);
   }
 
   async function configureOption(request: Frame, unconfirmed: () => void, receive?: (value: Frame) => void): Promise<Frame> {
@@ -348,7 +356,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     optionRequest?.finish(new Error('Claude process closed'));
     rejectReceipts(failure ?? new Error('Claude closed before acknowledging the steer'));
     for (const approval of approvals.values()) drop(approval);
-    child.stdin.end();
+    frames.closeInput();
     // Give Claude a chance to flush its transcript before terminating its process group.
     stopTimer = setTimeout(() => {
       signal('SIGTERM');
@@ -377,9 +385,9 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   }
 
   function reportModel(value: unknown) {
-    const reported = label(value);
     // `<synthetic>` marks a reply Claude made up itself (an API error, say): no model answered it.
-    if (!reported || reported === '<synthetic>') return;
+    const reported = claudeReportedModel(value);
+    if (!reported) return;
     if (model && model !== reported) effort = undefined;
     model = reported;
   }
@@ -388,11 +396,11 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (event.type === 'message_start') {
       flushReply();
       reportModel(record(event.message).model);
-      reportUsage(record(event.message).usage, event.message);
+      usage.reportUsage(record(event.message).usage, event.message);
       return;
     }
     if (event.type === 'message_delta') {
-      reportUsage(event.usage);
+      usage.reportUsage(event.usage);
       return;
     }
     const index = event.index;
@@ -580,51 +588,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     }
   }
 
-  // The context window holds the latest request: its input, both cache parts and the reply. The frames of one request
-  // share its message id; its assistant frames carry a placeholder output count, message_delta (no message) the real one.
-  function reportUsage(value: unknown, message?: unknown): void {
-    const usage = record(value);
-    // A report that counts nothing (a reply Claude made up itself) leaves the context as it was.
-    if (!usageParts.some(key => { const part = usage[key]; return count(part) && part > 0; })) return;
-    if (message !== undefined) {
-      const id = record(message).id;
-      if (typeof id !== 'string' || !id || id !== step.id) step = { id: typeof id === 'string' && id ? id : undefined, parts: {} };
-    }
-    for (const key of usageParts) {
-      const part = usage[key];
-      if (count(part)) step.parts[key] = key === 'output_tokens' ? Math.max(step.parts[key] ?? 0, part) : part;
-    }
-    const parts = Object.values(step.parts);
-    if (parts.length) usedTokens = parts.reduce((sum, part) => sum + part, 0);
-  }
-
-  function reportContextWindow(value: unknown): void {
-    const models = record(value);
-    const names = Object.keys(models);
-    const entry = record(model && Object.hasOwn(models, model) ? models[model] : names.length === 1 ? models[names[0]] : undefined);
-    if (count(entry.contextWindow) && entry.contextWindow > 0) contextWindow = entry.contextWindow;
-  }
-
-  // result.modelUsage is the session's running total per model, sub-agents included, and it continues across a
-  // --resume; total_cost_usd is its list-price estimate. Both are totals, never added up. An errored result can
-  // report zeros: the last totals stay.
-  function reportTotals(raw: Frame): void {
-    const sums = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-    for (const value of Object.values(record(raw.modelUsage))) {
-      const entry = record(value);
-      const add = (part: unknown) => count(part) ? part : 0;
-      sums.input += add(entry.inputTokens);
-      sums.output += add(entry.outputTokens);
-      sums.cacheRead += add(entry.cacheReadInputTokens);
-      sums.cacheWrite += add(entry.cacheCreationInputTokens);
-    }
-    const cost = raw.total_cost_usd;
-    const priced = typeof cost === 'number' && Number.isFinite(cost) && cost > 0;
-    if (!sums.input && !sums.output && !sums.cacheRead && !sums.cacheWrite && !priced) return;
-    totals = { ...sums, ...(priced ? { cost } : {}) };
-  }
-
   function emitUsage(): void {
+    const { usedTokens, contextWindow, totals } = usage;
     if (usedTokens === undefined && contextWindow === undefined && !totals && !categories) return;
     const stats: UsageStats = {
       ...(model ? { model } : {}), ...(autoCompact !== undefined ? { autoCompact } : {}),
@@ -659,8 +624,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       : reply.isAutoCompactEnabled === true && count(reply.autoCompactThreshold) && reply.autoCompactThreshold > 0 ? reply.autoCompactThreshold
       : undefined;
     // apiUsage is the latest request's final usage, its output count included.
-    const api = usageParts.map(key => record(reply.apiUsage)[key]).filter(count);
-    if (api.length) usedTokens = api.reduce((sum, part) => sum + part, 0);
+    usage.reportApiUsage(reply.apiUsage);
     emitUsage();
   }
 
@@ -859,8 +823,10 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       const message = typeof raw.result === 'string' && raw.result ? raw.result : errors || String(raw.subtype ?? 'Claude 运行失败。');
       current.error ??= message.slice(0, 2000);
     }
-    reportContextWindow(raw.modelUsage);
-    reportTotals(raw);
+    // result.modelUsage and total_cost_usd are the session's running totals (sub-agents included, continued across a
+    // --resume), never added up; an errored result reporting zeros keeps the last ones.
+    usage.reportContextWindow(raw.modelUsage, model);
+    usage.reportTotals(raw);
     emitUsage();
     requestContextUsage();
     settle();
@@ -950,7 +916,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     } else if (raw.type === 'assistant') {
       const message = record(raw.message);
       reportModel(message.model);
-      reportUsage(message.usage, message);
+      // The frames of one request share its message id; an assistant frame carries a placeholder output count.
+      usage.reportUsage(message.usage, message);
       const content = textContent(message.content);
       if (content.length) finishReply(content);
       startTools(message.content);
@@ -976,31 +943,12 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     }
   }
 
-  function readLine(line: string): void {
-    let value: unknown;
-    try {
-      value = JSON.parse(line);
-    } catch {
-      // CLI startup notices can be non-JSON.
-      return;
-    }
-    if (object(value)) frame(value);
-  }
-
   child.stdin.on('error', error => { if (!closing) fail(error); });
-  child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-    if (closing) return;
-    for (const line of lines.next(chunk)) {
-      if (closing) return;
-      readLine(line);
-    }
-    if (lines.tooLong && !closing) fail(new Error('Claude frame exceeded workstation read limit'));
-  });
   child.stdout.on('error', fail);
   child.once('error', error => { failure ??= error; });
-  child.once('close', (code, signal) => {
-    const rest = lines.rest();
-    if (!closing && rest) readLine(rest);
+  // The frames report the exit once stdout caught up (every record of the dead process went through frame()).
+  function exitReported(): void {
+    const { code, signal } = exitStatus ?? { code: null, signal: null };
     exited = true;
     clearTimeout(stopTimer);
     clearTimeout(killTimer);
@@ -1016,7 +964,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     for (const approval of approvals.values()) drop(approval);
     if (restricted) void restricted.dispose().finally(() => { if (started) input.onExit(error); });
     else if (started) input.onExit(error);
-  });
+  }
   try { await once(child, 'spawn'); }
   catch (error) { await restricted?.dispose(); throw error; }
   // 按需确认 takes effect once Claude echoes the native default mode it was launched in.
@@ -1036,9 +984,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       input.authorizePermissionApplication?.();
     } catch (error) {
       if (!exited) {
-        const stopped = new Promise<void>(resolve => child.once('close', () => resolve()));
         close();
-        await stopped;
+        await frames.exited;
       }
       throw error;
     }
