@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { run, type Command } from '../../src/kernel/index.ts';
+import { assertIsolated } from '../isolation.ts';
 
 /** The repository root (this file is packages/pf-cli/test/verbs-step/station.ts). */
 export const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
@@ -96,6 +97,7 @@ export async function runPf(argv: string[], env: Record<string, string>, opts: {
   const err = new Sink();
   const input = Buffer.isBuffer(opts.stdin) ? opts.stdin : Buffer.from(opts.stdin ?? '');
   try {
+    assertIsolated(full, 'verbs-step/station.ts runPf');
     const code = await run(argv, { stdin: { readAll: () => input }, stdout: out, stderr: err, env: full, cwd: opts.cwd ?? home, now: opts.now }, { commands: opts.table });
     return { code, stdout: out.text(), stderr: err.text() };
   } finally {

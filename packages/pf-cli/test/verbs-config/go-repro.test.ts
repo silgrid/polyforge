@@ -311,10 +311,17 @@ test('TestCellRotateKeyRefusalsKeepTheOldKey (op level)', T, async () => {
 
 test('cellList and cellRemove: the Host routes, the file removed under the writer lock, default refused', T, async () => {
   const { env, dir } = cellScope();
+  writeFileSync(join(dir, 'cli-beta.toml'), 'server = "http://hub-b:1"\napi_key = "kb"\n', { mode: 0o600 });
+  const betaBefore = readFileSync(join(dir, 'cli-beta.toml'));
+  const removed = (p: string) => `{"outcomes":[{"key":"cell ${p}","class":"","status":"removed","detail":"its file is gone; the state dir is kept"}]}`;
+  // the station answers POST /profiles the way applyProfile does: a Cell whose file is gone is removed (Go lifecycle.go:263-270)
   const st = await fakeStation((req, res) => {
     if (req.method === 'GET' && req.path === '/profiles') return json(res, 200, '{"profiles":[{"profile":"default","state":"ready","server":"http://hub-d:1"}]}');
-    if (req.method === 'DELETE' && req.path === '/profiles/alpha') return json(res, 200, '{"profile":"alpha","removed":true}');
-    json(res, 409, '{"code":"DAEMON-409","detail":"the Cell holds work"}');
+    if (req.method === 'POST' && req.path === '/profiles' && req.body === '{"profile":"alpha"}') {
+      assert.equal(existsSync(join(dir, 'cli-alpha.toml')), false, 'the file is gone before the Host applies the removal');
+      return json(res, 200, removed('alpha'));
+    }
+    json(res, 409, '{"code":"DAEMON-409","detail":"Cell \\"beta\\" still holds work (job wi_1 (running)) — finish, wrap or cancel it first; nothing was removed"}');
   });
   const ctx = opCtx(env, st.sock);
   assert.equal((await cellList(ctx, {})).toString(), '{"profiles":[{"profile":"default","state":"ready","server":"http://hub-d:1"}]}');
@@ -322,7 +329,14 @@ test('cellList and cellRemove: the Host routes, the file removed under the write
   const r = await cellRemove(ctx, { profile: 'alpha' });
   assert.equal(r.path, join(dir, 'cli-alpha.toml'));
   assert.equal(existsSync(r.path), false);
-  assert.equal(r.raw.toString(), '{"profile":"alpha","removed":true}');
-  await assert.rejects(cellRemove(ctx, { profile: 'beta' }), { message: 'DAEMON-409: the Cell holds work' });
+  assert.equal(r.raw.toString(), removed('alpha'));
+  // a Cell that holds work: the Host refuses and the file is back byte for byte (nothing was removed, like Go's DELETE)
+  await assert.rejects(cellRemove(ctx, { profile: 'beta' }), (e: Error) => asPfError(e)?.code === 'DAEMON-409' && /nothing was removed/.test(e.message));
+  assert.deepEqual(readFileSync(join(dir, 'cli-beta.toml')), betaBefore);
+  assert.deepEqual(st.seen.filter((s) => s.method !== 'GET').map((s) => `${s.method} ${s.path} ${s.body}`),
+    ['POST /profiles {"profile":"alpha"}', 'POST /profiles {"profile":"beta"}']);
+  // no station: nothing removed either
+  await assert.rejects(cellRemove(opCtx(env, join(dir, 'none.sock')), { profile: 'beta' }), /none\.sock/);
+  assert.deepEqual(readFileSync(join(dir, 'cli-beta.toml')), betaBefore);
   assert.equal(existsSync(join(dir, 'cli.toml')), true);
 });

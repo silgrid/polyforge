@@ -881,8 +881,9 @@ export class AihubClient {
     return this.#raw('GET', '/api/v1/messages/' + p(id));
   }
   /** Advances the caller's read cursor; the server's answer unchanged (not even trimmed). */
-  acknowledge(convID: string, seq: number): Promise<Buffer> {
-    return this.#call('POST', '/api/v1/messages/ack', new GoTypedBody(api.AckMessage, { conversation_id: convID, seq }));
+  acknowledge(convID: string, seq: number | bigint): Promise<Buffer> {
+    // seq is Go's int64: a bigint is marshalled exactly (go.int takes number | bigint)
+    return this.#call('POST', '/api/v1/messages/ack', new GoTypedBody(api.AckMessage, { conversation_id: convID, seq: seq as number }));
   }
   /** Advances the caller's machine delivery cursor only. */
   async deliverMessage(convID: string, seq: number): Promise<void> {

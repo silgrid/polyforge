@@ -1,9 +1,9 @@
 // carries: apps/client/src/renderer/*, apps/client/src/shared/*, apps/workstation/service/*
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer as httpServer, request } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -15,6 +15,7 @@ import { smokeEvidence } from './smoke-evidence.mjs';
 
 const clientDir = fileURLToPath(new URL('../', import.meta.url));
 const serviceDir = fileURLToPath(new URL('../../workstation/service/', import.meta.url));
+const repoDir = fileURLToPath(new URL('../../../', import.meta.url));
 const host = '127.0.0.1';
 const timeout = 10_000;
 const check = expect.configure({ timeout });
@@ -40,169 +41,156 @@ async function closeServer(server) {
   await closed;
 }
 
-async function prepareFixtures(root, project) {
+/** The engine's GET /status on its unix socket: the HTTP status, 0 while nothing answers. */
+function engineStatus(socketPath) {
+  return new Promise(resolve => {
+    const req = request({ socketPath, path: '/status', headers: { connection: 'close' } }, res => {
+      res.resume();
+      res.on('end', () => resolve(res.statusCode));
+    });
+    req.on('error', () => resolve(0));
+    req.end();
+  });
+}
+
+// The station runs its engine in process (polyforge#286 dev.29 F1): every pf call of the pages is the real TS pf over
+// the real engine's Router, and each Cell's AIHub business reaches a fake AIHub here. Each Cell has its own AIHub (the
+// engine refuses two Cells on one AIHub server, and one directory's project in two Cells) with its own projects:
+// default runs polyforge's work item, memory-e2e keeps sandbox's memory, messages-e2e holds the team conversation of
+// teamroom, the project the test binds it to.
+const owner = 'usr_e2e';
+const peer = 'usr_colleague';
+const conversation = 'conv_fixture1';
+const createdAt = '2026-11-29T12:00:00Z';
+const hubProjects = {
+  default: [{ id: 'prj_polyforge', name: 'polyforge', members: [{ user_id: owner, role: 'maintainer' }] }],
+  'memory-e2e': [{ id: 'prj_fixture1', name: 'sandbox', members: [{ user_id: owner, role: 'writer' }, { user_id: peer, role: 'writer' }] }],
+  'messages-e2e': [{ id: 'prj_team', name: 'teamroom', members: [{ user_id: owner, role: 'writer' }, { user_id: peer, role: 'writer' }] }],
+};
+const displayNames = { [peer]: '测试同事' };
+const memoryItem = { id: 'mem_fixture1', project_id: 'prj_fixture1', title: '部署检查表', type: 'doc.design', updated_at: '2026-11-29T12:00:00Z' };
+// Running at AIHub and held by no Cell of this station: the engine judges it held by another machine.
+const workRow = { id: 'wi_fixture1', slug: 'polyforge#286', project: 'polyforge', goal: '验证工单与运行侧栏', status: 'running',
+  bundle_name: 'quick-fix', created_at: '2026-11-29T16:00:00Z' };
+const initialMessage = { id: 'msg_fixture1', seq: 1, sender_id: peer, conversation_id: conversation, created_at: createdAt, text: '请确认主机升级安排。' };
+
+/** One fake AIHub's answer to a request of `cell`'s engine: [status, JSON body] or [status, text, content type]. */
+function hubAnswer(hubs, cell, method, path, query, body) {
+  const projects = hubProjects[cell];
+  const project = name => projects.find(row => row.name === decodeURIComponent(name));
+  const missing = what => [404, { code: 'CORE-404', detail: `${what} not found` }];
+  let match;
+  // The engine's heartbeat (the station's machine row; no machine_face_version: no cross-machine face).
+  if (method === 'POST' && path === '/api/v1/machines/heartbeat') return [200, { registered: true, machine_id: JSON.parse(body).machine_id, operator_id: owner }];
+  if (method === 'GET' && path === '/api/v1/me') return [200, { id: owner, display_name: 'E2E', user_type: 'human', role: 'member' }];
+  if (method === 'GET' && path === '/api/v1/projects') {
+    return [200, { items: projects.map(({ members, ...row }) => ({ ...row, status: 'active' })), total: projects.length }];
+  }
+  if (method === 'GET' && (match = /^\/api\/v1\/projects\/([^/]+)\/members$/.exec(path))) {
+    const row = project(match[1]);
+    return row ? [200, { contacts: row.members.filter(member => member.user_id !== owner).map(member => ({ id: member.user_id, display_name: displayNames[member.user_id] })) }]
+      : missing(`project ${match[1]}`);
+  }
+  if (method === 'GET' && (match = /^\/api\/v1\/projects\/([^/]+)$/.exec(path))) {
+    const row = project(match[1]);
+    return row ? [200, { ...row, status: 'active' }] : missing(`project ${match[1]}`);
+  }
+  // Memory: memory-e2e keeps one sandbox memory.
+  if (method === 'GET' && path === '/api/v1/memories/search') {
+    return [200, { items: cell === 'memory-e2e' && query.get('project') === 'sandbox' ? [memoryItem] : [], next_cursor: '' }];
+  }
+  if (method === 'GET' && cell === 'memory-e2e' && path === `/api/v1/memories/${memoryItem.id}`) {
+    return query.get('format') === 'content' ? [200, '确认主机健康后再切换。', 'text/plain; charset=utf-8'] : [200, memoryItem];
+  }
+  // Work items: default runs one work item of polyforge.
+  if (method === 'GET' && path === '/api/v1/work-items/summary') {
+    const items = cell === 'default' && query.get('project') === 'polyforge' && (!query.get('status') || query.get('status') === workRow.status) ? [workRow] : [];
+    return [200, { items, total: items.length, next_cursor: '' }];
+  }
+  if (method === 'GET' && cell === 'default' && path.startsWith('/api/v1/work-items/') &&
+    [workRow.id, encodeURIComponent(workRow.slug)].includes(path.slice('/api/v1/work-items/'.length))) {
+    return [200, { ...workRow, content: '# 工单正文\n验证工单详情来自主机。' }];
+  }
+  // Team messages: only messages-e2e has conversations.
+  if (cell === 'messages-e2e') {
+    const last = hubs.sent.length + 1;
+    if (method === 'GET' && path === '/api/v1/conversations') {
+      return [200, { conversations: [{ id: conversation, kind: 'direct', members: [owner, peer], member_names: displayNames, unread: 1, last_seq: last }] }];
+    }
+    if (method === 'GET' && path === `/api/v1/conversations/${conversation}/messages`) return [200, { messages: [initialMessage, ...hubs.sent], last_seq: last }];
+    if (method === 'POST' && path === '/api/v1/messages/ack') return [200, { ok: true }];
+    if (method === 'POST' && path === '/api/v1/messages') {
+      const { to, text } = JSON.parse(body);
+      if (to !== peer) return [400, { code: 'CORE-400', detail: 'fixture: one direct conversation with ' + peer }];
+      const message = { id: `msg_fixture${last + 1}`, seq: last + 1, sender_id: owner, conversation_id: conversation, created_at: createdAt, text };
+      hubs.sent.push(message);
+      return [200, message];
+    }
+  }
+  if (method === 'GET' && path === '/api/v1/conversations') return [200, { conversations: [] }];
+  hubs.unexpected.push(`${cell} ${method} ${path}`);
+  return [404, { code: 'CORE-404', detail: `fixture AIHub: no ${method} ${path}` }];
+}
+
+/**
+ * One fake AIHub per Cell on its own loopback port. `requests` logs every request (`<cell> <METHOD> <path>?<query>
+ * <body>`) for the assertions on what the engine sent, `keys` each Cell's Authorization headers, `unexpected` the
+ * requests no fixture answers.
+ */
+async function startHubs() {
+  const hubs = { urls: {}, servers: [], requests: [], keys: new Set(), sent: [], unexpected: [] };
+  for (const cell of Object.keys(hubProjects)) {
+    const server = httpServer((req, res) => {
+      let body = '';
+      req.setEncoding('utf8');
+      req.on('data', chunk => body += chunk);
+      req.on('end', () => {
+        const url = new URL(req.url, 'http://hub.invalid');
+        hubs.requests.push(`${cell} ${req.method} ${url.pathname}${url.search} ${body}`.trimEnd());
+        hubs.keys.add(`${cell} ${req.headers.authorization}`);
+        const [status, answer, type = 'application/json'] = hubAnswer(hubs, cell, req.method, url.pathname, url.searchParams, body);
+        res.writeHead(status, { 'content-type': type }).end(typeof answer === 'string' ? answer : JSON.stringify(answer));
+      });
+    });
+    hubs.urls[cell] = `http://${host}:${await listen(server)}`;
+    hubs.servers.push(server);
+  }
+  return hubs;
+}
+
+/**
+ * The Host file (the default Cell) and the two named Cells' files, as `pf cell add` leaves them: each its AIHub and
+ * key, the default Cell the review tier; default and memory-e2e already map `project`, messages-e2e maps nothing yet.
+ */
+async function writeCells(configDir, hubs, project) {
+  const workspace = projects => `[workspace.${JSON.stringify(project)}]\nprojects = ${JSON.stringify(projects)}\n`;
+  await mkdir(configDir, { recursive: true });
+  await writeFile(join(configDir, 'cli.toml'), `server = "${hubs.urls.default}"\napi_key = "fixture-key-default"\n\n` +
+    `[step_tiers]\nreview = ["pi:test-model"]\n\n${workspace(['polyforge'])}`, { mode: 0o600 });
+  await writeFile(join(configDir, 'cli-memory-e2e.toml'), `server = "${hubs.urls['memory-e2e']}"\napi_key = "fixture-key-memory"\n\n` +
+    workspace(['sandbox']), { mode: 0o600 });
+  await writeFile(join(configDir, 'cli-messages-e2e.toml'), `server = "${hubs.urls['messages-e2e']}"\napi_key = "fixture-key-messages"\n`,
+    { mode: 0o600 });
+}
+
+/**
+ * The engine's built-in lanes (--workflows-dir; it refuses to start when one does not load): the repository's micro
+ * lane under the name fixture-lane, with the shared steps, skills and fragments it resolves (_shared).
+ */
+async function prepareLanes(lanes) {
+  await cp(join(repoDir, 'workflows', '_shared'), join(lanes, '_shared'), { recursive: true });
+  await cp(join(repoDir, 'workflows', 'micro'), join(lanes, 'fixture-lane'), { recursive: true });
+  const lane = join(lanes, 'fixture-lane', 'workflow.yaml');
+  const source = await readFile(lane, 'utf8');
+  assert.match(source, /^name: micro$/m, 'the micro lane names itself micro');
+  await writeFile(lane, source.replace(/^name: micro$/m, 'name: fixture-lane'));
+  return (source.match(/^  - id: /gm) ?? []).length;
+}
+
+async function prepareFixtures(root) {
   const fixtures = join(serviceDir, 'adapters', 'fixtures');
   const pi = join(root, 'pi.mjs');
   const claude = join(root, 'claude.mjs');
-  const pf = join(root, 'pf.mjs');
-  // Fake pf: the registered workspace's Cells map it in pf ([workspace."<path>"] per Cell, kept in pf-state.json);
-  // every call is logged to pf-calls.jsonl with its cwd. Flags come in either order (--json --profile c | --profile c --json).
-  await writeFile(join(root, 'pf-state.json'), JSON.stringify({ mappings: {
-    'fixture-cell': { [project]: 'polyforge' }, 'memory-e2e': { [project]: 'sandbox' },
-  } }));
-  await writeFile(pf, `#!/usr/bin/env node
-import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-appendFileSync(new URL('./pf-calls.jsonl', import.meta.url), JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }) + '\\n');
-const cells = ['fixture-cell', 'memory-e2e', 'messages-e2e'];
-const statePath = new URL('./pf-state.json', import.meta.url);
-const state = JSON.parse(readFileSync(statePath, 'utf8'));
-const hash = cell => createHash('sha256').update(JSON.stringify(state.mappings[cell] ?? {})).digest('hex');
-const out = value => { console.log(JSON.stringify(value)); process.exit(0); };
-const refuse = (code, detail) => { console.error(JSON.stringify({ code, detail })); process.exit(1); };
-let argv = process.argv.slice(2);
-let json = false;
-let profile;
-for (;;) {
-  if (argv[0] === '--json') { json = true; argv = argv.slice(1); }
-  else if (argv[0] === '--profile') { profile = argv[1]; argv = argv.slice(2); }
-  else break;
-}
-assert.ok(json, 'every workstation call asks for JSON');
-const [verb, ...args] = argv;
-const initDoc = dir => ({ workspace: dir, scratch: 'exists', notes_file: 'unchanged', notes_path: dir + '/AGENTS.md',
-  memory_policy: profile && state.mappings[profile]?.[dir] ? 'unchanged' : 'unmapped' });
-if (!profile) {
-  const [action] = args;
-  if (verb === 'version') out({ version: '0.2.6-e2e' });
-  if (verb === 'cell' && action === 'list') out({ profiles: cells.map(cell => ({ profile: cell, state: 'serving', workspaces: Object.keys(state.mappings[cell] ?? {}) })) });
-  if (verb === 'config' && action === 'list') out({ items: [{ key: 'step_tiers.review', source: 'file', value: ['pi:test-model'] }] });
-  if (verb === 'workflows' && action === 'validate') out({ ok: true, contract: 2, lanes: [{ name: 'fixture-lane', dir: '/fixture/workflows/fixture-lane', ok: true, errors: [] }] });
-  if (verb === 'workflows' && action === '--cwd') out({ daemon_reachable: true, workflows_dir: '/fixture/workflows', workspace: process.cwd(), bundles: [{ name: 'fixture-lane', source: 'builtin', steps: [{ id: 'build', model_candidates: ['pi:test-model'] }] }] });
-  if (verb === 'init') { assert.equal(args[0], process.cwd()); out(initDoc(args[0])); }
-  assert.fail('Unexpected host pf call ' + JSON.stringify(process.argv.slice(2)));
-}
-assert.ok(cells.includes(profile), 'unknown Cell ' + profile);
-const sandbox = { id: 'prj_fixture1', name: 'sandbox', members: [{ user_id: 'usr_e2e', role: 'writer' }, { user_id: 'usr_colleague', role: 'writer' }] };
-const polyforge = { id: 'prj_polyforge', name: 'polyforge', members: [{ user_id: 'usr_e2e', role: 'maintainer' }] };
-// Workspace mappings and project candidates (wave2 plan §2: index, binding, init).
-if (verb === 'config' && args[0] === 'list') {
-  out({ file: { path: '/fixture/cli-' + profile + '.toml', sha256: hash(profile), exists: true },
-    items: Object.entries(state.mappings[profile] ?? {}).map(([dir, projects]) => ({ key: '[workspace."' + dir + '"]', value: projects, source: 'file', section: true })) });
-}
-if (verb === 'config' && (args[0] === 'set' || args[0] === 'unset')) {
-  const dir = /^\\[workspace\\."(.+)"\\]$/.exec(args[1])?.[1];
-  assert.ok(dir, 'only workspace sections are written');
-  if (args[args.indexOf('--expect-hash') + 1] !== hash(profile)) refuse('CORE-409', 'the config file changed since it was read');
-  state.mappings[profile] ??= {};
-  if (args[0] === 'set') state.mappings[profile][dir] = args[2].replace(/^projects=/, '');
-  else delete state.mappings[profile][dir];
-  writeFileSync(statePath, JSON.stringify(state));
-  out({ key: args[1], source: 'file' });
-}
-if (verb === 'config' && args[0] === 'get') {
-  assert.deepEqual(args, ['get', 'user_id']);
-  out({ key: 'user_id', value: 'usr_e2e', source: 'file' });
-}
-if (verb === 'init') { assert.equal(args[0], process.cwd()); out(initDoc(args[0])); }
-if (verb === 'projects' && args[0] === 'list') out({ items: [sandbox, polyforge].map(({ members, ...row }) => ({ ...row, status: 'active' })), total: 2 });
-if (verb === 'projects' && args[0] === 'get') {
-  if (args[1] === 'sandbox') out(sandbox);
-  if (args[1] === 'polyforge') out(polyforge);
-  refuse('AIHUB-404', 'project ' + args[1] + ' not found');
-}
-// Team messages: only messages-e2e has conversations.
-if (verb === 'msg') {
-  const peer = 'usr_colleague';
-  const owner = 'usr_e2e';
-  const conversation = 'conv_fixture1';
-  const createdAt = '2026-11-29T12:00:00Z';
-  const archive = new URL('./team-messages.jsonl', import.meta.url);
-  const initial = { id: 'msg_fixture1', seq: 1, sender_id: peer, conversation_id: conversation, created_at: createdAt, text: '请确认主机升级安排。' };
-  const sent = existsSync(archive) ? readFileSync(archive, 'utf8').trim().split('\\n').map(JSON.parse) : [];
-  const mine = profile === 'messages-e2e';
-  if (args[0] === 'ack') {
-    assert.ok(mine);
-    appendFileSync(new URL('./team-acks.jsonl', import.meta.url), JSON.stringify(args.slice(1)) + '\\n');
-    out({ ok: true });
-  }
-  if (args[0] === 'contacts') out({ contacts: mine ? [{ id: peer, display_name: '测试同事' }] : [] });
-  if (args[0] === 'list' && args.includes('--conversation')) {
-    assert.ok(mine);
-    assert.equal(args[args.indexOf('--conversation') + 1], conversation);
-    out({ messages: [initial, ...sent], last_seq: sent.length + 1 });
-  }
-  if (args[0] === 'list') out({ conversations: mine ? [{ id: conversation, kind: 'direct', members: [owner, peer], member_names: { [peer]: '测试同事' }, unread: 1, last_seq: sent.length + 1 }] : [] });
-  if (args[0] === 'send') {
-    assert.ok(mine);
-    assert.equal(args[args.indexOf('--to') + 1], peer);
-    const text = args[args.indexOf('--text') + 1];
-    const message = { id: 'msg_fixture' + (sent.length + 2), seq: sent.length + 2, sender_id: owner, conversation_id: conversation, created_at: createdAt, text };
-    appendFileSync(archive, JSON.stringify(message) + '\\n');
-    out(message);
-  }
-  assert.fail('Unexpected team message fixture call');
-}
-// Memory: memory-e2e keeps one sandbox memory.
-const item = { id: 'mem_fixture1', project_id: 'prj_fixture1', title: '部署检查表', type: 'doc.design', updated_at: '2026-11-29T12:00:00Z' };
-if (verb === 'recall') {
-  assert.equal(args[0], '--project');
-  out({ items: profile === 'memory-e2e' && args[1] === 'sandbox' ? [item] : [] });
-}
-if (verb === 'memory') {
-  assert.deepEqual(args, ['show', item.id]);
-  out({ ...item, content: '确认主机健康后再切换。' });
-}
-// Work items: fixture-cell runs one work item of polyforge.
-const work = profile === 'fixture-cell';
-const row = { id: 'wi_fixture1', slug: 'polyforge#286', project: 'polyforge', goal: '验证工单与运行侧栏', status: 'running', bundle_name: 'quick-fix',
-  created_at: '2026-11-29T16:00:00Z' };
-const task = { id: 'task_0123456789abcdef', spec: { project: 'polyforge', prompt: '验证任务提示' }, state: 'completed', prompt_summary: '验证测试任务', report_tail: '任务结论', report: '# 任务报告\\n任务结论' };
-const replyLog = new URL('./work-answer.json', import.meta.url);
-const askedAt = '2026-11-29T16:27:40Z';
-const recordedAt = '2026-11-29T16:27:41Z';
-if (verb === 'queue') {
-  // The station reads one page of the summary list per status (polyforge#286): the one row is its own last page.
-  assert.equal(args[0], '--project');
-  assert.ok(args.includes('--summary'), 'the station reads the summary list');
-  const status = args.includes('--status') ? args[args.indexOf('--status') + 1] : undefined;
-  const items = work && args[1] === 'polyforge' && (!status || status === row.status) ? [row] : [];
-  out({ items, total: items.length, next_cursor: '' });
-}
-if (verb === 'ops' && args[0] === 'status') {
-  out({ queue: { running: work ? 1 : 0, max_concurrent: 2 }, jobs: work ? [{ work_item_id: row.id, slug: row.slug, status: 'needs_input' }] : [] });
-}
-if (verb === 'task' && args[0] === 'list') out({ tasks: work ? [task] : [] });
-assert.ok(work, 'work-item calls name fixture-cell: ' + JSON.stringify(process.argv.slice(2)));
-if (verb === 'file' && args[0] === 'show') {
-  assert.equal(args[1], row.id);
-  out({ ...row, content: '# 工单正文\\n验证工单详情来自主机。' });
-}
-if (verb === 'task' && args[0] === 'show' && args[1] === task.id) out(task);
-if (verb === 'override' && args.length === 1 && args[0] === row.id) out({ work_item: row.id, posture: 'running', steps: [] });
-if (verb === 'watch' && args.includes('--transcript')) {
-  // pf watch --transcript (polyforge#287): the fixture work item has no recorded step dispatch.
-  assert.equal(args[0], row.id);
-  out({ work_item: row.id, slug: row.slug, dispatches: [], selection: { spawns: [] }, entries: [], total: 0, after: 0, next_after: 0, more: false });
-}
-if (verb === 'watch') {
-  assert.equal(args[0], row.id);
-  const answered = existsSync(replyLog);
-  const events = answered ? [
-    { at: '2026-11-29T16:27:42Z', kind: 'owner_message', body: { kind: 'reply', step: 'build', at: recordedAt, ask_at: askedAt } },
-    { at: '2026-11-29T16:27:43Z', kind: 'delivered', body: { kind: 'reply', step: 'build', msg_at: recordedAt } },
-  ] : [];
-  const pending_question = answered ? undefined : { id: 'q_fixture', step: 'build', question: '从这里继续吗？', asked_at: askedAt };
-  out({ known: true, work_item: row.id, slug: row.slug, execution: { workflow_status: 'running', current_step: 'build', steps: { build: { status: answered ? 'running' : 'needs_input' } }, pending_question }, events });
-}
-if (verb === 'answer' && args[0] === row.id) {
-  assert.deepEqual(args.slice(1), ['--text=确认继续执行。']);
-  appendFileSync(replyLog, JSON.stringify(args), { flag: 'wx', mode: 0o600 });
-  out({ status: 'accepted', kind: 'reply', at: recordedAt, ask_at: askedAt, step: 'build', spawn_n: 1, delivered: true });
-}
-assert.fail('Unexpected pf request ' + JSON.stringify(process.argv.slice(2)));
-`, { mode: 0o700 });
   // The existing Pi fixture only echoes the user role. Add one assistant frame
   // to its normal RPC turn in this copy so the browser can verify both roles.
   const source = await readFile(join(fixtures, 'pi.mjs'), 'utf8');
@@ -234,7 +222,7 @@ if (args[0] === 'auth') {
   }
   process.exit(1);
 }`), { mode: 0o700 });
-  return { pi, claude, pf };
+  return { pi, claude };
 }
 
 function postResponse(page, path, action, click) {
@@ -351,7 +339,7 @@ async function createSession(page, workspaceName, harness) {
 }
 
 async function run() {
-  const root = await mkdtemp(join(tmpdir(), 'polyforge-workstation-e2e-'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'polyforge-workstation-e2e-')));
   // A failure leaves screenshots and logs in evidence/workstation-e2e/ (smoke-evidence.mjs, README「失败证据」).
   const evidence = smokeEvidence('workstation-e2e');
   const password = randomBytes(24).toString('hex');
@@ -360,18 +348,25 @@ async function run() {
   const project = join(workspace, 'project');
   const web = join(root, 'web');
   // Pi and Claude keep their configuration in the default places under the service's HOME, which the station's start
-  // precondition wants on the state volume (station-preflight.ts).
+  // precondition wants on the state volume (station-preflight.ts). pf's Host and Cell files live there too
+  // (~/.config/polyforge), and the engine's data dir, socket and built-in lanes beside it: nothing reads this machine's
+  // own HOME, config or station.
   const home = join(root, 'state', 'home');
+  const configDir = join(home, '.config', 'polyforge');
+  const data = join(root, 'data');
+  const socket = join(root, 'station.sock');
+  const laneDir = join(root, 'workflows');
   const claudeConfig = join(home, '.claude');
   const piConfig = join(home, '.pi', 'agent');
   const claudeLog = join(root, 'claude.jsonl');
-  let proxy, service, browser, page;
+  let hubs, proxy, service, browser, page;
 
   async function stopService() {
     if (!service) return;
     const { child, exited } = service;
     service = undefined;
-    const force = setTimeout(() => child.kill('SIGKILL'), 5_000);
+    // SIGTERM drains the engine (W72) beside the pages; the launcher waits 65 s for it.
+    const force = setTimeout(() => child.kill('SIGKILL'), 30_000);
     try {
       child.kill('SIGTERM');
       return await exited;
@@ -384,8 +379,10 @@ async function run() {
     await Promise.all([mkdir(join(project, 'docs'), { recursive: true }), mkdir(claudeConfig, { recursive: true }),
       mkdir(piConfig, { recursive: true })]);
     await writeFile(join(project, 'docs', 'README.md'), '# 主机验收\n\n这是会话工作区里的文件。\n');
-    const { pi, claude, pf } = await prepareFixtures(root, project);
-    const pfCalls = async () => (await readFile(join(root, 'pf-calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    const { pi, claude } = await prepareFixtures(root);
+    hubs = await startHubs();
+    await writeCells(configDir, hubs, project);
+    const laneSteps = await prepareLanes(laneDir);
     execFileSync('npm', ['run', 'build:web', '--', '--outDir', web], {
       cwd: clientDir, stdio: 'inherit', timeout: 60_000,
     });
@@ -419,11 +416,17 @@ async function run() {
     const origin = `https://${host}:${proxyPort}`;
     console.log(`Workstation HTTPS test origin ${origin}`);
 
+    // The station as the launcher starts it (launcher/components.mjs startStation): the engine's launch flags, the
+    // engine in process; ready once the pages listen and the engine's socket answers GET /status.
     async function startService() {
-      const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src.ts'], {
+      const child = spawn(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning', 'src.ts',
+        '--config', join(configDir, 'cli.toml'), '--data-dir', data, '--workflows-dir', laneDir], {
         cwd: serviceDir, stdio: ['ignore', 'pipe', 'pipe'], env: {
           PATH: dirname(process.execPath),
           HOME: home,
+          XDG_CONFIG_HOME: join(home, '.config'),
+          POLYFORGE_DATA_DIR: data,
+          PF_DAEMON_SOCKET: socket,
           PF_STATION_PASSWORD: password,
           PF_STATION_ORIGIN: origin,
           PF_STATION_PORT: String(port),
@@ -433,7 +436,8 @@ async function run() {
           PF_STATION_PI: pi,
           PF_STATION_PI_FIXTURE_TRANSCRIPT: '1',
           PF_STATION_CLAUDE: claude,
-          PF_STATION_PF: pf,
+          // No Bundle's pf: this host runs from a source tree (settings-service.ts installedBundle).
+          PF_STATION_PF: join(root, 'absent-pf'),
           PF_STATION_CLAUDE_FIXTURE_LOG: claudeLog,
         },
       });
@@ -451,7 +455,10 @@ async function run() {
       });
       child.stderr.on('data', chunk => evidence.log(`[station stderr] ${String(chunk).trimEnd()}`));
       await Promise.race([
-        check.poll(() => stdout).toContain(`Workstation listening on ${host}:${port}\n`),
+        (async () => {
+          await check.poll(() => stdout).toContain(`Workstation listening on ${host}:${port}\n`);
+          await expect.poll(() => engineStatus(socket), { timeout: 60_000 }).toBe(200);
+        })(),
         exited.then(result => assert.fail(`Workstation exited during startup: ${JSON.stringify(result)}`)),
       ]);
     }
@@ -479,8 +486,8 @@ async function run() {
     assert.deepEqual(Object.fromEntries(harnesses.map(({ id, state }) => [id, state])), { pi: 'ready', claude: 'ready' });
     console.log('PASS workstation detects both existing harnesses without installing');
 
-    // Register the workspace, an existing first-level folder of the root. pf already maps it for the work-item and
-    // memory Cells, so adding runs pf init once per mapping Cell.
+    // Register the workspace, an existing first-level folder of the root. The work-item Cell (default) and the memory
+    // Cell already map it in their files, so adding runs the real pf init once per mapping Cell.
     const sidebar = page.getByRole('complementary', { name: '会话导航', exact: true });
     await sidebar.getByRole('button', { name: '添加工作空间', exact: true }).click();
     const addDialog = page.getByRole('dialog', { name: '添加工作空间', exact: true });
@@ -494,17 +501,24 @@ async function run() {
     assert.equal(added.status(), 200);
     assert.deepEqual(added.request().postDataJSON(), { name: 'project', create: false, bindings: [] });
     await check(addDialog.getByRole('list', { name: '初始化结果' }).getByRole('listitem'))
-      .toHaveText([/^AIHub fixture-cell已初始化，记忆策略未变。$/, /^AIHub memory-e2e已初始化，记忆策略未变。$/]);
+      .toHaveText([/^AIHub default已初始化，并写入默认记忆策略。$/, /^AIHub memory-e2e已初始化，并写入默认记忆策略。$/]);
     await addDialog.getByRole('button', { name: '完成', exact: true }).click();
-    await check(sidebar.getByTitle(project, { exact: true })).toContainText('fixture-cell·polyforge memory-e2e·sandbox');
-    assert.deepEqual((await pfCalls()).filter(call => call.argv.includes('init')), [
-      { argv: ['--profile', 'fixture-cell', '--json', 'init', project], cwd: project },
-      { argv: ['--profile', 'memory-e2e', '--json', 'init', project], cwd: project },
-    ]);
+    await check(sidebar.getByTitle(project, { exact: true })).toContainText('default·polyforge memory-e2e·sandbox');
+    // pf init's work, once per mapping Cell: each mapping Cell's file gains the workspace's memory policy (messages-e2e,
+    // mapping nothing, none), the directory the managed notes block and the workspace layout.
+    const policy = `[memory_policy.${JSON.stringify(project)}.default]`;
+    const cellFile = name => readFile(join(configDir, name), 'utf8');
+    const policies = async name => (await cellFile(name)).split(policy).length - 1;
+    assert.deepEqual([await policies('cli.toml'), await policies('cli-memory-e2e.toml'), await policies('cli-messages-e2e.toml')], [1, 1, 0]);
+    assert.match(await readFile(join(project, 'AGENTS.md'), 'utf8'), /^<!-- polyforge:managed:version="1\.0" -->\n<!-- polyforge:layout -->\n/);
+    for (const dir of ['capsules', 'scratch/raw', 'scratch/tasks', 'scratch/sessions']) assert.ok((await stat(join(project, dir))).isDirectory(), dir);
     assert.ok(JSON.parse(await readFile(join(root, 'state', 'workspaces.json'), 'utf8')).workspaces.some(row => row.path === project));
-    console.log('PASS the add dialog registers a pf-mapped directory and runs pf init once per mapping Cell');
+    console.log('PASS the add dialog registers a pf-mapped directory and runs the real pf init once per mapping Cell');
 
-    // The team-message Cell maps the workspace from its project candidates; the workstation writes it through pf.
+    // The team-message Cell maps the workspace from its project candidates (its AIHub's projects); the workstation
+    // writes the mapping into the Cell's file through pf.
+    const bindMark = hubs.requests.length;
+    const unbound = await cellFile('cli-messages-e2e.toml');
     await sidebar.getByRole('button', { name: '设置', exact: true }).click();
     const bindDialog = page.getByRole('dialog', { name: '设置', exact: true });
     await bindDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: 'Polyforge', exact: true }).click();
@@ -515,16 +529,20 @@ async function run() {
     // The Cell's projects are ticked in place: a tick saves.
     const [bound] = await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname === '/api/workspaces/binding' && response.request().method() === 'PUT'),
-      messagesCell.getByRole('checkbox', { name: /^sandbox/ }).check(),
+      messagesCell.getByRole('checkbox', { name: /^teamroom/ }).check(),
     ]);
     assert.equal(bound.status(), 200);
-    await check(messagesCell.getByRole('checkbox', { name: /^sandbox/ })).toBeChecked();
+    await check(messagesCell.getByRole('checkbox', { name: /^teamroom/ })).toBeChecked();
     await check(messagesCell.getByRole('alert')).toHaveCount(0);
-    const section = `[workspace."${project}"]`;
-    const writes = (await pfCalls()).filter(call => call.argv.includes('messages-e2e') && !call.argv.includes('list'));
-    assert.deepEqual(writes.map(call => call.argv.slice(3, 7)), [['projects', 'get', 'sandbox'], ['config', 'set', section, 'projects=sandbox'], ['init', project]]);
-    assert.equal(writes[1].argv[7], '--expect-hash');
-    assert.equal(JSON.parse(await readFile(join(root, 'pf-state.json'), 'utf8')).mappings['messages-e2e'][project], 'sandbox');
+    // projects get asked the Cell's AIHub; config set --expect-hash wrote the Cell's file over the hash the page read
+    // (the answer names the new one); pf init gave it the workspace's memory policy.
+    assert.equal(hubs.requests.slice(bindMark).filter(line => line === 'messages-e2e GET /api/v1/projects/teamroom').length, 1);
+    const sha256 = text => createHash('sha256').update(text).digest('hex');
+    const bindFile = await cellFile('cli-messages-e2e.toml');
+    assert.equal(bound.request().postDataJSON().expectHash, sha256(unbound));
+    assert.equal((await bound.json()).configHash, sha256(bindFile));
+    assert.ok(bindFile.includes(`[workspace.${JSON.stringify(project)}]\nprojects = ["teamroom"]\n`), bindFile);
+    assert.equal(await policies('cli-messages-e2e.toml'), 1);
     await bindDialog.getByRole('button', { name: '关闭设置', exact: true }).click();
     console.log('PASS settings binds a Cell project to the workspace through projects get, config set --expect-hash and pf init');
 
@@ -758,24 +776,27 @@ async function run() {
     await check(page.getByRole('complementary', { name: '工单', exact: true })).toHaveCount(0);
     const workList = page.getByRole('region', { name: '工单列表', exact: true });
     await workList.getByRole('button', { name: /验证工单与运行侧栏/ }).click();
-    await check(page.getByRole('region', { name: '工单详情', exact: true })).toContainText('验证工单详情来自主机。');
-    await page.getByRole('button', { name: '打开运行工单', exact: true }).click();
-    const runningJobPane = page.getByRole('complementary', { name: '工单', exact: true });
-    await check(runningJobPane.getByText('从这里继续吗？', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '工单入口', exact: true }).click();
+    const workDetail = page.getByRole('region', { name: '工单详情', exact: true });
+    await check(workDetail).toContainText('验证工单详情来自主机。');
+    // The engine holds no job of it and has no cross-machine face (the fake AIHub's heartbeat names no
+    // machine_face_version): its watch of a work item running at AIHub answers known=false, which the page tells as held
+    // by another machine, with no running pane to open.
+    await check(workDetail.getByRole('region', { name: '执行步骤', exact: true })
+      .getByText('此工单由其他机器执行，本机看不到它的执行步骤。', { exact: true })).toBeVisible();
+    await check(page.getByRole('button', { name: '打开运行工单', exact: true })).toHaveCount(0);
     await page.getByRole('navigation', { name: '工作分类', exact: true }).getByRole('button', { name: '任务', exact: true }).click();
-    const taskList = page.getByRole('region', { name: '任务列表', exact: true });
-    await taskList.getByRole('button', { name: /验证测试任务/ }).click();
-    await check(page.getByRole('region', { name: '任务详情', exact: true })).toContainText('任务结论');
+    // The engine's task list: no task ran on this station.
+    await check(page.getByRole('region', { name: '任务列表', exact: true })).toContainText('暂无任务');
     await sidebar.getByRole('button', { name: / Claude Code$/ }).click();
     await check(composer).toBeVisible();
-    console.log('PASS sidebar work navigation opens a full page with item and task details');
+    console.log('PASS sidebar work navigation opens a full page with the AIHub item and the engine\'s execution and task state');
 
     const settings = await page.request.get(`${origin}/api/settings`);
     assert.equal(settings.status(), 200);
     const settingsState = await settings.json();
-    assert.equal(settingsState.version, '0.2.6-e2e');
-    assert.equal(settingsState.cells[0].id, 'fixture-cell');
+    // pf run from source carries no release stamp (__PF_VERSION__): the engine's version is dev.
+    assert.equal(settingsState.version, 'dev');
+    assert.deepEqual(settingsState.cells.map(cell => [cell.id, cell.state]), [['default', 'serving'], ['memory-e2e', 'serving'], ['messages-e2e', 'serving']]);
     // The lanes left the settings for the rail's 工作流 page (dev.28 WF design §8): the workspace's lane set, as pf judges it.
     assert.equal(Object.hasOwn(settingsState, 'workflows'), false);
     await sidebar.getByRole('button', { name: '工作流', exact: true }).click();
@@ -783,28 +804,27 @@ async function run() {
       .locator('.wf-row strong')).toHaveText(['fixture-lane']);
     const lanes = await page.request.get(`${origin}/api/workflows?${new URLSearchParams({ workspace: project })}`);
     assert.equal(lanes.status(), 200);
-    assert.deepEqual((await lanes.json()).builtin.map(row => [row.name, row.steps, row.ok]), [['fixture-lane', 1, true]]);
+    assert.deepEqual((await lanes.json()).builtin.map(row => [row.name, row.steps, row.ok]), [['fixture-lane', laneSteps, true]]);
     await sidebar.getByRole('button', { name: / Claude Code$/ }).click();
     await check(composer).toBeVisible();
-    console.log('PASS settings returns authorized Cell fixtures, and the 工作流 page lists the lane set pf judges');
+    console.log('PASS settings returns the engine\'s Cells, and the 工作流 page lists the lane set pf judges');
 
     // Settings → 主机 has two layers (IMGUPD, dev.27): 「镜像版本」 (this host runs from a source tree, no image) and
     // 「Bundle 版本」, whose popover checks as it opens. This host is not run by the Bundle (no
-    // components/selection.json): it has no update check (owner Q8 #16, dev.25) and answers 502 without asking pf.
+    // components/selection.json): it has no update check (owner Q8 #16, dev.25) and answers 502 (that it asks pf
+    // nothing: settings-service.test.ts「a host the Bundle does not run has no update check」).
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const stationSettings = page.getByRole('dialog', { name: '设置', exact: true });
     await stationSettings.getByRole('navigation', { name: '常规分类', exact: true }).getByRole('button', { name: '主机', exact: true }).click();
     await check(stationSettings).toContainText('开发环境（无主机镜像）');
-    const callsBeforeCheck = (await pfCalls()).length;
     await stationSettings.locator('button[aria-haspopup="dialog"]', { hasText: '检查更新' }).click();
     const versionPanel = page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
     await check(versionPanel.getByRole('alert')).toHaveText('无法读取主机版本或频道。');
     await check(versionPanel.getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
-    assert.deepEqual((await pfCalls()).slice(callsBeforeCheck).filter(call => call.argv.includes('components')), []);
     await page.keyboard.press('Escape');
     await check(versionPanel).toBeHidden();
     await stationSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
-    console.log('PASS the version popover of a host not run by the Bundle says it cannot check, without asking pf');
+    console.log('PASS the version popover of a host not run by the Bundle says it cannot check');
 
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const settingsDialog = page.getByRole('dialog', { name: '设置', exact: true });
@@ -927,8 +947,10 @@ async function run() {
     const teamHistory = team.getByRole('list', { name: '会话消息', exact: true });
     await check(teamHistory.getByText('请确认主机升级安排。', { exact: true })).toBeVisible();
     // Opening the conversation acknowledges the newest shown message through POST …/read; reading is pure.
-    await check.poll(async () => (await readFile(join(root, 'team-acks.jsonl'), 'utf8').catch(() => '')).trim())
-      .toBe(JSON.stringify(['conv_fixture1', '--seq', '1']));
+    await check.poll(() => hubs.requests.filter(line => line.startsWith('messages-e2e POST /api/v1/messages/ack ')))
+      .toEqual([`messages-e2e POST /api/v1/messages/ack ${JSON.stringify({ conversation_id: conversation, seq: 1 })}`]);
+    // The page knows its owner from the Cell's AIHub (whoami): no Cell file names a user_id.
+    assert.ok(hubs.requests.includes('messages-e2e GET /api/v1/me'));
     await check(page.getByRole('button', { name: '团队消息', exact: true })).not.toHaveAccessibleDescription(/未读/);
     await team.getByRole('button', { name: '引用到会话草稿', exact: true }).click();
     await check(composer).toHaveValue(/测试同事[\s\S]*请确认主机升级安排。/);
@@ -946,11 +968,10 @@ async function run() {
     assert.equal(replayedReply.status(), 200);
     assert.deepEqual(await replayedReply.json(), await teamReply.json());
     await check(teamHistory.getByText('升级安排已核对。', { exact: true })).toBeVisible();
-    const archivedReplies = (await readFile(join(root, 'team-messages.jsonl'), 'utf8')).trim().split('\n').map(JSON.parse);
-    assert.deepEqual(archivedReplies.map(message => message.text), ['升级安排已核对。']);
+    assert.deepEqual(hubs.sent.map(message => message.text), ['升级安排已核对。']);
     await team.getByRole('button', { name: '关闭团队消息栏', exact: true }).click();
     await composer.fill('');
-    console.log('PASS browser reads and quotes team messages and sends exactly one explicit reply through fixture pf');
+    console.log('PASS browser reads and quotes team messages and sends exactly one explicit reply to the Cell\'s AIHub');
 
     await send(page, claudeId, 'browser-steer');
     const steerButton = page.getByRole('button', { name: '引导', exact: true });
@@ -1074,21 +1095,17 @@ async function run() {
     await check(page).toHaveURL(`${origin}/app/aihub`);
     await page.getByRole('button', { name: '查看全部工单', exact: true }).click();
     await page.getByRole('table', { name: '工单队列', exact: true }).getByRole('button', { name: /#286/ }).click();
-    const [workPage] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: '在 Polyforge 中处理' }).click()]);
-    await check(workPage).toHaveURL(`${origin}/app/?work-item=wi_fixture1`);
-    const pending = workPage.getByRole('complementary', { name: '工单', exact: true });
-    await check(pending.getByText('从这里继续吗？', { exact: true })).toBeVisible();
-    await pending.getByRole('textbox', { name: '答复原文', exact: true }).fill('确认继续执行。');
-    const sentAnswer = await postResponse(workPage, '/api/polyforge/answer', null,
-      () => pending.getByRole('button', { name: '提交答复', exact: true }).click());
-    assert.equal(sentAnswer.status(), 200);
-    assert.equal((await sentAnswer.json()).ack.delivered, true);
-    await workPage.close();
+    await check(page.getByText(/验证工单详情来自主机。/)).toBeVisible();
+    // Its steps as this station's engine reads them: held by another machine, so no question to answer here and no
+    // 「在 Polyforge 中处理」 (a pending question and its answer need a job of this station: work-items.spec.ts).
     await page.getByRole('button', { name: '刷新执行状态', exact: true }).click();
-    await check(page.getByRole('heading', { name: '答复回执', exact: true })).toBeVisible();
-    await check(page.getByText('构建 · 已投递', { exact: true })).toBeVisible();
-    await check(page.getByText('从这里继续吗？', { exact: true })).toHaveCount(0);
-    console.log('PASS independent AIHub queue opens the matching workstation item and reads its recorded delivery receipt');
+    await check(page.getByText('此工单由其他机器执行，本机看不到它的执行步骤。', { exact: true })).toBeVisible();
+    await check(page.getByRole('link', { name: '在 Polyforge 中处理' })).toHaveCount(0);
+    // The work-item link that card carries opens the workstation's jobs panel, which lists this station's engine's jobs:
+    // none.
+    await page.goto(`${origin}/app/?${new URLSearchParams({ 'work-item': workRow.id })}`);
+    await check(page.getByRole('complementary', { name: '工单', exact: true }).getByText('暂无活动工单', { exact: true })).toBeVisible();
+    console.log('PASS independent AIHub queue reads the item from the Cell\'s AIHub and its steps from the engine; the work-item link opens the jobs panel');
     await page.goto(`${origin}/app/`);
     // The reload reopens this workstation's last panes and tabs.
     await check(page.getByRole('tab', { selected: true }).first()).toBeVisible();
@@ -1121,6 +1138,12 @@ async function run() {
       console.log('PASS browser saves Pi read-only and can clear it after the selected model becomes unavailable');
     }
 
+    // Every Cell reached only its own AIHub, with only its own key, and asked nothing the fixtures do not answer.
+    assert.deepEqual([...hubs.keys].sort(), ['default Bearer fixture-key-default', 'memory-e2e Bearer fixture-key-memory',
+      'messages-e2e Bearer fixture-key-messages']);
+    assert.deepEqual(hubs.unexpected, []);
+    console.log('PASS each Cell talks to its own AIHub with its own key');
+
     // Signing out is on Settings → 主机 (the station menu lists workstations only).
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const signOutSettings = page.getByRole('dialog', { name: '设置', exact: true });
@@ -1145,6 +1168,8 @@ async function run() {
         }),
         proxy?.listening && closeServer(proxy),
       ]);
+      // The AIHubs close after the engine stopped: its shutdown may still reach them.
+      results.push(...await Promise.allSettled((hubs?.servers ?? []).map(server => closeServer(server))));
       for (const result of results) if (result.status === 'rejected') throw result.reason;
     } finally {
       await rm(root, { recursive: true, force: true });

@@ -106,7 +106,7 @@ if (args[0] === '--mode') {
     emit({ profile: command[2], path: join(configDir, 'cli.toml'), hub_user: 'usr_root', status: 'pending-drain',
       detail: 'pending: same-identity api_key rotation drains', outcomes: [] });
   } else if (command[0] === 'cell' && command[1] === 'remove' && command.length === 3) {
-    // pf cell remove: the Host refuses a Cell that holds work; pf then deletes its file and the state dir stays.
+    // the cell remove op: the Host refuses a Cell that holds work (its file put back); else the file goes and the state dir stays.
     const profile = command[2];
     if (existsSync('holds-work')) {
       console.error(JSON.stringify({ code: 'DAEMON-409', detail: `Cell "${profile}" still holds work (job wi_1 (running)) — finish, wrap or cancel it first; nothing was removed` }));
@@ -121,7 +121,8 @@ if (args[0] === '--mode') {
     current.added = { profile, file: current.added.file, state: 'removed', valid: false, reason: `removed (its state dir ${dataDir} is kept)`,
       workspaces: [], data_dir: dataDir };
     writeFileSync(stateFile, JSON.stringify(current));
-    emit(current.added);
+    // the op's answer is the Host's apply of the gone file (POST /profiles, A-F1-1)
+    emit({ outcomes: [{ key: `cell ${profile}`, class: '', status: 'removed', detail: 'its file is gone; the state dir is kept' }] });
   } else if (command[0] === 'config' && ['set', 'unset'].includes(command[1]) && command[2].startsWith('step_tiers.') &&
       command.length === (command[1] === 'set' ? 7 : 6) && command.slice(-3).join(' ') === `--host --expect-hash ${hash}`) {
     if (existsSync('write-failed')) process.exit(8);

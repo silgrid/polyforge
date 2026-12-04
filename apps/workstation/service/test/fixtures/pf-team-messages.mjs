@@ -10,10 +10,11 @@ appendFileSync(new URL('calls.jsonl', import.meta.url), JSON.stringify({
 const [flag, profile, mode, command, action, ...rest] = argv;
 if (flag !== '--profile' || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(profile) || mode !== '--json') process.exit(3);
 const replies = JSON.parse(readFileSync(new URL('replies.json', import.meta.url), 'utf8'));
-// The verb names the reply: config, contacts, list, ack, send, send-group, group-create, group-delete,
+// The verb names the reply: whoami, config, contacts, list, ack, send, send-group, group-create, group-delete,
 // project:<name>, preview:<conversation>, history:<conversation>.
 let verb = action;
-if (command === 'config') verb = 'config';
+if (command === 'whoami') verb = 'whoami';
+else if (command === 'config') verb = 'config';
 else if (command === 'projects') verb = `project:${rest[0]}`;
 else if (action === 'list' && rest[0] === '--conversation') verb = `${rest.at(-1) === '1' ? 'preview' : 'history'}:${rest[1]}`;
 else if (action === 'group') verb = `group-${rest[0]}`;

@@ -3,6 +3,7 @@ import { createServer as httpServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { LiveReply } from '../../workstation/service/live-reply.ts';
 
 const password = 'fixture-secret';
 const user = text => ({ role: 'user', content: [{ type: 'text', text }] });
@@ -776,35 +777,12 @@ export function createFixture({ tls, assets } = {}) {
   // channel being { session } for a watch or { terminal } for a terminal. A session's events go to every channel watching it.
   const watchers = id => [...streams.values()].flatMap(page => [...page.channels]
     .filter(([, channel]) => channel.session === id).map(([name]) => ({ page, name })));
+  // `row.reply`: the reply streaming in the session, followed as the workstation's host follows it (live-reply.ts), so
+  // that a watch joining while it streams gets what the host sends one: its start, with the text so far.
   const emit = (id, value) => {
-    keepReply(rows.get(id), value);
+    const row = rows.get(id);
+    if (row && value && typeof value === 'object') row.reply = LiveReply.follow(row.reply, value);
     for (const { page, name } of watchers(id)) event(page.response, { channel: name, event: value });
-  };
-  /**
-   * The reply streaming in a session (`row.reply`: its start's message and its text blocks so far), from the events the
-   * session emits: a watch that joins while it streams gets it whole, its stamp included, as its live snapshot.
-   */
-  function keepReply(row, value) {
-    if (!row) return;
-    if (value?.type === 'message_start' && value.message?.role === 'assistant') {
-      const blocks = {};
-      (Array.isArray(value.message.content) ? value.message.content : []).forEach((block, index) => {
-        if (block?.type === 'text') blocks[index] = block.text;
-      });
-      row.reply = { message: value.message, blocks };
-    } else if (value?.type === 'message_update' && row.reply) {
-      const { type, contentIndex: index, delta, content } = value.assistantMessageEvent ?? {};
-      if (type === 'text_delta') row.reply.blocks[index] = (row.reply.blocks[index] ?? '') + delta;
-      if (type === 'text_end') row.reply.blocks[index] = content;
-    } else if ((value?.type === 'message_end' && value.message?.role === 'assistant') || value?.type === 'agent_end') {
-      row.reply = undefined;
-    }
-  }
-  /** The streaming reply as one message: its blocks at their places, the places between them holding no text. */
-  const replySnapshot = ({ message, blocks }) => {
-    const content = [];
-    for (const [index, text] of Object.entries(blocks)) content[Number(index)] = { type: 'text', text };
-    return { ...message, content: Array.from(content, block => block ?? { type: 'thinking', thinking: '' }) };
   };
   let pageSerial = 0;
   function streamRoute(response, method, pathname, input) {
@@ -851,7 +829,7 @@ export function createFixture({ tls, assets } = {}) {
       page.channels.set(name, { session: row.id });
       send({ type: 'connected', sessionId: row.id, isStreaming: row.running });
       if (row.dialog) send(row.dialog);
-      if (row.running) send({ type: 'message_start', message: row.reply ? replySnapshot(row.reply) : assistant('流式') });
+      if (row.running && row.reply) send(row.reply.start());
       return json(response, { ok: true }) ?? true;
     }
     // A fake terminal: a prompt naming its directory (HOME, `~`, without a session; else the session's), then its

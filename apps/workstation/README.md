@@ -338,12 +338,12 @@ unshare -n sh -c 'ip link set lo up && exec "$@"' netns ./channel/test/run-tests
 
 ### 浏览器端到端测试
 
-在 `apps/` 使用 Node 24 和 OpenSSL，安装客户端依赖及 Playwright Chromium headless shell 后运行：
+在仓库根目录使用 Node 24 和 OpenSSL，安装 npm workspaces 依赖及 Playwright Chromium headless shell 后运行（`test:e2e` 在只有回环网卡的网络命名空间里跑，需要 root）：
 
 ```bash
-npm --prefix client ci
-npm --prefix client exec -- playwright install chromium --only-shell
-npm --prefix client run test:e2e:workstation
+npm ci
+npx playwright install chromium --only-shell
+npm run test:e2e
 ```
 
-测试每次构建生产 React 页面，在回环 HTTPS 后启动独立 `service/src.ts`，并生成临时密码、TLS 证书、工作区和会话状态。Pi RPC 与 Claude `stream-json` fixture 模拟模型回复、权限请求及工具输出，无需远程凭据。
+测试每次构建生产 React 页面，在回环 HTTPS 后启动独立 `service/src.ts`：带 launcher 给的引擎启动参数（`--config`、`--data-dir`、`--workflows-dir`），引擎在同一进程内。测试生成临时密码、TLS 证书、工作区、会话状态，以及 pf 的 Host 与 Cell 文件、引擎数据目录和内置 lane；三个 Cell 各连测试内的一个假 AIHub。Pi RPC 与 Claude `stream-json` fixture 模拟模型回复、权限请求及工具输出，无需远程凭据。

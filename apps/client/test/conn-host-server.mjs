@@ -11,7 +11,8 @@
 //   POST /__conn/settle {id}          the held turn ends with the reply it streamed
 //   GET  /__conn/log                  the /api/ requests that reached the host: {method, url, replayed}
 //   GET  /__conn/sent?id=             the user messages in the session's history
-// A prompt starting with `hold` is held until /__conn/settle; any other is answered at once with 「回复：<prompt>」.
+// A prompt starting with `hold` is held until /__conn/settle, its reply started as Pi starts one (stamped with its time,
+// provider and model, no text yet); any other is answered at once with 「回复：<prompt>」.
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -38,6 +39,8 @@ const adapter = {
         input.onEvent({ type: 'agent_start' });
         input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }], timestamp: Date.now() } });
         if (text.startsWith('hold')) {
+          input.onEvent({ type: 'message_start', message: { role: 'assistant', content: [], provider: 'conn-fixture', model: 'conn-model',
+            timestamp: Date.now() } });
           held.set(input.id, { emit: event => input.onEvent(event), text: '' });
           return;
         }

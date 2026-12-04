@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/settings-service.ts
+// carries: apps/workstation/service/settings-service.ts apps/workstation/service/pf-failure.ts apps/workstation/service/test/pf-fixture.ts
 import assert from 'node:assert/strict';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { createSettingsService } from '../settings-service.ts';
+import { fixturePf, offlinePf } from './pf-fixture.ts';
 
 async function setup(context: TestContext) {
   const cwd = await mkdtemp(join(tmpdir(), 'pf-station-settings-'));
@@ -27,7 +28,7 @@ async function setup(context: TestContext) {
   });
   await copyFile(new URL('./fixtures/pf-settings.mjs', import.meta.url), bin);
   await chmod(bin, 0o700);
-  const service = createSettingsService({ bin, cwd, selectPi: () => bin });
+  const service = createSettingsService({ pf: fixturePf(bin), bin, cwd, selectPi: () => bin });
   const trace = async () => (await readFile(join(cwd, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as string[]);
   return { cwd, configDir, service, trace };
 }
@@ -71,8 +72,8 @@ test('projects the native catalog and pf settings without secrets and checks aut
 
 test('keeps unavailable and empty catalogs distinct and does not create or repair Pi auth storage', async context => {
   const { cwd } = await setup(context);
-  const unavailable = createSettingsService({ bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined, catalogClaude: async () => { throw new Error('fixture-secret'); } });
-  const empty = createSettingsService({ bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined, catalogClaude: async () => ({ models: [] }) });
+  const unavailable = createSettingsService({ pf: offlinePf(), bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined, catalogClaude: async () => { throw new Error('fixture-secret'); } });
+  const empty = createSettingsService({ pf: offlinePf(), bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined, catalogClaude: async () => ({ models: [] }) });
   const dir = join(cwd, '.pi', 'agent');
   const path = join(dir, 'auth.json');
   const missing = await unavailable.read(verify);
@@ -91,7 +92,7 @@ test('keeps unavailable and empty catalogs distinct and does not create or repai
 
 test('projects Claude effort metadata while keeping internal catalog fields private', async context => {
   const { cwd } = await setup(context);
-  const service = createSettingsService({ bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined, catalogClaude: async () => ({ models: [
+  const service = createSettingsService({ pf: offlinePf(), bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined, catalogClaude: async () => ({ models: [
     { id: 'reported', name: 'Reported', efforts: ['low'], resolvedModel: 'fixture-secret' },
     { id: 'disabled', name: 'Disabled', efforts: [] },
     { id: 'unknown', name: 'Unknown' },
@@ -137,7 +138,7 @@ test('finds the capability tiers and lane steps that name each Pi model, by prov
   assert.deepEqual(await service.modelReferences('gateway-fixture', ['swift']), new Map([['swift', []]]));
   await writeFile(join(cwd, 'fake-state.json'), JSON.stringify({ limit: 2, tiers: { quick: ['claude:swift', 'pi: swift : low'], spare: ['pi:fixture/other'] } }));
   assert.deepEqual(await service.modelReferences('polyforge-gateway', ['swift']), new Map([['swift', ['能力档 quick']]]));
-  const unconfigured = createSettingsService({ bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined });
+  const unconfigured = createSettingsService({ pf: offlinePf(), bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined });
   assert.equal(await unconfigured.modelReferences('fixture', ['swift']), undefined);
 });
 
@@ -170,10 +171,11 @@ test('a read pf could not answer names pf\'s cause and what 「复制详情」 c
   assert.deepEqual(Object.keys(data.failures ?? {}), ['cells']);
   assert.equal(data.failures?.cells?.reason, 'AIHub 列表：pf 以状态 1 退出：fixture-daemon-diagnostic。');
   assert.match(data.failures?.cells?.detail ?? '', /^AIHub 列表\n步骤：读取 AIHub 列表\n命令：pf --json cell list\n目录：.+\n时限：10 秒\n原因：pf 以状态 1 退出：fixture-daemon-diagnostic\n信息：fixture-daemon-diagnostic\n退出码：1$/);
-  // Without a usable pf every pf read says so.
-  const unconfigured = await createSettingsService({ bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined }).read(verify);
+  // Without a running engine every pf read says so.
+  const unconfigured = await createSettingsService({ pf: offlinePf(), bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined }).read(verify);
   assert.deepEqual(Object.fromEntries(Object.entries(unconfigured.failures ?? {}).map(([key, value]) => [key, value.reason])), {
-    cells: 'AIHub 列表：主机未找到 pf。', tiers: '能力档：主机未找到 pf。', version: 'Polyforge 版本：主机未找到 pf。',
+    cells: 'AIHub 列表：pf 返回 DAEMON-410：the station engine is not running。', tiers: '能力档：pf 返回 DAEMON-410：the station engine is not running。',
+    version: 'Polyforge 版本：pf 返回 DAEMON-410：the station engine is not running。',
   });
 });
 
@@ -388,7 +390,7 @@ test('refuses a token rotation with invalid input before running rotate-key', as
 
 const removal = { kind: 'cell-remove', id: 'second' };
 
-test('removes a Cell through pf cell remove, which deletes its file and leaves it listed as removed', async context => {
+test('removes a Cell through the cell remove op, which deletes its file and leaves it listed as removed', async context => {
   const { cwd, configDir, service, trace } = await setup(context);
   await service.write(newCell, verify);
   const file = join(configDir, 'cli-second.toml');
@@ -453,7 +455,7 @@ test('a Cell add, token rotation or removal, refused or not, tells the workspace
   const { cwd } = await setup(context);
   const bin = join(cwd, 'fake-pf');
   let changed = 0;
-  const service = createSettingsService({ bin, cwd, selectPi: () => bin, onCellsChanged: () => { changed++; } });
+  const service = createSettingsService({ pf: fixturePf(bin), bin, cwd, selectPi: () => bin, onCellsChanged: () => { changed++; } });
   await service.write(rotate, verify);
   assert.equal(changed, 1);
   await assert.rejects(service.write({ ...rotate, apiKey: 'fixture-other-user' }, verify), { status: 409 });
@@ -469,7 +471,7 @@ test('reports the station start precondition as issues.station', async context =
   const { cwd } = await setup(context);
   const bin = join(cwd, 'fake-pf');
   const stationIssue = '需要更新 Mac 应用/主机镜像：fixture';
-  const service = createSettingsService({ bin, cwd, selectPi: () => bin, stationIssue });
+  const service = createSettingsService({ pf: fixturePf(bin), bin, cwd, selectPi: () => bin, stationIssue });
   assert.equal((await service.read(verify)).issues.station, stationIssue);
 });
 
@@ -479,7 +481,7 @@ test('names a managed connection\'s Pi models by the connection, never by its in
   const managed = 'polyforge-303e0d39-c89f-47b2-82b9-303985308626';
   await writeFile(join(cwd, 'managed-model'), managed);
   const project = async (names?: Map<string, string>) => {
-    const data = await createSettingsService({ bin, cwd, selectPi: () => bin, ...(names && { piConnectionNames: () => names }) }).read(verify);
+    const data = await createSettingsService({ pf: fixturePf(bin), bin, cwd, selectPi: () => bin, ...(names && { piConnectionNames: () => names }) }).read(verify);
     return {
       catalog: data.harnessCatalogs?.pi?.map(({ provider, providerName, id }) => ({ provider, providerName, id })),
       option: data.harnessDefaults?.[0]?.modelOptions.find(option => option.value === `${managed} / team-chat`)?.label,
@@ -514,7 +516,7 @@ appendFileSync(state + '/argv.jsonl', JSON.stringify(process.argv.slice(2)) + '\
 process.stdout.write(readFileSync(state + '/check.json'));
 `);
   const answer = (value: unknown) => writeFile(join(state, 'check.json'), `${JSON.stringify(value)}\n`);
-  const check = () => createSettingsService({ bin, cwd: root, selectPi: () => undefined, state, bootstrap }).checkComponents(() => {});
+  const check = () => createSettingsService({ pf: fixturePf(bin), bin, cwd: root, selectPi: () => undefined, state, bootstrap }).checkComponents(() => {});
   const base = { current: '0.3.0-dev.26', previous: null, kind: 'bundle' };
 
   // An old launcher's answer, and stage 1's when the newest release fits this image: as before.

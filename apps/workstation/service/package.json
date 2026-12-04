@@ -16,6 +16,7 @@
     "@polyforge/harness": "0.0.0",
     "@polyforge/pf-cli": "0.0.0",
     "@polyforge/pf-core": "0.0.0",
-    "@polyforge/pf-engine": "0.0.0"
+    "@polyforge/pf-engine": "0.0.0",
+    "@polyforge/pf-station": "0.0.0"
   }
 }
