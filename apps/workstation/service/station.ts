@@ -38,6 +38,7 @@ import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscript
 import { steerMessage, steerPiSubagent } from './pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from './pi-worktree.ts';
 import { createProjectsRoute } from './projects.ts';
+import { createRequestIds } from './request-ids.ts';
 import { createSettingsService } from './settings-service.ts';
 import { linkSessionSkills, skillIssue } from './session-skills.ts';
 import { createSessionDefaults } from './session-defaults.ts';
@@ -194,6 +195,16 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // An OOM kill in the host's cgroup tells every open page (host-memory.ts).
   const hostMemory = watchHostMemory(frame => events.broadcast(frame));
   const forks = new Set<Promise<Session>>();
+  // A write sent again with its request ID after its answer was lost runs once (request-ids.ts).
+  const requestIds = createRequestIds();
+  /** A write's request ID, scoped to its login and route; none for a read, a request without one or before a login. */
+  function requestKey(req: IncomingMessage): string | undefined {
+    const id = req.headers['idempotency-key'];
+    if (req.method === 'GET' || req.method === 'HEAD' || id === undefined) return;
+    if (!validId(id)) throw new HttpError(400, 'Invalid Idempotency-Key.', { accepted: false, ok: false, outcome: 'refused' });
+    const token = auth.authenticated(req);
+    return token && `${token}\0${req.method} ${req.url}\0${id}`;
+  }
   // A session the owner has not marked seen since this feature began has no `seenAt`: the list reports its latest
   // message time when this service first listed it, so only messages after that read as unread (nothing is written).
   const seenSince = new Map<string, number>();
@@ -908,13 +919,15 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     throw new HttpError(404, 'Not found.');
   }
 
+  const failure = (error: unknown) => error instanceof HttpError ? { status: error.status, value: { error: error.message, ...error.extra } }
+    : { status: 500, value: { error: 'Workstation could not complete the request.' } };
   const server = createServer({ requestTimeout: 30_000, headersTimeout: 15_000 }, (req, res) => {
     res.setHeader('cache-control', 'no-store');
     res.setHeader('x-content-type-options', 'nosniff');
-    void handle(req, res).catch(error => {
+    void Promise.resolve().then(() => requestIds.run(requestKey(req), res, () => handle(req, res), failure)).catch(error => {
       if (res.headersSent || res.destroyed) { res.destroy(); return; }
-      if (error instanceof HttpError) json(res, error.status, { error: error.message, ...error.extra });
-      else json(res, 500, { error: 'Workstation could not complete the request.' });
+      const { status, value } = failure(error);
+      json(res, status, value);
     });
   });
 

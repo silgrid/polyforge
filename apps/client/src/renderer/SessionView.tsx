@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
-import { CommandOutcomeUnknown, errorText, harnessLabel, runtimeCapability } from '../shared/contract.ts';
+import { connectionSnapshot, subscribeConnection } from '../shared/connection-status.ts';
+import { AnswerLost, CommandOutcomeUnknown, errorText, harnessLabel, HostUnavailable, runtimeCapability } from '../shared/contract.ts';
 import type { Answer, BackgroundTask, Connection, ContextUsage, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, Session, Transport } from '../shared/contract.ts';
 import { connectionLink } from '../shared/connection-status.ts';
 import type { ConnectionLink } from '../shared/connection-status.ts';
@@ -30,6 +31,8 @@ import type { ModelRef } from '../shared/harness-options.ts';
 import { useSessionOptions } from './useSessionOptions.ts';
 import { sentAttachments, uploadSessionFile } from './session-upload.ts';
 import { sessionPlace } from './session-place.ts';
+import { sendQueue } from './send-queue.ts';
+import type { QueuedMessage } from './send-queue.ts';
 import { call } from './transport.ts';
 import { toast } from './ui/index.ts';
 import './pull-refresh.css';
@@ -277,7 +280,10 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
   const [refreshing, setRefreshing] = useState(false);
   const [olderSentinel, setOlderSentinel] = useState<HTMLElement | null>(null);
   const api = useRef<{
-    send: (text: string, images: ImageAttachment[], delivery?: DeliveryMode, editOf?: string) => Promise<void>;
+    /** `request`: the send's request ID; `retry`, it went before and its outcome is unknown (the host answers it once). */
+    send: (text: string, images: ImageAttachment[], delivery?: DeliveryMode, editOf?: string, request?: { id: string; retry?: true }) => Promise<void>;
+    /** Sends this session's queued message now if the view's connection allows; it stays queued while it cannot go. */
+    flush: () => Promise<void>;
     stop: () => Promise<'requested' | 'idle'>;
     resume: () => Promise<void>;
     refresh: () => Promise<boolean>;
@@ -358,7 +364,14 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
     let outageFailures = 0;
     let retryInFlight = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let watcher: { token: string; promise: Promise<void>; resolve: () => void; reject: (error: Error) => void } | undefined;
+    // `resolve(resumed)`: the watch connected, having caught up with what the view missed (README「Event stream」) or not.
+    let watcher: { token: string; promise: Promise<boolean>; resolve: (resumed: boolean) => void; reject: (error: Error) => void } | undefined;
+    // The watch that has connected on a host that keeps the session's journal, and the token a lost one watches again
+    // with to catch up from where it stood.
+    let connectedToken: string | undefined;
+    let resumeToken: string | undefined;
+    let flushing = false;
+    const outbox = sendQueue();
     const address = { key, id };
     const showError = (failure: unknown) => { if (!closed) setError(errorText(failure)); };
     const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks)) => setStreaming(reply.update(next));
@@ -375,9 +388,18 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
         setLive(messages => recovering ? [] : remainingMessages(value.messages, messages));
         return true;
       } catch (failure) {
-        if (historyRead === revision) showError(failure);
+        if (historyRead === revision) outageOrError(failure, recovering);
         return false;
       } finally { if (!closed && historyRead === revision) setLoading(false); }
+    }
+
+    /**
+     * A read made to recover a lost connection fails with the outage: its cause goes to the session link (streamError,
+     * the connection bar's), not to the session's own notices (CONN-BAR interface §5). Any other read shows its error.
+     */
+    function outageOrError(failure: unknown, recovering: boolean) {
+      if (!recovering) showError(failure);
+      else if (streamFailed && !closed) setStreamError(errorText(failure));
     }
 
     function report(value: Lease) {
@@ -394,6 +416,10 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
     }
 
     function failed(text: string) {
+      // A watch that had connected may catch up from where it stood: the view keeps what it shows until the host says it
+      // no longer keeps what was missed.
+      if (watcher && watcher.token === connectedToken) resumeToken = watcher.token;
+      connectedToken = undefined;
       if (watcher) {
         watcher.reject(new Error(text));
         void call(transport, 'unwatch', { key, watch: watcher.token }).catch(() => undefined);
@@ -402,12 +428,24 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
       if (connectedAt && Date.now() - connectedAt >= stableStreamMs) retryIndex = 0;
       connectedAt = 0;
       streamFailed = true;
-      dispatchTools({ type: 'stream-gap' });
-      setReady(false);
+      // No input request can be answered until the watch is back; one it catches up with comes again.
       setDialogs([]);
-      setTasks([]);
+      if (!resumeToken) {
+        dispatchTools({ type: 'stream-gap' });
+        setTasks([]);
+      }
+      setReady(false);
       setStreamError(text);
       scheduleRecovery();
+    }
+
+    /** Back in view: reconnect now, not after the rest of the backoff. */
+    function onVisibility() {
+      if (closed || document.visibilityState !== 'visible' || !streamFailed) return scheduleRecovery();
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+      retryIndex = outageFailures = 0;
+      void recover();
     }
 
     function scheduleRecovery() {
@@ -430,6 +468,22 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
       retryInFlight = true;
       setRetrying(true);
       try {
+        // First the watch catches up from where it stood; only a host that no longer keeps what was missed (a gap too
+        // long, a restarted service) makes the view read the history again.
+        let fresh = false;
+        if (resumeToken) {
+          try { fresh = !await watch(resumeToken, true); } catch {
+            outageFailures++;
+            return false;
+          }
+          if (closed) return false;
+          if (!fresh) {
+            outageFailures = 0;
+            setError('');
+            void sync(false);
+            return true;
+          }
+        }
         const [lease, loaded] = await Promise.all([sync(false, true), readHistory(true)]);
         if (closed) return false;
         if (!lease || !loaded) {
@@ -438,7 +492,8 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
         }
         outageFailures = 0;
         setError('');
-        setBlocks({});
+        // A new watch has already cleared what was streaming (its `connected`), and may have streamed since.
+        if (!fresh) setBlocks({});
         if (!lease.running) {
           streamFailed = false;
           retryIndex = 0;
@@ -453,16 +508,18 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
       finally {
         retryInFlight = false;
         scheduleRecovery();
+        void flush();
       }
     }
 
-    function watch() {
+    /** `again` with `resume`: a lost watch's token, catching up from where it stood. Resolves with whether it did. */
+    function watch(again?: string, resume = false) {
       if (watcher) return watcher.promise;
       suspended = false;
-      const token = randomUuid();
-      const { promise, resolve, reject } = Promise.withResolvers<void>();
+      const token = again ?? randomUuid();
+      const { promise, resolve, reject } = Promise.withResolvers<boolean>();
       watcher = { token, promise, resolve, reject };
-      void call(transport, 'watch', { ...address, watch: token }).catch(failure => {
+      void call(transport, 'watch', { ...address, watch: token, ...(resume && { resume: true as const }) }).catch(failure => {
         if (!closed && watcher?.token === token) failed(errorText(failure));
       });
       return promise;
@@ -483,11 +540,12 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
           void readHistory();
         }
         if ((value.running || value.awaiting) && attach && !watcher && !streamFailed && !suspended) void watch().catch(() => undefined);
+        if (!recovering) void flush();
         return value;
       } catch (failure) {
         if (closed || serial !== revision) return;
         if (attach && !streamFailed) failed(errorText(failure));
-        else showError(failure);
+        else outageOrError(failure, recovering);
       }
     }
 
@@ -505,10 +563,24 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
     function receive({ watch: token, event }: EventPacket) {
       if (closed || token !== watcher?.token) return;
       switch (event.type) {
-        case 'connected':
+        case 'connected': {
           connectedAt = Date.now();
+          connectedToken = event.resumable ? token : undefined;
+          // It asked to catch up and the host no longer keeps what it missed: what the view showed running may have ended.
+          const gap = resumeToken !== undefined && !event.resumed;
+          resumeToken = undefined;
           streamFailed = false;
           setStreamError('');
+          if (event.resumed) {
+            setReady(true);
+            watcher.resolve(true);
+            void flush();
+            break;
+          }
+          if (gap) {
+            dispatchTools({ type: 'stream-gap' });
+            setBlocks({});
+          }
           if (event.running) {
             dispatchTools({ type: 'stream-running' });
             ++serial;
@@ -521,8 +593,10 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
           setDialogs([]);
           // The workstation replays the running background work after this.
           setTasks([]);
-          watcher.resolve();
+          watcher.resolve(false);
+          void flush();
           break;
+        }
         case 'background': {
           const { task } = event;
           setTasks(items => [...items.filter(item => item.taskId !== task.taskId), ...task.status === 'running' ? [task] : []]);
@@ -595,37 +669,73 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
       }
     }
 
+    /**
+     * The session's queued message (send-queue.ts) goes once the view's connection is back: after a watch connected, a
+     * lease read answered, or the page's links came up. It stays queued while the connection is down; a refusal leaves
+     * it in the composer with the host's reason.
+     */
+    async function flush() {
+      const entry = outbox.get(id);
+      if (!entry || closed || flushing || streamFailed || retryInFlight || unavailable) return;
+      flushing = true;
+      composerUpdate.current(current => ({ ...current, sending: true }));
+      try {
+        await send(entry.text, entry.images, entry.delivery, entry.editOf, { id: entry.requestId, ...(entry.unknown && { retry: true as const }) });
+        outbox.remove(id, entry.requestId);
+        composerUpdate.current(current => ({ ...current, draft: '', attachments: [], references: [], editing: undefined, sendUnknown: null }));
+      } catch (failure) {
+        if (failure instanceof AnswerLost) {
+          if (!entry.unknown && outbox.get(id)?.requestId === entry.requestId) outbox.put({ ...entry, unknown: true });
+        } else if (!(failure instanceof HostUnavailable) && !streamFailed && !closed) {
+          outbox.remove(id, entry.requestId);
+          if (failure instanceof CommandOutcomeUnknown) composerUpdate.current(current => ({ ...current, sendUnknown: 'check', editing: undefined }));
+          else setError(errorText(failure));
+        }
+      } finally {
+        flushing = false;
+        composerUpdate.current(current => ({ ...current, sending: false }));
+      }
+    }
+
+    async function send(text: string, images: ImageAttachment[], delivery?: DeliveryMode, editOf?: string, request?: { id: string; retry?: true }) {
+      // A watch that cannot connect has taken the session's link down (failed()): the message waits for the connection.
+      try { await watch(); } catch (failure) { throw new HostUnavailable(errorText(failure), { cause: failure }); }
+      if (closed || !watcher) throw new Error('会话已切换或断开。');
+      // A resend of an unknown outcome is not checked: if it ran, the session moved on.
+      if (!request?.retry && (current.awaiting || current.running !== Boolean(delivery))) throw new Error('会话状态已变化，请核对后重试。');
+      // 「从此处编辑」 shows the session as it continues; a refused send puts the replaced messages back.
+      const before = historyView;
+      if (editOf !== undefined) {
+        ++historyRead;
+        historyView = historyBefore(historyView, editOf);
+        setHistory(historyView);
+        setLive([]);
+      }
+      try {
+        await call(transport, 'send', { ...address, watch: watcher.token, text, images, delivery, editOf,
+          ...(request && { requestId: request.id }), ...(request?.retry && { retry: true as const }) });
+      } catch (failure) {
+        if (editOf !== undefined && !closed && !(failure instanceof CommandOutcomeUnknown)) {
+          historyView = before;
+          setHistory(before);
+          // Messages of the last turn not yet in that view come back with the workstation's history.
+          void readHistory();
+        }
+        throw failure;
+      } finally { if (!closed) void sync(false); }
+    }
+
     const unsubscribe = transport.onEvent(receive);
-    document.addEventListener('visibilitychange', scheduleRecovery);
+    document.addEventListener('visibilitychange', onVisibility);
+    const unsubscribeQueue = subscribeConnection(() => { if (!connectionSnapshot().down) void flush(); });
     void readHistory().then(() => sync());
     const timer = setInterval(() => {
       if (Date.now() - lastSync >= (current.running ? 2_500 : 30_000)) void sync();
     }, 2_500);
 
     api.current = {
-      async send(text, images, delivery, editOf) {
-        await watch();
-        if (closed || !watcher) throw new Error('会话已切换或断开。');
-        if (current.awaiting || current.running !== Boolean(delivery)) throw new Error('会话状态已变化，请核对后重试。');
-        // 「从此处编辑」 shows the session as it continues; a refused send puts the replaced messages back.
-        const before = historyView;
-        if (editOf !== undefined) {
-          ++historyRead;
-          historyView = historyBefore(historyView, editOf);
-          setHistory(historyView);
-          setLive([]);
-        }
-        try { await call(transport, 'send', { ...address, watch: watcher.token, text, images, delivery, editOf }); }
-        catch (failure) {
-          if (editOf !== undefined && !closed && !(failure instanceof CommandOutcomeUnknown)) {
-            historyView = before;
-            setHistory(before);
-            // Messages of the last turn not yet in that view come back with the workstation's history.
-            void readHistory();
-          }
-          throw failure;
-        } finally { if (!closed) void sync(false); }
-      },
+      send,
+      flush,
       async stop() {
         try { return await call(transport, 'stop', address); }
         finally { if (!closed) void sync(false); }
@@ -682,7 +792,8 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
       closed = true;
       clearInterval(timer);
       clearTimeout(retryTimer);
-      document.removeEventListener('visibilitychange', scheduleRecovery);
+      document.removeEventListener('visibilitychange', onVisibility);
+      unsubscribeQueue();
       unsubscribe();
       api.current = null;
       if (watcher) {
@@ -701,12 +812,23 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
   // A reply still streaming has no model of its own yet: the runtime's is the one writing it.
   const runtimeModel = sessionOptions.value?.runtime.model;
   const permissions = useSessionPermissions(id, !unavailable && !session.archived, status.running);
-  const canSubmit = !unavailable && !session.archived && !loading && !status.awaiting && !sending && !attaching && !stopping &&
-    !stopPending && !resuming && !retrying && !streamError && !sessionOptions.saving && sendUnknown !== 'check';
-  const canSend = canSubmit && !status.running;
-  const canFork = canSend && leaseKnown && !dialogs.length;
-  const canDeliver = canSubmit && status.running;
+  // Offline (the view's stream is down, or a link of the page): a message waits in the send queue until the connection
+  // is back, with the text left in the composer (send-queue.ts).
+  const outbox = sendQueue();
+  const waiting = useSyncExternalStore(outbox.subscribe, () => outbox.get(id));
+  const offline = useSyncExternalStore(subscribeConnection, () => connectionSnapshot().down) || retrying || Boolean(streamError);
+  const canCompose = !unavailable && !session.archived && !loading && !status.awaiting && !sending && !attaching && !stopping &&
+    !stopPending && !resuming && !sessionOptions.saving && sendUnknown !== 'check' && !waiting;
+  const canSubmit = canCompose && !retrying && !streamError;
+  const canSend = (offline ? canCompose : canSubmit) && !status.running;
+  const canFork = canSubmit && !status.running && leaseKnown && !dialogs.length;
+  const canDeliver = (offline ? canCompose : canSubmit) && status.running;
   const hasDraft = Boolean(draft.trim() || attachments.length || references.length);
+  // A reloaded page finds its queued message: the composer shows its text again.
+  useEffect(() => {
+    const entry = sendQueue().get(id);
+    if (entry) composerUpdate.current(current => current.draft.trim() || current.attachments.length ? current : { ...current, draft: entry.text });
+  }, [id]);
   async function submit(delivery?: DeliveryMode) {
     if (!(delivery ? canDeliver : canSend && !noModels && !switching) || !hasDraft || !api.current || sessionOptions.savingRef.current) return;
     const sent = { draft, attachments, references, editing: delivery ? undefined : editing };
@@ -717,11 +839,19 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
     }
     const images: ImageAttachment[] = attachments.flatMap(item => item.kind === 'image' ? [item.image] : []);
     follow.current = true;
-    updateComposer(current => ({ ...current, sending: true }));
     setError('');
     setPaused(false);
+    const message: QueuedMessage = { session: id, requestId: randomUuid(), text, images, queuedAt: Date.now(),
+      ...(delivery && { delivery }), ...(sent.editing !== undefined && { editOf: sent.editing }) };
+    if (offline) {
+      outbox.put(message);
+      // A link that only looked down: the message goes at once if the view's connection allows.
+      void api.current.flush();
+      return;
+    }
+    updateComposer(current => ({ ...current, sending: true }));
     try {
-      await api.current.send(text, images, delivery, sent.editing);
+      await api.current.send(text, images, delivery, sent.editing, { id: message.requestId });
       if (delivery) toast(delivery === 'steer' ? '已接收引导' : '已接收后续消息');
       updateComposer(current => ({
         ...current,
@@ -732,10 +862,20 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
         sendUnknown: null,
       }));
     } catch (failure) {
+      // The connection went while it was sent: it waits for the connection, and goes again with the same request ID
+      // (the host runs it once) when its answer was lost on the way back.
+      if (failure instanceof AnswerLost || failure instanceof HostUnavailable) outbox.put({ ...message, ...(failure instanceof AnswerLost && { unknown: true as const }) });
       // An edit's outcome is read back from the history: the staged edit ends either way.
-      if (failure instanceof CommandOutcomeUnknown) updateComposer(current => ({ ...current, sendUnknown: 'check', editing: undefined }));
+      else if (failure instanceof CommandOutcomeUnknown) updateComposer(current => ({ ...current, sendUnknown: 'check', editing: undefined }));
       else setError(errorText(failure));
     } finally { updateComposer(current => ({ ...current, sending: false })); }
+  }
+
+  /** 「取消发送」: the queued message stays in the composer; one that may have gone already is checked against the history. */
+  function cancelQueued() {
+    if (!waiting) return;
+    outbox.remove(id, waiting.requestId);
+    if (waiting.unknown) updateComposer(current => ({ ...current, sendUnknown: 'check', editing: undefined }));
   }
 
   /** 「从此处编辑」: the message's text goes into the composer; sending it continues the session from before the message. */
@@ -753,6 +893,10 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
 
   async function addAttachments(files: File[]) {
     if (session.archived || !files.length) return;
+    if (waiting) {
+      setError('有消息待发送，发送或取消后再添加附件。');
+      return;
+    }
     if (adding.current || attaching || sending) {
       setError(sending ? '正在发送，文件未加入，请稍后再添加。' : '正在添加附件，文件未加入，请稍后再添加。');
       return;
@@ -879,7 +1023,7 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
   const place = sessionPlace(location, session.cwd, harness);
   // Before the first message the Harness can still change: the conversation then starts in a session of the other one.
   const unstarted = !loading && !history.hasMore && !messages.length && !streamed && !status.running && !status.awaiting && !sending &&
-    !sendUnknown;
+    !sendUnknown && !waiting;
   // While the chip moves this tab to another Harness, a send would start the session being left (and deleted).
   const switching = unstarted && Boolean(harnessChoice?.busy);
   const actions = <div className="session-send-group">
@@ -910,7 +1054,7 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
   const composerOpen = !unavailable && (!session.archived || status.running);
   // The box holds only the textarea and 发送/停止 (with 引导 / 后续消息 while a turn runs); 添加附件, the pickers and the
   // context use sit in the row under it, the place and the state above it.
-  const textarea = <textarea ref={input} aria-label="消息" rows={1} value={draft} onChange={event => {
+  const textarea = <textarea ref={input} aria-label="消息" rows={1} value={draft} readOnly={Boolean(waiting)} onChange={event => {
     const text = event.target.value;
     updateComposer(current => ({ ...current, draft: text }));
   }} onPaste={event => {
@@ -1078,6 +1222,9 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
           {onForgetFork && <button type="button" className="session-link" onClick={onForgetFork}>已核对</button>}</div>}
         {editing && !session.archived && <div className="session-notice session-notice-action" role="status">从此处编辑：发送后替换这条消息及之后的对话。
           <button type="button" className="session-link" disabled={sending} onClick={cancelEdit}>取消编辑</button></div>}
+        {waiting && <div className="session-notice session-notice-action" role="status">
+          {waiting.unknown ? '网络中断，发送结果未知；恢复后自动重发，不会重复。' : '网络已断开，恢复后自动发送。'}
+          <button type="button" className="session-link" disabled={sending} onClick={cancelQueued}>取消发送</button></div>}
         {sendUnknown === 'check' && <p className="session-notice" role="alert">发送结果未知，草稿已保留，下拉刷新历史核对。</p>}
         {sendUnknown === 'review' && <p className="session-notice" role="status">请先核对历史，确认上一条未送达再重发。</p>}
         {stopPending && status.running && <p className="session-notice" role="status">已发起停止，等待主机确认。</p>}
