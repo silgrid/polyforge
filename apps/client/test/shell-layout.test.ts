@@ -79,6 +79,17 @@ test('the pane minimum width keeps whole 10 px steps from 280 to 640; a saved pr
   }
 });
 
+test('the chat font size keeps whole px from 12 to 24, as pi-web\'s slider; a saved preset reads as it is', () => {
+  for (const value of ['12', '13', '14', '16', '17', '18', '20', '24']) {
+    assert.equal(mergePreferences(defaultPreferences, { chatFontSize: value }).chatFontSize, value);
+  }
+  for (const value of ['11', '25', '0', '014', '14.5', '14.0', ' 14', '14px', '', 14, null]) {
+    assert.equal(mergePreferences(defaultPreferences, { chatFontSize: value }).chatFontSize, '14');
+  }
+  // A refused value keeps the current one, not the default.
+  assert.equal(mergePreferences({ ...defaultPreferences, chatFontSize: '17' }, { chatFontSize: '25' }).chatFontSize, '17');
+});
+
 test('terminal preferences: 10 000 lines, a blinking block and 13 px by default; only values in range are kept', () => {
   assert.deepEqual([defaultPreferences.terminalScrollback, defaultPreferences.terminalCursorStyle, defaultPreferences.terminalCursorBlink,
     defaultPreferences.terminalFont, defaultPreferences.terminalFontSize], [10_000, 'block', true, 'system', 13]);

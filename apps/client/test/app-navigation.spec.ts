@@ -232,7 +232,7 @@ test('general preferences persist and reach the conversation, the panes and the 
 
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await settings.getByLabel('对话字号').selectOption('18');
+  await settings.getByRole('slider', { name: '对话字号' }).fill('18');
   await settings.getByLabel('会话宽度').selectOption('narrow');
   await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
   await settings.getByLabel('发送快捷键').selectOption('modifier');
@@ -260,6 +260,76 @@ test('general preferences persist and reach the conversation, the panes and the 
   await expectApplied();
 });
 
+// 设置 → 外观 → 对话字号 is pi-web's slider (12–24 px, step 1, ↺ back to 14); 窗格最小宽度 carries the same ↺ (back to 640).
+test('the chat font size slider steps by keyboard, sizes the conversation as it moves, persists, and resets to 14', async ({ page }) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  const body = selected(page).locator('.session-message[data-role="assistant"] .session-message-body').first();
+  const bodySize = () => body.evaluate(element => getComputedStyle(element).fontSize);
+  await expect.poll(bodySize).toBe('14px');
+
+  const openSettings = () => rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  await openSettings();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  const slider = settings.getByRole('slider', { name: '对话字号' });
+  const shown = settings.locator('output[for]').filter({ hasText: /px$/ });
+  const reset = settings.getByRole('button', { name: '重置对话字号', exact: true });
+  await expect(slider).toHaveValue('14');
+  await expect(slider).toHaveAttribute('min', '12');
+  await expect(slider).toHaveAttribute('max', '24');
+  await expect(slider).toHaveAttribute('step', '1');
+  await expect(slider).toHaveAttribute('aria-valuetext', '14 px');
+  await expect(shown).toHaveText('14 px');
+  await expect(reset).toBeDisabled();
+
+  // Home and End go to the ends, the arrows step 1 px; the conversation follows each step, the dialog still open.
+  await slider.focus();
+  await page.keyboard.press('Home');
+  await expect(slider).toHaveValue('12');
+  await expect(shown).toHaveText('12 px');
+  await expect(slider).toHaveAttribute('aria-valuetext', '12 px');
+  await expect.poll(bodySize).toBe('12px');
+  const at12 = (await slider.boundingBox())!.x;
+  await page.keyboard.press('End');
+  await expect(shown).toHaveText('24 px');
+  await expect.poll(bodySize).toBe('24px');
+  expect((await slider.boundingBox())!.x).toBe(at12);
+  await page.keyboard.press('ArrowLeft');
+  await expect(slider).toHaveValue('23');
+  await expect(shown).toHaveText('23 px');
+  for (let step = 0; step < 7; step += 1) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+  await expect(slider).toHaveValue('17');
+  await expect.poll(bodySize).toBe('17px');
+  await expect(reset).toBeEnabled();
+  await expect.poll(async () => (await savedState(page)).chatFontSize).toBe('17');
+
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('style', /--pf-chat-font-size: 17px/);
+  await expect.poll(bodySize).toBe('17px');
+  await openSettings();
+  await expect(slider).toHaveValue('17');
+  await expect(shown).toHaveText('17 px');
+  await reset.click();
+  await expect(slider).toHaveValue('14');
+  await expect(shown).toHaveText('14 px');
+  await expect(reset).toBeDisabled();
+  await expect.poll(bodySize).toBe('14px');
+  await expect.poll(async () => (await savedState(page)).chatFontSize).toBe('14');
+
+  await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+  const width = settings.getByRole('slider', { name: '窗格最小宽度' });
+  const resetWidth = settings.getByRole('button', { name: '重置窗格最小宽度', exact: true });
+  await expect(width).toHaveValue('640');
+  await expect(resetWidth).toBeDisabled();
+  await width.press('Home');
+  await expect(width).toHaveValue('280');
+  await resetWidth.click();
+  await expect(width).toHaveValue('640');
+  await expect(resetWidth).toBeDisabled();
+  await expect.poll(async () => (await savedState(page)).paneMinWidth).toBe('640');
+});
+
 test('a fresh browser profile gets the preferences, panels and panes back from the workstation after signing in', async ({ page, browser, baseURL }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
@@ -268,7 +338,7 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
   await page.getByRole('button', { name: '切换深色主题', exact: true }).click();
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await settings.getByLabel('对话字号').selectOption('18');
+  await settings.getByRole('slider', { name: '对话字号' }).fill('18');
   await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
   await settings.getByRole('switch', { name: '紧凑列表' }).check();
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
