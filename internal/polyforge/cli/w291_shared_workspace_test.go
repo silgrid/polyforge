@@ -34,7 +34,7 @@ func w291ListHost(t *testing.T, idx []cellcfg.IndexEntry) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := &http.Server{Handler: recordingHandler(t, sock, asFront, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cell := r.Header.Get("X-PF-Profile")
 		path := strings.TrimPrefix(r.URL.Path, "/aihub")
 		switch {
@@ -52,7 +52,7 @@ func w291ListHost(t *testing.T, idx []cellcfg.IndexEntry) string {
 		default:
 			io.WriteString(w, `{}`)
 		}
-	})}
+	}))}
 	go srv.Serve(lst)
 	t.Cleanup(func() { srv.Close() })
 	return sock
@@ -207,13 +207,13 @@ func TestW291CwdReadsAnswerTheUnion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := &http.Server{Handler: recordingHandler(t, sock, asFront, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/profiles" {
 			_ = json.NewEncoder(w).Encode(ProfilesResponse{Index: idx})
 			return
 		}
 		io.WriteString(w, `{"workflows_dir":`+jsonBody(wf)+`}`)
-	})}
+	}))}
 	go srv.Serve(lst)
 	t.Cleanup(func() { srv.Close() })
 	env["PF_DAEMON_SOCKET"] = sock

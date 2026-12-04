@@ -115,7 +115,7 @@ func w17CellHost(t *testing.T, def, alpha *w17Hub, wsD, wsA string) string {
 	if err != nil {
 		t.Fatalf("unix listen: %v", err)
 	}
-	srv := &http.Server{Handler: mux}
+	srv := &http.Server{Handler: recordingHandler(t, sock, asFront, mux)}
 	go func() { _ = srv.Serve(l) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	return sock
