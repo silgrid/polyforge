@@ -2,6 +2,11 @@
 
 > **Note (2026-10-12)**: parts of this document are superseded by
 > [v2-converge.md](v2-converge.md); where they conflict, v2-converge wins.
+>
+> **Note (dev.29, polyforge#286)**: the stop and start steps below name dev.28's verbs (`pf ops shutdown`,
+> `pf daemon ensure`). On a dev.29 host the execution engine stops and starts with the host's station, which the
+> workstation launcher runs: stop the host, rewrite the mapping (`pf config set '[workspace."<path>"]' …`), start the
+> host, then `pf resume` as below.
 
 | Authority item | Value |
 |---|---|

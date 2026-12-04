@@ -2250,3 +2250,87 @@ until the daemon restarts (its reconcile replays the pause; a repeated
 `pf pause` changes nothing), so the drain keeps answering `DAEMON-409`
 for it: restart the daemon (`pf ops shutdown`, then `pf daemon ensure`)
 and drain again, or drain with `--force`.
+
+## v0.3.0, the TS pf: the engine runs in the station, steps carry tokens, the cut verbs are gone (polyforge#286, dev.29)
+
+dev.29 rewrites pf in TypeScript as an equivalent port and changes where it
+runs. On-disk state, the socket's routes and JSON, the `DAEMON-*` error
+codes, workflow contract 1 and the AIHub SQL are frozen at dev.28: a work
+item paused on dev.28 continues on dev.29, and a rollback to dev.28 reads
+what dev.29 wrote.
+
+- **One resident process.** The execution engine — dev.28's `pf daemon` —
+  runs inside the host's station, the workstation service process the
+  launcher keeps alive beside the built-in AIHub and tailscaled. `pf daemon
+  [ensure]`, `pf supervise`, `pf components`, the tmux restart loop, the
+  exit-75 restart and `daemon.lock` are gone; nothing else starts or
+  supervises the engine. The station listens on the same `daemon.sock`
+  (`PF_DAEMON_SOCKET`), now mode 0600.
+- **`pf` is the CLI only**: a single-file program the image's Node runs.
+  `pf aihub …` is handed whole to the Go AIHub binary beside it in the
+  Bundle (`station/aihub/aihub`), the same AIHub as dev.28.
+- **Step and task identity is a token, not a process tree.** Every step
+  dispatch gets `PF_STEP_TOKEN` (`pfst_…`), every task agent
+  `PF_TASK_TOKEN` (`pftk_…`); `pf` sends it as `Authorization: Bearer`. A
+  token lives in the station's memory only, ends with its dispatch, and a
+  station restart ends them all (an orphaned agent's call is refused and
+  the restart reconciliation re-dispatches, the crash semantics of
+  dev.28). A request without a token is the user face; one whose token
+  names no live dispatch is refused `DAEMON-403` and never falls back. The
+  CLI's own refusals inside a step or task are unchanged.
+- **Removed** (cut-list O1–O6, TS-SPLIT §9.1), each now an unknown command,
+  subcommand or flag: `pf cell` and `pf profile` (Cells and their keys
+  are managed in the workstation's settings); `pf config reload` (every
+  write through `pf config set|unset` or the settings is applied by the
+  station right after it lands), `pf config migrate`, `pf config
+  workspace` (read a workspace's chains with `pf workflows --cwd`) and
+  `--expect-state` (`--expect-hash` stays); `pf migrate cell-layout`;
+  `pf ops role`, `pf ops shutdown`, `pf ops models`, `pf ops
+  unclassified`; `pf task spawn` (a session runs an errand on its own
+  sub-agents; `task list|show|cancel` stay for the analysis tasks); `pf msg
+  analyze|prompt`; the decision feed — `pf watch decisions|dismiss` and
+  its routes (`pf ops status` plus `pf watch <wi> --once` show what needs
+  the owner); `pf watch --demand` and the summarize lane (the
+  `[summarize]` table still loads, unused); the doctor rows prerequisites,
+  daemon supervision, model health, retired env, daemon env, harness
+  claude, harness diagram/concise guidance, claude statusline, pi package,
+  install layout, v1 leftovers and retired chat state, with `--harness`,
+  `--prune-chat-state`, `--fix-harness-prompts` and
+  `--fix-install-layout`. `pf submit --adopt-capsule` stays.
+- **The pi sub-agent startup check** (polyforge#227) is now the Pi
+  extension self-check the workstation's sessions use: the installed pi,
+  started with only the step agent's extensions under a private HOME, a
+  clean environment, no session and offline, must load them and report
+  their handshakes, under the same one 10-second budget. No fake provider
+  is called and the `pi_flag` class is gone; the verdict is kept per pi
+  installation and extension tree, a failed one until the station
+  restarts, a timeout never.
+- **Config writers** (`pf config` and the station) serialize on a lock
+  directory beside the file — `<file>.wlock`, a workspace yaml's
+  `.polyforge.wlock` — removed when the write ends, so no `cli.toml.lock`
+  or `.polyforge.lock` file is left; the files' format is unchanged.
+- **A host-installed pf is gone**: `tools/install.sh` (and its `--dev`
+  channel) and the darwin builds have no dev.29 release. A machine running
+  the host-installed Go pf keeps its dev.28 pf against the same AIHub, or
+  moves to a host ([getting started](getting-started.md)).
+
+Before upgrading, on dev.28: the data dir must already be on the cell
+layout (`layout-version` `cells-v1`; dev.28's `pf migrate cell-layout
+--apply`) and no workspace `.polyforge.yaml` may still carry a root
+`summarize:` or `memory_policy:` section (dev.28's `pf config migrate`) —
+dev.29 carries neither migration and refuses both.
+
+Upgrading a host from dev.28:
+
+1. Pause each running work item (`pf pause <wi>`) — or run `pf ops drain
+   --upgrade` and wait until it answers idle; a settled pause counts as
+   idle (the section above).
+2. Upgrade the host's Bundle through the launcher.
+3. `pf resume <wi>` each paused work item: the dev.29 engine continues it
+   from its capsule.
+
+A forced drain (`--force`) interrupts the running dispatches; the dev.29
+engine's restart reconciliation then treats them like a crash. Rolling
+back to dev.28 needs no step of its own: no SQL changed, so the built-in
+AIHub keeps its data, and dev.28 reads the state dev.29 wrote; a token
+means nothing to dev.28 and none is on disk.

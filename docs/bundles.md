@@ -4,7 +4,7 @@ The bundle-authoring chapter: what a workflow bundle is, the format of
 its files, and a worked custom-bundle example whose every file
 is the real format — the acceptance test
 (`internal/polyforge/driver/docs_example_test.go`) runs this page's
-example through the same loader the daemon runs bundles with, so the
+example through the Go lane loader (`internal/common/workflow`), so the
 documented example cannot drift from the actual format. What a bundle IS (the concept) is
 defined on the [concepts page](concepts.md); the model-candidate
 format is the [config reference](reference/config.md)'s
@@ -12,7 +12,8 @@ format is the [config reference](reference/config.md)'s
 
 ## The layout
 
-A bundle is a directory under the daemon's workflows dir:
+A bundle is a directory under the workflows dir of the daemon (the
+station's execution engine):
 
     workflows/
       _shared/               # not a bundle: the shared material
@@ -44,12 +45,11 @@ existing format and the subagent tool's existing output protocol.
 A work item runs the bundle it was filed with (`pf file create --bundle
 <name>`). A step with no file of its own in the bundle falls back to the
 shared `workflows/_shared/steps/<id>.md` beside the bundles (the
-bundle's own file always wins; `internal/common/workflow` is the
-loader). The daemon loads the bundles from its `--workflows-dir`, which
-`pf daemon ensure` sets to `<data-dir>/release/current/workflows` — the
-installed release's copy of this repository's `workflows/`. Each
-installed version is its own directory, so a bundle added there by hand
-does not survive the next install; ship a bundle by adding it under
+bundle's own file always wins; the lane loader in `packages/pf-core`
+applies the rule). The daemon loads the bundles
+from the workflows dir the station names — the host Bundle's
+`workflows/`, its copy of this repository's `workflows/`. A bundle added
+there by hand is part of no release; ship a bundle by adding it under
 `workflows/` here and releasing.
 
 A workspace may also keep bundles of its own — user lanes — under
@@ -456,8 +456,8 @@ regen.
 
 Check it with `pf workflows validate workflows/apidocs` (the daemon's own
 loader: every defect at once). Ship it by adding `workflows/apidocs/`
-under this repository's `workflows/` and releasing — the next install materializes it beside
-`_shared`, and only then does `pf file create --bundle apidocs` resolve
+under this repository's `workflows/` and releasing — the host Bundle of
+that release carries it beside `_shared`, and only then does `pf file create --bundle apidocs` resolve
 it. Nothing here installs or ships with a release by itself. To keep it
 in one workspace instead, place the same files at
 `<workspace>/.polyforge/workflows/apidocs/` (a user lane): the work items

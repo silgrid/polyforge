@@ -14,22 +14,29 @@ below as a blocking finding.
 - **Resumable capsules.** Every work item has a complete capsule and can resume
   from any stage. Shutdown is designed as crash-equals-shutdown; the kill -9
   chaos tests must keep passing.
-- **Runtime locking.** One actor (mailbox + goroutine) per work item owns
-  its state. The job-table lock only guards shared data and no I/O happens
-  while it is held.
-- **No aihub credentials in step agents.** Memory reads and writes go through
-  the daemon. A new daemon or aihub entry point states whether a step agent
+- **Runtime locking.** One serial queue per work item owns its state: every
+  operation that changes it is one turn of that queue, and the turns run one
+  at a time. Shared tables are read and written with no `await` in between,
+  and no invariant spans an `await` outside a turn of the work item's own
+  queue; a lock held across I/O guards one resource and is never taken
+  inside another.
+- **No aihub credentials in step agents.** A step agent holds only the local
+  token the station mints for its one dispatch; memory reads and writes go
+  through the station. A new station or aihub entry point states whether a step agent
   can reach it; an unstated one is a finding.
-- **Supervision.** The daemon is kept alive by tmux on a host (containers have no
-  systemd) and by `pf supervise` inside the workstation container
-  (docs/workstation.md), and inherits only allowlisted environment variables.
+- **Supervision.** The workstation launcher keeps the station alive: it starts
+  the station, restarts it when it exits and stops it — no `pf` verb and no
+  session supervises it. A step or task process the station spawns inherits
+  only allowlisted environment variables.
 - **No backward-compatibility code.** No compat shims, dual paths or
   legacy fallbacks: when behavior changes, the old shape is deleted. The one
   exception is transition code a safe rollback needs, and it must state the
   condition under which it is deleted.
 - **doctor and workspace layout.** `pf doctor`'s checks and the `pf init` /
   workspace conventions stay; a simplification changes only their
-  implementation.
+  implementation. A check whose object is deleted goes with it: its row,
+  and its line in the doctor verb's enumeration, are deleted in the same
+  change.
 - **Release and deploy.** The shared aihub server (`pf aihub`) ships before
   `tools/install.sh`; `.polyforge/release.sh` and `.polyforge/deploy.sh`
   are its only entry points. A host's built-in AIHub is never deployed:
