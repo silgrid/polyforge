@@ -151,6 +151,10 @@ before(async () => {
   mkdirSync(join(tpl, 'wslab'), { recursive: true });
   mkdirSync(join(tpl, 'wsnew'), { recursive: true });
   cpSync(join(lanes, 'micro'), join(tpl, 'ws', '.polyforge', 'workflows', 'mylane'), { recursive: true });
+  const laneFile = join(tpl, 'ws', '.polyforge', 'workflows', 'mylane', 'workflow.yaml');
+  writeFileSync(laneFile, readFileSync(laneFile, 'utf8').replace(/^name: micro$/m, 'name: mylane'));
+  // a lane whose name is not its directory's (WFC-120): validate reports it and exits 1
+  cpSync(join(lanes, 'micro'), join(tpl, 'wsnew', '.polyforge', 'workflows', 'broken'), { recursive: true });
   writeFileSync(join(config, 'cli.toml'), `server = "http://hub.invalid:1"\napi_key = "fixture-key-host"\nuser_id = "usr_owner"\n\n` +
     `[step_tiers]\nstrong = ["pi:fixture/strong"]\n\n[workspace.${JSON.stringify(join(run, 'ws'))}]\nprojects = ["polyforge"]\n`, { mode: 0o600 });
   writeFileSync(join(config, 'cli-lab.toml'), `server = "http://lab.invalid:1"\napi_key = "fixture-key-lab"\n\n` +
@@ -246,16 +250,18 @@ test('the lanes: the listing, validate, check, show and simulate answer as pf do
   const ws = join(run, 'ws');
   const lane = join(ws, '.polyforge', 'workflows', 'mylane');
   await same({ verb: 'workflows', cwd: ws }, 'json', ws);
-  const set = await same({ verb: 'workflows validate', workspace: ws }, 'refused', ws);
-  assert.ok(set.kind === 'refused' && set.exit === 1 && set.value, 'a lane set with defects still reports its document');
-  await same({ verb: 'workflows validate', lane }, 'refused', ws);
+  await same({ verb: 'workflows validate', workspace: ws }, 'json', ws);
+  await same({ verb: 'workflows validate', lane }, 'json', ws);
+  const broken = await same({ verb: 'workflows validate', lane: join(run, 'wsnew', '.polyforge', 'workflows', 'broken') }, 'refused', ws);
+  assert.ok(broken.kind === 'refused' && broken.exit === 1 && broken.value, 'a lane with defects still reports its document');
   await same({ verb: 'workflows validate', lane: join(lanes, 'develop') }, 'json', ws);
   await same({ verb: 'workflows check', lane, cwd: ws }, 'refused', ws);
   await same({ verb: 'workflows show', lane, cwd: ws }, 'json', ws);
   await same({ verb: 'workflows show', lane: 'develop', cwd: ws }, 'json', ws);
   await same({ verb: 'workflows show', lane: 'nosuchlane', cwd: ws }, 'refused', ws);
-  const simulated = await same({ verb: 'workflows simulate', lane, scenario: join(lane, 'tests'), auto: true }, 'refused', ws);
-  assert.ok(simulated.kind === 'refused' && /not in this build/.test(simulated.detail), simulated.kind === 'refused' ? simulated.detail : '');
+  const simulated = await same({ verb: 'workflows simulate', lane, auto: true }, 'json', ws);
+  assert.ok(simulated.kind === 'json' && Array.isArray((simulated.value as { scenarios?: unknown[] }).scenarios), JSON.stringify(simulated).slice(0, 300));
+  await same({ verb: 'workflows simulate', lane, scenario: join(lane, 'tests'), auto: false }, 'refused', ws);
 });
 
 test('one Cell\'s AIHub business: whoami, projects, users and memory answer as pf does', T, async () => {
