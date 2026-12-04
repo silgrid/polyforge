@@ -16,7 +16,7 @@ import { createSettingsService } from '../../workstation/service/settings-servic
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 import { scopeButton, scopeChoices } from './scope-picker.ts';
-import { fontSize, fontWeight, px, screens } from './screens.ts';
+import { fontSize, fontWeight, screens } from './screens.ts';
 
 let server: Server;
 let origin: string;
@@ -352,7 +352,9 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     expect(box.width).toBeLessThanOrEqual(250);
     await expect(panel).toHaveCSS('border-radius', '7px');
     await expect(panel.getByRole('heading', { name: 'Bundle 版本', exact: true })).toBeVisible();
-    await expect(panel.getByRole('button', { name: '检查更新', exact: true })).toHaveCSS('height', px(screen, 28));
+    // Layout rounds a scaled height to 1/64 px.
+    const check = panel.getByRole('button', { name: '检查更新', exact: true });
+    await expect.poll(async () => parseFloat(await check.evaluate(node => getComputedStyle(node).height))).toBeCloseTo(28 * screen.scale, 1);
     // Up to date: the version alone, large and bold, with a green round check.
     await expect(versionNumber(page)).toHaveText(currentBundle.version);
     await expect(versionNumber(page)).toHaveCSS('font-size', fontSize(screen, 24));
@@ -543,7 +545,8 @@ test('updates an owned local workstation from the version popover with an older 
   await expect(panel.getByRole('status')).toHaveText('可更新到 v0.2.27');
   await expect(versionNumber(page)).toHaveText('v0.2.26');
   await expect(update).toBeEnabled();
-  await expect(update).toHaveCSS('height', '28px');
+  // 28px on a 高清屏; this spec's device scale 1 is a 普通屏 (./screens.ts), layout rounding to 1/64 px.
+  await expect.poll(async () => parseFloat(await update.evaluate(node => getComputedStyle(node).height))).toBeCloseTo(28 * screens[0].scale, 1);
   await page.screenshot({ path: info.outputPath('version-local-updatable.png') });
   expect(updates).toBe(0);
 

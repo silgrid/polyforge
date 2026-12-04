@@ -1125,7 +1125,7 @@
   flex: 1 1 160px;
   box-sizing: border-box;
   min-width: 0;
-  min-height: 30px;
+  min-height: calc(30px * var(--pf-ui-scale, 1));
   max-height: min(30dvh, 200px);
   field-sizing: content;
   margin: 0;
