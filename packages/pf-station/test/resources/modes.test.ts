@@ -422,3 +422,51 @@ test('setMaxConcurrent refuses a cap below 1', T, () => {
   assert.equal(q.maxConcurrent(), 7);
   assert.equal(submitQueueFile, 'submit-queue.json');
 });
+
+// ---- restart_queue_test.go (the queue halves; the claim itself is E6's startEntry) --------------------------------
+
+test('TestSubmitQueueSurvivesRestartAndReplays', T, async (t) => {
+  const dir = tempDir(t);
+  const before = cellOf(dir, {}, 1);
+  await before.q.enqueue({ workItemID: 'wi_q_replay', priority: 'high', origin: { kind: 'chat', owner: 'usr_1' } });
+  const ents = await loadPersistedQueue({ dataDir: dir });
+  assert.equal(ents.length, 1);
+  assert.notEqual(ents[0]!.submittedAt, '0001-01-01T00:00:00Z');
+  assert.deepEqual(ents[0]!.origin, { kind: 'chat', owner: 'usr_1' });
+  // the restart: a new Cell over the same data dir replays it, origin and priority intact
+  const after = cellOf(dir);
+  await replaySubmitQueue(after);
+  const e = after.q.take()!;
+  assert.equal(e.workItemID, 'wi_q_replay');
+  assert.deepEqual(e.origin, { kind: 'chat', owner: 'usr_1' });
+  assert.equal(e.priority, 'high');
+  // the dequeue is persisted too
+  await after.q.settle('wi_q_replay');
+  assert.deepEqual(await loadPersistedQueue({ dataDir: dir }), []);
+});
+
+test('TestSubmitModelsPersistedAndValidated', T, async (t) => {
+  const dir = tempDir(t);
+  const c = cellOf(dir);
+  await c.q.enqueue({ workItemID: 'wi_models', models: ['anthropic/claude-x', 'openai/gpt-y'], origin: { kind: 'chat' } });
+  assert.match(readFileSync(queuePath(dir), 'utf8'), /"models": \[\n\s+"anthropic\/claude-x",\n\s+"openai\/gpt-y"\n\s+\]/);
+  const after = cellOf(dir);
+  await replaySubmitQueue(after);
+  assert.deepEqual(after.q.take()!.models, ['anthropic/claude-x', 'openai/gpt-y']);
+});
+
+test('TestSubmitReplayNeverRunsClaimedElsewhere', T, async (t) => {
+  // an entry an older station wrote (an "intent" field the shape no longer has) still replays; whether the hub's CAS
+  // lets the claim run is the dispatch's (E6) — the replay asks aihub nothing
+  const dir = tempDir(t);
+  const now = '2026-12-04T01:02:03.456789Z';
+  writeFileSync(
+    queuePath(dir),
+    `{"version":1,"entries":[{"work_item_id":"wi_r_old_intent_key","intent":"claim","submitted_at":"${now}","enqueued_at":"${now}"},` +
+      `{"work_item_id":"wi_r_ok","submitted_at":"${now}","enqueued_at":"${now}","origin":{"kind":""}}]}`,
+  );
+  const c = cellOf(dir);
+  await replaySubmitQueue(c);
+  assert.deepEqual(takeAll(c.q), ['wi_r_old_intent_key', 'wi_r_ok']);
+  assert.ok(!readFileSync(queuePath(dir), 'utf8').includes('"intent"'), 'the rewrite carries only the shape');
+});
