@@ -189,3 +189,75 @@ test('the --json envelope is api.Error json.Marshal-ed on one line; exit codes f
   assert.equal(httpStatusOf('WEIRD'), 500);
   assert.equal(httpStatusOf('X-399'), 500);
 });
+
+// ---- one named case per Go encoding rule ------------------------------------
+// Each expectation is Go's own output (a vector of gojson-vectors.json, or the
+// rule spelled out on a two-field struct). scripts/check-mutants.ts breaks
+// gojson.ts one rule at a time and requires the matching "rule:" test to go
+// red (node scripts/check-mutants.ts).
+
+const vec = (section: string, name: string) => {
+  const v = vectors[section].find((x: any) => x.name === name || x.in === name);
+  assert.ok(v, `${section}/${name}`);
+  return v;
+};
+
+test('rule: field order — struct fields in declaration order (embedded flattened in place), never sorted', () => {
+  const v = vec('structs', 'full');
+  assert.equal(marshal(vecAll, decode(vecAll, v.in)), v.marshal);
+  const za = go.struct<{ z: number; a: number }>('za', () => [go.field('z', go.int), go.field('a', go.int)]);
+  assert.equal(marshal(za, { z: 1, a: 2 }), '{"z":1,"a":2}');
+});
+
+test('rule: omitempty — empty per kind is dropped (-0 too); a struct or a non-nil pointer to "" never is', () => {
+  for (const name of ['zero', 'empty-not-nil']) {
+    const v = vec('structs', name);
+    assert.equal(marshal(vecAll, decode(vecAll, v.in)), v.marshal, name);
+  }
+});
+
+test('rule: HTML escaping — < > & written \\u003c \\u003e \\u0026, literal under SetEscapeHTML(false)', () => {
+  const v = vec('strings', 'html');
+  const s = Buffer.from(v.bytes_b64, 'base64').toString('utf8');
+  assert.equal(marshal(go.string, s), v.html);
+  assert.equal(marshal(go.string, s, { escapeHTML: false }), v.nohtml);
+});
+
+test('rule: U+2028/U+2029 — always escaped in a string; in a RawMessage only when escaping HTML', () => {
+  const v = vec('strings', 'line-separators');
+  const s = Buffer.from(v.bytes_b64, 'base64').toString('utf8');
+  assert.equal(marshal(go.string, s), v.html);
+  assert.equal(marshal(go.string, s, { escapeHTML: false }), v.nohtml);
+  const c = vectors.compact[0];
+  assert.equal(marshal(go.raw, new GoRawJSON(c.in)), c.html);
+  assert.equal(marshal(go.raw, new GoRawJSON(c.in), { escapeHTML: false }), c.nohtml);
+});
+
+test('rule: time.Time — RFC3339Nano (fraction without trailing zeros, Z for a zero offset, zero time 0001-01-01T00:00:00Z)', () => {
+  for (const name of ['2026-12-04T01:02:03.100Z', '2026-12-04T01:02:03+00:00', '2026-12-04T01:02:03.5-00:00', '2026-12-04T01:02:03.123456789+08:00']) {
+    const v = vec('times', name);
+    assert.equal(marshal(go.time, v.in), v.out, name);
+  }
+  assert.equal(marshal(go.time, undefined as unknown as string), '"0001-01-01T00:00:00Z"');
+});
+
+test('rule: nil slice/map — null; an empty one — [] / {}', () => {
+  assert.equal(marshal(go.slice(go.string), null), 'null');
+  assert.equal(marshal(go.slice(go.string), []), '[]');
+  assert.equal(marshal(go.map(go.int), null), 'null');
+  assert.equal(marshal(go.map(go.int), {}), '{}');
+  const zero = marshal(vecAll, decode(vecAll, vec('structs', 'zero').in));
+  assert.equal(zero, vec('structs', 'zero').marshal);
+  assert.match(zero, /"sl":null,.*"m":null/);
+  assert.match(vec('structs', 'empty-not-nil').marshal, /"sl":\[\],.*"m":\{\}/);
+});
+
+test('rule: map keys — sorted by UTF-8 bytes (code points), not UTF-16 units', () => {
+  const v = vectors.maps[0];
+  assert.equal(marshal(go.map(go.int), decode(go.map(go.int), v.in)), v.html);
+});
+
+test('rule: floats — ES6 shortest form, Go cutoffs, -0 kept', () => {
+  for (const v of vectors.numbers.filter((x: any) => x.type.startsWith('float')))
+    assert.equal(marshal(v.type === 'float32' ? go.float32 : go.float64, Number(v.in)), v.out, `${v.type} ${v.in}`);
+});
