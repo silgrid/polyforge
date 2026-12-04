@@ -20,6 +20,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { access, constants, stat } from 'node:fs/promises';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { DirDownloads } from '@polyforge/pf-core/capsule';
+import { PfError } from '@polyforge/pf-core/errors';
 import { siblingShared } from '@polyforge/pf-core/workflow';
 import {
   EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvContainerEngine, EnvDeployEnv, EnvLaneDir, EnvParamPrefix,
@@ -71,7 +72,8 @@ export interface StepEnvInput {
   base: Readonly<Record<string, string | undefined>>;
   /**
    * What the spawner sets, appended in insertion order after the filtered base; a name here replaces
-   * the base's copy. A PF_* / POLYFORGE_* name must pass isStepEnvPfName, else stepEnv throws.
+   * the base's copy. A PF_* / POLYFORGE_* name must pass isStepEnvPfName, else stepEnv throws a PfError (no
+   * code: a programming error).
    */
   additions: Readonly<Record<string, string>>;
   /** Configured secret values (the aihub api key, a push credential …); "" entries are ignored. */
@@ -83,7 +85,7 @@ export function stepEnv(input: StepEnvInput): Record<string, string> {
   const { base, additions } = input;
   for (const name of Object.keys(additions)) {
     if (isPolyforgeName(name) && !isStepEnvPfName(name)) {
-      throw new Error(`stepEnv: ${name} is not a step environment name (workflow-contract.md "The step interface")`);
+      throw new PfError('', `stepEnv: ${name} is not a step environment name (workflow-contract.md "The step interface")`);
     }
   }
   const secrets = input.secrets.filter((s) => s !== '').map((s) => Buffer.from(s));
