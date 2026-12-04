@@ -145,7 +145,8 @@ func TestW121ScratchLayoutTextsContract(t *testing.T) {
 				"a closing `# Scratch` section naming the task's own scratch directories",
 				"`PF_SCRATCH_DIR` and `PF_SCRATCH_RAW_DIR`",
 				"creates `scratch/tasks/<task id>/` and the task's own raw batch `scratch/raw/<UTC time>-<task id>-<unique suffix>/` before the dispatch",
-				"a read-only errand runs without them and creates nothing",
+				// dev.29 dropped the read-only errand (TS-SPLIT §9.1 E-4, polyforge#286):
+				// every task gets both directories.
 			},
 			[]string{"removes stale `scratch/` entries"},
 		},
