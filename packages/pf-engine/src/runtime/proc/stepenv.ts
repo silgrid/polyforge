@@ -21,6 +21,11 @@ import { access, constants, stat } from 'node:fs/promises';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { DirDownloads } from '@polyforge/pf-core/capsule';
 import { siblingShared } from '@polyforge/pf-core/workflow';
+import {
+  EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvContainerEngine, EnvDeployEnv, EnvLaneDir, EnvParamPrefix,
+  EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvToolWindow, envParamName,
+} from '@polyforge/pf-engine/spawn';
+import { EnvStepToken, EnvTaskToken } from '@polyforge/pf-engine/token';
 import { daemonEnvAllowed } from './env.ts';
 
 /**
@@ -29,17 +34,18 @@ import { daemonEnvAllowed } from './env.ts';
  *   PF_WI_ID … PF_CONTAINER_ENGINE (PF_PARAM_<NAME> is EnvParamPrefix + the upper-cased name);
  * - the task agent's identity PF_TASK_ID (docs/reference/uds-routes.md:8, task/dispatch.go taskEnv);
  * - the dispatch tokens PF_STEP_TOKEN / PF_TASK_TOKEN (plan-arch §3, TS-SPLIT F4).
+ * The names K0's spawn and token modules declare are taken from there.
  */
 export const STEP_ENV_PF_NAMES: readonly string[] = Object.freeze([
-  'PF_WI_ID', 'PF_DAEMON_ID', 'PF_DAEMON_SOCKET', 'PF_ROUND', 'PF_STEP', 'PF_SPAWN', 'PF_TOOL_WINDOW_MS',
-  'PF_CAPSULE', 'PF_LANE_DIR', 'PF_SHARED_DIR', 'PF_PYTHON',
-  'PF_CELL', 'PF_CELL_SERVER', 'PF_DEPLOY_ENV', 'PF_CELL_TARGETS', 'PF_CONTAINER_ENGINE',
+  'PF_WI_ID', 'PF_DAEMON_ID', 'PF_DAEMON_SOCKET', EnvRound, EnvStep, EnvSpawn, EnvToolWindow,
+  EnvCapsule, EnvLaneDir, EnvSharedDir, EnvPython,
+  EnvCell, EnvCellServer, EnvDeployEnv, EnvCellTargets, EnvContainerEngine,
   'PF_TASK_ID',
-  'PF_STEP_TOKEN', 'PF_TASK_TOKEN',
+  EnvStepToken, EnvTaskToken,
 ]);
 
-/** A step param's variable prefix (common/spawn EnvParamPrefix): PF_PARAM_ + the name upper-cased. */
-export const EnvParamPrefix = 'PF_PARAM_';
+/** A step param's variable prefix (common/spawn EnvParamPrefix, K0's): PF_PARAM_ + the name upper-cased. */
+export { EnvParamPrefix };
 
 /**
  * The shape of a step param's variable: EnvParamPrefix + an upper-cased workflow.ParamName
@@ -138,13 +144,13 @@ export interface StepEnv {
 export function stepEnvVars(e: StepEnv): Record<string, string> {
   const lines = (e.cellTargets ?? []).map((t) => `${t.profile}\t${t.server}\t${t.deployEnv}`);
   const vars: Record<string, string> = {
-    PF_PYTHON: e.python,
-    PF_CELL: e.cell,
-    PF_CELL_SERVER: e.cellServer,
-    PF_DEPLOY_ENV: e.deployEnv,
-    PF_CELL_TARGETS: lines.join('\n'),
+    [EnvPython]: e.python,
+    [EnvCell]: e.cell,
+    [EnvCellServer]: e.cellServer,
+    [EnvDeployEnv]: e.deployEnv,
+    [EnvCellTargets]: lines.join('\n'),
   };
-  if (e.containerEngine !== '') vars.PF_CONTAINER_ENGINE = e.containerEngine;
+  if (e.containerEngine !== '') vars[EnvContainerEngine] = e.containerEngine;
   return vars;
 }
 
@@ -245,19 +251,19 @@ export async function stepEnvAdditions(
   }
   if (p.capsuleDir) {
     out.TMPDIR = stepTMPDir(p.capsuleDir);
-    out.PF_CAPSULE = p.capsuleDir;
+    out[EnvCapsule] = p.capsuleDir;
   }
   if (p.laneDir) {
-    out.PF_LANE_DIR = p.laneDir;
-    out.PF_SHARED_DIR = siblingShared(p.laneDir);
+    out[EnvLaneDir] = p.laneDir;
+    out[EnvSharedDir] = siblingShared(p.laneDir);
   }
-  if ((p.round ?? 0) > 0) out.PF_ROUND = String(p.round);
+  if ((p.round ?? 0) > 0) out[EnvRound] = String(p.round);
   if (p.stepID && (p.spawnN ?? 0) > 0) {
-    out.PF_STEP = p.stepID;
-    out.PF_SPAWN = String(p.spawnN);
+    out[EnvStep] = p.stepID;
+    out[EnvSpawn] = String(p.spawnN);
   }
   const params = p.params ?? {};
-  for (const name of Object.keys(params).sort(byteOrder)) out[EnvParamPrefix + name.toUpperCase()] = params[name]!;
+  for (const name of Object.keys(params).sort(byteOrder)) out[envParamName(name)] = params[name]!;
   return out;
 }
 
