@@ -33,7 +33,7 @@ const projects = () => [
 /** A hub per Cell: who the Cell's key is, and the AIHub world it sees. */
 const hub = (me: string, extra: Record<string, unknown> = {}) => ({ me, users, projects: projects(), ...extra });
 
-type Call = { argv: string[]; cwd: string; leakedEnv: string[] };
+type Call = { argv: string[]; cwd: string; stdin?: string; leakedEnv: string[] };
 
 async function fixture(t: TestContext, world: Record<string, any>) {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'pf-projects-')));
@@ -362,9 +362,12 @@ test('an unreadable Cell list or a missing pf answers an empty list with the rea
 });
 
 // 仓库 (the project's task-repo inventory, AIHub projects.repos): read with `pf projects get`, changed with
-// `pf projects patch <p> --repos name=url,…`, which replaces the whole list — so every change starts from a fresh read.
+// `pf projects patch <p> --repos-json=-` and the list as JSON on stdin, which replaces the whole list, descriptions
+// included — so every change starts from a fresh read. `repos`: the list each patch wrote.
+const patchArgv = ['projects', 'patch', 'polyforge', '--repos-json=-'];
 const repoPatches = async (f: Awaited<ReturnType<typeof fixture>>) =>
-  (await f.calls()).filter(call => call.argv[3] === 'projects' && call.argv[4] === 'patch').map(call => call.argv.slice(3));
+  (await f.calls()).filter(call => call.argv[3] === 'projects' && call.argv[4] === 'patch')
+    .map(call => ({ argv: call.argv.slice(3), repos: call.stdin === undefined ? undefined : JSON.parse(call.stdin) }));
 
 test('a project\'s detail lists its repos; a maintainer or an admin may change them, a member reads them', async t => {
   const f = await fixture(t, {
@@ -427,13 +430,16 @@ test('adds, re-points and removes a repo: pf reads the project afresh and writes
   }
   assert.deepEqual(await repos(), []);
 
+  const polyforge = { name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git' };
+  const docs = { name: 'docs', url: 'file:///srv/git/docs.git' };
+  const piWeb = { name: 'pi-web', url: 'git@git.example.com:team/pi-web.git' };
   assert.deepEqual(await repoPatches(f), [
-    ['projects', 'patch', 'polyforge', '--repos=polyforge=https://github.com/silgrid/polyforge.git,pi-web=https://git.example.com/team/pi-web.git'],
-    ['projects', 'patch', 'polyforge', '--repos=polyforge=https://github.com/silgrid/polyforge.git,pi-web=git@git.example.com:team/pi-web.git,docs=file:///srv/git/docs.git'],
-    ['projects', 'patch', 'polyforge', '--repos=pi-web=git@git.example.com:team/pi-web.git,docs=file:///srv/git/docs.git'],
-    ['projects', 'patch', 'polyforge', '--repos=docs=file:///srv/git/docs.git'],
+    { argv: patchArgv, repos: [polyforge, { name: 'pi-web', url: 'https://git.example.com/team/pi-web.git' }] },
+    { argv: patchArgv, repos: [polyforge, piWeb, docs] },
+    { argv: patchArgv, repos: [piWeb, docs] },
+    { argv: patchArgv, repos: [docs] },
     // The last repo removed: an explicit empty list.
-    ['projects', 'patch', 'polyforge', '--repos='],
+    { argv: patchArgv, repos: [] },
   ]);
 
   // An admin changes a project it is not a member of.
@@ -465,13 +471,25 @@ test('a repo write is checked against the fresh list and the input before pf wri
     [{ action: 'repo-add', ...target, name: 'x'.repeat(65), url: 'https://h/a.git' }, 'name'],
     [{ action: 'repo-add', ...target, name: 'ok', url: '' }, 'url'],
     [{ action: 'repo-add', ...target, name: 'ok', url: '   ' }, 'url'],
-    [{ action: 'repo-add', ...target, name: 'ok', url: 'https://h/a,b.git' }, 'url'],
     [{ action: 'repo-add', ...target, name: 'ok', url: 'https://h/a b.git' }, 'url'],
     [{ action: 'repo-add', ...target, name: 'ok', url: 'https://h/a\n.git' }, 'url'],
     [{ action: 'repo-add', ...target, name: 'ok', url: '-oProxyCommand=x' }, 'url'],
     [{ action: 'repo-add', ...target, name: 'ok', url: 'https://user:token@h/a.git' }, 'url'],
     [{ action: 'repo-add', ...target, name: 'ok', url: `https://h/${'x'.repeat(2048)}` }, 'url'],
-    [{ action: 'repo-edit', ...target, name: 'polyforge', was: 'https://github.com/silgrid/polyforge.git', url: 'https://h/a,b.git' }, 'url'],
+    [{ action: 'repo-edit', ...target, name: 'polyforge', was: 'https://github.com/silgrid/polyforge.git', url: 'https://h/a b.git' }, 'url'],
+    // A description: one line of at most 500 characters, a string.
+    [{ action: 'repo-add', ...target, name: 'ok', url: 'https://h/a.git', description: 'x'.repeat(501) }, 'description'],
+    [{ action: 'repo-add', ...target, name: 'ok', url: 'https://h/a.git', description: '第一行\n第二行' }, 'description'],
+    [{ action: 'repo-add', ...target, name: 'ok', url: 'https://h/a.git', description: 7 }, 'description'],
+    [{ action: 'repo-edit', ...target, name: 'polyforge', was: 'https://github.com/silgrid/polyforge.git', description: 'a\tb', wasDescription: '' }, 'description'],
+    // A description change names the description the page showed; an edit changes the address or the description.
+    [{ action: 'repo-edit', ...target, name: 'polyforge', was: 'https://github.com/silgrid/polyforge.git', description: '主干' }, undefined],
+    [{ action: 'repo-edit', ...target, name: 'polyforge', was: 'https://github.com/silgrid/polyforge.git', wasDescription: '' }, undefined],
+    [{ action: 'repo-edit', ...target, name: 'polyforge', was: 'https://github.com/silgrid/polyforge.git', description: '主干', wasDescription: 7 }, undefined],
+    [{ action: 'repo-edit', ...target, name: 'polyforge', was: 'https://github.com/silgrid/polyforge.git', description: '主干', wasDescription: 'x'.repeat(2001) }, undefined],
+    [{ action: 'repo-edit', ...target, name: 'polyforge', was: 'https://github.com/silgrid/polyforge.git' }, undefined],
+    [{ action: 'repo-edit', ...target, name: 'polyforge', was: 'https://github.com/silgrid/polyforge.git', url: 'https://h/a.git', description: '主干', wasDescription: '' }, undefined],
+    [{ action: 'repo-remove', ...target, name: 'polyforge', was: 'https://github.com/silgrid/polyforge.git', description: '', wasDescription: '' }, undefined],
     // An edit or a removal names the address the page showed.
     [{ action: 'repo-edit', ...target, name: 'polyforge', url: 'https://h/a.git' }, undefined],
     [{ action: 'repo-remove', ...target, name: 'polyforge' }, undefined],
@@ -492,30 +510,107 @@ test('a repo write is checked against the fresh list and the input before pf wri
   assert.deepEqual((await f.state()).hubs.writer.projects[1].repos, []);
 });
 
-test('a repo list pf cannot write back as it is (a description, a comma) is read-only and says why', async t => {
+test('repo descriptions stay as AIHub holds them on every write, are added and edited here, and leave nothing read-only', async t => {
   const f = await fixture(t, { cells: cells(['public', 'serving']), hubs: { public: hub('usr_zhang') } });
-  await f.change(world => {
-    world.hubs.public.projects[0].repos = [{ name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git', description: '主干' }];
-  });
+  const target = { profile: 'public', project: 'polyforge' };
+  // Descriptions written through the API: the page shows them on one line, a write keeps them byte for byte.
+  const polyforge = { name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git', description: '主干\n代码' };
+  const docs = { name: 'docs', url: 'file:///srv/git/docs.git', description: '  文档  ' };
+  await f.change(world => { world.hubs.public.projects[0].repos = [polyforge, docs]; });
   const read = await f.get(`${api}/detail?profile=public&project=polyforge`);
-  assert.deepEqual(read.body.repos, [{ name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git', description: '主干' }]);
-  const block = '此项目有仓库带说明，经 pf 修改会丢失说明，暂不能在此修改仓库。';
-  assert.equal(read.body.reposBlock, block);
-  const refused = await f.post({ action: 'repo-add', profile: 'public', project: 'polyforge', name: 'ok', url: 'https://h/a.git' });
-  assert.deepEqual([refused.status, refused.body.error, refused.body.outcome], [409, block, 'refused']);
+  assert.deepEqual(read.body.repos, [{ ...polyforge, description: '主干 代码' }, { ...docs, description: '文档' }]);
+  assert.equal(read.body.reposBlock, undefined);
 
-  await f.change(world => { world.hubs.public.projects[0].repos = [{ name: 'odd', url: 'https://h/a,b.git' }]; });
-  const odd = await f.get(`${api}/detail?profile=public&project=polyforge`);
-  assert.equal(odd.body.reposBlock, '此项目有仓库的名称或地址含逗号、等号或首尾空白，pf 无法原样写回，暂不能在此修改仓库。');
-  assert.equal((await f.post({ action: 'repo-remove', profile: 'public', project: 'polyforge', name: 'odd', was: 'https://h/a,b.git' })).status, 409);
+  const added = await f.post({ action: 'repo-add', ...target, name: 'pi-web', url: 'https://h/pi-web.git', description: ' 前端 ' });
+  assert.equal(added.status, 200);
+  assert.deepEqual(added.body.detail.repos.at(-1), { name: 'pi-web', url: 'https://h/pi-web.git', description: '前端' });
+  const piWeb = { name: 'pi-web', url: 'https://h/pi-web.git', description: '前端' };
 
-  // Two repos of one name (AIHub checks nothing): a write would change both.
-  await f.change(world => { world.hubs.public.projects[0].repos = [{ name: 'twin', url: 'https://h/a.git' }, { name: 'twin', url: 'https://h/b.git' }]; });
-  const twins = await f.get(`${api}/detail?profile=public&project=polyforge`);
-  assert.equal(twins.body.repos.length, 2);
-  assert.equal(twins.body.reposBlock, '此项目有同名的仓库，经 pf 修改会一并改动，暂不能在此修改仓库。');
-  assert.equal((await f.post({ action: 'repo-remove', profile: 'public', project: 'polyforge', name: 'twin', was: 'https://h/a.git' })).status, 409);
+  // A new address keeps the repo's description as AIHub holds it, not as the page shows it.
+  const moved = { ...polyforge, url: 'git@github.com:silgrid/polyforge.git' };
+  assert.equal((await f.post({ action: 'repo-edit', ...target, name: 'polyforge', was: polyforge.url, url: moved.url })).status, 200);
+  // A description is changed, and cleared, naming the one the page showed.
+  const edited = await f.post({ action: 'repo-edit', ...target, name: 'docs', was: docs.url, description: '文档仓库', wasDescription: '文档' });
+  assert.equal(edited.status, 200);
+  assert.deepEqual(edited.body.detail.repos[1], { ...docs, description: '文档仓库' });
+  const cleared = await f.post({ action: 'repo-edit', ...target, name: 'pi-web', was: piWeb.url, description: '', wasDescription: '前端' });
+  assert.equal(cleared.status, 200);
+  assert.deepEqual(cleared.body.detail.repos[2], { name: 'pi-web', url: 'https://h/pi-web.git' });
+  assert.equal((await f.post({ action: 'repo-remove', ...target, name: 'docs', was: docs.url })).status, 200);
+
+  assert.deepEqual(await repoPatches(f), [
+    { argv: patchArgv, repos: [polyforge, docs, piWeb] },
+    { argv: patchArgv, repos: [moved, docs, piWeb] },
+    { argv: patchArgv, repos: [moved, { ...docs, description: '文档仓库' }, piWeb] },
+    { argv: patchArgv, repos: [moved, { ...docs, description: '文档仓库' }, { name: 'pi-web', url: 'https://h/pi-web.git' }] },
+    { argv: patchArgv, repos: [moved, { name: 'pi-web', url: 'https://h/pi-web.git' }] },
+  ]);
+  assert.deepEqual((await f.state()).hubs.public.projects[0].repos, [moved, { name: 'pi-web', url: 'https://h/pi-web.git' }]);
+  // The list travels on stdin only: no argv names a repo.
+  assert.ok((await f.calls()).every(call => !call.argv.some(arg => arg.startsWith('--repos='))));
+});
+
+test('a description another client changed since the page read it is not overwritten; a long one shown in full can be edited', async t => {
+  const f = await fixture(t, { cells: cells(['public', 'serving']), hubs: { public: hub('usr_zhang') } });
+  const target = { profile: 'public', project: 'polyforge', name: 'polyforge', was: 'https://github.com/silgrid/polyforge.git' };
+  await f.change(world => { world.hubs.public.projects[0].repos[0].description = '主干'; });
+  assert.equal((await f.get(`${api}/detail?profile=public&project=polyforge`)).body.repos[0].description, '主干');
+  await f.change(world => { world.hubs.public.projects[0].repos[0].description = '主干代码'; });
+  const stale = await f.post({ action: 'repo-edit', ...target, description: '主仓库', wasDescription: '主干' });
+  assert.deepEqual([stale.status, stale.body.error, stale.body.outcome], [409, '仓库「polyforge」的说明已被他人修改，请刷新后重试。', 'refused']);
   assert.deepEqual(await repoPatches(f), []);
+  // A new address alone does not touch the description: the other client's stays.
+  const moved = await f.post({ action: 'repo-edit', ...target, url: 'git@github.com:silgrid/polyforge.git' });
+  assert.equal(moved.status, 200);
+  assert.deepEqual((await f.state()).hubs.public.projects[0].repos,
+    [{ name: 'polyforge', url: 'git@github.com:silgrid/polyforge.git', description: '主干代码' }]);
+
+  // The page shows up to 2000 characters and names them back: a request well past the old 4 KiB.
+  const long = '长'.repeat(2000);
+  await f.change(world => { world.hubs.public.projects[0].repos[0].description = long; });
+  const shown = await f.get(`${api}/detail?profile=public&project=polyforge`);
+  assert.equal(shown.body.repos[0].description, long);
+  const short = await f.post({ action: 'repo-edit', ...target, was: 'git@github.com:silgrid/polyforge.git', description: '短', wasDescription: long });
+  assert.equal(short.status, 200);
+  assert.equal((await f.state()).hubs.public.projects[0].repos[0].description, '短');
+});
+
+test('a comma, an equals sign or two repos of one name leave the list writable; blanks at an end or a blank name or address do not', async t => {
+  const f = await fixture(t, { cells: cells(['public', 'serving']), hubs: { public: hub('usr_zhang') } });
+  const target = { profile: 'public', project: 'polyforge' };
+  const odd = { name: 'a=b,c', url: 'https://h/a,b.git' };
+  const twinA = { name: 'twin', url: 'https://h/a.git' };
+  const twinB = { name: 'twin', url: 'https://h/b.git', description: '备份' };
+  await f.change(world => { world.hubs.public.projects[0].repos = [odd, twinA, twinB]; });
+  const read = await f.get(`${api}/detail?profile=public&project=polyforge`);
+  assert.deepEqual([read.body.repos, read.body.reposBlock], [[odd, twinA, twinB], undefined]);
+  // Two repos of one name: the address the page showed tells them apart, so a change reaches that one only.
+  assert.equal((await f.post({ action: 'repo-edit', ...target, name: 'twin', was: twinA.url, url: 'https://h/c.git' })).status, 200);
+  assert.equal((await f.post({ action: 'repo-remove', ...target, name: 'twin', was: twinB.url })).status, 200);
+  // An address with a comma is an address like any other now.
+  assert.equal((await f.post({ action: 'repo-add', ...target, name: 'comma', url: 'https://h/x,y.git' })).status, 200);
+  assert.deepEqual((await f.state()).hubs.public.projects[0].repos,
+    [odd, { name: 'twin', url: 'https://h/c.git' }, { name: 'comma', url: 'https://h/x,y.git' }]);
+
+  // Two repos alike in name and address cannot be told apart: changing either is refused before pf writes.
+  await f.change(world => { world.hubs.public.projects[0].repos = [twinA, { ...twinA, description: '副本' }]; });
+  const same = await f.post({ action: 'repo-remove', ...target, name: 'twin', was: twinA.url });
+  assert.deepEqual([same.status, same.body.error, same.body.outcome],
+    [409, '此项目有多个名称和地址都相同的仓库「twin」，无法确定要修改哪一个。', 'refused']);
+
+  // pf trims a name and an address and refuses a blank one: such a list cannot be written back as it is.
+  const unwritable = '此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。';
+  for (const repos of [[{ name: 'odd', url: ' https://h/a.git' }], [{ name: 'odd ', url: 'https://h/a.git' }], [{ name: '', url: 'https://h/a.git' }]]) {
+    await f.change(world => { world.hubs.public.projects[0].repos = repos; });
+    const blocked = await f.get(`${api}/detail?profile=public&project=polyforge`);
+    assert.equal(blocked.body.reposBlock, unwritable, JSON.stringify(repos));
+    const refused = await f.post({ action: 'repo-add', ...target, name: 'ok', url: 'https://h/ok.git' });
+    assert.deepEqual([refused.status, refused.body.error], [409, unwritable]);
+  }
+  // An entry that is not two strings and an optional string is not shown, and the list stays read-only.
+  await f.change(world => { world.hubs.public.projects[0].repos = [{ name: 'x', url: 'https://h/x.git', description: 7 }]; });
+  assert.equal((await f.get(`${api}/detail?profile=public&project=polyforge`)).body.reposBlock, '无法识别此项目的仓库列表，暂不能在此修改仓库。');
+  assert.equal((await repoPatches(f)).length, 3);
 });
 
 test('a repo write whose read fails writes nothing; a patch whose outcome pf cannot tell says so', async t => {

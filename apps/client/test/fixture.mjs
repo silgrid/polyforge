@@ -48,7 +48,7 @@ function fixtureWorkspaces(options = {}) {
 const insideOf = (path, parent) => path === parent || path.startsWith(`${parent}/`);
 
 // 设置 → Polyforge → 项目 (workstation/service/projects.ts): each Cell's AIHub as the host answers it after pf's
-// `whoami`, `projects list|get|create|patch --repos`, `projects members add|set-role|remove` and `users search`. AIHub's
+// `whoami`, `projects list|get|create|patch --repos-json`, `projects members add|set-role|remove` and `users search`. AIHub's
 // rules hold: an admin or the project's maintainer manages members and repos, only humans are searched, a human with an
 // unscoped key creates and becomes maintainer, and no write leaves a project that had a maintainer without one.
 // `reset({ projects })` takes `{ users, cells }`; a cell is `{ profile, state, server, me, old?, scope?, projects: [{ name,
@@ -69,19 +69,24 @@ const projectCells = [{ profile: 'default', state: 'serving', server: 'https://h
 const projectText = {
   unsupported: 'AIHub 版本过旧，不支持项目管理。', lastMaintainer: '项目至少要保留一名维护者。',
   manage: '只有项目维护者或管理员能管理成员。', inactive: '此 AIHub 当前未运行，无法读取项目。',
-  manageRepos: '只有项目维护者或管理员能管理仓库。', repoDescription: '此项目有仓库带说明，经 pf 修改会丢失说明，暂不能在此修改仓库。',
+  manageRepos: '只有项目维护者或管理员能管理仓库。',
+  repoUnwritable: '此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。',
 };
-// The host's input rules for a repo (projects.ts): a name that is one safe directory and git ref segment, an address pf's
-// `--repos name=url,…` carries as it is and that holds no credentials.
+// The host's input rules for a repo (projects.ts): a name that is one safe directory and git ref segment, an address on
+// one line that holds no credentials, a description of one line.
 const repoName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const repoNameProblem = name => typeof name === 'string' && repoName.test(name) && !name.includes('..') && !name.endsWith('.lock') ? undefined
   : '仓库名只能用字母、数字、.、- 和 _，以字母或数字开头，最多 64 个字符，不能含「..」或以 .lock 结尾。';
 const repoUrlProblem = url => {
   if (typeof url !== 'string' || !url.trim()) return '请填写仓库地址。';
   const text = url.trim();
-  if (text.length > 2048 || /[\s,\x00-\x1f\x7f-\x9f]/.test(text) || text.startsWith('-')) return '仓库地址不能含空白、逗号或控制字符，不能以 - 开头，最多 2048 个字符。';
+  if (text.length > 2048 || /[\s\x00-\x1f\x7f-\x9f]/.test(text) || text.startsWith('-')) return '仓库地址不能含空白或控制字符，不能以 - 开头，最多 2048 个字符。';
   if (/^https?:\/\/[^/]*@/i.test(text) || /^[a-z][a-z0-9+.-]*:\/\/[^/@]*:[^/@]*@/i.test(text)) return '地址里不要写账号、密码或令牌：认领工单的主机用自己的 git 凭据克隆。';
 };
+const repoDescriptionProblem = text => typeof text === 'string' && text.trim().length <= 500 && !/[\x00-\x1f\x7f-\x9f]/.test(text) ? undefined
+  : '仓库说明最多 500 个字符，不能换行或含控制字符。';
+// pf trims a name and an address and refuses a blank one: such a list is shown read-only (reposBlock).
+const reposUnwritable = repos => repos.some(({ name, url }) => !name.trim() || !url.trim() || name !== name.trim() || url !== url.trim());
 
 // The host's built-in AIHub (workstation/service/host-aihub.ts, GET/POST /api/host/aihub). `reset({ aihub })` takes
 // `{ view, refuse?, slow?, settings? }`: `view` the route's answer as it starts (supported, identity, enabled, state, …);
@@ -239,7 +244,7 @@ function createProjectsHub(options = {}, aihub, created) {
   const detail = (cell, project) => ({ profile: cell.profile, project: row(cell, project), members: project.members.map(member => ({
     id: member.id, displayName: cell.old ? member.id : user(member.id)?.name ?? member.id, kind: cell.old ? 'unknown' : user(member.id)?.type ?? 'human',
     role: member.role, me: !cell.old && member.id === cell.me })), repos: structuredClone(project.repos),
-    ...(project.repos.some(repo => repo.description) ? { reposBlock: projectText.repoDescription } : {}),
+    ...(reposUnwritable(project.repos) ? { reposBlock: projectText.repoUnwritable } : {}),
     ...(cell.old ? { issue: unsupported } : {}) });
   const refuse = (response, status, error, extra = {}) => send(response, { error, ...extra, ok: false, outcome: 'refused' }, status);
 
@@ -333,22 +338,43 @@ function createProjectsHub(options = {}, aihub, created) {
     return send(response, { ok: true, detail: detail(cell, project) });
   }
 
-  /** A repo change as the host makes it: its input rules, then pf's read of the list and the whole list written back. */
+  /**
+   * A repo change as the host makes it: its input rules, then pf's read of the list and the whole list written back
+   * (`--repos-json`, descriptions kept). An existing repo is the one of its name at the address the page showed (`was`); a
+   * description change names the description the page showed (`wasDescription`).
+   */
   function repoWrite(response, cell, project, input) {
-    const field = input.action === 'repo-add' && repoNameProblem(input.name) ? 'name'
-      : input.action !== 'repo-remove' && repoUrlProblem(input.url) ? 'url' : undefined;
-    if (field) return refuse(response, 400, field === 'name' ? repoNameProblem(input.name) : repoUrlProblem(input.url), { field });
+    const describes = input.action !== 'repo-remove' && input.description !== undefined;
+    const problems = {
+      name: input.action === 'repo-add' ? repoNameProblem(input.name) : undefined,
+      url: input.action === 'repo-add' || (input.action === 'repo-edit' && !describes) ? repoUrlProblem(input.url) : undefined,
+      description: describes ? repoDescriptionProblem(input.description) : undefined,
+    };
+    const field = Object.keys(problems).find(key => problems[key]);
+    if (field) return refuse(response, 400, problems[field], { field });
     if (!manages(cell, project)) return refuse(response, 403, projectText.manageRepos, { code: 'AUTH-403', detail: 'AUTH-403: project patch requires admin or project maintainer' });
-    if (project.repos.some(repo => repo.description)) return refuse(response, 409, projectText.repoDescription);
-    const has = project.repos.find(repo => repo.name === input.name);
-    if (input.action === 'repo-add' && has) return refuse(response, 409, `此项目已有名为「${input.name}」的仓库。`, { field: 'name' });
-    if (input.action !== 'repo-add' && !has) return refuse(response, 409, `仓库「${input.name}」已不在此项目中，请刷新后重试。`);
-    if (input.action !== 'repo-add' && has.url !== input.was) return refuse(response, 409, `仓库「${input.name}」的地址已被他人修改，请刷新后重试。`);
-    const url = input.url?.trim();
-    if (input.action === 'repo-add') project.repos.push({ name: input.name, url });
-    else if (input.action === 'repo-edit') project.repos = project.repos.map(repo => repo.name === input.name ? { name: repo.name, url } : repo);
-    else if (input.action === 'repo-remove') project.repos = project.repos.filter(repo => repo.name !== input.name);
-    else return refuse(response, 400, '不支持的项目操作。');
+    if (reposUnwritable(project.repos)) return refuse(response, 409, projectText.repoUnwritable);
+    const description = describes ? input.description.trim() : undefined;
+    if (input.action === 'repo-add') {
+      if (project.repos.some(repo => repo.name === input.name)) return refuse(response, 409, `此项目已有名为「${input.name}」的仓库。`, { field: 'name' });
+      project.repos.push({ name: input.name, url: input.url.trim(), ...(description ? { description } : {}) });
+      return send(response, { ok: true, detail: detail(cell, project) });
+    }
+    const named = project.repos.filter(repo => repo.name === input.name);
+    if (!named.length) return refuse(response, 409, `仓库「${input.name}」已不在此项目中，请刷新后重试。`);
+    const at = named.filter(repo => repo.url === input.was);
+    if (!at.length) return refuse(response, 409, `仓库「${input.name}」的地址已被他人修改，请刷新后重试。`);
+    if (at.length > 1) return refuse(response, 409, `此项目有多个名称和地址都相同的仓库「${input.name}」，无法确定要修改哪一个。`);
+    const [target] = at;
+    if (input.action === 'repo-remove') project.repos = project.repos.filter(repo => repo !== target);
+    else if (input.action !== 'repo-edit') return refuse(response, 400, '不支持的项目操作。');
+    else if (describes && (target.description ?? '') !== input.wasDescription) {
+      return refuse(response, 409, `仓库「${input.name}」的说明已被他人修改，请刷新后重试。`);
+    } else {
+      const text = describes ? description : target.description;
+      project.repos = project.repos.map(repo => repo === target
+        ? { name: repo.name, url: describes ? repo.url : input.url.trim(), ...(text ? { description: text } : {}) } : repo);
+    }
     return send(response, { ok: true, detail: detail(cell, project) });
   }
 
