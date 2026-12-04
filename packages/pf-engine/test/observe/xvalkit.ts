@@ -1,44 +1,16 @@
-// xvalkit.ts — the D3d cross-implementation kit (polyforge#286 dev.29, gate G4): builds conformance/go/d3dxval
-// with GOWORK=off (once per test process), runs a request through it, and a small seeded generator.
+// xvalkit.ts — the D3d cross-implementation kit (polyforge#286 dev.29, gate G4): Go's answers
+// (conformance/go/d3dxval, frozen in conformance/tables/d3d-events-vectors.json before the Go pf was deleted;
+// frozengo.ts) and a small seeded generator.
 
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
-export const goOnPath = spawnSync('go', ['version'], { encoding: 'utf8' }).status === 0;
-export const skipNoGo = goOnPath ? false : 'go is not on PATH — the Go↔TS cross-check did NOT run';
-
-let bin: string | undefined;
-let binDir: string | undefined;
-
-/** Builds d3dxval (GOWORK=off) into a temp dir, once per process. */
-export function goTool(): string {
-  if (bin) return bin;
-  binDir = mkdtempSync(join(tmpdir(), 'd3d-xval-bin-'));
-  const out = join(binDir, 'd3dxval');
-  const r = spawnSync('go', ['build', '-o', out, './conformance/go/d3dxval'], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-    env: { ...process.env, GOWORK: 'off' },
-  });
-  if (r.status !== 0) throw new Error(`go build d3dxval failed:\n${r.stderr}`);
-  bin = out;
-  process.on('exit', () => {
-    if (binDir) rmSync(binDir, { recursive: true, force: true });
-  });
-  return bin;
-}
+import { frozenGo } from '../frozengo.ts';
 
 export type Answer = Record<string, any>;
 
-/** Runs ops through the Go tool; answers in order. */
+const go = frozenGo('d3d-events-vectors.json');
+
+/** Runs ops through the frozen Go tool; answers in order. */
 export function runGo(ops: readonly Record<string, unknown>[]): Answer[] {
-  const r = spawnSync(goTool(), [], { input: JSON.stringify({ ops }), encoding: 'utf8', maxBuffer: 1 << 30 });
-  if (r.status !== 0) throw new Error(`d3dxval failed (${r.status}):\n${r.stderr}`);
-  return JSON.parse(r.stdout).answers;
+  return go({ ops }) as Answer[];
 }
 
 /** mulberry32: a small seeded PRNG. */
