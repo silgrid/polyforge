@@ -1,10 +1,9 @@
 // create.ts — `pf file create` (polyforge#286 dev.29 C1; Go:
 // internal/polyforge/cli/verbs_aihub.go:189-650: requiredProjectFlagError,
-// unboundProjectRequired, inferProjectFromCwd, inferAcrossCells,
-// checkPlacementProject, fileCreate, scheduleAnalysisNotice, laneOfCreate,
-// warnAcceptanceCarrier, attrsFromFlags; config_workspace.go
-// workspaceCandidateScope and config_workflows.go readDaemonFacts for the
-// workflows dir).
+// inferProjectFromCwd, inferAcrossCells, fileCreate,
+// scheduleAnalysisNotice, laneOfCreate, warnAcceptanceCarrier,
+// attrsFromFlags; config_workspace.go workspaceCandidateScope; the
+// placement rule and the station's facts are src/shared).
 //
 // The order of the local checks and of the requests is Go's: the Cell is
 // resolved where Go first asks for it (inference, then the placement
@@ -15,17 +14,18 @@
 
 import type { CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
 import { CreateWorkItemRequest as CreateWorkItemRequestType } from '@polyforge/pf-core/aihub';
-import { bundles, candidates, HostFileName, UnmappedError, type CwdCandidate, type Plan } from '@polyforge/pf-core/config';
+import { bundles, candidates, HostFileName, type CwdCandidate, type Plan } from '@polyforge/pf-core/config';
 import { cli as clic, decode, go, GoRawJSON, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import { hasAnalysis, LaneSet, requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/context.ts';
-import { KVList, OptString, parseCommandArgs, StringList, goQuote } from '../../kernel/flag.ts';
+import { goList, KVList, OptString, parseCommandArgs, StringList, goQuote, subFlags } from '../../kernel/flag.ts';
 import { goTrimSpace } from '../../kernel/gostd.ts';
 import type { OpContext, RawJSON } from '../../kernel/op.ts';
 import { finishAs } from '../../render/index.ts';
-import { callEngine } from '../../transport/index.ts';
-import { goList, readStdin, readValueOrStdin, subFlags } from './input.ts';
+import { readStdin, readValueOrStdin } from '../../shared/input.ts';
+import { readHostFacts } from '../../shared/lanes.ts';
+import { checkPlacementProject, unboundProjectRequired } from '../../shared/placement.ts';
 import { analysisEnqueue, fileCreate } from './ops.ts';
 import { renderWIDetail } from './render.ts';
 
@@ -36,43 +36,6 @@ export const requiredProjectFlagError =
 /** Go requiredProjectFlagErrorIn: the #113 error naming the routed Cell's mapping file. */
 export function requiredProjectFlagErrorIn(file: string): string {
   return file === HostFileName ? requiredProjectFlagError : requiredProjectFlagError.replace('sections of cli.toml', 'sections of ' + file);
-}
-
-/** Go unboundProjectRequired: a project-taking verb without --project on an unbound Cell (nothing is sent). */
-export function unboundProjectRequired(verb: string, file: string): Error {
-  return new Error(`${verb}: --project is required — this Cell is unbound (no [workspace] mapping is configured in ${file}), so no project is implied: pass --project P (AIHub decides whether you may use it), or bind a workspace with \`pf config set '[workspace."<path>"]' projects=...\``);
-}
-
-/**
- * The placement rule over one Cell's mapping (Go checkPlacementProject's
- * judgement, pure): a bound Cell refuses a project it does not map — the
- * typed UnmappedError naming that Cell's file, and the projects it does
- * map; an unbound Cell (no mapping) passes any project to AIHub. null =
- * the project may be placed.
- */
-export function placementError(plan: Plan, file: string, verb: string, project: string): Error | null {
-  if (plan.isEmpty()) return null;
-  try {
-    plan.workspaceFor(project);
-    return null;
-  } catch (e) {
-    if (!(e instanceof UnmappedError)) throw e;
-    const ue = new UnmappedError(e.project, file);
-    return new Error(`${verb}: ${ue.message}; mapped here: ${plan.projects().join(', ')}`, { cause: ue });
-  }
-}
-
-/** Go checkPlacementProject: binds the project (it tells a shared directory's Cells apart), then the routed Cell's placement rule. */
-export async function checkPlacementProject(cli: CliContext, verb: string, project: string): Promise<void> {
-  cli.bindProject(project);
-  let routed: { plan: Plan; file: string };
-  try {
-    routed = await cli.routedCellMapping();
-  } catch (e) {
-    throw new WrappedError(`${verb}: `, e);
-  }
-  const err = placementError(routed.plan, routed.file, verb, project);
-  if (err !== null) throw err;
 }
 
 /** Go inferAcrossCells: the one project several Cells map in the directory, or the required-flag error naming each with its Cell. */
@@ -203,27 +166,14 @@ export function attrsFromFlags(attrs: readonly { key: string; value: string }[])
   return root;
 }
 
-const StatusFacts: GoType<{ workflows_dir?: string }> = go.struct('cli.statusFacts', () => [go.field('workflows_dir', go.string)]);
-
 /**
- * Go workspaceCandidateScope/readDaemonFacts: the station's installed
- * workflows dir (GET /status on the Host socket, no Cell); null when the
- * station does not answer or names none.
+ * Go workspaceCandidateScope: the station's installed workflows dir (its
+ * facts read on the Host socket, no Cell); null when the station does not
+ * answer or names none.
  */
 export async function stationWorkflowsDir(cli: CliContext): Promise<string | null> {
-  let out: Buffer;
-  try {
-    out = await callEngine(cli.engineFor('', cli.hostSocket()), 'GET', '/status');
-  } catch {
-    return null;
-  }
-  let dir = '';
-  try {
-    dir = decode(StatusFacts, out.toString('utf8'))?.workflows_dir ?? '';
-  } catch {
-    dir = '';
-  }
-  return dir === '' ? null : dir;
+  const f = await readHostFacts(cli);
+  return f.reachable && f.workflowsDir !== '' ? f.workflowsDir : null;
 }
 
 /**

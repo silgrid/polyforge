@@ -15,8 +15,9 @@ import { goQuote, goTrimSpace } from '../../kernel/gostd.ts';
 import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';
 import { itemList } from '../../render/index.ts';
 import { callEngine } from '../../transport/index.ts';
-import { laneResolver, type FactsReader } from './lanes.ts';
-import { markNeedsInteraction, MemoryMetaView, type WIView } from './render.ts';
+import { laneResolver, type FactsReader } from '../../shared/lanes.ts';
+import { decodeMemoryMeta, recallTypeFilter, type MemoryMetaView } from '../../shared/memory.ts';
+import { markNeedsInteraction, type WIView } from './render.ts';
 
 const bytes = (raw: Uint8Array | null): string => (raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '');
 
@@ -230,23 +231,6 @@ export function recallCheck(input: RecallInput, task: boolean): RecallQuery {
   return { browse, limit, memType: recallTypeFilter(input.type ?? '') };
 }
 
-/**
- * recallTypeFilter: the --type value for the wire. A plain value (exact),
- * a trailing ".*" (prefix) or a lone "*" (all types = no filter); any
- * other "*" placement is a typo refused loudly.
- */
-export function recallTypeFilter(memType: string): string {
-  const bad = (): Error => new Error(`recall: --type must be a plain value (e.g. experience.debug), a trailing .* prefix (e.g. experience.*), or * for all types; got ${goQuote(memType)}`);
-  if (memType === '' || memType === '*') return '';
-  if (memType.endsWith('.*')) {
-    const prefix = memType.slice(0, -2);
-    if (prefix !== '' && !prefix.includes('*')) return memType;
-    throw bad();
-  }
-  if (memType.includes('*')) throw bad();
-  return memType;
-}
-
 /** recall's refusal without a project (the CLI names the unbound Cell's file instead when it routes to one). */
 export const recallProjectRequired = (): Error =>
   new Error('recall: --project is required — there is no default project (polyforge#113); the routing skill derives it from the WI under discussion');
@@ -393,15 +377,6 @@ export async function readMemory(ctx: OpContext, id: string): Promise<{ meta: Ra
   const metaText = doc?.meta && typeof doc.meta === 'object' && 'text' in doc.meta ? String((doc.meta as { text: unknown }).text) : '';
   if (doc === undefined || metaText.length === 0) throw new Error('memory show: the daemon\'s answer is unreadable');
   return { meta: Buffer.from(metaText, 'utf8'), body: Buffer.from(doc.content ?? '', 'utf8') };
-}
-
-/** decodeMemoryMeta: the show header's decode of the metadata (a body that is not one is a loud failure). */
-export function decodeMemoryMeta(meta: Uint8Array | null): MemoryMetaView {
-  try {
-    return decode(MemoryMetaView, bytes(meta)) ?? {};
-  } catch (e) {
-    throw new Error(`memory show: metadata decode: ${(e as Error).message}`, { cause: e });
-  }
 }
 
 /**

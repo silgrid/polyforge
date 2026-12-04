@@ -11,18 +11,13 @@ import { join } from 'node:path';
 import { api, go, type GoType } from '@polyforge/pf-core/contract';
 import { dataDir } from '@polyforge/pf-core/config';
 import { privateKeyFromSeed, publicKeyRaw } from '@polyforge/pf-core/machinesign';
-import { FlagSet, goQuote, parseCommandArgs, type CliContext, type Verb } from '../../kernel/index.ts';
+import { goQuote, parseCommandArgs, subFlags, type Verb } from '../../kernel/index.ts';
 import { finish, finishAs, finishLine, finishOrRaw, itemList, printJSON } from '../../render/index.ts';
 import { errnoText, goTrimSpace } from '../../transport/index.ts';
 import {
   apiKeysCreate, apiKeysList, apiKeysRevoke, backup, machinesList, machinesRekey, usersCreate, usersGet, usersList, usersPatch, usersSearch, whoami,
 } from './ops.ts';
 import { renderApiKeys, renderMachines, renderUsers, renderUserSearch, UserSummaryList } from './render.ts';
-
-/** Go subFlags: a sub-action's own flag set, its errors and usage on stderr. */
-export function subFlags(cli: CliContext, name: string): FlagSet {
-  return new FlagSet('pf ' + name, cli.stderr);
-}
 
 // ---- whoami (polyforge#286) ----------------------------------------------------
 

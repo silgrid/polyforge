@@ -10,7 +10,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MaxAskBytes as capsuleMaxAskBytes } from '@polyforge/pf-core/capsule';
-import { MaxAskBytes, memoryWriterLine } from '../../src/verbs/step/verbs_step.ts';
+import { MaxAskBytes } from '../../src/verbs/step/verbs_step.ts';
+import { memoryWriterLine } from '../../src/shared/memory.ts';
 import { GoRawJSON } from '@polyforge/pf-core/contract';
 import { fakeStation, runPf, type Answer, type Seen } from './station.ts';
 

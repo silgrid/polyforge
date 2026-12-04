@@ -24,7 +24,7 @@ import { goQuote } from '../../kernel/flag.ts';
 import { callEngine } from '../../transport/index.ts';
 import { checkFileExpectation, parseConfigWriteArgs, type ConfigExpectation } from './cas.ts';
 import { emitJSON, orUnset, put, readAPIKey } from './common.ts';
-import { checkKeyScope, listedInScope, scopePath, selectConfigScope, type ConfigScope } from './scope.ts';
+import { checkKeyScope, configDaemon, listedInScope, scopePath, selectConfigScope, type ConfigScope } from './scope.ts';
 import {
   daemonDefault, daemonListValue, daemonValue, fileFact, flatValue, hasDaemonKey, loadConfigView, memoryPolicyList, summarizeValueOf,
 } from './view.ts';
@@ -57,11 +57,6 @@ export const configVerb: Verb = {
     throw new Error(`config: unknown subcommand ${goQuote(rest[0]!)} (${SUBCOMMANDS})`);
   },
 };
-
-/** Go ctx.configDaemon: the station transport the config verbs use (the scope's Cell; none under --host). */
-export function configDaemon(cli: CliContext, sc: ConfigScope): EngineTransport {
-  return cli.engineFor(sc.host ? '' : sc.profile, cli.hostSocket());
-}
 
 // ---------------------------------------------------------------------------
 // get / list.

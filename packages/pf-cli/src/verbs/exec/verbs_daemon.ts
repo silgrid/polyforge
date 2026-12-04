@@ -28,7 +28,9 @@ import { stepModeNote } from '../../kernel/stepctx.ts';
 import { finish, finishAs, finishLine, finishOrRaw, printJSON } from '../../render/index.ts';
 import * as d from './daemon.ts';
 import { onOff, renderStatus } from './render.ts';
-import { closeName, decodeLoose, displayName, goV, laneOf, objectOf, stringField, text, waitingSplit, waitingText } from './shared.ts';
+import { laneOf } from '../../shared/lanes.ts';
+import { displayName, waitingSplit, waitingText } from '../../shared/wi.ts';
+import { closeName, decodeLoose, goV, objectOf, stringField, text } from './shared.ts';
 
 const str = (fs: FlagSet, name: string): string => fs.lookup(name)!.value.string();
 const flagOn = (fs: FlagSet, name: string): boolean => fs.lookup(name)!.value.string() === 'true';

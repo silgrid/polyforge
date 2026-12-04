@@ -19,7 +19,8 @@ import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { goQuote } from '../../kernel/flag.ts';
 import { out } from '../../render/index.ts';
-import { configDaemon, configReload } from './config.ts';
+import { configReload } from './config.ts';
+import { configDaemon } from './scope.ts';
 import { scopePath, selectConfigScope } from './scope.ts';
 import { put } from './common.ts';
 
