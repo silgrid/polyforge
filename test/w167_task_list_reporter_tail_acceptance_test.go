@@ -265,14 +265,53 @@ func TestW167ReporterMachineFallbacks(t *testing.T) {
 			t.Fatalf("%s: reporter = %q, want machine", tc.name, got)
 		}
 	}
+	fmt.Println("PASS W167-S3")
+}
 
-	// A pre-field (legacy) record: no caller_id, no reporter (corpus_test.go).
+// S3 (legacy half, polyforge#286 dev.29 T0: split from
+// TestW167ReporterMachineFallbacks, whose spawned half goes with `pf task
+// spawn`, cut-list D10): a pre-field (legacy) stored record — no caller_id,
+// no reporter (corpus_test.go) — reads `machine`.
+func TestW167LegacyRecordReadsMachine(t *testing.T) {
+	r := w167Start(t)
 	seedCorpusTask(t, r.d, "task_1670000000000001")
 	legacy := w123TaskRow(t, w167RowsRaw(t, r), "task_1670000000000001")
 	if got := w167String(t, legacy, "reporter"); got != "machine" {
 		t.Fatalf("legacy record: reporter = %q, want machine", got)
 	}
-	fmt.Println("PASS W167-S3")
+}
+
+// S4 (outage half, polyforge#286 dev.29 T0: the stored-record part of
+// TestW167ReporterSnapshotSurvivesRenameAndOutage without its spawn, cut-list
+// D10): with the AIHub down the station's task list still answers from its
+// own store, the row's stored reporter unchanged.
+func TestW167TaskListAnswersWithAihubDown(t *testing.T) {
+	r := w167Start(t)
+	seedCorpusTask(t, r.d, "task_1670000000000007")
+	before := w167String(t, w123TaskRow(t, w167RowsRaw(t, r), "task_1670000000000007"), "reporter")
+	r.d.inst.stopAihub()
+	row := w123TaskRow(t, w167RowsRaw(t, r), "task_1670000000000007")
+	if got := w167String(t, row, "reporter"); got != before {
+		t.Fatalf("the stored reporter changed with the AIHub down: %q -> %q", before, got)
+	}
+}
+
+// S1 (source half, polyforge#286 dev.29 T0: the caller-id precedence
+// TestW167CallerIDSource pinned through `pf task spawn`, cut-list D10): an
+// exported PF_USER_ID wins over cli.toml's user_id, as every caller-id read.
+func TestW167CallerIDEnvWinsOverTheFile(t *testing.T) {
+	cfg := w167Config(t, "usr_w167_file")
+	out, code := w113Pf(t, nil, w113Env{home: t.TempDir(), config: cfg, noConn: true, json: true,
+		extra: []string{"PF_USER_ID=usr_w167_env"}}, "config", "get", "user_id")
+	if code != 0 {
+		t.Fatalf("pf --json config get user_id: exit %d (%q)", code, out)
+	}
+	var doc struct {
+		Value, Source string
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Value != "usr_w167_env" || doc.Source != "env" {
+		t.Fatalf("config get user_id = %+v (%v), want the env's usr_w167_env (source env): %q", doc, err, out)
+	}
 }
 
 // S4: reporter is a spawn-time snapshot. Renaming the member and taking

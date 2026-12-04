@@ -940,7 +940,14 @@ func TestW348RemovedCellKeepsStateAndRestoreIdentityIsChecked(t *testing.T) {
 	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
 	h.start(30 * time.Second)
 
-	w348RunWant(t, 0, h.env(), "", "cell", "remove", "alpha")
+	// Remove alpha the way dev.29 does (`pf cell remove` and its DELETE
+	// route are gone: cut-list O1, TS-SPLIT §9.1 R-3, allowed difference
+	// A-C4-6): its file goes and the Host applies the profile — a reload of
+	// a profile whose file is gone removes the Cell, state dir kept.
+	if err := os.Remove(h.cellConfigPath("alpha")); err != nil {
+		t.Fatal(err)
+	}
+	engineReloadOK(t, h.sock, "alpha")
 	if !w348Exists(filepath.Join(h.dataDir, "cells", "alpha")) {
 		t.Fatalf("removing alpha destroyed its retained state dir cells/alpha")
 	}
@@ -3023,4 +3030,64 @@ func TestW348SharedDirectorySameProjectInvalidatesTheNamedCell(t *testing.T) {
 	}
 	// Only the default Cell maps the directory: the cwd resolves to it.
 	w348WantResolves(t, h, shared, "default")
+}
+
+// TestW348VerifyKeyRouteRefusesAnotherUser (polyforge#286 dev.29 T0): the
+// verify half of TestW348RotateKeyVerifiesBeforeWriting without the `pf
+// cell rotate-key` shell dev.29 drops (owner 12-04 O-a; allowed difference
+// A-C4-6) — the Host's POST /profiles/{p}/verify-key, the station interface
+// the launcher's rotation calls. Another user's key and a key the Hub does
+// not know are refused DAEMON-409, the Cell's file stays byte for byte, and
+// no answer echoes a key; the Cell's own user's key verifies.
+func TestW348VerifyKeyRouteRefusesAnotherUser(t *testing.T) {
+	def := newV1Install(t)
+	alpha := newV1Install(t)
+	rawUser, err := alpha.client.CreateUser(aihubclient.UserCreateRequest{DisplayName: "w348 verify other", Email: "w348-verify-other@invalid", Role: "writer"})
+	if err != nil {
+		t.Fatalf("create another user: %v", err)
+	}
+	var other struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rawUser, &other); err != nil || other.ID == "" {
+		t.Fatalf("create user answer: %s (%v)", rawUser, err)
+	}
+	rawKey, err := alpha.client.CreateApiKey(aihubclient.ApiKeyCreateRequest{UserID: other.ID, Name: "w348-verify-other-key"})
+	if err != nil {
+		t.Fatalf("mint another user's key: %v", err)
+	}
+	var otherKey struct {
+		Plain string `json:"plain"`
+	}
+	if err := json.Unmarshal(rawKey, &otherKey); err != nil || otherKey.Plain == "" {
+		t.Fatalf("mint key answer: %s (%v)", rawKey, err)
+	}
+	h := w348NewHost(t)
+	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
+	cellPath := w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
+	h.start(30 * time.Second)
+	before, err := os.ReadFile(cellPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verify := func(key string) (int, string) {
+		body, _ := json.Marshal(map[string]string{"api_key": key})
+		return w348UDS(t, h.sock, "POST", "/profiles/alpha/verify-key", nil, string(body))
+	}
+	for name, key := range map[string]string{"another user's key": otherKey.Plain, "an unknown key": "pfk_w348_unknown_key_value"} {
+		status, body := verify(key)
+		if status != http.StatusConflict || !strings.Contains(body, "DAEMON-409") {
+			t.Fatalf("%s must be refused DAEMON-409: HTTP %d %s", name, status, body)
+		}
+		if strings.Contains(body, key) {
+			t.Fatalf("the refusal of %s echoes the key: %s", name, body)
+		}
+	}
+	if after, err := os.ReadFile(cellPath); err != nil || string(after) != string(before) {
+		t.Fatalf("a refused verification changed alpha's file (%v)", err)
+	}
+	status, body := verify(alpha.adminKey)
+	if status != http.StatusOK || strings.Contains(body, alpha.adminKey) {
+		t.Fatalf("alpha's own user's key must verify without an echo: HTTP %d %s", status, body)
+	}
 }

@@ -629,13 +629,18 @@ func TestW224SummarizeKeyValidates(t *testing.T) {
 	d.pf(t, "submit", wi2)
 	waitStepStatus(t, d, wi2, "fix", "in_progress", 30*time.Second)
 	t.Cleanup(func() { killOrphans(wi2) })
-	out := w224Demand(t, inst, d, wi2)
-	if s := w224DecodeSnap(t, out); s.Summary != nil || s.SummaryError != nil || s.SummaryCapped != nil {
-		t.Fatalf("the unconfigured lane is not silently off: %+v (the four fields must simply stay absent)", s)
-	}
-	time.Sleep(3 * time.Second)
-	if s := w224SnapOf(t, inst, d, wi2); s.Summary != nil || s.SummaryError != nil {
-		t.Fatalf("the unconfigured lane made a call or an error: %+v", s)
+	// The marked request exists only in the Go pf: dev.29 deletes the
+	// summarize lane and `pf watch --demand` (cut-list D4, allowed
+	// difference C6-W1), whose [summarize] keys it still accepts.
+	if pfUnderTestKind() == engineGo {
+		out := w224Demand(t, inst, d, wi2)
+		if s := w224DecodeSnap(t, out); s.Summary != nil || s.SummaryError != nil || s.SummaryCapped != nil {
+			t.Fatalf("the unconfigured lane is not silently off: %+v (the four fields must simply stay absent)", s)
+		}
+		time.Sleep(3 * time.Second)
+		if s := w224SnapOf(t, inst, d, wi2); s.Summary != nil || s.SummaryError != nil {
+			t.Fatalf("the unconfigured lane made a call or an error: %+v", s)
+		}
 	}
 
 	// The list is read live (polyforge#33 superseded the claim-time

@@ -309,13 +309,18 @@ func TestW22KeySchemaComesFromTheValidator(t *testing.T) {
 	for k, s := range w22Schemas(w22JSON(t, "config list", listOut)) {
 		schemas[k] = s
 	}
-	wsOut, wsCode := w3PF(t, nil, w113Env{home: home, config: cfg, json: true}, "", "config", "workspace", "--cwd", ws)
-	if wsCode != 0 {
-		t.Fatalf("pf --json config workspace: exit %d (%q)", wsCode, wsOut)
-	}
-	for k, s := range w22Schemas(w22JSON(t, "config workspace", wsOut)) {
-		if _, seen := schemas[k]; !seen {
-			schemas[k] = s
+	// `pf config workspace` (the Go pf's only: cut TS-SPLIT K-2, allowed
+	// difference A-C4-5) adds its own schemas; every key below is a
+	// cli.toml key `config list` carries.
+	if pfUnderTestKind() == engineGo {
+		wsOut, wsCode := w3PF(t, nil, w113Env{home: home, config: cfg, json: true}, "", "config", "workspace", "--cwd", ws)
+		if wsCode != 0 {
+			t.Fatalf("pf --json config workspace: exit %d (%q)", wsCode, wsOut)
+		}
+		for k, s := range w22Schemas(w22JSON(t, "config workspace", wsOut)) {
+			if _, seen := schemas[k]; !seen {
+				schemas[k] = s
+			}
 		}
 	}
 	kind := func(key string) string {

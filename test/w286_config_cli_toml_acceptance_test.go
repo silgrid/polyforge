@@ -232,10 +232,15 @@ interval_sec = 120
 	if got := w286Value(t, list, "summarize.interval_sec"); got != float64(120) {
 		t.Fatalf("summarize.interval_sec = %#v, want 120", got)
 	}
-	workspace := w286OK(t, "config workspace", e, "config", "workspace", "--cwd", ws)
-	w286NoFamily(t, "config workspace", workspace)
-	if !strings.Contains(workspace, `"alpha"`) {
-		t.Fatalf("config workspace lost its project mapping; document:\n%s", workspace)
+	// `pf config workspace` exists in the Go pf only (cut TS-SPLIT K-2,
+	// allowed difference A-C4-5): where it exists it must not carry the
+	// family; without it `config list` is the only read face by itself.
+	if pfUnderTestKind() == engineGo {
+		workspace := w286OK(t, "config workspace", e, "config", "workspace", "--cwd", ws)
+		w286NoFamily(t, "config workspace", workspace)
+		if !strings.Contains(workspace, `"alpha"`) {
+			t.Fatalf("config workspace lost its project mapping; document:\n%s", workspace)
+		}
 	}
 	t.Log("PASS W286-S1 summarize lives in cli.toml and config list is its only read face")
 }
@@ -309,8 +314,11 @@ skip = ["beta secret"]
 	if got := w286Strings(t, "beta default record", w286PolicyEntry(t, doc, wsB, "default")["record"]); len(got) != 1 || got[0] != "beta default note" {
 		t.Fatalf("beta default record = %#v, want only beta's own block", got)
 	}
+	// `pf config workspace` exists in the Go pf only (K-2, A-C4-5)
 	for _, ws := range []string{wsA, wsB} {
-		w286NoFamily(t, "config workspace "+ws, w286OK(t, "config workspace", e, "config", "workspace", "--cwd", ws))
+		if pfUnderTestKind() == engineGo {
+			w286NoFamily(t, "config workspace "+ws, w286OK(t, "config workspace", e, "config", "workspace", "--cwd", ws))
+		}
 	}
 	t.Log("PASS W286-S3 memory_policy keeps one block per workspace path and config workspace drops it")
 }

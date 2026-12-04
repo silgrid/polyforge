@@ -739,11 +739,12 @@ func TestW350D6WhitelistAndExplicitFlagBoundary(t *testing.T) {
 		"PF_SERVER=http://inherited.invalid", "PF_API_KEY=inherited-secret-value",
 	}}
 	initWS := t.TempDir()
+	// polyforge#286 dev.29: the whitelisted `pf profile` and `pf migrate
+	// cell-layout` are gone (cut-list §1.5 / D6, allowed difference A3);
+	// the whitelist boundary is the same for the verbs that stay.
 	for _, args := range [][]string{
-		{"profile"},
 		{"version"},
 		{"init", initWS},
-		{"migrate", "cell-layout"},
 	} {
 		stdout, stderr, code := w350RunSplit(t, env, home, args...)
 		if code != 0 {
@@ -769,10 +770,11 @@ func TestW350D6WhitelistAndExplicitFlagBoundary(t *testing.T) {
 			t.Fatalf("the refusal of pf %v must name --server: %q / %q", args, stdout, stderr)
 		}
 	}
-	// A non-whitelisted verb keeps refusing the inherited environment.
-	stdout, stderr, code := w350RunSplit(t, env, home, "cell", "list")
+	// A non-whitelisted verb keeps refusing the inherited environment (a
+	// business read; dev.29 has no `pf cell`, cut-list O1).
+	stdout, stderr, code := w350RunSplit(t, env, home, "projects", "list")
 	if code == 0 || !strings.Contains(stdout+stderr, "PF_SERVER") {
-		t.Fatalf("pf cell still must refuse the inherited PF_SERVER: exit %d (%q / %q)", code, stdout, stderr)
+		t.Fatalf("pf projects list still must refuse the inherited PF_SERVER: exit %d (%q / %q)", code, stdout, stderr)
 	}
 	fmt.Println("PASS S12")
 }
