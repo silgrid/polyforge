@@ -7,13 +7,14 @@
 | 本页自身（中文导读） | [docs/zh.md](zh.md) |
 | 从零开始（新人主线：Mac 应用 → 本机与内置 AIHub → 远程主机 → 绑定工作空间 → 了解工单） | [docs/getting-started.md](getting-started.md)；中文版 [docs/zh/getting-started.md](zh/getting-started.md) |
 | 术语是什么意思 | [docs/concepts.md](concepts.md) |
-| 安装、平台、升级工作机 | [docs/install.md](install.md) |
-| 升级历史 | [docs/upgrade.md](upgrade.md) |
+| 主机从哪里来、平台支持 | [docs/getting-started.md](getting-started.md)；中文版 [docs/zh/getting-started.md](zh/getting-started.md) |
+| 主机安装 | [docs/install.md](install.md) |
+| 升级主机（Bundle）与升级历史 | [docs/upgrade.md](upgrade.md) |
 | 从零开始跑一遍（开发者） | [docs/quickstart-developers.md](quickstart-developers.md) |
 | 从零开始跑一遍（macOS） | [docs/quickstart-macos.md](quickstart-macos.md) |
 | 命令的形态 | [docs/reference/commands.md](reference/commands.md) |
 | 全部配置项 | [docs/reference/config.md](reference/config.md) |
-| 守护进程的本地路由 | [docs/reference/uds-routes.md](reference/uds-routes.md) |
+| station（主机常驻进程）的本地路由 | [docs/reference/uds-routes.md](reference/uds-routes.md) |
 | 恢复失败码 | [docs/reference/failure-codes.md](reference/failure-codes.md) |
 | 发布、构建与测试 | [docs/reference/release.md](reference/release.md) |
 | 系统、模块与设计文档 | [docs/architecture.md](architecture.md) |
