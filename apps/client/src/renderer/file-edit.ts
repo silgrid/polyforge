@@ -30,10 +30,13 @@ export function fileText(text: string, eol: LineEnding): string {
   return eol === 'crlf' ? text.replaceAll('\n', '\r\n') : text;
 }
 
-/** Where an edit of this preview starts, or why the file stays read-only (a sentence for the panel). */
-export function editBase(preview: PreviewText): EditBase | { readOnly: string } {
+/**
+ * Where an edit of this preview starts, or why the file stays read-only (a sentence for the panel; null when the host
+ * offers no edit at all — a reply without a version — and there is nothing to explain).
+ */
+export function editBase(preview: PreviewText): EditBase | { readOnly: string | null } {
   if (preview.truncated) return { readOnly: '超过 256 KB 的文件只读。' };
-  if (!preview.version) return { readOnly: '主机未提供文件版本，只读。' };
+  if (!preview.version) return { readOnly: null };
   if (!preview.writable) return { readOnly: '主机不能改写此文件（无写入权限、有其他硬链接或会话只读），只读。' };
   const eol = lineEnding(preview.text);
   if (!eol) return { readOnly: '文件混用了 CRLF 与 LF 换行，只读。' };

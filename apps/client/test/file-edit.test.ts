@@ -22,7 +22,8 @@ test('a file is editable whole, with its version, writable, and one kind of line
   assert.deepEqual(editBase({ text: 'a', truncated: true }), { readOnly: '超过 256 KB 的文件只读。' });
   assert.deepEqual(editBase({ text: 'a', truncated: false, version: v1, writable: false }),
     { readOnly: '主机不能改写此文件（无写入权限、有其他硬链接或会话只读），只读。' });
-  assert.deepEqual(editBase({ text: 'a', truncated: false }), { readOnly: '主机未提供文件版本，只读。' });
+  // A host that offers no edit (no version): read-only as the panel always was, nothing to explain.
+  assert.deepEqual(editBase({ text: 'a', truncated: false }), { readOnly: null });
   assert.deepEqual(editBase({ text: 'a\r\nb\n', truncated: false, version: v1, writable: true }), { readOnly: '文件混用了 CRLF 与 LF 换行，只读。' });
 });
 
