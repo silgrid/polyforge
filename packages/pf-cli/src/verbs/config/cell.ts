@@ -10,7 +10,7 @@
 // ctx.env ($XDG_CONFIG_HOME when absolute, else $HOME/.config). An api key
 // is an input value only: it never reaches an error, a result or a log.
 
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { cli, decode, ERROR_CODES } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
@@ -219,23 +219,41 @@ export interface CellRemoveInput {
 export interface CellRemoveResult {
   /** the Cell file removed */
   path: string;
-  /** the Host's DELETE /profiles/{profile} answer */
+  /** the Host's POST /profiles answer (cli.ConfigReloadResponse: outcome `cell <profile>` removed) */
   raw: RawJSON;
 }
 
-/** `pf cell remove`: removes the Cell at the Host (refused while it holds work), then its file; its state dir is kept. */
+/**
+ * `pf cell remove`: removes the Cell's file, then asks the Host to apply it — a Cell whose file is gone is removed
+ * (Go applyProfile → removeLocked: refused while it holds work, the Cell stopped, its state dir kept). The Host route
+ * Go's verb called (DELETE /profiles/{profile}) is cut (E0 R-3), so the order turns round: when the Host refuses or no
+ * station answers, the file is put back byte for byte — nothing was removed, as with Go's DELETE.
+ */
 export const cellRemove: Op<CellRemoveInput, CellRemoveResult> = async (ctx, input) => {
   const { profile } = input;
   if (profile === DefaultProfile) throw new Error('cell remove: the default Cell cannot be removed');
-  const raw = await callEngine(ctx.engine, 'DELETE', `/profiles/${profile}`, { signal: ctx.signal });
   const path = join(cellDir(ctx), cellFileName(profile));
+  const file = gotext.fsPath(path);
+  let saved: { bytes: Buffer; mode: number } | null = null;
   await withConfigWriter(path, () => {
     try {
-      rmSync(gotext.fsPath(path));
+      saved = { bytes: readFileSync(file), mode: statSync(file).mode & 0o777 };
+      rmSync(file);
     } catch (err) {
       if ((err as { code?: string }).code === 'ENOENT') return;
-      throw new WrappedError(`cell remove: the Cell stopped but its file ${path} could not be removed: `, err);
+      throw new WrappedError(`cell remove: its file ${path} could not be removed: `, err);
     }
   });
-  return { path, raw };
+  try {
+    return { path, raw: await callEngine(ctx.engine, 'POST', '/profiles', { body: { profile }, signal: ctx.signal }) };
+  } catch (err) {
+    const back = saved as { bytes: Buffer; mode: number } | null;
+    if (back !== null) {
+      await withConfigWriter(path, () => {
+        // a file written meanwhile (a new `cell add`) is the newer truth: it stays
+        if (!existsSync(file)) writeFileSync(file, back.bytes, { mode: back.mode, flag: 'wx' });
+      });
+    }
+    throw err;
+  }
 };

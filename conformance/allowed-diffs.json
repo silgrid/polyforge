@@ -675,6 +675,18 @@
    "ts": "a `pf config set` overrides it",
    "why": "M5: `config reload` is gone",
    "affects": []
+  },
+  {
+   "id": "A-F1-1",
+   "lane": "F1",
+   "source": "lanes/D29/F1/handoff.md (main-session ruling 12-04: cellRemove option a)",
+   "go": "`pf cell remove P` sends DELETE /profiles/P (Host removeLocked: refused DAEMON-409 while the Cell holds work; DAEMON-404 `unknown profile \"P\": no such Cell`), then removes cli-P.toml; --json prints the Cell's profile row (state removed)",
+   "ts": "the op cellRemove removes cli-P.toml under the writer lock, then POST /profiles {\"profile\":\"P\"} (applyProfile: a Cell whose file is gone goes through the same removeLocked); a refusal or no station puts the file back byte for byte (nothing removed). The answer is the apply's cli.ConfigReloadResponse (outcome `cell P` removed, state dir kept); an unknown Cell answers applyProfile's DAEMON-404 text (`no Cell file … exists`)",
+   "why": "E0 R-3 cut DELETE /profiles/{profile}; O-a: no `pf cell` CLI verb, the station (F1) calls the op in process",
+   "affects": [
+    "test: packages/pf-cli/test/verbs-config/go-repro.test.ts (cellList and cellRemove)",
+    "station: apps/workstation/service settings-service removeCell reads the outcome"
+   ]
   }
  ]
 }
