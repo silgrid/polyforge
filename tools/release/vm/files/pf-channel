@@ -1,0 +1,1185 @@
+#!/usr/bin/python3 -I
+"""pf-channel: the only writer of the distribution channel on the VM (plan-distribution v2 §4; v1 §1.4–1.6, §4.2).
+
+Runs as pfpub (via the forced command pf-channel-ssh) on the VM, and unchanged on the dev machine against the mirror
+(R/../mirror/root) and the rehearsal copy (PF_CHANNEL_ROOT). Python 3 standard library only. It never signs and holds
+no key: it checks envelope structure and cross-references, the dev machine verifies signatures before upload and
+again over public HTTPS after promote.
+
+Root layout (PF_CHANNEL_ROOT, default /srv/polyforge):
+  dl/channels/<ch>/...     served by Caddy (dl.polyforge.silgrid.ai)
+  dl/keys/<dev|stable>.pem public keys (manual verification), immutable
+  site/...                 served by Caddy (polyforge.silgrid.ai)
+  incoming/<run>/          uploads (rrsync -wo): PROMOTE.json + files/<root-relative path>
+  ledger.tsv               append-only (chattr +a on the VM): path sha256 kind version published pruned run
+  pointers/<sha256>        every pointer / site file content ever served (for revert); never pruned
+  latest/<ch>/<series>     stable "latest" URL targets (owner 2026-12-03): the bare file name the live pointer of a
+                           single-file series names; Caddy reads it per request ({file.*}) and answers
+                           /channels/<ch>/<series>/latest with 302 to it, 404 without it. Derived, never ledgered:
+                           rewritten (temp + rename) after every promote/revert and by refresh-aliases;
+                           latest/<ch>/mac.dmg likewise names the DMG the live mac pointer names in `dmg`
+                           (/channels/<ch>/mac/latest.dmg; none when that release has no DMG)
+  pf-channel.lock          flock: one writer at a time
+
+Verbs (exit 0 ok, 1 refused with nothing changed, 2 usage, 4 failed after changing something, 75 locked):
+  status [--json] [--verify]
+  ledger
+  promote RUN --dry-run | --confirm VERSION
+  prune CHANNEL --dry-run | --confirm SHA256          (SHA256 of the dry-run deletion list)
+  revert CHANNEL --snapshot - --confirm SHA256        (stdin: a `status --json` snapshot; SHA256 of those bytes)
+  revert CHANNEL SERIES --to-version VERSION --confirm VERSION
+  purge-test --confirm test                           (channel `test` only: removes its files, keeps the ledger)
+  drop-incoming RUN
+  refresh-aliases                                     (rebuilds latest/ from the live pointers of every channel)
+"""
+import base64
+import errno
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = os.environ.get('PF_CHANNEL_ROOT') or '/srv/polyforge'
+CHANNELS = ('dev', 'stable', 'test')
+SERIES = {'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', 'installer': 'installer',
+          'mac': 'mac-app', 'android': 'android-apk'}
+SERIES_ORDER = ['base/amd64', 'bundle/arm64', 'bundle/amd64', 'installer', 'mac', 'android']   # §4.4 rename order
+# Stable "latest" aliases: (alias, series, field): latest/<ch>/<alias> = the file the live pointer of SERIES names (its
+# `file`, or FIELD's `file`). Bundles name blob components: no single file, no alias. mac.dmg: the DMG of the mac release
+# (owner 2026-12-03), absent when the live mac pointer has no `dmg`.
+ALIASES = [('mac', 'mac', None), ('mac.dmg', 'mac', 'dmg'), ('android', 'android', None), ('installer', 'installer', None),
+           ('base/amd64', 'base/amd64', None)]
+KEEP_VERSIONS = 5
+LEDGER_HEADER = '# path\tsha256\tkind\tversion\tpublished\tpruned\trun\n'
+MAX_ENVELOPE = 64 * 1024
+MAX_STDIN = 4 * 1024 * 1024
+RUN_RE = re.compile(r'^[0-9]{8}T[0-9]{6}Z-[a-z0-9][a-z0-9-]{0,47}$')
+NAME = r'[A-Za-z0-9][A-Za-z0-9._+-]{0,127}'
+VERSION = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?'
+VERSION_RE = re.compile('^' + VERSION + '$')
+SHA_RE = re.compile(r'^[0-9a-f]{64}$')
+SERIES_PAT = r'(bundle/(?:arm64|amd64)|base/amd64|installer|mac|android)'
+PATH_RES = [
+    ('blob', re.compile(r'^dl/channels/(dev|stable|test)/blobs/sha256/([0-9a-f]{64})$')),
+    ('deps', re.compile(r'^dl/channels/(dev|stable|test)/deps/amd64/(' + NAME + ')$')),
+    ('index', re.compile(r'^dl/channels/(dev|stable|test)/(index\.json)$')),
+    ('pointer', re.compile(r'^dl/channels/(dev|stable|test)/' + SERIES_PAT + r'/(manifest\.json)$')),
+    ('manifest', re.compile(r'^dl/channels/(dev|stable|test)/' + SERIES_PAT + r'/manifest-(' + VERSION + r')\.json$')),
+    ('artifact', re.compile(r'^dl/channels/(dev|stable|test)/' + SERIES_PAT + r'/(' + NAME + ')$')),
+    ('site', re.compile(r'^site/(' + NAME + r'(/' + NAME + r'){0,7})$')),
+    ('key', re.compile(r'^dl/keys/((dev|stable)\.pem)$')),   # public keys for manual checks (/verify/); immutable
+]
+EXIT_REFUSED, EXIT_USAGE, EXIT_PARTIAL, EXIT_LOCKED = 1, 2, 4, 75
+
+
+class Refused(Exception):
+    """A check failed; nothing has been changed (or, with changed=True, something already was)."""
+    def __init__(self, message, changed=False):
+        super().__init__(message)
+        self.changed = changed
+
+
+def utc():
+    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+
+
+def p(*parts):
+    return os.path.join(ROOT, *parts)
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def read_small(path, limit=MAX_ENVELOPE):
+    with open(path, 'rb') as f:
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        raise Refused(f'{path}: larger than {limit} bytes')
+    return data
+
+
+# ------------------------------------------------------------------ versions (SemVer precedence, no build metadata)
+def version_key(v):
+    m = VERSION_RE.match(v)
+    if not m:
+        raise Refused(f'invalid version {v!r}')
+    core = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    if not m.group(4):
+        return core + ((1,),)
+    ids = tuple((0, int(x), '') if x.isdigit() else (1, 0, x) for x in m.group(4)[1:].split('.'))
+    return core + ((0,) + ids,)
+
+
+def version_cmp(a, b):
+    ka, kb = version_key(a), version_key(b)
+    return (ka > kb) - (ka < kb)
+
+
+# ------------------------------------------------------------------ paths
+def classify(path):
+    """(role, channel, series, name, version) of a root-relative path, or Refused."""
+    if '//' in path or path.startswith('/') or '/./' in path or '/../' in path:
+        raise Refused(f'path not allowed: {path!r}')
+    for role, rx in PATH_RES:
+        m = rx.match(path)
+        if not m:
+            continue
+        if role in ('site', 'key'):
+            return (role, None, None, m.group(1), None)
+        channel = m.group(1)
+        if role in ('blob', 'deps'):
+            return (role, channel, role, m.group(2), None)
+        if role == 'index':
+            return ('index', channel, None, 'index.json', None)
+        series = m.group(2)
+        if role == 'pointer':
+            return ('pointer', channel, series, 'manifest.json', None)
+        if role == 'manifest':
+            return ('manifest', channel, series, os.path.basename(path), m.group(3))
+        name = m.group(3)
+        if name.startswith('manifest') and name.endswith('.json'):
+            raise Refused(f'manifest name not allowed: {path!r}')
+        if series.startswith('bundle/'):
+            raise Refused(f'bundle directories hold manifests only (components are blobs): {path!r}')
+        return ('artifact', channel, series, name, None)
+    raise Refused(f'path not allowed: {path!r}')
+
+
+def try_classify(path):
+    try:
+        return classify(path)
+    except Refused:
+        return None
+
+
+def mutable(role):
+    return role in ('pointer', 'index', 'site')
+
+
+def series_dir(channel, series):
+    return f'dl/channels/{channel}/{series}'
+
+
+# ------------------------------------------------------------------ envelopes (structure only, no signature check)
+def b64(value, what):
+    if not isinstance(value, str):
+        raise Refused(f'envelope {what} is not a string')
+    try:
+        data = base64.b64decode(value, validate=True)
+    except ValueError:
+        raise Refused(f'envelope {what} is not base64')
+    if base64.b64encode(data).decode() != value:
+        raise Refused(f'envelope {what} is not canonical base64')
+    return data
+
+
+def envelope_payload(data, what):
+    if len(data) > MAX_ENVELOPE:
+        raise Refused(f'{what}: envelope larger than {MAX_ENVELOPE} bytes')
+    try:
+        env = json.loads(data.decode('utf-8'))
+    except (UnicodeDecodeError, ValueError):
+        raise Refused(f'{what}: envelope is not JSON')
+    if not isinstance(env, dict) or sorted(env) != ['key', 'payload', 'signature']:
+        raise Refused(f'{what}: envelope must have exactly key, payload, signature')
+    if not isinstance(env['key'], str) or not re.match(r'^[a-z][a-z0-9]{0,15}-[0-9a-f]{16}$', env['key']):
+        raise Refused(f'{what}: envelope key id invalid')
+    if len(b64(env['signature'], 'signature')) != 64:
+        raise Refused(f'{what}: signature is not 64 bytes')
+    try:
+        payload = json.loads(b64(env['payload'], 'payload').decode('utf-8'))
+    except (UnicodeDecodeError, ValueError):
+        raise Refused(f'{what}: payload is not JSON')
+    if not isinstance(payload, dict):
+        raise Refused(f'{what}: payload is not an object')
+    if not isinstance(payload.get('schema'), int) or isinstance(payload.get('schema'), bool) or payload['schema'] < 1:
+        raise Refused(f'{what}: payload schema invalid')
+    for field in ('kind', 'channel', 'version', 'published'):
+        if not isinstance(payload.get(field), str):
+            raise Refused(f'{what}: payload {field} missing')
+    if not VERSION_RE.match(payload['version']):
+        raise Refused(f'{what}: payload version invalid')
+    return payload
+
+
+def refs_of(channel, series, payload, what):
+    """{root-relative path: (sha256, size)} that a manifest payload needs on the server."""
+    refs = {}
+
+    def add(path, sha, size, label):
+        if not isinstance(sha, str) or not SHA_RE.match(sha) or not isinstance(size, int) or isinstance(size, bool) or size < 0:
+            raise Refused(f'{what}: {label} sha256/size invalid')
+        if path in refs and refs[path] != (sha, size):
+            raise Refused(f'{what}: {path} referenced twice with different bytes')
+        refs[path] = (sha, size)
+
+    def name(value, label):
+        if not isinstance(value, str) or not re.match('^' + NAME + '$', value) or value.startswith('manifest'):
+            raise Refused(f'{what}: {label} file name invalid')
+        return value
+
+    if series.startswith('bundle/'):
+        comps = payload.get('components')
+        if not isinstance(comps, list) or not comps:
+            raise Refused(f'{what}: bundle without components')
+        for c in comps:
+            if not isinstance(c, dict):
+                raise Refused(f'{what}: component is not an object')
+            add(f'dl/channels/{channel}/blobs/sha256/{c.get("sha256")}', c.get('sha256'), c.get('size'), f'component {c.get("name")}')
+    else:
+        add(f'{series_dir(channel, series)}/{name(payload.get("file"), "file")}', payload.get('sha256'), payload.get('size'), 'file')
+    if series == 'mac' and 'dmg' in payload:
+        # The DMG of the same app beside the zip (owner 2026-12-03): referenced like the zip, so promote needs it in the
+        # run (or published with these bytes) and prune keeps it as long as its manifest.
+        obj = payload['dmg']
+        if not isinstance(obj, dict):
+            raise Refused(f'{what}: mac dmg is not an object')
+        dmg = name(obj.get('file'), 'dmg')
+        if not dmg.endswith('.dmg'):
+            raise Refused(f'{what}: dmg file name invalid')
+        add(f'{series_dir(channel, series)}/{dmg}', obj.get('sha256'), obj.get('size'), 'dmg')
+    if series == 'installer':
+        for pin, d in (('base', 'base/amd64'), ('caddy', 'deps/amd64')):
+            obj = payload.get(pin)
+            if obj is None:
+                continue
+            if not isinstance(obj, dict):
+                raise Refused(f'{what}: installer {pin} pin is not an object')
+            add(f'dl/channels/{channel}/{d}/{name(obj.get("file"), pin)}', obj.get('sha256'), obj.get('size'), f'{pin} pin')
+    return refs
+
+
+# ------------------------------------------------------------------ ledger
+def ledger_rows():
+    rows = []
+    try:
+        with open(p('ledger.tsv'), encoding='utf-8') as f:
+            for line in f:
+                if line.startswith('#') or not line.strip():
+                    continue
+                cols = line.rstrip('\n').split('\t')
+                if len(cols) != 7:
+                    raise Refused(f'ledger.tsv: malformed line {line!r}')
+                rows.append(dict(zip(('path', 'sha256', 'kind', 'version', 'published', 'pruned', 'run'), cols)))
+    except FileNotFoundError:
+        pass
+    return rows
+
+
+class Ledger:
+    def __init__(self):
+        self.rows = ledger_rows()
+        self.history = {}
+        for r in self.rows:
+            self.history.setdefault(r['path'], []).append(r)
+
+    def published_sha(self, path):
+        """sha256 of the published (not pruned) immutable file at path, else None."""
+        h = self.history.get(path)
+        if not h or h[-1]['pruned'] != '-':
+            return None
+        return h[-1]['sha256']
+
+    def ever_other_bytes(self, path, sha):
+        return any(r['sha256'] not in ('-', sha) for r in self.history.get(path, []) if not mutable(classify(path)[0]))
+
+    def pointer_versions(self, path):
+        return [r['version'] for r in self.history.get(path, []) if r['pruned'] == '-' and r['version'] != '-']
+
+    def append(self, rows):
+        if not rows:
+            return
+        os.makedirs(ROOT, exist_ok=True)
+        fd = os.open(p('ledger.tsv'), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        try:
+            text = ''
+            if os.fstat(fd).st_size == 0:
+                text = LEDGER_HEADER
+            for r in rows:
+                for v in r:
+                    if '\t' in v or '\n' in v:
+                        raise Refused('ledger value with tab/newline')
+                text += '\t'.join(r) + '\n'
+            os.write(fd, text.encode())
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        for r in rows:
+            row = dict(zip(('path', 'sha256', 'kind', 'version', 'published', 'pruned', 'run'), r))
+            self.rows.append(row)
+            self.history.setdefault(row['path'], []).append(row)
+
+
+def ledger_append_only():
+    try:
+        out = subprocess.run(['lsattr', '-d', p('ledger.tsv')], capture_output=True, text=True, timeout=10)
+        return out.returncode == 0 and 'a' in out.stdout.split()[0]
+    except (OSError, subprocess.SubprocessError, IndexError):
+        return False
+
+
+# ------------------------------------------------------------------ lock and filesystem
+class Lock:
+    def __enter__(self):
+        os.makedirs(ROOT, exist_ok=True)
+        self.fd = os.open(p('pf-channel.lock'), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.close(self.fd)
+            print('pf-channel: another pf-channel holds the lock', file=sys.stderr)
+            sys.exit(EXIT_LOCKED)
+        return self
+
+    def __exit__(self, *exc):
+        os.close(self.fd)
+
+
+def lock_state():
+    try:
+        fd = os.open(p('pf-channel.lock'), os.O_RDONLY)
+    except FileNotFoundError:
+        return 'free'
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return 'free'
+    except BlockingIOError:
+        return 'held'
+    finally:
+        os.close(fd)
+
+
+def fsync_dir(d):
+    fd = os.open(d, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def makedirs(d):
+    if not os.path.isdir(d):
+        os.makedirs(d, mode=0o755, exist_ok=True)
+
+
+def store_pointer(data):
+    """Keeps DATA in pointers/<sha256> (0444) and returns the sha256."""
+    sha = sha256_bytes(data)
+    makedirs(p('pointers'))
+    dest = p('pointers', sha)
+    if not os.path.exists(dest):
+        tmp = p('pointers', f'.{sha}.{os.getpid()}.tmp')
+        with open(tmp, 'wb') as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, 0o444)
+        os.replace(tmp, dest)
+        fsync_dir(p('pointers'))
+    return sha
+
+
+def stored_pointer(sha):
+    if not SHA_RE.match(sha or ''):
+        raise Refused(f'invalid sha256 {sha!r}')
+    path = p('pointers', sha)
+    try:
+        data = read_small(path, MAX_STDIN)
+    except FileNotFoundError:
+        raise Refused(f'pointer content {sha} is not in pointers/')
+    if sha256_bytes(data) != sha:
+        raise Refused(f'pointers/{sha} is corrupt')
+    return data
+
+
+def replace_mutable(rel, data):
+    """Atomically sets ROOT/rel to DATA (0444), keeping old and new content in pointers/."""
+    dest = p(rel)
+    makedirs(os.path.dirname(dest))
+    if os.path.lexists(dest):
+        if os.path.islink(dest) or not os.path.isfile(dest):
+            raise Refused(f'{rel} is not a regular file', changed=True)
+        store_pointer(read_small(dest, MAX_STDIN))
+    store_pointer(data)
+    tmp = os.path.join(os.path.dirname(dest), f'.{os.path.basename(dest)}.{os.getpid()}.tmp')
+    with open(tmp, 'wb') as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(tmp, 0o444)
+    os.replace(tmp, dest)
+    fsync_dir(os.path.dirname(dest))
+
+
+def remove_mutable(rel):
+    dest = p(rel)
+    store_pointer(read_small(dest, MAX_STDIN))
+    os.unlink(dest)
+    fsync_dir(os.path.dirname(dest))
+
+
+def place_immutable(src, rel):
+    """Hard-links the uploaded file into place: link(2) never replaces an existing name."""
+    dest = p(rel)
+    makedirs(os.path.dirname(dest))
+    with open(src, 'rb') as f:
+        os.fsync(f.fileno())
+    os.chmod(src, 0o444)
+    try:
+        os.link(src, dest)
+    except FileExistsError:
+        raise Refused(f'{rel} appeared during promote: refusing to overwrite', changed=True)
+    fsync_dir(os.path.dirname(dest))
+
+
+# ------------------------------------------------------------------ state
+def pointer_version(rel):
+    try:
+        return envelope_payload(read_small(p(rel)), rel)['version']
+    except FileNotFoundError:
+        return None
+
+
+def channel_files(channel):
+    """Every regular file under dl/channels/<channel>, root-relative."""
+    base = p('dl', 'channels', channel)
+    found = []
+    for d, dirs, files in os.walk(base):
+        dirs.sort()
+        for f in sorted(files):
+            full = os.path.join(d, f)
+            if os.path.islink(full) or not os.path.isfile(full):
+                raise Refused(f'{os.path.relpath(full, ROOT)} is not a regular file')
+            found.append(os.path.relpath(full, ROOT))
+    return found
+
+
+def site_files():
+    base = p('site')
+    found = []
+    for d, dirs, files in os.walk(base):
+        dirs.sort()
+        for f in sorted(files):
+            found.append(os.path.relpath(os.path.join(d, f), ROOT))
+    return found
+
+
+def status(as_json, verify):
+    ledger = Ledger()
+    try:
+        st = os.statvfs(ROOT)
+        used = 100 - (st.f_bavail * 100 // st.f_blocks) if st.f_blocks else 0
+    except OSError:
+        used = -1
+    try:
+        caddy = subprocess.run(['systemctl', 'is-active', 'caddy'], capture_output=True, text=True, timeout=10).stdout.strip() or 'unknown'
+    except (OSError, subprocess.SubprocessError):
+        caddy = 'unknown'
+    here = os.path.dirname(os.path.realpath(__file__))
+    helpers = {}
+    for name in ('pf-channel', 'pf-channel-ssh'):
+        try:
+            helpers[name] = sha256_file(os.path.join(here, name))
+        except OSError:
+            helpers[name] = None
+    try:
+        ledger_sha = sha256_file(p('ledger.tsv'))
+    except FileNotFoundError:
+        ledger_sha = None
+    if not as_json:
+        print(f'disk_used_pct={used}%')
+        print(f'caddy={caddy}')
+        print(f'lock={lock_state()}')
+        print(f'ledger_rows={len(ledger.rows)}')
+        print(f'ledger_append_only={int(ledger_append_only())}')
+        print(f'pf_channel_sha256={helpers["pf-channel"]}')
+        print(f'pf_channel_ssh_sha256={helpers["pf-channel-ssh"]}')
+        return
+    channels = {}
+    for ch in CHANNELS:
+        if not os.path.isdir(p('dl', 'channels', ch)):
+            continue
+        pointers, files, unknown = {}, {}, []
+        for rel in channel_files(ch):
+            c = try_classify(rel)
+            if c is None or c[1] != ch:
+                unknown.append(rel)
+                continue
+            role = c[0]
+            if mutable(role):
+                data = read_small(p(rel))
+                try:
+                    v = envelope_payload(data, rel)['version']
+                except Refused:
+                    v = None
+                pointers[rel] = {'sha256': sha256_bytes(data), 'version': v}
+            else:
+                size = os.stat(p(rel)).st_size
+                sha = ledger.published_sha(rel)
+                entry = {'sha256': sha, 'size': size}
+                if verify or sha is None:
+                    actual = sha256_file(p(rel))
+                    if sha is None:
+                        entry['unledgered'] = True
+                    elif actual != sha:
+                        entry['mismatch'] = actual
+                    entry['sha256'] = sha or actual
+                files[rel] = entry
+        channels[ch] = {'pointers': pointers, 'files': files, 'unknown': unknown}
+    site = {}
+    for rel in site_files():
+        site[rel] = sha256_file(p(rel))
+    keys = {}
+    if os.path.isdir(p('dl', 'keys')):
+        for name in sorted(os.listdir(p('dl', 'keys'))):
+            keys[f'dl/keys/{name}'] = sha256_file(p('dl', 'keys', name))
+    try:
+        incoming = sorted(os.listdir(p('incoming')))
+    except FileNotFoundError:
+        incoming = []
+    out = {'schema': 1, 'time': utc(), 'disk_used_pct': used, 'caddy': caddy, 'lock': lock_state(), 'helpers': helpers,
+           'ledger': {'rows': len(ledger.rows), 'sha256': ledger_sha, 'append_only': ledger_append_only()},
+           'channels': channels, 'site': site, 'keys': keys, 'incoming': incoming, 'aliases': aliases_now()}
+    json.dump(out, sys.stdout, indent=1, sort_keys=True)
+    sys.stdout.write('\n')
+
+
+# ------------------------------------------------------------------ promote
+def load_run(run):
+    if not RUN_RE.match(run):
+        raise Refused(f'invalid run name {run!r}')
+    base = p('incoming', run)
+    if not os.path.isdir(base) or os.path.islink(base):
+        raise Refused(f'incoming/{run} does not exist')
+    try:
+        plan = json.loads(read_small(os.path.join(base, 'PROMOTE.json'), 4 * 1024 * 1024).decode('utf-8'))
+    except FileNotFoundError:
+        raise Refused(f'incoming/{run}/PROMOTE.json missing')
+    except (UnicodeDecodeError, ValueError):
+        raise Refused('PROMOTE.json is not JSON')
+    if not isinstance(plan, dict) or plan.get('schema') != 1 or plan.get('run') != run:
+        raise Refused('PROMOTE.json: schema must be 1 and run must be this run')
+    channel, version, items = plan.get('channel'), plan.get('version'), plan.get('items')
+    if channel not in CHANNELS:
+        raise Refused(f'PROMOTE.json: channel {channel!r} not allowed')
+    if not isinstance(version, str) or not VERSION_RE.match(version):
+        raise Refused('PROMOTE.json: version invalid')
+    if not isinstance(items, list) or not items or len(items) > 10000:
+        raise Refused('PROMOTE.json: items must be a non-empty list')
+    declared = {}
+    for it in items:
+        if not isinstance(it, dict) or sorted(it) != ['path', 'sha256', 'size']:
+            raise Refused('PROMOTE.json: each item is exactly {path, sha256, size}')
+        rel = it['path']
+        if not isinstance(rel, str) or rel in declared:
+            raise Refused(f'PROMOTE.json: bad or duplicate path {rel!r}')
+        if not isinstance(it['sha256'], str) or not SHA_RE.match(it['sha256']) or not isinstance(it['size'], int) or it['size'] < 0:
+            raise Refused(f'PROMOTE.json: bad sha256/size for {rel}')
+        declared[rel] = (it['sha256'], it['size'])
+    # The uploaded tree must be exactly the declared files, regular files only, with the declared bytes.
+    fbase = os.path.join(base, 'files')
+    present = set()
+    for d, dirs, files in os.walk(fbase):
+        for name in dirs:
+            if os.path.islink(os.path.join(d, name)):
+                raise Refused(f'symlink in upload: {os.path.relpath(os.path.join(d, name), fbase)}')
+        for name in files:
+            full = os.path.join(d, name)
+            rel = os.path.relpath(full, fbase)
+            if name.startswith('.') or os.path.islink(full) or not os.path.isfile(full):
+                raise Refused(f'unexpected entry in upload: {rel}')
+            present.add(rel)
+    if present != set(declared):
+        missing, extra = sorted(set(declared) - present), sorted(present - set(declared))
+        raise Refused(f'upload does not match PROMOTE.json (missing {missing[:5]}, extra {extra[:5]})')
+    for rel, (sha, size) in declared.items():
+        full = os.path.join(fbase, rel)
+        if os.stat(full).st_size != size or sha256_file(full) != sha:
+            raise Refused(f'upload {rel}: sha256/size differ from PROMOTE.json')
+    return base, channel, version, declared
+
+
+def order_key(rel):
+    role, _ch, series, _name, _v = classify(rel)
+    if role in ('blob', 'key'):
+        return (0, 0, 0, rel)
+    if role == 'deps':
+        return (1, 0, 0, rel)
+    if role == 'index':
+        return (8, 0, 0, rel)
+    if role == 'site':
+        return (9, 0, 0, rel)
+    return (2, SERIES_ORDER.index(series), {'artifact': 0, 'manifest': 1, 'pointer': 2}[role], rel)
+
+
+def plan_promote(run):
+    """Checks a run completely and returns (channel, version, actions); changes nothing."""
+    base, channel, version, declared = load_run(run)
+    ledger = Ledger()
+    fbase = os.path.join(base, 'files')
+    new_bytes = {}   # envelopes of this run, by path
+    actions = []
+    for rel in sorted(declared, key=order_key):
+        role, ch, series, name, mversion = classify(rel)
+        if role not in ('site', 'key') and ch != channel:
+            raise Refused(f'{rel}: not in channel {channel}')
+        sha, size = declared[rel]
+        if role == 'blob' and name != sha:
+            raise Refused(f'{rel}: blob name is not its sha256')
+        if role in ('manifest', 'pointer', 'index'):
+            data = read_small(os.path.join(fbase, rel))
+            payload = envelope_payload(data, rel)
+            new_bytes[rel] = (data, payload)
+            if payload['channel'] != channel:
+                raise Refused(f'{rel}: payload channel {payload["channel"]} is not {channel}')
+            if role == 'manifest':
+                if payload['version'] != mversion or payload['kind'] != SERIES[series]:
+                    raise Refused(f'{rel}: payload kind/version {payload["kind"]}/{payload["version"]} do not match the name')
+            if role == 'index' and payload['kind'] != 'channel-index':
+                raise Refused(f'{rel}: payload kind is not channel-index')
+        dest = p(rel)
+        if mutable(role):
+            current = None
+            if os.path.lexists(dest):
+                if os.path.islink(dest) or not os.path.isfile(dest):
+                    raise Refused(f'{rel} is not a regular file')
+                current = read_small(dest, MAX_STDIN)
+            if current is not None and sha256_bytes(current) == sha:
+                actions.append(('skip', rel, sha, role))
+                continue
+            if role in ('pointer', 'index') and current is not None:
+                cur_v = envelope_payload(current, rel)['version']
+                order = version_cmp(new_bytes[rel][1]['version'], cur_v)
+                if order <= 0:
+                    raise Refused(f'{rel}: live version is {cur_v}; {new_bytes[rel][1]["version"]} is not newer '
+                                  '(same version with other bytes, or older; use revert to go back)')
+            actions.append(('replace', rel, sha, role))
+        else:
+            if os.path.lexists(dest):
+                if os.path.islink(dest) or not os.path.isfile(dest) or os.stat(dest).st_size != size or sha256_file(dest) != sha:
+                    raise Refused(f'{rel}: already published with other bytes; refusing to overwrite')
+                actions.append(('skip', rel, sha, role))
+            elif ledger.ever_other_bytes(rel, sha):
+                raise Refused(f'{rel}: the ledger records other bytes under this name (a published name is never reused)')
+            else:
+                actions.append(('place', rel, sha, role))
+    # Cross references: pointers name a manifest-<v>.json of their directory; manifests name files that are in this
+    # run or already published with the same sha256 and size.
+    for rel, (data, payload) in new_bytes.items():
+        role, _ch, series, _name, _v = classify(rel)
+        if role == 'pointer':
+            twin = f'{series_dir(channel, series)}/manifest-{payload["version"]}.json'
+            twin_bytes = new_bytes[twin][0] if twin in new_bytes else (read_small(p(twin)) if os.path.isfile(p(twin)) else None)
+            if twin_bytes != data:
+                raise Refused(f'{rel}: must be byte-identical to {twin} (in this run or published)')
+        if role == 'manifest':
+            for ref, (rsha, rsize) in refs_of(channel, series, payload, rel).items():
+                if ref in declared:
+                    if declared[ref] != (rsha, rsize):
+                        raise Refused(f'{rel}: {ref} in this run has other sha256/size than the manifest says')
+                elif not os.path.isfile(p(ref)) or ledger.published_sha(ref) != rsha or os.stat(p(ref)).st_size != rsize:
+                    raise Refused(f'{rel}: references {ref}, which is neither in this run nor published with that sha256/size')
+    return channel, version, actions
+
+
+def promote(run, dry_run, confirm):
+    channel, version, actions = plan_promote(run)
+    report = {'run': run, 'channel': channel, 'version': version,
+              'actions': [{'action': a, 'path': rel, 'sha256': sha} for a, rel, sha, _role in actions]}
+    if dry_run:
+        json.dump(report, sys.stdout, indent=1)
+        sys.stdout.write('\n')
+        return
+    if confirm != version:
+        raise Refused(f'--confirm must be the run version {version}')
+    fbase = p('incoming', run, 'files')
+    ledger = Ledger()
+    changed = False
+    try:
+        for action, rel, sha, role in actions:
+            role, _ch, series, _name, v = classify(rel)
+            if action == 'skip':
+                continue
+            src = os.path.join(fbase, rel)
+            kind = role_kind(role, series)
+            if action == 'place':
+                place_immutable(src, rel)
+                changed = True
+                ledger.append([[rel, sha, kind, v or version, utc(), '-', run]])
+            else:
+                data = read_small(src, MAX_STDIN)
+                pv = '-'
+                if role in ('pointer', 'index'):
+                    pv = envelope_payload(data, rel)['version']
+                replace_mutable(rel, data)
+                changed = True
+                ledger.append([[rel, sha, kind, pv, utc(), '-', run]])
+    except Refused as e:
+        raise Refused(str(e), changed=changed or e.changed)
+    except OSError as e:
+        raise Refused(f'promote failed: {e}', changed=changed)
+    try:
+        report['aliases'] = refresh_aliases([channel])
+    except Refused as e:
+        raise Refused(f'promote done, aliases failed: {e}', changed=changed or e.changed)
+    report['ledger_rows'] = len(ledger.rows)
+    json.dump(report, sys.stdout, indent=1)
+    sys.stdout.write('\n')
+
+
+def role_kind(role, series):
+    if role in ('blob', 'deps', 'site', 'key'):
+        return role
+    if role == 'index':
+        return 'channel-index'
+    return SERIES[series]
+
+
+# ------------------------------------------------------------------ prune (§4.3)
+def prune_plan(channel):
+    if channel not in CHANNELS:
+        raise Refused(f'channel {channel!r} not allowed')
+    ledger = Ledger()
+    files = [r for r in (channel_files(channel) if os.path.isdir(p('dl', 'channels', channel)) else [])
+             if (try_classify(r) or (None, None))[1] == channel]   # unknown names (crash leftovers) are never pruned
+    retained, keep = {}, set()
+    pinned = set()
+    blob_refs = set()
+    for series in SERIES_ORDER:
+        d = series_dir(channel, series)
+        manifests = {}
+        for rel in files:
+            role, _ch, s, _name, v = classify(rel)
+            if role == 'manifest' and s == series:
+                manifests[v] = rel
+        if not manifests:
+            continue
+        ordered = sorted(manifests, key=version_key, reverse=True)
+        keep_v = set(ordered[:KEEP_VERSIONS])
+        cur = pointer_version(f'{d}/manifest.json')
+        history = [v for v in ledger.pointer_versions(f'{d}/manifest.json')]
+        prev = next((v for v in reversed(history) if v != cur), None)
+        for v in (cur, prev):
+            if v in manifests:
+                keep_v.add(v)
+        retained[series] = sorted(keep_v, key=version_key, reverse=True)
+        for v in keep_v:
+            rel = manifests[v]
+            keep.add(rel)
+            payload = envelope_payload(read_small(p(rel)), rel)
+            for ref in refs_of(channel, series, payload, rel):
+                if '/blobs/' in ref:
+                    blob_refs.add(ref)
+                elif series == 'installer' and not ref.startswith(d + '/'):
+                    pinned.add(ref)
+                else:
+                    keep.add(ref)
+    keep |= pinned | blob_refs
+    delete = []
+    for rel in files:
+        role = classify(rel)[0]
+        if mutable(role) or rel in keep:
+            continue
+        delete.append(rel)
+    # Manifests first, then artifacts and pins, then blobs (v1 §1.5).
+    delete.sort(key=lambda r: ({'manifest': 0, 'artifact': 1, 'deps': 2, 'blob': 3}.get(classify(r)[0], 4), r))
+    listing = ''.join(r + '\n' for r in delete)
+    return {'channel': channel, 'retained': retained, 'keep': sorted(keep), 'delete': delete,
+            'sha256': sha256_bytes(listing.encode())}
+
+
+def prune(channel, dry_run, confirm):
+    plan = prune_plan(channel)
+    if dry_run:
+        json.dump(plan, sys.stdout, indent=1)
+        sys.stdout.write('\n')
+        return
+    if confirm != plan['sha256']:
+        raise Refused(f'--confirm does not match the deletion list (now {plan["sha256"]}); rerun --dry-run')
+    if set(plan['delete']) & set(plan['keep']):
+        raise Refused('deletion list intersects the retained set')
+    ledger = Ledger()
+    changed = False
+    try:
+        for rel in plan['delete']:
+            role, _ch, series, _name, v = classify(rel)
+            sha = sha256_file(p(rel))
+            hist = ledger.history.get(rel, [])
+            published = hist[-1]['published'] if hist else '-'
+            version = v or (hist[-1]['version'] if hist else '-')
+            os.unlink(p(rel))
+            changed = True
+            ledger.append([[rel, sha, role_kind(role, series), version, published, utc(), 'prune']])
+    except OSError as e:
+        raise Refused(f'prune failed: {e}', changed=changed)
+    json.dump({'channel': channel, 'deleted': plan['delete'], 'sha256': plan['sha256']}, sys.stdout, indent=1)
+    sys.stdout.write('\n')
+
+
+# ------------------------------------------------------------------ revert
+def check_pointer_target(channel, rel, data):
+    """A manifest.json being restored must name a manifest-<v>.json still published with these bytes and its files."""
+    role, _ch, series, _name, _v = classify(rel)
+    if role != 'pointer':
+        return
+    payload = envelope_payload(data, rel)
+    twin = f'{series_dir(channel, series)}/manifest-{payload["version"]}.json'
+    if not os.path.isfile(p(twin)) or read_small(p(twin)) != data:
+        raise Refused(f'{rel}: {twin} is not published with these bytes (pruned?)')
+    for ref, (sha, size) in refs_of(channel, series, payload, twin).items():
+        if not os.path.isfile(p(ref)) or os.stat(p(ref)).st_size != size:
+            raise Refused(f'{rel}: {ref} is gone (pruned?)')
+
+
+def revert_snapshot(channel, confirm):
+    data = sys.stdin.buffer.read(MAX_STDIN + 1)
+    if len(data) > MAX_STDIN:
+        raise Refused('snapshot too large')
+    if confirm != sha256_bytes(data):
+        raise Refused(f'--confirm must be the sha256 of the snapshot on stdin ({sha256_bytes(data)})')
+    try:
+        snap = json.loads(data.decode('utf-8'))
+        want = {k: v['sha256'] for k, v in snap['channels'].get(channel, {'pointers': {}})['pointers'].items()}
+        want_site = dict(snap.get('site', {}))
+    except (UnicodeDecodeError, ValueError, KeyError, TypeError, AttributeError):
+        raise Refused('stdin is not a `status --json` snapshot')
+    now = {}
+    if os.path.isdir(p('dl', 'channels', channel)):
+        for rel in channel_files(channel):
+            c = try_classify(rel)
+            if c and mutable(c[0]):
+                now[rel] = sha256_bytes(read_small(p(rel)))
+    now_site = {rel: sha256_file(p(rel)) for rel in site_files()}
+    steps = []
+    for rel in sorted(set(want) | set(now), key=order_key):
+        role, ch, _s, _n, _v = classify(rel)
+        if ch != channel or not mutable(role):
+            raise Refused(f'snapshot names {rel}, not a pointer of {channel}')
+        if want.get(rel) == now.get(rel):
+            continue
+        if rel in want:
+            content = stored_pointer(want[rel])
+            check_pointer_target(channel, rel, content)
+            steps.append(('restore', rel, content))
+        else:
+            steps.append(('remove', rel, None))
+    # Only site files pf-channel itself has written (they are in the ledger) are reverted; others (the provisioned
+    # placeholder page, a mirror that never had the site) are not pf-channel's to touch.
+    managed = {rel for rel in Ledger().history if rel.startswith('site/')}
+    for rel in sorted((set(want_site) | set(now_site)) & managed):
+        if classify(rel)[0] != 'site':
+            raise Refused(f'snapshot site entry {rel} is not a site path')
+        if want_site.get(rel) == now_site.get(rel):
+            continue
+        steps.append(('restore', rel, stored_pointer(want_site[rel])) if rel in want_site else ('remove', rel, None))
+    apply_mutable_steps(channel, steps, 'revert:snapshot-' + confirm[:12])
+
+
+def revert_version(channel, series, version, confirm):
+    if series not in SERIES:
+        raise Refused(f'unknown series {series!r}')
+    if confirm != version:
+        raise Refused('--confirm must repeat the version')
+    version_key(version)
+    rel = f'{series_dir(channel, series)}/manifest.json'
+    twin = f'{series_dir(channel, series)}/manifest-{version}.json'
+    if not os.path.isfile(p(twin)):
+        raise Refused(f'{twin} is not published')
+    data = read_small(p(twin))
+    check_pointer_target(channel, rel, data)
+    if os.path.isfile(p(rel)) and read_small(p(rel)) == data:
+        print(json.dumps({'channel': channel, 'series': series, 'version': version, 'changed': []}))
+        return
+    apply_mutable_steps(channel, [('restore', rel, data)], f'revert:{series}@{version}')
+
+
+def apply_mutable_steps(channel, steps, run):
+    ledger = Ledger()
+    done = []
+    try:
+        for action, rel, content in steps:
+            role, _ch, series, _n, _v = classify(rel)
+            if action == 'restore':
+                version = envelope_payload(content, rel)['version'] if role in ('pointer', 'index') else '-'
+                replace_mutable(rel, content)
+                ledger.append([[rel, sha256_bytes(content), role_kind(role, series), version, utc(), '-', run]])
+            else:
+                old = read_small(p(rel), MAX_STDIN)
+                remove_mutable(rel)
+                ledger.append([[rel, sha256_bytes(old), role_kind(role, series), '-', '-', utc(), run]])
+            done.append({'action': action, 'path': rel})
+    except (OSError, Refused) as e:
+        raise Refused(f'revert failed after {len(done)} step(s): {e}', changed=bool(done))
+    try:
+        aliases = refresh_aliases([channel])
+    except Refused as e:
+        raise Refused(f'revert done, aliases failed: {e}', changed=bool(done) or e.changed)
+    json.dump({'channel': channel, 'run': run, 'changed': done, 'aliases': aliases}, sys.stdout, indent=1)
+    sys.stdout.write('\n')
+
+
+# ------------------------------------------------------------------ test channel cleanup, incoming
+def purge_test(confirm):
+    if confirm != 'test':
+        raise Refused('purge-test only accepts --confirm test')
+    base = p('dl', 'channels', 'test')
+    if not os.path.isdir(base):
+        refresh_aliases(['test'])
+        print(json.dumps({'channel': 'test', 'deleted': [], 'pointers_dropped': drop_test_pointers()}))
+        return
+    ledger = Ledger()
+    files = channel_files('test')
+    rank = {'index': 0, 'pointer': 0, 'manifest': 1, 'artifact': 2, 'deps': 3, 'blob': 4}
+    # Pointers first (so nothing points at a missing file), then manifests, artifacts, blobs, unknown leftovers.
+    files.sort(key=lambda r: (rank[try_classify(r)[0]] if try_classify(r) else 5, r))
+    deleted = []
+    try:
+        for rel in files:
+            c = try_classify(rel)
+            if c is None:
+                sha, kind, version, published = sha256_file(p(rel)), 'unknown', '-', '-'
+                os.unlink(p(rel))
+            elif mutable(c[0]):
+                data = read_small(p(rel))
+                sha, kind, published = sha256_bytes(data), role_kind(c[0], c[2]), '-'
+                version = envelope_payload(data, rel)['version']
+                remove_mutable(rel)
+            else:
+                sha, kind = sha256_file(p(rel)), role_kind(c[0], c[2])
+                hist = ledger.history.get(rel, [])
+                published = hist[-1]['published'] if hist else '-'
+                version = c[4] or (hist[-1]['version'] if hist else '-')
+                os.unlink(p(rel))
+            ledger.append([[rel, sha, kind, version, published, utc(), 'purge-test']])
+            deleted.append(rel)
+        for d, _dirs, _files in sorted(os.walk(base), key=lambda x: -len(x[0])):
+            os.rmdir(d)
+    except OSError as e:
+        raise Refused(f'purge-test failed: {e}', changed=bool(deleted))
+    try:
+        refresh_aliases(['test'])
+    except Refused as e:
+        raise Refused(f'purge-test done, aliases failed: {e}', changed=bool(deleted) or e.changed)
+    json.dump({'channel': 'test', 'deleted': deleted, 'pointers_dropped': drop_test_pointers()}, sys.stdout, indent=1)
+    sys.stdout.write('\n')
+
+
+def drop_test_pointers():
+    """Removes from pointers/ the contents only channel `test` ever used (envelopes of channel test). Returns the count."""
+    other = {r['sha256'] for r in Ledger().rows if not r['path'].startswith('dl/channels/test/')}
+    dropped = 0
+    try:
+        names = sorted(os.listdir(p('pointers')))
+    except FileNotFoundError:
+        return 0
+    for name in names:
+        if not SHA_RE.match(name) or name in other:
+            continue
+        try:
+            payload = envelope_payload(read_small(p('pointers', name)), name)
+        except Refused:
+            continue
+        if payload.get('channel') == 'test':
+            os.unlink(p('pointers', name))
+            dropped += 1
+    return dropped
+
+
+def drop_incoming(run):
+    if not RUN_RE.match(run):
+        raise Refused(f'invalid run name {run!r}')
+    path = p('incoming', run)
+    if os.path.islink(path):
+        raise Refused('incoming entry is a symlink')
+    if os.path.isdir(path):
+        shutil.rmtree(path)
+    print(json.dumps({'dropped': run}))
+
+
+def print_ledger():
+    try:
+        with open(p('ledger.tsv'), encoding='utf-8') as f:
+            shutil.copyfileobj(f, sys.stdout)
+    except FileNotFoundError:
+        sys.stdout.write(LEDGER_HEADER)
+
+
+# ------------------------------------------------------------------ stable "latest" aliases
+def alias_rel(channel, alias):
+    return f'latest/{channel}/{alias}'
+
+
+def alias_target(channel, series, ledger, field=None):
+    """File name the live pointer of CHANNEL/SERIES names (its `file`, or FIELD's `file`), None without a pointer or
+    without FIELD; Refused when the pointer does not name a file the ledger records as published with the pointer's
+    sha256 (and that is on disk with its size)."""
+    d = series_dir(channel, series)
+    rel = f'{d}/manifest.json'
+    if not os.path.lexists(p(rel)):
+        return None
+    if os.path.islink(p(rel)) or not os.path.isfile(p(rel)):
+        raise Refused(f'{rel} is not a regular file')
+    data = read_small(p(rel))
+    payload = envelope_payload(data, rel)
+    if payload['channel'] != channel or payload['kind'] != SERIES[series]:
+        raise Refused(f'{rel}: payload channel/kind {payload["channel"]}/{payload["kind"]} do not fit the directory')
+    twin = f'{d}/manifest-{payload["version"]}.json'
+    if not os.path.isfile(p(twin)) or read_small(p(twin)) != data:
+        raise Refused(f'{rel}: not byte-identical to {twin}')
+    refs = refs_of(channel, series, payload, rel)
+    if field is not None and field not in payload:
+        return None
+    fname = payload['file'] if field is None else payload[field]['file']   # refs_of checked both
+    target = f'{d}/{fname}'
+    want_sha, want_size = refs[target]
+    if ledger.published_sha(target) != want_sha:
+        raise Refused(f'{rel}: names {target}, which the ledger does not record as published with sha256 {want_sha}')
+    if os.path.islink(p(target)) or not os.path.isfile(p(target)) or os.stat(p(target)).st_size != want_size:
+        raise Refused(f'{rel}: {target} is missing or its size is not {want_size}')
+    return fname
+
+
+def current_alias(rel):
+    if not os.path.lexists(p(rel)):
+        return None
+    if os.path.islink(p(rel)) or not os.path.isfile(p(rel)):
+        return '<not a regular file>'
+    try:
+        return read_small(p(rel), 1024).decode('utf-8', 'replace')
+    except Refused:
+        return '<too large>'
+
+
+def set_alias(rel, name):
+    """latest/... = NAME (temp + rename: Caddy never reads a half-written name; hard-linked copies keep theirs)."""
+    dest = p(rel)
+    if name is None:
+        if os.path.isdir(dest) and not os.path.islink(dest):
+            shutil.rmtree(dest)
+        else:
+            os.unlink(dest)
+        fsync_dir(os.path.dirname(dest))
+        return
+    makedirs(os.path.dirname(dest))
+    tmp = os.path.join(os.path.dirname(dest), f'.{os.path.basename(dest)}.{os.getpid()}.tmp')
+    with open(tmp, 'wb') as f:
+        f.write(name.encode())
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(tmp, 0o444)
+    os.replace(tmp, dest)
+    fsync_dir(os.path.dirname(dest))
+
+
+def refresh_aliases(channels):
+    """Points latest/<ch>/<alias> at what the live pointers name. Returns the changes; Refused (changed=…) when a
+    pointer names something not published (its alias is removed rather than left pointing anywhere)."""
+    ledger = Ledger()
+    changed, problems = [], []
+    for ch in channels:
+        for alias, series, field in ALIASES:
+            rel = alias_rel(ch, alias)
+            try:
+                want = alias_target(ch, series, ledger, field)
+            except Refused as e:
+                problems.append(f'{rel}: {e}')
+                want = None
+            if current_alias(rel) == want:
+                continue
+            try:
+                set_alias(rel, want)
+            except OSError as e:
+                raise Refused(f'{rel}: {e}', changed=bool(changed))
+            changed.append({'alias': rel, 'target': want})
+    if problems:
+        raise Refused('; '.join(problems), changed=bool(changed))
+    return changed
+
+
+def aliases_now():
+    out = {}
+    for ch in CHANNELS:
+        for alias, _series, _field in ALIASES:
+            v = current_alias(alias_rel(ch, alias))
+            if v is not None:
+                out[alias_rel(ch, alias)] = v
+    return out
+
+
+def refresh_aliases_verb():
+    changed = refresh_aliases(CHANNELS)
+    json.dump({'changed': changed, 'aliases': aliases_now()}, sys.stdout, indent=1, sort_keys=True)
+    sys.stdout.write('\n')
+
+
+# ------------------------------------------------------------------ CLI
+USAGE = __doc__[__doc__.index('Verbs'):]
+
+
+def main(argv):
+    def usage():
+        print(USAGE, file=sys.stderr)
+        return EXIT_USAGE
+
+    if not argv:
+        return usage()
+    verb, args = argv[0], argv[1:]
+    try:
+        if verb == 'status' and set(args) <= {'--json', '--verify'} and len(set(args)) == len(args):
+            status('--json' in args, '--verify' in args)
+        elif verb == 'ledger' and not args:
+            print_ledger()
+        elif verb == 'promote' and len(args) == 2 and args[1] == '--dry-run':
+            promote(args[0], True, None)
+        elif verb == 'promote' and len(args) == 3 and args[1] == '--confirm':
+            with Lock():
+                promote(args[0], False, args[2])
+        elif verb == 'prune' and len(args) == 2 and args[1] == '--dry-run':
+            prune(args[0], True, None)
+        elif verb == 'prune' and len(args) == 3 and args[1] == '--confirm':
+            with Lock():
+                prune(args[0], False, args[2])
+        elif verb == 'revert' and len(args) == 5 and args[1:3] == ['--snapshot', '-'] and args[3] == '--confirm':
+            if args[0] not in CHANNELS:
+                raise Refused(f'channel {args[0]!r} not allowed')
+            with Lock():
+                revert_snapshot(args[0], args[4])
+        elif verb == 'revert' and len(args) == 6 and args[2] == '--to-version' and args[4] == '--confirm':
+            if args[0] not in CHANNELS:
+                raise Refused(f'channel {args[0]!r} not allowed')
+            with Lock():
+                revert_version(args[0], args[1], args[3], args[5])
+        elif verb == 'purge-test' and args[:1] == ['--confirm'] and len(args) == 2:
+            with Lock():
+                purge_test(args[1])
+        elif verb == 'drop-incoming' and len(args) == 1:
+            with Lock():
+                drop_incoming(args[0])
+        elif verb == 'refresh-aliases' and not args:
+            with Lock():
+                refresh_aliases_verb()
+        else:
+            return usage()
+    except Refused as e:
+        print(f'pf-channel: {"FAILED AFTER CHANGES" if e.changed else "refused"}: {e}', file=sys.stderr)
+        return EXIT_PARTIAL if e.changed else EXIT_REFUSED
+    return 0
+
+
+if __name__ == '__main__':
+    os.umask(0o022)
+    sys.exit(main(sys.argv[1:]))

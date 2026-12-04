@@ -20,3 +20,7 @@ __pycache__/
 # appeared (r2#1: an unanchored `core` would also ignore the tracked
 # internal/aihub/core/ package).
 /pi-web/core
+
+# The release kit's state lives outside the repository (release.env PF_RELEASE_STATE_DIR); a stray
+# tools/release/state/ (the kit's old default) is never tracked.
+tools/release/state/

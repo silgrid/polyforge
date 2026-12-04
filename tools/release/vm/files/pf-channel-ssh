@@ -1,0 +1,77 @@
+#!/bin/sh
+# Forced command of the pfpub publishing key (authorized_keys: restrict,command="/usr/local/bin/pf-channel-ssh").
+# The only things the key can do:
+#   rsync uploads into /srv/polyforge/incoming (rrsync -wo: write only, no delete, no reads)
+#   ping
+#   status [--json] [--verify]          ledger
+#   promote RUN --dry-run | --confirm VERSION
+#   prune CHANNEL --dry-run | --confirm SHA256
+#   revert CHANNEL --snapshot - --confirm SHA256          (snapshot on stdin)
+#   revert CHANNEL SERIES --to-version VERSION --confirm VERSION
+#   purge-test --confirm test           drop-incoming RUN
+#   refresh-aliases                     (rebuilds the stable "latest" URL targets from the live pointers)
+# SSH_ORIGINAL_COMMAND is split on spaces with globbing off and never evaluated; every word is checked against a
+# fixed pattern for its position, then pf-channel gets them as argv (no shell in between).
+set -eu
+set -f
+PF_CHANNEL=/usr/local/bin/pf-channel
+RRSYNC=/usr/bin/rrsync
+INCOMING=/srv/polyforge/incoming
+unset PF_CHANNEL_ROOT
+cmd=${SSH_ORIGINAL_COMMAND:-}
+
+deny() { echo "pf-channel-ssh: command not allowed${1:+: $1}" >&2; exit 2; }
+
+# Only printable ASCII without shell or path tricks; at most 400 bytes.
+[ ${#cmd} -le 400 ] || deny 'too long'
+case $cmd in *[!A-Za-z0-9._:/+=,\ -]*) deny 'bad character' ;; esac
+case $cmd in
+  'rsync --server '*)
+    case $cmd in *' --sender'*) deny 'downloads are not allowed' ;; esac
+    exec "$RRSYNC" -wo -no-del "$INCOMING" ;;
+esac
+
+# shellcheck disable=SC2086 # word splitting is the point; globbing is off (set -f)
+set -- $cmd
+[ $# -ge 1 ] || deny
+
+is_run() { printf '%s' "$1" | grep -Eqx '[0-9]{8}T[0-9]{6}Z-[a-z0-9][a-z0-9-]{0,47}'; }
+is_channel() { case $1 in dev|stable|test) return 0 ;; esac; return 1; }
+is_series() { case $1 in bundle/arm64|bundle/amd64|base/amd64|installer|mac|android) return 0 ;; esac; return 1; }
+is_version() { printf '%s' "$1" | grep -Eqx '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?'; }
+is_sha() { printf '%s' "$1" | grep -Eqx '[0-9a-f]{64}'; }
+
+case $1 in
+  ping) [ $# -eq 1 ] || deny; echo pong; exit 0 ;;
+  status)
+    shift
+    for a in "$@"; do case $a in --json|--verify) ;; *) deny ;; esac; done
+    [ $# -le 2 ] || deny
+    exec "$PF_CHANNEL" status "$@" ;;
+  ledger) [ $# -eq 1 ] || deny; exec "$PF_CHANNEL" ledger ;;
+  promote)
+    is_run "${2:-}" || deny 'run'
+    if [ $# -eq 3 ] && [ "$3" = --dry-run ]; then exec "$PF_CHANNEL" promote "$2" --dry-run; fi
+    { [ $# -eq 4 ] && [ "$3" = --confirm ] && is_version "$4"; } || deny
+    exec "$PF_CHANNEL" promote "$2" --confirm "$4" ;;
+  prune)
+    is_channel "${2:-}" || deny 'channel'
+    if [ $# -eq 3 ] && [ "$3" = --dry-run ]; then exec "$PF_CHANNEL" prune "$2" --dry-run; fi
+    { [ $# -eq 4 ] && [ "$3" = --confirm ] && is_sha "$4"; } || deny
+    exec "$PF_CHANNEL" prune "$2" --confirm "$4" ;;
+  revert)
+    is_channel "${2:-}" || deny 'channel'
+    if [ $# -eq 6 ] && [ "$3" = --snapshot ] && [ "$4" = - ] && [ "$5" = --confirm ] && is_sha "$6"; then
+      exec "$PF_CHANNEL" revert "$2" --snapshot - --confirm "$6"
+    fi
+    { [ $# -eq 7 ] && is_series "$3" && [ "$4" = --to-version ] && is_version "$5" && [ "$6" = --confirm ] && [ "$7" = "$5" ]; } || deny
+    exec "$PF_CHANNEL" revert "$2" "$3" --to-version "$5" --confirm "$7" ;;
+  purge-test)
+    { [ $# -eq 3 ] && [ "$2" = --confirm ] && [ "$3" = test ]; } || deny
+    exec "$PF_CHANNEL" purge-test --confirm test ;;
+  refresh-aliases) [ $# -eq 1 ] || deny; exec "$PF_CHANNEL" refresh-aliases ;;
+  drop-incoming)
+    { [ $# -eq 2 ] && is_run "$2"; } || deny 'run'
+    exec "$PF_CHANNEL" drop-incoming "$2" ;;
+  *) deny ;;
+esac

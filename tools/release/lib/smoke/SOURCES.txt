@@ -1,0 +1,40 @@
+# The kit's helper copies: dev.22's scripts at copy time (2026-12-01), generalized (versions, images, names and paths
+# are arguments). Re-sync with dev.22's final versions when its run ends if their sha256 changed:
+# dev.22 dir /root/code/aicoding/osp-ws/scratch/sessions/20261201T124332Z-286-dev22-04f6
+# 4c948b0aa2120679c365f9270891ebf687f63fc42ab2ec14b875b722c5e3f8d0  smoke22.py  (re-synced 2026-12-01 by the dev.23 run: the kept
+#   session is written as files, not ensure_session; was 56fdd8f5…; the other eight were unchanged in dev.22's final run)
+# 9861e118091b13f7942e7acf189ad3bc70745285c3ed18ec8dfbd0c6162a83de  ui-check22.mjs
+# 0ab9132c0b5f7eee0af469ab4b74062763590019cb1499227270122cd7c84317  smokelib.py
+# ecdf857329a75b7b6364bfd77d3b1ecc89da6e7debdbabf1108d0a9ed413f73c  drill22.py
+# d2d4515d6f0a1a1afd2f9db245a512a62360d7566b43ed8cd662cc934069a5e5  verify-mac.py
+# 979b5d0d9475ed691cefc2a18c3563676dd7396e2d4fc35f5a44e1fc7b35f912  ssh-e2e/real.ts
+# 62c9da3f9f75a45cde0e207cfcffc15d4721b06ae4c46ceb04a85e407b98abc4  ssh-e2e/docker-install.ts
+# 3babd8bb8303df385cec233455949c6aaf1638f8c9d37893c4c9c1b3f8638ced  ssh-e2e/dind/Dockerfile
+# 0724b4c3a259341f204f39aeab6de6b556d9845f275c051f9b8aaf24529b37eb  ssh-e2e/dind/entry.sh
+# dev.24 run (2026-12-02): assertions for dev.24 (README: they change here, the flow does not):
+#   smoke.py      hops through POST /api/host/update when the host serves it (404 = dev.23 and earlier: docker exec);
+#                 the route's guards and a real no-op run on the new version (version-not-newer);
+#   ui-check.mjs  brand row 48 / toolbar 42; npm 源 in the install line (address in its title); a bridge-less page updating
+#                 through the route (to 0.3.0-dev.9999: channel-version-changed, nothing changes);
+#   drill.py      the new image runs as node on the Kiri path (process, docker exec, state volume); --via VERSION replays
+#                 the owner's online update between two full releases;
+#   ssh/real.ts   precheck row 'user'; the SSH-installed host runs as root (0:0 + PF_STATION_USER, IS_SANDBOX); a cancelled
+#                 install leaves nothing of its own Compose project;
+#   verify-mac.py one BaseWindow + WebContentsViews, 检查主机更新…, traffic lights (12, 16), clipboard permissions, GitHub links.
+# dev.25 (D25-cleanup, 2026-12-02): verify-mac.py: the Mac image switch is gone from main (stageUpdate, update-config.json,
+#   kiri-deployment, 已恢复原镜像与卷, 签名清单) and a host image without the Bundle launcher is refused (本机的主机镜像过旧).
+# dev.25 (D25-TS-E, 2026-12-02): tailscale-e2e.py is new here (not a dev.22 copy): 对外访问's Headscale e2e, run by the
+#   smoke-local step as its fourth mode (README: 对外访问 e2e); its prototype was the D25-tailscale spike's
+#   tools/e2e-tls-headscale.sh (tailscale layer only). Inputs: deps/tailscale-e2e (deps/SOURCES.tsv).
+# dev.26 = migration version M (D26 MR, 2026-12-02): drill.py removed (going back is stage 0's offline revert, not a
+#   selection.json rewrite); msmoke.py added (kit-own: prepare a local test channel with a throwaway key; modes upgrade,
+#   rollback-broken, legacy-adopt, revert on smokelib.Station); tailscale-e2e.py stages from msmoke.py's test channel
+#   (new channel.json format, the test-key image) and lets tailscaled restart with the switch (M-design Q4);
+#   ssh/real.ts preloads the host image by ID and serves the package over HTTPS (throwaway CA; --proto =https + sha256);
+#   verify-mac.py checks Resources/kiri/base/ (export-base) and the M wording (mac envelope, installer envelope, 90 s stop).
+# 12-03 (lane BANNER, after dev.26 shipped a migration banner that never showed): smoke.py ends with the banner phase
+#   (the image's own channel.json, Linux installer directories, channel.legacy, then banner-check.mjs in a browser);
+#   smoke.sh starts from common.sh LEGACY_* (dev.25) once the last full image is M. Transition code, deleted with the banner.
+# 12-03 (lane IMGUPD, dev.27): the banner is gone (the two-layer update); the phase now asserts GET /api/host/image's legacy
+#   image and its check's migration verdict, then legacy-image-check.mjs (replacing banner-check.mjs) needs Settings → 主机
+#   「旧版镜像（<seed>）」 with 「有新镜像可用」. Transition code, deleted with the legacy images.

@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# handoff: W/BUILD-INFO and W/handoff.md (Chinese): fingerprint, artifact sha256s, addresses, every step's result, and
+# for a full release the items only a Mac can verify. When every earlier step ended 0 it also records this release as
+# the last one (and, full, the last full one) in the kit's state (STATE_DIR), which the next run starts from.
+# Usage: handoff.sh [--partial]   (--partial: dev-release.sh after a failed step; the state is left alone)
+# The state variables are written by name (env_write).
+# shellcheck disable=SC2034
+set -uo pipefail
+# shellcheck source=../common.sh
+. "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
+need_context
+partial=0
+[[ ${1:-} != --partial ]] || partial=1
+
+note "W/BUILD-INFO、W/handoff.md：指纹、制品 sha、地址、各步结果$( builds_images "$MODE" && printf '、只能在 Mac 上验的项')"
+note "前面各步都是 0 时：$STATE_DIR/last-release.env$( builds_images "$MODE" && printf '、last-full.env') 记为 $VERSION，releases.tsv 追加一行"
+if dry; then exit 0; fi
+
+first() { [[ -f $1 ]] && head -n 1 "$1" || echo -; }
+mval() { [[ -f $1/manifest.json ]] && jq -r ".$2" "$1/manifest.json" || echo -; }
+read -r -a plan <<< "$(plan_for "$MODE")"
+complete=1
+for s in "${plan[@]}"; do
+  [[ $s == handoff ]] && continue
+  [[ $(steps_last_rc "$W/steps.tsv" "$s") == 0 ]] || complete=0
+done
+(( partial == 0 )) || complete=0
+fingerprint=$(first "$W/source-fingerprint.txt")
+files=$([[ -f $W/source-files.sha256 ]] && wc -l < "$W/source-files.sha256" || echo -)
+changed=$([[ -f $W/source-changed-vs-last.txt ]] && wc -l < "$W/source-changed-vs-last.txt" || echo -)
+addrm=$([[ -f $W/source-added-removed-vs-last.txt ]] && grep -c '^[<>]' "$W/source-added-removed-vs-last.txt" || echo -)
+pf_sha() { [[ -f $W/pf-artifact/SHA256SUMS ]] && grep " $1/pf\$" "$W/pf-artifact/SHA256SUMS" | cut -d ' ' -f1 || echo -; }
+pf_info() { [[ -f $W/pf-artifact/BUILD-INFO ]] && sed -n "s/^$1=//p" "$W/pf-artifact/BUILD-INFO" | head -n 1 || echo -; }
+installer=polyforge-host-installer-v$VERSION.tar.gz
+mac_zip=Polyforge-$VERSION-arm64.zip
+mac_dmg=Polyforge-$VERSION-arm64.dmg
+host_file=polyforge-base-$VERSION-amd64.tar.zst
+
+{
+  echo "bundle=$VERSION channel=$CHANNEL mode=$MODE"
+  echo "source=W/source fingerprint=$fingerprint ($files files, W/source-files.sha256)"
+  echo "pf=$PF_KIND ${PF_ARG:-${LAST_PF_DIR:-}} version=$(pf_info version) commit=$(pf_info commit)"
+  for arch in "${ARCHES[@]}"; do echo "pf.$arch=$(pf_sha "$arch")"; done
+  for arch in "${ARCHES[@]}"; do
+    echo "bundle.$arch.envelope=$(sha256sum "$W/bundle/$arch/manifest-$VERSION.json" 2> /dev/null | cut -d ' ' -f1 || echo -)"
+    echo "bundle.$arch.dev2=$(mval "$W/release/$CHANNEL/$arch" sha256) $(mval "$W/release/$CHANNEL/$arch" size) B"
+  done
+  if builds_images "$MODE"; then
+    for arch in "${ARCHES[@]}"; do
+      echo "base.$arch=$(jq -r '.manifestDigest + " " + .imageId' "$(base_dir "$arch")/base.json" 2> /dev/null || echo -)"
+      echo "image.$arch=$(host_tag "$arch") $(first "$W/image-$arch/image-id.txt")"
+    done
+    echo "host.amd64=$host_file $(first "$W/host/$host_file.sha256")"
+    echo "caddy=$(jq -r '.file + " " + .sha256' "$W/caddy/caddy.json" 2> /dev/null || echo -)"
+    echo "installer=$installer $(cut -d ' ' -f1 "$W/installer/$installer.sha256" 2> /dev/null || echo -)"
+    echo "mac=$mac_zip $(grep " $mac_zip\$" "$W/delivery/SHA256SUMS" 2> /dev/null | cut -d ' ' -f1 || echo -)"
+    echo "mac.dmg=$mac_dmg $(grep " $mac_dmg\$" "$W/delivery/SHA256SUMS" 2> /dev/null | cut -d ' ' -f1 || echo -)"
+    echo "kiri-base=$(jq -r .sha256 "$W/kiri-base/base.json" 2> /dev/null || echo -)"
+  fi
+  echo "channel=$DIST_CHANNEL run=$(first "$W/channel/run")"
+  echo "node=$(node --version)"
+  echo "created=$CREATED handoff=$(utc)"
+} > "$W/BUILD-INFO"
+
+step_rows() {
+  local s rc started ended log
+  for s in "${plan[@]}"; do
+    if [[ $s == handoff ]]; then printf '| %s | 本步 | %s | — | — |\n' "$s" "$(step_title "$s")"; continue; fi
+    rc=$(steps_last_rc "$W/steps.tsv" "$s")
+    if [[ -z $rc ]]; then printf '| %s | 未运行 | %s | — | — |\n' "$s" "$(step_title "$s")"; continue; fi
+    IFS=$'\t' read -r _ rc started ended log < <(awk -F '\t' -v s="$s" '$1 == s { row = $0 } END { print row }' "$W/steps.tsv")
+    # shellcheck disable=SC2016  # literal backticks: Markdown code
+    printf '| %s | %s | %s | %s → %s | `%s` |\n' "$s" "$rc" "$(step_title "$s")" "${started#*T}" "${ended#*T}" "${log#"$L"/}"
+  done
+}
+failed_step=''
+for s in "${plan[@]}"; do
+  [[ $(steps_last_rc "$W/steps.tsv" "$s") == 0 ]] || { failed_step=$s; break; }
+done
+
+{
+  echo "# $VERSION 开发版发布 handoff（$MODE）"
+  echo
+  if (( complete )); then
+    echo "结论：全部步骤通过。冒烟（发布前、本地频道）通过后，$VERSION 已发布到分发频道 $DIST_CHANNEL（$DL_ORIGIN，主页 $SITE_ORIGIN）$( [[ -n $DEV2_FROZEN ]] || printf '，老格式双发到 /bundle/%s' "$CHANNEL")；/bundle/dev 发布前后都是 $DEV_FROZEN，Docker 已回到基线，secret-scan 为 0。"
+  else
+    published="分发频道：$( [[ $(steps_last_rc "$W/steps.tsv" publish-vm) == 0 ]] && echo 已发布 || echo '未发布（VM 与镜像目录没动）')；/bundle/$CHANNEL：$( [[ $(steps_last_rc "$W/steps.tsv" publish-legacy) == 0 ]] && echo 已发布 || echo 没动)"
+    echo "结论：**未完成**，失败或停在 \`${failed_step:-?}\`（$published）。修好后续跑：\`$KIT/dev-release.sh $MODE --version $VERSION --resume ${failed_step:-<step>}\`"
+  fi
+  echo
+  echo "- W = \`$W\`"
+  echo "- L = \`$L\`（日志，scratch/raw 保留 3 天）"
+  echo "- 快照 \`W/source\`，指纹 \`$fingerprint\`，$files 个文件；相对上次发布 ${LAST_VERSION:-（无）}：改动 $changed 个，增删 $addrm 个"
+  echo "- pf：$PF_KIND ${PF_ARG:-${LAST_PF_DIR:-}}；version $(pf_info version)，commit $(pf_info commit)；arm64 \`$(pf_sha arm64)\`，amd64 \`$(pf_sha amd64)\`"
+  echo "- 冒烟起点：上次 full ${FULL_VERSION:-?} 的镜像 ${FULL_IMAGE_amd64:-?}$( builds_images "$MODE" && printf '、%s' "${FULL_IMAGE_arm64:-?}")；频道 $DIST_CHANNEL，PUBLISHED $PUBLISHED"
+  echo
+  echo "## 制品与地址"
+  echo
+  echo "| 制品 | 地址 | sha256 |"
+  echo "|---|---|---|"
+  ch=$DL_ORIGIN/channels/$DIST_CHANNEL
+  for arch in "${ARCHES[@]}"; do
+    echo "| Bundle 信封 $arch | \`$ch/bundle/$arch/manifest-$VERSION.json\`（组件在 blobs/sha256/） | \`$(sha256sum "$W/bundle/$arch/manifest-$VERSION.json" 2> /dev/null | cut -d ' ' -f1 || echo -)\` |"
+    echo "| dev2 老格式 $arch | \`$ORIGIN/bundle/$CHANNEL/$arch/bundle-$VERSION-$arch.zip\` | \`$(mval "$W/release/$CHANNEL/$arch" sha256)\`，$(mval "$W/release/$CHANNEL/$arch" size) B |"
+  done
+  echo "| /bundle/dev | 未动，应为 $DEV_FROZEN（publish-legacy 前后断言） | — |"
+  if builds_images "$MODE"; then
+    for arch in "${ARCHES[@]}"; do
+      echo "| 主机镜像 $arch | \`$(host_tag "$arch")\`（FROM B \`$(jq -r .manifestDigest "$(base_dir "$arch")/base.json" 2> /dev/null || echo -)\`） | \`$(first "$W/image-$arch/image-id.txt")\` |"
+    done
+    echo "| Linux 主机镜像 | \`$ch/base/amd64/$host_file\` | \`$(cut -d ' ' -f1 "$W/host/$host_file.sha256" 2> /dev/null || echo -)\` |"
+    echo "| Caddy | \`$ch/deps/amd64/$(jq -r .file "$W/caddy/caddy.json" 2> /dev/null || echo -)\` | \`$(jq -r .sha256 "$W/caddy/caddy.json" 2> /dev/null || echo -)\` |"
+    echo "| 安装包 | \`$ch/installer/$installer\` | \`$(cut -d ' ' -f1 "$W/installer/$installer.sha256" 2> /dev/null || echo -)\` |"
+  fi
+  if stages_kind "$MODE" mac; then
+    echo "| Mac 包（只带镜像 $(jq -r '"\(.imageId[7:19]) L\(.level) stage0 \(.stage0)"' "$W/kiri-base/base.json" 2> /dev/null || echo -)） | \`$ch/mac/$mac_zip\`（W/delivery：UPGRADE.md、SHA256SUMS） | \`$(grep " $mac_zip\$" "$W/delivery/SHA256SUMS" 2> /dev/null | cut -d ' ' -f1 || echo -)\` |"
+    echo "| Mac DMG（同一个应用，主页浏览器下载） | \`$ch/mac/$mac_dmg\`（固定地址 \`$ch/mac/latest.dmg\`） | \`$(grep " $mac_dmg\$" "$W/delivery/SHA256SUMS" 2> /dev/null | cut -d ' ' -f1 || echo -)\` |"
+  fi
+  echo
+  echo "## 各步结果（W/steps.tsv，日志相对 L）"
+  echo
+  echo "| 步骤 | 退出码 | 内容 | 时间（UTC） | 日志 |"
+  echo "|---|---|---|---|---|"
+  step_rows
+  if [[ -f $L/verify/exit-codes.tsv ]]; then
+    echo
+    echo "核心验证（L/verify/exit-codes.tsv）：$(awk -F '\t' '{ printf "%s %s；", $1, $2 }' "$L/verify/exit-codes.tsv")"
+  fi
+  if [[ -f $W/gates/report.txt ]]; then   # the six security gates (gates step, RELFLOW A)
+    echo
+    echo "安全门（W/gates/report.txt）："
+    grep -E '^(PASS|FAIL|SKIP)  门' "$W/gates/report.txt" | sed 's/^/- /'
+    grep -h '^summary:' "$W/gates/gate1-scan.log" 2> /dev/null | sed 's/^/- 门 1 扫描：/'
+  fi
+  if [[ -f $W/images-added.txt ]]; then
+    echo
+    echo "Docker：容器、卷、网络与基线比对见 docker-restore 日志；新增镜像 $(wc -l < "$W/images-added.txt") 个（W/images-added.txt）。$BUNDLE_HTTP 未改动、未重启。"
+  fi
+  if builds_images "$MODE"; then
+    echo
+    echo "## 只能在 Mac 上验收"
+    echo
+    echo "1. **安装**：\`curl -fsSL $SITE_ORIGIN/install-mac.sh | sh\`（在 ${FULL_VERSION:-上一版} 应用上）；首启（空卷）从分发频道下载并验签最新 Bundle（需联网；断网时启动失败提示「首次启动需要联网」），设置 → 主机显示 \`$VERSION\`，会话、凭据、工作空间、内置 AIHub 数据都在；\`host-image.json\` 的 current/previous 正确。"
+    echo "2. **第二次启动不再 load**（日志计时 < 5 s）；\`docker --context kiri exec polyforge-kiri-workstation /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs status\` 为 running/ready。"
+    echo "3. **菜单「检查更新…」**：已是最新版本 $VERSION；断网时给出无法检查的提示。"
+    echo "4. **新建 Docker 主机**：安装命令指向 \`$DL_ORIGIN/channels/$DIST_CHANNEL/installer/$installer\`，带 sha256sum -c、没有 --version。"
+    echo "5. **Landlock / 受限模式、arm64 断电矩阵**：QEMU 下验不了，真 Mac 上用一次文件工具；退出应用时「正在停止主机…」，90 s 内退出。"
+    echo "6. **回退**：降级回 ${FULL_VERSION:-上一版} 应用前先离线 revert（UPGRADE.md 的命令）；本机已演练 dev.25 卷被接管 → 离线 revert → dev.25 镜像启动（L/drill-*.log、L/smoke-local-revert.log）。"
+    if [[ -f $W/notes/mac-only.md ]]; then
+      echo
+      echo "本版本另需（W/notes/mac-only.md）："
+      echo
+      cat "$W/notes/mac-only.md"
+    fi
+  fi
+  echo
+  echo "## 文件"
+  echo
+  echo "- 构建信息 \`W/BUILD-INFO\`；步骤表 \`W/steps.tsv\`；运行上下文 \`W/release.env\`"
+  echo "- 快照清单 \`W/source-files.sha256\`，相对上次 \`W/source-changed-vs-last.txt\`、\`W/source-added-removed-vs-last.txt\`"
+  echo "- Docker 基线 \`W/baseline-*.txt\`，收尾 \`W/final-*.txt\`"
+} > "$W/handoff.md"
+say "handoff：$W/handoff.md（$( (( complete )) && echo 完成 || echo 未完成)）"
+
+(( complete )) || exit 0
+mkdir -p "$STATE_DIR"
+# The pf the next release reuses by default: where it lives for good (--pf-artifact DIR, e.g. deps/), not this run's
+# 14-day copy; a pf built from git only exists in this run.
+# An app run has no pf step: the pf record of the release before it stays.
+if [[ -f $W/pf-artifact/SHA256SUMS ]]; then
+  case $PF_KIND in artifact) LAST_PF_DIR=$PF_ARG ;; last) ;; *) LAST_PF_DIR=$W/pf-artifact ;; esac
+  LAST_PF_SHA_arm64=$(pf_sha arm64) LAST_PF_SHA_amd64=$(pf_sha amd64)
+fi
+LAST_VERSION=$VERSION LAST_MODE=$MODE LAST_RUN=$W
+env_write "$STATE_DIR/.last-release.env.tmp" LAST_VERSION LAST_MODE LAST_RUN LAST_PF_DIR LAST_PF_SHA_arm64 LAST_PF_SHA_amd64
+mv -T "$STATE_DIR/.last-release.env.tmp" "$STATE_DIR/last-release.env"
+if builds_images "$MODE"; then
+  FULL_VERSION=$VERSION FULL_RUN=$W FULL_INSTALLER=$installer
+  for arch in "${ARCHES[@]}"; do
+    printf -v "FULL_IMAGE_$arch" '%s' "$(host_tag "$arch")"
+    printf -v "FULL_IMAGE_ID_$arch" '%s' "$(cut -d ' ' -f1 "$W/image-$arch/image-id.txt")"
+  done
+  env_write "$STATE_DIR/.last-full.env.tmp" FULL_VERSION FULL_RUN FULL_IMAGE_arm64 FULL_IMAGE_ID_arm64 FULL_IMAGE_amd64 \
+    FULL_IMAGE_ID_amd64 FULL_INSTALLER
+  mv -T "$STATE_DIR/.last-full.env.tmp" "$STATE_DIR/last-full.env"
+fi
+printf '%s\t%s\t%s\t%s\t%s\n' "$VERSION" "$MODE" "$(utc)" "$W" "$fingerprint" >> "$STATE_DIR/releases.tsv"
+say "发布状态已更新：$STATE_DIR（下一次从 $VERSION 起）"

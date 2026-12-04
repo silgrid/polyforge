@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# stage.mjs's M additions (vm/lib/stage.mjs): a bundle-envelope item (package.mjs's signed envelope) is uploaded byte for
+# byte with its components under blobs/sha256/, never re-signed, and refused when its published, channel or components
+# differ; --site-builder builds the home page from this upload's mac envelope (V/site/build.mjs) in the same process
+# and adds its files as site/ (no SHA256SUMS). A throwaway key on the test channel only.
+# shellcheck disable=SC2016  # bash -c and node -e bodies expand their own $1…
+set -uo pipefail
+HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+# shellcheck source=../../lib/common.sh
+. "$HERE/../../lib/common.sh"
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+pass=0 fail=0
+ok() { local name=$1; shift; if ("$@") > "$T/out" 2>&1; then pass=$((pass + 1)); printf 'ok   %s\n' "$name"; else fail=$((fail + 1)); printf 'FAIL %s\n' "$name"; sed 's/^/     /' "$T/out" | tail -n 8; fi; }
+no() { local name=$1; shift; if ("$@") > "$T/out" 2>&1; then fail=$((fail + 1)); printf 'FAIL %s（应失败）\n' "$name"; else pass=$((pass + 1)); printf 'ok   %s\n' "$name"; fi; }
+ENV=$V/workstation/channel/envelope.mjs
+openssl genpkey -algorithm ed25519 -out "$T/key.pem" 2> /dev/null
+openssl pkey -in "$T/key.pem" -pubout -out "$T/pub.pem"
+mkdir -p "$T/mirror" "$T/comp" "$T/wrong"
+for c in pf station web workflows; do head -c 100 /dev/urandom > "$T/comp/$c.zip"; done
+cp "$T/comp/"*.zip "$T/wrong/"; printf x >> "$T/wrong/web.zip"
+head -c 2000 /dev/urandom > "$T/mac.zip"
+envelope() {   # envelope OUT PUBLISHED CHANNEL: a bundle envelope for amd64 as package.mjs signs it
+  node --input-type=module -e '
+    import { readFileSync, writeFileSync, statSync } from "node:fs"; import { createHash, createPrivateKey } from "node:crypto";
+    const [env, key, dir, out, published, channel] = process.argv.slice(2);   // argv[1] "_": envelope.mjs runs its CLI when it is argv[1]
+    const { createEnvelope } = await import(env);
+    const components = ["pf", "station", "web", "workflows"].map(name => { const b = readFileSync(`${dir}/${name}.zip`);
+      return { name, sha256: createHash("sha256").update(b).digest("hex"), size: b.length, expanded: 1, tree: "0".repeat(64) }; });
+    const payload = { schema: 2, kind: "bundle", channel, version: "0.3.0-dev.26", platform: "linux/amd64", published, requires: { base: 1 }, components };
+    writeFileSync(out, createEnvelope(Buffer.from(JSON.stringify(payload)), createPrivateKey(readFileSync(key)), "test"));' \
+    _ "$ENV" "$T/key.pem" "$T/comp" "$1" "$2" "$3"
+}
+envelope "$T/env.json" 2026-12-02T00:00:00Z test
+envelope "$T/env-late.json" 2026-12-02T00:00:01Z test
+items() {   # items FILE ENVELOPE COMPONENTS
+  jq -n --arg e "$2" --arg c "$3" --arg m "$T/mac.zip" '{channel: "test", version: "0.3.0-dev.26", items: [
+    {kind: "bundle-envelope", arch: "amd64", envelope: $e, components: $c},
+    {kind: "mac-app", file: $m, name: "Polyforge-0.3.0-dev.26-arm64.zip", payload: {arch: "arm64", minMacOS: "14.0", signing: "adhoc", baseLevel: 1}},
+    {kind: "base", file: $m, name: "polyforge-base-0.3.0-dev.26-amd64.tar.zst", payload: {level: 1}}]}' > "$1"
+}
+build() {   # build OUT ITEMS [extra]
+  local out=$1 items=$2
+  shift 2
+  node "$STAGE_MJS" build --input "$items" --mirror "$T/mirror" --out "$out" --run 20261202T000000Z-test-0-3-0-dev-26 \
+    --envelope "$ENV" --key-name test --public-key "$T/pub.pem" --published 2026-12-02T00:00:00Z "$@" < "$T/key.pem"
+}
+items "$T/items.json" "$T/env.json" "$T/comp"
+ok 'bundle-envelope + mac + site builder：stage 成功' build "$T/o1" "$T/items.json" --site-builder "$V/site/build.mjs"
+U=$T/o1/upload/files
+ok '信封原样上传为 manifest-<v>.json 与 manifest.json（不重签）' bash -c '
+  cmp "$1" "$2/dl/channels/test/bundle/amd64/manifest-0.3.0-dev.26.json" && cmp "$1" "$2/dl/channels/test/bundle/amd64/manifest.json"' _ "$T/env.json" "$U"
+ok '四个组件按 sha256 进 blobs' bash -c 'for c in pf station web workflows; do cmp "$1/$c.zip" "$2/dl/channels/test/blobs/sha256/$(sha256sum < "$1/$c.zip" | cut -c1-64)" || exit 1; done' _ "$T/comp" "$U"
+ok '索引的 live 含 bundle/amd64 与 mac' bash -c 'jq -e ".live[\"bundle/amd64\"] == \"0.3.0-dev.26\" and .live.mac == \"0.3.0-dev.26\"" "$1/plan.json"' _ "$T/o1"
+ok '主页文件随同上传，install-mac.sh 钉住本次 mac zip 的 sha256，没有 SHA256SUMS' bash -c '
+  test -s "$1/site/index.html" && grep -q "$(sha256sum < "$2" | cut -c1-64)" "$1/site/install-mac.sh" && test ! -e "$1/site/SHA256SUMS"' _ "$U" "$T/mac.zip"
+ok 'payloads/ 按系列命名：bundle-amd64 与 base-amd64 不重名，base 带 platform linux/amd64' bash -c '
+  jq -e ".kind == \"bundle\"" "$1/payloads/bundle-amd64-manifest-0.3.0-dev.26.json" && jq -e ".kind == \"base\" and .platform == \"linux/amd64\"" "$1/payloads/base-amd64-manifest-0.3.0-dev.26.json" &&
+  test -f "$1/payloads/mac-manifest-0.3.0-dev.26.json" -a -f "$1/payloads/test-index.json"' _ "$T/o1"
+ok '主页文件在 plan 的指针里（最后上线）' bash -c 'jq -e ".pointers | has(\"site/install-mac.sh\") and has(\"site/index.html\")" "$1/plan.json"' _ "$T/o1"
+items "$T/items-late.json" "$T/env-late.json" "$T/comp"
+no '信封的 published 与本次不同：拒绝' build "$T/o2" "$T/items-late.json"
+items "$T/items-wrong.json" "$T/env.json" "$T/wrong"
+no '组件字节与信封不符：拒绝' build "$T/o3" "$T/items-wrong.json"
+envelope "$T/env-dev.json" 2026-12-02T00:00:00Z dev
+items "$T/items-dev.json" "$T/env-dev.json" "$T/comp"
+no '信封的频道不是本次频道：拒绝' build "$T/o4" "$T/items-dev.json"
+jq '.items |= map(select(.kind != "mac-app"))' "$T/items.json" > "$T/items-nomac.json"
+no 'site builder 没有 mac 信封（本次与镜像目录都没有）：拒绝' build "$T/o5" "$T/items-nomac.json" --site-builder "$V/site/build.mjs"
+
+# Mac DMG (owner 2026-12-03): a mac-app item's "dmg" goes up beside the zip in mac/ and stage names it in the payload as
+# dmg {file, size, sha256}; the page built from that envelope offers it at mac/latest.dmg, install-mac.sh keeps the zip.
+dmg=$T/Polyforge-0.3.0-dev.26-arm64.dmg
+head -c 3000 /dev/urandom > "$dmg"
+jq --arg d "$dmg" '(.items[] | select(.kind == "mac-app")) += {dmg: $d}' "$T/items.json" > "$T/items-dmg.json"
+ok 'mac-app 带 dmg：stage 成功' build "$T/o6" "$T/items-dmg.json" --site-builder "$V/site/build.mjs"
+ok 'DMG 与 zip 同在 mac/，payload 的 dmg 是它的 file、size、sha256；主页按钮指 latest.dmg，install-mac.sh 仍钉 zip' bash -c '
+  d=$1/upload/files/dl/channels/test/mac; cmp "$2" "$d/Polyforge-0.3.0-dev.26-arm64.dmg" &&
+  jq -e --arg s "$(sha256sum < "$2" | cut -c1-64)" --argjson n "$(stat -c %s "$2")" \
+    ".dmg == {file: \"Polyforge-0.3.0-dev.26-arm64.dmg\", size: \$n, sha256: \$s} and .file == \"Polyforge-0.3.0-dev.26-arm64.zip\"" "$1/payloads/mac-manifest-0.3.0-dev.26.json" &&
+  grep -q "/channels/test/mac/latest.dmg\" download>" "$1/upload/files/site/index.html" &&
+  grep -q "^PF_FILE=.Polyforge-0.3.0-dev.26-arm64.zip.$" "$1/upload/files/site/install-mac.sh"' _ "$T/o6" "$dmg"
+cp "$dmg" "$T/not-a-dmg.zip"
+jq --arg d "$T/not-a-dmg.zip" '(.items[] | select(.kind == "mac-app")) += {dmg: $d}' "$T/items.json" > "$T/items-dmg-name.json"
+no 'dmg 的文件名不是 .dmg：拒绝' build "$T/o7" "$T/items-dmg-name.json"
+jq '(.items[] | select(.kind == "mac-app") | .payload) += {dmg: {file: "x.dmg", size: 1, sha256: "0"}}' "$T/items.json" > "$T/items-dmg-payload.json"
+no 'payload 自带 dmg：拒绝（只由 stage 按上传的文件填）' build "$T/o8" "$T/items-dmg-payload.json"
+jq --arg d "$dmg" '(.items[] | select(.kind == "base")) += {dmg: $d}' "$T/items.json" > "$T/items-dmg-base.json"
+no '别的系列带 dmg：拒绝' build "$T/o9" "$T/items-dmg-base.json"
+
+# stage.mjs site (home page only, SITEONLY): a live channel = o1's upload promoted by pf-channel into a mirror; the page
+# is rebuilt from its live envelopes by a copy of V/site (SV) that the cases edit. No key on stdin, nothing signed.
+M=$T/live
+mkdir -p "$M/incoming"
+cp -a "$T/o1/upload" "$M/incoming/20261202T000000Z-test-0-3-0-dev-26"
+pfc_at "$M" promote 20261202T000000Z-test-0-3-0-dev-26 --confirm 0.3.0-dev.26 > /dev/null
+SV=$T/sv
+mkdir -p "$SV/workstation/channel"
+cp -a "$V/site" "$SV/site"
+cp "$V/workstation/channel/segfetch.sh" "$SV/workstation/channel/"
+site_only() {   # site_only OUT [MIRROR]: stage.mjs site with SV's builder, stdin closed (no key can be read)
+  node "$STAGE_MJS" site --mirror "${2:-$M}" --channel test --out "$1" --run 20261202T000001Z-test-site-0-3-0-dev-26 \
+    --site-builder "$SV/site/build.mjs" --public-key "$T/pub.pem" < /dev/null
+}
+ok 'site：线上主页与重建相同 → stage 成功' site_only "$T/s1"
+ok 'site：无变化 → noop（plan.noop、没有 upload/）' bash -c '
+  jq -e ".noop == true and .siteOnly == true and (.pointers | length) == 0 and .files == {} and (.site.unchanged | length) == 7" "$1/plan.json" && test ! -e "$1/upload"' _ "$T/s1"
+printf '\n/* siteonly test */\n' >> "$SV/site/src/style.css"
+mkdir -p "$M/site/old"; printf 'x\n' > "$M/site/old/gone.html"
+ok 'site：改了 style.css → stage 成功' site_only "$T/s2"
+ok 'site：只改了 style.css → 只上传 site/style.css' bash -c '
+  [[ $(jq -c "[.items[].path]" "$1/upload/PROMOTE.json") == "[\"site/style.css\"]" ]] &&
+  [[ $(cd "$1/upload/files" && find . -type f) == ./site/style.css ]] && grep -q "siteonly test" "$1/upload/files/site/style.css"' _ "$T/s2"
+ok 'site：plan 只有 site/ 指针、files 为空、版本 = 线上 index、changed/liveOnly 如实' bash -c '
+  jq -e ".siteOnly and (.noop | not) and (.pointers | keys) == [\"site/style.css\"] and .files == {} and .version == \"0.3.0-dev.26\"
+    and .site.changed == [\"style.css\"] and .site.added == [] and .site.liveOnly == [\"old/gone.html\"]" "$1/plan.json" &&
+  jq -e ".version == \"0.3.0-dev.26\" and .channel == \"test\"" "$1/upload/PROMOTE.json"' _ "$T/s2"
+cp -a "$T/s2/upload" "$M/incoming/20261202T000001Z-test-site-0-3-0-dev-26"
+pfc_at "$M" promote 20261202T000001Z-test-site-0-3-0-dev-26 --dry-run > "$T/s2-dry.json"
+ok 'site：pf-channel 接受这个 run（dry-run 只有 replace site/style.css）' bash -c '
+  [[ $(jq -c "[.actions[] | [.action, .path]]" "$1") == "[[\"replace\",\"site/style.css\"]]" ]]' _ "$T/s2-dry.json"
+no 'site：输出目录已存在 → 拒绝' site_only "$T/s2"
+mkdir -p "$T/empty"
+no 'site：镜像目录没有 index.json（频道未上线）→ 拒绝' site_only "$T/s3" "$T/empty"
+no 'site：信封验签失败（换了公钥）→ 拒绝' node "$STAGE_MJS" site --mirror "$M" --channel test --out "$T/s4" \
+  --run 20261202T000001Z-test-site-0-3-0-dev-26 --site-builder "$SV/site/build.mjs" --public-key "$PUBKEY"
+printf '\nstage-test：通过 %d，失败 %d\n' "$pass" "$fail"
+(( fail == 0 ))

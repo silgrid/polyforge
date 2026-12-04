@@ -1,0 +1,64 @@
+# Polyforge distribution channel — managed by vm/provision.sh. Do not edit on the VM.
+{
+	# UDP 443 is closed in the cloud firewall: do not advertise HTTP/3.
+	servers {
+		protocols h1 h2
+	}
+}
+
+(secheaders) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+}
+
+(hardening) {
+	import secheaders
+	# Error responses (404, 405 …) bypass the normal route: reapply the headers there.
+	handle_errors {
+		import secheaders
+		respond "{err.status_code} {err.status_text}" {err.status_code}
+	}
+	@unsafe not method GET HEAD
+	respond @unsafe 405
+	# Hidden files never leave the server.
+	@dot path */.*
+	respond @dot 404
+}
+
+(accesslog) {
+	log {
+		output file /var/log/caddy/access-{args[0]}.log {
+			roll_size 50MiB
+			roll_keep_for 720h
+		}
+		format filter {
+			request>remote_ip ip_mask 24 48
+			request>client_ip ip_mask 24 48
+			request>headers>Cookie delete
+			request>headers>Authorization delete
+		}
+	}
+}
+
+__SITE_HOST__ {
+	import hardening
+	import accesslog site
+	header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+	# The site is a handful of small files that change on every publish: always revalidate.
+	header Cache-Control "no-cache"
+	# Slow cross-border links (mainland → HK): compress the text files (html, css, js, svg).
+	encode zstd gzip
+	root * /srv/polyforge/site
+	file_server
+}
+
+__DL_BLOCK__
+
+# Anything addressed by IP or an unknown name gets nothing.
+http:// {
+	respond 404
+}
