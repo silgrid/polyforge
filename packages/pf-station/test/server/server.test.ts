@@ -140,7 +140,8 @@ test('a kill -9 leaves a stale socket; the next start removes it and serves (G3,
       child.stdout!.on('data', (d: Buffer) => (d.toString().includes('ready') ? resolve() : undefined));
       child.once('exit', (code) => reject(new Error(`fixture exited ${code}`)));
     });
-    assert.equal((await exchange(sock, req('GET', '/status'))).status, 200);
+    // the fixture's router has no handlers: its 501 proves it serves the socket
+    assert.equal((await exchange(sock, req('GET', '/status'))).status, 501);
     const gone = new Promise((r) => child.once('exit', r));
     child.kill('SIGKILL');
     await gone;
@@ -233,14 +234,14 @@ test('the token guard over the socket: the route matrix (G6)', T, async () => {
 test('one C0 udsTransport round trip (the CLI\'s station client)', T, async (t) => {
   const transport = await import('@polyforge/pf-cli/transport');
   await withStation(async (s, tokens) => {
-    const engine = transport.udsTransport({ socket: s.socket, profile: 'alpha' });
-    let res;
+    let engine;
     try {
-      res = await engine.request({ method: 'POST', path: '/jobs/wi_a/claim', body: Buffer.from('{}') });
+      engine = transport.udsTransport({ socket: s.socket, profile: 'alpha' });
     } catch (e) {
       if (String(e).includes('unimplemented: udsTransport')) return t.skip('C0 udsTransport is not merged yet');
       throw e;
     }
+    const res = await engine.request({ method: 'POST', path: '/jobs/wi_a/claim', body: Buffer.from('{}') });
     assert.equal(res.status, 200);
     assert.deepEqual(JSON.parse(Buffer.from(res.body).toString()), { route: 'd.submitRoute()', who: 'user:alpha', cell: 'alpha' });
     const asStep = transport.udsTransport({ socket: s.socket, profile: 'alpha', token: tokens.mint(step) });
