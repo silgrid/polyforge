@@ -8,7 +8,7 @@
   border-inline-end: 1px solid var(--line); }
 .file-ide-tree-head { display: flex; flex: none; align-items: center; gap: 4px; height: var(--shell-tabs-height);
   padding-inline: 10px 4px; border-bottom: 1px solid var(--line); background: var(--sub); user-select: none; }
-.file-ide-tree-title { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; font-size: 12px; font-weight: 550; }
+.file-ide-tree-title { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 550); }
 .file-ide-tree-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-ide-tree-title .file-type-icon { flex: none; width: 14px; height: 14px; color: var(--muted); }
 .file-ide-tree-head .shell-icon-button, .side-tabs-actions .shell-icon-button { flex: none; }
@@ -42,7 +42,7 @@
   gap: 4px;
   padding: 0 8px;
   border-radius: 4px;
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 24px;
 }
 .app-shell[data-compact] .shell-button.file-explorer-row { height: 22px; line-height: 22px; }
@@ -60,7 +60,7 @@
   margin: 0;
   padding: 3px 8px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 18px;
   overflow-wrap: anywhere;
 }
@@ -81,7 +81,7 @@
   padding: 6px 4px 6px 10px;
   border-top: 1px solid var(--line);
   color: var(--red);
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 18px;
 }
 .file-explorer-download-failure > span { flex: 1; min-width: 0; padding-block: 3px; overflow-wrap: anywhere; }

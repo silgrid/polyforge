@@ -314,85 +314,89 @@ test('opens the general, Harness and version surfaces with honest availability',
   await settings(page).getByRole('button', { name: '完成' }).click();
 });
 
-test('「检查更新」 opens the version popover under it and checks at once; Esc or a click outside closes it', async ({ page }, info) => {
-  writeFileSync(info.outputPath('station', 'components', 'selection.json'), JSON.stringify({ current: currentBundle, previous: null, pending: null }));
-  let latest = currentBundle.version;
-  const checks: string[] = [];
-  await page.route(`${origin}/api/settings/components`, route => {
-    checks.push(latest);
-    return route.fulfill({ json: { kind: 'bundle', current: currentBundle.version, latest, upgradable: latest !== currentBundle.version } });
+// The design's own type and geometry, as a 高清屏 shows them (a 普通屏 adjusts them: the 界面字号 test in app-navigation).
+test.describe('on a 高清屏', () => {
+  test.use({ deviceScaleFactor: 2 });
+  test('「检查更新」 opens the version popover under it and checks at once; Esc or a click outside closes it', async ({ page }, info) => {
+    writeFileSync(info.outputPath('station', 'components', 'selection.json'), JSON.stringify({ current: currentBundle, previous: null, pending: null }));
+    let latest = currentBundle.version;
+    const checks: string[] = [];
+    await page.route(`${origin}/api/settings/components`, route => {
+      checks.push(latest);
+      return route.fulfill({ json: { kind: 'bundle', current: currentBundle.version, latest, upgradable: latest !== currentBundle.version } });
+    });
+
+    await signIn(page);
+    await openWorkstationPage(page);
+    const environment = settings(page).getByRole('region', { name: '当前主机', exact: true });
+    const trigger = versionTrigger(page);
+    const panel = versionPanel(page);
+    // The read-state line above the page shifts the layout until every settings read settles.
+    await expect(settings(page).getByText('正在读取主机设置…')).toHaveCount(0);
+    // The button sits at the right end of the Bundle 版本 row (the 镜像版本 row above has the image's own 「检查更新」).
+    const row = (await environment.getByRole('definition').nth(4).boundingBox())!;
+    const button = (await trigger.boundingBox())!;
+    expect(Math.abs(button.x + button.width - (row.x + row.width))).toBeLessThan(1);
+    expect(checks).toEqual([]);
+    await trigger.click();
+    await expect(panel.getByRole('status')).toHaveText('已是最新版本');
+    expect(checks).toEqual([currentBundle.version]);
+    // Under the button, right edges aligned, about 245px wide (10% under the former 272, owner 2026-12-03), in the menu's
+    // radius and shadow.
+    const box = (await panel.boundingBox())!;
+    expect(box.y - (button.y + button.height)).toBeGreaterThan(0);
+    expect(box.y - (button.y + button.height)).toBeLessThan(10);
+    expect(Math.abs(box.x + box.width - (button.x + button.width))).toBeLessThan(1);
+    expect(box.width).toBeGreaterThanOrEqual(240);
+    expect(box.width).toBeLessThanOrEqual(250);
+    await expect(panel).toHaveCSS('border-radius', '7px');
+    await expect(panel.getByRole('heading', { name: 'Bundle 版本', exact: true })).toBeVisible();
+    await expect(panel.getByRole('button', { name: '检查更新', exact: true })).toHaveCSS('height', '28px');
+    // Up to date: the version alone, large and bold, with a green round check.
+    await expect(versionNumber(page)).toHaveText(currentBundle.version);
+    await expect(versionNumber(page)).toHaveCSS('font-size', '24px');
+    await expect(versionNumber(page)).toHaveCSS('font-weight', '700');
+    const badge = panel.locator('.pf-version-latest');
+    await expect(badge).toBeVisible();
+    await expect(badge).toHaveCSS('background-color', 'rgb(22, 100, 75)');
+    expect((await badge.boundingBox())!.width).toBe(18);
+    await expect(panel.getByText(/主机版本|Client App|自动更新/)).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
+    // 查看发布: a GitHub mark before it, the secondary text colour, no underline.
+    const releases = panel.getByRole('link', { name: '查看发布', exact: true });
+    await expect(releases).toHaveAttribute('href', 'https://github.com/silgrid/polyforge/releases');
+    await expect(releases).toHaveCSS('text-decoration-line', 'none');
+    await expect(releases).toHaveCSS('color', 'rgb(73, 73, 79)');
+    await expect(releases.locator('svg')).toHaveCount(1);
+    // 版本回退 starts collapsed, a clock before it and a chevron after it.
+    const rollback = panel.locator('details.pf-version-rollback');
+    await expect(rollback).not.toHaveAttribute('open');
+    await expect(rollback.locator('summary svg')).toHaveCount(2);
+    await expect(panel.getByText('主机无上一版记录。', { exact: true })).toBeHidden();
+    await page.screenshot({ path: info.outputPath('version-latest.png') });
+    // Esc closes the popover alone and hands focus back to the button.
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(settings(page)).toBeVisible();
+
+    // An update: 「可更新到 X」, no badge, and 「更新」 (the host's update route, host-update.spec.ts).
+    latest = '0.3.0-dev.7';
+    await trigger.click();
+    await expect(panel.getByRole('status')).toHaveText('可更新到 0.3.0-dev.7');
+    expect(checks).toEqual([currentBundle.version, '0.3.0-dev.7']);
+    await expect(versionNumber(page)).toHaveText(currentBundle.version);
+    await expect(badge).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: '更新', exact: true })).toBeVisible();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.screenshot({ path: info.outputPath('version-updatable-dark.png') });
+    await page.emulateMedia({ colorScheme: 'light' });
+    // A click outside closes it and focus goes back to the button.
+    await environment.getByRole('heading', { name: '当前主机', exact: true }).click();
+    await expect(panel).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(settings(page)).toBeVisible();
   });
-
-  await signIn(page);
-  await openWorkstationPage(page);
-  const environment = settings(page).getByRole('region', { name: '当前主机', exact: true });
-  const trigger = versionTrigger(page);
-  const panel = versionPanel(page);
-  // The read-state line above the page shifts the layout until every settings read settles.
-  await expect(settings(page).getByText('正在读取主机设置…')).toHaveCount(0);
-  // The button sits at the right end of the Bundle 版本 row (the 镜像版本 row above has the image's own 「检查更新」).
-  const row = (await environment.getByRole('definition').nth(4).boundingBox())!;
-  const button = (await trigger.boundingBox())!;
-  expect(Math.abs(button.x + button.width - (row.x + row.width))).toBeLessThan(1);
-  expect(checks).toEqual([]);
-  await trigger.click();
-  await expect(panel.getByRole('status')).toHaveText('已是最新版本');
-  expect(checks).toEqual([currentBundle.version]);
-  // Under the button, right edges aligned, about 245px wide (10% under the former 272, owner 2026-12-03), in the menu's
-  // radius and shadow.
-  const box = (await panel.boundingBox())!;
-  expect(box.y - (button.y + button.height)).toBeGreaterThan(0);
-  expect(box.y - (button.y + button.height)).toBeLessThan(10);
-  expect(Math.abs(box.x + box.width - (button.x + button.width))).toBeLessThan(1);
-  expect(box.width).toBeGreaterThanOrEqual(240);
-  expect(box.width).toBeLessThanOrEqual(250);
-  await expect(panel).toHaveCSS('border-radius', '7px');
-  await expect(panel.getByRole('heading', { name: 'Bundle 版本', exact: true })).toBeVisible();
-  await expect(panel.getByRole('button', { name: '检查更新', exact: true })).toHaveCSS('height', '28px');
-  // Up to date: the version alone, large and bold, with a green round check.
-  await expect(versionNumber(page)).toHaveText(currentBundle.version);
-  await expect(versionNumber(page)).toHaveCSS('font-size', '24px');
-  await expect(versionNumber(page)).toHaveCSS('font-weight', '700');
-  const badge = panel.locator('.pf-version-latest');
-  await expect(badge).toBeVisible();
-  await expect(badge).toHaveCSS('background-color', 'rgb(22, 100, 75)');
-  expect((await badge.boundingBox())!.width).toBe(18);
-  await expect(panel.getByText(/主机版本|Client App|自动更新/)).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
-  // 查看发布: a GitHub mark before it, the secondary text colour, no underline.
-  const releases = panel.getByRole('link', { name: '查看发布', exact: true });
-  await expect(releases).toHaveAttribute('href', 'https://github.com/silgrid/polyforge/releases');
-  await expect(releases).toHaveCSS('text-decoration-line', 'none');
-  await expect(releases).toHaveCSS('color', 'rgb(73, 73, 79)');
-  await expect(releases.locator('svg')).toHaveCount(1);
-  // 版本回退 starts collapsed, a clock before it and a chevron after it.
-  const rollback = panel.locator('details.pf-version-rollback');
-  await expect(rollback).not.toHaveAttribute('open');
-  await expect(rollback.locator('summary svg')).toHaveCount(2);
-  await expect(panel.getByText('主机无上一版记录。', { exact: true })).toBeHidden();
-  await page.screenshot({ path: info.outputPath('version-latest.png') });
-  // Esc closes the popover alone and hands focus back to the button.
-  await page.keyboard.press('Escape');
-  await expect(panel).toBeHidden();
-  await expect(trigger).toBeFocused();
-  await expect(settings(page)).toBeVisible();
-
-  // An update: 「可更新到 X」, no badge, and 「更新」 (the host's update route, host-update.spec.ts).
-  latest = '0.3.0-dev.7';
-  await trigger.click();
-  await expect(panel.getByRole('status')).toHaveText('可更新到 0.3.0-dev.7');
-  expect(checks).toEqual([currentBundle.version, '0.3.0-dev.7']);
-  await expect(versionNumber(page)).toHaveText(currentBundle.version);
-  await expect(badge).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: '更新', exact: true })).toBeVisible();
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.screenshot({ path: info.outputPath('version-updatable-dark.png') });
-  await page.emulateMedia({ colorScheme: 'light' });
-  // A click outside closes it and focus goes back to the button.
-  await environment.getByRole('heading', { name: '当前主机', exact: true }).click();
-  await expect(panel).toBeHidden();
-  await expect(trigger).toBeFocused();
-  await expect(settings(page)).toBeVisible();
 });
 
 test('the version popover shows the installed previous version on every opening, even when the channel check fails', async ({ page }, info) => {

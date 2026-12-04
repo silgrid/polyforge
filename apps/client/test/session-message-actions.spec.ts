@@ -44,55 +44,59 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-test('prompts and replies carry pi-web\'s actions in its order, shown on hover, with the time always where pi-web shows it', async ({ page }) => {
-  const at = (minute: number) => Date.UTC(2026, 10, 30, 8, minute);
-  await page.route('**/api/sessions/seed-pi?*', route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
-    messages: [
-      { role: 'user', content: [{ type: 'text', text: '第一问' }], timestamp: at(1) },
-      { role: 'assistant', content: [{ type: 'text', text: '先查一下' }], timestamp: at(2) },
-      { role: 'assistant', content: [{ type: 'text', text: '查完了' }], timestamp: at(3) },
-      { role: 'user', content: [{ type: 'text', text: '第二问' }], timestamp: at(4) },
-    ],
-    entryIds: ['row-1', 'row-2', 'row-3', 'row-4'], hasMore: false,
-  } } }));
-  await connect(page);
-  await sourceRow(page).click();
-  await expect(prompt(page, '第二问')).toBeVisible();
-  const asked = actions(page, '第一问');
-  await expect(asked.getByRole('button')).toHaveText(['复制', '从此处编辑', '新会话']);
-  await expect(asked.getByRole('button', { name: '从此处编辑' })).toHaveAttribute('title', '从此处编辑，此会话内创建分支');
-  await expect(asked.getByRole('button', { name: '新会话' })).toHaveAttribute('title', '新会话，从此处创建独立副本');
-  // The buttons come before the time, which stays visible.
-  expect(await asked.evaluate(group => [...group.children].map(child => child.tagName))).toEqual(['BUTTON', 'BUTTON', 'BUTTON', 'TIME']);
-  // The first turn's earlier reply folds into its process; opened, a reply only copies, and only the last reply of a
-  // turn shows its time.
-  await expect(prompt(page, '先查一下')).toHaveCount(0);
-  await thread(page).getByRole('button', { name: /^过程详情：\s*1 条消息 · 耗时 2 分 0 秒$/ }).click();
-  await expect(actions(page, '先查一下').getByRole('button')).toHaveText(['复制']);
-  await expect(actions(page, '先查一下').locator('time')).toHaveCount(0);
-  await expect(actions(page, '查完了').locator('time')).toHaveCount(1);
-  const opacity = (text: string) => actions(page, text).getByRole('button', { name: '复制' }).evaluate(button => getComputedStyle(button).opacity);
-  // pi-web (owner 2026-12-03): every message's actions show on hover or focus, the time stays.
-  await page.mouse.move(1, 1);
-  for (const text of ['第二问', '查完了', '先查一下']) await expect.poll(() => opacity(text)).toBe('0');
-  await prompt(page, '第二问').hover();
-  await expect.poll(() => opacity('第二问')).toBe('1');
-  await prompt(page, '查完了').hover();
-  await expect.poll(() => opacity('查完了')).toBe('1');
-  await prompt(page, '先查一下').hover();
-  await expect.poll(() => opacity('先查一下')).toBe('1');
-  await expect(actions(page, '第二问').locator('time')).toBeVisible();
-  expect(await actions(page, '第二问').locator('time').evaluate(time => getComputedStyle(time).opacity)).toBe('1');
-  // pi-web's action buttons: 11px/400.
-  expect(await actions(page, '第二问').getByRole('button', { name: '复制' }).evaluate(button => {
-    const style = getComputedStyle(button);
-    return [style.fontSize, style.fontWeight];
-  })).toEqual(['11px', '400']);
-  // 复制 turns into 已复制 for a moment.
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await actions(page, '第二问').getByRole('button', { name: '复制' }).click();
-  await expect(actions(page, '第二问').getByRole('button', { name: '已复制' })).toBeVisible();
-  await expect(actions(page, '第二问').getByRole('button', { name: '复制' })).toBeVisible();
+// The design's own type and geometry, as a 高清屏 shows them (a 普通屏 adjusts them: the 界面字号 test in app-navigation).
+test.describe('on a 高清屏', () => {
+  test.use({ deviceScaleFactor: 2 });
+  test('prompts and replies carry pi-web\'s actions in its order, shown on hover, with the time always where pi-web shows it', async ({ page }) => {
+    const at = (minute: number) => Date.UTC(2026, 10, 30, 8, minute);
+    await page.route('**/api/sessions/seed-pi?*', route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: '第一问' }], timestamp: at(1) },
+        { role: 'assistant', content: [{ type: 'text', text: '先查一下' }], timestamp: at(2) },
+        { role: 'assistant', content: [{ type: 'text', text: '查完了' }], timestamp: at(3) },
+        { role: 'user', content: [{ type: 'text', text: '第二问' }], timestamp: at(4) },
+      ],
+      entryIds: ['row-1', 'row-2', 'row-3', 'row-4'], hasMore: false,
+    } } }));
+    await connect(page);
+    await sourceRow(page).click();
+    await expect(prompt(page, '第二问')).toBeVisible();
+    const asked = actions(page, '第一问');
+    await expect(asked.getByRole('button')).toHaveText(['复制', '从此处编辑', '新会话']);
+    await expect(asked.getByRole('button', { name: '从此处编辑' })).toHaveAttribute('title', '从此处编辑，此会话内创建分支');
+    await expect(asked.getByRole('button', { name: '新会话' })).toHaveAttribute('title', '新会话，从此处创建独立副本');
+    // The buttons come before the time, which stays visible.
+    expect(await asked.evaluate(group => [...group.children].map(child => child.tagName))).toEqual(['BUTTON', 'BUTTON', 'BUTTON', 'TIME']);
+    // The first turn's earlier reply folds into its process; opened, a reply only copies, and only the last reply of a
+    // turn shows its time.
+    await expect(prompt(page, '先查一下')).toHaveCount(0);
+    await thread(page).getByRole('button', { name: /^过程详情：\s*1 条消息 · 耗时 2 分 0 秒$/ }).click();
+    await expect(actions(page, '先查一下').getByRole('button')).toHaveText(['复制']);
+    await expect(actions(page, '先查一下').locator('time')).toHaveCount(0);
+    await expect(actions(page, '查完了').locator('time')).toHaveCount(1);
+    const opacity = (text: string) => actions(page, text).getByRole('button', { name: '复制' }).evaluate(button => getComputedStyle(button).opacity);
+    // pi-web (owner 2026-12-03): every message's actions show on hover or focus, the time stays.
+    await page.mouse.move(1, 1);
+    for (const text of ['第二问', '查完了', '先查一下']) await expect.poll(() => opacity(text)).toBe('0');
+    await prompt(page, '第二问').hover();
+    await expect.poll(() => opacity('第二问')).toBe('1');
+    await prompt(page, '查完了').hover();
+    await expect.poll(() => opacity('查完了')).toBe('1');
+    await prompt(page, '先查一下').hover();
+    await expect.poll(() => opacity('先查一下')).toBe('1');
+    await expect(actions(page, '第二问').locator('time')).toBeVisible();
+    expect(await actions(page, '第二问').locator('time').evaluate(time => getComputedStyle(time).opacity)).toBe('1');
+    // pi-web's action buttons: 11px/400.
+    expect(await actions(page, '第二问').getByRole('button', { name: '复制' }).evaluate(button => {
+      const style = getComputedStyle(button);
+      return [style.fontSize, style.fontWeight];
+    })).toEqual(['11px', '400']);
+    // 复制 turns into 已复制 for a moment.
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await actions(page, '第二问').getByRole('button', { name: '复制' }).click();
+    await expect(actions(page, '第二问').getByRole('button', { name: '已复制' })).toBeVisible();
+    await expect(actions(page, '第二问').getByRole('button', { name: '复制' })).toBeVisible();
+  });
 });
 
 test('新会话 forks from the message\'s history row and opens it in a new tab, keeping the source draft and history', async ({ page, request }) => {

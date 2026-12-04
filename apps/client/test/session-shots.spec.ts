@@ -16,12 +16,7 @@ const fonts = process.env.SESS_FONTS;
 
 async function useFonts(page: Page) {
   if (!fonts) return;
-  // The product's CSP has no font-src (default-src 'none'); only these shots' copy of the page gets one.
-  await page.route(url => url.pathname === '/' || url.pathname.endsWith('/index.html'), async route => {
-    const response = await route.fetch();
-    const body = (await response.text()).replace("style-src 'self';", "style-src 'self'; font-src 'self';");
-    await route.fulfill({ response, body });
-  });
+  // The page's CSP takes fonts from its own origin (font-src 'self', for the bundled Noto Sans Mono), so these load.
   await page.route('**/__sess/fonts/*', route => route.fulfill({ path: resolve(fonts, new URL(route.request().url()).pathname.split('/').pop()!) }));
   await page.route('**/__sess/fonts.css', route => route.fulfill({ contentType: 'text/css', body: [
     `@font-face { font-family: "PingFang SC"; src: url(/__sess/fonts/NotoSansSC.ttf) format("truetype"); font-weight: 100 900; }`,

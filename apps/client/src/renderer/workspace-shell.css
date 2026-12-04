@@ -26,7 +26,7 @@
   min-height: 42px;
   padding: 5px 10px;
   border-bottom: 1px solid #323b49;
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   color: #bbc6d6;
 }
 
@@ -48,7 +48,7 @@
 .workspace-shell-empty button:focus-visible { outline: 2px solid #8bbaff; outline-offset: 2px; }
 .workspace-shell-controls [role='status'] { flex: 1; overflow-wrap: anywhere; }
 
-.workspace-shell-empty { display: grid; justify-items: start; gap: 8px; padding: 10px; color: #bbc6d6; font-size: 12px; line-height: 1.5; }
+.workspace-shell-empty { display: grid; justify-items: start; gap: 8px; padding: 10px; color: #bbc6d6; font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1.5; }
 .workspace-shell-empty p { margin: 0; }
 
 .workspace-shell-info {
@@ -56,7 +56,7 @@
   margin: 0;
   padding: 10px;
   color: #bbc6d6;
-  font-size: 12px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.5;
 }
 
@@ -75,5 +75,5 @@
 /* The terminal's right-click menu, placed at the pointer (WorkspaceShell.tsx keeps it inside the run). */
 .shell-group-popover.workspace-shell-context { position: absolute; inset: auto; z-index: 20; min-width: 168px; color: var(--text); }
 .workspace-shell-context .shell-button { justify-content: space-between; gap: 18px; white-space: nowrap; }
-.workspace-shell-context kbd { color: var(--muted); font: inherit; font-size: 11px; }
+.workspace-shell-context kbd { color: var(--muted); font: inherit; font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .workspace-shell-context .shell-button:disabled kbd { opacity: .6; }
