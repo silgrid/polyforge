@@ -60,8 +60,21 @@ export interface RunOpts {
 /** One station process; resolves with how it ended. */
 export async function station(sc: Scene, action: string, wis: string[], o: RunOpts = {}): Promise<{ code: number | null; signal: NodeJS.Signals | null }> {
   const n = ++sc.runs;
-  const env: NodeJS.ProcessEnv = { ...process.env, PF_CRASH_AT: o.crashAt ?? '', D1E_HOLD: o.hold ?? '' };
-  delete env['NODE_ENV'];
+  // nothing of this machine's environment reaches the station: no HOME config, no socket, no credentials — a
+  // scene-local HOME and XDG tree, PATH, and the crash/hold knobs
+  const home = join(sc.dir, 'home');
+  await mkdir(home, { recursive: true });
+  const env: NodeJS.ProcessEnv = {
+    PATH: process.env['PATH'] ?? '',
+    HOME: home,
+    XDG_CONFIG_HOME: join(home, '.config'),
+    XDG_DATA_HOME: join(home, '.local', 'share'),
+    XDG_STATE_HOME: join(home, '.local', 'state'),
+    XDG_CACHE_HOME: join(home, '.cache'),
+    TMPDIR: sc.dir,
+    PF_CRASH_AT: o.crashAt ?? '',
+    D1E_HOLD: o.hold ?? '',
+  };
   const proc = spawn(process.execPath, ['--conditions=source', stationScript, sc.dir, action, ...wis], {
     env,
     stdio: ['ignore', 'ignore', 'pipe'],

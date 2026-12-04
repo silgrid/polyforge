@@ -38,7 +38,15 @@ function goTool(): string {
 }
 
 function goRun(req: Record<string, unknown>): Record<string, any> {
-  const r = spawnSync(goTool(), [], { input: JSON.stringify(req), encoding: 'utf8', timeout: 60_000 });
+  // the tool reads only its request: no HOME config, no socket (a scene-local HOME)
+  const home = mkdtempSync(join(tmpdir(), 'd1e-g4-home-'));
+  const r = spawnSync(goTool(), [], {
+    input: JSON.stringify(req),
+    encoding: 'utf8',
+    timeout: 60_000,
+    env: { PATH: process.env['PATH'] ?? '', HOME: home, XDG_CONFIG_HOME: join(home, '.config') },
+  });
+  rmSync(home, { recursive: true, force: true });
   if (r.status !== 0) throw new Error(`d1astatexval ${String(req['op'])} failed (${r.status}): ${r.stderr}`);
   return JSON.parse(r.stdout) as Record<string, any>;
 }
