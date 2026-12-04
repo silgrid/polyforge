@@ -49,6 +49,18 @@ test('H3: an addition outside the closed PF_* list is refused, never passed by g
   assert.deepEqual(env, { PI_CODING_AGENT_DIR: '/a', CLAUDE_CODE_ENABLE_TASKS: 'false' });
 });
 
+test('a task agent carries its scratch pair (Go task/dispatch.go:247-252, polyforge#121); an inherited copy never passes', { timeout: 10_000 }, () => {
+  for (const name of ['PF_SCRATCH_DIR', 'PF_SCRATCH_RAW_DIR']) assert.ok(isStepEnvPfName(name), name);
+  const env = stepEnv({
+    base: { PATH: '/usr/bin', PF_SCRATCH_DIR: '/stale', PF_SCRATCH_RAW_DIR: '/stale-raw' },
+    additions: { PF_TASK_ID: 'task_0123456789abcdef', PF_SCRATCH_DIR: '/ws/scratch/tasks/t', PF_SCRATCH_RAW_DIR: '/ws/scratch/raw/b' },
+    secrets: [],
+  });
+  assert.deepEqual(env, {
+    PATH: '/usr/bin', PF_TASK_ID: 'task_0123456789abcdef', PF_SCRATCH_DIR: '/ws/scratch/tasks/t', PF_SCRATCH_RAW_DIR: '/ws/scratch/raw/b',
+  });
+});
+
 test('the sanitize order: allow-list, strip, then additions replace and append', { timeout: 10_000 }, () => {
   const env = stepEnv({
     base: { TMPDIR: '/tmp', PATH: '/daemon', LANG: 'C.UTF-8', LC_ALL: 'C', UNLISTED: 'u', ANTHROPIC_API_KEY: 'k', HOME: undefined },
