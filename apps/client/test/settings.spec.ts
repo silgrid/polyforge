@@ -38,7 +38,7 @@ const generalSection = (page: Page, name: string) =>
 const versionTrigger = (page: Page) => settings(page).locator('button[aria-haspopup="dialog"]', { hasText: '检查更新' });
 const versionPanel = (page: Page) => page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
 const versionNumber = (page: Page) => versionPanel(page).locator('.pf-version-number strong');
-const polyTab = (page: Page, name: 'AIHub' | '工作空间') =>
+const polyTab = (page: Page, name: 'AIHub' | '项目' | '工作空间') =>
   settings(page).getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button', { name, exact: true });
 /** The Profile a Cell's details show (its first key-value pair). */
 const cellProfile = (page: Page) => settings(page).getByRole('region', { name: 'AIHub 详情' }).locator('dl').first().getByRole('definition').first();
@@ -2072,4 +2072,37 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
   await expect(cellProfile(page)).toHaveText('team-dev');
   await expect(details.getByRole('region', { name: '移除 AIHub' })).toHaveCount(0);
   await expect(dialog.getByText('已移除 AIHub team-dev。')).toHaveCount(0);
+});
+
+// SETFIX C1 (polyforge#286): the scope atop a page names where its changes are written, the page's own description what
+// of it is written elsewhere.
+test('each page\'s scope says where its changes are written', async ({ page }) => {
+  await signIn(page);
+  await openSettings(page);
+  const dialog = settings(page);
+  const scope = dialog.locator('.pf-settings-scope');
+  const general = dialog.getByRole('heading', { name: '常规', exact: true }).locator('xpath=..');
+  // 外观 and 使用偏好 are the shown host's client state: another host has its own, every device on this one shares it.
+  for (const name of ['外观', '使用偏好']) {
+    await generalSection(page, name).click();
+    await expect(scope).toHaveText(/^主机 \/ /);
+    await expect(general.getByRole('paragraph')).toHaveText('保存在当前主机上，打开这台主机的各设备共用。');
+  }
+  // 主机 in a browser: 「退出登录」 signs this browser out, the rest is the host's.
+  await generalSection(page, '主机').click();
+  await expect(general.getByRole('paragraph')).toHaveText('「退出登录」只退出此浏览器，其余作用于当前主机。');
+  await generalSection(page, 'GitHub').click();
+  await expect(general.getByRole('paragraph')).toHaveText('仅作用于当前主机。');
+  // Harness writes Pi's and Claude Code's own configuration on the host, which they use outside Polyforge as well.
+  await category(page, 'Harness').click();
+  await expect(scope).toHaveText(/^主机 \/ /);
+  await expect(harnessPanel(page).getByRole('heading', { name: 'Harness', exact: true }).locator('xpath=..').getByRole('paragraph'))
+    .toHaveText('安装、登录与模型写在此主机上 Pi / Claude Code 自己的配置里，不经 Polyforge 直接使用它们时也生效。');
+  // Polyforge → 项目 is AIHub's, shared by the team; AIHub and 工作空间 are this host's.
+  await category(page, 'Polyforge').click();
+  await expect(scope).toHaveText(/^主机 \/ /);
+  await polyTab(page, '项目').click();
+  await expect(scope).toHaveText('AIHub / 团队共享');
+  await polyTab(page, '工作空间').click();
+  await expect(scope).toHaveText(/^主机 \/ /);
 });
