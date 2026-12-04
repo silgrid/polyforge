@@ -292,6 +292,11 @@ for (const arch of ['arm64', 'amd64']) {
     execFileSync(process.execPath, ['--input-type=module', '-e',
       'await import("./station/adapters/pi.ts"); await import("./station/adapters/claude.ts");'
       + ' await import("./station/launcher/cli.mjs").then(m => m.lazy()); await import("./station/launcher/settle.mjs");'], { cwd: extracted });
+    // 数据迁移 (service/migrations.ts) starts from the Bundle alone: its scripts travel inside its modules.
+    execFileSync(process.execPath, ['--input-type=module', '-e', 'const { createMigrations } = await import("./station/migrations.ts");'
+      + ' const state = process.argv[1]; const none = { registered: () => [], disabledAt: () => false, scope: {} };'
+      + ' await createMigrations({ state, station: {}, workspaces: none, store: {}, available: async () => false, initialOptions: () => undefined, prompt() {} }).close();',
+    join(root, 'migrations-state')], { cwd: extracted });
     assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', `
       const tools = [];
       const pi = { registerTool: tool => tools.push(tool.name), on() {}, sendMessage() {}, appendEntry() {} };

@@ -52,11 +52,6 @@ export type ImportV02Deps = {
   /** Delivers the first message as the owner's own (SessionHost.prompt). */
   prompt(session: Session, text: string): void;
 };
-/**
- * The 「导出」 route's options. `kit` is unused here: transition code that only keeps station.ts's registration line
- * compiling; it is deleted once MIGX-SVC moves that argument to the migrations route (station.ts is that lane's file).
- */
-export type ImportV02Options = ImportV02Deps & { kit?: string };
 export type Conversation = { id: string; title: string; harness: Harness } | { error: string };
 /** A landed package; `path` is relative to the workspace. */
 export type LandedPackage = { path: string; name: string; size: number; sha256: string };
@@ -281,7 +276,7 @@ export function exportKit(dir: string | undefined): Promise<ExportKit | undefine
   return kit;
 }
 
-export function createImportV02Upload(options: ImportV02Options): { handle: RouteHandler } {
+export function createImportV02Upload(options: ImportV02Deps): { handle: RouteHandler } {
   /** 「导出」: the export conversation in the workspace. */
   async function startExport(req: IncomingMessage, res: ServerResponse, verify: () => void) {
     const input = await readJson(req, 4096);
