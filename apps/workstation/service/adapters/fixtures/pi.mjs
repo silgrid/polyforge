@@ -113,6 +113,48 @@ for await (const line of lines(process.stdin)) {
         respond({ disposition: 'started' });
         break;
       }
+      if (command.message === 'stream held') {
+        // A reply as Pi's RPC streams it (modes/json-event.js: updates without the partial message): a thinking block,
+        // then its text at index 1, stopped mid-stream until `.fixture-release` is in the working directory; it ends, a
+        // read call follows, and the run holds again until `.fixture-release-2`. A test joins the session at each point.
+        const released = async name => {
+          while (!existsSync(join(process.cwd(), name))) {
+            // Never released: the workstation closed the session.
+            if (process.stdin.readableEnded || process.stdin.destroyed) process.exit(0);
+            await new Promise(resolve => setTimeout(resolve, 10));
+          }
+        };
+        const usage = { input: 10, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+        const reply = { role: 'assistant', content: [], api: 'openai-completions', provider: model.provider, model: model.id, usage,
+          stopReason: 'stop', timestamp: Date.now() };
+        const update = assistantMessageEvent => send({ type: 'message_update', usage, assistantMessageEvent });
+        const read = { toolCallId: 'pi-held-read', toolName: 'read' };
+        holding = true;
+        send({ type: 'agent_start' });
+        send({ type: 'message_start', message: { role: 'user', content: command.message } });
+        send({ type: 'message_end', message: { role: 'user', content: command.message } });
+        send({ type: 'message_start', message: reply });
+        update({ type: 'start' });
+        update({ type: 'thinking_start', contentIndex: 0 });
+        update({ type: 'thinking_delta', contentIndex: 0, delta: '想一想' });
+        update({ type: 'thinking_end', contentIndex: 0, content: '想一想' });
+        update({ type: 'text_start', contentIndex: 1 });
+        update({ type: 'text_delta', contentIndex: 1, delta: '前半段，' });
+        respond({ disposition: 'started' });
+        void (async () => {
+          await released('.fixture-release');
+          update({ type: 'text_delta', contentIndex: 1, delta: '后半段。' });
+          update({ type: 'text_end', contentIndex: 1, content: '前半段，后半段。' });
+          send({ type: 'message_end', message: { ...reply, content: [{ type: 'thinking', thinking: '想一想' }, { type: 'text', text: '前半段，后半段。' }] } });
+          send({ type: 'tool_execution_start', ...read, args: { path: 'held.txt' } });
+          await released('.fixture-release-2');
+          send({ type: 'tool_execution_end', ...read, isError: false, result: { content: [{ type: 'text', text: 'held' }] } });
+          holding = false;
+          send({ type: 'agent_end' });
+          send({ type: 'agent_settled', aborted: false });
+        })();
+        break;
+      }
       if (command.message === 'hold before agent_start') {
         holding = true;
         respond({ disposition: 'started' });

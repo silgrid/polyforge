@@ -1,5 +1,5 @@
 // carries: apps/workstation/boot/bootloader.mjs — CONTRACT.md §I1.21 power-loss matrix.
-// For each flow, a reference run counts the durable-write steps (PF_BOOT_TEST_TRACE). Then, for every step k, a fresh
+// For each flow, two reference runs count the durable-write steps (PF_BOOT_TEST_TRACE). Then, for every step k, a fresh
 // volume runs the flow with PF_BOOT_TEST_CRASH_AT=k (stage 0 SIGKILLs itself just before the rename of a W, or just
 // after its directory fsync), every fake stage 1 is SIGKILLed too (the container lost power), and `boot` restarts.
 // After the restart the six invariants of §I1.21 must hold. Durations are scaled (PF_BOOT_TEST_SCALE=0.01).
@@ -139,8 +139,11 @@ const flows = {
     },
     kind: 'boot',
     done: (img, s) => s.lastOutcome?.outcome === 'upgraded',
-    // Before the request (or with it lost) the offer replays: the channel's version ends up current either way.
-    expect: post => post.tr && consistent(post.tr, post.sel) && post.tr.phase !== 'requested' ? b7(post) : 'channel',
+    // Before the request (or with it lost) the offer replays: the channel's version ends up current either way, unless
+    // the fake stage 1 already made its one request (its marker, written before the transition: power lost in between
+    // leaves the marker alone), as in the online upgrade.
+    expect: (post, { from, img }) => post.tr && consistent(post.tr, post.sel) && post.tr.phase !== 'requested' ? b7(post) :
+      post.tr || !existsSync(img.file(`requested-${from.version}-seed`)) ? 'channel' : post.sel.current,
   },
 };
 
@@ -178,10 +181,16 @@ async function runFlow(name, flow, ctx, crash) {
 describe('§I1.21 power loss at every durable-write step', () => {
   for (const [name, flow] of Object.entries(flows)) {
     describe(name, { concurrency: 6 }, async () => {
-      // Reference run (while the suite is being defined): the number of write steps of the whole flow.
-      const cleanups = [];
-      const { steps: total } = await runFlow(name, flow, await flow.setup({ after: fn => cleanups.push(fn) }));
-      for (const fn of cleanups) await fn();
+      // Reference runs (while the suite is being defined): the number of write steps of the whole flow, the fewer of two
+      // runs. A stage 1 slow to start on a loaded host can miss the scaled watchdog (60 s x SCALE) and add a crash, a
+      // backoff and a restart to one run; steps only such a run writes cannot be reached by the runs that kill at them.
+      let total = Infinity;
+      for (let run = 0; run < 2; run++) {
+        const cleanups = [];
+        const { steps } = await runFlow(name, flow, await flow.setup({ after: fn => cleanups.push(fn) }));
+        for (const fn of cleanups) await fn();
+        total = Math.min(total, steps);
+      }
       test(`reference run: ${total} write steps`, () => assert.ok(total >= 6, `only ${total} steps`));
       for (let k = 1; k <= total; k++) {
         test(`killed at step ${k}`, async t => {

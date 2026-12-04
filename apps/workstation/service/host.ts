@@ -7,6 +7,7 @@ import type { Catalog, Picks } from './harness-options.ts';
 import { toolImages } from './history-images.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
+import { LiveReply } from './live-reply.ts';
 import type { PermissionProfile } from './permissions.ts';
 import { toolResultText } from './store.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
@@ -25,7 +26,8 @@ const ownEvents = new Set(['connected', 'agent_start', 'queue_update', 'prompt_e
 // `saved` is the call's last stored row. A sub-agent that outlives its call appends one final row. `startedAt` is when
 // the call's first frame arrived (epoch ms).
 type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: ToolProjection; agentSaved?: boolean; startedAt: number };
-type Turn = { started: boolean; abortRequested: boolean; tools: Map<string, ToolCall>; queue?: Data };
+// `reply`: the assistant reply streaming now, which a watch that joins gets whole (subscribe).
+type Turn = { started: boolean; abortRequested: boolean; tools: Map<string, ToolCall>; queue?: Data; reply?: LiveReply };
 type Dialog = { nativeId: string; event: Data; expiresAt?: number };
 /** `seq`: the event's place in the session's journal; a watch's replay of the session's state comes without one. */
 type Listener = (event: Data, seq?: number) => void;
@@ -265,7 +267,8 @@ export class SessionHost {
 
   /**
    * `snapshot`: the listener first gets the session's state (usage, queue, open input requests, running sub-agents and
-   * background work); a watch that caught up from the journal already has it.
+   * background work, and last the reply streaming now, as its `message_start` with the text so far); a watch that caught
+   * up from the journal already has it.
    */
   subscribe(listener: Listener, snapshot = true): () => void {
     this.listeners.add(listener);
@@ -285,6 +288,9 @@ export class SessionHost {
       listener({ type: 'subagent_update', ...identity, agent });
     }
     for (const task of this.background.values()) listener({ type: 'background_task', ...task });
+    // The reply's next deltas go on from its text so far; one that ended is in the history, not here.
+    const reply = this.turn?.reply;
+    if (reply) listener(reply.start());
     return () => this.listeners.delete(listener);
   }
 
@@ -539,6 +545,7 @@ export class SessionHost {
           if (echo) this.recordMessage(echo.message);
         }
       }
+      if (this.turn) this.turn.reply = LiveReply.follow(this.turn.reply, event);
       switch (event.type) {
         case 'connected': return;
         case 'agent_start':

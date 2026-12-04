@@ -32,6 +32,9 @@ size() { wc -c < "$1" | tr -d ' '; }
 S20=$(size "$work/srv/f20.bin") H20=$(sha "$work/srv/f20.bin")
 S30=$(size "$work/srv/f30.bin") H30=$(sha "$work/srv/f30.bin")
 S1=$(size "$work/srv/f1.bin") H1=$(sha "$work/srv/f1.bin")
+# $work/slow/wc waits 0.3 s first: on PATH it makes segfetch's file-size reads (sf_len) slow, as on a loaded host
+mkdir "$work/slow"
+printf '#!/bin/sh\nsleep 0.3\nexec %s "$@"\n' "$(command -v wc)" > "$work/slow/wc" && chmod +x "$work/slow/wc"
 log=$work/requests.log
 node "$here/test-server.mjs" --dir "$work/srv" --cert "$work/cert.pem" --key "$work/key.pem" --log "$log" > "$work/port" &
 server_pid=$!
@@ -93,9 +96,7 @@ for shname in ${SEGFETCH_TEST_SHELLS:-dash bash}; do
   check 'C3 parts kept, dest absent' '[ "$had" -ge $((8 * MiB)) ] && [ ! -e "$d/k.bin" ] && [ -f "$d/k.bin.d/$H30/plan.json" ]'
   run "$sh" "$S30" "$H30" "$d/k.bin" "$O/-/f30.bin"
   check 'C3 rerun exit 0, file matches' '[ $rc = 0 ] && [ "$(sha "$d/k.bin")" = "$H30" ]'
-  # "the rest" is what the server sent: segfetch.sh's fetchedBytes misses what arrives before its first progress poll
-  # (more on a loaded host), so of it only "not more than sent" is checked.
-  check 'C3 rerun resumed (resumedBytes = kept, the server sent the rest)' '[ "$(json resumedBytes)" -ge $((8 * MiB)) ] && [ $(( $(json resumedBytes) + $(served) )) = "$S30" ] && [ "$(json fetchedBytes)" -le "$(served)" ]'
+  check 'C3 rerun resumed (resumedBytes = kept, fetched = rest = what the server sent)' '[ "$(json resumedBytes)" -ge $((8 * MiB)) ] && [ $(( $(json resumedBytes) + $(json fetchedBytes) )) = "$S30" ] && [ "$(json fetchedBytes)" = "$(served)" ]'
   check 'C3 rerun ranges start past the segment starts' '[ "$(grep -c "\"range\":\"bytes=[0-9]*-" "$log")" -ge 2 ] && ! grep "\"range\":\"bytes=3145728-" "$log" | grep -q .'
 
   echo '-- C4 kill -9 of the main process: workers stop their curl, rerun completes'
@@ -188,6 +189,10 @@ for shname in ${SEGFETCH_TEST_SHELLS:-dash bash}; do
   x1=$(xfer_ms)
   check "C14 transfer 10 conns ${x10} ms vs 1 conn ${x1} ms (>= 3x); end to end ${t10} ms vs ${t1} ms" \
     '[ $rc10 = 0 ] && [ $rc = 0 ] && [ $((x1)) -ge $((3 * x10)) ] && [ $((t10)) -lt $((t1)) ]'
+
+  echo '-- C15 fetchedBytes counts every byte, those in before a slow first progress poll too'
+  PATH="$work/slow:$PATH" run "$sh" "$S20" "$H20" "$d/w.bin" "$O/-/f20.bin"
+  check 'C15 exit 0, fetchedBytes = what the server sent = size' '[ $rc = 0 ] && [ "$(json fetchedBytes)" = "$(served)" ] && [ "$(served)" = "$S20" ]'
 done
 
 echo "passed $pass, failed $fail"
