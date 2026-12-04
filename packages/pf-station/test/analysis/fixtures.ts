@@ -310,6 +310,8 @@ export interface ManagerParts {
   candidates: (project: string) => string[];
   /** called at the admission point (the slot taken, before the record exists) with the spec's analysis_of */
   onAdmitted?: (wi: string) => void;
+  /** awaited after the record exists and its run started, before spawn answers (a race seam) */
+  afterCreate?: (t: Task) => Promise<void>;
 }
 
 let idN = 0;
@@ -369,6 +371,7 @@ export class FakeManager implements AnalysisTasks {
     const run = this.#run(e, dir);
     this.#runs.add(run);
     void run.finally(() => this.#runs.delete(run));
+    await this.#p.afterCreate?.(structuredClone(t));
     return structuredClone(t);
   }
 
@@ -505,6 +508,8 @@ export class World {
   candidates: string[];
   /** the manager's admission probe (W72) */
   onAdmitted: ((wi: string) => void) | null = null;
+  /** the manager's race seam: awaited between a spawn's record and its answer */
+  afterCreate: ((t: Task) => Promise<void>) | null = null;
 
   constructor(opts: WorldOptions = {}) {
     this.root = mkdtempSync(join(tmpdir(), 'pf-e7-'));
@@ -544,7 +549,7 @@ export class World {
       log: (line) => self.logs.push(line),
       componentsTimeoutMs: opts.componentsTimeoutMs ?? null,
     });
-    this.tasks = new FakeManager({ hooks: this.face.taskHooks(), slots: this.slots, runner: this.runner, dataDir: this.dataDir, candidates: () => self.candidates, onAdmitted: (wi) => self.onAdmitted?.(wi) });
+    this.tasks = new FakeManager({ hooks: this.face.taskHooks(), slots: this.slots, runner: this.runner, dataDir: this.dataDir, candidates: () => self.candidates, onAdmitted: (wi) => self.onAdmitted?.(wi), afterCreate: async (t) => self.afterCreate?.(t) });
     this.face.bindTasks(this.tasks);
     this.router = new Router({ cells: { resolve: (profile) => ({ profile }) } });
     registerAnalysis(this.router, { face: () => this.face });

@@ -418,3 +418,33 @@ test('the queue file keeps Go\'s shape (version 1, indented entries) and a corru
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a shutdown that interrupts a spawn the walk is still waiting for keeps its re-queue (the walk drops by identity)', T, async () => {
+  const w = await new World().start();
+  try {
+    await w.fill(2);
+    w.hub.ticket('wi_race', '## 背景\n\nx\n');
+    assert.equal((await w.enqueue('wi_race')).state, 'queued');
+    // the walk's spawn is recorded and running when the station stops; its answer reaches the walk only after the
+    // interrupted task's terminal hooks (the comment, the re-queue) ran
+    w.afterCreate = async (t) => {
+      if (t.spec.analysis_of !== 'wi_race') return;
+      w.shuttingDown = true;
+      void w.face.close();
+      await waitFor('the interrupted analysis commented', () => w.hub.commentsOf('wi_race').length > 0);
+    };
+    w.runner.release();
+    await waitFor('the face closed', async () => {
+      await w.face.dispatch();
+      return w.hub.commentsOf('wi_race').length > 0;
+    });
+    await w.face.close();
+    assert.ok(w.hub.commentsOf('wi_race')[0]!.includes('已重新入队'), w.hub.commentsOf('wi_race')[0]);
+    const kept = w.queueEntries();
+    assert.equal(kept.length, 1, JSON.stringify(kept));
+    assert.equal(kept[0]!.work_item_id, 'wi_race');
+    assert.equal(kept[0]!.retries, 1, 'the entry is the re-queue, not the dispatched one');
+  } finally {
+    await w.dispose();
+  }
+});
