@@ -11,8 +11,8 @@ import { promisify } from 'node:util';
 import { readChannel, effectiveOrigins, manifest } from './channel.mjs';
 import { bootRelease, diagnostic, Failure, ingressPort, newer, paths, reasonOf, ref, underStage0, utcStamp, versionParts,
   writeAtomic } from './common.mjs';
-import { engineIdentity, engineRequest, idleStatus, ingress, listen, startStation, stationRequest, statusReady, stopStation,
-  terminate, untilReady } from './components.mjs';
+import { engineIdentity, engineRequest, idleStatus, ingress, listen, startStation, stationRequest, stationRetryMs, statusReady,
+  stopStation, terminate, untilReady } from './components.mjs';
 import { controlServer } from './control.mjs';
 import { openHealth } from './health.mjs';
 import { commitHub, hubAddress, hubPaths, hubRetryable, hubSnapshotFits, hubStartAnswerMs, hubStopMs, listQuarantine,
@@ -55,8 +55,11 @@ async function supervise() {
   const hubFiles = hubPaths(location);
   const role = startRole();
   let mine = role.mine;
-  // The station process and what startStation found: {phase, pfVersion, web, task, identity}.
+  // The station process and what startStation found: {phase, pfVersion, web, task, identity, reason}.
   let station;
+  // What launcher-status reports of it: state starting|running|failed; when failed, the verdict (reason), the failed
+  // starts in a row and the delay before the next one (stationRetryMs); readyAt for the reset after 60 s of running.
+  let stationRun = { state: 'starting', failures: 0, readyAt: 0 };
   let stopping = false;
   // A switch was recorded: everything is stopped and the process exits 75 once the request is answered.
   let switching;
@@ -199,10 +202,12 @@ async function supervise() {
     if (mode !== 'station') await ensureHub(mode);
     if (halted()) throw new Failure('supervisor-stopping');
     station = {};
+    stationRun = { ...stationRun, state: 'starting' };
     try { await startStation(station, location, self, origin); }
     catch {
       if (halted()) throw new Failure('supervisor-stopping');
-      diagnostic(`${station.phase}-failed`);
+      station.reason ??= `${station.phase}-failed`;
+      diagnostic(station.reason);
       throw new Failure('component-health-failed');
     }
     if (halted()) throw new Failure('supervisor-stopping');
@@ -213,17 +218,24 @@ async function supervise() {
     frontend.expose();
     diagnostic('ready');
     void health.ready();
+    stationRun = { state: 'running', failures: stationRun.failures, readyAt: performance.now() };
     const running = station;
     // The hub is not in this race: its failure never restarts the station.
     void running.task.done.then(() => {
       if (station !== running || halted() || operation) return;
       frontend.hide();
-      scheduleRestart();
+      scheduleRestart('station-exited');
     });
   }
 
-  function scheduleRestart() {
+  // The station failed its start or stopped (REASON, its verdict): start it again after a delay that grows with the
+  // failures in a row (stationRetryMs), counted afresh after 60 s of running.
+  function scheduleRestart(reason) {
     if (halted() || recovering || retry) return;
+    if (stationRun.state === 'running' && performance.now() - stationRun.readyAt >= 60_000) stationRun.failures = 0;
+    const failures = stationRun.failures + 1;
+    const wait = stationRetryMs(failures);
+    stationRun = { state: 'failed', reason, failures, retryMs: wait, readyAt: stationRun.readyAt };
     retry = setTimeout(() => {
       retry = undefined;
       if (halted() || recovering || operation) return;
@@ -236,17 +248,17 @@ async function supervise() {
           publish();
         } catch {
           process.stderr.write('Workstation components are unavailable. See the station log.\n');
-          scheduleRestart();
+          scheduleRestart(station?.reason ?? 'component-health-failed');
         }
       })().finally(finishOperation);
-    }, 1000);
+    }, wait);
   }
 
   function finishOperation() {
     operation = undefined;
     if (!halted() && station?.task?.exited) {
       frontend.hide();
-      scheduleRestart();
+      scheduleRestart('station-exited');
     }
   }
 
@@ -687,9 +699,11 @@ async function supervise() {
   }
 
   function launcherStatus() {
+    const { state, reason, failures, retryMs } = stationRun;
     return { abi: 1, release: ref(self), mode: self.mode, foster: self.foster,
       transition: mine ? { id: mine.id, kind: mine.kind, phase: mine.phase } : null,
-      ...(switching && { switching: switching.id }) };
+      ...(switching && { switching: switching.id }),
+      station: state === 'failed' ? { state, reason, failures, retryMs } : { state } };
   }
 
   async function dispatch(input) {
@@ -827,7 +841,7 @@ async function supervise() {
       if (role.candidate) failed = reasonOf(error, 'component-health-failed');
       else {
         process.stderr.write('Workstation components are unavailable. See the station log.\n');
-        scheduleRestart();
+        scheduleRestart(station?.reason ?? 'component-health-failed');
       }
     }
   })().finally(finishOperation);

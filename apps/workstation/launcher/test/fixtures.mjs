@@ -298,9 +298,12 @@ process.on('SIGTERM', () => {
   setTimeout(() => { rmSync(socket, { force: true }); process.exit(0); }, stationTermDelay);
 });
 if (stationDelay) writeFileSync(join(dataDir, 'station.waiting'), '');
+// engineRefuse names the labels whose engine refuses its start (F1: the pages serve on, no pf socket).
+const refused = (mode().engineRefuse ?? []).includes('${label}');
+log({ event: 'start', engine: refused ? 'refused' : 'serving' });
 setTimeout(() => {
   rmSync(socket, { force: true });
-  engine.listen(socket);
+  if (!refused) engine.listen(socket);
   web.listen(Number(process.env.PF_STATION_PORT), process.env.PF_STATION_HOST);
 }, stationDelay);
 `;
