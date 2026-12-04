@@ -7,7 +7,7 @@
 VERSION ?= $(shell git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || echo dev)
 GO_LDFLAGS := -X github.com/silgrid/polyforge/internal/version.Version=$(VERSION)
 
-.PHONY: check build webui-build crossbuild vet fmt test xrefs release pi-web-build pi-web-lint pi-web-test pi-web-e2e
+.PHONY: check build webui-build crossbuild vet fmt test xrefs release pi-web-build pi-web-lint pi-web-test pi-web-e2e aihub-check
 
 # The console SPA build: every binary-producing target
 # builds the locked frontend FIRST, so the go:embed dist tree exists
@@ -87,6 +87,22 @@ fmt:
 	if [ -n "$$out" ]; then \
 		echo "gofmt needed on:"; echo "$$out"; exit 1; \
 	fi
+
+# aihub-check is the Go part of the npm workspaces' `npm run check` (package.json,
+# polyforge#286): the console SPA build (the go:embed tree), then go build, go
+# vet, gofmt over the tracked .go files and the unit tests, all limited to
+# cmd/ and internal/ (the ./test acceptance harness is the full bar's). Until
+# the TS pf replaces the Go one that is every Go package there, cmd/pf and
+# internal/polyforge included; afterwards it is AIHub's (cmd/aihub and the
+# internal packages AIHub keeps).
+aihub-check: webui-build
+	GOWORK=off go build ./cmd/... ./internal/...
+	GOWORK=off go vet ./cmd/... ./internal/...
+	@out=$$(gofmt -l $$(git ls-files 'cmd/*.go' 'internal/*.go')); \
+	if [ -n "$$out" ]; then \
+		echo "gofmt needed on:"; echo "$$out"; exit 1; \
+	fi
+	GOWORK=off go test ./cmd/... ./internal/... -count=1
 
 # xrefs checks the design doc set's cross-references and section anchors
 # (docs/design/polyforge-vnext/tools/check-xrefs.py; archived docs are not

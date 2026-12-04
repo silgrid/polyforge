@@ -1,0 +1,16 @@
+{
+  // The workspaces' shared compiler options (polyforge#286 dev.29): Node 24 runs the TypeScript by type stripping
+  // (erasableSyntaxOnly), a workspace package resolves its siblings' "source" export condition to their .ts
+  // (customConditions; node runs with --conditions=source). packages/* extend it. apps/client and
+  // apps/workstation/service join once the release kit builds from the whole repository: its snapshot carries their
+  // directories only (tools/release/lib/steps/freeze.sh), where an extends of this file would not resolve.
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "erasableSyntaxOnly": true,
+    "customConditions": ["source"],
+    "skipLibCheck": true
+  }
+}

@@ -657,7 +657,19 @@ make pi-web-test   # pi-web: npm test
 make pi-web-e2e    # pi-web: every e2e suite (npm run test:e2e:all)
 go build ./...
 go test ./... -timeout 20m  # the same, e2e suite serial (over go's 10m default)
+npm ci                # the npm workspaces (apps/client, apps/workstation/service, packages/*), one root lockfile
+npm run check         # typecheck + test:unit + test:station + make aihub-check
+make aihub-check      # webui build, then go build/vet/gofmt/test over cmd/ and internal/
+npm run test:browser  # client Playwright suites, in a loopback-only network namespace (tools/netns-run.sh)
+npm run test:e2e      # client workstation-e2e, in the same namespace
 ```
+
+The root `package.json` scripts run the workspaces' own scripts and the
+station-side suites (`tools/test-station.sh`, the same commands as the
+release kit's verify step). `tools/netns-run.sh` needs root; `PF_NETNS=0`
+runs without the namespace, where the channel and site suites refuse to
+run beside a default route. `npm run build:pf` exits 1 until
+`packages/pf-cli` exists.
 
 `make fmt` lists tracked `.go` files only, and `pi-web/go.mod` is a marker
 that ends the root module there, so the Go gates never walk
