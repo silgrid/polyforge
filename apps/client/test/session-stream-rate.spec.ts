@@ -51,7 +51,8 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-test('a streaming reply shows its tokens and rate beside the model, keeps its rate across a switch and drops both at its end', { timeout: 60_000 }, async ({ page, request }) => {
+test('a streaming reply shows its tokens and rate beside the model, keeps its rate across a switch and drops both at its end', async ({ page, request }) => {
+  test.setTimeout(60_000);
   const at = await open(page, 'Pi 历史 Pi');
   await send(page, '数一数');
   // 「流式」: two CJK characters, two tokens. No rate before the first tick, nor in the first half second.
@@ -97,7 +98,8 @@ test('a streaming reply shows its tokens and rate beside the model, keeps its ra
   await expect(thread(page).locator('.session-stream-rate')).toHaveCount(0);
 });
 
-test('a reply joined without its stamp times only what streams after; the next reply of the turn starts its own', { timeout: 60_000 }, async ({ page, request }) => {
+test('a reply joined without its stamp times only what streams after; the next reply of the turn starts its own', async ({ page, request }) => {
+  test.setTimeout(60_000);
   await open(page, 'Pi 历史 Pi');
   await send(page, '数一数');
   await page.clock.runFor(300);
@@ -128,7 +130,8 @@ test('a reply joined without its stamp times only what streams after; the next r
   await expect(thread(page).locator('.session-stream-rate')).toHaveCount(0);
 });
 
-test('a Claude reply shows the same', { timeout: 60_000 }, async ({ page }) => {
+test('a Claude reply shows the same', async ({ page }) => {
+  test.setTimeout(60_000);
   await open(page, 'Claude 历史 Claude Code');
   await send(page, '你好');
   await expect(head(page).locator('h2')).toHaveText(/^Claude Code/);
@@ -144,7 +147,8 @@ test('a Claude reply shows the same', { timeout: 60_000 }, async ({ page }) => {
 test.describe('stream rate shots', () => {
   test.skip(!shots, 'TPS_SHOTS names the screenshot directory');
 
-  test('three themes, four rate colours', { timeout: 120_000 }, async ({ page, request }) => {
+  test('three themes, four rate colours', async ({ page, request }) => {
+  test.setTimeout(120_000);
     await page.setViewportSize({ width: 1100, height: 740 });
     await page.clock.install();
     await openLookSession(page, request);
