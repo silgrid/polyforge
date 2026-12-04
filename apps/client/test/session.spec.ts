@@ -759,3 +759,26 @@ test('a Harness being updated still starts new sessions: an update is no install
   expect((await created).postDataJSON()).toEqual({ type: 'ensure_session', cwd: '/fixture', harness: 'pi' });
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+
+test('a session-list read lost to a proxy\'s 502 says it is the connection, and the next 5 s read that answers clears it', async ({ page, request }) => {
+  await page.clock.install();
+  await connect(page);
+  await page.getByRole('button', { name: 'Pi 历史' }).click();
+  await expect(page.getByText('Pi 历史回答')).toBeVisible();
+  await page.getByLabel('消息', { exact: true }).fill('列表读取失败后会恢复');
+  const prompt = page.waitForResponse(item => item.request().method() === 'POST' && item.url().endsWith('/api/agent/seed-pi')
+    && item.request().postDataJSON()?.type === 'prompt');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  expect((await prompt).ok()).toBe(true);
+  // While a proxy in front of the host answers 502 with no body, the turn's end reads the list again (App.tsx refresh).
+  let failing = true;
+  await page.route('**/api/sessions', route => route.request().method() === 'GET' && failing
+    ? route.fulfill({ status: 502, body: '' }) : route.fallback());
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  const note = page.getByRole('complementary', { name: '会话导航' }).getByRole('alert');
+  await expect(note).toHaveText('主机服务暂时连不上（HTTP 502，网络波动或主机正在重启），请稍后重试。');
+  // The host answers again: the list's own 5 s read clears the note.
+  failing = false;
+  await page.clock.fastForward(5_500);
+  await expect(note).toHaveCount(0);
+});
