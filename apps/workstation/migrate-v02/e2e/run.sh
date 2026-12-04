@@ -205,7 +205,7 @@ v024_phase() { # v024_phase local|external → <work>/<mode>/{facts.json,package
   client probe-dir /workspace > "$dir/probe-dir-before.txt" 2>> "$dir/client.log"
   client sessions /root/mige-proj > "$dir/piweb-sessions.txt" 2>> "$dir/client.log"
   docker exec -e MIGE_MODE="$mode" "$c" sh /opt/mige/v024.sh seed > "$dir/seed.txt" 2> "$dir/seed.log"
-  # The kit: downloaded from the v0.3 dialog, uploaded with Pi Web's file browser, installed by the export skill's steps.
+  # The kit: downloaded from 数据迁移 ① of a v0.3 host, uploaded with Pi Web's file browser, installed by the export skill's steps.
   cp "$work/kit/export-v02-kit.tar.gz" "$work/client/$mode/"
   client upload "/work/$mode/export-v02-kit.tar.gz" /root > "$dir/kit-upload.txt" 2>> "$dir/client.log"
   docker exec "$c" sh /opt/mige/v024.sh install-kit /root/export-v02-kit.tar.gz "$(cut -d' ' -f1 < "$work/kit/export-v02-kit.sha256")" > "$dir/kit-install.txt" 2>> "$dir/seed.log"
