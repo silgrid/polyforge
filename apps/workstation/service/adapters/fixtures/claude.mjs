@@ -391,6 +391,17 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       toolSequence();
       continue;
     }
+    if (prompt === 'image tool') {
+      // A Read of a picture: Claude's tool_result carries it as a base64 image block (a URL one is no bytes of ours).
+      const read = { type: 'tool_use', id: 'toolu_image', name: 'Read', input: { file_path: 'shot.png' } };
+      emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', content: [read] } });
+      emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: read.id, content: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: process.env.PF_STATION_CLAUDE_FIXTURE_IMAGE } },
+        { type: 'image', source: { type: 'url', url: 'https://example.invalid/shot.png' } },
+      ] }] } });
+      finish('looked');
+      continue;
+    }
     if (prompt === 'subagent sequence') {
       subagentSequence();
       continue;

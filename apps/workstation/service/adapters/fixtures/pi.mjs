@@ -165,6 +165,22 @@ for await (const line of lines(process.stdin)) {
         respond({ disposition: 'started' });
         break;
       }
+      if (command.message === 'image sequence') {
+        // As Pi reports a prompt with an image and a read of a picture: the bytes inline in each block.
+        const read = { toolCallId: 'pi-read-image', toolName: 'read' };
+        const content = [{ type: 'text', text: command.message }, ...command.images];
+        send({ type: 'agent_start' });
+        send({ type: 'message_start', message: { role: 'user', content } });
+        send({ type: 'message_end', message: { role: 'user', content } });
+        send({ type: 'tool_execution_start', ...read, args: { path: 'shot.png' } });
+        send({ type: 'tool_execution_end', ...read, isError: false, result: { content: [{ type: 'text', text: 'Read image file [image/png]' },
+          command.images[0], { type: 'image', mimeType: 'image/svg+xml', data: 'PHN2Zy8+' }] } });
+        send({ type: 'message_end', message: { role: 'toolResult', toolCallId: read.toolCallId, content: command.images } });
+        send({ type: 'agent_end' });
+        send({ type: 'agent_settled', aborted: false });
+        respond({ disposition: 'started' });
+        break;
+      }
       if (command.message === 'tool sequence') {
         const a = { toolCallId: 'pi-read-1', toolName: 'read' };
         const b = { toolCallId: 'pi-read-2', toolName: 'read' };

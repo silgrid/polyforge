@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createServer as httpServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
@@ -651,6 +652,15 @@ export function createFixture({ tls, assets } = {}) {
   let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer;
   let job, jobQuestion, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
+  // The history's pictures (workstation/service/history-images.ts): `<session>:<sha256>` → its type and bytes, kept from
+  // a prompt's images; `reset({ historyImages: [{ session, mimeType, data }] })` seeds more (a tool result's).
+  let historyImages;
+  const keepImage = (session, { mimeType, data }) => {
+    const bytes = Buffer.from(data, 'base64');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    historyImages.set(`${session}:${sha256}`, { mimeType, bytes });
+    return { type: 'image', sha256, mimeType, size: bytes.length };
+  };
   function reset(options = {}) {
     for (const page of streams?.values() ?? []) page.response.end();
     eventFailures = 0;
@@ -690,6 +700,8 @@ export function createFixture({ tls, assets } = {}) {
     });
     // The workstation's failed start precondition, as GET /api/sessions reports it.
     stationIssue = options.stationIssue;
+    historyImages = new Map();
+    for (const image of options.historyImages ?? []) keepImage(image.session, image);
     if (options.pagination && rows.has('seed-pi')) rows.get('seed-pi').older = [user('更早的 Pi 记录')];
     // Context usage the lease reports for seed-pi, and a native time on its first prompt.
     if (options.usage && rows.has('seed-pi')) rows.get('seed-pi').contextUsage = options.usage;
@@ -1346,6 +1358,16 @@ export function createFixture({ tls, assets } = {}) {
           }
           return json(response, { error: 'Unsupported fixture background endpoint' }, 404);
         }
+        // GET /api/sessions/<id>/images/<sha256>.<ext>: a history image, as history-images.ts serves it.
+        const image = /^\/api\/sessions\/([^/]+)\/images\/([0-9a-f]{64})\.(png|jpg|gif|webp)$/.exec(pathname);
+        if (image && method === 'GET') {
+          const kept = historyImages.get(`${image[1]}:${image[2]}`);
+          const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }[kept?.mimeType];
+          if (!kept || extension !== image[3]) return json(response, { error: 'Image not found.' }, 404);
+          response.writeHead(200, { 'content-type': kept.mimeType, 'content-length': kept.bytes.length,
+            'cache-control': 'private, max-age=31536000, immutable', etag: `"${image[2]}"` });
+          return response.end(kept.bytes);
+        }
         const [, family, id, resource] = /^\/api\/(agent|sessions)\/([^/]+)(?:\/([^/]+))?$/.exec(pathname) ?? [];
         const row = rows.get(id);
         // A session's sub-agent worktrees still on disk (pi-worktree.ts piSessionWorktrees), for the delete confirmation.
@@ -1457,7 +1479,10 @@ export function createFixture({ tls, assets } = {}) {
             return json(response, { error: 'Claude started this turn by itself; it takes no message until it ends.', accepted: false,
               reason: 'claude-self-started' }, 409);
           }
-          const turn = user(input.message);
+          // The host keeps a prompt's images with the history; its message names them (history-images.ts).
+          const images = Array.isArray(input.images) ? input.images.map(item => keepImage(id, item)) : [];
+          const turn = images.length ? { role: 'user', content: [...(input.message ? [{ type: 'text', text: input.message }] : []), ...images] }
+            : user(input.message);
           row.running = true;
           row.awaiting = input.message.includes('权限');
           row.context.push(turn);
