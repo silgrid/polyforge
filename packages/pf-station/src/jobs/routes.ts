@@ -5,11 +5,23 @@
 // Reach (every row here is a POST): the user face only — a step or task token is refused by the guard (DAEMON-403)
 // before any of these handlers.
 
-import type { RouteHandler } from '../routes/index.ts';
-import type { JobsDeps } from './deps.ts';
+import type { EngineResponse } from '@polyforge/pf-cli/kernel';
+import { ERROR_CODES, cli, go, marshal, type GoType, type api } from '@polyforge/pf-core/contract';
+import { normalizeModels } from '@polyforge/pf-core/config';
+import { asPfError } from '@polyforge/pf-core/errors';
+import { ErrClaimClosed, FinishFailed, FinishPaused, FinishWrapped } from '@polyforge/pf-engine/runtime/core';
+import { ResumeAttached } from '@polyforge/pf-engine/runtime/recover';
+import { AdoptNotQueued, adoptRefusal } from '@polyforge/pf-engine/runtime/scene';
+import { StatePaused } from '@polyforge/pf-engine/runtime/state';
+import { answerError, answerErrorOf, answerJSON, type RouteHandler, type RouteRequest } from '../routes/index.ts';
+import { decodeBody } from './body.ts';
+import { StatusBlocked, StatusQueued, canonWI, errText, isError, mapCloseErr, resolveWI, terminalStatus } from './daemon.ts';
+import { engineFunctions, type JobsCtx, type JobsDeps, type SubmitWait } from './deps.ts';
+import { ReqOrigin, originOf } from './identity.ts';
+import { placementFor, type SubmitPlacement } from './placement.ts';
 
 /** Go reasonPaused: the pause close reason (protocol.FinishPaused). */
-export const reasonPaused = 'paused';
+export const reasonPaused = FinishPaused;
 
 /** Go closeResponse: a close's answer; outcome sealed | already_terminal | already_paused. */
 export interface CloseResponse {
@@ -19,6 +31,13 @@ export interface CloseResponse {
   status?: string;
   reason?: string;
 }
+const CloseResponse: GoType<CloseResponse> = go.struct('daemon.closeResponse', () => [
+  go.field('work_item_id', go.string),
+  go.field('slug', go.string, 'omitempty'),
+  go.field('outcome', go.string),
+  go.field('status', go.string, 'omitempty'),
+  go.field('reason', go.string, 'omitempty'),
+]);
 
 /** Go resumeBlockedResponse: the POST /jobs/{wi}/claim {"resume": true} answer. */
 export interface ResumeBlockedResponse {
@@ -26,43 +45,349 @@ export interface ResumeBlockedResponse {
   work_item_id: string;
   deferred?: boolean;
 }
+const ResumeBlockedResponse: GoType<ResumeBlockedResponse> = go.struct('daemon.resumeBlockedResponse', () => [
+  go.field('resumed', go.bool),
+  go.field('work_item_id', go.string),
+  go.field('deferred', go.bool, 'omitempty'),
+]);
+
+/** The submit route's body (Go: an anonymous struct). */
+interface SubmitBody {
+  priority?: string;
+  models?: string[] | null;
+  origin?: ReqOrigin | null;
+  resume?: boolean;
+}
+const SubmitBody: GoType<SubmitBody> = go.struct('', () => [
+  go.field('priority', go.string),
+  go.field('models', go.slice(go.string), 'omitempty'),
+  go.field('origin', go.ptr(ReqOrigin), 'omitempty'),
+  go.field('resume', go.bool, 'omitempty'),
+]);
+
+const AdoptBody: GoType<{ bundle?: string }> = go.struct('', () => [go.field('bundle', go.string)]);
+const OriginBody: GoType<{ origin?: ReqOrigin | null }> = go.struct('', () => [go.field('origin', go.ptr(ReqOrigin), 'omitempty')]);
+const WrapBody: GoType<{ reason?: string }> = go.struct('', () => [go.field('reason', go.string)]);
+
+/** Go cli.SubmitStateClaimed / SubmitStateQueued: the SubmitResponse states. */
+export const SubmitStateClaimed = 'claimed';
+export const SubmitStateQueued = 'queued';
+
+/** Go errShuttingDown's text (modes.go:32), answered DAEMON-410 by writeAdmissionErr. */
+export const shuttingDownText = 'daemon is shutting down (DAEMON-410)';
+
+/** The request's view of the deps. */
+export function ctxOf(deps: JobsDeps, req: RouteRequest): JobsCtx {
+  if (req.cell === null) throw new Error('the job routes are Cell routes: no Cell was routed');
+  return { cell: deps.cell(req.cell), engine: deps.engine ?? engineFunctions, now: deps.now ?? (() => new Date()) };
+}
+
+/** Go writeJSON over a typed value. */
+function answerTyped<T>(status: number, t: GoType<T>, v: T): EngineResponse {
+  return answerJSON(status, marshal(t, v));
+}
+
+/** Go writeAdmissionErr's one case: the latched shutdown. */
+function admissionRefusal(): EngineResponse {
+  return answerError(ERROR_CODES.ErrDaemonGone, shuttingDownText);
+}
+
+/** Go queuedSubmit: the answer of a submit whose entry waits on the queue — no placement, the missing-clone warning rides it. */
+function queuedSubmit(wi: string, placement: SubmitPlacement | null, reason: string): EngineResponse {
+  const ans: cli.SubmitResponse = { accepted: true, work_item_id: wi, state: SubmitStateQueued, queued_reason: reason };
+  if (placement !== null) ans.missing_repos = placement.missingRepos;
+  return answerTyped(200, cli.SubmitResponse, ans);
+}
+
+/** The outcome of sw, or the request's end (Go: select on sw.ch and r.Context().Done()). */
+function outcomeOrAbort(sw: SubmitWait, signal: AbortSignal): Promise<{ outcome: unknown } | 'aborted'> {
+  if (signal.aborted) return Promise.resolve('aborted');
+  return new Promise((resolve) => {
+    const onAbort = () => resolve('aborted');
+    signal.addEventListener('abort', onAbort, { once: true });
+    sw.outcome.then((outcome) => {
+      signal.removeEventListener('abort', onAbort);
+      resolve({ outcome });
+    });
+  });
+}
 
 /** POST /jobs/{wi}/claim: `pf submit` (queued, then dispatched) and the claim half of `pf resume` of a blocked work item. */
 export function claimRoute(deps: JobsDeps): RouteHandler {
-  void deps;
-  return async () => {
-    throw new Error('unimplemented: claimRoute');
+  return async (req) => {
+    const { cell, engine } = ctxOf(deps, req);
+    const { rt, queue } = cell;
+    const wi = req.params['wi']!;
+    const body = decodeBody(SubmitBody, req.body);
+    const resume = body.resume === true;
+    let models: string[] | null = null;
+    if (body.models !== undefined && body.models !== null) {
+      try {
+        models = normalizeModels(body.models);
+      } catch (e) {
+        return answerError(ERROR_CODES.ErrDaemonBadInput, 'models: ' + errText(e));
+      }
+    }
+    if (cell.shuttingDown()) return admissionRefusal();
+    const drain = cell.drainRefusal();
+    if (drain !== null && !resume) return answerErrorOf(drain);
+    const disabled = cell.execDisabledRefusal();
+    if (disabled !== null) return answerErrorOf(disabled);
+    // Canonical id (F2): the queue, the dispatcher and the runtime key by the id the claim resolves to; the
+    // operator's spelling is noted as an alias. An unresolvable spelling passes through unchanged.
+    let [canonical, resolved] = await resolveWI(cell, wi);
+    if (canonical === '') canonical = wi;
+    rt.noteAlias(wi, canonical);
+    const ji = rt.info(canonical);
+    // a RETAINED paused job is not an active run: a submit over it flows to the hub's own gate
+    if (ji !== null && ji.state !== StatePaused) return answerError(ERROR_CODES.ErrDaemonConflict, 'work item is already active on this daemon');
+    if (queue.isPending(canonical)) return answerError(ERROR_CODES.ErrDaemonConflict, 'work item is already queued on this daemon');
+    // the pre-claim placement and workspace-yaml checks on the submit face (a failed probe refuses nothing; a
+    // resume skips them: its start answers the same refusals directly)
+    let probe: api.WorkItem | null = null;
+    if (!resume) {
+      probe = resolved;
+      if (probe === null) {
+        try {
+          probe = await cell.hub.getWorkItem(canonical);
+        } catch {
+          probe = null;
+        }
+      }
+    }
+    if (probe !== null && probe.project !== '') {
+      try {
+        await rt.loadWorkspace(probe.project);
+      } catch (e) {
+        return answerErrorOf(e);
+      }
+      // polyforge#175: the installed bundle must load, refused here so `pf submit` sees it directly
+      if (probe.bundle_name !== null && probe.bundle_name !== undefined) {
+        try {
+          await rt.checkBundle(canonical, probe.project, probe.bundle_name);
+        } catch (e) {
+          return answerErrorOf(e);
+        }
+      }
+    }
+    const placement = probe !== null ? await placementFor(cell, probe, engine) : null;
+    const origin = originOf(body.origin);
+    if (resume) {
+      // the Cell's run signal, never the request's: the claim's driver must outlive this answer
+      try {
+        await rt.start(cell.runSignal(), canonical, { origin });
+        return answerTyped(200, ResumeBlockedResponse, { resumed: true, work_item_id: canonical });
+      } catch (err) {
+        const ae = asPfError(err);
+        if (ae === null || ae.code !== ERROR_CODES.ErrDaemonHubUnavailable) {
+          // a pf wrap/pause landed while this claim was materializing
+          if (isError(err, ErrClaimClosed)) return answerError(ERROR_CODES.ErrDaemonConflict, errText(err));
+          return answerErrorOf(err);
+        }
+        process.stderr.write(`daemon: resume ${canonical} deferred, queued for the claim: ${errText(err)}\n`);
+      }
+    }
+    // `accepted` (or a deferred resume) is answered only once the entry is on disk; the submit's waiter is armed
+    // before its entry can be taken, and a new submit re-checks the drain together with its enqueue
+    let sw: SubmitWait | null = null;
+    if (!resume) {
+      sw = queue.armSubmitWait(canonical);
+      if (sw === null) return answerError(ERROR_CODES.ErrDaemonConflict, 'work item is already queued on this daemon');
+      const again = cell.drainRefusal();
+      if (again !== null) {
+        queue.dropSubmitWait(canonical, sw);
+        return answerErrorOf(again);
+      }
+    }
+    const admitted = cell.beginAdmit();
+    try {
+      await queue.enqueue({ workItemID: canonical, priority: body.priority ?? '', models, origin });
+    } catch (err) {
+      if (sw !== null) queue.dropSubmitWait(canonical, sw);
+      return answerError(ERROR_CODES.ErrDaemonInternal, 'submit queue could not be persisted: ' + errText(err));
+    } finally {
+      admitted();
+    }
+    if (resume || sw === null) return answerTyped(200, ResumeBlockedResponse, { resumed: true, work_item_id: canonical, deferred: true });
+    queue.dispatch();
+    if (queue.isPending(canonical) && queue.dropSubmitWait(canonical, sw)) return queuedSubmit(canonical, placement, 'waiting for a free execution slot');
+    const got = await outcomeOrAbort(sw, req.signal);
+    if (got === 'aborted') {
+      // a later refusal is the submit_rejected event
+      queue.dropSubmitWait(canonical, sw);
+      sw.abandon();
+      throw req.signal.reason;
+    }
+    const outcome = got.outcome;
+    if (outcome === null || outcome === undefined) {
+      const ans: cli.SubmitResponse = { accepted: true, work_item_id: canonical, state: SubmitStateClaimed };
+      if (placement !== null) {
+        ans.machine_id = placement.machineID;
+        ans.capsule_path = placement.capsulePath;
+        ans.missing_repos = placement.missingRepos;
+      }
+      return answerTyped(200, cli.SubmitResponse, ans);
+    }
+    if (asPfError(outcome)?.code === ERROR_CODES.ErrDaemonHubUnavailable) {
+      return queuedSubmit(canonical, placement, 'aihub could not be reached; the claim is retried with backoff');
+    }
+    if (engine.isClaimDeferred(outcome)) return queuedSubmit(canonical, placement, 'the daemon is shutting down; the claim replays at its next start');
+    if (isError(outcome, ErrClaimClosed)) return answerError(ERROR_CODES.ErrDaemonConflict, errText(outcome));
+    return answerErrorOf(outcome);
   };
 }
 
 /** POST /jobs/{wi}/adopt: stage an exported capsule chain for a queued registration ticket's next claim. */
 export function adoptRoute(deps: JobsDeps): RouteHandler {
-  void deps;
-  return async () => {
-    throw new Error('unimplemented: adoptRoute');
+  return async (req) => {
+    const { cell } = ctxOf(deps, req);
+    const { rt, queue } = cell;
+    const wi = req.params['wi']!;
+    const body = decodeBody(AdoptBody, req.body);
+    if ((body.bundle ?? '') === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'adopt: the request names no bundle');
+    if (cell.shuttingDown()) return admissionRefusal();
+    const drain = cell.drainRefusal();
+    if (drain !== null) return answerErrorOf(drain);
+    const disabled = cell.execDisabledRefusal();
+    if (disabled !== null) return answerErrorOf(disabled);
+    let item: api.WorkItem | null;
+    try {
+      item = await cell.hub.getWorkItem(wi);
+    } catch (err) {
+      const ae = asPfError(err);
+      if (ae !== null && ae.httpStatus < 500) return answerErrorOf(err);
+      return answerError(
+        ERROR_CODES.ErrDaemonHubUnavailable,
+        `adopt: the work item ${wi} could not be read at aihub (nothing staged; retry later): ${errText(err)}`,
+      );
+    }
+    if (!item || item.id === '' || item.project === '') {
+      return answerError(ERROR_CODES.ErrDaemonHubUnavailable, `adopt: aihub answered no id or project for ${wi} (nothing staged)`);
+    }
+    rt.noteAlias(wi, item.id);
+    const live = rt.info(item.id) !== null;
+    const pending = queue.isPending(item.id);
+    if (item.status !== StatusQueued || live || pending) {
+      const why = live || pending ? 'this daemon holds it or has its claim queued' : 'it is ' + item.status + ' at aihub';
+      return answerErrorOf(
+        adoptRefusal(
+          AdoptNotQueued,
+          `adopt into ${item.id} refused: ${why} — a capsule chain is adopted only by a queued registration ticket that was never claimed`,
+          null,
+        ),
+      );
+    }
+    try {
+      await rt.loadWorkspace(item.project);
+    } catch (err) {
+      return answerErrorOf(err);
+    }
+    const info = await rt.stageAdopt(req.signal, item, body.bundle!);
+    return answerTyped(200, cli.AdoptResponse, info);
   };
 }
 
 /** POST /jobs/{wi}/resume-paused: the live-holder half of `pf resume` on a work item this Cell holds paused. */
 export function resumePausedRoute(deps: JobsDeps): RouteHandler {
-  void deps;
-  return async () => {
-    throw new Error('unimplemented: resumePausedRoute');
+  return async (req) => {
+    const { cell } = ctxOf(deps, req);
+    const wi = req.params['wi']!;
+    decodeBody(OriginBody, req.body);
+    if (cell.shuttingDown()) return admissionRefusal();
+    // a resume continues a run: refused before any re-attach
+    const disabled = cell.execDisabledRefusal();
+    if (disabled !== null) return answerErrorOf(disabled);
+    const canonical = await canonWI(cell, wi);
+    cell.rt.noteAlias(wi, canonical);
+    // the Cell's run signal, never the request's: the recovery continuation must survive the CLI hanging up
+    const outcome = await cell.rt.resumePaused(cell.runSignal(), canonical);
+    return answerTyped(200, cli.ResumePausedResponse, { resumed: outcome === ResumeAttached, work_item_id: canonical, outcome });
   };
+}
+
+/**
+ * Go parkedWIClose: a close that finds no local job because the workflow is parked blocked has nothing to seal —
+ * refused with the owner-move copy. null = not blocked (the caller falls through to terminalOf/404).
+ */
+async function parkedWIClose(ctx: JobsCtx, wi: string): Promise<EngineResponse | null> {
+  let item: api.WorkItem | null;
+  try {
+    item = await ctx.cell.hub.getWorkItem(wi);
+  } catch {
+    return null;
+  }
+  if (!item || item.status !== StatusBlocked) return null;
+  return answerError(
+    ERROR_CODES.ErrDaemonConflict,
+    'the work item is parked blocked (an incomplete result, or a pause that landed while its claim was still materializing — see its claim_paused_ended_blocked event) — the owner\'s moves are `pf resume <id>` to continue or `pf cancel <id>` to abandon; there is no completed run to wrap or fail',
+  );
+}
+
+/** Go terminalOf: the work item's aihub status when terminal; rejects otherwise. */
+async function terminalOf(ctx: JobsCtx, wi: string): Promise<string> {
+  const item = await ctx.cell.hub.getWorkItem(wi);
+  if (terminalStatus(item.status)) return item.status;
+  throw new Error('work item is ' + item.status + ' elsewhere');
+}
+
+/** Go noJobClose: a close that finds no local job — parked blocked, already terminal at the hub, or none here (404). */
+async function noJobClose(ctx: JobsCtx, wi: string): Promise<EngineResponse> {
+  const parked = await parkedWIClose(ctx, wi);
+  if (parked !== null) return parked;
+  try {
+    const st = await terminalOf(ctx, wi);
+    return answerTyped(200, CloseResponse, { work_item_id: wi, outcome: 'already_terminal', status: st });
+  } catch {
+    return answerError(ERROR_CODES.ErrDaemonNotFound, 'no local job for ' + wi + ' on this daemon');
+  }
+}
+
+/** Go closeJob: one CLI-side close through the runtime's stop. */
+async function closeJob(ctx: JobsCtx, signal: AbortSignal, spelled: string, reason: string): Promise<EngineResponse> {
+  const { rt } = ctx.cell;
+  const wi = await canonWI(ctx.cell, spelled); // a slug spelling closes the canonical job (F2)
+  const ji = rt.info(wi);
+  if (ji === null && !rt.busy(wi)) return noJobClose(ctx, wi);
+  // a repeat pause of a RETAINED paused job is the graceful idempotency answer
+  if (reason === reasonPaused && ji !== null && ji.state === StatePaused) {
+    return answerTyped(200, CloseResponse, { work_item_id: wi, slug: ji.slug, outcome: 'already_paused', status: ji.state });
+  }
+  // the agent's death in this close is expected: the monitor's suppression is armed before the teardown starts
+  ctx.cell.obs?.markClosing(wi);
+  try {
+    await rt.stop(signal, wi, reason);
+  } catch (err) {
+    const { graceful, ae } = mapCloseErr(err);
+    // the operation it queued behind left no job here
+    if (graceful && ji === null) return noJobClose(ctx, wi);
+    if (graceful) return answerTyped(200, CloseResponse, { work_item_id: wi, slug: ji!.slug, outcome: 'already_terminal' });
+    return answerErrorOf(ae);
+  }
+  return answerTyped(200, CloseResponse, { work_item_id: wi, slug: ji?.slug ?? '', outcome: 'sealed', reason });
 }
 
 /** POST /jobs/{wi}/pause: the operator pause close. */
 export function pauseRoute(deps: JobsDeps): RouteHandler {
-  void deps;
-  return async () => {
-    throw new Error('unimplemented: pauseRoute');
-  };
+  return async (req) => closeJob(ctxOf(deps, req), req.signal, req.params['wi']!, reasonPaused);
 }
 
 /** POST /jobs/{wi}/wrap {"reason": "" | "wrap" | "fail"}: the wrap (or --fail) close. */
 export function wrapRoute(deps: JobsDeps): RouteHandler {
-  void deps;
-  return async () => {
-    throw new Error('unimplemented: wrapRoute');
+  return async (req) => {
+    const ctx = ctxOf(deps, req);
+    const body = decodeBody(WrapBody, req.body);
+    let reason = FinishWrapped;
+    switch (body.reason ?? '') {
+      case '':
+      case 'wrap':
+        break;
+      case 'fail':
+        reason = FinishFailed;
+        break;
+      default:
+        return answerError(ERROR_CODES.ErrDaemonBadInput, 'unknown wrap reason: ' + body.reason);
+    }
+    return closeJob(ctx, req.signal, req.params['wi']!, reason);
   };
 }
+
