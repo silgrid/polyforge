@@ -77,7 +77,8 @@ export const msgVerb: Verb = {
         const left = parseCommandArgs(f, rest);
         if (left.length !== 0) throw new Error('msg list: no positional arguments');
         if (conv.value !== '') {
-          const raw = await msgMessages(await cli.opContext(), { conversation: conv.value, after: after.value, before: before.value, limit: limit.value });
+          // every cursor and the page size go out exactly as typed (Go int64/int: never through a JS number)
+          const raw = await msgMessages(await cli.opContext(), { conversation: conv.value, after: after.value, before: before.value, limit: limit.big });
           finishAs(cli, raw, api.MessagePage, (p) => renderMessages(cli.stdout, p.messages));
           return;
         }

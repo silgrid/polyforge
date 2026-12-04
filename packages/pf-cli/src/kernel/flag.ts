@@ -87,22 +87,41 @@ class StringValue implements Value, Ref<string> {
   }
 }
 
-class IntValue implements Value, Ref<number> {
-  #v: bigint;
-  constructor(v: number) {
-    this.#v = BigInt(Math.trunc(v));
+/** Go's int / int64 flag value (strconv.ParseInt(s, 0, 64): both are 64-bit), held exactly as a bigint. */
+abstract class IntValue implements Value {
+  protected v: bigint;
+  constructor(v: number | bigint) {
+    this.v = typeof v === 'bigint' ? v : BigInt(Math.trunc(v));
   }
-  get value(): number {
-    return Number(this.#v);
+  /** the exact value — what a flag forwarded to the wire as typed reads */
+  get big(): bigint {
+    return this.v;
   }
   string(): string {
-    return this.#v.toString();
+    return this.v.toString();
   }
   set(s: string): void {
     const r = parseInt(s, 0, 64);
-    this.#v = r.v;
+    this.v = r.v;
     if (r.err === 'syntax') throw new Error(errParse);
     if (r.err === 'range') throw new Error(errRange);
+  }
+}
+
+/** An int flag's live value: value is a number (exact within ±2^53 — the bounded counts and sizes); big is exact. */
+export interface IntRef extends Ref<number> {
+  readonly big: bigint;
+}
+
+class IntNumberValue extends IntValue implements IntRef {
+  get value(): number {
+    return Number(this.v);
+  }
+}
+
+class Int64Value extends IntValue implements Ref<bigint> {
+  get value(): bigint {
+    return this.v;
   }
 }
 
@@ -167,15 +186,15 @@ export class FlagSet {
     this.#define(v, name, usage, 'string');
     return v;
   }
-  /** Go's Int: strconv.ParseInt(s, 0, 64) (0x/0o/0b prefixes, underscores) */
-  int(name: string, value: number, usage: string): Ref<number> {
-    const v = new IntValue(value);
+  /** Go's Int: strconv.ParseInt(s, 0, 64) (0x/0o/0b prefixes, underscores); .value a number, .big exact */
+  int(name: string, value: number, usage: string): IntRef {
+    const v = new IntNumberValue(value);
     this.#define(v, name, usage, 'int');
     return v;
   }
-  /** Go's Int64 (as a number: values beyond 2^53 lose precision) */
-  int64(name: string, value: number, usage: string): Ref<number> {
-    const v = new IntValue(value);
+  /** Go's Int64: the value is an exact bigint (a cursor or seq is forwarded as typed, never through a JS number) */
+  int64(name: string, value: number | bigint, usage: string): Ref<bigint> {
+    const v = new Int64Value(value);
     this.#define(v, name, usage, 'int64');
     return v;
   }
