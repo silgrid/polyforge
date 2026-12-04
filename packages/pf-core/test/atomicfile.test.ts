@@ -1,7 +1,9 @@
 // The atomicfile port (polyforge#286 dev.29 B2) against
-// internal/common/atomicfile/atomicfile_test.go, test for test, plus the
-// TS-only cases of the parts Go leaves untested (the hooks, the temp
-// name, ErrDirSync, readMode). Fresh temp dirs only.
+// internal/common/atomicfile/atomicfile_test.go, test for test — for the
+// synchronous write and for writeAsync, the same sequence on fs/promises
+// the station's async writers (capsule) use — plus the TS-only cases of
+// the parts Go leaves untested (the hooks, the temp name, ErrDirSync,
+// readMode). Fresh temp dirs only.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +11,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { ErrDirSync, readMode, write, writeHooked } from '../src/atomicfile/index.ts';
+import { ErrDirSync, readMode, write, writeAsync, writeHooked } from '../src/atomicfile/index.ts';
 
 function tempDir(t: TestContext): string {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-atomicfile-'));
@@ -77,6 +79,78 @@ test('TestWriteConcurrentNoCollision: 64 concurrent writers (8 worker threads ×
   const got = fs.readFileSync(p, 'utf8');
   assert.ok(got.startsWith('writer-') && got.length === 'writer-00'.length, `torn content ${JSON.stringify(got)}`);
   assert.deepEqual(fs.readdirSync(path.dirname(p)), ['state.json'], 'leftover temp files');
+});
+
+// --- writeAsync: Go's cases again, on the async sequence ---
+
+test('TestWriteReplacesAndSetsPerm (writeAsync): replaces the file, sets the mode, leaves no temp', async (t) => {
+  const p = path.join(tempDir(t), 'sub', 'f.json');
+  for (const body of ['one', 'two']) {
+    await writeAsync(p, Buffer.from(body), 0o600);
+    assert.equal(fs.readFileSync(p, 'utf8'), body);
+  }
+  assert.equal(fs.statSync(p).mode & 0o777, 0o600);
+  assert.deepEqual(fs.readdirSync(path.dirname(p)), ['f.json'], 'leftover temp files');
+});
+
+test('TestWriteReadonlyPerm (writeAsync): a read-only file is replaced', async (t) => {
+  const p = path.join(tempDir(t), 'ro');
+  await writeAsync(p, Buffer.from('x'), 0o444);
+  await writeAsync(p, Buffer.from('y'), 0o444);
+  assert.equal(fs.readFileSync(p, 'utf8'), 'y');
+});
+
+test('TestWriteFailureLeavesNoTemp (writeAsync): a failed rename removes the temp', async (t) => {
+  const dir = tempDir(t);
+  const p = path.join(dir, 'target');
+  fs.mkdirSync(p, { mode: 0o755 });
+  fs.writeFileSync(path.join(p, 'keep'), '');
+  await assert.rejects(writeAsync(p, Buffer.from('x'), 0o644));
+  assert.equal(fs.readdirSync(dir).length, 1, 'leftover temp files');
+});
+
+test('TestWriteConcurrentNoCollision (writeAsync): 64 concurrent writers, no torn content, no leftover', async (t) => {
+  const p = path.join(tempDir(t), 'state.json');
+  const errs: string[] = [];
+  await Promise.all(Array.from({ length: 64 }, (_, i) =>
+    writeAsync(p, Buffer.from('writer-' + String(i).padStart(2, '0')), 0o644).catch((e: Error) => { errs.push(e.message); })));
+  assert.deepEqual(errs, [], 'concurrent write failed');
+  const got = fs.readFileSync(p, 'utf8');
+  assert.ok(got.startsWith('writer-') && got.length === 'writer-00'.length, `torn content ${JSON.stringify(got)}`);
+  assert.deepEqual(fs.readdirSync(path.dirname(p)), ['state.json'], 'leftover temp files');
+});
+
+test('TS (writeAsync): the same .<base>.<decimal uint32>.tmp temp and hooks; Go\'s rename and mkdir error words', async (t) => {
+  const dir = tempDir(t);
+  const p = path.join(dir, 'state.json');
+  fs.writeFileSync(p, 'old');
+  const seen: string[] = [];
+  await writeAsync(p, Buffer.from('new'), 0o640, async () => {
+    const names = fs.readdirSync(dir).sort();
+    assert.equal(names.length, 2);
+    const tmp = names.find((n) => n !== 'state.json')!;
+    assert.match(tmp, /^\.state\.json\.(\d+)\.tmp$/);
+    assert.ok(Number(/\d+/.exec(tmp)![0]) <= 0xffffffff);
+    assert.equal(fs.readFileSync(path.join(dir, tmp), 'utf8'), 'new');
+    assert.equal(fs.statSync(path.join(dir, tmp)).mode & 0o777, 0o640);
+    assert.equal(fs.readFileSync(p, 'utf8'), 'old');
+    seen.push('before');
+  }, () => {
+    assert.equal(fs.readFileSync(p, 'utf8'), 'new');
+    seen.push('after');
+  });
+  assert.deepEqual(seen, ['before', 'after']);
+  assert.deepEqual(fs.readdirSync(dir), ['state.json']);
+  const target = path.join(dir, 'target');
+  fs.mkdirSync(path.join(target, 'sub'), { recursive: true });
+  await assert.rejects(writeAsync(target, Buffer.from('x'), 0o644), (err: Error) => {
+    assert.match(err.message, new RegExp(`^rename ${dir}/\\.target\\.\\d+\\.tmp ${target}: file exists$`));
+    return !(err instanceof ErrDirSync);
+  });
+  fs.writeFileSync(path.join(dir, 'file'), 'x');
+  await assert.rejects(writeAsync(path.join(dir, 'file', 'a', 'b'), Buffer.from('x'), 0o644), {
+    message: `mkdir ${dir}/file: not a directory`,
+  });
 });
 
 // --- TS-only: the parts Go's tests leave to the callers ---

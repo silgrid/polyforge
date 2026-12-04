@@ -5,10 +5,15 @@
 // beside the target (os.CreateTemp's `*`, O_EXCL 0600), chmod, write,
 // fsync, close, rename, then fsync of the parent directory. Every failure
 // before the rename removes the temp. Errors carry Go's wording.
+// writeAsync is the same sequence on fs/promises (capsule's async writers).
 
 import * as fs from 'node:fs';
+import * as fsp from 'node:fs/promises';
 import { pathError, pathErrorText } from '../config/go/oserr.ts';
-import { base, closeQuiet, createTemp, dir, fsPath, mkdirAll, removeQuiet, rename, writeAll } from './goos.ts';
+import {
+  base, closeQuiet, createTemp, createTempAsync, dir, fsPath, mkdirAll, mkdirAllAsync, removeQuiet, removeQuietAsync,
+  rename, renameAsync, writeAll, writeAllAsync,
+} from './goos.ts';
 
 /**
  * ErrDirSync marks a post-rename failure: the file was replaced but the
@@ -92,6 +97,71 @@ export function writeHooked(path: string, data: Uint8Array, perm: number, before
     throw new ErrDirSync(pathErrorText('sync', parent, err));
   } finally {
     closeQuiet(dfd);
+  }
+}
+
+/**
+ * writeAsync is writeHooked on fs/promises, for the station's async
+ * writers (no synchronous fs on its event loop): the same steps in the same
+ * order, the same temp name, the same errors and ErrDirSync. The hooks may
+ * be async; each is awaited where writeHooked calls its own.
+ */
+export async function writeAsync(
+  path: string,
+  data: Uint8Array,
+  perm: number,
+  beforeRename?: () => void | Promise<void>,
+  afterRename?: () => void | Promise<void>,
+): Promise<void> {
+  const parent = dir(path);
+  await mkdirAllAsync(parent, 0o755);
+  const { fh, name: tmp } = await createTempAsync(parent, '.' + base(path) + '.*.tmp');
+  const fail = async (err: unknown): Promise<unknown> => {
+    await fh.close().catch(() => {});
+    await removeQuietAsync(tmp);
+    return err;
+  };
+  try {
+    await fh.chmod(perm);
+  } catch (err) {
+    throw await fail(pathError('chmod', tmp, err));
+  }
+  try {
+    await writeAllAsync(fh, tmp, data);
+  } catch (err) {
+    throw await fail(err);
+  }
+  try {
+    await fh.sync();
+  } catch (err) {
+    throw await fail(pathError('sync', tmp, err));
+  }
+  try {
+    await fh.close();
+  } catch (err) {
+    await removeQuietAsync(tmp);
+    throw pathError('close', tmp, err);
+  }
+  await beforeRename?.();
+  try {
+    await renameAsync(tmp, path);
+  } catch (err) {
+    await removeQuietAsync(tmp);
+    throw err;
+  }
+  await afterRename?.();
+  let dh: fsp.FileHandle;
+  try {
+    dh = await fsp.open(fsPath(parent), fs.constants.O_RDONLY);
+  } catch (err) {
+    throw new ErrDirSync(`open dir: ${pathErrorText('open', parent, err)}`);
+  }
+  try {
+    await dh.sync();
+  } catch (err) {
+    throw new ErrDirSync(pathErrorText('sync', parent, err));
+  } finally {
+    await dh.close().catch(() => {});
   }
 }
 

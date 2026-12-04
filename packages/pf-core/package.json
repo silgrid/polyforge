@@ -41,7 +41,8 @@
   "scripts": {
     "gen:contract": "node scripts/gen-contract.ts",
     "check:contract": "node scripts/gen-contract.ts --check",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "npm run test:unit",
+    "test:unit": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
     "check:mutants": "node scripts/check-mutants.ts"
   }

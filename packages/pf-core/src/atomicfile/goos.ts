@@ -13,9 +13,11 @@
 // - mkdirAll, createTemp, rename and evalSymlinks follow os.MkdirAll,
 //   os.CreateTemp, os.Rename (its directory pre-check) and
 //   filepath.EvalSymlinks (walkSymlinks) step by step, so the error a
-//   caller embeds names the same op and path.
+//   caller embeds names the same op and path; the *Async twins take the
+//   same steps on fs/promises for the async writer.
 
 import * as fs from 'node:fs';
+import * as fsp from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { decodeGoString, encodeGoString } from '../config/go/text.ts';
 import { GoOSError, errnoCode, linkErrorText, pathError } from '../config/go/oserr.ts';
@@ -207,6 +209,94 @@ export function rename(oldname: string, newname: string): void {
     fs.renameSync(fsPath(oldname), fsPath(newname));
   } catch (err) {
     throw new GoOSError(linkErrorText('rename', oldname, newname, err), errnoCode(err));
+  }
+}
+
+// --- fs/promises twins of mkdirAll / createTemp / writeAll / rename for the
+// async writer (writeAsync): the same steps, so the same errors ---
+
+/** os.MkdirAll, step for step, on fs/promises. */
+export async function mkdirAllAsync(p: string, perm: number): Promise<void> {
+  const st = await fsp.stat(fsPath(p)).catch(() => undefined);
+  if (st !== undefined) {
+    if (st.isDirectory()) return;
+    throw pathError('mkdir', p, { code: 'ENOTDIR' });
+  }
+  let i = p.length - 1;
+  while (i >= 0 && p[i] === '/') i--;
+  while (i >= 0 && p[i] !== '/') i--;
+  if (i < 0) i = 0;
+  const parent = p.slice(0, i);
+  if (parent.length > 0) await mkdirAllAsync(parent, perm);
+  try {
+    await fsp.mkdir(fsPath(p), { mode: perm });
+  } catch (err) {
+    if ((await fsp.lstat(fsPath(p)).catch(() => undefined))?.isDirectory()) return;
+    throw pathError('mkdir', p, err);
+  }
+}
+
+/** os.CreateTemp on fs/promises: the same name pattern, O_EXCL 0600. */
+export async function createTempAsync(dirPath: string, pattern: string): Promise<{ fh: fsp.FileHandle; name: string }> {
+  if (pattern.includes('/')) {
+    throw new GoOSError(`createtemp ${pattern}: pattern contains path separator`, '');
+  }
+  const star = pattern.lastIndexOf('*');
+  const pre = star === -1 ? pattern : pattern.slice(0, star);
+  const suffix = star === -1 ? '' : pattern.slice(star + 1);
+  const prefix = dirPath.length > 0 && dirPath.endsWith('/') ? dirPath + pre : dirPath + '/' + pre;
+  const flags = fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_EXCL;
+  for (let attempt = 0; ; ) {
+    const name = prefix + String(randomBytes(4).readUInt32BE(0)) + suffix;
+    try {
+      return { fh: await fsp.open(fsPath(name), flags, 0o600), name };
+    } catch (err) {
+      if (errnoCode(err) === 'EEXIST') {
+        if (++attempt < 10000) continue;
+        throw new GoOSError(`createtemp ${prefix}*${suffix}: file already exists`, 'EEXIST');
+      }
+      throw pathError('open', name, err);
+    }
+  }
+}
+
+/** f.Write on a FileHandle: the whole buffer (throws Go's "write <name>: …"). */
+export async function writeAllAsync(fh: fsp.FileHandle, name: string, data: Uint8Array): Promise<void> {
+  let off = 0;
+  try {
+    while (off < data.length) off += (await fh.write(data, off, data.length - off)).bytesWritten;
+  } catch (err) {
+    throw pathError('write', name, err);
+  }
+}
+
+/** os.Rename with its directory pre-check, on fs/promises. */
+export async function renameAsync(oldname: string, newname: string): Promise<void> {
+  const fi = await fsp.lstat(fsPath(newname), { bigint: true }).catch(() => undefined);
+  if (fi !== undefined && fi.isDirectory()) {
+    let ofi: fs.BigIntStats;
+    try {
+      ofi = await fsp.lstat(fsPath(oldname), { bigint: true });
+    } catch (err) {
+      throw new GoOSError(linkErrorText('rename', oldname, newname, err), errnoCode(err));
+    }
+    if (newname === oldname || !sameFile(fi, ofi)) {
+      throw new GoOSError(linkErrorText('rename', oldname, newname, { code: 'EEXIST' }), 'EEXIST');
+    }
+  }
+  try {
+    await fsp.rename(fsPath(oldname), fsPath(newname));
+  } catch (err) {
+    throw new GoOSError(linkErrorText('rename', oldname, newname, err), errnoCode(err));
+  }
+}
+
+/** os.Remove's best effort on fs/promises (error ignored). */
+export async function removeQuietAsync(p: string): Promise<void> {
+  try {
+    await fsp.unlink(fsPath(p));
+  } catch (err) {
+    if (errnoCode(err) === 'EISDIR' || errnoCode(err) === 'EPERM') await fsp.rmdir(fsPath(p)).catch(() => {});
   }
 }
 
