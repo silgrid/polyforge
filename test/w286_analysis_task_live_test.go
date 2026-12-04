@@ -262,4 +262,6 @@ func TestW286FileCreateRunsALiveAnalysisTask(t *testing.T) {
 	if strings.Contains(got, "W286-DRAFT1-"+tag) {
 		t.Fatalf("each analysis-write replaces the section: the first draft must be gone:\n%s", got)
 	}
+	t.Logf("%s: analysis task %s completed on %s (%d tokens); the ticket now reads:\n%s",
+		underTest.kind(), taskID, shown.Candidate, shown.TokensConsumed, got)
 }

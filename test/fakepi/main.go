@@ -85,6 +85,12 @@ func main() {
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "-p" {
+		// polyforge#286 R6: an opted-in task dispatch (FAKEPI_PLANS/task.json,
+		// PF_TASK_ID, pi's json mode) is the task persona (task.go)
+		if pl := taskDispatchPlan(); pl != nil {
+			runTask(pl)
+			return
+		}
 		// polyforge#224: a -p process with NO step identity (no PF_WI_ID;
 		// a claude step spawn always carries --session-id/--resume) is the
 		// daemon's one-shot summarize dispatch — pi -p --model <m> /
