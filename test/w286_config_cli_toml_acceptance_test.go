@@ -232,10 +232,15 @@ interval_sec = 120
 	if got := w286Value(t, list, "summarize.interval_sec"); got != float64(120) {
 		t.Fatalf("summarize.interval_sec = %#v, want 120", got)
 	}
-	workspace := w286OK(t, "config workspace", e, "config", "workspace", "--cwd", ws)
-	w286NoFamily(t, "config workspace", workspace)
-	if !strings.Contains(workspace, `"alpha"`) {
-		t.Fatalf("config workspace lost its project mapping; document:\n%s", workspace)
+	// `pf config workspace` exists in the Go pf only (cut TS-SPLIT K-2,
+	// allowed difference A-C4-5): where it exists it must not carry the
+	// family; without it `config list` is the only read face by itself.
+	if pfUnderTestKind() == engineGo {
+		workspace := w286OK(t, "config workspace", e, "config", "workspace", "--cwd", ws)
+		w286NoFamily(t, "config workspace", workspace)
+		if !strings.Contains(workspace, `"alpha"`) {
+			t.Fatalf("config workspace lost its project mapping; document:\n%s", workspace)
+		}
 	}
 	t.Log("PASS W286-S1 summarize lives in cli.toml and config list is its only read face")
 }
@@ -309,8 +314,11 @@ skip = ["beta secret"]
 	if got := w286Strings(t, "beta default record", w286PolicyEntry(t, doc, wsB, "default")["record"]); len(got) != 1 || got[0] != "beta default note" {
 		t.Fatalf("beta default record = %#v, want only beta's own block", got)
 	}
+	// `pf config workspace` exists in the Go pf only (K-2, A-C4-5)
 	for _, ws := range []string{wsA, wsB} {
-		w286NoFamily(t, "config workspace "+ws, w286OK(t, "config workspace", e, "config", "workspace", "--cwd", ws))
+		if pfUnderTestKind() == engineGo {
+			w286NoFamily(t, "config workspace "+ws, w286OK(t, "config workspace", e, "config", "workspace", "--cwd", ws))
+		}
 	}
 	t.Log("PASS W286-S3 memory_policy keeps one block per workspace path and config workspace drops it")
 }
@@ -376,11 +384,20 @@ func TestW286LegacyYamlRefused(t *testing.T) {
 	cfg := w286Config(t, dir, []w286WS{{path: ws, projects: []string{"alpha"}}}, "")
 	e := w113Env{home: home, config: cfg, json: true}
 
-	out, code := w286Run(t, e, "config", "workspace", "--cwd", ws)
-	if code == 0 {
-		t.Fatalf("config workspace accepted a legacy yaml: %s", out)
+	// The migrate hint is the Go pf's: dev.29 deletes `pf config migrate`
+	// (cut-list D6) and the hint with it (allowed difference C8-3); the
+	// refusal naming the file and its line stays.
+	hint := []string{filepath.Base(yamlPath), "line"}
+	if pfUnderTestKind() == engineGo {
+		hint = append(hint, "pf config migrate")
+		// `pf config workspace` (the Go pf only: cut TS-SPLIT K-2, allowed
+		// difference A-C4-5) refuses the legacy yaml the same way
+		out, code := w286Run(t, e, "config", "workspace", "--cwd", ws)
+		if code == 0 {
+			t.Fatalf("config workspace accepted a legacy yaml: %s", out)
+		}
+		w286MustContain(t, "the legacy refusal", out, hint...)
 	}
-	w286MustContain(t, "the legacy refusal", out, filepath.Base(yamlPath), "line", "pf config migrate")
 
 	doctorOut, _ := w286Run(t, w113Env{home: home, config: cfg, json: true}, "doctor")
 	doctor := w286JSON(t, "doctor", doctorOut)
@@ -393,14 +410,18 @@ func TestW286LegacyYamlRefused(t *testing.T) {
 		}
 		detail, _ := check["detail"].(string)
 		name, _ := check["name"].(string)
-		if strings.Contains(detail, filepath.Base(yamlPath)) && strings.Contains(detail, "line") && strings.Contains(detail, "pf config migrate") {
+		all := true
+		for _, want := range hint {
+			all = all && strings.Contains(detail, want)
+		}
+		if all {
 			found = true
 			_ = name
 			break
 		}
 	}
 	if !found {
-		t.Fatalf("doctor has no failing row naming the legacy yaml, its line and the migrate hint; report:\n%s", doctorOut)
+		t.Fatalf("doctor has no failing row naming %v; report:\n%s", hint, doctorOut)
 	}
 
 	// The policy row now reads cli.toml: a cli-declared block with no yaml
@@ -485,6 +506,7 @@ models = ["pi:model-a"]
 // S7 — migrate moves values, clears the yaml sections, keeps other bytes, backs up.
 // ---------------------------------------------------------------------------
 func TestW286MigrateMovesValues(t *testing.T) {
+	skipCutUnderTS(t)
 	dir, home := t.TempDir(), w286Home(t)
 	wsA, wsB, wsC := filepath.Join(dir, "ws-alpha"), filepath.Join(dir, "ws-beta"), filepath.Join(dir, "ws-gamma")
 	for _, ws := range []string{wsA, wsB, wsC} {
@@ -534,6 +556,7 @@ func TestW286MigrateMovesValues(t *testing.T) {
 // S8 — an interrupted (cli.toml already written) run converges; rerun is a no-op.
 // ---------------------------------------------------------------------------
 func TestW286MigrateConvergesAndNoOp(t *testing.T) {
+	skipCutUnderTS(t)
 	dir, home := t.TempDir(), w286Home(t)
 	ws := filepath.Join(dir, "ws-alpha")
 	if err := os.MkdirAll(ws, 0o755); err != nil {
@@ -590,6 +613,7 @@ skip = []
 // S9 — disagreeing values refuse itemized, with zero writes.
 // ---------------------------------------------------------------------------
 func TestW286MigrateRefusesDisagreement(t *testing.T) {
+	skipCutUnderTS(t)
 	dir, home := t.TempDir(), w286Home(t)
 	wsA, wsB := filepath.Join(dir, "ws-alpha"), filepath.Join(dir, "ws-beta")
 	for _, ws := range []string{wsA, wsB} {

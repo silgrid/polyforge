@@ -1,0 +1,2839 @@
+[
+ {
+  "step": "prompt hello",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "hello",
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "message_start",
+    "message": {
+     "role": "assistant",
+     "content": [],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "你好，"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "echo hello"
+    }
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "你好，echo hello"
+      }
+     ],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   }
+  ]
+ },
+ {
+  "step": "prompt tool sequence",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "tool sequence",
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_a",
+    "toolName": "Read",
+    "args": {
+     "file_path": "fixture.txt"
+    }
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_b",
+    "toolName": "Read",
+    "args": {
+     "file_path": "missing.txt"
+    }
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_task",
+    "toolName": "Agent",
+    "args": {}
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_denied",
+    "toolName": "Read",
+    "args": {}
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_blocked",
+    "toolName": "Read",
+    "args": {}
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_incomplete",
+    "toolName": "Read",
+    "args": {}
+   },
+   {
+    "type": "tool_execution_update",
+    "toolCallId": "toolu_a",
+    "toolName": "Read",
+    "partialResult": {
+     "content": [
+      {
+       "type": "text",
+       "text": "已运行 2.5 秒"
+      }
+     ]
+    }
+   },
+   {
+    "type": "tool_execution_update",
+    "toolCallId": "toolu_task",
+    "toolName": "Agent",
+    "partialResult": {
+     "content": [
+      {
+       "type": "text",
+       "text": "工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具\n… [tool output truncated]"
+      }
+     ]
+    }
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "toolu_b",
+    "toolName": "Read",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "not found"
+      }
+     ]
+    },
+    "isError": true
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "toolu_a",
+    "toolName": "Read",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具🧰\n\"工具\n… [tool output truncated]"
+      }
+     ]
+    },
+    "isError": false
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "toolu_task",
+    "toolName": "Agent",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "done"
+      },
+      {
+       "type": "text",
+       "text": "[图片]"
+      }
+     ]
+    },
+    "isError": false
+   },
+   {
+    "type": "extension_error",
+    "errorMessage": "claude 拒绝了 Read：rule"
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "toolu_blocked",
+    "toolName": "Read",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "claude 拒绝了 Read：rule"
+      }
+     ]
+    },
+    "isError": true
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "toolu_denied",
+    "toolName": "Read",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "claude 拒绝了 Read"
+      }
+     ]
+    },
+    "isError": true
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   }
+  ]
+ },
+ {
+  "step": "prompt subagent sequence",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "subagent sequence",
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_agent",
+    "toolName": "Agent",
+    "args": {
+     "description": "核对文案",
+     "prompt": "Check the copy.",
+     "subagent_type": "general-purpose"
+    }
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_bg",
+    "toolName": "Agent",
+    "args": {
+     "description": "后台复核",
+     "prompt": "Run the tests.",
+     "run_in_background": true
+    }
+   },
+   {
+    "type": "subagent_update",
+    "toolCallId": "toolu_bg",
+    "toolName": "Agent",
+    "agent": {
+     "status": "running",
+     "toolCount": 0,
+     "tools": [],
+     "background": true
+    }
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "toolu_bg",
+    "toolName": "Agent",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Async agent launched successfully."
+      }
+     ]
+    },
+    "isError": false
+   },
+   {
+    "type": "subagent_update",
+    "toolCallId": "toolu_agent",
+    "toolName": "Agent",
+    "agent": {
+     "status": "running",
+     "toolCount": 1,
+     "tools": [
+      {
+       "name": "Read",
+       "args": {
+        "file_path": "copy.md"
+       },
+       "status": "success"
+      }
+     ]
+    }
+   },
+   {
+    "type": "subagent_update",
+    "toolCallId": "toolu_agent",
+    "toolName": "Agent",
+    "agent": {
+     "status": "running",
+     "toolCount": 1,
+     "tools": [
+      {
+       "name": "Read",
+       "args": {
+        "file_path": "copy.md"
+       },
+       "status": "success"
+      }
+     ]
+    }
+   },
+   {
+    "type": "subagent_update",
+    "toolCallId": "toolu_agent",
+    "toolName": "Agent",
+    "agent": {
+     "status": "running",
+     "toolCount": 1,
+     "tools": [
+      {
+       "name": "Read",
+       "args": {
+        "file_path": "copy.md"
+       },
+       "status": "success"
+      }
+     ],
+     "result": "Copy is consistent."
+    }
+   },
+   {
+    "type": "subagent_update",
+    "toolCallId": "toolu_bg",
+    "toolName": "Agent",
+    "agent": {
+     "status": "running",
+     "toolCount": 1,
+     "tools": [
+      {
+       "name": "Bash",
+       "args": {
+        "command": "npm test"
+       },
+       "status": "error"
+      }
+     ],
+     "background": true
+    }
+   },
+   {
+    "type": "subagent_update",
+    "toolCallId": "toolu_bg",
+    "toolName": "Agent",
+    "agent": {
+     "status": "running",
+     "toolCount": 1,
+     "tools": [
+      {
+       "name": "Bash",
+       "args": {
+        "command": "npm test"
+       },
+       "status": "error"
+      }
+     ],
+     "background": true
+    }
+   },
+   {
+    "type": "subagent_update",
+    "toolCallId": "toolu_bg",
+    "toolName": "Agent",
+    "agent": {
+     "status": "failed",
+     "toolCount": 1,
+     "tools": [
+      {
+       "name": "Bash",
+       "args": {
+        "command": "npm test"
+       },
+       "status": "error"
+      }
+     ],
+     "result": "Tests failed.",
+     "background": true
+    }
+   },
+   {
+    "type": "subagent_update",
+    "toolCallId": "toolu_agent",
+    "toolName": "Agent",
+    "agent": {
+     "status": "completed",
+     "toolCount": 1,
+     "tools": [
+      {
+       "name": "Read",
+       "args": {
+        "file_path": "copy.md"
+       },
+       "status": "success"
+      }
+     ],
+     "result": "Copy is consistent."
+    }
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "toolu_agent",
+    "toolName": "Agent",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Report: copy is consistent."
+      }
+     ]
+    },
+    "isError": false
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_edit",
+    "toolName": "Edit",
+    "args": {
+     "file_path": "notes.md",
+     "old_string": "# Notes\nold line\ntail",
+     "new_string": "# Notes\nnew line\ntail"
+    }
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_write",
+    "toolName": "Write",
+    "args": {
+     "file_path": "new.md",
+     "content": "first\nsecond\n"
+    }
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_failed",
+    "toolName": "Edit",
+    "args": {
+     "file_path": "missing.md",
+     "old_string": "a",
+     "new_string": "b"
+    }
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "toolu_edit",
+    "toolName": "Edit",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "The file notes.md has been updated."
+      }
+     ]
+    },
+    "isError": false,
+    "diff": "@@\n # Notes\n-old line\n+new line\n tail"
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "toolu_write",
+    "toolName": "Write",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "File created."
+      }
+     ]
+    },
+    "isError": false,
+    "diff": "@@\n+first\n+second"
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "toolu_failed",
+    "toolName": "Edit",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "String not found"
+      }
+     ]
+    },
+    "isError": true
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 1550,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   }
+  ]
+ },
+ {
+  "step": "prompt usage stats",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "usage stats",
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "统计"
+      }
+     ],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   }
+  ]
+ },
+ {
+  "step": "prompt synthetic",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "synthetic",
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "API Error: 529 overloaded"
+      }
+     ],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   },
+   {
+    "type": "prompt_error",
+    "errorMessage": "API Error: 529 overloaded"
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   }
+  ]
+ },
+ {
+  "step": "prompt error",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "error",
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   },
+   {
+    "type": "prompt_error",
+    "errorMessage": "fixture result error"
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   }
+  ]
+ },
+ {
+  "step": "prompt background shell",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "background shell",
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_bg_bash",
+    "toolName": "Bash",
+    "args": {
+     "command": "npm run build",
+     "run_in_background": true
+    }
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_monitor",
+    "toolName": "Monitor",
+    "args": {
+     "command": "tail -f build.log",
+     "description": "盯构建日志"
+    }
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_fg_bash",
+    "toolName": "Bash",
+    "args": {
+     "command": "ls"
+    }
+   },
+   {
+    "type": "background_task",
+    "taskId": "shell-build",
+    "kind": "bash",
+    "label": "npm run build",
+    "status": "running",
+    "startedAt": "<clock>",
+    "toolCallId": "toolu_bg_bash"
+   },
+   {
+    "type": "background_task",
+    "taskId": "shell-monitor",
+    "kind": "monitor",
+    "label": "盯构建日志",
+    "status": "running",
+    "startedAt": "<clock>",
+    "toolCallId": "toolu_monitor"
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "toolu_bg_bash",
+    "toolName": "Bash",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Command running in background with ID: shell-build"
+      }
+     ]
+    },
+    "isError": false
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "toolu_monitor",
+    "toolName": "Monitor",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Monitoring."
+      }
+     ]
+    },
+    "isError": false
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "toolu_fg_bash",
+    "toolName": "Bash",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "a.md"
+      }
+     ]
+    },
+    "isError": false
+   },
+   {
+    "type": "background_task",
+    "taskId": "shell-build",
+    "kind": "bash",
+    "label": "npm run build",
+    "status": "completed",
+    "startedAt": "<clock>",
+    "toolCallId": "toolu_bg_bash"
+   },
+   {
+    "type": "message_start",
+    "message": {
+     "role": "assistant",
+     "content": [],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "你好，"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "build started"
+    }
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "你好，build started"
+      }
+     ],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   }
+  ]
+ },
+ {
+  "step": "prompt after tool sequence",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "after tool sequence",
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "message_start",
+    "message": {
+     "role": "assistant",
+     "content": [],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "你好，"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "next turn"
+    }
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "你好，next turn"
+      }
+     ],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   }
+  ]
+ },
+ {
+  "step": "prompt background shell done",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "background shell done",
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "background_task",
+    "taskId": "shell-monitor",
+    "kind": "monitor",
+    "label": "盯构建日志",
+    "status": "stopped",
+    "startedAt": "<clock>",
+    "toolCallId": "toolu_monitor"
+   },
+   {
+    "type": "message_start",
+    "message": {
+     "role": "assistant",
+     "content": [],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "你好，"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "monitor stopped"
+    }
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "你好，monitor stopped"
+      }
+     ],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   }
+  ]
+ },
+ {
+  "step": "options after the turns",
+  "events": [],
+  "result": {
+   "model": {
+    "id": "fixture-model"
+   },
+   "busy": false
+  }
+ },
+ {
+  "step": "prompt approve",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "approve",
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "extension_ui_request",
+    "id": "claude-permission:<uuid 1>",
+    "expiresAt": "<clock>",
+    "method": "select",
+    "title": "claude 请求使用 Read\nfixture.txt",
+    "options": [
+     "允许一次",
+     "本会话内总是允许",
+     "拒绝"
+    ]
+   }
+  ]
+ },
+ {
+  "step": "answer allow once",
+  "events": [
+   {
+    "type": "extension_ui_closed",
+    "id": "claude-permission:<uuid 1>"
+   },
+   {
+    "type": "message_start",
+    "message": {
+     "role": "assistant",
+     "content": [],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "你好，"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "allow"
+    }
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "你好，allow"
+      }
+     ],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   }
+  ]
+ },
+ {
+  "step": "prompt question",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "question",
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "extension_ui_request",
+    "id": "claude-permission:<uuid 2>",
+    "expiresAt": "<clock>",
+    "method": "select",
+    "title": "Choice: Pick one?",
+    "options": [
+     "A — Alpha",
+     "其他…"
+    ]
+   }
+  ]
+ },
+ {
+  "step": "answer A — Alpha",
+  "events": [
+   {
+    "type": "extension_ui_closed",
+    "id": "claude-permission:<uuid 2>"
+   },
+   {
+    "type": "extension_ui_request",
+    "id": "claude-permission:<uuid 3>",
+    "expiresAt": "<clock>",
+    "method": "input",
+    "title": "Pick several?\nX\nY",
+    "placeholder": "可选多项，用逗号分隔"
+   }
+  ]
+ },
+ {
+  "step": "answer X， Y",
+  "events": [
+   {
+    "type": "extension_ui_closed",
+    "id": "claude-permission:<uuid 3>"
+   },
+   {
+    "type": "extension_ui_request",
+    "id": "claude-permission:<uuid 4>",
+    "expiresAt": "<clock>",
+    "method": "select",
+    "title": "Custom choice?",
+    "options": [
+     "Z",
+     "其他…"
+    ]
+   }
+  ]
+ },
+ {
+  "step": "answer 其他…",
+  "events": [
+   {
+    "type": "extension_ui_closed",
+    "id": "claude-permission:<uuid 4>"
+   },
+   {
+    "type": "extension_ui_request",
+    "id": "claude-permission:<uuid 5>",
+    "expiresAt": "<clock>",
+    "method": "input",
+    "title": "Custom choice?",
+    "placeholder": "输入你的回答"
+   }
+  ]
+ },
+ {
+  "step": "answer  W ",
+  "events": [
+   {
+    "type": "extension_ui_closed",
+    "id": "claude-permission:<uuid 5>"
+   },
+   {
+    "type": "message_start",
+    "message": {
+     "role": "assistant",
+     "content": [],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "你好，"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "allow"
+    }
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "你好，allow"
+      }
+     ],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   }
+  ]
+ },
+ {
+  "step": "prompt withdraw",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "withdraw",
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "extension_ui_request",
+    "id": "claude-permission:<uuid 6>",
+    "expiresAt": "<clock>",
+    "method": "select",
+    "title": "claude 请求使用 Read\nfixture.txt",
+    "options": [
+     "允许一次",
+     "本会话内总是允许",
+     "拒绝"
+    ]
+   },
+   {
+    "type": "extension_ui_closed",
+    "id": "claude-permission:<uuid 6>"
+   },
+   {
+    "type": "message_start",
+    "message": {
+     "role": "assistant",
+     "content": [],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "你好，"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "withdrawn"
+    }
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "你好，withdrawn"
+      }
+     ],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-model"
+    }
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   }
+  ]
+ },
+ {
+  "step": "prompt approve (to stop)",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "approve",
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "extension_ui_request",
+    "id": "claude-permission:<uuid 7>",
+    "expiresAt": "<clock>",
+    "method": "select",
+    "title": "claude 请求使用 Read\nfixture.txt",
+    "options": [
+     "允许一次",
+     "本会话内总是允许",
+     "拒绝"
+    ]
+   }
+  ]
+ },
+ {
+  "step": "abort",
+  "events": [
+   {
+    "type": "extension_ui_closed",
+    "id": "claude-permission:<uuid 7>"
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   },
+   {
+    "type": "agent_settled",
+    "aborted": true
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-model",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   }
+  ]
+ },
+ {
+  "step": "configure sonnet + low",
+  "events": []
+ },
+ {
+  "step": "options after configure",
+  "events": [],
+  "result": {
+   "model": {
+    "id": "fixture-sonnet"
+   },
+   "effort": "low",
+   "busy": false
+  }
+ },
+ {
+  "step": "configure unknown model",
+  "events": [],
+  "result": {
+   "error": "Error: Claude refused the option request"
+  }
+ },
+ {
+  "step": "prompt hello again",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "hello again",
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "message_start",
+    "message": {
+     "role": "assistant",
+     "content": [],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-sonnet"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "你好，"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "echo hello again"
+    }
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "你好，echo hello again"
+      }
+     ],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-sonnet"
+    }
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-sonnet",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-sonnet",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   }
+  ]
+ },
+ {
+  "step": "prompt browser-steer",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "browser-steer",
+     "timestamp": "<clock>"
+    }
+   }
+  ]
+ },
+ {
+  "step": "deliver steer",
+  "events": [
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "look here",
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "引导已处理：look here"
+      }
+     ],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-sonnet"
+    }
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-sonnet",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   }
+  ]
+ },
+ {
+  "step": "deliver while idle",
+  "events": [],
+  "result": {
+   "error": "DeliveryRefused: Claude cannot take a message at this point of the turn."
+  }
+ },
+ {
+  "step": "deliver followUp",
+  "events": [],
+  "result": {
+   "error": "Error: Claude does not support native followUp delivery"
+  }
+ },
+ {
+  "step": "prompt background wake",
+  "events": [
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "user",
+     "content": "background wake",
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_wake_bash",
+    "toolName": "Bash",
+    "args": {
+     "command": "sleep 30 && echo done",
+     "run_in_background": true
+    }
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_wake_agent",
+    "toolName": "Agent",
+    "args": {
+     "description": "复核日志",
+     "prompt": "Read the log.",
+     "run_in_background": true
+    }
+   },
+   {
+    "type": "tool_execution_start",
+    "toolCallId": "toolu_wake_stopped",
+    "toolName": "Bash",
+    "args": {
+     "command": "tail -f x.log",
+     "run_in_background": true
+    }
+   },
+   {
+    "type": "background_task",
+    "taskId": "wake-bash",
+    "kind": "bash",
+    "label": "sleep 30 && echo done",
+    "status": "running",
+    "startedAt": "<clock>",
+    "toolCallId": "toolu_wake_bash"
+   },
+   {
+    "type": "subagent_update",
+    "toolCallId": "toolu_wake_agent",
+    "toolName": "Agent",
+    "agent": {
+     "status": "running",
+     "toolCount": 0,
+     "tools": [],
+     "background": true
+    }
+   },
+   {
+    "type": "background_task",
+    "taskId": "wake-stopped",
+    "kind": "bash",
+    "label": "tail -f x.log",
+    "status": "running",
+    "startedAt": "<clock>",
+    "toolCallId": "toolu_wake_stopped"
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "toolu_wake_bash",
+    "toolName": "Bash",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Command running in background with ID: wake-bash"
+      }
+     ]
+    },
+    "isError": false
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "toolu_wake_agent",
+    "toolName": "Agent",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Async agent launched successfully."
+      }
+     ]
+    },
+    "isError": false
+   },
+   {
+    "type": "tool_execution_end",
+    "toolCallId": "toolu_wake_stopped",
+    "toolName": "Bash",
+    "result": {
+     "content": [
+      {
+       "type": "text",
+       "text": "Command running in background with ID: wake-stopped"
+      }
+     ]
+    },
+    "isError": false
+   },
+   {
+    "type": "message_start",
+    "message": {
+     "role": "assistant",
+     "content": [],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-sonnet"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "你好，"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 2,
+     "delta": "后台任务已经启动"
+    }
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "你好，后台任务已经启动"
+      }
+     ],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-sonnet"
+    }
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-sonnet",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   },
+   {
+    "type": "background_task",
+    "taskId": "wake-stopped",
+    "kind": "bash",
+    "label": "tail -f x.log",
+    "status": "stopped",
+    "startedAt": "<clock>",
+    "toolCallId": "toolu_wake_stopped"
+   },
+   {
+    "type": "background_task",
+    "taskId": "wake-bash",
+    "kind": "bash",
+    "label": "sleep 30 && echo done",
+    "status": "completed",
+    "startedAt": "<clock>",
+    "toolCallId": "toolu_wake_bash"
+   },
+   {
+    "type": "agent_start"
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "custom",
+     "customType": "polyforge.bg-task-notification",
+     "content": [
+      {
+       "type": "text",
+       "text": "Background task `wake-bash` completed\ncommand: sleep 30 && echo done · duration <s>"
+      }
+     ],
+     "display": true,
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "custom",
+     "customType": "polyforge.subagent-notification",
+     "content": [
+      {
+       "type": "text",
+       "text": "Background agent `wake-agent` completed: 复核日志"
+      }
+     ],
+     "display": true,
+     "timestamp": "<clock>"
+    }
+   },
+   {
+    "type": "message_start",
+    "message": {
+     "role": "assistant",
+     "content": [],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-sonnet"
+    }
+   },
+   {
+    "type": "message_update",
+    "assistantMessageEvent": {
+     "type": "text_delta",
+     "contentIndex": 0,
+     "delta": "后台任务跑完了"
+    }
+   },
+   {
+    "type": "message_end",
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "后台任务跑完了，输出是：done"
+      }
+     ],
+     "timestamp": "<clock>",
+     "api": "claude-code",
+     "provider": "claude",
+     "model": "fixture-sonnet"
+    }
+   },
+   {
+    "type": "context_usage",
+    "usedTokens": 5150,
+    "contextWindow": 200000,
+    "stats": {
+     "model": "fixture-sonnet",
+     "autoCompact": 167000,
+     "categories": [
+      {
+       "id": "system_prompt",
+       "name": "System prompt",
+       "tokens": 7105,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools",
+       "name": "System tools",
+       "tokens": 11317,
+       "kind": "used"
+      },
+      {
+       "id": "system_tools_deferred",
+       "name": "System tools (deferred)",
+       "tokens": 11946,
+       "kind": "deferred"
+      },
+      {
+       "id": "memory_files",
+       "name": "Memory files",
+       "tokens": 1793,
+       "kind": "used"
+      },
+      {
+       "id": "free_space",
+       "name": "Free space",
+       "tokens": 177823,
+       "kind": "free"
+      }
+     ],
+     "totals": {
+      "input": 100,
+      "output": 50,
+      "cacheRead": 3000,
+      "cacheWrite": 2000,
+      "cost": 0.00945
+     }
+    }
+   },
+   {
+    "type": "agent_settled",
+    "aborted": false
+   }
+  ]
+ },
+ {
+  "step": "close",
+  "events": [],
+  "result": {
+   "value": "clean exit"
+  }
+ }
+]

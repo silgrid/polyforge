@@ -50,6 +50,7 @@ func w218DoctorEnv(home, pathDir string) []string {
 }
 
 func TestW218DoctorPrerequisitesRowWarns(t *testing.T) {
+	skipCutUnderTS(t)
 	pf := filepath.Join(v1Bins(t), "pf")
 	home := t.TempDir()
 	// a PATH with every tool present except gh

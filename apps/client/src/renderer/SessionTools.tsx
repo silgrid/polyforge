@@ -395,8 +395,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   /** Where each live message came among this page's live messages and calls (SessionView's arrival count). */
   arrivals?: WeakMap<Message, number>;
   renderMessage: (message: Message, index: number, look: MessageLook) => ReactNode;
-  /** A turn's head: the harness, and the model when one is known. */
-  renderHead: (model?: ModelRef) => ReactNode;
+  /** A turn's head: the harness, and the model when one is known; `streaming`: the turn's reply is streaming. */
+  renderHead: (model?: ModelRef, streaming?: boolean) => ReactNode;
   /** The reply still streaming. */
   streamed?: ReactNode;
   /** The model the runtime runs with: it heads the turn in progress until a reply records its own. */
@@ -496,9 +496,11 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   }
 
   const turns = layoutTurns(rows, { running, interrupted, runtimeModel });
-  const nodes = turns.flatMap(turn => {
+  const nodes = turns.flatMap((turn, index) => {
     const anchor = turn.kind === 'flat' ? (isAnchor(turn.rows[0]) ? turn.rows[0] : undefined) : turn.anchor;
-    const head = turn.head && <Fragment key={`head:${anchor?.key ?? 'start'}`}>{renderHead(turn.head.model)}</Fragment>;
+    // The reply still streaming comes last: it is the last turn's.
+    const streaming = Boolean(streamed) && index === turns.length - 1;
+    const head = turn.head && <Fragment key={`head:${anchor?.key ?? 'start'}`}>{renderHead(turn.head.model, streaming)}</Fragment>;
     if (turn.kind === 'flat') {
       return [...renderRows(anchor ? [anchor] : []), head, ...renderRows(anchor ? turn.rows.slice(1) : turn.rows, turn)];
     }

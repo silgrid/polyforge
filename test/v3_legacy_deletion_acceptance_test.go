@@ -152,6 +152,7 @@ func v3StartDaemon(t *testing.T, inst *v1Install, sock, dataDir, workspace, mach
 	)
 	cmd.Stdout, cmd.Stderr = logf, logf
 	ownGroup(cmd)
+	underTest.prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

@@ -151,6 +151,7 @@ func w350WriteDefaultTaskPlan(t *testing.T, plans string, ms int) {
 // ---------------------------------------------------------------------------
 
 func TestW350D1ReapplyKeepsPostMigrationWrites(t *testing.T) {
+	skipCutUnderTS(t)
 	h := w348NewHost(t)
 	w348OldLayout(t, h.dataDir)
 	w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--apply")
@@ -178,6 +179,7 @@ func TestW350D1ReapplyKeepsPostMigrationWrites(t *testing.T) {
 }
 
 func TestW350D1RollbackKeepsPostMigrationWrites(t *testing.T) {
+	skipCutUnderTS(t)
 	h := w348NewHost(t)
 	w348OldLayout(t, h.dataDir)
 	w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--apply")
@@ -210,6 +212,7 @@ func TestW350D1RollbackKeepsPostMigrationWrites(t *testing.T) {
 // migration runs: the lock must be held for the whole run, so a concurrent
 // Host start cannot interleave (and write Cell state) with it.
 func TestW350D1MigrationHoldsHostLock(t *testing.T) {
+	skipCutUnderTS(t)
 	h := w348NewHost(t)
 	w348OldLayout(t, h.dataDir)
 	// Enough members that the migration lasts well past the probe's settle
@@ -367,9 +370,7 @@ func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
 	if out, code := h.pf("", "--profile", "alpha", "config", "set", "cell_max_concurrent_jobs", "7"); code != 0 {
 		t.Fatalf("formal config writer: exit %d (%q)", code, out)
 	}
-	if out, code := h.pf("", "--profile", "alpha", "config", "reload"); code != 0 {
-		t.Fatalf("config reload: exit %d (%q)", code, out)
-	}
+	engineReloadOK(t, h.sock, "alpha") // the reload route (`pf config reload` is gone, cut-list M5)
 	waitUntil(t, 20*time.Second, "real admission never reached the reloaded Cell limit 7", func() bool {
 		return w350QueueRunning(t, h, "alpha") == 7
 	})
@@ -397,9 +398,7 @@ func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
 	if out, code := h.pf("", "--profile", "alpha", "config", "set", "cell_max_concurrent_jobs", "2"); code != 0 {
 		t.Fatalf("formal config writer (lower): exit %d (%q)", code, out)
 	}
-	if out, code := h.pf("", "--profile", "alpha", "config", "reload"); code != 0 {
-		t.Fatalf("config reload (lower): exit %d (%q)", code, out)
-	}
+	engineReloadOK(t, h.sock, "alpha")
 	waitUntil(t, 10*time.Second, "the lowered Cell limit never became effective", func() bool {
 		return w348Num(t, profileAlpha(), "max_concurrent") == 2
 	})
@@ -413,9 +412,7 @@ func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
 	if out, code := h.pf("", "--profile", "alpha", "config", "unset", "cell_max_concurrent_jobs"); code != 0 {
 		t.Fatalf("formal config writer (unset): exit %d (%q)", code, out)
 	}
-	if out, code := h.pf("", "--profile", "alpha", "config", "reload"); code != 0 {
-		t.Fatalf("config reload (unset): exit %d (%q)", code, out)
-	}
+	engineReloadOK(t, h.sock, "alpha")
 	waitUntil(t, 10*time.Second, "the removed Cell limit never fell back to the Host cap 8", func() bool {
 		return w348Num(t, profileAlpha(), "max_concurrent") == 8
 	})
@@ -440,6 +437,7 @@ func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestW350D4PendingRefusesNewTaskSpawn(t *testing.T) {
+	skipCutUnderTS(t)
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	plans := t.TempDir()
@@ -457,9 +455,7 @@ func TestW350D4PendingRefusesNewTaskSpawn(t *testing.T) {
 	w348WaitJobStatus(t, h, "alpha", hold, "running", 30*time.Second)
 	rotated := w348RotatedKey(t, alpha, "w350-pending-task")
 	w348WriteCellWithModel(t, h, "alpha", alpha.url, rotated, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	if out, code := h.pf("", "--profile", "alpha", "config", "reload"); code != 0 {
-		t.Fatalf("rotation reload: exit %d (%q)", code, out)
-	}
+	engineReloadOK(t, h.sock, "alpha") // the reload route (`pf config reload` is gone, cut-list M5)
 	w348WaitProfiles(t, h, "alpha pending", func(rows map[string]map[string]any) bool {
 		row := rows["alpha"]
 		return row != nil && row["draining"] == true
@@ -479,6 +475,7 @@ func TestW350D4PendingRefusesNewTaskSpawn(t *testing.T) {
 }
 
 func TestW350D4RunningTaskBlocksPendingSwitch(t *testing.T) {
+	skipCutUnderTS(t)
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	plans := t.TempDir()
@@ -506,9 +503,7 @@ func TestW350D4RunningTaskBlocksPendingSwitch(t *testing.T) {
 	})
 	rotated := w348RotatedKey(t, alpha, "w350-idle-task")
 	w348WriteCellWithModel(t, h, "alpha", alpha.url, rotated, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	if out, code := h.pf("", "--profile", "alpha", "config", "reload"); code != 0 {
-		t.Fatalf("rotation reload: exit %d (%q)", code, out)
-	}
+	engineReloadOK(t, h.sock, "alpha") // the reload route (`pf config reload` is gone, cut-list M5)
 	w348WaitProfiles(t, h, "alpha pending", func(rows map[string]map[string]any) bool {
 		row := rows["alpha"]
 		return row != nil && row["draining"] == true
@@ -542,6 +537,7 @@ func TestW350D4RunningTaskBlocksPendingSwitch(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestW350D5DisabledCellRefusesTaskSpawn(t *testing.T) {
+	skipCutUnderTS(t)
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	wsAlpha := t.TempDir()
@@ -749,11 +745,12 @@ func TestW350D6WhitelistAndExplicitFlagBoundary(t *testing.T) {
 		"PF_SERVER=http://inherited.invalid", "PF_API_KEY=inherited-secret-value",
 	}}
 	initWS := t.TempDir()
+	// polyforge#286 dev.29: the whitelisted `pf profile` and `pf migrate
+	// cell-layout` are gone (cut-list §1.5 / D6, allowed difference A3);
+	// the whitelist boundary is the same for the verbs that stay.
 	for _, args := range [][]string{
-		{"profile"},
 		{"version"},
 		{"init", initWS},
-		{"migrate", "cell-layout"},
 	} {
 		stdout, stderr, code := w350RunSplit(t, env, home, args...)
 		if code != 0 {
@@ -779,10 +776,11 @@ func TestW350D6WhitelistAndExplicitFlagBoundary(t *testing.T) {
 			t.Fatalf("the refusal of pf %v must name --server: %q / %q", args, stdout, stderr)
 		}
 	}
-	// A non-whitelisted verb keeps refusing the inherited environment.
-	stdout, stderr, code := w350RunSplit(t, env, home, "cell", "list")
+	// A non-whitelisted verb keeps refusing the inherited environment (a
+	// business read; dev.29 has no `pf cell`, cut-list O1).
+	stdout, stderr, code := w350RunSplit(t, env, home, "projects", "list")
 	if code == 0 || !strings.Contains(stdout+stderr, "PF_SERVER") {
-		t.Fatalf("pf cell still must refuse the inherited PF_SERVER: exit %d (%q / %q)", code, stdout, stderr)
+		t.Fatalf("pf projects list still must refuse the inherited PF_SERVER: exit %d (%q / %q)", code, stdout, stderr)
 	}
 	fmt.Println("PASS S12")
 }

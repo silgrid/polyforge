@@ -3,8 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { open, rename } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { delimiter, dirname, isAbsolute, join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 export const internalHost = '127.0.0.1';
 export const stationPort = 30142;
@@ -132,22 +131,4 @@ export function utcStamp() {
 /** The environment of a product process: no stage 0 private variables (CONTRACT §I6.1), no fd 3. */
 export function productEnv(base = process.env) {
   return Object.fromEntries(Object.entries(base).filter(([key]) => !key.startsWith('PF_BOOT_')));
-}
-
-// mise's shims for the daemon (`pf supervise`), exactly as service/mise-shims.ts gives them to terminals and agents
-// (plan-v2 §7.1, F10/F11; MST 12-02): $MISE_DATA_DIR/shims first on PATH (once) and the four MISE_*_DIR named, so the
-// work-item step agents pf spawns find the toolchains Settings → 开发环境 installed. The image's MISE_*_DIR win; else
-// HOME's XDG places. An image without mise (dev.22–25) has no shims directory: the entry finds nothing.
-// MISE_TRUSTED_CONFIG_PATHS names the workspace root (PF_STATION_WORKSPACE, as the station reads it), so a workspace's
-// own .mise.toml applies to the agents without a `mise trust` prompt.
-const miseNames = { MISE_CONFIG_DIR: ['.config', 'mise'], MISE_DATA_DIR: ['.local', 'share', 'mise'],
-  MISE_CACHE_DIR: ['.cache', 'mise'], MISE_STATE_DIR: ['.local', 'state', 'mise'] };
-
-export function withMiseShims(env, home = env.HOME || homedir()) {
-  const dirs = Object.fromEntries(Object.entries(miseNames).map(([key, parts]) =>
-    [key, env[key] && isAbsolute(env[key]) ? env[key] : join(home, ...parts)]));
-  const shims = join(dirs.MISE_DATA_DIR, 'shims');
-  const path = env.PATH ?? '/usr/local/bin:/usr/bin:/bin';
-  return { ...env, ...dirs, MISE_TRUSTED_CONFIG_PATHS: env.PF_STATION_WORKSPACE || '/workspace',
-    PATH: [shims, ...path.split(delimiter).filter(entry => entry && entry !== shims)].join(delimiter) };
 }

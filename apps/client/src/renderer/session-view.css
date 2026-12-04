@@ -193,6 +193,49 @@
   font-size: inherit;
 }
 
+/* While the turn's reply streams: its estimated output tokens and tokens per second beside the model (pi-web
+   MessageView), in numbers of one width so the line holds still as they change. pi-web's four rate colours are the
+   theme's: from 50 t/s blue, from 30 green, from 15 amber, below red. The fastest fills its badge with the accent: 雾青's
+   accent is a teal close to its green, and the fill tells the two apart in every theme. */
+.session-stream-rate {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: 6px;
+  color: var(--text);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.session-stream-tokens {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.session-stream-tokens .session-icon {
+  width: 10px;
+  height: 10px;
+}
+
+.session-stream-tps {
+  min-width: 7.5ch;
+  margin-inline-start: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  color: var(--stream-rate);
+  background: var(--stream-rate-bg);
+  text-align: center;
+}
+
+.session-stream-tps[data-tier='fast'] { --stream-rate: var(--surface); --stream-rate-bg: var(--blue); }
+.session-stream-tps[data-tier='good'] { --stream-rate: var(--green); --stream-rate-bg: var(--green-bg); }
+.session-stream-tps[data-tier='fair'] { --stream-rate: var(--amber); --stream-rate-bg: var(--amber-bg); }
+.session-stream-tps[data-tier='slow'] { --stream-rate: var(--red); --stream-rate-bg: var(--red-bg); }
+
 /* What the head heads sits 4px under it (pi-web's margin-bottom 4px). */
 .session-turn-head + * {
   margin-block-start: -12px;

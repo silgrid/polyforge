@@ -240,6 +240,11 @@ export type ToolEvent = { type: 'tool' } & ToolIdentity & (
   // A sub-agent snapshot can arrive after its call ended, when the agent runs in the background.
   | { phase: 'agent'; agent: SubagentRun }
 );
+/**
+ * A streaming reply's identity: the harness stamps its message when the request starts (Pi; Claude's adapter when its
+ * reply starts), with the model writing it. Tells the reply's tokens-per-second measurement apart (stream-token-rate.ts).
+ */
+export type ReplyStamp = { timestamp: number; provider?: string; model?: string };
 export type Event =
   | ToolEvent
   /**
@@ -258,7 +263,8 @@ export type Event =
   | { type: 'settled'; aborted: boolean }
   // Each report replaces the task's last one; a watch that joins later gets the running ones first.
   | { type: 'background'; task: BackgroundTask }
-  | { type: 'snapshot'; blocks: Record<number, string> }
+  // A reply's start (and a live snapshot of it): `reply` is its stamp, when its message carries a time.
+  | { type: 'snapshot'; blocks: Record<number, string>; reply?: ReplyStamp }
   | { type: 'message'; message: Message }
   | { type: 'delta' | 'text-end'; index: number; text: string }
   | { type: 'notice' | 'lost'; text: string }

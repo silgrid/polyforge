@@ -175,7 +175,7 @@ process.stdin.once('data', () => { console.log(JSON.stringify({ type: 'response'
   assert.deepEqual(without?.tools, ['bg_run', 'bg_status', 'bg_output', 'bg_stop']);
   assert.deepEqual(without?.args, all!.args.slice(0, 2));
   assert.match(without!.args[1], /\/bg-tasks\/index\.ts$/);
-  assert.deepEqual(service.status(pi), { state: 'enabled' });
+  assert.deepEqual(await service.status(pi), { state: 'enabled' });
 });
 
 test('the station serves /api/settings/subagents behind the session login', async t => {

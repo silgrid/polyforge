@@ -37,7 +37,7 @@ func w501Config(t *testing.T, d *v1Daemon, lang string) {
 		d.extraArgs = append(d.extraArgs, "--config", path)
 		return
 	}
-	d.pf(t, "config", "reload")
+	engineReloadOK(t, d.sock, "") // the reload route (`pf config reload` is gone, cut-list M5)
 }
 
 // w501RunOne submits one vehicle-lane work item, waits for it to settle

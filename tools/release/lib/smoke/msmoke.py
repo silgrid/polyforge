@@ -11,8 +11,8 @@ manifest.json, atomically), so the first boot installs V and a later `check` see
                 (same inputs, reproducible), only the envelope differs (what a new volume's first boot installs);
       - next:   V.1, the same inputs (a good M+1);
       - broken: V.2, its station/launcher/supervise.mjs made unparsable (a candidate that never comes up);
-      - badseed: V with bin/pf cut to 4 KiB (its ELF header stays; it cannot run), test key: a legacy volume's candidate
-                that fails its seed trial;
+      - badseed: V with the AIHub (station/aihub/aihub, CONTRACT 附录 D2) cut to 4 KiB (its ELF header stays; it cannot
+                run), test key: a legacy volume's candidate whose hub, running before the switch, fails its seed trial;
       - image PREFIX-testkey: HOST_IMAGE + a channel.json of the test key (self-check passes; no seed: seedless);
       - DIR/srv/{good,broken,badseed}/channels/test/: bundle/<arch>/manifest-<v>.json (good: V, V.1; broken: V, V.2;
         badseed: V) + blobs/sha256/<sha256> (the channel layout stage 0 and stage 1 read); manifest.json = V in each
@@ -97,7 +97,7 @@ def sha(path):
 def package(a, key, version, out, pf_artifact=None, launcher=None):
     pf_dir = pf_artifact or a.pf_artifact
     cmd = ['node', f'{a.source}/workstation/bundle/package.mjs', '--version', version, '--channel', 'test', '--arch', a.arch,
-           '--pf-artifact', pf_dir, '--pf-sha256', sha(f'{pf_dir}/pf'), '--web', a.web, '--out', out,
+           '--pf-artifact', pf_dir, '--aihub-sha256', sha(f'{pf_dir}/aihub'), '--web', a.web, '--out', out,
            '--published', '2026-12-01T00:00:00Z', '--requires-base', '1', '--key-name', 'test',
            '--launcher', launcher or f'{a.source}/workstation/launcher']
     with open(key, 'rb') as stdin:
@@ -167,11 +167,11 @@ def prepare(a):
     bad = package(a, key, broken_v, f'{work}/pkg/broken', launcher=launcher)
     pf_bad = f'{work}/pf-broken'
     shutil.copytree(a.pf_artifact, pf_bad)
-    with open(f'{a.pf_artifact}/pf', 'rb') as handle:
+    with open(f'{a.pf_artifact}/aihub', 'rb') as handle:
         head = handle.read(4096)
-    with open(f'{pf_bad}/pf', 'wb') as handle:
+    with open(f'{pf_bad}/aihub', 'wb') as handle:
         handle.write(head)
-    os.chmod(f'{pf_bad}/pf', 0o755)
+    os.chmod(f'{pf_bad}/aihub', 0o755)
     badseed = package(a, key, v, f'{work}/pkg/badseed', pf_artifact=pf_bad)
     # channel.json of the test key; the station containers mount one naming their own staging origin.
     key_id = run(['node', f'{a.source}/workstation/channel/envelope.mjs', 'key-id', '--name', 'test', '--public-key', pub]).strip()

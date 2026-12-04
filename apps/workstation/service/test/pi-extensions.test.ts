@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { bundledPiExtensions, createPiExtensions, piExtensionHandshake } from '../pi-extensions.ts';
-import type { PiExtensionStatus } from '../pi-extensions.ts';
+import { piExtensionHandshake } from '@polyforge/harness/picompat';
+import type { PiExtensionStatus } from '@polyforge/harness/picompat';
+import { bundledPiExtensions, createPiExtensions } from '../pi-extensions.ts';
 
 const degradedReason = (status: PiExtensionStatus | undefined) => status?.state === 'degraded' ? status.reason : '';
 
@@ -64,13 +65,13 @@ test('checks once per Pi installation in a private HOME, then launches both exte
   const expected = { args: ['-e', join(real, 'bg-tasks', 'index.ts'), '-e', join(real, 'subagents', 'index.ts')],
     tools: ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent', 'steer_subagent', 'get_subagent_result'] };
   // Settings says 尚未检测 until a native start checked this installation, also while that check runs.
-  assert.deepEqual(extensions.status(binary), { state: 'pending' });
+  assert.deepEqual(await extensions.status(binary), { state: 'pending' });
   // Concurrent starts share the one check.
   const checking = Promise.all([extensions.launch(binary), extensions.launch(binary)]);
-  assert.deepEqual(extensions.status(binary), { state: 'pending' });
+  assert.deepEqual(await extensions.status(binary), { state: 'pending' });
   assert.deepEqual(await checking, [expected, expected]);
   assert.deepEqual(await extensions.launch(binary), expected);
-  assert.deepEqual(extensions.status(binary), { state: 'enabled' });
+  assert.deepEqual(await extensions.status(binary), { state: 'enabled' });
   const [run, ...more] = await runs();
   assert.deepEqual(more, []);
   assert.deepEqual(run.args, ['--mode', 'rpc', '--no-session', '--offline', '--no-approve', '--no-mcp', '--no-skills',
@@ -104,7 +105,7 @@ test('a failed check names the reason in Settings and keeps the installation\'s 
     const { binary, root, runs } = await setup(t, contents);
     const extensions = createPiExtensions({ root });
     assert.equal(await extensions.launch(binary), undefined);
-    assert.match(degradedReason(extensions.status(binary)), reason);
+    assert.match(degradedReason(await extensions.status(binary)), reason);
     assert.equal(await extensions.launch(binary), undefined);
     assert.equal((await runs()).length, 1);
   }
@@ -113,14 +114,14 @@ test('a failed check names the reason in Settings and keeps the installation\'s 
   await rm(join(root, 'subagents'), { recursive: true });
   const missingFile = createPiExtensions({ root });
   assert.equal(await missingFile.launch(binary), undefined);
-  assert.deepEqual(missingFile.status(binary), { state: 'degraded', reason: '缺少 pi-extensions/subagents/index.ts。' });
+  assert.deepEqual(await missingFile.status(binary), { state: 'degraded', reason: '缺少 pi-extensions/subagents/index.ts。' });
   const missingDir = createPiExtensions({ root: join(dir, 'absent') });
   assert.equal(await missingDir.launch(binary), undefined);
-  assert.deepEqual(missingDir.status(binary), { state: 'degraded', reason: '缺少 Bundle 的 pi-extensions 目录。' });
+  assert.deepEqual(await missingDir.status(binary), { state: 'degraded', reason: '缺少 Bundle 的 pi-extensions 目录。' });
   assert.deepEqual(await runs(), []);
   // Nothing is known before a check, and reading the state never starts one.
   const unchecked = createPiExtensions({ root });
-  assert.deepEqual(unchecked.status(binary), { state: 'pending' });
+  assert.deepEqual(await unchecked.status(binary), { state: 'pending' });
   assert.deepEqual(await runs(), []);
 });
 
@@ -128,7 +129,7 @@ test('a timed-out check degrades that start only; the next start checks again', 
   const { binary, root, runs } = await setup(t, { subagents: '// HELLO subagents 2 Agent,steer_subagent,get_subagent_result HANG' });
   const extensions = createPiExtensions({ root, timeoutMs: 500 });
   assert.equal(await extensions.launch(binary), undefined);
-  assert.deepEqual(extensions.status(binary), { state: 'degraded', reason: 'Pi 未在 1 秒内完成自检。' });
+  assert.deepEqual(await extensions.status(binary), { state: 'degraded', reason: 'Pi 未在 1 秒内完成自检。' });
   assert.equal(await extensions.launch(binary), undefined);
   assert.equal((await runs()).length, 2);
 });
@@ -140,11 +141,11 @@ test('a native start that dies loading one of the extensions turns them off for 
   assert.ok(launch);
   const entry = launch.args[3];
   // Another extension (the operator's) failing is not ours to turn off; neither is any other exit.
-  assert.equal(extensions.startFailed(binary, new Error('Pi RPC exited (1): Error: Failed to load extension "/home/op/.pi/agent/extensions/x.ts": boom')), false);
-  assert.equal(extensions.startFailed(binary, new Error('Pi RPC startup timed out')), false);
-  assert.deepEqual(extensions.status(binary), { state: 'enabled' });
-  assert.equal(extensions.startFailed(binary, new Error(`Pi RPC exited (1): Error: Failed to load extension "${entry}": Error: boom\nHint: Start without extensions using "pi -ne".`)), true);
-  assert.deepEqual(extensions.status(binary),
+  assert.equal(await extensions.startFailed(binary, new Error('Pi RPC exited (1): Error: Failed to load extension "/home/op/.pi/agent/extensions/x.ts": boom')), false);
+  assert.equal(await extensions.startFailed(binary, new Error('Pi RPC startup timed out')), false);
+  assert.deepEqual(await extensions.status(binary), { state: 'enabled' });
+  assert.equal(await extensions.startFailed(binary, new Error(`Pi RPC exited (1): Error: Failed to load extension "${entry}": Error: boom\nHint: Start without extensions using "pi -ne".`)), true);
+  assert.deepEqual(await extensions.status(binary),
     { state: 'degraded', reason: 'Failed to load extension "pi-extensions/subagents/index.ts": Error: boom' });
   assert.equal(await extensions.launch(binary), undefined);
 });

@@ -90,8 +90,14 @@ function turns(records: Frame[]) {
 
 const testOptions = { timeout: 10_000 };
 
-// Claude messages carry the time the adapter observed them; the rest of the event is compared exactly.
+// Claude messages, and the stamp a reply starts with, carry the time the adapter observed them; the rest of the event is
+// compared exactly.
 function untimed(event: ReturnType<typeof agentEvent>) {
+  if (event?.type === 'snapshot' && event.reply) {
+    const { timestamp, ...reply } = event.reply;
+    assert.ok(Number.isSafeInteger(timestamp) && timestamp > 0);
+    return { ...event, reply };
+  }
   if (event?.type !== 'message') return event;
   const { timestamp, ...message } = event.message;
   assert.ok(Number.isSafeInteger(timestamp) && timestamp! > 0);
@@ -104,16 +110,19 @@ test('Claude runs on the station\'s own Node when its command is a Node script; 
   await mkdir(shimmed);
   await writeFile(join(shimmed, 'node'), '#!/bin/sh\necho not the station node >&2\nexit 3\n', { mode: 0o700 });
   const data = join(h.root, 'mise data');
-  const previous = [process.env.PATH, process.env.MISE_DATA_DIR, process.env.PF_STATION_WORKSPACE] as const;
+  const previous = [process.env.PATH, process.env.MISE_DATA_DIR, process.env.PF_STATION_WORKSPACE, process.env.POLYFORGE_DATA_DIR] as const;
   process.env.PATH = `${shimmed}${delimiter}${process.env.PATH}`;
   process.env.MISE_DATA_DIR = data;
   process.env.PF_STATION_WORKSPACE = join(h.root, 'work space');
+  process.env.POLYFORGE_DATA_DIR = join(h.root, 'pf data');
   t.after(() => {
     process.env.PATH = previous[0];
     if (previous[1] === undefined) delete process.env.MISE_DATA_DIR;
     else process.env.MISE_DATA_DIR = previous[1];
     if (previous[2] === undefined) delete process.env.PF_STATION_WORKSPACE;
     else process.env.PF_STATION_WORKSPACE = previous[2];
+    if (previous[3] === undefined) delete process.env.POLYFORGE_DATA_DIR;
+    else process.env.POLYFORGE_DATA_DIR = previous[3];
   });
   const native = await h.launch();
   await native.runtime.prompt('hello');
@@ -123,6 +132,8 @@ test('Claude runs on the station\'s own Node when its command is a Node script; 
   assert.equal(launch.path, `${join(data, 'shims')}${delimiter}${process.env.PATH}`);
   assert.equal(launch.miseData, data);
   assert.equal(launch.miseTrusted, join(h.root, 'work space'));
+  // `pf` in the session starts from Node's compile cache: the default Cell's, which the station's step agents use too.
+  assert.equal(launch.compileCache, join(h.root, 'pf data', 'cells', 'default', 'node-compile-cache'));
   await native.close();
 });
 
@@ -195,7 +206,8 @@ test('one stream-json process per live session, with native history loaded by --
   assert.deepEqual(fresh.events.map(event => untimed(agentEvent(event, h.id))).filter(Boolean), [
     { type: 'started' },
     { type: 'message', message: { role: 'user', text: '密语\nblue' } },
-    { type: 'snapshot', blocks: {} },
+    // The reply's stamp: when it started and who writes it (its tokens-per-second measurement, client stream-token-rate.ts).
+    { type: 'snapshot', blocks: {}, reply: { provider: 'claude', model: 'fixture-model' } },
     { type: 'delta', index: 2, text: '你好，' },
     { type: 'delta', index: 2, text: 'echo 密语\nblue' },
     // A reply carries the model that wrote it.

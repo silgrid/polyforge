@@ -57,10 +57,23 @@ func (p *w41FlockProbe) snapshot() (int, string, string) {
 	return p.reload, p.lock, p.detail
 }
 
-// w41ProbeFlock tries to take the writer flock exactly as a concurrent
-// `pf config` writer would: a separate open plus LOCK_EX|LOCK_NB.
-func w41ProbeFlock(path string) (state, detail string) {
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
+// w41ProbeFlock tries to take the writer lock of cfg exactly as a
+// concurrent `pf config` writer would. Its shape is the pf under test's
+// (allowed difference A-C4-1, ruling R1): the Go pf flocks the sibling
+// file `<cfg>.lock` (a separate open plus LOCK_EX|LOCK_NB; the file stays),
+// the TS pf holds the lock as the directory `<cfg>.wlock`, created by an
+// atomic mkdir and removed after the write (present = held, absent = free).
+func w41ProbeFlock(cfg string) (state, detail string) {
+	if pfUnderTestKind() == engineTS {
+		dir := cfg + ".wlock"
+		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+			return "held", dir + " exists"
+		} else if err != nil && !os.IsNotExist(err) {
+			return "error:" + err.Error(), dir
+		}
+		return "free", ""
+	}
+	f, err := os.OpenFile(cfg+".lock", os.O_RDWR, 0)
 	if err != nil {
 		return "missing", err.Error()
 	}
@@ -73,14 +86,14 @@ func w41ProbeFlock(path string) (state, detail string) {
 }
 
 // w41FakeDaemon stands a unix-socket HTTP server that answers
-// /config/reload with a live-class outcome and probes the writer flock
-// as the request arrives.
-func w41FakeDaemon(t *testing.T, sock, lockPath string) *w41FlockProbe {
+// /config/reload with a live-class outcome and probes the writer lock of
+// cfg as the request arrives.
+func w41FakeDaemon(t *testing.T, sock, cfg string) *w41FlockProbe {
 	t.Helper()
 	p := &w41FlockProbe{done: make(chan struct{}, 8)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/config/reload", func(w http.ResponseWriter, r *http.Request) {
-		state, detail := w41ProbeFlock(lockPath)
+		state, detail := w41ProbeFlock(cfg)
 		p.mu.Lock()
 		p.lock, p.detail = state, detail
 		p.mu.Unlock()
@@ -116,7 +129,7 @@ func TestW41ConfigNotifyOutsideWriterFlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	sock := filepath.Join(shortTmp(t, "w41sock"), "daemon.sock")
-	probe := w41FakeDaemon(t, sock, cfg+".lock")
+	probe := w41FakeDaemon(t, sock, cfg)
 
 	out, code := w113Pf(t, nil, w113Env{home: t.TempDir(), config: cfg, socket: sock},
 		"config", "set", "claude_bin", "/opt/w41-new-claude")

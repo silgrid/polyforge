@@ -5,6 +5,8 @@ const paths = {
   shield: 'M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5l-8-3Zm-4 10 3 3 5-6',
   paperclip: 'm8 13 6-6a2 2 0 0 1 3 3l-7 7a4 4 0 1 1-6-6l8-8a6 6 0 0 1 8 8l-8 8',
   down: 'm6 9 6 6 6-6',
+  // The streaming reply's output (pi-web's arrow beside its estimated tokens).
+  output: 'M12 3v17m-6-6 6 6 6-6',
   send: 'M12 19V5M5 12l7-7 7 7',
   stop: 'M6 6h12v12H6z',
   copy: 'M8 8h12v12H8zM16 8V4H4v12h4',
