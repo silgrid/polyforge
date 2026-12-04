@@ -15,8 +15,10 @@
 # Docker resources are named ${MIGE_PREFIX}* (default pf-migrate-e2e-) and removed on exit unless --keep; v0.3 hosts
 # run in `unshare -n -m -p -f` (loopback only; their own /etc/hosts; an /etc/passwd whose root home is a throwaway
 # directory, so the sshd host.mjs starts as the old machine never reads or writes the real root's .ssh; Docker's own
-# /etc mounts of a container this runs in unmounted; their processes die with the phase). Needs root, Docker with
-# compose, Node 24, Go, git, unshare, sshd (openssh-server), pi (1.4.0+) and claude (2.1.326+) on this machine.
+# /etc mounts of a container this runs in unmounted; /opt/polyforge/node/bin/node, the image's Node that the Bundle's
+# bin/pf names in its shebang, is this machine's node on a namespace-only /opt; their processes die with the phase).
+# Needs root, Docker with compose, Node 24, Go, git, unshare, sshd (openssh-server), pi (1.4.0+) and claude
+# (2.1.326+) on this machine.
 # Usage: run.sh --g-repo DIR [--g-ref REF] [--work DIR] [--only PHASES] [--keep]
 #               [--pf-artifact DIR] [--web DIR] [--fakepi-v03 F] [--fakepi-v024 F] [--v024-image IMAGE]
 #   --g-ref     the G commit pf and the fake harness are built from (default HEAD); v0.2.4 always from tag v0.2.4
@@ -34,7 +36,7 @@ while (($#)); do
     --g-repo) g=$2; shift 2 ;; --g-ref) gref=$2; shift 2 ;; --work) work=$2; shift 2 ;; --only) only=$2; shift 2 ;; --keep) keep=yes; shift ;;
     --pf-artifact) artifact=$2; shift 2 ;; --web) web=$2; shift 2 ;; --fakepi-v03) fakepi3=$2; shift 2 ;;
     --fakepi-v024) fakepi2=$2; shift 2 ;; --v024-image) image=$2; shift 2 ;;
-    *) sed -n '2,20p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,25p' "$0" >&2; exit 2 ;;
   esac
 done
 [[ -n $g || ( -n $artifact && -n $fakepi3 && -n $fakepi2 && -n $image ) ]] || { echo 'run.sh: --g-repo is required (or every prebuilt input)' >&2; exit 2; }
@@ -133,10 +135,26 @@ check 'Bundle: workflows/_authoring/SKILL.md is in the release' test -f "$releas
 printf '127.0.0.1 localhost models.mige.test hub.mige.test\n::1 localhost\n' > "$work/hosts"
 # Inside a phase's namespace: Docker's own mounts of a container this script may run in go (the v0.3 host then runs as a
 # process on the machine, never naming that container), /etc/hosts and /etc/passwd are this run's, loopback is up.
+# The Bundle's bin/pf is a node script for the workstation image: its shebang names the image's private Node
+# (bundle/package.mjs PF_SHEBANG, #!/opt/polyforge/node/bin/node). Where this machine has none, /opt in the namespace
+# becomes a tmpfs ($3, an empty directory) holding the machine's own /opt entries, bound back, and polyforge/node/bin/node,
+# a link to the node this runs on; the machine's /opt is never written.
 # shellcheck disable=SC2016
 ns_setup='for m in $(awk '"'"'$4 ~ /\/containers\/[0-9a-f]{64}\// {print $5}'"'"' /proc/self/mountinfo); do umount "$m" || exit 1; done
 mount --bind "$1" /etc/hosts && mount --bind "$2" /etc/passwd && ip link set lo up || exit 1
-shift 2
+if [ ! -e /opt/polyforge/node/bin/node ]; then
+  [ ! -e /opt/polyforge ] || { echo "mige: /opt/polyforge on this machine has no node/bin/node" >&2; exit 1; }
+  mount -t tmpfs -o mode=755 mige-opt "$3" || exit 1
+  for e in /opt/* /opt/.[!.]*; do
+    n=${e##*/}
+    if [ -L "$e" ]; then ln -s "$(readlink "$e")" "$3/$n"
+    elif [ -d "$e" ]; then mkdir "$3/$n" && mount --rbind "$e" "$3/$n"
+    elif [ -e "$e" ]; then : > "$3/$n" && mount --bind "$e" "$3/$n"
+    fi || exit 1
+  done
+  mkdir -p "$3/polyforge/node/bin" && ln -s "$(node -p process.execPath)" "$3/polyforge/node/bin/node" && mount --rbind "$3" /opt || exit 1
+fi
+shift 3
 exec node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$@"'
 netns() { # netns OUT-DIR COMMAND host.mjs-args...: one v0.3 phase in its own network, mount and pid namespace
   local out=$1 machine rc=0; shift
@@ -144,7 +162,8 @@ netns() { # netns OUT-DIR COMMAND host.mjs-args...: one v0.3 phase in its own ne
   machine=$(mktemp -d "$short/machine.XXXX")
   sed "s#^root:\([^:]*\):0:0:\([^:]*\):[^:]*:#root:\1:0:0:\2:$machine:#" /etc/passwd > "$machine.passwd"
   grep -q "^root:[^:]*:0:0:[^:]*:$machine:" "$machine.passwd" || { echo "FAIL $1: no root entry in /etc/passwd to point at $machine" | tee -a "$report" >&2; return 1; }
-  unshare -n -m -p -f --mount-proc sh -c "$ns_setup" sh "$work/hosts" "$machine.passwd" \
+  mkdir -p "$short/opt"
+  unshare -n -m -p -f --mount-proc sh -c "$ns_setup" sh "$work/hosts" "$machine.passwd" "$short/opt" \
     "$here/host.mjs" "$@" --release "$release" --fakepi "$fakepi3" --machine "$machine" --out "$out" 2> "$out.log" || rc=$?
   grep '^mige-host: \(PASS\|FAIL\|KNOWN\)' "$out.log" | sed 's/^mige-host: //' | tee -a "$report" >&2
   if ((rc != 0)) && ! grep -q '^mige-host: FAIL' "$out.log"; then

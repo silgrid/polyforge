@@ -17,9 +17,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +43,9 @@ const tag = id => new RegExp(`pf-migx:${id}:`);
 
 /**
  * What a target host's container runs (start-b.sh): Pi's settings for the model stand-in, the one workspace w1
- * registered, the stand-in on 127.0.0.1:8080, then the station from this tree's source.
+ * registered, the stand-in on 127.0.0.1:8080, then the station from this tree's source — with --conditions=source, as
+ * the service's own start script runs it: the workspace packages it imports export their unbuilt src/ only under that
+ * condition (dist/ is a build output). A flag of this node only: Pi's children never see it.
  */
 const startScript = `#!/bin/sh
 set -e
@@ -53,16 +55,25 @@ printf '%s' '${JSON.stringify(piAgent.models)}' > "$HOME/.pi/agent/models.json"
 printf '%s' '${JSON.stringify(piAgent.settings)}' > "$HOME/.pi/agent/settings.json"
 [ -f "$PF_STATION_STATE/workspaces.json" ] || printf '{"version":1,"workspaces":[{"path":"%s/w1","name":"w1","addedAt":"2026-12-04T00:00:00.000Z"}]}\\n' "$PF_STATION_WORKSPACE" > "$PF_STATION_STATE/workspaces.json"
 node /srv/b/models.mjs --port 8080 --host 127.0.0.1 --log "$HOME/models.jsonl" &
-exec node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON /srv/b/repo/apps/workstation/service/src.ts
+exec node --conditions=source --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON /srv/b/repo/apps/workstation/service/src.ts
 `;
 
-/** B's files, copied into a container at /srv/b: node, the service and what it imports, Pi, the model stand-in. */
+/**
+ * B's files, copied into a container at /srv/b: node, the service and what it imports — the workspace packages
+ * (packages/*) linked under node_modules by their names, as npm links them in this tree — Pi, the model stand-in.
+ */
 function stagePayload(dir) {
   mkdirSync(join(dir, 'bin'), { recursive: true });
   cpSync(process.execPath, join(dir, 'bin', 'node'));
   for (const rel of ['package.json', 'tsconfig.base.json']) cpSync(join(repo, rel), join(dir, 'repo', rel));
-  for (const rel of ['apps/workstation/service', 'apps/client/src/shared']) {
+  const packages = readdirSync(join(repo, 'packages')).map(name => `packages/${name}`);
+  for (const rel of ['apps/workstation/service', 'apps/client/src/shared', ...packages]) {
     cpSync(join(repo, rel), join(dir, 'repo', rel), { recursive: true, filter: source => !source.includes('node_modules') });
+  }
+  for (const rel of packages) {
+    const link = join(dir, 'repo', 'node_modules', JSON.parse(readFileSync(join(repo, rel, 'package.json'), 'utf8')).name);
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(relative(dirname(link), join(dir, 'repo', rel)), link);
   }
   cpSync(process.env.PF_MIGX_PI, join(dir, 'pi'), { recursive: true, verbatimSymlinks: true });
   cpSync(join(here, '..', 'models.mjs'), join(dir, 'models.mjs'));
