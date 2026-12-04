@@ -38,14 +38,20 @@ export interface ReplayOptions {
   tmpBase?: string;
 }
 
+/** Why a run is not judged; exec = still run it, so the state it leaves reaches the runs after it. */
+export interface Skip {
+  why: string;
+  exec: boolean;
+}
+
 /** What is known about a test ahead of the replay (known.ts). */
 export interface TestFacts {
   /** The test cannot be replayed at all (the reason is reported). */
   unreplayable?: string;
-  /** Runs that cannot be replayed, by run number, with the reason; the others still count. */
-  skipRuns?: ReadonlyMap<number, string>;
-  /** Compare JSON arrays as multisets (a fake built the list from a Go map; record_test.go). */
-  multiset?: boolean;
+  /** Runs that cannot be replayed, by run number; the others still count. */
+  skipRuns?: ReadonlyMap<number, Skip>;
+  /** A rule naming why a run cannot be replayed (undefined = it can). */
+  skipRule?: (run: RunRec) => Skip | undefined;
 }
 
 export type RunStatus = 'pass' | 'fail' | 'skipped';
@@ -144,18 +150,19 @@ export async function replayTest(g: GoldenTest, opt: ReplayOptions, facts: TestF
     };
     const pf = resolvePf(opt.pf, opt.hostPath);
     for (const run of g.runs) {
-      const skip = facts.skipRuns?.get(run.run);
-      if (skip !== undefined) {
-        runs.push({ run: run.run, test: run.test, argv: run.argv, status: 'skipped', problems: [], reason: skip });
-        continue;
-      }
+      const skip = facts.skipRuns?.get(run.run) ?? facts.skipRule?.(run);
       let k = subIndex.get(run.test);
       if (k === undefined) {
         k = subIndex.size;
         subIndex.set(run.test, k);
       }
       const L: Layout = { ...L0, nnnRoot: join(T, `s${k}`) };
-      runs.push(await replayRun(g, run, g.requests.get(run.run) ?? [], L, cwd, pf, opt, facts, lastNNN));
+      if (skip === undefined || skip.exec) {
+        const r = await replayRun(run, g.requests.get(run.run) ?? [], L, cwd, pf, opt, lastNNN);
+        runs.push(skip === undefined ? r : { ...r, status: 'skipped', problems: [], reason: skip.why });
+      } else {
+        runs.push({ run: run.run, test: run.test, argv: run.argv, status: 'skipped', problems: [], reason: skip.why });
+      }
     }
   } finally {
     if (!opt.keep) rmSync(base, { recursive: true, force: true });
@@ -178,14 +185,12 @@ function nnnsIn(values: Iterable<string>): number[] {
 }
 
 async function replayRun(
-  g: GoldenTest,
   run: RunRec,
   reqs: readonly ReqRec[],
   L: Layout,
   cwd: string,
   pf: string,
   opt: ReplayOptions,
-  facts: TestFacts,
   lastNNN: Map<string, number>,
 ): Promise<RunResult> {
   const t0 = Date.now();
@@ -253,10 +258,9 @@ async function replayRun(
   if (out.signal) problems.push(`killed by ${out.signal}`);
   if (out.error) problems.push(`spawn: ${out.error}`);
   if (out.exit !== run.exit) problems.push(`exit: want ${run.exit}, got ${out.exit}`);
-  const cmp = { multiset: facts.multiset === true };
-  const so = compareStream('stdout', run.stdout, normalize(out.stdout), cmp);
+  const so = compareStream('stdout', run.stdout, normalize(out.stdout));
   if (so) problems.push(so);
-  const se = compareStream('stderr', run.stderr, normalize(out.stderr), cmp);
+  const se = compareStream('stderr', run.stderr, normalize(out.stderr));
   if (se) problems.push(se);
   return { run: run.run, test: run.test, argv: run.argv, status: problems.length ? 'fail' : 'pass', problems, ms: Date.now() - t0 };
 }

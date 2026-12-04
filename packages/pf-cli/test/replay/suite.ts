@@ -22,6 +22,8 @@ export interface SuiteOptions extends Omit<ReplayOptions, 'repo' | 'hostPath'> {
   only?: readonly string[];
   /** A pattern test names must match. */
   match?: RegExp;
+  /** Go test files (groups.json keys, e.g. verbs_memory) whose tests to replay. */
+  groups?: readonly string[];
   /** Replay known-unreplayable tests and runs too. */
   all?: boolean;
   /** Tests replayed at once. */
@@ -41,13 +43,35 @@ export interface Report {
   tests: TestResult[];
 }
 
+/** The recorded tests by the Go test file that ran them (cli/<group>_test.go), frozen with the recording. */
+export function loadGroups(): Record<string, string[]> {
+  return JSON.parse(readFileSync(join(HERE, 'groups.json'), 'utf8')) as Record<string, string[]>;
+}
+
+/** The group (Go test file stem) of each test. */
+export function groupOf(groups: Record<string, string[]>): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const [g, names] of Object.entries(groups)) for (const n of names) m.set(n, g);
+  return m;
+}
+
+/** A selection error (bad --only / --group): usage, not a crash. */
+export class SelectionError extends Error {}
+
 /** Selects the recorded tests to replay. */
-export function selectTests(all: GoldenTest[], opt: Pick<SuiteOptions, 'only' | 'match'>): GoldenTest[] {
+export function selectTests(all: GoldenTest[], opt: Pick<SuiteOptions, 'only' | 'match' | 'groups'>): GoldenTest[] {
   let sel = all;
+  if (opt.groups && opt.groups.length > 0) {
+    const groups = loadGroups();
+    const unknown = opt.groups.filter((g) => !Object.hasOwn(groups, g));
+    if (unknown.length) throw new SelectionError(`no group: ${unknown.join(', ')} (groups.json keys are cli/<group>_test.go stems)`);
+    const want = new Set(opt.groups.flatMap((g) => groups[g] ?? []));
+    sel = sel.filter((g) => want.has(g.name));
+  }
   if (opt.only && opt.only.length > 0) {
     const want = new Set(opt.only);
     const missing = [...want].filter((n) => !all.some((g) => g.name === n));
-    if (missing.length) throw new Error(`no recording for: ${missing.join(', ')}`);
+    if (missing.length) throw new SelectionError(`no recording for: ${missing.join(', ')}`);
     sel = sel.filter((g) => want.has(g.name));
   }
   if (opt.match) {

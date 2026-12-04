@@ -1,6 +1,6 @@
 // run.ts — the cli-unit replay's command line (polyforge#286 dev.29 CR, plan-test R2 → G1).
 //
-//   node packages/pf-cli/test/replay/run.ts --pf '<command>' [--only T[,T...]] [--match RE] [--report FILE]
+//   node packages/pf-cli/test/replay/run.ts --pf '<command>' [--only T[,T...]] [--group G[,G...]] [--match RE] [--report FILE]
 //        [--golden DIR] [--jobs N] [--timeout MS] [--restore chain|post] [--all] [--keep] [--verbose]
 //
 // <command> is a shell command the recorded argv is appended to (`sh -c '<command> "$@"'`), e.g. a Go pf
@@ -8,14 +8,15 @@
 // Exit 0 = every replayed test passed; 1 = some failed; 2 = bad usage.
 
 import { writeFileSync } from 'node:fs';
-import { describeFailure, replaySuite, type SuiteOptions } from './suite.ts';
+import { describeFailure, replaySuite, SelectionError, type SuiteOptions } from './suite.ts';
 
-const USAGE = `usage: node packages/pf-cli/test/replay/run.ts --pf '<command>' [--only T[,T...]] [--match RE]
+const USAGE = `usage: node packages/pf-cli/test/replay/run.ts --pf '<command>' [--only T[,T...]] [--group G[,G...]] [--match RE]
        [--report FILE] [--golden DIR] [--jobs N] [--timeout MS] [--restore chain|post] [--all] [--keep] [--verbose]`;
 
 function parse(argv: string[]): (SuiteOptions & { report?: string; verbose?: boolean }) | string {
   const o: SuiteOptions & { report?: string; verbose?: boolean } = { pf: '', runTimeoutMs: 30_000 };
   const only: string[] = [];
+  const groups: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
     const val = (): string => {
@@ -29,6 +30,9 @@ function parse(argv: string[]): (SuiteOptions & { report?: string; verbose?: boo
         break;
       case '--only':
         only.push(...val().split(',').map((s) => s.trim()).filter(Boolean));
+        break;
+      case '--group':
+        groups.push(...val().split(',').map((s) => s.trim()).filter(Boolean));
         break;
       case '--match':
         o.match = new RegExp(val());
@@ -69,6 +73,7 @@ function parse(argv: string[]): (SuiteOptions & { report?: string; verbose?: boo
   }
   if (!o.pf) return `--pf is required\n${USAGE}`;
   if (only.length) o.only = only;
+  if (groups.length) o.groups = groups;
   return o;
 }
 
@@ -88,7 +93,14 @@ async function main(): Promise<number> {
     if (r.status === 'fail') process.stdout.write(describeFailure(r) + '\n');
     else if (opt.verbose) process.stdout.write(`${r.status.toUpperCase()} ${r.name}${r.reason ? ' — ' + r.reason : ''}${r.notes.length ? ' (' + r.notes.join('; ') + ')' : ''}\n`);
   };
-  const rep = await replaySuite(opt);
+  let rep: Awaited<ReturnType<typeof replaySuite>>;
+  try {
+    rep = await replaySuite(opt);
+  } catch (err) {
+    if (!(err instanceof SelectionError)) throw err;
+    process.stderr.write(`replay: ${err.message}\n`);
+    return 2;
+  }
   if (opt.report) writeFileSync(opt.report, JSON.stringify(rep, null, 2) + '\n');
   const t = rep.totals;
   process.stdout.write(

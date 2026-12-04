@@ -67,24 +67,17 @@ function show(v: unknown): string {
   return s.length > 160 ? s.slice(0, 157) + '...' : s;
 }
 
-/** Canonical text of a JSON value (object keys sorted), for multiset matching. */
-export function canonical(v: unknown): string {
-  if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
-  if (v !== null && typeof v === 'object') {
-    const o = v as Record<string, unknown>;
-    return '{' + Object.keys(o).sort().map((k) => JSON.stringify(k) + ':' + canonical(o[k])).join(',') + '}';
-  }
-  return JSON.stringify(v);
-}
-
-/** Options for a JSON comparison. */
-export interface JsonCmp {
-  /** Compare every array as a multiset (a recording whose lists a fake built from a Go map, record_test.go). */
-  multiset?: boolean;
+/** Two differing strings, shown around their first difference. */
+export function showStringDiff(want: string, got: string): string {
+  let i = 0;
+  while (i < want.length && i < got.length && want[i] === got[i]) i++;
+  const from = Math.max(0, i - 40);
+  const cut = (s: string) => (from > 0 ? '…' : '') + JSON.stringify(s.slice(from, i + 80)).slice(1, -1) + (s.length > i + 80 ? '…' : '');
+  return `first difference at offset ${i}: want "${cut(want)}", got "${cut(got)}"`;
 }
 
 /** The first difference between two JSON values (null = equal). */
-export function jsonDiff(want: unknown, got: unknown, at = '$', opt: JsonCmp = {}): string | null {
+export function jsonDiff(want: unknown, got: unknown, at = '$'): string | null {
   const kw = kindOf(want);
   const kg = kindOf(got);
   if (kw !== kg) return `${at}: want ${kw} ${show(want)}, got ${kg} ${show(got)}`;
@@ -92,19 +85,8 @@ export function jsonDiff(want: unknown, got: unknown, at = '$', opt: JsonCmp = {
     const w = want as unknown[];
     const g = got as unknown[];
     if (w.length !== g.length) return `${at}: want ${w.length} elements, got ${g.length}`;
-    if (opt.multiset) {
-      const left = new Map<string, number>();
-      for (const x of w) left.set(canonical(x), (left.get(canonical(x)) ?? 0) + 1);
-      for (const x of g) {
-        const k = canonical(x);
-        const n = left.get(k) ?? 0;
-        if (n === 0) return `${at}: element ${show(x)} not in the recorded list (multiset comparison)`;
-        left.set(k, n - 1);
-      }
-      return null;
-    }
     for (let i = 0; i < w.length; i++) {
-      const d = jsonDiff(w[i], g[i], `${at}[${i}]`, opt);
+      const d = jsonDiff(w[i], g[i], `${at}[${i}]`);
       if (d) return d;
     }
     return null;
@@ -119,12 +101,14 @@ export function jsonDiff(want: unknown, got: unknown, at = '$', opt: JsonCmp = {
       if (!Object.hasOwn(w, k)) return `${at}.${k}: unexpected (got ${show(g[k])})`;
     }
     for (const k of Object.keys(w)) {
-      const d = jsonDiff(w[k], g[k], `${at}.${k}`, opt);
+      const d = jsonDiff(w[k], g[k], `${at}.${k}`);
       if (d) return d;
     }
     return null;
   }
-  return Object.is(want, got) || want === got ? null : `${at}: want ${show(want)}, got ${show(got)}`;
+  if (Object.is(want, got) || want === got) return null;
+  if (typeof want === 'string' && typeof got === 'string') return `${at}: ${showStringDiff(want, got)}`;
+  return `${at}: want ${show(want)}, got ${show(got)}`;
 }
 
 function isEnvelope(v: unknown): v is { code: unknown; detail?: unknown; extra?: unknown } {
@@ -132,7 +116,7 @@ function isEnvelope(v: unknown): v is { code: unknown; detail?: unknown; extra?:
 }
 
 /** Compares a stream (stdout or stderr) of a run; null = equal, else the first difference. */
-export function compareStream(name: string, want: string, got: string, opt: JsonCmp = {}): string | null {
+export function compareStream(name: string, want: string, got: string): string | null {
   if (want === got) return null;
   const ws = segment(want);
   const gs = segment(got);
@@ -145,16 +129,19 @@ export function compareStream(name: string, want: string, got: string, opt: Json
     if (w.kind === 'json' && g.kind === 'json') {
       if (isEnvelope(w.value) && isEnvelope(g.value)) {
         if (w.value.code !== g.value.code) return `${name}: envelope code: want ${show(w.value.code)}, got ${show(g.value.code)}`;
-        const de = jsonDiff(w.value.extra ?? null, g.value.extra ?? null, 'extra', opt);
+        const de = jsonDiff(w.value.extra ?? null, g.value.extra ?? null, 'extra');
         if (de) return `${name}: envelope ${de}`;
-        if (w.value.detail !== g.value.detail) return `${name}: envelope detail: want ${show(w.value.detail)}, got ${show(g.value.detail)}`;
+        if (w.value.detail !== g.value.detail) {
+          const both = typeof w.value.detail === 'string' && typeof g.value.detail === 'string';
+          return `${name}: envelope detail: ${both ? showStringDiff(w.value.detail as string, g.value.detail as string) : `want ${show(w.value.detail)}, got ${show(g.value.detail)}`}`;
+        }
       }
-      const d = jsonDiff(w.value, g.value, '$', opt);
+      const d = jsonDiff(w.value, g.value, '$');
       if (d) return `${name} (JSON at line ${w.line}): ${d}`;
       continue;
     }
     if (w.kind === 'text' && g.kind === 'text') {
-      if (w.text !== g.text) return `${name} line ${w.line}: want ${show(w.text)}, got ${show(g.text)}`;
+      if (w.text !== g.text) return `${name} line ${w.line}: ${w.text.length > 120 || g.text.length > 120 ? showStringDiff(w.text, g.text) : `want ${show(w.text)}, got ${show(g.text)}`}`;
       continue;
     }
     return `${name} line ${w.line}: want ${w.kind === 'json' ? 'a JSON document ' + show(w.value) : 'text ' + show(w.kind === 'text' ? w.text : '')}, got ${g.kind === 'json' ? 'a JSON document ' + show(g.value) : 'text ' + show(g.kind === 'text' ? g.text : '')}`;
