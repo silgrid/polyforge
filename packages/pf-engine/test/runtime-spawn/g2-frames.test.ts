@@ -10,7 +10,7 @@ import { newClaude, newPi } from '@polyforge/harness/parse';
 import { DispositionStarted, type ExitInfo } from '../../src/spawn/index.ts';
 import { Link } from '../../src/supervise/index.ts';
 import { defaultSpawner } from '../../src/runtime/spawn/index.ts';
-import { claudeHome, fakepiWrapper, tempDir, testSession, tokenOpts, until } from './helpers.ts';
+import { claudeHome, cleanup, fakepiWrapper, tempDir, testSession, tokenOpts, until } from './helpers.ts';
 import { gateCapsule, journalTo } from './gates.ts';
 
 const T = { timeout: 120_000 };
@@ -42,7 +42,7 @@ for (const h of ['pi', 'claude'] as const) {
         translator.exit({ code: e.code, signal: e.signal });
       },
     });
-    t.after(() => step.terminate(3_000).catch(() => {}));
+    cleanup(t, () => step.terminate(3_000).catch(() => {}));
     // the first turn: pi settles (agent_settled), claude ends it with a result record
     const turnEnd = h === 'pi' ? 'agent_settled' : 'result';
     await until(`the ${h} fake answered the prompt and ended its turn`, () => types.includes(turnEnd) && !step.turnRunning(), 30_000);

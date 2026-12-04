@@ -355,9 +355,21 @@ func TestV3DriverLifecycleProductionArgv(t *testing.T) {
 		t.Fatalf("pf answer through the live bridge: exit %d, output %q", acode, aout)
 	}
 
-	// The kill window: crash the daemon hard while review is mid-step.
+	// The kill window: crash the daemon hard while review is mid-step —
+	// its derivation born and journaled. in_progress alone is not that:
+	// the step_start lands before the spawn and its journal line, and a
+	// crash between the two (no process, no line) is the recovery window
+	// the driver's rewind re-entry covers, not this scenario's.
 	waitUntil(t, 60*time.Second, "review never started", func() bool {
-		return v3StepStatus(v3ReadExec(t, capDir), "review") == "in_progress"
+		if v3StepStatus(v3ReadExec(t, capDir), "review") != "in_progress" {
+			return false
+		}
+		for _, e := range spawnJournal(t, capDir) {
+			if e["step_id"] == "review" {
+				return true
+			}
+		}
+		return false
 	})
 	d.crash()
 

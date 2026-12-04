@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { request } from 'node:http';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -159,6 +159,84 @@ test('an unreadable runtime state refuses the start for an operator (exit 78), t
     assert.match(r.stderr(), /restart reconciliation failed/);
     await assert.rejects(stat(w.sock), 'no socket was bound');
   } finally {
+    await rm(w.dir, { recursive: true, force: true });
+  }
+});
+
+/** This process as a station.lock holder record (pid, /proc starttime, boot id — pf-core writelock's format). */
+async function selfRecord(): Promise<string> {
+  const stat = await readFile('/proc/self/stat', 'latin1');
+  const fields = stat.slice(stat.lastIndexOf(')') + 2).split(/\s+/);
+  const boot = (await readFile('/proc/sys/kernel/random/boot_id', 'latin1')).trim();
+  return `${process.pid} ${fields[19]} ${boot}\n`;
+}
+
+test('station.lock: a kill -9 leaves the data-dir lock behind, the next start judges its holder dead and takes it over', T, async () => {
+  const w = await world();
+  try {
+    const first = station(w, flags(w));
+    await waitStatus(first, w.sock);
+    first.child.kill('SIGKILL');
+    await first.exit;
+    const owner = await readFile(join(w.dataDir, 'station.lock', 'owner'), 'latin1');
+    assert.equal(owner.split(' ')[0], String(first.child.pid), 'the killed station left its lock record');
+    const second = station(w, flags(w));
+    try {
+      assert.equal((await waitStatus(second, w.sock)).status, 200, second.stderr());
+      const now = await readFile(join(w.dataDir, 'station.lock', 'owner'), 'latin1');
+      assert.equal(now.split(' ')[0], String(second.child.pid), 'the new station holds the lock');
+      assert.equal(await stop(second), 0, second.stderr());
+      await assert.rejects(stat(join(w.dataDir, 'station.lock')), 'a clean shutdown removes the lock');
+    } finally {
+      await stop(second);
+    }
+  } finally {
+    await rm(w.dir, { recursive: true, force: true });
+  }
+});
+
+test('station.lock: a live holder refuses the start naming its pid; nothing is served', T, async () => {
+  const w = await world();
+  try {
+    await mkdir(join(w.dataDir, 'station.lock'), { recursive: true });
+    await writeFile(join(w.dataDir, 'station.lock', 'owner'), await selfRecord());
+    const r = station(w, flags(w));
+    assert.equal(await r.exit, 1, r.stderr());
+    assert.match(r.stderr(), new RegExp(`another daemon \\(pid ${process.pid}\\).*holds the data-dir lock`));
+    await assert.rejects(stat(w.sock), 'no socket was bound');
+  } finally {
+    await rm(w.dir, { recursive: true, force: true });
+  }
+});
+
+function postJSON(sock: string, path: string, body: string): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = request({ socketPath: sock, path, method: 'POST', headers: { Connection: 'close', 'Content-Type': 'application/json' } }, (res) => {
+      let b = '';
+      res.on('data', (d: Buffer) => (b += d.toString()));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body: b }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+test('the upgrade drain: an idle Host answers upgrading; new work is then refused DAEMON-409 naming only entries that exist', T, async () => {
+  const w = await world();
+  const r = station(w, flags(w));
+  try {
+    await waitStatus(r, w.sock);
+    const d = await postJSON(w.sock, '/ops/drain', '{"upgrade":true}');
+    assert.equal(d.status, 200, d.body);
+    assert.deepEqual(Object.keys(JSON.parse(d.body)), ['detail', 'forced', 'upgrading']);
+    const c = await postJSON(w.sock, '/jobs/wi_drainprobe01/claim', '{}');
+    assert.equal(c.status, 409, c.body);
+    assert.match(c.body, /DAEMON-409.*draining for an upgrade/);
+    assert.match(c.body, /run the update again from Settings → 主机 → 「检查更新」, or restart the host container/);
+    assert.doesNotMatch(c.body, /pf ops shutdown|pf daemon ensure/, 'no deleted verb is named');
+    assert.equal(await stop(r), 0, r.stderr());
+  } finally {
+    await stop(r);
     await rm(w.dir, { recursive: true, force: true });
   }
 });

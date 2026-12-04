@@ -1,4 +1,8 @@
-// carries: docs/upgrade.md, docs/workstation.md, skills/polyforge/verbs/components.md, skills/polyforge/verbs/ops.md
+// carries: docs/upgrade.md, docs/workstation.md
+//
+// polyforge#286 dev.29 deletes `pf components` (the launcher switches the
+// Bundle), so the routing skill's components fragment is gone and not
+// pinned here.
 package test
 
 import (
@@ -14,9 +18,8 @@ func TestComponentsUpgradeDocs(t *testing.T) {
 	// page (docs/workstation.md) keeps the record.
 	root := filepath.Join("..", "..")
 	checks := map[string][]string{
-		"skills/polyforge/verbs/components.md": {"check", "status", "upgrade", "rollback", "cancel", "DAEMON-409"},
-		"docs/upgrade.md":                      {"polyforge#190", "SHA256SUMS", "harness", "Podman", "previous"},
-		"docs/workstation.md":                  {"pf components", "upgrade-status.json"},
+		"docs/upgrade.md":     {"polyforge#190", "SHA256SUMS", "harness", "Podman", "previous"},
+		"docs/workstation.md": {"pf components", "upgrade-status.json"},
 	}
 	for file, words := range checks {
 		body, err := os.ReadFile(filepath.Join(root, file))

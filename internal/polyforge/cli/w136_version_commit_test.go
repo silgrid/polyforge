@@ -127,10 +127,11 @@ func TestW136VersionSourceDocs(t *testing.T) {
 		}
 		return string(b)
 	}
-	// the version verb's page: the machine line's commit field, the --dev
-	// channel it serves, and the version string kept free of it
+	// the version verb's page: the machine line's commit field, the dev
+	// channel it serves (a dev-channel Bundle since polyforge#286 dev.29),
+	// and the version string kept free of it
 	vm := read(filepath.Join("skills", "polyforge", "verbs", "version.md"))
-	for _, want := range []string{"commit", "--dev"} {
+	for _, want := range []string{"commit", "--channel dev"} {
 		if !strings.Contains(vm, want) {
 			t.Fatalf("skills/polyforge/verbs/version.md lacks %q: the development channel's source commit rides the machine line, the page must say so", want)
 		}
