@@ -38,6 +38,27 @@ export interface EngineOptions {
   log(line: string): void;
   /** the clock (default () => new Date()) */
   now?: () => Date;
+  /**
+   * GET /status?harnesses=1's provider (F3: apps/workstation/service harnesses.ts `statuses(cell)`, the one harness
+   * inventory, cut-list M4): one Cell's harness facts in the cli.HarnessStatus shape. null/absent = none injected —
+   * `harnesses` is then omitted (the dev entry injects none).
+   */
+  harnesses?: ((cell: HarnessCell) => Promise<Record<string, cli.HarnessStatus>>) | null;
+}
+
+/** One Cell's current harness settings, read anew at every GET /status?harnesses=1 (F3 HarnessCell's shape). */
+export interface HarnessCell {
+  /** the configured commands ('' = `pi` / `claude` on PATH); claudeBin is the live (reloaded) value */
+  piBin: string;
+  claudeBin: string;
+  /** the Cell's harness root (step-agent, step-agent-sessions) */
+  harnessRoot: string;
+  /** the Cell's model-credential source directory (the default Cell's: the operator agent dir) */
+  operatorAgentDir: string;
+  /** '' for the default Cell */
+  profile: string;
+  /** the Cell's [model] source declaration: '', 'shared-default' or an absolute directory */
+  modelSource: string;
 }
 
 /** A refused start (Go "pf daemon: refusing to start: …"): the message names the cause; exitCode is NEEDS_OPERATOR or FAILURE. */

@@ -4,9 +4,10 @@
 // E6). pf-cli's doctor carries the same rule for its check row (verbs/doctor/host.ts resolvePython, not exported).
 
 import { execFile } from 'node:child_process';
-import { resolve } from 'node:path';
+import { constants } from 'node:fs';
+import { access, stat } from 'node:fs/promises';
+import { delimiter, join, resolve } from 'node:path';
 import { MinPython, minPythonString } from '@polyforge/pf-core/config';
-import { lookPath } from './harnesses.ts';
 
 const PythonSourceConfig = '[daemon] python';
 const PythonSourcePath = 'python3 on PATH';
@@ -38,6 +39,26 @@ function parsePythonVersion(v: string): [number, number] | null {
     nums.push(n);
   }
   return [nums[0]!, nums[1]!];
+}
+
+/** Go exec.LookPath over the station's PATH (async; null = not found). */
+export async function lookPath(name: string, pathValue: string): Promise<string | null> {
+  const ok = async (p: string): Promise<boolean> => {
+    try {
+      if (!(await stat(p)).isFile()) return false;
+      await access(p, constants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (name.includes('/')) return (await ok(name)) ? name : null;
+  for (let dir of pathValue.split(delimiter)) {
+    if (dir === '') dir = '.';
+    const p = join(dir, name);
+    if (await ok(p)) return dir === '.' ? `./${name}` : p;
+  }
+  return null;
 }
 
 /** Go ResolvePython: the interpreter's absolute path; rejects naming why and the remedy. */

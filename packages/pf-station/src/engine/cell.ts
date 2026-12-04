@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { AihubClient } from '@polyforge/pf-core/aihub';
 import { DefaultProfile, LiveState, Plan, type Config as FileConfig } from '@polyforge/pf-core/config';
 import { protocol, type api, type cli } from '@polyforge/pf-core/contract';
+import type { capsule } from '@polyforge/pf-core';
 import { PfError } from '@polyforge/pf-core/errors';
 import { workflow } from '@polyforge/pf-core';
 import { start as startDriver, type StartConfig } from '@polyforge/pf-engine/driver/loop';
@@ -34,6 +35,7 @@ import {
 } from '@polyforge/pf-engine/runtime/spawn';
 import { StateDone, StatePaused, StateRunning, StateSealing, type Config as RuntimeConfig } from '@polyforge/pf-engine/runtime/state';
 import type { driver, runtime } from '@polyforge/pf-engine/seams';
+import type { CellTarget } from '@polyforge/pf-engine/runtime/proc';
 import { Queue, Registry, type Defaults } from '@polyforge/pf-engine/supervise';
 import { ExecRunner, Store, type Manager, type Slots } from '@polyforge/pf-engine/task';
 import type { TokenRegistry } from '@polyforge/pf-engine/token';
@@ -69,6 +71,9 @@ import { queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
 import { execDisabledNoWorkspace } from './cellconfig.ts';
 
+/** protocol.JobNeedsInput: the presentation status of a running job holding a pending question. */
+const JobNeedsInput = 'needs_input';
+
 /** Go wipLimit: the waiting part of the shutdown (agent teardown, the WIP pushes, the runtime drain). */
 export const wipLimitMs = 30_000;
 /** Go obsDrainLimit: the shutdown's wait for the observe lane. */
@@ -90,7 +95,7 @@ export interface HostServices {
   /** the default Cell's live state (a named Cell reads the Host-only keys from it); null while it has none */
   defaultLive(): LiveState | null;
   /** the all-Cells target facts (Go liveCellTargets) */
-  cellTargets(): readonly runtime.CellTargetLike[];
+  cellTargets(): readonly CellTarget[];
   /** Go mappingConflict(profile, proposed) */
   crossCellConflict(profile: string, proposed: Plan): string;
   /** Go cfg.LoadFile: the Cell's file config (the Host file over a named Cell's) */
@@ -174,6 +179,8 @@ export class CellEngine implements Cell {
     this.q.persist = (entries) => persistQueue(cfg.dataDir, entries);
     this.leases = newLeaseManagerIf(leaseHubOf(this.hub), join(cfg.dataDir, leaseJournalFile));
     this.verifyQ = host.admission;
+    this.#slotCell = { profile: () => this.profile, executionDisabled: () => this.executionDisabled(), q: this.q };
+    this.stepCell = this.#makeStepCell();
     this.rtCfg = {
       machineID: cfg.machineID,
       daemonSocket: cfg.socketPath,
@@ -224,7 +231,10 @@ export class CellEngine implements Cell {
       workspaceFor: (project) => this.plan().workspaceFor(project),
       laneOf: (project, bundle) => laneOf(this.jobsCell, project, bundle),
       claimRepoNames: (wi, project) => claimRepoNamesOf(this.hub, wi, project),
-      stepTiersCatalog: () => this.hostLive().getStepTiers(),
+      stepTiersCatalog: () => {
+        const m = this.hostLive().getStepTiers();
+        return m === null ? null : Object.fromEntries(m);
+      },
       jobHeld: (wi) => this.q.isRunning(wi) || this.q.isPending(wi),
       log: (line) => host.log(line),
       now: () => host.now(),
@@ -238,7 +248,7 @@ export class CellEngine implements Cell {
   static async assemble(cfg: CellConfig, host: HostServices, python: string): Promise<CellEngine> {
     // the installed lanes are the release's (J25): one the lane loader refuses refuses the start
     await checkInstalledLanes(cfg.workflowsDir);
-    if (cfg.mapping === null || cfg.mapping.empty()) {
+    if (cfg.mapping === null || cfg.mapping.isEmpty()) {
       if (cfg.executionDisabled === '') cfg = { ...cfg, executionDisabled: execDisabledNoWorkspace };
     }
     const d = new CellEngine(cfg, host);
@@ -421,7 +431,10 @@ export class CellEngine implements Cell {
   })();
 
   /** E1's step face services. */
-  readonly stepCell: StepCell = {
+  readonly stepCell: StepCell;
+
+  #makeStepCell(): StepCell {
+    return {
     info: (wi) => {
       const ji = this.facade.info(wi);
       return ji === null ? null : { workItem: ji.workItem, slug: ji.slug, project: ji.project, capsuleDir: ji.capsuleDir };
@@ -430,7 +443,8 @@ export class CellEngine implements Cell {
     checkLease: (signal, wi, repo) => intervalLeasesOf(this.leases).check(signal, wi, repo),
     apiKey: () => this.core.effectiveKey,
     locateTranscript: (capsuleDir, entries) => liveTranscript(stepAgentSessionsDir(this.rtCfg), claudeConfigDir(), capsuleDir, entries),
-  };
+    };
+  }
 
   /** Go occupiedSlots: the work items holding a concurrency slot. */
   occupiedSlots(): Set<string> {
@@ -531,10 +545,9 @@ export class CellEngine implements Cell {
   }
 
   /** Go cancelAnsweredWorkItem: the hub's cancel door after an owner's cancel intent's blocked close. */
-  async #cancelAnsweredWorkItem(wi: string, intent: { answer: string; question_id?: string; questionID?: string }): Promise<void> {
-    const qid = (intent as Record<string, unknown>)['question_id'] ?? (intent as Record<string, unknown>)['questionID'] ?? '';
+  async #cancelAnsweredWorkItem(wi: string, intent: capsule.CancelIntent): Promise<void> {
     try {
-      await this.hub.do('POST', `/api/v1/work-items/${encodeURIComponent(wi)}/cancel`, { reason: intent.answer, question_id: qid }, null);
+      await this.hub.do('POST', `/api/v1/work-items/${encodeURIComponent(wi)}/cancel`, { reason: intent.answer ?? '', question_id: intent.question_id ?? '' });
     } catch (err) {
       if ((err as { code?: string }).code === 'CORE-410') return;
       this.host.log(`daemon: ${wi}: the owner's cancel could not cancel the work item at the hub (it stays blocked; pf cancel finishes it): ${(err as Error).message}`);
@@ -639,7 +652,7 @@ export class CellEngine implements Cell {
     return this.host.hostSlots.take(this.#slotCell);
   }
 
-  readonly #slotCell = { profile: () => this.profile, executionDisabled: () => this.executionDisabled(), q: this.q };
+  readonly #slotCell: { profile(): string; executionDisabled(): string; readonly q: JobQueue };
 
   /** The Host gate's view of this Cell. */
   slotCell(): { profile(): string; executionDisabled(): string; readonly q: JobQueue } {
@@ -736,7 +749,7 @@ export class CellEngine implements Cell {
     let badBundles = new Map<string, Error>();
     if (items.length > 0) {
       const pairs: [string, string][] = [];
-      for (const it of items) if (it.bundle_name) pairs.push([it.project_name, it.bundle_name]);
+      for (const it of items) if (it.bundle_name) pairs.push([it.project, it.bundle_name]);
       badBundles = await this.facade.refusedBundles(pairs);
     }
     for (const key of [...this.#bundleRefused.keys()]) if (!badBundles.has(key)) this.#bundleRefused.delete(key);
@@ -745,13 +758,13 @@ export class CellEngine implements Cell {
       const bundle = it.bundle_name;
       if (!bundle) continue; // registration tickets never execute
       const content = it.content ?? '';
-      if ((!workflow.hasAcceptance(content) || !workflow.hasAnalysis(content) || workflow.analysisUnconfirmed(content)) && requiresAcceptance(laneOf(this.jobsCell, it.project_name, bundle))) continue;
-      const key = `${it.project_name} ${bundle}`;
+      if ((!workflow.hasAcceptance(content) || !workflow.hasAnalysis(content) || workflow.analysisUnconfirmed(content)) && requiresAcceptance(laneOf(this.jobsCell, it.project, bundle))) continue;
+      const key = `${it.project} ${bundle}`;
       const berr = badBundles.get(key);
       if (berr !== undefined) {
         if (this.#bundleRefused.get(key) !== berr.message) {
           this.#bundleRefused.set(key, berr.message);
-          log(`daemon: drain skips project ${JSON.stringify(it.project_name)}'s work items on bundle ${JSON.stringify(bundle)} (nothing claimed): ${berr.message}`);
+          log(`daemon: drain skips project ${JSON.stringify(it.project)}'s work items on bundle ${JSON.stringify(bundle)} (nothing claimed): ${berr.message}`);
         }
         continue;
       }
@@ -788,17 +801,17 @@ export class CellEngine implements Cell {
         await this.#append('', EvUserLaneRefused, { workspace: ws, lane, dir, errors: msgs });
       };
       for (const ws of this.plan().workspaces()) {
-        const set = workflow.forWorkspace(this.cfg.workflowsDir, ws);
-        let lanes: { name: string; dir: string; errors: readonly Error[] }[];
+        const set = workflow.LaneSet.forWorkspace(this.cfg.workflowsDir, ws);
+        let lanes: workflow.SetLane[];
         try {
-          lanes = await set.userLanes();
+          lanes = set.userLanes();
         } catch (err) {
           await record(ws, '', set.user, [`the user lanes root ${set.user} is unreadable: ${(err as Error).message}`]);
           continue;
         }
         for (const l of lanes) {
           if (l.errors.length === 0) continue;
-          await record(ws, l.name, l.dir, l.errors.map((e) => e.message));
+          await record(ws, l.name, l.dir, l.errors.map((e) => workflow.contractErrorText(e)));
         }
       }
       for (const dir of [...this.#userLaneRefused.keys()]) if (!refused.has(dir)) this.#userLaneRefused.delete(dir);
@@ -898,7 +911,7 @@ export class CellEngine implements Cell {
         if (face.questionID !== '') {
           sj.question_id = face.questionID;
           if (ji.state === StateRunning) {
-            sj.status = protocol.JobNeedsInput;
+            sj.status = JobNeedsInput;
             sj.needs_input = true;
           }
         }
@@ -960,8 +973,8 @@ export async function checkInstalledLanes(dir: string): Promise<void> {
   }
   const bad: string[] = [];
   for (const l of lanes) {
-    const [, errs] = workflow.load(l);
-    if (errs.length > 0) bad.push(workflow.asLoadError(l, errs)!.message);
+    const { errors } = workflow.load(l);
+    if (errors.length > 0) bad.push(workflow.asLoadError(l, errors)!.message);
   }
   if (bad.length > 0) {
     throw new Error(`daemon: the installed lanes do not load under workflow contract ${workflow.ContractVersion} — a release defect; the daemon does not start (\`pf workflows validate\` prints the same report):\n${bad.join('\n')}`);
@@ -978,8 +991,8 @@ async function shippedLanes(workflowsDir: string): Promise<Set<string>> {
     return out;
   }
   for (const dir of dirs) {
-    const [lane, errs] = workflow.load(dir);
-    if (errs.length === 0 && lane !== null) out.add(lane.name);
+    const { lane, errors } = workflow.load(dir);
+    if (errors.length === 0 && lane !== null) out.add(lane.name);
   }
   return out;
 }
