@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"time"
@@ -36,11 +37,11 @@ import (
 )
 
 type step struct {
-	Append  string          `json:"append"` // base64 of one Line's JSON
-	Raw     string          `json:"raw"` // base64
-	Read    string          `json:"read"`
-	Feed    string          `json:"feed"` // base64
-	Context bool            `json:"context"`
+	Append  string `json:"append"` // base64 of one Line's JSON
+	Raw     string `json:"raw"`    // base64
+	Read    string `json:"read"`
+	Feed    string `json:"feed"` // base64
+	Context bool   `json:"context"`
 	Write   *struct {
 		Path string `json:"path"`
 		Data string `json:"data"` // base64
@@ -197,7 +198,11 @@ func run(o op) map[string]any {
 				out = append(out, map[string]any{"line": marshal(got), "err": errText(err)})
 				continue
 			}
-			f, err := os.OpenFile(stepcall.Path(o.Dir), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+			err := os.MkdirAll(filepath.Dir(stepcall.Path(o.Dir)), 0o755)
+			var f *os.File
+			if err == nil {
+				f, err = os.OpenFile(stepcall.Path(o.Dir), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+			}
 			if err == nil {
 				_, err = f.Write(b64(s.Raw))
 				f.Close()

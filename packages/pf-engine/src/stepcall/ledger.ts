@@ -274,9 +274,26 @@ function zeroFill(l: Line): Line {
  * read is never taken for an empty one).
  */
 export async function read(capsuleDir: string): Promise<Line[]> {
-  void parseLine;
-  void capsuleDir;
-  throw new Error('unimplemented: read');
+  const p = path(capsuleDir);
+  let fh;
+  try {
+    fh = await open(p, 'r');
+  } catch (e) {
+    if (isNotExist(e)) return [];
+    throw new LedgerReadError(new GoPathError('open', p, e), []);
+  }
+  const out: Line[] = [];
+  try {
+    await scanLines(fh, p, MaxLineBytes, (b) => {
+      const l = parseLine(b);
+      if (l) out.push(l);
+    });
+  } catch (e) {
+    throw new LedgerReadError(e, out);
+  } finally {
+    await fh.close().catch(() => {});
+  }
+  return out;
 }
 
 /** Whether l is an accepted call of verb (an ok result). */
@@ -286,18 +303,16 @@ function accepted(l: Line, verb: string): boolean {
 
 /** The accepted hand-off of one dispatch (its result line, a copy), null when it has not handed off. */
 export function handoffOf(lines: readonly Line[], step: string, spawn: GoInt): Line | null {
-  void accepted;
-  void lines;
-  void step;
-  void spawn;
-  throw new Error('unimplemented: handoffOf');
+  const n = BigInt(spawn);
+  for (const l of lines) {
+    if (accepted(l, VerbHandoff) && (l.step ?? '') === step && big(l.spawn) === n && l.handoff) return { ...l };
+  }
+  return null;
 }
 
 /** Every accepted hand-off of step, in order. */
 export function stepHandoffs(lines: readonly Line[], step: string): Line[] {
-  void lines;
-  void step;
-  throw new Error('unimplemented: stepHandoffs');
+  return lines.filter((l) => accepted(l, VerbHandoff) && (l.step ?? '') === step && !!l.handoff).map((l) => ({ ...l }));
 }
 
 /**

@@ -28,6 +28,7 @@ import {
   writesUnfinished, Op,
 } from '@polyforge/pf-engine/stepcall';
 import { wrapAttrs } from '@polyforge/pf-engine/pendingwrites';
+import { checkAny, normalizeDecoded } from '../../src/sessionjsonl/goio.ts';
 import { Gen, INVALID, NUMBERS, STRINGS, b64, bytes, js, runGo, skipNoGo, unb64 } from './xvalkit.ts';
 
 type Step = { append: Buffer } | { raw: Buffer };
@@ -138,6 +139,9 @@ const RAW_LINES = [
   '"just a string"\n',
   'null\n',
   '{"seq":24,"kind":"call","owner_message":{"words":"x"}}\n',
+  // a wrap attr made, a later one of the same name, and one not made
+  '{"seq":25,"kind":"result","outcome":"ok","step":"close","round":2,"pending":[{"id":"w.1","verb":"wrap-attrs","name":"landing","value":{"state":"green"}},{"id":"w.2","verb":"attrs","target":"x","name":"n","value":1},{"id":"w.3","verb":"wrap-attrs","name":"landing","value":{"state":"red"}}]}\n' +
+    '{"seq":26,"kind":"exec","op":"w.1","outcome":"done"}\n{"seq":27,"kind":"exec","op":"w.3","outcome":"failed"}\n{"kind":"exec","seq":28,"op":"w.2","outcome":"done"}\n',
 ];
 
 function genScript(seed: number, n: number): Step[] {
@@ -151,11 +155,11 @@ function genScript(seed: number, n: number): Step[] {
   return out;
 }
 
-/** json.Unmarshal(raw, &l) of an append input, as the Go tool does it. */
+/** json.Unmarshal(raw, &l) of an append input, as the Go tool does it (an invalid byte in a string is U+FFFD, a RawMessage keeps it). */
 function lineInput(raw: Buffer): Line {
-  const text = gotext.decodeGoString(raw);
-  const l = decode(Line, text);
-  return l as Line;
+  const l = decode(Line, gotext.decodeGoString(raw));
+  for (const op of l?.pending ?? []) checkAny(op?.if);
+  return normalizeDecoded(l) as Line;
 }
 
 /** The oracle's json.Marshal of a []Line (nil when empty). */
@@ -205,18 +209,21 @@ function opsJSON(ops: readonly Op[]): Buffer {
   return gotext.encodeGoString(ops.length === 0 ? 'null' : marshal(go.slice(Op), ops));
 }
 
-test('ledger xval 1: Go writes, TS reads — read() and every query equal the oracle', { skip: skipNoGo, timeout: 600_000 }, async () => {
+test('ledger xval 1: Go writes, TS reads — read() and every query equal the oracle', { skip: skipNoGo, timeout: 600_000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'd3a-ledger-g-'));
   try {
     const scripts = SEEDS.map((seed) => ({ dir: join(root, `G${seed}`), steps: genScript(seed, 30) }));
     runGo(scripts.map((s) => ({ op: 'ledger_script', dir: s.dir, steps: s.steps.map((x) => ('append' in x ? { append: b64(x.append) } : { raw: b64(x.raw) })) })));
     const reads = runGo(scripts.map((s) => ({ op: 'ledger_read', dir: s.dir })));
     let compared = 0;
+    const hits = { lines: 0, handoffOf: 0, pendingOps: 0, unfinished: 0, wrapAttrs: 0, rawArgs: 0 };
     for (const [i, s] of scripts.entries()) {
       const ts = await tsRead(s.dir);
       assert.equal(ts.err, reads[i]!.err, `${s.dir}: read error`);
       assert.equal(ts.lines.length, reads[i]!.n, `${s.dir}: line count`);
       assert.deepEqual(linesJSON(ts.lines), unb64(reads[i]!.lines), `${s.dir}: the lines read`);
+      hits.lines += ts.lines.length;
+      hits.rawArgs += ts.lines.filter((l) => l.args !== undefined).length;
       const qs = runGo(QUERIES.map(([step, spawn, round]) => ({ op: 'ledger_query', dir: s.dir, step, spawn, round })));
       for (const [k, [step, spawn, round]] of QUERIES.entries()) {
         const q = qs[k]!;
@@ -232,9 +239,15 @@ test('ledger xval 1: Go writes, TS reads — read() and every query equal the or
         assert.equal(writesUnfinished(ts.lines, step, BigInt(round)), q.writes_unfinished, `${what}: writesUnfinished`);
         assert.deepEqual(gotext.encodeGoString(marshal(go.map(go.raw), wrapAttrs(ts.lines))), unb64(q.wrap_attrs), `${what}: wrapAttrs`);
         compared++;
+        if (of) hits.handoffOf++;
+        if (q.pending_ops !== b64('null')) hits.pendingOps++;
+        if (q.writes_unfinished) hits.unfinished++;
+        if (q.wrap_attrs !== b64('{}')) hits.wrapAttrs++;
       }
     }
     assert.ok(compared >= SEEDS.length * QUERIES.length);
+    t.diagnostic(`compared ${compared} queries; hits ${JSON.stringify(hits)}`);
+    for (const [k, v] of Object.entries(hits)) assert.ok(v > 0, `the fixtures never exercise ${k}`);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -294,12 +307,13 @@ test('ledger xval 3: a line at the 8 MiB scanner bound', { skip: skipNoGo, timeo
       for (const [dir, ans] of [[g, gr!], [t, tr!]] as const) {
         const ts = await tsRead(dir);
         assert.equal(ts.err, ans.err, `${name}: the read error`);
-        assert.deepEqual(linesJSON(ts.lines), unb64(ans.lines), `${name}: the lines before the bound`);
+        // equals, not deepEqual: a diff of two 8 MiB buffers would swamp the runner
+        assert.ok(linesJSON(ts.lines).equals(unb64(ans.lines)), `${name}: the lines before the bound`);
       }
       const [ga] = runGo([{ op: 'ledger_script', dir: g, steps: [{ append: b64(after) }] }]);
       const [ta] = await runTS(t, [{ append: after }]);
       assert.equal(ta!.err, ga!.steps[0].err, `${name}: an append after it`);
-      if (ga!.steps[0].err === '') assert.deepEqual(readFileSync(path(t)), readFileSync(path(g)), `${name}: bytes after the append`);
+      if (ga!.steps[0].err === '') assert.ok(readFileSync(path(t)).equals(readFileSync(path(g))), `${name}: bytes after the append`);
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
