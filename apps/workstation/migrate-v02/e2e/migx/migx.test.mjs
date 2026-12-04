@@ -16,14 +16,14 @@
 // directory), PF_MIGX_ONLY (cross|machine, optional).
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { gzipSync } from 'node:zlib';
+import { makePackage, piAgent } from './package.mjs';
 
 const P = process.env.PF_MIGX_PREFIX;
 const SSHD = process.env.PF_MIGX_SSHD_IMAGE ?? `${P}sshd:1`;
@@ -39,31 +39,7 @@ const subnet6 = 'fd00:4d49:4758:';
 
 const docker = (args, input) => execFileSync('docker', args, { input, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: 'pipe' }).trim();
 const quiet = args => { try { docker(args); } catch { /* already gone */ } };
-const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const tag = id => new RegExp(`pf-migx:${id}:`);
-
-/** An export package: manifest.json first, then `size` random bytes, gzipped (migrations-fixture.ts writePackage). */
-function makePackage(dir, size, name) {
-  const header = (file, length) => {
-    const block = Buffer.alloc(512);
-    block.write(file, 0); block.write('0000644\0', 100); block.write('0000000\0', 108); block.write('0000000\0', 116);
-    block.write(`${length.toString(8).padStart(11, '0')}\0`, 124); block.write('00000000000\0', 136); block.write('        ', 148);
-    block.write('0', 156); block.write('ustar\0', 257); block.write('00', 263);
-    let sum = 0;
-    for (const byte of block) sum += byte;
-    block.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148);
-    return block;
-  };
-  const manifest = Buffer.from(JSON.stringify({ format: 'pf-v02-export/1', exportId: 'migx', createdAt: '2026-12-04T01:02:03Z',
-    source: { environment: 'v0.2-workstation', workspace: '/workspace/demo' }, totals: { entries: 1, bytes: size }, entries: [{ path: 'files/a', size }] }));
-  const pad = n => Buffer.alloc((512 - n % 512) % 512);
-  const bytes = gzipSync(Buffer.concat([header('manifest.json', manifest.length), manifest, pad(manifest.length),
-    header('files/a', size), randomBytes(size), pad(size), Buffer.alloc(1024)]), { level: 1 });
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, name), bytes);
-  writeFileSync(join(dir, `${name}.sha256`), `${sha(bytes)}  ${name}\n`);
-  return { path: join(dir, name), name, size: bytes.length, digest: sha(bytes) };
-}
 
 /**
  * What a target host's container runs (start-b.sh): Pi's settings for the model stand-in, the one workspace w1
@@ -73,8 +49,8 @@ const startScript = `#!/bin/sh
 set -e
 export PATH=/srv/b/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 mkdir -p "$HOME/.pi/agent" "$PF_STATION_STATE" "$PF_STATION_WORKSPACE/w1"
-printf '%s' '{"providers":{"fixture":{"baseUrl":"http://127.0.0.1:8080/v1","api":"openai-completions","apiKey":"fixture-key","models":[{"id":"mige-model"}]}}}' > "$HOME/.pi/agent/models.json"
-printf '%s' '{"defaultProvider":"fixture","defaultModel":"mige-model","defaultThinkingLevel":"off","retry":{"enabled":false}}' > "$HOME/.pi/agent/settings.json"
+printf '%s' '${JSON.stringify(piAgent.models)}' > "$HOME/.pi/agent/models.json"
+printf '%s' '${JSON.stringify(piAgent.settings)}' > "$HOME/.pi/agent/settings.json"
 [ -f "$PF_STATION_STATE/workspaces.json" ] || printf '{"version":1,"workspaces":[{"path":"%s/w1","name":"w1","addedAt":"2026-12-04T00:00:00.000Z"}]}\\n' "$PF_STATION_WORKSPACE" > "$PF_STATION_STATE/workspaces.json"
 node /srv/b/models.mjs --port 8080 --host 127.0.0.1 --log "$HOME/models.jsonl" &
 exec node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON /srv/b/repo/apps/workstation/service/src.ts
@@ -186,7 +162,7 @@ class Station {
 const sshSource = (host, port = 22) => ({ kind: 'ssh', host, port, user: 'root', label: `root@${host.includes(':') ? `[${host}]` : host}` });
 
 test('across machines: password, kill -9 of B and the resume, 导入, already in place, a 15 s drop, cancel, the one-line command and a refused key, IPv6',
-  { skip: skip || (ONLY && ONLY !== 'cross' && `PF_MIGX_ONLY=${ONLY}`), timeout: 900_000 }, async t => {
+  { skip: skip || (ONLY && ONLY !== 'cross' ? `PF_MIGX_ONLY=${ONLY}` : false), timeout: 900_000 }, async t => {
     const work = mkdtempSync(join(tmpdir(), 'migx-e2e-cross-'));
     const src = `${P}oldbox`;
     const hostb = `${P}hostb`;
@@ -327,7 +303,7 @@ test('across machines: password, kill -9 of B and the resume, 导入, already in
   });
 
 test('one machine (Docker in Docker): the direct write owned by B, 导入, kill -9 of B mid-copy and the redo, cancel; a named volume falls back',
-  { skip: skip || (ONLY && ONLY !== 'machine' && `PF_MIGX_ONLY=${ONLY}`), timeout: 1_200_000 }, async t => {
+  { skip: skip || (ONLY && ONLY !== 'machine' ? `PF_MIGX_ONLY=${ONLY}` : false), timeout: 1_200_000 }, async t => {
     const work = mkdtempSync(join(tmpdir(), 'migx-e2e-machine-'));
     const M = `${P}machine`;
     const volume = `${P}machine-docker`;

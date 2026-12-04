@@ -226,7 +226,7 @@ step_title() {   # step_title STEP [MODE]
     pf) echo 'pf 制品：从发布提交（W/source.tar）每架构 make dev-build，workflows 与 skills/polyforge 取自同一提交' ;;
     package) echo "package.mjs：每架构 4 个组件 + 签名 Bundle 信封（requires.base $BUNDLE_REQUIRES_BASE、stage0 $STAGE0、security）+ dev2 老格式（私钥只走 stdin）" ;;
     bundle-check) echo 'Bundle 核对：信封验签、组件 sha/size/tree、pf、station（含 launcher、迁移工具）与快照逐字节、web、老格式 ≡ 组件、禁用文案、导出脚本登记' ;;
-    migrate-e2e) echo 'v0.2 → v0.3 迁移端到端：v0.2.4 工作站（内置、外部 AIHub）导出 → 本版本主机「数据迁移」经 SSH 从旧容器取包 → 导入 → 续聊、文件、recall、续跑 → 撤销 → 重导；v0.3 → v0.3；两台容器「机器」之间的传输（续传、断网、取消、拒钥、IPv6、同机直写与命名卷退回）' ;;
+    migrate-e2e) echo 'v0.2 → v0.3 迁移端到端：v0.2.4 工作站（内置、外部 AIHub）导出 → 本版本主机「数据迁移」经 SSH 从旧容器取包 → 导入 → 续聊、文件、recall、续跑 → 撤销 → 重导；v0.3 → v0.3；两台容器「机器」之间的传输（续传、断网、取消、拒钥、IPv6、同机直写与命名卷退回）；面板五步的浏览器 e2e（真 station）' ;;
     base) echo "基础镜像 B（level $BASE_LEVEL）：已存档就核对复用，没有才构建（ARTIFACTS/base/L$BASE_LEVEL/<arch>/oci）" ;;
     images) echo '无种子主机镜像（两个架构）：FROM B + stage 0（stage0 2），门禁 test-in-image.sh --host（真 dev key，8 道含本地测试频道首启），Env 对比，amd64 导出 zstd' ;;
     caddy) echo 'Caddy 镜像：zstd docker save 存档（不可变），核对镜像 ID 与来源 digest' ;;

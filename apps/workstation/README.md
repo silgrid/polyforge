@@ -299,6 +299,8 @@ sudo workstation/migrate-v02/e2e/migx/run.sh [--only cross|machine] [--prefix <�
 
 镜像由 `migx/images/build.sh` 构建（没有才建，需要联网装 apt 包）；容器在 `--internal` 网络上，Docker-in-Docker 机器的 `/var/lib/docker` 挂命名卷。需要 root、Docker（能跑 `--privileged`）、Node 24 和本机的 `pi`。
 
+页面本身（本树构建的页面在 Chromium 里对本树的 station 走完「数据迁移」五步：本主机所在的机器、一行命令装钥匙、机器本身的目录、传输、导入并打开对话；网络/挂载/pid 命名空间里跑，不碰 Docker）：`sudo workstation/migrate-v02/e2e/migx/browser.sh [--output <证据目录>]`，需要 root、Node 24、`sshd`、`pi` 和 Playwright 的 Chromium。
+
 ## 本地验证
 
 ```bash
