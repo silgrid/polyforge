@@ -1,0 +1,340 @@
+package dev.polyforge.android
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.net.Uri
+import android.net.http.SslError
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.ViewGroup
+import android.webkit.GeolocationPermissions
+import android.webkit.HttpAuthHandler
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebViewCompat
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+import java.net.URI
+
+/**
+ * The one WebView that shows the active host's page (plan §2.2): policies, the origin-restricted bridge (§2.3), the
+ * back button's question to the page, the file chooser, renderer crashes and the blank-page check. Main thread only.
+ */
+class WebShell(private val activity: ComponentActivity, private val events: Events) {
+    interface Events {
+        /** The page lost its login (R401): log the device in again; `reply` exactly once. */
+        fun reauth(reply: (Boolean) -> Unit)
+        fun theme(value: String)
+        /**
+         * The main frame did not load: `httpStatus` > 0 for an HTTP error page (403 on a tailnet host = D2; 503 with
+         * `retryAfter` = the host reconnecting), 0 for a network/TLS error (`tls` true for a certificate refusal).
+         */
+        fun mainFrameFailed(message: String, httpStatus: Int, retryAfter: Int?, tls: Boolean)
+        /** The main frame finished without an error (AND4: the recovery's reload budget and the 503 wait end). */
+        fun pageLoaded()
+        /** ANDLOAD: navigation `gen` of the page was issued (load, reload, a renderer restart, the page's own reload). */
+        fun pageNavigation(gen: Int)
+        /** The document of navigation `gen` exists: the bridge's hello, sent at document start by the shim. */
+        fun pageDocument(gen: Int)
+        /** The page's script runs: it registered the back button, the first thing the host page does (main.tsx). */
+        fun pageScript()
+        fun chooseFiles(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean
+        fun openExternal(url: String)
+        fun renderGoneTooOften()
+    }
+
+    val container = FrameLayout(activity)
+    lateinit var view: WebView; private set
+    /** The host whose page is loaded (its origin is the only one the bridge and navigation allow). */
+    var hostId: String? = null; private set
+    var activeOrigin: String? = null; private set
+
+    private var script: ScriptHandler? = null
+    private var listenerOrigin: String? = null
+    private var pageProxy: JavaScriptReplyProxy? = null
+    private var backTaken = false
+    private var backSeq = 0
+    private val backWaiters = HashMap<Int, CompletableDeferred<Boolean>>()
+    private var clearHistoryAfterLoad = false
+    private val crashes = ArrayDeque<Long>()
+    private var lastBlankCheck = 0L
+    private val main = Handler(Looper.getMainLooper())
+    /** ANDLOAD: the page's navigation generation, the one whose document exists, and a count of documents. */
+    private var gen = 0
+    private var docGen = -1
+    private var docSeq = 0
+    private val version = BuildConfig.VERSION_NAME
+    /** 407s answered for the current page load (a wrong credential must not loop). */
+    private var proxyAuths = 0
+    private var mainFrameError = false
+    /** Recent navigation events for 「复制诊断」: the active origin's paths only, other URLs as scheme://host. */
+    val nav = ArrayDeque<String>()
+
+    private fun navLog(kind: String, url: String?, extra: String = "") {
+        val u = when {
+            url == null -> ""
+            activeOrigin != null && Origins.origin(url) == activeOrigin -> pathOf(url)
+            else -> TsNode.redact(url).substringBefore("/…")
+        }
+        nav.addLast("${SystemClock.elapsedRealtime()} $kind $u $extra".trimEnd())
+        while (nav.size > 80) nav.removeFirst()
+    }
+
+    init { create() }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun create() {
+        view = WebView(activity).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            @Suppress("DEPRECATION") settings.allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION") settings.allowUniversalAccessFromFileURLs = false
+            settings.setSupportMultipleWindows(false)
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setGeolocationEnabled(false)
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            settings.mediaPlaybackRequiresUserGesture = true
+            // AS3 §1: the page's fallback detection when the bridge did not arrive.
+            settings.userAgentString = WebSettings.getDefaultUserAgent(activity) + " PolyforgeAndroid/" + version
+            webViewClient = Client()
+            webChromeClient = Chrome()
+        }
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        container.addView(view, ViewGroup.LayoutParams(-1, -1))
+        listenerOrigin = null
+        script = null
+    }
+
+    /** The bridge and its listener exist for exactly one origin, the active host's (A1, plan §2.3). */
+    private fun restrictTo(origin: String) {
+        if (listenerOrigin == origin) return
+        if (listenerOrigin != null) {
+            WebViewCompat.removeWebMessageListener(view, Bridge.OBJECT)
+            script?.remove()
+        }
+        WebViewCompat.addWebMessageListener(view, Bridge.OBJECT, setOf(origin)) { _, message, sourceOrigin, isMainFrame, replyProxy ->
+            if (!isMainFrame || Origins.origin(sourceOrigin.toString()) != activeOrigin) return@addWebMessageListener
+            when (val m = Bridge.parse(message.data)) {
+                Bridge.Message.Hello -> {
+                    pageProxy = replyProxy; backTaken = false
+                    // A second document for the same navigation is the page's own (location.reload after an update, the
+                    // boot guard's 「重新加载」): a navigation of its own, so the loading screen covers it too.
+                    if (docGen == gen) { gen++; events.pageNavigation(gen) }
+                    docGen = gen; docSeq++
+                    navLog("document", null, "gen=$gen")
+                    events.pageDocument(gen)
+                }
+                Bridge.Message.OnBack -> { pageProxy = replyProxy; backTaken = true; Log.i(TAG, "page took the back button"); events.pageScript() }
+                is Bridge.Message.Back -> backWaiters.remove(m.id)?.complete(m.handled)
+                is Bridge.Message.Call -> {
+                    Log.i(TAG, "page asked for reauth")
+                    var answered = false
+                    events.reauth { ok ->
+                        if (!answered) { answered = true; main.post { replyProxy.postMessage(Bridge.reply(m.id, ok)) } }
+                    }
+                }
+                is Bridge.Message.Theme -> events.theme(m.value)
+                null -> Unit
+            }
+        }
+        script = WebViewCompat.addDocumentStartJavaScript(view, Bridge.shim(version), setOf(origin))
+        listenerOrigin = origin
+    }
+
+    /** Shows `host`'s page (after the caller logged it in): the bridge moves to its origin, history starts over. */
+    fun load(host: Host) {
+        hostId = host.id
+        activeOrigin = host.origin
+        restrictTo(host.origin)
+        clearHistoryAfterLoad = true
+        pageProxy = null; backTaken = false
+        Log.i(TAG, "load ${host.origin}/app/")
+        navLog("load", Origins.appUrl(host.origin))
+        events.pageNavigation(++gen)
+        view.loadUrl(Origins.appUrl(host.origin))
+    }
+
+    fun reload(why: String = "") {
+        val origin = activeOrigin ?: return
+        navLog("reload", Origins.appUrl(origin), why)
+        events.pageNavigation(++gen)
+        view.loadUrl(Origins.appUrl(origin))
+    }
+
+    /**
+     * ANDLOAD: reads the page's boot marker (V/client README「页面启动标记」) in the document of the latest navigation;
+     * a reading taken while another document took over (a reload committing meanwhile) is dropped.
+     */
+    fun readBoot(result: (Int, PageLoad.Marker) -> Unit) {
+        if (docGen != gen) return
+        val g = gen
+        val seq = docSeq
+        view.evaluateJavascript(BOOT_PROBE) { r ->
+            if (g != gen || seq != docSeq) return@evaluateJavascript
+            PageLoad.Marker.parse(r)?.let { result(g, it) }
+        }
+    }
+
+    /** Ends the load in flight (network change: a tunnel on the old path would hang until the WebView gives up). */
+    fun stopLoading() { navLog("stop", view.url); view.stopLoading() }
+
+    /** No host page any more (its host was removed or revoked). */
+    fun unload() {
+        hostId = null; activeOrigin = null; pageProxy = null; backTaken = false; gen++
+        view.loadUrl("about:blank")
+        view.clearHistory()
+    }
+
+    /**
+     * The back button (AS3 §1): the page's onBack answers within 300 ms whether it closed something. No answer, no
+     * listener (an older page), or false: the shell goes on.
+     */
+    suspend fun askBack(): Boolean {
+        val proxy = pageProxy ?: return false
+        if (!backTaken) return false
+        val id = ++backSeq
+        val wait = CompletableDeferred<Boolean>()
+        backWaiters[id] = wait
+        proxy.postMessage(Bridge.backRequest(id))
+        val handled = withTimeoutOrNull(BackPolicy.PAGE_TIMEOUT_MS) { wait.await() } ?: false
+        backWaiters.remove(id)
+        return handled
+    }
+
+    /** Lody's resume check (plan §2.2): a page whose #root is empty 400 ms after resuming is reloaded, 30 s cool-down. */
+    fun checkBlankOnResume() {
+        val origin = activeOrigin ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastBlankCheck < 30_000) return
+        lastBlankCheck = now
+        // AND4: a renderer just thawed can answer "empty" for a moment (Redroid bg2: a kept page was reloaded); only a
+        // page that is still empty 1.5 s later, with no text at all, is reloaded.
+        val probe = "(function(){var r=document.getElementById('root');return (r?r.childElementCount:0)+':'+(document.body?document.body.innerText.length:0)+':'+document.readyState})()"
+        main.postDelayed({
+            if (activeOrigin != origin) return@postDelayed
+            view.evaluateJavascript(probe) { v1 ->
+                if (activeOrigin != origin || !v1.startsWith("\"0:0:")) return@evaluateJavascript
+                main.postDelayed({
+                    view.evaluateJavascript(probe) { v2 ->
+                        navLog("blank-check", null, "$v1 $v2")
+                        if (v2.startsWith("\"0:0:") && activeOrigin == origin) { Log.i(TAG, "blank page after resume ($v2): reload"); reload("blank after resume") }
+                    }
+                }, 1_100)
+            }
+        }, 400)
+    }
+
+    fun onResume() { view.onResume() }
+    fun onPause() { view.onPause() }
+
+    private fun pathOf(url: String) = try { URI(url).let { (Origins.origin(url) ?: "") + (it.rawPath ?: "") } } catch (_: Exception) { "?" }
+
+    inner class Client : WebViewClient() {
+        override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+            val url = request.url.toString()
+            if (Origins.allowsAppNavigation(activeOrigin, url)) return false
+            if (request.isForMainFrame && Origins.externalAllowed(url)) events.openExternal(url)
+            Log.i(TAG, "navigation kept out of the app: ${pathOf(url)}")
+            return true
+        }
+
+        override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) {
+            if (url == "about:blank") return
+            pageProxy = null; backTaken = false; proxyAuths = 0; mainFrameError = false
+            navLog("start", url)
+            Log.i(TAG, "page started ${pathOf(url)}")
+        }
+
+        override fun onPageFinished(v: WebView, url: String) {
+            if (url == "about:blank") return
+            if (clearHistoryAfterLoad) { clearHistoryAfterLoad = false; v.clearHistory() } // AS3 §1: after a host switch
+            navLog("finish", url)
+            Log.i(TAG, "page finished ${pathOf(url)}")
+            if (!mainFrameError) events.pageLoaded()
+        }
+
+        override fun onReceivedError(v: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame) return
+            Log.i(TAG, "main frame error ${error.errorCode}")
+            navLog("error", request.url.toString(), "${error.errorCode} ${error.description}")
+            mainFrameError = true
+            events.mainFrameFailed("主机页面打不开（${error.description}）。", 0, null, false)
+        }
+
+        override fun onReceivedHttpError(v: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            if (!request.isForMainFrame) return
+            Log.i(TAG, "main frame HTTP ${response.statusCode}")
+            navLog("http", request.url.toString(), "${response.statusCode}")
+            mainFrameError = true
+            val retryAfter = response.responseHeaders?.entries?.firstOrNull { it.key.equals("retry-after", true) }?.value?.trim()?.toIntOrNull()
+            events.mainFrameFailed("主机页面打不开（HTTP ${response.statusCode}）。", response.statusCode, retryAfter, false)
+        }
+
+        override fun onReceivedSslError(v: WebView, handler: SslErrorHandler, error: SslError) {
+            handler.cancel() // never proceed: TLS must validate end to end
+            navLog("ssl", error.url, "primary=${error.primaryError}")
+            mainFrameError = true
+            events.mainFrameFailed("主机的 HTTPS 证书无法验证，已拒绝连接。", 0, null, true)
+        }
+
+        /**
+         * plan §2.7.2 step 4: the local proxy's 407 (realm "polyforge", host 127.0.0.1) gets the per-process credential
+         * while the embedded node runs, at most 3 times per page load; anything else (a host's own Basic auth) is refused.
+         */
+        override fun onReceivedHttpAuthRequest(v: WebView, handler: HttpAuthHandler, host: String, realm: String) {
+            val cred = EmbeddedTs.webProxyCredential(host, realm)
+            navLog("auth", null, "host=$host realm=$realm answered=${cred != null && proxyAuths < 3}")
+            if (cred != null && proxyAuths++ < 3) handler.proceed(cred.first, cred.second) else handler.cancel()
+        }
+
+        override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
+            Log.i(TAG, "render process gone (crash=${detail.didCrash()})")
+            val now = SystemClock.elapsedRealtime()
+            crashes.addLast(now)
+            while (crashes.isNotEmpty() && now - crashes.first() > 60_000) crashes.removeFirst()
+            container.removeView(view)
+            view.destroy()
+            create()
+            val origin = activeOrigin
+            if (crashes.size > 3) { events.renderGoneTooOften(); return true }
+            if (origin != null) { restrictTo(origin); reload() } // a reload, never a replay of a write
+            return true
+        }
+    }
+
+    inner class Chrome : WebChromeClient() {
+        override fun onShowFileChooser(v: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean =
+            events.chooseFiles(callback, params)
+
+        override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+
+        override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) =
+            callback.invoke(origin, false, false)
+    }
+
+    companion object {
+        const val TAG = "PF-SHELL"
+
+        /** The boot marker as one object (PageLoad.Marker.parse); `root`: the page's #root (an error page has none). */
+        const val BOOT_PROBE = "(function(){var d=document.documentElement,f=window.__pfFatal;return {boot:d.getAttribute('data-pf-boot')," +
+            "fatal:d.getAttribute('data-pf-fatal')||(f?f.code:null),message:f?String(f.message):null,guard:typeof window.__pfBoot==='object'," +
+            "root:!!document.getElementById('root'),complete:document.readyState==='complete'}})()"
+    }
+}

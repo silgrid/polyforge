@@ -1,0 +1,74 @@
+# 真机测试
+
+本文适用于 owner 在自己的 Mac、Android 手机、iPhone 和远程 Linux 主机上验收一个版本，说明怎么拿到构建、怎么安装、每次发版查哪些项、出问题时收集什么、发回什么。自动化测试和失败证据见 [client/README.md](client/README.md) 的「失败证据」「页面启动标记」两节。
+
+## 1. 规则
+
+- **真机只做覆盖安装。** Android 用 `adb install -r` 或在手机上直接打开 APK 安装；Mac 用 `install-mac.sh`。不经 owner 同意，不 `pm clear`、不卸载、不导出或拷贝凭据（设备凭据、Keystore、Cookie、主机密钥、Tailscale 节点状态）。
+- **会清数据的测试只在一次性环境里跑**，包括仪器测试、S0 自检的破坏性步骤、撤销凭据、重置配对：用 Redroid 容器 `pf286-*-redroid*`、模拟器，或数据可以丢弃的测试主机。owner 正在用的主机不能拿来做这些测试，例如 `pf-station-f9cd172c5b61d1a3128ca1ce-station-1`。
+- **正式签名的 APK 与 debug 签名不同**，第一次从 debug 换到正式签名时必须先卸载，这一步会丢失手机上的配对，需要先告诉 owner。
+- 回传材料里不放密码、主机密钥、Token、登录链接或配对码。诊断内容本身已经去掉这些，但截图里也可能拍到，发之前看一眼。
+
+## 2. 拿到构建
+
+| 来源 | 地址 | 说明 |
+|---|---|---|
+| 主页「开发版」 | https://polyforge.silgrid.ai | 显示当前版本、大小、sha256 和文件名；按钮使用下面的固定地址 |
+| 固定的最新版地址 | `https://dl.polyforge.silgrid.ai/channels/dev/mac/latest`（zip）、`…/dev/mac/latest.dmg`（DMG，dev.28 起）、`…/dev/android/latest`、`…/dev/installer/latest`、`…/dev/base/amd64/latest` | 302 跳转到 dev 频道签名清单当前指向的带版本文件。stable 频道还没有上线，返回 404 |
+| 核对页 | 主页的 `/verify/` | 列出带版本的文件链接和 sha256 |
+| lane 内测包 | 由主会话发给 owner，附 sha256 和本次的检查单 | 例如 Android debug APK；只按附带的检查单测试 |
+
+每次发版，主会话会给出发布说明和本次检查单（按第 4 节的模板填写），并标明本次版本号 `X`、上一个版本 `X-1`，以及哪些项只是重测。
+
+## 3. 安装
+
+| 设备 | 做法 | 预期 |
+|---|---|---|
+| Mac（Apple 芯片） | 终端执行 `curl -fsSL https://polyforge.silgrid.ai/install-mac.sh \| sh`。应用不在 `/Applications` 时加 `PF_APP_DIR=~/Applications`，不要用 sudo | 先打印版本、频道、字节数和签名行（macOS 自带 LibreSSL 时提示未校验 Ed25519 签名，信任依据是 HTTPS 和脚本里钉住的 sha256，这属正常），然后下载、退出旧应用、装入并打开。应用内菜单「检查更新…」有新版本时，会给出同一条命令 |
+| Android | 主页下载 APK（或用固定地址），直接打开安装，覆盖之前的版本；电脑上可用 `adb install -r <apk>` | 签名证书与之前的版本相同时可以直接覆盖，并保留已配对的主机、设备凭据和内置 Tailscale 节点 |
+| iPhone（PWA，上线后适用） | ① 在 iPhone 上安装官方 Tailscale App，用与主机相同的账号登录同一个 tailnet；② 用系统相机扫主机设置页「对外访问」里的网址二维码，或在 Safari 中打开 `https://<主机>.ts.net/app/`；③ 登录后，在 Safari 的分享菜单里选「添加到主屏幕」 | 从主屏幕打开时是独立窗口（没有 Safari 地址栏），登录状态保持 |
+| 远程 Linux 主机 | 页面上的「更新」按钮更新 Bundle。镜像升级在「设置 → 主机 → 镜像版本 → 检查更新」：有 SSH 目标时可以一键升级；否则按页面给出的命令执行（下载安装包、`sha256sum -c`、`install-workstation.sh --upgrade`） | `--upgrade` 退出码为 0；退出码 10 表示新镜像没能起来，已经自动回到上一个镜像 |
+
+## 4. 每次发版的检查单（模板）
+
+复制下表，删去本次不涉及的行。「发回」一列说明要附上的材料，每一项都需要标明「通过」或「不通过」。
+
+| # | 设备 | 做什么 | 预期 | 发回 |
+|---|---|---|---|---|
+| M1 | Mac | 从 `X-1` 用 `install-mac.sh` 升级到 `X` | 终端输出显示 `X` 和签名行；首次启动时会话、工作空间、AIHub 数据都还在；需要重新登录时会有说明 | 终端完整输出；首启后的会话数、AIHub 是否在运行 |
+| M2 | Mac | 菜单「检查更新…」；「新建 Docker 主机」（只看命令，不安装） | 「已是最新版本（X）」；命令里是 `…/channels/dev/installer/…-X.tar.gz` 和对应的 sha256 | 两张截图 |
+| M3 | Mac | 退出应用 | 显示「正在停止主机…」，90 s 内退出 | 退出用时 |
+| M4 | Mac | 左上角版本弹窗、设置 → 主机（Bundle 版本、镜像版本、检查更新） | 版本号是 `X`，检查更新的结论与发布说明一致 | 截图 |
+| L1 | Linux 主机 | 在页面上把 Bundle 更新到 `X` | 页面显示进度，服务重启后自动重连并刷新到 `X` | 版本弹窗截图；失败时附页面提示原文 |
+| L2 | Linux 主机 | 镜像升级（本次有新镜像时） | 确认框列出会保留和会丢失的内容；`--upgrade` 退出码为 0，主机页恢复 | 完整输出和退出码 |
+| A1 | Android | 覆盖安装 `X` | 能直接覆盖；主机列表和登录状态都在 | 设置 → 关于里的版本号 |
+| A2 | Android | 扫码添加主机（电脑上「设置 → 对外访问 → 手机 → 添加手机」） | 确认页显示 `https://<主机>.ts.net`；添加后主机页已登录；主机的设备列表里出现这台手机 | 不通过时附「复制诊断」 |
+| A3 | Android | 在主机页打开会话 | 内容实时更新 | 同上 |
+| A4 | Android | 主机页打开时把 App 放到后台超过 60 秒再切回；在 Wi-Fi 和蜂窝之间切换 | 先显示「重连中…」，几秒内自动重新加载，登录状态保持 | 大约用时；不通过时附「复制诊断」 |
+| A5 | Android | 强行停止 App 后重新打开；退出 Tailscale 登录后回到主机 | 直接进入上次打开的主机；退出登录后被「需要登录 Tailscale」挡住，登录后自动继续 | 同上 |
+| A6 | Android | 电脑上更新主机时，手机一直开着主机页 | 切换期间可能提示主机正在重连，但不会出现「账号不一致」；之后自动恢复，或手动重新加载后恢复 | 提示原文截图和持续时长 |
+| I1 | iPhone | 按第 3 节添加到主屏幕后打开，查看会话列表并打开一个会话 | 页面正常，状态栏和底部安全区域不遮挡内容，输入框不会被键盘挡住 | 截图 |
+| P1 | 所有设备 | 打开主机页时留意有没有出现「Polyforge 页面无法启动」 | 不出现 | 出现时拍下整页（含错误代码），并说明是在哪台设备、哪个地址上 |
+| S1 | Apple 芯片 Mac（需要时） | `test-in-image.sh <arm64 镜像> --host` | 门禁全部通过 | 完整输出（或 `failing tests:` 那一段）和退出码 |
+
+lane 的专项检查单（例如 `AND3/phone-checklist.md`）只需要在表后追加行，编号沿用设备前缀。
+
+## 5. 收集诊断
+
+| 来源 | 怎么取 |
+|---|---|
+| Android App | 设置 → 关于 →「复制诊断」，主机页打不开时错误页上也有这个入口。内容包括连接记录、网络状态、内置 Tailscale 的计数和最近的节点日志，不含凭据、Cookie 和登录链接。复制后直接粘贴到消息里。调试版另有「S0 自检」→ Copy JSON，只在说明要求时才做 |
+| 主机页「页面无法启动」 | 页面上的信息和「错误代码」（`asset-load`、`boot-error`、`render`）。代码含义见 client/README「页面启动标记」 |
+| Mac 应用 | 在终端里启动应用，让它的输出写进文件：`/Applications/Polyforge.app/Contents/MacOS/Polyforge > ~/polyforge-app.log 2>&1`（复现问题后退出应用）。崩溃报告在 `~/Library/Logs/DiagnosticReports/` 里以 `Polyforge` 开头的文件。安装问题发 `install-mac.sh` 的终端完整输出 |
+| Mac 本机主机 | `D="$HOME/Library/Application Support/polyforge-client/kiri-runtime/Kiri.app/Contents/Resources/bin/docker"`，然后执行 `"$D" --context kiri logs --tail 500 polyforge-kiri-workstation > ~/polyforge-host.log 2>&1`；需要 Bundle 状态时再执行 `"$D" --context kiri exec polyforge-kiri-workstation node /opt/polyforge/bootstrap/bundle.mjs check` |
+| 远程 Linux 主机 | `station=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=station)`，然后执行 `docker logs --tail 500 "$station" > polyforge-host.log 2>&1`；`$project` 的取法见 [workstation/README.md](workstation/README.md)「重装、停机与故障」 |
+| 浏览器（电脑） | 开发者工具 → Console 截图，或在 Console 里右键「Save as…」导出 |
+
+## 6. 发回什么
+
+每次验收发一条消息，内容依次是：
+
+1. 版本：`X`，设备（Mac 型号和 macOS 版本、Android 机型和系统版本、iPhone 机型和 iOS 版本），主机类型（Mac 本机 / Linux）。
+2. 检查单：每一行的编号、通过或不通过。
+3. 不通过的每一项：做了什么、看到的提示原文（截图或复制的文字）、大约发生时间（便于对日志），以及第 5 节对应来源的诊断。
+4. 安装、升级类的项目：终端完整输出和退出码。

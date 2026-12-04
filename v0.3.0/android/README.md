@@ -1,0 +1,121 @@
+# Polyforge Android
+
+Native Kotlin shell + system WebView + an embedded Tailscale node (`tsbridge/`, gomobile-bound tsnet, no VpnService),
+per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, app name 「Polyforge」.
+
+- **S5/S6 (shell)**: host list, QR pairing (ZXing) and manual entry, device credential in the Android Keystore, device
+  login → CookieManager → host page, the origin-restricted bridge (`platform`, `version`, `onBack`, `reauth`,
+  `setThemeSource`), back button, file chooser, WebView policies, version gate, revoked/unauthorized handling.
+- **Embedded Tailscale (S9, A20 = go)**: the default 「Tailscale 连接方式」 (「使用手机上的 Tailscale App」 is the fallback).
+  Started on demand (a tailnet host opened, 「登录 Tailscale」); closed 10 min after the app leaves the foreground
+  (设置 → 后台, 1–60 min), never while 「后台保持连接」 (default off) runs its foreground service (`KeepAliveService`,
+  type specialUse, persistent notification).
+  Login link in a Custom Tab, back to the shell when the node runs; device approval and key expiry (7-day warning)
+  prompts; logout; ProxyController reverse bypass so only tailnet hosts go through the local proxy (the WebView's 407
+  answered in `WebShell`); the native client reaches tailnet hosts through the node itself (`TsTransport` →
+  `Tsbridge.fetch`); AND4: the page is never reloaded to reconnect — `ConnectionWatch` (`Reconnect.kt`, pure, JVM
+  tests) debounces default-network callbacks, closes stale proxy tunnels on a real change, probes through the node and
+  shows the slim 「正在恢复连接…」 bar only when a probe fails (error state with 「重试」 after 3 failures); no checks
+  while in the background (Android 15+ blocks a background app's network); 503 remote-reconnecting is retried
+  (Retry-After, ≤ 60 s); every trigger lands in 复制诊断 (`reconnect`, `networks`); a host's 403 on a tailnet address is
+  explained as D2 (another Tailscale account).
+  ANDLOAD: opening a host shows a native loading screen until the page's first screen (`PageLoad.kt`, pure, JVM
+  tests): steps 连接 Tailscale / 登录主机 / 下载主机页面 (bytes and speed through the proxy's tunnels) / 启动页面, the
+  seconds waited, 「返回主机列表」 at any time. It ends on the page's boot marker (`data-pf-boot="ready"`; a dev.26 page
+  without the guard at its load event), or with the reason, 「重试」 and 「返回主机列表」: the fatal marker, 60 s without
+  a byte, 60 s loaded but not started, 10 min in the foreground. Only a document the shell saw start after its latest
+  navigation counts (the bridge's hello); nothing is decided from a fixed wait. The resume check never reloads a page
+  that is still loading. The host version gate is the device API (`HostApi.TooOld`, dev.26), not the page.
+  `EmbeddedTs.kt` (Android glue), `Tailnet.kt` (pure rules), `TsNode.kt`, `TsLifecycle.kt`, `StateCrypto.kt`.
+- **设置**: 「Tailscale 连接方式」, account / tailnet / node name / key expiry, 退出登录, node name before the first login,
+  高级 → custom control server (Headscale tests), 开源许可 (generated, `Licenses.kt`), 复制诊断 (no secrets).
+- **S0 spike screen** (`app/src/s0`, `S0Activity` + self-check): debug build types only, opened from 设置 → S0 自检 or
+  by `s0/run-s0.sh`.
+
+| Shell file (`app/src/main/kotlin/dev/polyforge/android/`) | What |
+|---|---|
+| `Origins.kt` | origins, the strict pairing-link parser (AH §3.1), manual address, navigation policy, 「明文」 rule |
+| `HostApi.kt` | native client of the pairing/device API (AH §3), failures by `code` |
+| `DeviceAuth.kt` | pair (QR / key), device login (one at a time), revoke, remove; `CookieJar` interface |
+| `CredentialStore.kt`, `KeystoreBox.kt`, `HostStore.kt` | `cred-<id>.enc` (AES-256-GCM, AAD per host), `hosts.json`, both in noBackupFilesDir |
+| `ShellPolicy.kt` | back policy, WebView gate (≥126), file chooser split, QR decoder, bridge shim + messages |
+| `WebShell.kt` | the WebView: settings, bridge for the active origin only, back question (300 ms), crashes, blank check, navigation generations + boot-marker probe |
+| `PageLoad.kt` | the loading screen's model (ANDLOAD): steps, bytes, ready/fatal from the boot marker, stall / start / 10 min limits |
+| `MainActivity.kt`, `Screens.kt`, `ScanScreen.kt` | Compose screens (hosts, scan/confirm/manual, settings) over the WebView |
+| `Theme.kt`, `Ui.kt`, `Symbols.kt` | AND4 look: the host page's tokens on Material 3 (light/dark), building blocks, Material Symbols icons |
+| `Reconnect.kt`, `KeepAliveService.kt` | connection watch + 503 retry + background policy (pure); 「后台保持连接」 foreground service |
+| `ShellTestHooks.kt` | in-process seams filled only by `src/redroid` (TestHookActivity, RedroidApp test CA, Previews): the owner's debug APK has no test hook |
+| `PolyforgeApp.kt` | stores, `AppSettings` (Tailscale mode, control server, node name, learned MagicDNS suffix), `WebCookieJar`, `api(origin)` |
+| `EmbeddedTs.kt`, `Tailnet.kt` | the embedded node in the shell (start/stop, proxy override, transport, gates, diagnostics); pure rules (JVM tests) |
+| `Licenses.kt` | 开源许可: merges the generated `assets/licenses/{go,maven}.json` |
+
+| Path | What |
+|---|---|
+| `tsbridge/` | Go module (own `go.mod`, keeps tailscale.com out of pf): tsnet node (`tsbridge.go`: login state, account/key expiry via `OnState`/`NodeJSON`, logout, default route from Kotlin), local HTTP/CONNECT proxy for the WebView (`proxy.go`: 127.0.0.1, random Basic credential, host:port allowlist, CONNECT retry ≤ 8 s, diagnostics), `fetch.go` (the native client through the node), Kotlin-backed state store, Kotlin interface list. `integration_test.go` runs against Tailscale's testcontrol. `cmd/s0-testhost`, `cmd/e2e-forward` = test hosts for the private tailnet; `tools/golicenses` = license list. |
+| `build-aar.sh` | `gomobile bind` → `build/tsbridge/tsbridge.aar`, reproducible (sources staged at a fixed path; byte-identical across checkouts and caches), `-tags ts_omit_logtail`, 16 KB alignment gate (readelf), arm64-v8a + x86_64, `-javapkg dev.polyforge`; writes `build/tsbridge/licenses-go.json`. |
+| `app/` | The shell. Build types: `debug` (arm64-v8a, phone, Tailscale control) and `redroid` (x86_64, trusts a test CA given with `-Ppf.testCa=`; never shipped). |
+| `s0/redroid.sh` | Local test device: Redroid Android 15 + Headscale 0.29.8 + test hosts on one Docker network (`up` / `status` / `down`). |
+| `s0/run-s0.sh` | S0 end to end on Redroid: build, fresh install, login via Headscale, self-check, background/foreground cycle, TLS-mismatch refusal, screenshots. |
+
+## Toolchain
+
+```sh
+. ~/.local/pf286-android-env.sh   # JDK 21, SDK 36 (build-tools 36.1.0, NDK r28c), Go 1.27.4 (GOTOOLCHAIN=local), Gradle 9.6
+```
+
+## Build
+
+```sh
+./build-aar.sh                                   # both ABIs (ABIS=android/amd64 for Redroid only)
+./gradlew :app:testDebugUnitTest :app:assembleDebug          # phone APK: app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:assembleRedroid -Ppf.testCa=$WORK/ca/ca.crt   # Redroid APK
+# Go unit + integration tests (testcontrol; netmon needs one non-loopback interface up, hence the veth pair)
+(cd tsbridge && unshare -n sh -c 'ip link set lo up && ip link add pf0 type veth peer name pf1 && ip addr add 10.77.0.1/24 dev pf0 &&
+  ip link set pf1 up && ip link set pf0 up && exec go test -race -tags ts_omit_logtail ./...')
+```
+
+## Tests
+
+```sh
+# JVM unit tests (credential store, URL/origin rules, pairing client against a fake host, policies, QR decoder)
+unshare -n sh -c 'ip link set lo up && exec "$@"' netns ./gradlew --offline :app:testDebugUnitTest
+# Redroid end to end against two real local stations (V service, throwaway state): pairing via the app's ZXing
+# decoder (Redroid has no camera), manual entry, switching, back, re-auth, revoke, file chooser
+python3 -I e2e/run_e2e.py --work <dir>          # after s0/redroid.sh up and assembleRedroid; exit 0 = all steps pass
+# S9 end to end: the embedded node against the private Headscale and a real V station reachable only via the tailnet
+# (default mode, login, pairing, reverse bypass, background > 60 s, network change, D2, key expiry, logout, fallback)
+python3 -I e2e/run_e2e_ts.py --work <dir> --s0-work <redroid.sh WORK>
+```
+
+```sh
+# AND4: reconnect scenarios (network flap with a second network, LinkProperties, outage, 503, background 2/15 min, idle,
+# 后台保持连接); screenshots of every shell screen; the security gate on the built APKs (no hook in the owner's APK)
+python3 -I e2e/run_e2e_reconnect.py --work <dir> --s0-work <redroid.sh WORK> [--scenarios ...]
+python3 -I e2e/shots_and4.py --work <dir> --s0-work <redroid.sh WORK> --out <dir>
+# ANDLOAD: opening a host page over a slow link (https tailnet host, --rate bytes/s shared like one radio link):
+# loading screen from the tap, never blank, no reload after a background spell, stall → reason + 重试, HTTP cache on
+# the second open, 503 at login, fatal boot marker, a dev.26 page; --expect baseline records an older build
+python3 -I e2e/run_e2e_slow.py --work <dir> --s0-work <redroid.sh WORK> [--scenarios ...] [--old-web <dev.26 web dir>]
+python3 -I e2e/check_apk_hooks.py --owner app/build/outputs/apk/debug/app-debug.apk --redroid app/build/outputs/apk/redroid/app-redroid.apk
+```
+
+Test hooks (`pf.*` extras, `pf.qrImage`, the Headscale test CA) exist only in the **redroid** build type
+(`src/redroid`): the scripts start the non-exported `TestHookActivity` as root (`adb shell su 0 am start …`). The debug
+APK (owner's phone) carries none; `SecurityGateTest` and `check_apk_hooks.py` fail if that regresses.
+`PF_E2E_FWD_PREFIX` names the tailnet forwarder containers of `run_e2e_ts.py` and the scripts built on it (default
+`pf286-d26-redroid`).
+
+## S0 on Redroid
+
+```sh
+WORK=~/.cache/pf286-s0 s0/redroid.sh up      # loads binder_linux (permanent until host reboot), starts the containers
+WORK=~/.cache/pf286-s0 s0/run-s0.sh          # exit 0 = both self-checks without "fail" and TLS mismatch refused
+WORK=~/.cache/pf286-s0 s0/redroid.sh down    # PURGE=1 also drops the Redroid /data volume
+```
+
+## Self-check JSON
+
+`Self-check` in the app runs the S0 checks (`SelfCheck.kt`) and `Copy JSON` copies `pf-s0-selfcheck/1` JSON: device,
+WebView version/features, libgojni.so ELF alignment, node state and timings, proxy checks (407/403 from a raw socket,
+WebView `onReceivedHttpAuthRequest`), page loads through the node and direct, background restart timing, memory. No
+proxy credential, login link or cookie value is included (URLs in logs are cut to scheme://host).
