@@ -35,7 +35,7 @@ run mkdir -p "$W/tmp"
 run rm -rf "$W/smoke-pkg" "$W/testchan" "$W/tse2e"
 run mkdir -p "$W/smoke-pkg"
 run tar -xzf "$W/installer/polyforge-host-installer-v$VERSION.tar.gz" -C "$W/smoke-pkg"
-run install -m 0755 "$W/source/workstation/smoke-local.sh" "$pkg/smoke-local.sh"
+run install -m 0755 "$P/workstation/smoke-local.sh" "$pkg/smoke-local.sh"
 dry || : > "$codes"
 failed=0
 record() {   # record MODE RC NOTE
@@ -46,7 +46,7 @@ record() {   # record MODE RC NOTE
   fi
 }
 msmoke=(python3 -I "$LIB/smoke/msmoke.py")
-if run_to "$L/smoke-local-prepare.log" flock "$HEAVY_LOCK" "${msmoke[@]}" prepare --work "$W/testchan" --source "$W/source" \
+if run_to "$L/smoke-local-prepare.log" flock "$HEAVY_LOCK" "${msmoke[@]}" prepare --work "$W/testchan" --source "$P" \
     --bundle "$W/bundle/amd64" --pf-artifact "$W/pf-artifact/amd64" --web "$W/web" --image "$image" --version "$VERSION" \
     --arch amd64 --tag "${PFX}tchan"; then prepared=0; else prepared=$?; fi
 record prepare "$prepared" '本地测试频道（一次性密钥）与测试镜像'

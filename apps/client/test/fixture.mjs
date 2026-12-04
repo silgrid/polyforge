@@ -1171,6 +1171,21 @@ export function createFixture({ tls, assets } = {}) {
           return json(response, { pairs, items: listed.slice(from, from + size),
             ...(from + size < listed.length ? { nextCursor: `p${from + size}` } : {}) });
         }
+        // A draft's workflow-author session (station.ts POST /api/sessions): one per draft, made on the first call, its cwd
+        // the workspace; like the host's, it is a session of every session route but never a row of the list.
+        if (pathname === '/api/sessions' && method === 'POST') {
+          if (input?.kind !== 'workflow-author' || !/^[0-9a-f]{16}$/.test(input?.draftId ?? '')) {
+            return json(response, { error: 'Expected {kind: "workflow-author", draftId}.', ok: false, outcome: 'refused' }, 400);
+          }
+          const id = `author-${input.draftId}`;
+          const created = !rows.has(id);
+          if (created) {
+            const now = Date.now();
+            rows.set(id, { id, kind: 'workflow-author', harness: 'pi', cwd: '/fixture/work', context: [], running: false, lastMessageAt: now,
+              counted: 0, seenAt: now, archived: false });
+          }
+          return json(response, { success: true, sessionId: id, harness: 'pi', cwd: '/fixture/work', kind: 'workflow-author', draftId: input.draftId, created });
+        }
         if (pathname === '/api/sessions') {
           for (const row of rows.values()) {
             if (row.context.length === row.counted) continue;
@@ -1178,7 +1193,7 @@ export function createFixture({ tls, assets } = {}) {
             row.lastMessageAt = Date.now();
           }
           return json(response, {
-            sessions: [...rows.values()].filter(row => row.context.length || row.harness === 'claude')
+            sessions: [...rows.values()].filter(row => !row.kind && (row.context.length || row.harness === 'claude'))
               // The host's name: the session's title, else its first message, else 新会话 (station.ts).
               .map(({ id, cwd, name, context, harness, modified, lastMessageAt, seenAt, archived }) => ({ id, cwd, harness,
                 name: name ?? context[0]?.content[0].text ?? '新会话', archived, lastMessageAt, seenAt,
@@ -1186,8 +1201,8 @@ export function createFixture({ tls, assets } = {}) {
                 ...(deletedAt(cwd) ? { deletedWorkspace: deletedAt(cwd) } : {}) })),
             defaultCwd: workspaceRoot,
             ...(stationIssue ? { stationIssue } : {}),
-            runningSessionIds: [...rows.values()].filter(row => row.running).map(row => row.id),
-            awaitingSessionIds: [...rows.values()].filter(row => row.awaiting).map(row => row.id),
+            runningSessionIds: [...rows.values()].filter(row => !row.kind && row.running).map(row => row.id),
+            awaitingSessionIds: [...rows.values()].filter(row => !row.kind && row.awaiting).map(row => row.id),
           });
         }
         if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && ['claude', 'pi'].includes(input.harness)) {

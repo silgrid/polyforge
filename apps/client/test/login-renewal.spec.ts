@@ -136,6 +136,57 @@ test('a cancelled prompt refuses the answer with the reason and keeps the text; 
   await expect(jobsPane(page).getByText('请确认下一步。', { exact: true })).toBeVisible();
 });
 
+test('the prompt closes on ×, Esc or 稍后 while it signs in: the sign-in is aborted and the waiting read fails as cancelled', async ({ page }, info) => {
+  await signIn(page);
+  await openJobs(page);
+  await page.context().clearCookies();
+  const notice = page.getByRole('alert').filter({ hasText: '登录已过期' }).filter({ has: page.getByRole('button', { name: '重新登录' }) });
+  const isLogin = (request: { url(): string; method(): string }) => new URL(request.url()).pathname === '/api/web-auth' && request.method() === 'POST';
+  const ways = [
+    ['×', () => prompt(page).getByRole('button', { name: '关闭', exact: true }).click()],
+    ['Esc', () => page.keyboard.press('Escape')],
+    ['稍后', () => prompt(page).getByRole('button', { name: '稍后', exact: true }).click()],
+  ] as const;
+  for (const [index, [way, close]] of ways.entries()) {
+    if (index === 0) await refreshJobs(page).click();
+    else await notice.getByRole('button', { name: '重新登录' }).click();
+    await expect(prompt(page), way).toBeVisible();
+    // The sign-in is held at the browser until the page drops it.
+    const gate = Promise.withResolvers<void>();
+    const seen = Promise.withResolvers<void>();
+    let used = false;
+    await page.route(url => url.pathname === '/api/web-auth', async route => {
+      if (used || route.request().method() !== 'POST') return route.fallback();
+      used = true;
+      seen.resolve();
+      await gate.promise;
+      if (!route.request().failure()) await route.fallback();
+    });
+    const aborted = page.waitForEvent('requestfailed', request => isLogin(request) && request.failure()?.errorText === 'net::ERR_ABORTED');
+    await prompt(page).getByLabel('主机密钥').fill('fixture-secret');
+    await prompt(page).getByRole('button', { name: '登录', exact: true }).click();
+    await seen.promise;
+    await expect(prompt(page).getByRole('button', { name: '登录中…' }), way).toBeDisabled();
+    await expect(prompt(page).getByRole('button', { name: '稍后', exact: true }), way).toBeEnabled();
+    if (index === 0) await page.screenshot({ path: info.outputPath('login-renewal-pending.png') });
+    await close();
+    await expect(prompt(page), way).toHaveCount(0);
+    await aborted;
+    gate.resolve();
+    await expect(notice, way).toBeVisible();
+  }
+  await page.screenshot({ path: info.outputPath('login-renewal-closed.png') });
+  // The read that waited failed as cancelled, and signing in from the notice still works.
+  await expect(jobsPane(page).getByRole('alert').filter({ hasText: '登录已过期，请重新输入主机密钥。' })).toBeVisible();
+  await notice.getByRole('button', { name: '重新登录' }).click();
+  await prompt(page).getByLabel('主机密钥').fill('fixture-secret');
+  await prompt(page).getByRole('button', { name: '登录', exact: true }).click();
+  await expect(prompt(page)).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  await refreshJobs(page).click();
+  await expect(row(page)).toBeVisible();
+});
+
 test('the event stream that drops with the login opens again after the key, without a second prompt', async ({ page, request }) => {
   await signIn(page);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();

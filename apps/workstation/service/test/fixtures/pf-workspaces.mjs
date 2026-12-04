@@ -76,8 +76,10 @@ const cell = state.cells.find(row => row.profile === (profile ?? 'default'));
 
 if (command === 'cell list') {
   if (state.cellListFails) refuse('DAEMON-410', 'no daemon answers on /fixture/daemon.sock');
+  // `execution_disabled`: why pf keeps a Cell's execution plane closed (no model-credential source, …), as pf lists it.
   emit({ dir: '/fixture/config', profiles: state.cells.map(row => ({ profile: row.profile, state: row.state,
-    workspaces: Object.keys(state.mappings[row.profile] ?? {}), api_key: 'fixture-secret' })) });
+    workspaces: Object.keys(state.mappings[row.profile] ?? {}), api_key: 'fixture-secret',
+    ...(row.execution_disabled ? { execution_disabled: row.execution_disabled } : {}) })) });
 } else if (command === 'config list' && profile) {
   if (!cell) refuse('DAEMON-404', `unknown profile "${profile}"`);
   if (state.configListFails?.includes(profile)) refuse('CORE-500', 'fixture config list failure');

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { SettingsOnboarding, SettingsView, useWorkstationSettings } from '../src/renderer/SettingsView.tsx';
 import { useWorkstationConnections } from '../src/renderer/settings/workstation-connections-client.ts';
+import { ToastHost } from '../src/renderer/ui/index.ts';
 // The client's color tokens, so the page looks as in the app (light, or dark under <html data-theme=dark>).
 import '../src/renderer/style.css';
 
@@ -28,6 +29,7 @@ function Fixture() {
       onOpenOnboarding={() => setOnboarding(true)} />
     <SettingsOnboarding open={onboarding} onClose={() => setOnboarding(false)} progress={{ workstation: true }}
       onOpenWorkstation={() => setSettingsPage('workstation')} onManageConnections={() => setSettingsPage('models')} />
+    <ToastHost />
   </>;
 }
 

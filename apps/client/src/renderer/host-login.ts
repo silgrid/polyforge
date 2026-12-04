@@ -42,7 +42,7 @@ export type LoginRenewal = {
   snapshot(): RenewalView;
   /** The browser's prompt: signs in with `key`; a wrong one keeps the prompt open with the reason. */
   submit(key: string): Promise<void>;
-  /** The prompt's 「稍后」. */
+  /** The prompt's 「稍后」, ×, Esc, also while it signs in: the sign-in only reads, so it is aborted (owner 12-03). */
   cancel(): void;
   /** 「重新登录」 after a cancelled prompt. */
   reopen(): void;
@@ -58,8 +58,8 @@ export type LoginRenewal = {
 type Deps = {
   /** The app's bridge on this page (window.polyforgeClient), any version of the Mac app or a phone app; a browser has none. */
   app(): { platform?: unknown; reauth?: unknown; workstations?: { signInAgain?: unknown } } | undefined;
-  /** A browser's sign-in with the host key (POST /api/web-auth). */
-  signIn(key: string): Promise<void>;
+  /** A browser's sign-in with the host key (POST /api/web-auth); `signal` aborts it. */
+  signIn(key: string, signal: AbortSignal): Promise<void>;
   now(): number;
 };
 
@@ -71,6 +71,8 @@ export function loginRenewal({ app, signIn, now }: Deps): LoginRenewal {
   let view: RenewalView = { declined: false };
   let waiting: PromiseWithResolvers<void>[] = [];
   let pending: Promise<void> | undefined;
+  /** The prompt's sign-in under way. */
+  let signing: AbortController | undefined;
   let appFailure: { at: number; message: string } | undefined;
   let renewedAt = -Infinity;
   let signedOut = false;
@@ -137,17 +139,25 @@ export function loginRenewal({ app, signIn, now }: Deps): LoginRenewal {
     snapshot: () => view,
     async submit(key) {
       if (!view.prompt || view.prompt.busy) return;
+      const attempt = new AbortController();
+      signing = attempt;
       show({ ...view, prompt: { busy: true } });
       try {
-        await signIn(key);
+        await signIn(key, attempt.signal);
       } catch (error) {
-        if (view.prompt) show({ ...view, prompt: { busy: false, error: record(error).status === 401 ? renewalText.wrongKey : errorText(error) } });
+        if (view.prompt && !attempt.signal.aborted) {
+          show({ ...view, prompt: { busy: false, error: record(error).status === 401 ? renewalText.wrongKey : errorText(error) } });
+        }
         return;
+      } finally {
+        if (signing === attempt) signing = undefined;
       }
-      renewed();
+      // Cancelled after the host answered: the requests already failed with the cancel.
+      if (!attempt.signal.aborted) renewed();
     },
     cancel() {
       if (!view.prompt) return;
+      signing?.abort();
       show({ declined: true });
       settle(new Error(renewalText.declined));
     },

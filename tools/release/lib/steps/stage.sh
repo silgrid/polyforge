@@ -16,7 +16,7 @@
 #     android-apk  app/full only, when ARTIFACTS/android/<v>/android.json exists (android_item, lib/common.sh): that APK
 #                  under the record's file name, channel version = the release's, payload versionCode, versionName
 #                  (the APK's own), minSdk, abi, signing, certSha256
-#  2. stage.mjs build --site-builder W/source/site/build.mjs: one process signs every new envelope with DIST_KEY on its
+#  2. stage.mjs build --site-builder W/source/apps/site/build.mjs: one process signs every new envelope with DIST_KEY on its
 #     stdin, verifies each (and package.mjs's) with DIST_PUBKEY, builds the page and install-mac.sh from this upload's
 #     mac envelope (the android card from this upload's android envelope, else the channel's live one) and adds
 #     them as site/ files: no second stage (PUB's two passes). published = PUBLISHED (the run's), as package.mjs's.
@@ -28,15 +28,17 @@
 #
 # stage.sh --site-only (dev-release.sh site; replaces PUBREL's site-only.sh): only the home page, nothing signed, the
 # private key never read. VERSION is the mirror's live index version (dev-release.sh reads it).
-#  1. W/source/{site/, workstation/channel/{envelope.mjs,segfetch.sh}} ← SITE_V (default V) and its fingerprint
-#     (W/source-files.sha256); rehearse/publish-vm verify with that envelope.mjs.
+#  1. W/source/apps/{site/, workstation/channel/{envelope.mjs,segfetch.sh}} ← the commit (HEAD of this checkout, clean,
+#     detached, = --commit; git archive of those paths, W/source-commit.txt; the pipeline test gives a product tree in
+#     SITE_V instead) and its fingerprint (W/source-files.sha256); rehearse/publish-vm verify with that envelope.mjs.
 #  2. The VM's site files (`status --json`) must equal the mirror's (an out-of-band page change stops the run).
 #  3. stage.mjs site: build.mjs builds the page from the mirror's live mac/android envelopes (it verifies them with
 #     DIST_PUBKEY); only built files whose bytes differ from the mirror's site/ go up (W/channel/upload); plan.json
 #     says changed/added/unchanged/liveOnly. site_only_guard (lib/common.sh) then refuses anything but site/ files.
 #  4. W/channel/site.diff (diff -u live → built) is printed. Nothing changed: W/channel/noop, no upload, no run;
 #     dev-release.sh stops there.
-# --dry-run: builds into a temp dir from SITE_V and prints the same diff against the mirror; writes nothing, no VM.
+# --dry-run: builds into a temp dir from the commit (or SITE_V) and prints the same diff against the mirror; writes
+# nothing, no VM.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -47,25 +49,48 @@ site_diff() {   # site_diff STAGE_DIR: diff -u of every changed/added file (live
   jq -r '.site | "主页：变了 \(.changed | length)，新增 \(.added | length)，未变 \(.unchanged | length)，只在线上（不删除）\(.liveOnly | length)"' "$out/plan.json"
   for p in $(jq -r '.site.liveOnly[]' "$out/plan.json"); do printf '只在线上（保留）：site/%s\n' "$p"; done
   for p in $(jq -r '.site.changed[], .site.added[]' "$out/plan.json"); do
-    diff -u --label "live site/$p" --label "new  site/$p" "$( [[ -f $MIRROR/root/site/$p ]] && echo "$MIRROR/root/site/$p" || echo /dev/null)" \
+    diff -u --label "live site/$p" --label "new  site/$p" "$( [[ -f $MIRROR_ROOT/site/$p ]] && echo "$MIRROR_ROOT/site/$p" || echo /dev/null)" \
       "$out/upload/files/site/$p" || true
   done
 }
 
 if [[ ${1:-} == --site-only ]]; then
-  SITE_V=${SITE_V:-$V}
   run_name=$(channel_run_name "$DIST_CHANNEL-site" "$VERSION")
-  stage_site() {   # stage_site OUT SOURCE_ROOT: stage.mjs site; its version must be VERSION (the index did not move)
-    node "$STAGE_MJS" site --mirror "$MIRROR/root" --channel "$DIST_CHANNEL" --out "$1" --run "$run_name" \
+  stage_site() {   # stage_site OUT PRODUCT_TREE: stage.mjs site; its version must be VERSION (the index did not move)
+    node "$STAGE_MJS" site --mirror "$MIRROR_ROOT" --channel "$DIST_CHANNEL" --out "$1" --run "$run_name" \
       --site-builder "$2/site/build.mjs" --public-key "$DIST_PUBKEY" < /dev/null || die '只发主页：stage.mjs site 失败'
     [[ $(jq -r .version "$1/plan.json") == "$VERSION" ]] || die "只发主页：线上 index 已不是 $VERSION"
   }
+  # site_snapshot DIR: DIR/apps/{site/, workstation/channel/{envelope.mjs,segfetch.sh}} from the commit (git archive of
+  # HEAD, those paths only) or, set by the pipeline test, from the product tree SITE_V; prints the commit (or SITE_V=…).
+  site_snapshot() {
+    local dir=$1 f commit
+    local -a excludes=()
+    mkdir -p "$dir/apps/workstation/channel" || return 1
+    if [[ -n ${SITE_V:-} ]]; then
+      for f in site/build.mjs workstation/channel/envelope.mjs workstation/channel/segfetch.sh; do
+        [[ -f $SITE_V/$f ]] || { echo "只发主页：没有 $SITE_V/$f" >&2; return 1; }
+      done
+      for f in "${PRUNE_NAMES[@]}"; do excludes+=(--exclude "$f"); done
+      tar -C "$SITE_V" -cf "$dir/.site.tar" "${excludes[@]}" site && tar -C "$dir/apps" -xf "$dir/.site.tar" && rm "$dir/.site.tar" &&
+        cp -p "$SITE_V/workstation/channel/envelope.mjs" "$SITE_V/workstation/channel/segfetch.sh" "$dir/apps/workstation/channel/" || return 1
+      echo "SITE_V=$SITE_V"
+      return 0
+    fi
+    commit=$(release_head) || return 1
+    git -C "$REPO" archive --format=tar -o "$dir/.site.tar" "$commit" -- apps/site apps/workstation/channel/envelope.mjs \
+      apps/workstation/channel/segfetch.sh && tar -x -C "$dir" -f "$dir/.site.tar" && rm "$dir/.site.tar" || return 1
+    echo "$commit"
+  }
   if dry; then
-    note "W/source ← $SITE_V 的 site/ 与 workstation/channel/{envelope.mjs,segfetch.sh}；VM 的主页文件须与镜像目录相同（pub_ssh status --json）"
-    note "不签名、不读私钥；下面是用 $SITE_V/site/build.mjs 与镜像目录线上信封现在 build 出的主页对线上的 diff"
+    note "W/source/apps ← 发布提交（HEAD）的 site/ 与 workstation/channel/{envelope.mjs,segfetch.sh}（git archive）；实跑要求工作树干净、detached$( [[ -z ${WANT_COMMIT:-} ]] || printf '、HEAD = --commit')"
+    for c in checkout_clean checkout_detached; do why=$("$c") || note "实跑会停下：$why"; done
+    note "VM 的主页文件须与镜像目录相同（pub_ssh status --json）；不签名、不读私钥；下面是用该提交的 site/build.mjs 与镜像目录线上信封现在 build 出的主页对线上的 diff"
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
-    stage_site "$tmp/stage" "$SITE_V" > "$tmp/stage.log"
+    from=$(site_snapshot "$tmp/src") || die '只发主页：取不到主页源码'
+    note "主页源码：$from"
+    stage_site "$tmp/stage" "$tmp/src/apps" > "$tmp/stage.log"
     cat "$tmp/stage.log"
     if [[ $(jq -r .noop "$tmp/stage/plan.json") == true ]]; then say '主页无变化：实跑会在 stage 之后停下，什么都不发'; exit 0; fi
     site_diff "$tmp/stage"
@@ -76,27 +101,24 @@ if [[ ${1:-} == --site-only ]]; then
     say "已 stage（续跑）：run $(cat "$CW/run")"
     exit 0
   fi
-  for f in site/build.mjs workstation/channel/envelope.mjs workstation/channel/segfetch.sh; do
-    [[ -f $SITE_V/$f ]] || die "只发主页：没有 $SITE_V/$f"
-  done
+  if [[ -z ${SITE_V:-} ]]; then
+    for c in checkout_clean checkout_detached; do why=$("$c") || die "只发主页：$why"; done
+    why=$(head_is "${WANT_COMMIT:-}") || die "只发主页：$why"
+  fi
   rm -rf "$W/source" "$CW"
-  mkdir -p "$W/source/workstation/channel" "$MIRROR/snapshots"
-  excludes=()
-  for name in "${PRUNE_NAMES[@]}"; do excludes+=(--exclude "$name"); done
-  tar -C "$SITE_V" -cf "$W/source/.site.tar" "${excludes[@]}" site
-  tar -C "$W/source" -xf "$W/source/.site.tar"
-  rm "$W/source/.site.tar"
-  cp -p "$SITE_V/workstation/channel/envelope.mjs" "$SITE_V/workstation/channel/segfetch.sh" "$W/source/workstation/channel/"
-  say "快照 W/source（site + envelope.mjs + segfetch.sh）：指纹 $(fingerprint_snapshot "$W/source" "$W")"
+  mkdir -p "$MIRROR/snapshots"
+  from=$(site_snapshot "$W/source") || die '只发主页：取不到主页源码'
+  [[ $from == SITE_V=* ]] || printf '%s\n' "$from" > "$W/source-commit.txt"
+  say "快照 W/source（$from 的 site + envelope.mjs + segfetch.sh）：指纹 $(fingerprint_snapshot "$W/source" "$W")"
   # The VM's page must be the mirror's: the diff below is against the mirror, publish-vm compares channels only.
   pub_ssh status --json > "$L/site-vm-status.json" || die '只发主页：取不到 VM 状态'
-  pfc_at "$MIRROR/root" status --json > "$L/site-mirror-status.json"
+  pfc_at "$MIRROR_ROOT" status --json > "$L/site-mirror-status.json"
   if [[ $(jq -S '.site // {}' "$L/site-vm-status.json") != "$(jq -S '.site // {}' "$L/site-mirror-status.json")" ]]; then
     diff <(jq -S '.site // {}' "$L/site-mirror-status.json") <(jq -S '.site // {}' "$L/site-vm-status.json") | head -20 || true
     die '只发主页：VM 的主页文件与镜像目录不同（带外改动？）'
   fi
   say "VM 与镜像目录的主页文件相同（$(jq '.site // {} | length' "$L/site-vm-status.json") 个）"
-  stage_site "$CW" "$W/source" > "$L/stage.log"
+  stage_site "$CW" "$P" > "$L/stage.log"
   cat "$L/stage.log"
   if [[ $(jq -r .noop "$CW/plan.json") == true ]]; then
     : > "$CW/noop"
@@ -111,8 +133,8 @@ if [[ ${1:-} == --site-only ]]; then
   exit 0
 fi
 input=$W/channel-input/items.json
-ENVELOPE_MJS=${ENVELOPE_MJS:-$W/source/workstation/channel/envelope.mjs}   # the frozen snapshot's signer
-SITE_BUILDER=$W/source/site/build.mjs
+ENVELOPE_MJS=${ENVELOPE_MJS:-$P/workstation/channel/envelope.mjs}   # the frozen snapshot's signer
+SITE_BUILDER=$P/site/build.mjs
 release_run=0
 if [[ -n ${MODE:-} ]]; then need_context; release_run=1; fi
 
@@ -179,10 +201,10 @@ check "输入 $input 存在" test -f "$input"
 check "items.json 是 $DIST_CHANNEL $VERSION" \
   test "$(dryval "$DIST_CHANNEL $VERSION" jq -r '"\(.channel) \(.version)"' "$input")" = "$DIST_CHANNEL $VERSION"
 run rm -rf "$CW"
-run mkdir -p "$MIRROR/root" "$MIRROR/snapshots"
+run mkdir -p "$MIRROR_ROOT" "$MIRROR/snapshots"
 run_name=$(channel_run_name "$DIST_CHANNEL" "$VERSION")
-note "run $run_name；镜像目录 $MIRROR/root 是当前频道状态的真源（只读）"
-sign_channel "$L/stage.log" build --input "$input" --mirror "$MIRROR/root" --out "$CW" --run "$run_name" \
+note "run $run_name；镜像目录 $MIRROR_ROOT 是当前频道状态的真源（只读）"
+sign_channel "$L/stage.log" build --input "$input" --mirror "$MIRROR_ROOT" --out "$CW" --run "$run_name" \
   --envelope "$ENVELOPE_MJS" --key-name "$DIST_KEY_NAME" --public-key "$DIST_PUBKEY" ${PUBLISHED:+--published "$PUBLISHED"} \
   "${site[@]}" || die "stage 失败（见 $L/stage.log）"
 if dry; then exit 0; fi

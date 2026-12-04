@@ -24,7 +24,7 @@ description: Imports a migration package (pf-v02-export/1, from a v0.2 workstati
 
 - 首条消息里写了 `v02-import/<包8>/import.json`（相对当前工作空间），直接用。
 - 用户说「导入」或「撤销」但没给路径：列出 `<工作空间>/v02-import/*/import.json`。只有一个就用它；有多个就按 `package.name` 和 `createdAt` 让用户选。
-- `v02-import/` 下有包文件（`*.tar.gz`）却没有对应的 `import.json`：这个包主机没有登记过。请用户在左侧工作空间行的「⋯ → 导入」里选择这个文件（或重新导入一次），主机收完会新开一个导入对话，在那个对话里继续。不要自己登记、不要自己写 `import.json`：导入会话用的令牌只能由主机发。
+- `v02-import/` 下有包文件（`*.tar.gz`）却没有对应的 `import.json`：这个包主机没有登记过。请用户在新主机打开「数据迁移」，把这个包迁到当前工作空间，传完点「导入」；主机会新开一个导入对话，在那个对话里继续。不要自己登记、不要自己写 `import.json`：导入会话用的令牌只能由主机发。
 
 ## 步骤
 
@@ -75,7 +75,7 @@ description: Imports a migration package (pf-v02-export/1, from a v0.2 workstati
      - 失败码见文末错误表；`adopt-lane-unfit`、`adopt-chain-not-empty`、`adopt-damaged` 都是终局，不要再试。
    - **external**：先 `pf ops end-session <wi> --reason "v0.2→v0.3 迁移"`（要 AIHub 管理员或项目维护者，没有权限就请维护者执行），再 `pf submit <wi>`。
    - `RESUME.md` 末尾的「依赖」要等两张票都绑定 lane 之后再建。
-7. **撤销**（用户说「撤销 v0.2 导入」时）：先讲清会删什么、留什么——删掉本次导入写入且之后没被改动的文件、会话、仓库 clone、记忆（永久删除）、未开始续跑的登记工单（取消）；改动过的、已开始续跑的、作者不是本人的一律保留并点名；导入前就有的东西不动；上传的包和 `import.json` 留着，以后可以重新导入。用户同意后运行 `node <脚本> undo <import.json>`，把 `counts` 和 `kept` 讲给用户。`already: "undone"` 表示早就撤销过。
+7. **撤销**（用户说「撤销 v0.2 导入」时）：先讲清会删什么、留什么——删掉本次导入写入且之后没被改动的文件、会话、仓库 clone、记忆（永久删除）、未开始续跑的登记工单（取消）；改动过的、已开始续跑的、作者不是本人的一律保留并点名；导入前就有的东西不动；迁来的包和 `import.json` 留着，以后可以重新导入。用户同意后运行 `node <脚本> undo <import.json>`，把 `counts` 和 `kept` 讲给用户。`already: "undone"` 表示早就撤销过。
 
 ## 错误（`ok:false` 的 `code`）
 
@@ -91,7 +91,7 @@ description: Imports a migration package (pf-v02-export/1, from a v0.2 workstati
 | `decisions-missing` / `decisions` | 回到第 3 步，补问 `extra.conflicts` 里的路径 |
 | `pf-missing` | 本机找不到 pf：请用户检查主机安装 |
 | `pf-failed` | 把 `detail` 告诉用户（含 pf 的错误码）；修好后原样重跑同一条命令 |
-| `token` / `host-refused` / `host-unreachable` | 主机的导入接口不可用或令牌已失效：请用户在设置里重新接收这个包（主机会发新令牌），然后重跑 |
+| `token` / `host-refused` / `host-unreachable` | 主机的导入接口不可用或令牌已失效：请用户在「数据迁移」里对这个包再点一次「导入」（主机会发新令牌，并新开一个导入对话），在新对话里重跑 |
 | `repos-missing` | 目标项目缺 capsule 需要的仓库（`extra.missing`）：把 `extra.command` 讲给用户，由项目维护者或管理员执行后，再运行一次 resume |
 | `adopt-lane-unfit` | 本机装的 lane 续跑不了这条链（`extra.missing_steps` 或 `extra.contract`）：这张票保持登记工单，不再重试 |
 | `adopt-chain-not-empty` | 这张票在 AIHub 上的链已有别的历史，脚本绝不覆盖：点名告诉用户，它已进 blocked，只能 `pf cancel` |

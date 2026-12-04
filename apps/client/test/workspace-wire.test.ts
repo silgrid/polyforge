@@ -1,8 +1,10 @@
-// carries: apps/client/src/shared/workspace-wire.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts
+// carries: apps/client/src/shared/workspace-wire.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/renderer/transport.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { HostUnavailable } from '../src/shared/contract.ts';
 import type { Connection } from '../src/shared/contract.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
+import { call, workstationTransport } from '../src/renderer/transport.ts';
 import {
   bindingResult, initResult, projectCandidates, validFolderName, workspaceAdded, workspaceDeleted, workspaceDeletePlan, workspaceFolders, workspaceIndex,
 } from '../src/shared/workspace-wire.ts';
@@ -142,8 +144,10 @@ test('the transport validates workspace inputs and maps refusals to results', as
   assert.deepEqual(await workstation.call('setWorkspaceDisabled', { key, path: '/workspace/old', disabled: 'no' } as never),
     { ok: false, error: '停用状态无效。' });
   replies.push([200, { path: '/workspace/old', name: 'old', bindings: [], expect: {}, sessions: 0, capsules: 0, blockers: [] }]);
-  assert.equal((await workstation.call('workspaceDeletePlan', { key, path: '/workspace/old' })).ok, true);
+  assert.equal((await workstation.workspaceDeletePlan(key, new AbortController().signal, '/workspace/old')).sessions, 0);
   assert.deepEqual(requests.at(-1), { method: 'GET', url: 'https://station.test/api/workspaces/delete?path=%2Fworkspace%2Fold' });
+  await assert.rejects(workstation.workspaceDeletePlan(key, new AbortController().signal, 'relative'), /工作空间路径无效/);
+  await assert.rejects(workstation.workspaceDeletePlan('other', new AbortController().signal, '/workspace/old'), /主机连接已切换/);
   replies.push([409, { error: '会话「修复」正在运行，请先停止。', blockers: ['会话「修复」正在运行，请先停止。'] }]);
   assert.deepEqual(await workstation.call('deleteWorkspace', { key, path: '/workspace/old', confirmName: 'old', expect: {} }),
     { ok: false, error: '会话「修复」正在运行，请先停止。' });
@@ -172,4 +176,71 @@ test('the transport validates workspace inputs and maps refusals to results', as
   replies.push([200, { truncated: false, folders: [{ name: 'a', state: 'free' }] }]);
   assert.deepEqual(await workstation.call('workspaceFolders', { key }), { ok: true, value: { truncated: false, folders: [{ name: 'a', state: 'free' }] } });
   assert.deepEqual(requests.at(-1), { method: 'GET', url: 'https://station.test/api/workspaces/folders' });
+});
+
+test('a failure between the page and the host service is told from the host\'s own answer, and marked so a read may go again', async () => {
+  // What answers a read: [status, body, content type], or a thrown fetch (the connection refused or reset).
+  const replies: ([number, string, string] | 'drop')[] = [];
+  const fetch = async () => {
+    const reply = replies.shift() ?? [200, '{}', 'application/json'];
+    if (reply === 'drop') throw new TypeError('fetch failed');
+    return new Response(reply[1] || null, { status: reply[0], headers: { 'content-type': reply[2] } });
+  };
+  const workstation = new Workstation(origin => new PiWeb(origin, true, fetch as typeof globalThis.fetch), () => {});
+  replies.push([200, JSON.stringify({ enabled: false, authenticated: true }), 'application/json'],
+    [200, JSON.stringify({ sessions: [], defaultCwd: '/workspace' }), 'application/json'], [200, JSON.stringify({ harnesses: [] }), 'application/json']);
+  const connected = await workstation.call('connect', { address: 'https://station.test', auth: 'none', password: '' });
+  assert.ok(connected.ok);
+  const { key } = connected.value as Connection;
+  const gateway = (status: number) => `主机服务暂时连不上（HTTP ${status}，网络波动或主机正在重启），请稍后重试。`;
+  // A proxy in front of the host (Caddy, tailscale serve) answers 502/503/504 without the host's JSON while the host
+  // restarts or the link drops: not the host's verdict, never the registry's 503 text.
+  replies.push([502, '', 'text/plain'], [503, '', ''], [504, 'Gateway Timeout', 'text/html']);
+  for (const status of [502, 503, 504]) {
+    assert.deepEqual(await workstation.call('workspaces', { key }), { ok: false, error: gateway(status), unavailable: true });
+  }
+  replies.push('drop');
+  assert.deepEqual(await workstation.call('workspaces', { key }),
+    { ok: false, error: '主机无响应，请检查地址、证书和代理；若已发送命令，先查看会话状态。', unavailable: true });
+  // The host's own 502/503 carries its reason as JSON: that is its answer, shown as it says.
+  replies.push([503, JSON.stringify({ error: '工作空间登记表损坏，已暂停读写。' }), 'application/json'],
+    [502, JSON.stringify({ error: '返回结果无法识别。' }), 'application/json']);
+  assert.deepEqual(await workstation.call('workspaces', { key }), { ok: false, error: '工作空间登记表损坏，已暂停读写。' });
+  assert.deepEqual(await workstation.call('workspaces', { key }), { ok: false, error: '返回结果无法识别。' });
+  // The session list reads the same way, and the page's transport throws HostUnavailable for such a reply.
+  replies.push([502, '', 'text/plain']);
+  assert.deepEqual(await workstation.call('list', { key }), { ok: false, error: gateway(502), unavailable: true });
+  const transport = workstationTransport(origin => new PiWeb(origin, true, fetch as typeof globalThis.fetch));
+  replies.push([200, JSON.stringify({ enabled: false, authenticated: true }), 'application/json'],
+    [200, JSON.stringify({ sessions: [], defaultCwd: '/workspace' }), 'application/json'], [200, JSON.stringify({ harnesses: [] }), 'application/json']);
+  const page = await call(transport, 'connect', { address: 'https://station.test', auth: 'none', password: '' });
+  replies.push([502, '', 'text/plain'], [409, JSON.stringify({ error: '目录已登记。' }), 'application/json']);
+  await assert.rejects(call(transport, 'workspaces', { key: page.key }), error => error instanceof HostUnavailable && error.message === gateway(502));
+  await assert.rejects(call(transport, 'workspaces', { key: page.key }), error => !(error instanceof HostUnavailable) && error instanceof Error);
+});
+
+test('the delete plan is a read its signal aborts: closing 删除工作空间 drops the request (owner 12-03)', async () => {
+  const seen: AbortSignal[] = [];
+  const fetch = async (url: string | URL | Request, init?: RequestInit) => {
+    const { pathname } = new URL(String(url));
+    if (pathname === '/api/web-auth') return Response.json({ enabled: false, authenticated: true });
+    if (pathname === '/api/sessions') return Response.json({ sessions: [], defaultCwd: '/workspace' });
+    if (pathname !== '/api/workspaces/delete') return Response.json({});
+    seen.push(init!.signal!);
+    // The host takes its time (the plan may wait up to 65 s); only an abort ends the wait.
+    return new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true }));
+  };
+  const workstation = new Workstation(origin => new PiWeb(origin, true, fetch as typeof globalThis.fetch), () => {});
+  const connected = await workstation.call('connect', { address: 'https://station.test', auth: 'none', password: '' });
+  assert.ok(connected.ok);
+  const key = (connected.value as { key: string }).key;
+  const closing = new AbortController();
+  const plan = workstation.workspaceDeletePlan(key, closing.signal, '/workspace/old');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].aborted, false);
+  closing.abort();
+  await assert.rejects(plan, /已取消/);
+  assert.equal(seen[0].aborted, true);
+  workstation.close();
 });

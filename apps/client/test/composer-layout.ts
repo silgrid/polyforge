@@ -111,7 +111,7 @@ export async function checkComposer(page: Page, budget: { box: number; total: nu
   const row = await box(page, '.session-composer-bar');
   expect(row.y).toBeGreaterThanOrEqual(form.y + form.height - 1);
 
-  // The pickers are text and a chevron: no border, no box around them.
+  // The pickers are text only (no chevron since owner 2026-12-04, actions-chips.ts): no border, no box around them.
   const borders = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(
     '.session-composer-bar :is(.session-chip, .session-picker-group, .session-option-anchor)')]
     .map(el => {

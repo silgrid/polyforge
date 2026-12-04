@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
-import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, runtimeCapability } from '../shared/contract.ts';
-import type { Connection, Harness, Session, SessionList, SubagentWorktreeState, TaskRow } from '../shared/contract.ts';
+import type { CSSProperties, ReactNode } from 'react';
+import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability } from '../shared/contract.ts';
+import type { Connection, Harness, Session, SessionList, SubagentWorktreeState, TaskRow, Transport } from '../shared/contract.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { matchWorkspace } from '../shared/workspaces.ts';
@@ -50,7 +50,7 @@ import { installationLabels, useHarnessSetup } from './useHarnessSetup.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
 import { phoneShell, useBackLayer } from './mobile-shell.ts';
-import { Button, ConfirmDialog, Dialog, Field, setAppThemeSource, toast, useDocumentTheme } from './ui/index.ts';
+import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, setAppThemeSource, toast, useDocumentTheme } from './ui/index.ts';
 import './pull-refresh.css';
 import './app-shell.css';
 
@@ -58,6 +58,11 @@ import './app-shell.css';
 const autoSignInKey = 'polyforge.signInAgain';
 /** How often the sidebar reads the session list while the page is visible. */
 const listPollMs = 5_000;
+/**
+ * The sidebar's workspace read goes again after these waits when it got no answer from the host service (HostUnavailable:
+ * a proxy's 502 while the host restarts, a dropped connection), and says so only after the last.
+ */
+const workspaceRetryMs = [1_000, 2_000, 4_000];
 
 type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'migration';
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'workspace-rename' | 'workspace-disable' | 'workspace-init';
@@ -140,6 +145,32 @@ function workspaceTags(workspace: Workspace | undefined, index: WorkspaceIndex |
   if (!workspace || index?.unavailable) return '项目暂不可读';
   const tags = workspace.bindings.flatMap(binding => binding.projects.map(project => `${binding.profile}·${project}`));
   return tags.length ? tags.join(' ') : '未配置项目';
+}
+
+/**
+ * The workflow editor's conversation: the draft's workflow-author session, opened through the connection's session
+ * bridge (the host makes it on the first request and leaves it out of its session list, so only the host's answer makes
+ * it a session the bridge knows), then shown by `children`. Each connection opens it anew.
+ */
+function AuthorChat({ transport, connection, draftId, children }: {
+  transport: Transport; connection: Connection; draftId: string; children: (session: Session) => ReactNode;
+}) {
+  const [opened, setOpened] = useState<{ session?: Session; error?: string }>({});
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setOpened({});
+    call(transport, 'authorSession', { key: connection.key, draftId }).then(session => { if (live) setOpened({ session }); },
+      failure => { if (live) setOpened({ error: errorText(failure) }); });
+    return () => { live = false; };
+  }, [transport, connection.key, draftId, attempt]);
+  if (opened.session) return children(opened.session);
+  return <div className="wf-chat-start">
+    {opened.error ? <>
+      <ErrorDetail>{`无法开始对话：${opened.error}`}</ErrorDetail>
+      <Button onClick={() => setAttempt(value => value + 1)}>重试</Button>
+    </> : <p className="wf-muted" role="status">正在准备对话…</p>}
+  </div>;
 }
 
 export function App({ transport }: { transport: BrowserTransport }) {
@@ -246,7 +277,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const stationMenu = useRef<HTMLDetailsElement>(null);
   const autoSignIn = useRef<() => void>(undefined);
   const filterInput = useRef<HTMLInputElement>(null);
-  const connectInFlight = useRef(false);
+  // The password sign-in under way (connectWorkstation); 主机设置's ×/Esc drops it (closeConnect).
+  const connectInFlight = useRef<symbol>(undefined);
 
   const clearConnection = useCallback(() => {
     ++request.current;
@@ -351,15 +383,25 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     if (changed) workspaceChanged.current = true;
     const keep = (current?: WorkspaceRead) => current?.key === key ? current.index : undefined;
     setWorkspaceRead(current => ({ key, index: keep(current), loading: true }));
-    try {
-      const index = await call(transport, 'workspaces', { key });
-      if (workspaceRequest.current !== revision) return;
-      setWorkspaceRead({ key, index, loading: false });
-      takeWorkspaces(key, index, workspaceChanged.current);
-    } catch (error) {
-      if (workspaceRequest.current !== revision) return;
-      setWorkspaceRead(current => ({ key, index: keep(current), error: errorText(error), loading: false }));
-      takeWorkspaces(key, undefined, workspaceChanged.current);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const index = await call(transport, 'workspaces', { key });
+        if (workspaceRequest.current !== revision) return;
+        setWorkspaceRead({ key, index, loading: false });
+        takeWorkspaces(key, index, workspaceChanged.current);
+        return;
+      } catch (error) {
+        if (workspaceRequest.current !== revision) return;
+        if (error instanceof HostUnavailable && attempt < workspaceRetryMs.length) {
+          // A newer read or another connection (clearConnection) moves the revision on and ends this one.
+          await new Promise(resolve => window.setTimeout(resolve, workspaceRetryMs[attempt]));
+          if (workspaceRequest.current !== revision) return;
+          continue;
+        }
+        setWorkspaceRead(current => ({ key, index: keep(current), error: errorText(error), loading: false }));
+        takeWorkspaces(key, undefined, workspaceChanged.current);
+        return;
+      }
     }
   }, [transport, takeWorkspaces]);
 
@@ -833,31 +875,61 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     setMobileNav(false);
   }
 
-  /** A browser's sign-in with the host password; the host that serves this page also keeps its UI state. */
+  /**
+   * A browser's sign-in with the host password; the host that serves this page also keeps its UI state. False when
+   * 主机设置 was closed meanwhile: closeConnect dropped the sign-in, and nothing of it is kept.
+   */
   async function connectWorkstation(secret: string) {
     if (connectInFlight.current || restoring) throw new Error('主机正在连接，请稍候。');
-    connectInFlight.current = true;
+    const attempt = Symbol('connect');
+    const dropped = () => connectInFlight.current !== attempt;
+    connectInFlight.current = attempt;
     setBusy(true);
     clearConnection();
     try {
       await call(transport, 'disconnect', null);
+      if (dropped()) return false;
       const result = await call(transport, 'connect', { address: origin, auth: 'cookie', password: secret });
+      if (dropped()) return false;
       await clientStore.load();
+      if (dropped()) return false;
       activateConnection(result);
+      return true;
+    } catch (error) {
+      if (dropped()) return false;
+      throw error;
     } finally {
-      connectInFlight.current = false;
-      setBusy(false);
+      if (!dropped()) {
+        connectInFlight.current = undefined;
+        setBusy(false);
+      }
     }
   }
 
   async function configure() {
     if (busy) return;
     setModalError('');
+    // A sign-in dropped by closeConnect leaves the field alone: it may hold what was typed into 主机设置 since.
+    let kept = true;
     try {
-      await connectWorkstation(password);
-      setDialog(undefined);
+      kept = await connectWorkstation(password);
+      if (kept) setDialog(undefined);
     } catch (error) { setModalError(errorText(error)); }
-    finally { setPassword(''); }
+    finally { if (kept) setPassword(''); }
+  }
+
+  /**
+   * 主机设置's ×, Esc: it closes at any time (owner 12-03). A sign-in under way only reads, so it stops with it: its
+   * requests abort, and a connection it made meanwhile closes.
+   */
+  function closeConnect() {
+    setPassword('');
+    setDialog(undefined);
+    if (!connectInFlight.current) return;
+    connectInFlight.current = undefined;
+    setBusy(false);
+    clientStore.detach();
+    void call(transport, 'disconnect', null).catch(() => undefined);
   }
 
   /** Settings → 主机's 「退出登录」: a refused sign-out throws, so Settings says why and the connection stays. */
@@ -907,9 +979,10 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       listPolling.current = true;
       try {
         const result = await call(transport, 'list', { key });
-        if (active && request.current === revision && JSON.stringify(result) !== JSON.stringify(latestList.current)) {
-          takeListRef.current(key, result);
-        }
+        if (!active || request.current !== revision) return;
+        // The list reads again: a refresh's failure (the network, a host restarting) no longer stands.
+        setListError('');
+        if (JSON.stringify(result) !== JSON.stringify(latestList.current)) takeListRef.current(key, result);
       } catch { /* the next read or a refresh tries again */ }
       finally { listPolling.current = false; }
     };
@@ -989,7 +1062,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       if (currentConnectionKey.current === key) toast(`会话删除失败：${errorText(error)}`, { tone: 'error' });
     } finally {
       setErasing(false);
-      setErasingSession(undefined);
+      // Its confirmation may have closed meanwhile (owner 12-03): another session's, opened since, stays.
+      setErasingSession(current => current?.id === row.id ? undefined : current);
     }
   }
 
@@ -1413,15 +1487,17 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           <WorkflowsView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction}
             workspaces={workspaceIndex ? registered.filter(item => !item.disabled) : undefined} initialWorkspace={sessionWorkspace}
             // The draft's workflow-author session in the shell's own session component (owner 12-03: the editor's AI
-            // conversation reuses the regular session code); the host keeps it out of the session list (WFS §5). Its
-            // composer is kept here per session like a conversation tab's, so unsent text outlives leaving the editor.
-            renderChat={connection ? ({ sessionId, workspace, lane, onChange }) => <SessionPanel key={`${connection.key}:${sessionId}`}
-              transport={transport} connection={connection} sessionId={sessionId} label="工作流编辑对话" showLocation={false}
-              session={{ id: sessionId, title: `编辑工作流 ${lane}`, cwd: workspace, harness: 'pi', archived: false, workspace, general: false }}
-              composer={composers?.sessions.get(sessionId) ?? emptyComposer}
-              updateComposer={update => updateSessionComposer(connection.key, sessionId, update)}
+            // conversation reuses the regular session code); the host keeps it out of the session list (WFS §5), so
+            // AuthorChat opens it through the bridge first. Its composer is kept here per session like a conversation
+            // tab's, so unsent text outlives leaving the editor.
+            renderChat={connection ? ({ draftId, workspace, lane, onChange }) => <AuthorChat key={`${connection.key}:${draftId}`}
+              transport={transport} connection={connection} draftId={draftId}>{session => <SessionPanel
+              transport={transport} connection={connection} sessionId={session.id} label="工作流编辑对话" showLocation={false}
+              session={{ ...session, title: `编辑工作流 ${lane}`, workspace }}
+              composer={composers?.sessions.get(session.id) ?? emptyComposer}
+              updateComposer={update => updateSessionComposer(connection.key, session.id, update)}
               sendKey={preferences.chatSendKey} onManageConnections={() => openSettings('models')}
-              onToolEnd={tool => { if (tool.toolName.startsWith('wf_')) onChange(); }} onSettled={onChange} /> : undefined} />
+              onToolEnd={tool => { if (tool.toolName.startsWith('wf_')) onChange(); }} onSettled={onChange} />}</AuthorChat> : undefined} />
         </div>}
         {(migrationOpen || migrationMounted) && <div className="shell-center-page" hidden={!migrationOpen}>
           <MigrationPanel key={connection?.key ?? 'migration:disconnected'} hosts={hosts} station={station} localStation={localStation}
@@ -1500,7 +1576,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         sessionDefaults.onRefreshSessionDefaults?.();
         managedConnections.refresh();
       } : undefined}
-      onClose={() => { if (!connectInFlight.current) setSettings(undefined); }} initialPage={settings}
+      onClose={() => setSettings(undefined)} initialPage={settings}
       workstation={{ id: connection?.key ?? origin, name: station, address: origin, connected: Boolean(connection), local: localStation }}
       claudeLoginEnabled={Boolean(connection)}
       // Only a browser signs out: the Mac app signs each of its hosts in by itself.
@@ -1549,7 +1625,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         setWorkspaceRead({ key: connection.key, index, loading: false });
         takeWorkspaces(connection.key, index, true);
       } : undefined}
-      onWorkspaceDeletePlan={connection ? path => call(transport, 'workspaceDeletePlan', { key: connection.key, path }) : undefined}
+      onWorkspaceDeletePlan={connection ? (path, signal) => transport.workspaceDeletePlan(connection.key, signal, path) : undefined}
       onDeleteWorkspace={connection ? async input => {
         const result = await call(transport, 'deleteWorkspace', { key: connection.key, ...input });
         // The sessions now read as the deleted workspace's history.
@@ -1563,7 +1639,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           || connection?.claude === 'available' }}
       onOpenWorkstation={() => openSettings('workstation')} onManageConnections={() => openSettings('models')}
       onNewSession={canCreate ? () => newSession() : undefined} />
-    {dialog === 'connect' && <Dialog title="主机设置" onClose={() => { if (!busy) { setPassword(''); setDialog(undefined); } }}
+    {dialog === 'connect' && <Dialog title="主机设置" onClose={closeConnect}
       onSubmit={() => void configure()} footer={<Button kind="primary" type="submit" disabled={busy}>{busy ? '连接中…' : '连接'}</Button>}>
       <Field label="主机地址"><input name="address" readOnly value={origin} /></Field>
       <Field label="主机密码"><input name="password" type="password" autoComplete="current-password" required data-autofocus=""
@@ -1597,11 +1673,12 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       }} />}
     {dialog === 'workspace-disable' && connection && workspaceTarget && <WorkspaceDisable key="workspace-disable" transport={transport}
       connectionKey={connection.key} workspace={workspaceTarget} place={workspaceIndex} onClose={() => setDialog(undefined)}
-      onDisabled={index => {
+      onDisabled={(index, closed) => {
         ++workspaceRequest.current;
         setWorkspaceRead({ key: connection.key, index, loading: false });
         takeWorkspaces(connection.key, index, true);
-        setDialog(undefined);
+        // Finished after its confirmation closed: a dialog opened since stays.
+        if (!closed) setDialog(undefined);
       }} />}
     {erasingSession && connection && <ConfirmDialog title="删除会话" danger confirmLabel="删除" busy={erasing}
       onCancel={() => setErasingSession(undefined)} onConfirm={() => void eraseSession(erasingSession)}

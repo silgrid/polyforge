@@ -46,3 +46,17 @@ Third-party material outside pi-web/
     CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
     TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
     SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+- packages/pf-core/src/yaml/ is a TypeScript translation of the parsing
+  half of gopkg.in/yaml.v3 v3.0.1 (https://github.com/go-yaml/yaml,
+  branch v3), changed from Go to TypeScript; each file names the Go file it
+  translates. The files translated from apic.go, parserc.go, readerc.go,
+  scannerc.go and yamlh.go are libyaml-derived and remain under the MIT
+  License, Copyright (c) 2006-2010 Kirill Simonov, Copyright (c) 2006-2011
+  Kirill Simonov, with the same permission notice as reproduced above
+  (substituting those copyright lines). The files translated from the rest
+  of yaml.v3 (decode.go, resolve.go, yaml.go) are used under
+  the Apache License, Version 2.0
+  (http://www.apache.org/licenses/LICENSE-2.0), Copyright (c) 2011-2019
+  Canonical Ltd; yaml.v3's NOTICE reads: "Copyright 2011-2016 Canonical
+  Ltd. Licensed under the Apache License, Version 2.0".

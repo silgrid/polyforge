@@ -75,5 +75,5 @@ run_to "$L/smoke-$arch.log" flock "$HEAVY_LOCK" python3 -I "$LIB/smoke/smoke.py"
   --stage-dir "$stage_dir" --stage "$stage" --network "$net" --prefix "$prefix" \
   --channel-json "$W/smoke-channels/$arch.json" --platform "linux/$arch" --ui-check "$LIB/smoke/ui-check.mjs" \
   --legacy-image-check "$LIB/smoke/legacy-image-check.mjs" --legacy-origin "$ORIGIN" \
-  --client-dir "$W/source/client" --shot "$W/smoke-shots/$arch"
+  --client-dir "$P/client" --shot "$W/smoke-shots/$arch"
 dry || grep -E '^PASS' "$L/smoke-$arch.log" | cut -c1-200

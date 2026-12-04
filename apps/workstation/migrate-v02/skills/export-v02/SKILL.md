@@ -1,6 +1,6 @@
 ---
 name: export-v02
-description: Exports one workspace's data into a migration package (pf-v02-export/1) for the v0.3 import (左侧工作空间「⋯ → 导入」). Works on a v0.2.4 workstation, on a v0.3 host and on a bare-metal pf (pf and its daemon straight on a machine). Use when the user says 导出 / 导出数据 / 迁移到 v0.3 / 打包旧数据 / export my data / migrate to v0.3, or when a v0.3 「⋯ → 导出」 session starts with this skill. Lists every kind of data, asks the user category by category what to export, then packs the chosen ones. You only orchestrate and talk; the bundled script export-v02.mjs does every read and write.
+description: Exports one workspace's data into a migration package (pf-v02-export/1) for the v0.3 import (the new host's 「数据迁移」). Works on a v0.2.4 workstation, on a v0.3 host and on a bare-metal pf (pf and its daemon straight on a machine). Use when the user says 导出 / 导出数据 / 迁移到 v0.3 / 打包旧数据 / export my data / migrate to v0.3, or when a v0.3 「⋯ → 导出」 session starts with this skill. Lists every kind of data, asks the user category by category what to export, then packs the chosen ones. You only orchestrate and talk; the bundled script export-v02.mjs does every read and write.
 ---
 
 # export-v02：导出一个工作空间的数据
@@ -97,14 +97,11 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
 
 6. **汇报并交给用户**：
    - 说明选了哪些类别、包的路径 `package`、大小 `bytes`、`sha256`、计数 `counts` 和 `records`、排除摘要。
-   - 告诉用户包和旁边的 `.sha256` 文件都在 `package` 那个目录里，并把这个完整路径给用户：
-     - v0.2：包在**本会话工作目录**下的 `pf-v02-export/<时间>-<8位>/` 里。Pi Web 的文件浏览器只显示会话工作目录（以及 HOME 下登记过的目录），本会话的目录一定看得到，所以就在这个目录下载这两个文件。不要加 `--out` 把包放到别处（例如 `/workspace` 下还没有会话时，Pi Web 浏览不了它）。
+   - 告诉用户包和旁边的 `.sha256` 文件都在 `package` 那个目录里，并把 `package` 的**完整路径**给用户（新主机的「数据迁移」会列出找到的数据包；列不出时，用户输入这个路径）。包留在原处，不用下载、不用拷走：
+     - v0.2：包在**本会话工作目录**下的 `pf-v02-export/<时间>-<8位>/` 里。不要加 `--out` 把包放到别处（「数据迁移」只在容器的 `/workspace` 和 `/root` 下找数据包）。
      - v0.3：包在工作空间的 `scratch/raw/<时间>-v02-export-<8位>/` 里。
-       - 告诉用户**工作空间相对路径**：把 `package` 开头的 probe `source.workspace` 去掉，例如 `scratch/raw/20261203T120000Z-v02-export-1a2b3c4d/pf-v02-export-….tar.gz`。
-       - 同目录还有 `<包名>.sha256`，也要告诉用户。
-       - 让用户在主机的文件页找到这两个文件，点「下载」。
-     - 裸机：包在工作空间的 `scratch/raw/<时间>-v02-export-<8位>/` 里，把 `package` 的完整路径给用户。用户把包和 `.sha256` 拷到要打开 v0.3 客户端的电脑上（`scp`/`rsync`，或机器上的 v0.2 Pi Web 文件浏览器：会话工作目录就在这个工作空间里）。`scratch/raw/` 只保留 3 天（`pf doctor --prune-scratch` 会清），请尽快拷走。
-   - 导入：在 v0.3 左侧对应工作空间点「⋯ → 导入」，选这个包。会话列表里会自动出现导入对话，在那里继续。
+     - 裸机：包在工作空间的 `scratch/raw/<时间>-v02-export-<8位>/` 里。`scratch/raw/` 只保留 3 天（`pf doctor --prune-scratch` 会清），请尽快迁移。
+   - 迁移与导入：在新主机打开「数据迁移」，选要迁到的工作空间，来源选这台机器（v0.2 工作站或 v0.3 主机再选它的容器），选中这个包开始传输；传完点「导入」，会话列表里会出现导入对话，在那里继续。
    - 提醒用户：
      - 包里有聊天记录和工作区文件，请当作私密文件保管；
      - 导入完成前，不要在原机器上恢复这些工单。

@@ -70,6 +70,8 @@ let unavailable: string | undefined;
 let failDetail: string | undefined;
 let detailGates: Map<string, Promise<void>>;
 let postGate: Promise<void> | undefined;
+/** Each group create or delete waits for the next gate (in order) before the host answers. */
+let groupGates: Promise<void>[];
 
 const toggle = (page: Page) => page.getByRole('button', { name: '团队消息', exact: true });
 const panel = (page: Page) => page.getByRole('complementary', { name: '团队消息', exact: true });
@@ -144,6 +146,7 @@ test.beforeAll(async ({}, testInfo) => {
       return json(response, { error: '会话不存在' }, 404);
     }
     if (groups) {
+      await groupGates.shift();
       if (method === 'POST') {
         const conversation: Conversation = { id: `group-${index.length}`, kind: 'group', name: input!.name!, unread: 0, createdBy: owner,
           members: [owner, ...input!.members!], memberNames: Object.fromEntries([[owner, '我'],
@@ -230,6 +233,7 @@ test.beforeEach(async ({ page }) => {
   failDetail = undefined;
   detailGates = new Map();
   postGate = undefined;
+  groupGates = [];
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
   await page.goto(origin);
 });
@@ -562,6 +566,63 @@ test('a failed group removal keeps the confirmation open with the reason, and co
   await expect(confirm).toBeHidden();
   await expect(thread(page).getByRole('status')).toHaveText('已删除群「发布小组」。');
   expect(groupCalls()).toEqual([['DELETE', `${groupsEndpoint}/group-mine`, undefined], ['DELETE', `${groupsEndpoint}/group-mine`, undefined]]);
+});
+
+test('建群 and 删群 close on ×, Esc or 取消 while they run: the write finishes behind them and a toast says how it ended', async ({ page }, testInfo) => {
+  index.push({ id: 'group-mine', kind: 'group', name: '旧小组', unread: 0, createdBy: owner,
+    members: [owner, contacts[0].id], memberNames: { [owner]: '我', [contacts[0].id]: '周遥' } });
+  threads.set('group-mine', []);
+  const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  groupGates = gates.map(gate => gate.promise);
+  await signIn(page);
+  await toggle(page).click();
+  await openRow(page, '周遥');
+
+  // A group being made goes on after ×; it is listed while the panel stays on the conversation open meanwhile.
+  await groupList(page).getByRole('button', { name: '建群', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '建群' });
+  await dialog.getByRole('textbox', { name: '群名' }).fill('发布小组');
+  await dialog.getByRole('checkbox', { name: '周遥' }).check();
+  await dialog.getByRole('button', { name: '建群', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: '正在建群…' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: '取消' })).toBeEnabled();
+  await page.screenshot({ path: testInfo.outputPath('client-team-group-create-pending.png') });
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  gates[0].resolve();
+  await expect(page.locator('.desktop-toast')).toHaveText('已建群「发布小组」');
+  await expect(groupList(page).getByRole('button', { name: '发布小组', exact: true })).toBeVisible();
+  await expect(thread(page).getByRole('heading', { name: '周遥', exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('client-team-group-create-closed.png') });
+
+  // 取消 while another create runs: the same.
+  await groupList(page).getByRole('button', { name: '建群', exact: true }).click();
+  await dialog.getByRole('textbox', { name: '群名' }).fill('评审二组');
+  await dialog.getByRole('checkbox', { name: '陈嘉' }).check();
+  await dialog.getByRole('button', { name: '建群', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: '正在建群…' })).toBeDisabled();
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(dialog).toBeHidden();
+  gates[1].resolve();
+  await expect(page.locator('.desktop-toast')).toHaveText('已建群「评审二组」');
+  await expect(groupList(page).getByRole('button', { name: '评审二组', exact: true })).toBeVisible();
+
+  // A removal the host refuses, closed with Esc meanwhile: the reason comes as a toast, the confirmation stays closed.
+  groupMode = 'delete-fails-once';
+  await openRow(page, '旧小组');
+  await thread(page).getByRole('button', { name: '删群', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '删除群「旧小组」？' });
+  await confirm.getByRole('button', { name: '确认删群', exact: true }).click();
+  await expect(confirm.getByRole('button', { name: '正在删群…' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toBeHidden();
+  gates[2].resolve();
+  await expect(page.getByRole('alert').filter({ hasText: '主机暂时无法删除群聊' })).toHaveText('删除群「旧小组」出错：主机暂时无法删除群聊。');
+  await expect(confirm).toHaveCount(0);
+  await expect(groupList(page).getByRole('button', { name: '旧小组', exact: true })).toBeVisible();
+  expect(groupCalls()).toEqual([
+    ['POST', groupsEndpoint, { name: '发布小组', members: ['target-zhou'] }], ['POST', groupsEndpoint, { name: '评审二组', members: ['target-chen'] }],
+    ['DELETE', `${groupsEndpoint}/group-mine`, undefined]]);
 });
 
 test('a deleted or left group leaves the list with a notice; sender names fall back for members who left', async ({ page }) => {

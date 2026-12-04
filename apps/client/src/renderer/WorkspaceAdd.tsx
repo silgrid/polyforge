@@ -12,7 +12,7 @@ import type { Binding, CellRef, InitResult, Workspace, WorkspaceFolder, Workspac
 import { aihubName, mappedProjects, projectLabel } from './aihub-label.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
 import { call } from './transport.ts';
-import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast } from './ui/index.ts';
+import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import './workspace-add.css';
 
 type Connected = { transport: Transport; connectionKey: string };
@@ -327,22 +327,30 @@ export function WorkspaceRename({ transport, connectionKey, place, workspace, on
 
 /**
  * 「停用」 from the sidebar: only the workstation's registry changes. pf keeps mapping the folder and the folder stays;
- * the workspace leaves the sidebar and the pickers until 设置 → 工作空间 enables it again.
+ * the workspace leaves the sidebar and the pickers until 设置 → 工作空间 enables it again. Closing the confirmation never
+ * waits for the write (owner 12-03): it goes on, and a toast says how it ended.
  */
 export function WorkspaceDisable({ transport, connectionKey, place, workspace, onDisabled, onClose }: Connected & {
   place?: Place;
   workspace: Pick<Workspace, 'path' | 'name' | 'bindings'>;
-  onDisabled: (index: WorkspaceIndex) => void;
+  /** `closed`: the confirmation closed before the write finished. */
+  onDisabled: (index: WorkspaceIndex, closed: boolean) => void;
   onClose: () => void;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const closed = useClosed();
   const mapped = mappedProjects(place?.cells, workspace.bindings);
   return <ConfirmDialog title="停用工作空间" confirmLabel={pending ? '正在停用…' : '停用'} busy={pending} onCancel={onClose} onConfirm={() => {
     setPending(true);
     setError('');
-    call(transport, 'setWorkspaceDisabled', { key: connectionKey, path: workspace.path, disabled: true })
-      .then(onDisabled, failure => setError(errorText(failure))).finally(() => setPending(false));
+    call(transport, 'setWorkspaceDisabled', { key: connectionKey, path: workspace.path, disabled: true }).then(index => {
+      if (closed.current) toast(`已停用工作空间 ${workspace.name}`);
+      onDisabled(index, closed.current);
+    }, failure => {
+      if (closed.current) toast(`停用工作空间 ${workspace.name} 出错：${errorText(failure)}`, { tone: 'error' });
+      else setError(errorText(failure));
+    }).finally(() => setPending(false));
   }} message={<>
     {/* The kept-files phrase wraps as one piece, so a long name never leaves a character or two alone on the last line. */}
     <p>停用 <strong>{workspace.name}</strong>？<span className="workspace-remove-keep">目录、文件和 AIHub 映射都保留。</span></p>

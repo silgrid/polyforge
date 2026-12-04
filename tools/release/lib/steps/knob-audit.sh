@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # knob-audit: every test-only switch of the product is listed in lib/knobs.tsv and inert in this release's artefacts
 # (lane TESTA, Lody item 6; lib/knob-audit.py does the checks, one PASS/WARN/FAIL line each):
-#  1. inventory: the frozen sources (W/source client, workstation, site), the Android source the APK was checked
-#     against (W/android-src from android-smoke, else V/android) and V/ios: every knob the product reads is registered
+#  1. inventory: the frozen commit's sources (W/source/apps: client, workstation, site, ios) and the Android source the
+#     APK was checked against (W/android-src from android-smoke, else apps/android): every knob the product reads is registered
 #     (name, class bypass/trust/test/debug/build, reach, files). A new knob stops the release until it is audited.
 #  2. host images: Config.Env, Entrypoint and Cmd of both host images (W/image-<arch>/inspect.json) and of the shipped
 #     image tars (W/host Linux base, the Mac package's kiri/base/base.tar.zst) set no knob.
@@ -37,11 +37,11 @@ need() {   # need PATH WHAT: full must have produced it; another mode skips the 
 run rm -rf "$out"
 run mkdir -p "$out/installer"
 
-android_root=$V/android
+android_root=$P/android
 [[ -d $W/android-src ]] && android_root=$W/android-src
-note "1. 清单：W/source 的 client/workstation/site + Android 源码（W/android-src，没有就是 V/android）+ V/ios"
-audit inventory client="$W/source/client" workstation="$W/source/workstation" site="$W/source/site" \
-  android="$android_root" ios="$V/ios"
+note "1. 清单：冻结提交的 apps/ 下 client/workstation/site/ios + Android 源码（W/android-src，没有就是 apps/android）"
+audit inventory client="$P/client" workstation="$P/workstation" site="$P/site" \
+  android="$android_root" ios="$P/ios"
 
 note '2. 主机镜像的 Env/Entrypoint/Cmd'
 for arch in "${ARCHES[@]}"; do
@@ -71,7 +71,7 @@ if need "$installer_tgz" 'Linux 安装包'; then
 fi
 if need "$mac_zip" 'Mac 包'; then audit launch --label 'Mac 包 kiri/start.mjs' "$out/mac/start.mjs"; fi
 for f in enter-station.sh boot-station.sh; do
-  audit launch --label "镜像 /opt/polyforge/bootstrap/$f" "$W/source/workstation/kiri/$f"
+  audit launch --label "镜像 /opt/polyforge/bootstrap/$f" "$P/workstation/kiri/$f"
 done
 
 note '4. 发布的 JS：Bundle 的 web、station 组件（两个架构），Mac 应用的 out/'
