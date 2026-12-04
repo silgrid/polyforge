@@ -7,6 +7,7 @@ import { phoneShell } from './mobile-shell.ts';
 import { useOpenInFiles } from './open-in-files.ts';
 import type { OpenInFilesResult } from './open-in-files.ts';
 import { readSessionRoute, sessionRouteFailure } from './session-upload.ts';
+import { SessionIcon } from './SessionIcon.tsx';
 
 /** Opens a reply's file in the files panel; none outside a session's messages (a file's own Markdown preview, say). */
 type OpenFileLink = (target: FileLinkTarget) => void;
@@ -19,6 +20,16 @@ export function FileLinkButton({ target, open, children }: { target: FileLinkTar
   const name = fileLinkName(target);
   return <button type="button" className="session-file-link" aria-label={name} title={name} onClick={() => open(target)}>
     {children}</button>;
+}
+
+/**
+ * After a web link to a repository's file (file-link.ts fileLinkFromWebUrl): a small icon that opens the workspace's copy
+ * in the files panel; the link itself still opens the page.
+ */
+export function FileLinkIcon({ target, open }: { target: FileLinkTarget; open: OpenFileLink }) {
+  const name = fileLinkName(target);
+  return <button type="button" className="session-file-link-icon" aria-label={name} title={name} onClick={() => open(target)}>
+    <SessionIcon name="file" /></button>;
 }
 
 /** The host's file-search route (workstation/service/files.ts searchSessionFiles). */

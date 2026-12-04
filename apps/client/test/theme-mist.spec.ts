@@ -107,3 +107,35 @@ test('under 雾青 on a dark system, code, SVG and mermaid in a reply draw as li
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect.poll(node).not.toBe('rgb(236, 236, 255)');
 });
+
+test('the top bar\'s switch from 雾青 to 深色 and back returns to 雾青, after a reload too; 浅色 returns to 浅色', async ({ page }) => {
+  const html = page.locator('html');
+  const settings = settingsDialog(page);
+  const toDark = page.getByRole('button', { name: '切换深色主题', exact: true });
+  const toLight = page.getByRole('button', { name: '切换浅色主题', exact: true });
+  await signIn(page);
+  await pickTheme(page, '雾青');
+  await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await toDark.click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expect.poll(() => savedTheme(page)).toBe('dark');
+  await toLight.click();
+  await expect(html).toHaveAttribute('data-theme', 'mist');
+  await expect.poll(() => savedTheme(page)).toBe('mist');
+  // The memory is the host's client state: a reload keeps it.
+  await toDark.click();
+  await expect.poll(() => savedTheme(page)).toBe('dark');
+  await page.reload();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await toLight.click();
+  await expect(html).toHaveAttribute('data-theme', 'mist');
+  await rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  await expect(settings.getByRole('radio', { name: '雾青' })).toBeChecked();
+  // 浅色 chosen in 设置 is the one the switch returns to from then on.
+  await settings.getByText('浅色', { exact: true }).click();
+  await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await toDark.click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await toLight.click();
+  await expect(html).toHaveAttribute('data-theme', 'light');
+});
