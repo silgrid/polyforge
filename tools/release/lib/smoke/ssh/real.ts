@@ -9,25 +9,31 @@
 // dev.25: the host runs as the user who runs the installer, here the root login (IS_SANDBOX=1), started as root by the
 // installer's override (user 0:0) and lowered by enter-station.sh (a no-op for root); a cancelled install removes the
 // Compose project it created. Feature checks are dev.25's: update them here.
+// dev.29 (CONN-MAC): an HTTPS install, the add dialog's default, on another port: the app reads the front's internal CA
+// over the same SSH and the sign-in trusts that CA alone, to an IPv4 address without SNI as Chromium connects
+// (Caddyfile.linux default_sni); connecting to it directly reads the CA again. CADDY_TAR (a docker save of the Caddy
+// image the package pins, .tar or .tar.zst) is loaded into the server first, as IMAGE is.
 // Env (all required): SRC (client source root), PKG (installer tarball), TAG (vX.Y.Z-dev.N), IMAGE (local amd64 image),
 // EXPECT_BUNDLE (the Bundle version the installed host must run: the image's channel serves it),
-// PREFIX (container/volume name prefix, the run's pf286-devN-sshd), DIND_IMAGE. Everything is removed at the end.
+// PREFIX (container/volume name prefix, the run's pf286-devN-sshd), DIND_IMAGE, CADDY_TAR. Everything is removed at the end.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createServer as createHttps } from 'node:https';
+import { createServer as createHttps, request as httpsRequest } from 'node:https';
+import { connect as tlsConnect } from 'node:tls';
 import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-for (const key of ['SRC', 'PKG', 'TAG', 'IMAGE', 'EXPECT_BUNDLE', 'PREFIX', 'DIND_IMAGE']) assert.ok(process.env[key], `${key} is required`);
+for (const key of ['SRC', 'PKG', 'TAG', 'IMAGE', 'EXPECT_BUNDLE', 'PREFIX', 'DIND_IMAGE', 'CADDY_TAR']) assert.ok(process.env[key], `${key} is required`);
 const src = process.env.SRC!;
 const pkg = process.env.PKG!;
 const tag = process.env.TAG!;
 const image = process.env.IMAGE!;
 const prefix = process.env.PREFIX!;
 const { RemoteInstaller } = await import(`${src}/src/main/remote-install.ts`);
+const { hostCa, issuedUnder } = await import(`${src}/src/main/host-trust.ts`);
 
 const name = `${prefix}-dind`;
 const volume = `${prefix}-dind-docker`;
@@ -81,7 +87,33 @@ try {
     sha256: createHash('sha256').update(readFileSync(pkg)).digest('hex'), size: statSync(pkg).size };
 
   const events: { run: string; type: string; phase?: string; stream?: string; lines?: string[]; result?: unknown }[] = [];
-  const added: { name: string; origin: string; key: string; install?: unknown }[] = [];
+  const added: { name: string; origin: string; key: string; install?: unknown; ca?: string }[] = [];
+  /**
+   * One request to an HTTPS host trusting `ca` alone (none: Node's own roots, as this machine's system would), to its IP
+   * address without SNI as Chromium connects; the status, the Set-Cookie value and the body.
+   */
+  const secure = (url: URL, ca: string | undefined, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) =>
+    new Promise<{ status: number; cookie?: string; body: string }>((resolve, reject) => {
+      const request = httpsRequest(url, { method: init.method ?? 'GET', headers: init.headers, agent: false, timeout: 30_000, ...(ca && { ca }) }, response => {
+        let body = '';
+        response.setEncoding('utf8');
+        response.on('data', chunk => { body += chunk; });
+        response.on('end', () => resolve({ status: response.statusCode ?? 0, cookie: response.headers['set-cookie']?.[0]?.split(';')[0], body }));
+      });
+      request.on('error', reject);
+      request.on('timeout', () => request.destroy(new Error('timeout')));
+      request.end(init.body);
+    });
+  /** As signIn, over HTTPS trusting the host's internal CA alone (main/index.ts: its partition trusts it, nothing else). */
+  const signInSecure = async (origin: string, key: string, ca: string) => {
+    const login = await secure(new URL('/api/web-auth', origin), ca, { method: 'POST', headers: { 'content-type': 'application/json', origin },
+      body: JSON.stringify({ password: key }) });
+    assert.equal(login.status, 200, `sign-in ${origin}`);
+    assert.ok(login.cookie);
+    const settings = await secure(new URL('/api/settings', origin), ca, { headers: { cookie: login.cookie!, origin } });
+    assert.equal(settings.status, 200);
+    return (JSON.parse(settings.body) as { bundleVersion?: string }).bundleVersion;
+  };
   // main/index.ts addHost signs in with the key before it saves and opens: the same here, against the real host.
   const signIn = async (origin: string, key: string) => {
     const response = await fetch(new URL('/api/web-auth', origin), { method: 'POST', headers: { 'content-type': 'application/json', origin },
@@ -97,7 +129,8 @@ try {
     userData: mkdtempSync(join(tmpdir(), `${prefix}-`)), installerSource: async () => source, saved: () => [],
     addHost: async (input: typeof added[number]) => {
       added.push(input);
-      console.log(`addHost ${input.origin} signed in: Bundle ${await signIn(input.origin, input.key)}`);
+      const bundle = input.ca ? await signInSecure(input.origin, input.key, input.ca) : await signIn(input.origin, input.key);
+      console.log(`addHost ${input.origin} signed in${input.ca ? ' (its internal CA only)' : ''}: Bundle ${bundle}`);
       return { ok: true, id: 'r-00000000000000e2' };
     },
     updateHost: async () => ({ ok: true }), emit: (_owner: number, event: typeof events[number]) => events.push(event), retryDelay: 500,
@@ -228,6 +261,54 @@ try {
   assert.deepEqual(direct, { ok: true, id: 'r-00000000000000e2' }, JSON.stringify(direct));
   assert.equal(added.length, 2);
   assert.equal(added[1].key, key, 'the key read back over SSH is the installed one');
+  step('HTTPS, the add dialog\'s default: an install on another port; the front\'s CA read over the same SSH, the only one trusted');
+  const caddyTar = process.env.CADDY_TAR!;
+  execFileSync('bash', ['-o', 'pipefail', '-c', `${caddyTar.endsWith('.zst') ? 'zstd -dc' : 'cat'} -- "$1" | docker exec -i ${name} docker load`, 'load', caddyTar],
+    { stdio: ['ignore', 'ignore', 'inherit'] });
+  const httpsPlan = { scheme: 'https', host: ip, port: 18443, dataDir: '/srv/pfs/data', workspaceDir: '/srv/pfs/workspace' } as const;
+  const httpsOrigin = `https://${ip}:18443`;
+  const third = (await core.connect(1, { ...target, auth: { method: 'key' } }) as { session: string }).session;
+  const httpsKey = `${key}-https`;
+  const httpsRun = await core.install(1, third, { name: '加密', plan: httpsPlan, key: { kind: 'new', key: httpsKey } });
+  assert.equal(httpsRun.ok, true, JSON.stringify(httpsRun));
+  const httpsResult = await done((httpsRun as { run: string }).run);
+  assert.deepEqual(httpsResult, { ok: true, id: 'r-00000000000000e2' }, `${JSON.stringify(httpsResult)}\n${logOf((httpsRun as { run: string }).run).slice(-15).join('\n')}`);
+  assert.ok(logOf((httpsRun as { run: string }).run).some(line => line.startsWith(`Workstation available at ${httpsOrigin}/app/`)), 'https available line');
+  const securedAdd = added.at(-1)!;
+  assert.equal(securedAdd.origin, httpsOrigin);
+  assert.equal(securedAdd.key, httpsKey);
+  const caddy = inside(`docker ps -q --filter label=com.docker.compose.project=pf-station-${createHash('sha256').update(httpsPlan.dataDir).digest('hex').slice(0, 24)} ` +
+    '--filter label=com.docker.compose.service=caddy');
+  const served = hostCa(inside(`docker exec ${caddy} cat /data/caddy/pki/authorities/local/root.crt`));
+  assert.ok(served && securedAdd.ca === served.pem, 'the CA handed to addHost is the front\'s root certificate');
+  console.log(`CA: ${served!.fingerprint} (Caddy ${caddy}), read over SSH and handed to addHost`);
+  // The served chain is issued under that CA for the IP address, as host-trust.ts checks a handshake; without SNI.
+  const chain = await new Promise<string[]>((resolve, reject) => {
+    const socket = tlsConnect({ host: ip, port: 18443, ca: served!.pem }, () => {
+      const pems: string[] = [];
+      for (let cert = socket.getPeerCertificate(true); cert?.raw && !pems.some(pem => pem.includes(cert.raw.toString('base64').slice(0, 64)));
+        cert = cert.issuerCertificate) {
+        pems.push(`-----BEGIN CERTIFICATE-----\n${cert.raw.toString('base64').match(/.{1,64}/g)!.join('\n')}\n-----END CERTIFICATE-----\n`);
+        if (cert.issuerCertificate === cert) break;
+      }
+      socket.end();
+      resolve(pems);
+    });
+    socket.on('error', reject);
+  });
+  assert.equal(issuedUnder(ip, chain.slice(0, 2), served!.pem), true);
+  assert.equal(issuedUnder(`${ip}0`, chain.slice(0, 2), served!.pem), false);
+  // This machine's own roots do not trust it: only the CA read over SSH does.
+  await assert.rejects(secure(new URL('/api/web-auth', httpsOrigin), undefined), /certificate|self.signed|issuer/i);
+  console.log(`HTTPS: ${httpsOrigin} signed in trusting its internal CA alone, no SNI (${chain.length} certificates served)`);
+  // The install ended its session (the new host opened): connecting directly is a new login.
+  const fourth = (await core.connect(1, { ...target, auth: { method: 'key' } }) as { session: string }).session;
+  const httpsListed = await core.hosts(1, fourth);
+  const httpsHost = httpsListed.ok && httpsListed.hosts.find((row: { origin: string }) => row.origin === httpsOrigin);
+  assert.ok(httpsHost, JSON.stringify(httpsListed));
+  assert.deepEqual(await core.connectExisting(1, fourth, { container: httpsHost.container, name: '加密' }), { ok: true, id: 'r-00000000000000e2' });
+  assert.equal(added.at(-1)!.ca, served!.pem, 'connecting directly reads the same CA');
+  assert.ok(!JSON.stringify(events).includes(httpsKey), 'the key never reaches an event');
   console.log(`PASS: SSH e2e against OpenSSH ${inside('sshd -V 2>&1 || true').split('\n')[0]} with Docker ${inside("docker version -f '{{.Server.Version}}'")}`);
 } catch (error) {
   // What the server's containers said, for the record.

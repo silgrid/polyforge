@@ -16,23 +16,37 @@
 //      station's own environment carries PF_STATION_PASSWORD (A1 H3). Any other name (PATH, TMPDIR,
 //      the harness's own switches) is the spawner's to set.
 
+import { timingSafeEqual } from 'node:crypto';
+import { access, constants, stat } from 'node:fs/promises';
+import { delimiter, dirname, join, resolve } from 'node:path';
+import { DirDownloads } from '@polyforge/pf-core/capsule';
+import { PfError } from '@polyforge/pf-core/errors';
+import { siblingShared } from '@polyforge/pf-core/workflow';
+import {
+  EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvContainerEngine, EnvDeployEnv, EnvLaneDir, EnvParamPrefix,
+  EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvToolWindow, envParamName,
+} from '@polyforge/pf-engine/spawn';
+import { EnvStepToken, EnvTaskToken } from '@polyforge/pf-engine/token';
+import { daemonEnvAllowed } from './env.ts';
+
 /**
  * The PF_* names a step or task process may carry — closed, never a glob:
  * - docs/reference/workflow-contract.md "The step interface" → Environment and "Scripts":
  *   PF_WI_ID … PF_CONTAINER_ENGINE (PF_PARAM_<NAME> is EnvParamPrefix + the upper-cased name);
  * - the task agent's identity PF_TASK_ID (docs/reference/uds-routes.md:8, task/dispatch.go taskEnv);
  * - the dispatch tokens PF_STEP_TOKEN / PF_TASK_TOKEN (plan-arch §3, TS-SPLIT F4).
+ * The names K0's spawn and token modules declare are taken from there.
  */
 export const STEP_ENV_PF_NAMES: readonly string[] = Object.freeze([
-  'PF_WI_ID', 'PF_DAEMON_ID', 'PF_DAEMON_SOCKET', 'PF_ROUND', 'PF_STEP', 'PF_SPAWN', 'PF_TOOL_WINDOW_MS',
-  'PF_CAPSULE', 'PF_LANE_DIR', 'PF_SHARED_DIR', 'PF_PYTHON',
-  'PF_CELL', 'PF_CELL_SERVER', 'PF_DEPLOY_ENV', 'PF_CELL_TARGETS', 'PF_CONTAINER_ENGINE',
+  'PF_WI_ID', 'PF_DAEMON_ID', 'PF_DAEMON_SOCKET', EnvRound, EnvStep, EnvSpawn, EnvToolWindow,
+  EnvCapsule, EnvLaneDir, EnvSharedDir, EnvPython,
+  EnvCell, EnvCellServer, EnvDeployEnv, EnvCellTargets, EnvContainerEngine,
   'PF_TASK_ID',
-  'PF_STEP_TOKEN', 'PF_TASK_TOKEN',
+  EnvStepToken, EnvTaskToken,
 ]);
 
-/** A step param's variable prefix (common/spawn EnvParamPrefix): PF_PARAM_ + the name upper-cased. */
-export const EnvParamPrefix = 'PF_PARAM_';
+/** A step param's variable prefix (common/spawn EnvParamPrefix, K0's): PF_PARAM_ + the name upper-cased. */
+export { EnvParamPrefix };
 
 /**
  * The shape of a step param's variable: EnvParamPrefix + an upper-cased workflow.ParamName
@@ -42,7 +56,14 @@ export const envParamNameRe = /^PF_PARAM_[A-Z][A-Z0-9_]{0,63}$/;
 
 /** Whether an addition may carry the PF_* or POLYFORGE_* name: STEP_ENV_PF_NAMES or a PF_PARAM_<NAME>. */
 export function isStepEnvPfName(name: string): boolean {
-  throw new Error('unimplemented: isStepEnvPfName');
+  return pfNames.has(name) || envParamNameRe.test(name);
+}
+
+const pfNames: ReadonlySet<string> = new Set(STEP_ENV_PF_NAMES);
+
+/** The families the sanitize point strips from the base and admits from the additions only by name. */
+function isPolyforgeName(name: string): boolean {
+  return name.startsWith('PF_') || name.startsWith('POLYFORGE_');
 }
 
 /** The input of stepEnv. */
@@ -51,7 +72,8 @@ export interface StepEnvInput {
   base: Readonly<Record<string, string | undefined>>;
   /**
    * What the spawner sets, appended in insertion order after the filtered base; a name here replaces
-   * the base's copy. A PF_* / POLYFORGE_* name must pass isStepEnvPfName, else stepEnv throws.
+   * the base's copy. A PF_* / POLYFORGE_* name must pass isStepEnvPfName, else stepEnv throws a PfError (no
+   * code: a programming error).
    */
   additions: Readonly<Record<string, string>>;
   /** Configured secret values (the aihub api key, a push credential …); "" entries are ignored. */
@@ -60,7 +82,30 @@ export interface StepEnvInput {
 
 /** The step or task process's environment (see the file comment for the three stages). */
 export function stepEnv(input: StepEnvInput): Record<string, string> {
-  throw new Error('unimplemented: stepEnv');
+  const { base, additions } = input;
+  for (const name of Object.keys(additions)) {
+    if (isPolyforgeName(name) && !isStepEnvPfName(name)) {
+      throw new PfError('', `stepEnv: ${name} is not a step environment name (workflow-contract.md "The step interface")`);
+    }
+  }
+  const secrets = input.secrets.filter((s) => s !== '').map((s) => Buffer.from(s));
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(base)) {
+    if (value === undefined || !daemonEnvAllowed(name)) continue;
+    // an inherited copy of a name the additions set never reaches the child (the step env's PATH
+    // replaces the station's)
+    if (isPolyforgeName(name) || Object.hasOwn(additions, name)) continue;
+    if (!equalsASecret(value, secrets)) out[name] = value;
+  }
+  return Object.assign(out, additions);
+}
+
+/** Whether value equals one of the secrets, compared in constant time per secret (crypto/subtle in Go). */
+function equalsASecret(value: string, secrets: readonly Buffer[]): boolean {
+  const v = Buffer.from(value);
+  let leak = false;
+  for (const s of secrets) if (s.length === v.length && timingSafeEqual(s, v)) leak = true;
+  return leak;
 }
 
 // ---------------------------------------------------------------------------
@@ -99,7 +144,16 @@ export interface StepEnv {
  * only when stated.
  */
 export function stepEnvVars(e: StepEnv): Record<string, string> {
-  throw new Error('unimplemented: stepEnvVars');
+  const lines = (e.cellTargets ?? []).map((t) => `${t.profile}\t${t.server}\t${t.deployEnv}`);
+  const vars: Record<string, string> = {
+    [EnvPython]: e.python,
+    [EnvCell]: e.cell,
+    [EnvCellServer]: e.cellServer,
+    [EnvDeployEnv]: e.deployEnv,
+    [EnvCellTargets]: lines.join('\n'),
+  };
+  if (e.containerEngine !== '') vars[EnvContainerEngine] = e.containerEngine;
+  return vars;
 }
 
 /**
@@ -108,7 +162,8 @@ export function stepEnvVars(e: StepEnv): Record<string, string> {
  * commandPath, each entry once. `path` is the PATH harnessBin resolves on (the station's own).
  */
 export async function stepPath(e: StepEnv, harnessBin: string, path?: string): Promise<string> {
-  throw new Error('unimplemented: stepPath');
+  if (e.commandPath === '') return '';
+  return joinPath(e.pfDir, await harnessDir(harnessBin, path), e.commandPath);
 }
 
 /**
@@ -116,18 +171,51 @@ export async function stepPath(e: StepEnv, harnessBin: string, path?: string): P
  * resolved on `path` like Go's exec.LookPath, symlinks kept, made absolute; "" when it does not
  * resolve. `path` defaults to process.env.PATH.
  */
-export async function harnessDir(bin: string, path?: string): Promise<string> {
-  throw new Error('unimplemented: harnessDir');
+export async function harnessDir(bin: string, path: string = process.env.PATH ?? ''): Promise<string> {
+  if (bin === '') return '';
+  const p = await lookPath(bin, path);
+  return p === '' ? '' : dirname(resolve(p));
+}
+
+/**
+ * Go's exec.LookPath on Unix: a name with a slash is tried directly; otherwise each PATH entry ("" is
+ * ".") in order, and a match found through a relative entry is refused (Go 1.19's ErrDot). "" = none.
+ */
+async function lookPath(file: string, path: string): Promise<string> {
+  if (file.includes('/')) return (await isExecutable(file)) ? file : '';
+  for (const entry of path.split(delimiter)) {
+    const dir = entry === '' ? '.' : entry;
+    const p = join(dir, file);
+    if (await isExecutable(p)) return dir.startsWith('/') ? p : '';
+  }
+  return '';
+}
+
+/** Go's findExecutable: a non-directory with an execute bit that access(2) grants. */
+async function isExecutable(p: string): Promise<boolean> {
+  const st = await stat(p).catch(() => null);
+  if (st === null || st.isDirectory() || (st.mode & 0o111) === 0) return false;
+  return access(p, constants.X_OK).then(() => true, () => false);
 }
 
 /** PATH values joined into one, each entry once (first kept, order kept, empty dropped) — stepenv.go:287. */
 export function joinPath(...paths: string[]): string {
-  throw new Error('unimplemented: joinPath');
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const p of paths) {
+    if (p === '') continue; // filepath.SplitList("") is empty
+    for (const dir of p.split(delimiter)) {
+      if (dir === '' || seen.has(dir)) continue;
+      seen.add(dir);
+      out.push(dir);
+    }
+  }
+  return out.join(delimiter);
 }
 
 /** A step's TMPDIR: <capsule>/artifacts/downloads/tmp (stepenv.go:302 stepTMPDir). */
 export function stepTMPDir(capsuleDir: string): string {
-  throw new Error('unimplemented: stepTMPDir');
+  return join(capsuleDir, DirDownloads, 'tmp');
 }
 
 /** The part of the runtime Config stepEnvAdditions and stepToolWindowMs read (D1a core.ts Config). */
@@ -156,10 +244,37 @@ export interface StepEnvParams {
 export async function stepEnvAdditions(
   cfg: StepEnvConfig, p: StepEnvParams, harnessBin: string, path?: string,
 ): Promise<Record<string, string>> {
-  throw new Error('unimplemented: stepEnvAdditions');
+  const out: Record<string, string> = {};
+  if (cfg.stepEnv) {
+    const e = cfg.stepEnv();
+    Object.assign(out, stepEnvVars(e));
+    const composed = await stepPath(e, harnessBin, path);
+    if (composed !== '') out.PATH = composed;
+  }
+  if (p.capsuleDir) {
+    out.TMPDIR = stepTMPDir(p.capsuleDir);
+    out[EnvCapsule] = p.capsuleDir;
+  }
+  if (p.laneDir) {
+    out[EnvLaneDir] = p.laneDir;
+    out[EnvSharedDir] = siblingShared(p.laneDir);
+  }
+  if ((p.round ?? 0) > 0) out[EnvRound] = String(p.round);
+  if (p.stepID && (p.spawnN ?? 0) > 0) {
+    out[EnvStep] = p.stepID;
+    out[EnvSpawn] = String(p.spawnN);
+  }
+  const params = p.params ?? {};
+  for (const name of Object.keys(params).sort(byteOrder)) out[envParamName(name)] = params[name]!;
+  return out;
+}
+
+/** Go's slices.Sorted over string keys: byte-wise (the param names are ASCII). */
+function byteOrder(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 /** The tool window a derivation runs under (stepenv.go:349 stepToolWindow): the step's own when declared, else the global. */
 export function stepToolWindowMs(cfg: StepEnvConfig, p: StepEnvParams): number {
-  throw new Error('unimplemented: stepToolWindowMs');
+  return (p.toolWindowMs ?? 0) > 0 ? p.toolWindowMs! : (cfg.toolWindowMs ?? 0);
 }

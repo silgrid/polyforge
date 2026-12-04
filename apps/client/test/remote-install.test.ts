@@ -18,6 +18,8 @@ import { RemoteInstaller, savedInstall } from '../src/main/remote-install.ts';
 import type { RemoteInstallDeps } from '../src/main/remote-install.ts';
 import { fingerprint } from '../src/main/ssh-session.ts';
 import { KNOWN_HOSTS_FILE, newEd25519Key, SSH_DIR, SshStore } from '../src/main/ssh-identity.ts';
+import { hostCa } from '../src/main/host-trust.ts';
+import { ipLeaf, otherRoot, root as caRoot } from './host-trust-certs.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-remote-install-')));
 const ubuntu = 'PRETTY_NAME="Ubuntu 24.04.1 LTS"\nID=ubuntu\nID_LIKE=debian\n';
@@ -53,8 +55,11 @@ case $1 in
   compose) echo 2.40.3 ;;
   ps) case "$*" in
       *service=station*) [ ! -f "$FAKE/ids" ] || cat "$FAKE/ids" ;;
+      # The HTTPS front: one when $FAKE/caddy-root holds its internal CA, its project recorded in $FAKE/caddy-projects.
+      *service=caddy*) [ ! -f "$FAKE/caddy-root" ] || { echo "${'$'}{4#label=com.docker.compose.project=}" >> "$FAKE/caddy-projects"; echo caddy0123; } ;;
       *compose.project=*) objects container "$*" ;;
     esac ;;
+  exec) [ "$2" = caddy0123 ] && [ "$4" = /data/caddy/pki/authorities/local/root.crt ] && cat "$FAKE/caddy-root" ;;
   network|volume) case $2 in ls) objects "$1" "$*" ;; rm) kind=$1; shift 2; remove "$kind" "$@" ;; esac ;;
   rm) shift; [ "$1" = --force ] && shift; remove container "$@" ;;
   inspect)
@@ -159,6 +164,8 @@ type ServerOptions = {
   env?: Record<string, string>;
   docker?: boolean;
   port?: number;
+  /** The internal CA (PEM) of its HTTPS front, which caScript reads; false: no front. Default: caRoot. */
+  ca?: string | false;
 };
 type Exec = { script: string; stdin: { text: string; afterInstall: boolean }[]; pgid?: number };
 
@@ -168,6 +175,7 @@ async function sshServer(options: ServerOptions = {}) {
   const home = join(dir, 'home');
   mkdirSync(home);
   const authorized = join(dir, 'root-ssh', 'authorized_keys');
+  if (options.ca !== false) writeFileSync(join(dir, 'caddy-root'), options.ca ?? caRoot.pem);
   const execs: Exec[] = [];
   const connections = new Set<{ end(): void }>();
   const methods = options.methods ?? ['publickey', 'password'];
@@ -258,6 +266,8 @@ const source = {
   sha256: createHash('sha256').update(readFileSync(tarball)).digest('hex'), size: statSync(tarball).size,
 };
 const plan = { scheme: 'https', host: 'office.example.com', port: 8443, dataDir: '~/polyforge/data', workspaceDir: '~/polyforge/workspace' } as const;
+/** The servers' internal CA as hostCa saves it. */
+const ca = hostCa(caRoot.pem)!.pem;
 
 function installer(overrides: Partial<RemoteInstallDeps> = {}) {
   const userData = mkdtempSync(join(root, 'userdata-'));
@@ -508,7 +518,7 @@ test('install: the key goes in only after the install marker, logs stream masked
     assert.ok(logs.includes('err:a careless line with •••• in it'));
     assert.ok(!JSON.stringify(events).includes(key));
     // remote-workstations.json keeps exactly the five install fields: the limits live in Compose.
-    assert.deepEqual(calls.add, [{ name: '办公室', origin: 'https://office.example.com:8443', key, install: plan }]);
+    assert.deepEqual(calls.add, [{ name: '办公室', origin: 'https://office.example.com:8443', key, install: plan, ca }]);
     assert.deepEqual(Object.keys(calls.add[0].install!).sort(), ['dataDir', 'host', 'port', 'scheme', 'workspaceDir']);
     assert.deepEqual(savedInstall(wanted), plan satisfies WorkstationInstall);
     assert.deepEqual(await core.targets(), { 'r-00000000000000aa': server.target });
@@ -588,7 +598,7 @@ test('the built-in AIHub: --aihub for aihub: true only, the Mac account as --aih
       key: { kind: 'new', key: 'k-0123456789' } });
     assert.ok(again.ok, JSON.stringify(again));
     assert.deepEqual(await known.done(again.run), { ok: true, id: 'r-0123456789abcdef' });
-    assert.deepEqual(known.calls.update, [['r-0123456789abcdef', { key: 'k-0123456789' }, { open: false }]]);
+    assert.deepEqual(known.calls.update, [['r-0123456789abcdef', { key: 'k-0123456789', ca }, { open: false }]]);
   } finally { await server.close(); }
 });
 
@@ -696,7 +706,7 @@ test('existing hosts: connect reads the key on the server and hands it to addHos
     assert.equal(code(await core.hosts(1, id)), 'not-found');
     id = await session(core, server);
     assert.deepEqual(calls.add, [{ name: '办公室', origin: 'https://office.example.com:8443', key: 'station key ✓',
-      install: { scheme: 'https', host: 'office.example.com', port: 8443, dataDir: '/root/a', workspaceDir: '/root/a-ws' } }]);
+      install: { scheme: 'https', host: 'office.example.com', port: 8443, dataDir: '/root/a', workspaceDir: '/root/a-ws' }, ca }]);
     assert.deepEqual(await core.connectExisting(1, id, { container: ids[1], name: 'x' }), { ok: false, code: 'remote-failed', message: '已停止' });
     // Starting it: docker start, its health, then the saved host gets the key and opens.
     assert.deepEqual(await core.startExisting(1, id, { container: ids[1], name: 'x' }), { ok: false, code: 'remote-failed', message: '已停止' });
@@ -705,7 +715,7 @@ test('existing hosts: connect reads the key on the server and hands it to addHos
     assert.deepEqual(await core.startExisting(1, id, { container: ids[1], name: 'x' }), { ok: true, id: 'r-0123456789abcdef' });
     assert.equal(code(await core.hosts(1, id)), 'not-found');
     id = await session(core, server);
-    assert.deepEqual(calls.update, [['r-0123456789abcdef', { key: 'station key ✓' }, { open: true }]]);
+    assert.deepEqual(calls.update, [['r-0123456789abcdef', { key: 'station key ✓', ca }, { open: true }]]);
     assert.equal((await core.connectExisting(1, id, { container: 'c'.repeat(64), name: 'x' })).ok, false);
     assert.ok(!JSON.stringify(events).includes('station key'));
     // Resource limits: within the server's totals, docker update at once.
@@ -738,6 +748,128 @@ test('existing hosts: connect reads the key on the server and hands it to addHos
     assert.equal(readFileSync(join(server.dir, 'installer-key'), 'utf8'), 'station key ✓');
     assert.equal(calls.add.at(-1)!.key, 'station key ✓');
     assert.ok(!JSON.stringify(events).includes('station key'));
+  } finally { await server.close(); }
+});
+
+/** One station as the fake docker inspect reports it (the existing hosts' report line). */
+function station(id: string, origin: string) {
+  const image = `sha256:${'1'.repeat(64)}`;
+  return [id, `pf-station-${id.slice(0, 24)}`, `/root/${id[0]}/.pf-station`, image, 'running', 'healthy',
+    [{ Type: 'bind', Source: `/root/${id[0]}/station`, Destination: '/var/lib/polyforge/station' },
+      { Type: 'bind', Source: `/root/${id[0]}-ws`, Destination: '/workspace' }], 0, 0, `PF_STATION_ORIGIN=${origin}`].map(field => JSON.stringify(field)).join('\t');
+}
+/** The server lists these stations (ids and origins). */
+function stations(server: Server, list: [string, string][]) {
+  const image = `sha256:${'1'.repeat(64)}`;
+  writeFileSync(join(server.dir, 'ids'), `${list.map(([id]) => id).join('\n')}\n`);
+  writeFileSync(join(server.dir, 'hosts'), `${list.map(([id, origin]) => station(id, origin)).join('\n')}\n`);
+  writeFileSync(join(server.dir, 'images'), `${image}\n`);
+  writeFileSync(join(server.dir, 'tags'), `${JSON.stringify(image)}\t${JSON.stringify(['ghcr.io/silgrid/polyforge-workstation:v0.3.0-dev.21'])}\n`);
+  writeFileSync(join(server.dir, 'station-key'), 'station key ✓');
+}
+
+test('HTTPS: the host\'s internal CA is read from its own Caddy front and goes with it; HTTP reads none; none to read adds nothing', async () => {
+  const caScripts = (server: Server) => server.execs.filter(exec => exec.script.includes('/data/caddy/pki/authorities/local/root.crt'));
+  // An HTTPS install: the front of the project named after the data directory, after the installer, before the add.
+  let server = await sshServer();
+  let made = installer();
+  try {
+    const id = await session(made.core, server);
+    const started = await made.core.install(1, id, { name: '办公室', plan, key: { kind: 'new', key: 'k-0123456789' } });
+    assert.ok(started.ok, JSON.stringify(started));
+    assert.deepEqual(await made.done(started.run), { ok: true, id: 'r-00000000000000aa' });
+    assert.equal(made.calls.add[0].ca, ca);
+    const project = `pf-station-${createHash('sha256').update(`${server.dir}/home/polyforge/data`).digest('hex').slice(0, 24)}`;
+    assert.equal(readFileSync(join(server.dir, 'caddy-projects'), 'utf8'), `${project}\n`);
+    assert.equal(caScripts(server).length, 1);
+    // Read-only: docker exec … cat, never the key beside it.
+    assert.ok(!caScripts(server)[0].script.includes('root.key'));
+  } finally { await server.close(); }
+  // HTTP: no front, nothing read, nothing trusted.
+  server = await sshServer({ env: { FAKE_ORIGIN: 'http://office.example.com:8080' } });
+  made = installer();
+  try {
+    const id = await session(made.core, server);
+    const started = await made.core.install(1, id, { name: '办公室', plan: { ...plan, scheme: 'http', port: 8080 }, key: { kind: 'new', key: 'k-0123456789' } });
+    assert.ok(started.ok, JSON.stringify(started));
+    assert.deepEqual(await made.done(started.run), { ok: true, id: 'r-00000000000000aa' });
+    assert.equal(made.calls.add[0].ca, undefined);
+    assert.equal(caScripts(server).length, 0);
+  } finally { await server.close(); }
+  // An HTTPS install whose front has no CA to read (tried three times): installed, but not added; the page says why.
+  for (const missing of [false, ipLeaf.pem] as const) {
+    server = await sshServer({ ca: missing });
+    made = installer();
+    try {
+      const id = await session(made.core, server);
+      const started = await made.core.install(1, id, { name: '办公室', plan, key: { kind: 'new', key: 'k-0123456789' } });
+      assert.ok(started.ok, JSON.stringify(started));
+      assert.deepEqual(await made.done(started.run), { ok: false, code: 'remote-failed',
+        message: '没能从服务器取回主机的 HTTPS 证书（Caddy 内部证书颁发机构），未添加。请确认 Caddy 容器在运行后重试。',
+        fix: 'docker ps --filter label=com.docker.compose.service=caddy' });
+      assert.deepEqual(made.calls.add, []);
+      assert.equal(caScripts(server).length, 3);
+    } finally { await server.close(); }
+  }
+  // Connecting to an existing HTTPS host: its own project's front; one without a front connects as before, without a CA.
+  for (const front of [true, false]) {
+    server = await sshServer({ ca: front ? caRoot.pem : false });
+    made = installer();
+    try {
+      stations(server, [['a'.repeat(64), 'https://office.example.com:8443'], ['c'.repeat(64), 'http://lab.example.com:8080']]);
+      let id = await session(made.core, server);
+      assert.ok((await made.core.hosts(1, id)).ok);
+      assert.deepEqual(await made.core.connectExisting(1, id, { container: 'a'.repeat(64), name: '办公室' }), { ok: true, id: 'r-00000000000000aa' });
+      assert.equal(made.calls.add[0].ca, front ? ca : undefined);
+      if (front) assert.equal(readFileSync(join(server.dir, 'caddy-projects'), 'utf8'), `pf-station-${'a'.repeat(24)}\n`);
+      id = await session(made.core, server);
+      assert.ok((await made.core.hosts(1, id)).ok);
+      const reads = caScripts(server).length;
+      assert.deepEqual(await made.core.connectExisting(1, id, { container: 'c'.repeat(64), name: '实验室' }), { ok: true, id: 'r-00000000000000aa' });
+      assert.equal(made.calls.add[1].ca, undefined);
+      assert.equal(caScripts(server).length, reads);
+    } finally { await server.close(); }
+  }
+});
+
+test('fetchHostCa: a saved HTTPS host\'s CA read again over its saved SSH target, then trusted; refusals', async () => {
+  const server = await sshServer();
+  const office = { id: 'r-00000000000000aa', name: '办公室', origin: 'https://office.example.com:8443' };
+  const saved = [office, { id: 'r-00000000000000bb', name: '实验室', origin: 'http://lab.example.com:8080' }];
+  const trusted: [string, string][] = [];
+  const trustCa: RemoteInstallDeps['trustCa'] = async (id, pem) => { trusted.push([id, pem]); return { ok: true }; };
+  const made = installer({ saved: () => saved, trustCa });
+  try {
+    stations(server, [['a'.repeat(64), office.origin]]);
+    // A host installed over SSH has its target saved (an install here); a host added by hand has none.
+    const id = await session(made.core, server);
+    const started = await made.core.install(1, id, { name: '办公室', plan, key: { kind: 'new', key: 'k-0123456789' } });
+    assert.ok(started.ok, JSON.stringify(started));
+    await made.done(started.run);
+    assert.deepEqual(await made.core.targets(), { [office.id]: server.target });
+    // The front's CA changed (its data volume made anew): read again, trusted, its fingerprint said.
+    writeFileSync(join(server.dir, 'caddy-root'), otherRoot.pem);
+    assert.deepEqual(await made.core.fetchHostCa(1, office.id), { ok: true, fingerprint: hostCa(otherRoot.pem)!.fingerprint });
+    assert.deepEqual(trusted, [[office.id, hostCa(otherRoot.pem)!.pem]]);
+    assert.equal(readFileSync(join(server.dir, 'caddy-projects'), 'utf8').trim().split('\n').at(-1), `pf-station-${'a'.repeat(24)}`);
+    // Refused: not an id, an unknown host, one without a saved target, an HTTP host, a server without the front.
+    assert.equal(code(await made.core.fetchHostCa(1, 'office')), 'invalid');
+    assert.equal(code(await made.core.fetchHostCa(1, 'r-00000000000000cc')), 'not-found');
+    assert.equal(code(await made.core.fetchHostCa(1, 'r-00000000000000bb')), 'not-found');
+    const http = installer({ userData: made.userData, saved: () => [{ ...office, origin: 'http://office.example.com:8080' }], trustCa });
+    assert.deepEqual(await http.core.fetchHostCa(1, office.id), { ok: false, code: 'invalid', message: '这台主机用 HTTP 访问，没有 HTTPS 证书。' });
+    rmSync(join(server.dir, 'caddy-root'));
+    assert.deepEqual(await made.core.fetchHostCa(1, office.id), { ok: false, code: 'remote-failed',
+      message: '没能从服务器取回主机的 HTTPS 证书（Caddy 内部证书颁发机构），未添加。请确认 Caddy 容器在运行后重试。',
+      fix: 'docker ps --filter label=com.docker.compose.service=caddy' });
+    // The host is no longer on the server at its address.
+    writeFileSync(join(server.dir, 'caddy-root'), caRoot.pem);
+    stations(server, [['a'.repeat(64), 'https://elsewhere.example.com']]);
+    assert.equal(code(await made.core.fetchHostCa(1, office.id)), 'remote-failed');
+    assert.equal(trusted.length, 1);
+    // Without the main process's trustCa: not offered.
+    const old = installer({ userData: made.userData, saved: () => saved });
+    assert.equal(code(await old.core.fetchHostCa(1, office.id)), 'not-found');
   } finally { await server.close(); }
 });
 
