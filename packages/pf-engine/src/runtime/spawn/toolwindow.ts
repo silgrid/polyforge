@@ -2,8 +2,10 @@
 // harness-neutral step binding of the station's supervision tool window, resolved like the supervisor's
 // fillDefaults (≤ 0 = the 30m default), so every step can bound one blocking call below the tool rule.
 
+import { EnvToolWindow } from '../../spawn/index.ts';
+import { fillDefaults } from '../../supervise/index.ts';
+
 /** Go: toolWindowEnv — { PF_TOOL_WINDOW_MS: <the filled window in ms> }. */
 export function toolWindowEnv(toolWindowMs: number): Record<string, string> {
-  void toolWindowMs;
-  throw new Error('unimplemented: toolWindowEnv');
+  return { [EnvToolWindow]: String(Math.trunc(fillDefaults({ toolMs: toolWindowMs }).toolMs)) };
 }

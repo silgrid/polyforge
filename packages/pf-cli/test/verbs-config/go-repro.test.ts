@@ -1,0 +1,328 @@
+// go-repro.test.ts — the Go tests of the config verbs that drive functions rather than recorded pf runs,
+// ported by name (polyforge#286 dev.29 C4; B2 handoff §6: config_cas 11, verbs_config 9, verbs_cell 5 → op
+// level). The goldens of the others replay in golden.test.ts. Not ported, with why:
+//   TestCheckExpectationAcceptsUnchangedSnapshot, TestCheckExpectationWorkspaceKeyDiff,
+//   TestWireNullFileSHA256DrivesAbsentAndStale — --expect-state (TS-SPLIT §9.1 K-3);
+//   TestCellRefusedInStepAndTaskMode, TestCellCleanupRefusesDefaultAndBadArgs — `pf cell` has no CLI verb
+//   (O1/O-a; `pf cell …` is an unknown command, below) and cleanup is not one of the four ops.
+// The --expect-state wire-null cases are kept as their --expect-hash absent equivalents (the same creation
+// and refusal paths).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { ConfigLive, configClassOf, configSchema, loadFileConfig, MaxSummarizeIntervalSec, MinSummarizeIntervalSec, writeLockDir } from '@polyforge/pf-core/config';
+import { asPfError } from '@polyforge/pf-core/errors';
+import type { AihubClient } from '@polyforge/pf-core/aihub';
+import { cellAdd, cellList, cellRemove, cellRotateKey, checkFileExpectation, expectsAbsent, parseConfigWriteArgs } from '../../src/verbs/config/index.ts';
+import { udsTransport } from '../../src/transport/index.ts';
+import type { OpContext } from '../../src/kernel/op.ts';
+import { fakeStation, hermeticEnv, json, runPf, tempDir, wfFixture, type Seen } from './helpers.ts';
+
+const hashOf = (b: Uint8Array | string) => createHash('sha256').update(b).digest('hex');
+const T = { timeout: 30_000 };
+
+// ---------------------------------------------------------------------------
+// config_cas_test.go
+
+test('TestCheckFileExpectationRefusesStaleHashWithDiff', T, () => {
+  const raw = 'server = "http://127.0.0.1:1"\napi_key = "OLD"\n\n[daemon]\nmax_concurrent_jobs = 6\n';
+  let err: unknown;
+  try {
+    checkFileExpectation({ hash: 'a'.repeat(64), hashSet: true }, raw, true);
+  } catch (e) {
+    err = e;
+  }
+  const ae = asPfError(err);
+  assert.equal(ae?.code, 'CORE-409', `stale hash must be a CORE-409 refusal, got ${String(err)}`);
+  assert.ok(ae.detail.includes('max_concurrent_jobs') && ae.detail.includes('6'), ae.detail);
+  assert.ok(!ae.extra!.text.includes('OLD'), `api_key values must never appear in the diff: ${ae.extra!.text}`);
+});
+
+test('TestCheckFileExpectationAcceptsMatchingHashAndAbsent', T, () => {
+  const raw = 'server = "x"\n';
+  checkFileExpectation({ hash: hashOf(raw), hashSet: true }, raw, true);
+  checkFileExpectation({ hash: 'absent', hashSet: true }, '', false);
+  assert.throws(() => checkFileExpectation({ hash: 'absent', hashSet: true }, raw, true), /CORE-409/);
+});
+
+test('TestParseConfigWriteArgsKeepsNegativeValuePositional', T, () => {
+  const r = parseConfigWriteArgs(['stall_window', '-1m', '--expect-hash', 'abc', '--workspace', '/ws']);
+  assert.deepEqual(r.pos, ['stall_window', '-1m']);
+  assert.deepEqual(r.exp, { hash: 'abc', hashSet: true });
+  assert.equal(r.workspace, '/ws');
+  assert.equal(r.cwd, '');
+});
+
+test('TestExpectsAbsent (the --expect-hash half; the wire-null half is K-3)', T, () => {
+  assert.equal(expectsAbsent({ hash: 'absent', hashSet: true }), true);
+  assert.equal(expectsAbsent({ hash: 'a'.repeat(64), hashSet: true }), false);
+  assert.equal(expectsAbsent({ hash: '', hashSet: false }), false);
+  assert.throws(() => parseConfigWriteArgs(['summarize.models', '--expect-state', '{"file_sha256":null}']), /unknown option "--expect-state"/);
+});
+
+/** Go's w22WorkspaceCtx: a cli.toml mapping a workspace (alpha, beta), a station naming the lanes' dir. */
+async function w22(): Promise<{ env: Record<string, string>; ws: string; cfg: string }> {
+  const f = await wfFixture('');
+  return { env: f.env, ws: f.ws, cfg: f.cfgPath };
+}
+
+test('TestWorkspaceCreateUnderWireNullExpectation (as --expect-hash absent)', T, async () => {
+  const { env, ws, cfg } = await w22();
+  const r = await runPf(['--config', cfg, 'config', 'set', 'steps.alpha.grill.models', 'pi:zeta', '--workspace', ws, '--expect-hash', 'absent'], env);
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(readFileSync(join(ws, '.polyforge.yaml'), 'utf8').includes('models'));
+  assert.equal(existsSync(join(ws, '.polyforge.wlock')), false);
+});
+
+test('TestWorkspaceWireNullExpectationRefusesExisting (as --expect-hash absent)', T, async () => {
+  const { env, ws, cfg } = await w22();
+  const orig = 'steps:\n  alpha:\n    grill: { models: ["pi:zeta"] }\n';
+  writeFileSync(join(ws, '.polyforge.yaml'), orig, { mode: 0o644 });
+  const r = await runPf(['--json', '--config', cfg, 'config', 'set', 'steps.alpha.grill.models', 'pi:other', '--workspace', ws, '--expect-hash', 'absent'], env);
+  assert.equal(r.code, 1);
+  assert.equal(JSON.parse(r.stderr).code, 'CORE-409');
+  assert.equal(readFileSync(join(ws, '.polyforge.yaml'), 'utf8'), orig);
+});
+
+test('TestWorkspaceUnsetOnAbsentYamlWritesNothing', T, async () => {
+  for (const extra of [[], ['--expect-hash', 'absent']]) {
+    const { env, ws, cfg } = await w22();
+    const r = await runPf(['--config', cfg, 'config', 'unset', 'steps.alpha.grill.models', '--workspace', ws, ...extra], env);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(existsSync(join(ws, '.polyforge.yaml')), false);
+  }
+  // with no expectation, a set on an absent yaml is the CORE-409 creation refusal
+  const { env, ws, cfg } = await w22();
+  const r = await runPf(['--config', cfg, 'config', 'set', 'steps.alpha.grill.models', 'pi:zeta', '--workspace', ws], env);
+  assert.equal(r.code, 1);
+  assert.equal(r.stderr, 'pf: CORE-409: the workspace yaml is absent; creating it needs --expect-hash absent\n');
+});
+
+test('TestSummarizeSchemaUsesWorkspaceBounds', T, () => {
+  const s = configSchema('summarize.interval_sec')!;
+  assert.equal(s.min, MinSummarizeIntervalSec);
+  assert.equal(s.max, MaxSummarizeIntervalSec);
+  for (const k of ['summarize.models', 'summarize.language', 'summarize.interval_sec']) assert.equal(configClassOf(k), ConfigLive);
+});
+
+// ---------------------------------------------------------------------------
+// verbs_config_test.go (the goldens of the steps.* tests replay in golden.test.ts)
+
+test('TestConfigSetNotifiesDaemonAfterReleasingTheWriterFlock (the F16 lock dir is gone at notify time)', T, async () => {
+  const dir = tempDir('c4-notify-');
+  const cfg = join(dir, 'cli.toml');
+  writeFileSync(cfg, 'server = "http://127.0.0.1:1"\n', { mode: 0o600 });
+  let state = 'no-reload';
+  const st = await fakeStation((req, res) => {
+    if (req.path === '/config/reload') {
+      state = existsSync(writeLockDir(cfg)) ? 'held' : 'free';
+      return json(res, 200, '{"outcomes":[{"key":"claude_bin","class":"live","status":"applied"}]}');
+    }
+    json(res, 404, '{"code":"DAEMON-404","detail":"no route"}');
+  });
+  const r = await runPf(['--config', cfg, '--socket', st.sock, 'config', 'set', 'claude_bin', '/opt/claude-b'], hermeticEnv());
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(state, 'free', 'the writer lock was still held while the CLI waited on POST /config/reload');
+  assert.ok(readFileSync(cfg, 'utf8').includes('claude_bin = "/opt/claude-b"'));
+  assert.equal(r.stdout, 'claude_bin: applied (live)\n');
+});
+
+test('TestConfigSetWritesSummarizeAndPolicyTables', T, async () => {
+  const { env, ws, cfg } = await w22();
+  const set = (...a: string[]) => runPf(['--config', cfg, 'config', 'set', ...a], env);
+  const read = () => readFileSync(cfg, 'utf8');
+  assert.equal((await set('summarize.models', 'pi:a,claude:b')).code, 0);
+  assert.equal((await set('summarize.language', 'Japanese')).code, 0);
+  let r = await set('summarize.interval_sec', '9');
+  assert.ok(r.code !== 0 && r.stderr.includes('interval_sec'), r.stderr);
+  r = await set('summarize.language', 'x', '--cwd', ws);
+  assert.ok(r.code !== 0 && r.stderr.includes('summarize.language'), r.stderr);
+  assert.ok(read().includes('[summarize]\nmodels = ["pi:a", "claude:b"]\nlanguage = "Japanese"\n'), read());
+  r = await set('memory_policy.alpha.record', '["a, b"]');
+  assert.ok(r.code !== 0 && r.stderr.includes('--workspace'), r.stderr);
+  r = await set('memory_policy.gamma.record', '["x"]', '--workspace', ws);
+  assert.ok(r.code !== 0 && r.stderr.includes('gamma'), r.stderr);
+  assert.equal((await set('memory_policy.alpha.record', '["a, b"]', '--workspace', ws)).code, 0);
+  assert.equal((await set('memory_policy.default.skip', '[]', '--cwd', ws)).code, 0);
+  const saved = { ...process.env };
+  Object.assign(process.env, env);
+  try {
+    assert.deepEqual(loadFileConfig(cfg).memoryPolicy?.get(ws)?.get('alpha')?.record, ['a, b']);
+  } finally {
+    for (const k of Object.keys(process.env)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
+  r = await runPf(['--config', cfg, 'config', 'unset', 'memory_policy.alpha.record', '--workspace', ws], env);
+  assert.equal(r.code, 0, r.stderr);
+  const after = read();
+  assert.ok(!after.includes('a, b') && after.includes('language = "Japanese"') && after.includes('.default]\nskip = []'), after);
+  assert.equal(existsSync(join(ws, '.polyforge.yaml')), false, 'a cli.toml write touched the workspace yaml');
+});
+
+/** Go's cellScopeFixture: a Host file and one named Cell file, no station. */
+function cellScope(): { env: Record<string, string>; dir: string } {
+  const env = hermeticEnv();
+  const dir = join(env.XDG_CONFIG_HOME!, 'polyforge');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'cli.toml'), 'server = "http://hub-d:1"\napi_key = "kd"\n\n[daemon]\nmax_concurrent_jobs = 2\n', { mode: 0o600 });
+  writeFileSync(join(dir, 'cli-alpha.toml'), 'server = "http://hub-a:1"\napi_key = "ka"\n', { mode: 0o600 });
+  return { env, dir };
+}
+
+test('TestConfigCellScope', T, async () => {
+  const { env, dir } = cellScope();
+  const host = join(dir, 'cli.toml');
+  const hostBefore = readFileSync(host, 'utf8');
+  let r = await runPf(['--profile', 'alpha', 'config', 'set', 'cell_max_concurrent_jobs', '1'], env);
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(readFileSync(join(dir, 'cli-alpha.toml'), 'utf8').includes('cell_max_concurrent_jobs = 1'));
+  r = await runPf(['--profile', 'alpha', 'config', 'set', 'model.source', 'shared-default'], env);
+  assert.equal(r.code, 0, r.stderr);
+  const alpha = readFileSync(join(dir, 'cli-alpha.toml'), 'utf8');
+  assert.ok(alpha.includes('[model]') && alpha.includes('source = "shared-default"'), alpha);
+  r = await runPf(['--profile', 'alpha', 'config', 'set', 'max_concurrent_jobs', '9'], env);
+  assert.ok(r.code !== 0 && r.stderr.includes('Host-only') && r.stderr.includes('cli-alpha.toml') && r.stderr.includes('--host'), r.stderr);
+  r = await runPf(['config', 'set', 'server', 'http://x:1', '--host'], env);
+  assert.ok(r.code !== 0 && r.stderr.includes('Cell key'), r.stderr);
+  r = await runPf(['--profile', 'alpha', 'config', 'get', 'server', '--host'], env);
+  assert.ok(r.code !== 0 && r.stderr.includes('contradictory'), r.stderr);
+  assert.equal(readFileSync(host, 'utf8'), hostBefore);
+  r = await runPf(['config', 'set', 'max_concurrent_jobs', '3', '--host'], env);
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(readFileSync(host, 'utf8').includes('max_concurrent_jobs = 3'));
+  r = await runPf(['--profile', 'alpha', '--json', 'config', 'list'], env);
+  const keys = new Set((JSON.parse(r.stdout) as { items: { key: string }[] }).items.map((i) => i.key));
+  assert.ok(r.code === 0 && !keys.has('max_concurrent_jobs') && keys.has('cell_max_concurrent_jobs'), r.stdout);
+});
+
+test('TestConfigValidateWholeHostSet', T, async () => {
+  const { env, dir } = cellScope();
+  let r = await runPf(['config', 'validate'], env);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  writeFileSync(join(dir, 'cli-beta.toml'), 'server = \n', { mode: 0o600 });
+  r = await runPf(['config', 'validate'], env);
+  assert.ok(r.code !== 0 && r.stdout.includes('cli-beta.toml') && r.stdout.includes('config ok: ' + join(dir, 'cli.toml')), r.stdout);
+});
+
+// ---------------------------------------------------------------------------
+// verbs_cell_test.go — the four ops (no CLI verb: O1/O-a)
+
+function opCtx(env: Record<string, string>, sock: string): OpContext {
+  return {
+    hub: {} as AihubClient, engine: udsTransport({ socket: sock }), profile: '', identity: { user: '', step: '', task: '' },
+    env, cwd: '/', now: () => new Date(),
+  };
+}
+
+test('`pf cell …` is an unknown command (O1/O-a: the ops stay, the CLI verb is gone)', T, async () => {
+  const { env } = cellScope();
+  for (const argv of [['cell', 'list'], ['cell', 'rotate-key', 'default']]) {
+    assert.deepEqual(await runPf(argv, env, { stdin: 'k\n' }), { code: 2, stdout: '', stderr: 'pf: unknown command "cell" (see `pf help`)\n' });
+  }
+  const help = await runPf(['help'], env);
+  assert.ok(!/^ {2}cell /m.test(help.stdout), help.stdout);
+});
+
+test('TestCellAddWritesTheFileAndRefusesArgvKeys (op level: the argv-key refusal was the CLI shell)', T, async () => {
+  const { env, dir } = cellScope();
+  const st = await fakeStation((_req, res) => json(res, 200, { outcomes: [] }));
+  const none = opCtx(env, join(dir, 'none.sock'));
+  await assert.rejects(cellAdd(none, { profile: 'default', server: 'http://hub-b:1', apiKey: 'kb' }), /reserved/);
+  await assert.rejects(cellAdd(none, { profile: 'beta', server: 'http://hub-b:1', apiKey: '  ' }), /an api key is required on stdin — nothing was written/);
+  const saved = await cellAdd(none, { profile: 'beta', server: 'http://hub-b:1', apiKey: 'kb\n', modelSource: 'shared-default' });
+  assert.equal(saved.applied, null, 'with no station the add waits for the next start');
+  assert.equal(saved.path, join(dir, 'cli-beta.toml'));
+  assert.equal(readFileSync(saved.path, 'utf8'), 'server = "http://hub-b:1"\napi_key = "kb"\n\n[model]\nsource = "shared-default"\n');
+  await assert.rejects(cellAdd(none, { profile: 'beta', server: 'http://hub-b:1', apiKey: 'kb' }), /already exists/);
+  const applied = await cellAdd(opCtx(env, st.sock), { profile: 'gamma', server: 'http://hub-g:1', apiKey: 'kg' });
+  assert.equal(applied.applied?.toString(), '{"outcomes":[]}');
+  assert.deepEqual(st.seen.map((s) => `${s.method} ${s.path} ${s.body}`), ['POST /profiles {"profile":"gamma"}']);
+  assert.equal(st.seen[0]!.headers['x-pf-profile'], undefined, 'a Host route carries no Cell stamp');
+  assert.equal(existsSync(writeLockDir(applied.path)), false);
+});
+
+/** Go's rotateKeyDaemon: verify-key accepts k-good only; POST /profiles answers the pending-drain outcome. */
+async function rotateKeyStation(file: string): Promise<{ sock: string; seen: Seen[]; fileAtVerify: () => string }> {
+  let atVerify = '';
+  const st = await fakeStation((req, res) => {
+    if (req.method === 'POST' && req.path.endsWith('/verify-key')) {
+      atVerify = readFileSync(file, 'utf8');
+      if ((JSON.parse(req.body) as { api_key?: string }).api_key !== 'k-good') {
+        return json(res, 409, '{"code":"DAEMON-409","detail":"verify-key: the AIHub did not verify the new api_key (AUTH-401: invalid api key) — an unverified key is never taken; nothing was changed"}');
+      }
+      return json(res, 200, { profile: req.path.slice('/profiles/'.length, -'/verify-key'.length), user: 'usr_1' });
+    }
+    if (req.method === 'POST' && req.path === '/profiles') {
+      return json(res, 200, { outcomes: [{ key: 'api_key', class: 'connection-change', status: 'pending-drain', detail: 'pending: same-identity api_key rotation drains — new submits wait, the Cell switches by itself once idle' }] });
+    }
+    json(res, 404, '{"code":"DAEMON-404","detail":"no route"}');
+  });
+  return { sock: st.sock, seen: st.seen, fileAtVerify: () => atVerify };
+}
+
+test('TestCellRotateKeyVerifiesThenWritesAndApplies (op level)', T, async () => {
+  for (const tc of [{ profile: 'alpha', file: 'cli-alpha.toml', old: 'api_key = "ka"' }, { profile: 'default', file: 'cli.toml', old: 'api_key = "kd"' }]) {
+    const { env, dir } = cellScope();
+    const path = join(dir, tc.file);
+    const st = await rotateKeyStation(path);
+    const res = await cellRotateKey(opCtx(env, st.sock), { profile: tc.profile, apiKey: 'k-good\n' });
+    assert.ok(st.fileAtVerify().includes(tc.old), 'the file changed before the verification');
+    const raw = readFileSync(path, 'utf8');
+    assert.ok(raw.includes('api_key = "k-good"') && !raw.includes(tc.old), raw);
+    assert.deepEqual(st.seen.map((s) => `${s.method} ${s.path}`), [`POST /profiles/${tc.profile}/verify-key`, 'POST /profiles']);
+    assert.deepEqual(res, {
+      profile: tc.profile, path, hub_user: 'usr_1', status: 'pending-drain',
+      detail: 'pending: same-identity api_key rotation drains — new submits wait, the Cell switches by itself once idle',
+      outcomes: [{ key: 'api_key', class: 'connection-change', status: 'pending-drain', detail: 'pending: same-identity api_key rotation drains — new submits wait, the Cell switches by itself once idle' }],
+    });
+    assert.ok(!JSON.stringify(res).includes('k-good'), 'the key never reaches the answer');
+  }
+});
+
+test('TestCellRotateKeyRefusalsKeepTheOldKey (op level)', T, async () => {
+  const cases: { name: string; profile: string; key: string; station: boolean; want: RegExp; calls: string[] }[] = [
+    { name: 'unverified', profile: 'alpha', key: 'k-bad\n', station: true, want: /^DAEMON-409: verify-key/, calls: ['POST /profiles/alpha/verify-key'] },
+    { name: 'no-daemon', profile: 'alpha', key: 'k-good\n', station: false, want: /^DAEMON-410: cell rotate-key: no daemon answers \(.*\), so the new api key cannot be verified against Cell alpha's AIHub identity — nothing was written; start the station \(the workstation launcher runs it\) and retry$/, calls: [] },
+    { name: 'empty-stdin', profile: 'alpha', key: '', station: true, want: /required on stdin/, calls: [] },
+    { name: 'blank-stdin', profile: 'alpha', key: '  \n', station: true, want: /required on stdin/, calls: [] },
+    { name: 'unknown-cell', profile: 'ghost', key: 'k-good\n', station: true, want: /^DAEMON-404: unknown profile "ghost"/, calls: [] },
+    { name: 'invalid-name', profile: '../alpha', key: 'k-good\n', station: true, want: /^DAEMON-404: unknown profile "\.\.\/alpha"/, calls: [] },
+  ];
+  for (const tc of cases) {
+    const { env, dir } = cellScope();
+    const path = join(dir, 'cli-alpha.toml');
+    const before = readFileSync(path, 'utf8');
+    const st = await rotateKeyStation(path);
+    let err: Error | undefined;
+    try {
+      await cellRotateKey(opCtx(env, tc.station ? st.sock : join(dir, 'none.sock')), { profile: tc.profile, apiKey: tc.key });
+    } catch (e) {
+      err = e as Error;
+    }
+    assert.match(err?.message ?? '(no refusal)', tc.want, tc.name);
+    assert.equal(readFileSync(path, 'utf8'), before, `${tc.name}: a refusal changed the Cell's file`);
+    assert.deepEqual(st.seen.map((s) => `${s.method} ${s.path}`), tc.calls, tc.name);
+    assert.ok(!/k-(bad|good)/.test(err!.message), `${tc.name}: the key leaked into the refusal`);
+  }
+});
+
+test('cellList and cellRemove: the Host routes, the file removed under the writer lock, default refused', T, async () => {
+  const { env, dir } = cellScope();
+  const st = await fakeStation((req, res) => {
+    if (req.method === 'GET' && req.path === '/profiles') return json(res, 200, '{"profiles":[{"profile":"default","state":"ready","server":"http://hub-d:1"}]}');
+    if (req.method === 'DELETE' && req.path === '/profiles/alpha') return json(res, 200, '{"profile":"alpha","removed":true}');
+    json(res, 409, '{"code":"DAEMON-409","detail":"the Cell holds work"}');
+  });
+  const ctx = opCtx(env, st.sock);
+  assert.equal((await cellList(ctx, {})).toString(), '{"profiles":[{"profile":"default","state":"ready","server":"http://hub-d:1"}]}');
+  await assert.rejects(cellRemove(ctx, { profile: 'default' }), /the default Cell cannot be removed/);
+  const r = await cellRemove(ctx, { profile: 'alpha' });
+  assert.equal(r.path, join(dir, 'cli-alpha.toml'));
+  assert.equal(existsSync(r.path), false);
+  assert.equal(r.raw.toString(), '{"profile":"alpha","removed":true}');
+  await assert.rejects(cellRemove(ctx, { profile: 'beta' }), { message: 'DAEMON-409: the Cell holds work' });
+  assert.equal(existsSync(join(dir, 'cli.toml')), true);
+});

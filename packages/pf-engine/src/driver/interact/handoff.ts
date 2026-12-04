@@ -9,10 +9,69 @@
 // Not here: ledgerHandoff and renderStepOrderLines (D2b, driver/prompt); stepBlockedPrefix, stepBlockedEvidence,
 // stepBlockedReason and rewindBudgetSpent (D2a, driver/state).
 
-import type { capsule } from '@polyforge/pf-core';
+import { stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { capsule, workflow } from '@polyforge/pf-core';
+import { gotext } from '@polyforge/pf-core/config';
+import { GoRawJSON, go, marshal } from '@polyforge/pf-core/contract';
+import { at as crashAt } from '@polyforge/pf-core/crashpoint';
+import { drop, execute, type Sink } from '../../pendingwrites/index.ts';
 import type { driver } from '../../seams/index.ts';
-import type { Labels } from '../../stepcall/index.ts';
-import type { CleanupParkFlavor, DriverCore, Workflow } from '../state/index.ts';
+import {
+  StatusBlocked,
+  StatusCancel,
+  StatusDone,
+  StatusFail,
+  StatusRewind,
+  StatusWaive,
+  appendHandoff,
+  handoffPath,
+  labelsOf,
+  sprintf,
+  type Handoff,
+  type Labels,
+} from '../../stepcall/index.ts';
+import { git } from '../../taskrepo/index.ts';
+import { currentSpawnN, readWorkItemDoc, snapshot, stepRound, takeUnbooked } from '../loop/index.ts';
+import { renderStepOrderLines } from '../prompt/index.ts';
+import {
+  IntentCancel,
+  IntentRetry,
+  IntentRewind,
+  IntentWaive,
+  OutcomeCompleted,
+  OutcomeGateFailed,
+  OutcomeIncomplete,
+  OutcomeIntent,
+  TransBlocked,
+  TransStepResult,
+  agentRewindCount,
+  cleanupParkFailedDispatch,
+  cleanupParkKeptHandoff,
+  cleanupParkNone,
+  cleanupParkOpenAsk,
+  emit,
+  isTerminalStatus,
+  stepBlockedEvidence,
+  stepBlockedPrefix,
+  maxUncountedRewinds,
+  ownerRewindCount,
+  stamp,
+  stepOf,
+  transition,
+  uncountedRewindCount,
+  type CleanupParkFlavor,
+  type DriverCore,
+  type Workflow,
+} from '../state/index.ts';
+import { errText } from './internal.ts';
+import { markLeaseReentry } from './landing.ts';
+import { ownerMessageAt } from './ownermsg.ts';
+
+/** The hand-off a routed result carries as D3a's stepcall.Handoff (the seam's StepResult.handoff is K0's `object`). */
+function handoffOf(res: driver.StepResult): Handoff {
+  return (res.handoff ?? { status: '' }) as Handoff;
+}
 
 /**
  * BlockerKindWriteFailed is the blocked kind of a pending hub write the daemon could not make when its step round
@@ -25,8 +84,7 @@ export const writeFailedPrefix = 'write failed: ';
 
 /** Go: WriteFailedBlocked — whether a blocked reason is a write_failed park. */
 export function writeFailedBlocked(reason: string): boolean {
-  void reason;
-  throw new Error('unimplemented: writeFailedBlocked');
+  return reason.startsWith(writeFailedPrefix);
 }
 
 /** WriteFailedRequiredAction is what releases a write_failed park. */
@@ -49,8 +107,7 @@ export const CleanupFailedRequiredAction =
 
 /** Go: CleanupFailedBlocked — whether a blocked reason is a cleanup_failed park. */
 export function cleanupFailedBlocked(reason: string): boolean {
-  void reason;
-  throw new Error('unimplemented: cleanupFailedBlocked');
+  return reason.startsWith(cleanupFailedPrefix);
 }
 
 /**
@@ -58,14 +115,31 @@ export function cleanupFailedBlocked(reason: string): boolean {
  * continuation sentence); cleanupParkNone when none matches.
  */
 export function cleanupParkFlavorOf(reason: string): CleanupParkFlavor {
-  void reason;
-  throw new Error('unimplemented: cleanupParkFlavorOf');
+  if (reason.includes('open ask to the owner stands')) return cleanupParkOpenAsk;
+  if (reason.includes('failure was recorded')) return cleanupParkFailedDispatch;
+  if (reason.includes('accepted hand-off stays')) return cleanupParkKeptHandoff;
+  return cleanupParkNone;
 }
 
 /** Go: cleanupFailedReason — the blocked reason of a step-end cleanup that failed, flavored by its path. */
 export function cleanupFailedReason(step: string, err: unknown, flavor: CleanupParkFlavor): string {
-  void step, err, flavor;
-  throw new Error('unimplemented: cleanupFailedReason');
+  let what = '';
+  switch (flavor) {
+    case cleanupParkKeptHandoff:
+      what =
+        "the step's accepted hand-off stays on the call ledger, nothing was written as its outcome and no successor ran; the resume settles the kept hand-off without re-running the step";
+      break;
+    case cleanupParkFailedDispatch:
+      what = "the dispatch's failure was recorded and its retry ladder stands; no retry ran; the resume retries the step";
+      break;
+    case cleanupParkOpenAsk:
+      what = "the dispatch's open ask to the owner stands; the resume re-enters it with the owner's answer";
+      break;
+  }
+  return (
+    cleanupFailedPrefix +
+    `step ${step} ended and its process cleanup could not prove the step's processes gone — ${errText(err)}; ${what}: ${CleanupFailedRequiredAction}`
+  );
 }
 
 /** BlockerKindStepBlocked is the blocked kind of a step's own `blocked` hand-off. */
@@ -77,14 +151,15 @@ export const StepBlockedRequiredAction =
 
 /** Go: StepBlocked — whether a blocked reason is a step's own park. */
 export function stepBlocked(reason: string): boolean {
-  void reason;
-  throw new Error('unimplemented: stepBlocked');
+  return reason.startsWith(stepBlockedPrefix);
 }
 
 /** Go: StepBlockedParts — a step park's blocked reason split into the hand-off's reason and its evidence. */
 export function stepBlockedParts(reason: string): [why: string, evidence: string] {
-  void reason;
-  throw new Error('unimplemented: stepBlockedParts');
+  const rest = reason.startsWith(stepBlockedPrefix) ? reason.slice(stepBlockedPrefix.length) : reason;
+  const i = rest.lastIndexOf(stepBlockedEvidence);
+  if (i >= 0) return [rest.slice(0, i), rest.slice(i + stepBlockedEvidence.length)];
+  return [rest, ''];
 }
 
 /**
@@ -93,8 +168,44 @@ export function stepBlockedParts(reason: string): [why: string, evidence: string
  * waive → gate_failed with the waive intent; rewind → the rewind intent, or the retry intent naming the step itself.
  */
 export function handoffShape(res: driver.StepResult): void {
-  void res;
-  throw new Error('unimplemented: handoffShape');
+  const h = handoffOf(res);
+  let reason = gotext.trimSpace(h.reason ?? '');
+  const where = `artifacts/handoff.md, the section of step ${res.stepID}'s call ${res.handoffCall}`;
+  if (reason === '') reason = 'see ' + where;
+  res.intent = null;
+  const failOutput = (): void => {
+    res.output = new GoRawJSON(marshal(go.map(go.string), { verdict: 'fail', fail_reason: reason }));
+  };
+  const perOwner = h.per_owner ?? '';
+  switch (h.status) {
+    case StatusDone:
+      res.outcome = OutcomeCompleted;
+      break;
+    case StatusFail:
+      res.outcome = OutcomeGateFailed;
+      failOutput();
+      break;
+    case StatusBlocked:
+      res.outcome = OutcomeIncomplete;
+      if (res.blocker === null || res.blocker === undefined) {
+        res.blocker = { reason, evidence: where, required_action: StepBlockedRequiredAction };
+      }
+      break;
+    case StatusCancel:
+      res.outcome = OutcomeIntent;
+      res.intent = { kind: IntentCancel, replyAt: perOwner, to: '', reason };
+      break;
+    case StatusWaive:
+      res.outcome = OutcomeGateFailed;
+      res.intent = { kind: IntentWaive, replyAt: perOwner, to: '', reason };
+      failOutput();
+      break;
+    case StatusRewind:
+      res.outcome = OutcomeIntent;
+      if ((h.to ?? '') === res.stepID) res.intent = { kind: IntentRetry, replyAt: perOwner, to: '', reason };
+      else res.intent = { kind: IntentRewind, replyAt: perOwner, to: h.to ?? '', reason };
+      break;
+  }
 }
 
 /**
@@ -110,8 +221,57 @@ export async function settleHandoff(
   n: number,
   res: driver.StepResult,
 ): Promise<boolean> {
-  void d, signal, stepID, n, res;
-  throw new Error('unimplemented: settleHandoff');
+  handoffShape(res);
+  const h = handoffOf(res);
+  let msg: capsule.AskLine | null = null;
+  if (res.intent !== null) {
+    msg = await ownerMessageAt(d, stepID, res.intent.replyAt);
+    if (msg === null) {
+      const reason = `step ${stepID} handed off ${h.status} citing the owner message ${res.intent.replyAt}, which the record no longer holds for its round (runtime-state/asks.jsonl): send the step your word again, or resume or cancel the work item`;
+      return await blockHandoff(d, stepID, n, reason);
+    }
+  }
+  const round = stepRound(d, stepID);
+  if (h.status === StatusDone) {
+    try {
+      await execute(signal, d.wi.capsuleDir, stepID, round, (d.cfg.hubWrites ?? null) as Sink | null);
+    } catch (werr) {
+      if (signal.aborted) throw signal.reason;
+      const reason =
+        writeFailedPrefix +
+        `step ${stepID} handed off done and the daemon could not make its pending hub writes — ${errText(werr)}; the writes not made stay pending on the call ledger: ${WriteFailedRequiredAction}`;
+      await blockHandoff(d, stepID, n, reason);
+      await emit(d, 'blocked', { step: stepID, reason, kind: BlockerKindWriteFailed, report: false });
+      return true;
+    }
+  } else {
+    let dropped: string[];
+    try {
+      dropped = await drop(d.wi.capsuleDir, stepID, round, 'the step round handed off ' + h.status);
+    } catch (derr) {
+      throw new Error(`driver: step ${stepID}: the pending writes of round ${round} could not be dropped: ${errText(derr)}`, {
+        cause: derr,
+      });
+    }
+    if (dropped.length > 0) await emit(d, 'writes_dropped', { step: stepID, round, status: h.status, ops: dropped });
+  }
+  crashAt('driver.writes:' + stepID);
+  const before = snapshot(d);
+  try {
+    await transition(d, {
+      kind: TransStepResult,
+      stepID,
+      result: res,
+      spawnN: n,
+      wallMs: takeUnbooked(d, stepID),
+      ownerMessage: msg,
+    });
+  } catch (err) {
+    throw new Error(`driver: step ${stepID} hand-off transition failed: ${errText(err)}`, { cause: err });
+  }
+  crashAt('driver.settled:' + stepID);
+  await handoffEvents(d, stepID, res, before, snapshot(d));
+  return res.outcome === OutcomeIncomplete;
 }
 
 /**
@@ -119,8 +279,8 @@ export async function settleHandoff(
  * written; nothing when none is bound or the signal ended. A rejection is the caller's to park (parkCleanupFailed).
  */
 export async function stepEndedSweep(d: DriverCore, signal: AbortSignal): Promise<void> {
-  void d, signal;
-  throw new Error('unimplemented: stepEndedSweep');
+  if (!d.cfg.stepEnded || signal.aborted) return;
+  await d.cfg.stepEnded(signal);
 }
 
 /**
@@ -128,8 +288,10 @@ export async function stepEndedSweep(d: DriverCore, signal: AbortSignal): Promis
  * Resolves true (stop); rejects when the park could not be written.
  */
 export async function parkCleanupFailed(d: DriverCore, stepID: string, serr: unknown, flavor: CleanupParkFlavor): Promise<boolean> {
-  void d, stepID, serr, flavor;
-  throw new Error('unimplemented: parkCleanupFailed');
+  const reason = cleanupFailedReason(stepID, serr, flavor);
+  await blockHandoff(d, stepID, currentSpawnN(d), reason);
+  await emit(d, 'blocked', { step: stepID, reason, kind: BlockerKindCleanupFailed, report: false });
+  return true;
 }
 
 /**
@@ -138,14 +300,19 @@ export async function parkCleanupFailed(d: DriverCore, stepID: string, serr: unk
  * park could not be written.
  */
 export async function blockHandoff(d: DriverCore, stepID: string, n: number, reason: string): Promise<boolean> {
-  void d, stepID, n, reason;
-  throw new Error('unimplemented: blockHandoff');
+  try {
+    await transition(d, { kind: TransBlocked, stepID, reason, spawnN: n });
+  } catch (err) {
+    throw new Error(`driver: step ${stepID} hand-off park failed: ${errText(err)}`, { cause: err });
+  }
+  // a blocked workflow re-enters the landing interval at its enter step when the owner's resume unblocks it (Q8)
+  await markLeaseReentry(d);
+  return true;
 }
 
 /** Go: (*Driver).labels — the stamp labels of the live agent language now (cfg.language; null = the default). */
 export function labels(d: DriverCore): Labels {
-  void d;
-  throw new Error('unimplemented: labels');
+  return labelsOf(d.cfg.language ? d.cfg.language() : '');
 }
 
 /**
@@ -153,8 +320,44 @@ export function labels(d: DriverCore): Labels {
  * failure is reported on stderr and never stops the lane: never rejects.
  */
 export async function writeHandoffOpening(d: DriverCore): Promise<void> {
-  void d;
-  throw new Error('unimplemented: writeHandoffOpening');
+  const path = handoffPath(d.wi.capsuleDir);
+  try {
+    await stat(path);
+    return;
+  } catch (e) {
+    // Go: only os.ErrNotExist writes the opening; any other stat failure leaves the document alone
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return;
+  }
+  const l = labels(d);
+  const doc: capsule.WorkItemDoc = await readWorkItemDoc(d.wi.capsuleDir).catch(() => ({}));
+  const ref = doc.slug ? doc.slug : d.wi.id;
+  let b = '';
+  b += `# ${ref} · ${l.doc}\n\n`;
+  b += `<!-- ${l.openingNote} -->\n\n`;
+  b += `| ${l.item} | ${l.value} |\n|---|---|\n`;
+  const cell = (k: string, v: string): void => {
+    if (v === '') v = '—';
+    b += `| ${k} | ${v.replaceAll('|', '\\|').replaceAll('\n', ' ')} |\n`;
+  };
+  cell(l.workItem, `${ref} (\`${d.wi.id}\`)`);
+  cell(l.project, doc.project ?? '');
+  cell(l.lane, d.workflow.name);
+  cell(l.goal, doc.goal ?? '');
+  b += `\n## ${l.acceptance}\n\n`;
+  const acc = workflow.acceptanceSection(doc.content ?? '');
+  if (acc.found && gotext.trimSpace(acc.text) !== '') {
+    b += acc.text + '\n';
+  } else {
+    b += l.noAcceptance + '\n';
+  }
+  b += `\n## ${l.stepOrder}\n\n`;
+  b += renderStepOrderLines(stepOrderLines(d.workflow), l);
+  b += '\n' + sprintf(l.maxRewinds, d.workflow.maxRewinds) + '\n';
+  try {
+    await appendHandoff(d.wi.capsuleDir, b);
+  } catch (err) {
+    process.stderr.write(`driver: ${d.wi.id}: the hand-off document's opening could not be written: ${errText(err)}\n`);
+  }
 }
 
 /**
@@ -162,14 +365,31 @@ export async function writeHandoffOpening(d: DriverCore): Promise<void> {
  * note computed on the workflow as it stands.
  */
 export function stepOrderLines(wf: Workflow): driver.StepOrderLine[] {
-  void wf;
-  throw new Error('unimplemented: stepOrderLines');
+  const out: driver.StepOrderLine[] = [];
+  for (const s of wf.steps) {
+    const line: driver.StepOrderLine = {
+      id: s.id,
+      gate: s.gate ?? false,
+      onFail: s.onFail ? s.onFail.target : '',
+      waivable: s.waivable ?? false,
+      skipped: s.skipped ?? false,
+      last: false,
+    };
+    if (!line.skipped) line.last = wf.lastAgentStep(s.id);
+    out.push(line);
+  }
+  return out;
 }
 
 /** Go: appendHandoffEvent — one daemon event section appended to the hand-off document; never rejects. */
 export async function appendHandoffEvent(d: DriverCore, l: Labels, title: string, lines: readonly string[]): Promise<void> {
-  void d, l, title, lines;
-  throw new Error('unimplemented: appendHandoffEvent');
+  let b = `\n---\n\n## ${l.event} · ${title} · ${stamp(d)}\n\n<!-- ${l.eventNote} -->\n\n`;
+  for (const line of lines) b += '- ' + line + '\n';
+  try {
+    await appendHandoff(d.wi.capsuleDir, b);
+  } catch (err) {
+    process.stderr.write(`driver: ${d.wi.id}: the hand-off event ${title} could not be appended: ${errText(err)}\n`);
+  }
 }
 
 /**
@@ -183,24 +403,71 @@ export async function handoffEvents(
   before: capsule.Execution,
   after: capsule.Execution,
 ): Promise<void> {
-  void d, stepID, res, before, after;
-  throw new Error('unimplemented: handoffEvents');
+  const l = labels(d);
+  const h = handoffOf(res);
+  const perOwner = h.per_owner ?? '';
+  let trigger = sprintf(l.triggerText, stepID, roundOf(before, stepID), h.status, res.handoffCall);
+  if (perOwner !== '') trigger += sprintf(l.triggerPerOwner, perOwner);
+  let reason = gotext.trimSpace(h.reason ?? '');
+  if (reason === '') reason = l.reasonSeeBody;
+  const rewindsBefore = before.rewind_stats?.rewinds ?? null;
+  const rewindsAfter = after.rewind_stats?.rewinds ?? null;
+  const ownRetry = h.status === StatusRewind && (h.to ?? '') === stepID;
+  if (isTerminalStatus(after.workflow_status) && !isTerminalStatus(before.workflow_status)) {
+    await appendHandoffEvent(d, l, l.close, [
+      sprintf(l.trigger, trigger),
+      sprintf(l.eventReason, reason),
+      sprintf(l.resultEnded, after.workflow_status ?? ''),
+    ]);
+  } else if (after.cancel_requested && !before.cancel_requested) {
+    await appendHandoffEvent(d, l, l.close, [sprintf(l.trigger, trigger), sprintf(l.eventReason, reason), l.resultCanceled]);
+  } else if ((rewindsAfter?.length ?? 0) > (rewindsBefore?.length ?? 0) || ownRetry) {
+    const target = ownRetry ? stepID : (after.current_step ?? '');
+    const redo: string[] = [];
+    const ti = d.workflow.indexOf(target) ?? 0;
+    const si = d.workflow.indexOf(stepID) ?? 0;
+    for (let i = ti; i <= si && i < d.workflow.steps.length; i++) redo.push('`' + d.workflow.steps[i]!.id + '`');
+    let count = sprintf(l.rewinds, agentRewindCount(rewindsAfter), d.workflow.maxRewinds);
+    const own = ownerRewindCount(rewindsAfter);
+    if (own > 0) count += sprintf(l.ownerRewinds, own);
+    const un = uncountedRewindCount(rewindsAfter);
+    if (un > 0) count += sprintf(l.uncountedRewinds, un, maxUncountedRewinds(d.workflow));
+    if (perOwner !== '' || h.status === StatusRewind) count += l.perOwnerUncounted;
+    await appendHandoffEvent(d, l, l.rewind, [
+      sprintf(l.trigger, trigger),
+      sprintf(l.eventReason, reason),
+      sprintf(l.redo, redo.join(' → ')),
+      count,
+      l.howToRead,
+    ]);
+  }
 }
 
 /** Go: writeCompletionEvent — the close event of a lane whose every step is done; never rejects. */
 export async function writeCompletionEvent(d: DriverCore): Promise<void> {
-  void d;
-  throw new Error('unimplemented: writeCompletionEvent');
+  const l = labels(d);
+  await appendHandoffEvent(d, l, l.close, [l.resultCompleted]);
 }
 
 /** Go: roundOf — step's round on ex (0 when none). */
 export function roundOf(ex: capsule.Execution | null, step: string): number {
-  void ex, step;
-  throw new Error('unimplemented: roundOf');
+  if (ex === null) return 0;
+  const st = stepOf(ex, step);
+  return st === null ? 0 : Number(st.round ?? 0);
 }
 
 /** Go: (*Driver).repoHeads — the claim's task repos' HEADs (repo → commit; null when none or none reads). */
 export async function repoHeads(d: DriverCore): Promise<Map<string, string> | null> {
-  void d;
-  throw new Error('unimplemented: repoHeads');
+  const repos = d.claimRepos ?? [];
+  if (repos.length === 0 || d.wi.capsuleDir === '') return null;
+  const out = new Map<string, string>();
+  for (const name of repos) {
+    try {
+      const sha = (await git(join(d.wi.capsuleDir, capsule.DirRepos, name), 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}')).trim();
+      if (sha !== '') out.set(name, sha);
+    } catch {
+      // Go: an unreadable HEAD is left out
+    }
+  }
+  return out.size === 0 ? null : out;
 }
