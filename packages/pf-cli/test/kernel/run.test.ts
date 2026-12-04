@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { envelopeLine } from '@polyforge/pf-core/contract';
-import { versionJSON } from '../../src/kernel/index.ts';
+import { commands, versionJSON, VerbMissingError } from '../../src/kernel/index.ts';
 import { probeTable } from './probes.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -67,9 +67,25 @@ test('run: the version face (--version, version, --json, arity)', { timeout: 10_
   assert.deepEqual(await runPf(['version', 'x', 'y'], {}), { code: 1, stdout: '', stderr: 'pf: version: unexpected arguments [x y]\n' });
 });
 
-test('run: a verb whose lane has not landed answers exit 2, naming the verb', { timeout: 10_000 }, async () => {
-  const r = await runPf(['queue'], { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' });
-  assert.deepEqual(r, { code: 2, stdout: '', stderr: 'pf: queue: not in this build of the TS pf yet\n' });
+test('run: a verb whose lane has not landed answers exit 2, naming the verb', { timeout: 10_000 }, async (t) => {
+  // the first verb of the table whose module is not in this tree (the verb lanes land one by one; none left = skip)
+  let missing = '';
+  for (const c of commands) {
+    try {
+      await c.load();
+    } catch (e) {
+      if (e instanceof VerbMissingError) {
+        missing = c.name;
+        break;
+      }
+    }
+  }
+  if (missing === '') {
+    t.skip('every verb lane has landed');
+    return;
+  }
+  const r = await runPf([missing], { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' });
+  assert.deepEqual(r, { code: 2, stdout: '', stderr: `pf: ${missing}: not in this build of the TS pf yet\n` });
 });
 
 test('run: `pf` alone prints Go’s usage, less the rows of the verbs dev.29 deletes (exit 2); `pf help` the same on stdout', { timeout: 10_000 }, async () => {
