@@ -58,7 +58,7 @@ test('file create --stdin: repo_inventory_base is refused before anything is sen
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
     const r = await runPf(['file', 'create', '--stdin'], env, { stdin: '{"project":"polyforge","goal":"g","repo_inventory_base":[{"name":"a"}]}' });
     assert.deepEqual(r, { code: 1, stdout: '', stderr: "pf: stdin JSON: repo_inventory_base is not supported; omit it (the work machine clones each repo's default branch)\n" });
-    assert.deepEqual(st.seen, []);
+    assert.equal(st.seen.length, 0);
     for (const base of ['null', '[]']) {
       st.seen.length = 0;
       const ok = await runPf(['file', 'create', '--stdin'], env, { stdin: `{"project":"polyforge","goal":"g","repo_inventory_base":${base}}` });
