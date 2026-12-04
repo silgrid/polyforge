@@ -1,0 +1,213 @@
+// core.ts — one Cell's own state as the Cell face keeps it (polyforge#286 dev.29 E5). Go: the *Daemon fields the
+// Cell-face files read and write — drain.go (effectiveKey, pendingKey, connNotice, keyCheck, admitting), heartbeat.go
+// (hb), machineface.go (face), reload.go (lastAppliedFile, reloadStatus, execDisabled, maxConfigured,
+// CellMaxConcurrentJobs, commandPath) — and the runtime pieces they reach (d.rt, d.q, d.tasks, d.live, d.hub, …),
+// which the engine assembly (E6) owns and hands in as CellPorts.
+//
+// TS shape (F1 coding rules): the state is a plain class; Go's methods are functions over it in the file named after
+// the Go file (drain.ts, heartbeat.ts, machineface.ts, reload.ts, identity.ts, profiles.ts). Go's reloadMu/hb.mu/
+// mfaceMu/drainGate guard memory a goroutine shares; on one event loop a synchronous read-modify-write needs none.
+// reloadApplyMu (it is held across the reload's awaits) is the one lock kept: CellCore.applyLock.
+
+import type { KeyObject } from 'node:crypto';
+import type { CallOptions, Forwarded } from '@polyforge/pf-core/aihub';
+import type { Config, LiveState, Plan } from '@polyforge/pf-core/config';
+import type { api, cli } from '@polyforge/pf-core/contract';
+import type { MachineKey } from './files.ts';
+import type { MachineFaceState } from './machineface.ts';
+import { AsyncLock } from './lock.ts';
+
+/** Go runtime.JobInfo's fields the Cell face reads (d.rt.List()). */
+export interface CellJob {
+  workItem: string;
+  project: string;
+  /** Go runtime.State: claiming, running, recovering, sealing, paused, … */
+  state: string;
+}
+
+/** The Cell's AIHub client as the Cell face uses it (pf-core AihubClient satisfies it). The key never leaves it. */
+export interface CellHub {
+  heartbeat(req: api.MachineHeartbeat): Promise<api.MachineHeartbeatResult>;
+  forward(method: string, pathQuery: string, body: Uint8Array | null, contentType: string, opts?: CallOptions): Promise<Forwarded>;
+  setAPIKey(key: string): void;
+  setMachineIdentity(machineID: string, key: KeyObject): void;
+}
+
+/** The Cell's submit queue facts (Go d.q). */
+export interface CellQueue {
+  /** Go LenQueued: queued submits, a claim under way included */
+  lenQueued(): number;
+  /** Go LenPending */
+  lenPending(): number;
+  /** Go Idle: no queued or in-flight submit (one snapshot) */
+  idle(): boolean;
+  /** Go MaxConcurrent */
+  maxConcurrent(): number;
+  /** Go SetMaxConcurrent (throws its refusal) */
+  setMaxConcurrent(n: number): void;
+}
+
+/** The Host's shared bounds a Cell's reload moves (Go cfg.HostSlots, cfg.HostSlots.tasks). */
+export interface CellHostSlots {
+  max(): number;
+  setMax(n: number): void;
+  setTaskMax(n: number): void;
+}
+
+/** What the engine assembly (E6) hands one Cell's face: the runtime pieces Go's *Daemon held. */
+export interface CellPorts {
+  /** Go d.hub: the Cell's own client (its effective key, its machine identity) */
+  hub: CellHub;
+  /** Go aihubclient.New(server, key): a one-off client for a candidate key's heartbeat (verifyKeyUser) */
+  newHub(server: string, apiKey: string): CellHub;
+  /** Go d.live */
+  live: LiveState;
+  /** Go d.rt.List() */
+  jobs(): readonly CellJob[];
+  /** Go d.q */
+  queue: CellQueue;
+  /** Go len(d.occupiedSlots()) */
+  runningSlots(): number;
+  /** Go d.tasks.Summarize().Running */
+  runningTasks(): number;
+  /** Go d.tasksHeld.Load(): admitted one-off tasks */
+  tasksHeld(): number;
+  /** Go d.modes.HeartbeatMode() */
+  heartbeatMode(): string;
+  /** Go cfg.HostSlots (the TS station always hosts its Cells) */
+  hostSlots: CellHostSlots;
+  /** Go d.verifyQ.SetLimits (the heavy-run admission) */
+  setVerifyLimits(maxBars: number, threshold: number): void;
+  /** Go d.upgradeDrain.refusal(): the Host-wide upgrade drain's refusal (E6), null when none */
+  upgradeDrainRefusal(): Error | null;
+  /** Go cfg.LoadFile: this Cell's file config (the Host file over a named Cell's) — throws its refusal */
+  loadFile(): Config;
+  /** Go cfg.CrossCellConflict: why proposed conflicts with another serving Cell's live mapping ("" = none) */
+  crossCellConflict(proposed: Plan): string;
+  /** Go d.reportUserLanes */
+  reportUserLanes(): void;
+  /** Go d.obs.Events().Append (null = no observe lane) */
+  appendEvent: ((wi: string, kind: string, body: Record<string, unknown>) => Promise<void>) | null;
+  /** Go applyHeartbeat's `go d.queryLoop(d.runCtx)`: the machine face became available (E6 starts E3's queryLoop) */
+  startQueries(): void;
+  /** the daemon log (Go fmt.Fprintf(os.Stderr, …)); one line, no newline */
+  log(line: string): void;
+}
+
+/** Go keyCheckMemo: one successful identity check (the digest of server and key, never the key). */
+export interface KeyCheckMemo {
+  digest: string;
+  user: string;
+  atMs: number;
+}
+
+/** Go heartbeatState. */
+export interface HeartbeatState {
+  /** "ok", "error: …", "" before the first beat */
+  last: string;
+  /** the Hub user the hub answered for this Cell's credential */
+  operator: string;
+  /** the last Hub failure, "" after the next success */
+  degraded: string;
+  /** a Hub-user mismatch a heartbeat revealed (sticky) */
+  identity: string;
+}
+
+/** CellCore's construction: the assembled Cell's config (Go Config fields) and its ports. */
+export interface CellCoreOptions {
+  /** Go cfg.Profile */
+  profile: string;
+  /** Go cfg.ConfigPath: the Cell's file */
+  configPath: string;
+  /** Go cfg.DataDir: cells/<profile> */
+  dataDir: string;
+  /** Go cfg.Server as configured */
+  server: string;
+  /** Go cfg.MachineID */
+  machineID: string;
+  /** Go cfg.Launcher */
+  launcher: string;
+  /** Go cfg.HeartbeatEvery (≤ 0 = disabled) */
+  heartbeatEveryMs: number;
+  /** Go cfg.WorkflowsDir: the built-in lanes ("" = none) */
+  workflowsDir: string;
+  /** Go cfg.FlagPinned: keys an explicit launch flag pins */
+  flagPinned?: ReadonlySet<string>;
+  /** Go cfg.StartupFile: the file-only baseline the Cell started from */
+  startupFile: Config;
+  /** Go cfg.APIKey after assembly: the effective credential */
+  apiKey: string;
+  /** Go cfg.PendingAPIKey */
+  pendingAPIKey: string;
+  /** Go cfg.FileAPIKey: a file credential differing from the effective one ("" = none) */
+  fileAPIKey: string;
+  /** Go cfg.ExecutionDisabled at assembly ("" = open) */
+  execDisabled: string;
+  /** Go cfg.CellMaxConcurrentJobs */
+  cellMaxConcurrentJobs: number;
+  /** Go d.maxConfigured at start */
+  maxConfigured: number;
+  /** Go cfg.Daemon.CommandPath at start */
+  commandPath: string;
+  /** the face state at start (initialFace) */
+  face: MachineFaceState;
+  ports: CellPorts;
+}
+
+/** One Cell's face state (see the file header). */
+export class CellCore {
+  readonly profile: string;
+  readonly configPath: string;
+  readonly dataDir: string;
+  readonly server: string;
+  readonly machineID: string;
+  readonly launcher: string;
+  readonly heartbeatEveryMs: number;
+  readonly workflowsDir: string;
+  readonly flagPinned: ReadonlySet<string>;
+  readonly startupFile: Config;
+  readonly fileAPIKey: string;
+  readonly ports: CellPorts;
+
+  /** Go d.machineKey / d.publicKeyB64 (set once the Cell's Run loaded it: setMachineKey) */
+  machineKey: MachineKey | null = null;
+  /** Go d.effectiveKey */
+  effectiveKey: string;
+  /** Go d.pendingKey */
+  pendingKey: string;
+  /** Go d.connNotice */
+  connNotice = '';
+  /** Go d.keyCheck */
+  keyCheck: KeyCheckMemo | null = null;
+  /** Go d.admitting */
+  admitting = 0;
+  /** Go d.hb */
+  readonly hb: HeartbeatState = { last: '', operator: '', degraded: '', identity: '' };
+  /** Go d.face */
+  face: MachineFaceState;
+  /** Go d.execDisabled */
+  execDisabled: string;
+  /** Go d.cfg.CellMaxConcurrentJobs (as last applied) */
+  cellMaxConcurrentJobs: number;
+  /** Go d.maxConfigured */
+  maxConfigured: number;
+  /** Go d.commandPath */
+  commandPath: string;
+  /** Go d.lastAppliedFile */
+  lastAppliedFile: Config;
+  /** Go d.reloadStatus (GET /status's reload block) */
+  reloadStatus: cli.ReloadStatus;
+  /** Go d.reloadApplyMu: serializes a reload, adoptFileKey and the connection switch */
+  readonly applyLock = new AsyncLock();
+
+  constructor(opts: CellCoreOptions) {
+    void opts;
+    throw new Error('unimplemented: CellCore');
+  }
+}
+
+/** Go daemon.go:1059-1068: the Cell's machine key is loaded; its hub client signs with it. */
+export function setMachineKey(core: CellCore, mk: MachineKey): void {
+  void core, mk;
+  throw new Error('unimplemented: setMachineKey');
+}

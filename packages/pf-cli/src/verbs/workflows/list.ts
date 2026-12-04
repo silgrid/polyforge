@@ -170,7 +170,7 @@ export function fillWorkflows(doc: WorkflowsDoc, facts: DaemonFacts, ws: string)
   doc.write_capable = w.ok;
   doc.write_reason = w.reason;
   if (!facts.reachable) {
-    doc.reason = 'the daemon is not reachable, so its installed workflows dir is unknown; start it (pf daemon ensure)';
+    doc.reason = 'the daemon is not reachable, so its installed workflows dir is unknown; start the station (the workstation launcher runs it)';
     return null;
   }
   if (facts.workflowsDir === '') {
