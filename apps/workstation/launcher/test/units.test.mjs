@@ -14,7 +14,7 @@ import { test } from 'node:test';
 import * as original from '../../channel/envelope.mjs';
 import { readChannel, bundlePayload } from '../channel.mjs';
 import { newer } from '../common.mjs';
-import { idleStatus } from '../components.mjs';
+import { idleStatus, stationRetryMs } from '../components.mjs';
 import * as vendored from '../envelope.mjs';
 import { hubSnapshotFits, listQuarantine, repairHub, revertHub } from '../hub.mjs';
 import { adoptLegacyHome } from '../legacy-home.mjs';
@@ -574,4 +574,9 @@ test('the vendored dev.28 stage 1 is the frozen one (SHA256SUMS)', async () => {
   const names = (await readdir(dir)).filter(name => name !== 'SHA256SUMS').sort();
   assert.deepEqual(sums.map(([, name]) => name).sort(), names);
   for (const [sum, name] of sums) assert.equal(createHash('sha256').update(await readFile(join(dir, name))).digest('hex'), sum, name);
+});
+
+// A committed release whose station failed its readiness starts it again after 1 s, doubling to 60 s at most.
+test('the station retry delay doubles from 1 s to 60 s', () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 30].map(stationRetryMs), [1000, 2000, 4000, 8000, 16_000, 32_000, 60_000, 60_000, 60_000]);
 });

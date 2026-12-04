@@ -13,13 +13,14 @@ import { fileURLToPath } from 'node:url';
 import { keyIdFor, verifyEnvelope } from '../channel/envelope.mjs';
 import { materialize } from '../boot/test/vectors/make-vectors.mjs';
 import { releaseTrees as referenceTrees } from '../boot/test/vectors/tree-digest.mjs';
-import { AIHUB_ENTRY, checkEntries, COMPONENTS, LAUNCHER_REQUIRED, PF_SHEBANG, scanRelease, scanTree, treeManifest, treeOf } from './package.mjs';
+import { AIHUB_ENTRY, checkEntries, checkPf, COMPONENTS, LAUNCHER_REQUIRED, PF_SHEBANG, scanRelease, scanTree, treeManifest, treeOf } from './package.mjs';
 
 const script = fileURLToPath(new URL('./package.mjs', import.meta.url));
 const source = fileURLToPath(new URL('../service/', import.meta.url));
 const realLauncher = fileURLToPath(new URL('../launcher/', import.meta.url));
 const realMigrate = fileURLToPath(new URL('../migrate-v02/', import.meta.url));
 const placeholder = fileURLToPath(new URL('./station-src.ts', import.meta.url));
+const repoWorkflows = fileURLToPath(new URL('../../../workflows', import.meta.url));
 const vectors = JSON.parse(readFileSync(fileURLToPath(new URL('../boot/test/vectors/vectors.json', import.meta.url)), 'utf8'));
 const version = '0.3.0-dev.26';
 const published = '2026-12-20T03:00:00Z';
@@ -174,6 +175,11 @@ async function freePort() {
   await new Promise(resolve => server.close(resolve));
   return port;
 }
+
+const pfStatus = socketPath => new Promise(resolve => request({ socketPath, path: '/status', headers: { host: 'daemon' } }, res => {
+  let raw = '';
+  res.on('data', chunk => { raw += chunk; }).once('end', () => { try { resolve(res.statusCode === 200 ? JSON.parse(raw) : null); } catch { resolve(null); } });
+}).once('error', () => resolve(null)).end());
 
 const webAuth = (port, host) => new Promise(resolve => request({ host: '127.0.0.1', port, path: '/api/web-auth', headers: { host } }, res => {
   res.resume();
@@ -336,7 +342,8 @@ for (const arch of ['arm64', 'amd64']) {
     for (const dir of ['ws', 'web', 'config']) await mkdir(join(home, dir), { recursive: true });
     await writeFile(join(home, 'web', 'index.html'), '<p>fixture</p>\n');
     const station = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', join(extracted, 'station', 'station.mjs'),
-      '--config', join(home, 'config', 'cli.toml'), '--data-dir', join(home, 'data'), '--workflows-dir', join(extracted, 'workflows')], {
+      // The repository's own lanes: the fixture's micro lane is no lane under workflow contract 1, and an engine refuses it.
+      '--config', join(home, 'config', 'cli.toml'), '--data-dir', join(home, 'data'), '--workflows-dir', repoWorkflows], {
       cwd: join(extracted, 'station'), stdio: ['ignore', 'ignore', 'pipe'],
       env: { PATH: process.env.PATH, HOME: home, PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: `http://127.0.0.1:${port}`,
         PF_STATION_HOST: '127.0.0.1', PF_STATION_PORT: String(port), PF_STATION_STATE: join(home, 'state'), PF_STATION_WORKSPACE: join(home, 'ws'),
@@ -352,6 +359,16 @@ for (const arch of ['arm64', 'amd64']) {
       if (status !== 200) await delay(100);
     }
     assert.equal(status, 200, stderr);
+    // The stamp (附录 D1): a station with its engine in it (src.ts imports @polyforge/pf-station/engine, F1) answers on its
+    // pf socket with bin/pf's own version, the one launcher statusReady compares.
+    if (readFileSync(join(source, 'src.ts'), 'utf8').includes('@polyforge/pf-station/engine')) {
+      let answer = null;
+      for (let i = 0; i < 100 && !answer; i++) {
+        answer = await pfStatus(join(home, 'data', 'daemon.sock'));
+        if (!answer) await delay(100);
+      }
+      assert.equal(answer?.version, 'v0.3.0-dev.26', stderr);
+    } else t.diagnostic('this station has no engine yet (before F1): its pf socket is not checked');
     station.kill('SIGTERM');
     await exited;
     assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', `
@@ -624,6 +641,13 @@ test('rejects invalid coordinates, options, signer and pf artifacts without writ
   assert.equal(expected.status, 0, expected.stderr);
   await rm(join(output, 'arm64'), { recursive: true });
   assert.deepEqual(await readdir(output), []);
+});
+
+// 附录 D1: the station is stamped with what bin/pf itself reports (`--json version`), never with the Bundle's version
+// or a build flag of its own: launcher statusReady compares the two.
+test('the stamp the station is built with is bin/pf\'s own --json version', async t => {
+  const { artifact } = await fixture(t);
+  assert.deepEqual(checkPf(join(artifact, 'pf')), { version: 'v0.3.0-dev.26', commit: 'fixture' });
 });
 
 // CONTRACT 附录 D1/D2: bin/pf is the TS pf and the AIHub is station/aihub/aihub. A dev.28-shaped artifact (the Go pf

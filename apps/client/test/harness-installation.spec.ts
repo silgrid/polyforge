@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/useHarnessSetup.ts, apps/client/src/renderer/transport.ts, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/ClaudeLogin.tsx, apps/client/src/shared/contract.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { screens } from './screens.ts';
 
 const harnessChip = (page: Page) => page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '选择 Harness', exact: true });
 const harnessOption = (page: Page, name: 'pi' | 'Claude Code') => page.getByRole('option', { name: new RegExp(`^${name}`) });
@@ -213,9 +214,9 @@ test('updates installed Pi and Claude Code and displays the version read back fr
   await expect(claude.getByRole('status')).toHaveText('已安装 · 2.0.0');
 });
 
-// The design's geometry, as a 高清屏 shows it: on a 普通屏 the larger 界面字号 outgrows the fixed 30px control heights.
-test.describe('on a 高清屏', () => {
-  test.use({ deviceScaleFactor: 2 });
+// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('chooses the host\'s npm registry: npmmirror by default, the official one, or an https address of the owner\'s', async ({ page }) => {
     await page.request.post('/__fixture/reset', { data: { harnesses: { pi: { state: 'ready', version: '1.7.0' } } } });
     await page.goto('/');
@@ -333,9 +334,9 @@ test.describe('on a 高清屏', () => {
   });
 });
 
-// The design's geometry, as a 高清屏 shows it: on a 普通屏 the larger 界面字号 outgrows the fixed 30px control heights.
-test.describe('on a 高清屏', () => {
-  test.use({ deviceScaleFactor: 2 });
+// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
+for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('shows the npm registry left of 「初始化」 when the harness is not installed, held while it installs', async ({ page }) => {
     await page.request.post('/__fixture/reset', { data: { harnesses: {} } });
     await page.goto('/');
