@@ -26,14 +26,14 @@
       "additionalProperties": false,
       "required": ["environment", "mode", "project", "server", "serverHost", "pfVersion", "versions", "workspace", "home"],
       "properties": {
-        "environment": { "description": "Increment 3: where the data came from.", "enum": ["v0.2-workstation", "v0.3-host"] },
+        "environment": { "description": "Increment 3: where the data came from. Increment 6 (dev.29): bare-metal = pf and its daemon straight on a host (no workstation, no station); its mode is always external.", "enum": ["v0.2-workstation", "v0.3-host", "bare-metal"] },
         "mode": { "enum": ["local", "external"] },
         "project": { "type": ["string", "null"] },
         "server": { "type": ["string", "null"], "pattern": "^[a-z][a-z0-9+.-]*://[^/@\\s]+$" },
         "serverHost": { "type": ["string", "null"] },
         "pfVersion": { "type": ["string", "null"] },
         "versions": {
-          "description": "Increment 4: what the source machine runs, null when not readable. v0.2.4: image = the image seed's version, components = /components/current's; v0.3: image/imageBaseLevel/imageStage0/imagePlatform from /opt/polyforge/bootstrap/base.json, bundle from <state>/components/selection.json.",
+          "description": "Increment 4: what the source machine runs, null when not readable. v0.2.4: image = the image seed's version, components = /components/current's; v0.3: image/imageBaseLevel/imageStage0/imagePlatform from /opt/polyforge/bootstrap/base.json, bundle from <state>/components/selection.json; bare-metal: all null (no image, components or Bundle).",
           "type": "object",
           "additionalProperties": false,
           "required": ["image", "imageBaseLevel", "imageStage0", "imagePlatform", "components", "bundle"],

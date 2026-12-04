@@ -377,6 +377,136 @@ export function hostFlags(f) {
   return ['--home', f.home, '--pi-agent-dir', join(f.home, '.pi', 'agent'), '--claude-dir', join(f.home, '.claude'), '--pf', f.pf, '--system-root', f.sys];
 }
 
+export const BARE = {
+  pi: '0193c0b1-3333-7000-8000-00000000c001',
+  piNotes: '0193c0b1-3333-7000-8000-00000000c002',
+  piOther: '0193c0b1-3333-7000-8000-00000000c003',
+  piCapsule: '0193c0b1-3333-7000-8000-00000000c004',
+  claude: '7a1c2d3e-4b5a-4c6d-8e7f-0000000b0c01',
+  claudeNotes: '7a1c2d3e-4b5a-4c6d-8e7f-0000000b0c02',
+  claudeStep: '7a1c2d3e-4b5a-4c6d-8e7f-0000000b0c03',
+  claudeOther: '7a1c2d3e-4b5a-4c6d-8e7f-0000000b0c04',
+  claudeDeep: '7a1c2d3e-4b5a-4c6d-8e7f-0000000b0c05',
+};
+/** Written into everything of the other registered workspace; must never show up in a bare-metal package. */
+export const OTHER_MARKER = 'PFOTHERWS-9e1f';
+export const TEAM_SERVER = 'https://hub.example.test:8443';
+export const PUBLIC_SERVER = 'https://public.example.test';
+
+/**
+ * A bare-metal pf (pf and its daemon straight on the host, no workstation, no station): the pf data dir in the Cell
+ * layout (layout-version, cells/<profile>/), the Cell files in ~/.config/polyforge (credentials: never read), two
+ * registered workspaces — team-ws (Cell default, project team on the team AIHub) and other-ws (Cell public, project
+ * polyforge) — and the operator's Pi and Claude stores holding sessions of both and of subdirectories: a Claude session
+ * at a capsule's root is a step's (STEP_MARKER); a Pi session there and a Claude session deeper in a capsule are the
+ * operator's own. The fake pf answers `cell list` and each Cell's `config list` as pf does (api_key only as `set`).
+ * `mapTwice`: Cell public maps team-ws too (project polyforge); `cellList: false`: pf cannot list the Cells.
+ */
+export function makeBareMetal(root, { mapTwice = false, cellList = true } = {}) {
+  const f = { root, mode: 'external', platform: 'bare-metal', home: join(root, 'home'), data: join(root, 'home', '.local', 'share', 'polyforge'),
+    cfg: join(root, 'home', '.config', 'polyforge'), aihub: join(root, 'no-aihub'), ws: join(root, 'code', 'team-ws'),
+    other: join(root, 'code', 'other-ws'), pf: join(root, 'bin', 'pf'), sys: join(root, 'sys') };
+  put(join(f.data, 'layout-version'), 'cells-v1\n');
+  put(join(f.data, 'decisions.json'), '[]\n');
+  put(join(f.data, 'cells', 'default', 'daemon-id'), 'd-bare\n');
+  put(join(f.data, 'cells', 'public', 'daemon-id'), 'd-pub\n');
+  credentials(f);
+  for (const name of ['auth.json', 'models.json']) put(join(f.data, 'cells', 'default', 'step-agent', name), `${SENTINEL}-cell-${name}\n`);
+  put(join(f.data, 'cells', 'public', 'machine-key'), `${SENTINEL}-public-key\n`);
+  put(join(f.data, 'cells', 'default', 'step-agent-sessions', '--team-ws-capsules-team-7--', 'step.jsonl'), `{"marker":"${STEP_MARKER}"}\n`);
+
+  const header = (id, cwd) => JSON.stringify({ type: 'session', version: 3, id, timestamp: '2026-11-10T10:00:00.000Z', cwd });
+  const message = text => JSON.stringify({ type: 'message', id: 'e1', parentId: null, timestamp: '2026-11-10T10:00:01.000Z',
+    message: { role: 'user', content: [{ type: 'text', text }] } });
+  const pi = (id, cwd, text, tail = '') => put(join(f.home, '.pi', 'agent', 'sessions', `--${cwd.slice(1).replaceAll('/', '-')}--`,
+    `2026-11-10T10-00-00-000Z_${id}.jsonl`), `${header(id, cwd)}\n${message(text)}\n${tail}`);
+  pi(BARE.pi, f.ws, 'hello bare pi', '{"type":"message","id":"e2","par');
+  pi(BARE.piNotes, join(f.ws, 'notes'), 'notes pi');
+  pi(BARE.piOther, f.other, OTHER_MARKER);
+  pi(BARE.piCapsule, join(f.ws, 'capsules', 'team-7'), 'pi in a capsule');
+  const claude = (id, cwd, text) => {
+    const dir = join(f.home, '.claude', 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'));
+    put(join(dir, `${id}.jsonl`), `${JSON.stringify({ type: 'user', sessionId: id, cwd, timestamp: '2026-11-11T09:00:00.000Z', message: { role: 'user', content: text } })}\n`);
+    return dir;
+  };
+  const wsProject = claude(BARE.claude, f.ws, 'hello bare claude');
+  put(join(wsProject, BARE.claude, 'subagents', 'agent-b1.jsonl'), '{"isSidechain":true}\n');
+  put(join(wsProject, 'memory', 'MEMORY.md'), '# claude memory of the workspace\n');
+  claude(BARE.claudeNotes, join(f.ws, 'notes'), 'notes claude');
+  claude(BARE.claudeStep, join(f.ws, 'capsules', 'team-7'), STEP_MARKER);
+  claude(BARE.claudeDeep, join(f.ws, 'capsules', 'team-7', 'repos', 'proj'), 'claude in a capsule worktree');
+  const otherProject = claude(BARE.claudeOther, f.other, OTHER_MARKER);
+  put(join(otherProject, BARE.claudeOther, 'subagents', 'agent-o.jsonl'), `{"x":"${OTHER_MARKER}"}\n`);
+  symlinkSync('agent-o.jsonl', join(otherProject, BARE.claudeOther, 'subagents', 'link'));
+  put(join(otherProject, 'memory', 'MEMORY.md'), `${OTHER_MARKER}\n`);
+  put(join(f.home, '.pi', 'agent', 'claude-sessions.json'), `${JSON.stringify({ version: 1, sessions: [
+    { id: BARE.claude, cwd: f.ws, name: 'Bare chat', created: '2026-11-11T09:00:00.000Z', modified: '2026-11-11T09:05:00.000Z' },
+    { id: BARE.claudeOther, cwd: f.other, name: OTHER_MARKER },
+  ] })}\n`);
+
+  put(join(f.ws, 'AGENTS.md'), '# team workspace\n');
+  put(join(f.ws, 'notes', 'plan.md'), 'plan\n');
+  put(join(f.ws, '.polyforge', 'workflows', 'mylane', 'workflow.yaml'), 'name: mylane\n');
+  put(join(f.ws, 'capsules', 'team-7', 'capsule.json'), '{"never":"exported"}\n');
+  put(join(f.ws, 'capsules', 'team-9', 'capsule.json'), '{"never":"exported"}\n');
+  put(join(f.ws, 'scratch', 'raw', '20261201T000000Z-batch-a1', 'data.json'), '{"raw":1}\n');
+  put(join(f.ws, 'scratch', 'tasks', 'task-t1', 'out.log'), 'task log\n');
+  const origin = join(root, 'remotes', 'proj.git');
+  mkdirSync(origin, { recursive: true });
+  gitIn(origin, 'init', '-q', '--bare');
+  const proj = join(f.ws, '.repo', 'proj');
+  mkdirSync(proj, { recursive: true });
+  gitIn(proj, 'init', '-q');
+  put(join(proj, 'README.md'), 'proj v1\n');
+  commitAll(proj, 'v1');
+  gitIn(proj, 'remote', 'add', 'origin', origin);
+  gitIn(proj, 'push', '-q', '-u', 'origin', 'main');
+  put(join(proj, 'feature.txt'), 'unpushed work\n');
+  commitAll(proj, 'unpushed feature');
+  gitIn(proj, 'remote', 'set-url', 'origin', `https://user:${SENTINEL}@example.test/proj.git`);
+  put(join(f.other, 'AGENTS.md'), `${OTHER_MARKER}\n`);
+
+  mkdirSync(join(root, 'answers'), { recursive: true });
+  answer(f, ['version'], { version: 'v0.3.0-dev.28' });
+  setStatus(f, { machine_id: 'm-bare', auto: false, workspaces: [f.ws, f.other], jobs: [{ work_item_id: 'wi_ext1', slug: 'team#7', status: 'paused' }],
+    queue: { pending: 0, running: 0 }, cells: [{ profile: 'default', machine_id: 'm-bare' }, { profile: 'public', machine_id: 'm-pub' }] });
+  if (cellList) {
+    answer(f, ['cell', 'list'], { dir: f.cfg, index: [], profiles: [
+      { profile: 'default', file: join(f.cfg, 'cli.toml'), state: 'serving', valid: true, server: TEAM_SERVER, workspaces: [f.ws] },
+      { profile: 'public', file: join(f.cfg, 'cli-public.toml'), state: 'serving', valid: true, server: PUBLIC_SERVER, workspaces: mapTwice ? [f.ws, f.other] : [f.other] },
+      { profile: 'old', file: join(f.cfg, 'cli-old.toml'), state: 'removed', valid: false, server: 'https://old.example.test', workspaces: [f.ws] },
+    ] });
+  }
+  const section = (path, projects) => ({ key: `[workspace."${path}"]`, value: projects, source: 'file', section: true, class: 'section' });
+  const items = server => [{ key: 'server', value: server, source: 'file', class: 'restart' }, { key: 'api_key', set: true, source: 'file', class: 'restart' }];
+  answer(f, ['--profile', 'default', 'config', 'list'], { file: { exists: true }, items: [...items(TEAM_SERVER), section(f.ws, 'team')], memory_policy: {} });
+  answer(f, ['--profile', 'public', 'config', 'list'], { file: { exists: true }, items: [...items(PUBLIC_SERVER),
+    ...(mapTwice ? [section(f.ws, 'polyforge')] : []), section(f.other, 'polyforge')], memory_policy: {} });
+  answer(f, ['queue', '--status', 'running', '--limit', '1000'], { items: [], total: 0 });
+  answer(f, ['queue', '--status', 'paused', '--limit', '1000'], { items: [
+    { id: 'wi_ext1', slug: 'team#7', project: 'team', status: 'paused', bundle_name: 'develop', session_machine: 'm-bare', goal: 'secret goal one' },
+    { id: 'wi_elsewhere', slug: 'team#8', project: 'team', status: 'paused', bundle_name: 'develop', session_machine: 'm-other', goal: 'not ours' },
+  ], total: 2 });
+  answer(f, ['queue', '--status', 'blocked', '--limit', '1000'], { items: [
+    { id: 'wi_ext2', slug: 'team#9', project: 'team', status: 'blocked', bundle_name: 'review', session_machine: null, goal: 'secret goal two' },
+  ], total: 1 });
+  answer(f, ['watch', 'wi_ext1', '--once'], { work_item: 'wi_ext1', execution: { workflow_status: 'paused', current_step: 'build' } });
+  answer(f, ['watch', 'wi_ext2', '--once'], { work_item: 'wi_ext2', execution: { workflow_status: 'blocked', current_step: 'verify' } });
+  put(f.pf, `#!/bin/sh
+printf '%s\\n' "$*" >> '${join(root, 'pf-calls.log')}'
+key=$(printf '%s' "$*" | tr -c 'A-Za-z0-9' '_')
+if [ -f '${join(root, 'answers')}/'"$key.json" ]; then cat '${join(root, 'answers')}/'"$key.json"; exit 0; fi
+echo "fake pf: unexpected $*" >&2
+exit 2
+`, 0o755);
+  return f;
+}
+
+/** The flags a bare-metal export runs with in tests: the fake HOME and pf; the workspace comes from pf and the cwd. */
+export function bareFlags(f) {
+  return ['--home', f.home, '--pf', f.pf, '--aihub-dir', f.aihub, '--system-root', f.sys];
+}
+
 export function locationFlags(f) {
   return ['--home', f.home, '--workspace', f.ws, '--data-dir', f.data, '--aihub-dir', f.aihub,
     '--pi-agent-dir', join(f.home, '.pi', 'agent'), '--claude-dir', join(f.home, '.claude'), '--pf', f.pf, '--system-root', f.sys];
