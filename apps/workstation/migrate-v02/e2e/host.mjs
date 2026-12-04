@@ -368,9 +368,9 @@ async function importConversation(host, result, what) {
   const listed = (await host.sessions()).sessions.find(s => s.id === conversation?.id);
   check(`${what}: the import conversation is in the session list under the workspace`, listed && listed.workspace && listed.cwd === host.ws
     && /^导入 v0\.2 数据 · [0-9a-f]{8}$/.test(listed.name), listed);
-  const linked = ['import-v02', 'export-v02', 'polyforge'].every(skill =>
+  const linked = ['import-v02', 'export-v02', 'polyforge', 'output-format'].every(skill =>
     existsSync(join(host.home, '.pi', 'agent', 'skills', skill, 'SKILL.md')) && existsSync(join(host.home, '.claude', 'skills', skill, 'SKILL.md')));
-  check(`${what}: the import and export skills are linked for Pi and Claude`, linked);
+  check(`${what}: the Bundle skills (polyforge, output-format, import, export) are linked for Pi and Claude`, linked);
   return join(host.ws, result.job.import?.dir ?? 'missing', 'import.json');
 }
 

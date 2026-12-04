@@ -58,10 +58,14 @@ function harness(f, { ws = f.ws, bundle = 'copy' } = {}) {
   put(join(claude, 'skills', 'mine', '.env'), `${SENTINEL}-skill-env\n`);
   mkdirSync(join(pi, 'skills'), { recursive: true });
   symlinkSync(join(claude, 'skills', 'mine'), join(pi, 'skills', 'shared'));
-  if (bundle === 'copy') put(join(claude, 'skills', 'polyforge', 'SKILL.md'), 'an old routing skill copy\n');
-  else {
+  if (bundle === 'copy') {
+    put(join(claude, 'skills', 'polyforge', 'SKILL.md'), 'an old routing skill copy\n');
+    put(join(claude, 'skills', 'output-format', 'SKILL.md'), 'an old output-format copy\n');
+  } else {
     put(join(f.root, 'release', 'station', 'skills', 'polyforge', 'SKILL.md'), 'the Bundle routing skill\n');
     symlinkSync(join(f.root, 'release', 'station', 'skills', 'polyforge'), join(claude, 'skills', 'polyforge'));
+    put(join(f.root, 'release', 'station', 'skills', 'output-format', 'SKILL.md'), 'the Bundle output-format skill\n');
+    symlinkSync(join(f.root, 'release', 'station', 'skills', 'output-format'), join(pi, 'skills', 'output-format'));
   }
   put(join(f.root, 'elsewhere', 'skill', 'SKILL.md'), 'outside\n');
   symlinkSync(join(f.root, 'elsewhere', 'skill'), join(pi, 'skills', 'linked-out'));
@@ -86,6 +90,7 @@ describe('export: harness memory, rules and skills, item by item', () => {
     assert.equal(byId['pi/skills/shared'].files, 2);
     const ex = probe.json.excluded.examples;
     assert.ok(ex['bundle-skill'].includes(join(h.claude, 'skills', 'polyforge')));
+    assert.ok(ex['bundle-skill'].includes(join(h.claude, 'skills', 'output-format')));
     assert.ok(ex['skill-link'].includes(join(h.pi, 'skills', 'linked-out')) && ex['skill-link'].includes(join(h.claude, 'skills', 'home-link')));
     assert.ok(ex['not-a-skill'].includes(join(h.claude, 'skills', 'loose.md')));
     assert.ok(!(ex['not-a-session'] ?? []).includes(h.memory), 'the offered memory is not also listed as excluded');
@@ -117,7 +122,7 @@ describe('export: harness memory, rules and skills, item by item', () => {
     ]);
     assert.equal(pkg.members.find(m => m.path === 'harness/pi/skills/shared/scripts/run.sh').mode, 0o755);
     assert.ok(!pkg.tar.toString('latin1').includes(SENTINEL), 'no settings.json, no skill .env');
-    assert.ok(!pkg.members.some(m => m.path.startsWith('harness/') && /CLAUDE\.md|polyforge|linked-out|home-link/.test(m.path)));
+    assert.ok(!pkg.members.some(m => m.path.startsWith('harness/') && /CLAUDE\.md|polyforge|output-format|linked-out|home-link/.test(m.path)));
     assert.equal(r.json.counts.harness, 3);
   });
 
@@ -128,6 +133,7 @@ describe('export: harness memory, rules and skills, item by item', () => {
     assert.equal(probe.status, 0, probe.stdout + probe.stderr);
     assert.deepEqual(ids(probe), ALL);
     assert.ok(probe.json.excluded.examples['bundle-skill'].includes(join(h.claude, 'skills', 'polyforge')));
+    assert.ok(probe.json.excluded.examples['bundle-skill'].includes(join(h.pi, 'skills', 'output-format')));
   });
 
   it('v0.2.4 workstation: the same items; the export tool\'s own skill (export-v02) stays out', () => {

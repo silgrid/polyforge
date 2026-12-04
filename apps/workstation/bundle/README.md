@@ -17,10 +17,12 @@ release 布局、`.release.json` 和树摘要 `pf-tree-v1` 以 `../boot/CONTRACT
 pf-artifact/
 ├── pf                  固定版本的 Linux ELF 二进制
 ├── workflows/          构建该二进制的同一提交的 workflows/
-└── skills/polyforge/   同一提交的 skills/polyforge/（必须含 SKILL.md）
+└── skills/
+    ├── polyforge/      同一提交的 skills/polyforge/（必须含 SKILL.md）
+    └── output-format/  同一提交的 skills/output-format/（必须含 SKILL.md）
 ```
 
-`workflows/` 和 `skills/polyforge/` 可以用 `git archive <commit> workflows skills/polyforge | tar -x -C pf-artifact` 取得，目录里的其他文件不打包。打包器会核对实际写入的 `pf` 字节与 `--pf-sha256`，并检查 ELF 架构，所以一台机器可以给两种架构打包。
+`workflows/` 和两个 skill 可以用 `git archive <commit> workflows skills/polyforge skills/output-format | tar -x -C pf-artifact` 取得，目录里的其他文件不打包。打包器会核对实际写入的 `pf` 字节与 `--pf-sha256`，并检查 ELF 架构，所以一台机器可以给两种架构打包。
 
 ```sh
 node workstation/bundle/package.mjs --version 0.3.0-dev.26 --channel dev --arch arm64 \
@@ -82,7 +84,7 @@ node workstation/bundle/package.mjs --version 0.3.0-dev.26 --channel dev --arch 
 | 组件 | 成员 |
 |---|---|
 | `pf` | 只有 `bin/pf`，模式 0755 |
-| `station` | `service/package.json`；`service/*.ts`；`service/adapters/*.{ts,mjs,py}`（以上都不含 `*.test.ts`、`*.spec.ts`、`*.d.ts`）<br>`station/pi-extensions/`：`service/pi-extensions/` 整棵树，去掉 `test/` 目录和 `*.test.ts`/`*.spec.ts`，其余文件只能是 `.ts` 或 `.md`<br>`station/skills/polyforge/`：取自 pf 制品<br>`station/launcher/`：stage 1，规则见下<br>`station/migrate-v02/`、`station/skills/import-v02/`：v0.2 迁移工具，规则见下 |
+| `station` | `service/package.json`；`service/*.ts`；`service/adapters/*.{ts,mjs,py}`（以上都不含 `*.test.ts`、`*.spec.ts`、`*.d.ts`）<br>`station/pi-extensions/`：`service/pi-extensions/` 整棵树，去掉 `test/` 目录和 `*.test.ts`/`*.spec.ts`，其余文件只能是 `.ts` 或 `.md`<br>`station/skills/polyforge/`、`station/skills/output-format/`：取自 pf 制品<br>`station/launcher/`：stage 1，规则见下<br>`station/migrate-v02/`、`station/skills/import-v02/`：v0.2 迁移工具，规则见下 |
 | `web` | `web/index.html`；`web/assets/` 下的 Vite 资源（扩展名白名单） |
 | `workflows` | pf 制品的 `workflows/` 整棵树（至少有一个 `workflows/<lane>/workflow.yaml`） |
 
@@ -101,7 +103,7 @@ node workstation/bundle/package.mjs --version 0.3.0-dev.26 --channel dev --arch 
 - 必须有 `export-v02.mjs`、`import-v02.mjs`、`manifest.schema.json`、`skills/export-v02/SKILL.md`、`skills/import-v02/SKILL.md`。
 - import 规则同 launcher：只能是 `node:` 内置模块或另一个收录的迁移文件。
 
-pf 的 skill 和两个 Pi 扩展只在 Bundle 里，镜像不带。工作站每次启动时，把 `station/skills/polyforge` 链接到 `~/.claude/skills/polyforge` 和 `~/.pi/agent/skills/polyforge`：目标已经是运维自己的目录，或者是指向别处的链接时，不替换，并在设置 → Polyforge → Cells 给出提示。Pi 扩展只在原生 Pi 会话里用 `pi -e station/pi-extensions/<id>/index.ts` 加载，随 Bundle 一起切换和回退。`station/package.json` 的 `type: module` 让 `station/src.ts` 按 ESM 加载。
+pf 的 skill（polyforge、output-format）和两个 Pi 扩展只在 Bundle 里，镜像不带。工作站每次启动时，把 `station/skills/<名字>` 链接到 `~/.claude/skills/<名字>` 和 `~/.pi/agent/skills/<名字>`：目标已经是运维自己的目录，或者是指向别处的链接时，不替换，并在设置 → Polyforge → Cells 给出提示；新 Bundle 不再带某个 skill 时，工作站删掉自己为它建的链接，运维自己的不动。Pi 扩展只在原生 Pi 会话里用 `pi -e station/pi-extensions/<id>/index.ts` 加载，随 Bundle 一起切换和回退。`station/package.json` 的 `type: module` 让 `station/src.ts` 按 ESM 加载。
 
 整份清单必须满足以下检查，否则打包失败（`checkEntries`）：顶层正好是这 4 个根目录，而且每个都不为空；`bin/` 下只有 `pf`；名字不重复；`bin/pf`、`station/src.ts`、`web/index.html` 和 3 个 launcher 入口都在。
 

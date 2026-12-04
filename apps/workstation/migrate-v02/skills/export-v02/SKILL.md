@@ -70,7 +70,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
    | `claude/AGENTS.md`、`claude/CLAUDE.md`、`pi/AGENTS.md` | 用户级规则，对这台机器上所有工作空间生效；导入时新主机已有的保留，导入的另存 `.v02` |
    | `claude/skills/<名字>`、`pi/skills/<名字>` | 用户自己装的 skill |
 
-   `settings.json` 和凭据从来不在其中；主机自带的 skill（`polyforge`、`import-v02`、`export-v02`，`excluded` 里的 `bundle-skill`）、指到别处的链接（`skill-link`）也不带。记下选中的 `id`，原样使用。
+   `settings.json` 和凭据从来不在其中；主机自带的 skill（`polyforge`、`output-format`、`import-v02`、`export-v02`，`excluded` 里的 `bundle-skill`）、指到别处的链接（`skill-link`）也不带。记下选中的 `id`，原样使用。
 
    external 模式另外讲 `externalWorkItems.items`：本机做过、还没完成的团队工单（slug、状态、lane、当前步、是否已暂停）。问用户要不要交给新主机续跑。
 4. **停住工单**：只在两种情况下做——local 模式选了 `capsules`；或者 external 模式下用户同意交给新主机。
