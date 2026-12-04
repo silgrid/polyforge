@@ -2,7 +2,7 @@
 // refractor (Prism grammars, MIT) is loaded on first use: the core and each grammar are separate chunks,
 // so a page that never shows code never downloads them. Output is hast turned into React elements;
 // nothing goes through innerHTML. Token colours live in code-highlight.css (theme variables).
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime';
@@ -86,13 +86,18 @@ export function withinHighlightLimits(code: string): boolean {
 
 let core: Promise<Refractor> | undefined;
 const loading = new Map<CodeLanguage, Promise<void>>();
+// The grammars registered so far: these highlight synchronously (useLiveHighlight).
+const loaded = new Map<CodeLanguage, Refractor>();
 
 function loadGrammar(language: CodeLanguage): Promise<Refractor> {
   core ??= import('refractor/core').then((module) => module.refractor);
   return core.then((refractor) => {
     let pending = loading.get(language);
     if (!pending) {
-      pending = grammars[language]().then((module) => { refractor.register(module.default); });
+      pending = grammars[language]().then((module) => {
+        refractor.register(module.default);
+        loaded.set(language, refractor);
+      });
       // A failed chunk load (offline, stale deploy) may succeed on the next attempt.
       pending.catch(() => loading.delete(language));
       loading.set(language, pending);
@@ -141,4 +146,23 @@ export function useHighlightedCode(code: string, language: string | null | undef
     return () => { current = false; };
   }, [code, grammar]);
   return result && result.code === code && result.grammar === grammar ? result.nodes : undefined;
+}
+
+/**
+ * React hook for the file editor (FileEditor.tsx): once the grammar has loaded, code is highlighted while rendering, so
+ * the highlighted layer never lags the typed text under it. Undefined until then, for an unknown language and beyond
+ * highlightLimits (the editor shows the plain text).
+ */
+export function useLiveHighlight(code: string, language: string | null | undefined): ReactNode | undefined {
+  const grammar = codeLanguage(language);
+  const [, setReady] = useState(0);
+  useEffect(() => {
+    if (!grammar || loaded.has(grammar)) return;
+    let current = true;
+    void loadGrammar(grammar).then(() => { if (current) setReady((count) => count + 1); }, () => undefined);
+    return () => { current = false; };
+  }, [grammar]);
+  const refractor = grammar && loaded.get(grammar);
+  return useMemo(() => refractor && grammar && withinHighlightLimits(code)
+    ? highlightedNodes(refractor.highlight(code, grammar)) : undefined, [code, grammar, refractor]);
 }
