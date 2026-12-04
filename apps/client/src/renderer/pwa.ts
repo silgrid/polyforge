@@ -5,6 +5,7 @@
 // app-worker.ts), Android Chrome's install prompt, the browser's name for the device list, and the status bar colour.
 import type { ClientAppBridge } from '../shared/client-app-bridge.ts';
 import { phoneShell } from './mobile-shell.ts';
+import type { Theme } from './ui/theme.ts';
 
 const bridge = () => (window as Window & { polyforgeClient?: Partial<ClientAppBridge> }).polyforgeClient;
 
@@ -104,7 +105,8 @@ export function takeInstallGuide(): boolean {
 
 // ---- The status bar and Android's task colour follow the page's theme (index.html's theme-color metas) ----
 
-const themeColors = { light: '#ffffff', dark: '#1a1a1c' } as const;
+// Each theme's --surface (style.css).
+const themeColors: Readonly<Record<Theme, string>> = { light: '#ffffff', mist: '#f4f8f7', dark: '#1a1a1c' };
 
 /**
  * index.html names the system's light and dark colours; once the page picks a theme of its own (<html data-theme>,
@@ -117,7 +119,7 @@ export function followThemeColor(doc: Document = document): void {
     const theme = doc.documentElement.dataset.theme;
     for (const meta of metas) {
       const own = meta.media.includes('dark') ? themeColors.dark : themeColors.light;
-      meta.content = theme === 'dark' || theme === 'light' ? themeColors[theme] : own;
+      meta.content = theme && Object.hasOwn(themeColors, theme) ? themeColors[theme as Theme] : own;
     }
   };
   new MutationObserver(apply).observe(doc.documentElement, { attributes: true, attributeFilter: ['data-theme'] });

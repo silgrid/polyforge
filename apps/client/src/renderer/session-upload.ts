@@ -50,7 +50,8 @@ export function fileKind(name: string) {
 }
 
 /** One GET of a session's file route (`path` relative to its working directory): its status and JSON body, {} without one. */
-export async function readSessionRoute(sessionId: string, route: 'files' | 'file-preview' | 'file-image', path: string, signal: AbortSignal) {
+export async function readSessionRoute(sessionId: string, route: 'files' | 'file-preview' | 'file-image' | 'file-search', path: string,
+  signal: AbortSignal) {
   const response = await fetchWithLogin(`/api/sessions/${encodeURIComponent(sessionId)}/${route}?${new URLSearchParams({ path })}`, {
     credentials: 'same-origin', redirect: 'error', signal,
   });

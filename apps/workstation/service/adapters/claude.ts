@@ -13,6 +13,8 @@ import { workspaceAllowed, workspaceRequest, workspaceServer, workspaceToolNames
 import { LineSplitter } from '../pi-extensions/common.ts';
 import { harnessLaunch, withMiseShims } from '../mise-shims.ts';
 import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
+import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
+import type { RawImage } from '../history-images.ts';
 import { usageStats } from '../tool-projection.ts';
 import type { UsageCategory, UsageStats } from '../tool-projection.ts';
 
@@ -90,12 +92,10 @@ function userInput(text: string, images: readonly ImageAttachment[]) {
       type: 'image' as const, source: { type: 'base64', media_type: mimeType, data },
     })),
   ];
-  // Claude owns the full transcript. Workstation history only needs image markers.
-  const summary = typeof content === 'string' ? content
-    : content.map(block => block.type === 'image' ? { type: 'image' } : block);
+  // Claude owns the full transcript. The echo (echoUser) carries what the host keeps of an image, never its bytes.
   return {
     frame: { type: 'user', uuid: randomUUID(), message: { role: 'user', content } },
-    summary,
+    summary: content,
   };
 }
 
@@ -282,6 +282,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   let askUsage = false;
   let usageRequest: { id: string; timer: ReturnType<typeof setTimeout>; failed: () => void } | undefined;
   const emit = (event: Frame) => input.onEvent(event);
+  /** Keeps an image with the session's history (RuntimeInput.saveImage), when the host offers it. */
+  const save = input.saveImage && ((image: RawImage) => input.saveImage!(image));
 
   function write(frame: Frame): Promise<void> {
     if (closing || exited || !child.stdin.writable) return Promise.reject(new Error('Claude process is closed'));
@@ -681,7 +683,11 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       emitAgent(toolCallId);
     }
     const diff = isError ? undefined : argumentDiff(toolName, call.input);
-    emit({ type: 'tool_execution_end', toolCallId, toolName, result: toolResult(content), isError, ...(diff ? { diff } : {}) });
+    // A read of a picture returns it as a base64 block: the host keeps it, the event carries its reference.
+    const images = toolImages((Array.isArray(content) ? content : []).filter(block => record(block).type === 'image')
+      .slice(0, maxToolImages).map(block => keepImage(block, save)));
+    emit({ type: 'tool_execution_end', toolCallId, toolName, result: toolResult(content), isError, ...(diff ? { diff } : {}),
+      ...(images.length ? { images } : {}) });
   }
 
   function respond(nativeId: string, toolUseId: unknown, decision: Frame): Promise<void> {
@@ -1039,7 +1045,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   }
   started = true;
 
-  function echoUser(content: ReturnType<typeof userInput>['summary']): void {
+  function echoUser(summary: ReturnType<typeof userInput>['summary']): void {
+    const content = typeof summary === 'string' ? summary : summary.map(block => block.type === 'image' ? keepImage(block, save) : block);
     emit({ type: 'message_end', message: { role: 'user', content, timestamp: Date.now() } });
   }
 
