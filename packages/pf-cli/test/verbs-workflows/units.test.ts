@@ -24,7 +24,7 @@ const repo = join(pkg, '..', '..');
 const dir = mkdtempSync(join(tmpdir(), 'c7-units-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
-test('the authoring skill states check\'s lint codes, layout and high-risk keys (TestW286AuthoringSkillStatesTheLintCodes)', () => {
+test('the authoring skill states check\'s lint codes, layout and high-risk keys (TestW286AuthoringSkillStatesTheLintCodes)', { timeout: 10_000 }, () => {
   const doc = readFileSync(join(repo, 'workflows', '_authoring', 'SKILL.md'), 'utf8');
   const head = '\n### Lint codes\n';
   const i = doc.indexOf(head);
@@ -53,7 +53,7 @@ test('the authoring skill states check\'s lint codes, layout and high-risk keys 
   assert.ok(row.includes('workflow editor') && row.includes('docs/bundles.md') && row.includes('pf workflows check'), row);
 });
 
-test('the doctor verb doc shows --json before the verb (TestWorkflowsSkillUsageGlobalJSONBeforeVerb)', () => {
+test('the doctor verb doc shows --json before the verb (TestWorkflowsSkillUsageGlobalJSONBeforeVerb)', { timeout: 10_000 }, () => {
   const p = 'skills/polyforge/verbs/doctor.md';
   const b = readFileSync(join(repo, p), 'utf8');
   b.split('\n').forEach((line, i) => {
@@ -62,7 +62,7 @@ test('the doctor verb doc shows --json before the verb (TestWorkflowsSkillUsageG
   assert.ok(b.includes('pf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]'), `${p} lacks the usable form`);
 });
 
-test('path.Match over the authoring layout: `*` never crosses a slash', () => {
+test('path.Match over the authoring layout: `*` never crosses a slash', { timeout: 10_000 }, () => {
   assert.ok(pathMatch('steps/*.md', 'steps/a.md'));
   assert.ok(pathMatch('steps/*.md', 'steps/.md'));
   assert.ok(!pathMatch('steps/*.md', 'steps/x/a.md'));

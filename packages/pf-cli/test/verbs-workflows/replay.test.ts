@@ -51,7 +51,7 @@ export function verbOf(argv: readonly string[]): { verb: string; sub: string } {
   return { verb, sub: ['validate', 'show', 'check', 'simulate'].includes(next) ? next : 'list' };
 }
 
-test('verbOf: the verb after the global flags', () => {
+test('verbOf: the verb after the global flags', { timeout: 10_000 }, () => {
   assert.deepEqual(verbOf(['--json', 'workflows', 'show', 'x']), { verb: 'workflows', sub: 'show' });
   assert.deepEqual(verbOf(['--config', 'c.toml', 'workflows', '--cwd', 'd']), { verb: 'workflows', sub: 'list' });
   assert.deepEqual(verbOf(['--profile', 'alpha', 'workflows', 'validate']), { verb: 'workflows', sub: 'validate' });
