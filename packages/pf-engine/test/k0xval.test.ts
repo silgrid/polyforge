@@ -1,40 +1,18 @@
-// K0 cross-implementation test (polyforge#286 dev.29 K0): the frozen Go stepmem and spawn
-// (conformance/go/k0xval, built here with GOWORK=off) and their TS ports answer the same calls the same way —
-// the edge cases the Go tests do not reach: Go's TrimSpace (U+0085 is space, U+FEFF is not), %q quoting, rune
-// and byte counts, RE2's ASCII \b, the entropy bound, EqualFold and TrimRight.
-import { before, test } from 'node:test';
+// K0 cross-implementation test (polyforge#286 dev.29 K0): the frozen Go stepmem and spawn and their TS ports answer
+// the same calls the same way — the edge cases the Go tests do not reach: Go's TrimSpace (U+0085 is space, U+FEFF is
+// not), %q quoting, rune and byte counts, RE2's ASCII \b, the entropy bound, EqualFold and TrimRight. Go's answers are
+// frozen in conformance/tables/k0-stepmem-spawn-vectors.json (recorded from conformance/go/k0xval before the Go pf
+// was deleted; frozengo.ts).
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { stepmem } from '@polyforge/pf-core';
 import { envParamName, messageText, piSubagents } from '../src/spawn/index.ts';
-
-const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
-const goBin = spawnSync('go', ['version'], { encoding: 'utf8' }).status === 0;
-let tool = '';
-let dir = '';
-
-before(() => {
-  if (!goBin) return;
-  dir = mkdtempSync(join(tmpdir(), 'k0xval-'));
-  tool = join(dir, 'k0xval');
-  const r = spawnSync('go', ['build', '-o', tool, './conformance/go/k0xval'], {
-    cwd: repoRoot, env: { ...process.env, GOWORK: 'off' }, encoding: 'utf8', timeout: 280_000,
-  });
-  assert.equal(r.status, 0, `go build k0xval: ${r.stderr}`);
-});
+import { frozenGo } from './frozengo.ts';
 
 type Call = Record<string, unknown> & { op: string };
 type Answer = { out: string; on: boolean; err: string };
 
-function goAnswers(calls: Call[]): Answer[] {
-  const r = spawnSync(tool, [], { input: JSON.stringify(calls), encoding: 'utf8', timeout: 60_000 });
-  assert.equal(r.status, 0, `k0xval: ${r.stderr}`);
-  return JSON.parse(r.stdout) as Answer[];
-}
+const goAnswers = frozenGo('k0-stepmem-spawn-vectors.json') as (calls: Call[]) => Answer[];
 
 function tsAnswer(c: Call): Answer {
   const a: Answer = { out: '', on: false, err: '' };
@@ -94,16 +72,12 @@ const calls: Call[] = [
     .map(([key, text]) => ({ op: 'msgtext', key, text })),
 ];
 
-test('Go and TS answer every call the same', { timeout: 300_000, skip: !goBin && 'no go toolchain' }, () => {
-  try {
-    const want = goAnswers(calls);
-    assert.equal(want.length, calls.length);
-    const diffs = calls.flatMap((c, i) => {
-      const got = tsAnswer(c);
-      return JSON.stringify(got) === JSON.stringify(want[i]) ? [] : [{ call: c, go: want[i], ts: got }];
-    });
-    assert.deepEqual(diffs, []);
-  } finally {
-    if (dir !== '') rmSync(dir, { recursive: true, force: true });
-  }
+test('Go and TS answer every call the same', { timeout: 60_000 }, () => {
+  const want = goAnswers(calls);
+  assert.equal(want.length, calls.length);
+  const diffs = calls.flatMap((c, i) => {
+    const got = tsAnswer(c);
+    return JSON.stringify(got) === JSON.stringify(want[i]) ? [] : [{ call: c, go: want[i], ts: got }];
+  });
+  assert.deepEqual(diffs, []);
 });
