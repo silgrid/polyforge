@@ -1,8 +1,9 @@
-// carries: apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/session-view.css, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/desktop-surfaces.css, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/index.html, apps/client/src/renderer/main.tsx, apps/client/src/shared/client-app-bridge.ts
+// carries: apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/session-view.css, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/desktop-surfaces.css, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/index.html, apps/client/src/renderer/main.tsx, apps/client/src/shared/client-app-bridge.ts, apps/brand/icon-small.svg
 // The host page in the Android app (plan-android §2.4, §8 S3), once per phone width (playwright.config.ts phone-*):
 // a fake window.polyforgeClient stands in for the app's bridge, and `back` presses its back button.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
+import { expectBrandMark } from './brand-mark.ts';
 import { checkCompactBox } from './composer-layout.ts';
 
 declare global {
@@ -168,6 +169,16 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(rail(page)).toBeVisible();
   expect(await back(page)).toBe(false);
   await expect(rail(page)).toBeVisible();
+});
+
+test('the drawer\'s brand shows the app icon beside the name, centred on it', async ({ page }, info) => {
+  await signIn(page);
+  await navButton(page).click();
+  await expect(rail(page)).toBeVisible();
+  await rail(page).evaluate(element => Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished)));
+  await expectBrandMark(rail(page).locator('.shell-brand'));
+  await fitsWidth(page);
+  await shot(page, info, 'brand');
 });
 
 test('the Android shell walks through work items: list, detail, answer, and back', async ({ page, request }, info) => {

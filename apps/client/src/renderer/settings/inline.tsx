@@ -494,6 +494,24 @@ export function InlineSelect({ value, options, onChange, placeholder = '未配�
   </InstantShell>;
 }
 
+/**
+ * A slider that applies as it moves, as pi-web's 设置 sliders do; its value shows beside it in px. Arrow keys step it,
+ * Home and End go to its ends. No onChange or no value disables it.
+ */
+export function InlineRange({ value, min, max, step, onChange, ...row }: InstantRow & {
+  value?: number; min: number; max: number; step: number; onChange?: (value: number) => InstantWork;
+}) {
+  const instant = useInstant(value, onChange && ((next?: number) => onChange(next ?? min)));
+  const id = useId();
+  const shown = instant.value ?? min;
+  return <InstantShell {...row} phase={instant.phase} error={instant.error}>
+    <input id={id} className="pf-inline-range" type="range" min={min} max={max} step={step} value={shown}
+      aria-label={row.label} aria-valuetext={`${shown} px`} disabled={row.disabled || !instant.enabled || instant.value === undefined}
+      onChange={event => instant.change(Number(event.target.value))} />
+    <output className="pf-inline-range-value" htmlFor={id}>{instant.value === undefined ? '—' : `${shown} px`}</output>
+  </InstantShell>;
+}
+
 /** Radio buttons that apply on change. */
 export function InlineRadio({ label, value, options, onChange, disabled, description, className }: {
   label: string; value?: string; options: readonly SettingsChoice[]; onChange?: (value: string) => Work; disabled?: boolean;

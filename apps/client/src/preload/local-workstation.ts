@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { CLIENT_HOST_UPDATE, CLIENT_REMOTE_INSTALL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
+import { CLIENT_MIGRATION } from '../shared/client-app-bridge.ts';
+import type { ClientMigration } from '../shared/client-app-bridge.ts';
 import type {
   ClientAppBridge, ClientWorkstation, ClientWorkstations, ImageUpgradeJob, RemoteInstall, RemoteInstallEvent, WorkstationId,
 } from '../shared/client-app-bridge.ts';
@@ -79,12 +81,26 @@ if (process.isMainFrame) {
       if (!updateListeners.size) ipcRenderer.send(CLIENT_HOST_UPDATE.ready, false);
     };
   };
+  // The data migration panel: the main process forwards only B's /api/migrations routes and builds every command.
+  const migrationChannel = CLIENT_MIGRATION;
+  const migration: ClientMigration = {
+    relay: (host, request) => ipcRenderer.invoke(migrationChannel.relay, host, request),
+    connectSaved: input => ipcRenderer.invoke(migrationChannel.connectSaved, input),
+    removeKey: input => ipcRenderer.invoke(migrationChannel.removeKey, input),
+    saveKit: host => ipcRenderer.invoke(migrationChannel.saveKit, host),
+    localEngines: () => ipcRenderer.invoke(migrationChannel.localEngines),
+    localContainers: engine => ipcRenderer.invoke(migrationChannel.localContainers, engine),
+    localPackages: input => ipcRenderer.invoke(migrationChannel.localPackages, input),
+    pumpLocal: input => ipcRenderer.invoke(migrationChannel.pumpLocal, input),
+    cancelLocal: jobId => ipcRenderer.invoke(migrationChannel.cancelLocal, jobId),
+  };
   const client: ClientAppBridge = {
     ...(chrome && { windowChrome: chrome }),
     setThemeSource: themeSourceSetter(ipcRenderer),
     workstations,
     remoteInstall,
     onHostUpdateRequest,
+    migration,
   };
   contextBridge.exposeInMainWorld('polyforgeClient', client);
 }

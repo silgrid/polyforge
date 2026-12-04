@@ -1,5 +1,6 @@
-// carries: apps/client/pwa-manifest.mjs, apps/client/src/renderer/index.html, apps/client/src/renderer/pwa.ts, apps/client/src/renderer/main.tsx, apps/workstation/service/static.ts, apps/workstation/service/app-worker.ts
+// carries: apps/client/pwa-manifest.mjs, apps/client/src/renderer/index.html, apps/client/src/renderer/pwa.ts, apps/client/src/renderer/main.tsx, apps/workstation/service/static.ts, apps/workstation/service/app-worker.ts, apps/client/src/renderer/pwa/*, apps/brand/*
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -37,6 +38,7 @@ test('the page links a manifest (Polyforge, standalone, /app/ start and scope, l
   const head = await page.evaluate(() => ({
     manifest: document.querySelector<HTMLLinkElement>('link[rel="manifest"]')?.href,
     touch: [...document.querySelectorAll<HTMLLinkElement>('link[rel="apple-touch-icon"]')].map(link => [link.sizes.value, link.href]),
+    favicons: [...document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')].map(link => [link.type, link.sizes.value, link.href]),
     meta: Object.fromEntries([...document.querySelectorAll<HTMLMetaElement>('meta[name]')].filter(meta => meta.name !== 'theme-color').map(meta => [meta.name, meta.content])),
     themes: [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')].map(meta => [meta.media, meta.getAttribute('content')]),
     csp: document.querySelector<HTMLMetaElement>('meta[http-equiv="Content-Security-Policy"]')?.content,
@@ -64,6 +66,15 @@ test('the page links a manifest (Polyforge, standalone, /app/ start and scope, l
     expect(icon.status(), href).toBe(200);
     expect(icon.headers()['content-type'], href).toBe('image/png');
   }
+  // The tab icon: the small master (apps/brand/icon-small.svg, stem and ring) as SVG, and a 32 px PNG beside it; the
+  // 192 px icon with its dots stays for the manifest only.
+  expect(head.favicons.map(([type, sizes]) => `${type} ${sizes}`)).toEqual(['image/svg+xml any', 'image/png 32x32']);
+  const [svg, png] = await Promise.all(head.favicons.map(([, , href]) => page.request.get(href)));
+  expect(svg.headers()['content-type']).toBe('image/svg+xml');
+  expect((await svg.text()).trim()).toBe(readFileSync('../brand/icon-small.svg', 'utf8').trim());
+  expect(png.headers()['content-type']).toBe('image/png');
+  const bytes = await png.body();
+  expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([32, 32]);
   // The theme colour follows the page's own theme once it picks one.
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
   await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')].map(meta => meta.content)))

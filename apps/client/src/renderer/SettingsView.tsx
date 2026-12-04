@@ -14,7 +14,8 @@ import { SettingsTiers } from './settings/SettingsTiers.tsx';
 import { SettingsWorkstations } from './settings/SettingsWorkstations.tsx';
 import type { SettingsPreferences, SettingsSessionFilter, SettingsViewProps } from './settings/types.ts';
 import { hideRules, maxRecentDays, recentDays } from './session-filter.ts';
-import { InlineField, InlineSelect, InlineStatus, InlineSwitch, useInstant } from './settings/inline.tsx';
+import { paneWidthRange } from './shell-preferences.ts';
+import { InlineField, InlineRange, InlineSelect, InlineStatus, InlineSwitch, useInstant } from './settings/inline.tsx';
 import { Button, choices, Icon, PageHead, SectionHead, useSettingsAction } from './settings/ui.tsx';
 import { useResolvedTheme } from './ui/theme.ts';
 import './settings-view.css';
@@ -203,8 +204,9 @@ function General({ props, section }: { props: SettingsViewProps; section: Genera
       <SectionHead title="对话" />
       <InlineSelect label="发送快捷键" value={prefs?.chatSendKey} options={shortcuts}
         onChange={save && prefs?.chatSendKey !== undefined ? value => save({ chatSendKey: value as SettingsPreferences['chatSendKey'] }) : undefined} />
-      <InlineSelect label="窗格最小宽度" description="桌面分屏放不下时可左右滚动。" value={prefs?.paneMinWidth} options={px(['280', '320', '380', '440', '640'])}
-        onChange={save && prefs?.paneMinWidth !== undefined ? value => save({ paneMinWidth: value as SettingsPreferences['paneMinWidth'] }) : undefined} />
+      <InlineRange label="窗格最小宽度" description="桌面分屏放不下时可左右滚动。" {...paneWidthRange}
+        value={prefs?.paneMinWidth === undefined ? undefined : Number(prefs.paneMinWidth)}
+        onChange={save && prefs?.paneMinWidth !== undefined ? value => save({ paneMinWidth: `${value}` }) : undefined} />
       <section className="pf-settings-group"><SectionHead title="侧栏" />
         <InlineSwitch label="紧凑列表" description="缩小行高，一屏显示更多。" checked={prefs?.compact ?? false}
           onChange={save && prefs?.compact !== undefined ? compact => save({ compact }) : undefined} />

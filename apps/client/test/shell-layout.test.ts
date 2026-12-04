@@ -70,6 +70,15 @@ test('preferences keep known values only', () => {
     { ...defaultPreferences, chatSendKey: 'modifier', compact: true });
 });
 
+test('the pane minimum width keeps whole 10 px steps from 280 to 640; a saved preset reads as it is', () => {
+  for (const value of ['280', '380', '490', '640']) {
+    assert.equal(mergePreferences(defaultPreferences, { paneMinWidth: value }).paneMinWidth, value);
+  }
+  for (const value of ['270', '650', '495', '490.0', ' 490', '', 490, null]) {
+    assert.equal(mergePreferences(defaultPreferences, { paneMinWidth: value }).paneMinWidth, '640');
+  }
+});
+
 test('terminal preferences: 10 000 lines, a blinking block and 13 px by default; only values in range are kept', () => {
   assert.deepEqual([defaultPreferences.terminalScrollback, defaultPreferences.terminalCursorStyle, defaultPreferences.terminalCursorBlink,
     defaultPreferences.terminalFont, defaultPreferences.terminalFontSize], [10_000, 'block', true, 'system', 13]);

@@ -7,6 +7,7 @@ import { InstallGuide } from './InstallGuide.tsx';
 import { LocalUpdateStatus } from './LocalUpdateStatus.tsx';
 import { PairLanding, pairingPath, takePairingFragment } from './PairLanding.tsx';
 import { browserTransport } from './browser-transport.ts';
+import { ConnectionBar } from './ConnectionBar.tsx';
 import { LoginRenewal } from './LoginRenewal.tsx';
 import { installMobileShell } from './mobile-shell.ts';
 import { captureInstallPrompt, followThemeColor, inAppShell, registerAppWorker, standalone, takeInstallGuide } from './pwa.ts';
@@ -36,7 +37,9 @@ function startApp() {
     const [open, setOpen] = useState(guide);
     return open ? <InstallGuide onClose={() => setOpen(false)} /> : null;
   }
-  root.render(<BootStatus><App transport={transport} /><LoginRenewal renewal={transport.renewal} /><LocalUpdateStatus /><ToastHost /><Guide /></BootStatus>);
+  // <ConnectionBar>: the page's one notice of a lost connection to the host (ConnectionBar.tsx).
+  root.render(<BootStatus><App transport={transport} /><LoginRenewal renewal={transport.renewal} /><LocalUpdateStatus /><ConnectionBar />
+    <ToastHost /><Guide /></BootStatus>);
 }
 
 // A host's page at any address, over HTTPS or plain HTTP; the Playwright fixture is served the same way.
