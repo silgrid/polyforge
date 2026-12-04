@@ -36,10 +36,12 @@ LINE=0.3.0                                       # the 286 namespace (image tags
 ORIGIN=$PF_RELEASE_LEGACY_ORIGIN                 # the old server of /bundle/dev and /bundle/dev2
 CHANNEL=dev2                                     # the old channel: dev.22-25 images update from /bundle/dev2 (legacy format)
 DEV_FROZEN=0.3.0-dev.13                          # /bundle/dev must stay this, before and after every publish
-# /bundle/dev2 keeps receiving the old-format double of every release until the owner freezes it (plan-v2 S4,
-# M-design §5): then set DEV2_FROZEN to the last version published there; plan_for drops publish-legacy and preflight
-# asserts dev2 serves DEV2_FROZEN. Transition code: delete publish-legacy, package.mjs's legacy/ and this once frozen.
-DEV2_FROZEN=
+# /bundle/dev2 received the old-format double of every release until it was frozen (plan-v2 S4, M-design §5) at the
+# last version published there: from dev.29 the Bundle is the TS pf's, which no dev.22–25 runtime can run (CONTRACT
+# 附录 D6). Frozen, plan_for drops publish-legacy and the old-format smokes smoke-<arch> (their last hop is this release's
+# W/release/dev2, never published now) and preflight asserts both arches of dev2 serve DEV2_FROZEN. Transition code
+# (dev.30 deletes it): publish-legacy, smoke.sh, package.mjs's legacy/ and every DEV2_FROZEN branch.
+DEV2_FROZEN=0.3.0-dev.28
 # The old-format path's start image (smoke-<arch>, lib/smoke/smoke.py): the last dev.22–25 image, as the dev.25 run
 # recorded it. From M on the last full image updates from the distribution channel, not /bundle/dev2; while dev2 is not
 # frozen every release still reaches dev.22–25 hosts through it (and shows them their migration entry, Settings → 主机「旧版镜像」 from dev.27), so smoke-<arch>
@@ -141,19 +143,20 @@ utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # rehearse and publish-vm; no build, no signing, no envelope, no index, no handoff state.
 # Release types (SEEDLESS, owner 12-03): images carry no Bundle, so the three artefacts go out on their own rhythm:
 #   bundle  frequent: the signed Bundles only (+ /bundle/dev2 while not frozen). Smoked against the images hosts run:
-#           the old-format path (smoke-amd64) and smoke-bundle (the M image and the last seedless image take this
-#           release's real envelope from a local copy of the channel). Never publishes a client app or an APK.
+#           smoke-bundle (the M image and the last seedless image take this release's real envelope from a local copy
+#           of the channel), and the old-format path (smoke-amd64) while dev2 is not frozen. Never publishes a client
+#           app or an APK.
 #   app     the Mac app (on the last image release's image) and the Android APK, each behind its gate (mac's checks,
 #           android-smoke, knob-audit). No Bundle, no image.
 #   image   rare (level bump, stage 0 fix, security): B, both host images, Caddy, the installer, the Mac app with the new
 #           image; every image smoke. The Bundle is packaged as the smokes' input (signed, never staged).
 #   full    image + bundle + app at once (dev.27, the first seedless release).
-plan_for() {   # plan_for MODE: the steps in order (publish-legacy only while /bundle/dev2 is not frozen)
-  local legacy=publish-legacy
-  [[ -z $DEV2_FROZEN ]] || legacy=
+plan_for() {   # plan_for MODE: the steps in order (publish-legacy and the old-format smokes only while dev2 is not frozen)
+  local legacy=publish-legacy amd=smoke-amd64 arm=smoke-arm64
+  [[ -z $DEV2_FROZEN ]] || legacy='' amd='' arm=''
   case $1 in
     site) echo stage rehearse publish-vm ;;
-    bundle) echo preflight baseline freeze deps verify pf package bundle-check migrate-e2e smoke-amd64 smoke-bundle knob-audit stage \
+    bundle) echo preflight baseline freeze deps verify pf package bundle-check migrate-e2e $amd smoke-bundle knob-audit stage \
                  gates rehearse $legacy publish-vm prune-vm docker-restore secret-scan handoff ;;
     app) echo preflight baseline freeze deps verify mac android-smoke knob-audit stage gates rehearse publish-vm prune-vm \
               docker-restore secret-scan handoff ;;
@@ -161,7 +164,7 @@ plan_for() {   # plan_for MODE: the steps in order (publish-legacy only while /b
                 mac smoke-local ssh-e2e drill smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm \
                 docker-restore secret-scan handoff ;;
     full) echo preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy \
-               installer mac smoke-local ssh-e2e drill smoke-amd64 smoke-arm64 smoke-bundle android-smoke knob-audit stage \
+               installer mac smoke-local ssh-e2e drill $amd $arm smoke-bundle android-smoke knob-audit stage \
                gates rehearse $legacy publish-vm prune-vm docker-restore secret-scan handoff ;;
     *) return 1 ;;
   esac
@@ -217,7 +220,7 @@ step_script() {   # step_script STEP [MODE]: the script (and its argument) under
 step_title() {   # step_title STEP [MODE]
   [[ ${2:-} != site || $1 != stage ]] || { echo '只发主页：用镜像目录里线上签好的 mac/android 信封 build 主页，与线上逐个比较，只上传变了的 site/ 文件（不签名、不读私钥）'; return 0; }
   case $1 in
-    preflight) echo '前置检查：发布 worktree（干净、detached、HEAD = --commit）、工具、密钥权限与 key id、/bundle/dev 冻结、dev2 未冻结且版本更新、频道镜像目录与 VM、caddy 钉值、上次发布状态' ;;
+    preflight) echo "前置检查：发布 worktree（干净、detached、HEAD = --commit）、工具、密钥权限与 key id、/bundle/dev 冻结、dev2 ${DEV2_FROZEN:+冻结在 }${DEV2_FROZEN:-未冻结}且本版本更新、频道镜像目录与 VM、caddy 钉值、上次发布状态" ;;
     baseline) echo '记录 Docker 基线（容器、卷、网络、镜像、在用容器启动时间）' ;;
     freeze) echo '冻结发布提交：git archive HEAD（整仓）→ W/source，记 W/source-commit.txt，算指纹，git diff --name-status 对比上次发布的提交' ;;
     deps) echo '快照依赖：仓库根 npm ci（workspaces 的唯一锁文件，不跑安装脚本）+ Electron 二进制' ;;
@@ -329,6 +332,15 @@ assert_newer_than_channel() {
     cur=$(manifest_version "$root/bundle/$CHANNEL/$arch") || return 1
     order=$(version_cmp "$version" "$cur") || { echo "版本格式不对：$version / $cur" >&2; return 1; }
     [[ $order == 1 ]] || { echo "版本 $version 不比 /bundle/$CHANNEL/$arch 当前的 $cur 新（不允许同号覆盖或回退）" >&2; return 1; }
+  done
+}
+# assert_dev2_frozen ROOT [WANT]: ROOT/bundle/CHANNEL/<arch> is WANT (default DEV2_FROZEN) for both arches (preflight,
+# once dev2 is frozen: it must still serve the last version published there).
+assert_dev2_frozen() {
+  local root=$1 want=${2:-$DEV2_FROZEN} arch got
+  for arch in "${ARCHES[@]}"; do
+    got=$(manifest_version "$root/bundle/$CHANNEL/$arch") || return 1
+    [[ $got == "$want" ]] || { echo "/bundle/$CHANNEL/$arch 是 $got，冻结值是 $want" >&2; return 1; }
   done
 }
 # publish_action DEST RELEASE VERSION: what publishing RELEASE (a signed release/<channel>/<arch> dir of VERSION) into

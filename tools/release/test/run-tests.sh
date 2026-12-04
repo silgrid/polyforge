@@ -121,6 +121,14 @@ release "$T/p-mixed/bundle/dev2/amd64" 0.3.0-dev.23 amd64
 no 'amd64 已是 23（arm64 还是 22）：23 被拒' assert_newer_than_channel "$T/p-mixed" 0.3.0-dev.23
 ok '两架构不一致时 24 仍可' assert_newer_than_channel "$T/p-mixed" 0.3.0-dev.24
 no '缺 manifest：失败' manifest_version "$T/nowhere"
+# dev2 frozen (DEV2_FROZEN): preflight asserts both arches of /bundle/dev2 still serve the frozen version.
+cp -a "$P" "$T/p-frozen"
+for arch in arm64 amd64; do release "$T/p-frozen/bundle/dev2/$arch" 0.3.0-dev.28 "$arch"; done
+ok 'dev2 两架构都是 DEV2_FROZEN（缺省冻结值）→ 通过' assert_dev2_frozen "$T/p-frozen"
+ok 'dev2 两架构都是给出的冻结值 → 通过' assert_dev2_frozen "$P" 0.3.0-dev.22
+no 'dev2 不是 DEV2_FROZEN → 拒绝' assert_dev2_frozen "$P"
+no 'dev2 有一个架构不是冻结值（amd64 是 23）→ 拒绝' assert_dev2_frozen "$T/p-mixed" 0.3.0-dev.22
+no 'dev2 缺 manifest → 拒绝' assert_dev2_frozen "$T/nowhere" 0.3.0-dev.22
 
 # ---------------------------------------------------------------- publish decisions
 R=$T/rel
@@ -165,10 +173,13 @@ no '未知步骤' resume_check "$S" nope "${BP[@]}"
 # ---------------------------------------------------------------- plans
 read -r -a FP <<< "$(plan_for full)"
 idx() { local i=0 s; for s in "${@:2}"; do [[ $s == "$1" ]] && { echo "$i"; return 0; }; i=$((i + 1)); done; echo -1; }
-eq 'bundle 计划' 'preflight baseline freeze deps verify pf package bundle-check migrate-e2e smoke-amd64 smoke-bundle knob-audit stage gates rehearse publish-legacy publish-vm prune-vm docker-restore secret-scan handoff' plan_for bundle
+eq 'dev2 冻结在它最后发布的 0.3.0-dev.28' 0.3.0-dev.28 echo "$DEV2_FROZEN"
+eq 'bundle 计划（dev2 冻结：没有 smoke-amd64、publish-legacy）' 'preflight baseline freeze deps verify pf package bundle-check migrate-e2e smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for bundle
+eq 'dev2 未冻结时的 bundle 计划（有 smoke-amd64、publish-legacy）' 'preflight baseline freeze deps verify pf package bundle-check migrate-e2e smoke-amd64 smoke-bundle knob-audit stage gates rehearse publish-legacy publish-vm prune-vm docker-restore secret-scan handoff' \
+  bash -c '. "$1"; DEV2_FROZEN=; plan_for bundle' _ "$LIB/common.sh"
 no '未知模式' plan_for quick
 ok 'full 含 bundle 的全部步骤' bash -c 'for s in '"${BP[*]}"'; do [[ " '"${FP[*]}"' " == *" $s "* ]] || exit 1; done'
-for s in base images caddy installer mac drill smoke-arm64 verify-installer ssh-e2e smoke-local; do
+for s in base images caddy installer mac drill verify-installer ssh-e2e smoke-local; do
   ok "full 有 $s" test "$(idx "$s" "${FP[@]}")" -ge 0
   ok "bundle 没有 $s" test "$(idx "$s" "${BP[@]}")" -lt 0
 done
@@ -180,13 +191,12 @@ for plan in BP FP; do
   ok "$plan：先冻结后验证" test "$(idx freeze "${p[@]}")" -lt "$(idx verify "${p[@]}")"
   ok "$plan：签名在核对之前" test "$(idx package "${p[@]}")" -lt "$(idx bundle-check "${p[@]}")"
   ok "$plan：Bundle 核对之后跑迁移端到端" test "$(idx bundle-check "${p[@]}")" -lt "$(idx migrate-e2e "${p[@]}")"
-  ok "$plan：stage → gates → rehearse → publish-legacy → publish-vm → prune-vm" bash -c '
-    for pair in stage:gates gates:rehearse rehearse:publish-legacy publish-legacy:publish-vm publish-vm:prune-vm; do
-      [[ $1 == *" ${pair%%:*} "*"${pair#*:} "* ]] || exit 1; done' _ " ${p[*]} "
+  ok "$plan：stage → gates → rehearse → publish-vm → prune-vm（dev2 冻结：没有 publish-legacy、老格式冒烟）" bash -c '
+    [[ $1 == *" stage gates rehearse publish-vm prune-vm "* && $1 != *" publish-legacy "* && $1 != *" smoke-amd64 "* && $1 != *" smoke-arm64 "* ]]' _ " ${p[*]} "
   # Every check runs before anything is published: a failed smoke or test leaves the channel and /bundle/dev2 untouched.
-  for s in verify verify-installer bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-amd64 smoke-arm64 android-smoke knob-audit stage gates rehearse; do
+  for s in verify verify-installer bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage gates rehearse; do
     [[ $(idx "$s" "${p[@]}") -ge 0 ]] || continue
-    ok "$plan：$s 在任何发布之前" test "$(idx "$s" "${p[@]}")" -lt "$(idx publish-legacy "${p[@]}")"
+    ok "$plan：$s 在任何发布之前" test "$(idx "$s" "${p[@]}")" -lt "$(idx publish-vm "${p[@]}")"
   done
   ok "$plan：发布后才恢复 Docker 基线" test "$(idx prune-vm "${p[@]}")" -lt "$(idx docker-restore "${p[@]}")"
   eq "$plan：最后是 secret-scan、handoff" 'secret-scan handoff' echo "${p[@]: -2}"
@@ -194,9 +204,9 @@ for plan in BP FP; do
 done
 ok 'full：B 在主机镜像之前，镜像在 caddy、安装包、Mac 包之前' bash -c '[[ $1 == *" base images caddy installer mac "* ]]' _ " ${FP[*]} "
 ok 'full：Mac 包（mac 信封）在 stage 之前' test "$(idx mac "${FP[@]}")" -lt "$(idx stage "${FP[@]}")"
-eq 'full 计划' 'preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-amd64 smoke-arm64 smoke-bundle android-smoke knob-audit stage gates rehearse publish-legacy publish-vm prune-vm docker-restore secret-scan handoff' plan_for full
-eq 'dev2 冻结后 full 计划不含 publish-legacy' 'preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-amd64 smoke-arm64 smoke-bundle android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' \
-  bash -c '. "$1"; DEV2_FROZEN=0.3.0-dev.30; plan_for full' _ "$LIB/common.sh"
+eq 'full 计划（dev2 冻结：没有 smoke-amd64、smoke-arm64、publish-legacy）' 'preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for full
+eq 'dev2 未冻结时的 full 计划（有 smoke-amd64、smoke-arm64、publish-legacy）' 'preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-amd64 smoke-arm64 smoke-bundle android-smoke knob-audit stage gates rehearse publish-legacy publish-vm prune-vm docker-restore secret-scan handoff' \
+  bash -c '. "$1"; DEV2_FROZEN=; plan_for full' _ "$LIB/common.sh"
 # SEEDLESS: three release types (bundle frequent, app clients, image rare) and full = all three once (dev.27).
 eq 'app 计划' 'preflight baseline freeze deps verify mac android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for app
 eq 'image 计划' 'preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for image
@@ -261,6 +271,27 @@ no 'dev2_takes_bundle：TS pf 的 Bundle 而 dev2 未冻结 → 拒绝' bash -c 
 ok 'dev2_takes_bundle：dev2 已冻结 → 放行' bash -c '. "$1"; DEV2_FROZEN=0.3.0-dev.28; dev2_takes_bundle "$2"' _ "$LIB/common.sh" "$T/apps-ts"
 ok 'dev2_takes_bundle：Go pf 的产品树 → 放行' bash -c '. "$1"; DEV2_FROZEN=; dev2_takes_bundle "$2"' _ "$LIB/common.sh" "$T/apps-go"
 ok 'preflight：计划里有 publish-legacy 时才判 dev2_takes_bundle' grep -q '! in_plan "$MODE" publish-legacy || verdict .* dev2_takes_bundle "$APPS"' "$LIB/steps/preflight.sh"
+# dev2 frozen: preflight's dry run on release data of its own (/bundle/dev at DEV_FROZEN, /bundle/dev2 at 0.3.0-dev.28,
+# signed with the throwaway key) judges /bundle/dev2 by DEV2_FROZEN on both arches, not by "not frozen".
+for arch in arm64 amd64; do
+  release "$T/pf-frozen/public/bundle/dev/$arch" 0.3.0-dev.13 "$arch"
+  release "$T/pf-frozen/public/bundle/dev2/$arch" 0.3.0-dev.28 "$arch"
+done
+cp -a "$T/pf-frozen" "$T/pf-moved"
+release "$T/pf-moved/public/bundle/dev2/amd64" 0.3.0-dev.27 amd64
+preflight_dry() {   # preflight_dry DATA_DIR: preflight's dry-run output (bundle 0.3.0-dev.29) on that release data
+  sed -e "s#^PF_RELEASE_DATA_DIR=.*#PF_RELEASE_DATA_DIR=$1#" -e "s#^PF_RELEASE_PUBLIC_KEY=.*#PF_RELEASE_PUBLIC_KEY=$T/test-public.pem#" \
+    "$T/release.env" > "$T/pf-dry.env" && chmod 600 "$T/pf-dry.env"
+  env PF_RELEASE_CONFIG="$T/pf-dry.env" DRY=1 MODE=bundle VERSION=0.3.0-dev.29 TAG=dev29 PFX=x W=/w L=/l DIST_CHANNEL=dev \
+    bash "$LIB/steps/preflight.sh" 2>&1
+}
+PFZ=$(preflight_dry "$T/pf-frozen")
+ok 'preflight（dry-run，dev2 冻结）：两架构都是 0.3.0-dev.28 → ✓；不判「未冻结」、不判老运行时' bash -c '
+  [[ $1 == *"✓ /bundle/dev2 已冻结在 0.3.0-dev.28"* && $1 != *"未冻结"* && $1 != *"老运行时"* ]]' _ "$PFZ"
+ok 'preflight（dry-run，dev2 冻结）：/bundle/dev 照旧断言，本版本仍要新于 dev2（文件）' bash -c '
+  [[ $1 == *"✓ /bundle/dev 仍是 0.3.0-dev.13"* && $1 == *"✓ 版本 0.3.0-dev.29 新于 /bundle/dev2 当前版本"* ]]' _ "$PFZ"
+ok 'preflight（dry-run，dev2 冻结）：amd64 不是冻结值 → ✗，说出哪个架构是什么版本' bash -c '
+  [[ $1 == *"✗ /bundle/dev2 已冻结在 0.3.0-dev.28"*"/bundle/dev2/amd64 是 0.3.0-dev.27"* ]]' _ "$(preflight_dry "$T/pf-moved")"
 # A session Pi Web 0.1.14 started carries NODE_ENV=production (npm ci then skips devDependencies): the two entry points
 # drop it before their first command — a readlink that records its environment comes first on PATH.
 mkdir -p "$T/envbin"
@@ -695,7 +726,7 @@ ok 'stage（dry-run）：说明 android item 的来源' bash -c '
 # Redroid; knob-audit proves every test knob registered (lib/knobs.tsv) and inert in the release artefacts.
 for s in android-smoke knob-audit; do
   ok "full 有 $s" test "$(idx "$s" "${FP[@]}")" -ge 0
-  for before in images installer mac smoke-arm64; do
+  for before in images installer mac; do
     ok "full：$s 在 $before 之后（要用它的制品）" test "$(idx "$before" "${FP[@]}")" -lt "$(idx "$s" "${FP[@]}")"
   done
   ok "full：$s 在 stage 之前（失败就不签名、不上传）" test "$(idx "$s" "${FP[@]}")" -lt "$(idx stage "${FP[@]}")"
@@ -918,10 +949,11 @@ ok 'gates（dry-run，full）：自测 → 扫描（缓存、白名单、key id�
     "< $5 >> /w/gates/gate1-scan.log" "envelopes.mjs /w/source/apps/workstation/channel/envelope.mjs" \
     "--linux-image /w/channel/upload/files/dl/channels/dev/base/amd64/polyforge-base-0.3.0-dev.28-amd64.tar.zst" \
     "--mac-zip /w/channel/upload/files/dl/channels/dev/mac/Polyforge-0.3.0-dev.28-arm64.zip" "--install-mac /w/channel/upload/files/site/install-mac.sh" \
-    "--stage0 2" "check_apk_hooks.py --owner" "vm-check.sh" "门 3 测试开关" "门 6 无种子镜像" "/w/release/dev2/arm64"; do
+    "--stage0 2" "check_apk_hooks.py --owner" "vm-check.sh" "门 3 测试开关" "门 6 无种子镜像"; do
     [[ $1 == *"$want"* ]] || { echo "缺：$want"; exit 1; }; done
   [[ $1 != *PRIVATE* ]]' _ "$GD" "$LIB" "$STATE_DIR" "$(key_id "$PUBKEY" dev)" "$KEY"
 GDB=$(DRY=1 MODE=bundle VERSION=0.3.0-dev.28 TAG=dev28 PFX=pf286-dev28- W=/w L=/l DIST_CHANNEL=dev DIST_KEY_NAME=dev bash "$LIB/steps/gates.sh" 2>&1)
+ok 'gates（dry-run，dev2 冻结）：full 与 bundle 都不再查老格式双发件 W/release/dev2' bash -c '[[ $1 != *"/w/release/dev2/"* && $2 != *"/w/release/dev2/"* ]]' _ "$GD" "$GDB"
 ok 'gates（dry-run，bundle）：没有镜像、Mac 包和 APK 要查' bash -c '[[ $1 != *"--linux-image"* && $1 != *"--mac-zip"* && $1 != *check_apk_hooks* && $1 == *"secret-scan.py --cache"* ]]' _ "$GDB"
 # A real gates run on a fake upload: the test channel, a throwaway key pair as the signing key, a stub vm-check.
 GT=$T/gates
@@ -938,10 +970,6 @@ python3 -I -c 'import zipfile, sys; z = zipfile.ZipFile(sys.argv[1], "w"); z.wri
 printf '{"schema":1,"kind":"bundle","channel":"test","version":"0.0.1-dev.1","published":"2026-12-03T00:00:00Z"}' > "$GT/payload.json"
 node "$APPS/workstation/channel/envelope.mjs" sign --name test "$GT/payload.json" "$GT/w/channel/upload/files/dl/channels/test/bundle/amd64/manifest.json" < "$GT/keys/private.pem" > /dev/null
 printf '{"items":[]}\n' > "$GT/w/channel/upload/PROMOTE.json"
-for a in arm64 amd64; do   # the old-format double (bundle and full while /bundle/dev2 is not frozen)
-  mkdir -p "$GT/w/release/dev2/$a" && printf '{"version":"0.0.1-dev.1"}' > "$GT/w/release/dev2/$a/manifest.json"
-  openssl pkeyutl -sign -inkey "$GT/keys/private.pem" -rawin -in "$GT/w/release/dev2/$a/manifest.json" -out "$GT/w/release/dev2/$a/manifest.sig"
-done
 printf 'PASS inventory\nWARN apk debug\n' > "$GT/w/knob-audit/report.txt"
 printf '# step\trc\tstarted\tended\tlog\nknob-audit\t0\tx\tx\t-\n' > "$GT/w/steps.tsv"
 gates_run() {   # gates_run: the gates step on GT/w (env as dev-release.sh exports it)
@@ -1046,17 +1074,17 @@ fk_run() {   # fk_run NAME ARGS...: the fake kit's dev-release.sh bundle 0.3.0-d
     RELEASE_WATCH_GRACE=1 bash "$FKK/dev-release.sh" bundle --version 0.3.0-dev.90 --channel dev "${@:2}" > "$FK/$1.out" 2>&1
   echo $?
 }
-echo 1 > "$FK/rc/smoke-amd64"; echo 1 > "$FK/rc/smoke-bundle"
+echo 1 > "$FK/rc/migrate-e2e"; echo 1 > "$FK/rc/smoke-bundle"   # two adjacent checks of the bundle plan (dev2 frozen)
 FK_RC=$(fk_run stop)
-ok 'dev-release.sh（假 kit）：没有 --keep-going 时第一个失败的冒烟就停' bash -c '[[ $1 == 1 ]] && grep -q "stub smoke-amd64" "$2"/r-stop/*/steps/*-smoke-amd64.log &&
+ok 'dev-release.sh（假 kit）：没有 --keep-going 时第一个失败的检查就停' bash -c '[[ $1 == 1 ]] && grep -q "stub migrate-e2e" "$2"/r-stop/*/steps/*-migrate-e2e.log &&
   ! ls "$2"/r-stop/*/steps/*-smoke-bundle.log > /dev/null 2>&1' _ "$FK_RC" "$FK"
 FK_RC=$(fk_run kg --keep-going)
-ok 'dev-release.sh --keep-going：失败的冒烟记下，接着跑后面相连的检查，到 knob-audit 前停，一次列出全部失败' bash -c '
-  [[ $1 == 1 ]] && grep -q "smoke-amd64" "$2/kg.out" && grep -q "smoke-bundle" "$2/kg.out" && grep -q "keep-going" "$2/kg.out" &&
+ok 'dev-release.sh --keep-going：失败的检查记下，接着跑后面相连的检查，到 knob-audit 前停，一次列出全部失败' bash -c '
+  [[ $1 == 1 ]] && grep -q "migrate-e2e" "$2/kg.out" && grep -q "smoke-bundle" "$2/kg.out" && grep -q "keep-going" "$2/kg.out" &&
   ls "$2"/r-kg/*/steps/*-smoke-bundle.log > /dev/null && ! ls "$2"/r-kg/*/steps/*-knob-audit.log > /dev/null 2>&1 &&
-  grep -q -- "--resume smoke-amd64" "$2/kg.out" && [[ $(grep -c "^smoke-" "$2"/s-kg/*/steps.tsv) == 2 ]]' _ "$FK_RC" "$FK"
+  grep -q -- "--resume migrate-e2e" "$2/kg.out" && [[ $(grep -cE "^(migrate-e2e|smoke-bundle)[[:space:]]" "$2"/s-kg/*/steps.tsv) == 2 ]]' _ "$FK_RC" "$FK"
 ok 'dev-release.sh --keep-going：步骤拿到 SMOKE_KEEP_GOING=1（没有该参数时为 0）' bash -c '
-  grep -q "keep=1" "$1"/r-kg/*/steps/*-smoke-amd64.log && grep -q "keep=0" "$1"/r-stop/*/steps/*-smoke-amd64.log' _ "$FK"
+  grep -q "keep=1" "$1"/r-kg/*/steps/*-migrate-e2e.log && grep -q "keep=0" "$1"/r-stop/*/steps/*-migrate-e2e.log' _ "$FK"
 rm -f "$FK/rc/"*
 touch "$FK/sleep/smoke-bundle"
 FK_RC=$(FK_LIMITS='smoke-bundle 30 1' fk_run wd)
@@ -1400,6 +1428,9 @@ ok 'handoff：BUILD-INFO 与 handoff.md 写出提交、主题与相对上次提�
   grep -q "14 项来自复用 INTEG 门禁记录" "$1/handoff.md"' _ "$FW/w" "$FR_C2" "$FR_C1"
 ok 'handoff：releases.tsv 第 6 列是提交，last-release.env 记 LAST_COMMIT（不再记 pf 制品）' bash -c '
   [[ $(tail -n 1 "$1/releases.tsv" | cut -f6) == "$2" ]] && grep -qx "LAST_COMMIT=$2" "$1/last-release.env" && ! grep -q LAST_PF "$1/last-release.env"' _ "$T/ho-state" "$FR_C2"
+ok 'handoff（dev2 冻结）：BUILD-INFO 与 handoff.md 没有 dev2 老格式的行，Bundle 信封照写' bash -c '
+  grep -q "^bundle\.amd64\.envelope=" "$1/BUILD-INFO" && ! grep -q "^bundle\.[a-z0-9]*\.dev2=" "$1/BUILD-INFO" &&
+  ! grep -q "^| dev2 老格式 \|老格式双发到" "$1/handoff.md" && grep -q "^| /bundle/dev | 未动，应为 0.3.0-dev.13（preflight 断言） |" "$1/handoff.md"' _ "$FW/w"
 
 # precheck.sh --gates on the fake checkout: the same 14 commands on an archive of HEAD, the record verify reuses
 printf 'const s = "主机";\n' > "$VS/page.js"

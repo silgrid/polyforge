@@ -58,7 +58,7 @@ host_file=polyforge-base-$VERSION-amd64.tar.zst
   for arch in "${ARCHES[@]}"; do echo "aihub.$arch=$(pf_sha "$arch/aihub")"; done
   for arch in "${ARCHES[@]}"; do
     echo "bundle.$arch.envelope=$(sha256sum "$W/bundle/$arch/manifest-$VERSION.json" 2> /dev/null | cut -d ' ' -f1 || echo -)"
-    echo "bundle.$arch.dev2=$(mval "$W/release/$CHANNEL/$arch" sha256) $(mval "$W/release/$CHANNEL/$arch" size) B"
+    [[ -n $DEV2_FROZEN ]] || echo "bundle.$arch.dev2=$(mval "$W/release/$CHANNEL/$arch" sha256) $(mval "$W/release/$CHANNEL/$arch" size) B"
   done
   if builds_images "$MODE"; then
     for arch in "${ARCHES[@]}"; do
@@ -117,9 +117,9 @@ done
   ch=$DL_ORIGIN/channels/$DIST_CHANNEL
   for arch in "${ARCHES[@]}"; do
     echo "| Bundle 信封 $arch | \`$ch/bundle/$arch/manifest-$VERSION.json\`（组件在 blobs/sha256/） | \`$(sha256sum "$W/bundle/$arch/manifest-$VERSION.json" 2> /dev/null | cut -d ' ' -f1 || echo -)\` |"
-    echo "| dev2 老格式 $arch | \`$ORIGIN/bundle/$CHANNEL/$arch/bundle-$VERSION-$arch.zip\` | \`$(mval "$W/release/$CHANNEL/$arch" sha256)\`，$(mval "$W/release/$CHANNEL/$arch" size) B |"
+    [[ -n $DEV2_FROZEN ]] || echo "| dev2 老格式 $arch | \`$ORIGIN/bundle/$CHANNEL/$arch/bundle-$VERSION-$arch.zip\` | \`$(mval "$W/release/$CHANNEL/$arch" sha256)\`，$(mval "$W/release/$CHANNEL/$arch" size) B |"
   done
-  echo "| /bundle/dev | 未动，应为 $DEV_FROZEN（publish-legacy 前后断言） | — |"
+  echo "| /bundle/dev | 未动，应为 $DEV_FROZEN（preflight 断言$( [[ -n $DEV2_FROZEN ]] || printf '，publish-legacy 前后再断言')） | — |"
   if builds_images "$MODE"; then
     for arch in "${ARCHES[@]}"; do
       echo "| 主机镜像 $arch | \`$(host_tag "$arch")\`（FROM B \`$(jq -r .manifestDigest "$(base_dir "$arch")/base.json" 2> /dev/null || echo -)\`） | \`$(first "$W/image-$arch/image-id.txt")\` |"
