@@ -15,6 +15,7 @@ import type { GoRawJSON } from '@polyforge/pf-core/contract';
 import type { capsule } from '@polyforge/pf-core';
 import type { Defaults, Granularity, Link } from '../supervise/index.ts';
 import type { Outcome as StateOutcome, Workflow as StateWorkflow } from '../driver/state/index.ts';
+import type { Handle as LoopHandle, StartConfig as LoopStartConfig } from '../driver/loop/index.ts';
 
 // ---------------------------------------------------------------------------
 // Types other lanes own, declared only as far as these seams need them; each is replaced by an import of the
@@ -415,3 +416,12 @@ export interface TextRules {
   transient: RegExp[] | null;
   model: RegExp[] | null;
 }
+
+// ---------------------------------------------------------------------------
+// start.go (D2c F19, `@polyforge/pf-engine/driver/loop`): the face the station's engine assembly starts a driver
+// through — `start(signal, cfg): Promise<Handle>` lives in that module; these aliases name its types here.
+
+/** StartConfig carries what one driver derivation needs from the runtime (driver/loop StartConfig). */
+export type StartConfig = LoopStartConfig;
+/** Handle is a running driver: runtime.AgentHandle + observe.Handle + runtime.DriverAnswerFace (driver/loop Handle). */
+export type Handle = LoopHandle;
