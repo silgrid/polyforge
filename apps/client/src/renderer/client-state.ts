@@ -2,9 +2,10 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { defaultPreferences, mergePreferences } from './shell-preferences.ts';
 import type { ShellPreferences } from './shell-preferences.ts';
 import { defaultRecentDays, hideRules, recentDays } from './session-filter.ts';
-import type { Theme, ThemeChoice } from './ui/theme.ts';
+import { isThemeChoice } from './ui/theme.ts';
+import type { Scheme, ThemeChoice } from './ui/theme.ts';
 
-export type { Theme, ThemeChoice };
+export type { Scheme, ThemeChoice };
 
 // The page's UI state lives on the workstation that serves it (`/api/client-state`), not in
 // browser storage: the desktop app opens workstations in memory-only profiles, so anything
@@ -27,7 +28,8 @@ export type FileTabs = { paths: readonly string[]; active: string };
 export type ClientState = ShellPreferences & {
   /** The client's theme; `system` (the default) follows the operating system. */
   theme: ThemeChoice;
-  aihubTheme: Theme;
+  /** The AIHub page's own light or dark (AIHubView.tsx); it does not follow `theme`. */
+  aihubTheme: Scheme;
   leftSidebarWidth?: number;
   rightSidebarWidth?: number;
   contactsWidth?: number;
@@ -75,7 +77,7 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   for (const key of Object.keys(preferences) as (keyof ShellPreferences)[]) {
     if (Object.hasOwn(saved, key)) Object.assign(result, { [key]: preferences[key] });
   }
-  if (saved.theme === 'system' || saved.theme === 'light' || saved.theme === 'dark') result.theme = saved.theme;
+  if (isThemeChoice(saved.theme)) result.theme = saved.theme;
   if (saved.aihubTheme === 'light' || saved.aihubTheme === 'dark') result.aihubTheme = saved.aihubTheme;
   for (const key of ['leftSidebarWidth', 'rightSidebarWidth', 'contactsWidth', 'fileTreeWidth'] as const) {
     const value = saved[key];

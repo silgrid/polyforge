@@ -1,8 +1,20 @@
 import { useLayoutEffect, useSyncExternalStore } from 'react';
 
-export type Theme = 'light' | 'dark';
+/** A colour scheme. The operating system, the client apps (setThemeSource) and the AIHub page know only these two. */
+export type Scheme = 'light' | 'dark';
+/** A palette the page shows (style.css): light, dark, or 雾青, pi-web's mist (pi-web lib/theme.ts), a light one. */
+export type Theme = Scheme | 'mist';
 /** The owner's choice: `system` follows the operating system's light or dark setting and its changes. */
 export type ThemeChoice = 'system' | Theme;
+
+const choices: readonly unknown[] = ['system', 'light', 'mist', 'dark'] satisfies ThemeChoice[];
+export const isThemeChoice = (value: unknown): value is ThemeChoice => choices.includes(value);
+
+/** A palette's scheme: 雾青 is light, so color-scheme, the diagrams' colours and the client apps take it as light. */
+export const themeScheme = (theme: Theme): Scheme => theme === 'dark' ? 'dark' : 'light';
+
+/** What the client apps learn of a choice: they accept only system, light or dark, so a palette goes as its scheme. */
+export const appThemeSource = (choice: ThemeChoice): 'system' | Scheme => choice === 'system' ? 'system' : themeScheme(choice);
 
 const darkQuery = '(prefers-color-scheme: dark)';
 const systemTheme = (): Theme => matchMedia(darkQuery).matches ? 'dark' : 'light';
@@ -21,15 +33,15 @@ export function useResolvedTheme(choice: ThemeChoice | undefined) {
 }
 
 /**
- * Puts the theme on <html data-theme> with its color-scheme, so the page, ::backdrop and every surface share one token
- * set, and returns the theme it shows.
+ * Puts the theme on <html data-theme> with its scheme as color-scheme, so the page, ::backdrop and every surface share
+ * one token set, and returns the theme it shows.
  */
 export function useDocumentTheme(choice: ThemeChoice): Theme {
   const theme = useResolvedTheme(choice);
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = theme;
-    root.style.colorScheme = theme;
+    root.style.colorScheme = themeScheme(theme);
   }, [theme]);
   return theme;
 }
