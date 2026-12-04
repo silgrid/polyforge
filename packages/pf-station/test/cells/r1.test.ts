@@ -2,7 +2,7 @@
 // cross-process write lock (C4 F16) by every writer — the station process (C4's cell ops, the workstation service)
 // and a CLI process alike. Two writers racing on one Cell file lose no update; a lock left by a dead holder is taken
 // over. The Cell face itself writes neither cli.toml nor .polyforge.yaml (Go's daemon does not either).
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -15,10 +15,22 @@ const T = { timeout: 60_000 };
 const writer = fileURLToPath(new URL('./fixtures/r1-writer.ts', import.meta.url));
 
 /** The CLI-side writer, a child process with only temp-dir HOME/XDG (it never reads the real config). */
-function cliWriter(dir: string, file: string, tag: string, count: number): { ready: Promise<void>; done: Promise<string> } {
+function cliWriter(t: TestContext, dir: string, file: string, tag: string, count: number): { ready: Promise<void>; done: Promise<string> } {
   const child = spawn(process.execPath, ['--conditions=source', writer, file, tag, String(count)], {
     env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, XDG_CONFIG_HOME: join(dir, 'xdg'), PF_DAEMON_SOCKET: join(dir, 'none.sock') },
     stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true, // its own process group: the test's end kills the whole group and waits for it
+  });
+  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+  t.after(async () => {
+    if (child.exitCode === null && child.signalCode === null) {
+      try {
+        process.kill(-child.pid!, 'SIGKILL');
+      } catch {
+        // already gone
+      }
+      await exited;
+    }
   });
   let out = '';
   let onReady: () => void = () => {};
@@ -40,7 +52,7 @@ test('R1: a station writer and a CLI process writing one Cell file at once lose 
   const file = join(dir, 'cli-second.toml');
   writeFileSync(file, 'server = "http://second.test:8420"\napi_key = "k-second"\n');
   const n = 150;
-  const cli = cliWriter(dir, file, 'cli', n);
+  const cli = cliWriter(t, dir, file, 'cli', n);
   await Promise.race([cli.ready, cli.done]);
   for (let i = 0; i < n; i++) await editConfigFile(file, (text) => text + `# station ${i}\n`);
   assert.equal((await cli.done).trim(), 'ready\ndone');

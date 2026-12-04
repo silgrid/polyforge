@@ -107,7 +107,7 @@ test('G4: the Cell state-dir files, refusal texts and the exclusive body are Go\
       },
     }),
   );
-  const r = spawnSync('go', ['test', '-tags', 'e5xval', '-overlay', overlay, './internal/polyforge/daemon', '-run', '^TestE5Xval$', '-count=1'], {
+  const r = spawnSync('go', ['test', '-tags', 'e5xval', '-overlay', overlay, './internal/polyforge/daemon', '-run', '^TestE5Xval$', '-count=1', '-timeout', '9m'], {
     cwd: repoRoot,
     // the Go toolchain keeps HOME (its build and module caches); the config dir and the socket point into the temp dir
     env: { ...process.env, GOWORK: 'off', E5XVAL_REQ: reqPath, E5XVAL_OUT: outPath, XDG_CONFIG_HOME: join(dir, 'xdg'), PF_DAEMON_SOCKET: join(dir, 'pf.sock') },
