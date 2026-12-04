@@ -4,9 +4,11 @@
 // lives under <data-dir>/cells/<profile>/; layout-version gates the
 // runtime.
 //
-// Not ported: cellcfg/hostlock.go (the data dir's flock'd daemon.lock).
-// dev.29 replaces it with the station's single writer, so no TS code
-// takes that lock.
+// Not ported as is: cellcfg/hostlock.go (the data dir's flock'd
+// daemon.lock). Its invariant — one station per data dir, so one owner per
+// work item — is the station's data-dir guard <data-dir>/station.lock
+// (pf-station src/engine/datalock.ts, on R1's holder record in
+// config/writelock.ts; a kill -9's leftover is judged dead and taken over).
 //
 // The refusal texts are kept verbatim, including the ones naming
 // `pf migrate cell-layout`, a verb dev.29 deletes: the texts are part of
