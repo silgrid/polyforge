@@ -26,7 +26,7 @@ import (
 )
 
 // verifyScriptPath is the script, from this package's directory.
-var verifyScriptPath = filepath.Join("..", "..", "..", "workflows", "_shared", "scripts", "verify.py")
+var verifyScriptPath = filepath.Join("..", "..", "workflows", "_shared", "scripts", "verify.py")
 
 // verifyDetails is the result's details as verify.py writes them.
 type verifyDetails struct {

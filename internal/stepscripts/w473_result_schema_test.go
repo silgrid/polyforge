@@ -23,7 +23,7 @@ import (
 )
 
 // resultSchemaPath is the published schema, from this package's directory.
-var resultSchemaPath = filepath.Join("..", "..", "..", "workflows", "_shared", "scripts", "schema", "pf-step-result-1.json")
+var resultSchemaPath = filepath.Join("..", "..", "workflows", "_shared", "scripts", "schema", "pf-step-result-1.json")
 
 var (
 	resultSchemaOnce sync.Once

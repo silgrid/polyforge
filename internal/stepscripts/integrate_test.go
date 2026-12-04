@@ -19,7 +19,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
 // batchCheck is the fixture's gate: TestBroken is red while the tree
@@ -101,11 +101,11 @@ func newBatchFixture(t *testing.T) *batchFixture {
 	gitT(t, root, "init", "-q", "--bare", "-b", "main", f.origin)
 	gitT(t, root, "clone", "-q", f.origin, f.seed)
 	gitT(t, f.seed, "checkout", "-q", "-B", "main")
-	engine, err := os.ReadFile(filepath.Join("..", "..", "..", "workflows", "_shared", "scripts", "verify-scope"))
+	engine, err := os.ReadFile(filepath.Join("..", "..", "workflows", "_shared", "scripts", "verify-scope"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	gateID, err := os.ReadFile(filepath.Join("..", "..", "..", "tools", "gate-id"))
+	gateID, err := os.ReadFile(filepath.Join("..", "..", "tools", "gate-id"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func newBatchFixture(t *testing.T) *batchFixture {
 		writeFile(t, f.seed, rel, body)
 	}
 	// the engine imports its library (pfstep), which ships beside it
-	libFiles, err := filepath.Glob(filepath.Join("..", "..", "..", "workflows", "_shared", "scripts", "pfstep", "*.py"))
+	libFiles, err := filepath.Glob(filepath.Join("..", "..", "workflows", "_shared", "scripts", "pfstep", "*.py"))
 	if err != nil || len(libFiles) == 0 {
 		t.Fatalf("the engine's library (workflows/_shared/scripts/pfstep): %v %v", libFiles, err)
 	}

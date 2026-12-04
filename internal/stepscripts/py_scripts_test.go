@@ -25,7 +25,7 @@ const (
 // scriptsDir answers the shared scripts directory of this tree.
 func scriptsDir(t *testing.T) string {
 	t.Helper()
-	d, err := filepath.Abs(filepath.Join("..", "..", "..", "workflows", "_shared", "scripts"))
+	d, err := filepath.Abs(filepath.Join("..", "..", "workflows", "_shared", "scripts"))
 	if err != nil {
 		t.Fatal(err)
 	}

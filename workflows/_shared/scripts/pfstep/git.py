@@ -10,7 +10,7 @@ GIT_EXTERNAL_DIFF from the caller), ``GIT_CONFIG_NOSYSTEM=1`` (no system
 config), ``GIT_TERMINAL_PROMPT=0`` (never a prompt) and ``LC_ALL=C`` (its
 messages are never translated). git resolves on the environment's PATH
 and runs in its own process group under a timeout (proc.run). The
-daemon's twin is internal/polyforge/taskrepo's Git.
+station's twin is packages/pf-engine/src/taskrepo/taskrepo.ts's Git.
 """
 
 import os
