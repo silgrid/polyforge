@@ -14,7 +14,7 @@ import {
   bridgeError, downloadKit, migrationApi, migrationBridge, MigrationError, relayAnswer, relayRequest, sameOriginRequest, settleBridge,
 } from './migration-api.ts';
 import type {
-  ImportResult, JobView, LocalEngine, LocalSourceKind, MacLocalSource, MigrationApi, MigrationContainer, MigrationKit, MigrationPackage,
+  ImportResult, MigrationJob, LocalEngine, LocalSourceKind, MacLocalSource, MigrationApi, MigrationContainer, MigrationKit, MigrationPackage,
   MigrationWorkspace, StartedSession,
 } from './migration-api.ts';
 import {
@@ -25,8 +25,8 @@ import './migration.css';
 
 /** A host the page can move a package to: its own (same origin), or in the Mac app another one through the relay. */
 type Target = { key: string; id?: string; name: string; label: string; current: boolean; local: boolean; online: boolean; api: MigrationApi };
-type HostRead = { jobs?: JobView[]; kit?: MigrationKit | null; workspaces?: MigrationWorkspace[]; error?: string; loading: boolean };
-type Active = { key: string; job: JobView };
+type HostRead = { jobs?: MigrationJob[]; kit?: MigrationKit | null; workspaces?: MigrationWorkspace[]; error?: string; loading: boolean };
+type Active = { key: string; job: MigrationJob };
 type Step = 'export' | 'target' | 'source' | 'transfer' | 'import';
 type Failure = { step: Step; text: string };
 type SourceChoice = '' | 'this-machine' | 'other' | 'mac-local' | `saved:${string}`;
@@ -36,7 +36,7 @@ type Pump = { jobId: string; engine: LocalSourceKind; container?: string; path: 
 
 const pollMs = 1_000;
 /** A job the page picks up again by itself when it opens: one that moves, waits for the Mac app, for a login or for the import. */
-const resumable = (job: JobView) => moving(job.status) || job.status === 'importable' || job.status === 'needs-auth';
+const resumable = (job: MigrationJob) => moving(job.status) || job.status === 'importable' || job.status === 'needs-auth';
 const fileName = (path: string) => path.split('/').filter(Boolean).at(-1) ?? path;
 const timeText = (at: number) => {
   const date = new Date(at < 1e12 ? at * 1000 : at);
@@ -45,7 +45,7 @@ const timeText = (at: number) => {
   return `${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
 };
 const percent = (done: number, total: number) => total > 0 ? Math.min(100, Math.floor(done / total * 100)) : 0;
-const ended = (status: JobView['status']) => status === 'importable' || status === 'imported' || status === 'canceled';
+const ended = (status: MigrationJob['status']) => status === 'importable' || status === 'imported' || status === 'canceled';
 /**
  * A refusal after which the job is not what the page shows (MIGX-SVC handoff U3, U10): after the login the source refused
  * the job's key (409 auth-failed: the host moved it to needs-auth; a login's own 401 leaves it as it was), the job moved
@@ -54,7 +54,7 @@ const ended = (status: JobView['status']) => status === 'importable' || status =
 const stale = (error: unknown) => error instanceof MigrationError
   && ((error.code === 'auth-failed' && error.status === 409) || error.code === 'state' || error.status === 0);
 /** Who a refusal about a job's source names: its target host, and the source machine it logs in to. */
-const about = (name: string, one?: JobView): FailureContext => ({ name, address: one?.source.host, port: one?.source.port });
+const about = (name: string, one?: MigrationJob): FailureContext => ({ name, address: one?.source.host, port: one?.source.port });
 
 export type MigrationPanelProps = {
   /** The Mac app's hosts; undefined in a browser, where the target is this host only. */
@@ -132,7 +132,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
   const activeTarget = active ? byKey(active.key) : undefined;
   const job = active?.job;
   const jobStage = job ? stage(job) : undefined;
-  const take = (key: string, next: JobView) => { if (live.current) setActive({ key, job: next }); };
+  const take = (key: string, next: MigrationJob) => { if (live.current) setActive({ key, job: next }); };
   /** Reads a job again after a refusal that may have moved it on; the page may have gone on to another job meanwhile. */
   const reread = (at: Target, id: string) => at.api.get(id).then(next => {
     if (live.current) setActive(current => current?.key === at.key && current.job.id === id ? { key: at.key, job: next } : current);
@@ -300,7 +300,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
       void run('connect', 'source', async () => {
         if (!bridge || !id) throw new MigrationError(0, copy.failure.network);
         const result = await settleBridge(() => bridge.connectSaved({ target: id, source, workspace }));
-        if (result.ok) return take(at.key, result.job as JobView);
+        if (result.ok) return take(at.key, result.job as MigrationJob);
         // A job made before a later step failed: shown, to cancel or retry.
         if (result.jobId) await at.api.get(result.jobId).then(made => take(at.key, made), () => undefined);
         throw bridgeError(result, at.name);
@@ -468,7 +468,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     const input: { workspace: string; source: MacLocalSource } = { workspace, source: { kind: 'mac-local', engine: source,
       ...(container ? { container } : {}), path: found.path, size: found.size, sha256: found.sha256 } };
     void run('start', 'source', async () => {
-      let created: JobView;
+      let created: MigrationJob;
       try { created = await at.api.create(input); }
       catch (error) {
         // No answer (the host hashing a package already in place outlasts the main process's wait): the job it made goes on.
@@ -491,7 +491,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
    * What pumpLocal needs for a mac-local job: the pump this page started, else (the app quit since) the engine that runs
    * the job's container, or this Mac's own files when it has none (design §6 「继续」).
    */
-  async function pumpOf(one: JobView): Promise<Pump> {
+  async function pumpOf(one: MigrationJob): Promise<Pump> {
     if (pump?.jobId === one.id) return pump;
     const { container: id, path } = one.source;
     if (!bridge || !path) throw new MigrationError(0, copy.failure.state, 'state');
@@ -549,7 +549,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
       // The Mac app stops its pump before this Mac's host drops the part file, and forwards the cancel itself.
       if (job.source.kind === 'mac-local' && bridge && activeTarget.local) {
         const body = relayAnswer(await settleBridge(() => bridge.cancelLocal(id)), name);
-        take(key, body.job as JobView);
+        take(key, body.job as MigrationJob);
       } else take(key, await api.cancel(id));
     });
   }
@@ -788,7 +788,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
   </main>;
 }
 
-function TransferView({ job }: { job: JobView }) {
+function TransferView({ job }: { job: MigrationJob }) {
   const progress = job.progress;
   const size = progress?.size || job.package?.size || 0;
   const received = job.status === 'importable' || job.status === 'imported' ? size : progress?.received ?? 0;
