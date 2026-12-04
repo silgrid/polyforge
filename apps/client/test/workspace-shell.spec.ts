@@ -180,12 +180,16 @@ test('a dropped stream: the terminal shows it is reconnecting, comes back with i
     // The network goes: the page's stream is cut and nothing reaches the host until it is back.
     await context.setOffline(true);
     expect(f.dropStreams()).toBe(1);
-    await expect(f.status).toHaveText(/^与主机的连接已断开，正在重新连接…/);
+    // The page's one connection bar says so (ConnectionBar.tsx, after 3 s); the panel only marks its tab.
+    await expect(f.status).toHaveText('正在连接…');
     await expect(f.tab(1).locator('.workspace-shell-dot')).toHaveAttribute('aria-label', '正在重新连接');
+    await expect(f.shell.getByText(/连接已断开|正在重新连接/)).toHaveCount(0);
+    await expect(page.locator('.connection-bar')).toHaveText(/^网络断开，正在重连…/);
+    await expect(page.locator('.connection-bar')).toHaveAttribute('data-sources', /\bterminal\b/);
     await page.screenshot({ path: info.outputPath('shell-reconnecting.png') });
-    await page.waitForTimeout(3_000);
     await context.setOffline(false);
     await expect(f.status).toHaveText('已连接', { timeout: 20_000 });
+    await expect(page.locator('.connection-bar')).toHaveText('已重新连接');
     await expect(f.screen).toContainText('DURING_DROP');
     expect(attaches().at(-1)).toMatchObject({ type: 'attach', since: expect.any(Number) });
     expect(attaches().at(-1)!.since).toBeGreaterThan(0);

@@ -332,7 +332,7 @@ test('a Claude turn recovers history and SSE without replaying the prompt', asyn
   await expect(page.getByText('等待权限或输入', { exact: true })).toBeVisible();
   await page.getByLabel('消息', { exact: true }).fill('保留下一条草稿');
   await request.post('/__fixture/drop', { data: { id: 'fixture-2', failures: 1, missedText: '断线期间完成的消息' } });
-  await expect(page.getByText(/正在重连/)).toBeVisible();
+  await expect(page.getByText('断线期间完成的消息', { exact: true })).toHaveCount(1);
   await expect(page.getByText(/实时事件已连接/)).toBeVisible();
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   await expect(page.getByText('断线期间完成的消息', { exact: true })).toHaveCount(1);
@@ -369,7 +369,7 @@ test('foreground retry stops after three failed attempts and allows manual recov
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 3 } });
-  await expect(page.getByRole('alert')).toContainText('连接已断开');
+  await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…');
   const trace = await (await request.get('/__fixture/trace')).json();
   expect(trace.filter((entry: { pathname: string }) => entry.pathname.endsWith('/watch'))).toHaveLength(4);
   expect(trace.filter((entry: { type?: string }) => entry.type === 'prompt')).toHaveLength(1);
@@ -390,11 +390,11 @@ test('idle history without SSE recovers after an API outage and retains its unse
   await expect.poll(leases).toBe(1);
   await request.post('/__fixture/outage', { data: { offline: true } });
   await page.clock.fastForward(32_500);
-  await expect(page.getByText(/正在重连/)).toBeVisible();
+  await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…');
   await expect(send).toBeDisabled();
   // Initial lease, failed idle poll, and three failed recovery probes.
   await expect.poll(leases, { timeout: 7_000 }).toBeGreaterThanOrEqual(5);
-  await expect(page.getByText(/正在重连/)).toBeVisible();
+  await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…');
   await request.post('/__fixture/outage', { data: { offline: false, id: 'seed-pi', missedText: '恢复后读到的历史' } });
   await expect(page.getByText('恢复后读到的历史', { exact: true })).toHaveCount(1, { timeout: 8_000 });
   // The reply read back is now the turn's last reply, so it is the final answer; the earlier reply folds into the
@@ -723,19 +723,6 @@ test('conversation width and font size follow the shell preferences on the docum
   await expect.poll(() => maxWidth(transcript)).toBe('960px');
   await page.evaluate(() => { document.documentElement.dataset.chatWidth = 'tiled'; });
   await expect.poll(() => maxWidth(transcript)).toBe('100%');
-});
-
-test('a dropped stream offers 「重试」 in its notice, so a keyboard user recovers without pulling the history', async ({ page, request }) => {
-  await connect(page);
-  await page.getByRole('button', { name: 'Pi 历史' }).click();
-  await page.getByLabel('消息', { exact: true }).fill('断线重试');
-  await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.locator('[data-streaming]')).toContainText('流式');
-  await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 3 } });
-  const notice = page.getByRole('alert').filter({ hasText: '连接已断开' });
-  await notice.getByRole('button', { name: '重试', exact: true }).click();
-  await expect(page.locator('[data-streaming]')).toContainText('流式');
-  await expect(notice).toHaveCount(0);
 });
 
 test('a history the desktop shows only in part says so, without sending the owner to Pi Web', async ({ page }) => {

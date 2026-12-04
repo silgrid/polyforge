@@ -91,6 +91,35 @@ class ReconnectTest {
         assertTrue(w.probed(probes(retry).single().gen, true, "").none { it is Action.Reload })
     }
 
+    /** CONN-BAR: 「立即重试」 on the page's bar probes at once during a recovery, retries the error state, and is a no-op otherwise. */
+    @Test fun retryNowFromThePageProbesAtOnce() {
+        watching()
+        assertTrue("nothing to retry while all is well", w.retryNow().isEmpty())
+        val start = w.nodeRestarted()
+        val first = probes(start).single()
+        val now = probes(w.retryNow()).single()
+        assertEquals(0, now.delayMs)
+        assertTrue(now.waitNode)
+        assertTrue("the earlier probe is stale now", w.probed(first.gen, false, "late").isEmpty())
+        assertTrue(w.state is State.Recovering && (w.state as State.Recovering).failures == 0)
+        assertTrue(w.probed(now.gen, true, "").contains(Action.Bar(false)))
+        // No network at all: nothing to probe through until one is back.
+        w.network("lost", null); t += 1_500
+        assertTrue(w.settled(null).contains(Action.Bar(true)))
+        assertTrue(w.retryNow().isEmpty())
+    }
+
+    @Test fun retryNowOnTheErrorStateIsItsRetry() {
+        watching()
+        w.network("link", wifi); t += 1_500
+        var a = w.settled(wifi)
+        repeat(4) { a = w.probed(probes(a).single().gen, false, "x") }
+        assertTrue(w.state is State.Failed)
+        val r = w.retryNow()
+        assertTrue(r.contains(Action.HideError) && r.contains(Action.Bar(true)))
+        assertEquals(0, probes(r).single().delayMs)
+    }
+
     @Test fun aNetworkEventWhileFailedTriesAgainByItself() {
         watching()
         w.network("link", wifi); t += 1_500
