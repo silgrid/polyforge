@@ -1,6 +1,7 @@
 // url.ts — the part of Go 1.26's net/url.Parse that cellcfg.NormalizeServer
-// reads (polyforge#286 dev.29 B2): whether Parse errors, and u.Scheme,
-// u.Host, u.Hostname(), u.Port(). Ported from net/url/url.go (parse,
+// and the driver's originKey read (polyforge#286 dev.29 B2; the path since
+// CDEDUP, replacing D2d's copy): whether Parse errors, and u.Scheme, u.Host,
+// u.Hostname(), u.Port(), the unescaped u.Path. Ported from net/url/url.go (parse,
 // getScheme, parseAuthority, parseHost, unescape, validUserinfo,
 // splitHostPort) and net/netip's ParseAddr; pinned by
 // conformance/go/b2gocompat (test/config-go-compat.test.ts).
@@ -16,12 +17,16 @@
 
 import { decodeGoString, encodeGoString } from './text.ts';
 
-/** The fields of a parsed *url.URL the config code reads. */
+/** The fields of a parsed *url.URL the config code and the driver read. */
 export interface GoURL {
   scheme: string;
+  /** u.Host (unescaped) */
   host: string;
+  /** u.Hostname(): the port and the IPv6 brackets stripped */
   hostname: string;
   port: string;
+  /** u.Path (unescaped; "" for an opaque URL) */
+  path: string;
 }
 
 /** url.Parse(raw): null when Go returns an error. */
@@ -34,7 +39,7 @@ export function parseURL(raw: string): GoURL | null {
   if (parsed === null) return null;
   if (frag !== '' && unescape(frag, Mode.Fragment) === null) return null;
   const [hostname, port] = splitHostPort(parsed.host);
-  return { scheme: fromBytes(parsed.scheme), host: fromBytes(parsed.host), hostname: fromBytes(hostname), port: fromBytes(port) };
+  return { scheme: fromBytes(parsed.scheme), host: fromBytes(parsed.host), hostname: fromBytes(hostname), port: fromBytes(port), path: fromBytes(parsed.path) };
 }
 
 function fromBytes(s: string): string {
@@ -93,10 +98,10 @@ function unescape(s: string, mode: Mode): string | null {
   return t;
 }
 
-/** Go's parse(rawURL, viaRequest=false), reduced to scheme and host. */
-function parse(raw: string): { scheme: string; host: string } | null {
+/** Go's parse(rawURL, viaRequest=false), reduced to scheme, host and path. */
+function parse(raw: string): { scheme: string; host: string; path: string } | null {
   if (/[\x00-\x1f\x7f]/.test(raw)) return null; // invalid control character in URL
-  if (raw === '*') return { scheme: '', host: '' };
+  if (raw === '*') return { scheme: '', host: '', path: '*' };
   const gs = getScheme(raw);
   if (gs === null) return null; // missing protocol scheme
   const scheme = gs.scheme.toLowerCase();
@@ -108,7 +113,7 @@ function parse(raw: string): { scheme: string; host: string } | null {
     if (q >= 0) rest = rest.slice(0, q);
   }
   if (!rest.startsWith('/')) {
-    if (scheme !== '') return { scheme, host: '' }; // opaque
+    if (scheme !== '') return { scheme, host: '', path: '' }; // opaque: no path
     const slash = rest.indexOf('/');
     const segment = slash < 0 ? rest : rest.slice(0, slash);
     if (segment.includes(':')) return null; // first path segment in URL cannot contain colon
@@ -126,8 +131,9 @@ function parse(raw: string): { scheme: string; host: string } | null {
     if (h === null) return null;
     host = h;
   }
-  if (unescape(rest, Mode.Path) === null) return null; // setPath
-  return { scheme, host };
+  const path = unescape(rest, Mode.Path); // setPath
+  if (path === null) return null;
+  return { scheme, host, path };
 }
 
 function getScheme(raw: string): { scheme: string; rest: string } | null {

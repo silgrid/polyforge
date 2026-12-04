@@ -83145,7 +83145,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "*",
@@ -83153,7 +83154,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "*"
   },
   {
    "in": "http://example.com",
@@ -83161,7 +83163,8 @@
    "scheme": "http",
    "host": "example.com",
    "hostname": "example.com",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://example.com:8420",
@@ -83169,7 +83172,8 @@
    "scheme": "https",
    "host": "example.com:8420",
    "hostname": "example.com",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "http://example.com:8420/",
@@ -83177,7 +83181,8 @@
    "scheme": "http",
    "host": "example.com:8420",
    "hostname": "example.com",
-   "port": "8420"
+   "port": "8420",
+   "path": "/"
   },
   {
    "in": "HTTP://EXAMPLE.COM:80/x",
@@ -83185,7 +83190,8 @@
    "scheme": "http",
    "host": "EXAMPLE.COM:80",
    "hostname": "EXAMPLE.COM",
-   "port": "80"
+   "port": "80",
+   "path": "/x"
   },
   {
    "in": "http://user@host",
@@ -83193,7 +83199,8 @@
    "scheme": "http",
    "host": "host",
    "hostname": "host",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://user:pass@host:1/p",
@@ -83201,7 +83208,8 @@
    "scheme": "http",
    "host": "host:1",
    "hostname": "host",
-   "port": "1"
+   "port": "1",
+   "path": "/p"
   },
   {
    "in": "http://us%20er:p%40ss@host",
@@ -83209,7 +83217,8 @@
    "scheme": "http",
    "host": "host",
    "hostname": "host",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://user:p@ss@host",
@@ -83217,7 +83226,8 @@
    "scheme": "http",
    "host": "host",
    "hostname": "host",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://a@b@c",
@@ -83225,7 +83235,8 @@
    "scheme": "http",
    "host": "c",
    "hostname": "c",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://us er@host",
@@ -83233,7 +83244,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://user%zz@host",
@@ -83241,7 +83253,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://user:%zz@host",
@@ -83249,7 +83262,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1]",
@@ -83257,7 +83271,8 @@
    "scheme": "http",
    "host": "[::1]",
    "hostname": "::1",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1]:8420",
@@ -83265,7 +83280,8 @@
    "scheme": "http",
    "host": "[::1]:8420",
    "hostname": "::1",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "http://[::1]:",
@@ -83273,7 +83289,8 @@
    "scheme": "http",
    "host": "[::1]:",
    "hostname": "::1",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1]:x",
@@ -83281,7 +83298,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1]x",
@@ -83289,7 +83307,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1",
@@ -83297,7 +83316,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://::1]",
@@ -83305,7 +83325,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://x[::1]",
@@ -83313,7 +83334,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[fe80::1%25en0]:8080/",
@@ -83321,7 +83343,8 @@
    "scheme": "http",
    "host": "[fe80::1%en0]:8080",
    "hostname": "fe80::1%en0",
-   "port": "8080"
+   "port": "8080",
+   "path": "/"
   },
   {
    "in": "http://[fe80::1%en0]",
@@ -83329,7 +83352,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[fe80::1%25]",
@@ -83337,7 +83361,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[fe80::1%25%65n0]",
@@ -83345,7 +83370,8 @@
    "scheme": "http",
    "host": "[fe80::1%en0]",
    "hostname": "fe80::1%en0",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[fe80::1%25en%200]",
@@ -83353,7 +83379,8 @@
    "scheme": "http",
    "host": "[fe80::1%en 0]",
    "hostname": "fe80::1%en 0",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[fe80::1%25en%0a0]",
@@ -83361,7 +83388,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[1.2.3.4]",
@@ -83369,7 +83397,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::ffff:1.2.3.4]",
@@ -83377,7 +83406,8 @@
    "scheme": "http",
    "host": "[::ffff:1.2.3.4]",
    "hostname": "::ffff:1.2.3.4",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::ffff:1.2.3.256]",
@@ -83385,7 +83415,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1.2.3.4]",
@@ -83393,7 +83424,8 @@
    "scheme": "http",
    "host": "[::1.2.3.4]",
    "hostname": "::1.2.3.4",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[1::2::3]",
@@ -83401,7 +83433,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[1:2:3:4:5:6:7:8]",
@@ -83409,7 +83442,8 @@
    "scheme": "http",
    "host": "[1:2:3:4:5:6:7:8]",
    "hostname": "1:2:3:4:5:6:7:8",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[1:2:3:4:5:6:7:8:9]",
@@ -83417,7 +83451,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[12345::]",
@@ -83425,7 +83460,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::]",
@@ -83433,7 +83469,8 @@
    "scheme": "http",
    "host": "[::]",
    "hostname": "::",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[]",
@@ -83441,7 +83478,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[%31::1]",
@@ -83449,7 +83487,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1]:80:80",
@@ -83457,7 +83496,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[v1.fe]",
@@ -83465,7 +83505,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1]%20",
@@ -83473,7 +83514,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://localhost:8420",
@@ -83481,7 +83523,8 @@
    "scheme": "http",
    "host": "localhost:8420",
    "hostname": "localhost",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "localhost:8420",
@@ -83489,7 +83532,8 @@
    "scheme": "localhost",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "localhost",
@@ -83497,7 +83541,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "localhost"
   },
   {
    "in": "//localhost:8420",
@@ -83505,7 +83550,8 @@
    "scheme": "",
    "host": "localhost:8420",
    "hostname": "localhost",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "///x",
@@ -83513,7 +83559,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "///x"
   },
   {
    "in": "//",
@@ -83521,7 +83568,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "/",
@@ -83529,7 +83577,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/"
   },
   {
    "in": "/x",
@@ -83537,7 +83586,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/x"
   },
   {
    "in": "x",
@@ -83545,7 +83595,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "x"
   },
   {
    "in": "mailto:x@example.com",
@@ -83553,7 +83604,8 @@
    "scheme": "mailto",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "mailto:x",
@@ -83561,7 +83613,8 @@
    "scheme": "mailto",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "a:b",
@@ -83569,7 +83622,8 @@
    "scheme": "a",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "a:",
@@ -83577,7 +83631,8 @@
    "scheme": "a",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "a:/",
@@ -83585,7 +83640,8 @@
    "scheme": "a",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/"
   },
   {
    "in": "a://",
@@ -83593,7 +83649,8 @@
    "scheme": "a",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "a:///",
@@ -83601,7 +83658,8 @@
    "scheme": "a",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/"
   },
   {
    "in": "a:////x",
@@ -83609,7 +83667,8 @@
    "scheme": "a",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "//x"
   },
   {
    "in": ":",
@@ -83617,7 +83676,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ":x",
@@ -83625,7 +83685,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "://x",
@@ -83633,7 +83694,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1http://x",
@@ -83641,7 +83703,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http:",
@@ -83649,7 +83712,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http:/",
@@ -83657,7 +83721,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/"
   },
   {
    "in": "http://",
@@ -83665,7 +83730,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http:///",
@@ -83673,7 +83739,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/"
   },
   {
    "in": "http:///x",
@@ -83681,7 +83748,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/x"
   },
   {
    "in": "http://:80",
@@ -83689,7 +83757,8 @@
    "scheme": "http",
    "host": ":80",
    "hostname": "",
-   "port": "80"
+   "port": "80",
+   "path": ""
   },
   {
    "in": "http://:",
@@ -83697,7 +83766,8 @@
    "scheme": "http",
    "host": ":",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://:x",
@@ -83705,7 +83775,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h:",
@@ -83713,7 +83784,8 @@
    "scheme": "http",
    "host": "h:",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h:0",
@@ -83721,7 +83793,8 @@
    "scheme": "http",
    "host": "h:0",
    "hostname": "h",
-   "port": "0"
+   "port": "0",
+   "path": ""
   },
   {
    "in": "http://h:65536",
@@ -83729,7 +83802,8 @@
    "scheme": "http",
    "host": "h:65536",
    "hostname": "h",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "http://h:99999999999999999999",
@@ -83737,7 +83811,8 @@
    "scheme": "http",
    "host": "h:99999999999999999999",
    "hostname": "h",
-   "port": "99999999999999999999"
+   "port": "99999999999999999999",
+   "path": ""
   },
   {
    "in": "http://h:-1",
@@ -83745,7 +83820,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h:+1",
@@ -83753,7 +83829,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h: 1",
@@ -83761,7 +83838,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h:1 ",
@@ -83769,7 +83847,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h:1:2",
@@ -83777,7 +83856,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h::1",
@@ -83785,7 +83865,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://h1:1,h2:2/db",
@@ -83793,7 +83874,8 @@
    "scheme": "postgres",
    "host": "h1:1,h2:2",
    "hostname": "h1:1,h2",
-   "port": "2"
+   "port": "2",
+   "path": "/db"
   },
   {
    "in": "mongodb://a:1,b:2",
@@ -83801,7 +83883,8 @@
    "scheme": "mongodb",
    "host": "a:1,b:2",
    "hostname": "a:1,b",
-   "port": "2"
+   "port": "2",
+   "path": ""
   },
   {
    "in": "redis://a:b:c",
@@ -83809,7 +83892,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "foo://a:b:c",
@@ -83817,7 +83901,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://a:b:c",
@@ -83825,7 +83910,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://a:b:c",
@@ -83833,7 +83919,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h%41",
@@ -83841,7 +83928,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h%2541",
@@ -83849,7 +83937,8 @@
    "scheme": "http",
    "host": "h%41",
    "hostname": "h%41",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h%25",
@@ -83857,7 +83946,8 @@
    "scheme": "http",
    "host": "h%",
    "hostname": "h%",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h%c3%a9",
@@ -83865,7 +83955,8 @@
    "scheme": "http",
    "host": "hé",
    "hostname": "hé",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h%C3%A9:1",
@@ -83873,7 +83964,8 @@
    "scheme": "http",
    "host": "hé:1",
    "hostname": "hé",
-   "port": "1"
+   "port": "1",
+   "path": ""
   },
   {
    "in": "http://h%ff",
@@ -83881,7 +83973,8 @@
    "scheme": "http",
    "host": "h\udcff",
    "hostname": "h\udcff",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h%7f",
@@ -83889,7 +83982,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h%20",
@@ -83897,7 +83991,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h%0a",
@@ -83905,7 +84000,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h%",
@@ -83913,7 +84009,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h%4",
@@ -83921,7 +84018,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h%zz",
@@ -83929,7 +84027,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://hé",
@@ -83937,7 +84036,8 @@
    "scheme": "http",
    "host": "hé",
    "hostname": "hé",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h\udcff",
@@ -83945,7 +84045,8 @@
    "scheme": "http",
    "host": "h\udcff",
    "hostname": "h\udcff",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h\udcc3",
@@ -83953,7 +84054,8 @@
    "scheme": "http",
    "host": "h\udcc3",
    "hostname": "h\udcc3",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h o",
@@ -83961,7 +84063,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h\u0009o",
@@ -83969,7 +84072,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h\u0000",
@@ -83977,7 +84081,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h\u007f",
@@ -83985,7 +84090,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h<o>",
@@ -83993,7 +84099,8 @@
    "scheme": "http",
    "host": "h<o>",
    "hostname": "h<o>",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h\"",
@@ -84001,7 +84108,8 @@
    "scheme": "http",
    "host": "h\"",
    "hostname": "h\"",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h{o}",
@@ -84009,7 +84117,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h|o",
@@ -84017,7 +84126,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h^o",
@@ -84025,7 +84135,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h`o",
@@ -84033,7 +84144,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h\\o",
@@ -84041,7 +84153,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h!$&'()*+,;=",
@@ -84049,7 +84162,8 @@
    "scheme": "http",
    "host": "h!$&'()*+,;=",
    "hostname": "h!$&'()*+,;=",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h~o",
@@ -84057,7 +84171,8 @@
    "scheme": "http",
    "host": "h~o",
    "hostname": "h~o",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h_o",
@@ -84065,7 +84180,8 @@
    "scheme": "http",
    "host": "h_o",
    "hostname": "h_o",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h-o.example",
@@ -84073,7 +84189,8 @@
    "scheme": "http",
    "host": "h-o.example",
    "hostname": "h-o.example",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h/p?q#f",
@@ -84081,7 +84198,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": "/p"
   },
   {
    "in": "http://h?q",
@@ -84089,7 +84207,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h#f",
@@ -84097,7 +84216,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h#f%zz",
@@ -84105,7 +84225,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h#f%41",
@@ -84113,7 +84234,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h/%zz",
@@ -84121,7 +84243,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h/%41",
@@ -84129,7 +84252,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": "/A"
   },
   {
    "in": "http://h/a b",
@@ -84137,7 +84261,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": "/a b"
   },
   {
    "in": "http://h?%zz",
@@ -84145,7 +84270,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h?",
@@ -84153,7 +84279,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h??",
@@ -84161,7 +84288,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h/?",
@@ -84169,7 +84297,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": "/"
   },
   {
    "in": "http://h#",
@@ -84177,7 +84306,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "#",
@@ -84185,7 +84315,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "#f",
@@ -84193,7 +84324,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "?",
@@ -84201,7 +84333,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "?q",
@@ -84209,7 +84342,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": " http://h",
@@ -84217,7 +84351,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h ",
@@ -84225,7 +84360,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\u0009http://h",
@@ -84233,7 +84369,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h\u000a",
@@ -84241,7 +84378,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h\u000d\u000a",
@@ -84249,7 +84387,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "ht tp://h",
@@ -84257,7 +84396,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "ht\u0009tp://h",
@@ -84265,7 +84405,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "h\u0000ttp://h",
@@ -84273,7 +84414,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HtTp://H",
@@ -84281,7 +84423,8 @@
    "scheme": "http",
    "host": "H",
    "hostname": "H",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "h+t-t.p://h",
@@ -84289,7 +84432,8 @@
    "scheme": "h+t-t.p",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "h_ttp://h",
@@ -84297,7 +84441,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "h%74tp://h",
@@ -84305,7 +84450,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "-http://h",
@@ -84313,7 +84459,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "+http://h",
@@ -84321,7 +84468,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ".http://h",
@@ -84329,7 +84477,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http//h",
@@ -84337,7 +84486,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "http//h"
   },
   {
    "in": "http:h",
@@ -84345,7 +84495,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http:h:1",
@@ -84353,7 +84504,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http:/h",
@@ -84361,7 +84513,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/h"
   },
   {
    "in": "cache_object:foo/bar",
@@ -84369,7 +84522,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "cache_object:foo",
@@ -84377,7 +84531,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x/y:z",
@@ -84385,7 +84540,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "x/y:z"
   },
   {
    "in": "x:y/z",
@@ -84393,7 +84549,8 @@
    "scheme": "x",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "./x:y",
@@ -84401,7 +84558,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "./x:y"
   },
   {
    "in": "1:2",
@@ -84409,7 +84567,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "a1:b",
@@ -84417,7 +84576,8 @@
    "scheme": "a1",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1]/p",
@@ -84425,7 +84585,8 @@
    "scheme": "http",
    "host": "[::1]",
    "hostname": "::1",
-   "port": ""
+   "port": "",
+   "path": "/p"
   },
   {
    "in": "http://[::1]:8420?x",
@@ -84433,7 +84594,8 @@
    "scheme": "http",
    "host": "[::1]:8420",
    "hostname": "::1",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "http://user@[::1]:1",
@@ -84441,7 +84603,8 @@
    "scheme": "http",
    "host": "[::1]:1",
    "hostname": "::1",
-   "port": "1"
+   "port": "1",
+   "path": ""
   },
   {
    "in": "http://[::1]@h",
@@ -84449,7 +84612,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h@[::1]",
@@ -84457,7 +84621,8 @@
    "scheme": "http",
    "host": "[::1]",
    "hostname": "::1",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[0:0:0:0:0:0:0:1]",
@@ -84465,7 +84630,8 @@
    "scheme": "http",
    "host": "[0:0:0:0:0:0:0:1]",
    "hostname": "0:0:0:0:0:0:0:1",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[0000:0000::1]",
@@ -84473,7 +84639,8 @@
    "scheme": "http",
    "host": "[0000:0000::1]",
    "hostname": "0000:0000::1",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[00000::1]",
@@ -84481,7 +84648,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::ffff:01.2.3.4]",
@@ -84489,7 +84657,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1%25lo]",
@@ -84497,7 +84666,8 @@
    "scheme": "http",
    "host": "[::1%lo]",
    "hostname": "::1%lo",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1%25%2525]",
@@ -84505,7 +84675,8 @@
    "scheme": "http",
    "host": "[::1%%25]",
    "hostname": "::1%%25",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1%25%41]",
@@ -84513,7 +84684,8 @@
    "scheme": "http",
    "host": "[::1%A]",
    "hostname": "::1%A",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1%25%7e]",
@@ -84521,7 +84693,8 @@
    "scheme": "http",
    "host": "[::1%~]",
    "hostname": "::1%~",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1%25%5b]",
@@ -84529,7 +84702,8 @@
    "scheme": "http",
    "host": "[::1%[]",
    "hostname": "::1%[",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1%25a%20b]",
@@ -84537,7 +84711,8 @@
    "scheme": "http",
    "host": "[::1%a b]",
    "hostname": "::1%a b",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1%25%c3%a9]",
@@ -84545,7 +84720,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1%25é]",
@@ -84553,7 +84729,8 @@
    "scheme": "http",
    "host": "[::1%é]",
    "hostname": "::1%é",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[1.2.3.4%25z]",
@@ -84561,7 +84738,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[%3a%3a1]",
@@ -84569,7 +84747,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1]:%38%30",
@@ -84577,7 +84756,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://[::1]:8%30",
@@ -84585,7 +84765,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://1.2.3.4",
@@ -84593,7 +84774,8 @@
    "scheme": "http",
    "host": "1.2.3.4",
    "hostname": "1.2.3.4",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://1.2.3.4:5",
@@ -84601,7 +84783,8 @@
    "scheme": "http",
    "host": "1.2.3.4:5",
    "hostname": "1.2.3.4",
-   "port": "5"
+   "port": "5",
+   "path": ""
   },
   {
    "in": "http://256.1.1.1",
@@ -84609,7 +84792,8 @@
    "scheme": "http",
    "host": "256.1.1.1",
    "hostname": "256.1.1.1",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://01.1.1.1",
@@ -84617,7 +84801,8 @@
    "scheme": "http",
    "host": "01.1.1.1",
    "hostname": "01.1.1.1",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://example.com.",
@@ -84625,7 +84810,8 @@
    "scheme": "http",
    "host": "example.com.",
    "hostname": "example.com.",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://.",
@@ -84633,7 +84819,8 @@
    "scheme": "http",
    "host": ".",
    "hostname": ".",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://..",
@@ -84641,7 +84828,8 @@
    "scheme": "http",
    "host": "..",
    "hostname": "..",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://a..b",
@@ -84649,7 +84837,8 @@
    "scheme": "http",
    "host": "a..b",
    "hostname": "a..b",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://xn--nxasmq6b.com",
@@ -84657,7 +84846,8 @@
    "scheme": "http",
    "host": "xn--nxasmq6b.com",
    "hostname": "xn--nxasmq6b.com",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://例え.テスト",
@@ -84665,7 +84855,8 @@
    "scheme": "http",
    "host": "例え.テスト",
    "hostname": "例え.テスト",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://%e4%be%8b",
@@ -84673,7 +84864,8 @@
    "scheme": "http",
    "host": "例",
    "hostname": "例",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "file:///etc/passwd",
@@ -84681,7 +84873,8 @@
    "scheme": "file",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/etc/passwd"
   },
   {
    "in": "file://host/x",
@@ -84689,7 +84882,8 @@
    "scheme": "file",
    "host": "host",
    "hostname": "host",
-   "port": ""
+   "port": "",
+   "path": "/x"
   },
   {
    "in": "file:/x",
@@ -84697,7 +84891,8 @@
    "scheme": "file",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/x"
   },
   {
    "in": "file:x",
@@ -84705,7 +84900,8 @@
    "scheme": "file",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "data:text/plain,hi",
@@ -84713,7 +84909,8 @@
    "scheme": "data",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "urn:isbn:1",
@@ -84721,7 +84918,8 @@
    "scheme": "urn",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "tel:+1-234",
@@ -84729,7 +84927,8 @@
    "scheme": "tel",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "javascript:alert(1)",
@@ -84737,7 +84936,8 @@
    "scheme": "javascript",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://h:1/p:q",
@@ -84745,7 +84945,8 @@
    "scheme": "http",
    "host": "h:1",
    "hostname": "h",
-   "port": "1"
+   "port": "1",
+   "path": "/p:q"
   },
   {
    "in": "http://h/p@q",
@@ -84753,7 +84954,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": "/p@q"
   },
   {
    "in": "http://h@",
@@ -84761,7 +84963,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://@h",
@@ -84769,7 +84972,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://@",
@@ -84777,7 +84981,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://:@h",
@@ -84785,7 +84990,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u:@h",
@@ -84793,7 +84999,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://:p@h",
@@ -84801,7 +85008,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u:p:q@h",
@@ -84809,7 +85017,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u%3ap@h",
@@ -84817,7 +85026,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u;p@h",
@@ -84825,7 +85035,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u=p@h",
@@ -84833,7 +85044,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u!p@h",
@@ -84841,7 +85053,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u~p@h",
@@ -84849,7 +85062,8 @@
    "scheme": "http",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u/p@h",
@@ -84857,7 +85071,8 @@
    "scheme": "http",
    "host": "u",
    "hostname": "u",
-   "port": ""
+   "port": "",
+   "path": "/p@h"
   },
   {
    "in": "http://u?p@h",
@@ -84865,7 +85080,8 @@
    "scheme": "http",
    "host": "u",
    "hostname": "u",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u#p@h",
@@ -84873,7 +85089,8 @@
    "scheme": "http",
    "host": "u",
    "hostname": "u",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u[p@h",
@@ -84881,7 +85098,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u\"p@h",
@@ -84889,7 +85107,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://uép@h",
@@ -84897,7 +85116,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u\udcffp@h",
@@ -84905,7 +85125,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u p@h",
@@ -84913,7 +85134,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTPS://[FE80::1]:443",
@@ -84921,7 +85143,8 @@
    "scheme": "https",
    "host": "[FE80::1]:443",
    "hostname": "FE80::1",
-   "port": "443"
+   "port": "443",
+   "path": ""
   },
   {
    "in": "Http://LocalHost:8420/",
@@ -84929,7 +85152,8 @@
    "scheme": "http",
    "host": "LocalHost:8420",
    "hostname": "LocalHost",
-   "port": "8420"
+   "port": "8420",
+   "path": "/"
   },
   {
    "in": "unix:///tmp/sock",
@@ -84937,7 +85161,8 @@
    "scheme": "unix",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/tmp/sock"
   },
   {
    "in": "unix:/tmp/s",
@@ -84945,7 +85170,8 @@
    "scheme": "unix",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/tmp/s"
   },
   {
    "in": "h1s%p.",
@@ -84953,7 +85179,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "#A[",
@@ -84961,7 +85188,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "/s1aA>8@",
@@ -84969,7 +85197,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/s1aA>8@"
   },
   {
    "in": "\udcc3",
@@ -84977,7 +85206,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\udcc3"
   },
   {
    "in": "sp_@ . ~_\"1",
@@ -84985,7 +85215,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "sp_@ . ~_\"1"
   },
   {
    "in": "\udcff\udcc3~",
@@ -84993,7 +85224,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\udcff\udcc3~"
   },
   {
    "in": "a/a[1]\"! \"h8:  \udcc3",
@@ -85001,7 +85233,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "a/a[1]\"! \"h8:  \udcc3"
   },
   {
    "in": "aA<?@",
@@ -85009,7 +85242,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "aA<"
   },
   {
    "in": "_\udcff/",
@@ -85017,7 +85251,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "_\udcff/"
   },
   {
    "in": "eFaA?F_>sh:%0e#",
@@ -85025,7 +85260,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "eFaA"
   },
   {
    "in": "!?",
@@ -85033,7 +85269,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "!"
   },
   {
    "in": "e",
@@ -85041,7 +85278,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "e"
   },
   {
    "in": "@:889:0:%>~fp",
@@ -85049,7 +85287,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "a%",
@@ -85057,7 +85296,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "?\"9]hA- [%%%t~ ",
@@ -85065,7 +85305,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "%>",
@@ -85073,7 +85314,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "aafs#a>-sAh",
@@ -85081,7 +85323,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "aafs"
   },
   {
    "in": "_:#",
@@ -85089,7 +85332,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "%e?#:~fpf[<\udcff-",
@@ -85097,7 +85341,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "t[",
@@ -85105,7 +85350,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "t["
   },
   {
    "in": "@!ae1:",
@@ -85113,7 +85359,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "t9.8:<8\udcff~91 a",
@@ -85121,7 +85368,8 @@
    "scheme": "t9.8",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\"9<0!/e!",
@@ -85129,7 +85377,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\"9<0!/e!"
   },
   {
    "in": "\udcff:.::p.t~!F0e",
@@ -85137,7 +85386,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "@h\"% eF-#<t0:",
@@ -85145,7 +85395,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "ta:t0\udcc3\udcffF\"<.e",
@@ -85153,7 +85404,8 @@
    "scheme": "ta",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\":9\udcff. f>t>@.?",
@@ -85161,7 +85413,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "#8\udcc3ht]-",
@@ -85169,7 +85422,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "h]:%h]>%.[1",
@@ -85177,7 +85431,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "F_%#p\":h~[",
@@ -85185,7 +85440,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "]>f9",
@@ -85193,7 +85449,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "]>f9"
   },
   {
    "in": ">0",
@@ -85201,7 +85458,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ">0"
   },
   {
    "in": ">e",
@@ -85209,7 +85467,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ">e"
   },
   {
    "in": "te]]0>#",
@@ -85217,7 +85476,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "te]]0>"
   },
   {
    "in": "F0:.1\udcff\udcc3fA_~:",
@@ -85225,7 +85485,8 @@
    "scheme": "f0",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "t:h\"8%@<!\"%[:A",
@@ -85233,7 +85494,8 @@
    "scheme": "t",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1/8/<_p8~8:",
@@ -85241,7 +85503,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "1/8/<_p8~8:"
   },
   {
    "in": "]f8?A\udcff19-[_",
@@ -85249,7 +85512,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "]f8"
   },
   {
    "in": "\"%A -8.?",
@@ -85257,7 +85521,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1",
@@ -85265,7 +85530,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "1"
   },
   {
    "in": "!",
@@ -85273,7 +85539,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "!"
   },
   {
    "in": "h~~#",
@@ -85281,7 +85548,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "h~~"
   },
   {
    "in": "?\udcff:s%A [? .",
@@ -85289,7 +85557,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "[~]t:",
@@ -85297,7 +85566,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "e Ae ",
@@ -85305,7 +85575,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "e Ae "
   },
   {
    "in": " ?:",
@@ -85313,7 +85584,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": " "
   },
   {
    "in": ":f\udcffhs-1ts-[!",
@@ -85321,7 +85593,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "-\udcff8\udcc3#0/~s ",
@@ -85329,7 +85602,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "-\udcff8\udcc3"
   },
   {
    "in": ":\"[<.a",
@@ -85337,7 +85611,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "A!~Ff",
@@ -85345,7 +85620,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "A!~Ff"
   },
   {
    "in": ":@F>",
@@ -85353,7 +85629,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "80",
@@ -85361,7 +85638,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "80"
   },
   {
    "in": "\udcc3\udcc38_>e_",
@@ -85369,7 +85647,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\udcc3\udcc38_>e_"
   },
   {
    "in": "%pf8A",
@@ -85377,7 +85656,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\":s109/.]0.?1_1",
@@ -85385,7 +85665,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "?#<fs9>8!e[@ ",
@@ -85393,7 +85674,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "<~@.",
@@ -85401,7 +85683,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "<~@."
   },
   {
    "in": "/\"a",
@@ -85409,7 +85692,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/\"a"
   },
   {
    "in": "h:>",
@@ -85417,7 +85701,8 @@
    "scheme": "h",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "p",
@@ -85425,7 +85710,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "p"
   },
   {
    "in": "fa:].-F/~0~/",
@@ -85433,7 +85719,8 @@
    "scheme": "fa",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "?[]_8-!",
@@ -85441,7 +85728,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\">:\udcff?@--\udcc3\udcc31/_:A>",
@@ -85449,7 +85737,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "a[f_A",
@@ -85457,7 +85746,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "a[f_A"
   },
   {
    "in": "<e\udcff<h./\"Ast8\"",
@@ -85465,7 +85755,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "<e\udcff<h./\"Ast8\""
   },
   {
    "in": "\udcfffF\udcff",
@@ -85473,7 +85764,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\udcfffF\udcff"
   },
   {
    "in": "\udcff-e\udcff\udcc3h__~[!/8fa",
@@ -85481,7 +85773,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\udcff-e\udcff\udcc3h__~[!/8fa"
   },
   {
    "in": "/898F/0\"./hte",
@@ -85489,7 +85782,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/898F/0\"./hte"
   },
   {
    "in": "h0-Fe1",
@@ -85497,7 +85791,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "h0-Fe1"
   },
   {
    "in": "e\udcc3e9A\udcff[th\udcff>",
@@ -85505,7 +85800,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "e\udcc3e9A\udcff[th\udcff>"
   },
   {
    "in": "9f\udcc3e_t:f.[~:t9F",
@@ -85513,7 +85809,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1-_\"1p1:]",
@@ -85521,7 +85818,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "A_ 9~a#Fa",
@@ -85529,7 +85827,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "A_ 9~a"
   },
   {
    "in": "0~-1se8\"a< :\udcc3",
@@ -85537,7 +85836,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "f!t",
@@ -85545,7 +85845,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "f!t"
   },
   {
    "in": "aa%?A/?!p",
@@ -85553,7 +85854,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "F\udcff!8t8[\udcff%",
@@ -85561,7 +85863,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "<\udcff9>",
@@ -85569,7 +85872,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "<\udcff9>"
   },
   {
    "in": "%F]%a~#@-\"-",
@@ -85577,7 +85881,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "aa!FsA8s<#haaA:/",
@@ -85585,7 +85890,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "aa!FsA8s<"
   },
   {
    "in": "F[!_a\udcffe!!fp>_a-[",
@@ -85593,7 +85899,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "F[!_a\udcffe!!fp>_a-["
   },
   {
    "in": "e_0[ ",
@@ -85601,7 +85908,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "e_0[ "
   },
   {
    "in": "8]<8!>]FAa1~hh\udcc3[",
@@ -85609,7 +85917,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "8]<8!>]FAa1~hh\udcc3["
   },
   {
    "in": "t!e-/fA",
@@ -85617,7 +85926,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "t!e-/fA"
   },
   {
    "in": ":%:a-A_",
@@ -85625,7 +85935,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "9",
@@ -85633,7 +85944,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "9"
   },
   {
    "in": "-::>",
@@ -85641,7 +85953,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1[#",
@@ -85649,7 +85962,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "1["
   },
   {
    "in": "e~9",
@@ -85657,7 +85971,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "e~9"
   },
   {
    "in": "0~0?",
@@ -85665,7 +85980,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "0~0"
   },
   {
    "in": "s?:s\udcc3ta",
@@ -85673,7 +85989,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "s"
   },
   {
    "in": "p/@!aa9.pF",
@@ -85681,7 +85998,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "p/@!aa9.pF"
   },
   {
    "in": "1~_>[@h\":-[\udcc3~",
@@ -85689,7 +86007,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "_>1-f]~1A!",
@@ -85697,7 +86016,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "_>1-f]~1A!"
   },
   {
    "in": "!~0?e[-",
@@ -85705,7 +86025,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "!~0"
   },
   {
    "in": "~]\"t#0A\udcff",
@@ -85713,7 +86034,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "~]\"t"
   },
   {
    "in": "_:19:0\"<f-/",
@@ -85721,7 +86043,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\"8.~a",
@@ -85729,7 +86052,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\"8.~a"
   },
   {
    "in": "F",
@@ -85737,7 +86061,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "F"
   },
   {
    "in": "[",
@@ -85745,7 +86070,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "["
   },
   {
    "in": "A<>s>#h/?f9\udcc3-ss#",
@@ -85753,7 +86079,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "A<>s>"
   },
   {
    "in": "-1 :1h#!]",
@@ -85761,7 +86088,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1paae8",
@@ -85769,7 +86097,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "1paae8"
   },
   {
    "in": "\udcffe/-<f@",
@@ -85777,7 +86106,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\udcffe/-<f@"
   },
   {
    "in": "t/\udcff_>1e",
@@ -85785,7 +86115,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "t/\udcff_>1e"
   },
   {
    "in": "/~91<[]?:.at9\"[",
@@ -85793,7 +86124,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/~91<[]"
   },
   {
    "in": "9\udcc3",
@@ -85801,7 +86133,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "9\udcc3"
   },
   {
    "in": ".-:@>@t-st!f/",
@@ -85809,7 +86142,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "_1p<eF",
@@ -85817,7 +86151,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "_1p<eF"
   },
   {
    "in": "t!e",
@@ -85825,7 +86160,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "t!e"
   },
   {
    "in": ":-<p]-a??",
@@ -85833,7 +86169,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "s/.:p~aff !e: :",
@@ -85841,7 +86178,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "s/.:p~aff !e: :"
   },
   {
    "in": "~%sst-p1e9p:-",
@@ -85849,7 +86187,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "8_.[?F11]a1#f0\udcc3_",
@@ -85857,7 +86196,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "8_.["
   },
   {
    "in": "fh~.0\udcff\"!A:f ",
@@ -85865,7 +86205,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "-",
@@ -85873,7 +86214,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "-"
   },
   {
    "in": "e1@:@@tt",
@@ -85881,7 +86223,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "%\udcc3@@a",
@@ -85889,7 +86232,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "0t!f",
@@ -85897,7 +86241,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "0t!f"
   },
   {
    "in": ":e>>",
@@ -85905,7 +86250,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\"?1",
@@ -85913,7 +86259,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\""
   },
   {
    "in": "s< @",
@@ -85921,7 +86268,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "s< @"
   },
   {
    "in": ">\udcff\udcc38#%\udcff1e",
@@ -85929,7 +86277,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ">ef",
@@ -85937,7 +86286,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ">ef"
   },
   {
    "in": "0]\":.1\udcc3 ]<",
@@ -85945,7 +86295,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "?As?<tA@h-ef",
@@ -85953,7 +86304,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "eAs-?<e9\udcc3~",
@@ -85961,7 +86313,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "eAs-"
   },
   {
    "in": ".t8e!]",
@@ -85969,7 +86322,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ".t8e!]"
   },
   {
    "in": "<sa8F>]f\udcc3.a@",
@@ -85977,7 +86331,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "<sa8F>]f\udcc3.a@"
   },
   {
    "in": "\udcc3[8",
@@ -85985,7 +86340,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\udcc3[8"
   },
   {
    "in": "A<~f/p\".][",
@@ -85993,7 +86349,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "A<~f/p\".]["
   },
   {
    "in": "8F~[!/<!:",
@@ -86001,7 +86358,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "8F~[!/<!:"
   },
   {
    "in": "9]:\udcc3_[a/>#h-Ft<",
@@ -86009,7 +86367,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "t%@te?1!%%#?.A",
@@ -86017,7 +86376,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "_1!h",
@@ -86025,7 +86385,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "_1!h"
   },
   {
    "in": "_!sptAF.:\"8[",
@@ -86033,7 +86394,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "8~<<e!",
@@ -86041,7 +86403,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "8~<<e!"
   },
   {
    "in": "p?]e",
@@ -86049,7 +86412,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "p"
   },
   {
    "in": "! p88",
@@ -86057,7 +86421,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "! p88"
   },
   {
    "in": "ef \udcc3Apf.~",
@@ -86065,7 +86430,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "ef \udcc3Apf.~"
   },
   {
    "in": "[\":@f>1Ah ",
@@ -86073,7 +86439,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "_#f%a!\udcc3?]",
@@ -86081,7 +86448,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "e:\udcff!<8\udcff1@h",
@@ -86089,7 +86457,8 @@
    "scheme": "e",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "h",
@@ -86097,7 +86466,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "h"
   },
   {
    "in": "@p1[~\udcff_.[?",
@@ -86105,7 +86475,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "@p1[~\udcff_.["
   },
   {
    "in": ":]8F<?!sse",
@@ -86113,7 +86484,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "t%-0p?:",
@@ -86121,7 +86493,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "%peA_9ha8!-.s",
@@ -86129,7 +86502,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "%8s\udcc3[/@1][",
@@ -86137,7 +86511,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "/\".",
@@ -86145,7 +86520,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/\"."
   },
   {
    "in": " eA%#_#@[@e.098\"",
@@ -86153,7 +86529,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "[8>\"\udcff->?e>-A",
@@ -86161,7 +86538,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "[8>\"\udcff->"
   },
   {
    "in": "?8s?~e\udcff",
@@ -86169,7 +86547,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "f-@?_]f%0",
@@ -86177,7 +86556,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "f-@"
   },
   {
    "in": "0!1_:f9.\udcc3F\udcc3~:]a/",
@@ -86185,7 +86565,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "~e.9::%FA",
@@ -86193,7 +86574,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "~s.@@!",
@@ -86201,7 +86583,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "~s.@@!"
   },
   {
    "in": "A\"_\".\udcff8eF1",
@@ -86209,7 +86592,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "A\"_\".\udcff8eF1"
   },
   {
    "in": "#1]a\"",
@@ -86217,7 +86601,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "-\udcc3As",
@@ -86225,7 +86610,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "-\udcc3As"
   },
   {
    "in": "9-?_p",
@@ -86233,7 +86619,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "9-"
   },
   {
    "in": "p:~te@>",
@@ -86241,7 +86628,8 @@
    "scheme": "p",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\udcc381t_t/~9\" ?-!",
@@ -86249,7 +86637,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\udcc381t_t/~9\" "
   },
   {
    "in": "?8-@@\udcff-A?s:!8 ",
@@ -86257,7 +86646,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "a8ha\udcc3\udcc3!<<p_",
@@ -86265,7 +86655,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "a8ha\udcc3\udcc3!<<p_"
   },
   {
    "in": "p[:s :>]F\udcff<\"0\udcc3t",
@@ -86273,7 +86664,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "[\"F%f",
@@ -86281,7 +86673,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "t!e@0\udcc3_\udcff-1h1\"",
@@ -86289,7 +86682,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "t!e@0\udcc3_\udcff-1h1\""
   },
   {
    "in": "<8!a_F\"0?",
@@ -86297,7 +86691,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "<8!a_F\"0"
   },
   {
    "in": "\udcc3~[es[[f#\":?F% /",
@@ -86305,7 +86700,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ": ?\" >",
@@ -86313,7 +86709,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "0F-",
@@ -86321,7 +86718,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "0F-"
   },
   {
    "in": "1%0t.~!>?h>a:%eA",
@@ -86329,7 +86727,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\udcc3F:/\udcff~##%p#",
@@ -86337,7 +86736,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "!\udcc3._F>:F9A!hA!",
@@ -86345,7 +86745,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "9!A_8>8tA!1-._9",
@@ -86353,7 +86754,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "9!A_8>8tA!1-._9"
   },
   {
    "in": "a\udcc3\udcc3",
@@ -86361,7 +86763,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "a\udcc3\udcc3"
   },
   {
    "in": "1?",
@@ -86369,7 +86772,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "1"
   },
   {
    "in": "%.8 :-eh.1-",
@@ -86377,7 +86781,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "s>",
@@ -86385,7 +86790,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "s>"
   },
   {
    "in": "F_-<",
@@ -86393,7 +86799,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "F_-<"
   },
   {
    "in": "-\udcc31t[1\"8<",
@@ -86401,7 +86808,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "-\udcc31t[1\"8<"
   },
   {
    "in": "@\udcff%F~\udcff-0?@[af[.>",
@@ -86409,7 +86817,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\"p:?A>0e\"h0\udcff9~@",
@@ -86417,7 +86826,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "p.1#.?@%\"8",
@@ -86425,7 +86835,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "<",
@@ -86433,7 +86844,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "<"
   },
   {
    "in": ">/]",
@@ -86441,7 +86853,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ">/]"
   },
   {
    "in": ":-\udcc3ef-_A! s8h",
@@ -86449,7 +86862,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "e>s\"?--e",
@@ -86457,7 +86871,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "e>s\""
   },
   {
    "in": "\"\udcfft-",
@@ -86465,7 +86880,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\"\udcfft-"
   },
   {
    "in": "01a!?A.]~0",
@@ -86473,7 +86889,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "01a!"
   },
   {
    "in": "@ 0!",
@@ -86481,7 +86898,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "@ 0!"
   },
   {
    "in": ".8_<_",
@@ -86489,7 +86907,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ".8_<_"
   },
   {
    "in": "-ps1h?_:-[[8",
@@ -86497,7 +86916,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "-ps1h"
   },
   {
    "in": "~8#\"1>:!>",
@@ -86505,7 +86925,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "~8"
   },
   {
    "in": "\". /a<:<89",
@@ -86513,7 +86934,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\". /a<:<89"
   },
   {
    "in": "8\udcff/_F",
@@ -86521,7 +86943,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "8\udcff/_F"
   },
   {
    "in": "t\udcc3",
@@ -86529,7 +86952,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "t\udcc3"
   },
   {
    "in": "1ap?1",
@@ -86537,7 +86961,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "1ap"
   },
   {
    "in": "!\"_%<-@]sh%\".",
@@ -86545,7 +86970,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "a#/e8FF-h",
@@ -86553,7 +86979,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "a"
   },
   {
    "in": "\":>~A\udcc3?-ht",
@@ -86561,7 +86988,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "9>Aa_!f_0F~?_a:",
@@ -86569,7 +86997,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "9>Aa_!f_0F~"
   },
   {
    "in": "-_e9:#p",
@@ -86577,7 +87006,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "e-/[.h\udcff[~t[?]ep",
@@ -86585,7 +87015,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "e-/[.h\udcff[~t["
   },
   {
    "in": "1~~.s?!1A1",
@@ -86593,7 +87024,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "1~~.s"
   },
   {
    "in": "s:0 !@",
@@ -86601,7 +87033,8 @@
    "scheme": "s",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "]e~1?h 0[\udcff",
@@ -86609,7 +87042,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "]e~1"
   },
   {
    "in": "?8A[~",
@@ -86617,7 +87051,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "a>%<s[hs81",
@@ -86625,7 +87060,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "h!\udcff.% :a@10",
@@ -86633,7 +87069,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "# t!",
@@ -86641,7 +87078,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "90",
@@ -86649,7 +87087,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "90"
   },
   {
    "in": "->1sF1\udcff[p",
@@ -86657,7 +87096,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "->1sF1\udcff[p"
   },
   {
    "in": "\udcc30:0:[",
@@ -86665,7 +87105,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "h\udcff",
@@ -86673,7 +87114,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "h\udcff"
   },
   {
    "in": ".:",
@@ -86681,7 +87123,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "[t\udcff",
@@ -86689,7 +87132,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "[t\udcff"
   },
   {
    "in": "Ffhh%[?#~:!",
@@ -86697,7 +87141,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ".~%0:]999F>",
@@ -86705,7 +87150,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "8ph<#\udcff#?[ [",
@@ -86713,7 +87159,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "8ph<"
   },
   {
    "in": "a #?8!!\udcff0/a\"",
@@ -86721,7 +87168,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "a "
   },
   {
    "in": "0",
@@ -86729,7 +87177,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "0"
   },
   {
    "in": "@_~]->]\udcff:#h\udcff:a].",
@@ -86737,7 +87186,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": " [e",
@@ -86745,7 +87195,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": " [e"
   },
   {
    "in": "te~/>8aFhpFp-",
@@ -86753,7 +87204,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "te~/>8aFhpFp-"
   },
   {
    "in": "e118_]h?!_9",
@@ -86761,7 +87213,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "e118_]h"
   },
   {
    "in": "?t_#0]\udcff:0t",
@@ -86769,7 +87222,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "s]t]@",
@@ -86777,7 +87231,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "s]t]@"
   },
   {
    "in": "8a@.%/1A\udcc3%p\udcffF\udcff\"",
@@ -86785,7 +87240,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\udcffA/\"%s_s",
@@ -86793,7 +87249,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "#/< \"",
@@ -86801,7 +87258,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\udcc3\udcff:%1?_t::f",
@@ -86809,7 +87267,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ".#aA91:#-\udcff0",
@@ -86817,7 +87276,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "."
   },
   {
    "in": "~F]a\"e9~<-:.",
@@ -86825,7 +87285,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "_<~@F",
@@ -86833,7 +87294,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "_<~@F"
   },
   {
    "in": "]p 8-s",
@@ -86841,7 +87303,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "]p 8-s"
   },
   {
    "in": "_e /.as_0\udcc3\udcc3\udcff",
@@ -86849,7 +87312,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "_e /.as_0\udcc3\udcc3\udcff"
   },
   {
    "in": "s-ps<.",
@@ -86857,7 +87321,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "s-ps<."
   },
   {
    "in": " 18? p\"1 /",
@@ -86865,7 +87330,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": " 18"
   },
   {
    "in": "1h !.A#9<e>e- ",
@@ -86873,7 +87339,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "1h !.A"
   },
   {
    "in": ". tFe 0<]_:",
@@ -86881,7 +87348,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ":/h.a??.~\udcc3F",
@@ -86889,7 +87357,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "f@a:<~t#<",
@@ -86897,7 +87366,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "@\udcffs<1\udcff9e>~:>\"",
@@ -86905,7 +87375,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "8A.-_\udcfft.p1",
@@ -86913,7 +87384,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "8A.-_\udcfft.p1"
   },
   {
    "in": "1p8]!f ",
@@ -86921,7 +87393,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "1p8]!f "
   },
   {
    "in": "@::h",
@@ -86929,7 +87402,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "F%:!:8 [0<@[\udcff",
@@ -86937,7 +87411,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "a-a_?at<",
@@ -86945,7 +87420,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "a-a_"
   },
   {
    "in": ":-f:et~%p/#<\udcc3",
@@ -86953,7 +87429,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "#s~]:#<_]!<e?",
@@ -86961,7 +87438,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "ps/]hs_#9-h1\udcff_",
@@ -86969,7 +87447,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "ps/]hs_"
   },
   {
    "in": "\"#ha0\udcff#e%?\" 8f:",
@@ -86977,7 +87456,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "<:s\udcc319[.[fh",
@@ -86985,7 +87465,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "~!@\udcc3#e%-%",
@@ -86993,7 +87474,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "F0/<-s@",
@@ -87001,7 +87483,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "F0/<-s@"
   },
   {
    "in": "\".:",
@@ -87009,7 +87492,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\udcc3\"t]\udcff1:@9s]s899",
@@ -87017,7 +87501,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "/ @a[]%s]t._%_",
@@ -87025,7 +87510,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "]8/1:0~>-.",
@@ -87033,7 +87519,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "]8/1:0~>-."
   },
   {
    "in": "Ft0p>!",
@@ -87041,7 +87528,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "Ft0p>!"
   },
   {
    "in": "\udcff:]\udcc31e\"]FF/1",
@@ -87049,7 +87537,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "sAh8?@!:f?9:.a",
@@ -87057,7 +87546,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "sAh8"
   },
   {
    "in": "/<\udcffh:~A",
@@ -87065,7 +87555,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/<\udcffh:~A"
   },
   {
    "in": "[et",
@@ -87073,7 +87564,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "[et"
   },
   {
    "in": "]/[#\udcc3]a",
@@ -87081,7 +87573,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "]/["
   },
   {
    "in": "~:",
@@ -87089,7 +87582,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "/<[!F:0f<",
@@ -87097,7 +87591,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/<[!F:0f<"
   },
   {
    "in": "- :f%p>_->>~~",
@@ -87105,7 +87600,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "8\udcffp\udcff .\udcff",
@@ -87113,7 +87609,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "8\udcffp\udcff .\udcff"
   },
   {
    "in": "-!",
@@ -87121,7 +87618,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "-!"
   },
   {
    "in": "s\udcff%at.][t.",
@@ -87129,7 +87627,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "#\udcff~",
@@ -87137,7 +87636,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "F~~@@\udcff9@",
@@ -87145,7 +87645,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "F~~@@\udcff9@"
   },
   {
    "in": "_@A:@s\udcc3--",
@@ -87153,7 +87654,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "?t:0:0>Fp\"1s8:>t",
@@ -87161,7 +87663,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "s?~?s",
@@ -87169,7 +87672,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "s"
   },
   {
    "in": ">8f~\udcff\udcc3_%",
@@ -87177,7 +87681,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ":>/:][1",
@@ -87185,7 +87690,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\"~1\"/",
@@ -87193,7 +87699,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\"~1\"/"
   },
   {
    "in": "~>. <1e@9t?",
@@ -87201,7 +87708,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "~>. <1e@9t"
   },
   {
    "in": "FaA",
@@ -87209,7 +87717,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "FaA"
   },
   {
    "in": "~",
@@ -87217,7 +87726,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "~"
   },
   {
    "in": "#[s",
@@ -87225,7 +87735,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "[[/!A s-~\udcc31-8",
@@ -87233,7 +87744,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "[[/!A s-~\udcc31-8"
   },
   {
    "in": "@? #p_-e0F@::",
@@ -87241,7 +87753,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "@"
   },
   {
    "in": "?8:0>",
@@ -87249,7 +87762,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "_h>!h/#!A<<.\udcff:~",
@@ -87257,7 +87771,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "_h>!h/"
   },
   {
    "in": ">Atp",
@@ -87265,7 +87780,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ">Atp"
   },
   {
    "in": "~9\".t@ _1./ A@",
@@ -87273,7 +87789,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "~9\".t@ _1./ A@"
   },
   {
    "in": "eF@8@",
@@ -87281,7 +87798,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "eF@8@"
   },
   {
    "in": "_",
@@ -87289,7 +87807,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "_"
   },
   {
    "in": "p#]p@:@~eA:",
@@ -87297,7 +87816,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "p"
   },
   {
    "in": " #A--[]e8 fA\"%9a",
@@ -87305,7 +87825,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": " "
   },
   {
    "in": "-%\udcff\udcff/0>.\"/p@\udcc3",
@@ -87313,7 +87834,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": " [?F<p:",
@@ -87321,7 +87843,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": " ["
   },
   {
    "in": "_##<\udcffA",
@@ -87329,7 +87852,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "_"
   },
   {
    "in": " /%e[Ae[e",
@@ -87337,7 +87861,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "@a-?",
@@ -87345,7 +87870,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "@a-"
   },
   {
    "in": "\udcc3p8]",
@@ -87353,7 +87879,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\udcc3p8]"
   },
   {
    "in": "9\udcff?:_t~0a9#9\">\udcff",
@@ -87361,7 +87888,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "9\udcff"
   },
   {
    "in": "\"[\"#~h:F~_0?",
@@ -87369,7 +87897,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\"[\""
   },
   {
    "in": "_?<:?_: pe\udcc3a0[",
@@ -87377,7 +87906,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "_"
   },
   {
    "in": "a]eph[hF1Ap<~@",
@@ -87385,7 +87915,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "a]eph[hF1Ap<~@"
   },
   {
    "in": "?9-_9p",
@@ -87393,7 +87924,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ":/9?t~: /p:",
@@ -87401,7 +87933,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "AF:",
@@ -87409,7 +87942,8 @@
    "scheme": "af",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ":?:t <@>",
@@ -87417,7 +87951,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ":/fAf1[#ea",
@@ -87425,7 +87960,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "#:",
@@ -87433,7 +87969,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ".fe:h@:",
@@ -87441,7 +87978,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ":_-@~ :>\udcff@~",
@@ -87449,7 +87987,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "@%hs@pA9%a@ah",
@@ -87457,7 +87996,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "F:e~:>?\udcff<h:9",
@@ -87465,7 +88005,8 @@
    "scheme": "f",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "s1[9/",
@@ -87473,7 +88014,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "s1[9/"
   },
   {
    "in": "%Fae@1~A_Fha:s",
@@ -87481,7 +88023,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\udcc3/a?_F<#ha\udcc3",
@@ -87489,7 +88032,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\udcc3/a"
   },
   {
    "in": "].~?]",
@@ -87497,7 +88041,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "].~"
   },
   {
    "in": "#80",
@@ -87505,7 +88050,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\udcff:<s8t<[t9pah.\udcc3",
@@ -87513,7 +88059,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": " 9-[",
@@ -87521,7 +88068,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": " 9-["
   },
   {
    "in": "1tpt-fs",
@@ -87529,7 +88077,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "1tpt-fs"
   },
   {
    "in": "!F/!",
@@ -87537,7 +88086,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "!F/!"
   },
   {
    "in": "-F]/f#\udcc3!:%9Fs!",
@@ -87545,7 +88095,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "-F]/f"
   },
   {
    "in": "[@eh!@/\udcff",
@@ -87553,7 +88104,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "[@eh!@/\udcff"
   },
   {
    "in": "\udcc3%A/9Ah\udcc3F?e>",
@@ -87561,7 +88113,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ">/F8f/",
@@ -87569,7 +88122,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ">/F8f/"
   },
   {
    "in": ":8<[]]:\udcc3\"?>Fpt\"F",
@@ -87577,7 +88131,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ">f9taf\"s\udcff0:?~.8%",
@@ -87585,7 +88140,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1>]:%",
@@ -87593,7 +88149,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "ts]s[e98@\udcff\udcc3ep!h.",
@@ -87601,7 +88158,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "ts]s[e98@\udcff\udcc3ep!h."
   },
   {
    "in": "s89:",
@@ -87609,7 +88167,8 @@
    "scheme": "s89",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "[a\udcff>~_#\udcff[A\"e:A",
@@ -87617,7 +88176,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "[a\udcff>~_"
   },
   {
    "in": "[h\udcff\udcc3-FthsA1]:",
@@ -87625,7 +88185,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "h.f\udcc3~ ]]-s/pe9",
@@ -87633,7 +88194,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "h.f\udcc3~ ]]-s/pe9"
   },
   {
    "in": "9.-[_ep--@/",
@@ -87641,7 +88203,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "9.-[_ep--@/"
   },
   {
    "in": "]!\udcc3A_9>\udcffa0sF",
@@ -87649,7 +88212,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "]!\udcc3A_9>\udcffa0sF"
   },
   {
    "in": "<.",
@@ -87657,7 +88221,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "<."
   },
   {
    "in": "<~s?9",
@@ -87665,7 +88230,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "<~s"
   },
   {
    "in": "? ",
@@ -87673,7 +88239,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\udcc3\udcffte#[%#0f1%Fa",
@@ -87681,7 +88248,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "/a91[/:#:9",
@@ -87689,7 +88257,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "/a91[/:"
   },
   {
    "in": ": :8p<1#]?<%9",
@@ -87697,7 +88266,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": " _/.sAp",
@@ -87705,7 +88275,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": " _/.sAp"
   },
   {
    "in": "?[:--8/ t!",
@@ -87713,7 +88284,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "9%]!._se~e?%~",
@@ -87721,7 +88293,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "As#t1\"?\udcc3\udcff_<p_p>",
@@ -87729,7 +88302,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "As"
   },
   {
    "in": "-s:pe>%:\"",
@@ -87737,7 +88311,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "  \udcff?",
@@ -87745,7 +88320,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "  \udcff"
   },
   {
    "in": "-_a%.]a\"8s0",
@@ -87753,7 +88329,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "a.~:",
@@ -87761,7 +88338,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "f?:.?F",
@@ -87769,7 +88347,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "f"
   },
   {
    "in": "><a!/a-_h",
@@ -87777,7 +88356,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "><a!/a-_h"
   },
   {
    "in": ":f[ ?[/t%F",
@@ -87785,7 +88365,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "@",
@@ -87793,7 +88374,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "@"
   },
   {
    "in": ":<8p:1.h9>9?@:8[",
@@ -87801,7 +88383,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "h#9h%8s]a%p:",
@@ -87809,7 +88392,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "<9\"/:.",
@@ -87817,7 +88401,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "<9\"/:."
   },
   {
    "in": ":\udcff?",
@@ -87825,7 +88410,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "9:.!? ",
@@ -87833,7 +88419,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "_f0  p]s0p~.s[p8",
@@ -87841,7 +88428,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "_f0  p]s0p~.s[p8"
   },
   {
    "in": "!et:h?h9-",
@@ -87849,7 +88437,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ":9/[/~%/]%!~",
@@ -87857,7 +88446,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\" f[91<[]Aa9]###",
@@ -87865,7 +88455,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\" f[91<[]Aa9]"
   },
   {
    "in": "<]_\"ap>t\udcc3",
@@ -87873,7 +88464,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "<]_\"ap>t\udcc3"
   },
   {
    "in": "s.9f\udcc3//%<F<!",
@@ -87881,7 +88473,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "s#A.8e\udcc3<s0]t[_t",
@@ -87889,7 +88482,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "s"
   },
   {
    "in": "pf-\"",
@@ -87897,7 +88491,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "pf-\""
   },
   {
    "in": "s",
@@ -87905,7 +88500,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "s"
   },
   {
    "in": "\udcff:%!",
@@ -87913,7 +88509,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "->",
@@ -87921,7 +88518,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "->"
   },
   {
    "in": "A]--1#>~h1",
@@ -87929,7 +88527,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "A]--1"
   },
   {
    "in": "#/A:0",
@@ -87937,7 +88536,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "<a\udcff/~#?!a8:h/",
@@ -87945,7 +88545,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "<a\udcff/~"
   },
   {
    "in": "::#-?~@\udcc3.f# 1.h",
@@ -87953,7 +88554,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\"a_.",
@@ -87961,7 +88563,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\"a_."
   },
   {
    "in": "-~",
@@ -87969,7 +88572,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "-~"
   },
   {
    "in": ":ssa8[a[] p @[:",
@@ -87977,7 +88581,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\udcc38980>%@1#\udcc3.",
@@ -87985,7 +88590,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "\udcc3<:",
@@ -87993,7 +88599,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "8s\udcff~0a_8->@/?~e",
@@ -88001,7 +88608,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "8s\udcff~0a_8->@/"
   },
   {
    "in": "8",
@@ -88009,7 +88617,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "8"
   },
   {
    "in": "h9h>FF::[",
@@ -88017,7 +88626,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "%f9",
@@ -88025,7 +88635,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": "\udcf9"
   },
   {
    "in": "hs%\udcc3?1",
@@ -88033,7 +88644,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "%#@>!-\"[/\udcc3::F/",
@@ -88041,7 +88653,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ":u p@[::ffff:1.2.3.4]:8420?z",
@@ -88049,7 +88662,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http:u:p@[::ffff:1.2.3.4]: ",
@@ -88057,7 +88671,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u:p@q@é:x",
@@ -88065,7 +88680,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u%20@[1.2.3.4]:x/z1/",
@@ -88073,7 +88689,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://:@1.2.3.4:1:2",
@@ -88081,7 +88698,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u:p@q@H.ex:1z1a#a",
@@ -88089,7 +88707,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u%20@:1",
@@ -88097,7 +88716,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u p@é:",
@@ -88105,7 +88725,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u:p@q@h: ",
@@ -88113,7 +88734,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u%zz@[1.2.3.4]",
@@ -88121,7 +88743,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u@[::ffff:1.2.3.4]:65536a",
@@ -88129,7 +88752,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u%zz@a:b:1#/",
@@ -88137,7 +88761,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https:u p@[::ffff:1.2.3.4]:1",
@@ -88145,7 +88770,8 @@
    "scheme": "https",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u:p@q@[::1]:65536za%",
@@ -88153,7 +88779,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u p@[::ffff:1.2.3.4]:8420/1%%",
@@ -88161,7 +88788,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u:p@q@1.2.3.4: ",
@@ -88169,7 +88797,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u@[1.2.3.4]:65536",
@@ -88177,7 +88806,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://a:b:x#%/11",
@@ -88185,7 +88815,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u@[fe80::1%25en0]",
@@ -88193,7 +88824,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@q@é:",
@@ -88201,7 +88833,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u p@[fe80::1%25en0]:x",
@@ -88209,7 +88842,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://:@a:b: ",
@@ -88217,7 +88851,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u:p@é:65536",
@@ -88225,7 +88860,8 @@
    "scheme": "http",
    "host": "é:65536",
    "hostname": "é",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "https://u p@1.2.3.4:1",
@@ -88233,7 +88869,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u@a:b:1",
@@ -88241,7 +88878,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u p@h%41: ",
@@ -88249,7 +88887,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@q@h%c3%a9:65536",
@@ -88257,7 +88896,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://:@h:65536",
@@ -88265,7 +88905,8 @@
    "scheme": "http",
    "host": "h:65536",
    "hostname": "h",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "https://u:p@h%41:65536",
@@ -88273,7 +88914,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u:p@q@[1.2.3.4]",
@@ -88281,7 +88923,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://1.2.3.4:1a%?",
@@ -88289,7 +88932,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u:p@:65536z1z?",
@@ -88297,7 +88941,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http:u@h%41:1:2a%",
@@ -88305,7 +88950,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u@[::1]:1#",
@@ -88313,7 +88959,8 @@
    "scheme": "x",
    "host": "[::1]:1",
    "hostname": "::1",
-   "port": "1"
+   "port": "1",
+   "path": ""
   },
   {
    "in": "//u:p@h%41: ",
@@ -88321,7 +88968,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u%zz@[fe80::1%25en0]:x",
@@ -88329,7 +88977,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u%zz@[::ffff:1.2.3.4]:1",
@@ -88337,7 +88986,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u:p@q@é:1:2",
@@ -88345,7 +88995,8 @@
    "scheme": "postgres",
    "host": "é:1:2",
    "hostname": "é:1",
-   "port": "2"
+   "port": "2",
+   "path": ""
   },
   {
    "in": "https://[fe80::1%25en0]",
@@ -88353,7 +89004,8 @@
    "scheme": "https",
    "host": "[fe80::1%en0]",
    "hostname": "fe80::1%en0",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://H.ex:1:2",
@@ -88361,7 +89013,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u p@[1.2.3.4]:1:2??",
@@ -88369,7 +89022,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u%zz@:8420",
@@ -88377,7 +89031,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u@[1.2.3.4]:1:2a?a1%",
@@ -88385,7 +89040,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u p@[1.2.3.4]: /",
@@ -88393,7 +89049,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u:p@q@é:1:2",
@@ -88401,7 +89058,8 @@
    "scheme": "",
    "host": "é:1:2",
    "hostname": "é:1",
-   "port": "2"
+   "port": "2",
+   "path": ""
   },
   {
    "in": "http://u%20@[::1]:8420",
@@ -88409,7 +89067,8 @@
    "scheme": "http",
    "host": "[::1]:8420",
    "hostname": "::1",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "https://u p@h:x",
@@ -88417,7 +89076,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u@[::ffff:1.2.3.4]:1:2",
@@ -88425,7 +89085,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u@h%c3%a9:65536",
@@ -88433,7 +89094,8 @@
    "scheme": "http",
    "host": "hé:65536",
    "hostname": "hé",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "//u:p@1.2.3.4:x",
@@ -88441,7 +89103,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://:@:x",
@@ -88449,7 +89112,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u:p@:x",
@@ -88457,7 +89121,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ":u%20@[fe80::1%25en0]:1aa#",
@@ -88465,7 +89130,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u@z",
@@ -88473,7 +89139,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u:p@a:b",
@@ -88481,7 +89148,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u@1.2.3.4:65536#",
@@ -88489,7 +89157,8 @@
    "scheme": "http",
    "host": "1.2.3.4:65536",
    "hostname": "1.2.3.4",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "postgres::@a:b:x",
@@ -88497,7 +89166,8 @@
    "scheme": "postgres",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u p@H.ex:a/",
@@ -88505,7 +89175,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u p@[fe80::1%25en0]",
@@ -88513,7 +89184,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u@[::1]:8420",
@@ -88521,7 +89193,8 @@
    "scheme": "",
    "host": "[::1]:8420",
    "hostname": "::1",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "1a://u:p@1.2.3.4:65536",
@@ -88529,7 +89202,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres:u:p@a:b:1z1",
@@ -88537,7 +89211,8 @@
    "scheme": "postgres",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u%20@h:1",
@@ -88545,7 +89220,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://a:b:8420",
@@ -88553,7 +89229,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u%zz@:1",
@@ -88561,7 +89238,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u%20@:1%%",
@@ -88569,7 +89247,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres:u:p@q@[fe80::1%25en0]:1",
@@ -88577,7 +89256,8 @@
    "scheme": "postgres",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u:p@q@é:1",
@@ -88585,7 +89265,8 @@
    "scheme": "http",
    "host": "é:1",
    "hostname": "é",
-   "port": "1"
+   "port": "1",
+   "path": ""
   },
   {
    "in": "https:u%20@h%41:65536",
@@ -88593,7 +89274,8 @@
    "scheme": "https",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u%20@a:b:1:2",
@@ -88601,7 +89283,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u%20@[::ffff:1.2.3.4]: ",
@@ -88609,7 +89292,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u@[::ffff:1.2.3.4]:x???%",
@@ -88617,7 +89301,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u%zz@[fe80::1%25en0]a?",
@@ -88625,7 +89310,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http:u%zz@[::1]",
@@ -88633,7 +89319,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP:u p@[fe80::1%25en0]",
@@ -88641,7 +89328,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u:p@[::ffff:1.2.3.4]:1:2zz%",
@@ -88649,7 +89337,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://:@h%41:x",
@@ -88657,7 +89346,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u%zz@[::1]:8420",
@@ -88665,7 +89355,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u%zz@[fe80::1%25en0]:",
@@ -88673,7 +89364,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u:p@[1.2.3.4]",
@@ -88681,7 +89373,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u%zz@[fe80::1%25en0]",
@@ -88689,7 +89382,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u:p@[::1]:8420",
@@ -88697,7 +89391,8 @@
    "scheme": "postgres",
    "host": "[::1]:8420",
    "hostname": "::1",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "http:u:p@h%c3%a9:1z1#z",
@@ -88705,7 +89400,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//h%41:x",
@@ -88713,7 +89409,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u%20@a:b:65536//%",
@@ -88721,7 +89418,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u%20@h%c3%a9: ",
@@ -88729,7 +89427,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u%zz@h%41:1",
@@ -88737,7 +89436,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u:p@q@h%c3%a9:8420",
@@ -88745,7 +89445,8 @@
    "scheme": "https",
    "host": "hé:8420",
    "hostname": "hé",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "x://u:p@q@h: ",
@@ -88753,7 +89454,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u:p@q@[::1]:?a1?",
@@ -88761,7 +89463,8 @@
    "scheme": "http",
    "host": "[::1]:",
    "hostname": "::1",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u@h:x",
@@ -88769,7 +89472,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u%20@[::ffff:1.2.3.4]:65536",
@@ -88777,7 +89481,8 @@
    "scheme": "postgres",
    "host": "[::ffff:1.2.3.4]:65536",
    "hostname": "::ffff:1.2.3.4",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "//[::ffff:1.2.3.4]:8420",
@@ -88785,7 +89490,8 @@
    "scheme": "",
    "host": "[::ffff:1.2.3.4]:8420",
    "hostname": "::ffff:1.2.3.4",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "postgres://:@h%41:1:2za",
@@ -88793,7 +89499,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u p@é%1a?",
@@ -88801,7 +89508,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u@é:8420",
@@ -88809,7 +89517,8 @@
    "scheme": "x",
    "host": "é:8420",
    "hostname": "é",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "1a://[::ffff:1.2.3.4]",
@@ -88817,7 +89526,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http:u p@[::1]:",
@@ -88825,7 +89535,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u p@h%c3%a9: ",
@@ -88833,7 +89544,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://:@h%41:8420",
@@ -88841,7 +89553,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://:@[1.2.3.4]:1a",
@@ -88849,7 +89562,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u%20@h%41:1",
@@ -88857,7 +89571,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a:u%zz@h%c3%a9",
@@ -88865,7 +89580,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u:p@q@[1.2.3.4]:1",
@@ -88873,7 +89589,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u:p@q@[::ffff:1.2.3.4]",
@@ -88881,7 +89598,8 @@
    "scheme": "x",
    "host": "[::ffff:1.2.3.4]",
    "hostname": "::ffff:1.2.3.4",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u%20@1.2.3.4a",
@@ -88889,7 +89607,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u%zz@:8420###a1",
@@ -88897,7 +89616,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u@[::1]:1:2",
@@ -88905,7 +89625,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a:u p@H.ex:8420z#",
@@ -88913,7 +89634,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://:@[fe80::1%25en0]:x",
@@ -88921,7 +89643,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u@[fe80::1%25en0]a?z#",
@@ -88929,7 +89652,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u%20@[fe80::1%25en0]:??1z",
@@ -88937,7 +89661,8 @@
    "scheme": "http",
    "host": "[fe80::1%en0]:",
    "hostname": "fe80::1%en0",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u@a:b",
@@ -88945,7 +89670,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u:p@q@:",
@@ -88953,7 +89679,8 @@
    "scheme": "x",
    "host": ":",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x:u:p@h%41:1?",
@@ -88961,7 +89688,8 @@
    "scheme": "x",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u%20@[::ffff:1.2.3.4]:x",
@@ -88969,7 +89697,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u%20@é:1:2",
@@ -88977,7 +89706,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u%zz@:",
@@ -88985,7 +89715,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://[1.2.3.4]:x",
@@ -88993,7 +89724,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u%zz@h%c3%a9:1:2",
@@ -89001,7 +89733,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u:p@[fe80::1%25en0]:11",
@@ -89009,7 +89742,8 @@
    "scheme": "",
    "host": "[fe80::1%en0]:11",
    "hostname": "fe80::1%en0",
-   "port": "11"
+   "port": "11",
+   "path": ""
   },
   {
    "in": "HTTP://:@[::ffff:1.2.3.4]:1:2",
@@ -89017,7 +89751,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u%20@:1",
@@ -89025,7 +89760,8 @@
    "scheme": "http",
    "host": ":1",
    "hostname": "",
-   "port": "1"
+   "port": "1",
+   "path": ""
   },
   {
    "in": "postgres://h%c3%a9:8420",
@@ -89033,7 +89769,8 @@
    "scheme": "postgres",
    "host": "hé:8420",
    "hostname": "hé",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "//h%41:1:2",
@@ -89041,7 +89778,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP::65536",
@@ -89049,7 +89787,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u%zz@H.ex: ",
@@ -89057,7 +89796,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u:p@é:1:2",
@@ -89065,7 +89805,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@q@[fe80::1%25en0]: ",
@@ -89073,7 +89814,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://:@[::1]",
@@ -89081,7 +89823,8 @@
    "scheme": "postgres",
    "host": "[::1]",
    "hostname": "::1",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u:p@q@[::1]:65536",
@@ -89089,7 +89832,8 @@
    "scheme": "",
    "host": "[::1]:65536",
    "hostname": "::1",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "HTTP://u@[fe80::1%25en0]",
@@ -89097,7 +89841,8 @@
    "scheme": "http",
    "host": "[fe80::1%en0]",
    "hostname": "fe80::1%en0",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u@:8420za%%/",
@@ -89105,7 +89850,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u p@h%c3%a9",
@@ -89113,7 +89859,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u@h%c3%a9: ",
@@ -89121,7 +89868,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u@:8420",
@@ -89129,7 +89877,8 @@
    "scheme": "http",
    "host": ":8420",
    "hostname": "",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "http://u%zz@[::1]:8420",
@@ -89137,7 +89886,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u p@1.2.3.4:x",
@@ -89145,7 +89895,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://[fe80::1%25en0]: ",
@@ -89153,7 +89904,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://é:",
@@ -89161,7 +89913,8 @@
    "scheme": "http",
    "host": "é:",
    "hostname": "é",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u p@[::1]:1:2",
@@ -89169,7 +89922,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://:@é: ",
@@ -89177,7 +89931,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@q@h%41: ??",
@@ -89185,7 +89940,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://h%c3%a9:1",
@@ -89193,7 +89949,8 @@
    "scheme": "x",
    "host": "hé:1",
    "hostname": "hé",
-   "port": "1"
+   "port": "1",
+   "path": ""
   },
   {
    "in": "x://u:p@q@h%41:65536",
@@ -89201,7 +89958,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u@H.ex:",
@@ -89209,7 +89967,8 @@
    "scheme": "x",
    "host": "H.ex:",
    "hostname": "H.ex",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://:@a:b:1:2",
@@ -89217,7 +89976,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a:u p@[1.2.3.4]",
@@ -89225,7 +89985,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u p@a:b:",
@@ -89233,7 +89994,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://:@[::ffff:1.2.3.4]:x",
@@ -89241,7 +90003,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://:@H.ex:1",
@@ -89249,7 +90012,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u:p@q@[::1]:1:2",
@@ -89257,7 +90021,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u@[::1]:1:2#/1",
@@ -89265,7 +90030,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u:p@q@H.ex:z1",
@@ -89273,7 +90039,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u%20@[::ffff:1.2.3.4]: ",
@@ -89281,7 +90048,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u%zz@h%c3%a9:8420a/a/a",
@@ -89289,7 +90057,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u:p@h%c3%a9:8420",
@@ -89297,7 +90066,8 @@
    "scheme": "",
    "host": "hé:8420",
    "hostname": "hé",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "x://u@a:b:x",
@@ -89305,7 +90075,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u@:1:2",
@@ -89313,7 +90084,8 @@
    "scheme": "",
    "host": ":1:2",
    "hostname": ":1",
-   "port": "2"
+   "port": "2",
+   "path": ""
   },
   {
    "in": "1a://u%20@[fe80::1%25en0]",
@@ -89321,7 +90093,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@q@a:b:a/",
@@ -89329,7 +90102,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u p@[fe80::1%25en0]:8420",
@@ -89337,7 +90111,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u:p@q@1.2.3.4",
@@ -89345,7 +90120,8 @@
    "scheme": "http",
    "host": "1.2.3.4",
    "hostname": "1.2.3.4",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://[::1]:8420",
@@ -89353,7 +90129,8 @@
    "scheme": "https",
    "host": "[::1]:8420",
    "hostname": "::1",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "x://u%20@[1.2.3.4]:8420?%%/",
@@ -89361,7 +90138,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u:p@q@a:b://?a1",
@@ -89369,7 +90147,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u:p@q@[::ffff:1.2.3.4]:?",
@@ -89377,7 +90156,8 @@
    "scheme": "",
    "host": "[::ffff:1.2.3.4]:",
    "hostname": "::ffff:1.2.3.4",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://:@[::ffff:1.2.3.4]",
@@ -89385,7 +90165,8 @@
    "scheme": "http",
    "host": "[::ffff:1.2.3.4]",
    "hostname": "::ffff:1.2.3.4",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u%20@h",
@@ -89393,7 +90174,8 @@
    "scheme": "postgres",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://1.2.3.4:x%/a?",
@@ -89401,7 +90183,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u%20@1.2.3.4:8420",
@@ -89409,7 +90192,8 @@
    "scheme": "",
    "host": "1.2.3.4:8420",
    "hostname": "1.2.3.4",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "HTTP://u:p@:65536",
@@ -89417,7 +90201,8 @@
    "scheme": "http",
    "host": ":65536",
    "hostname": "",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "postgres://u%zz@a:b:",
@@ -89425,7 +90210,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u p@h%c3%a9",
@@ -89433,7 +90219,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u p@1.2.3.4: //",
@@ -89441,7 +90228,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://:@a:b:1:2",
@@ -89449,7 +90237,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u:p@q@é:8420",
@@ -89457,7 +90246,8 @@
    "scheme": "x",
    "host": "é:8420",
    "hostname": "é",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "HTTP://[fe80::1%25en0]:x%/",
@@ -89465,7 +90255,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u:p@q@H.ex",
@@ -89473,7 +90264,8 @@
    "scheme": "http",
    "host": "H.ex",
    "hostname": "H.ex",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@é",
@@ -89481,7 +90273,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u:p@q@h%41:x/zz",
@@ -89489,7 +90282,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u%zz@[::1]: %1",
@@ -89497,7 +90291,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u p@a:b:65536",
@@ -89505,7 +90300,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//:@[fe80::1%25en0]:",
@@ -89513,7 +90309,8 @@
    "scheme": "",
    "host": "[fe80::1%en0]:",
    "hostname": "fe80::1%en0",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https:u:p@q@H.ex:1:2",
@@ -89521,7 +90318,8 @@
    "scheme": "https",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u p@h%41:",
@@ -89529,7 +90327,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u@a:b: ?/aa",
@@ -89537,7 +90336,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u p@[::ffff:1.2.3.4]1/%/",
@@ -89545,7 +90345,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://:@H.ex:x",
@@ -89553,7 +90354,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://[fe80::1%25en0]:8420",
@@ -89561,7 +90363,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u%zz@[::ffff:1.2.3.4]a##az",
@@ -89569,7 +90372,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://h%c3%a9:1",
@@ -89577,7 +90381,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://:@h:1z/",
@@ -89585,7 +90390,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u%zz@H.ex:1:21z//",
@@ -89593,7 +90399,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u%zz@[1.2.3.4]:x%",
@@ -89601,7 +90408,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@[1.2.3.4]:1:2?/#",
@@ -89609,7 +90417,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u%zz@h%c3%a9: ",
@@ -89617,7 +90426,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u%20@H.ex",
@@ -89625,7 +90435,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@H.ex",
@@ -89633,7 +90444,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u:p@[1.2.3.4]:1:2",
@@ -89641,7 +90453,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u%20@[1.2.3.4]: ",
@@ -89649,7 +90462,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u:p@:",
@@ -89657,7 +90471,8 @@
    "scheme": "x",
    "host": ":",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u%20@a:b:1:2",
@@ -89665,7 +90480,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u:p@h:",
@@ -89673,7 +90489,8 @@
    "scheme": "https",
    "host": "h:",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//:@h%c3%a9:1:2/%a?z",
@@ -89681,7 +90498,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u p@h:",
@@ -89689,7 +90507,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://:@h:8420",
@@ -89697,7 +90516,8 @@
    "scheme": "http",
    "host": "h:8420",
    "hostname": "h",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "x://u p@[::ffff:1.2.3.4]: ",
@@ -89705,7 +90525,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://:@h:x",
@@ -89713,7 +90534,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u p@h%41:8420",
@@ -89721,7 +90543,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://:@[::ffff:1.2.3.4]:1:2",
@@ -89729,7 +90552,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP:u:p@[fe80::1%25en0]:65536",
@@ -89737,7 +90561,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u%20@h%41:x",
@@ -89745,7 +90570,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https:u:p@q@[fe80::1%25en0]:",
@@ -89753,7 +90579,8 @@
    "scheme": "https",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres::@1.2.3.4:1",
@@ -89761,7 +90588,8 @@
    "scheme": "postgres",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@q@[::1]#%",
@@ -89769,7 +90597,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u:p@q@:65536",
@@ -89777,7 +90606,8 @@
    "scheme": "http",
    "host": ":65536",
    "hostname": "",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "https://:@[1.2.3.4]: ",
@@ -89785,7 +90615,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u@1.2.3.4",
@@ -89793,7 +90624,8 @@
    "scheme": "",
    "host": "1.2.3.4",
    "hostname": "1.2.3.4",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u@[::1]: ",
@@ -89801,7 +90633,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u%20@h%c3%a9: ",
@@ -89809,7 +90642,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://[::ffff:1.2.3.4]:8420",
@@ -89817,7 +90651,8 @@
    "scheme": "x",
    "host": "[::ffff:1.2.3.4]:8420",
    "hostname": "::ffff:1.2.3.4",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "//u%zz@H.ex: ",
@@ -89825,7 +90660,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u p@h%c3%a9:1:2",
@@ -89833,7 +90669,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP:u%zz@h%c3%a9aa?a",
@@ -89841,7 +90678,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://[::ffff:1.2.3.4]:xaz##",
@@ -89849,7 +90687,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u:p@q@1.2.3.4:8420",
@@ -89857,7 +90696,8 @@
    "scheme": "http",
    "host": "1.2.3.4:8420",
    "hostname": "1.2.3.4",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "x://u%zz@[1.2.3.4]:",
@@ -89865,7 +90705,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://[::ffff:1.2.3.4]: ",
@@ -89873,7 +90714,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://:@h%c3%a9:65536?",
@@ -89881,7 +90723,8 @@
    "scheme": "http",
    "host": "hé:65536",
    "hostname": "hé",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "HTTP://:@",
@@ -89889,7 +90732,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u:p@1.2.3.4:1:2//az",
@@ -89897,7 +90741,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u@[::1]%z/",
@@ -89905,7 +90750,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u%zz@[fe80::1%25en0]:1:2",
@@ -89913,7 +90759,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u:p@q@[1.2.3.4]: %##",
@@ -89921,7 +90768,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@[fe80::1%25en0]:x",
@@ -89929,7 +90777,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://h",
@@ -89937,7 +90786,8 @@
    "scheme": "x",
    "host": "h",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x:u@[::ffff:1.2.3.4]:65536",
@@ -89945,7 +90795,8 @@
    "scheme": "x",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u%20@h:",
@@ -89953,7 +90804,8 @@
    "scheme": "postgres",
    "host": "h:",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u:p@q@1.2.3.4: ",
@@ -89961,7 +90813,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://h:1",
@@ -89969,7 +90822,8 @@
    "scheme": "https",
    "host": "h:1",
    "hostname": "h",
-   "port": "1"
+   "port": "1",
+   "path": ""
   },
   {
    "in": "//u p@[::1]:65536a",
@@ -89977,7 +90831,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u@h:65536",
@@ -89985,7 +90840,8 @@
    "scheme": "https",
    "host": "h:65536",
    "hostname": "h",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "HTTP://u p@a:b:x1z/%",
@@ -89993,7 +90849,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://:@H.ex:x1#1?",
@@ -90001,7 +90858,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u@:65536z#zz?",
@@ -90009,7 +90867,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u%zz@:8420",
@@ -90017,7 +90876,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u%20@[fe80::1%25en0]:x",
@@ -90025,7 +90885,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u%zz@H.ex:x",
@@ -90033,7 +90894,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//h%41",
@@ -90041,7 +90903,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u:p@a:b:1:2",
@@ -90049,7 +90912,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ":u@[1.2.3.4]:",
@@ -90057,7 +90921,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u@[::1]: ",
@@ -90065,7 +90930,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u:p@[fe80::1%25en0]:1%a",
@@ -90073,7 +90939,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u:p@q@h%c3%a9:x",
@@ -90081,7 +90948,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://[1.2.3.4]: #",
@@ -90089,7 +90957,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u%20@[1.2.3.4]:x",
@@ -90097,7 +90966,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//:@[::1]1z##/",
@@ -90105,7 +90975,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u%20@é:az#",
@@ -90113,7 +90984,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u p@é:1:2",
@@ -90121,7 +90993,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u@h:65536",
@@ -90129,7 +91002,8 @@
    "scheme": "",
    "host": "h:65536",
    "hostname": "h",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "x://u@[::ffff:1.2.3.4]:65536",
@@ -90137,7 +91011,8 @@
    "scheme": "x",
    "host": "[::ffff:1.2.3.4]:65536",
    "hostname": "::ffff:1.2.3.4",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "HTTP://:@:8420",
@@ -90145,7 +91020,8 @@
    "scheme": "http",
    "host": ":8420",
    "hostname": "",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "http://u:p@h%41:1",
@@ -90153,7 +91029,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u%20@",
@@ -90161,7 +91038,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u p@a:b:x",
@@ -90169,7 +91047,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u@h:1:2",
@@ -90177,7 +91056,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u%zz@é:8420",
@@ -90185,7 +91065,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@q@:8420",
@@ -90193,7 +91074,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u:p@[1.2.3.4]:",
@@ -90201,7 +91083,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u:p@é:",
@@ -90209,7 +91092,8 @@
    "scheme": "postgres",
    "host": "é:",
    "hostname": "é",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//:@h%41",
@@ -90217,7 +91101,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u%20@:1%",
@@ -90225,7 +91110,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u p@[::1]:",
@@ -90233,7 +91119,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u p@[::ffff:1.2.3.4]:1:2",
@@ -90241,7 +91128,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u:p@:x?/1#1",
@@ -90249,7 +91137,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u:p@h%c3%a9:1/%a%a",
@@ -90257,7 +91146,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u@[::ffff:1.2.3.4]: zz#?",
@@ -90265,7 +91155,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https:u:p@H.ex:",
@@ -90273,7 +91164,8 @@
    "scheme": "https",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u:p@q@h%41%/z%a",
@@ -90281,7 +91173,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u%zz@é?%1/",
@@ -90289,7 +91182,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://[fe80::1%25en0]:",
@@ -90297,7 +91191,8 @@
    "scheme": "http",
    "host": "[fe80::1%en0]:",
    "hostname": "fe80::1%en0",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u:p@h%41:65536#a#1",
@@ -90305,7 +91200,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u@h:65536za/",
@@ -90313,7 +91209,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u:p@[fe80::1%25en0]:8420",
@@ -90321,7 +91218,8 @@
    "scheme": "http",
    "host": "[fe80::1%en0]:8420",
    "hostname": "fe80::1%en0",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "postgres://u%zz@[::1]:8420",
@@ -90329,7 +91227,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://[::ffff:1.2.3.4]:x",
@@ -90337,7 +91236,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://:@a:b:1:2",
@@ -90345,7 +91245,8 @@
    "scheme": "postgres",
    "host": "a:b:1:2",
    "hostname": "a:b:1",
-   "port": "2"
+   "port": "2",
+   "path": ""
   },
   {
    "in": "https:u:p@h:/a//z",
@@ -90353,7 +91254,8 @@
    "scheme": "https",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u@é:1:2",
@@ -90361,7 +91263,8 @@
    "scheme": "",
    "host": "é:1:2",
    "hostname": "é:1",
-   "port": "2"
+   "port": "2",
+   "path": ""
   },
   {
    "in": "postgres://1.2.3.4:65536",
@@ -90369,7 +91272,8 @@
    "scheme": "postgres",
    "host": "1.2.3.4:65536",
    "hostname": "1.2.3.4",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "http://:@[1.2.3.4]",
@@ -90377,7 +91281,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u:p@q@[fe80::1%25en0]:x",
@@ -90385,7 +91290,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://: ",
@@ -90393,7 +91299,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https:u%20@H.ex",
@@ -90401,7 +91308,8 @@
    "scheme": "https",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u p@1.2.3.4:8420",
@@ -90409,7 +91317,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u%zz@[1.2.3.4]",
@@ -90417,7 +91326,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https:u%zz@[1.2.3.4]:1:2",
@@ -90425,7 +91335,8 @@
    "scheme": "https",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u@a:b:x",
@@ -90433,7 +91344,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u%zz@[1.2.3.4]:1:2",
@@ -90441,7 +91353,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u p@H.ex:1:2z?",
@@ -90449,7 +91362,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@q@é:65536",
@@ -90457,7 +91371,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u@é:x",
@@ -90465,7 +91380,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@[::ffff:1.2.3.4]:1:2",
@@ -90473,7 +91389,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u p@[::1]:",
@@ -90481,7 +91398,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u p@h:x",
@@ -90489,7 +91407,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres:u%zz@[::1]:84201?",
@@ -90497,7 +91416,8 @@
    "scheme": "postgres",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@q@[::1]:",
@@ -90505,7 +91425,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@q@h:1",
@@ -90513,7 +91434,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u@H.ex1z",
@@ -90521,7 +91443,8 @@
    "scheme": "https",
    "host": "H.ex1z",
    "hostname": "H.ex1z",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://:@[fe80::1%25en0]:/z?z1",
@@ -90529,7 +91452,8 @@
    "scheme": "http",
    "host": "[fe80::1%en0]:",
    "hostname": "fe80::1%en0",
-   "port": ""
+   "port": "",
+   "path": "/z"
   },
   {
    "in": "//:@é:65536",
@@ -90537,7 +91461,8 @@
    "scheme": "",
    "host": "é:65536",
    "hostname": "é",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "x://u p@h:",
@@ -90545,7 +91470,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://:@:65536",
@@ -90553,7 +91479,8 @@
    "scheme": "https",
    "host": ":65536",
    "hostname": "",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "HTTP://:@h:8420",
@@ -90561,7 +91488,8 @@
    "scheme": "http",
    "host": "h:8420",
    "hostname": "h",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "http://u%zz@[::ffff:1.2.3.4]:1",
@@ -90569,7 +91497,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x:1.2.3.4:x",
@@ -90577,7 +91506,8 @@
    "scheme": "x",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u@h%c3%a9:%z?%?",
@@ -90585,7 +91515,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u@h:x",
@@ -90593,7 +91524,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://:@1.2.3.4:1",
@@ -90601,7 +91533,8 @@
    "scheme": "http",
    "host": "1.2.3.4:1",
    "hostname": "1.2.3.4",
-   "port": "1"
+   "port": "1",
+   "path": ""
   },
   {
    "in": "postgres://u@a:b:65536",
@@ -90609,7 +91542,8 @@
    "scheme": "postgres",
    "host": "a:b:65536",
    "hostname": "a:b",
-   "port": "65536"
+   "port": "65536",
+   "path": ""
   },
   {
    "in": "HTTP://u@h:x??/?",
@@ -90617,7 +91551,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u p@[::1]:xa%?a",
@@ -90625,7 +91560,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u%zz@H.ex:?%a",
@@ -90633,7 +91569,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u p@[1.2.3.4]: %",
@@ -90641,7 +91578,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://é:z",
@@ -90649,7 +91587,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u p@[::1]:65536",
@@ -90657,7 +91596,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u%zz@[fe80::1%25en0]:",
@@ -90665,7 +91605,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u p@[::ffff:1.2.3.4]:1:2//%a",
@@ -90673,7 +91614,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres:u:p@q@h:84201z??",
@@ -90681,7 +91623,8 @@
    "scheme": "postgres",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": ":[1.2.3.4]",
@@ -90689,7 +91632,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//:@h%#za%",
@@ -90697,7 +91641,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u%20@[1.2.3.4]:65536",
@@ -90705,7 +91650,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u:p@1.2.3.4:1:2",
@@ -90713,7 +91659,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a:u%zz@é:1:2%z?",
@@ -90721,7 +91668,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u@[1.2.3.4]:x#1z%",
@@ -90729,7 +91677,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u%20@é: ",
@@ -90737,7 +91686,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u p@:8420",
@@ -90745,7 +91695,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u%20@[::1]:1:2z#a?a",
@@ -90753,7 +91704,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u%20@H.ex:65536",
@@ -90761,7 +91713,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u p@[fe80::1%25en0]",
@@ -90769,7 +91722,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http:[::ffff:1.2.3.4]:1",
@@ -90777,7 +91731,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//h%c3%a9:x",
@@ -90785,7 +91740,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u@é: ",
@@ -90793,7 +91749,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u%20@h%c3%a9: ",
@@ -90801,7 +91758,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@q@H.ex: 1%%",
@@ -90809,7 +91767,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u p@h%c3%a9:1:2",
@@ -90817,7 +91776,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u:p@h%41:",
@@ -90825,7 +91785,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u@1.2.3.4:x1a",
@@ -90833,7 +91794,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u%zz@h%41: #aa",
@@ -90841,7 +91803,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u%20@[1.2.3.4]:65536",
@@ -90849,7 +91812,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://:@h%41/",
@@ -90857,7 +91821,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres:u:p@[::ffff:1.2.3.4]:x%#/z/",
@@ -90865,7 +91830,8 @@
    "scheme": "postgres",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u@h%41",
@@ -90873,7 +91839,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u%20@é:1",
@@ -90881,7 +91848,8 @@
    "scheme": "x",
    "host": "é:1",
    "hostname": "é",
-   "port": "1"
+   "port": "1",
+   "path": ""
   },
   {
    "in": "HTTP://h%41",
@@ -90889,7 +91857,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u p@h:1:2",
@@ -90897,7 +91866,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://[::1]:1:2",
@@ -90905,7 +91875,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://1.2.3.4:1",
@@ -90913,7 +91884,8 @@
    "scheme": "http",
    "host": "1.2.3.4:1",
    "hostname": "1.2.3.4",
-   "port": "1"
+   "port": "1",
+   "path": ""
   },
   {
    "in": "HTTP:u%zz@1.2.3.4:842011a",
@@ -90921,7 +91893,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u%20@[fe80::1%25en0]",
@@ -90929,7 +91902,8 @@
    "scheme": "https",
    "host": "[fe80::1%en0]",
    "hostname": "fe80::1%en0",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u@h:",
@@ -90937,7 +91911,8 @@
    "scheme": "https",
    "host": "h:",
    "hostname": "h",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u:p@q@1.2.3.4:1?%/",
@@ -90945,7 +91920,8 @@
    "scheme": "",
    "host": "1.2.3.4:1",
    "hostname": "1.2.3.4",
-   "port": "1"
+   "port": "1",
+   "path": ""
   },
   {
    "in": "1a://u@H.ex:",
@@ -90953,7 +91929,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u%20@h%41:65536",
@@ -90961,7 +91938,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@q@[::ffff:1.2.3.4]:1",
@@ -90969,7 +91947,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@[fe80::1%25en0]:",
@@ -90977,7 +91956,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@q@[fe80::1%25en0]",
@@ -90985,7 +91965,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u:p@q@H.ex:8420/",
@@ -90993,7 +91974,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u%20@h%c3%a9:1",
@@ -91001,7 +91983,8 @@
    "scheme": "",
    "host": "hé:1",
    "hostname": "hé",
-   "port": "1"
+   "port": "1",
+   "path": ""
   },
   {
    "in": "postgres://:@1.2.3.4:8420",
@@ -91009,7 +91992,8 @@
    "scheme": "postgres",
    "host": "1.2.3.4:8420",
    "hostname": "1.2.3.4",
-   "port": "8420"
+   "port": "8420",
+   "path": ""
   },
   {
    "in": "1a://[1.2.3.4]:",
@@ -91017,7 +92001,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "https://u%20@:",
@@ -91025,7 +92010,8 @@
    "scheme": "https",
    "host": ":",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "http://u%zz@1.2.3.4:1:2",
@@ -91033,7 +92019,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP:u%zz@H.ex:x",
@@ -91041,7 +92028,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres://u p@[::1]:x",
@@ -91049,7 +92037,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP://u%20@h%c3%a9:1:21",
@@ -91057,7 +92046,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u:p@h%41:1",
@@ -91065,7 +92055,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u%20@a:b:1",
@@ -91073,7 +92064,8 @@
    "scheme": "x",
    "host": "a:b:1",
    "hostname": "a:b",
-   "port": "1"
+   "port": "1",
+   "path": ""
   },
   {
    "in": "https://u:p@q@h:65536a",
@@ -91081,7 +92073,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://:@é",
@@ -91089,7 +92082,8 @@
    "scheme": "x",
    "host": "é",
    "hostname": "é",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u p@#1",
@@ -91097,7 +92091,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x:u:p@q@#/",
@@ -91105,7 +92100,8 @@
    "scheme": "x",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP::@[fe80::1%25en0]:8420",
@@ -91113,7 +92109,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//[1.2.3.4]:1:2",
@@ -91121,7 +92118,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "//u@a:b",
@@ -91129,7 +92127,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "1a://u%zz@:1:2",
@@ -91137,7 +92136,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "HTTP:u%zz@[fe80::1%25en0]:",
@@ -91145,7 +92145,8 @@
    "scheme": "http",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "postgres:u%20@[::ffff:1.2.3.4]: 1az#",
@@ -91153,7 +92154,8 @@
    "scheme": "postgres",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   },
   {
    "in": "x://u:p@[1.2.3.4]:8420",
@@ -91161,7 +92163,8 @@
    "scheme": "",
    "host": "",
    "hostname": "",
-   "port": ""
+   "port": "",
+   "path": ""
   }
  ]
 }
