@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadGroups, replaySuite, type Report } from '../replay/suite.ts';
-import { allowedGolden } from './allowed.ts';
+import { allowedGolden } from '../replay/allowed.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = join(here, '..', '..');
@@ -76,7 +76,7 @@ test('golden G1: every config/init run (and the workflows runs of its groups) pa
   const golden = allowedGolden(join(dir, 'work'));
   const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, golden: golden.dir, groups: [...G1_GROUPS, ...MORE_GROUPS], cut: true, runTimeoutMs: 30_000, jobs: 4 });
   const { byGroup, fails, runs } = judge(rep, loadGroups());
-  if (process.env.C4_GOLDEN_REPORT) writeFileSync(process.env.C4_GOLDEN_REPORT, JSON.stringify({ rewritten: { lockEntries: golden.lockEntries, texts: golden.texts }, byGroup, runs }, null, 2) + '\n');
+  if (process.env.C4_GOLDEN_REPORT) writeFileSync(process.env.C4_GOLDEN_REPORT, JSON.stringify({ rewritten: Object.fromEntries(golden.hits), byGroup, runs }, null, 2) + '\n');
   assert.equal(fails.length, 0, fails.slice(0, 8).join('\n\n'));
   const pass = Object.values(byGroup).reduce((n, c) => n + c.pass, 0);
   assert.ok(pass >= 80, JSON.stringify(byGroup));

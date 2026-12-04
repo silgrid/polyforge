@@ -8,6 +8,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compareKeys, decode, go, marshalIndent, type GoType } from '../contract/index.ts';
+import { WrappedError } from '../errors/index.ts';
 import { writeAsync as atomicWrite } from '../atomicfile/index.ts';
 
 /** The capsule-relative path of the step-overlay record (absent = no overlay). */
@@ -77,13 +78,13 @@ export async function readStepOverrides(capsuleDir: string): Promise<StepOverrid
     raw = await readFile(join(capsuleDir, StepOverridesJSON), 'utf8');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { steps: {} };
-    throw new Error(`read ${StepOverridesJSON}: ${(e as Error).message}`, { cause: e });
+    throw new WrappedError(`read ${StepOverridesJSON}: `, e);
   }
   let ov: StepOverrides | undefined;
   try {
     ov = decode(StepOverrides, raw);
   } catch (e) {
-    throw new Error(`${StepOverridesJSON} does not parse (not overwriting it; fix or remove the file, then retry): ${(e as Error).message}`, { cause: e });
+    throw new WrappedError(`${StepOverridesJSON} does not parse (not overwriting it; fix or remove the file, then retry): `, e);
   }
   return { ...ov, steps: ov?.steps ?? {} };
 }

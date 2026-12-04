@@ -7,10 +7,9 @@
 
 import { protocol } from '@polyforge/pf-core/contract';
 import type { Verb } from '../../kernel/command.ts';
-import { goQuote, type Writer } from '../../kernel/flag.ts';
+import { goQuote, padRunes, type Writer } from '../../kernel/flag.ts';
 import { finishOrRaw } from '../../render/index.ts';
 import { paramsView } from './daemon.ts';
-import { padRunes } from './shared.ts';
 
 export const paramsVerb: Verb = {
   usage: 'pf params <id>',

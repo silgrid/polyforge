@@ -21,7 +21,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { replaySuite } from '../replay/suite.ts';
-import { allowedGolden } from '../verbs-config/allowed.ts';
+import { allowedGolden } from '../replay/allowed.ts';
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const dir = mkdtempSync(join(tmpdir(), 'c7-replay-'));

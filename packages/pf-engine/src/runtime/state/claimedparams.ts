@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { DirWorkflows, readStepOverrides, writeStepOverrides, type StepOverride } from '@polyforge/pf-core/capsule';
 import { load as loadLane, paramValueProblem, type Step } from '@polyforge/pf-core/workflow';
 import { GoRawJSON } from '@polyforge/pf-core/contract';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import type { JobCore, RuntimeCore } from './core.ts';
 import {
   StepParamsKey, mergePendingAspects, publish, sprintContractErrors, stepParamsOfAttrs, type CommitPushFn, type StepParamAttr,
@@ -86,12 +87,12 @@ export async function writeClaimedStepParams(r: RuntimeCore, j: JobCore, signal:
     try {
       ov = await readStepOverrides(j.capsuleDir);
     } catch (err) {
-      throw new Error(`merging the queued step params of ${j.wi}: ${msg(err)}`, { cause: err });
+      throw new WrappedError(`merging the queued step params of ${j.wi}: `, err);
     }
     try {
       await writeStepOverrides(j.capsuleDir, mergePendingAspects(ov, kept));
     } catch (err) {
-      throw new Error(`writing the fresh capsule's step params: ${msg(err)}`, { cause: err });
+      throw new WrappedError("writing the fresh capsule's step params: ", err);
     }
     const pushed = await publish(signal, j, commitPush, "step params: the queued ticket's params merged at claim", (perr) =>
       `runtime: ${j.wi}: the claim's publish of the queued step params failed (the attrs key stays for the next claim; the job's own publishes carry the merge): ${perr}\n`);

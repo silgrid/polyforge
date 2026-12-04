@@ -1,14 +1,30 @@
 // watchsnap.ts — the execution.json reader the job routes share with the watch face (polyforge#286 dev.29 E2). Go:
 // internal/polyforge/daemon/watchsnap.go loadExecution (:336) and readExecutionFile (:453).
 
-import type { api } from '@polyforge/pf-core/contract';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { decode, type api } from '@polyforge/pf-core/contract';
+import { Execution, ExecutionJSON } from '@polyforge/pf-core/capsule';
 import type { capsule } from '@polyforge/pf-core';
 import type { JobsCell } from './deps.ts';
 
-/** Go readExecutionFile: one execution.json parsed; null when absent or torn. */
+/**
+ * Go readExecutionFile: one execution.json parsed; null when absent, unreadable or torn. The one copy: the step
+ * face (step/lanegraph.ts readCapsuleExecution) reads through it too (CDEDUP).
+ */
 export async function readExecutionFile(path: string): Promise<capsule.Execution | null> {
-  void path;
-  throw new Error('unimplemented: readExecutionFile');
+  let raw: string;
+  try {
+    raw = await readFile(path, 'utf8');
+  } catch {
+    return null;
+  }
+  try {
+    // Go json.Unmarshal into a zero Execution: a JSON null leaves the zero value
+    return decode(Execution, raw) ?? {};
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -17,11 +33,27 @@ export async function readExecutionFile(path: string): Promise<capsule.Execution
  * capsule dir it read it from too ("" with a null execution).
  */
 export async function loadExecution(
-  cell: JobsCell,
+  cell: Pick<JobsCell, 'rt' | 'plan'>,
   wi: string,
   item: api.WorkItem | null,
   pathName: (slug: string, id: string) => string,
 ): Promise<[ex: capsule.Execution | null, dir: string]> {
-  void cell, wi, item, pathName;
-  throw new Error('unimplemented: loadExecution');
+  const candidates: string[] = [];
+  const ji = cell.rt.info(wi);
+  if (ji !== null && ji.capsuleDir !== '') candidates.push(ji.capsuleDir);
+  const plan = cell.plan();
+  if (candidates.length === 0 && item !== null && plan !== null) {
+    let ws: string | null = null;
+    try {
+      ws = plan.workspaceFor(item.project);
+    } catch {
+      ws = null;
+    }
+    if (ws !== null) candidates.push(join(ws, 'capsules', pathName(item.slug, wi)));
+  }
+  for (const dir of candidates) {
+    const ex = await readExecutionFile(join(dir, ExecutionJSON));
+    if (ex !== null) return [ex, dir];
+  }
+  return [null, ''];
 }

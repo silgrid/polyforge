@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { decode, go, marshalIndent } from '../contract/index.ts';
+import { WrappedError } from '../errors/index.ts';
 import { goDecodeUTF8, goTrimSpace } from '../capsule/gotext.ts';
 import { LeaseJournalEntry } from './types.ts';
 
@@ -60,14 +61,14 @@ export class LeaseJournal {
       raw = await readFile(this.path);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
-      throw new Error(`aihubclient: read lease journal: ${(e as Error).message}`, { cause: e });
+      throw new WrappedError('aihubclient: read lease journal: ', e);
     }
     const text = goDecodeUTF8(raw);
     if (goTrimSpace(text) === '') return [];
     try {
       return decode(Entries, text) ?? [];
     } catch (e) {
-      throw new Error(`aihubclient: lease journal ${this.path} is not JSON: ${(e as Error).message}`, { cause: e });
+      throw new WrappedError(`aihubclient: lease journal ${this.path} is not JSON: `, e);
     }
   }
 

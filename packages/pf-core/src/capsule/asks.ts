@@ -9,6 +9,7 @@
 import { mkdir, open, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { decode, go, marshal, type GoType } from '../contract/index.ts';
+import { WrappedError } from '../errors/index.ts';
 import { goDecodeUTF8, goTrimSpace } from './gotext.ts';
 import { parseRFC3339Nano } from './gotime.ts';
 import { StepInProgress, WorkflowStatusRunning, type Execution, type GoInt } from './layout.ts';
@@ -113,7 +114,7 @@ export async function readAsks(capsuleDir: string): Promise<AskLine[]> {
     raw = await readFile(join(capsuleDir, AsksJSONL));
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw new Error(`asks: ${(e as Error).message}`, { cause: e });
+    throw new WrappedError('asks: ', e);
   }
   const out: AskLine[] = [];
   let start = 0;

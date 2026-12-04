@@ -157,11 +157,11 @@ test('regexp FindStringIndex vs the translated RegExp', (t) => {
 
 // ---------------------------------------------------------------- net/url
 
-test('net/url.Parse + Hostname/Port', (t) => {
+test('net/url.Parse + Hostname/Port/Path', (t) => {
   check(t, 'url', V.url, (v: Json) => {
     const got = parseURL(v.in);
     if (!v.ok) return got === null ? null : `${q(v.in)}: got ${JSON.stringify(got)}, Go errors`;
-    const want = { scheme: v.scheme, host: v.host, hostname: v.hostname, port: v.port };
+    const want = { scheme: v.scheme, host: v.host, hostname: v.hostname, port: v.port, path: v.path };
     return same(got, want) ? null : `${q(v.in)}: got ${JSON.stringify(got)}, Go ${JSON.stringify(want)}`;
   });
 });

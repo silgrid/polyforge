@@ -6,8 +6,9 @@
 // reduced to a safe charset.
 
 import { parseRFC3339Nano } from '@polyforge/pf-core/capsule';
-import { api, decode, go, GoRawJSON, type protocol } from '@polyforge/pf-core/contract';
+import { decode, go, GoRawJSON, type protocol } from '@polyforge/pf-core/contract';
 import { goTrimSpace } from '../../transport/index.ts';
+import { leaseKeysText, leaseProjectionLine } from '../../shared/wi.ts';
 import { safeID, statusClass } from './decision.ts';
 
 /** Labels of the derived work item state. */
@@ -174,32 +175,3 @@ export function clean(s: string): string {
   return rs.length > maxFieldWidth ? rs.slice(0, maxFieldWidth).join('') + '…' : rs.join('');
 }
 
-/** LeaseProjectionLine: one ticket's landing-lock projection (polyforge#249 Q11); "" when it waits on no lock. */
-export function leaseProjectionLine(l: api.LeaseProjection | null | undefined): string {
-  if (!l) return '';
-  switch (l.state) {
-    case 'unavailable':
-      return '锁状态不可用（读取不到锁快照）';
-    case 'stale':
-      return l.keys && l.keys.length > 0 ? '等待合入锁 ' + landingPositions(l) + '（陈旧）' : '';
-    case 'waiting':
-      return l.keys && l.keys.length > 0 ? '等待合入锁 ' + landingPositions(l) : '';
-  }
-  return '';
-}
-
-/** The 1-based queue positions this ticket holds, in key order: "#3", "#1,#3"; "#?" when none is known. */
-function landingPositions(l: api.LeaseProjection): string {
-  const out: string[] = [];
-  for (const k of l.keys ?? []) {
-    if ((k.position ?? 0) < 1) continue;
-    out.push('#' + k.position);
-  }
-  return out.length === 0 ? '#?' : out.join(',');
-}
-
-/** LeaseKeysText: "repo (branch)" per lock key, comma separated; never a holder. */
-export function leaseKeysText(l: api.LeaseProjection | null | undefined): string {
-  if (!l || !l.keys || l.keys.length === 0) return '';
-  return l.keys.map((k) => (k.repo ?? '') + ((k.branch ?? '') !== '' ? ` (${k.branch})` : '')).join(', ');
-}

@@ -2,16 +2,19 @@
 // A fake pf for the project route tests: each Cell is an AIHub whose world lives in hub.json beside this script,
 // and every call (argv, cwd, leaked environment) is appended to calls.jsonl there. It answers the way pf and AIHub
 // do after polyforge#286 (`whoami`, `users search`, self-service `projects create`, display names on member rows,
-// LAST_MAINTAINER, `projects patch --repos` replacing the whole repo list the way cli.go parseRepoRefs reads it), or, for a hub marked `old`, the way an AIHub before it does (no /api/v1/me, admin-only lists and
-// creation, `search` read as a user id). A refusal writes nothing. `faults["<profile>/<verb>"]` replaces one verb's
-// answer: `{refuse: code, detail?, exit?}`, `{stderr: text, exit?}`, `{timeout: true}` or `{garbage: true}`.
+// LAST_MAINTAINER, `projects patch --repos-json=-` replacing the whole repo list, descriptions included, the way the TS
+// pf's parseReposJSON reads its stdin), or, for a hub marked `old`, the way an AIHub before it does (no /api/v1/me,
+// admin-only lists and creation, `search` read as a user id). A refusal writes nothing. `faults["<profile>/<verb>"]`
+// replaces one verb's answer: `{refuse: code, detail?, exit?}`, `{stderr: text, exit?}`, `{timeout: true}` or
+// `{garbage: true}`. A call that hands pf its stdin (`--repos-json=-`) records it as `stdin`.
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const here = dirname(process.argv[1]);
 const stateFile = join(here, 'hub.json');
 const argv = process.argv.slice(2);
-appendFileSync(join(here, 'calls.jsonl'), `${JSON.stringify({ argv, cwd: process.cwd(),
+const stdin = argv.includes('--repos-json=-') ? readFileSync(0, 'utf8') : undefined;
+appendFileSync(join(here, 'calls.jsonl'), `${JSON.stringify({ argv, cwd: process.cwd(), ...(stdin === undefined ? {} : { stdin }),
   leakedEnv: ['PF_PROFILE', 'PF_USER_ID', 'PF_STATION_PASSWORD', 'PF_API_KEY', 'NODE_OPTIONS'].filter(key => process.env[key] !== undefined) })}\n`);
 const world = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, 'utf8')) : { cells: [], hubs: {} };
 // Atomic: the route runs whoami beside a write (projects.ts), and a reader must never see a truncated hub.json.
@@ -118,16 +121,24 @@ function run() {
     const project = find(key);
     if (!project) refuse('CORE-404', `project ${key} not found`);
     if (!scoped(project) || !manages(project)) refuse('AUTH-403', 'project patch requires admin or project maintainer');
-    const spelled = flag(flags, 'repos');
+    if (flags.some(arg => arg.startsWith('--repos=') || arg === '--repos')) usage('projects patch: fixture: only --repos-json=- is faked');
+    const spelled = flag(flags, 'repos-json');
     if (spelled !== undefined) {
-      const repos = [];
-      for (const pair of spelled.split(',').map(text => text.trim()).filter(Boolean)) {
-        const at = pair.indexOf('=');
-        const [repo, url] = at < 0 ? [pair, ''] : [pair.slice(0, at).trim(), pair.slice(at + 1).trim()];
-        if (!repo || !url) usage(`projects patch: -repos entry "${pair}" must be name=url`);
-        repos.push({ name: repo, url });
-      }
-      project.repos = repos;
+      // packages/pf-cli/src/verbs/admin/repos.ts parseReposJSON: name and url trimmed and non-blank, a description kept as
+      // written ("" none), any other key refused.
+      let doc;
+      try { doc = JSON.parse(spelled === '-' ? stdin : spelled); } catch (error) { usage(`projects patch: --repos-json is not valid JSON: ${error.message}`); }
+      if (!Array.isArray(doc)) usage('projects patch: --repos-json must be a JSON array of {"name","url","description"} objects');
+      project.repos = doc.map((entry, index) => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) usage(`projects patch: --repos-json entry ${index + 1}: want an object`);
+        const unknown = Object.keys(entry).find(key => !['name', 'url', 'description'].includes(key));
+        if (unknown) usage(`projects patch: --repos-json entry ${index + 1}: unknown key "${unknown}" (want name, url, description)`);
+        const repo = typeof entry.name === 'string' ? entry.name.trim() : '';
+        const url = typeof entry.url === 'string' ? entry.url.trim() : '';
+        if (!repo || !url) usage(`projects patch: --repos-json entry ${index + 1}: name and url are required (non-blank strings)`);
+        if (entry.description !== undefined && typeof entry.description !== 'string') usage(`projects patch: --repos-json entry ${index + 1}: description must be a string`);
+        return { name: repo, url, ...(entry.description ? { description: entry.description } : {}) };
+      });
     }
     save();
     return out(shown(project));
