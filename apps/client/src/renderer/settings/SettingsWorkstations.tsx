@@ -18,7 +18,7 @@ import { FailureReason } from '../ReadFailure.tsx';
 import { ConfirmDialog, toast } from '../ui/index.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { installationLabels } from '../useHarnessSetup.ts';
-import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, useInlineGroup } from './inline.tsx';
+import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from './inline.tsx';
 import { harnesses, installationState } from './SettingsModels.tsx';
 import { HostImageStatus, HostImageValue, useHostImage, useImageJob } from './SettingsHostImage.tsx';
 import { SettingsVersionPopover } from './SettingsVersionPopover.tsx';
@@ -107,6 +107,7 @@ export function SettingsWorkstations({ props }: { props: SettingsViewProps }) {
       {(workstation?.connected || imageJob.job) && <HostImageStatus state={image} row={shown} job={imageJob} />}
       {shown?.install && hosts && <InstallParameters row={shown} hosts={hosts} />}
       {shown && !shown.local && <RemoteResourcesRow row={shown} />}
+      {editable && hosts && <HostNetwork row={editable} hosts={hosts} />}
       {editable && hosts?.removeCurrent && <RemoveCurrent row={editable} remove={hosts.removeCurrent} />}
       {(shown?.local ?? workstation?.address === LOCAL_ORIGIN) && <><LocalResourcesRow hosts={hosts} /><ExportData /><LocalHostKey /></>}
     </section>
@@ -229,6 +230,7 @@ function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; ho
       <dt>{copy.connection}</dt><dd>{copy.status[row.status]}</dd>
     </dl>
     {!row.local && <RemoteResourcesRow row={row} />}
+    {!row.local && <HostNetwork row={row} hosts={hosts} />}
     <div className="pf-settings-actions">
       <Button kind="primary" icon={<Icon name="arrow" />} disabled={Boolean(hosts.opening) || busy} onClick={() => void open()}>
         {hosts.opening?.id === row.id ? menu.opening(row.name) : copy.open}</Button>
@@ -292,6 +294,59 @@ function InstallParameters({ row, hosts }: { row: ClientWorkstation; hosts: Clie
       <small>{copy.reinstallHint}</small>
       <small role="status">{copied}</small>
     </div>}
+  </div>;
+}
+
+/**
+ * A remote host's network in the Mac app: 「直连」, which reaches this host without the Mac's system proxy (off: through
+ * it, the default), applied at once (the page reconnects); and for an HTTPS host the internal CA only its page trusts,
+ * with 「重新取回证书」 over the saved SSH target (a host installed or connected over SSH). Hidden where the Mac app does
+ * not report the proxy mode (before dev.29) and for this Mac's host, which is always direct.
+ */
+function HostNetwork({ row, hosts }: { row: ClientWorkstation; hosts: ClientHosts }) {
+  const [remote] = useState(remoteInstallBridge);
+  const [target, setTarget] = useState(false);
+  const [fetching, setFetching] = useState(false);
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const https = row.origin.startsWith('https://');
+  const fetchHostCa = remote?.fetchHostCa;
+  const shown = !row.local && row.proxy !== undefined;
+  useEffect(() => {
+    setTarget(false);
+    if (!shown || !https || !remote || !fetchHostCa) return;
+    let active = true;
+    void remote.targets().then(targets => { if (active) setTarget(Object.hasOwn(targets, row.id)); }, () => {});
+    return () => { active = false; };
+  }, [remote, fetchHostCa, shown, https, row.id]);
+  if (!shown) return null;
+
+  async function setDirect(direct: boolean) {
+    const result = await settle(() => hosts.bridge.update(row.id, { proxy: direct ? 'direct' : 'system' }));
+    if (!result.ok) throw new InlineRefusal(result.message);
+  }
+
+  async function refetch() {
+    if (!fetchHostCa) return;
+    setFetching(true);
+    setNote('');
+    setError('');
+    const result = await settleRemote(() => fetchHostCa(row.id)).finally(() => setFetching(false));
+    if (result.ok) setNote(copy.caFetched);
+    else setError(result.message);
+  }
+
+  return <div className="pf-settings-host-network" role="group" aria-label={copy.network}>
+    <h4>{copy.network}</h4>
+    <InlineSwitch label={copy.proxy} description={copy.proxyHint} checked={row.proxy === 'direct'} onChange={setDirect} />
+    {https && <dl className="pf-settings-info">
+      <dt>{copy.certificate}</dt><dd>{row.ca ? copy.caTrusted(row.ca.fingerprint) : copy.caMissing}</dd>
+    </dl>}
+    {https && target && <div className="pf-settings-host-network-ca">
+      <Button size="small" disabled={fetching} aria-busy={fetching || undefined} onClick={() => void refetch()}>{copy.caRefetch}</Button>
+      <small className="pf-settings-muted" role="status">{fetching ? copy.caRefetching : note}</small>
+    </div>}
+    {error && <p className="pf-settings-error" role="alert">{error}</p>}
   </div>;
 }
 

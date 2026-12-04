@@ -620,7 +620,8 @@ test('a watch on the page event stream subscribes and only a POST prompt starts 
     const watched = await post(`/api/stream/${id}/watch`, { channel: 'pi', session: sessionId });
     assert.equal(watched.status, 200);
     await watched.body?.cancel();
-    assert.deepEqual((await stream.next()).value, { channel: 'pi', event: { type: 'connected', sessionId, isStreaming: false } });
+    const hello = (await stream.next()).value as { channel: string; event: Record<string, unknown> };
+    assert.deepEqual(hello, { channel: 'pi', event: { type: 'connected', sessionId, isStreaming: false, epoch: hello.event.epoch, seq: 0, resumed: false } });
     assert.equal(starts, 0);
     // Before any native start has checked this Pi, the Harness page's read (repeated on entering the page and on focus)
     // says the check is still to come; Settings itself carries no such state.
