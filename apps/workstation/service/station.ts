@@ -165,7 +165,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const sessionSkills = config.skill && !stationIssue ? linkSessionSkills({ skill: config.skill, home }) : Promise.resolve([]);
   const settings = createSettingsService({ pf, bin: config.pf, cwd: workspace, state, bootstrap: config.bootstrap,
     selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd), piConnectionNames, stationIssue,
-    skillIssue: async () => skillIssue(await sessionSkills, home), onCellsChanged: () => workspaces.invalidate() });
+    engineIssue: config.engineDown, skillIssue: async () => skillIssue(await sessionSkills, home), onCellsChanged: () => workspaces.invalidate() });
   const store = new SessionStore(state);
   const hosts = new Map<string, SessionHost>();
   // A settings write can change any session's catalog; the next read of each is fresh.
