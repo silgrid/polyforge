@@ -40,8 +40,23 @@ import { Queue, Registry, type Defaults } from '@polyforge/pf-engine/supervise';
 import { ExecRunner, Store, type Manager, type Slots } from '@polyforge/pf-engine/task';
 import type { TokenRegistry } from '@polyforge/pf-engine/token';
 import { AnalysisFace, newTaskManager } from '../analysis/index.ts';
-import { CellCore, beginAdmit, drainRefusal, heartbeatLoop, initialFace, maybeSwitchConnection, readChosenRole, setMachineKey, loadOrCreateMachineKey, executionDisabled as coreExecDisabled, type CellHub } from '../cells/index.ts';
-import { announceRestart, laneOf, recordSubmitRejected, warnMissingClones, type JobsCell } from '../jobs/index.ts';
+import {
+  CellCore,
+  beginAdmit,
+  degradedReason,
+  drainRefusal,
+  executionDisabled as coreExecDisabled,
+  heartbeatLoop,
+  initialFace,
+  loadOrCreateMachineKey,
+  maybeSwitchConnection,
+  pendingChange,
+  readChosenRole,
+  setMachineKey,
+  type CellHub,
+  type CellPorts,
+} from '../cells/index.ts';
+import { announceRestart, claimRepoNames, engineFunctions, laneOf, recordSubmitRejected, warnMissingClones, type JobsCell } from '../jobs/index.ts';
 import {
   HostSlots,
   JobQueue,
@@ -51,6 +66,7 @@ import {
   VerifyQueue,
   cellAdmission,
   cellForge,
+  dropReplay,
   intervalLeasesOf,
   jobsQueueOf,
   leaseHubOf,
@@ -63,11 +79,12 @@ import {
   replaySubmitQueue,
   type LeaseManager,
   type ModeCtl,
+  type ModesCell,
   type QEntry,
 } from '../resources/index.ts';
 import type { Cell } from '../routes/index.ts';
 import { cellStepEnv, commandEnv, recallSnapshot, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
-import { queryLoop, type WatchCell } from '../watch/index.ts';
+import { execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
 import { execDisabledNoWorkspace } from './cellconfig.ts';
 
@@ -153,7 +170,7 @@ export class CellEngine implements Cell {
   #python = '';
   #ready = false;
 
-  private constructor(cfg: CellConfig, host: HostServices) {
+  private constructor(cfg: CellConfig, host: HostServices, chosenRole: string) {
     this.profile = cfg.profile;
     this.cfg = cfg;
     this.host = host;
@@ -217,7 +234,7 @@ export class CellEngine implements Cell {
       cellMaxConcurrentJobs: cfg.cellMaxConcurrentJobs,
       maxConfigured: cfg.maxConcurrent,
       commandPath: f.daemon.commandPath,
-      face: initialFace('', cfg.launcher),
+      face: initialFace(chosenRole, cfg.launcher),
       ports: this.#cellPorts(),
     });
     this.analysis = new AnalysisFace({
@@ -252,7 +269,8 @@ export class CellEngine implements Cell {
     if (cfg.mapping === null || cfg.mapping.isEmpty()) {
       if (cfg.executionDisabled === '') cfg = { ...cfg, executionDisabled: execDisabledNoWorkspace };
     }
-    const d = new CellEngine(cfg, host);
+    // the machine face's start state: the persisted role choice (E5's order: identity first, then the face)
+    const d = new CellEngine(cfg, host, await readChosenRole(cfg.dataDir));
     d.#python = python;
     d.#shippedLanes = await shippedLanes(cfg.workflowsDir);
     const rtCfg = d.rtCfg;
@@ -463,7 +481,7 @@ export class CellEngine implements Cell {
   }
 
   /** E5's CellPorts (the runtime pieces Go's *Daemon held). */
-  #cellPorts(): import('../cells/index.ts').CellPorts {
+  #cellPorts(): CellPorts {
     const host = this.host;
     return {
       hub: this.hub as unknown as CellHub,
@@ -602,7 +620,7 @@ export class CellEngine implements Cell {
     return this.#ready;
   }
 
-  #modesCell(): import('../resources/index.ts').ModesCell {
+  #modesCell(): ModesCell {
     return { dataDir: this.cfg.dataDir, modes: this.modes, q: this.q, rt: this.facade, obs: this.obs, log: this.host.log };
   }
 
@@ -696,7 +714,6 @@ export class CellEngine implements Cell {
     }
     const replayHeld = err !== null && code === 'DAEMON-409';
     if (replayHeld) {
-      const { dropReplay } = await import('../resources/index.ts');
       await dropReplay(this.#modesCell(), e, 'the work item is already held by this daemon (claiming-journal replay or kept record)');
     } else if (err !== null) {
       log(`daemon: start ${e.workItemID} failed: ${(err as Error).message}`);
@@ -706,7 +723,7 @@ export class CellEngine implements Cell {
       await recordSubmitRejected(this.jobsCell, { workItemID: e.workItemID, submittedAt: new Date(e.submittedAt), origin: e.origin }, err);
     }
     w?.settle(err);
-    if (e.origin.kind === OriginAuto && err === null) await warnMissingClones(this.jobsCell, e.workItemID, (await import('../jobs/index.ts')).engineFunctions, log);
+    if (e.origin.kind === OriginAuto && err === null) await warnMissingClones(this.jobsCell, e.workItemID, engineFunctions, log);
   }
 
   /**
@@ -714,7 +731,6 @@ export class CellEngine implements Cell {
    * down, never beyond the free slots; the switch is re-checked before each enqueue.
    */
   async fetchAutoWave(): Promise<void> {
-    const { degradedReason, pendingChange } = await import('../cells/index.ts');
     if (!this.modes.admitAutoPull() || this.executionDisabled() !== '' || pendingChange(this.core) !== '' || degradedReason(this.core) !== '') return;
     let budget = this.q.freeSlots() - this.q.lenPending();
     if (budget <= 0) return;
@@ -888,7 +904,6 @@ export class CellEngine implements Cell {
 
   /** Go statusJobs: the jobs[] bookkeeping and the running-slot count. */
   async statusJobs(): Promise<[cli.StatusJob[], number]> {
-    const { execFaces } = await import('../watch/index.ts');
     const now = this.host.now();
     const faces = await execFaces(this.jobsCell, now);
     const activity = await this.obs.activities();
@@ -1003,7 +1018,6 @@ async function shippedLanes(workflowsDir: string): Promise<Set<string>> {
 
 /** E2 claimRepoNames over a bare hub (the analysis face's port). */
 async function claimRepoNamesOf(hub: AihubClient, wi: string, project: string): Promise<string[] | null> {
-  const { claimRepoNames } = await import('../jobs/index.ts');
   return claimRepoNames({ hub } as Pick<JobsCell, 'hub'>, wi, project);
 }
 
