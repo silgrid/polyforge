@@ -324,10 +324,10 @@ function testTaskID(): string {
 }
 
 /**
- * The stand-in of E8's Manager until its implementation lands (F21 semantics): spawn → admit, the bound, a running
- * record, the candidates run in order (a StuckError moves on), one terminal state, then release → done → onTerminal;
- * close() is the linearization point (every later spawn ErrClosed; it ends every running task and resolves after
- * every terminal transition, onTerminal included).
+ * A stand-in of E8's Manager with the same F21 semantics (spawn → admit, the bound, a running record, the candidates in
+ * order, one terminal state, then release → done → onTerminal; close() the linearization point), kept for the two
+ * race-seam tests only: afterCreate holds a spawn's answer back while the test interleaves a shutdown or a request.
+ * Every other test runs on E8's Manager over the real task-reports Store (DEFAULT_MANAGER).
  */
 export class FakeManager implements AnalysisTasks {
   readonly #p: ManagerParts;
@@ -498,7 +498,7 @@ export interface WorldOptions {
 }
 
 /** The manager a World builds unless it names one (E7_MANAGER=fake|real overrides). */
-export const DEFAULT_MANAGER: 'real' | 'production' | 'fake' = (process.env.E7_MANAGER as 'real' | 'production' | 'fake' | undefined) ?? 'fake';
+export const DEFAULT_MANAGER: 'real' | 'production' | 'fake' = (process.env.E7_MANAGER as 'real' | 'production' | 'fake' | undefined) ?? 'real';
 
 /** One Cell's analysis face over the fake hub and a task manager (Go w72World / w72RestartWorld). */
 export class World {
