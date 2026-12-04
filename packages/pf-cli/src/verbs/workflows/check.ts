@@ -23,7 +23,7 @@ import {
   compareGo, cwdWorkspace, emitJSON, errText, exists, goAbs, goReadFile, isDir, laneFiles, loadLaneDir, onlyFlags, S, stringFlag, Wrapped,
   type JudgedLane,
 } from './common.ts';
-import { loadScenario, loadScenarioDir, validateScenario } from './scenario.ts';
+import * as simulate from '@polyforge/pf-engine/simulate';
 
 /** The one lint profile: a lane written for a workspace (the authoring rules). */
 export const checkProfile = 'authoring';
@@ -219,7 +219,7 @@ class Linter {
     let files: string[] = [];
     if (dir !== '') {
       try {
-        files = loadScenarioDir(dir);
+        files = simulate.loadDir(dir);
       } catch (e) {
         this.add('WFL-163', dir, 0, '', `the scenarios directory is unreadable: ${errText(e)}`);
         return;
@@ -233,12 +233,12 @@ class Linter {
     for (const f of files) {
       let sc;
       try {
-        sc = loadScenario(f);
+        sc = simulate.load(f);
       } catch (e) {
         this.add('WFL-163', f, 0, '', errText(e));
         continue;
       }
-      for (const p of validateScenario(sc, this.lane)) this.add('WFL-163', f, 0, '', p);
+      for (const p of simulate.validate(sc, this.lane)) this.add('WFL-163', f, 0, '', p);
       if (!required) continue;
       const items = acceptanceCriteria(sc.workItem.body).items ?? [];
       if (items.length === 0) {
