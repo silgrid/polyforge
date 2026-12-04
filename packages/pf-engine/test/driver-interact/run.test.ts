@@ -18,14 +18,22 @@ import {
   EvAwaitingOwner,
   WakeCannotStart,
   autoAnswerReplyText,
+  EvDelivered,
+  EvOwnerMessage,
+  OwnerMessageError,
+  confirmedTurn,
+  dispositionPrompt,
   dispositionResume,
+  newRelayRequest,
   ownerMessage,
   wakeOf,
 } from '../../src/driver/interact/index.ts';
+import { confirmedUser } from '../../src/driver/prompt/index.ts';
+import { DispositionQueued, DispositionStarted } from '../../src/spawn/index.ts';
 import { Link } from '../../src/supervise/index.ts';
 import { workflow } from '@polyforge/pf-core';
 import { EventLog, OwnerWaits, asks, autoReplies, needs, readExec, rfc, seedAutoAnswerCapsule, spec, tempDir, testLane, waitUntil } from './helpers.ts';
-import { FakeSpawner, done } from './runkit.ts';
+import { FakeSpawner, done, piUserMessage, type FakeEntry } from './runkit.ts';
 
 const gate = needs('D2c');
 
@@ -332,4 +340,190 @@ test('TestStaleAskParksNothing', { timeout: 30_000, skip: gate }, async (t) => {
   assert.equal(log.count(EvAwaitingOwner), 0, 'a stale ask parked the step');
   assert.equal(sp.spawns.length, 2);
   assert.ok(!ow.calls.includes(true), `the slot was released for a stale ask: ${ow.calls.join(',')}`);
+});
+
+// ---------------------------------------------------------------------------
+// relay_test.go
+
+const relayCompleted = (): FakeEntry['res'] => ({ handoff: { status: 'done' } });
+const stepDone = (log: EventLog, step: string): boolean => log.of('step_done').some((e) => e.body.step === step);
+
+test('TestRelayDeliversReplyIntoTheLiveProcess', { timeout: 30_000, skip: gate }, async (t) => {
+  const dir = await tempDir(t);
+  const sp = new FakeSpawner([{ hold: true, res: relayCompleted() }, done()]);
+  const { d, log, ow, link } = await runAskEnv(dir, sp, 10_000);
+  const ac = new AbortController();
+  const running = run(d, ac.signal).catch(() => undefined);
+  await waitUntil('the dispatch to start', () => sp.spawns.length === 1);
+  const ask = await writeAsk(dir, 'fix', 1, 'lean or compatible?');
+  await waitUntil('the awaiting_owner event', () => log.count(EvAwaitingOwner) === 1);
+  assert.equal(ow.last(), true, 'the slot is released');
+  link.facts.drain();
+
+  const ack = await ownerMessage(d, AbortSignal.timeout(10_000), '/lean, keep the tests', 'usr_root');
+  assert.deepEqual(
+    [ack.kind, ack.ask_at, ack.step, ack.spawn_n, ack.delivered, ack.disposition],
+    [capsule.AskKindReply, ask.at, 'fix', 1, true, DispositionStarted],
+  );
+  const lines = await asks(dir);
+  assert.equal(lines.length, 4);
+  assert.deepEqual([lines[1]!.kind, lines[1]!.ask_at], [capsule.AskKindAwaiting, ask.at]);
+  assert.deepEqual(
+    [lines[2]!.kind, lines[2]!.ask_at, lines[2]!.step, Number(lines[2]!.spawn), lines[2]!.by, lines[2]!.text, lines[2]!.at],
+    [capsule.AskKindReply, ask.at, 'fix', 1, 'usr_root', '/lean, keep the tests', ack.at],
+  );
+  assert.deepEqual([lines[3]!.kind, lines[3]!.msg_at, Number(lines[3]!.spawn), lines[3]!.step, lines[3]!.text], [capsule.AskKindDelivered, ack.at, 1, 'fix', undefined]);
+  assert.equal(capsule.openAsk(lines, 'fix', 1), null, 'the ask reads closed');
+  const om = log.of(EvOwnerMessage);
+  assert.equal(om.length, 1);
+  assert.deepEqual(om[0]!.body, { at: ack.at, step: 'fix', spawn_n: 1, kind: 'reply', by: 'usr_root', text: '/lean, keep the tests', ask_at: ask.at });
+  const dv = log.of(EvDelivered);
+  assert.equal(dv.length, 1);
+  assert.deepEqual(
+    [dv[0]!.body.msg_at, dv[0]!.body.spawn_n, dv[0]!.body.disposition, dv[0]!.body.confirmed_by, dv[0]!.body.command_id],
+    [ack.at, 1, DispositionStarted, confirmedUser, 'pf-msg-1-1'],
+  );
+  const kinds = log.kinds();
+  assert.ok(kinds.indexOf(EvOwnerMessage) < kinds.indexOf(EvDelivered), 'owner_message precedes delivered');
+  const r = sp.runs[0]!;
+  assert.equal(r.sent.length, 1);
+  assert.equal(r.sent[0]!.key, ack.at);
+  assert.ok(r.sent[0]!.text!.includes('(ask ' + ask.at + ')') && r.sent[0]!.text!.endsWith('\n/lean, keep the tests'), r.sent[0]!.text);
+  assert.equal(ow.last(), false, 'the slot is taken back');
+  let seen = false;
+  await waitUntil('the step_owner_wait false fact', () => (seen ||= link.facts.drain().some((f) => f.kind === 'step_owner_wait')));
+  assert.equal(r.terminated(), false, 'the live process was not torn down by the delivery');
+  r.release();
+  await waitUntil('the step to complete', () => stepDone(log, 'fix'));
+  const st = (await readExec(join(dir, capsule.ExecutionJSON))).steps?.fix;
+  assert.deepEqual([st?.status, (st?.attempts ?? []).length, st?.attempts?.[0]?.cause], ['done', 1, 'accepted']);
+  await waitUntil('the review dispatch', () => sp.spawns.length === 2);
+  const got = sp.dispatched();
+  assert.ok(got[0] === 'fix@1(resume=false)' && got[1]!.startsWith('review@'), `dispatches ${got.join(', ')} (fix must not be re-dispatched)`);
+  ac.abort();
+  await running;
+});
+
+test('TestRelayInterjectionIsQueuedThenDelivered', { timeout: 30_000, skip: gate }, async (t) => {
+  const dir = await tempDir(t);
+  const sp = new FakeSpawner([{ hold: true, res: relayCompleted(), disposition: DispositionQueued }, done()]);
+  const { d, log, ow } = await runAskEnv(dir, sp, 10_000);
+  const ac = new AbortController();
+  const running = run(d, ac.signal).catch(() => undefined);
+  await waitUntil('the dispatch to start', () => sp.spawns.length === 1);
+  const r = sp.runs[0]!;
+  void (async () => {
+    await waitUntil('the message to be sent', () => r.sent.length === 1);
+    await new Promise((res) => setTimeout(res, 50));
+    r.watch.feed(piUserMessage(r.sent[0]!));
+  })();
+  const ack = await ownerMessage(d, AbortSignal.timeout(10_000), 'also run the e2e', 'usr_root');
+  assert.deepEqual([ack.kind, ack.ask_at ?? '', ack.disposition, ack.delivered], [capsule.AskKindMessage, '', DispositionQueued, true]);
+  const dv = log.of(EvDelivered);
+  assert.equal(dv.length, 1);
+  assert.deepEqual([dv[0]!.body.disposition, dv[0]!.body.confirmed_by, dv[0]!.body.kind], [DispositionQueued, confirmedUser, capsule.AskKindMessage]);
+  assert.equal(log.count(EvAwaitingOwner), 0, 'an interjection parks nothing');
+  assert.ok(!ow.calls.includes(true), `the slot was released on an interjection: ${ow.calls.join(',')}`);
+  assert.ok(r.sent.length === 1 && r.sent[0]!.text!.startsWith('Owner message from usr_root:\nalso run the e2e'), r.sent[0]?.text);
+  r.release();
+  await waitUntil('the step to complete', () => stepDone(log, 'fix'));
+  ac.abort();
+  await running;
+});
+
+test('TestRelayResumesTheSessionAfterTheWarmWindow', { timeout: 30_000, skip: gate }, async (t) => {
+  const dir = await tempDir(t);
+  const sp = new FakeSpawner([{ hold: true }, { hold: true, res: relayCompleted() }, done()]);
+  const { d, log, ow } = await runAskEnv(dir, sp, 100);
+  const ac = new AbortController();
+  const running = run(d, ac.signal).catch(() => undefined);
+  await waitUntil('the dispatch to start', () => sp.spawns.length === 1);
+  const ask = await writeAsk(dir, 'fix', 1, 'lean or compatible?');
+  await waitUntil('the warm window to end the process', () => sp.runs[0]!.terminated());
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(sp.spawns.length, 1, 're-dispatched before any reply');
+  const ack = await ownerMessage(d, AbortSignal.timeout(10_000), 'lean', 'usr_root');
+  assert.deepEqual([ack.kind, ack.ask_at, ack.delivered, ack.disposition], [capsule.AskKindReply, ask.at, false, dispositionResume]);
+  await waitUntil('the resume dispatch', () => sp.spawns.length === 2);
+  const sp2 = sp.spawnAt(1);
+  assert.deepEqual(
+    [sp2.stepID, sp2.spawnN, sp2.resume, sp2.messageResume, (sp2.ownerMessages ?? []).map((m) => m.at)],
+    ['fix', 2, true, true, [ack.at]],
+  );
+  assert.equal(ow.last(), false, 'the slot is taken back for the resume');
+  assert.equal(log.count(EvDelivered), 0, "delivered before the resumed session's first turn");
+  const r = sp.runs[1]!;
+  r.watch.feed('{"type":"agent_start"}');
+  await waitUntil('the delivered event', () => log.count(EvDelivered) === 1);
+  const dv = log.of(EvDelivered)[0]!.body;
+  assert.deepEqual([dv.msg_at, dv.spawn_n, dv.disposition, dv.confirmed_by], [ack.at, 2, dispositionPrompt, confirmedTurn]);
+  const lines = await asks(dir);
+  const last = lines[lines.length - 1]!;
+  assert.deepEqual([last.kind, last.msg_at, Number(last.spawn)], [capsule.AskKindDelivered, ack.at, 2]);
+  assert.deepEqual(capsule.undelivered(lines, 'fix'), []);
+  r.release();
+  await waitUntil('the step to complete', () => stepDone(log, 'fix'));
+  const st = (await readExec(join(dir, capsule.ExecutionJSON))).steps?.fix;
+  assert.deepEqual([st?.status, (st?.attempts ?? []).length, st?.attempts?.[0]?.cause], ['done', 1, 'accepted'], 'no death, no interruption archived');
+  assert.equal(log.of('step_done')[0]!.body.spawn_n, 2, "the accepted result's dispatch");
+  ac.abort();
+  await running;
+});
+
+test('TestRelayConfirmsAProofThatRacedTheResult', { timeout: 30_000, skip: gate }, async (t) => {
+  const dir = await tempDir(t);
+  const sp = new FakeSpawner([{ hold: true, res: relayCompleted(), disposition: DispositionQueued }, done()]);
+  const { d, log } = await runAskEnv(dir, sp, 10_000, { askPollMs: 3_600_000 }); // no ask tick confirms anything here
+  const ac = new AbortController();
+  const running = run(d, ac.signal).catch(() => undefined);
+  await waitUntil('the dispatch to start', () => sp.spawns.length === 1);
+  const r = sp.runs[0]!;
+  const acked = ownerMessage(d, AbortSignal.timeout(10_000), 'also run the e2e', 'usr_root');
+  await waitUntil('the message to be sent', () => r.sent.length === 1);
+  d.relay.push(newRelayRequest({ step: 'other' }));
+  const key = r.sent[0]!.key!;
+  r.silent.add(key); // the proof lands with no notify, in the same window as the result
+  r.release();
+  await waitUntil('the step to complete', () => stepDone(log, 'fix'));
+  assert.deepEqual(capsule.undelivered(await asks(dir), 'fix'), [], 'the message whose proof raced the result is delivered (a replay would duplicate it)');
+  const dv = log.of(EvDelivered);
+  assert.equal(dv.length, 1);
+  assert.deepEqual([dv[0]!.body.msg_at, dv[0]!.body.spawn_n, dv[0]!.body.confirmed_by], [key, 1, confirmedUser]);
+  assert.equal((await acked).delivered, true, 'the caller was answered delivered');
+  ac.abort();
+  await running;
+});
+
+test('TestRelaySendFailureWhileAwaitingResumesAtOnce', { timeout: 30_000, skip: gate }, async (t) => {
+  const dir = await tempDir(t);
+  const sp = new FakeSpawner([{ hold: true, refuse: new Error('harness wedged') }, { hold: true, res: relayCompleted() }, done()]);
+  const { d, log } = await runAskEnv(dir, sp, 3_600_000);
+  const ac = new AbortController();
+  const running = run(d, ac.signal).catch(() => undefined);
+  await waitUntil('the dispatch to start', () => sp.spawns.length === 1);
+  const ask = await writeAsk(dir, 'fix', 1, 'lean or compatible?');
+  await waitUntil('the awaiting_owner event', () => log.count(EvAwaitingOwner) === 1);
+  const err = await ownerMessage(d, AbortSignal.timeout(10_000), 'lean', 'usr_root').then(
+    () => null,
+    (e: unknown) => e,
+  );
+  assert.ok(err instanceof OwnerMessageError && err.message.includes('harness wedged'), `the refusal is not surfaced: ${String(err)}`);
+  const ack = err.ack;
+  assert.deepEqual([ack.kind, ack.ask_at, ack.delivered, ack.disposition], [capsule.AskKindReply, ask.at, false, dispositionResume]);
+  await waitUntil('the resume dispatch (not after the warm window)', () => sp.spawns.length === 2);
+  assert.equal(sp.runs[0]!.terminated(), true, 'the idle process that refused the reply was torn down');
+  const sp2 = sp.spawnAt(1);
+  assert.deepEqual(
+    [sp2.stepID, sp2.spawnN, sp2.resume, sp2.messageResume, (sp2.ownerMessages ?? []).map((m) => m.at)],
+    ['fix', 2, true, true, [ack.at]],
+  );
+  const r = sp.runs[1]!;
+  r.watch.feed('{"type":"agent_start"}');
+  await waitUntil('the delivered event', () => log.count(EvDelivered) === 1);
+  const dv = log.of(EvDelivered)[0]!.body;
+  assert.deepEqual([dv.msg_at, dv.spawn_n, dv.confirmed_by], [ack.at, 2, confirmedTurn]);
+  r.release();
+  await waitUntil('the step to complete', () => stepDone(log, 'fix'));
+  ac.abort();
+  await running;
 });

@@ -109,8 +109,23 @@ export class FakeRun implements driver.StepRun {
     return { commandID, disposition };
   }
 
+  /**
+   * Proofs set behind the watch's back (Go writes `run.watch.markers[key] = true` without a notify): confirmed()
+   * answers them, nothing wakes the loop.
+   */
+  readonly silent = new Set<string>();
+
   deliveryWatch(): DeliveryWatch {
-    return this.watch;
+    if (this.silent.size === 0) return this.watch;
+    const w = this.watch;
+    const silent = this.silent;
+    return {
+      harness: w.harness,
+      notify: w.notify,
+      feed: (line: string) => w.feed(line),
+      turnStarted: () => w.turnStarted(),
+      confirmed: (key: string, commandID: string) => (silent.has(key) ? 'user_message' : w.confirmed(key, commandID)),
+    } as unknown as DeliveryWatch;
   }
 
   carriedMessages(): capsule.AskLine[] | null {
