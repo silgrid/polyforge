@@ -1,0 +1,192 @@
+// workspace.test.ts — the workspace layout, scratch and memory policy rows
+// (polyforge#286 dev.29 C8; ports internal/polyforge/cli/
+// doctor_workspace_test.go, same names). Where the Go test runs `pf init`
+// (C4's verb) the TS test calls the library it drives (@polyforge/pf-core/
+// layout init) for the notes file, and writes the memory policy block init
+// would write; init's own assertions (its output, its refusal over a
+// duplicate block) and TestInitVerb are C4's — not applicable here.
+
+import { test, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { init, scratchSeams, ZeroTimeNs } from '@polyforge/pf-core/layout';
+import { deadSocket, doctorJSON, fakeStation, find, machine, readyQueueHub, runPf, Temps } from './helpers.ts';
+
+const t = new Temps();
+const savedChange = scratchSeams.changeTime;
+afterEach(async () => {
+  scratchSeams.changeTime = savedChange;
+  await t.cleanup();
+});
+const T = { timeout: 60_000 };
+const DAY = 24 * 3600 * 1000;
+
+/** Go doctorWorkspace: a machine mapping ws-polyforge, the station down. */
+function doctorWorkspace() {
+  const m = machine(t, deadSocket(t), ['polyforge']);
+  return { m, env: m.env, ws: m.ws.polyforge! };
+}
+
+/** Go touch: a 1-byte file (parents made) with mtime/atime at. */
+function touch(p: string, at: Date) {
+  mkdirSync(dirname(p), { recursive: true });
+  writeFileSync(p, 'x');
+  utimesSync(p, at, at);
+}
+
+/** Go mtimeOnlyScratch: judge batches by mtime alone (a test cannot backdate a ctime). */
+const mtimeOnly = () => {
+  scratchSeams.changeTime = () => ZeroTimeNs;
+};
+
+test('TestDoctorWorkspaceLayoutCleanPasses', T, async () => {
+  const { env, ws } = doctorWorkspace();
+  init(ws);
+  for (const d of ['.repo/polyforge', 'capsules/polyforge-1', '.polyforge/repo-map', '.pi']) mkdirSync(join(ws, d), { recursive: true });
+  touch(join(ws, '.polyforge.yaml'), new Date());
+  touch(join(ws, 'scratch', 'raw', 'b1', 'out.txt'), new Date());
+  const { doc } = await doctorJSON(env);
+  for (const name of ['workspace layout', 'workspace scratch']) assert.equal(find(doc, name).status, 'pass', find(doc, name).detail);
+});
+
+test('TestDoctorWorkspaceLayoutWarnsWithDestination', T, async () => {
+  const { env, ws } = doctorWorkspace();
+  touch(join(ws, 'brief.md'), new Date());
+  touch(join(ws, 'app.apk'), new Date());
+  touch(join(ws, '.polyforge', 'design-review.md'), new Date());
+  const r = await doctorJSON(env);
+  const { status, detail } = find(r.doc, 'workspace layout');
+  assert.equal(status, 'warn');
+  for (const w of [join(ws, 'brief.md') + ' → aihub', join(ws, 'app.apk') + ' → scratch/', join(ws, '.polyforge', 'design-review.md') + ' → aihub', 'pf remember', 'nothing was moved or deleted']) {
+    assert.ok(detail.includes(w), `${w}: ${detail}`);
+  }
+  assert.ok(!detail.includes('pf init'), detail);
+  for (const f of ['brief.md', 'app.apk', '.polyforge/design-review.md']) statSync(join(ws, f));
+  assert.equal(r.code, 1);
+  assert.equal(r.doc.checks.filter((c) => c.status === 'fail').length, 1, 'the dead socket only');
+});
+
+test('TestDoctorWorkspaceNotesWithoutLayoutWarns', T, async () => {
+  const { env, ws } = doctorWorkspace();
+  writeFileSync(join(ws, 'CLAUDE.md'), '<!-- polyforge:managed:version="1.0" -->\n## Repos\n<!-- /polyforge:managed -->\n\n<!-- polyforge:layout --> quoted outside the block\n');
+  let row = find((await doctorJSON(env)).doc, 'workspace layout');
+  assert.equal(row.status, 'warn');
+  assert.equal(row.detail, `${join(ws, 'CLAUDE.md')} has no <!-- polyforge:layout --> section in its polyforge-managed block — run \`pf init ${ws}\` to add it`);
+  init(ws);
+  row = find((await doctorJSON(env)).doc, 'workspace layout');
+  assert.equal(row.status, 'pass', row.detail);
+});
+
+test('TestDoctorNotesLayoutOutdatedWarns', T, async () => {
+  const { env, ws } = doctorWorkspace();
+  writeFileSync(join(ws, 'CLAUDE.md'), '<!-- polyforge:managed:version="1.0" -->\n## Repos\n\n<!-- polyforge:layout -->\nold convention, no categories\n<!-- /polyforge:layout -->\n\n<!-- /polyforge:managed -->\n');
+  let row = find((await doctorJSON(env)).doc, 'workspace layout');
+  assert.deepEqual(row, { status: 'warn', detail: `${join(ws, 'CLAUDE.md')} carries an outdated layout section — run \`pf init ${ws}\` to refresh it` });
+  init(ws);
+  row = find((await doctorJSON(env)).doc, 'workspace layout');
+  assert.equal(row.status, 'pass', row.detail);
+});
+
+test('TestDoctorWorkspaceAgentsNotes', T, async () => {
+  const { env, ws } = doctorWorkspace();
+  const agents = join(ws, 'AGENTS.md');
+  const claude = join(ws, 'CLAUDE.md');
+  writeFileSync(agents, '<!-- polyforge:managed:version="1.0" -->\n## Repos\n<!-- /polyforge:managed -->\n');
+  let row = find((await doctorJSON(env)).doc, 'workspace layout');
+  assert.equal(row.status, 'warn');
+  assert.ok(row.detail.includes(agents + ' has no <!-- polyforge:layout -->') && row.detail.includes('pf init ' + ws), row.detail);
+  init(ws);
+  assert.throws(() => lstatSync(claude), 'init created no CLAUDE.md beside AGENTS.md');
+  writeFileSync(claude, '@AGENTS.md\n');
+  assert.equal(find((await doctorJSON(env)).doc, 'workspace layout').status, 'pass');
+  writeFileSync(claude, '<!-- polyforge:managed:version="1.0" -->\nold\n<!-- /polyforge:managed -->\n');
+  row = find((await doctorJSON(env)).doc, 'workspace layout');
+  assert.equal(row.status, 'warn');
+  assert.equal(row.detail, `${claude} carries a duplicate polyforge-managed block — ${agents} is the canonical notes file; remove the block from CLAUDE.md by hand (pf never edits it)`);
+});
+
+test('TestDoctorScratchWarnsEveryPath', T, async () => {
+  mtimeOnly();
+  const { env, ws } = doctorWorkspace();
+  const old = new Date(Date.now() - 30 * DAY);
+  for (let i = 0; i < 25; i++) touch(join(ws, 'scratch', `loose-${String(i).padStart(2, '0')}.log`), old);
+  touch(join(ws, 'scratch', 'unknown-dir', 'keep.txt'), old);
+  utimesSync(join(ws, 'scratch', 'unknown-dir'), old, old);
+  touch(join(ws, 'scratch', 'raw', 'notes.log'), old);
+  const { status, detail } = find((await doctorJSON(env)).doc, 'workspace scratch');
+  assert.equal(status, 'warn');
+  for (let i = 0; i < 25; i++) assert.ok(detail.includes(join(ws, 'scratch', `loose-${String(i).padStart(2, '0')}.log`)), `loose-${i}`);
+  for (const w of [join(ws, 'scratch', 'unknown-dir'), join(ws, 'scratch', 'raw', 'notes.log'), '--prune-scratch never removes them']) assert.ok(detail.includes(w), w);
+  assert.ok(!detail.includes('… more'), 'the scratch row never caps its path list');
+  statSync(join(ws, 'scratch', 'loose-00.log'));
+});
+
+test('TestDoctorScratchPrunesPerRetention', T, async () => {
+  mtimeOnly();
+  const { env, ws } = doctorWorkspace();
+  const now = Date.now();
+  const batch = (rel: string, ageDays: number) => {
+    const p = join(ws, 'scratch', rel, 'data.bin');
+    const at = new Date(now - ageDays * DAY);
+    touch(p, at);
+    utimesSync(dirname(p), at, at);
+  };
+  batch('raw/old-b', 4);
+  batch('raw/new-b', 2);
+  batch('tasks/old-t', 15);
+  batch('tasks/new-t', 13);
+  batch('sessions/old-s', 15);
+  batch('sessions/new-s', 13);
+  touch(join(ws, 'scratch', 'loose.log'), new Date(now - 30 * DAY));
+  touch(join(ws, 'scratch', 'unknown-dir', 'keep.txt'), new Date(now - 30 * DAY));
+  touch(join(ws, 'keep-me.log'), new Date(now - 30 * DAY));
+  const { status, detail } = find((await doctorJSON(env)).doc, 'workspace scratch');
+  assert.equal(status, 'warn');
+  for (const rel of ['raw/old-b', 'tasks/old-t', 'sessions/old-s', 'loose.log', 'unknown-dir']) assert.ok(detail.includes(join(ws, 'scratch', rel)), rel);
+  for (const rel of ['raw/new-b', 'tasks/new-t', 'sessions/new-s']) assert.ok(!detail.includes(join(ws, 'scratch', rel)), rel);
+  for (const p of ['scratch/raw/old-b/data.bin', 'scratch/loose.log', 'keep-me.log']) statSync(join(ws, p));
+  const r = await runPf(['doctor', '--prune-scratch'], env);
+  assert.equal(r.code, 1);
+  assert.ok(r.stdout.includes('pruned 3 batch(es)'), r.stdout);
+  for (const rel of ['raw/old-b', 'tasks/old-t', 'sessions/old-s']) {
+    assert.ok(r.stdout.includes(join(ws, 'scratch', rel)), rel);
+    assert.throws(() => lstatSync(join(ws, 'scratch', rel)), rel);
+  }
+  for (const p of ['scratch/raw/new-b/data.bin', 'scratch/tasks/new-t/data.bin', 'scratch/sessions/new-s/data.bin', 'scratch/loose.log', 'scratch/unknown-dir/keep.txt', 'scratch/raw', 'scratch/tasks', 'scratch/sessions', 'keep-me.log']) {
+    statSync(join(ws, p));
+  }
+});
+
+test('TestDoctorScratchSymlinkNeverPruned', T, async () => {
+  mtimeOnly();
+  const { env, ws } = doctorWorkspace();
+  const target = t.dir();
+  const precious = join(target, 'precious');
+  touch(precious, new Date(Date.now() - 30 * DAY));
+  symlinkSync(target, join(ws, 'scratch'));
+  const { status, detail } = find((await doctorJSON(env, '--prune-scratch')).doc, 'workspace scratch');
+  assert.equal(status, 'warn');
+  assert.ok(detail.includes('not a plain directory'), detail);
+  statSync(precious);
+});
+
+test('TestDoctorMemoryPolicyWarnsUntilInit', T, async () => {
+  const { env, ws, m } = doctorWorkspace();
+  const steps = '# mine\nsteps:\n  polyforge:\n    default: { models: [pi:a] }\n';
+  writeFileSync(join(ws, '.polyforge.yaml'), steps);
+  let row = find((await doctorJSON(env)).doc, 'workspace memory policy');
+  assert.equal(row.status, 'warn');
+  assert.ok(row.detail.includes('built-in default') && row.detail.includes('run `pf init ' + ws + '`'), row.detail);
+  assert.equal(readFileSync(join(ws, '.polyforge.yaml'), 'utf8'), steps, 'doctor never rewrites the yaml');
+  // what `pf init` writes for a mapped workspace: an editable copy of the default policy in cli.toml
+  writeFileSync(m.cfgPath, `\n[memory_policy."${ws}".default]\nrecord = ["r"]\n`, { flag: 'a' });
+  row = find((await doctorJSON(env)).doc, 'workspace memory policy');
+  assert.deepEqual(row, { status: 'pass', detail: 'every mapped workspace path declares a [memory_policy."<path>".<entry>] block in cli.toml (1)' });
+});
+
+test('TestDoctorWorkspaceChecksSkipWithoutMapping', T, async () => {
+  const st = await fakeStation(t, { status: () => '{"machine_id":"m","jobs":[],"queue":{}}', hub: readyQueueHub(new Set()) });
+  const { doc } = await doctorJSON(machine(t, st.socket, []).env);
+  for (const name of ['workspace layout', 'workspace scratch', 'workspace memory policy']) assert.deepEqual(find(doc, name), { status: 'skip', detail: 'not run: the mapping is absent' });
+});

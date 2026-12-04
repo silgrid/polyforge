@@ -4,7 +4,7 @@
 // path suffix (one match opens, several are offered, none is said) — before the files panel opens it (open-in-files.ts).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fileLinkFromCode, fileLinkFromHref, fileLinkName, resolveFileLink, searchSuffix } from '../src/renderer/file-link.ts';
+import { fileLinkFromCode, fileLinkFromHref, fileLinkFromWebUrl, fileLinkName, resolveFileLink, searchSuffix } from '../src/renderer/file-link.ts';
 import type { FileLinkPlace, FileSearchResult } from '../src/renderer/file-link.ts';
 import type { OpenInFilesRequest, OpenInFilesResult } from '../src/renderer/open-in-files.ts';
 
@@ -66,6 +66,31 @@ test('inline code names a file when it reads as a path with a file name, with an
     '~/notes.md', 'a//b.ts', 'src/', '*.ts', 'src/*.ts', '$HOME/a.md', 'a\\b.ts', 'github.com/x/y', '', '.', '..', '/',
     'x'.repeat(600) + '.ts']) {
     assert.equal(fileLinkFromCode(text), undefined, text);
+  }
+});
+
+test('a web link to a source file names the file in a repository, after a code host\'s blob/<ref>/, with its line', () => {
+  const cases: [string, ReturnType<typeof fileLinkFromWebUrl>][] = [
+    ['https://github.com/ai-dynamo/dynamo/blob/main/lib/kv-router/src/indexer/traits.rs',
+      { path: 'lib/kv-router/src/indexer/traits.rs' }],
+    ['https://github.com/ai-dynamo/dynamo/blob/0123456789abcdef0123456789abcdef01234567/lib/a.rs#L12',
+      { path: 'lib/a.rs', line: 12 }],
+    ['https://github.com/o/r/blob/v1.2/src/a.ts#L12-L20', { path: 'src/a.ts', line: 12 }],
+    ['https://github.com/o/r/raw/main/docs/guide.md', { path: 'docs/guide.md' }],
+    ['https://github.com/o/r/blame/main/src/a.go', { path: 'src/a.go' }],
+    ['https://gitlab.com/g/p/-/blob/main/src/main.py#L3', { path: 'src/main.py', line: 3 }],
+    ['https://bitbucket.org/o/r/src/main/src/App.java', { path: 'src/App.java' }],
+    ['https://raw.githubusercontent.com/o/r/main/scripts/build.sh', { path: 'scripts/build.sh' }],
+    ['https://github.com/o/r/blob/main/Makefile', { path: 'Makefile' }],
+    ['https://example.com/specs/api.yaml', { path: 'specs/api.yaml' }],
+    ['https://github.com/o/r/blob/main/docs/%E8%AE%BE%E8%AE%A1.md', { path: 'docs/设计.md' }],
+  ];
+  for (const [url, expected] of cases) assert.deepEqual(fileLinkFromWebUrl(url), expected, url);
+  // Pages, folders, a repository's front page and a file without a source extension show no icon.
+  for (const url of ['https://example.com/docs', 'https://example.com/', 'https://nodejs.org/api/fs.html', 'https://example.com/a.php',
+    'https://github.com/o/r', 'https://github.com/o/r/tree/main/src', 'https://github.com/o/r/blob/main/', 'https://example.com/x.tar.gz',
+    'https://github.com/o/r/pull/12', 'mailto:me@example.com', 'src/a.ts', 'not a url', 'https://user:pw@example.com/a.ts']) {
+    assert.equal(fileLinkFromWebUrl(url), undefined, url);
   }
 });
 

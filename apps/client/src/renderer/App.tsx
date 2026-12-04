@@ -53,7 +53,7 @@ import { installationLabels, useHarnessSetup } from './useHarnessSetup.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
 import { phoneShell, useBackLayer } from './mobile-shell.ts';
-import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, setAppThemeSource, themeScheme, toast, useDocumentTheme } from './ui/index.ts';
+import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, setAppThemeSource, themeChoiceUpdate, themeScheme, themeSwitch, toast, useDocumentTheme } from './ui/index.ts';
 import './pull-refresh.css';
 import './app-shell.css';
 // The app icon at 25 px: the small master (apps/brand, owner 2026-12-04: 32 px or less draws the stem and ring only),
@@ -838,7 +838,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   }
 
   function setTheme(value: ClientState['theme']) {
-    clientStore.update({ theme: value });
+    clientStore.update(themeChoiceUpdate(value));
   }
 
   function togglePanel(which: SidePanel) {
@@ -1466,10 +1466,11 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
             {which === 'jobs' && runningJobs ? <span className="shell-tool-count" title={runningJobsLabel} aria-hidden="true">
               {runningJobs > 99 ? '99+' : runningJobs}</span> : null}
           </button>)}
-        {/* Flips the scheme shown now (雾青 is light, so it goes to 深色); the choice it saves replaces 「跟随系统」 until
-            Settings picks it again. */}
+        {/* Flips the scheme shown now: a light palette (雾青 too) goes to 深色 and is remembered, 深色 goes back to it
+            (ui/theme.ts themeSwitch); the choice it saves replaces 「跟随系统」 until Settings picks it again. */}
         <button className="shell-button shell-icon-button shell-theme" aria-label={shownLight ? '切换深色主题' : '切换浅色主题'}
-          title={shownLight ? '切换深色主题' : '切换浅色主题'} onClick={() => setTheme(shownLight ? 'dark' : 'light')}>
+          title={shownLight ? '切换深色主题' : '切换浅色主题'}
+          onClick={() => clientStore.update(themeSwitch(shownTheme, clientState.lightTheme))}>
           <Icon name={shownLight ? 'moon' : 'sun'} />
         </button>
       </div>
