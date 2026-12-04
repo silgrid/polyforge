@@ -431,3 +431,31 @@ test('Mac DMG (owner 12-03): with the envelope\'s optional dmg the DMG is the ma
   for (const bad of [null, 'x.dmg', {}, { ...dmg, file: 'Polyforge.zip' }, { ...dmg, file: '../x.dmg' }, { ...dmg, size: 0 }, { ...dmg, size: 2 ** 31 },
     { ...dmg, sha256: 'D3'.repeat(32) }, { ...dmg, extra: 1 }]) rejects(/payload: bad dmg/, { dmg: bad });
 });
+
+// Owner 12-04 (SITEBLUE): the page accent is the app icon's blue, read from the brand master so the two cannot drift
+// apart again; every accent token keeps the icon's hue and WCAG AA contrast (≥ 4.5:1) in light and dark.
+test('accent blue is the app icon blue; accent tokens keep its hue and AA contrast (owner 12-04)', () => {
+  const fill = svg => svg.match(/<rect\b[^>]*\bfill="(#[0-9a-f]{6})"/i)[1].toLowerCase();
+  const icon = fill(readFileSync(new URL('../../brand/icon-master.svg', import.meta.url), 'utf8'));
+  const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const hue = hex => {
+    const [r, g, b] = rgb(hex), max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+    return (60 * (max === r ? (g - b) / d : max === g ? (b - r) / d + 2 : (r - g) / d + 4) + 360) % 360;
+  };
+  const lum = hex => rgb(hex).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const tokens = text => Object.fromEntries([...text.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6})\s*;/gi)].map(m => [m[1], m[2].toLowerCase()]));
+  const [light, dark] = css.split('@media (prefers-color-scheme: dark)').slice(0, 2).map(tokens);
+  assert.equal(light.accent, icon, 'light --accent is the icon blue (apps/brand/icon-master.svg)');
+  assert.equal(fill(readFileSync(new URL('../src/favicon.svg', import.meta.url), 'utf8')), icon, 'favicon background is the icon blue');
+  for (const [scheme, t] of [['light', light], ['dark', dark]]) {
+    for (const name of ['accent', 'accent-hover', 'accent-text', 'accent-soft', 'accent-line', 'link', 'focus', ...(scheme === 'dark' ? ['accent-fg'] : [])]) {
+      assert.ok(Math.abs(hue(t[name]) - hue(icon)) <= 2, `${scheme} --${name} ${t[name]}: hue ${hue(t[name]).toFixed(1)}° vs icon ${hue(icon).toFixed(1)}°`);
+    }
+    for (const [fg, bg] of [['accent-fg', 'accent'], ['accent-fg', 'accent-hover'], ['accent-text', 'bg'], ['accent-text', 'card'], ['accent-text', 'bg-alt'],
+      ['accent-text', 'accent-soft'], ['link', 'bg'], ['link', 'bg-alt']]) {
+      assert.ok(contrast(t[fg], t[bg]) >= 4.5, `${scheme} --${fg} on --${bg}: ${contrast(t[fg], t[bg]).toFixed(2)}`);
+    }
+  }
+});
