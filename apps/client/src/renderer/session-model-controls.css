@@ -7,7 +7,8 @@
   white-space: nowrap;
 }
 
-/* As wide as the model name (design index.html .composer-chip, no chevron since owner 2026-12-04), up to the same cap as before. */
+/* As wide as the model name (design index.html .composer-chip; no chevron since owner 2026-12-04), up to the same cap
+   as before. */
 .session-option-anchor > .session-chip[data-picker='model'] {
   width: auto;
   max-width: clamp(90px, 30cqw, 155px);

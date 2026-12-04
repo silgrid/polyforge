@@ -1230,7 +1230,8 @@
   background: transparent;
 }
 
-/* Text with no border and, since owner 2026-12-04, no chevron (pi-web ModelSelector): a hover or press shows a soft background. */
+/* Text with no border and, since owner 2026-12-04, no chevron (pi-web ModelSelector): a hover or press shows a soft
+   background. */
 .session-view .session-chip:not(:disabled, [aria-disabled='true']):is(:hover, :active) {
   background: var(--hover);
   color: var(--text);
