@@ -1,8 +1,8 @@
 // Workflow contract 4's prompt (polyforge#286 dev.29 D2b, gate G1 / R11): ports of prompt_c4_test.go. The two
-// snapshot tests assemble the prompt from the Go side's language-neutral inputs
-// (internal/polyforge/driver/testdata/prompt_c4{,_zh-CN}.input.json: the capsule tree before the dispatch, the work
-// item, the live language, the StepSpawn and the verified capability) and compare it byte for byte with the Go
-// snapshot (.golden, the capsule root normalized to <capsule>).
+// snapshot tests assemble the prompt from the Go side's language-neutral inputs (dev.28's driver testdata, kept as
+// conformance/corpus/dev28/go-testdata/driver/testdata/prompt_c4{,_zh-CN}.input.json: the capsule tree before the
+// dispatch, the work item, the live language, the StepSpawn and the verified capability) and compare it byte for byte
+// with the Go snapshot (.golden, the capsule root normalized to <capsule>).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

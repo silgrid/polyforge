@@ -108,8 +108,8 @@ function walk(root: string, out: string[] = []): string[] {
 }
 
 const streamFiles = [
-  ...walk(`${repoRoot}internal/polyforge/supervise/testdata`),
-  ...walk(`${repoRoot}internal/polyforge/task/testdata`),
+  ...walk(`${repoRoot}conformance/corpus/dev28/go-testdata/supervise/testdata`),
+  ...walk(`${repoRoot}conformance/corpus/dev28/go-testdata/task/testdata`),
   ...walk(`${repoRoot}pi-web/lib/__fixtures__`),
   ...walk(`${repoRoot}apps/workstation/service/adapters/fixtures`),
 ].sort();

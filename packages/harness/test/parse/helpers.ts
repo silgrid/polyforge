@@ -11,8 +11,8 @@ import type { ExitInfo, OutputKind, Sink } from '@polyforge/pf-engine/supervise'
 /** The repository root (packages/harness/test/parse → four levels up). */
 export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 
-/** Go supervise's testdata directory: the R11 streams and their parsed.json. */
-export const superviseTestdata = `${repoRoot}internal/polyforge/supervise/testdata/`;
+/** dev.28's Go supervise testdata (conformance/corpus/dev28/go-testdata): the R11 streams and their parsed.json. */
+export const superviseTestdata = `${repoRoot}conformance/corpus/dev28/go-testdata/supervise/testdata/`;
 
 /** Go recSink: every signal as one string. `ids` keeps the tool ids recSink drops (tool_start/tool_end). */
 export class RecSink implements Sink {
