@@ -165,7 +165,13 @@ export async function runEnv(steps: StepSpec[], mod?: (cfg: driver.Config) => vo
     sleep: async () => undefined,
   };
   mod?.(cfg);
-  const d = await newDriver(cfg);
+  let d: DriverCore;
+  try {
+    d = await newDriver(cfg);
+  } catch (err) {
+    await rm(dir, { recursive: true, force: true });
+    throw err;
+  }
   return { d, sp, log, link, dir, execPath, cleanup: () => rm(dir, { recursive: true, force: true }) };
 }
 
