@@ -1,40 +1,16 @@
-// Go↔TS cross-implementation test of supervise (polyforge#286 dev.29 D3c). The Go half is
-// conformance/go/d3cxval (the Go pf's exported supervise API), built once per run with GOWORK=off. Both sides
-// run the same scripts — a tracker's thresholds and a sequence of Sink signals, clock steps, observation
-// ticks, wait-call takes, snapshots and judgements — and every answer must be identical: each Snapshot field,
-// each verdict's cause and evidence text (Go's Duration formatting, %q, the 240-byte cut), each wait call.
-// The scripts are a fixed edge-case set plus seeded random ones over adversarial tool names and arguments.
+// Go↔TS cross-implementation test of supervise (polyforge#286 dev.29 D3c). The Go half is the Go pf's exported
+// supervise API as conformance/go/d3cxval answered it before the Go pf was deleted, frozen in
+// conformance/tables/d3c-supervise-vectors.json (frozengo.ts). Both sides ran the same scripts — a tracker's
+// thresholds and a sequence of Sink signals, clock steps, observation ticks, wait-call takes, snapshots and
+// judgements — and every answer must be identical: each Snapshot field, each verdict's cause and evidence text (Go's
+// Duration formatting, %q, the 240-byte cut), each wait call. The scripts are a fixed edge-case set plus seeded
+// random ones over adversarial tool names and arguments.
 
-import { before, test } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { gotext } from '@polyforge/pf-core/config';
 import { Link, type OutputKind, type Snapshot, type StepDead, clockStart, judge, judgeTask, stalestTool } from '../../src/supervise/index.ts';
-
-const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
-const goBin = spawnSync('go', ['version'], { encoding: 'utf8' }).status === 0;
-let tool = '';
-let dir = '';
-
-before(() => {
-  if (!goBin) return;
-  dir = mkdtempSync(join(tmpdir(), 'd3c-xval-'));
-  tool = join(dir, 'd3cxval');
-  const r = spawnSync('go', ['build', '-o', tool, './conformance/go/d3cxval'], {
-    cwd: repoRoot,
-    env: { ...process.env, GOWORK: 'off' },
-    encoding: 'utf8',
-  });
-  assert.equal(r.status, 0, `go build d3cxval: ${r.stderr}`);
-});
-
-process.on('exit', () => {
-  if (dir !== '') rmSync(dir, { recursive: true, force: true });
-});
+import { frozenGo } from '../frozengo.ts';
 
 interface Op {
   op: string;
@@ -142,11 +118,7 @@ function runTS(sc: Scenario): unknown[] {
   return out;
 }
 
-function runGo(scs: Scenario[]): unknown[][] {
-  const r = spawnSync(tool, [], { input: JSON.stringify(scs), encoding: 'utf8', maxBuffer: 1 << 28 });
-  assert.equal(r.status, 0, `d3cxval: ${r.stderr}`);
-  return JSON.parse(r.stdout) as unknown[][];
-}
+const runGo = frozenGo('d3c-supervise-vectors.json') as (scs: Scenario[]) => unknown[][];
 
 // --- the scripts -------------------------------------------------------------------------------------------
 
@@ -264,12 +236,8 @@ function edgeScenarios(): Scenario[] {
   ];
 }
 
-test('d3cxval: the Go supervise and the TS port answer every script alike', { timeout: 300_000 }, (t) => {
-  if (!goBin) {
-    t.skip('no go toolchain');
-    return;
-  }
-  const scenarios = [...edgeScenarios(), ...Array.from({ length: 600 }, (_, i) => randomScenario(1000 + i))];
+test('d3cxval: the Go supervise and the TS port answer every script alike', { timeout: 300_000 }, () => {
+  const scenarios = [...edgeScenarios(), ...Array.from({ length: 400 }, (_, i) => randomScenario(1000 + i))];
   const goAnswers = runGo(scenarios);
   assert.equal(goAnswers.length, scenarios.length);
   let compared = 0;
@@ -278,7 +246,7 @@ test('d3cxval: the Go supervise and the TS port answer every script alike', { ti
     assert.deepStrictEqual(ts, goAnswers[i], `script ${i} (${i < 10 ? 'edge' : `seed ${1000 + i - 10}`})`);
     compared += ts.length;
   });
-  assert.ok(compared > 10_000, `only ${compared} answers compared`);
+  assert.ok(compared > 7_000, `only ${compared} answers compared`);
   // not vacuous: the scripts reach every cause, a cut inside a character and both wait-call forms
   const flat = JSON.stringify(goAnswers);
   for (const cause of ['harness_silent', 'model_error', 'ended_without_result', 'model_hung', 'tool_hung', 'step_timeout_long_task', 'step_timeout_slow_model']) {

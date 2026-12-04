@@ -37,22 +37,24 @@ below as a blocking finding.
   implementation. A check whose object is deleted goes with it: its row,
   and its line in the doctor verb's enumeration, are deleted in the same
   change.
-- **Release and deploy.** The shared aihub server (`pf aihub`) ships before
-  `tools/install.sh`; `.polyforge/release.sh` and `.polyforge/deploy.sh`
-  are its only entry points. A host's built-in AIHub is never deployed:
-  it ships as the `pf` inside the host Bundle and changes only through the
-  Bundle runtime's transaction (snapshot → `pf aihub migrate` → start →
-  commit, or restore), which keeps server-before-client by migrating and
-  starting the hub before the same release's daemon. A
-  `deploy/sql/<version>` directory is written once and must pass both
-  executors, deploy.sh's and `pf aihub migrate`. A data change an older
-  pf cannot read ships as a `deploy/sql/<version>` directory even when no
-  column or table changes — a new value in an existing column, a new
-  memory type, a stored shape an older reader rejects: a rollback to an
-  older Bundle keeps the built-in hub's data only when the older pf
-  refuses a store it cannot read, and its one signal is
-  `aihub-schema-newer`, a version in `schema.json` it does not embed; a
-  change outside a version reaches that pf unannounced.
+- **Release and deploy.** The shared aihub server (the `aihub` binary,
+  `cmd/aihub`, shipped as an image) ships before the hosts' Bundles of the
+  same release; `.polyforge/release.sh` and `.polyforge/deploy.sh` are its
+  only entry points. A host's built-in AIHub is never deployed: it ships
+  as `station/aihub/aihub` inside the host Bundle (`pf aihub` hands its
+  arguments to it) and changes only through the Bundle runtime's
+  transaction (snapshot → `pf aihub migrate` → start → commit, or
+  restore), which keeps server-before-client by migrating and starting
+  the hub before the same release's station. A `deploy/sql/<version>`
+  directory is written once and must pass both executors, deploy.sh's
+  and `pf aihub migrate`. A data change an older AIHub cannot read ships
+  as a `deploy/sql/<version>` directory even when no column or table
+  changes — a new value in an existing column, a new memory type, a
+  stored shape an older reader rejects: a rollback to an older Bundle
+  keeps the built-in hub's data only when the older AIHub refuses a store
+  it cannot read, and its one signal is `aihub-schema-newer`, a version
+  in `schema.json` it does not embed; a change outside a version reaches
+  that AIHub unannounced.
 - **Coupled obligations.** A plan names, for every file it writes, the
   documents, tables and projection rules that must change with it (or an
   explicit none with a reason). A new file has no incoming references, so a

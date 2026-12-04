@@ -10,9 +10,6 @@
     "skills": [
       "./skills/polyforge",
       "./skills/output-format"
-    ],
-    "extensions": [
-      "./skills/polyforge/extensions/pf-chat.ts"
     ]
   },
   "workspaces": [

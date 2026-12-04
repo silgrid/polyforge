@@ -234,7 +234,7 @@ test('TestW121TaskScratchEnv', opts, async (t) => {
 interface Recording { argv: string[]; env: string[]; init: Record<string, unknown>; file: string; claude_code_version: string }
 
 async function loadRecordings(): Promise<Recording[]> {
-  const dir = join(repoRoot, 'internal/polyforge/task/testdata/claude-task-init');
+  const dir = join(repoRoot, 'conformance/corpus/dev28/go-testdata/task/testdata/claude-task-init');
   const out: Recording[] = [];
   for (const f of (await readdir(dir)).filter((n) => n.endsWith('.json')).sort()) {
     out.push({ ...JSON.parse(await readFile(join(dir, f), 'utf8')), file: f });

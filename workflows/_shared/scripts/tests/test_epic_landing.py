@@ -1,4 +1,4 @@
-# carries: workflows/_shared/scripts/pfstep/children.py, workflows/_shared/scripts/merge.py, workflows/_shared/scripts/pfstep/targetbranch.py, workflows/_shared/scripts/sync.py, internal/common/capsule/epicchildren.go, internal/polyforge/runtime/epicchildren.go, internal/polyforge/runtime/targetbranch.go
+# carries: workflows/_shared/scripts/pfstep/children.py, workflows/_shared/scripts/merge.py, workflows/_shared/scripts/pfstep/targetbranch.py, workflows/_shared/scripts/sync.py, internal/common/capsule/epicchildren.go, packages/pf-engine/src/runtime/scene/epicchildren.ts, packages/pf-engine/src/runtime/state/targetbranch.ts
 """The epic's unified landing record (polyforge#117, AC3/Q6) and its sync:
 an epic's capsule carries a checkout record (no target — it merges into
 the default branch) and the children snapshot the claim wrote, so

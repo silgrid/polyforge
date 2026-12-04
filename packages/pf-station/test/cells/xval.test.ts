@@ -1,13 +1,14 @@
 // xval (polyforge#286 dev.29 E5, gate G4): the Cell face's state-dir files, texts and the exclusive create body,
-// Go against TS. conformance/go/e5xval/daemon_e5xval_test.go is overlaid into internal/polyforge/daemon and run once
-// (GOWORK=off go test -tags e5xval -overlay); every Go value comes from the daemon's own unexported writers,
-// readers and refusals. Both sides write the same inputs; the files must be byte-identical and each side must read
-// the other's back. verify-key's refusals are compared against a key-to-user hub (the red-green slice of the brief).
+// TS against the dev.28 Go daemon, frozen. conformance/tables/e5-cell-xval-vectors.json holds what the daemon's own
+// unexported writers, readers and refusals answered (conformance/go/e5xval, overlaid into internal/polyforge/daemon at
+// the table's frozen_from commit; deleted with the Go pf, polyforge#286 dev.29 GS): the files Go wrote, Go's reading
+// of the files TS wrote then, its texts, the exclusive bodies over the table's two lanes, and verify-key's answers
+// against a key-to-user hub. TS must write Go's bytes, read Go's files back, still write the bytes Go read, and answer
+// every text alike (the red-green slice of the brief: verify-key against the same users).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { asPfError } from '@polyforge/pf-core/errors';
 import {
@@ -28,104 +29,73 @@ import {
   writeEffective,
   writeIdentity,
 } from '../../src/cells/index.ts';
-import { keyUserHub, realHub, tempDir, testCell, writeLane } from './harness.ts';
+import { keyUserHub, realHub, tempDir, testCell } from './harness.ts';
 
-const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
-const goSkip = spawnSync('go', ['version'], { encoding: 'utf8' }).status === 0 ? '' : 'go is not on PATH: the Go side cannot be built';
-const T = { timeout: 600_000, skip: goSkip || undefined };
+const T = { timeout: 120_000 };
+const TABLE = fileURLToPath(new URL('../../../../conformance/tables/e5-cell-xval-vectors.json', import.meta.url));
 
-const identities = [
-  { server: 'http://a.test:8420', user: '' },
-  { server: 'https://b.test:443', user: 'usr_<&>é' },
-];
-const effectives = [
-  { api_key: 'k1', pending_api_key: '' },
-  { api_key: 'k<&>"', pending_api_key: 'k2' },
-];
-const daemonIDs = [
-  { stored: null, requested: 'm-host', explicit: false },
-  { stored: 'm-a\n', requested: 'm-b', explicit: true },
-  { stored: 'm-a\n', requested: 'm-b', explicit: false },
-  { stored: '  \n', requested: '', explicit: false },
-  { stored: null, requested: '', explicit: false },
-];
-const seed = '9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60';
-const machineKeys = [seed + '\n', 'zz\n', 'abcd', seed.toUpperCase()];
-const chosenRoles = [null, '{"role":"interactive"}', '{"role":"boss"}', 'not json', '{"Role":"runner"}'];
-const mismatches = [
-  { profile: 'p1', recorded: 'http://a.test:80', server: 'http://A.test' },
-  { profile: 'p1', recorded: 'http://a.test:80', server: 'http://b.test' },
-  { profile: 'p2', recorded: '', server: 'http://x.test' },
-];
-const exclusiveCases = [
-  { method: 'POST', path: '/api/v1/work-items', body: '{"project":"p","bundle_name":"gate","title":"a <b> & c","attrs":{ "z": [1, 2] , "a": null}}' },
-  { method: 'POST', path: '/api/v1/work-items', body: '{"project":"p","bundle_name":"build"}' },
-  { method: 'POST', path: '/api/v1/work-items', body: '{"project":"p","bundle_name":"gate","exclusive":false,"project":"p"}' },
-  { method: 'POST', path: '/api/v1/work-items?x=1', body: '{"project":"p","bundle_name":"gate"}' },
-  { method: 'GET', path: '/api/v1/work-items', body: '{"project":"p","bundle_name":"gate"}' },
-  { method: 'POST', path: '/api/v1/work-items', body: '{"bundle_name":"gate"}' },
-  { method: 'POST', path: '/api/v1/work-items', body: '{"project":7,"bundle_name":"gate"}' },
-  { method: 'POST', path: '/api/v1/work-items', body: 'null' },
-  { method: 'POST', path: '/api/v1/work-items', body: '[1]' },
-  { method: 'POST', path: '/api/v1/work-items', body: '{"project":"p","bundle_name":"nope"}' },
-];
-const verifyKeys = ['k-new', 'k-other', 'k-unknown', '  '];
+interface Vectors {
+  request: {
+    identities: { server: string; user: string }[];
+    effectives: { api_key: string; pending_api_key: string }[];
+    daemon_ids: { stored: string | null; requested: string; explicit: boolean }[];
+    machine_keys: string[];
+    chosen_roles: (string | null)[];
+    mismatches: { profile: string; recorded: string; server: string }[];
+    exclusive_cases: { method: string; path: string; body: string }[];
+    verify_keys: string[];
+  };
+  /** lane name → its files (relative path → text) */
+  lanes: Record<string, Record<string, string>>;
+  /** base64 bytes, null when absent */
+  ts_written: { identity: (string | null)[]; effective: (string | null)[] };
+  go_written: { identity: (string | null)[]; effective: (string | null)[]; daemon_id: (string | null)[] };
+  go: {
+    identity_reads: ({ server: string; user?: string } | null)[];
+    effective_reads: ({ api_key: string; pending_api_key: string } | null)[];
+    daemon_ids: { id: string; err: string }[];
+    machine_keys: { pub: string; err: string }[];
+    chosen_roles: string[];
+    mismatches: string[];
+    exclusive: string[];
+    verify: { user: string; code: string; detail: string }[];
+  };
+}
+const V = JSON.parse(readFileSync(TABLE, 'utf8')) as Vectors;
+const { identities, effectives, daemon_ids: daemonIDs, machine_keys: machineKeys, chosen_roles: chosenRoles, mismatches } = V.request;
+const out = V.go;
+const bytes = (b64: string | null) => {
+  assert.notEqual(b64, null, 'a file Go wrote');
+  return Buffer.from(b64!, 'base64');
+};
 
 test('G4: the Cell state-dir files, refusal texts and the exclusive body are Go\'s byte for byte, both ways', T, async (t) => {
   const dir = tempDir(t);
   const at = (side: string, kind: string, i: number) => join(dir, side, `${kind}-${i}`);
-  // TS writes first, so Go reads them in the same run
-  for (const [i, id] of identities.entries()) await writeIdentity(at('ts', 'identity', i), id);
-  for (const [i, e] of effectives.entries()) await writeEffective(at('ts', 'effective', i), { apiKey: e.api_key, pendingAPIKey: e.pending_api_key });
-  const workflows = join(dir, 'workflows');
-  writeLane(workflows, 'gate', 'exclusive: true\nsteps:\n  - { id: check }\n');
-  writeLane(workflows, 'build', 'exclusive: false\nsteps:\n  - { id: work }\n');
-
-  const req = {
-    dir,
-    identities,
-    effectives,
-    daemon_ids: daemonIDs,
-    machine_keys: machineKeys,
-    chosen_roles: chosenRoles,
-    mismatches,
-    exclusive: { workflows_dir: workflows, cases: exclusiveCases },
-    verify_keys: verifyKeys,
+  /** A state dir holding one file of Go's bytes. */
+  const goFile = (kind: string, i: number, name: string, b64: string | null) => {
+    const d = at('go', kind, i);
+    mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, name), bytes(b64));
+    return d;
   };
-  const reqPath = join(dir, 'req.json');
-  const outPath = join(dir, 'out.json');
-  writeFileSync(reqPath, JSON.stringify(req));
-  const overlay = join(dir, 'overlay.json');
-  const placeholder = join(dir, 'index.html'); // webui's go:embed needs dist/ (untracked; A1 S10: an overlay placeholder)
-  writeFileSync(placeholder, '<!doctype html>\n');
-  writeFileSync(
-    overlay,
-    JSON.stringify({
-      Replace: {
-        [join(repoRoot, 'internal/polyforge/daemon/zz_e5xval_test.go')]: join(repoRoot, 'conformance/go/e5xval/daemon_e5xval_test.go'),
-        [join(repoRoot, 'webui/dist/index.html')]: placeholder,
-      },
-    }),
-  );
-  const r = spawnSync('go', ['test', '-tags', 'e5xval', '-overlay', overlay, './internal/polyforge/daemon', '-run', '^TestE5Xval$', '-count=1', '-timeout', '9m'], {
-    cwd: repoRoot,
-    // the Go toolchain keeps HOME (its build and module caches); the config dir and the socket point into the temp dir
-    env: { ...process.env, GOWORK: 'off', E5XVAL_REQ: reqPath, E5XVAL_OUT: outPath, XDG_CONFIG_HOME: join(dir, 'xdg'), PF_DAEMON_SOCKET: join(dir, 'pf.sock') },
-    encoding: 'utf8',
-    timeout: 580_000,
-  });
-  assert.equal(r.status, 0, `go test e5xval: ${r.stdout}\n${r.stderr}`);
-  const out = JSON.parse(readFileSync(outPath, 'utf8'));
 
-  // identity.json / effective-connection.json: same bytes; each side reads the other's
+  // identity.json / effective-connection.json: TS writes Go's bytes, and the bytes Go read back at freeze time; TS
+  // reads Go's files; Go's reading of TS's files is the table's
   for (const [i, id] of identities.entries()) {
-    assert.deepEqual(readFileSync(join(at('ts', 'identity', i), IdentityFile)), readFileSync(join(at('go', 'identity', i), IdentityFile)), `identity ${i}`);
-    assert.deepEqual(await readIdentity(at('go', 'identity', i)), id);
+    await writeIdentity(at('ts', 'identity', i), id);
+    const written = readFileSync(join(at('ts', 'identity', i), IdentityFile));
+    assert.deepEqual(written, bytes(V.go_written.identity[i]!), `identity ${i}`);
+    assert.deepEqual(written, bytes(V.ts_written.identity[i]!), `identity ${i}: the bytes Go read`);
+    assert.deepEqual(await readIdentity(goFile('identity', i, IdentityFile, V.go_written.identity[i]!)), id);
     assert.deepEqual(out.identity_reads[i], id.user === '' ? { server: id.server } : id);
   }
   for (const [i, e] of effectives.entries()) {
-    assert.deepEqual(readFileSync(join(at('ts', 'effective', i), EffectiveFile)), readFileSync(join(at('go', 'effective', i), EffectiveFile)), `effective ${i}`);
-    assert.deepEqual(await readEffective(at('go', 'effective', i)), { apiKey: e.api_key, pendingAPIKey: e.pending_api_key });
+    await writeEffective(at('ts', 'effective', i), { apiKey: e.api_key, pendingAPIKey: e.pending_api_key });
+    const written = readFileSync(join(at('ts', 'effective', i), EffectiveFile));
+    assert.deepEqual(written, bytes(V.go_written.effective[i]!), `effective ${i}`);
+    assert.deepEqual(written, bytes(V.ts_written.effective[i]!), `effective ${i}: the bytes Go read`);
+    assert.deepEqual(await readEffective(goFile('effective', i, EffectiveFile, V.go_written.effective[i]!)), { apiKey: e.api_key, pendingAPIKey: e.pending_api_key });
     assert.deepEqual(out.effective_reads[i], e);
   }
   // daemon-id: the same id or the same refusal; the recorded file the same bytes
@@ -141,7 +111,7 @@ test('G4: the Cell state-dir files, refusal texts and the exclusive body are Go\
       err = (e as Error).message.replaceAll(d, '<dir>');
     }
     assert.deepEqual({ id, err }, out.daemon_ids[i], `daemon id ${i}`);
-    if (err === '') assert.deepEqual(readFileSync(join(d, DaemonIDFile)), readFileSync(join(at('go', 'daemonid', i), DaemonIDFile)));
+    if (err === '') assert.deepEqual(readFileSync(join(d, DaemonIDFile)), bytes(V.go_written.daemon_id[i]!));
   }
   // machine-key: the same public half of a seed, the same corrupt refusal
   for (const [i, content] of machineKeys.entries()) {
@@ -170,18 +140,27 @@ test('G4: the Cell state-dir files, refusal texts and the exclusive body are Go\
     if (m.recorded !== '') await writeIdentity(d, { server: m.recorded, user: '' });
     assert.equal((await identityMismatch(m.profile, d, m.server)).replaceAll(d, '<dir>'), out.mismatches[i], `mismatch ${i}`);
   }
-  // the exclusive create's forwarded body
+  // the exclusive create's forwarded body, over the lanes Go read
+  const workflows = join(dir, 'workflows');
+  for (const [name, files] of Object.entries(V.lanes)) {
+    for (const [rel, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(workflows, name, rel)), { recursive: true });
+      writeFileSync(join(workflows, name, rel), text);
+    }
+  }
   const { core } = testCell({ dataDir: join(dir, 'cell'), workflowsDir: workflows });
-  for (const [i, c] of exclusiveCases.entries()) {
+  assert.equal(out.exclusive.length, V.request.exclusive_cases.length);
+  for (const [i, c] of V.request.exclusive_cases.entries()) {
     assert.equal(Buffer.from(exclusiveCreate(core, c.method, c.path, Buffer.from(c.body))).toString('utf8'), out.exclusive[i], `exclusive ${i}: ${c.body}`);
   }
 
-  // verify-key (the brief's red-green slice): the code and the detail Go answers, against the same hub
+  // verify-key (the brief's red-green slice): the code and the detail Go answered, against a hub with the same users
   const hub = await keyUserHub(t, { 'k-old': 'usr_1', 'k-new': 'usr_1', 'k-other': 'usr_2' });
   const v = testCell({ dataDir: join(dir, 'verify'), server: hub, apiKey: 'k-old', newHub: realHub });
   await writeIdentity(v.core.dataDir, { server: hub, user: 'usr_1' });
   setMachineKey(v.core, await loadOrCreateMachineKey(v.core.dataDir)); // Go: <-td.ready (the machine key is loaded)
-  for (const [i, key] of verifyKeys.entries()) {
+  assert.equal(out.verify.length, V.request.verify_keys.length);
+  for (const [i, key] of V.request.verify_keys.entries()) {
     let row = { user: '', code: '', detail: '' };
     try {
       row.user = await verifyCandidateKey(v.core, key);

@@ -18,6 +18,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { GitignoreContent, DirRepos } from '@polyforge/pf-core/capsule';
 import { lock, type Opts } from '../../src/gitops/index.ts';
+import { frozenGo } from '../frozengo.ts';
 
 export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 
@@ -287,68 +288,27 @@ export function captureEvents(o: Opts): () => { kind: string; body: Record<strin
   return () => evs;
 }
 
-// --- the Go side (conformance/go/d3bgitxval) ---
-
-export const goOnPath = spawnSync('go', ['version'], { encoding: 'utf8' }).status === 0;
-
-let goBin: string | null = null;
-
-/** goTool builds conformance/go/d3bgitxval once per process (GOWORK=off) and answers the binary. */
-export function goTool(): string {
-  if (goBin) return goBin;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd3bgitxval-'));
-  const bin = path.join(dir, 'd3bgitxval');
-  const b = spawnSync('go', ['build', '-o', bin, './conformance/go/d3bgitxval'], {
-    cwd: repoRoot,
-    env: { ...process.env, GOWORK: 'off' },
-    encoding: 'utf8',
-  });
-  if (b.status !== 0) throw new Error(`go build d3bgitxval: ${b.stderr}`);
-  process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
-  goBin = bin;
-  return bin;
-}
-
-/** GoOpts is gitops.Opts on the d3bgitxval wire. */
-export interface GoOpts {
-  wi: string;
-  capsule: string;
-  gitdir: string;
-  remote: string;
-  user: string;
-  secret: string;
-}
-
-export function goOpts(o: Opts): GoOpts {
-  return { wi: o.workItemID, capsule: o.capsuleDir, gitdir: o.gitDir, remote: o.remoteURL, user: o.username, secret: o.secret };
-}
-
-export interface GoResult {
-  sha?: string;
-  pushed?: boolean;
-  dir?: string;
-  ok?: boolean;
-  want?: string[];
-  failed?: string[];
-  removed?: string[];
-  err?: string;
-  events?: { kind: string; body: Record<string, unknown> }[];
-}
-
-/** runGo runs one d3bgitxval request (the ops in order, one process) and answers its results. */
-export function runGo(ops: Record<string, unknown>[]): GoResult[] {
-  const r = spawnSync(goTool(), [], { input: JSON.stringify({ ops }), encoding: 'utf8', maxBuffer: 1 << 30 });
-  if (r.status !== 0) throw new Error(`d3bgitxval: exit ${r.status}: ${r.stderr}`);
-  return (JSON.parse(r.stdout) as { results: GoResult[] }).results;
-}
+/** The hubs aihub's git Manager laid (conformance/go/d3bgitxval's mkhub, frozen before the Go pf was deleted). */
+const hubGo = frozenGo('d3b-hub-vectors.json');
 
 /**
- * mkHub lays the WI's hub bare repo through aihub's own git Manager (the
- * production pre-receive hook); answers its dir. limits overrides the
- * Manager's MaxBlobBytes / MaxTaskBlobBytes (the Go tests' mgr.Max…).
+ * mkHub lays the WI's hub bare repo as aihub's own git Manager lays it (the
+ * production pre-receive hook): the repo EnsureBare left for this work item
+ * and these limits, frozen in conformance/tables/d3b-hub-vectors.json; answers
+ * its dir. limits overrides the Manager's MaxBlobBytes / MaxTaskBlobBytes (the
+ * Go tests' mgr.Max…).
  */
 export function mkHub(data: string, wi: string, limits: { maxBlob?: number; maxTaskBlob?: number } = {}): string {
-  const [r] = runGo([{ op: 'mkhub', data, opts: { wi }, max_blob: limits.maxBlob ?? 0, max_task_blob: limits.maxTaskBlob ?? 0 }]);
-  if (!r || r.err || !r.dir) throw new Error(`mkhub: ${r?.err}`);
-  return r.dir;
+  const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'd3b-hub-'));
+  try {
+    const req = { ops: [{ op: 'mkhub', data: fresh, opts: { wi }, max_blob: limits.maxBlob ?? 0, max_task_blob: limits.maxTaskBlob ?? 0 }] };
+    const [r] = hubGo(req) as { dir?: string; err?: string }[];
+    if (!r || r.err || !r.dir) throw new Error(`mkhub: ${r?.err}`);
+    const dir = path.join(data, 'git', wi + '.git');
+    fs.mkdirSync(path.dirname(dir), { recursive: true });
+    fs.renameSync(r.dir, dir);
+    return dir;
+  } finally {
+    fs.rmSync(fresh, { recursive: true, force: true });
+  }
 }

@@ -67,12 +67,12 @@ func gateGroupsConf(t *testing.T, root string) (full []string, groups map[string
 func TestGateGroupsRepoDeclaration(t *testing.T) {
 	root := v1Root(t)
 	full, groups, order, parallel := gateGroupsConf(t, root)
-	if len(full) != 8 {
-		t.Fatalf("the full tail must carry 8 full_command= lines (the Go 3 and the pi-web 5), got %d: %v", len(full), full)
+	if len(full) != 7 {
+		t.Fatalf("the full tail must carry 7 full_command= lines (the Go 2 and the pi-web 5), got %d: %v", len(full), full)
 	}
 	want := map[string][]string{
-		"go":     {"full-1", "full-2", "full-3"},
-		"pi-web": {"full-4", "full-5", "full-6", "full-7", "full-8"},
+		"go":     {"full-1", "full-2"},
+		"pi-web": {"full-3", "full-4", "full-5", "full-6", "full-7"},
 	}
 	for name, targets := range want {
 		if strings.Join(groups[name], ",") != strings.Join(targets, ",") {

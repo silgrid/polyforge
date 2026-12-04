@@ -21,7 +21,6 @@ package test
 // the restored delivered guide must PASS it.
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -376,110 +375,4 @@ func TestW241SkillHelpFragmentNamesGuide(t *testing.T) {
 	if !regexp.MustCompile(`(?i)daily[\s-]?use`).MatchString(body) {
 		t.Fatalf("skills/polyforge/verbs/help.md must name the guide as the daily-use guide, not merely link it; the fragment never says daily use:\n%s", body)
 	}
-}
-
-// TestW241GuideDriftCheckRedSide: the repo-suite drift check over
-// docs/user-guide.md — it FAILS on a guide revision naming a pf verb pf
-// help does not know (naming the drifted verb), FAILS on one carrying a
-// dead relative link (naming the dead link), and PASSES on the delivered
-// guide. Driven through the repo's own test gate, `go test -count=1
-// ./internal/polyforge/cli/`, over a planted revision in a throwaway
-// copy of the source tree (the drift check reads the repo-root guide of
-// the tree under test); the real tree is never mutated.
-func TestW241GuideDriftCheckRedSide(t *testing.T) {
-	real, err := os.ReadFile(w241GuidePath)
-	if err != nil {
-		t.Fatalf("polyforge#241: docs/user-guide.md is the deliverable and the drift check's subject; the repo must carry it: %v", err)
-	}
-	root, err := filepath.Abs("..")
-	if err != nil {
-		t.Fatalf("repo root: %v", err)
-	}
-	tmp := t.TempDir()
-	// the whole tree, .git excepted (copyTreeExceptGit): the drift check
-	// resolves the guide's links against the repo root of the tree under
-	// test, so a valid link anywhere in the tree (../workflows/,
-	// ../tools/, ...) must resolve in the throwaway copy too — a four-dir
-	// copy made valid links fail and forced the guide to drop them (review
-	// round 1's finding; the whole-tree copy is the approved fix).
-	copyTreeExceptGit(t, tmp, root)
-	guide := filepath.Join(tmp, "docs", "user-guide.md")
-	run := func() (int, string) {
-		cmd := exec.Command("go", "test", "-count=1", "./internal/polyforge/cli/")
-		cmd.Dir = tmp
-		cmd.Env = append(os.Environ(), "GOWORK=off")
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			var ee *exec.ExitError
-			if !errors.As(err, &ee) {
-				t.Fatalf("go test -count=1 ./internal/polyforge/cli/ (throwaway tree): %v: %s", err, out)
-			}
-			return ee.ExitCode(), string(out)
-		}
-		return 0, string(out)
-	}
-	plant := func(extra string) {
-		if err := os.WriteFile(guide, []byte(string(real)+extra), 0o644); err != nil {
-			t.Fatalf("plant the drifted guide revision: %v", err)
-		}
-	}
-
-	// a verb `pf help` does not know
-	plant("\n\n<!-- w241 e2e drift plant: verb -->\n\nRun `pf frobnicate` to recalibrate the sockets.\n")
-	if code, out := run(); code == 0 || !strings.Contains(out, "frobnicate") {
-		t.Fatalf("the drift check must FAIL on a guide revision naming a pf verb that pf help does not know (pf frobnicate), naming the drifted verb: go test -count=1 ./internal/polyforge/cli/ over the planted revision exited %d and the output never names the drifted verb\n--- go test output:\n%s", code, out)
-	}
-	// a relative link that resolves to no file
-	plant("\n\n<!-- w241 e2e drift plant: dead link -->\n\nSee [the missing handbook](no-such-doc-w241.md) for detail.\n")
-	if code, out := run(); code == 0 || !strings.Contains(out, "no-such-doc-w241.md") {
-		t.Fatalf("the drift check must FAIL on a guide revision carrying a relative link that resolves to no file (no-such-doc-w241.md), naming the dead link: go test -count=1 ./internal/polyforge/cli/ over the planted revision exited %d\n--- go test output:\n%s", code, out)
-	}
-	// the delivered guide, restored, passes
-	if err := os.WriteFile(guide, real, 0o644); err != nil {
-		t.Fatalf("restore the delivered guide: %v", err)
-	}
-	if code, out := run(); code != 0 {
-		t.Fatalf("the drift check must PASS on the delivered guide (no drift planted): go test -count=1 ./internal/polyforge/cli/ exited %d\n--- go test output:\n%s", code, out)
-	}
-}
-
-// copyTreeExceptGit copies the whole tree at src into dst, .git
-// excepted: the drift scenario's throwaway tree must be the whole source
-// tree (the drift check resolves the guide's links against the repo root
-// of the tree under test, so a valid link anywhere in the tree must
-// resolve in the copy too).
-func copyTreeExceptGit(t *testing.T, dst, src string) {
-	t.Helper()
-	entries, err := os.ReadDir(src)
-	if err != nil {
-		t.Fatalf("read %s for the throwaway tree: %v", src, err)
-	}
-	for _, e := range entries {
-		if e.Name() == ".git" {
-			continue
-		}
-		if e.IsDir() {
-			if err := os.CopyFS(filepath.Join(dst, e.Name()), os.DirFS(filepath.Join(src, e.Name()))); err != nil {
-				t.Fatalf("copy %s into the throwaway tree: %v", e.Name(), err)
-			}
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			t.Fatalf("stat %s for the throwaway tree: %v", e.Name(), err)
-		}
-		if err := os.WriteFile(filepath.Join(dst, e.Name()), mustRead(t, filepath.Join(src, e.Name())), info.Mode().Perm()); err != nil {
-			t.Fatalf("copy %s into the throwaway tree: %v", e.Name(), err)
-		}
-	}
-}
-
-// mustRead answers the file's bytes, failing on the named path.
-func mustRead(t *testing.T, path string) []byte {
-	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	return raw
 }

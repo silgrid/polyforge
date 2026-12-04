@@ -423,15 +423,11 @@ func TestW159RetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [claude-opus-5-5], harness: claude }\n")
-	// The minimum Claude version the engine verifies against: the Go
-	// daemon's 2.1.296 (fakepi's claude persona answers it), the TS
-	// station's 2.1.326 — cut-list M4 keeps the workstation's one minimum
-	// (allowed difference A-F3-1), so against the TS station the fake
-	// answers 2.1.326 through a --version shim.
-	claudeBin, claudeVersion := "", "2.1.296"
-	if underTest.kind() == engineTS {
-		claudeBin, claudeVersion = w159VersionShim(t, "2.1.326"), "2.1.326"
-	}
+	// The minimum Claude version the station verifies against is the
+	// workstation's 2.1.326 (cut-list M4, allowed difference A-F3-1; the
+	// Go daemon's was 2.1.296, what fakepi's claude persona answers), so
+	// the fake answers 2.1.326 through a --version shim.
+	claudeBin, claudeVersion := w159VersionShim(t, "2.1.326"), "2.1.326"
 	d, cfg, _ := w159HarnessRoot(t, inst, ws, claudeBin)
 	wi := w113NewWI(t, inst, "e2e", "w159 mismatch", envelopeMicro())
 	out, code := w113Pf(t, inst, w113Env{socket: d.sock}, "submit", wi)
@@ -455,48 +451,26 @@ func TestW159RetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 	if strings.Contains(doc, w159Token) {
 		t.Fatal("doctor output carries the token value")
 	}
-	if pfUnderTestKind() == engineTS {
-		// polyforge#286 dev.29: the doctor's `harness claude` row is gone —
-		// the claude harness facts are the station's harness list (owner
-		// ruling 12-04; allowed difference C8-2), read here as
-		// GET /status?harnesses=1 (the TS dev entry injects none: listed
-		// apart, awaiting the release entry)
-		hs, err := engineHarnesses(d.sock)
-		skipAwaitsReleaseEntry(t, err)
-		if err != nil {
-			t.Fatalf("harness facts: %v", err)
-		}
-		if c := hs["claude"]; !c.Found || !c.Verified || c.Version != claudeVersion {
-			t.Fatalf("the station's claude harness facts %+v, want the fake found and verified at %s", c, claudeVersion)
-		}
-		d.stop()
-		d2, _, _ := w159HarnessRoot(t, inst, ws, "/nonexistent/claude-w159")
-		hs, err = engineHarnesses(d2.sock)
-		if err != nil {
-			t.Fatalf("harness facts: %v", err)
-		}
-		if c := hs["claude"]; c.Found {
-			t.Fatalf("a claude binary that does not resolve is reported found: %+v", c)
-		}
-		return
+	// polyforge#286 dev.29: the doctor's `harness claude` row is gone —
+	// the claude harness facts are the station's harness list (owner
+	// ruling 12-04; allowed difference C8-2), read here as
+	// GET /status?harnesses=1 (the TS dev entry injects none: listed
+	// apart, awaiting the release entry)
+	hs, err := engineHarnesses(d.sock)
+	skipAwaitsReleaseEntry(t, err)
+	if err != nil {
+		t.Fatalf("harness facts: %v", err)
 	}
-	parsed := w113DoctorJSON(t, doc)
-	var claudeCheck *w113DoctorCheck
-	for i := range parsed.Checks {
-		if parsed.Checks[i].Name == "harness claude" {
-			claudeCheck = &parsed.Checks[i]
-		}
+	if c := hs["claude"]; !c.Found || !c.Verified || c.Version != claudeVersion {
+		t.Fatalf("the station's claude harness facts %+v, want the fake found and verified at %s", c, claudeVersion)
 	}
-	if claudeCheck == nil || claudeCheck.Status != "pass" || !strings.Contains(claudeCheck.Detail, "e2e/micro/fix: [claude:claude-opus-5-5, claude:claude-sonnet-5] (steps.e2e.fix.models)") || !strings.Contains(claudeCheck.Detail, "2.1.296") {
-		t.Fatalf("harness claude check %+v", claudeCheck)
-	}
-
-	// a daemon whose claude binary does not resolve: doctor fails it
 	d.stop()
-	d2, cfg2, _ := w159HarnessRoot(t, inst, ws, "/nonexistent/claude-w159")
-	_ = d2
-	doc = w079PfWant(t, inst, 1, w079Env{config: cfg2}, "--json", "doctor")
-	if !strings.Contains(doc, "does not resolve on the daemon's PATH") {
-		t.Fatalf("doctor misses the missing claude binary: %s", doc)
+	d2, _, _ := w159HarnessRoot(t, inst, ws, "/nonexistent/claude-w159")
+	hs, err = engineHarnesses(d2.sock)
+	if err != nil {
+		t.Fatalf("harness facts: %v", err)
+	}
+	if c := hs["claude"]; c.Found {
+		t.Fatalf("a claude binary that does not resolve is reported found: %+v", c)
 	}
 }

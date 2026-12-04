@@ -1,8 +1,9 @@
 // The generated contract (src/contract/gen/) is exactly what
 // scripts/gen-contract.ts makes of conformance/ today, and agrees with its
 // sources: a schema, layout, error code, crash point, route or PF_* name
-// changed on the Go side without regenerating is red here (the Go-side
-// tables are pinned by conformance/go/{schemagen,contracttables}).
+// changed in conformance/ without regenerating is red here (conformance/schema
+// and the tables are frozen from the dev.28 Go pf: their Go writers,
+// conformance/go/{schemagen,contracttables}, went with it, polyforge#286 GS).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

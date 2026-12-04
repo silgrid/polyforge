@@ -1,0 +1,1061 @@
+{
+ "source": "conformance/go/e4xval: the dev.28 Go daemon's own submit-queue and daemon-state code (jobQueue, persistQueue, loadPersistedQueue, replaySubmitQueue, persist/loadDaemonState, originIdentity) behind an export overlay (deleted with the Go pf, polyforge#286 dev.29 GS)",
+ "frozen_from": "679bb39293962813177bae35175785b154b5730a",
+ "method": "the steps of packages/pf-station/test/resources/xval.test.ts run once through the e4xval tool (go build -tags e4xval with its overlay, GOWORK=off, TZ=Asia/Shanghai, HOME in a temp dir, cap 64) on fresh data dirs; every Go answer and every file Go wrote is kept verbatim (the stamps are this run's), and ts_writes/state.ts_file hold the bytes the TS port wrote in the same run for Go to read",
+ "go_writes": {
+  "steps": [
+   {
+    "op": "enqueue",
+    "entry": {
+     "work_item_id": "wi_low",
+     "priority": "low",
+     "origin": {
+      "kind": "chat"
+     }
+    }
+   },
+   {
+    "op": "enqueue",
+    "entry": {
+     "work_item_id": "wi_auto1",
+     "origin": {
+      "kind": "auto"
+     }
+    }
+   },
+   {
+    "op": "enqueue",
+    "entry": {
+     "work_item_id": "wi_chat",
+     "priority": "normal",
+     "models": [
+      "m-a",
+      "m-b"
+     ],
+     "origin": {
+      "kind": "chat",
+      "owner": "usr_1"
+     }
+    }
+   },
+   {
+    "op": "enqueue",
+    "entry": {
+     "work_item_id": "wi_high",
+     "priority": "high",
+     "origin": {
+      "kind": "chat",
+      "owner": "usr_2"
+     }
+    }
+   },
+   {
+    "op": "enqueue",
+    "entry": {
+     "work_item_id": "wi_auto2",
+     "priority": "urgent",
+     "origin": {
+      "kind": "auto"
+     }
+    }
+   },
+   {
+    "op": "take"
+   },
+   {
+    "op": "load_queue"
+   }
+  ],
+  "answers": [
+   {
+    "op": "enqueue",
+    "auto": false
+   },
+   {
+    "op": "enqueue",
+    "auto": false
+   },
+   {
+    "op": "enqueue",
+    "auto": false
+   },
+   {
+    "op": "enqueue",
+    "auto": false
+   },
+   {
+    "op": "enqueue",
+    "auto": false
+   },
+   {
+    "op": "take",
+    "entry": {
+     "work_item_id": "wi_auto2",
+     "priority": "urgent",
+     "enqueued_at": "2026-12-05T01:19:27.611483256+08:00",
+     "submitted_at": "2026-12-05T01:19:27.611483256+08:00",
+     "origin": {
+      "kind": "auto"
+     }
+    },
+    "auto": false
+   },
+   {
+    "op": "load_queue",
+    "entries": [
+     {
+      "work_item_id": "wi_low",
+      "priority": "low",
+      "enqueued_at": "2026-12-05T01:19:27.603571678+08:00",
+      "submitted_at": "2026-12-05T01:19:27.603571678+08:00",
+      "origin": {
+       "kind": "chat"
+      }
+     },
+     {
+      "work_item_id": "wi_auto1",
+      "enqueued_at": "2026-12-05T01:19:27.606608414+08:00",
+      "submitted_at": "2026-12-05T01:19:27.606608414+08:00",
+      "origin": {
+       "kind": "auto"
+      }
+     },
+     {
+      "work_item_id": "wi_chat",
+      "priority": "normal",
+      "enqueued_at": "2026-12-05T01:19:27.608260682+08:00",
+      "models": [
+       "m-a",
+       "m-b"
+      ],
+      "submitted_at": "2026-12-05T01:19:27.608260682+08:00",
+      "origin": {
+       "kind": "chat",
+       "owner": "usr_1"
+      }
+     },
+     {
+      "work_item_id": "wi_high",
+      "priority": "high",
+      "enqueued_at": "2026-12-05T01:19:27.609962855+08:00",
+      "submitted_at": "2026-12-05T01:19:27.609962855+08:00",
+      "origin": {
+       "kind": "chat",
+       "owner": "usr_2"
+      }
+     },
+     {
+      "work_item_id": "wi_auto2",
+      "priority": "urgent",
+      "enqueued_at": "2026-12-05T01:19:27.611483256+08:00",
+      "submitted_at": "2026-12-05T01:19:27.611483256+08:00",
+      "origin": {
+       "kind": "auto"
+      }
+     }
+    ],
+    "auto": false
+   }
+  ],
+  "file": "{\n  \"version\": 1,\n  \"entries\": [\n    {\n      \"work_item_id\": \"wi_low\",\n      \"priority\": \"low\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.603571678+08:00\",\n      \"submitted_at\": \"2026-12-05T01:19:27.603571678+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_auto1\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.606608414+08:00\",\n      \"submitted_at\": \"2026-12-05T01:19:27.606608414+08:00\",\n      \"origin\": {\n        \"kind\": \"auto\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_chat\",\n      \"priority\": \"normal\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.608260682+08:00\",\n      \"models\": [\n        \"m-a\",\n        \"m-b\"\n      ],\n      \"submitted_at\": \"2026-12-05T01:19:27.608260682+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\",\n        \"owner\": \"usr_1\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_high\",\n      \"priority\": \"high\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.609962855+08:00\",\n      \"submitted_at\": \"2026-12-05T01:19:27.609962855+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\",\n        \"owner\": \"usr_2\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_auto2\",\n      \"priority\": \"urgent\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.611483256+08:00\",\n      \"submitted_at\": \"2026-12-05T01:19:27.611483256+08:00\",\n      \"origin\": {\n        \"kind\": \"auto\"\n      }\n    }\n  ]\n}",
+  "replays": [
+   {
+    "auto": true,
+    "steps": [
+     {
+      "op": "set_auto",
+      "auto": true
+     },
+     {
+      "op": "replay"
+     }
+    ],
+    "answers": [
+     {
+      "op": "set_auto",
+      "auto": true
+     },
+     {
+      "op": "replay",
+      "entries": [
+       {
+        "work_item_id": "wi_low",
+        "priority": "low",
+        "enqueued_at": "2026-12-05T01:19:27.603571678+08:00",
+        "submitted_at": "2026-12-05T01:19:27.603571678+08:00",
+        "origin": {
+         "kind": "chat"
+        }
+       },
+       {
+        "work_item_id": "wi_auto1",
+        "enqueued_at": "2026-12-05T01:19:27.606608414+08:00",
+        "submitted_at": "2026-12-05T01:19:27.606608414+08:00",
+        "origin": {
+         "kind": "auto"
+        }
+       },
+       {
+        "work_item_id": "wi_chat",
+        "priority": "normal",
+        "enqueued_at": "2026-12-05T01:19:27.608260682+08:00",
+        "models": [
+         "m-a",
+         "m-b"
+        ],
+        "submitted_at": "2026-12-05T01:19:27.608260682+08:00",
+        "origin": {
+         "kind": "chat",
+         "owner": "usr_1"
+        }
+       },
+       {
+        "work_item_id": "wi_high",
+        "priority": "high",
+        "enqueued_at": "2026-12-05T01:19:27.609962855+08:00",
+        "submitted_at": "2026-12-05T01:19:27.609962855+08:00",
+        "origin": {
+         "kind": "chat",
+         "owner": "usr_2"
+        }
+       },
+       {
+        "work_item_id": "wi_auto2",
+        "priority": "urgent",
+        "enqueued_at": "2026-12-05T01:19:27.611483256+08:00",
+        "submitted_at": "2026-12-05T01:19:27.611483256+08:00",
+        "origin": {
+         "kind": "auto"
+        }
+       }
+      ],
+      "auto": true
+     }
+    ],
+    "file": "{\n  \"version\": 1,\n  \"entries\": [\n    {\n      \"work_item_id\": \"wi_low\",\n      \"priority\": \"low\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.603571678+08:00\",\n      \"submitted_at\": \"2026-12-05T01:19:27.603571678+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_auto1\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.606608414+08:00\",\n      \"submitted_at\": \"2026-12-05T01:19:27.606608414+08:00\",\n      \"origin\": {\n        \"kind\": \"auto\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_chat\",\n      \"priority\": \"normal\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.608260682+08:00\",\n      \"models\": [\n        \"m-a\",\n        \"m-b\"\n      ],\n      \"submitted_at\": \"2026-12-05T01:19:27.608260682+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\",\n        \"owner\": \"usr_1\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_high\",\n      \"priority\": \"high\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.609962855+08:00\",\n      \"submitted_at\": \"2026-12-05T01:19:27.609962855+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\",\n        \"owner\": \"usr_2\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_auto2\",\n      \"priority\": \"urgent\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.611483256+08:00\",\n      \"submitted_at\": \"2026-12-05T01:19:27.611483256+08:00\",\n      \"origin\": {\n        \"kind\": \"auto\"\n      }\n    }\n  ]\n}",
+    "take_steps": [
+     {
+      "op": "set_auto",
+      "auto": true
+     },
+     {
+      "op": "replay"
+     },
+     {
+      "op": "take"
+     },
+     {
+      "op": "take"
+     },
+     {
+      "op": "take"
+     },
+     {
+      "op": "take"
+     },
+     {
+      "op": "take"
+     },
+     {
+      "op": "take"
+     }
+    ],
+    "take_answers": [
+     {
+      "op": "set_auto",
+      "auto": true
+     },
+     {
+      "op": "replay",
+      "entries": [
+       {
+        "work_item_id": "wi_low",
+        "priority": "low",
+        "enqueued_at": "2026-12-05T01:19:27.603571678+08:00",
+        "submitted_at": "2026-12-05T01:19:27.603571678+08:00",
+        "origin": {
+         "kind": "chat"
+        }
+       },
+       {
+        "work_item_id": "wi_auto1",
+        "enqueued_at": "2026-12-05T01:19:27.606608414+08:00",
+        "submitted_at": "2026-12-05T01:19:27.606608414+08:00",
+        "origin": {
+         "kind": "auto"
+        }
+       },
+       {
+        "work_item_id": "wi_chat",
+        "priority": "normal",
+        "enqueued_at": "2026-12-05T01:19:27.608260682+08:00",
+        "models": [
+         "m-a",
+         "m-b"
+        ],
+        "submitted_at": "2026-12-05T01:19:27.608260682+08:00",
+        "origin": {
+         "kind": "chat",
+         "owner": "usr_1"
+        }
+       },
+       {
+        "work_item_id": "wi_high",
+        "priority": "high",
+        "enqueued_at": "2026-12-05T01:19:27.609962855+08:00",
+        "submitted_at": "2026-12-05T01:19:27.609962855+08:00",
+        "origin": {
+         "kind": "chat",
+         "owner": "usr_2"
+        }
+       },
+       {
+        "work_item_id": "wi_auto2",
+        "priority": "urgent",
+        "enqueued_at": "2026-12-05T01:19:27.611483256+08:00",
+        "submitted_at": "2026-12-05T01:19:27.611483256+08:00",
+        "origin": {
+         "kind": "auto"
+        }
+       }
+      ],
+      "auto": true
+     },
+     {
+      "op": "take",
+      "entry": {
+       "work_item_id": "wi_auto2",
+       "priority": "urgent",
+       "enqueued_at": "2026-12-05T01:19:27.611483256+08:00",
+       "submitted_at": "2026-12-05T01:19:27.611483256+08:00",
+       "origin": {
+        "kind": "auto"
+       }
+      },
+      "auto": true
+     },
+     {
+      "op": "take",
+      "entry": {
+       "work_item_id": "wi_high",
+       "priority": "high",
+       "enqueued_at": "2026-12-05T01:19:27.609962855+08:00",
+       "submitted_at": "2026-12-05T01:19:27.609962855+08:00",
+       "origin": {
+        "kind": "chat",
+        "owner": "usr_2"
+       }
+      },
+      "auto": true
+     },
+     {
+      "op": "take",
+      "entry": {
+       "work_item_id": "wi_auto1",
+       "enqueued_at": "2026-12-05T01:19:27.606608414+08:00",
+       "submitted_at": "2026-12-05T01:19:27.606608414+08:00",
+       "origin": {
+        "kind": "auto"
+       }
+      },
+      "auto": true
+     },
+     {
+      "op": "take",
+      "entry": {
+       "work_item_id": "wi_chat",
+       "priority": "normal",
+       "enqueued_at": "2026-12-05T01:19:27.608260682+08:00",
+       "models": [
+        "m-a",
+        "m-b"
+       ],
+       "submitted_at": "2026-12-05T01:19:27.608260682+08:00",
+       "origin": {
+        "kind": "chat",
+        "owner": "usr_1"
+       }
+      },
+      "auto": true
+     },
+     {
+      "op": "take",
+      "entry": {
+       "work_item_id": "wi_low",
+       "priority": "low",
+       "enqueued_at": "2026-12-05T01:19:27.603571678+08:00",
+       "submitted_at": "2026-12-05T01:19:27.603571678+08:00",
+       "origin": {
+        "kind": "chat"
+       }
+      },
+      "auto": true
+     },
+     {
+      "op": "take",
+      "auto": true
+     }
+    ]
+   },
+   {
+    "auto": false,
+    "steps": [
+     {
+      "op": "replay"
+     }
+    ],
+    "answers": [
+     {
+      "op": "replay",
+      "entries": [
+       {
+        "work_item_id": "wi_low",
+        "priority": "low",
+        "enqueued_at": "2026-12-05T01:19:27.603571678+08:00",
+        "submitted_at": "2026-12-05T01:19:27.603571678+08:00",
+        "origin": {
+         "kind": "chat"
+        }
+       },
+       {
+        "work_item_id": "wi_chat",
+        "priority": "normal",
+        "enqueued_at": "2026-12-05T01:19:27.608260682+08:00",
+        "models": [
+         "m-a",
+         "m-b"
+        ],
+        "submitted_at": "2026-12-05T01:19:27.608260682+08:00",
+        "origin": {
+         "kind": "chat",
+         "owner": "usr_1"
+        }
+       },
+       {
+        "work_item_id": "wi_high",
+        "priority": "high",
+        "enqueued_at": "2026-12-05T01:19:27.609962855+08:00",
+        "submitted_at": "2026-12-05T01:19:27.609962855+08:00",
+        "origin": {
+         "kind": "chat",
+         "owner": "usr_2"
+        }
+       }
+      ],
+      "auto": false
+     }
+    ],
+    "file": "{\n  \"version\": 1,\n  \"entries\": [\n    {\n      \"work_item_id\": \"wi_low\",\n      \"priority\": \"low\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.603571678+08:00\",\n      \"submitted_at\": \"2026-12-05T01:19:27.603571678+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_chat\",\n      \"priority\": \"normal\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.608260682+08:00\",\n      \"models\": [\n        \"m-a\",\n        \"m-b\"\n      ],\n      \"submitted_at\": \"2026-12-05T01:19:27.608260682+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\",\n        \"owner\": \"usr_1\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_high\",\n      \"priority\": \"high\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.609962855+08:00\",\n      \"submitted_at\": \"2026-12-05T01:19:27.609962855+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\",\n        \"owner\": \"usr_2\"\n      }\n    }\n  ]\n}",
+    "take_steps": [
+     {
+      "op": "replay"
+     },
+     {
+      "op": "take"
+     },
+     {
+      "op": "take"
+     },
+     {
+      "op": "take"
+     },
+     {
+      "op": "take"
+     },
+     {
+      "op": "take"
+     },
+     {
+      "op": "take"
+     }
+    ],
+    "take_answers": [
+     {
+      "op": "replay",
+      "entries": [
+       {
+        "work_item_id": "wi_low",
+        "priority": "low",
+        "enqueued_at": "2026-12-05T01:19:27.603571678+08:00",
+        "submitted_at": "2026-12-05T01:19:27.603571678+08:00",
+        "origin": {
+         "kind": "chat"
+        }
+       },
+       {
+        "work_item_id": "wi_chat",
+        "priority": "normal",
+        "enqueued_at": "2026-12-05T01:19:27.608260682+08:00",
+        "models": [
+         "m-a",
+         "m-b"
+        ],
+        "submitted_at": "2026-12-05T01:19:27.608260682+08:00",
+        "origin": {
+         "kind": "chat",
+         "owner": "usr_1"
+        }
+       },
+       {
+        "work_item_id": "wi_high",
+        "priority": "high",
+        "enqueued_at": "2026-12-05T01:19:27.609962855+08:00",
+        "submitted_at": "2026-12-05T01:19:27.609962855+08:00",
+        "origin": {
+         "kind": "chat",
+         "owner": "usr_2"
+        }
+       }
+      ],
+      "auto": false
+     },
+     {
+      "op": "take",
+      "entry": {
+       "work_item_id": "wi_high",
+       "priority": "high",
+       "enqueued_at": "2026-12-05T01:19:27.609962855+08:00",
+       "submitted_at": "2026-12-05T01:19:27.609962855+08:00",
+       "origin": {
+        "kind": "chat",
+        "owner": "usr_2"
+       }
+      },
+      "auto": false
+     },
+     {
+      "op": "take",
+      "entry": {
+       "work_item_id": "wi_chat",
+       "priority": "normal",
+       "enqueued_at": "2026-12-05T01:19:27.608260682+08:00",
+       "models": [
+        "m-a",
+        "m-b"
+       ],
+       "submitted_at": "2026-12-05T01:19:27.608260682+08:00",
+       "origin": {
+        "kind": "chat",
+        "owner": "usr_1"
+       }
+      },
+      "auto": false
+     },
+     {
+      "op": "take",
+      "entry": {
+       "work_item_id": "wi_low",
+       "priority": "low",
+       "enqueued_at": "2026-12-05T01:19:27.603571678+08:00",
+       "submitted_at": "2026-12-05T01:19:27.603571678+08:00",
+       "origin": {
+        "kind": "chat"
+       }
+      },
+      "auto": false
+     },
+     {
+      "op": "take",
+      "auto": false
+     },
+     {
+      "op": "take",
+      "auto": false
+     },
+     {
+      "op": "take",
+      "auto": false
+     }
+    ]
+   }
+  ]
+ },
+ "ts_writes": {
+  "file": "{\n  \"version\": 1,\n  \"entries\": [\n    {\n      \"work_item_id\": \"wi_t1\",\n      \"priority\": \"low\",\n      \"enqueued_at\": \"2026-12-04T17:19:27.64Z\",\n      \"submitted_at\": \"2026-12-04T17:19:27.64Z\",\n      \"origin\": {\n        \"kind\": \"chat\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_t2\",\n      \"enqueued_at\": \"2026-12-04T17:19:27.644Z\",\n      \"models\": [\n        \"x/y\"\n      ],\n      \"submitted_at\": \"2026-12-04T17:19:27.644Z\",\n      \"origin\": {\n        \"kind\": \"chat\",\n        \"owner\": \"usr_9\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_t4\",\n      \"priority\": \"high\",\n      \"enqueued_at\": \"2026-12-04T19:00:00.123456789+08:00\",\n      \"submitted_at\": \"2026-12-04T19:00:00.123456789+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\"\n      }\n    }\n  ]\n}",
+  "load_steps": [
+   {
+    "op": "load_queue"
+   }
+  ],
+  "load_answers": [
+   {
+    "op": "load_queue",
+    "entries": [
+     {
+      "work_item_id": "wi_t1",
+      "priority": "low",
+      "enqueued_at": "2026-12-04T17:19:27.64Z",
+      "submitted_at": "2026-12-04T17:19:27.64Z",
+      "origin": {
+       "kind": "chat"
+      }
+     },
+     {
+      "work_item_id": "wi_t2",
+      "enqueued_at": "2026-12-04T17:19:27.644Z",
+      "models": [
+       "x/y"
+      ],
+      "submitted_at": "2026-12-04T17:19:27.644Z",
+      "origin": {
+       "kind": "chat",
+       "owner": "usr_9"
+      }
+     },
+     {
+      "work_item_id": "wi_t4",
+      "priority": "high",
+      "enqueued_at": "2026-12-04T19:00:00.123456789+08:00",
+      "submitted_at": "2026-12-04T19:00:00.123456789+08:00",
+      "origin": {
+       "kind": "chat"
+      }
+     }
+    ],
+    "auto": false
+   }
+  ],
+  "replay_steps": [
+   {
+    "op": "set_auto",
+    "auto": true
+   },
+   {
+    "op": "replay"
+   },
+   {
+    "op": "take"
+   },
+   {
+    "op": "take"
+   },
+   {
+    "op": "take"
+   },
+   {
+    "op": "take"
+   }
+  ],
+  "replay_answers": [
+   {
+    "op": "set_auto",
+    "auto": true
+   },
+   {
+    "op": "replay",
+    "entries": [
+     {
+      "work_item_id": "wi_t1",
+      "priority": "low",
+      "enqueued_at": "2026-12-04T17:19:27.64Z",
+      "submitted_at": "2026-12-04T17:19:27.64Z",
+      "origin": {
+       "kind": "chat"
+      }
+     },
+     {
+      "work_item_id": "wi_t2",
+      "enqueued_at": "2026-12-04T17:19:27.644Z",
+      "models": [
+       "x/y"
+      ],
+      "submitted_at": "2026-12-04T17:19:27.644Z",
+      "origin": {
+       "kind": "chat",
+       "owner": "usr_9"
+      }
+     },
+     {
+      "work_item_id": "wi_t4",
+      "priority": "high",
+      "enqueued_at": "2026-12-04T19:00:00.123456789+08:00",
+      "submitted_at": "2026-12-04T19:00:00.123456789+08:00",
+      "origin": {
+       "kind": "chat"
+      }
+     }
+    ],
+    "auto": true
+   },
+   {
+    "op": "take",
+    "entry": {
+     "work_item_id": "wi_t4",
+     "priority": "high",
+     "enqueued_at": "2026-12-04T19:00:00.123456789+08:00",
+     "submitted_at": "2026-12-04T19:00:00.123456789+08:00",
+     "origin": {
+      "kind": "chat"
+     }
+    },
+    "auto": true
+   },
+   {
+    "op": "take",
+    "entry": {
+     "work_item_id": "wi_t2",
+     "enqueued_at": "2026-12-04T17:19:27.644Z",
+     "models": [
+      "x/y"
+     ],
+     "submitted_at": "2026-12-04T17:19:27.644Z",
+     "origin": {
+      "kind": "chat",
+      "owner": "usr_9"
+     }
+    },
+    "auto": true
+   },
+   {
+    "op": "take",
+    "entry": {
+     "work_item_id": "wi_t1",
+     "priority": "low",
+     "enqueued_at": "2026-12-04T17:19:27.64Z",
+     "submitted_at": "2026-12-04T17:19:27.64Z",
+     "origin": {
+      "kind": "chat"
+     }
+    },
+    "auto": true
+   },
+   {
+    "op": "take",
+    "auto": true
+   }
+  ],
+  "replay_file": "{\n  \"version\": 1,\n  \"entries\": [\n    {\n      \"work_item_id\": \"wi_t1\",\n      \"priority\": \"low\",\n      \"enqueued_at\": \"2026-12-04T17:19:27.64Z\",\n      \"submitted_at\": \"2026-12-04T17:19:27.64Z\",\n      \"origin\": {\n        \"kind\": \"chat\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_t2\",\n      \"enqueued_at\": \"2026-12-04T17:19:27.644Z\",\n      \"models\": [\n        \"x/y\"\n      ],\n      \"submitted_at\": \"2026-12-04T17:19:27.644Z\",\n      \"origin\": {\n        \"kind\": \"chat\",\n        \"owner\": \"usr_9\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_t4\",\n      \"priority\": \"high\",\n      \"enqueued_at\": \"2026-12-04T19:00:00.123456789+08:00\",\n      \"submitted_at\": \"2026-12-04T19:00:00.123456789+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\"\n      }\n    }\n  ]\n}"
+ },
+ "purge": {
+  "steps": [
+   {
+    "op": "enqueue",
+    "entry": {
+     "work_item_id": "wi_low",
+     "priority": "low",
+     "origin": {
+      "kind": "chat"
+     }
+    }
+   },
+   {
+    "op": "enqueue",
+    "entry": {
+     "work_item_id": "wi_auto1",
+     "origin": {
+      "kind": "auto"
+     }
+    }
+   },
+   {
+    "op": "enqueue",
+    "entry": {
+     "work_item_id": "wi_chat",
+     "priority": "normal",
+     "models": [
+      "m-a",
+      "m-b"
+     ],
+     "origin": {
+      "kind": "chat",
+      "owner": "usr_1"
+     }
+    }
+   },
+   {
+    "op": "enqueue",
+    "entry": {
+     "work_item_id": "wi_high",
+     "priority": "high",
+     "origin": {
+      "kind": "chat",
+      "owner": "usr_2"
+     }
+    }
+   },
+   {
+    "op": "enqueue",
+    "entry": {
+     "work_item_id": "wi_auto2",
+     "priority": "urgent",
+     "origin": {
+      "kind": "auto"
+     }
+    }
+   }
+  ],
+  "file": "{\n  \"version\": 1,\n  \"entries\": [\n    {\n      \"work_item_id\": \"wi_low\",\n      \"priority\": \"low\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.669625971+08:00\",\n      \"submitted_at\": \"2026-12-05T01:19:27.669625971+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_auto1\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.671667534+08:00\",\n      \"submitted_at\": \"2026-12-05T01:19:27.671667534+08:00\",\n      \"origin\": {\n        \"kind\": \"auto\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_chat\",\n      \"priority\": \"normal\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.673533883+08:00\",\n      \"models\": [\n        \"m-a\",\n        \"m-b\"\n      ],\n      \"submitted_at\": \"2026-12-05T01:19:27.673533883+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\",\n        \"owner\": \"usr_1\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_high\",\n      \"priority\": \"high\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.675052381+08:00\",\n      \"submitted_at\": \"2026-12-05T01:19:27.675052381+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\",\n        \"owner\": \"usr_2\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_auto2\",\n      \"priority\": \"urgent\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.676695496+08:00\",\n      \"submitted_at\": \"2026-12-05T01:19:27.676695496+08:00\",\n      \"origin\": {\n        \"kind\": \"auto\"\n      }\n    }\n  ]\n}",
+  "purge_steps": [
+   {
+    "op": "set_auto",
+    "auto": true
+   },
+   {
+    "op": "replay"
+   },
+   {
+    "op": "purge_auto"
+   }
+  ],
+  "purge_answers": [
+   {
+    "op": "set_auto",
+    "auto": true
+   },
+   {
+    "op": "replay",
+    "entries": [
+     {
+      "work_item_id": "wi_low",
+      "priority": "low",
+      "enqueued_at": "2026-12-05T01:19:27.669625971+08:00",
+      "submitted_at": "2026-12-05T01:19:27.669625971+08:00",
+      "origin": {
+       "kind": "chat"
+      }
+     },
+     {
+      "work_item_id": "wi_auto1",
+      "enqueued_at": "2026-12-05T01:19:27.671667534+08:00",
+      "submitted_at": "2026-12-05T01:19:27.671667534+08:00",
+      "origin": {
+       "kind": "auto"
+      }
+     },
+     {
+      "work_item_id": "wi_chat",
+      "priority": "normal",
+      "enqueued_at": "2026-12-05T01:19:27.673533883+08:00",
+      "models": [
+       "m-a",
+       "m-b"
+      ],
+      "submitted_at": "2026-12-05T01:19:27.673533883+08:00",
+      "origin": {
+       "kind": "chat",
+       "owner": "usr_1"
+      }
+     },
+     {
+      "work_item_id": "wi_high",
+      "priority": "high",
+      "enqueued_at": "2026-12-05T01:19:27.675052381+08:00",
+      "submitted_at": "2026-12-05T01:19:27.675052381+08:00",
+      "origin": {
+       "kind": "chat",
+       "owner": "usr_2"
+      }
+     },
+     {
+      "work_item_id": "wi_auto2",
+      "priority": "urgent",
+      "enqueued_at": "2026-12-05T01:19:27.676695496+08:00",
+      "submitted_at": "2026-12-05T01:19:27.676695496+08:00",
+      "origin": {
+       "kind": "auto"
+      }
+     }
+    ],
+    "auto": true
+   },
+   {
+    "op": "purge_auto",
+    "entries": [
+     {
+      "work_item_id": "wi_auto1",
+      "enqueued_at": "2026-12-05T01:19:27.671667534+08:00",
+      "submitted_at": "2026-12-05T01:19:27.671667534+08:00",
+      "origin": {
+       "kind": "auto"
+      }
+     },
+     {
+      "work_item_id": "wi_auto2",
+      "priority": "urgent",
+      "enqueued_at": "2026-12-05T01:19:27.676695496+08:00",
+      "submitted_at": "2026-12-05T01:19:27.676695496+08:00",
+      "origin": {
+       "kind": "auto"
+      }
+     }
+    ],
+    "auto": true
+   }
+  ],
+  "purge_file": "{\n  \"version\": 1,\n  \"entries\": [\n    {\n      \"work_item_id\": \"wi_low\",\n      \"priority\": \"low\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.669625971+08:00\",\n      \"submitted_at\": \"2026-12-05T01:19:27.669625971+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_chat\",\n      \"priority\": \"normal\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.673533883+08:00\",\n      \"models\": [\n        \"m-a\",\n        \"m-b\"\n      ],\n      \"submitted_at\": \"2026-12-05T01:19:27.673533883+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\",\n        \"owner\": \"usr_1\"\n      }\n    },\n    {\n      \"work_item_id\": \"wi_high\",\n      \"priority\": \"high\",\n      \"enqueued_at\": \"2026-12-05T01:19:27.675052381+08:00\",\n      \"submitted_at\": \"2026-12-05T01:19:27.675052381+08:00\",\n      \"origin\": {\n        \"kind\": \"chat\",\n        \"owner\": \"usr_2\"\n      }\n    }\n  ]\n}"
+ },
+ "corrupt": {
+  "file": "{\"version\":1,\"entries\":[{\"work_item_id\":\"wi_x\",\"enqueued_at\":\"yesterday\"}]}",
+  "steps": [
+   {
+    "op": "replay"
+   }
+  ],
+  "answers": [
+   {
+    "op": "replay",
+    "auto": false
+   }
+  ],
+  "rewritten": "{\n  \"version\": 1,\n  \"entries\": []\n}",
+  "corrupt_kept": "{\"version\":1,\"entries\":[{\"work_item_id\":\"wi_x\",\"enqueued_at\":\"yesterday\"}]}"
+ },
+ "state": {
+  "steps": [
+   {
+    "op": "set_auto",
+    "auto": true
+   },
+   {
+    "op": "persist_state"
+   }
+  ],
+  "answers": [
+   {
+    "op": "set_auto",
+    "auto": true
+   },
+   {
+    "op": "persist_state",
+    "auto": true
+   }
+  ],
+  "file": "{\n  \"version\": 1,\n  \"auto\": true\n}",
+  "ts_file": "{\n  \"version\": 1,\n  \"auto\": true\n}",
+  "loads": [
+   {
+    "file": "{\n  \"version\": 1,\n  \"auto\": true\n}",
+    "steps": [
+     {
+      "op": "load_state"
+     }
+    ],
+    "answers": [
+     {
+      "op": "load_state",
+      "auto": true
+     }
+    ]
+   },
+   {
+    "file": "{\"version\":1,\"auto\":true,\"max_concurrent_jobs\":3}",
+    "steps": [
+     {
+      "op": "load_state"
+     }
+    ],
+    "answers": [
+     {
+      "op": "load_state",
+      "auto": true
+     }
+    ]
+   },
+   {
+    "file": "{\"auto\":\"yes\"}",
+    "steps": [
+     {
+      "op": "load_state"
+     }
+    ],
+    "answers": [
+     {
+      "op": "load_state",
+      "err": "daemon: daemon-state.json unparsable: json: cannot unmarshal string into Go struct field daemonState.auto of type bool",
+      "auto": false
+     }
+    ]
+   }
+  ]
+ },
+ "origin_identity": [
+  {
+   "input": "https://GitHub.com/O/App.git",
+   "go": "github.com/o/app"
+  },
+  {
+   "input": "https://github.com/o/app/",
+   "go": "github.com/o/app"
+  },
+  {
+   "input": "http://user:pw@host.example:8080/a/b.git",
+   "go": "host.example/a/b"
+  },
+  {
+   "input": "ssh://git@github.com:22/o/app.git",
+   "go": "github.com/o/app"
+  },
+  {
+   "input": "ssh://git@[::1]:22/o/app.git",
+   "go": "::1/o/app"
+  },
+  {
+   "input": "git://host/o/app",
+   "go": "host/o/app"
+  },
+  {
+   "input": "git@github.com:o/app.git",
+   "go": "github.com/o/app"
+  },
+  {
+   "input": "host:path/to/repo",
+   "go": "host/path/to/repo"
+  },
+  {
+   "input": "file:///srv/git/app.git",
+   "go": "/srv/git/app"
+  },
+  {
+   "input": "file://localhost/srv/git/app.git",
+   "go": "localhost/srv/git/app"
+  },
+  {
+   "input": "FILE:///Srv/App.git",
+   "go": "/Srv/App"
+  },
+  {
+   "input": "/srv/git/./app.git/",
+   "go": "/srv/git/app"
+  },
+  {
+   "input": "./rel/../app.git",
+   "go": "app"
+  },
+  {
+   "input": "https://host/a%20b/c.git",
+   "go": "host/a b/c"
+  },
+  {
+   "input": "https://host/a%zzb/c.git",
+   "go": "https:/host/a%zzb/c"
+  },
+  {
+   "input": "https://host:abc/o/app",
+   "go": "https:/host:abc/o/app"
+  },
+  {
+   "input": "a b://x/y",
+   "go": "a b:/x/y"
+  },
+  {
+   "input": "a/b://x/y",
+   "go": "a/b:/x/y"
+  },
+  {
+   "input": "  https://h/o/a.git  ",
+   "go": "h/o/a"
+  },
+  {
+   "input": "",
+   "go": ""
+  },
+  {
+   "input": "/",
+   "go": "."
+  },
+  {
+   "input": "C:/repo.git",
+   "go": "c/repo"
+  }
+ ]
+}

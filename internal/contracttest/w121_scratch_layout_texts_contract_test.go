@@ -1,6 +1,6 @@
 package test
 
-// carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/doctor.md, skills/polyforge/verbs/init.md, skills/polyforge/verbs/task.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/remember.md, skills/polyforge/verbs/followup.md, docs/concepts.md, docs/reference/commands.md, docs/upgrade.md, internal/polyforge/workspace/layout.go, internal/polyforge/workspace/scratch_task.go
+// carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/doctor.md, skills/polyforge/verbs/init.md, skills/polyforge/verbs/task.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/remember.md, skills/polyforge/verbs/followup.md, docs/concepts.md, docs/reference/commands.md, docs/upgrade.md, packages/pf-core/src/layout/workspace.ts, packages/pf-core/src/layout/scratch.ts
 
 // w121_scratch_layout_texts_contract_test.go (polyforge#121, AC3/AC4):
 // the shipped texts teach the scratch layout — the fixed categories
@@ -17,11 +17,9 @@ package test
 // and every "gone" phrase does.
 
 import (
+	"regexp"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/silgrid/polyforge/internal/polyforge/workspace"
 )
 
 // w121Texts is one file's contract: the phrases it must carry and the
@@ -174,13 +172,41 @@ func TestW121ScratchLayoutTextsContract(t *testing.T) {
 	}
 }
 
-// TestW121ScratchLayoutSourceDrift (AC4): the workspace package is the
-// one source — its LayoutBlock, category retentions and env names are
-// what every text above spells; a change there flips this test until
-// the texts follow, and the pinned words here cannot drift from the
-// code that enforces them.
+// w121LayoutSource is the one source of the layout block, its category
+// retentions and env names: the shared TS library's layout module (the Go
+// workspace package's until polyforge#286 dev.29).
+const w121LayoutSource = "packages/pf-core/src/layout/workspace.ts"
+
+// w121LayoutBlock answers the layout block as w121LayoutSource writes it:
+// the single-quoted lines of its LAYOUT_BLOCK array, joined by newlines
+// (the two marker constants are not part of the words pinned here).
+func w121LayoutBlock(t *testing.T) string {
+	t.Helper()
+	src := w121Read(t, w121LayoutSource)
+	start := strings.Index(src, "const LAYOUT_BLOCK = [")
+	end := -1
+	if start >= 0 {
+		if n := strings.Index(src[start:], "].join('\\n');"); n >= 0 {
+			end = start + n
+		}
+	}
+	if start < 0 || end < 0 {
+		t.Fatalf("%s carries no `const LAYOUT_BLOCK = [ … ].join('\\n');` literal", w121LayoutSource)
+	}
+	var lines []string
+	for _, m := range regexp.MustCompile(`'((?:[^'\\]|\\.)*)'`).FindAllStringSubmatch(src[start:end], -1) {
+		lines = append(lines, strings.ReplaceAll(m[1], `\'`, "'"))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// TestW121ScratchLayoutSourceDrift (AC4): the layout module is the one
+// source — its layout block, category retentions and env names are what
+// every text above spells; a change there flips this test until the texts
+// follow, and the pinned words here cannot drift from the code that
+// enforces them.
 func TestW121ScratchLayoutSourceDrift(t *testing.T) {
-	block := strings.Join(strings.Fields(workspace.LayoutBlock()), " ")
+	block := strings.Join(strings.Fields(w121LayoutBlock(t)), " ")
 	for _, w := range []string{
 		"`scratch/raw/` — raw data",
 		"scratch/tasks/",
@@ -193,17 +219,24 @@ func TestW121ScratchLayoutSourceDrift(t *testing.T) {
 		"<UTC time>-<source id>-<unique suffix>",
 	} {
 		if !strings.Contains(block, strings.Join(strings.Fields(w), " ")) {
-			t.Errorf("workspace.LayoutBlock() must carry %q (the texts spell its words):\n%s", w, block)
+			t.Errorf("the layout block of %s must carry %q (the texts spell its words):\n%s", w121LayoutSource, w, block)
 		}
 	}
-	if workspace.RawMaxAge != 3*24*time.Hour {
-		t.Errorf("RawMaxAge = %v, want 3 days", workspace.RawMaxAge)
+	src := w121Read(t, w121LayoutSource)
+	for _, w := range []string{
+		"RawMaxAge = 3n * 24n * HOUR_NS",
+		"TasksMaxAge = 14n * 24n * HOUR_NS",
+		"SessionsMaxAge = 14n * 24n * HOUR_NS",
+	} {
+		if !strings.Contains(src, w) {
+			t.Errorf("%s must declare %q (raw 3 days, tasks and sessions 14 days each)", w121LayoutSource, w)
+		}
 	}
-	if workspace.TasksMaxAge != 14*24*time.Hour || workspace.SessionsMaxAge != 14*24*time.Hour {
-		t.Errorf("tasks/sessions retention = %v / %v, want 14 days each", workspace.TasksMaxAge, workspace.SessionsMaxAge)
-	}
-	if workspace.EnvScratchDir != "PF_SCRATCH_DIR" || workspace.EnvScratchRawDir != "PF_SCRATCH_RAW_DIR" {
-		t.Errorf("the scratch env names moved: %q / %q", workspace.EnvScratchDir, workspace.EnvScratchRawDir)
+	scratch := w121Read(t, "packages/pf-core/src/layout/scratch.ts")
+	for _, w := range []string{"EnvScratchDir = 'PF_SCRATCH_DIR'", "EnvScratchRawDir = 'PF_SCRATCH_RAW_DIR'"} {
+		if !strings.Contains(scratch, w) {
+			t.Errorf("the scratch env names moved: packages/pf-core/src/layout/scratch.ts lacks %q", w)
+		}
 	}
 }
 
@@ -224,7 +257,7 @@ func TestW121ScratchLayoutProjectNeutral(t *testing.T) {
 			}
 		}
 	}
-	if block := workspace.LayoutBlock(); strings.Contains(block, "osp-ws") || strings.Contains(block, "/root/") {
-		t.Errorf("workspace.LayoutBlock() names a concrete workspace:\n%s", block)
+	if block := w121LayoutBlock(t); strings.Contains(block, "osp-ws") || strings.Contains(block, "/root/") {
+		t.Errorf("the layout block names a concrete workspace:\n%s", block)
 	}
 }

@@ -169,13 +169,13 @@ signing release `v2.20.8`, and Pi Web's pf capability floors count such
 a pf as newer than every `2.20.x` floor;
 it is all transition code, deleted together once no `v2.20.x` release is
 the current line anywhere — every other downgrade stays refused) is the one release entry for every artifact of a tag: it
-publishes the five payload assets its header lists — `pf-linux-amd64`,
-two macOS builds of `pf`, `aihub-image.digest` and the
-Pi Web package `silgrid-pi-web-<tag>.tgz` — plus `SHA256SUMS` covering those
-five and `release-manifest.json` (the tag, the commit, every payload with
-its sha256 and the aihub-first ordering statement), and one image:
-`ghcr.io/silgrid/polyforge-aihub:<tag>`, built from the linux `pf` binary with the
-entrypoint `pf aihub` (the image stays linux/amd64-only; another
+publishes the two payload assets its header lists — `aihub-image.digest`
+and the Pi Web package `silgrid-pi-web-<tag>.tgz` — plus `SHA256SUMS`
+covering those two and `release-manifest.json` (the tag, the commit, every
+payload with its sha256 and the ordering statement), and one image:
+`ghcr.io/silgrid/polyforge-aihub:<tag>`, built from the linux-amd64 build of
+`cmd/aihub` (`make release`) with the entrypoint `/aihub` (the image stays
+linux/amd64-only; another
 deployment names its own package with `RELEASE_IMAGE`, and `deploy.sh`
 with `GHCR_IMAGE`). The v0.2.x releases also built and published the
 single-container workstation image (`workstation-image.digest`,
@@ -192,8 +192,8 @@ released commit's tree: `npm ci`, `npm run build` with
 `PI_WEB_RELEASE_VERSION=<tag>`, the tag's version stamped into the packed
 metadata after the build and before `npm pack` — `pi-web/package.json` on
 `main` keeps its development value, so the tag is the only version
-source and there is no second version line. The aihub image and the pf
-binaries are published with the tag, aihub first; `release.sh --verify` checks the exact asset
+source and there is no second version line. The aihub image is published
+with the tag; `release.sh --verify` checks the exact asset
 set, `SHA256SUMS`, the manifest and the packed Pi Web version. Before
 anything is built, `release.sh` checks the workflow contract against the
 previous release: while `internal/common/workflow/contract-pending.md`
@@ -204,11 +204,10 @@ drain ([workflow contract](workflow-contract.md), "Versions and the
 drain"). A previous release whose tree carries no workflow contract (no
 `internal/common/workflow/contract.go`, or one without a `ContractVersion`
 line) makes the release the first with one: it must declare
-`ContractVersion` 1 with an empty list, else it refuses. The release's
-`pf` is the Go build, and the shared server runs it as `pf aihub`. No host
-installs the release's `pf` binaries — the macOS ones included, which the
-script still builds and publishes although dev.29 removed the native macOS
-`pf`: a host's `pf` CLI and its built-in AIHub ship inside the host Bundle
+`ContractVersion` 1 with an empty list, else it refuses. The release
+publishes no `pf` binary (since dev.29; the v0.2.x releases published a
+linux and two macOS builds of the Go `pf` for the removed host installer):
+a host's `pf` CLI and its built-in AIHub ship inside the host Bundle
 ([the development channel](#the-development-channel-the-bundle-channel)
 below) and change only through the Bundle's update ([install](../install.md)).
 Promoting the server and updating hosts stay separate, manual decisions — a
@@ -366,11 +365,10 @@ own versions the plain range stands, unchanged.
                mono-repo git tag (single semver per tag)
                               |
                               v
-     GitHub release: pf-linux-amd64, two macOS builds of pf,
-     aihub-image.digest, silgrid-pi-web-<tag>.tgz,
+     GitHub release: aihub-image.digest, silgrid-pi-web-<tag>.tgz,
      SHA256SUMS, release-manifest.json
                               |  +  ghcr.io aihub image <tag> (linux/amd64,
-                              |     pf, entrypoint `pf aihub`)
+                              |     cmd/aihub, entrypoint `/aihub`)
                               v
  DEPLOYMENT: `deploy.sh` for the aihub host only; hosts update through
  their Bundle (the development channel below), never from this release

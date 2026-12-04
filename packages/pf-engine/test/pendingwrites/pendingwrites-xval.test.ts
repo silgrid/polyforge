@@ -10,6 +10,9 @@
 //   2. drop of another round: the ids dropped and the lines equal;
 //   3. cross: Go's read of the TS-written ledger equals TS's, and a replay
 //      run by Go on T and by TS on G answers alike.
+//
+// Go's answers (conformance/go/d3axval) are frozen in
+// conformance/tables/d3a-pendingwrites-vectors.json (frozengo.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +24,13 @@ import { gotext } from '@polyforge/pf-core/config';
 import { Line, path, read } from '@polyforge/pf-engine/stepcall';
 import { ExecuteError, drop, execute, type Outcome } from '@polyforge/pf-engine/pendingwrites';
 import { FakeSink } from './fakesink.ts';
-import { Gen, js, runGo, skipNoGo, unb64 } from '../stepcall/xvalkit.ts';
+import { Gen, goTable, js, unb64 } from '../stepcall/xvalkit.ts';
+
+/** Go's answers, frozen (frozengo.ts). */
+const runGo = goTable('d3a-pendingwrites-vectors.json');
+
+/** The TS side's clock: pinned, so the ledgers Go reads back are the same bytes every run (each side's `at` is masked). */
+const now = () => new Date(Date.UTC(2026, 11, 4, 12));
 
 interface SinkSpec {
   nil: boolean;
@@ -88,7 +97,7 @@ async function tsExecute(dir: string, step: string, round: number, spec: SinkSpe
   let outs: Outcome[] = [];
   let err = '';
   try {
-    outs = await execute(null, dir, step, round, sink);
+    outs = await execute(null, dir, step, round, sink, { now });
   } catch (e) {
     err = (e as Error).message;
     outs = e instanceof ExecuteError ? e.outcomes : []; // Go answers the outcomes before the failure with it
@@ -102,7 +111,7 @@ async function masked(dir: string, n: number): Promise<Buffer> {
   return gotext.encodeGoString(marshal(go.slice(Line), lines.map((l, i) => (i < n ? l : { ...l, at: '*' }))));
 }
 
-test('pendingwrites xval: execute and drop equal Go on the same ledgers, both directions', { skip: skipNoGo, timeout: 600_000 }, async () => {
+test('pendingwrites xval: execute and drop equal Go on the same ledgers, both directions', { timeout: 600_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'd3a-pwx-'));
   try {
     const g = new Gen(2026);
@@ -138,7 +147,7 @@ test('pendingwrites xval: execute and drop equal Go on the same ledgers, both di
       let dropped: string[] = [];
       let err = '';
       try {
-        dropped = await drop(c.tdir, c.step, 3 - c.round, 'the step round handed off fail');
+        dropped = await drop(c.tdir, c.step, 3 - c.round, 'the step round handed off fail', { now });
       } catch (e) {
         err = (e as Error).message;
       }

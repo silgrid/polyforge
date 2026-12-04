@@ -1,0 +1,289 @@
+{
+ "source": "conformance/go/e5xval: the dev.28 Go daemon's own Cell state-dir writers, readers and refusals (writeIdentity, writeEffective, ResolveDaemonID, loadOrCreateMachineKey, readChosenRole, identityMismatch, exclusiveCreate, verifyCandidateKey) overlaid into internal/polyforge/daemon (deleted with the Go pf, polyforge#286 dev.29 GS)",
+ "frozen_from": "9931840900a5f83ba4fe25fd063fb1825d4b2319",
+ "method": "the request of packages/pf-station/test/cells/xval.test.ts run once through `go test -tags e5xval -overlay … ./internal/polyforge/daemon -run ^TestE5Xval$` (GOWORK=off); the TS port wrote <dir>/ts/{identity,effective}-<i> first and Go read them back; files are base64, null when absent; verify-key ran against Go's own key-to-user hub (k-old, k-new → usr_1, k-other → usr_2)",
+ "placeholders": {
+  "<dir>": "the per-case state dir (Go replaced it in every text)"
+ },
+ "request": {
+  "identities": [
+   {
+    "server": "http://a.test:8420",
+    "user": ""
+   },
+   {
+    "server": "https://b.test:443",
+    "user": "usr_<&>é"
+   }
+  ],
+  "effectives": [
+   {
+    "api_key": "k1",
+    "pending_api_key": ""
+   },
+   {
+    "api_key": "k<&>\"",
+    "pending_api_key": "k2"
+   }
+  ],
+  "daemon_ids": [
+   {
+    "stored": null,
+    "requested": "m-host",
+    "explicit": false
+   },
+   {
+    "stored": "m-a\n",
+    "requested": "m-b",
+    "explicit": true
+   },
+   {
+    "stored": "m-a\n",
+    "requested": "m-b",
+    "explicit": false
+   },
+   {
+    "stored": "  \n",
+    "requested": "",
+    "explicit": false
+   },
+   {
+    "stored": null,
+    "requested": "",
+    "explicit": false
+   }
+  ],
+  "machine_keys": [
+   "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60\n",
+   "zz\n",
+   "abcd",
+   "9D61B19DEFFD5A60BA844AF492EC2CC44449C5697B326919703BAC031CAE7F60"
+  ],
+  "chosen_roles": [
+   null,
+   "{\"role\":\"interactive\"}",
+   "{\"role\":\"boss\"}",
+   "not json",
+   "{\"Role\":\"runner\"}"
+  ],
+  "mismatches": [
+   {
+    "profile": "p1",
+    "recorded": "http://a.test:80",
+    "server": "http://A.test"
+   },
+   {
+    "profile": "p1",
+    "recorded": "http://a.test:80",
+    "server": "http://b.test"
+   },
+   {
+    "profile": "p2",
+    "recorded": "",
+    "server": "http://x.test"
+   }
+  ],
+  "exclusive_cases": [
+   {
+    "method": "POST",
+    "path": "/api/v1/work-items",
+    "body": "{\"project\":\"p\",\"bundle_name\":\"gate\",\"title\":\"a <b> & c\",\"attrs\":{ \"z\": [1, 2] , \"a\": null}}"
+   },
+   {
+    "method": "POST",
+    "path": "/api/v1/work-items",
+    "body": "{\"project\":\"p\",\"bundle_name\":\"build\"}"
+   },
+   {
+    "method": "POST",
+    "path": "/api/v1/work-items",
+    "body": "{\"project\":\"p\",\"bundle_name\":\"gate\",\"exclusive\":false,\"project\":\"p\"}"
+   },
+   {
+    "method": "POST",
+    "path": "/api/v1/work-items?x=1",
+    "body": "{\"project\":\"p\",\"bundle_name\":\"gate\"}"
+   },
+   {
+    "method": "GET",
+    "path": "/api/v1/work-items",
+    "body": "{\"project\":\"p\",\"bundle_name\":\"gate\"}"
+   },
+   {
+    "method": "POST",
+    "path": "/api/v1/work-items",
+    "body": "{\"bundle_name\":\"gate\"}"
+   },
+   {
+    "method": "POST",
+    "path": "/api/v1/work-items",
+    "body": "{\"project\":7,\"bundle_name\":\"gate\"}"
+   },
+   {
+    "method": "POST",
+    "path": "/api/v1/work-items",
+    "body": "null"
+   },
+   {
+    "method": "POST",
+    "path": "/api/v1/work-items",
+    "body": "[1]"
+   },
+   {
+    "method": "POST",
+    "path": "/api/v1/work-items",
+    "body": "{\"project\":\"p\",\"bundle_name\":\"nope\"}"
+   }
+  ],
+  "verify_keys": [
+   "k-new",
+   "k-other",
+   "k-unknown",
+   "  "
+  ]
+ },
+ "lanes": {
+  "gate": {
+   "steps/check.md": "---\nname: check\ndescription: test definition check\n---\n\nRun check.\n",
+   "workflow.yaml": "contract: 1\nname: gate\ndescription: test lane gate\nexclusive: true\nsteps:\n  - { id: check }\n"
+  },
+  "build": {
+   "steps/work.md": "---\nname: work\ndescription: test definition work\n---\n\nRun work.\n",
+   "workflow.yaml": "contract: 1\nname: build\ndescription: test lane build\nexclusive: false\nsteps:\n  - { id: work }\n"
+  }
+ },
+ "ts_written": {
+  "identity": [
+   "ewogICJzZXJ2ZXIiOiAiaHR0cDovL2EudGVzdDo4NDIwIgp9Cg==",
+   "ewogICJzZXJ2ZXIiOiAiaHR0cHM6Ly9iLnRlc3Q6NDQzIiwKICAidXNlciI6ICJ1c3JfXHUwMDNjXHUwMDI2XHUwMDNlw6kiCn0K"
+  ],
+  "effective": [
+   "eyJhcGlfa2V5IjoiazEifQo=",
+   "eyJhcGlfa2V5Ijoia1x1MDAzY1x1MDAyNlx1MDAzZVwiIiwicGVuZGluZ19hcGlfa2V5IjoiazIifQo="
+  ]
+ },
+ "go_written": {
+  "identity": [
+   "ewogICJzZXJ2ZXIiOiAiaHR0cDovL2EudGVzdDo4NDIwIgp9Cg==",
+   "ewogICJzZXJ2ZXIiOiAiaHR0cHM6Ly9iLnRlc3Q6NDQzIiwKICAidXNlciI6ICJ1c3JfXHUwMDNjXHUwMDI2XHUwMDNlw6kiCn0K"
+  ],
+  "effective": [
+   "eyJhcGlfa2V5IjoiazEifQo=",
+   "eyJhcGlfa2V5Ijoia1x1MDAzY1x1MDAyNlx1MDAzZVwiIiwicGVuZGluZ19hcGlfa2V5IjoiazIifQo="
+  ],
+  "daemon_id": [
+   "bS1ob3N0Cg==",
+   "bS1hCg==",
+   "bS1hCg==",
+   "ICAK",
+   null
+  ]
+ },
+ "go": {
+  "identity_reads": [
+   {
+    "server": "http://a.test:8420"
+   },
+   {
+    "server": "https://b.test:443",
+    "user": "usr_<&>é"
+   }
+  ],
+  "effective_reads": [
+   {
+    "api_key": "k1",
+    "pending_api_key": ""
+   },
+   {
+    "api_key": "k<&>\"",
+    "pending_api_key": "k2"
+   }
+  ],
+  "daemon_ids": [
+   {
+    "id": "m-host",
+    "err": ""
+   },
+   {
+    "id": "",
+    "err": "daemon id mismatch: <dir>/daemon-id records \"m-a\" but the flag/env asks for \"m-b\"; refusing to switch identity (remove the flag/env, or delete <dir>/daemon-id only if you really mean a new daemon)"
+   },
+   {
+    "id": "m-a",
+    "err": ""
+   },
+   {
+    "id": "",
+    "err": "daemon id is empty"
+   },
+   {
+    "id": "",
+    "err": "daemon id is empty"
+   }
+  ],
+  "machine_keys": [
+   {
+    "pub": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+    "err": ""
+   },
+   {
+    "pub": "",
+    "err": "machine key <dir>/machine-key is corrupt (want a 32-byte hex seed): fix or remove it deliberately — the daemon never regenerates an identity silently"
+   },
+   {
+    "pub": "",
+    "err": "machine key <dir>/machine-key is corrupt (want a 32-byte hex seed): fix or remove it deliberately — the daemon never regenerates an identity silently"
+   },
+   {
+    "pub": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+    "err": ""
+   }
+  ],
+  "chosen_roles": [
+   "",
+   "interactive",
+   "",
+   "",
+   "runner"
+  ],
+  "mismatches": [
+   "",
+   "profile \"p1\" belongs to the AIHub identity http://a.test:80 (recorded in <dir>/identity.json); a different AIHub (http://b.test:80) is another identity domain — create a new profile with another name instead of reusing \"p1\" (its state and history stay with the old identity)",
+   ""
+  ],
+  "exclusive": [
+   "{\"attrs\":{\"z\":[1,2],\"a\":null},\"bundle_name\":\"gate\",\"exclusive\":true,\"project\":\"p\",\"title\":\"a \\u003cb\\u003e \\u0026 c\"}",
+   "{\"project\":\"p\",\"bundle_name\":\"build\"}",
+   "{\"bundle_name\":\"gate\",\"exclusive\":true,\"project\":\"p\"}",
+   "{\"project\":\"p\",\"bundle_name\":\"gate\"}",
+   "{\"project\":\"p\",\"bundle_name\":\"gate\"}",
+   "{\"bundle_name\":\"gate\"}",
+   "{\"project\":7,\"bundle_name\":\"gate\"}",
+   "null",
+   "[1]",
+   "{\"project\":\"p\",\"bundle_name\":\"nope\"}"
+  ],
+  "verify": [
+   {
+    "user": "usr_1",
+    "code": "",
+    "detail": ""
+   },
+   {
+    "user": "",
+    "code": "DAEMON-409",
+    "detail": "verify-key: the new api_key belongs to another Hub user (usr_2, the Cell's is usr_1) — a Cell never changes its user in place; create a new profile for that user (nothing was changed)"
+   },
+   {
+    "user": "",
+    "code": "DAEMON-409",
+    "detail": "verify-key: the AIHub did not verify the new api_key (AUTH-401: invalid api key) — an unverified key is never taken; nothing was changed"
+   },
+   {
+    "user": "",
+    "code": "DAEMON-400",
+    "detail": "verify-key: an api_key is required; nothing was changed"
+   }
+  ]
+ }
+}

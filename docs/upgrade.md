@@ -2310,9 +2310,19 @@ what dev.29 wrote.
   `.polyforge.wlock` — removed when the write ends, so no `cli.toml.lock`
   or `.polyforge.lock` file is left; the files' format is unchanged.
 - **A host-installed pf is gone**: `tools/install.sh` (and its `--dev`
-  channel) and the darwin builds have no dev.29 release. A machine running
-  the host-installed Go pf keeps its dev.28 pf against the same AIHub, or
-  moves to a host ([getting started](getting-started.md)).
+  channel) and the darwin builds have no dev.29 release, and a formal
+  release publishes no `pf` binary any more (its assets are the AIHub
+  image's digest and the Pi Web tarball). A machine running the
+  host-installed Go pf keeps its dev.28 pf against the same AIHub, or
+  moves to a host ([getting started](getting-started.md)): the export kit
+  of the host's data-migration page reads the machine's pf data dir and
+  its Cells' workspace bindings through the read-only `pf cell list` and
+  `pf config list`, and carries one workspace's sessions, files and
+  repositories; the Cells' API keys and the other `cli.toml` settings are
+  entered again on the host.
+- **The shared AIHub image runs `/aihub`**, the one binary `cmd/aihub`
+  builds, instead of `/pf aihub`. `.polyforge/deploy.sh` reads both
+  layouts, so a deploy and a rollback to a v0.2.x image are unchanged.
 
 Before upgrading, on dev.28: the data dir must already be on the cell
 layout (`layout-version` `cells-v1`; dev.28's `pf migrate cell-layout

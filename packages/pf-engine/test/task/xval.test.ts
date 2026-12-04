@@ -1,38 +1,22 @@
 // G4 (TS-SPLIT §4, plan-test G6): the task-reports document across implementations. The frozen Go task package
-// (conformance/go/e8xval, built here with GOWORK=off) writes dev.28 records the TS store reads; the TS store writes
+// (conformance/go/e8xval; its answers and the files it wrote are frozen in conformance/tables/e8-task-vectors.json,
+// recorded before the Go pf was deleted — frozengo.ts) writes dev.28 records the TS store reads; the TS store writes
 // records the Go store reads back to the same values and prunes the same way; and a TS record re-written by TS is
 // byte-identical to what Go writes for the same value (the read-only keys of E-4 aside).
-import { before, after, test } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
-import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { marshal } from '@polyforge/pf-core/contract';
 import { Store, Task } from '../../src/task/index.ts';
+import { frozenGo } from '../frozengo.ts';
 
-const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 const opts = { timeout: 300_000 };
-let tool = '';
-let toolDir = '';
-
-before(() => {
-  toolDir = mkdtempSync(join(tmpdir(), 'E8-xval-'));
-  tool = join(toolDir, 'e8xval');
-  const r = spawnSync('go', ['build', '-o', tool, './conformance/go/e8xval'], {
-    cwd: repoRoot, env: { ...process.env, GOWORK: 'off' }, encoding: 'utf8', timeout: 280_000,
-  });
-  assert.equal(r.status, 0, `go build e8xval: ${r.stderr}`);
-});
-
-after(() => rmSync(toolDir, { recursive: true, force: true }));
+const e8xval = frozenGo('e8-task-vectors.json');
 
 function go(...args: string[]): string {
-  const r = spawnSync(tool, args, { encoding: 'utf8', timeout: 60_000 });
-  assert.equal(r.status, 0, `e8xval ${args[0]}: ${r.stderr}`);
-  return r.stdout;
+  return e8xval({ argv: args }) as string;
 }
 
 test('Go writes, TS reads: every dev.28 record decodes, the E-4 keys are dropped, the rest is the value Go wrote', opts, async (t) => {
@@ -57,7 +41,8 @@ test('TS writes, Go reads: the Go store lists the same values; Go prunes a TS st
   const data = await mkdtemp(join(tmpdir(), 'E8-g4-'));
   t.after(() => rm(data, { recursive: true, force: true }));
   const s = new Store(data);
-  const now = Date.now();
+  // a pinned instant: the records Go read back are the same bytes every run (the frozen answers)
+  const now = Date.UTC(2026, 11, 4, 12);
   const recs: Task[] = [
     {
       id: 'task_00000000000000d1', spec: { project: 'p', prompt: 'x<y>&"z" ', candidates: ['claude:opus'], max_duration_ns: 2.4e12, max_tokens: 1e6, analysis_of: 'wi_1', analysis_retries: 2 },

@@ -803,10 +803,13 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     openSettings('workspaces');
   }
 
-  async function addedWorkspace(path: string) {
+  /** `closed`: added after its dialog closed, so the sidebar lists it without opening its group (owner 12-03). */
+  async function addedWorkspace(path: string, closed: boolean) {
     if (!connection) return;
-    setExpandedGroup(workspaceKey(path));
-    setWorkspacesExpanded(true);
+    if (!closed) {
+      setExpandedGroup(workspaceKey(path));
+      setWorkspacesExpanded(true);
+    }
     await refresh(connection.key, true);
   }
 
@@ -1717,14 +1720,15 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       </div>
     </Dialog>}
     {dialog === 'workspace-add' && connection && <WorkspaceAdd key="workspace-add" transport={transport} connectionKey={connection.key}
-      root={root} initialPath={addPath} onAdded={workspace => void addedWorkspace(workspace.path)} onClose={() => setDialog(undefined)} />}
+      root={root} initialPath={addPath} onAdded={(workspace, closed) => void addedWorkspace(workspace.path, closed)} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-rename' && connection && workspaceTarget && <WorkspaceRename key="workspace-rename" transport={transport}
       connectionKey={connection.key} workspace={workspaceTarget} place={workspaceIndex} onClose={() => setDialog(undefined)}
-      onRenamed={index => {
+      onRenamed={(index, closed) => {
         ++workspaceRequest.current;
         setWorkspaceRead({ key: connection.key, index, loading: false });
         takeWorkspaces(connection.key, index, true);
-        setDialog(undefined);
+        // Finished after its dialog closed: a dialog opened since stays.
+        if (!closed) setDialog(undefined);
       }} />}
     {dialog === 'workspace-disable' && connection && workspaceTarget && <WorkspaceDisable key="workspace-disable" transport={transport}
       connectionKey={connection.key} workspace={workspaceTarget} place={workspaceIndex} onClose={() => setDialog(undefined)}

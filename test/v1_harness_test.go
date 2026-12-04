@@ -69,19 +69,22 @@ func v1Root(t *testing.T) string {
 	return root
 }
 
-// v1Bins builds pf (which also serves `pf aihub`) and fakepi into a
-// shared temp dir. When PFV1_COVER_BINS is set, the binaries are built
-// INSTRUMENTED (-cover -coverpkg=./internal/...) and GOCOVERDIR is
-// pointed at <dir>/covdata so every spawned pf aihub/daemon/CLI/agent
-// process emits its coverage there — the manual instrumented round for
-// the e2e coverage report (merge with `go tool covdata textfmt`).
+// v1Bins builds pf (this tree's TS pf, bundled by
+// packages/pf-cli/scripts/build.mjs with this node on its first line),
+// aihub (./cmd/aihub) and fakepi (./test/fakepi) into a shared temp dir.
+// The TS pf bundle needs the root workspaces' installed dependencies (`npm
+// ci` at the root); without them the build fails and says so. When
+// PFV1_COVER_BINS is set, the Go binaries are built INSTRUMENTED (-cover
+// -coverpkg=./...) and GOCOVERDIR is pointed at <dir>/covdata so every
+// spawned aihub/fakepi process emits its coverage there (merge with `go
+// tool covdata textfmt`).
 //
 // PFV1_PREBUILT_BINS=<dir> (test/e2e-parallel.sh) skips the build: the
-// two binaries are hard-linked (copied across filesystems) into this
-// run's own dir (the run's process sweep judges by environment marks, not
-// by executable: proc_hygiene_test.go). PF_UNDER_TEST and FAKEPI_BIN
-// (engine_host_test.go) replace one binary each; only a binary no switch
-// names is built.
+// three binaries are hard-linked (copied across filesystems; the pf bundle
+// symlinked) into this run's own dir (the run's process sweep judges by
+// environment marks, not by executable: proc_hygiene_test.go).
+// PF_UNDER_TEST and FAKEPI_BIN (engine_host_test.go) replace one binary
+// each; only a binary no switch names is built.
 func v1Bins(t *testing.T) string {
 	t.Helper()
 	v1BinOnce.Do(func() {
@@ -98,21 +101,28 @@ func v1Bins(t *testing.T) string {
 		}
 		given := map[string]string{"pf": os.Getenv("PF_UNDER_TEST"), "fakepi": os.Getenv("FAKEPI_BIN")}
 		if pre := os.Getenv("PFV1_PREBUILT_BINS"); pre != "" && os.Getenv("PFV1_COVER_BINS") == "" {
-			for _, name := range []string{"pf", "fakepi"} {
+			for _, name := range []string{"pf", "aihub", "fakepi"} {
 				if given[name] == "" {
 					given[name] = filepath.Join(pre, name)
 				}
 			}
 		}
 		var pkgs []string
-		for _, b := range []struct{ name, pkg string }{{"pf", "./cmd/pf"}, {"fakepi", "./test/fakepi"}} {
+		for _, b := range []struct{ name, pkg string }{{"aihub", "./cmd/aihub"}, {"fakepi", "./test/fakepi"}} {
 			if given[b.name] == "" {
 				pkgs = append(pkgs, b.pkg)
 				continue
 			}
-			if v1BinErr = placeUnderTest(given[b.name], filepath.Join(dir, b.name), b.name == "pf"); v1BinErr != nil {
+			if v1BinErr = placeUnderTest(given[b.name], filepath.Join(dir, b.name), false); v1BinErr != nil {
 				return
 			}
+		}
+		if given["pf"] != "" {
+			if v1BinErr = placeUnderTest(given["pf"], filepath.Join(dir, "pf"), true); v1BinErr != nil {
+				return
+			}
+		} else if v1BinErr = buildTSPf(v1Root(t), filepath.Join(dir, "pf")); v1BinErr != nil {
+			return
 		}
 		if len(pkgs) == 0 {
 			v1BinDir = dir
@@ -142,6 +152,30 @@ func v1Bins(t *testing.T) string {
 	}
 	registerBinSweep(t, v1BinDir)
 	return v1BinDir
+}
+
+// buildTSPf bundles this tree's TS pf into out (packages/pf-cli/scripts/
+// build.mjs), its first line this run's node. NODE_ENV is dropped: under
+// a production NODE_ENV npm leaves out the devDependencies the bundler is.
+func buildTSPf(root, out string) error {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		return fmt.Errorf("build the TS pf: node is not on PATH: %w", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "node_modules", "esbuild")); err != nil {
+		return fmt.Errorf("build the TS pf: the root workspaces' dependencies are not installed (run `npm ci` at %s first): %w", root, err)
+	}
+	cmd := exec.Command(node, filepath.Join(root, "packages", "pf-cli", "scripts", "build.mjs"), "--outfile", out, "--shebang", node)
+	cmd.Dir = root
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "NODE_ENV=") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	if b, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("build the TS pf (packages/pf-cli/scripts/build.mjs): %v: %s", err, b)
+	}
+	return nil
 }
 
 // placeUnderTest puts a given binary into the bin dir: a native (ELF)

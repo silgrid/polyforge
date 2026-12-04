@@ -63,6 +63,12 @@ var pf286Removed = []string{
 	"skills/polyforge/verbs/migrate.md",
 	"skills/polyforge/verbs/supervise.md",
 	"skills/polyforge/verbs/components.md",
+	// the bare-metal session adapters (tools/install.sh registered them): their
+	// whole job was `pf daemon ensure` + `pf ops role`, both deleted; the
+	// workstation launcher keeps the station running and the station links
+	// the skill with no hook and no extension
+	"skills/polyforge/hooks/claude-session-start.sh",
+	"skills/polyforge/extensions/pf-chat.ts",
 }
 
 // pf286SkillFiles answers every file under skills/, by its slash path.
@@ -89,9 +95,6 @@ func pf286SkillFiles(t *testing.T) []string {
 
 func TestPF286SkillTeachesNoRetiredVerb(t *testing.T) {
 	for _, rel := range pf286SkillFiles(t) {
-		if !strings.HasSuffix(rel, ".md") {
-			continue
-		}
 		flat := w68Flat(t, rel)
 		lower := strings.ToLower(flat)
 		for _, bad := range pf286Retired {

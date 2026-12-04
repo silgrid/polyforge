@@ -512,8 +512,8 @@ func TestV3GrepCleanDeletedFaces(t *testing.T) {
 // supervise/parsed_export_test.go), which carries the same collected tool
 // arguments and is skipped with it.
 const (
-	v3D15ReplayFixture = "internal/polyforge/supervise/testdata/pi-session-replay.jsonl"
-	v3D15ReplayParsed  = "internal/polyforge/supervise/testdata/pi-session-replay.parsed.json"
+	v3D15ReplayFixture = "conformance/corpus/dev28/go-testdata/supervise/testdata/pi-session-replay.jsonl"
+	v3D15ReplayParsed  = "conformance/corpus/dev28/go-testdata/supervise/testdata/pi-session-replay.parsed.json"
 )
 
 // v3GitIgnored lists the paths git ignores under root (a directory entry

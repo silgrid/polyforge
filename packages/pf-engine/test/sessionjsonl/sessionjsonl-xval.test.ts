@@ -4,7 +4,9 @@
 // null message, string numbers, out-of-range numbers), invalid UTF-8 in
 // strings and in raw tool arguments, junk lines, CRLF, torn last lines —
 // are read by internal/polyforge/sessionjsonl (through conformance/go/
-// d3axval) and by the TS port, and every answer is compared:
+// d3axval; its answers are frozen in conformance/tables/
+// d3a-sessionjsonl-vectors.json, frozengo.ts) and by the TS port, and every
+// answer is compared:
 //
 //   - tail (records, raw bytes, classification, timestamps);
 //   - ContextReader: a fresh read per harness, the same lines fed one by
@@ -23,7 +25,10 @@ import { go, marshal, protocol } from '@polyforge/pf-core/contract';
 import { parseRFC3339Nano } from '@polyforge/pf-core/capsule';
 import { gotext } from '@polyforge/pf-core/config';
 import { contextUsage, copyReadonly, newContextReader, tail, timeline, type Context } from '@polyforge/pf-engine/sessionjsonl';
-import { Gen, INVALID, b64, bytes, js, runGo, skipNoGo, unb64 } from '../stepcall/xvalkit.ts';
+import { Gen, INVALID, b64, bytes, goTable, js, unb64 } from '../stepcall/xvalkit.ts';
+
+/** Go's answers, frozen (frozengo.ts). */
+const runGo = goTable('d3a-sessionjsonl-vectors.json');
 
 const TEXTS = ['', 'hello', 'x<y>&z', 'line\nbreak', '中文 交接文档全部读完了', '😀𝄞 astral', 'tab\t"q"\\', ` sp `, `bad${INVALID.ff}byte`, `s${INVALID.surrogate}`, '/capsule', ' '];
 const NUMS = ['0', '1', '7', '120', '1.9', '-3', '1e2', '4611686018427387904', '4611686018427387905', '9.3e18', '"5"', 'null', 'true', '1e400'];
@@ -169,11 +174,11 @@ function ctxAnswer(c: Context): Record<string, unknown> {
   return { tokens: String(c.tokens), known: c.tokensKnown, model: gotext.goQuote(c.model), at: gotext.goQuote(c.at) };
 }
 
-test('sessionjsonl xval: tail, ContextReader, contextUsage, timeline and copyReadonly equal Go', { skip: skipNoGo, timeout: 600_000 }, async (t) => {
+test('sessionjsonl xval: tail, ContextReader, contextUsage, timeline and copyReadonly equal Go', { timeout: 600_000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'd3a-sjx-'));
   try {
     const g = new Gen(31337);
-    const files = Array.from({ length: 150 }, (_, i) => {
+    const files = Array.from({ length: 100 }, (_, i) => {
       const p = join(root, `s${i}.jsonl`);
       const data = transcript(g);
       writeFileSync(p, data);
@@ -296,7 +301,8 @@ test('sessionjsonl xval: tail, ContextReader, contextUsage, timeline and copyRea
     }
 
     t.diagnostic(`exercised ${JSON.stringify(stats)}`);
-    for (const [k, v] of Object.entries(stats)) assert.ok(v > 10, `the fixtures exercise ${k} (${v})`);
+    // 100 transcripts (150 before the Go answers were frozen, cut to keep the table under 3 MB) reach fewer invalid bytes
+    for (const [k, v] of Object.entries(stats)) assert.ok(v > (k === 'invalid' ? 4 : 10), `the fixtures exercise ${k} (${v})`);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

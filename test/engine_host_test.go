@@ -7,49 +7,50 @@ package test
 // with the frozen oracle (conformance/go/oracle); this file is the one place
 // that knows which binaries those processes are and how the engine starts.
 //
-// Switches (unset = the Go build of this tree, exactly as before):
+// The implementation under test is the TS rewrite (polyforge#286 dev.29):
+// the TS pf CLI and the TS station, with the Go AIHub (cmd/aihub). Switches
+// (unset = this tree's own build):
 //
-//	PF_UNDER_TEST=<path>      the pf CLI under test. A native binary is
-//	                          linked into the run's bin dir like a built
-//	                          one; anything else (a script, a node entry)
-//	                          is symlinked there, so the path a step's PATH
-//	                          and fakepi resolve stays <bin>/pf.
+//	PF_UNDER_TEST=<path>      the pf CLI under test. Default: this tree's
+//	                          TS pf, bundled by packages/pf-cli/scripts/
+//	                          build.mjs (its first line names this node). A
+//	                          native binary is linked into the run's bin dir
+//	                          like a built one; anything else (a script, a
+//	                          node entry) is symlinked there, so the path a
+//	                          step's PATH and fakepi resolve stays <bin>/pf.
 //	AIHUB_UNDER_TEST=<argv>   the AIHub server command: a whitespace-split
 //	                          argv prefix the harness appends
 //	                          `--data-dir D --listen ADDR` (and nothing
-//	                          else) to. Default `<bin>/pf aihub`.
-//	ENGINE_UNDER_TEST=<argv>  the engine command prefix the harness
-//	                          appends the engine flags to (the flag
-//	                          vocabulary below). Default `<bin>/pf daemon`.
+//	                          else) to. Default `<bin>/aihub`, built from
+//	                          ./cmd/aihub.
 //	ENGINE_UNDER_TEST=ts [<argv>]
-//	                          the TS station (polyforge#286 dev.29,
-//	                          tsStationHost): `ts` alone runs this tree's
-//	                          dev entry, `node --conditions=source
-//	                          <root>/packages/pf-station/src/main.ts`; a
-//	                          tail after `ts` is that station's argv prefix
-//	                          instead (e.g. a bundled station). The node
-//	                          process itself is the station (no fork): it
-//	                          holds the listening socket, as v1ListensOn
-//	                          judges by pid.
+//	                          the TS station (tsStationHost): unset or `ts`
+//	                          alone runs this tree's dev entry, `node
+//	                          --conditions=source <root>/packages/
+//	                          pf-station/src/main.ts`; a tail after `ts` is
+//	                          that station's argv prefix instead (e.g. the
+//	                          workstation service's src.ts, the release
+//	                          entry). The node process itself is the
+//	                          station (no fork): it holds the listening
+//	                          socket, as v1ListensOn judges by pid. Any
+//	                          other value is refused.
 //	FAKEPI_BIN=<path>         a prebuilt fakepi; default built from
 //	                          ./test/fakepi (it must be linked, never
 //	                          symlinked: fakepi finds its pf beside itself).
-//	PFV1_PREBUILT_BINS=<dir>  test/e2e-parallel.sh's prebuilt pf + fakepi;
-//	                          PF_UNDER_TEST and FAKEPI_BIN override one each.
+//	PFV1_PREBUILT_BINS=<dir>  test/e2e-parallel.sh's prebuilt pf, aihub and
+//	                          fakepi; PF_UNDER_TEST and FAKEPI_BIN override
+//	                          one each.
 //
-// The engine flag vocabulary every launcher passes (and a dev.29 engine
-// host maps onto its own launch): --socket, --server, --api-key,
+// The engine flag vocabulary every launcher passes (and the station's
+// dev entry maps onto its own launch): --socket, --server, --api-key,
 // --machine-id, --data-dir, --workflows-dir, --pi-bin, --claude-bin,
 // --config, --git-remote-base, --auto and the supervision bounds
 // (--silence-window, --tool-window, --step-timeout, --stall-window,
 // --model-error-grace). --pi-bin/--claude-bin are the harness injection
 // points fakepi needs (plan-test §1.1: a hard requirement on the engine).
 //
-// Graybox tests (in-process runtime/observe/driver, `cli.Run`) carry the
-// `gobox` build tag: they die with the Go engine, so a default build of
-// this package links no internal/polyforge package (`go list -deps -test
-// ./test`). test/e2e-parallel.sh builds with -tags gobox while the Go
-// engine exists (E2E_TAGS overrides).
+// No test of this package links an implementation package: the suite
+// drives pf, the station and the AIHub only as processes.
 
 import (
 	"bytes"
@@ -74,11 +75,6 @@ import (
 
 // engineHost starts the engine under test and points pf CLIs at it.
 type engineHost interface {
-	// kind names the implementation: engineGo (the Go `pf daemon`) or
-	// engineTS (the TS station). Only the obsolete registry
-	// (obsolete_test.go) and the reports read it; every scenario drives
-	// both through the same three seams below.
-	kind() string
 	// command answers the (unstarted) engine process for one launch: pf
 	// is the pf under test, flags the engine flag vocabulary above.
 	command(pf string, flags []string) *exec.Cmd
@@ -88,9 +84,9 @@ type engineHost interface {
 	// prepare finishes one launch's process after its environment is set
 	// and before Start (every launcher calls it).
 	prepare(cmd *exec.Cmd)
-	// isEngineArgv reports whether a live process's argv is an engine of
-	// this host's kind (the Go `pf daemon` subcommand, the TS station's
-	// entry) — the scenarios that count engine processes per data dir.
+	// isEngineArgv reports whether a live process's argv is this host's
+	// engine (the station's entry) — the scenarios that count engine
+	// processes per data dir.
 	isEngineArgv(argv []string) bool
 	// front serves the data-plane stand-in v1BusinessEnv uses: an endpoint
 	// a pf CLI can be addressed at (cliEnv) that forwards /aihub/<path> to
@@ -99,54 +95,23 @@ type engineHost interface {
 	front(t *testing.T, hub, key, inner string) string
 }
 
-// The engine kinds (engineHost.kind).
-const (
-	engineGo = "go"
-	engineTS = "ts"
-)
-
 // underTest is the engine host of this run (ENGINE_UNDER_TEST).
 var underTest = selectEngineHost(os.Getenv("ENGINE_UNDER_TEST"))
 
-// selectEngineHost answers the engine host a switch value names: `ts`
-// (optionally followed by the station's argv prefix) is the TS station,
-// anything else the Go engine (whose command reads the switch as its argv
-// prefix when it starts one).
+// selectEngineHost answers the engine host a switch value names: unset or
+// `ts` is the TS station's dev entry, `ts <argv>` that station argv. Any
+// other value panics at package start: the Go engine it once named is
+// deleted (polyforge#286 dev.29), and a run must not silently test
+// something else.
 func selectEngineHost(v string) engineHost {
 	f := strings.Fields(v)
-	if len(f) == 0 || f[0] != engineTS {
-		return goDaemonHost{}
+	if len(f) > 0 && f[0] != "ts" {
+		panic(fmt.Sprintf("ENGINE_UNDER_TEST=%q: only `ts [<station argv>]` (or unset) names an engine; the Go `pf daemon` is deleted", v))
+	}
+	if len(f) == 0 {
+		return tsStationHost{}
 	}
 	return tsStationHost{argv: f[1:]}
-}
-
-// goDaemonHost is the Go engine: `pf daemon` on a unix socket.
-type goDaemonHost struct{}
-
-func (goDaemonHost) kind() string { return engineGo }
-
-func (goDaemonHost) prepare(*exec.Cmd) {}
-
-func (goDaemonHost) isEngineArgv(argv []string) bool {
-	for _, a := range argv {
-		if a == "daemon" {
-			return true
-		}
-	}
-	return false
-}
-
-func (goDaemonHost) command(pf string, flags []string) *exec.Cmd {
-	argv := commandPrefix("ENGINE_UNDER_TEST", pf, "daemon")
-	return exec.Command(argv[0], append(argv[1:], flags...)...)
-}
-
-func (goDaemonHost) cliEnv(endpoint string) []string {
-	return []string{"PF_DAEMON_SOCKET=" + endpoint}
-}
-
-func (goDaemonHost) front(t *testing.T, hub, key, inner string) string {
-	return v1CellFront(t, hub, key, inner)
 }
 
 // tsStationHost is the TS station (polyforge#286 dev.29 E6, F20): one
@@ -155,7 +120,7 @@ func (goDaemonHost) front(t *testing.T, hub, key, inner string) string {
 // lanes/D29/E6/interface.md §2), the pf CLI addresses it by
 // PF_DAEMON_SOCKET, the UDS routes and their JSON are dev.28's (owner
 // 12-03: "CLI→引擎仍走工作站监听的 UDS、路由与 JSON 不变"), so cliEnv and
-// front are the Go host's. A step or task process is known by the
+// front speak dev.28's face. A step or task process is known by the
 // per-dispatch token it carries (PF_STEP_TOKEN / PF_TASK_TOKEN, sent as
 // Authorization: Bearer), never by its process tree: a scenario that needs
 // "a step" runs its probe inside a real dispatch (agentProbeEnv,
@@ -163,8 +128,6 @@ func (goDaemonHost) front(t *testing.T, hub, key, inner string) string {
 type tsStationHost struct {
 	argv []string // the station's argv prefix; empty = this tree's dev entry
 }
-
-func (tsStationHost) kind() string { return engineTS }
 
 // isEngineArgv: the station's entry (the last element of its argv
 // prefix: main.ts for the dev entry) is one of argv's first elements.
@@ -371,10 +334,10 @@ func commandPrefix(env string, def ...string) []string {
 }
 
 // aihubCommand answers the (unstarted) AIHub server process of an install:
-// AIHUB_UNDER_TEST, else `<bins>/pf aihub`, with the data dir and listen
+// AIHUB_UNDER_TEST, else `<bins>/aihub`, with the data dir and listen
 // address appended.
 func aihubCommand(bins, dataDir, listen string) *exec.Cmd {
-	argv := commandPrefix("AIHUB_UNDER_TEST", filepath.Join(bins, "pf"), "aihub")
+	argv := commandPrefix("AIHUB_UNDER_TEST", filepath.Join(bins, "aihub"))
 	return exec.Command(argv[0], append(argv[1:], "--data-dir", dataDir, "--listen", listen)...)
 }
 

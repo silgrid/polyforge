@@ -1,7 +1,8 @@
 // fakesink.ts — the Go pendingwrites test's fakeSink, in TS (polyforge#286
 // dev.29 D3a): it records every write, files once per key (the hub's
 // idempotency: a filed key answers its first reference) and fails the call
-// named failOn. conformance/go/d3axval carries the same sink, so the two
+// named failOn. conformance/go/d3axval carried the same sink (its answers are
+// frozen in conformance/tables/d3a-pendingwrites-vectors.json), so the two
 // sides' call strings compare byte for byte.
 
 import { go, marshal } from '@polyforge/pf-core/contract';

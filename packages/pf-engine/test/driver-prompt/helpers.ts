@@ -14,8 +14,8 @@ import * as stepcall from '../../src/stepcall/index.ts';
 
 /** The repository root (the Go testdata lives under it). */
 export const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
-/** internal/polyforge/driver/testdata: the R11 inputs and the Go snapshots. */
-export const goDriverTestdata = join(repoRoot, 'internal', 'polyforge', 'driver', 'testdata');
+/** dev.28's Go driver testdata (conformance/corpus/dev28/go-testdata/driver/testdata): the R11 inputs and the Go snapshots. */
+export const goDriverTestdata = join(repoRoot, 'conformance', 'corpus', 'dev28', 'go-testdata', 'driver', 'testdata');
 
 export interface Cleanup {
   after(fn: () => Promise<void> | void): void;

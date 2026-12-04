@@ -71,13 +71,13 @@ func relPiwebTgz(version string) string {
 	return buf.String()
 }
 
-// relRepin recomputes a fake release's SHA256SUMS over its 5 payloads and its
+// relRepin recomputes a fake release's SHA256SUMS over its 2 payloads and its
 // manifest (keeping the manifest's commit), so a case that swaps a payload
 // fails only the check it targets.
 func relRepin(f map[string]string, tag string) {
 	tgz := "silgrid-pi-web-" + tag + ".tgz"
 	var sums strings.Builder
-	for _, n := range []string{"pf-linux-amd64", "pf-darwin-arm64", "pf-darwin-amd64", "aihub-image.digest", tgz} {
+	for _, n := range []string{"aihub-image.digest", tgz} {
 		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256([]byte(f[n])), n)
 	}
 	f["SHA256SUMS"] = sums.String()
@@ -93,7 +93,7 @@ func relRepin(f map[string]string, tag string) {
 func relManifest(tag, commit, sums string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "{\n  \"tag\": \"%s\",\n  \"commit\": \"%s\",\n", tag, commit)
-	b.WriteString("  \"order\": \"aihub first: the aihub image and the pf binaries are published with this tag before tools/install.sh can consume the release; the pi-web package rides the same release\",\n")
+	b.WriteString("  \"order\": \"the aihub image is published with this tag; the pi-web package rides the same release\",\n")
 	b.WriteString("  \"artifacts\": [\n")
 	var rows []string
 	for _, l := range strings.Split(strings.TrimSpace(sums), "\n") {
@@ -588,9 +588,7 @@ func (w *relWorld) env(extra ...string) []string {
 		// origin is a local bare repo: state which GitHub repo it stands for
 		// (release.sh refuses a remote it cannot read as one)
 		"RELEASE_REMOTE_IS=silgrid/polyforge",
-		"RELEASE_BUILD_CMD=echo build >> \"$CALLLOG\"; mkdir -p artifacts/release-$TAG; echo pf-bin > artifacts/release-$TAG/pf; "+
-			"echo pf-arm64-bin > artifacts/release-$TAG/pf-darwin-arm64; "+
-			"echo pf-amd64-bin > artifacts/release-$TAG/pf-darwin-amd64",
+		"RELEASE_BUILD_CMD=echo build >> \"$CALLLOG\"; mkdir -p artifacts/release-$TAG; echo aihub-bin > artifacts/release-$TAG/aihub",
 	)
 	return append(env, extra...)
 }
@@ -686,10 +684,10 @@ func TestReleaseScriptHappyPathOrderAndAssets(t *testing.T) {
 	if !strings.Contains(strings.Join(calls, "\n"), "docker build -f deploy/Dockerfile -t ghcr.io/silgrid/polyforge-aihub:v1.2.1") {
 		t.Fatalf("image build line wrong: %v", calls)
 	}
-	// the image is built from the linux pf binary alone
-	// (deploy/Dockerfile copies pf and runs `pf aihub`)
-	if relIndex(calls, "docker build context: pf ") < 0 {
-		t.Fatalf("image build context must carry exactly the linux pf binary: %v", calls)
+	// the image is built from the aihub binary alone
+	// (deploy/Dockerfile copies aihub and runs `/aihub`)
+	if relIndex(calls, "docker build context: aihub ") < 0 {
+		t.Fatalf("image build context must carry exactly the aihub binary: %v", calls)
 	}
 	if got := w.originTags(); !strings.Contains(got, "v1.2.1") {
 		t.Fatalf("v1.2.1 not on origin: %q", got)
@@ -708,29 +706,24 @@ func TestReleaseScriptHappyPathOrderAndAssets(t *testing.T) {
 		t.Fatalf("main's pi-web/package.json must keep its development value: %q", got)
 	}
 	rel := filepath.Join(w.fakeRel, "v1.2.1")
-	relFiles := []string{"pf-linux-amd64", "pf-darwin-arm64", "pf-darwin-amd64", "aihub-image.digest", "silgrid-pi-web-v1.2.1.tgz", "SHA256SUMS", "release-manifest.json", ".body"}
+	relFiles := []string{"aihub-image.digest", "silgrid-pi-web-v1.2.1.tgz", "SHA256SUMS", "release-manifest.json", ".body"}
 	for _, f := range relFiles {
 		if _, err := os.Stat(filepath.Join(rel, f)); err != nil {
 			t.Fatalf("release missing %s: %v", f, err)
 		}
 	}
 	if ents, _ := os.ReadDir(rel); len(ents) != len(relFiles) {
-		t.Fatalf("release has %d files, want exactly %v (no aihub binary asset,; the pi-web tarball and the manifest,)", len(ents), relFiles)
-	}
-	for n, want := range map[string]string{"pf-linux-amd64": "pf-bin", "pf-darwin-arm64": "pf-arm64-bin", "pf-darwin-amd64": "pf-amd64-bin"} {
-		if got, _ := os.ReadFile(filepath.Join(rel, n)); strings.TrimSpace(string(got)) != want {
-			t.Fatalf("%s content = %q, want %q (the staged darwin binary, copied under its asset name)", n, got, want)
-		}
+		t.Fatalf("release has %d files, want exactly %v (no binary asset: the aihub binary ships inside the image)", len(ents), relFiles)
 	}
 	dg, _ := os.ReadFile(filepath.Join(rel, "aihub-image.digest"))
 	if strings.TrimSpace(string(dg)) != relFakeDigest {
 		t.Fatalf("digest file = %q", dg)
 	}
 	sums, _ := os.ReadFile(filepath.Join(rel, "SHA256SUMS"))
-	if n := strings.Count(string(sums), "\n"); n != 5 || strings.Contains(string(sums), "SHA256SUMS") || strings.Contains(string(sums), "release-manifest") {
-		t.Fatalf("SHA256SUMS should cover exactly the 5 payload files: %q", sums)
+	if n := strings.Count(string(sums), "\n"); n != 2 || strings.Contains(string(sums), "SHA256SUMS") || strings.Contains(string(sums), "release-manifest") {
+		t.Fatalf("SHA256SUMS should cover exactly the 2 payload files: %q", sums)
 	}
-	for _, n := range []string{"pf-linux-amd64", "pf-darwin-arm64", "pf-darwin-amd64", "aihub-image.digest", "silgrid-pi-web-v1.2.1.tgz"} {
+	for _, n := range []string{"aihub-image.digest", "silgrid-pi-web-v1.2.1.tgz"} {
 		if !strings.Contains(string(sums), "  "+n+"\n") {
 			t.Fatalf("SHA256SUMS lacks %s: %q", n, sums)
 		}
@@ -751,10 +744,16 @@ func TestReleaseScriptHappyPathOrderAndAssets(t *testing.T) {
 			t.Fatalf("tail line %d = %q want %q\n%s", i, tail[i], want[i], out)
 		}
 	}
-	// the script's own verify passes against what it just published
+	// the script's own verify passes against what it just published: the
+	// exact asset set and sha256sum -c over the downloaded payloads
 	vout, verr := w.run(nil, "--verify", "v1.2.1")
 	if verr != nil {
 		t.Fatalf("verify of fresh release failed: %v\n%s", verr, vout)
+	}
+	for _, want := range []string{"PASS exactly the 2 payload assets + SHA256SUMS + release-manifest.json", "PASS sha256sum -c SHA256SUMS"} {
+		if !strings.Contains(vout, want) {
+			t.Fatalf("verify of the fresh release lacks %q:\n%s", want, vout)
+		}
 	}
 }
 
@@ -826,7 +825,7 @@ func relAuditCmd(t *testing.T, w *relWorld) string {
 // release's audit gate is the scope engine's own dependency-audit command,
 // verbatim - the invocation log names exactly the command the engine's
 // --json --full report names, declared production level included - and the
-// gate runs after the binaries build, before anything is published, on a
+// gate runs after the binary build, before anything is published, on a
 // tree with an auditable Go module and npm lockfile whose stub tools answer
 // green.
 func TestReleaseScriptAudit(t *testing.T) {
@@ -862,7 +861,7 @@ func TestReleaseScriptAudit(t *testing.T) {
 	iAudit := relIndex(calls, "npm audit")
 	iImage := relIndex(calls, "docker build")
 	if iBuild < 0 || iAudit < 0 || iImage < 0 || !(iBuild < iAudit && iAudit < iImage) {
-		t.Fatalf("the audit must run after the binaries build and before the image build: %v", calls)
+		t.Fatalf("the audit must run after the binary build and before the image build: %v", calls)
 	}
 	// the audit really ran: both surface runs, whole tree and production-only
 	if flat := strings.Join(calls, "\n"); !strings.Contains(flat, "--include=dev") || !strings.Contains(flat, "--omit=dev") {
@@ -890,7 +889,7 @@ func TestReleaseScriptAuditGateStopsBeforePublish(t *testing.T) {
 		if !strings.Contains(out, "nothing published") {
 			t.Fatalf("message does not say nothing was published:\n%s", out)
 		}
-		// the gate sits after the binaries build; every publish effect must NOT have run
+		// the gate sits after the binary build; every publish effect must NOT have run
 		if relIndex(w.calls(), "build") < 0 {
 			t.Fatalf("the build did not run before the audit gate: %v", w.calls())
 		}
@@ -970,7 +969,7 @@ func TestReleaseScriptVersionFloorAndBump(t *testing.T) {
 func TestReleaseScriptTagTakenOnOriginStopsBeforePublish(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	// a parallel release claims the computed version while we build
-	build := "echo build >> \"$CALLLOG\"; mkdir -p artifacts/release-$TAG; for n in pf pf-darwin-arm64 pf-darwin-amd64; do echo bin > artifacts/release-$TAG/$n; done; " +
+	build := "echo build >> \"$CALLLOG\"; mkdir -p artifacts/release-$TAG; echo bin > artifacts/release-$TAG/aihub; " +
 		"git tag -a -m other \"$TAG\" HEAD~1 && git push -q origin \"$TAG\" && git tag -d \"$TAG\" >/dev/null"
 	out, err := w.runPinned([]string{"RELEASE_BUILD_CMD=" + build})
 	if err == nil {
@@ -1061,12 +1060,12 @@ func TestReleaseScriptPostFailTextIsAccurate(t *testing.T) {
 	}
 	// a failure after the claim no longer burns the version -
 	// the text says so and how to resume it.
-	for _, want := range []string{"FAILED AFTER v1.2.1 WAS CLAIMED", "failing step: docker push", "NOT\nburned", "resumes it", "immutable", "artifacts/release-v1.2.1/pf and the two darwin", "artifacts/release-v1.2.1/pf-darwin-{arm64,amd64}", "staging directory"} {
+	for _, want := range []string{"FAILED AFTER v1.2.1 WAS CLAIMED", "failing step: docker push", "NOT\nburned", "resumes it", "immutable", "local files that survive: artifacts/release-v1.2.1/aihub (the built\n    binary)", "staging directory"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("post-fail text lacks %q\n%s", want, out)
 		}
 	}
-	for _, bad := range []string{"delete the tag by hand", "BURNED", "Do not retry"} {
+	for _, bad := range []string{"delete the tag by hand", "BURNED", "Do not retry", "pf-darwin"} {
 		if strings.Contains(out, bad) {
 			t.Errorf("post-fail text must not say %q\n%s", bad, out)
 		}
@@ -1287,19 +1286,18 @@ func (w *relWorld) publishFake(tag string, files map[string]string) {
 	relWrite(w.t, w.log+".pushed", "", 0o644)
 }
 
-// goodRelease is a complete release of tag: the 5 payloads, SHA256SUMS and
+// goodRelease is a complete release of tag: the 2 payloads, SHA256SUMS and
 // the manifest naming the tag's commit on origin (empty when origin has no
 // such tag).
 func (w *relWorld) goodRelease(tag string) map[string]string {
 	w.t.Helper()
 	tgz := "silgrid-pi-web-" + tag + ".tgz"
 	f := map[string]string{
-		"pf-linux-amd64": "P", "pf-darwin-arm64": "Pa", "pf-darwin-amd64": "Px",
 		"aihub-image.digest": relFakeDigest + "\n",
 		tgz:                  relPiwebTgz(strings.TrimPrefix(tag, "v")),
 	}
 	var sums strings.Builder
-	for _, n := range []string{"pf-linux-amd64", "pf-darwin-arm64", "pf-darwin-amd64", "aihub-image.digest", tgz} {
+	for _, n := range []string{"aihub-image.digest", tgz} {
 		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256([]byte(f[n])), n)
 	}
 	f["SHA256SUMS"] = sums.String()
@@ -1319,16 +1317,19 @@ func TestReleaseScriptVerify(t *testing.T) {
 	}{
 		{name: "pass", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"}},
 		{name: "pass first release", tag: "v1.0.0", origin: []string{"v1.0.0"}},
-		{name: "checksum mismatch (linux)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
-			mut: func(f map[string]string) { f["pf-linux-amd64"] = "tampered" }, fail: "sha256sum"},
-		{name: "checksum mismatch (darwin)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
-			mut: func(f map[string]string) { f["pf-darwin-arm64"] = "tampered" }, fail: "sha256sum"},
+		// a well-formed digest file the checksum does not cover
+		{name: "checksum mismatch (image digest file)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
+			mut: func(f map[string]string) { f["aihub-image.digest"] = "sha256:" + strings.Repeat("b", 64) + "\n" }, fail: "sha256sum"},
 		{name: "wrong asset set", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) { f["extra.txt"] = "x" }, fail: "asset set"},
-		{name: "aihub binary asset (pre-consolidation matrix)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
+		// the aihub binary ships only inside the image, and the v0.2.x pf
+		// binaries are no asset any more
+		{name: "aihub binary asset", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) { f["aihub-linux-amd64"] = "A" }, fail: "asset set"},
-		{name: "missing asset", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
-			mut: func(f map[string]string) { delete(f, "pf-linux-amd64") }, fail: "asset set"},
+		{name: "pf binary asset (the v0.2.x matrix)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
+			mut: func(f map[string]string) { f["pf-linux-amd64"] = "P" }, fail: "asset set"},
+		{name: "missing image digest file", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
+			mut: func(f map[string]string) { delete(f, "aihub-image.digest") }, fail: "asset set"},
 		// the pi-web tarball and the manifest are part of the set
 		{name: "missing pi-web tarball", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) { delete(f, "silgrid-pi-web-v1.3.0.tgz") }, fail: "asset set"},
@@ -1343,7 +1344,7 @@ func TestReleaseScriptVerify(t *testing.T) {
 		{name: "manifest misses a payload", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) {
 				lines := strings.SplitAfter(f["SHA256SUMS"], "\n")
-				f["release-manifest.json"] = relManifest("v1.3.0", "x", strings.Join(lines[:3], ""))
+				f["release-manifest.json"] = relManifest("v1.3.0", "x", strings.Join(lines[:1], ""))
 			}, fail: "release-manifest.json"},
 		{name: "pi-web tarball carries another version", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) {

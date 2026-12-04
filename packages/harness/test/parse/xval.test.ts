@@ -1,47 +1,44 @@
 // xval.test.ts — Go ↔ TS cross-implementation test of the parse half (polyforge#286 dev.29 HX1).
 //
-// conformance/go/hx1xval (built here with GOWORK=off) runs the frozen Go supervise.NewClaude / NewPi /
-// ClaudeCanonicalError and task.NewStreamParser over the same calls the TS ports answer. The corpus: every recorded
-// harness stream in the repository (Go supervise and task testdata, pi-web's claude recordings and transcripts, the
-// workstation adapter fixtures), the JSON records written inline in the Go supervise and task tests, hand-picked
-// edge lines, and seeded mutations of all of them (fields retyped, nulled, removed; types swapped; parent ids added;
-// texts grown across the 400 and 8 KiB byte bounds; lines truncated, BOM-prefixed, re-spaced). Each stream goes
-// through both translators and both usage parsers, signal by signal and line by line.
+// conformance/go/hx1xval ran the frozen Go supervise.NewClaude / NewPi / ClaudeCanonicalError and
+// task.NewStreamParser over the same calls the TS ports answer; its answers are frozen in
+// conformance/tables/hx1-parse-vectors.json (recorded before the Go pf was deleted). The corpus: the recorded harness
+// streams (dev.28's Go supervise and task testdata under conformance/corpus/dev28/go-testdata; pi-web's claude
+// recordings and transcripts and the workstation adapter fixtures as they stood then, frozen in the table), the JSON
+// records written inline in the Go supervise and task tests (frozen in the table), hand-picked edge lines, and seeded
+// mutations of all of them (fields retyped, nulled, removed; types swapped; parent ids added; texts grown across the
+// 400 and 8 KiB byte bounds; lines truncated, BOM-prefixed, re-spaced). Each stream goes through both translators and
+// both usage parsers, signal by signal and line by line; each test's calls must hash to the recorded ones.
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { after, before, test } from 'node:test';
+import { test } from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import { claudeCanonicalError, newClaude, newPi, newStreamParser, supportsUsage } from '@polyforge/harness/parse';
 import type { ExitInfo, OutputKind, Sink } from '@polyforge/pf-engine/supervise';
 import { repoRoot } from './helpers.ts';
 
 const opts = { timeout: 300_000 };
-let tool = '';
-let dir = '';
-
-before(() => {
-  dir = mkdtempSync(join(tmpdir(), 'hx1-xval-'));
-  tool = join(dir, 'hx1xval');
-  const r = spawnSync('go', ['build', '-o', tool, './conformance/go/hx1xval'], {
-    cwd: repoRoot, env: { ...process.env, GOWORK: 'off' }, encoding: 'utf8', timeout: 280_000,
-  });
-  assert.equal(r.status, 0, `go build hx1xval: ${r.stderr}`);
-});
-
-after(() => {
-  if (dir) rmSync(dir, { recursive: true, force: true });
-});
 
 type Call = { op: string; harness?: string; lines?: string[]; category?: string; status?: number; terminal?: string; message?: string };
 type Answer = { lines?: string[][]; exit?: string[]; tokens?: number[]; texts?: string[]; out: string; on: boolean };
 
-function goAnswers(calls: Call[]): Answer[] {
-  const r = spawnSync(tool, [], { input: JSON.stringify(calls), encoding: 'utf8', timeout: 120_000, maxBuffer: 1 << 30 });
-  assert.equal(r.status, 0, `hx1xval: ${r.stderr}`);
-  return JSON.parse(r.stdout) as Answer[];
+/** The frozen table: the streams the repository no longer holds as they stood, and Go's answers per test. */
+interface Table {
+  streams: Record<string, string[]>;
+  go_test_inline: string[];
+  answers: Record<string, { calls: number; calls_sha256: string; answers_gz: string }>;
+}
+const table = JSON.parse(readFileSync(`${repoRoot}conformance/tables/hx1-parse-vectors.json`, 'utf8')) as Table;
+
+/** Go's answers to one test's calls: the calls must be the recorded ones (their JSON's sha256). */
+function goAnswers(which: string, calls: Call[]): Answer[] {
+  const t = table.answers[which]!;
+  assert.equal(calls.length, t.calls, `${which}: the number of calls`);
+  assert.equal(createHash('sha256').update(JSON.stringify(calls)).digest('hex'), t.calls_sha256, `${which}: the calls are not the ones Go answered`);
+  return JSON.parse(gunzipSync(Buffer.from(t.answers_gz, 'base64')).toString('utf8')) as Answer[];
 }
 
 /** hx1xval's sink: recSink's vocabulary with the tool ids and the whole exit info. */
@@ -107,28 +104,14 @@ function walk(root: string, out: string[] = []): string[] {
   return out;
 }
 
-const streamFiles = [
-  ...walk(`${repoRoot}internal/polyforge/supervise/testdata`),
-  ...walk(`${repoRoot}internal/polyforge/task/testdata`),
-  ...walk(`${repoRoot}pi-web/lib/__fixtures__`),
-  ...walk(`${repoRoot}apps/workstation/service/adapters/fixtures`),
-].sort();
-
 const lines = (path: string) => readFileSync(path, 'utf8').split('\n').map(line => line.replace(/\r$/, '')).filter(line => line !== '');
 
-// The JSON records the Go tests write inline (backquoted, no fmt verbs).
-function inlineRecords(): string[] {
-  const out: string[] = [];
-  for (const pkg of ['supervise', 'task']) {
-    const root = `${repoRoot}internal/polyforge/${pkg}`;
-    for (const name of readdirSync(root).filter(n => n.endsWith('_test.go')).sort()) {
-      for (const m of readFileSync(join(root, name), 'utf8').matchAll(/`(\{"[^`\n]*)`/g)) {
-        if (!m[1]!.includes('%')) out.push(m[1]!);
-      }
-    }
-  }
-  return out;
-}
+// The recorded streams, by repository path: the Go testdata kept in the corpus, the rest frozen in the table.
+const recordedStreams = [
+  ...[...walk(`${repoRoot}conformance/corpus/dev28/go-testdata/supervise/testdata`), ...walk(`${repoRoot}conformance/corpus/dev28/go-testdata/task/testdata`)]
+    .map(path => ({ name: path.slice(repoRoot.length), lines: lines(path) })),
+  ...Object.entries(table.streams).map(([name, ls]) => ({ name, lines: ls })),
+].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
 const edgeLines = [
   '', ' ', '\r', '\u0085', '﻿{"type":"system","subtype":"init"}', ' {"type":"system","subtype":"init"}　',
@@ -243,8 +226,8 @@ function mutate(line: string, r: () => number): string {
 
 function corpus(): { name: string; lines: string[] }[] {
   const r = rng(286_29);
-  const streams = streamFiles.map(path => ({ name: path.slice(repoRoot.length), lines: lines(path) }));
-  streams.push({ name: 'go-test-inline', lines: inlineRecords() }, { name: 'edge', lines: edgeLines });
+  const streams = recordedStreams.map(s => ({ name: s.name, lines: [...s.lines] }));
+  streams.push({ name: 'go-test-inline', lines: [...table.go_test_inline] }, { name: 'edge', lines: edgeLines });
   const mutated = streams.map(s => ({
     name: `${s.name} (mutated)`,
     lines: s.lines.flatMap(line => r() < 0.5 ? [mutate(line, r)] : [line, mutate(line, r), mutate(line, r)]),
@@ -263,8 +246,8 @@ function windowsAsSet(a: Answer): Answer {
   return a;
 }
 
-function compare(calls: Call[], label: (i: number) => string): number {
-  const want = goAnswers(calls).map(windowsAsSet);
+function compare(which: string, calls: Call[], label: (i: number) => string): number {
+  const want = goAnswers(which, calls).map(windowsAsSet);
   assert.equal(want.length, calls.length);
   let checked = 0;
   calls.forEach((c, i) => {
@@ -283,8 +266,8 @@ function compare(calls: Call[], label: (i: number) => string): number {
 test('xval: the translators equal Go signal for signal over every recorded stream and its mutations', opts, () => {
   const streams = corpus();
   const calls: Call[] = streams.flatMap(s => [{ op: 'claude', lines: s.lines }, { op: 'pi', lines: s.lines }]);
-  const checked = compare(calls, i => `${calls[i]!.op} ${streams[Math.floor(i / 2)]!.name}`);
-  assert.ok(streamFiles.length >= 60, `stream files ${streamFiles.length}`);
+  const checked = compare('translators', calls, i => `${calls[i]!.op} ${streams[Math.floor(i / 2)]!.name}`);
+  assert.ok(recordedStreams.length >= 60, `recorded streams ${recordedStreams.length}`);
   assert.ok(checked > 15_000, `lines checked ${checked}`);
 });
 
@@ -293,9 +276,9 @@ test('xval: the task usage parser equals Go token for token and text for text', 
   const calls: Call[] = streams.flatMap(s => [
     { op: 'usage', harness: 'claude', lines: s.lines }, { op: 'usage', harness: 'pi', lines: s.lines },
   ]);
-  compare(calls, i => `usage ${calls[i]!.harness} ${streams[Math.floor(i / 2)]!.name}`);
+  compare('usage', calls, i => `usage ${calls[i]!.harness} ${streams[Math.floor(i / 2)]!.name}`);
   const supports = ['pi', 'claude', 'x', '', 'Claude'].map(harness => ({ op: 'supports', harness }));
-  compare(supports, i => `supports ${supports[i]!.harness}`);
+  compare('supports', supports, i => `supports ${supports[i]!.harness}`);
 });
 
 test('xval: the D7 canonical text equals Go byte for byte over the category × status × reason × message grid', opts, () => {
@@ -309,5 +292,5 @@ test('xval: the D7 canonical text equals Go byte for byte over the category × s
   for (const category of categories) for (const status of statuses) for (const terminal of reasons) for (const message of messages) {
     calls.push({ op: 'canonical', category, status, terminal, message });
   }
-  assert.equal(compare(calls, i => `canonical ${JSON.stringify(calls[i])}`), calls.length);
+  assert.equal(compare('canonical', calls, i => `canonical ${JSON.stringify(calls[i])}`), calls.length);
 });

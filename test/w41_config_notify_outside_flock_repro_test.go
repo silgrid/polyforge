@@ -25,7 +25,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -58,30 +57,17 @@ func (p *w41FlockProbe) snapshot() (int, string, string) {
 }
 
 // w41ProbeFlock tries to take the writer lock of cfg exactly as a
-// concurrent `pf config` writer would. Its shape is the pf under test's
-// (allowed difference A-C4-1, ruling R1): the Go pf flocks the sibling
-// file `<cfg>.lock` (a separate open plus LOCK_EX|LOCK_NB; the file stays),
-// the TS pf holds the lock as the directory `<cfg>.wlock`, created by an
-// atomic mkdir and removed after the write (present = held, absent = free).
+// concurrent `pf config` writer would: the TS pf holds the lock as the
+// directory `<cfg>.wlock`, created by an atomic mkdir and removed after the
+// write (present = held, absent = free; allowed difference A-C4-1, ruling
+// R1 — the Go pf flocked a sibling `<cfg>.lock`).
 func w41ProbeFlock(cfg string) (state, detail string) {
-	if pfUnderTestKind() == engineTS {
-		dir := cfg + ".wlock"
-		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
-			return "held", dir + " exists"
-		} else if err != nil && !os.IsNotExist(err) {
-			return "error:" + err.Error(), dir
-		}
-		return "free", ""
+	dir := cfg + ".wlock"
+	if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+		return "held", dir + " exists"
+	} else if err != nil && !os.IsNotExist(err) {
+		return "error:" + err.Error(), dir
 	}
-	f, err := os.OpenFile(cfg+".lock", os.O_RDWR, 0)
-	if err != nil {
-		return "missing", err.Error()
-	}
-	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return "held", err.Error()
-	}
-	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 	return "free", ""
 }
 

@@ -1,4 +1,4 @@
-// carries: docs/reference/config.md, docs/reference/commands.md, internal/polyforge/daemon/analysis_prompt.md
+// carries: docs/reference/config.md, docs/reference/commands.md, packages/pf-station/src/analysis/analysis_prompt.md
 
 package test
 
@@ -33,7 +33,7 @@ func TestPF89ComponentRulesTextsContract(t *testing.T) {
 	}
 	configMD := strings.Join(strings.Fields(read(filepath.Join("docs", "reference", "config.md"))), " ")
 	commandsMD := strings.Join(strings.Fields(read(filepath.Join("docs", "reference", "commands.md"))), " ")
-	promptMD := strings.Join(strings.Fields(read(filepath.Join("internal", "polyforge", "daemon", "analysis_prompt.md"))), " ")
+	promptMD := strings.Join(strings.Fields(read(filepath.Join("packages", "pf-station", "src", "analysis", "analysis_prompt.md"))), " ")
 
 	// The config reference's key table: the declaration, the three
 	// thresholds, the defaults and the reader split (the engine reads
@@ -91,7 +91,7 @@ func TestPF89ComponentRulesTextsContract(t *testing.T) {
 		body string
 	}{
 		{"docs/reference/config.md", configMD},
-		{"internal/polyforge/daemon/analysis_prompt.md", promptMD},
+		{"packages/pf-station/src/analysis/analysis_prompt.md", promptMD},
 	} {
 		for _, want := range []string{"3 / 8 / 30"} {
 			if !strings.Contains(doc.body, want) {

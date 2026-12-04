@@ -105,7 +105,7 @@ func TestW465EngineLightThisRepoFreshClone(t *testing.T) {
 	w25e2eGit(t, filepath.Dir(dir), "clone", "-q", src, dir)
 	w465AssertAbsent(t, dir, "webui/dist")
 	base := w25e2eGit(t, dir, "rev-parse", "HEAD")
-	rel := "internal/polyforge/taskrepo/taskrepo.go"
+	rel := "internal/common/atomicfile/atomicfile.go"
 	body, err := os.ReadFile(filepath.Join(dir, rel))
 	if err != nil {
 		t.Fatal(err)
@@ -122,11 +122,11 @@ func TestW465EngineLightThisRepoFreshClone(t *testing.T) {
 	}
 	named := false
 	for _, c := range r.phase("scoped") {
-		if strings.HasPrefix(c, "GOWORK=off go test ") && slices.Contains(strings.Fields(c), "./internal/polyforge/taskrepo") {
+		if strings.HasPrefix(c, "GOWORK=off go test ") && slices.Contains(strings.Fields(c), "./internal/common/atomicfile") {
 			named = true
 		}
 	}
 	if !named {
-		t.Fatalf("a scoped go test command must name ./internal/polyforge/taskrepo, got %q", r.phase("scoped"))
+		t.Fatalf("a scoped go test command must name ./internal/common/atomicfile, got %q", r.phase("scoped"))
 	}
 }

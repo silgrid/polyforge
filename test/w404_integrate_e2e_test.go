@@ -22,7 +22,7 @@ package test
 // python glue; fakepi's `pf step handoff`); the real release gate
 // (gate.py: the tree's own scope engine planning `sh tests/check.sh`, every
 // command through a fake docker that runs it here)
-// and the lane's fake gh (internal/polyforge/driver/testdata/integrate/
+// and the lane's fake gh (test/testdata/integrate/
 // fake-gh.sh: PRs as files). Each work item lands as the develop lane
 // leaves it: its PR merged into the local bare origin's main (a --no-ff
 // merge) and its wrap carrying the hand-off `integration: {state: landed,
@@ -551,7 +551,7 @@ func newW404World(t *testing.T) *w404World {
 	w := &w404World{deliverWorld: dw, calls: filepath.Join(dw.root, "docker.log")}
 	w.origin = dw.origin("demo")
 	w.seed = filepath.Join(dw.root, "seed-demo")
-	gh, err := os.ReadFile(filepath.Join(v1Root(t), "internal", "polyforge", "driver", "testdata", "integrate", "fake-gh.sh"))
+	gh, err := os.ReadFile(filepath.Join(v1Root(t), "test", "testdata", "integrate", "fake-gh.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}

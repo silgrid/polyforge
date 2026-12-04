@@ -301,10 +301,10 @@ the phase is `<stage>/failed` with the reason, never a credential):
    other row.
 4. **harness** — the pi packages entry and the claude skill symlinks
    point at `/components/current`, preserving a login, other packages
-   and the user's own skill entries. (The host installer,
-   `tools/install.sh`, keeps its own merge toward
-   `<data-dir>/release/current` for host installs; the two are
-   independent and neither calls the other.)
+   and the user's own skill entries. (The v0.2.x host installer,
+   `tools/install.sh` — removed in 0.3.0-dev.29 — kept its own merge
+   toward `<data-dir>/release/current` for host installs; the two were
+   independent and neither called the other.)
 5. **done** — the record names the mode, the default Cell, the server,
    `userReady`/`keyReady` (true only after the facts are verified;
    `keyReady` says issued-and-written, never authenticated) and

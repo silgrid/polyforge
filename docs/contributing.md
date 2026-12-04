@@ -343,9 +343,8 @@ items that merged.
   (`test -z "$(gofmt -l $(git ls-files '*.go'))"`, which replaced
   `gofmt -l .` when pi-web/ joined the tree), the design-doc xref check
   `python3 -I docs/design/polyforge-vnext/tools/check-xrefs.py` (python3 is
-  required — without it the gate fails loudly, it is never skipped), the
-  two cross-architecture `go build` gates the conf still declares (left
-  from the retired native macOS `pf`), and the workflow step scripts' type check
+  required — without it the gate fails loudly, it is never skipped), and
+  the workflow step scripts' type check
   `cd workflows/_shared/scripts && python3 -m mypy --strict --python-version
   3.9 pfstep tests *.py` (pf CI's python-types job, the same
   command, so the light and full tiers catch a type error before a merge;
@@ -359,16 +358,13 @@ items that merged.
   failure can be excluded from the command that carries it (the harness takes
   `E2E_SKIP='^(TestA|TestB)$'`, an extended regexp (`grep -E`, while `E2E_RUN`
   is a Go regexp) of top-level tests not to run, which its trailer counts as
-  excluded; the unit line's inner `go list` carries its own `GOWORK=off`),
-  with the daemon package's tests once more under the race detector between
-  the two (`go test -race -count=1 -timeout 30m ./internal/polyforge/daemon/`,
-  a new data race there fails the bar; 210-226 s on a
-  32-core host) —
+  excluded; the unit line's inner `go list` carries its own `GOWORK=off`;
+  the harness drives this tree's TS pf and station, so it needs the root
+  `npm ci`) —
   its forced-full
   paths include `go.mod`,
-  `go.sum`, `Makefile`, `.polyforge/`, `internal/polyforge/driver/`,
-  `internal/polyforge/daemon/`, the `test/` infrastructure, `webui/` and `pi-web/`; its Go
-  spanning roots are `cmd`, `internal/aihub`, `internal/polyforge` and
+  `go.sum`, `Makefile`, `.polyforge/`, the `test/` infrastructure, `webui/`
+  and `pi-web/`; its Go spanning roots are `cmd`, `internal/aihub` and
   `internal/common`, and it declares
   `go_harness=test/e2e-parallel.sh`.
 - **Always-run contract checks.** Contract tests that scan the whole
@@ -424,8 +420,8 @@ items that merged.
   repositories' bars: after the Go unit packages and the acceptance harness
   it runs the pi-web package's bar from `pi-web/` — `npm ci`,
   `npm run lint`, `node_modules/.bin/tsc --noEmit`, `npm test` and
-  `npm run test:e2e:all` (whose `polyforge-workflow-216.mjs` builds this
-  repository's `pf` from `./cmd/pf`, no sibling checkout). The Makefile
+  `npm run test:e2e:all` (whose `polyforge-workflow-216.mjs` bundles this
+  repository's TS `pf` from `packages/pf-cli`, no sibling checkout). The Makefile
   carries the same surface: `pi-web-build`, `pi-web-lint`, `pi-web-test`,
   `pi-web-e2e`, and `check` runs the Go gates plus `pi-web-lint` and
   `pi-web-test`. There are two scope confs: this root conf for the
