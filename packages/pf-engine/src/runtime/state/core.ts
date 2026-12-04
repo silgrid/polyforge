@@ -28,19 +28,12 @@ import type { LiveState, Plan } from '@polyforge/pf-core/config';
 import { Queue } from '@polyforge/pf-engine/supervise';
 import type { Opts as GitOpts } from '@polyforge/pf-engine/gitops';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
+import type { StepEnv } from '@polyforge/pf-engine/runtime/proc';
 
 type AgentHandle = seams.AgentHandle;
 type Spawner = seams.Spawner;
 type Aihub = seams.Aihub;
 type AgentStartFunc = seams.AgentStartFunc;
-
-// ---------------------------------------------------------------------------
-// The one type another lane owns whose freeze is not merged yet: declared
-// here only as far as this table needs it, replaced by the owner's import
-// once merged (interface.md §5 records it). Consumers import the owner's.
-
-/** runtime.StepEnv (stepenv.go:44) — D1b `@polyforge/pf-engine/runtime/proc` (F8). */
-export type StepEnv = object;
 
 // ---------------------------------------------------------------------------
 // The per-WI state machine (state.go:21-60).
