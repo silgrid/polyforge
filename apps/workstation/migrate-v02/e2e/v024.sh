@@ -137,7 +137,7 @@ cmd_export() {
   if [ "$mode" = local ]; then
     pf ops auto off >/dev/null
   fi
-  set -- build --expect-sha "$sha" --categories "$cats" --scratch "$scratch"
+  set -- build --expect-sha "$sha" --categories "$cats" --scratch "$scratch" --harness none
   if [ -n "$out" ]; then mkdir -p "$out"; set -- "$@" --out "$out"; fi
   node "$script" "$@" > /opt/mige/build.json || die "build failed: $(head -c 600 /opt/mige/build.json)"
   pkg=$(json v.package < /opt/mige/build.json)

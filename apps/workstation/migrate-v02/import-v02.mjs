@@ -24,6 +24,7 @@ import {
   unlinkSync, writeFileSync, writeSync,
 } from 'node:fs';
 import { request } from 'node:http';
+import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -107,6 +108,32 @@ function writeAtomic(path, data, mode = 0o600) {
 export function safeRel(rel) {
   if (typeof rel !== 'string' || !rel || rel.includes('\0') || rel.includes('\\') || isAbsolute(rel)) return false;
   return rel.split('/').every(part => part && part !== '.' && part !== '..');
+}
+
+/** Claude Code's project directory name for a cwd: the host's session import's rule (service/import-v02-sessions.ts). */
+export function claudeProjectDir(cwd) {
+  const name = cwd.replace(/[^a-zA-Z0-9]/g, '-');
+  if (name.length <= 200) return name;
+  let hash = 0;
+  for (let index = 0; index < cwd.length; index++) hash = (hash << 5) - hash + cwd.charCodeAt(index) | 0;
+  return `${name.slice(0, 200)}-${Math.abs(hash).toString(36)}`;
+}
+
+/** The package entry kinds of the harness items (MIG-EXP increment 6). */
+const HARNESS_KINDS = new Set(['harness-memory', 'harness-rules', 'harness-skill']);
+
+/**
+ * Where a harness member lands, relative to this user's HOME (the harness home the host's session import and skill
+ * links use): the Claude memory under the NEW workspace's project directory, the rules and skills at their places in
+ * ~/.claude and ~/.pi/agent. Undefined for a path this importer does not know.
+ */
+function harnessTarget(workspace, path) {
+  const rest = path.slice('harness/'.length);
+  let rel;
+  if (rest.startsWith('claude/memory/')) rel = `.claude/projects/${claudeProjectDir(workspace)}/memory/${rest.slice('claude/memory/'.length)}`;
+  else if (rest === 'claude/AGENTS.md' || rest === 'claude/CLAUDE.md' || rest.startsWith('claude/skills/')) rel = `.claude/${rest.slice('claude/'.length)}`;
+  else if (rest === 'pi/AGENTS.md' || rest.startsWith('pi/skills/')) rel = `.pi/agent/${rest.slice('pi/'.length)}`;
+  return rel && safeRel(rel) ? rel : undefined;
 }
 
 /**
@@ -445,6 +472,7 @@ export function normalizeManifest(doc, accepted = acceptedExporters()) {
     repos: list(doc.repos),
     excluded: list(doc.excluded),
     scratch: { offered: list(doc.scratch?.offered), selected: list(doc.scratch?.selected) },
+    harness: { offered: list(doc.harness?.offered), selected: list(doc.harness?.selected) },
     categories: doc.selection?.categories && typeof doc.selection.categories === 'object' ? doc.selection.categories : null,
     // external mode: the work items the v0.2 machine held, as the export read them from the team AIHub (increment 2)
     externalWorkItems: ext ? { hubQueried: ext.hubQueried === true, items: list(ext.items).filter(i => typeof i?.workItemId === 'string')
@@ -453,8 +481,9 @@ export function normalizeManifest(doc, accepted = acceptedExporters()) {
 }
 
 /**
- * Where the package comes from, in words: a v0.2 workstation or a v0.3 host export (same contract), its AIHub, and the
- * versions it was exported at (manifest source.versions, MIG-EXP increment 4; a value the export could not read is 未知).
+ * Where the package comes from, in words: a v0.2 workstation, a v0.2 bare-metal pf or a v0.3 host export (same
+ * contract), its AIHub, and the versions it was exported at (manifest source.versions, MIG-EXP increment 4; a value the
+ * export could not read is 未知). A bare-metal pf runs no image, components or Bundle: its pf version only.
  */
 function originText(manifest) {
   const { environment, mode, pfVersion, serverHost, project } = manifest.source;
@@ -462,6 +491,7 @@ function originText(manifest) {
   const known = value => (value == null || value === '' ? '未知' : String(value));
   const v3 = environment === 'v0.3-host' || (!environment && /^0\.3/.test(pfVersion ?? ''));
   const hub = mode === 'local' ? '内置 AIHub' : `团队 AIHub（${serverHost ?? '?'}，项目 ${project ?? '?'}）`;
+  if (environment === 'bare-metal') return `v0.2 裸机 pf 的导出，${hub}；pf ${known(pfVersion)}`;
   let parts;
   if (v3) {
     const base = [v.imageBaseLevel != null && `基础层 ${v.imageBaseLevel}`, v.imageStage0 != null && `stage0 ${v.imageStage0}`, v.imagePlatform].filter(Boolean);
@@ -495,6 +525,8 @@ function notCarried(manifest) {
   }
   const skipped = manifest.scratch.offered.filter(id => !manifest.scratch.selected.includes(id));
   if (skipped.length) out.push(`scratch 里没选的 ${skipped.length} 项：${skipped.slice(0, 10).join('、')}${skipped.length > 10 ? ' …' : ''}`);
+  const harness = manifest.harness.offered.filter(id => !manifest.harness.selected.includes(id));
+  if (harness.length) out.push(`本地记忆、规则和 skill 里没选的 ${harness.length} 项：${harness.slice(0, 10).join('、')}${harness.length > 10 ? ' …' : ''}`);
   return out;
 }
 
@@ -710,7 +742,7 @@ function groupBy(rows, key) {
 
 export function buildPlan(ctx, pkg, data) {
   const manifest = pkg.manifest;
-  const plan = { files: [], scratch: [], sessions: manifest.sessions, repos: manifest.repos, workItems: [], closed: [], allWorkItems: [], repoUrls: {},
+  const plan = { files: [], scratch: [], harness: [], sessions: manifest.sessions, repos: manifest.repos, workItems: [], closed: [], allWorkItems: [], repoUrls: {},
     comments: [], memories: [], otherMemories: [], conversations: [], capsules: [], deps: [], cycles: [],
     commentsByWi: new Map(), eventsByWi: new Map(), depsByWi: new Map(), projectName: new Map(), sourceProject: manifest.source.project, who: id => id ?? '—' };
   for (const entry of manifest.entries.values()) {
@@ -724,6 +756,15 @@ export function buildPlan(ctx, pkg, data) {
       plan.files.push({ rel, entry, status, conflict: status === 'conflict' ? (state.kind === 'file' ? 'differs' : 'not-a-file') : undefined,
         existingSize: state.kind === 'file' ? state.size : undefined });
     } else if (entry.kind === 'scratch' && entry.path.startsWith('scratch/')) plan.scratch.push(entry);
+    else if (HARNESS_KINDS.has(entry.kind) && entry.path.startsWith('harness/')) {
+      const rel = harnessTarget(ctx.workspace, entry.path);
+      if (!rel) continue;
+      // new / same / v02 (ours lands beside the existing one) / blocked (a link or non-directory on the way: never written through)
+      const state = targetState(ctx.home, rel);
+      const status = state.kind === 'missing' || state.kind === 'missing-parent' ? 'new' : state.kind !== 'file' ? 'blocked'
+        : state.size === entry.size && fileSha(state.path) === entry.sha256 ? 'same' : 'v02';
+      plan.harness.push({ rel, entry, status });
+    }
   }
   if (!data) return plan;
   // an author as the body shows it: the v0.2 display name with the user id beside it (users records), else the id
@@ -877,7 +918,7 @@ export function loadContext(importPath, env = process.env) {
   }
   const work = dirname(tokenFile);
   const ctx = {
-    importPath: resolve(importPath), importId, sha: importId, pkg8: importId.slice(0, 8), workspace, packagePath, tokenFile, work,
+    importPath: resolve(importPath), importId, sha: importId, pkg8: importId.slice(0, 8), workspace, packagePath, tokenFile, work, home: resolve(env.HOME || homedir()),
     state: resolve(work, '..', '..'), outRel: doc.dir, out: join(workspace, doc.dir),
     bindingsSnapshot: Array.isArray(doc.bindings) ? doc.bindings : null, pfBin: env.IMPORT_V02_PF || 'pf', env,
   };
@@ -1088,6 +1129,7 @@ export async function inspect(ctx, decisionsPath) {
       conflicts: plan.files.filter(f => f.status === 'conflict').length,
       repos: plan.repos.length,
       scratch: plan.scratch.length,
+      harness: plan.harness.length,
       workItemsOpen: data ? plan.workItems.length : resume.length,
       workItemsReference: plan.closed.length,
       comments: plan.comments.length,
@@ -1099,6 +1141,7 @@ export async function inspect(ctx, decisionsPath) {
     recordCounts: manifest.records?.counts ?? null,
     recordsSource: data?.recordsSource ?? null,
     conflicts: conflicts(ctx, plan),
+    harness: plan.harness.map(h => ({ item: h.entry.path, target: `~/${h.rel}`, status: h.status })),
     resume,
     notCarried: notCarried(manifest),
     categories: manifest.categories,
@@ -1402,7 +1445,7 @@ export async function apply(ctx, decisionsPath) {
   } else journal.saveState({ target, whoami: me?.id ?? null });
   const applyN = journal.state.applyN;
   const report = { files: { written: 0, same: 0, kept: 0, v02: 0, overwritten: 0, skipped: [] }, repos: { cloned: 0, fetched: 0, reference: 0, notes: [] },
-    scratch: 0, sessions: { imported: 0, existing: 0, unusable: [] }, workItems: 0, comments: 0, memories: 0, memoriesTooLarge: [], capsules: 0, references: 0 };
+    scratch: 0, harness: { written: 0, same: 0, v02: 0, blocked: [] }, sessions: { imported: 0, existing: 0, unusable: [] }, workItems: 0, comments: 0, memories: 0, memoriesTooLarge: [], capsules: 0, references: 0 };
 
   // 0. the output directory, journaled so undo knows this import made what is in it
   await journal.act('dir', 'dir:out', () => { mkdirSync(ctx.out, { recursive: true, mode: 0o755 }); return { target: ctx.outRel }; });
@@ -1455,6 +1498,34 @@ export async function apply(ctx, decisionsPath) {
         return { target: file.rel, sha: file.entry.sha256, backup, backupSha };
       }, item => (item.backupSha ? landed(file.rel)() : undefined));
       report.files.overwritten++;
+    }
+  }
+
+  // 1b. harness memory, rules and skills into this user's harness home: absent → placed; identical → nothing; different →
+  // the existing one stays and ours lands beside it as .v02 (no question: owner 12-04); a link or non-directory on the way
+  // (a Bundle skill link) is never written through — the item stays a reference copy in v02-import/<pkg8>/
+  for (const item of plan.harness) {
+    const key = `harness:${item.entry.path}`;
+    const src = join(pkg.dir, item.entry.path);
+    const known = journal.items.get(key);
+    const blocked = () => { copyOut(ctx, src, item.entry.path); report.harness.blocked.push(item.entry.path); };
+    if (known?.state === 'skipped' || (!known && item.status === 'blocked')) { blocked(); continue; }
+    if (!known && item.status === 'same') { report.harness.same++; continue; }
+    const kind = known?.kind ?? (item.status === 'new' ? 'harness' : 'harness-v02');
+    let rel = known?.target ?? (kind === 'harness' ? item.rel : `${item.rel}.v02`);
+    if (!known && kind === 'harness-v02') {
+      const t = targetState(ctx.home, rel);
+      if (t.kind === 'file' && fileSha(t.path) === item.entry.sha256) { report.harness.same++; continue; }
+      if (!['missing', 'missing-parent'].includes(t.kind)) rel = `${item.rel}.v02-${ctx.pkg8}`;
+    }
+    const landed = () => { const t = targetState(ctx.home, rel); return t.kind === 'file' && fileSha(t.path) === item.entry.sha256 ? { root: ctx.home, target: rel, sha: item.entry.sha256 } : undefined; };
+    try {
+      await journal.act(kind, key, () => ({ root: ctx.home, target: rel, sha: item.entry.sha256, dirs: placeFile(src, ctx.home, rel) }), landed);
+      report.harness[kind === 'harness' ? 'written' : 'v02']++;
+    } catch (error) {
+      if (!(error instanceof Refusal) || !['target-appeared', 'target-unsafe'].includes(error.code)) throw error;
+      journal.record(key, { kind, state: 'skipped', reason: error.code });
+      blocked();
     }
   }
 
@@ -1767,17 +1838,19 @@ export async function resume(ctx, ref) {
 // ---------------------------------------------------------------------------------------------------------------
 // undo (MIG02c §7): reverse order, only what this import wrote and nobody changed; changed items are kept and named
 
+/** A file this import placed (workspace files; harness items under the HOME they were placed in: `root`). */
 function undoFile(ctx, item) {
-  const t = targetState(ctx.workspace, item.target);
-  if (t.kind === 'missing' || t.kind === 'missing-parent') { removeEmptyDirs(ctx.workspace, item.dirs ?? []); return { state: 'undone' }; }
+  const root = item.root ?? ctx.workspace;
+  const t = targetState(root, item.target);
+  if (t.kind === 'missing' || t.kind === 'missing-parent') { removeEmptyDirs(root, item.dirs ?? []); return { state: 'undone' }; }
   if (t.kind !== 'file' || fileSha(t.path) !== item.sha) return { state: 'kept', reason: '导入后被改动过' };
   if (item.kind === 'file-overwrite') {
     if (!item.backup || !existsSync(item.backup) || fileSha(item.backup) !== item.backupSha) return { state: 'kept', reason: '找不到覆盖前的备份' };
-    placeFile(item.backup, ctx.workspace, item.target, { replace: true });
+    placeFile(item.backup, root, item.target, { replace: true });
     return { state: 'undone' };
   }
   unlinkSync(t.path);
-  removeEmptyDirs(ctx.workspace, item.dirs ?? []);
+  removeEmptyDirs(root, item.dirs ?? []);
   return { state: 'undone' };
 }
 
@@ -1866,7 +1939,7 @@ export async function undo(ctx) {
   for (const item of items) {
     let outcome;
     switch (item.kind) {
-      case 'file': case 'file-v02': case 'file-overwrite': outcome = undoFile(ctx, item); break;
+      case 'file': case 'file-v02': case 'file-overwrite': case 'harness': case 'harness-v02': outcome = undoFile(ctx, item); break;
       case 'repo': outcome = undoRepo(ctx, item); break;
       case 'session': outcome = hostDown ? { state: 'kept', reason: hostDown } : await undoSession(ctx, item, listed); break;
       case 'wi': outcome = undoWorkItem(ctx, item, profile); break;

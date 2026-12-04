@@ -32,7 +32,7 @@ description: Imports a migration package (pf-v02-export/1, from a v0.2 workstati
    - `already` 是 `done`：告诉用户这个包已经导入过，可以看 `v02-import/<包8>/RESUME.md`，或者撤销。
    - `already` 是 `applying`：上次没做完，直接从第 4 步继续（同一条命令会接着做）。
 2. **讲解**（用用户的语言，简短，先说结论）：
-   - 包从哪来：照 `origin` 说——v0.2 工作站的导出，或另一台 v0.3 主机的导出（两者同一种包，导入方式相同），以及导出时的版本（v0.2：镜像、组件、pf；v0.3：镜像及其基础层、Bundle、pf）。`origin` 里写「未知」的就说未知，不要猜。
+   - 包从哪来：照 `origin` 说——v0.2 工作站的导出、v0.2 裸机 pf 的导出（pf 直接跑在机器上，没有工作站容器；AIHub 是团队 AIHub），或另一台 v0.3 主机的导出（都是同一种包，导入方式相同），以及导出时的版本（v0.2 工作站：镜像、组件、pf；裸机：只有 pf；v0.3：镜像及其基础层、Bundle、pf）。`origin` 里写「未知」的就说未知，不要猜。
    - `recordsSource.schemaVersions` 只用来补充说明来源库的版本状态（例如「v0.2.1–v0.2.4 的结构都在」），不影响导入。
    - 来源 `source.mode`：`local` 是 v0.2 的内置 AIHub，工单、评论、记忆会作为新记录写进这里绑定的项目，id 会变，原作者和原时间写在正文开头；`external` 是团队 AIHub，工单和记忆本来就在服务器上，这里只导入会话、文件和仓库。
    - 包里带了多少条记录，用 `recordCounts`（导出端写的各类条数）；会导入什么，用 `counts`：会话数、新文件数、与现有文件相同的文件数、冲突数、仓库数、scratch 条目数、未完成工单数、评论数、记忆数；只作参考的已关闭工单数、其他项目的记忆数、团队消息会话数。
@@ -43,6 +43,7 @@ description: Imports a migration package (pf-v02-export/1, from a v0.2 workstati
      - `server-mismatch`（external）：说明续跑需要绑定 v0.2 用的那个 AIHub 和项目，会话和文件照样可以导入。
    - 续跑能力，用 `resume`：每张工单一行，`resumable` 为 true 的说「能从步骤 X 接着做」，false 的照 `reason` 说为什么不能，null 的说「要到提交时才知道」。external 模式的候选要和用户逐张确认是不是 v0.2 工作站上暂停的那张。
    - 缺仓库：`target.repoFix` 不为 null 时，说清缺哪些仓库（`repoFix.missing`），以及补法 `repoFix.command`。这条命令会整体替换项目的仓库清单（已含现有仓库），要项目维护者或管理员执行；`<url>` 处要用户提供地址。不补就续跑的话，领取会报 DAEMON-507、工单进 blocked，所以这些工单先导入为登记工单。
+   - 本地记忆、用户级规则与 skill：`harness[]` 每个文件一行，`target` 是它在本机的落点（`~` 为当前用户的家目录；Claude 记忆放在**这个**工作空间对应的项目目录下）。按 `status` 讲：`new` 新放入；`same` 本机已有一模一样的，跳过；`v02` 本机已有不同的，保留本机的，导入的另存 `<落点>.v02`；`blocked` 落点或其上级是链接或非目录（例如主机自带 skill 的链接），不往里写，只把导入的那份放到 `v02-import/<包8>/harness/…` 供参考。这几类不用问用户，撤销时会删掉本次放入的文件和 `.v02`。
    - `notes` 照说，尤其是「撤销时导入的记忆会被永久删除」。
 3. **逐项问冲突**：`conflicts[]` 每一项报路径、现有大小 `existingSize`、包里的大小 `newSize`，问选哪个：
    - `keep` 保留现有，不导入这一份；
@@ -62,6 +63,7 @@ description: Imports a migration package (pf-v02-export/1, from a v0.2 workstati
 5. **汇报**：用返回的 `report`：
    - 会话：`sessions.imported` 个已出现在会话列表，可以打开、继续聊；`sessions.unusable` 里的会话主机读不了，原文件留在 `reference` 路径；
    - 文件：写入、相同跳过、保留现有、另存 `.v02`、覆盖、跳过（`skipped`，导入途中路径被占用或不安全）各多少；
+   - 本地记忆、规则与 skill（`harness`）：新放入 `written`、相同跳过 `same`、另存 `.v02` 的 `v02` 各多少，`blocked` 里的只放在 `v02-import/<包8>/harness/` 供参考；新会话才会读到放入的规则和 skill；
    - 仓库：新 clone 几个；已存在的仓库，v0.2 的分支放在 `refs/heads/v02/*`，没有自动合并；`repos.notes` 照说；
    - 工单、评论、记忆各写了多少条；参考资料在 `paths.output`；
    - 续跑清单：`paths.resume`（即 `RESUME.md`），把 `resume[]` 每张票一行讲给用户。

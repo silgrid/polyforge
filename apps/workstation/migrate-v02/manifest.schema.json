@@ -5,7 +5,7 @@
   "description": "First member of the package's tar (inside one gzip member). Written by export-v02.mjs, read by import-v02.mjs. Frozen contract: lanes/D26-dist/MIG-EXP/interface.md. Every object is closed; nullable fields are present with null.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["format", "exportId", "createdAt", "exporter", "source", "totals", "entries", "records", "capsules", "sessions", "repos", "files", "scratch", "selection", "externalWorkItems", "excluded"],
+  "required": ["format", "exportId", "createdAt", "exporter", "source", "totals", "entries", "records", "capsules", "sessions", "repos", "files", "scratch", "harness", "selection", "externalWorkItems", "excluded"],
   "properties": {
     "format": { "const": "pf-v02-export/1" },
     "exportId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
@@ -26,14 +26,14 @@
       "additionalProperties": false,
       "required": ["environment", "mode", "project", "server", "serverHost", "pfVersion", "versions", "workspace", "home"],
       "properties": {
-        "environment": { "description": "Increment 3: where the data came from.", "enum": ["v0.2-workstation", "v0.3-host"] },
+        "environment": { "description": "Increment 3: where the data came from. Increment 6 (dev.29): bare-metal = pf and its daemon straight on a host (no workstation, no station); its mode is always external.", "enum": ["v0.2-workstation", "v0.3-host", "bare-metal"] },
         "mode": { "enum": ["local", "external"] },
         "project": { "type": ["string", "null"] },
         "server": { "type": ["string", "null"], "pattern": "^[a-z][a-z0-9+.-]*://[^/@\\s]+$" },
         "serverHost": { "type": ["string", "null"] },
         "pfVersion": { "type": ["string", "null"] },
         "versions": {
-          "description": "Increment 4: what the source machine runs, null when not readable. v0.2.4: image = the image seed's version, components = /components/current's; v0.3: image/imageBaseLevel/imageStage0/imagePlatform from /opt/polyforge/bootstrap/base.json, bundle from <state>/components/selection.json.",
+          "description": "Increment 4: what the source machine runs, null when not readable. v0.2.4: image = the image seed's version, components = /components/current's; v0.3: image/imageBaseLevel/imageStage0/imagePlatform from /opt/polyforge/bootstrap/base.json, bundle from <state>/components/selection.json; bare-metal: all null (no image, components or Bundle).",
           "type": "object",
           "additionalProperties": false,
           "required": ["image", "imageBaseLevel", "imageStage0", "imagePlatform", "components", "bundle"],
@@ -69,7 +69,7 @@
           "path": { "$ref": "#/$defs/memberPath" },
           "size": { "type": "integer", "minimum": 0 },
           "sha256": { "$ref": "#/$defs/sha256" },
-          "kind": { "enum": ["records", "capsule", "session", "session-sidecar", "file", "repo-bundle", "repo-diff", "repo-untracked", "scratch"] }
+          "kind": { "description": "Increment 6: harness-memory (harness/claude/memory/<rel>), harness-rules (harness/claude/AGENTS.md, harness/claude/CLAUDE.md, harness/pi/AGENTS.md), harness-skill (harness/<claude|pi>/skills/<name>/<rel>).", "enum": ["records", "capsule", "session", "session-sidecar", "file", "repo-bundle", "repo-diff", "repo-untracked", "scratch", "harness-memory", "harness-rules", "harness-skill"] }
         }
       }
     },
@@ -214,6 +214,16 @@
       }
     },
     "scratch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["offered", "selected"],
+      "properties": {
+        "offered": { "type": "array", "items": { "type": "string" } },
+        "selected": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "harness": {
+      "description": "Increment 6 (owner 12-04): the harness's local memory, user-level rules and skills, chosen item by item like scratch. Ids: claude/memory (the workspace's Claude auto-memory), claude/AGENTS.md, claude/CLAUDE.md, pi/AGENTS.md, claude/skills/<name>, pi/skills/<name>; an item's files are the entries under harness/<id>.",
       "type": "object",
       "additionalProperties": false,
       "required": ["offered", "selected"],

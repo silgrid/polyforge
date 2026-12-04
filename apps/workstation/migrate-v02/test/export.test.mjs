@@ -176,12 +176,12 @@ describe('local mode (built-in AIHub)', () => {
     const out = join(f.root, 'refused');
     const cases = [
       [[], 'sha-mismatch'],
-      [['--expect-sha', '0'.repeat(64), '--categories', ALL_LOCAL, '--scratch', 'none'], 'sha-mismatch'],
-      [['--expect-sha', OWN_SHA, '--scratch', 'none'], 'categories-unchosen'],
-      [['--expect-sha', OWN_SHA, '--categories', 'sessions,photos', '--scratch', 'none'], 'category-unknown'],
-      [['--expect-sha', OWN_SHA, '--categories', 'sessions,capsules', '--scratch', 'none'], 'category-conflict'],
+      [['--expect-sha', '0'.repeat(64), '--categories', ALL_LOCAL, '--harness', 'none', '--scratch', 'none'], 'sha-mismatch'],
+      [['--expect-sha', OWN_SHA, '--harness', 'none', '--scratch', 'none'], 'categories-unchosen'],
+      [['--expect-sha', OWN_SHA, '--categories', 'sessions,photos', '--harness', 'none', '--scratch', 'none'], 'category-unknown'],
+      [['--expect-sha', OWN_SHA, '--categories', 'sessions,capsules', '--harness', 'none', '--scratch', 'none'], 'category-conflict'],
       [['--expect-sha', OWN_SHA, '--categories', ALL_LOCAL], 'scratch-unchosen'],
-      [['--expect-sha', OWN_SHA, '--categories', ALL_LOCAL, '--scratch', 'raw/nope'], 'scratch-unknown'],
+      [['--expect-sha', OWN_SHA, '--categories', ALL_LOCAL, '--harness', 'none', '--scratch', 'raw/nope'], 'scratch-unknown'],
     ];
     for (const [args, code] of cases) {
       const r = runExport(f, ['build', ...args, '--out', out, ...locationFlags(f)]);
@@ -203,13 +203,13 @@ describe('local mode (built-in AIHub)', () => {
     try {
       for (const [status, code] of cases) {
         setStatus(f, status);
-        const r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', ALL_LOCAL, '--scratch', 'none', '--out', out, ...locationFlags(f)]);
+        const r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', ALL_LOCAL, '--harness', 'none', '--scratch', 'none', '--out', out, ...locationFlags(f)]);
         assert.equal(r.status, 3, `${code}: ${r.stdout}`);
         assert.equal(r.json.error.code, code);
         assert.equal(existsSync(out), false);
       }
       setStatus(f, cases[1][0]);
-      const r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', ALL_LOCAL, '--scratch', 'none', '--allow-running', '--out', out, ...locationFlags(f)]);
+      const r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', ALL_LOCAL, '--harness', 'none', '--scratch', 'none', '--allow-running', '--out', out, ...locationFlags(f)]);
       assert.equal(r.status, 0, r.stdout + r.stderr);
       const manifest = JSON.parse(readPackage(r.json.package).members[0].data);
       assert.deepEqual(manifest.capsules.map(c => c.workItemId), []);
@@ -224,7 +224,7 @@ describe('local mode (built-in AIHub)', () => {
     writeFileSync(join(f.root, 'pf-calls.log'), '');
     setStatus(f, { machine_id: 'm1', auto: true, jobs: [{ work_item_id: 'wi_paused', slug: 'workstation#1', status: 'running' }], queue: { pending: 2, running: 1 } });
     try {
-      const r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'sessions,work-items', '--scratch', 'none', '--out', out, ...locationFlags(f)]);
+      const r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'sessions,work-items', '--harness', 'none', '--scratch', 'none', '--out', out, ...locationFlags(f)]);
       assert.equal(r.status, 0, r.stdout + r.stderr);
       assert.deepEqual(r.json.selection, { sessions: true, files: false, repos: false, workItems: true, memories: false, messages: false, capsules: false });
       const pkg = readPackage(r.json.package);
@@ -240,11 +240,11 @@ describe('local mode (built-in AIHub)', () => {
       assert.ok(!pkg.tar.includes('MEMBODY') && !pkg.tar.includes('MSGBODY'), 'skipped rows left no bytes behind');
       assert.ok(pkg.tar.includes('paused goal'), 'work items travel');
       assert.ok(!pfCalls(f).includes('--json ops status'), 'no capsule chosen: the daemon is not consulted');
-      const none = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'none', '--scratch', 'none', '--out', join(f.root, 'none'), ...locationFlags(f)]);
+      const none = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'none', '--harness', 'none', '--scratch', 'none', '--out', join(f.root, 'none'), ...locationFlags(f)]);
       assert.equal(none.status, 0, none.stdout);
       const empty = JSON.parse(readPackage(none.json.package).members[0].data);
       assert.deepEqual([empty.records, empty.entries.length, empty.sessions.length], [null, 0, 0]);
-      const reposOnly = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'repos', '--scratch', 'none', '--out', join(f.root, 'repos-only'), ...locationFlags(f)]);
+      const reposOnly = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'repos', '--harness', 'none', '--scratch', 'none', '--out', join(f.root, 'repos-only'), ...locationFlags(f)]);
       assert.equal(reposOnly.status, 0, reposOnly.stdout);
       const kindsOnly = new Set(JSON.parse(readPackage(reposOnly.json.package).members[0].data).entries.map(e => e.kind));
       assert.deepEqual([...kindsOnly].sort(), ['repo-bundle', 'repo-diff', 'repo-untracked'], 'repositories without workspace files');
@@ -259,7 +259,7 @@ describe('local mode (built-in AIHub)', () => {
       out = join(f.root, 'out');
       f.db.exec("BEGIN IMMEDIATE; INSERT INTO memories (id,project_id,owner_user_id,type,visibility,authority_path,content_sha,content_len,status,created_at,updated_at,content) VALUES ('mem_uncommitted','prj_ws','usr_ws','fact.test','project','memory/u','x',1,'active','t','t','u');");
       try {
-        r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', ALL_LOCAL, '--scratch', SELECTED.join(','), '--out', out, ...locationFlags(f)]);
+        r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', ALL_LOCAL, '--harness', 'none', '--scratch', SELECTED.join(','), '--out', out, ...locationFlags(f)]);
       } finally { f.db.exec('ROLLBACK'); }
       assert.equal(r.status, 0, r.stdout + r.stderr);
       pkg = readPackage(r.json.package);
@@ -462,7 +462,7 @@ describe('external mode (team AIHub)', () => {
   before(() => {
     f = makeWorkstation(tempRoot('external'), 'external');
     // As in Pi Web: the export session's cwd is HOME (/root), the one place its file browser always shows.
-    r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'sessions,files,repos', '--scratch', 'none', ...locationFlags(f)], { cwd: f.home });
+    r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'sessions,files,repos', '--harness', 'none', '--scratch', 'none', ...locationFlags(f)], { cwd: f.home });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     pkg = readPackage(r.json.package);
     manifest = JSON.parse(pkg.members[0].data);
@@ -491,7 +491,7 @@ describe('external mode (team AIHub)', () => {
   });
 
   it('offers no database category: choosing one is refused, the selection records them as not offered', () => {
-    const r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'sessions,memories', '--scratch', 'none', '--out', join(f.root, 'x'), ...locationFlags(f)]);
+    const r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'sessions,memories', '--harness', 'none', '--scratch', 'none', '--out', join(f.root, 'x'), ...locationFlags(f)]);
     assert.equal(r.status, 3);
     assert.equal(r.json.error.code, 'category-unavailable');
     assert.deepEqual(manifest.selection.categories, { sessions: true, files: true, repos: true, workItems: null, memories: null, messages: null, capsules: null });
@@ -519,10 +519,10 @@ describe('external mode (team AIHub)', () => {
   });
 
   it('a session working in the workspace exports under it, and the next export never packs an earlier package', () => {
-    const first = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'files', '--scratch', 'none', ...locationFlags(f)], { cwd: f.ws });
+    const first = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'files', '--harness', 'none', '--scratch', 'none', ...locationFlags(f)], { cwd: f.ws });
     assert.equal(first.status, 0, first.stdout + first.stderr);
     assert.match(first.json.package, new RegExp(`^${f.ws}/pf-v02-export/`));
-    const second = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'files', '--scratch', 'none', ...locationFlags(f)], { cwd: f.ws });
+    const second = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'files', '--harness', 'none', '--scratch', 'none', ...locationFlags(f)], { cwd: f.ws });
     assert.equal(second.status, 0, second.stdout + second.stderr);
     const next = readPackage(second.json.package);
     assert.ok(!next.members.some(m => m.path.startsWith('files/pf-v02-export/')), 'an export directory is never workspace data');
@@ -537,7 +537,7 @@ describe('v0.3 host (station sessions, built-in AIHub)', () => {
     f = makeV03Host(tempRoot('v03'));
     const env = { PF_STATION_STATE: f.state };
     probe = runExport(f, ['probe', ...hostFlags(f)], { env, cwd: f.ws });
-    r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', ALL_LOCAL, '--scratch', 'tasks/t9', '--out', join(f.root, 'out'), ...hostFlags(f)], { env, cwd: f.ws });
+    r = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', ALL_LOCAL, '--harness', 'none', '--scratch', 'tasks/t9', '--out', join(f.root, 'out'), ...hostFlags(f)], { env, cwd: f.ws });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     pkg = readPackage(r.json.package);
     manifest = JSON.parse(pkg.members[0].data);
@@ -587,7 +587,7 @@ describe('v0.3 host (station sessions, built-in AIHub)', () => {
   });
 
   it('on the host the default output stays in the workspace\'s scratch/raw as its own export batch', () => {
-    const d = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'files', '--scratch', 'none', ...hostFlags(f)], { env: { PF_STATION_STATE: f.state }, cwd: f.ws });
+    const d = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'files', '--harness', 'none', '--scratch', 'none', ...hostFlags(f)], { env: { PF_STATION_STATE: f.state }, cwd: f.ws });
     assert.equal(d.status, 0, d.stdout + d.stderr);
     assert.match(d.json.package, new RegExp(`^${f.ws}/scratch/raw/\\d{8}T\\d{6}Z-v02-export-[0-9a-f]{8}/pf-v02-export-`));
   });

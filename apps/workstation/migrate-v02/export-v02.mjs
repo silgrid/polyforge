@@ -3,27 +3,31 @@
 //
 // Runs on the machine that holds the data, started by the export-v02 skill's AI, which only orchestrates: it runs
 // `probe`, asks the user category by category (and scratch entry by entry) what to bring over, pauses the work items
-// when their progress travels, then runs `build`. Two sources, one contract:
+// when their progress travels, then runs `build`. Three sources, one contract:
 //   - a v0.2.4 workstation container (Node v24.22.2): the first-boot record, the Pi/Claude session stores of its HOME,
 //     /workspace, the local AIHub at /var/lib/polyforge/aihub;
 //   - a v0.3 host (PF_STATION_STATE set, as in every station session): the station session store
-//     <state>/sessions/<uuid>/, the workspace the session runs in, the built-in AIHub at <state>/aihub/data.
+//     <state>/sessions/<uuid>/, the workspace the session runs in, the built-in AIHub at <state>/aihub/data;
+//   - a bare-metal pf (pf and its daemon straight on the host: a pf data dir in the Cell layout, no workstation, no
+//     station): one registered workspace, the sessions of the operator's Pi and Claude stores whose cwd lies in it, the
+//     AIHub always external (its Cell's server and project from read-only pf).
 // The AIHub's work items, comments, events, dependencies, memories and team messages travel as contract JSON records
 // (aihub/*.jsonl), read inside ONE read-only transaction on the live database: in WAL mode that is a consistent snapshot
 // that never waits for, blocks or joins the service's writes, and nothing is copied. No database file enters the package.
 // This script does all reading and writing. Single file, Node standard library only, no network code; the only child
-// processes are `pf --json version|ops status|queue|watch` (read-only) and `git` (read-only on the repositories, writing
-// bundles/diffs into the staging dir only).
+// processes are `pf --json version|ops status|cell list|config list|queue|watch` (read-only) and `git` (read-only on
+// the repositories, writing bundles/diffs into the staging dir only).
 //
 // Package contract (frozen): lanes/D26-dist/MIG-EXP/interface.md and manifest.schema.json beside this file.
 // Credential files never enter the package: collection only walks allowlisted roots (the session stores, Pi Web's
-// Claude index, ~/.claude/projects, the workspace, the AIHub's aihub.db and git/<wi>.git), and every candidate
+// Claude index, ~/.claude/projects, the workspace, the AIHub's aihub.db and git/<wi>.git, the harness items: the
+// workspace's Claude memory, the rules files, the skills directories), and every candidate
 // path is checked against the credential names a second time. Secrets inside chats or scratch are not scanned
 // (owner ruling 4). stdout carries exactly one JSON object; progress goes to stderr; neither carries file contents.
 
 import {
   closeSync, constants, createReadStream, createWriteStream, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
-  readSync, readlinkSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, writeFileSync, writeSync,
+  readSync, readlinkSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, statfsSync, writeFileSync, writeSync,
 } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
@@ -36,7 +40,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
 export const FORMAT = 'pf-v02-export/1';
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 const SCRIPT = fileURLToPath(import.meta.url);
 
 const OPEN_STATUSES = ['queued', 'running', 'paused', 'blocked'];
@@ -83,12 +87,12 @@ const sortedNames = dir => readdirSync(dir).sort((a, b) => (a < b ? -1 : a > b ?
 const LOCATION_FLAGS = ['workspace', 'home', 'data-dir', 'aihub-dir', 'pi-agent-dir', 'claude-dir', 'state', 'project', 'system-root', 'pf'];
 const COMMAND_FLAGS = {
   probe: { values: LOCATION_FLAGS, bools: [] },
-  build: { values: [...LOCATION_FLAGS, 'expect-sha', 'categories', 'scratch', 'out'], bools: ['allow-running'] },
+  build: { values: [...LOCATION_FLAGS, 'expect-sha', 'categories', 'scratch', 'harness', 'out'], bools: ['allow-running'] },
 };
-const LIST_FLAGS = new Set(['categories', 'scratch']);
+const LIST_FLAGS = new Set(['categories', 'scratch', 'harness']);
 const USAGE = `usage:
   export-v02.mjs probe [location flags]
-  export-v02.mjs build --expect-sha <hex> --categories <name,…|none> --scratch <id,…|none> [--allow-running] [--out <dir>] [location flags]
+  export-v02.mjs build --expect-sha <hex> --categories <name,…|none> --scratch <id,…|none> --harness <id,…|none> [--allow-running] [--out <dir>] [location flags]
 location flags: --workspace --home --data-dir --aihub-dir --pi-agent-dir --claude-dir --state --project --system-root --pf
 categories: ${CATEGORIES.join(', ')}`;
 
@@ -96,7 +100,7 @@ export function parseArgs(argv) {
   const [command, ...rest] = argv;
   if (!Object.hasOwn(COMMAND_FLAGS, command ?? '')) throw new ExportError('usage', USAGE, 2);
   const allowed = COMMAND_FLAGS[command];
-  const opts = { scratch: [], categories: [] };
+  const opts = { scratch: [], categories: [], harness: [] };
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i];
     if (!arg.startsWith('--')) throw new ExportError('usage', `unexpected argument: ${arg}`, 2);
@@ -132,7 +136,8 @@ export function chosenCategories(list, mode) {
 /**
  * Where the data lives. A station state directory (--state, else PF_STATION_STATE, which every v0.3 station session
  * inherits) means a v0.3 host: the workspace defaults to the cwd (the export session runs in it) and the AIHub to the
- * built-in one at <state>/aihub/data. Otherwise it is a v0.2.4 workstation: /workspace and /var/lib/polyforge/aihub.
+ * built-in one at <state>/aihub/data. Otherwise a v0.2.4 workstation: /workspace and /var/lib/polyforge/aihub — or a
+ * bare-metal pf, whose workspace `locate` fixes from pf's registration (`workspaceGiven`: --workspace was passed).
  */
 export function resolveContext(opts, env = process.env) {
   const home = resolve(opts.home ?? homedir());
@@ -144,6 +149,7 @@ export function resolveContext(opts, env = process.env) {
     state,
     project: opts.project ?? null,
     workspace: abs(opts.workspace, state ? process.cwd() : '/workspace'),
+    workspaceGiven: opts.workspace !== undefined,
     dataDir: abs(opts['data-dir'], env.POLYFORGE_DATA_DIR || join(home, '.local', 'share', 'polyforge')),
     aihubDir: abs(opts['aihub-dir'], state ? join(state, 'aihub', 'data') : '/var/lib/polyforge/aihub'),
     piAgentDir: abs(opts['pi-agent-dir'], env.PI_CODING_AGENT_DIR || join(home, '.pi', 'agent')),
@@ -169,11 +175,13 @@ function readSmallJson(path, limit = 64 * 1024) {
  * What the machine runs, read from files nothing here writes (null when not readable). v0.2.4 workstation: the image's
  * version is its read-only seed's (/opt/polyforge/seed/releases/<ver>), the running components the components volume's
  * `current` link. v0.3 host: the image's /opt/polyforge/bootstrap/base.json (version, base level, platform, stage 0 —
- * absent = 1) and the Bundle from <state>/components/selection.json, as the station's own settings read it.
+ * absent = 1) and the Bundle from <state>/components/selection.json, as the station's own settings read it. A bare-metal
+ * pf runs no image, no components and no Bundle: all null (pf's own version is `pfVersion`).
  */
-export function readVersions(ctx) {
+export function readVersions(ctx, environment) {
   const sys = (...parts) => join(ctx.systemRoot, ...parts);
   const out = { image: null, imageBaseLevel: null, imageStage0: null, imagePlatform: null, components: null, bundle: null };
+  if (environment === 'bare-metal') return out;
   if (ctx.state) {
     const base = readSmallJson(sys('opt', 'polyforge', 'bootstrap', 'base.json'));
     if (versionText(base?.version)) {
@@ -205,7 +213,8 @@ export function originOf(url) {
 /**
  * Which machine this is and what it holds. v0.3 host: the station session store must exist; a built-in AIHub database
  * makes it `local`, its one active project (or --project) the mapped one. v0.2.4 workstation: the first boot's record
- * (`<data-dir>/workstation/first-boot.json`) gives the mode, server and project. Never a key.
+ * (`<data-dir>/workstation/first-boot.json`) gives the mode, server and project. Neither, over a pf data dir in the Cell
+ * layout: a bare-metal pf (readBareMetal). Never a key.
  */
 export function readSource(ctx) {
   if (ctx.state) {
@@ -217,9 +226,12 @@ export function readSource(ctx) {
       server: null, serverHost: null };
   }
   const file = join(ctx.dataDir, 'workstation', 'first-boot.json');
+  if (!lstatOrNull(file) && cellLayout(ctx.dataDir)) return readBareMetal(ctx);
   let record;
   try { record = JSON.parse(readFileSync(file, 'utf8')); }
-  catch { throw new ExportError('not-workstation', `no readable first-boot record at ${file} and no station state: neither a v0.2.4 workstation nor a v0.3 host`); }
+  catch {
+    throw new ExportError('not-workstation', `no readable first-boot record at ${file}, no station state and no pf data dir in the Cell layout at ${ctx.dataDir}: neither a v0.2.4 workstation, a v0.3 host nor a bare-metal pf`);
+  }
   if (record?.mode !== 'local' && record?.mode !== 'external') {
     throw new ExportError('not-workstation', `the first-boot record at ${file} names no mode (local|external)`);
   }
@@ -233,6 +245,58 @@ function soleProject(ctx) {
     const rows = db.prepare("SELECT name FROM projects WHERE status = 'active' ORDER BY name").all();
     return rows.length === 1 ? rows[0].name : null;
   } finally { db.close(); }
+}
+
+/** A pf data dir in the Cell layout every current pf writes (cellcfg/layout.go): `layout-version` or `cells/<profile>/`. */
+const cellLayout = dataDir => !!lstatOrNull(join(dataDir, 'layout-version'))?.isFile() || !!lstatOrNull(join(dataDir, 'cells'))?.isDirectory();
+const realOr = path => { try { return realpathSync(path); } catch { return path; } };
+
+/**
+ * A bare-metal pf. Its AIHub is always external: the Cells' AIHubs keep the work items and memories; only the held
+ * work items' metadata travels (externalWorkItems). The registered workspaces and their (Cell, server, project)
+ * bindings come from read-only pf, never from the Cell files (they hold the api keys): `pf --json cell list`, then each
+ * Cell's `config list` (`[workspace."<path>"]` = its projects, as the import reads them). The workspace is --workspace,
+ * else the registered one the cwd lies in (the innermost); the project is its one binding's (or the --project one), the
+ * server that binding's Cell's. `projects` lists the bindings' projects for the AI to ask about.
+ */
+function readBareMetal(ctx) {
+  const cells = runPfJson(ctx, ['cell', 'list']);
+  const profiles = Array.isArray(cells?.profiles)
+    ? cells.profiles.filter(cell => typeof cell?.profile === 'string' && cell.profile && cell.state !== 'removed' && cell.state !== 'invalid') : null;
+  const mapped = [];
+  for (const cell of profiles ?? []) {
+    const config = runPfJson(ctx, ['--profile', cell.profile, 'config', 'list']);
+    for (const item of Array.isArray(config?.items) ? config.items : []) {
+      const path = item?.section === true && typeof item.key === 'string' ? /^\[workspace\."(.+)"\]$/.exec(item.key)?.[1] : undefined;
+      if (!path || !isAbsolute(path)) continue;
+      for (const project of String(item.value ?? '').split(',').map(name => name.trim()).filter(Boolean)) {
+        mapped.push({ workspace: realOr(resolve(path)), server: typeof cell.server === 'string' ? cell.server : null, project });
+      }
+    }
+  }
+  let workspace = ctx.workspaceGiven ? realOr(ctx.workspace) : null;
+  if (!workspace) {
+    const registered = [...new Set(mapped.map(binding => binding.workspace))].sort();
+    const cwd = realOr(process.cwd());
+    workspace = registered.filter(ws => isInside(ws, cwd)).sort((a, b) => b.length - a.length)[0] ?? null;
+    if (!workspace) {
+      throw new ExportError('workspace-unchosen', profiles === null
+        ? 'pf did not list its Cells (is the daemon up? `pf daemon ensure`): start it and probe again, or pass --workspace <the workspace path>'
+        : `the cwd ${cwd} lies in no workspace pf maps (${registered.join(', ') || 'none'}): run in the workspace to export, or pass --workspace <path>`);
+    }
+  }
+  if (!statOrNull(workspace)?.isDirectory()) throw new ExportError('workspace-unchosen', `the workspace ${workspace} is not a directory`);
+  const bindings = mapped.filter(binding => binding.workspace === workspace);
+  const chosen = ctx.project === null ? bindings : bindings.filter(binding => binding.project === ctx.project);
+  const project = !bindings.length ? ctx.project : new Set(chosen.map(binding => binding.project)).size === 1 ? chosen[0].project : null;
+  const server = project !== null && bindings.length && new Set(chosen.map(binding => binding.server)).size === 1 ? chosen[0].server : null;
+  return { environment: 'bare-metal', mode: 'external', project, ...originOf(server), workspace, projects: [...new Set(bindings.map(b => b.project))].sort() };
+}
+
+/** The source and the context it fixes (a bare-metal pf's workspace is its registered one); probe and build start here. */
+export function locate(ctx) {
+  const source = readSource(ctx);
+  return { ctx: source.workspace ? { ...ctx, workspace: source.workspace } : ctx, source };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -358,20 +422,20 @@ export function presentCredentials(ctx) {
   const file = path => { if (lstatOrNull(path)) found.push({ path, reason: 'credential', count: null }); };
   const tree = path => { if (lstatOrNull(path)?.isDirectory()) found.push({ path, reason: 'credential', count: countFiles(path) }); else file(path); };
   const matching = (dir, test) => { try { for (const name of sortedNames(dir)) if (test(name)) file(join(dir, name)); } catch { /* absent */ } };
-  const cells = root => { try { for (const cell of sortedNames(root)) file(join(root, cell, 'machine-key')); } catch { /* absent */ } };
+  const cells = (root, names) => { try { for (const cell of sortedNames(root)) for (const name of names) file(join(root, cell, name)); } catch { /* absent */ } };
+  // a Cell's own credentials, in the data dir's root before the Cell layout and in cells/<profile>/ since (cellcfg/layout.go)
+  const cellKeys = ['machine-key', 'step-agent/auth.json', 'step-agent/models.json', 'claude-config/settings.json', 'claude-config/.credentials.json'];
   for (const name of PI_AGENT_CREDENTIALS) file(join(ctx.piAgentDir, name));
   for (const name of ['.credentials.json', 'settings.json', 'settings.local.json']) file(join(ctx.claudeDir, name));
   file(join(ctx.home, '.claude.json'));
   matching(join(ctx.home, '.config', 'polyforge'), name => /^cli.*\.toml$/.test(name));
-  cells(join(ctx.home, '.config', 'polyforge', 'cells'));
+  cells(join(ctx.home, '.config', 'polyforge', 'cells'), ['machine-key']);
   tree(join(ctx.home, '.ssh'));
   tree(join(ctx.home, '.config', 'gh'));
   for (const name of ['.git-credentials', '.netrc', '.npmrc']) file(join(ctx.home, name));
   file(join(ctx.home, '.docker', 'config.json'));
-  file(join(ctx.dataDir, 'machine-key'));
-  cells(join(ctx.dataDir, 'cells'));
-  for (const name of ['auth.json', 'models.json']) file(join(ctx.dataDir, 'step-agent', name));
-  for (const name of ['settings.json', '.credentials.json']) file(join(ctx.dataDir, 'claude-config', name));
+  for (const name of cellKeys) file(join(ctx.dataDir, name));
+  cells(join(ctx.dataDir, 'cells'), cellKeys);
   file(join(ctx.aihubDir, 'bootstrap-admin.key'));
   if (ctx.state) file(join(dirname(ctx.aihubDir), '.issue', 'key'));
   return found;
@@ -506,13 +570,46 @@ export function collectSessions(ctx, excluded) {
     }
   }
   let stepTranscripts = 0;
-  for (const dir of [join(ctx.dataDir, 'step-agent-sessions'), join(ctx.dataDir, 'claude-config', 'projects')]) {
+  const cellRoot = join(ctx.dataDir, 'cells');
+  const cells = lstatOrNull(cellRoot)?.isDirectory() ? sortedNames(cellRoot).map(cell => join(cellRoot, cell)) : [];
+  for (const dir of [ctx.dataDir, ...cells].flatMap(root => [join(root, 'step-agent-sessions'), join(root, 'claude-config', 'projects')])) {
     if (!lstatOrNull(dir)?.isDirectory()) continue;
     const count = countFiles(dir);
     stepTranscripts += count;
     excluded.push({ path: dir, reason: 'step-transcripts', count });
   }
   return { sessions, stepTranscripts };
+}
+
+/**
+ * A bare-metal pf's sessions of the exported workspace. The operator's Pi and Claude stores hold the sessions of every
+ * directory: only those whose cwd lies in the workspace are this export's. A Claude session whose cwd is a capsule's
+ * root (<ws>/capsules/<name>) is a step's — claude steps run there on the operator's ~/.claude (runtime/spawn.go,
+ * claudespawn.go); pi steps keep theirs in the data dir's Cells, tasks keep none — and counts as a step transcript; a
+ * session deeper in a capsule is the operator's own. Any other directory's session counts per store as
+ * `other-workspace`, never listed, nor anything beside it (only exclusions inside a directory holding an exported
+ * session are kept).
+ */
+export function collectHostSessions(ctx, excluded) {
+  const seen = [];
+  const { sessions: all, stepTranscripts: dataDirSteps } = collectSessions(ctx, seen);
+  const stores = { pi: join(ctx.piAgentDir, 'sessions'), claude: join(ctx.claudeDir, 'projects') };
+  const forms = path => (typeof path === 'string' && isAbsolute(path) ? [path, realOr(path)] : []);
+  const capsules = join(ctx.workspace, 'capsules');
+  const capsuleRoot = path => { const rel = relative(capsules, path); return !!rel && !isAbsolute(rel) && !rel.startsWith('..') && !rel.includes(sep); };
+  let steps = 0;
+  const other = { pi: 0, claude: 0 };
+  const sessions = [];
+  for (const session of all) {
+    if (!forms(session.cwd).some(path => isInside(ctx.workspace, path))) other[session.kind]++;
+    else if (session.kind === 'claude' && forms(session.cwd).some(capsuleRoot)) steps++;
+    else sessions.push(session);
+  }
+  const dirs = [...new Set(sessions.map(session => dirname(session.abs)))].filter(dir => dir !== stores.pi && dir !== stores.claude);
+  excluded.push(...seen.filter(item => item.reason === 'step-transcripts' || dirs.some(dir => isInside(dir, item.path))));
+  if (steps) excluded.push({ path: stores.claude, reason: 'step-transcripts', count: steps });
+  for (const kind of ['pi', 'claude']) if (other[kind]) excluded.push({ path: stores[kind], reason: 'other-workspace', count: other[kind] });
+  return { sessions, stepTranscripts: dataDirSteps + steps };
 }
 
 const STATION_SESSION = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -717,6 +814,80 @@ export function listScratch(ctx, excluded, outDir) {
   }
   return entries;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The harness's local memory, user-level rules and skills (owner 12-04)
+
+// The skills the station links from its Bundle (service/session-skills.ts bundledSkills): the new host brings its own,
+// and a copy in ~/.claude/skills or ~/.pi/agent/skills would be the operator's own entry there, which the station keeps
+// instead of linking its Bundle's (session-skills.ts SkillLink `kept`). The export kit installs as export-v02 too.
+export const BUNDLE_SKILLS = Object.freeze(['polyforge', 'import-v02', 'export-v02']);
+const RULE_FILES = [['claude/AGENTS.md', 'claudeDir', 'AGENTS.md'], ['claude/CLAUDE.md', 'claudeDir', 'CLAUDE.md'], ['pi/AGENTS.md', 'piAgentDir', 'AGENTS.md']];
+
+/** Claude Code's project directory name for a cwd, as the host's session import writes it (service/import-v02-sessions.ts). */
+export function claudeProjectDir(cwd) {
+  const name = cwd.replace(/[^a-zA-Z0-9]/g, '-');
+  if (name.length <= 200) return name;
+  let hash = 0;
+  for (let index = 0; index < cwd.length; index++) hash = (hash << 5) - hash + cwd.charCodeAt(index) | 0;
+  return `${name.slice(0, 200)}-${Math.abs(hash).toString(36)}`;
+}
+
+/**
+ * The harness items the user chooses from one by one, like scratch (no default set): the workspace's Claude auto-memory
+ * (`claude/memory`: <claude>/projects/<enc(workspace)>/memory/), the user-level rules (`claude/AGENTS.md`,
+ * `claude/CLAUDE.md`, `pi/AGENTS.md`) and the user's own skills (`claude/skills/<name>`, `pi/skills/<name>`). A link is
+ * followed only onto another rules file or into a skills root; a skill named like a Bundle skill, a link elsewhere (a
+ * Bundle's, the harness home's) and a loose file stay out. settings.json and the credential files are never items, and
+ * every file inside an item passes the credential names too. Sorted by id; `root` is the item's place on this machine.
+ */
+export function listHarness(ctx, excluded) {
+  const entries = [];
+  const add = (id, kind, root, items) => { if (items.length) entries.push({ id, kind, root, items, files: items.length, bytes: sumSizes(items) }); };
+  for (const ws of [...new Set([ctx.workspace, realOr(ctx.workspace)])]) {
+    const enc = claudeProjectDir(ws);
+    const dir = join(ctx.claudeDir, 'projects', enc, 'memory');
+    if (!lstatOrNull(dir)?.isDirectory()) continue;
+    add('claude/memory', 'memory', dir, walkFiles(dir, { excluded, label: rel => join(dir, rel), prefix: `.claude/projects/${enc}/memory/` }));
+    break;
+  }
+  const plainRules = new Set(RULE_FILES.map(([, home, name]) => join(realOr(ctx[home]), name)).filter(path => lstatOrNull(path)?.isFile()));
+  for (const [id, home, name] of RULE_FILES) {
+    const abs = join(ctx[home], name);
+    const st = lstatOrNull(abs);
+    if (!st) continue;
+    const src = st.isSymbolicLink() ? realOr(abs) : abs;
+    if (st.isSymbolicLink() && !plainRules.has(src)) { excluded.push({ path: abs, reason: 'symlink', count: null }); continue; }
+    const real = lstatOrNull(src);
+    if (!real?.isFile()) { excluded.push({ path: abs, reason: 'special-file', count: null }); continue; }
+    add(id, 'rules', abs, [{ abs: src, rel: name, size: real.size, mtimeMs: real.mtimeMs }]);
+  }
+  const stores = [['claude', join(ctx.claudeDir, 'skills'), '.claude/skills'], ['pi', join(ctx.piAgentDir, 'skills'), '.pi/agent/skills']];
+  const skillRoots = stores.map(([, root]) => realOr(root));
+  for (const [store, root, prefix] of stores) {
+    if (!statOrNull(root)?.isDirectory()) continue;
+    for (const name of sortedNames(root)) {
+      const abs = join(root, name);
+      const st = lstatOrNull(abs);
+      if (!st) continue;
+      if (BUNDLE_SKILLS.includes(name)) { excluded.push({ path: abs, reason: 'bundle-skill', count: null }); continue; }
+      if (!memberPathOk(name)) { excluded.push({ path: abs, reason: 'unsupported-name', count: null }); continue; }
+      let dir = abs;
+      if (st.isSymbolicLink()) {
+        dir = realOr(abs);
+        if (!skillRoots.some(skills => dir !== skills && isInside(skills, dir)) || !lstatOrNull(dir)?.isDirectory()) {
+          excluded.push({ path: abs, reason: 'skill-link', count: null });
+          continue;
+        }
+      } else if (!st.isDirectory()) { excluded.push({ path: abs, reason: 'not-a-skill', count: null }); continue; }
+      add(`${store}/skills/${name}`, 'skill', abs, walkFiles(dir, { excluded, label: rel => join(abs, rel), prefix: `${prefix}/${name}/` }));
+    }
+  }
+  return entries.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** An item's package member for one of its files: harness/<id> for a rules file, harness/<id>/<rel> otherwise. */
+const harnessMember = (item, file) => (item.kind === 'rules' ? `harness/${item.id}` : `harness/${item.id}/${file.rel}`);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The local AIHub
@@ -1173,29 +1344,34 @@ async function writePackage(target, manifestBytes, bodyPath, mtime) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Probe and build
 
-/** Everything the export could carry (`want` = null) or only what the chosen categories need. */
-function survey(ctx, outDir, want = null) {
+/** Everything the export could carry (`want` = null) or only what the chosen categories need (ctx and source: locate's). */
+function survey(ctx, source, outDir, want = null) {
   const wants = name => want === null || want.has(name);
-  const source = readSource(ctx);
   const excluded = presentCredentials(ctx);
-  const collect = ctx.state ? collectStationSessions : collectSessions;
+  const collect = ctx.state ? collectStationSessions : source.environment === 'bare-metal' ? collectHostSessions : collectSessions;
   const { sessions, stepTranscripts } = wants('sessions') ? collect(ctx, excluded) : { sessions: [], stepTranscripts: 0 };
   const walked = wants('files') || wants('repos') ? collectWorkspace(ctx, wants('files') ? excluded : [], outDir) : { files: [], repos: [] };
   const files = wants('files') ? walked.files : [];
   const repos = wants('repos') ? walked.repos.map(r => inspectRepo(r.abs, r.rel, r.location)) : [];
   const scratch = listScratch(ctx, excluded, outDir);
-  return { source, excluded, sessions, stepTranscripts, files, repos, scratch };
+  const harness = listHarness(ctx, excluded);
+  // the offered memory directory is no longer "not a session" beside the transcripts: it is a harness item
+  const memory = harness.find(item => item.id === 'claude/memory');
+  const listed = memory ? excluded.findIndex(item => item.reason === 'not-a-session' && item.path === memory.root) : -1;
+  if (listed >= 0) excluded.splice(listed, 1);
+  return { source, excluded, sessions, stepTranscripts, files, repos, scratch, harness };
 }
 
 function sourceBlock(ctx, source) {
   return { environment: source.environment, mode: source.mode, project: source.project, server: source.server, serverHost: source.serverHost,
-    pfVersion: pfVersion(ctx), versions: readVersions(ctx), workspace: ctx.workspace, home: ctx.home };
+    pfVersion: pfVersion(ctx), versions: readVersions(ctx, source.environment), workspace: ctx.workspace, home: ctx.home };
 }
 
 const repoBytes = repo => (repo.bundled ? gitBytes(repo.abs) : 0);
 
-export async function probe(ctx) {
-  const s = survey(ctx, null);
+export async function probe(context) {
+  const { ctx, source } = locate(context);
+  const s = survey(ctx, source, null);
   const sessionBytes = s.sessions.reduce((n, x) => n + x.size, 0);
   let workItems = null, memories = null, counts = null, projects = null, dbBytes = 0, capsuleBytes = 0;
   if (s.source.mode === 'local') {
@@ -1212,6 +1388,8 @@ export async function probe(ctx) {
       capsuleBytes = workItems.open.reduce((n, wi) => n + wi.capsule.bytes, 0);
     } finally { db.close(); }
   }
+  // bare-metal: the projects pf maps the workspace to (the AI asks which one when source.project is null)
+  if (source.environment === 'bare-metal') projects = source.projects;
   const repos = s.repos.map(r => ({ path: r.path, location: r.location, unpushed: r.branches.reduce((n, b) => n + b.unpushed, 0),
     dirty: r.dirty, reason: r.reason, bytes: repoBytes(r) }));
   // One row per category the AI asks about; the database categories share one copy (`bytes` null, see estimate).
@@ -1241,6 +1419,7 @@ export async function probe(ctx) {
     files: { count: s.files.length, bytes: sumSizes(s.files) },
     repos,
     scratch: s.scratch.map(({ abs, ...entry }) => entry),
+    harness: s.harness.map(({ id, kind, files, bytes }) => ({ id, kind, files, bytes })),
     excluded: excludedSummary(s.excluded),
     estimate: { bytes: sessionBytes + sumSizes(s.files) + dbBytes + capsuleBytes + repos.reduce((n, r) => n + r.bytes, 0), dbBytes },
   };
@@ -1268,12 +1447,13 @@ export function excludedSummary(excluded) {
  * Where the package goes without --out. v0.2.4: Pi Web's file browser shows only directories that are some session's
  * cwd (or that it registered under HOME) — /workspace is not one until a session runs there — while the export
  * session's own cwd always is one; so the package goes beneath that cwd, in <cwd>/pf-v02-export/<UTC>-<8hex>/.
- * v0.3 host: the workspace's own scratch/raw/<UTC>-v02-export-<8hex>/ (the export session runs in the workspace).
+ * v0.3 host and bare-metal pf: the workspace's own scratch/raw/<UTC>-v02-export-<8hex>/ (a raw batch of the workspace
+ * layout; the export session runs in the workspace).
  */
-function defaultOutDir(ctx) {
+function defaultOutDir(ctx, source) {
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
   const id = randomBytes(4).toString('hex');
-  if (!ctx.state) return join(process.cwd(), EXPORT_DIR, `${stamp}-${id}`);
+  if (source.environment === 'v0.2-workstation') return join(process.cwd(), EXPORT_DIR, `${stamp}-${id}`);
   return join(ctx.workspace, 'scratch', 'raw', `${stamp}-v02-export-${id}`);
 }
 
@@ -1289,19 +1469,30 @@ function checkDaemon(ctx, allowRunning) {
   return daemon;
 }
 
-export async function build(ctx, opts) {
+export async function build(context, opts) {
   const own = scriptSha256();
   if (!opts['expect-sha']) throw new ExportError('sha-mismatch', 'build needs --expect-sha <the sha256 probe printed>');
   if (opts['expect-sha'].toLowerCase() !== own) throw new ExportError('sha-mismatch', `this script's sha256 is ${own}, not ${opts['expect-sha']}: the script changed since it was pinned`);
-  const want = chosenCategories(opts.categories, readSource(ctx).mode);
+  const { ctx, source } = locate(context);
+  const want = chosenCategories(opts.categories, source.mode);
+  if (source.environment === 'bare-metal' && source.projects.length && source.project === null) {
+    throw new ExportError('project-unchosen', `pf maps this workspace to ${source.projects.join(', ')}: ask the user which project the work continues in, then pass --project <name>`);
+  }
   if (!opts.scratch.length) throw new ExportError('scratch-unchosen', 'ask the user about every scratch entry, then pass --scratch <id,…> or --scratch none');
   if (opts.scratch.includes('none') && opts.scratch.length > 1) throw new ExportError('usage', '--scratch none cannot be combined with ids', 2);
-  const outDir = resolve(opts.out ?? defaultOutDir(ctx));
-  const s = survey(ctx, outDir, want);
+  if (!opts.harness.length) throw new ExportError('harness-unchosen', 'ask the user about every harness item (memory, rules, skills), then pass --harness <id,…> or --harness none');
+  if (opts.harness.includes('none') && opts.harness.length > 1) throw new ExportError('usage', '--harness none cannot be combined with ids', 2);
+  const outDir = resolve(opts.out ?? defaultOutDir(ctx, source));
+  const s = survey(ctx, source, outDir, want);
   const selectedIds = opts.scratch.includes('none') ? [] : [...new Set(opts.scratch)];
   const byId = new Map(s.scratch.map(entry => [entry.id, entry]));
   const unknown = selectedIds.filter(id => !byId.has(id));
   if (unknown.length) throw new ExportError('scratch-unknown', `not a scratch entry probe offers: ${unknown.join(', ')}`);
+  const harnessIds = opts.harness.includes('none') ? [] : [...new Set(opts.harness)];
+  const harnessById = new Map(s.harness.map(item => [item.id, item]));
+  const unknownHarness = harnessIds.filter(id => !harnessById.has(id));
+  if (unknownHarness.length) throw new ExportError('harness-unknown', `not a harness item probe offers: ${unknownHarness.join(', ')}`);
+  const harness = harnessIds.map(id => harnessById.get(id));
   const local = s.source.mode === 'local';
   const withRecords = local && RECORD_CATEGORIES.some(name => want.has(name));
   const dbPath = join(ctx.aihubDir, 'aihub.db');
@@ -1315,7 +1506,7 @@ export async function build(ctx, opts) {
     : local ? { reachable: false } : daemonStatus(ctx);
 
   const selected = selectedIds.map(id => byId.get(id));
-  const estimate = s.sessions.reduce((n, x) => n + x.size, 0) + sumSizes(s.files) + selected.reduce((n, e) => n + e.bytes, 0) +
+  const estimate = s.sessions.reduce((n, x) => n + x.size, 0) + sumSizes(s.files) + selected.reduce((n, e) => n + e.bytes, 0) + harness.reduce((n, h) => n + h.bytes, 0) +
     s.repos.reduce((n, r) => n + repoBytes(r), 0) + (withRecords ? lstatSync(dbPath).size : 0) +
     (local && want.has('capsules') ? liveCapsuleBytes(ctx, dbPath, s.source.project) : 0);
   const createdOut = !existsSync(outDir);
@@ -1460,6 +1651,8 @@ export async function build(ctx, opts) {
         addUser(`scratch/${entry.id}/${file.rel}`, file.abs, 'scratch');
       }
     }
+    for (const item of harness) for (const file of item.items) addUser(harnessMember(item, file), file.abs, `harness-${item.kind}`);
+    if (harness.length) log(`${harness.length} harness item(s) packed`);
     closeSync(bodyFd);
 
     const manifest = {
@@ -1476,6 +1669,7 @@ export async function build(ctx, opts) {
       repos,
       files: { count: fileCount, bytes: fileBytes },
       scratch: { offered: s.scratch.map(e => e.id), selected: selectedIds },
+      harness: { offered: s.harness.map(item => item.id), selected: harnessIds },
       selection: { categories: Object.fromEntries(CATEGORIES.map(name => [camel(name), local || !LOCAL_ONLY.has(name) ? want.has(name) : null])) },
       externalWorkItems: local ? null : externalWorkItems(ctx, daemon),
       excluded,
@@ -1496,7 +1690,7 @@ export async function build(ctx, opts) {
     return {
       ok: true, command: 'build', package: packagePath, sha256: packageSha, bytes: lstatSync(packagePath).size, verify: 'ok',
       counts: { sessions: sessions.length, files: fileCount, repos: repos.length, capsules: capsules.length,
-        scratch: selectedIds.length, entries: body.entries.length },
+        scratch: selectedIds.length, harness: harnessIds.length, entries: body.entries.length },
       selection: manifest.selection.categories,
       records: recordsBlock && recordsBlock.counts,
       excluded: excludedSummary(excluded),

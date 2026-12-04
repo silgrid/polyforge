@@ -484,7 +484,7 @@ async function cmdV03() {
     const probe = a.run('export-v02', ['probe']);
     save('v03-probe.json', probe.data ?? probe.stdout);
     check('v03 source: probe recognises a v0.3 host with its built-in AIHub', probe.data?.source?.environment === 'v0.3-host' && probe.data?.source?.mode === 'local', probe.data?.source ?? probe.stderr);
-    const build = a.run('export-v02', ['build', '--expect-sha', probe.data?.exporter?.sha256 ?? '', '--categories', 'sessions,files,memories', '--scratch', 'none']);
+    const build = a.run('export-v02', ['build', '--expect-sha', probe.data?.exporter?.sha256 ?? '', '--categories', 'sessions,files,memories', '--scratch', 'none', '--harness', 'none']);
     save('v03-build.json', build.data ?? build.stdout);
     check('v03 source: build ok', build.status === 0 && build.data?.ok, build.data ?? build.stderr);
     pkg = join(opt.out, basename(build.data.package));
