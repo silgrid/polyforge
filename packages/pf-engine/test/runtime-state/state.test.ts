@@ -176,3 +176,41 @@ test('a failed write is the outcome every caller of that snapshot sees; persistL
   }
   assert.equal(await persistLog(r, 'wi_f'), true);
 });
+
+test('the session secret reaches runtime-state.json (0600) only: no event body, no stderr line, no capsule file', S, async () => {
+  const secret = 'c0ffee'.repeat(10) + 'beef';
+  const events: string[] = [];
+  const dataDir = tmp();
+  const r = newRuntimeCore({ dataDir, eventTap: (wi, kind, body) => events.push(JSON.stringify([wi, kind, body])) }, fakeHub());
+  const cap = tmp();
+  const j = jobFromRecord({ work_item_id: 'wi_sec', session_id: secret, state: StateRunning, capsule_dir: cap } as never);
+  r.jobs.set(j.wi, j);
+  const stderr: string[] = [];
+  const write = process.stderr.write.bind(process.stderr);
+  process.stderr.write = ((chunk: string | Uint8Array) => (stderr.push(String(chunk)), true)) as typeof process.stderr.write;
+  try {
+    await persist(r);
+    const { applyStepOverrideTurn, writeMemoryPolicy } = await import('../../src/runtime/state/index.ts');
+    await applyStepOverrideTurn(r, j.wi, { step: 'fix', operator: 'o', models: ['pi:m'] }, null, async () => ({ sha: '', pushed: false, timings: { commitMs: 0, pushMs: 0 }, err: new Error('refused') }));
+    await writeMemoryPolicy(r, j);
+    const orig = persistSeams.writeState;
+    persistSeams.writeState = async () => {
+      throw new Error('disk full');
+    };
+    try {
+      await persistLog(r, j.wi);
+    } finally {
+      persistSeams.writeState = orig;
+    }
+  } finally {
+    process.stderr.write = write;
+  }
+  assert.ok(readFileSync(r.statePath, 'utf8').includes(secret));
+  assert.equal(statSync(r.statePath).mode & 0o777, 0o600);
+  assert.ok(events.length > 0 && stderr.length > 0);
+  for (const line of [...events, ...stderr]) assert.ok(!line.includes(secret), line);
+  const { readdirSync } = await import('node:fs');
+  const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : [join(d, e.name)]));
+  for (const f of files(cap)) assert.ok(!readFileSync(f, 'utf8').includes(secret), f);
+  for (const f of files(dataDir)) if (f !== r.statePath) assert.ok(!readFileSync(f, 'utf8').includes(secret), f);
+});

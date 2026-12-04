@@ -15,7 +15,7 @@ import { LaneSet, type Lane } from '@polyforge/pf-core/workflow';
 import { asPfError } from '@polyforge/pf-core/errors';
 import type { api } from '@polyforge/pf-core/contract';
 import {
-  StateRunning, fixTargetBranch, jobFromRecord, newRuntimeCore, recallQuery, writeMemoryPolicy, writeRecalledMemories,
+  StateRunning, fixTargetBranch, jobFromRecord, newRuntimeCore, recallQuery, recallTopK as recallTopKOf, writeMemoryPolicy, writeRecalledMemories,
   writeSkippedSteps, writeStepModes,
   type JobCore, type LaneReads, type RecalledMemory, type RuntimeCore,
 } from '../../src/runtime/state/index.ts';
@@ -81,6 +81,11 @@ test('TestRecalledMemoriesDegradations', T, async () => {
 
 test('TestRecalledMemoriesNilSeamWritesNothing', T, async () => {
   assert.equal(existsSync(await startWithRecall('wi_rc4', null)), false);
+});
+
+test('the recall top-K: configured, defaulted to 10, bounded at 50', T, () => {
+  const k = (recallTopK: number) => recallTopKOf(newRuntimeCore({ recallTopK }, fakeHub()));
+  assert.deepEqual([k(0), k(-3), k(7), k(50), k(99)], [10, 10, 7, 50, 50]);
 });
 
 test('TestRecallQuery', T, () => {

@@ -574,3 +574,36 @@ test('TestW79ClaimResidueByWriteTime', T, async () => {
   p = steps(await readStepOverrides(j3.capsuleDir))['build']?.params?.['image'];
   assert.deepEqual([p?.value, p?.by], ['reg/queued:9', 'step_params']);
 });
+
+test('TestClaimTierRevalidatesLane', T, async () => {
+  const events: Array<{ wi: string; kind: string; body: Record<string, unknown> }> = [];
+  const r = newRuntimeCore({ dataDir: join(tmp(), 'data'), eventTap: (wi, kind, body) => events.push({ wi, kind, body }) }, fakeHub());
+  const wi = 'wi_tierclaim';
+  const seed = {
+    build: { tier: 'main', tier_by: 'usr_q', tier_at: '2026-11-23T01:00:00Z' },
+    review: { tier: 'main', tier_by: 'usr_q', tier_at: '2026-11-23T01:00:00Z' },
+    gone: { tier: 'judgment', tier_by: 'usr_q', tier_at: '2026-11-23T01:00:00Z' },
+  };
+  await savePendingOverrides(r, wi, structuredClone(seed));
+  // a claim whose publish fails keeps the record — already without the dropped tier
+  const j0 = sceneJob(wi, StateRunning, w79ParamsLane);
+  await writePendingStepOverrides(r, j0, null, pushFails);
+  const kept = (await readPendingOverrides(r)).get(wi)!;
+  assert.ok(!kept['gone']?.tier && kept['build']?.tier === 'main');
+  await savePendingOverrides(r, wi, structuredClone(seed));
+  events.length = 0;
+  const j = sceneJob(wi, StateRunning, w79ParamsLane);
+  await writePendingStepOverrides(r, j, null, pushOK);
+  const ov = steps(await readStepOverrides(j.capsuleDir));
+  assert.equal(ov['build']?.tier, 'main');
+  assert.equal(ov['review']?.tier, 'main');
+  assert.ok(!ov['gone']?.tier);
+  const dropped = events.filter((e) => e.kind === 'step_tier_dropped');
+  assert.equal(dropped.length, 1);
+  assert.equal(dropped[0]!.wi, wi);
+  assert.equal(dropped[0]!.body['work_item'], wi);
+  assert.equal(dropped[0]!.body['lane'], 'demo-bundle');
+  assert.equal(dropped[0]!.body['reason'], 'step_missing');
+  assert.equal(dropped[0]!.body['lane_errors'], '[]');
+  assert.deepEqual(dropped[0]!.body['steps'], [{ step: 'gone', tier: 'judgment' }]);
+});
