@@ -51,7 +51,7 @@
   max-height: 160px;
   margin: 6px 0 0;
   overflow: auto;
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: var(--pf-font-mono);
   font-size: calc(11px * var(--pf-ui-scale, 1));
   line-height: 1.5;
   white-space: pre;

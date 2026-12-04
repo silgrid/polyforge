@@ -36,7 +36,7 @@
   transition: border-color .12s, background-color .12s;
 }
 :is(.pf-settings, .pf-inline-scope) textarea.pf-inline-input { resize: vertical; line-height: 1.45; }
-:is(.pf-settings, .pf-inline-scope) .pf-inline-mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+:is(.pf-settings, .pf-inline-scope) .pf-inline-mono { font-family: var(--pf-font-mono); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline-input::placeholder { color: var(--muted); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline:not([data-readonly]) .pf-inline-input:hover { border-color: var(--line); background: var(--surface); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline-input:focus {

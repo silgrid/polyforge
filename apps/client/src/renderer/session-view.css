@@ -448,7 +448,7 @@
 
 .session-attachment-record-body code,
 .session-attachment-record-body pre {
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: var(--pf-font-mono);
 }
 
 .session-attachment-record-body pre {
@@ -662,7 +662,7 @@
 /* What the call does it to: pi-web's preview type, 11px mono in the muted colour. */
 .session-tool-subject {
   color: var(--muted);
-  font: 400 calc(11px * var(--pf-ui-scale, 1)) "IBM Plex Mono", ui-monospace, monospace;
+  font: 400 calc(11px * var(--pf-ui-scale, 1)) var(--pf-font-mono);
 }
 
 /* The chevron: pi-web's down arrow in the muted colour, turned when open. */
@@ -682,7 +682,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
-  font: calc(11px * var(--pf-ui-scale, 1)) "IBM Plex Mono", ui-monospace, monospace;
+  font: calc(11px * var(--pf-ui-scale, 1)) var(--pf-font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -771,7 +771,7 @@
   border: 1px solid color-mix(in srgb, var(--tool-divider) 75%, transparent);
   border-radius: 5px;
   background: var(--surface);
-  font: calc(12px * var(--pf-ui-scale, 1))/1.5 "IBM Plex Mono", ui-monospace, monospace;
+  font: calc(12px * var(--pf-ui-scale, 1))/1.5 var(--pf-font-mono);
   white-space: pre-wrap;
 }
 
@@ -880,7 +880,7 @@
   min-height: 24px;
   padding: 2px 6px;
   color: var(--text);
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: var(--pf-font-mono);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   text-align: start;
   overflow-wrap: anywhere;

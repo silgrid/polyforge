@@ -15,7 +15,7 @@
 .workstation-dialog-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(72px, 22%); gap: 4px 8px; align-items: start; min-width: 0; }
 .workstation-dialog-row > :is(small, p) { grid-column: 1 / -1; }
 .workstation-dialog-access { font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
-.workstation-dialog-access code { font: calc(12px * var(--pf-ui-scale, 1))/1.5 'IBM Plex Mono', ui-monospace, monospace; }
+.workstation-dialog-access code { font: calc(12px * var(--pf-ui-scale, 1))/1.5 var(--pf-font-mono); }
 .workstation-dialog-secret { position: relative; min-width: 0; }
 .desktop-field.workstation-dialog-key .workstation-dialog-secret input { padding-inline-end: 36px; }
 .workstation-dialog-reveal { position: absolute; inset-block: 2px; inset-inline-end: 2px; display: grid; place-items: center; width: 30px;
@@ -31,7 +31,7 @@
 .workstation-dialog-install h3 { margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
 .workstation-dialog-install > .desktop-field-hint { margin: -6px 0 0; }
 .workstation-dialog-command { min-width: 0; margin: 0; padding: 7px 9px; overflow-wrap: anywhere; white-space: pre-wrap;
-  border-radius: 5px; background: var(--sub); font: calc(12px * var(--pf-ui-scale, 1))/1.5 'IBM Plex Mono', ui-monospace, monospace; user-select: all; }
+  border-radius: 5px; background: var(--sub); font: calc(12px * var(--pf-ui-scale, 1))/1.5 var(--pf-font-mono); user-select: all; }
 .workstation-dialog-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .workstation-dialog-note { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .workstation-dialog-tested { margin: 0; color: var(--green); font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -79,7 +79,7 @@
 .workstation-dialog-info { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .workstation-dialog-info dt { color: var(--muted); }
 .workstation-dialog-info dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.workstation-dialog-info code, .workstation-dialog-existing-head code { font: calc(12px * var(--pf-ui-scale, 1))/1.5 'IBM Plex Mono', ui-monospace, monospace; }
+.workstation-dialog-info code, .workstation-dialog-existing-head code { font: calc(12px * var(--pf-ui-scale, 1))/1.5 var(--pf-font-mono); }
 .workstation-dialog-limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; align-items: start; min-width: 0; }
 .workstation-dialog-aihub { display: grid; justify-items: start; gap: 2px; min-width: 0; }
 .workstation-dialog-manual { min-width: 0; border: 1px dashed var(--line); border-radius: 6px; }
@@ -123,7 +123,7 @@
 .workstation-dialog-elapsed { color: var(--muted); font-variant-numeric: tabular-nums; }
 .workstation-dialog-progress { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .workstation-dialog-log { min-width: 0; height: min(280px, 40dvh); margin: 0; padding: 7px 9px; overflow: auto; border: 1px solid var(--line);
-  border-radius: 5px; background: var(--sub); font: calc(11px * var(--pf-ui-scale, 1))/1.5 'IBM Plex Mono', ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  border-radius: 5px; background: var(--sub); font: calc(11px * var(--pf-ui-scale, 1))/1.5 var(--pf-font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 520px) {
   .workstation-dialog-ssh-target { grid-template-columns: minmax(0, 1fr) 76px; }
   .workstation-dialog-ssh-user { grid-column: 1 / -1; }
@@ -154,7 +154,7 @@
 .pf-settings-host-key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 /* Outranks .pf-inline-input's own width and transparent border (settings/inline.css). */
 :is(.pf-settings, .pf-inline-scope) .pf-settings-host-key-row .pf-settings-host-key-value { flex: 0 1 400px; width: auto; border-color: var(--line); background: var(--surface);
-  font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+  font-family: var(--pf-font-mono); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-host-key .pf-settings-host-key-copied { color: var(--green); }
 .pf-settings-host-key .pf-settings-error { margin: 0; }
 .pf-settings-host-key-ask { display: grid; gap: 8px; }

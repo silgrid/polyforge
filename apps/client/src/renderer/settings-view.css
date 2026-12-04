@@ -16,7 +16,7 @@
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--desktop-dialog-shadow);
-  font: calc(13px * var(--pf-ui-scale, 1))/1.5 Inter, Geist, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', system-ui, sans-serif;
+  font: calc(13px * var(--pf-ui-scale, 1))/1.5 var(--font);
   overflow-wrap: anywhere;
 }
 .pf-settings[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
@@ -41,7 +41,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings :where(button, input, select):disabled { cursor: not-allowed; opacity: .62; }
 .pf-settings :is(h2, h3)[tabindex='-1']:focus { outline: none; }
 .pf-settings [hidden] { display: none; }
-.pf-settings code, .pf-settings pre { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+.pf-settings code, .pf-settings pre { font-family: var(--pf-font-mono); }
 .pf-settings-icon { width: 15px; height: 15px; flex: none; }
 /* The settings bands and navigation are chrome, out of a selection; the pages' values stay copyable. */
 .pf-settings-head, .pf-settings-footer, .pf-settings-categories, .pf-settings-general > nav { user-select: none; }

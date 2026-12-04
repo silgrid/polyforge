@@ -11,7 +11,7 @@
   font-size: calc(11px * var(--pf-ui-scale, 1));
 }
 .file-view-path { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  font-family: var(--pf-font-mono); }
 .file-view-modes { display: flex; flex: none; padding: 1px; border-radius: 5px; background: var(--hover); }
 .file-view-modes button, .file-view-insert, .file-view-download { min-height: 22px; padding: 0 7px; border: 0; border-radius: 4px; background: transparent; font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .file-view-modes button { color: var(--muted); }
@@ -28,7 +28,7 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   min-width: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--pf-font-mono);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 18px;
 }
@@ -55,7 +55,7 @@
 .file-view-text {
   margin: 0;
   padding: 8px 10px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--pf-font-mono);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 18px;
   white-space: pre-wrap;

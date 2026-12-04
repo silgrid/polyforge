@@ -35,11 +35,11 @@
 .workspace-add-projects .workspace-add-note { padding: 0; }
 /* The project name keeps one line and wins the room; a long description gives way with an ellipsis. */
 .workspace-add-projects .workspace-add-option > span { flex: 0 0 auto; max-width: 65%; overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; font-family: "IBM Plex Mono", ui-monospace, monospace; }
+  white-space: nowrap; font-family: var(--pf-font-mono); }
 .workspace-add-projects .workspace-add-option small { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .workspace-add-location { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.workspace-add-location code { color: var(--text); font: calc(12px * var(--pf-ui-scale, 1))/1.4 "IBM Plex Mono", ui-monospace, monospace; }
+.workspace-add-location code { color: var(--text); font: calc(12px * var(--pf-ui-scale, 1))/1.4 var(--pf-font-mono); }
 .workspace-reveal.desktop-button { min-height: 24px; padding: 2px 6px; color: var(--blue); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .workspace-add-binding-errors { display: grid; gap: 6px; }
 .workspace-add-binding-errors > p { margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }

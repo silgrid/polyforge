@@ -22,7 +22,7 @@
 }
 .pf-settings-github-code-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pf-settings-github-code { padding: 4px 12px; border: 1px dashed var(--line); border-radius: 6px; background: var(--surface);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: calc(22px * var(--pf-ui-scale, 1)); font-weight: 600; letter-spacing: .12em;
+  font-family: var(--pf-font-mono); font-size: calc(22px * var(--pf-ui-scale, 1)); font-weight: 600; letter-spacing: .12em;
   user-select: all; }
 .pf-settings-github a.desktop-button { display: inline-flex; align-items: center; text-decoration: none; }
 .pf-settings-github a.desktop-button[data-kind='primary'] { color: var(--surface); }

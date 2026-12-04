@@ -21,11 +21,11 @@
   color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 550); }
 .step-transcript-entry[data-kind='error'] .step-transcript-head strong { color: inherit; }
 .step-transcript-entry time { margin-inline-start: auto; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); font-variant-numeric: tabular-nums; }
-.step-transcript-entry summary strong { color: var(--text); font-family: ui-monospace, monospace; font-weight: var(--pf-ui-medium, 500); }
+.step-transcript-entry summary strong { color: var(--text); font-family: var(--pf-font-mono); font-weight: var(--pf-ui-medium, 500); }
 .step-transcript-entry summary em { color: var(--red); font-size: calc(11px * var(--pf-ui-scale, 1)); font-style: normal; }
 .step-transcript-entry p { margin: 2px 0 0; line-height: 1.5; white-space: pre-wrap; }
 .step-transcript-detail > p { margin: 0; }
-.step-transcript-entry pre { max-height: 320px; margin: 0; overflow: auto; font: calc(11px * var(--pf-ui-scale, 1))/1.55 ui-monospace, monospace; white-space: pre-wrap; }
+.step-transcript-entry pre { max-height: 320px; margin: 0; overflow: auto; font: calc(11px * var(--pf-ui-scale, 1))/1.55 var(--pf-font-mono); white-space: pre-wrap; }
 .step-transcript-marker { color: var(--muted); text-align: center; background: transparent; border-style: dashed; }
 .step-transcript-cut { display: block; margin-top: 3px; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); }
 .step-transcript-note { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 0; color: var(--muted); }

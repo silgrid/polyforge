@@ -90,7 +90,7 @@
 .step-events { display: grid; gap: 6px; margin: 8px 8px 8px 14px; padding-inline-start: 10px; border-inline-start: 1px solid var(--line); list-style: none; }
 .step-events li { position: relative; display: flex; align-items: baseline; gap: 10px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .step-events li::before { position: absolute; inset-inline-start: -14px; top: .5em; width: 7px; height: 7px; border-radius: 50%; background: var(--blue); content: ''; }
-.step-events time { flex: none; color: var(--muted); font: calc(11px * var(--pf-ui-scale, 1)) ui-monospace, monospace; }
+.step-events time { flex: none; color: var(--muted); font: calc(11px * var(--pf-ui-scale, 1)) var(--pf-font-mono); }
 .step-receipts { display: grid; gap: 4px; margin: 0; padding: 7px 8px 8px; border-top: 1px solid var(--line); list-style: none; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .step-receipts strong { font-weight: var(--pf-ui-medium, 500); }
 .step-receipts small { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }

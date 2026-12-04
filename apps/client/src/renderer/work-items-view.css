@@ -89,7 +89,7 @@
 .work-row[aria-pressed='true'] strong { color: var(--blue); }
 .work-row-icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 5px; color: var(--dim); background: var(--hover); }
 .work-row-icon .shell-icon { width: 16px; height: 16px; }
-.work-ref { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: calc(12px * var(--pf-ui-scale, 1)) ui-monospace, monospace; }
+.work-ref { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: calc(12px * var(--pf-ui-scale, 1)) var(--pf-font-mono); }
 .work-row-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .work-row-text strong { display: block; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; }
 /* A title takes at most two lines, then an ellipsis; the full title is the row title's tooltip. */

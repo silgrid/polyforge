@@ -25,7 +25,7 @@
   background: var(--hub-canvas);
   color: var(--hub-text);
   color-scheme: light;
-  font: calc(14px * var(--pf-ui-scale, 1))/1.55 Inter, Geist, "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  font: calc(14px * var(--pf-ui-scale, 1))/1.55 var(--font);
   overflow-wrap: anywhere;
 }
 .aihub[data-state-pending] { visibility: hidden; }
@@ -127,7 +127,7 @@
 .aihub .hub-row:last-child { border-radius: 0 0 12px 12px; }
 .aihub .hub-row strong { font-weight: var(--pf-ui-medium, 600); }
 .aihub :is(.hub-row, .hub-stats) small { display: block; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.aihub .hub-number { flex: none; color: var(--muted); font: calc(12px * var(--pf-ui-scale, 1))/1.55 "IBM Plex Mono", ui-monospace, monospace; white-space: nowrap; }
+.aihub .hub-number { flex: none; color: var(--muted); font: calc(12px * var(--pf-ui-scale, 1))/1.55 var(--pf-font-mono); white-space: nowrap; }
 .aihub .hub-job-row .hub-number { min-width: 8ch; }
 .aihub .hub-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; width: fit-content; max-width: 100%; padding: 4px 7px; border: 0; color: var(--accent); background: transparent; text-align: start; }
 .aihub .hub-link:hover { background: var(--tint); border-radius: 7px; }

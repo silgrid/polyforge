@@ -12,13 +12,13 @@
 .pf-settings-env-install { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .pf-settings-env-install select { flex: 0 1 220px; }
 .pf-settings-env-custom { flex: 0 1 180px; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px;
-  color: inherit; background: var(--surface); font: calc(12px * var(--pf-ui-scale, 1)) ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  color: inherit; background: var(--surface); font: calc(12px * var(--pf-ui-scale, 1)) var(--pf-font-mono); }
 .pf-settings-env-job { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sub);
   min-width: 0; }
 .pf-settings-env-job-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
 .pf-settings-env-job-head p { margin: 0; }
 .pf-settings-env-log { max-height: 260px; min-height: 80px; margin: 0; padding: 8px 10px; overflow: auto; border-radius: 6px;
-  border: 1px solid var(--line); background: var(--surface); font: calc(11.5px * var(--pf-ui-scale, 1))/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  border: 1px solid var(--line); background: var(--surface); font: calc(11.5px * var(--pf-ui-scale, 1))/1.45 var(--pf-font-mono);
   white-space: pre-wrap; overflow-wrap: anywhere; }
 .pf-settings-env-failure { margin: 0; }
 .pf-settings-env-failure .read-failure-reason { color: var(--red); }

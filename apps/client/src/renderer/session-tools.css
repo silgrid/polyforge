@@ -3,7 +3,7 @@
 .session-tool-body code,
 .session-tool-args dd,
 .session-tool-path {
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: var(--pf-font-mono);
 }
 
 .session-tool-body code {

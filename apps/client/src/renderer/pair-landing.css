@@ -7,7 +7,7 @@
   background: var(--surface); color: var(--text); line-height: 1.55; }
 .pf-pair-card h1 { margin: 0; font-size: calc(20px * var(--pf-ui-scale, 1)); }
 .pf-pair-card p { margin: 0; overflow-wrap: anywhere; }
-.pf-pair-card code { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.pf-pair-card code { font-family: var(--pf-font-mono); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-pair-muted { color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-pair-note { padding: 8px 10px; border-radius: 8px; background: var(--sub); color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-pair-warning { padding: 8px 10px; border-radius: 8px; color: var(--amber); background: var(--amber-bg); font-size: calc(13px * var(--pf-ui-scale, 1)); }

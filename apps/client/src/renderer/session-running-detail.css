@@ -104,7 +104,7 @@
 }
 
 .session-running-detail-head h2.session-running-detail-command {
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: var(--pf-font-mono);
   font-size: calc(12.5px * var(--pf-ui-scale, 1));
   font-weight: var(--pf-ui-medium, 600);
   white-space: pre-wrap;
@@ -220,7 +220,7 @@
 .session-running-detail-log {
   margin: 0;
   color: var(--text);
-  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-family: var(--pf-font-mono);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.55;
   white-space: pre-wrap;

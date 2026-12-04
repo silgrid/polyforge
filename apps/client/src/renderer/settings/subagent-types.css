@@ -11,7 +11,7 @@
 }
 .pf-subagent-type[data-valid="false"] { border-color: var(--pf-danger, #d4380d); }
 .pf-subagent-type-main { min-width: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
-.pf-subagent-type-name { font-weight: var(--pf-ui-medium, 600); font-family: var(--pf-font-mono, ui-monospace, monospace); font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
+.pf-subagent-type-name { font-weight: var(--pf-ui-medium, 600); font-family: var(--pf-font-mono); font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
 .pf-subagent-type-badge {
   font-size: calc(11.5px * var(--pf-ui-scale, 1)); padding: 1px 6px; border-radius: 4px; background: rgba(127, 127, 127, 0.14);
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -24,4 +24,4 @@
 .pf-subagent-type-harness legend { font-size: calc(12.5px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); padding: 0 4px; }
 .pf-subagent-type-tools { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 8px; font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
 .pf-subagent-type-isolation { display: block; margin-top: 10px; font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
-.pf-subagent-type-editor textarea { width: 100%; font-family: var(--pf-font-mono, ui-monospace, monospace); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-subagent-type-editor textarea { width: 100%; font-family: var(--pf-font-mono); font-size: calc(12px * var(--pf-ui-scale, 1)); }

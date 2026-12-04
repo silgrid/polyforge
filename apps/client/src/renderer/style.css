@@ -1,9 +1,13 @@
 /* The client's one token set (split-prototype client-chrome.css:3-43; green/amber/red from index.html:11-12;
    desktop surfaces from desktop-surfaces.css:2-13). The theme sits on the root element: useDocumentTheme
    writes <html data-theme>. Dark tokens also apply under any [data-theme='dark'] node; 雾青 is [data-theme='mist']. */
+@import './fonts/noto-sans-mono.css';
 :root {
   color-scheme: light;
-  --font: Inter, Geist, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  /* The fonts as pi-web's (owner 12-04): the system's UI font, Chinese after it; code in the bundled Noto Sans Mono
+     (fonts/noto-sans-mono.css), then pi-web's fallbacks. Every stylesheet takes its fonts from these two. */
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --pf-font-mono: 'Noto Sans Mono', 'JetBrains Mono', 'Fira Code', 'Consolas', ui-monospace, 'PingFang SC', 'Microsoft YaHei', monospace;
   --canvas: #f7f7f8;
   --surface: #fff;
   --sub: #f5f5f6;
