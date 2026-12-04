@@ -34,14 +34,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
-	"github.com/silgrid/polyforge/conformance/go/oracle/task"
 )
 
 const w167Yaml = "steps:\n  e2e:\n    task: { models: [pi:w167/m] }\n"
@@ -84,74 +79,9 @@ func w167Config(t *testing.T, userID string) string {
 	return path
 }
 
-// w167Pf runs the real pf CLI against this rig's daemon, with the given
-// config and environment overrides; no implicit caller id is inherited.
-func (r *w167Rig) pf(t *testing.T, cfg string, extraEnv []string, args ...string) (string, int) {
-	t.Helper()
-	cmd := exec.Command(r.inst.pfPath, append([]string{"--config", cfg}, args...)...)
-	env := make([]string, 0, len(os.Environ())+8)
-	for _, kv := range os.Environ() {
-		switch {
-		case strings.HasPrefix(kv, "PF_SERVER="), strings.HasPrefix(kv, "PF_API_KEY="),
-			strings.HasPrefix(kv, "PF_USER_ID="), strings.HasPrefix(kv, "PF_DAEMON_SOCKET="),
-			strings.HasPrefix(kv, "PF_WI_ID="),
-			strings.HasPrefix(kv, "PF_TASK_ID="), strings.HasPrefix(kv, "PF_DAEMON_ID="):
-			continue
-		}
-		env = append(env, kv)
-	}
-	env = append(env, "PF_SERVER="+r.inst.url, "PF_API_KEY="+r.inst.adminKey,
-		"PF_DAEMON_SOCKET="+r.d.sock)
-	env = append(env, extraEnv...)
-	cmd.Env = env
-	var out strings.Builder
-	v1BusinessCmd(t, cmd)
-	cmd.Stdout, cmd.Stderr = &out, &out
-	code := 0
-	if err := cmd.Run(); err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("pf %v: %v", args, err)
-		}
-		code = ee.ExitCode()
-	}
-	return out.String(), code
-}
-
-// w167Spawn issues one real spawn, waits for its terminal state (so the
-// two-slot limit never trips between scenarios' spawns) and answers its id.
-func (r *w167Rig) w167Spawn(t *testing.T, cfg string, extraEnv []string, prompt string) string {
-	t.Helper()
-	out, code := r.pf(t, cfg, extraEnv, "task", "spawn", "--project", v1Project, prompt)
-	if code != 0 {
-		t.Fatalf("pf task spawn: exit %d: %s", code, out)
-	}
-	id := w40TaskIDRe.FindString(out)
-	if id == "" {
-		t.Fatalf("pf task spawn printed no task_<16hex> id: %q", out)
-	}
-	w167WaitTerminal(t, r, id)
-	return id
-}
-
 func w167RowsRaw(t *testing.T, r *w167Rig) string {
 	t.Helper()
 	return r.d.pf(t, "task", "list", "--json")
-}
-
-func w167WaitTerminal(t *testing.T, r *w167Rig, id string) map[string]any {
-	t.Helper()
-	var row map[string]any
-	waitUntil(t, 20*time.Second, "task "+id+" never reached a terminal state", func() bool {
-		raw := w167RowsRaw(t, r)
-		if !strings.Contains(raw, id) {
-			return false
-		}
-		row = w123TaskRow(t, raw, id)
-		state, _ := row["state"].(string)
-		return state != "" && state != string(task.StateRunning)
-	})
-	return row
 }
 
 func w167String(t *testing.T, row map[string]any, field string) string {
@@ -161,114 +91,6 @@ func w167String(t *testing.T, row map[string]any, field string) string {
 		t.Fatalf("list row carries no %s string: %v", field, row)
 	}
 	return v
-}
-
-// w167SetMembers replaces the project's member list.
-func w167SetMembers(t *testing.T, inst *v1Install, project string, ids ...string) {
-	t.Helper()
-	members := make([]aihubclient.ProjectMember, 0, len(ids))
-	for _, id := range ids {
-		members = append(members, aihubclient.ProjectMember{UserID: id, Role: "maintainer"})
-	}
-	if _, err := inst.client.PatchProject(project, aihubclient.ProjectPatchRequest{Members: &members}); err != nil {
-		t.Fatalf("set %s members %v: %v", project, ids, err)
-	}
-}
-
-func w167CreateUser(t *testing.T, inst *v1Install, name, typ string) string {
-	t.Helper()
-	raw, err := inst.client.CreateUser(aihubclient.UserCreateRequest{
-		DisplayName: name, Email: name + "@w167.invalid", UserType: typ, Role: "writer",
-	})
-	if err != nil {
-		t.Fatalf("create user %s: %v", name, err)
-	}
-	var user struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(raw, &user); err != nil || user.ID == "" {
-		t.Fatalf("user answer for %s: %v (%s)", name, err, raw)
-	}
-	return user.ID
-}
-
-// S1: the spawn request takes the caller id from PF_USER_ID first and falls
-// back to cli.toml's user_id.
-func TestW167CallerIDSource(t *testing.T) {
-	skipCutUnderTS(t)
-	inst := newV1Install(t)
-	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
-	bob, _ := w11MintKey(t, inst, "w167-bob")
-	w167SetMembers(t, inst, v1Project, alice, bob)
-	r := w167Daemon(t, inst, aliceKey)
-
-	// cli.toml says alice; PF_USER_ID says bob — bob must win.
-	id := r.w167Spawn(t, w167Config(t, alice), []string{"PF_USER_ID=" + bob}, "w167 env wins")
-	row := w123TaskRow(t, w167RowsRaw(t, r), id)
-	if got := w167String(t, row, "reporter"); got != "w167-bob" {
-		t.Fatalf("PF_USER_ID wins: reporter = %q, want w167-bob", got)
-	}
-
-	// No PF_USER_ID: cli.toml's user_id is the source.
-	id = r.w167Spawn(t, w167Config(t, bob), nil, "w167 config fallback")
-	row = w123TaskRow(t, w167RowsRaw(t, r), id)
-	if got := w167String(t, row, "reporter"); got != "w167-bob" {
-		t.Fatalf("config fallback: reporter = %q, want w167-bob", got)
-	}
-	fmt.Println("PASS W167-S1")
-}
-
-// S2: a task spawned with a human member of the task's project reports that
-// member's display name.
-func TestW167HumanMemberReporter(t *testing.T) {
-	skipCutUnderTS(t)
-	inst := newV1Install(t)
-	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
-	carol, _ := w11MintKey(t, inst, "w167-carol")
-	w167SetMembers(t, inst, v1Project, alice, carol)
-	r := w167Daemon(t, inst, aliceKey)
-
-	id := r.w167Spawn(t, w167Config(t, ""), []string{"PF_USER_ID=" + carol}, "w167 human reporter")
-	row := w123TaskRow(t, w167RowsRaw(t, r), id)
-	if got := w167String(t, row, "reporter"); got != "w167-carol" {
-		t.Fatalf("human member reporter = %q, want w167-carol", got)
-	}
-	fmt.Println("PASS W167-S2")
-}
-
-// S3: everything that does not resolve to a human member of THIS task's
-// project reads `machine`: no id, an unresolved id, another project's
-// member, a machine member, and a pre-field (legacy) record.
-func TestW167ReporterMachineFallbacks(t *testing.T) {
-	skipCutUnderTS(t)
-	inst := newV1Install(t)
-	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
-	machineID := w167CreateUser(t, inst, "w167-machine", "machine")
-	dana := w167CreateUser(t, inst, "w167-dana", "human")
-	if _, err := inst.client.CreateProject(aihubclient.ProjectCreateRequest{Name: "w167other"}); err != nil {
-		t.Fatalf("create other project: %v", err)
-	}
-	w167SetMembers(t, inst, "w167other", dana)
-	w167SetMembers(t, inst, v1Project, alice, machineID)
-	r := w167Daemon(t, inst, aliceKey)
-
-	for _, tc := range []struct {
-		name string
-		cfg  string
-		env  []string
-	}{
-		{"no id", w167Config(t, ""), nil},
-		{"unresolved id", w167Config(t, ""), []string{"PF_USER_ID=usr_w167_missing"}},
-		{"other project member", w167Config(t, ""), []string{"PF_USER_ID=" + dana}},
-		{"machine member", w167Config(t, ""), []string{"PF_USER_ID=" + machineID}},
-	} {
-		id := r.w167Spawn(t, tc.cfg, tc.env, "w167 fallback "+tc.name)
-		row := w123TaskRow(t, w167RowsRaw(t, r), id)
-		if got := w167String(t, row, "reporter"); got != "machine" {
-			t.Fatalf("%s: reporter = %q, want machine", tc.name, got)
-		}
-	}
-	fmt.Println("PASS W167-S3")
 }
 
 // S3 (legacy half, polyforge#286 dev.29 T0: split from
@@ -315,92 +137,6 @@ func TestW167CallerIDEnvWinsOverTheFile(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Value != "usr_w167_env" || doc.Source != "env" {
 		t.Fatalf("config get user_id = %+v (%v), want the env's usr_w167_env (source env): %q", doc, err, out)
 	}
-}
-
-// S4: reporter is a spawn-time snapshot. Renaming the member and taking
-// aihub down leave the existing row unchanged, and list still answers.
-func TestW167ReporterSnapshotSurvivesRenameAndOutage(t *testing.T) {
-	skipCutUnderTS(t)
-	inst := newV1Install(t)
-	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
-	w167SetMembers(t, inst, v1Project, alice)
-	r := w167Daemon(t, inst, aliceKey)
-
-	id := r.w167Spawn(t, w167Config(t, ""), []string{"PF_USER_ID=" + alice}, "w167 snapshot")
-	row := w123TaskRow(t, w167RowsRaw(t, r), id)
-	if got := w167String(t, row, "reporter"); got != "w167-alice" {
-		t.Fatalf("spawn reporter = %q, want w167-alice", got)
-	}
-
-	if _, err := inst.client.PatchUser(alice, aihubclient.UserPatchRequest{DisplayName: "w167-alicia"}); err != nil {
-		t.Fatalf("rename alice: %v", err)
-	}
-	row = w123TaskRow(t, w167RowsRaw(t, r), id)
-	if got := w167String(t, row, "reporter"); got != "w167-alice" {
-		t.Fatalf("after rename reporter = %q, want the spawn-time snapshot w167-alice", got)
-	}
-
-	inst.stopAihub()
-	row = w123TaskRow(t, w167RowsRaw(t, r), id)
-	if got := w167String(t, row, "reporter"); got != "w167-alice" {
-		t.Fatalf("with aihub down reporter = %q, want w167-alice", got)
-	}
-	fmt.Println("PASS W167-S4")
-}
-
-// S5: an aihub outage at spawn does not fail the spawn; reporter = machine.
-func TestW167SpawnSucceedsWithAihubDown(t *testing.T) {
-	skipCutUnderTS(t)
-	inst := newV1Install(t)
-	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
-	w167SetMembers(t, inst, v1Project, alice)
-	r := w167Daemon(t, inst, aliceKey)
-	inst.stopAihub()
-
-	id := r.w167Spawn(t, w167Config(t, ""), []string{"PF_USER_ID=" + alice}, "w167 aihub down")
-	row := w123TaskRow(t, w167RowsRaw(t, r), id)
-	if got := w167String(t, row, "reporter"); got != "machine" {
-		t.Fatalf("aihub down at spawn: reporter = %q, want machine", got)
-	}
-	fmt.Println("PASS W167-S5")
-}
-
-// S6: the include-caller request resolves the daemon-key owner to their own
-// display name, while the member face's default still excludes the caller.
-func TestW167IncludeCallerResolvesDaemonOwner(t *testing.T) {
-	skipCutUnderTS(t)
-	inst := newV1Install(t)
-	alice, aliceKey := w11MintKey(t, inst, "w167-alice")
-	bob, _ := w11MintKey(t, inst, "w167-bob")
-	w167SetMembers(t, inst, v1Project, alice, bob)
-	r := w167Daemon(t, inst, aliceKey)
-
-	id := r.w167Spawn(t, w167Config(t, ""), []string{"PF_USER_ID=" + alice}, "w167 owner")
-	row := w123TaskRow(t, w167RowsRaw(t, r), id)
-	if got := w167String(t, row, "reporter"); got != "w167-alice" {
-		t.Fatalf("daemon-key owner reporter = %q, want w167-alice", got)
-	}
-
-	// The default (no include-caller) face still excludes the caller.
-	contacts, err := aihubclient.New(inst.url, aliceKey).ProjectContacts(v1Project)
-	if err != nil {
-		t.Fatalf("default member face: %v", err)
-	}
-	for _, contact := range contacts {
-		if contact.ID == alice {
-			t.Fatalf("the default member face returned the caller %s: %v", alice, contacts)
-		}
-	}
-	foundBob := false
-	for _, contact := range contacts {
-		if contact.ID == bob {
-			foundBob = true
-		}
-	}
-	if !foundBob {
-		t.Fatalf("the default member face lost the co-member bob: %v", contacts)
-	}
-	fmt.Println("PASS W167-S6")
 }
 
 // S7: a short last non-empty line is report_tail verbatim (trimmed).

@@ -162,17 +162,6 @@ func w286MustContain(t *testing.T, what, text string, needles ...string) {
 	}
 }
 
-// w286NoFamily reports whether a config workspace document still carries one
-// of the moved families.
-func w286NoFamily(t *testing.T, what, out string) {
-	t.Helper()
-	for _, key := range []string{`"summarize"`, `"memory_policy"`} {
-		if strings.Contains(out, key) {
-			t.Fatalf("%s still carries %s; document:\n%s", what, key, out)
-		}
-	}
-}
-
 // w286LegacyYAML is a valid workspace yaml carrying both old sections, the
 // comments around them and an unrelated steps section.
 func w286LegacyYAML(project, language string, defaultRecord string) string {
@@ -235,13 +224,6 @@ interval_sec = 120
 	// `pf config workspace` exists in the Go pf only (cut TS-SPLIT K-2,
 	// allowed difference A-C4-5): where it exists it must not carry the
 	// family; without it `config list` is the only read face by itself.
-	if pfUnderTestKind() == engineGo {
-		workspace := w286OK(t, "config workspace", e, "config", "workspace", "--cwd", ws)
-		w286NoFamily(t, "config workspace", workspace)
-		if !strings.Contains(workspace, `"alpha"`) {
-			t.Fatalf("config workspace lost its project mapping; document:\n%s", workspace)
-		}
-	}
 	t.Log("PASS W286-S1 summarize lives in cli.toml and config list is its only read face")
 }
 
@@ -314,13 +296,7 @@ skip = ["beta secret"]
 	if got := w286Strings(t, "beta default record", w286PolicyEntry(t, doc, wsB, "default")["record"]); len(got) != 1 || got[0] != "beta default note" {
 		t.Fatalf("beta default record = %#v, want only beta's own block", got)
 	}
-	// `pf config workspace` exists in the Go pf only (K-2, A-C4-5)
-	for _, ws := range []string{wsA, wsB} {
-		if pfUnderTestKind() == engineGo {
-			w286NoFamily(t, "config workspace "+ws, w286OK(t, "config workspace", e, "config", "workspace", "--cwd", ws))
-		}
-	}
-	t.Log("PASS W286-S3 memory_policy keeps one block per workspace path and config workspace drops it")
+	t.Log("PASS W286-S3 memory_policy keeps one block per workspace path")
 }
 
 // ---------------------------------------------------------------------------
@@ -382,22 +358,11 @@ func TestW286LegacyYamlRefused(t *testing.T) {
 	}
 	yamlPath := w286Write(t, filepath.Join(ws, ".polyforge.yaml"), w286LegacyYAML("alpha", "Japanese", "legacy note"))
 	cfg := w286Config(t, dir, []w286WS{{path: ws, projects: []string{"alpha"}}}, "")
-	e := w113Env{home: home, config: cfg, json: true}
 
-	// The migrate hint is the Go pf's: dev.29 deletes `pf config migrate`
-	// (cut-list D6) and the hint with it (allowed difference C8-3); the
-	// refusal naming the file and its line stays.
+	// The refusal names the file and its line (dev.29 deletes `pf config
+	// migrate`, cut-list D6, and the Go pf's migrate hint with it: allowed
+	// difference C8-3).
 	hint := []string{filepath.Base(yamlPath), "line"}
-	if pfUnderTestKind() == engineGo {
-		hint = append(hint, "pf config migrate")
-		// `pf config workspace` (the Go pf only: cut TS-SPLIT K-2, allowed
-		// difference A-C4-5) refuses the legacy yaml the same way
-		out, code := w286Run(t, e, "config", "workspace", "--cwd", ws)
-		if code == 0 {
-			t.Fatalf("config workspace accepted a legacy yaml: %s", out)
-		}
-		w286MustContain(t, "the legacy refusal", out, hint...)
-	}
 
 	doctorOut, _ := w286Run(t, w113Env{home: home, config: cfg, json: true}, "doctor")
 	doctor := w286JSON(t, "doctor", doctorOut)
@@ -500,167 +465,6 @@ models = ["pi:model-a"]
 	}
 	w286MustContain(t, "cli.toml after unset", text, "# keep this comment", "Japanese", "pi:model-a")
 	t.Log("PASS W286-S6 config set/unset use the documented keys and path selection")
-}
-
-// ---------------------------------------------------------------------------
-// S7 — migrate moves values, clears the yaml sections, keeps other bytes, backs up.
-// ---------------------------------------------------------------------------
-func TestW286MigrateMovesValues(t *testing.T) {
-	skipCutUnderTS(t)
-	dir, home := t.TempDir(), w286Home(t)
-	wsA, wsB, wsC := filepath.Join(dir, "ws-alpha"), filepath.Join(dir, "ws-beta"), filepath.Join(dir, "ws-gamma")
-	for _, ws := range []string{wsA, wsB, wsC} {
-		if err := os.MkdirAll(ws, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	yamlA := w286Write(t, filepath.Join(wsA, ".polyforge.yaml"), w286LegacyYAML("alpha", "Chinese", "alpha default note"))
-	yamlB := w286Write(t, filepath.Join(wsB, ".polyforge.yaml"), w286LegacyYAML("beta", "Chinese", "beta default note"))
-	beforeA, beforeB := string(w286Read(t, yamlA)), string(w286Read(t, yamlB))
-	cfg := w286Config(t, dir, []w286WS{
-		{path: wsA, projects: []string{"alpha"}},
-		{path: wsB, projects: []string{"beta"}},
-		{path: wsC, projects: []string{"gamma"}},
-	}, "")
-	beforeCFG := string(w286Read(t, cfg))
-
-	out, code := w286Run(t, w113Env{home: home, config: cfg}, "config", "migrate")
-	if code != 0 {
-		t.Fatalf("config migrate exited %d (want 0):\n%s", code, out)
-	}
-	text := string(w286Read(t, cfg))
-	w286MustContain(t, "migrated cli.toml", text, "[summarize]", "pi:model-a", "claude:model-b", "Chinese", "interval_sec = 120", wsA, wsB, "alpha default note", "beta default note")
-	for _, y := range []string{yamlA, yamlB} {
-		ytext := string(w286Read(t, y))
-		if strings.Contains(ytext, "summarize:") || strings.Contains(ytext, "memory_policy:") {
-			t.Fatalf("%s still carries a legacy section:\n%s", y, ytext)
-		}
-		w286MustContain(t, y, ytext, "# kept: workspace-owned step settings", "steps:", "pi:step-model", "# kept: trailing comment")
-	}
-	backupsA, _ := filepath.Glob(yamlA + ".bak-*")
-	backupsB, _ := filepath.Glob(yamlB + ".bak-*")
-	backupsCFG, _ := filepath.Glob(cfg + ".bak-*")
-	if len(backupsA) != 1 || len(backupsB) != 1 || len(backupsCFG) != 1 {
-		t.Fatalf("backups per changed file = yamlA %v, yamlB %v, cli.toml %v; want exactly one each", backupsA, backupsB, backupsCFG)
-	}
-	if string(w286Read(t, backupsA[0])) != beforeA || string(w286Read(t, backupsB[0])) != beforeB || string(w286Read(t, backupsCFG[0])) != beforeCFG {
-		t.Fatalf("a backup does not hold the pre-change bytes")
-	}
-	if entries, _ := os.ReadDir(wsC); len(entries) != 0 {
-		t.Fatalf("the workspace without a yaml was not skipped cleanly: %v", entries)
-	}
-	t.Log("PASS W286-S7 migrate moves values verbatim, clears the yaml sections, keeps other bytes and backs up each change")
-}
-
-// ---------------------------------------------------------------------------
-// S8 — an interrupted (cli.toml already written) run converges; rerun is a no-op.
-// ---------------------------------------------------------------------------
-func TestW286MigrateConvergesAndNoOp(t *testing.T) {
-	skipCutUnderTS(t)
-	dir, home := t.TempDir(), w286Home(t)
-	ws := filepath.Join(dir, "ws-alpha")
-	if err := os.MkdirAll(ws, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	yaml := w286Write(t, filepath.Join(ws, ".polyforge.yaml"), w286LegacyYAML("alpha", "Chinese", "alpha default note"))
-	cfg := w286Config(t, dir, []w286WS{{path: ws, projects: []string{"alpha"}}}, `
-[summarize]
-models = ["pi:model-a", "claude:model-b"]
-language = "Chinese"
-interval_sec = 120
-
-[memory_policy."`+ws+`".default]
-record = [
-  "alpha default note",
-]
-skip = [
-  "never record this",
-]
-
-[memory_policy."`+ws+`".alpha]
-record = [
-  "alpha convention",
-]
-skip = []
-`)
-	cfgBefore := string(w286Read(t, cfg))
-	out, code := w286Run(t, w113Env{home: home, config: cfg}, "config", "migrate")
-	if code != 0 {
-		t.Fatalf("the interrupted-state run exited %d (want 0):\n%s", code, out)
-	}
-	if got := string(w286Read(t, cfg)); got != cfgBefore {
-		t.Fatalf("a run with nothing left to add rewrote cli.toml:\nbefore:\n%s\nafter:\n%s", cfgBefore, got)
-	}
-	ytext := string(w286Read(t, yaml))
-	if strings.Contains(ytext, "summarize:") || strings.Contains(ytext, "memory_policy:") {
-		t.Fatalf("the interrupted-state run did not finish the yaml deletion:\n%s", ytext)
-	}
-	yamlAfter := string(w286Read(t, yaml))
-	out, code = w286Run(t, w113Env{home: home, config: cfg}, "config", "migrate")
-	if code != 0 {
-		t.Fatalf("the second run exited %d (want 0):\n%s", code, out)
-	}
-	if !strings.Contains(out, "nothing to migrate") {
-		t.Fatalf("the second run did not report `nothing to migrate`:\n%s", out)
-	}
-	if string(w286Read(t, cfg)) != cfgBefore || string(w286Read(t, yaml)) != yamlAfter {
-		t.Fatalf("the no-op second run changed a byte")
-	}
-	t.Log("PASS W286-S8 migrate converges from the cli.toml-written state and a second run changes nothing")
-}
-
-// ---------------------------------------------------------------------------
-// S9 — disagreeing values refuse itemized, with zero writes.
-// ---------------------------------------------------------------------------
-func TestW286MigrateRefusesDisagreement(t *testing.T) {
-	skipCutUnderTS(t)
-	dir, home := t.TempDir(), w286Home(t)
-	wsA, wsB := filepath.Join(dir, "ws-alpha"), filepath.Join(dir, "ws-beta")
-	for _, ws := range []string{wsA, wsB} {
-		if err := os.MkdirAll(ws, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	yamlA := w286Write(t, filepath.Join(wsA, ".polyforge.yaml"), w286LegacyYAML("alpha", "Japanese", "alpha note"))
-	yamlB := w286Write(t, filepath.Join(wsB, ".polyforge.yaml"), w286LegacyYAML("beta", "Chinese", "beta note"))
-	cfg := w286Config(t, dir, []w286WS{
-		{path: wsA, projects: []string{"alpha"}},
-		{path: wsB, projects: []string{"beta"}},
-	}, "")
-	before := map[string]string{cfg: string(w286Read(t, cfg)), yamlA: string(w286Read(t, yamlA)), yamlB: string(w286Read(t, yamlB))}
-	out, code := w286Run(t, w113Env{home: home, config: cfg}, "config", "migrate")
-	if code == 0 {
-		t.Fatalf("migrate picked a side between disagreeing summarize values:\n%s", out)
-	}
-	w286MustContain(t, "the summarize disagreement", out, "Japanese", "Chinese")
-	for path, text := range before {
-		if string(w286Read(t, path)) != text {
-			t.Fatalf("a refused run wrote %s", path)
-		}
-	}
-
-	// Same-path policy conflict: an existing cli.toml entry differs from the
-	// yaml block. It refuses naming the path and entry, and writes nothing.
-	conflictCfg := w286Config(t, t.TempDir(), []w286WS{{path: wsA, projects: []string{"alpha"}}}, `
-[summarize]
-models = ["pi:model-a", "claude:model-b"]
-language = "Japanese"
-interval_sec = 120
-
-[memory_policy."`+wsA+`".default]
-record = ["cli wins?"]
-skip = ["never record this"]
-`)
-	beforeCfg, beforeYaml := string(w286Read(t, conflictCfg)), string(w286Read(t, yamlA))
-	out, code = w286Run(t, w113Env{home: w286Home(t), config: conflictCfg}, "config", "migrate")
-	if code == 0 {
-		t.Fatalf("migrate overwrote a differing same-path policy:\n%s", out)
-	}
-	w286MustContain(t, "the policy conflict", out, wsA, "default")
-	if string(w286Read(t, conflictCfg)) != beforeCfg || string(w286Read(t, yamlA)) != beforeYaml {
-		t.Fatalf("the policy-conflict refusal wrote a file")
-	}
-	t.Log("PASS W286-S9 migrate refuses disagreement and a same-path conflict with an itemized error and zero writes")
 }
 
 // ---------------------------------------------------------------------------

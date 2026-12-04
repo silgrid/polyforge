@@ -667,15 +667,15 @@ func TestW254NewDocsClean(t *testing.T) {
 }
 
 // TestW254InTreePointersFollowMoves: the in-tree surfaces that pointed
-// at the moved README sections point at the new locations — the cli.go
+// at the moved README sections point at the new locations — the CLI's
 // extension-point strings (`pf help extensions` names docs/extending.md),
 // the skill's extensions fragment, the lanes' README.md daemon-flag
 // pointer, and the design reference's contributing pointer.
 func TestW254InTreePointersFollowMoves(t *testing.T) {
 	root := w254Root(t)
 	var stale []string
-	if cli := w254Read(t, "internal/polyforge/cli/cli.go"); !strings.Contains(cli, "docs/extending.md") {
-		stale = append(stale, "internal/polyforge/cli/cli.go's extension-point pointer strings still name no docs/extending.md location")
+	if cli := w254Read(t, "packages/pf-cli/src/kernel/command.ts"); !strings.Contains(cli, "docs/extending.md") {
+		stale = append(stale, "packages/pf-cli/src/kernel/command.ts's extension-point pointer strings still name no docs/extending.md location")
 	}
 	if ext := w254Read(t, "skills/polyforge/verbs/extensions.md"); !strings.Contains(ext, "docs/extending.md") {
 		stale = append(stale, "skills/polyforge/verbs/extensions.md points at no docs/extending.md location")

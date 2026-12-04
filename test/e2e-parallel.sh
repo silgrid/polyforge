@@ -5,18 +5,19 @@
 # Every test gets a fresh run of the compiled test binary: its own TestMain
 # HOME, its own bin dir and its own process sweep (test/proc_hygiene_test.go),
 # so the package's serial assumptions (no t.Parallel, process-wide env and
-# goroutine counts) hold inside each process. The binaries are built once and
-# handed in through PFV1_PREBUILT_BINS (test/v1_harness_test.go). Tests start
+# goroutine counts) hold inside each process. The binaries — the TS pf
+# bundled from packages/pf-cli (it needs the root `npm ci`), aihub from
+# ./cmd/aihub, fakepi from ./test/fakepi — are built once and handed in
+# through PFV1_PREBUILT_BINS (test/v1_harness_test.go); the station under
+# test is this tree's TS station unless ENGINE_UNDER_TEST names another
+# (test/engine_host_test.go). Tests start
 # slowest-first by the previous full run's durations, kept in
 # $XDG_CACHE_HOME/polyforge/e2e-durations (tests it does not know go first).
 #
 #   E2E_JOBS   concurrent test processes (default: the CPU count, at most 8)
 #   E2E_RUN    a Go regexp (RE2, matched by the test binary's -test.list)
 #              over top-level test names (default: all)
-#   E2E_TAGS   go build tags of the test binary (default: gobox — the
-#              graybox tests that link the Go engine in process; set it
-#              empty to run only the black-box suite, as against an
-#              engine under test, test/engine_host_test.go)
+#   E2E_TAGS   go build tags of the test binary (default: none)
 #   E2E_LOGS   a directory that keeps every test's -v log and the verdict
 #              table (times: name, seconds, PASS|FAIL|SKIP) after the run
 #              (default: none — the work dir and its logs are removed)
@@ -53,15 +54,21 @@ jobs=${E2E_JOBS:-$((cpus < 8 ? cpus : 8))}
 cache=${XDG_CACHE_HOME:-${HOME:-$work}/.cache}/polyforge/e2e-durations
 
 export GOWORK=off
-tags=${E2E_TAGS-gobox}
+tags=${E2E_TAGS-}
 go test -c ${tags:+-tags "$tags"} -o "$work/e2e.test" ./test
 # the binaries a switch names (PF_UNDER_TEST, FAKEPI_BIN) are not built;
 # the harness links the given ones over these (test/engine_host_test.go)
-pkgs=""
-[ -n "${PF_UNDER_TEST:-}" ] || pkgs="./cmd/pf"
+pkgs="./cmd/aihub"
 [ -n "${FAKEPI_BIN:-}" ] || pkgs="$pkgs ./test/fakepi"
 mkdir -p "$work/bin"
-[ -z "$pkgs" ] || go build -o "$work/bin/" $pkgs
+go build -o "$work/bin/" $pkgs
+if [ -z "${PF_UNDER_TEST:-}" ]; then
+	if [ ! -d node_modules/esbuild ]; then
+		echo "e2e-parallel: the TS pf is bundled from packages/pf-cli and needs the root workspaces' dependencies: run \`npm ci\` at $root first" >&2
+		exit 2
+	fi
+	env -u NODE_ENV node packages/pf-cli/scripts/build.mjs --outfile "$work/bin/pf" --shebang "$(command -v node)" >/dev/null
+fi
 mkdir -p "$work/logs"
 : >"$work/rc"
 

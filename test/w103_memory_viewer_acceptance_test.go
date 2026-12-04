@@ -1410,13 +1410,15 @@ func TestW103S21ReachStatement(t *testing.T) {
 	if !strings.Contains(server, `"/web"`) {
 		t.Fatalf("the aihub server owns no /web prefix")
 	}
-	stepmem := w103Doc(t, "internal/polyforge/daemon/stepmem.go")
-	tasks := w103Doc(t, "internal/polyforge/daemon/tasks.go")
+	// the station's step/task memory proxies (polyforge#286 dev.29: the
+	// TS station replaced the Go daemon's stepmem.go and tasks.go)
+	stepmem := w103Doc(t, "packages/pf-station/src/step/stepmem.ts")
+	tasks := w103Doc(t, "packages/pf-station/src/analysis/tasks.ts")
 	if !strings.Contains(strings.ToLower(stepmem), "web") && !strings.Contains(strings.ToLower(tasks), "web") {
 		t.Fatalf("the daemon step/task memory proxies carry no reach statement for the console")
 	}
-	for name, src := range map[string]string{"stepmem.go": stepmem, "tasks.go": tasks} {
-		for _, parameter := range []string{`q.Get("after")`, `q.Get("sort")`, `"after":`, `"sort":`} {
+	for name, src := range map[string]string{"stepmem.ts": stepmem, "tasks.ts": tasks} {
+		for _, parameter := range []string{`get('after')`, `get('sort')`, `get("after")`, `get("sort")`, `after:`, `sort:`} {
 			if strings.Contains(src, parameter) {
 				t.Fatalf("%s forwards the browse parameter %q (the proxy shape must stay unchanged)", name, parameter)
 			}
