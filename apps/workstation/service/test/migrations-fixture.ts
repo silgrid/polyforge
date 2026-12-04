@@ -86,21 +86,23 @@ else
 fi
 export HOME="$CTL/home" PATH="$CTL/bin:$PATH" CTL
 case "$cmd" in
-  *"tail -c"*) if [ -e "$CTL/throttle" ]; then sh -c "$cmd" | "$CTL/bin/throttle"; exit $?; fi;;
+  *"tail -c"*) if [ -e "$CTL/throttle" ]; then sh -c "$cmd" | "$CTL/bin/throttle" --tie; exit $?; fi;;
 esac
 exec sh -c "$cmd"
 `;
 
 // Copies stdin to stdout 64 KiB at a time, sleeping between chunks; `cut` ends it like a dropped link, `stall` stops output.
+// With --tie (the fake ssh's stream) it ends with its parent, as a stream ends with its ssh; without (docker cp) it does not.
 const throttle = (ctl: string) => `#!/usr/bin/perl
 my $ctl = '${ctl}';
 my $parent = getppid();
+my $tie = grep { $_ eq '--tie' } @ARGV;
 open(my $t, '<', "$ctl/throttle"); my $ms = <$t> + 0; close($t);
 $| = 1;
 while (read(STDIN, my $b, 65536)) {
   if (-e "$ctl/cut") { print STDERR "client_loop: send disconnect: Connection reset\\n"; exit 255; }
-  while (-e "$ctl/stall") { exit 255 if getppid() != $parent; select(undef, undef, undef, 0.05); }
-  exit 255 if getppid() != $parent;
+  while (-e "$ctl/stall") { exit 255 if $tie && getppid() != $parent; select(undef, undef, undef, 0.05); }
+  exit 255 if $tie && getppid() != $parent;
   print $b; select(undef, undef, undef, $ms / 1000);
 }
 `;
@@ -129,7 +131,7 @@ case "$1" in
   cp) src=$2; dst=$3; path=\${src#*:}
     [ -e "$path" ] || { echo "Error: Could not find the file $path in container" >&2; exit 1; }
     if [ "$dst" = - ]; then exec tar -cf - -C "$(dirname "$path")" "$(basename "$path")"; fi
-    if [ -e "$CTL/slowcp" ]; then case "$dst" in */) dst="$dst$(basename "$path")";; esac; "$CTL/bin/throttle" < "$path" > "$dst"; exit $?; fi
+    if [ -e "$CTL/slowcp" ]; then case "$dst" in */) dst="$dst$(basename "$path")";; esac; exec "$CTL/bin/throttle" < "$path" > "$dst" 2>/dev/null; fi
     exec cp -- "$path" "$dst";;
 esac
 `;
