@@ -59,7 +59,9 @@ for (const width of [1280, 1440]) for (const split of [false, true]) test.descri
   test.use({ viewport: { width, height: 900 } });
   test.describe.configure({ timeout: 30_000 });
   test.beforeEach(async ({ page, request }) => {
-    expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+    // The one-column cases keep the panel at the pre-FILEIDE default width (389 px), below the two-column threshold;
+    // the right panel now opens wide enough for two columns at 1280/1440 by default (file-ide.spec.ts).
+    expect((await request.post('/__fixture/reset', { data: split ? {} : { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
     files = hostFiles();
     saves = await editableHost(page, files);
     await page.goto('/');
