@@ -386,9 +386,18 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
         setLive(messages => recovering ? [] : remainingMessages(value.messages, messages));
         return true;
       } catch (failure) {
-        if (historyRead === revision) showError(failure);
+        if (historyRead === revision) outageOrError(failure, recovering);
         return false;
       } finally { if (!closed && historyRead === revision) setLoading(false); }
+    }
+
+    /**
+     * A read made to recover a lost connection fails with the outage: its cause goes to the session link (streamError,
+     * the connection bar's), not to the session's own notices (CONN-BAR interface §5). Any other read shows its error.
+     */
+    function outageOrError(failure: unknown, recovering: boolean) {
+      if (!recovering) showError(failure);
+      else if (streamFailed && !closed) setStreamError(errorText(failure));
     }
 
     function report(value: Lease) {
@@ -533,7 +542,7 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
       } catch (failure) {
         if (closed || serial !== revision) return;
         if (attach && !streamFailed) failed(errorText(failure));
-        else showError(failure);
+        else outageOrError(failure, recovering);
       }
     }
 
