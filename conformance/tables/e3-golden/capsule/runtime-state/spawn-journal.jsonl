@@ -1,0 +1,2 @@
+{"at":"2026-11-30T10:00:00Z","work_item":"wi_e3g1","step_id":"build","spawn_token":"hdl#1","pid":0,"started_at":"2026-11-30T10:00:00Z","session_handle":"","spawn_n":1,"resume":false,"transcript":"/elsewhere/session/session-hdl#1.jsonl","harness":"pi","round":1}
+{"at":"2026-11-30T10:05:00Z","work_item":"wi_e3g1","step_id":"review","spawn_token":"hdl#2","pid":0,"started_at":"2026-11-30T10:05:00Z","session_handle":"","spawn_n":2,"resume":false,"transcript":"/elsewhere/session/session-hdl#2.jsonl","harness":"pi","round":2}

@@ -7,7 +7,8 @@
 #                    sha256 and size;
 #  components        each unpacked alone into W/bundle-check/<arch>/x (members only under its own root); every tree
 #                    recomputed with stage 1's own pf-tree-v1 (launcher/tree.mjs) equals the payload's; bin/pf,
-#                    station/skills/polyforge, workflows = W/pf-artifact/<arch>; station/launcher = the snapshot's
+#                    station/skills/polyforge, station/skills/output-format, workflows = W/pf-artifact/<arch>;
+#                    station/skills holds exactly polyforge, output-format and import-v02; station/launcher = the snapshot's
 #                    launcher's shipped files (*.mjs, *.md; no test/, fixtures/, *.test.mjs) and nothing else;
 #                    station/migrate-v02 + station/skills/import-v02 = the snapshot's migrate-v02 shipped files (*.mjs,
 #                    *.md, *.json; no test/, e2e/, *.test.mjs; skills/import-v02 moved up) and nothing else; every other
@@ -93,7 +94,11 @@ for arch in "${ARCHES[@]}"; do
   [[ $top == 'bin station web workflows ' ]] || die "$arch 顶层目录是 '$top'"
   cmp "$x/bin/pf" "$W/pf-artifact/$arch/pf" || die "$arch bin/pf 不是 pf 制品"
   test -s "$x/station/skills/polyforge/SKILL.md" || die "$arch 缺 station/skills/polyforge/SKILL.md"
+  test -s "$x/station/skills/output-format/SKILL.md" || die "$arch 缺 station/skills/output-format/SKILL.md"
+  [[ $(cd "$x/station/skills" && find . -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | tr '\n' ' ') == 'import-v02 output-format polyforge ' ]] ||
+    die "$arch station/skills 不是 import-v02、output-format、polyforge 三个"
   n_skill=$(same_tree "$x/station/skills/polyforge" "$W/pf-artifact/$arch/skills/polyforge")
+  n_format=$(same_tree "$x/station/skills/output-format" "$W/pf-artifact/$arch/skills/output-format")
   n_flow=$(same_tree "$x/workflows" "$W/pf-artifact/$arch/workflows")
   (cd "$x/station/launcher" && find . -type f -printf '%P\n' | LC_ALL=C sort) > "$W/bundle-check/$arch/launcher.txt"
   cmp "$W/launcher-source.txt" "$W/bundle-check/$arch/launcher.txt" || die "$arch station/launcher 的文件清单与快照不同"
@@ -132,5 +137,5 @@ for arch in "${ARCHES[@]}"; do
   unzip -q "$old/bundle-$VERSION-$arch.zip" -d "$legacy"
   cmp <(listing "$x") <(listing "$legacy") > /dev/null || die "$arch 老格式 ZIP 的文件清单或模式与组件不同"
   n_legacy=$(same_tree "$legacy" "$x")
-  say "$arch ok：信封 $(sha256sum "$out/manifest-$VERSION.json" | cut -c1-12)…，树摘要 4/4 = payload；station $n_station + launcher $n_launcher + 迁移工具 $n_migrate 个文件 = 快照，skills $n_skill，workflows $n_flow，web $n_web，Pi 扩展 $(wc -l < "$W/pi-extensions-source.txt")；老格式 $n_legacy 个文件 = 组件"
+  say "$arch ok：信封 $(sha256sum "$out/manifest-$VERSION.json" | cut -c1-12)…，树摘要 4/4 = payload；station $n_station + launcher $n_launcher + 迁移工具 $n_migrate 个文件 = 快照，skills $n_skill + output-format $n_format，workflows $n_flow，web $n_web，Pi 扩展 $(wc -l < "$W/pi-extensions-source.txt")；老格式 $n_legacy 个文件 = 组件"
 done

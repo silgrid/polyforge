@@ -259,7 +259,7 @@ tar tzf "${old}_pf-home.tgz" --wildcards '*.config/polyforge/cli.toml'   # 核�
 
 ### Bundle 更新
 
-主机 Bundle（服务、Web 页面、pf、workflows 与 polyforge skill）在容器内更新，与 Mac 相同。维护租约使用安装时的 origin，HTTP 和 HTTPS 安装都可用。
+主机 Bundle（服务、Web 页面、pf、workflows 与 polyforge、output-format 两个 skill）在容器内更新，与 Mac 相同。主机上的 Pi 和 Claude 会话随 Bundle 带上 output-format（对 owner 说话的输出规范），主机每次启动时把它和 polyforge skill 一起链接到 `~/.claude/skills/`、`~/.pi/agent/skills/`。维护租约使用安装时的 origin，HTTP 和 HTTPS 安装都可用。
 
 应用（远程主机窗口）和浏览器里，版本弹窗（侧栏品牌、设置 → 主机）的「更新」调用主机的 `POST /api/host/update`（见 `service/README.md`），主机自己执行下面的 `upgrade`；页面显示进度，等服务重启后重新连接并刷新到新版本。需要时也可在服务器上执行：
 

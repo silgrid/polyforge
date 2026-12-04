@@ -6,9 +6,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import type { driver } from '@polyforge/pf-engine/seams';
-import type { JobsQueue, SubmitWait } from '@polyforge/pf-station/jobs';
+import type { JobsCell, JobsQueue, SubmitWait } from '@polyforge/pf-station/jobs';
+import type { StepCell } from '@polyforge/pf-station/step';
+import type { LeaseSnaps } from '@polyforge/pf-station/watch';
 import * as resources from '@polyforge/pf-station/resources';
-import type { LeaseHub, LeaseHold, LeaseManager, Leases, SubmitWaiter, VerifyTicket } from '@polyforge/pf-station/resources';
+import type { LeaseHub, LeaseHold, LeaseManager, LeaseSnapCache, Leases, ModeCtl, SubmitWaiter, VerifyTicket } from '@polyforge/pf-station/resources';
 
 type Assignable<T, U extends T> = U;
 
@@ -23,6 +25,11 @@ export type _Forge = Assignable<driver.Forge, ReturnType<typeof resources.cellFo
 // E2's queue port and waiter
 export type _JobsQueue = Assignable<JobsQueue, ReturnType<typeof resources.jobsQueueOf>>;
 export type _SubmitWait = Assignable<SubmitWait, SubmitWaiter>;
+export type _ShuttingDown = Assignable<JobsCell['shuttingDown'], ModeCtl['shuttingDown']>;
+// E1's lock-check port (Go d.leases.Check)
+export type _CheckLease = Assignable<StepCell['checkLease'], Leases['check']>;
+// E3's landing-projection cache port (Go d.leaseSnaps)
+export type _LeaseSnaps = Assignable<LeaseSnaps, LeaseSnapCache>;
 // the production hub is a lease hub
 export type _LeaseHub = Assignable<LeaseHub, AihubClient>;
 

@@ -142,3 +142,9 @@ export interface WatchCtx {
   fns: WatchFns;
   now: () => Date;
 }
+
+/** The request's WatchCtx: the routed Cell's services (a Cell route always has one), the functions, the clock. */
+export function contextOf(deps: Pick<WatchDeps, 'cell' | 'fns' | 'now'>, cell: Cell | null): WatchCtx {
+  if (cell === null) throw new Error('the watch face serves Cell routes only');
+  return { cell: deps.cell(cell), fns: deps.fns ?? watchFunctions, now: deps.now ?? (() => new Date()) };
+}
