@@ -27,9 +27,9 @@ import { FixClock, HOUR, MIN, SEC, feedSignals, judgeNow, newTrackerAt, unix } f
 function snap(p: Partial<Snapshot> & { startedAt: Date }): Snapshot {
   return {
     spawnN: 0, step: '', model: '', harness: '', pid: 0, thresholds: {}, begun: false,
-    workSignals: 0, noiseCount: 0, lastWork: null, lastNoise: null,
-    waiting: false, waitingSince: null, lastOutput: null, modelCallLatenciesMs: [], tools: [],
-    turnEnded: false, turnEndedAt: null, turnError: false, turnErrText: '', turnErrAt: null,
+    workSignals: 0, noiseCount: 0,
+    waiting: false, modelCallLatenciesMs: [], tools: [],
+    turnEnded: false, turnError: false, turnErrText: '',
     toolCalls: 0, recentFiles: [], waitCalls: 0, waitSeconds: 0, lastError: '', exit: null, contextWindows: null,
     ...p,
   };
@@ -228,7 +228,7 @@ test('TestW72JudgeTaskAppliesRules023', { timeout: 5_000 }, () => {
   s = { ...s, workSignals: 1, waiting: true, waitingSince: s.startedAt };
   assert.equal(judgeTask(s, at(s.startedAt, 2 * MIN))?.cause, CauseModelHung);
   s = w72Snapshot(t);
-  s = { ...s, workSignals: 1, tools: [{ id: '', name: 'bash', args: '', summary: '', since: s.startedAt, lastActive: null }] };
+  s = { ...s, workSignals: 1, tools: [{ id: '', name: 'bash', args: '', summary: '', since: s.startedAt }] };
   assert.equal(judgeTask(s, at(s.startedAt, 2 * MIN))?.cause, CauseToolHung);
 });
 
@@ -252,7 +252,7 @@ test('TestW72JudgeLowestRuleWins', { timeout: 5_000 }, () => {
   const t: Thresholds = { silenceMs: MIN, toolMs: MIN };
   const start = unix(10000);
   const now = at(start, HOUR);
-  const tool = { id: 't1', name: 'Bash', args: '', summary: '', since: start, lastActive: null };
+  const tool = { id: 't1', name: 'Bash', args: '', summary: '', since: start };
   let s = snap({ begun: true, startedAt: start, thresholds: t, workSignals: 3, turnEnded: true, turnEndedAt: at(start, MIN), tools: [tool] });
   assert.equal(judge(s, now, MIN)?.cause, CauseEndedWithoutResult, 'rule 1b outranks 3');
   s = snap({ begun: true, startedAt: start, thresholds: t, workSignals: 3, turnError: true, turnErrAt: at(start, MIN), turnErrText: 'boom', waiting: true, waitingSince: start });

@@ -21,7 +21,7 @@
 //
 // TS shape: Go's Fact / Verdict interfaces are discriminated unions on `kind`
 // (the FactKind / VerdictKind string); durations are milliseconds; a Go zero
-// time.Time is null; Go's `chan struct{}` wake-up (capacity 1) is WakeUp.
+// time.Time is undefined (an optional field); Go's `chan struct{}` wake-up (capacity 1) is WakeUp.
 
 import { Tracker } from './tracker.ts';
 
@@ -89,8 +89,8 @@ export interface StepStarted {
   harnessSession?: string;
   pid?: number;
   transcriptPath?: string;
-  /** null = Go's zero time: the tracker's birth stands in. */
-  startedAt: Date | null;
+  /** Absent = Go's zero time: the tracker's birth stands in. */
+  startedAt?: Date;
   thresholds: Thresholds;
   /** The dispatch resumes transcriptPath in place. */
   resumed?: boolean;
@@ -138,8 +138,8 @@ export interface StepRetryWait {
   readonly kind: 'step_retry_wait';
   step: string;
   cause: string;
-  /** null = Go's zero time. */
-  until: Date | null;
+  /** Absent = Go's zero time. */
+  until?: Date;
 }
 
 /** The commit-boundary notice: the driver persisted a new execution.json version. */

@@ -10,7 +10,7 @@
 //
 // Production code obtains a tracker through Link.tracker(n); the constructor
 // is Go's unexported newTracker. Instants are kept as epoch milliseconds
-// (null = Go's zero time) and handed out as fresh Date objects, so a caller
+// (undefined = Go's zero time) and handed out as fresh Date objects, so a caller
 // can never mutate the tracker's state through a snapshot. JS runs one
 // handler at a time, so Go's mutex has no counterpart.
 
@@ -43,8 +43,8 @@ export interface ToolRun {
   /** The human-readable command: the bash command line, or the tool name plus its key argument. */
   summary: string;
   since: Date;
-  /** The newest inner record of the sub-agent running in this call (Sink.toolActive); null for none. */
-  lastActive: Date | null;
+  /** The newest inner record of the sub-agent running in this call (Sink.toolActive); absent for none. */
+  lastActive?: Date;
 }
 
 /**
@@ -65,23 +65,23 @@ export interface Snapshot {
 
   workSignals: number;
   noiseCount: number;
-  /** null = no work-class signal yet. */
-  lastWork: Date | null;
-  lastNoise: Date | null;
+  /** Absent = no work-class signal yet. */
+  lastWork?: Date;
+  lastNoise?: Date;
 
   waiting: boolean;
-  waitingSince: Date | null;
-  lastOutput: Date | null;
+  waitingSince?: Date;
+  lastOutput?: Date;
   /** The COMPLETED model calls' durations in close order (polyforge#51), ms. */
   modelCallLatenciesMs: number[];
   /** Running tools, oldest first. */
   tools: ToolRun[];
 
   turnEnded: boolean;
-  turnEndedAt: Date | null;
+  turnEndedAt?: Date;
   turnError: boolean;
   turnErrText: string;
-  turnErrAt: Date | null;
+  turnErrAt?: Date;
 
   /** The tools this dispatch started. */
   toolCalls: number;
@@ -106,7 +106,7 @@ interface Run {
   args: string;
   summary: string;
   since: number;
-  lastActive: number | null;
+  lastActive: number | undefined;
   /** The wait-form candidate (wait.ts) this call is, until its measured time is folded. */
   waitCall: WaitCall | null;
 }
@@ -131,15 +131,15 @@ const maxRecentFiles = 5;
 /** The evidence cut of a tool's arguments, in UTF-8 bytes. */
 const maxArgsEvidenceBytes = 240;
 
-/** Go: time.Time.After with null = the zero time (earlier than any instant). */
-function after(a: number | null, b: number | null): boolean {
-  if (a === null) return false;
-  if (b === null) return true;
+/** Go: time.Time.After with undefined = the zero time (earlier than any instant). */
+function after(a: number | undefined, b: number | undefined): boolean {
+  if (a === undefined) return false;
+  if (b === undefined) return true;
   return a > b;
 }
 
-function toDate(ms: number | null): Date | null {
-  return ms === null ? null : new Date(ms);
+function toDate(ms: number | undefined): Date | undefined {
+  return ms === undefined ? undefined : new Date(ms);
 }
 
 /**
@@ -161,14 +161,14 @@ export class Tracker implements Sink {
 
   #work = 0; // work-class signals seen
   #noise = 0; // non-work records seen (UI chatter etc.)
-  #lastWork: number | null = null;
-  #lastNoise: number | null = null;
+  #lastWork: number | undefined;
+  #lastNoise: number | undefined;
 
   // model phase: waiting is true from waitingModel, once no tool is running,
   // until a tool starts or the turn ends; lastOutput moves on every output
   #waiting = false;
-  #waitingSince: number | null = null;
-  #lastOutput: number | null = null;
+  #waitingSince: number | undefined;
+  #lastOutput: number | undefined;
   // the COMPLETED model calls' durations (ms), in close order (polyforge#51)
   #callLatencies: number[] = [];
 
@@ -187,10 +187,10 @@ export class Tracker implements Sink {
   #contextWindows: Map<string, number> | null = null;
 
   #turnEnded = false;
-  #turnEndedAt: number | null = null;
+  #turnEndedAt: number | undefined;
   #turnErr = false;
   #turnErrText = '';
-  #turnErrAt: number | null = null;
+  #turnErrAt: number | undefined;
 
   // the phases closed since the previous observeTick
   #closedSinceTick: ClosedPhase[] = [];
@@ -215,7 +215,7 @@ export class Tracker implements Sink {
     this.#begun = true;
     this.#meta = { ...f, thresholds: { ...f.thresholds } };
     this.#thresh = { ...f.thresholds };
-    this.#startedAt = f.startedAt === null ? this.#born : f.startedAt.getTime();
+    this.#startedAt = f.startedAt === undefined ? this.#born : f.startedAt.getTime();
   }
 
   // --- Sink ---
@@ -299,7 +299,7 @@ export class Tracker implements Sink {
     if (raw.length > maxArgsEvidenceBytes) {
       evidence = gotext.decodeGoString(raw.subarray(0, maxArgsEvidenceBytes)) + '...';
     }
-    const run: Run = { id, name, args: evidence, summary, since: now, lastActive: null, waitCall: null };
+    const run: Run = { id, name, args: evidence, summary, since: now, lastActive: undefined, waitCall: null };
     this.#tools.delete(id); // a restarted id is the newest start
     this.#tools.set(id, run);
     this.#toolCalls++;
@@ -435,12 +435,12 @@ export class Tracker implements Sink {
    * an observation gap: every instant stamped at or before cutoff moves forward
    * by shiftMs (the span the supervisor did not watch), and the recorded
    * latency of each model call that straddles cutoff loses the same span. A
-   * zero shift just closes the window. cutoff null = Go's zero time.
+   * zero shift just closes the window. cutoff undefined = Go's zero time.
    */
-  observeTick(cutoff: Date | null, shiftMs: number): void {
+  observeTick(cutoff: Date | undefined, shiftMs: number): void {
     if (shiftMs > 0) {
-      const c = cutoff === null ? null : cutoff.getTime();
-      const at = (ts: number | null): number | null => (ts !== null && !after(ts, c) ? ts + shiftMs : ts);
+      const c = cutoff?.getTime();
+      const at = (ts: number | undefined): number | undefined => (ts !== undefined && !after(ts, c) ? ts + shiftMs : ts);
       // Go shifts meta.StartedAt, which is zero (never shifted) until begin
       if (this.#begun) this.#startedAt = at(this.#startedAt)!;
       this.#waitingSince = at(this.#waitingSince);
@@ -512,7 +512,7 @@ export class Tracker implements Sink {
 
 /** Go: ToolRun.ClockStart — where rule 3's clock of this call starts: its start, or its sub-agent's newest inner record when later. */
 export function clockStart(r: ToolRun): Date {
-  if (r.lastActive !== null && r.lastActive.getTime() > r.since.getTime()) return r.lastActive;
+  if (r.lastActive !== undefined && r.lastActive.getTime() > r.since.getTime()) return r.lastActive;
   return r.since;
 }
 

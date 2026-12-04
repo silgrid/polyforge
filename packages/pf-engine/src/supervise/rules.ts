@@ -60,9 +60,9 @@ function dur(ms: number, round: bigint = 1n): string {
   return durationString(roundNs(nsOf(ms), round));
 }
 
-/** Go: a.Sub(b) in ms with b null = the zero time (the result saturates far past every bound). */
-function since(now: Date, t: Date | null): number {
-  return t === null ? Number.POSITIVE_INFINITY : now.getTime() - t.getTime();
+/** Go: a.Sub(b) in ms with b undefined = the zero time (the result saturates far past every bound). */
+function since(now: Date, t: Date | undefined): number {
+  return t === undefined ? Number.POSITIVE_INFINITY : now.getTime() - t.getTime();
 }
 
 function th0(v: number | undefined): number {
@@ -101,7 +101,7 @@ export function judge(s: Snapshot, now: Date, graceMs: number): StepDead | null 
   }
   // 1b: ended_without_result — the turn ended normally and no result file
   // followed within the grace: the agent stopped without delivering.
-  if (s.turnEnded && !s.turnError && s.turnEndedAt !== null && since(now, s.turnEndedAt) >= graceMs) {
+  if (s.turnEnded && !s.turnError && s.turnEndedAt !== undefined && since(now, s.turnEndedAt) >= graceMs) {
     return dead(
       CauseEndedWithoutResult,
       `turn ended normally ${dur(since(now, s.turnEndedAt), SECOND)} ago and no \`pf step handoff\` followed within the ${dur(graceMs, SECOND)} grace`,
@@ -160,7 +160,7 @@ function judgeRules23(s: Snapshot, now: Date, dead: Dead): StepDead | null {
   // 2: model_hung — waiting for the model, no output for X.
   if (silence > 0 && s.waiting) {
     let from = s.waitingSince;
-    if (s.lastOutput !== null && (from === null || s.lastOutput.getTime() > from.getTime())) from = s.lastOutput;
+    if (s.lastOutput !== undefined && (from === undefined || s.lastOutput.getTime() > from.getTime())) from = s.lastOutput;
     const quiet = since(now, from);
     if (quiet >= silence) {
       return dead(CauseModelHung, `waiting for the model for ${dur(quiet, SECOND)} with no output (bound ${dur(silence, SECOND)})`);
@@ -173,7 +173,7 @@ function judgeRules23(s: Snapshot, now: Date, dead: Dead): StepDead | null {
   if (toolBound > 0 && tool !== null) {
     const run = now.getTime() - clockStart(tool).getTime();
     if (run >= toolBound) {
-      if (tool.lastActive === null) {
+      if (tool.lastActive === undefined) {
         return dead(
           CauseToolHung,
           `tool ${gotext.goQuote(tool.name)} still running after ${dur(run, SECOND)} (bound ${dur(toolBound, SECOND)}); args: ${tool.args}`,

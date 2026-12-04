@@ -61,7 +61,8 @@ interface Scenario {
 }
 
 const q = gotext.goQuote;
-const inst = (d: Date | null): number | null => (d === null ? null : d.getTime());
+/** Go's answer writes the zero time as JSON null; here it is undefined. */
+const inst = (d: Date | undefined): number | null => (d === undefined ? null : d.getTime());
 
 function verdict(v: StepDead | null): unknown {
   if (v === null) return null;
@@ -95,7 +96,7 @@ function runTS(sc: Scenario): unknown[] {
   if (sc.begin) {
     const t = sc.thresholds;
     tr.begin({
-      kind: 'step_started', step: 's', spawnN: sc.spawn, harness: '', startedAt: sc.zero_started_at ? null : now,
+      kind: 'step_started', step: 's', spawnN: sc.spawn, harness: '', startedAt: sc.zero_started_at ? undefined : now,
       thresholds: {
         silenceMs: t.silence_ms, toolMs: t.tool_ms, stepTimeoutMs: t.step_timeout_ms, priorRuntimeMs: t.prior_runtime_ms,
         slowModelMedianLatencyMs: t.slow_median_ms, slowModelP90LatencyMs: t.slow_p90_ms, stepTimeoutFloorMs: t.step_timeout_floor_ms,
@@ -118,7 +119,7 @@ function runTS(sc: Scenario): unknown[] {
       case 'exit': tr.processExit({ code: o.code!, lastError: o.text! }); break;
       case 'context_window': tr.contextWindow(o.name!, o.window!); break;
       case 'observe':
-        tr.observeTick(o.cutoff_back_ms === null ? null : new Date(now.getTime() - o.cutoff_back_ms!), o.ms!);
+        tr.observeTick(o.cutoff_back_ms === null ? undefined : new Date(now.getTime() - o.cutoff_back_ms!), o.ms!);
         break;
       case 'finish_waits': tr.finishOpenWaitCalls(); break;
       case 'take_waits':
