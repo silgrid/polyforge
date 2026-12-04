@@ -11,7 +11,7 @@
 // The verifier seam is observe.SessionVerifier (K0 F3); null disables the whole mechanism. The monitor-side
 // functions (checkRevalidate, onVerifyResult, sessionFingerprint) are Monitor methods in monitor.ts.
 
-import { createHash } from 'node:crypto';
+import { api } from '@polyforge/pf-core/contract';
 
 /** Go: DefaultRevalidateEvery — the M4 cadence (per RUNNING job), ms. */
 export const DefaultRevalidateEvery = 30_000;
@@ -33,7 +33,5 @@ export interface VerifyResult {
   err: Error | null;
 }
 
-/** Go: api.SessionFingerprint — the PUBLIC handle of a session secret: hex(sha256(secret))[:16]. */
-export function sessionFingerprint(sessionID: string): string {
-  return createHash('sha256').update(sessionID, 'utf8').digest('hex').slice(0, 16);
-}
+/** Go: api.SessionFingerprint — the PUBLIC handle of a session secret, hex(sha256(secret))[:16] (pf-core's contract: one copy, CDEDUP). */
+export const { sessionFingerprint } = api;
