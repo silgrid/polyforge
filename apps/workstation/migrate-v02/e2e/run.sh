@@ -85,7 +85,7 @@ if [[ -z $artifact ]]; then
     # go:embed needs the built webui (gitignored): take the checkout's own.
     cp -a "$g/webui/dist" "$build/gsrc/webui/dist"
     (cd "$build/gsrc" && GOWORK=off CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/silgrid/polyforge/internal/version.Version=v0.3.0-dev.0 -X github.com/silgrid/polyforge/internal/version.Commit=$commit" -o "$artifact/pf" ./cmd/pf)
-    git -C "$g" archive "$commit" workflows skills/polyforge | tar -x -C "$artifact"
+    git -C "$g" archive "$commit" workflows skills/polyforge skills/output-format | tar -x -C "$artifact"
   fi
 fi
 if [[ -z $fakepi3 ]]; then
