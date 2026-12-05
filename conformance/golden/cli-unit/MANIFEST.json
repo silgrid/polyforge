@@ -1,9 +1,9 @@
 {
   "recording": "cli-unit (re-recorded from a TS pf: packages/pf-cli/test/replay/record.ts)",
-  "commit": "81a4af47f2fb6305707cfb75d5d224c0aac0b216",
-  "describe": "src/v0.3.0-dev.28-1061-g81a4af47",
-  "pf_under_test": "this tree's TS pf (node packages/pf-cli/scripts/build.mjs) at 81a4af47 + lane/dev30/DASHPF",
-  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestAihubFaceVerbExitCodeGoldens,TestD30QueueReadable",
+  "commit": "9bc9bda9ef5044d6a67a7750e955a8fe4ffccc27",
+  "describe": "src/v0.3.0-dev.28-1100-g9bc9bda9",
+  "pf_under_test": "node packages/pf-cli/scripts/build.mjs at the G9FIX lane HEAD",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsShowShippedLanes",
   "format": "packages/pf-cli/test/replay/golden.ts (file comment)",
   "files": 356,
   "first_recording": {
