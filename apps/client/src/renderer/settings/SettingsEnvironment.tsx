@@ -6,6 +6,7 @@ import { formatDuration } from '../format.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
 import { InlineRadio } from './inline.tsx';
+import { SettingsContainers } from './SettingsContainers.tsx';
 import { Button, Empty, failureDetail, Icon, LearnMore, PageHead, ReadState, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
 import { hostJson } from '../host-login.ts';
@@ -100,7 +101,8 @@ const mirrorChoices = [{ value: 'china', label: '国内镜像' }, { value: 'offi
  * 设置 › 主机 › 开发环境: the shown host's Python, Node.js, Go, Java and Rust through mise (workstation/service/host-env.ts).
  * One operation runs on the host at a time and keeps running when the page closes; its log streams in (host-wide
  * `host-env` frames on the page's event stream, and the status read every 1.5 s while it runs). A host without mise
- * (an image before base image B) shows 「需要更新主机镜像」 and nothing can be changed.
+ * (an image before base image B) shows 「需要更新主机镜像」 and nothing can be changed. The container engine follows
+ * (SettingsContainers.tsx).
  */
 export function SettingsEnvironment({ connected }: { connected: boolean }) {
   const [status, setStatus] = useState<Status>();
@@ -296,6 +298,8 @@ export function SettingsEnvironment({ connected }: { connected: boolean }) {
         {failure && <ErrorDetail className="pf-settings-error" detail={failure.detail}>{failure.reason}</ErrorDetail>}
       </Section>
     </>}
+    {/* Kiri (SettingsContainers.tsx): its own route and reads, under the toolchains. */}
+    <SettingsContainers connected={connected} />
     <ConfirmActionDialog action={removing} confirmLabel="删除" onConfirm={remove}
       title={removing.subject ? `删除 ${removing.subject.tool.label} ${shortVersion(removing.subject.version)}？` : ''}
       points={[removing.subject?.tool.installed.find(row => row.version === removing.subject?.version)?.active
