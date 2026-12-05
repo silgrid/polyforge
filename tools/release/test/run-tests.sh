@@ -1764,6 +1764,15 @@ fr_commit() {   # fr_commit PATH CONTENT: a commit on top of C2 that writes PATH
 vp() {   # vp COMMIT [SRC]: verify_plan's lines for COMMIT (records in RELEASE_GATE_RECORDS) as "name what" pairs; the stub toolchain
   PATH="$VS/bin:$PATH" bash -c '. "$1"; . "$2"; verify_plan "$3" "$4" "$5" && cut -f1,2 "$5" | tr "\t\n" ": " | sed "s/ $//"' _ "$FRK/lib/common.sh" "$FRK/lib/verify-items.sh" "$1" "${2:-$FW/w/source}" "$T/vp.tsv"
 }
+fr_move() {   # fr_move FROM TO: a commit on top of C2 that moves FROM to TO (same bytes: git's rename detection pairs them)
+  local idx=$T/fr-idx tree
+  rm -f "$idx"
+  GIT_INDEX_FILE=$idx git -C "$FR" read-tree "$FR_C2" &&
+    GIT_INDEX_FILE=$idx git -C "$FR" update-index --add --cacheinfo "100644,$(git -C "$FR" rev-parse "$FR_C2:$1"),$2" &&
+    GIT_INDEX_FILE=$idx git -C "$FR" update-index --force-remove "$1" && tree=$(GIT_INDEX_FILE=$idx git -C "$FR" write-tree) &&
+    fr_git commit-tree "$tree" -p "$FR_C2" -m "move $1"
+}
+FR_MOVE=$(fr_move apps/client/src/a.ts docs/a.ts)
 FR_DOC=$(fr_commit docs/x.md 'docs only')
 FR_LOCALTEST=$(fr_commit apps/client/test/local-workstation-smoke.mjs '// changed smoke')
 FR_SRC=$(fr_commit apps/client/src/b.ts 'export const b = 1;')
@@ -1774,6 +1783,8 @@ eq 'verify_plan：只改 test-local 的测试 → 13 项复用、只跑 test-loc
 eq 'verify_plan：改 apps/client/src → 6 个客户端项与 import 它的 service、migrate 都跑' \
   'typecheck:run test-unit:run test-browser:run test-e2e-workstation:run test-desktop:run test-local:run service-typecheck:run service-test:run migrate-test:run' \
   bash -c 'tr " " "\n" <<< "$1" | grep ":run$" | tr "\n" " " | sed "s/ $//"' _ "$(vp "$FR_SRC")"
+ok 'verify_plan：把客户端源码挪进 docs/（git 会认作改名）→ 原路径也算改动，客户端各项都跑' bash -c '
+  for n in typecheck test-unit test-browser test-local; do [[ " $1 " == *" $n:run "* ]] || exit 1; done' _ "$(vp "$FR_MOVE")"
 ok 'verify_plan：改了归不了类的文件 → 14 项全跑，说出是哪个文件' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]] && grep -q "判断不了的 somewhere/new.txt" "$2"' _ "$(vp "$FR_ODD")" "$T/vp.tsv"
 cp -a "$FW/w/source/package-lock.json" "$T/lock.keep"; echo '{"changed": true}' > "$FW/w/source/package-lock.json"
 ok 'verify_plan：锁文件不同（工具链指纹不同）→ 14 项全跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]] && grep -q "工具链不同" "$2"' _ "$(vp "$FR_DOC")" "$T/vp.tsv"

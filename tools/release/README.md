@@ -220,7 +220,7 @@ INTEG 在集成 worktree 里跑 `tools/release/precheck.sh --gates`：工作树�
 
 1. A 的工具链指纹与本次相同（本次 = 冻结快照装好依赖后的，precheck 是归档装好后的）；
 2. 该项在 A 的退出码是 0（失败过的项一律重跑）；
-3. `git diff --name-only A 本次` 里的每个文件都不是该项的输入。
+3. `git diff --no-renames --name-only A 本次` 里的每个文件都不是该项的输入（挪动的文件两个路径都算）。
 
 **输入**写在 `lib/verify-items.sh` 里紧挨每项命令的 `inputs` 上（glob，`*` 跨目录）：产品路径＋它自己的测试文件＋它调用的 kit 文件；`--not` 后面是只属于别的项的测试文件（那一项的命令跑它，没有别的文件 import 它）。每项都另带 `verify-items.sh`、`common.sh`（命令与 runner）、根 `package.json` 与锁文件。依据（grep 核对，dev.31 RELTOOLS）：
 
