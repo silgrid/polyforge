@@ -6,7 +6,7 @@
 import { useSyncExternalStore } from 'react';
 import { rollbackReason, updateRefusal } from '../shared/bundle-update-reasons.ts';
 import type { LocalUpdatePhase } from '../shared/local-workstation-bridge.ts';
-import { fetchWithLogin } from './host-login.ts';
+import { HostError, hostJson } from './host-login.ts';
 
 export const hostUpdatePath = '/api/host/update';
 const noticeKey = 'polyforge.hostUpdateNotice';
@@ -89,24 +89,18 @@ function readStatus(value: unknown): Status | undefined {
   }
 }
 
-async function readBody(response: Response): Promise<Record<string, unknown> | undefined> {
-  return object(await response.json().catch(() => undefined));
-}
-
-function get(timeoutMs: number) {
-  return fetchWithLogin(hostUpdatePath, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', timeoutMs });
-}
+const get = (timeoutMs: number) => hostJson(hostUpdatePath, { timeoutMs });
 
 /** Reads the host's update when a popover opens: follows one that runs (another window may have started it). A failed read changes nothing. */
 export async function probeHostUpdate(): Promise<void> {
   // Read again after each wait: a start may have begun meanwhile.
   const busy = () => current.state === 'running' || current.state === 'confirm';
   if (busy()) return;
-  let response: Response;
-  try { response = await get(10_000); }
+  let body: Record<string, unknown>;
+  try { body = await get(10_000); }
   catch { return; }
   if (busy()) return;
-  const status = response.ok ? readStatus(await readBody(response)) : undefined;
+  const status = readStatus(body);
   if (status?.phase === 'running') {
     set({ state: 'running', version: status.version, step: status.step });
     void follow(status.version, status.id);
@@ -120,26 +114,29 @@ export async function probeHostUpdate(): Promise<void> {
 export async function startHostUpdate(version: string, closeTerminals = false): Promise<void> {
   if (current.state === 'running') return;
   set({ state: 'running', version, step: 'starting' });
-  let response: Response;
-  try {
-    response = await fetchWithLogin(hostUpdatePath, { method: 'POST', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-      headers: { 'content-type': 'application/json' }, body: JSON.stringify(closeTerminals ? { version, closeTerminals } : { version }) });
-  } catch { return set({ state: 'failed', message: '无法连接主机，更新没有开始。' }); }
-  const body = await readBody(response);
-  const status = readStatus(response.status === 202 ? body : object(body?.update));
-  if (status && status.phase !== 'idle' && (response.status === 202 || (response.status === 409 && status.phase === 'running'))) {
+  // Started, the host answers 202 with the update's status; a refusal's body may carry the update that runs or the terminals.
+  let body: Record<string, unknown>;
+  let refusal: HostError | undefined;
+  try { body = await hostJson(hostUpdatePath, { method: 'POST', body: closeTerminals ? { version, closeTerminals } : { version } }); }
+  catch (error) {
+    if (!(error instanceof HostError)) throw error;
+    refusal = error;
+    body = error.body;
+  }
+  const status = readStatus(refusal ? object(body.update) : body);
+  if (status && status.phase !== 'idle' && (!refusal || (refusal.status === 409 && status.phase === 'running'))) {
     // Started, or another window's update runs: follow it.
     if (status.phase === 'done') return finish(status.result, status.version);
     set({ state: 'running', version: status.version, step: status.step });
     return follow(status.version, status.id);
   }
-  const terminals = body?.terminals;
-  if (response.status === 409 && typeof terminals === 'number' && Number.isSafeInteger(terminals) && terminals > 0) {
+  const { terminals } = body;
+  if (refusal?.status === 409 && typeof terminals === 'number' && Number.isSafeInteger(terminals) && terminals > 0) {
     return set({ state: 'confirm', version, terminals });
   }
-  const error = typeof body?.error === 'string' && /\p{Script=Han}/u.test(body.error) ? body.error : undefined;
-  set({ state: 'failed', message: response.status === 401 ? '主机登录已失效，请重新登录后重试。'
-    : error ?? `主机没有开始更新（HTTP ${response.status}）。` });
+  // The host's English words (a request it cannot read) give way to the status; no answer is an unknown outcome.
+  const said = refusal && /\p{Script=Han}/u.test(refusal.message) ? refusal.message : undefined;
+  set({ state: 'failed', message: said ?? `主机没有开始更新（HTTP ${refusal?.status ?? 202}）。` });
 }
 
 /** The user confirmed closing the running terminals. */
@@ -164,17 +161,17 @@ async function follow(version: string, id: string): Promise<void> {
       following = undefined;
       return set({ state: 'failed', message: `主机更新 ${timeoutMs / 60_000} 分钟后仍未结束。${recovery}` });
     }
-    let response: Response | undefined;
-    try { response = await get(5_000); }
-    catch { /* The service restarts. */ }
+    let body: Record<string, unknown> | undefined;
+    let lost = false;
+    try { body = await get(5_000); }
+    catch (error) { lost = error instanceof HostError && error.status === 401; /* else the service restarts */ }
     if (following !== token) return;
-    if (response?.status === 401) {
+    if (lost) {
       // The restarted service no longer knows this login: the reloaded page signs in again its usual way.
       following = undefined;
       return reloadWith({ message: '主机服务已重启，请登录后在「检查更新」中确认版本。' });
     }
-    const status = response?.ok ? readStatus(await readBody(response)) : undefined;
-    if (following !== token) return;
+    const status = readStatus(body);
     if (!status) {
       set({ state: 'running', version, step: 'restarting' });
       continue;

@@ -54,7 +54,7 @@ import json  # noqa: E402
 import re  # noqa: E402
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple  # noqa: E402
 
-from pfstep import atomic, hub, invoke  # noqa: E402
+from pfstep import atomic, hub, invoke, layout  # noqa: E402
 from pfstep.git import GitError, git as ggit, run as grun  # noqa: E402
 
 COMMAND = "release.py"
@@ -101,14 +101,6 @@ def stamp_of(text: str) -> datetime.datetime:
     if t.tzinfo is None:
         raise NotJudged("%s carries no zone" % text)
     return t.astimezone(datetime.timezone.utc)
-
-
-def capsule_repos(root: str) -> List[str]:
-    """The capsule's repos, one level under <root>/repos, name order."""
-    base = os.path.join(root, "repos")
-    if not os.path.isdir(base):
-        return []
-    return sorted(n for n in os.listdir(base) if os.path.isdir(os.path.join(base, n)))
 
 
 def owner_among(root: str, repos: Sequence[str]) -> List[str]:
@@ -277,7 +269,10 @@ def _run(inv: invoke.Invocation, ns: argparse.Namespace, batches: Sequence[Mappi
     if not ns.capsule:
         return inv.usage("--capsule <dir> is required")
     root = ns.capsule
-    repos = capsule_repos(root)
+    try:
+        repos = layout.task_repos(root)[1]
+    except ValueError:
+        repos = []  # no repos/: no owner
     owners = owner_among(root, repos)
     if not owners:
         inv.summary = "no repo in the capsule carries .polyforge/release.sh — a release work item without a procedure is an error"

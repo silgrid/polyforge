@@ -235,6 +235,9 @@ test('opens the general, Harness and version surfaces with honest availability',
   // Boolean preferences are switches: a pill that turns blue when on, operable with Space.
   const preferences = settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '使用偏好', exact: true });
   await preferences.click();
+  // The send key is the desktop's: on a phone Enter always breaks the line (owner 2026-12-05).
+  await expect(settings(page).locator('.pf-settings-row').filter({ has: page.getByLabel('发送快捷键', { exact: true }) }))
+    .toContainText('手机上回车总是换行，用发送按钮发送。');
   // The Shell panel's terminal settings are 使用偏好's 终端 group, not a 常规 entry of their own (owner, dev.25).
   await expect(generalSection(page, 'Shell')).toHaveCount(0);
   const terminal = settings(page).locator('.pf-settings-group').filter({ has: page.getByRole('heading', { name: 'Shell', exact: true }) });

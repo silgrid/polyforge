@@ -106,35 +106,91 @@ function entryDiff(want: TreeEntry, got: TreeEntry): string | null {
   return want.c === undefined && want.b64 === undefined ? null : 'content: want text, got bytes';
 }
 
+/** The trees under the roots of a recorded tree (after a run), read back from the disk the way the recorder records them. */
+export function readBack(after: ReadonlyMap<string, TreeEntry>, L: Layout, keep: ReadonlySet<string>): Map<string, TreeEntry> {
+  return readTree(treeRoots(after, L), L, keep);
+}
+
 /**
- * The run's writes checked: the trees read back after the run against the recorded tree after it (before +
- * tree_after). A path either side has and the other lacks, or that differs, is a problem. made = dirs the
- * replay itself made (a working directory only the CLI's cwd seam named): not the run's writes.
+ * Every path where the recorded tree after a run (want) and the trees read back (got) differ, with how: a dir
+ * holding a recorded entry existed, recorded or not, and a dir the replay itself made (made: a working directory
+ * only the CLI's cwd seam named) is not a write; sockets are the engines', not judged.
  */
-export function checkWrites(after: ReadonlyMap<string, TreeEntry>, L: Layout, keep: ReadonlySet<string>, made: readonly string[] = []): string[] {
-  const got = readTree(treeRoots(after, L), L, keep);
-  // a dir holding a recorded entry existed, recorded or not; a dir the replay made is not a write
+function writeDiffs(want: ReadonlyMap<string, TreeEntry>, got: ReadonlyMap<string, TreeEntry>, made: readonly string[]): { path: string; w?: TreeEntry; g?: TreeEntry; why: string }[] {
   const holders = new Set<string>();
-  for (const p of [...after.keys(), ...made.map((m) => m + '/x')]) for (let d = dirname(p); d.includes('/') && !holders.has(d); d = dirname(d)) holders.add(d);
-  const problems: string[] = [];
-  for (const p of [...new Set([...after.keys(), ...got.keys()])].sort()) {
-    const w = after.get(p);
+  for (const p of [...want.keys(), ...made.map((m) => m + '/x')]) for (let d = dirname(p); d.includes('/') && !holders.has(d); d = dirname(d)) holders.add(d);
+  const out: { path: string; w?: TreeEntry; g?: TreeEntry; why: string }[] = [];
+  for (const p of [...new Set([...want.keys(), ...got.keys()])].sort()) {
+    const w = want.get(p);
     const g = got.get(p);
     if (w?.t === 's' || g?.t === 's') continue;
     if (w === undefined && g?.t === 'd' && holders.has(p)) continue;
-    if (w === undefined) problems.push(`write ${p}: the recorded run left none (got a ${g?.t} entry)`);
-    else if (g === undefined) problems.push(`write ${p}: missing (the recorded run left a ${w.t} entry)`);
+    if (w === undefined) out.push({ path: p, g: g as TreeEntry, why: `the recorded run left none (got a ${g?.t} entry)` });
+    else if (g === undefined) out.push({ path: p, w, why: `missing (the recorded run left a ${w.t} entry)` });
     else {
       const d = entryDiff(w, g);
-      if (d) problems.push(`write ${p}: ${d}`);
+      if (d) out.push({ path: p, w, g, why: d });
     }
   }
-  return problems;
+  return out;
+}
+
+/**
+ * The run's writes checked: the trees read back after the run (got, default read now) against the recorded tree
+ * after it (before + tree_after). A path either side has and the other lacks, or that differs, is a problem.
+ * made = dirs the replay itself made (a working directory only the CLI's cwd seam named): not the run's writes.
+ */
+export function checkWrites(
+  after: ReadonlyMap<string, TreeEntry>,
+  L: Layout,
+  keep: ReadonlySet<string>,
+  made: readonly string[] = [],
+  got: ReadonlyMap<string, TreeEntry> = readBack(after, L, keep),
+): string[] {
+  return writeDiffs(after, got, made).map((d) => `write ${d.path}: ${d.why}`);
+}
+
+/**
+ * A run's own writes re-recorded (record.ts): its recorded tree_after / tree_after_gone with every path
+ * checkWrites would report taken from the trees read back after the run (got) — an entry the run left that the
+ * recording lacks or holds otherwise is recorded as left, a recorded entry the run did not leave is dropped (and
+ * recorded as removed when it was there before the run). The paths the replay already accepts stay as recorded.
+ */
+export function recordWrites(
+  before: ReadonlyMap<string, TreeEntry>,
+  run: Pick<RunRec, 'tree_after' | 'tree_after_gone'>,
+  got: ReadonlyMap<string, TreeEntry>,
+  made: readonly string[] = [],
+): { tree_after: Record<string, TreeEntry>; tree_after_gone: string[] } {
+  const want = new Map(before);
+  applyAfterDelta(want, run);
+  const after: Record<string, TreeEntry> = { ...(run.tree_after ?? {}) };
+  const gone = new Set(run.tree_after_gone ?? []);
+  for (const d of writeDiffs(want, got, made)) {
+    const was = before.get(d.path);
+    gone.delete(d.path);
+    if (d.g !== undefined) {
+      // left as it was before the run: not the run's write
+      if (was !== undefined && entryDiff(was, d.g) === null) delete after[d.path];
+      else after[d.path] = d.g;
+    } else {
+      delete after[d.path];
+      if (before.has(d.path)) gone.add(d.path);
+    }
+  }
+  const sorted: Record<string, TreeEntry> = {};
+  for (const p of Object.keys(after).sort()) sorted[p] = after[p] as TreeEntry;
+  return { tree_after: sorted, tree_after_gone: [...gone].sort() };
 }
 
 /** The tree's unix sockets a fake engine stands in for (named *.sock: the tests' fakes, not a tmux server). */
 export function treeSockets(tree: ReadonlyMap<string, TreeEntry>): string[] {
   return [...tree].filter(([p, e]) => e.t === 's' && p.endsWith('.sock')).map(([p]) => p);
+}
+
+/** Whether a recorded path lies in the trees the recording carries (a t.TempDir, the process home, a /tmp dir). */
+export function inTrees(p: string): boolean {
+  return p.startsWith('<tmp>/') || p === PROC_HOME || p.startsWith(PROC_HOME + '/') || RAND_ROOT.test(p);
 }
 
 /** The replay dir a recorded tree path lives under: the (sub)test's <tmp>, the process home or a /tmp dir. */

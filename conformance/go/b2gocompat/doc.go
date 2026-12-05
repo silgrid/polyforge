@@ -1,9 +1,8 @@
 // Package b2gocompat pins the Go standard-library answers the TS pf's
 // config/go primitives must reproduce byte for byte (polyforge#286 dev.29
 // B2): strconv.Atoi / ParseFloat / ParseBool, time.ParseDuration and
-// Duration.String, regexp.Compile's error text and FindStringIndex,
-// net/url.Parse with Hostname/Port, path/filepath (Unix), and the
-// strings/strconv/unicode behaviour packages/pf-core/src/config/go/text.ts
+// Duration.String, net/url.Parse with Hostname/Port, path/filepath (Unix),
+// and the strings/strconv/unicode behaviour packages/pf-core/src/config/go/text.ts
 // ports (Quote, TrimSpace, ToLower, IsSpace, IsPrint, UTF-8 decoding).
 //
 // conformance/tables/b2-gocompat-vectors.json is written by

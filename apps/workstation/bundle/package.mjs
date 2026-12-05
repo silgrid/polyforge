@@ -1,12 +1,10 @@
 // Packs one architecture of a Bundle (bundle/README.md「打包」, interface I3; release layout and tree digest:
-// boot/CONTRACT.md §I2). One run writes, from the same bytes:
-//   - four component ZIPs (pf → bin/, station → station/, web → web/, workflows → workflows/) and the signed
-//     schema-2 Bundle envelope naming them by sha256/size/expanded/tree (plus `stage0` and `security`, the fields the
-//     host's image check reads, service/host-image.ts; informational for a Bundle: requires.base stays the gate). No
-//     release.json any more: images carry no seed (boot/CONTRACT.md 附录 B), stage 0 and stage 1 write .release.json;
-//   - the old single-ZIP format for /bundle/dev2 (dev.22–25 images): the union of the four ZIPs' members, every
-//     member byte-identical to its component copy, with the 5-key manifest.json and its raw 64-byte signature.
-//     Transition: delete legacy/ (and its tests) once dev2 is frozen (plan-v2 S4, preflight DEV2_FROZEN=M).
+// boot/CONTRACT.md §I2). One run writes four component ZIPs (pf → bin/, station → station/, web → web/, workflows →
+// workflows/) and the signed schema-2 Bundle envelope naming them by sha256/size/expanded/tree (plus `stage0` and
+// `security`, the fields the host's image check reads, service/host-image.ts; informational for a Bundle:
+// requires.base stays the gate). No release.json any more: images carry no seed (boot/CONTRACT.md 附录 B), stage 0
+// and stage 1 write .release.json. No old single-ZIP format either: /bundle/dev2 stays frozen at dev.28, the last
+// Bundle a dev.22–25 runtime can run.
 // The output is a function of the inputs, --published and the key: Ed25519 signatures are deterministic and the ZIPs
 // fix order, timestamps and permissions.
 // Since dev.29 (CONTRACT 附录 D) bin/pf is the TS pf, one shebang JavaScript file the same for both architectures; the
@@ -14,7 +12,7 @@
 // pinned digest; the station is the esbuild bundle station/station.mjs (build-station.mjs, A1 H1) built here from
 // the service sources, stamped with bin/pf's own version and commit.
 import { execFileSync } from 'node:child_process';
-import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { createReadStream, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
@@ -132,9 +130,8 @@ export function scanRelease(dir) {
 }
 
 // ------------------------------------------------------------------------------------------------ inputs
-// One ZIP writer for every archive of a run. It hashes the bytes it writes, so the trees and the old-format check
-// are computed from the archived bytes, and validates the AIHub's ELF header and pinned digest (also on a cross-arch
-// host).
+// One ZIP writer for every archive of a run. It hashes the bytes it writes, so the trees are computed from the archived
+// bytes, and validates the AIHub's ELF header and pinned digest (also on a cross-arch host).
 const zipWriter = String.raw`
 import hashlib, json, os, stat, struct, sys, zipfile
 
@@ -551,12 +548,9 @@ async function pack({ o, version, channel, arch, base, stage0, security, origins
   const staging = await mkdtemp(join(out, '.bundle-'));
   try {
     await mkdir(join(staging, 'components'));
-    await mkdir(join(staging, 'legacy'));
-    const legacyArchive = `bundle-${version}-${arch}.zip`;
     const archives = COMPONENTS.map(([name, root]) => ({
       output: join(staging, 'components', `${name}.zip`), entries: entries.filter(entry => entry[1].startsWith(`${root}/`)),
     }));
-    archives.push({ output: join(staging, 'legacy', legacyArchive), entries });
     let written;
     try {
       written = JSON.parse(execFileSync('python3', ['-I', '-c', zipWriter], {
@@ -566,12 +560,6 @@ async function pack({ o, version, channel, arch, base, stage0, security, origins
     } catch (error) {
       throw new Error(error.stderr?.trim() || `Could not build the ZIPs: ${error.message}`);
     }
-    // The old ZIP holds exactly the components' members, each with the same bytes and mode.
-    const legacyMembers = written.pop();
-    if (JSON.stringify(legacyMembers) !== JSON.stringify(written.flat())) {
-      throw new Error('An input changed while packing: the old-format ZIP differs from the components.');
-    }
-
     const components = [];
     let totalSize = 0, totalExpanded = 0;
     for (const [index, [name]] of COMPONENTS.entries()) {
@@ -582,8 +570,7 @@ async function pack({ o, version, channel, arch, base, stage0, security, origins
       totalExpanded += expanded;
       components.push({ name, sha256, size, expanded, tree: treeOf(files) });
     }
-    const legacy = await fileDigest(join(staging, 'legacy', legacyArchive));
-    if (totalSize > LIMITS.archive || legacy.size > LIMITS.archive || totalExpanded > LIMITS.expanded) {
+    if (totalSize > LIMITS.archive || totalExpanded > LIMITS.expanded) {
       throw new Error('The Bundle exceeds 256 MiB of ZIPs or 512 MiB expanded.');
     }
 
@@ -599,20 +586,13 @@ async function pack({ o, version, channel, arch, base, stage0, security, origins
       verifyEnvelope(envelope, createPublicKey(key), { keyId, kind: 'bundle', channel, version });
     } catch (error) { throw new Error(`Bundle envelope: ${error.message}`); }
 
-    const legacyManifest = Buffer.from(JSON.stringify({
-      version, platform: `linux/${arch}`, archive: legacyArchive, sha256: legacy.sha256, size: legacy.size,
-    }, null, 2) + '\n');
-    if (legacyManifest.length > 8192) throw new Error('The old-format manifest exceeds 8192 bytes.');
-
     const files = [
       [join(staging, `manifest-${version}.json`), envelope],
       [join(staging, `payload-${version}.json`), payloadBytes],
-      [join(staging, 'legacy', 'manifest.json'), legacyManifest],
-      [join(staging, 'legacy', 'manifest.sig'), sign(null, legacyManifest, key)],
     ];
     for (const [path, bytes] of files) await writeFile(path, bytes, { flag: 'wx' });
     for (const path of [...files.map(([path]) => path), ...archives.map(archive => archive.output)]) await chmod(path, 0o644);
-    for (const path of [join(staging, 'components'), join(staging, 'legacy'), staging]) await chmod(path, 0o755);
+    for (const path of [join(staging, 'components'), staging]) await chmod(path, 0o755);
     await rename(staging, dest);
     console.log(dest);
   } finally {
