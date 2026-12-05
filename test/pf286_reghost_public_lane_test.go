@@ -421,3 +421,100 @@ func TestPF286RegHostKill9AfterPinBeforeSnapshot(t *testing.T) {
 		t.Fatalf("temporary directories remain: %v", temps)
 	}
 }
+
+// looseLaneFiles: the public lane whose fix step loosens network access past the built-in default.
+func looseLaneFiles(t *testing.T, inst *v1Install) map[string][]byte {
+	t.Helper()
+	files := pubLaneFiles(t, inst, pubLane, "")
+	y := string(files["workflow.yaml"])
+	out := strings.Replace(y, "  - id: fix\n", "  - id: fix\n    access: { network: open }\n", 1)
+	if out == y {
+		t.Fatal("the lane copy has no fix step to loosen")
+	}
+	files["workflow.yaml"] = []byte(out)
+	return files
+}
+
+// confirmOnHost writes d's host confirmation of the version's looser keys, in the record the station reads
+// (laneconfirm.ts: <data-dir>/lane-confirmations.json) — what the page's confirm and continue and a local install
+// write through confirmLaneRelaxations.
+func confirmOnHost(t *testing.T, d *v1Daemon, v api.WorkflowVersion, keys ...string) {
+	t.Helper()
+	rec := map[string]any{"version": 1, "confirmed": []map[string]any{{
+		"hash": v.ContentHash, "name": v.Name, "version": v.Version, "keys": keys, "at": time.Now().UTC().Format(time.RFC3339), "by": "operator",
+	}}}
+	raw, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d.dataDir, "lane-confirmations.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// assertBlockedOnLooser: the work item is blocked naming the looser key, and the claim made no capsule.
+func assertBlockedOnLooser(t *testing.T, inst *v1Install, d *v1Daemon, wi string) {
+	t.Helper()
+	inst.waitWIStatus(t, wi, "blocked", 120*time.Second)
+	if raw := wiRawWithEvents(t, inst, wi); !strings.Contains(raw, "fix.network=open") || !strings.Contains(raw, "pf resume") {
+		t.Fatalf("the blocked work item does not name the looser key and the resume: %s", raw)
+	}
+	if _, err := os.Stat(d.capsuleDir(wi)); !os.IsNotExist(err) {
+		t.Fatalf("a capsule exists for a claim blocked on looser access (%v)", err)
+	}
+}
+
+// TestPF286RegHostLooserAccessBlocksUntilConfirmed (OD-AM15): a public version whose fix step opens the network
+// never runs silently on a host that has not confirmed it — the claim ends the work item blocked naming
+// fix.network=open, with no capsule; confirmed on that host, pf resume claims it again and it runs to wrapped.
+func TestPF286RegHostLooserAccessBlocksUntilConfirmed(t *testing.T) {
+	inst := newV1Install(t)
+	v1 := publishLane(t, inst, pubLane, 0, looseLaneFiles(t, inst))
+	installLane(t, inst, pubLane, 0, false)
+	d := newV1Daemon(t, inst)
+	d.start()
+	wi := fileThrough(t, d, "reghost: looser access waits for this host's confirmation", pubLane, twoSteps)
+	t.Cleanup(func() { killOrphans(wi) })
+	pfRun(t, d, "submit", wi)
+	assertBlockedOnLooser(t, inst, d, wi)
+
+	confirmOnHost(t, d, v1, "fix.network=open")
+	d.pf(t, "resume", wi)
+	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	if got := dirLaneHash(t, filepath.Join(d.capsuleDir(wi), "workflows", pubLane)); got != v1.ContentHash {
+		t.Fatalf("the confirmed claim ran %s, want the pinned %s", got, v1.ContentHash)
+	}
+}
+
+// TestPF286RegHostKill9LooserAccessBlockConverges (G3): the same claim killed right after its answer
+// (claim.after-answer), before it ends blocked: the restart's replay of the journaled claim reaches the same
+// unconfirmed keys and ends it blocked, no capsule; confirmed, pf resume runs it to wrapped.
+func TestPF286RegHostKill9LooserAccessBlockConverges(t *testing.T) {
+	inst := newV1Install(t)
+	v1 := publishLane(t, inst, pubLane, 0, looseLaneFiles(t, inst))
+	installLane(t, inst, pubLane, 0, false)
+	wi := fileWithPin(t, inst, "reghost kill -9: looser access", pubLane, api.LanePin{Source: "public", Name: pubLane, Version: 1, Hash: v1.ContentHash}, twoSteps)
+	t.Cleanup(func() { killOrphans(wi) })
+	d := armed(newV1Daemon(t, inst), "claim.after-answer")
+	d.start()
+	d.pfAnyExit("submit", wi)
+	d.waitCrashed(90 * time.Second)
+
+	d2 := d.restarted()
+	d2.start()
+	assertBlockedOnLooser(t, inst, d2, wi)
+	waitUntil(t, 30*time.Second, "the claiming journal never settled", func() bool {
+		return len(claimingEntries(t, d2.dataDir)) == 0
+	})
+
+	confirmOnHost(t, d2, v1, "fix.network=open")
+	// the resume opens the door; the claim is the resume's own or the replayed submit queue's (the killed station
+	// had accepted the submit) — whichever comes first, the other answers "already active"
+	if code, stderr := pfRun(t, d2, "resume", wi); code != 0 && !strings.Contains(stderr, "already active") {
+		t.Fatalf("pf resume exited %d: %s", code, stderr)
+	}
+	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	if got := spawnJournal(t, d2.capsuleDir(wi)); len(got) != 2 {
+		t.Fatalf("spawn journal has %d dispatches, want 2: %+v", len(got), got)
+	}
+}

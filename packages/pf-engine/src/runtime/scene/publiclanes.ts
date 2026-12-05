@@ -14,7 +14,7 @@ import { errorText } from '@polyforge/pf-core/errors';
 import {
   installedLanes, relaxationKey, unconfirmedRelaxations, type InstalledLane, type Lane, type LaneCache, type RelaxedKey,
 } from '@polyforge/pf-core/workflow';
-import { summarizeLane, type StepAccess } from '@polyforge/harness/access';
+import { summarizeLane } from '@polyforge/harness/access';
 
 /** How long a project's installs serve the synchronous readers before a background refresh. */
 export const installsTTLMs = 60_000;
@@ -44,8 +44,7 @@ export interface PublicLanesOptions {
  * only network open). A lane whose steps declare no access has none.
  */
 export function looserKeys(lane: Pick<Lane, 'steps'>): RelaxedKey[] {
-  const steps = lane.steps.map((s) => ({ id: s.id, access: (s as { access?: StepAccess }).access }));
-  return summarizeLane(steps).looser.map((k) => ({ step: k.step, key: k.key, value: k.value }));
+  return summarizeLane(lane.steps.map((s) => ({ id: s.id, access: s.access }))).looser.map((k) => ({ step: k.step, key: k.key, value: k.value }));
 }
 
 /** One Cell's installs and pinned-version fetches. */
