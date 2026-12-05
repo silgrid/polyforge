@@ -819,17 +819,16 @@ func TestDeployEnvFileFollowsPFDeployEnv(t *testing.T) {
 
 // TestDeployEnvFileMissingRefused (polyforge#75): PF_DEPLOY_ENV pointing
 // at a file that does not exist is a REFUSED deploy (exit 1) — before any
-// network or tool work, --dry-run and --preflight included, on both
-// components: a Cell never falls back to another Cell's deploy
+// network or tool work, --dry-run and --preflight included: a Cell never
+// falls back to another Cell's deploy
 // configuration. Unset, the behavior is unchanged (the refusal points at
 // the operator's own deploy.env; TestDeployRequiredVars* above).
 func TestDeployEnvFileMissingRefused(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "deploy-public.env")
 	for name, args := range map[string][]string{
-		"real deploy":      {"v2.3.0", "--confirm", "v2.3.0"},
-		"dry-run":          {"v2.3.0", "--dry-run"},
-		"preflight":        {"--preflight"},
-		"pi-web component": {"v2.3.0", "--confirm", "v2.3.0", "--component", "pi-web"},
+		"real deploy": {"v2.3.0", "--confirm", "v2.3.0"},
+		"dry-run":     {"v2.3.0", "--dry-run"},
+		"preflight":   {"--preflight"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := newReadyWorld(t)

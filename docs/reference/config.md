@@ -539,7 +539,7 @@ constraints the shared validator actually enforces — `max_concurrent_jobs`,
 `agent_language` `{kind:"enum",values:["en","zh-CN"]}`,
 `transient_error_patterns` / `model_error_patterns` `{kind:"regex-list"}`,
 `slow_model_median_latency` / `slow_model_p90_latency` `{kind:"duration",min_exclusive:0}`
-(the kind keeps its pre-dev.30 name: every item is plain text matched as a case-insensitive substring, and the validator and the panel's form both require only an array of non-empty strings);
+(the kind keeps its pre-dev.30 name: every item is plain text matched as a case-insensitive substring, and the validator requires only an array of non-empty strings);
 `language` has no enum). The three `summarize.*` items carry their
 effective value — `summarize.models` a list (absent with no `[summarize]`
 table: the lane is off), `summarize.language` / `summarize.interval_sec` the

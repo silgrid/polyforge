@@ -196,11 +196,11 @@ import shutil  # noqa: E402
 import time  # noqa: E402
 from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple  # noqa: E402
 
-from pfstep import container, deadline, duration, git, goglob, gotext, runner, secretpat  # noqa: E402
+from pfstep import container, deadline, duration, git, goglob, gotext, layout, runner, secretpat  # noqa: E402
 from pfstep import targetbranch  # noqa: E402
 from pfstep.analysis import read_analysis, selected_problem, static_problem  # noqa: E402
 from pfstep import godecode as gd  # noqa: E402
-from pfstep.gotext import clip_list, clip_runes, clip_text, fields, quote, short_sha, trim_space  # noqa: E402
+from pfstep.gotext import clip_list, clip_runes, clip_text, fields, quote, short, trim_space  # noqa: E402
 from pfstep.invoke import Invocation, Parser  # noqa: E402
 from pfstep.unitruns import DEFAULT_UNIT_LIMIT, argv_line, limit_note, marker_matches, unknown_repo_problem, unit_limit_ns  # noqa: E402
 
@@ -228,8 +228,6 @@ GIT_READ_TIMEOUT = 10.0
 WORKTREE_TIMEOUT = 120.0
 
 OUTPUT_TAIL_LINES = 40
-
-LOGS_GITIGNORE = "# pf step command logs are local, never capsule chain content\n*\n"
 
 # Go RE2's \s (no vertical tab) and its POSIX [[:space:]] (with it).
 _S = r"[\t\n\f\r ]"
@@ -413,49 +411,6 @@ def rel_to(root: str, p: str) -> str:
     if rel == ".." or rel.startswith(".." + os.sep):
         return a
     return rel.replace(os.sep, "/")
-
-
-def ensure_log_dir(d: str) -> None:
-    """d, with the .gitignore that keeps it out of the capsule chain."""
-    os.makedirs(d, exist_ok=True)
-    gi = os.path.join(d, ".gitignore")
-    try:
-        with open(gi, encoding="utf-8") as f:
-            if f.read() == LOGS_GITIGNORE:
-                return
-    except (OSError, ValueError):
-        pass
-    with open(gi, "w", encoding="utf-8") as f:
-        f.write(LOGS_GITIGNORE)
-
-
-_ATOI = re.compile(r"[+-]?[0-9]+", re.ASCII)
-
-
-def next_run_dir(root: str) -> str:
-    """root/<n>, n one past the highest existing run."""
-    ensure_log_dir(root)
-    n = 0
-    for e in os.listdir(root):
-        if _ATOI.fullmatch(e):
-            n = max(n, int(e))
-    while True:
-        n += 1
-        d = os.path.join(root, str(n))
-        try:
-            os.mkdir(d)
-            return d
-        except FileExistsError:
-            continue
-
-
-def tail_lines(path: str, n: int) -> str:
-    try:
-        text = read_text(path)
-    except OSError:
-        return ""
-    lines = text.rstrip("\n").split("\n")
-    return "\n".join(lines[-n:]) if len(lines) > n else "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -717,12 +672,12 @@ class Repo:
             return "test_commit is unreadable: " + err
         n = len(fields(parents)) - 1
         if n != 1:
-            return "test_commit %s has %d parents — it is one ordinary commit holding the unit's test files" % (short_sha(t), n)
+            return "test_commit %s has %d parents — it is one ordinary commit holding the unit's test files" % (short(t), n)
         if not self.ancestor(t, i):
             return "test_commit %s is not an ancestor of impl_commit %s — the test is committed red before the implementation" % (
-                short_sha(t), short_sha(i))
+                short(t), short(i))
         if not self.ancestor(i, "HEAD"):
-            return "impl_commit %s is not in HEAD's history" % short_sha(i)
+            return "impl_commit %s is not in HEAD's history" % short(i)
         files, err = run_git(self.dir, "diff-tree", "-r", "--no-commit-id", "--name-only", "--no-renames", t)
         if err is not None:
             return "test_commit's diff is unreadable: " + err
@@ -736,10 +691,10 @@ class Repo:
             if not rules.is_test(p):
                 bad.append(p)
         if not paths:
-            return "test_commit %s changes no file" % short_sha(t)
+            return "test_commit %s changes no file" % short(t)
         if bad:
             return "test_commit %s touches non-test paths %s (test paths here: %s) — the test commit holds the unit's test files alone" % (
-                short_sha(t), ", ".join(clip_list(bad, 5)), rules.describe())
+                short(t), ", ".join(clip_list(bad, 5)), rules.describe())
         return ""
 
     def check_pre_existing_commits(self, i: str) -> str:
@@ -748,7 +703,7 @@ class Repo:
         test-first shape is asked of it (its reproduction test already
         exists at the change's base, and no test commit is asked of it)."""
         if not self.ancestor(i, "HEAD"):
-            return "impl_commit %s is not in HEAD's history" % short_sha(i)
+            return "impl_commit %s is not in HEAD's history" % short(i)
         return ""
 
     # carries -------------------------------------------------------------
@@ -1363,7 +1318,7 @@ WORK_ITEM_DOC = "runtime-state/work-item.json"
 _DECIDED_SECTION = "## 已定"
 _DECIDED_HEADING = "## 已定对照"
 _DECIDED_ITEM = re.compile(r"^(?:[-*+]|\d{1,9}[.)])\s+(.+)$", re.ASCII)
-_DECIDED_MAP_LINE = re.compile("^已定\s*(\d{1,9})\s*[:\uff1a]\s*(.*)$", re.ASCII)
+_DECIDED_MAP_LINE = re.compile(r"^已定\s*(\d{1,9})\s*[:\uff1a]\s*(.*)$", re.ASCII)
 _BOLD_ID = re.compile(r"\*\*([^*\n]+)\*\*", re.ASCII)
 
 
@@ -2011,12 +1966,12 @@ def micro_bounds_of(repos_dir: str, evidence: Sequence[Dict[str, str]]) -> Dict[
             continue  # not touched by this change
         diff, err = run_git(d, "diff", "--name-status", "-z", "-M", base + "..HEAD")
         if err is not None:
-            refuse(name, "the diff " + short_sha(base) + "..HEAD is unreadable")
+            refuse(name, "the diff " + short(base) + "..HEAD is unreadable")
             continue
         changed = changed_paths_z(diff)
         conf, err = run_git(d, "show", base + ":" + VERIFY_SCOPE_CONF)
         if err is not None:
-            refuse(name, "no " + VERIFY_SCOPE_CONF + " is readable at the diff base " + short_sha(base)
+            refuse(name, "no " + VERIFY_SCOPE_CONF + " is readable at the diff base " + short(base)
                    + ", so the repository declares no micro_path (it is not opted in)")
             continue
         declared, checks = micro_decls(conf)
@@ -2273,13 +2228,13 @@ def replay(capsule_dir: str, unit: Unit, run: Dict[str, Any], commit: str, where
         raise ReplayError("repos/%s: %s" % (unit.repo, err)) from None
     _, why = run_git(repo_dir, "worktree", "add", "--detach", wt, commit, timeout=WORKTREE_TIMEOUT)
     if why is not None:
-        raise ReplayError("repos/%s: the worktree of %s %s could not be added: %s" % (unit.repo, where, short_sha(commit), why))
+        raise ReplayError("repos/%s: the worktree of %s %s could not be added: %s" % (unit.repo, where, short(commit), why))
     try:
         workdir = wt
         if cwd != ".":
             workdir = os.path.join(wt, cwd)
             if not os.path.isdir(workdir):
-                raise ReplayError("unit %s: its run's cwd %s is no directory of %s %s" % (clip_text(unit.id), cwd, where, short_sha(commit)))
+                raise ReplayError("unit %s: its run's cwd %s is no directory of %s %s" % (clip_text(unit.id), cwd, where, short(commit)))
         line = gotext.shell_join(run["argv"])
         until = deadline_at
         if unit_timeout > 0:
@@ -2575,12 +2530,12 @@ def build(inv: Invocation, args: List[str], environ: Mapping[str, str], runtime:
                 logs = os.path.join(os.path.dirname(ns.out), "logs")
             else:
                 try:
-                    logs = next_run_dir(os.path.join(c.dir, "runtime-state", "facts"))
+                    logs = layout.next_run_dir(os.path.join(c.dir, "runtime-state", "facts"))
                 except OSError as err:
                     return inv.usage("no log directory: %s" % gotext.os_error("mkdir", err))
         logs = os.path.abspath(logs)
         try:
-            ensure_log_dir(logs)
+            layout.ensure_log_dir(logs)
         except OSError as err:
             return inv.usage("the log directory %s: %s" % (logs, gotext.os_error("mkdir", err)))
         window = ns.deadline if ns.deadline > 0 else deadline.default_deadline_for(environ)
@@ -2600,7 +2555,7 @@ def build(inv: Invocation, args: List[str], environ: Mapping[str, str], runtime:
             # on-the-spot check and verify share)
             t = trim_space(decls[i].get("timeout", "") or "")
             limit_ns = unit_limit_ns(t, ns.unit_timeout)[0]
-            inv.say("unit %s: replaying `%s` at %s %s (%d/%d)" % (u.id, gotext.shell_join(run["argv"]), where, short_sha(commit), i + 1, len(entries)))
+            inv.say("unit %s: replaying `%s` at %s %s (%d/%d)" % (u.id, gotext.shell_join(run["argv"]), where, short(commit), i + 1, len(entries)))
             try:
                 rr = replay(c.dir, u, run, commit, where, deadline_at, limit_ns / duration.SECOND,
                             os.path.join(logs, "replay", str(i + 1)), i + 1, env, co, ns.isolation)
@@ -2613,7 +2568,7 @@ def build(inv: Invocation, args: List[str], environ: Mapping[str, str], runtime:
                 return 2
             if rr.get("log"):
                 log_abs = rr["log"] if os.path.isabs(rr["log"]) else os.path.join(c.dir, rr["log"])
-                tail = secretpat.mask(tail_lines(log_abs, OUTPUT_TAIL_LINES))
+                tail = secretpat.mask(layout.tail_lines(log_abs, OUTPUT_TAIL_LINES))
                 if tail:
                     rr["output_tail"] = tail
                 inv.logs.append(rr["log"])
@@ -2643,15 +2598,15 @@ def build(inv: Invocation, args: List[str], environ: Mapping[str, str], runtime:
             hit = rr.get("not_runnable")
             if hit is not None:
                 problems.append("unit %s: its run `%s` could not run at %s %s (not runnable — %s %s: `%s`): no red evidence"
-                                % (quote(clip_text(u.id)), rr["line"], where, short_sha(commit), hit["toolchain"], hit["rule"], clip_text(hit["line"])))
+                                % (quote(clip_text(u.id)), rr["line"], where, short(commit), hit["toolchain"], hit["rule"], clip_text(hit["line"])))
                 continue
             if not rr["red"]:
                 if u.pre_existing_red:
                     problems.append("unit %s: its run `%s` exited 0 on the tree of the change's base %s — the test was green before the change, so it was not already red (pre_existing_red is wrong) and the unit has no red evidence"
-                                    % (quote(clip_text(u.id)), rr["line"], short_sha(commit)))
+                                    % (quote(clip_text(u.id)), rr["line"], short(commit)))
                 else:
                     problems.append("unit %s: its run `%s` exited 0 on the tree of test_commit %s — the test passes before its implementation (never red, or weakened since)"
-                                    % (quote(clip_text(u.id)), rr["line"], short_sha(commit)))
+                                    % (quote(clip_text(u.id)), rr["line"], short(commit)))
     if problems:
         inv.summary = "%d of %d unit(s) fail the test-first check: %s" % (len(problems), len(units), "; ".join(clip_list(problems, 3)))
         return 1
@@ -2800,7 +2755,7 @@ def analysis(inv: Invocation, args: List[str], environ: Mapping[str, str],
             logs = os.path.join(os.path.dirname(ns.out), "logs")
         else:
             try:
-                logs = next_run_dir(os.path.join(c.dir, "runtime-state", "facts"))
+                logs = layout.next_run_dir(os.path.join(c.dir, "runtime-state", "facts"))
             except OSError as err:
                 return inv.usage("no log directory: %s" % gotext.os_error("mkdir", err))
     window = ns.deadline if ns.deadline > 0 else deadline.default_deadline_for(environ)
@@ -3075,7 +3030,7 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
                 hits.append(_handoff_hit("D1", "its red-state run was killed at its own limit: no red evidence", repo=repo, unit=uid))
             elif rr.get("red") is False or rr.get("exit_code") == 0:
                 hits.append(_handoff_hit("D1", "its run `%s` exited 0 on the tree of test_commit %s — the test was green before its implementation"
-                                         % (rr.get("line", ""), short_sha(str(rr.get("commit", "")))), repo=repo, unit=uid))
+                                         % (rr.get("line", ""), short(str(rr.get("commit", "")))), repo=repo, unit=uid))
         if b_code == 1 and len(hits) == d1_before:
             # build judged something before any replay and no unit dict
             # carries it (an empty argv, a run naming another repo, a

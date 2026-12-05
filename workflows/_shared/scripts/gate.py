@@ -148,7 +148,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pfstep  # noqa: E402
-from pfstep import container, duration, gateid, git, gostr, hub, jsonout, proc, result, runner, stepenv  # noqa: E402
+from pfstep import container, duration, gateid, git, gotext, hub, jsonout, layout, proc, result, runner, stepenv  # noqa: E402
 from pfstep import integration as rules  # noqa: E402
 from pfstep import progress as step_progress  # noqa: E402
 from pfstep.audit import AUDIT_OFF_NOTE, AUDIT_INVALID_MARK, AuditParamError, read_audit  # noqa: E402
@@ -156,6 +156,7 @@ from pfstep.carries import file_carries, glob_match  # noqa: E402
 from pfstep.deadline import default_deadline_for  # noqa: E402
 from pfstep.engine import TIER_FULL, EngineCommand, EngineReport, ReportError, choose, decode_report  # noqa: E402
 from pfstep.engine import argv_of as engine_argv_of  # noqa: E402
+from pfstep.gotext import or_text, short  # noqa: E402
 from pfstep.preexisting import ABSENT, PRESENT, BaseObservation, classify_base, unit_presence  # noqa: E402
 from pfstep.rerun import CommandSpec, UnitState, locate  # noqa: E402
 from pfstep.shellwords import has_flag, has_go_test, shell_words  # noqa: E402
@@ -240,12 +241,8 @@ VERDICT_FLAKY = "flaky"
 VERDICT_PRE_EXISTING = "pre-existing"
 VERDICT_RED = "red"
 
-LOGS_GITIGNORE = "# pf step command logs are local, never capsule chain content\n*\n"
-
-_GREEN_NAME = re.compile(r"green/([0-9]{8})-([0-9]+)\Z", re.ASCII)
 _GATE_ID = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
 _MEMORY = re.compile(r"([0-9]+)([bkmgBKMG]?)\Z", re.ASCII)
-_RUN_DIR = re.compile(r"[+-]?[0-9]+\Z", re.ASCII)
 
 Say = Callable[[str], None]
 
@@ -259,15 +256,6 @@ class TriageError(Exception):
 
 
 # ---- small helpers ---------------------------------------------------------------
-
-
-def short(sha: str) -> str:
-    """A commit's first 12 characters."""
-    return sha[:12] if len(sha) > 12 else sha
-
-
-def or_text(s: str, alt: str) -> str:
-    return alt if gostr.trim_space(s) == "" else s
 
 
 def or_id(slug: str, wi: str) -> str:
@@ -296,51 +284,20 @@ def dur(ns: int) -> str:
     return duration.format(ns)
 
 
-def ensure_log_dir(d: str) -> None:
-    """d created, with the .gitignore that keeps it out of the capsule chain."""
-    os.makedirs(d, exist_ok=True)
-    gi = os.path.join(d, ".gitignore")
-    try:
-        with open(gi, encoding="utf-8") as f:
-            if f.read() == LOGS_GITIGNORE:
-                return
-    except OSError:
-        pass
-    with open(gi, "w", encoding="utf-8") as f:
-        f.write(LOGS_GITIGNORE)
-
-
-def next_run_dir(root: str) -> str:
-    """<root>/<n>, n one past the highest existing run (root kept out of the chain)."""
-    ensure_log_dir(root)
-    n = 0
-    for name in os.listdir(root):
-        if _RUN_DIR.fullmatch(name):
-            n = max(n, int(name))
-    while True:
-        n += 1
-        d = os.path.join(root, str(n))
-        try:
-            os.mkdir(d)
-            return d
-        except FileExistsError:
-            continue
-
-
 def check_memory(v: str) -> str:
     """Why v is no container memory limit ("" = it is): an integer with an
     optional unit b, k, m or g (docker's --memory syntax), at least docker's
     6m floor."""
-    m = _MEMORY.fullmatch(gostr.trim_space(v))
+    m = _MEMORY.fullmatch(gotext.trim_space(v))
     if m is None:
         return ("%s is not a size: an integer with an optional unit b, k, m or g (docker's --memory syntax,"
-                " e.g. \"8g\")" % gostr.quote(v))
+                " e.g. \"8g\")" % gotext.quote(v))
     n = int(m.group(1))
     shift = {"": 0, "b": 0, "k": 10, "m": 20, "g": 30}[m.group(2).lower()]
     if n > (1 << 62) >> shift:
-        return "%s is out of range" % gostr.quote(v)
+        return "%s is out of range" % gotext.quote(v)
     if n << shift < 6 << 20:
-        return "%s is below docker's 6m floor" % gostr.quote(v)
+        return "%s is below docker's 6m floor" % gotext.quote(v)
     return ""
 
 
@@ -363,10 +320,10 @@ class Git:
         return self.run(directory, *args).exit_code == 0
 
     def rev(self, directory: str, rev: str) -> str:
-        return gostr.trim_space(self.out(directory, "rev-parse", "--verify", "--quiet", rev + "^{commit}"))
+        return gotext.trim_space(self.out(directory, "rev-parse", "--verify", "--quiet", rev + "^{commit}"))
 
     def head(self, directory: str) -> str:
-        return gostr.trim_space(self.out(directory, "rev-parse", "--verify", "HEAD^{commit}"))
+        return gotext.trim_space(self.out(directory, "rev-parse", "--verify", "HEAD^{commit}"))
 
     def is_ancestor(self, directory: str, a: str, b: str) -> bool:
         return self.ok(directory, "merge-base", "--is-ancestor", a, b)
@@ -375,7 +332,7 @@ class Git:
         """origin's default branch (origin/HEAD, else main)."""
         c = self.run(directory, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD")
         if c.exit_code == 0:
-            b = gostr.trim_space(c.stdout.decode("utf-8", "replace"))
+            b = gotext.trim_space(c.stdout.decode("utf-8", "replace"))
             if b.startswith("origin/"):
                 b = b[len("origin/"):]
             if b:
@@ -399,7 +356,7 @@ class Git:
         """The first-parent commits of to since frm, oldest first (frm
         excluded); no frm: the newest 500."""
         rng = [frm + ".." + to] if frm else ["--max-count=500", to]
-        return gostr.fields(self.out(directory, "rev-list", "--first-parent", "--reverse", *rng))
+        return gotext.fields(self.out(directory, "rev-list", "--first-parent", "--reverse", *rng))
 
     def changed_paths(self, directory: str, merge: str) -> List[str]:
         """The paths a merge brought onto its first parent."""
@@ -413,25 +370,12 @@ class Git:
         c = self.run(directory, "tag", "--list", "green/*", *args)
         if c.exit_code != 0:
             return []
-        return gostr.fields(c.stdout.decode("utf-8", "replace"))
-
-
-def newest_green_of(names: Sequence[str]) -> str:
-    """The newest well-formed green tag of names: its date, then its number."""
-    best, bd, bn = "", "", -1
-    for t in names:
-        m = _GREEN_NAME.fullmatch(t)
-        if m is None:
-            continue
-        k = int(m.group(2))
-        if m.group(1) > bd or (m.group(1) == bd and k > bn):
-            best, bd, bn = t, m.group(1), k
-    return best
+        return gotext.fields(c.stdout.decode("utf-8", "replace"))
 
 
 def newest_green(g: Git, directory: str, ref: str) -> str:
     """The newest well-formed green tag merged into ref ("" = none)."""
-    return newest_green_of(g.tags(directory, "--merged", ref))
+    return rules.newest_green_of(g.tags(directory, "--merged", ref))
 
 
 # ---- the plan and the result ------------------------------------------------------
@@ -754,7 +698,7 @@ class Gate:
 
     def timeout_of(self, c: EngineCommand) -> int:
         try:
-            d = duration.parse(gostr.trim_space(c.timeout))
+            d = duration.parse(gotext.trim_space(c.timeout))
         except ValueError:
             return self.command_timeout
         return d if d > 0 else self.command_timeout
@@ -859,7 +803,7 @@ class Gate:
         if not res.incomplete and res.commit:
             # the gate judged the commit it started on, or nothing
             c = git.run(directory, "rev-parse", "--verify", "HEAD^{commit}", timeout=GIT_TIMEOUT)
-            if c.exit_code != 0 or gostr.trim_space(c.stdout.decode("utf-8", "replace")) != res.commit:
+            if c.exit_code != 0 or gotext.trim_space(c.stdout.decode("utf-8", "replace")) != res.commit:
                 res.incomplete = "HEAD moved from %s while the gate ran: the result judges no one commit" % res.commit
         res.passed = not plan_only and not res.incomplete and len(res.commands) > 0 and not any(c.failed() for c in res.commands)
         took = dur(round_seconds(res.duration_ns))
@@ -886,7 +830,7 @@ class Gate:
             return
         st = git.run(directory, "status", "--porcelain", timeout=GIT_TIMEOUT)
         if st.exit_code == 0:
-            res.clean = gostr.trim_space(st.stdout.decode("utf-8", "replace")) == ""
+            res.clean = gotext.trim_space(st.stdout.decode("utf-8", "replace")) == ""
         # which engine plans, and which gate id a green tag would name: the
         # tree's own when the tree carries them, else the lane's — each one
         # on its own, recorded whichever way the run ends
@@ -938,13 +882,13 @@ class Gate:
             res.incomplete = "the scope engine gave no plan: " + why
             return
         if rep.mode != TIER_FULL:
-            res.incomplete = "the scope engine answered --full with mode %s" % gostr.quote(rep.mode)
+            res.incomplete = "the scope engine answered --full with mode %s" % gotext.quote(rep.mode)
             return
         for d in rep.diagnostics or []:
             self.say("engine: %s" % d)
         cmds, _ = choose(rep, TIER_FULL)
         if not cmds:
-            res.incomplete = "the scope engine planned no command (stack %s, conf %s)" % (gostr.quote(rep.stack), rep.conf)
+            res.incomplete = "the scope engine planned no command (stack %s, conf %s)" % (gotext.quote(rep.stack), rep.conf)
             return
         # polyforge#244: the parallelism the gate runs the plan's groups at —
         # the --parallel override, else the report's declaration (1 = serial,
@@ -1244,7 +1188,7 @@ def committer_ident(directory: str, environ: Mapping[str, str]) -> str:
     if c.exit_code != 0:
         why = c.error or c.stderr.decode("utf-8", "replace").strip() or "exit %d" % c.exit_code
         raise GreenError("no committer identity for the tag (git config user.name / user.email): %s" % why)
-    return gostr.trim_space(c.stdout.decode("utf-8", "replace"))
+    return gotext.trim_space(c.stdout.decode("utf-8", "replace"))
 
 
 def remote_green_refs(g: Git, directory: str, remote: str) -> GreenRefs:
@@ -1256,7 +1200,7 @@ def remote_green_refs(g: Git, directory: str, remote: str) -> GreenRefs:
     objs: Dict[str, str] = {}
     peeled: Dict[str, str] = {}
     for line in out.split("\n"):
-        f = gostr.fields(line)
+        f = gotext.fields(line)
         if len(f) != 2:
             continue
         name = f[1][len("refs/tags/"):] if f[1].startswith("refs/tags/") else f[1]
@@ -1272,7 +1216,7 @@ def next_green_number(refs: GreenRefs, day: str) -> int:
     remote, whatever its shape (a lightweight tag still holds its name)."""
     hi = 0
     for name in refs:
-        m = _GREEN_NAME.fullmatch(name)
+        m = rules.GREEN_NAME.fullmatch(name)
         if m is not None and m.group(1) == day:
             hi = max(hi, int(m.group(2)))
     return hi + 1
@@ -1289,7 +1233,7 @@ def same_green(g: Git, directory: str, remote: str, refs: GreenRefs, rec: Mappin
     run from borrowing an on tag)."""
     for name in sorted(refs):
         obj, peeled = refs[name]
-        if peeled != rec["commit"] or not _GREEN_NAME.fullmatch(name):
+        if peeled != rec["commit"] or not rules.GREEN_NAME.fullmatch(name):
             continue
         if not g.ok(directory, "cat-file", "-e", obj):
             if not g.ok(directory, "fetch", "--quiet", "--no-tags", remote, "refs/tags/" + name):
@@ -1318,11 +1262,11 @@ def gate_id(directory: str, commit: str, environ: Mapping[str, str], lane: bool 
     hashes as an ``image`` line (and allows a tree without a Dockerfile)."""
     if lane:
         try:
-            gid = gostr.trim_space(gateid.gate_id(directory, commit, environ, image=image_digest))
+            gid = gotext.trim_space(gateid.gate_id(directory, commit, environ, image=image_digest))
         except gateid.GateIdError as err:
             raise GreenError("the lane's gate id of %s: %s" % (commit, err)) from None
         if not _GATE_ID.fullmatch(gid):
-            raise GreenError("the lane's gate id of %s printed %s, not a gate id" % (commit, gostr.quote(gid)))
+            raise GreenError("the lane's gate id of %s printed %s, not a gate id" % (commit, gotext.quote(gid)))
         return gid
     argv = ["sh", "tools/gate-id"]
     if image_digest:
@@ -1331,9 +1275,9 @@ def gate_id(directory: str, commit: str, environ: Mapping[str, str], lane: bool 
     if c.exit_code != 0 or c.error:
         why = c.error or "exit %d" % c.exit_code
         raise GreenError("tools/gate-id %s: %s: %s" % (commit, why, c.stderr.decode("utf-8", "replace").strip()))
-    gid = gostr.trim_space(c.stdout.decode("utf-8", "replace"))
+    gid = gotext.trim_space(c.stdout.decode("utf-8", "replace"))
     if not _GATE_ID.fullmatch(gid):
-        raise GreenError("tools/gate-id %s printed %s, not a gate id" % (commit, gostr.quote(gid)))
+        raise GreenError("tools/gate-id %s printed %s, not a gate id" % (commit, gotext.quote(gid)))
     return gid
 
 
@@ -1346,10 +1290,10 @@ def green_preflight(g: Git, directory: str, remote: str, tagger: str) -> str:
         st = g.out(directory, "status", "--porcelain")
     except git.GitError as err:
         return str(err)
-    if gostr.trim_space(st):
+    if gotext.trim_space(st):
         return ("the worktree is not clean (git status --porcelain lists %d entries): the gate judges the working tree,"
-                " a green tag names HEAD" % len(gostr.trim_space(st).split("\n")))
-    if not gostr.trim_space(tagger):
+                " a green tag names HEAD" % len(gotext.trim_space(st).split("\n")))
+    if not gotext.trim_space(tagger):
         try:
             committer_ident(directory, g.environ)
         except GreenError as err:
@@ -1372,7 +1316,7 @@ def mark_green(g: Git, directory: str, remote: str, summary: str, res: GateResul
     if not res.passed or res.incomplete:
         raise GreenError("the gate did not pass: only a passing gate is marked green")
     if res.runner != GATE_RUNNER or res.runner_version != GATE_RUNNER_VERSION:
-        raise GreenError("the result is runner %s %s's, not %s %s's" % (gostr.quote(res.runner), gostr.quote(res.runner_version),
+        raise GreenError("the result is runner %s %s's, not %s %s's" % (gotext.quote(res.runner), gotext.quote(res.runner_version),
                                                                        GATE_RUNNER, GATE_RUNNER_VERSION))
     if len(res.plan_digest) != 64 or res.plan is None:
         raise GreenError("the result carries no plan digest")
@@ -1387,13 +1331,13 @@ def mark_green(g: Git, directory: str, remote: str, summary: str, res: GateResul
     gid = gate_id(directory, res.commit, g.environ, lane=(res.gate_id_source == ENGINE_SOURCE_LANE),
                   image_digest=res.image_digest)
     t = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(datetime.timezone.utc)
-    if gostr.trim_space(tagger):
-        ident = "%s %d +0000" % (gostr.trim_space(tagger), int(t.timestamp()))
+    if gotext.trim_space(tagger):
+        ident = "%s %d +0000" % (gotext.trim_space(tagger), int(t.timestamp()))
     else:
         ident = committer_ident(directory, g.environ)
     line = "%s: %d commands passed in %s" % (GATE_RUNNER, len(res.commands), dur(round_seconds(res.duration_ns)))
-    if gostr.trim_space(summary):
-        line += "; " + gostr.trim_space(summary)
+    if gotext.trim_space(summary):
+        line += "; " + gotext.trim_space(summary)
     rec = {"commit": res.commit, "gate_id": gid, "runner": res.runner, "runner_version": res.runner_version,
            "plan_digest": res.plan_digest, "engine_source": res.engine_source, "gate_id_source": res.gate_id_source,
            "verified_at": t.strftime("%Y-%m-%dT%H:%M:%SZ"), "summary": line}
@@ -1418,7 +1362,7 @@ def mark_green(g: Git, directory: str, remote: str, summary: str, res: GateResul
         c = g.run(directory, "mktag", input=body.encode("utf-8"))
         if c.exit_code != 0:
             raise GreenError("git mktag refused the tag object for %s: %s" % (name, c.stderr.decode("utf-8", "replace").strip()))
-        obj = gostr.trim_space(c.stdout.decode("utf-8", "replace"))
+        obj = gotext.trim_space(c.stdout.decode("utf-8", "replace"))
         push = g.run(directory, "push", "--quiet", remote, obj + ":refs/tags/" + name)
         if push.exit_code == 0:
             # the local ref too, when that name is free here
@@ -1496,7 +1440,7 @@ def gate_pre_existing(u: GateUnit, head: UnitProbe, base: UnitProbe) -> Tuple[bo
 
 def excerpt_of(u: Unit, lines: Sequence[str]) -> str:
     """A unit's failure signature, else the log's last lines."""
-    if gostr.trim_space(u.signature):
+    if gotext.trim_space(u.signature):
         return cap_text(u.signature)
     return cap_text("\n".join(lines[-TAIL_LINES:]))
 
@@ -1594,7 +1538,7 @@ class Session:
         checkout: its presence there, whether it passed (positive evidence),
         whether it was reported failing and with which signature. A unit
         proven absent is not run."""
-        if gostr.trim_space(u.rerun) == "":
+        if gotext.trim_space(u.rerun) == "":
             raise TriageError("%s has no targeted re-run: %s" % (u.name, or_text(u.note, "none could be derived")))
         o = self.o
         p = UnitProbe()
@@ -1674,7 +1618,7 @@ class Candidate:
 def unit_dir(kind: str, name: str, pkg: str, file: str) -> str:
     """A Go unit's repository-relative package directory ("" = none known)."""
     if kind == KIND_GO and file:
-        return gostr.path_dir(gostr.path_clean(file))
+        return gotext.path_dir(gotext.path_clean(file))
     if kind == KIND_GO_PKG:
         return pkg_dir(name)
     if pkg:
@@ -1685,7 +1629,7 @@ def unit_dir(kind: str, name: str, pkg: str, file: str) -> str:
 def pkg_dir(p: str) -> str:
     """A Go import path as a repository-relative directory: a path whose first
     element holds a dot is a module path, its tail after three elements."""
-    p = gostr.trim_space(p)
+    p = gotext.trim_space(p)
     if p.startswith("./"):
         p = p[2:]
     if p in ("", "."):
@@ -1699,7 +1643,7 @@ def pkg_dir(p: str) -> str:
 def names_package(cmd: str, d: str) -> bool:
     """Whether a planned command names the package dir: a ./<dir> word, a
     ./<dir>/... pattern, or a ./<prefix>/... pattern covering it."""
-    for w in gostr.fields(cmd):
+    for w in gotext.fields(cmd):
         w = w.strip("\"'")
         if not w.startswith("./"):
             continue
@@ -1718,9 +1662,9 @@ def names_package(cmd: str, d: str) -> bool:
 
 def in_change(u: GateUnit, c: Change) -> str:
     """Why u lies in c's area ("" = it does not)."""
-    f = gostr.path_clean(u.file) if u.file else ""
+    f = gotext.path_clean(u.file) if u.file else ""
     for p in c.paths:
-        if f and gostr.path_clean(p) == f:
+        if f and gotext.path_clean(p) == f:
             return "its file %s is touched by the change" % f
     for gl in u.carries:
         for p in c.paths:
@@ -1729,7 +1673,7 @@ def in_change(u: GateUnit, c: Change) -> str:
     d = unit_dir(u.kind, u.name, u.pkg, u.file)
     if d:
         for p in c.paths:
-            if gostr.path_dir(gostr.path_clean(p)) == d:
+            if gotext.path_dir(gotext.path_clean(p)) == d:
                 return "its package %s holds the touched file %s" % (d, p)
     s = c.selection
     if s is not None:
@@ -1741,7 +1685,7 @@ def in_change(u: GateUnit, c: Change) -> str:
                     return "the scope engine selects its package %s for the change (%s)" % (d, clip(cmd, 160))
         if f:
             for suite in s.suites:
-                if gostr.path_clean(suite) == f:
+                if gotext.path_clean(suite) == f:
                     return "the scope engine carries its suite %s for the change" % f
             for cmd in s.commands:
                 if f in cmd:
@@ -2055,7 +1999,7 @@ def _attribute(g: Git, sess: SessionLike, red: RedRepo, t: TriagedUnit, changes:
                 else:
                     t.outside = c
                     lg = g.run(d, "log", "-1", "--format=%s", c)
-                    subj = gostr.trim_space(lg.stdout.decode("utf-8", "replace")) if lg.exit_code == 0 else ""
+                    subj = gotext.trim_space(lg.stdout.decode("utf-8", "replace")) if lg.exit_code == 0 else ""
                     t.why = "bisection: first red at %s (%s), which is no landed item's merge: outside the batch" % (short(c), clip_runes(subj, 120))
         if single:
             t.why = single + "; " + t.why
@@ -2158,7 +2102,7 @@ def read_pins(path: str) -> Pins:
     if not isinstance(gated, list) or not all(isinstance(r, str) for r in gated):
         raise ValueError("the pins do not decode: gated is not a list of repos")
     for repo in gated:
-        if gostr.trim_space(heads.get(repo, "")) == "":
+        if gotext.trim_space(heads.get(repo, "")) == "":
             raise ValueError("the gated repo %s has no head in `heads`" % repo)
     return Pins(heads=dict(heads), gated=list(gated))
 
@@ -2179,8 +2123,8 @@ def read_step_details(path: str, command: str = "") -> Tuple[Dict[str, Any], byt
         got = doc if isinstance(doc, dict) else {}
         what = command or "step"
         raise ValueError("not %s %s result file (schema %s, command %s)" % ("an" if what[0] in "aeiou" else "a", what,
-                                                                          gostr.quote(str(got.get("schema", ""))),
-                                                                          gostr.quote(str(got.get("command", "")))))
+                                                                          gotext.quote(str(got.get("schema", ""))),
+                                                                          gotext.quote(str(got.get("command", "")))))
     det = doc.get("details")
     if not isinstance(det, dict):
         raise ValueError("its details do not decode: not an object")
@@ -2245,21 +2189,21 @@ def parse_limits(a: argparse.Namespace) -> Tuple[float, str, int]:
         try:
             cpus = float(a.cpus)
         except ValueError:
-            raise Usage("--cpus %s: not a number" % gostr.quote(a.cpus)) from None
+            raise Usage("--cpus %s: not a number" % gotext.quote(a.cpus)) from None
         if cpus != cpus or cpus in (float("inf"), float("-inf")):
-            raise Usage("--cpus %s: not a finite number" % gostr.quote(a.cpus))
+            raise Usage("--cpus %s: not a finite number" % gotext.quote(a.cpus))
     memory = ""
     if a.memory != "":
         why = check_memory(a.memory)
         if why:
             raise Usage("--memory: %s" % why)
-        memory = gostr.trim_space(a.memory).lower()
+        memory = gotext.trim_space(a.memory).lower()
     pids = 0
     if a.pids != "":
         try:
             pids = int(a.pids)
         except ValueError:
-            raise Usage("--pids %s: not an integer" % gostr.quote(a.pids)) from None
+            raise Usage("--pids %s: not an integer" % gotext.quote(a.pids)) from None
     return cpus, memory, pids
 
 
@@ -2271,11 +2215,11 @@ def parse_parallel(v: str) -> int:
     try:
         n = int(v)
     except ValueError:
-        raise Usage("--parallel %s: not a positive integer" % gostr.quote(v)) from None
+        raise Usage("--parallel %s: not a positive integer" % gotext.quote(v)) from None
     # int() also reads a padded or non-ASCII digit string; the flag is one
     # plain positive integer.
     if n <= 0 or str(n) != v:
-        raise Usage("--parallel %s: not a positive integer" % gostr.quote(v))
+        raise Usage("--parallel %s: not a positive integer" % gotext.quote(v))
     return n
 
 
@@ -2293,7 +2237,7 @@ def check_invocation(a: argparse.Namespace) -> None:
         raise Usage("--isolation container is required: the gate runs only inside the repository's verification container")
     if a.isolation != ISOLATION_CONTAINER:
         raise Usage("--isolation %s: the gate runs only inside the repository's verification container (--isolation %s), never"
-                    " on the host" % (gostr.quote(a.isolation), ISOLATION_CONTAINER))
+                    " on the host" % (gotext.quote(a.isolation), ISOLATION_CONTAINER))
     if a.plan_only and (a.mark_green or a.json or a.out or a.capsule or a.triage):
         raise Usage("--plan-only prints the plan alone (a plan is never a result): it takes no --json, --out, --mark-green,"
                     " --capsule or --triage")
@@ -2417,9 +2361,9 @@ def run(a: argparse.Namespace, env: Dict[str, str], inv: Invocation, runtime: Op
     logs = a.log_dir or (os.path.join(os.path.dirname(a.out), "logs") if a.out else "")
     try:
         if logs:
-            ensure_log_dir(logs)
+            layout.ensure_log_dir(logs)
         else:
-            logs = next_run_dir(os.path.join(capsule, "runtime-state", "gate"))
+            logs = layout.next_run_dir(os.path.join(capsule, "runtime-state", "gate"))
     except OSError as e:
         raise Usage("the log directory %s: %s" % (logs, e)) from None
     logs = os.path.abspath(logs)
