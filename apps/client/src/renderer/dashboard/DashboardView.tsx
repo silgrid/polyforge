@@ -132,9 +132,11 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
             <FailureReason failure={{ reason: issue.error, detail: issue.detail }} />
             <Button size="small" onClick={read.refresh}>重试</Button>
           </div> : <EmptyState tone="alert" actions={issue.reason === 'unsupported' ? undefined
-            : <SettingsJump jump={{ to: issue.reason === 'keyRejected' ? 'key' : 'aihub' }} />}>{{
+            : issue.reason === 'mineUnsupported' ? <Button onClick={() => chooseLens('ops')}>切换到运维视角</Button>
+              : <SettingsJump jump={{ to: issue.reason === 'keyRejected' ? 'key' : 'aihub' }} />}>{{
             inactive: `${name} 当前不可用。`, stopped: '内置 AIHub 未运行。', keyRejected: 'AIHub 拒绝了此主机保存的密钥。',
             unsupported: '此 AIHub 版本过旧，不支持大盘。请联系 AIHub 管理员升级。',
+            mineUnsupported: '此 AIHub 版本过旧，不支持「只看我的」。请切换到运维视角，或联系 AIHub 管理员升级。',
           }[issue.reason]}</EmptyState>
             : !overview ? read.error ? <ReadError error={read.error} retry={read.refresh} what={`无法读取 ${name} 的大盘`} /> : <Loading what="大盘" />
               : undefined;
