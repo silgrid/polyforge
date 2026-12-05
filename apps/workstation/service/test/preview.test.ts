@@ -223,12 +223,12 @@ test('the deny table: privileged ports, the ingress, the station, the built-in A
   }
 });
 
-test('forwarding keeps method, path, query and body; the dev server sees a local request without the host\'s cookie and proxy headers', T, async t => {
+test('forwarding keeps method, path, query and body; the dev server sees a local request without the hosts\' session cookies and proxy headers', T, async t => {
   const { port, cookie, workspace } = await station(t);
   const { port: dev } = await upstream(t, join(workspace, 'demo', 'app'));
   const path = `/preview/${dev}/a/echo?q=1&r=%20`;
   const post = () => send(port, 'POST', path, {
-    host, cookie: `x=1; ${cookie}; y=2`, origin: primary, referer: `${primary}/preview/${dev}/page`, 'sec-fetch-site': 'same-origin',
+    host, cookie: `x=1; ${cookie}; pi_web_session_8444=another-host; y=2`, origin: primary, referer: `${primary}/preview/${dev}/page`, 'sec-fetch-site': 'same-origin',
     'x-forwarded-for': '192.0.2.1', 'x-forwarded-host': 'evil.test', 'x-forwarded-proto': 'https', forwarded: 'for=192.0.2.1',
     'tailscale-user-login': 'owner@example.com', 'x-real-ip': '192.0.2.1', 'idempotency-key': 'preview-key-1', 'content-type': 'text/plain',
     'x-custom': 'kept' }, 'hello');
