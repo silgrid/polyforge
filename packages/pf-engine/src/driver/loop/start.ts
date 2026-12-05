@@ -164,9 +164,9 @@ export interface StartConfig {
 /**
  * Go: Start — instantiates the driver over the capsule and runs it in the background. A lane snapshot of another
  * workflow contract version, or one whose only defects are keys this pf does not know, parks the capsule blocked
- * (kind contract) and answers a handle that is already done with no driver behind it. Rejects (nothing runs) on an empty capsule dir or bundle name, an adapter or driver build
- * failure, an unreadable spawn journal, or a failed owner resume of a parked workflow. signal is the parent of the
- * run: aborting it stops the driver like terminate().
+ * (kind contract) and answers a handle that is already done with no driver behind it. Rejects (nothing runs) on an
+ * empty capsule dir or bundle name, an adapter or driver build failure, an unreadable spawn journal, or a failed
+ * owner resume of a parked workflow. signal is the parent of the run: aborting it stops the driver like terminate().
  */
 export async function start(signal: AbortSignal, cfg: StartConfig): Promise<Handle> {
   const capsuleDir = cfg.capsuleDir ?? '';
