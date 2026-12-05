@@ -43,8 +43,9 @@ export interface StepSpec {
   fastCheckProof?: workflow.FastCheckProof | null;
   factsProof?: workflow.FastCheckProof | null;
   /**
-   * The step's access (polyforge#286 dev.31): the lane's `access`, its defaults layered in by the loader; undefined
-   * = no layer declares one (today's tool surface). The spawn adapter compiles it at every dispatch.
+   * The step's access (polyforge#286 dev.31): the lane's `access`, defaults.access layered in by the loader (pf-core
+   * workflow composeAccess; its StepAccess is harness's, held assignable both ways); undefined = no layer declares a
+   * key (today's tool surface). The spawn adapter compiles it at every dispatch.
    */
   access?: StepAccess;
 }
@@ -341,6 +342,8 @@ export function workflowOf(lane: workflow.Lane): Workflow {
         factsProof: s.factsProof,
       };
       if (s.onFailTarget !== '') step.onFail = { target: s.onFailTarget };
+      // the composed access (the step's own keys over defaults.access; polyforge#286 dev.31): compiled at dispatch
+      if (s.access !== undefined) step.access = s.access;
       return step;
     }),
   });

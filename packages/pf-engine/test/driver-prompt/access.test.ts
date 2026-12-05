@@ -9,12 +9,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { StepAccess } from '@polyforge/harness/access';
+import { actionGlobs, type StepAccess } from '@polyforge/harness/access';
 import { readSpawnJournal, type AskLine } from '@polyforge/pf-core/capsule';
 import * as harness from '@polyforge/pf-core/harness';
-import { accessFact, accessRestatement, assembleStepPrompt, stepAccessRecord } from '../../src/driver/prompt/index.ts';
+import * as workflow from '@polyforge/pf-core/workflow';
+import { accessFact, accessRestatement, assembleStepPrompt, newStepSpawnAdapter, stepAccessRecord } from '../../src/driver/prompt/index.ts';
+import { loadWorkflow } from '../../src/driver/state/index.ts';
+import { ClaudeSpawner, PiSpawner } from '../../src/runtime/spawn/index.ts';
 import type { driver } from '../../src/seams/index.ts';
-import { spawnEnv, writeAt, type Cleanup } from './helpers.ts';
+import { claudeHome, tokenOpts } from '../runtime-spawn/helpers.ts';
+import { CaptureSpawner, extDef, spawnEnv, tempDir, writeAt, writeCapsuleFile, writeStepHeader, type Cleanup } from './helpers.ts';
 
 const T = { timeout: 30_000 };
 const bg = (): AbortSignal => new AbortController().signal;
@@ -129,4 +133,44 @@ test('the leaves: the record, the fact and the restatement; assembleStepPrompt p
     const resumed = assembleStepPrompt({ ...parts, ...shape, accessChanged: true });
     assert.ok(resumed.trimEnd().endsWith(accessRestatement(parts.access).trim()), JSON.stringify(shape));
   }
+});
+
+test('end to end: a lane yaml\'s access (defaults layered in) reaches the dispatch and the harness argv / environment', T, async (t) => {
+  const capDir = await tempDir(t);
+  await writeCapsuleFile(capDir, 'workflows/acc/workflow.yaml', `contract: ${workflow.ContractVersion}
+name: acc
+description: probe lane of the access dispatch tests
+defaults:
+  access: { network: open, deny: [push] }
+steps:
+  - id: review
+    access: { files: read-only }
+  - id: build
+`);
+  await writeStepHeader(join(capDir, 'workflows'));
+  for (const id of ['review', 'build']) await writeCapsuleFile(capDir, `workflows/acc/steps/${id}.md`, extDef(id, `${id}: probe`));
+  const sp = new CaptureSpawner();
+  const ad = await newStepSpawnAdapter({
+    wi: { id: 'wi_acc', capsuleDir: capDir, bundleName: 'acc', sessionHandle: 'ab12cd34' },
+    workflow: await loadWorkflow(join(capDir, 'workflows', 'acc')),
+    spawner: sp,
+  });
+  await claudeHome(t);
+  const claude = new ClaudeSpawner({ claudeBin: '/opt/claude' }, tokenOpts());
+  const pi = new PiSpawner({ piBin: '/nonexistent-pi' }, tokenOpts());
+  // review: files from its own map, network and deny from defaults.access
+  await ad.spawnStep(bg(), { stepID: 'review', wiID: 'wi_acc', spawnN: 1, harness: harness.Claude });
+  let [p] = sp.last();
+  assert.deepEqual(p.access, { files: 'read-only', network: 'open', deny: ['push'] });
+  const argv = (await claude.buildCmd(p, 'pfst_x')).args;
+  const settings = JSON.parse(argv[argv.indexOf('--settings') + 1]!) as { permissions: { deny: string[] } };
+  assert.deepEqual(settings.permissions.deny, [`Edit(/${capDir}/repos/**)`, ...actionGlobs.push.map((g) => `Bash(${g})`)]);
+  assert.equal(argv[argv.indexOf('--tools') + 1], 'Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent,WebFetch,WebSearch');
+  // build: the defaults alone; on pi network open is degraded, the deny reaches the guard's PF_STEP_ACCESS
+  await ad.spawnStep(bg(), { stepID: 'build', wiID: 'wi_acc', spawnN: 1, harness: harness.Pi });
+  [p] = sp.last();
+  assert.deepEqual(p.access, { network: 'open', deny: ['push'] });
+  assert.ok(p.initialPrompt!.includes('Not enforced on this harness: `network: open`'));
+  const env = (await pi.buildCmd(p, 'pfst_x')).env;
+  assert.deepEqual(JSON.parse(env.PF_STEP_ACCESS!).deny, [{ action: 'push', globs: actionGlobs.push }]);
 });
