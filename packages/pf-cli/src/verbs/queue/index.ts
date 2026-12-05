@@ -113,21 +113,23 @@ const queueVerb: Verb = {
     };
     // local checks ahead of any config resolution or wire call
     queueFilter(input);
-    if (input.readable) throw new Error('queue: --readable is not implemented yet'); // freeze stub (dev.30 DASHPF)
     cli.bindProject(project); // --project names its Cell in a shared directory (polyforge#291)
-    if (project === '') {
+    // without --project and --readable: every mapped project, merged
+    const merged = project === '' && input.readable !== true;
+    if (merged) {
       // polyforge#291: in a directory several Cells map, the project-less queue lists every one of them
       const cells = await cli.candidateCells();
       if (cells !== null && cells.length > 1) return queueAcrossCells(cli, cells, input);
     }
     // polyforge#18: the mapping is the routed Cell's (an unreadable one is a loud refusal)
     const { plan, file } = await cli.routedCellMapping();
-    if (project === '') {
+    if (merged) {
       // polyforge#113: no ambient default project — every mapped project, merged; no mapping at all is a loud refusal
       if (plan.isEmpty()) throw unboundProjectRequired('queue', file);
       return queueMerged(cli, plan, input);
     }
-    // an explicit --project passes through to aihub unvalidated (exactly one query)
+    // exactly one query: an explicit --project passes through to aihub unvalidated; --readable names no
+    // project and aihub narrows the list to the key (the mapping only resolves the marks' lanes below)
     const raw = await queue(await cli.opContext(), input);
     if (cli.json) {
       emit(cli, raw);
