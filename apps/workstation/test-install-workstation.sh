@@ -971,7 +971,12 @@ assert station['environment']['PF_STATION_OWNER_LOGIN'] == sys.argv[5], station[
 assert station['environment']['PF_STATION_OWNER_NAME'] == sys.argv[5], station['environment']
 assert 'PF_STATION_AIHUB_DEFAULT' not in station['environment'], station['environment']
 assert ('IS_SANDBOX' in station['environment']) == sys.argv[4].startswith('0:'), station['environment']
+# compose.linux.yaml's Caddy CA address rides every install; over plain HTTP nothing answers it (no caddy service)
+assert station['environment']['PF_STATION_HTTPS_CA_URL'] == 'http://caddy:8079/', station['environment']
+assert 'caddy' not in rendered['services'], rendered['services']
+# entered as root, privileged: the image's entrypoint starts the container engine's gate, then becomes PF_STATION_USER
 assert station['user'] == '0:0', station
+assert station['privileged'] is True, station
 assert [(v['type'], v['source'], v['target'], v['bind']['create_host_path']) for v in station['volumes']] == [
     ('bind', data + '/station', '/var/lib/polyforge/station', False), ('bind', ws, '/workspace', False)], station['volumes']
 port, = station['ports']
@@ -1036,6 +1041,9 @@ printf '%s\n' '    volumes:' '      - type: bind' "        source: '$https_data/
   '  caddy:' "    image: $MOCK_CADDY_ID" '    platform: linux/amd64' '    labels:' \
   "      io.polyforge.station.caddyfile-sha256: \"${caddy_sum%% *}\"" '    ports:' '      - "0.0.0.0:9443:443"' >> "$expected"
 cmp -s "$expected" "$https_config/install.override.yaml" || { diff "$expected" "$https_config/install.override.yaml" >&2 || true; fail 'HTTPS override'; }
+# The front's Caddyfile serves the internal CA's root to the station on the compose network (PF_STATION_HTTPS_CA_URL).
+assert_line 'http://:8079 {' "$https_config/Caddyfile.linux"
+assert_line '	rewrite * /root.crt' "$https_config/Caddyfile.linux"
 refute_line 'image pull' "$MOCK_TRACE"
 refute_line 'pull --policy' "$MOCK_TRACE"
 refute_line 'Host image:' "$work/output"
@@ -1064,15 +1072,18 @@ assert station['environment'] == {'PF_STATION_ORIGIN': 'https://office.example.c
                                   'PF_STATION_STATE_HOST': sys.argv[2] + '/station',
                                   'PF_STATION_OWNER_LOGIN': sys.argv[5], 'PF_STATION_OWNER_NAME': sys.argv[5],
                                   'PF_STATION_MACHINE_NAME': 'office-box',
+                                  'PF_STATION_HTTPS_CA_URL': 'http://caddy:8079/',
                                   **({'IS_SANDBOX': '1'} if sys.argv[4].startswith('0:') else {})}, station['environment']
 assert station['init'] is True and station['stop_grace_period'] == '1m30s', station
-assert station['privileged'] is True, station
+assert station['privileged'] is True and station['user'] == '0:0', station
 assert station['healthcheck']['test'][:3] == ['CMD', 'node', '-e'], station['healthcheck']
 assert {(v['type'], v['source'], v['target']) for v in station['volumes']} == {
     ('bind', sys.argv[2] + '/station', '/var/lib/polyforge/station'), ('bind', sys.argv[3], '/workspace')}, station['volumes']
 assert set(rendered['volumes']) == {'caddy-data', 'caddy-config'}, rendered['volumes']
 port, = caddy['ports']
 assert (port['host_ip'], str(port['published']), port['target']) == ('0.0.0.0', '9443', 443), port
+# the CA listener (Caddyfile.linux http://:8079) stays inside the compose network: published nowhere, exposed by nothing
+assert not caddy.get('expose') and not station.get('expose'), (caddy.get('expose'), station.get('expose'))
 assert caddy['environment'] == {'WORKSTATION_HTTPS_HOST': 'office.example.com'}, caddy['environment']
 assert caddy['depends_on']['station']['condition'] == 'service_healthy'
 assert caddy['image'] == 'sha256:aac61abc4024c323602ccb9ee38bd68b147601f518626b2a055e06944e01c510' and caddy['pull_policy'] == 'never', caddy
