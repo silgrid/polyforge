@@ -28,6 +28,9 @@
     },
     "superseded_by": {
       "type": "string"
+    },
+    "telemetry_version": {
+      "type": "integer"
     }
   },
   "required": [

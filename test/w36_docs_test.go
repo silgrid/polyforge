@@ -7,7 +7,7 @@ package test
 // declares `steps.<project>.merge.by: human`) and the skipped merge —
 // which of them enter the integrate lane's pool, and which of GitHub's
 // three merge methods the human merge's landing rules take. The upgrade
-// note is appended and the w254 pin moves in the same commit.
+// note is appended at the end of docs/upgrade.md.
 
 import (
 	"strings"

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { promisify } from 'node:util';
+import { presets } from '@polyforge/harness/access';
 import { createClaudeAdapter } from '../adapters/claude.ts';
 import { pi } from '../adapters/pi.ts';
 import { readConfig } from '../config.ts';
@@ -1057,7 +1058,7 @@ test('a real Pi CLI accepts empty auth and Pi RPC uses the appended model agains
   const stateDir = join(fx.state, 'runtime');
   await mkdir(stateDir);
   const done = Promise.withResolvers<void>();
-  const runtime = await pi.start({ id: randomUUID(), cwd: fx.cwd, stateDir, requested: { model: { provider: connection.id, id: chatModel } },
+  const runtime = await pi.start({ id: randomUUID(), cwd: fx.cwd, stateDir, access: undefined, requested: { model: { provider: connection.id, id: chatModel } },
     onEvent: event => { events.push(event); if (event.type === 'prompt_done') done.resolve(); }, onExit: () => done.resolve() });
   t.after(() => runtime.close());
   await runtime.prompt('fixture text');
@@ -1105,7 +1106,7 @@ test('a real Claude conversation uses the saved Bearer gateway on a loopback cus
   const stateDir = join(fx.state, 'runtime');
   await mkdir(stateDir);
   const done = Promise.withResolvers<void>();
-  const runtime = await createClaudeAdapter(() => fx.executable('claude')).start({ id: randomUUID(), cwd: fx.cwd, stateDir, requested: { model: { id: model } }, permissionProfile: 'confirm',
+  const runtime = await createClaudeAdapter(() => fx.executable('claude')).start({ id: randomUUID(), cwd: fx.cwd, stateDir, requested: { model: { id: model } }, access: presets.ask,
     onEvent: event => { events.push(event); if (event.type === 'agent_settled') done.resolve(); }, onExit: () => done.resolve() });
   t.after(() => runtime.close());
   await runtime.prompt('fixture text');

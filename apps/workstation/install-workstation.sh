@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Install or upgrade a Polyforge host on Linux: the host image (linux/amd64) under Docker Compose, with
-# compose.linux.yaml and Caddyfile.linux from this directory. The host image, and for HTTPS the Caddy image, are the
+# compose.linux.yaml and Caddyfile.linux from this directory. A host published on any address but loopback is served
+# over HTTPS only, Caddy in front; plain HTTP is left to a loopback bind behind an outer proxy (README: HTTPS 与外层代理),
+# and --upgrade moves an earlier HTTP install on another address to HTTPS. The host image, and for HTTPS the Caddy image, are the
 # ones image.json next to this script pins by sha256: Docker already has them, they lie next to this script (an
 # offline package), or segfetch.sh downloads them from the channel in channel.json (10 connections, resumable);
 # each is checked against its sha256, loaded with `docker load` and run by image ID (a loaded image has no repo
@@ -18,20 +20,23 @@ umask 077
 export LC_ALL=C
 
 usage() {
-  printf '%s\n' 'Usage: install-workstation.sh --scheme http|https --host HOST --port PORT' \
+  printf '%s\n' 'Usage: install-workstation.sh --scheme https|http --host HOST --port PORT' \
     '       --data-dir /PATH --workspace-dir /PATH (--key KEY | --key-stdin)' \
-    '       [--bind IPV4] [--image REF] [--offline]' \
+    '       [--bind IP] [--image REF] [--offline]' \
     '       [--cpus N] [--memory MIB | Nm | Ng] [--aihub] [--aihub-owner NAME]' \
     '   or: install-workstation.sh --upgrade --data-dir /PATH (--key KEY | --key-stdin)' \
     '       [--offline] [--cpus N] [--memory MIB | Nm | Ng] [--aihub] [--aihub-owner NAME]' \
-    'HTTP sends the key in clear text: use it on a trusted network or VPN only.' \
+    'HOST is a DNS name, an IPv4 literal or an IPv6 literal (brackets optional); --bind an IPv4 or IPv6 literal.' \
+    'A host published on a non-loopback address is HTTPS only (Caddy in front, with its internal CA). HTTP is for a' \
+    '  loopback bind (127.0.0.0/8, ::1), where an outer proxy on this server terminates TLS: it sends the key in clear text.' \
     'The host image (and for HTTPS the Caddy image) is the one image.json next to the installer pins: taken from' \
     '  Docker or from next to the installer when there, else downloaded from the channel in channel.json.' \
     '--offline uses images Docker has or files next to the installer, never the network (a new host still needs it' \
     '  once: its first start downloads the latest Bundle from the channel). --image runs a local' \
     '  image instead of the pinned host image (smoke tests). Docker Engine 23 or later is required.' \
     '--upgrade takes the scheme, host, port, bind address and workspace directory from the earlier install in' \
-    '  --data-dir. A host that does not become healthy on a new image goes back to its previous one (exit 10).' \
+    '  --data-dir; an earlier HTTP install on a non-loopback address moves to HTTPS on the same host and port. A host' \
+    '  that does not become healthy on a new image goes back to its previous one (exit 10).' \
     'Without --cpus or --memory the host keeps its container'"'"'s current limit, else gets 70 % of the server.' \
     'The host runs as the user who runs the installer (under sudo, SUDO_UID:SUDO_GID); a missing --workspace-dir is made for that user.' \
     '--aihub starts the built-in AIHub after the install; without it the AIHub stays started or stopped as it is.' \
@@ -114,10 +119,69 @@ name_prefix=${PF_INSTALL_TEST_NAME_PREFIX:-}
 [[ $name_prefix =~ ^([a-z0-9][a-z0-9-]{0,31})?$ ]] || die 'invalid PF_INSTALL_TEST_NAME_PREFIX'
 unset PF_INSTALL_TEST_NAME_PREFIX
 
+# IP literals (README: Linux 安装). valid_ipv4 TEXT: a dotted-quad IPv4 address.
+valid_ipv4() {
+  local part
+  local -a octets
+  [[ $1 =~ ^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$ ]] || return 1
+  IFS=. read -r -a octets <<< "$1"
+  for part in "${octets[@]}"; do ((part <= 255)) || return 1; done
+}
+# canonical_ipv6 TEXT: TEXT (lowercase, without brackets), an IPv6 address in hex groups (no embedded IPv4, no zone),
+# written as a URL and a browser's Origin write it (RFC 5952: no leading zeros, the first longest run of two or more
+# zero groups as ::), in REPLY.
+canonical_ipv6() {
+  local text=$1 part i best=-1 best_length=0 run=-1 length=0
+  local -a groups=() left=() right=()
+  [[ $text =~ ^[0-9a-f:]{2,39}$ && $text != *:::* ]] || return 1
+  [[ ($text != :* || $text == ::*) && ($text != *: || $text == *::) ]] || return 1
+  if [[ $text == *::* ]]; then
+    [[ ${text#*::} != *::* ]] || return 1
+    [[ $text == ::* ]] || IFS=: read -r -a left <<< "${text%%::*}"
+    [[ $text == *:: ]] || IFS=: read -r -a right <<< "${text#*::}"
+    ((${#left[@]} + ${#right[@]} <= 7)) || return 1
+    groups=("${left[@]}")
+    for ((i = ${#left[@]} + ${#right[@]}; i < 8; i++)); do groups+=(0); done
+    groups+=("${right[@]}")
+  else
+    IFS=: read -r -a groups <<< "$text"
+  fi
+  ((${#groups[@]} == 8)) || return 1
+  for i in "${!groups[@]}"; do
+    [[ ${groups[i]} =~ ^[0-9a-f]{1,4}$ ]] || return 1
+    groups[i]=$((16#${groups[i]}))
+    if ((groups[i])); then run=-1 length=0; continue; fi
+    ((run >= 0)) || run=$i
+    length=$((length + 1))
+    if ((length > best_length)); then best=$run best_length=$length; fi
+  done
+  ((best_length >= 2)) || best=-1
+  REPLY=''
+  for ((i = 0; i < 8; i++)); do
+    if ((i == best)); then REPLY+='::' i=$((best + best_length - 1)); continue; fi
+    [[ -z $REPLY || $REPLY == *:: ]] || REPLY+=':'
+    printf -v part '%x' "${groups[i]}"
+    REPLY+=$part
+  done
+}
+# ip_literal TEXT: TEXT as an IPv4 or (brackets optional) IPv6 literal, IPv6 canonical, in REPLY.
+ip_literal() {
+  if [[ $1 == *:* ]]; then
+    local text=${1,,}
+    [[ $text =~ ^\[(.*)\]$ ]] && text=${BASH_REMATCH[1]}
+    canonical_ipv6 "$text"
+  else
+    valid_ipv4 "$1" && REPLY=$1
+  fi
+}
+# loopback IP: an address only this server reaches (127.0.0.0/8, ::1).
+loopback() { [[ $1 == 127.* || $1 == ::1 ]]; }
+
 # --upgrade: the settings of the earlier install in --data-dir. The origin (scheme, host, port) is in
 # .pf-station/origin; an install made before that file existed has it only in its station container's
 # PF_STATION_ORIGIN (read alone, never the key next to it). The bind address and the workspace directory are in the
-# override. They then pass the same checks as given ones.
+# override. They then pass the same checks as given ones; an HTTP one on a non-loopback address moves to HTTPS below.
+earlier_origin=''
 if ((upgrade)); then
   for option in --scheme --host --port --bind --workspace-dir --image; do
     [[ ! ${seen[$option]+yes} ]] || die "--upgrade takes $option from the earlier install; leave it out"
@@ -126,7 +190,6 @@ if ((upgrade)); then
   earlier=$REPLY/.pf-station
   [[ ! -L $earlier && -f $earlier/install.override.yaml && ! -L $earlier/install.override.yaml ]] ||
     die "--upgrade needs an earlier install in this data directory ($earlier/install.override.yaml is missing); run the full install command"
-  earlier_origin=''
   if [[ -f $earlier/origin && ! -L $earlier/origin ]]; then
     IFS= read -r earlier_origin < "$earlier/origin" || true
   else
@@ -140,13 +203,13 @@ if ((upgrade)); then
       earlier_origin=${earlier_origin#PF_STATION_ORIGIN=}
     fi
   fi
-  [[ $earlier_origin =~ ^(https?)://([a-z0-9.-]+)(:([0-9]{1,5}))?$ ]] ||
+  [[ $earlier_origin =~ ^(https?)://([a-z0-9.-]+|\[[0-9a-f:]+\])(:([0-9]{1,5}))?$ ]] ||
     die '--upgrade cannot tell the origin of the earlier install; run the full install command'
   scheme=${BASH_REMATCH[1]} host=${BASH_REMATCH[2]} port=${BASH_REMATCH[4]}
   if [[ -z $port ]]; then if [[ $scheme == https ]]; then port=443; else port=80; fi; fi
-  published=$(grep -m1 -E '^      - "[0-9.]+:[0-9]+:(30141|443)"$' -- "$earlier/install.override.yaml") ||
+  published=$(grep -m1 -E '^      - "([0-9.]+|\[[0-9a-f:]+\]):[0-9]+:(30141|443)"$' -- "$earlier/install.override.yaml") ||
     die '--upgrade cannot read the published port of the earlier install; run the full install command'
-  if [[ ! $published =~ \"([0-9.]+):([0-9]+): ]] || ((10#${BASH_REMATCH[2]} != 10#$port)); then
+  if [[ ! $published =~ \"([0-9.]+|\[[0-9a-f:]+\]):([0-9]+): ]] || ((10#${BASH_REMATCH[2]} != 10#$port)); then
     die '--upgrade found a published port that differs from the origin; run the full install command'
   fi
   bind_override=${BASH_REMATCH[1]}
@@ -159,35 +222,48 @@ fi
 [[ $scheme == http || $scheme == https ]] || die '--scheme must be http or https'
 host=${host,,}
 host=${host%.}
-[[ ${#host} -le 253 && $host =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$ ]] ||
-  die '--host must be a DNS hostname or IPv4 literal, without a scheme or port'
-valid_ipv4() {
-  local part
-  local -a octets
-  [[ $1 =~ ^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$ ]] || return 1
-  IFS=. read -r -a octets <<< "$1"
-  for part in "${octets[@]}"; do ((part <= 255)) || return 1; done
-}
-if [[ $host =~ ^[0-9.]+$ ]]; then valid_ipv4 "$host" || die 'invalid IPv4 address'; fi
+# An IPv6 --host is kept bare (Caddy's site address and default_sni take it so) and bracketed in the origin.
+ipv6=0
+if [[ $host == *:* && $host =~ ^[][0-9a-f:.]+$ ]]; then
+  if ! ip_literal "$host" || [[ $REPLY == :: ]]; then
+    die 'invalid IPv6 address: hex groups, brackets optional, without a zone, an embedded IPv4 address or a port'
+  fi
+  host=$REPLY ipv6=1
+else
+  [[ ${#host} -le 253 && $host =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$ ]] ||
+    die '--host must be a DNS hostname, an IPv4 literal or an IPv6 literal, without a scheme or port'
+  if [[ $host =~ ^[0-9.]+$ ]]; then valid_ipv4 "$host" || die 'invalid IPv4 address'; fi
+fi
 if [[ ! $port =~ ^[0-9]{1,5}$ ]] || ((10#$port < 1 || 10#$port > 65535)); then
   die '--port must be between 1 and 65535'
 fi
 port=$((10#$port))
-# HTTP publishes the station itself, HTTPS publishes the Caddy front. A
-# loopback host stays on loopback; any other host listens on every interface.
-# HTTP sends the key and the session cookie in clear text (README).
+# HTTP publishes the station itself, HTTPS publishes the Caddy front. A loopback host stays on loopback; any other
+# host listens on every interface of its family.
 bind_ip=0.0.0.0
+((ipv6 == 0)) || bind_ip=::
 if [[ $host == localhost || $host == *.localhost ]]; then bind_ip=127.0.0.1; fi
-if [[ $host == 127.* && $host =~ ^[0-9.]+$ ]]; then bind_ip=$host; fi
+if [[ $host == 127.* && $host =~ ^[0-9.]+$ ]] || [[ $host == ::1 ]]; then bind_ip=$host; fi
 if [[ ${seen[--bind]+yes} ]]; then
-  valid_ipv4 "$bind_override" || die '--bind must be an IPv4 literal'
-  bind_ip=$bind_override
+  ip_literal "$bind_override" || die '--bind must be an IPv4 or IPv6 literal'
+  bind_ip=$REPLY
+fi
+# HTTP sends the key and the session cookie in clear text: only on a loopback bind, where an outer proxy on this
+# server terminates TLS (README: HTTPS 与外层代理). --upgrade moves an earlier HTTP install on another address to HTTPS
+# on the same host and port; the data directory and the workspace directory stay as they are.
+if [[ $scheme == http ]] && ! loopback "$bind_ip"; then
+  ((upgrade)) || die "HTTP is only for a loopback --bind (127.0.0.0/8, ::1) behind an outer proxy; a host published on $bind_ip is HTTPS only: use --scheme https"
+  scheme=https
 fi
 # The origin omits the scheme's default port, as a browser's Origin header does.
 default_port=443
 [[ $scheme == https ]] || default_port=80
 origin=$scheme://$host
+((ipv6 == 0)) || origin="$scheme://[$host]"
 ((port == default_port)) || origin+=":$port"
+if [[ -n $earlier_origin && $origin != "$earlier_origin" ]]; then
+  printf 'Moving the host from %s to %s: a host published on %s is HTTPS only (Caddy in front).\n' "$earlier_origin" "$origin" "$bind_ip"
+fi
 
 if [[ ${seen[--key-stdin]+yes} ]]; then
   [[ ! ${seen[--key]+yes} ]] || die 'choose either --key or --key-stdin'
@@ -537,6 +613,9 @@ yaml_path() {
   local value=${1//\$/\$\$}
   printf "'%s'" "${value//\'/\'\'}"
 }
+# The bind address as Compose's short port syntax takes it: an IPv6 one in brackets.
+published_ip=$bind_ip
+[[ $bind_ip != *:* ]] || published_ip="[$bind_ip]"
 # write_override CADDY_IMAGE_ID: the override into the staging directory. The Caddy service runs the pinned image by
 # ID (compose.linux.yaml names no image Docker would have to pull).
 write_override() {
@@ -561,7 +640,7 @@ write_override() {
   # permissions as root unless IS_SANDBOX is set; the host's Claude sessions do.
   printf '      PF_STATION_USER: "%s"\n' "$target"
   if [[ $user_label == root ]]; then printf '      IS_SANDBOX: "1"\n'; fi
-  if [[ $scheme == http ]]; then printf '    ports:\n      - "%s:%s:30141"\n' "$bind_ip" "$port"; fi
+  if [[ $scheme == http ]]; then printf '    ports:\n      - "%s:%s:30141"\n' "$published_ip" "$port"; fi
   printf '%s\n' '    volumes:'
   for bind in "$station_dir:/var/lib/polyforge/station" "$workspace_dir:/workspace"; do
     printf '      - type: bind\n        source: %s\n        target: %s\n        bind:\n          create_host_path: false\n' \
@@ -571,7 +650,7 @@ write_override() {
     # A changed Caddyfile changes this label, so Compose replaces the front.
     printf '%s\n' '  caddy:' "    image: $1" '    platform: linux/amd64' '    labels:'
     printf '      io.polyforge.station.caddyfile-sha256: "%s"\n' "${caddy_sum%% *}"
-    printf '    ports:\n      - "%s:%s:443"\n' "$bind_ip" "$port"
+    printf '    ports:\n      - "%s:%s:443"\n' "$published_ip" "$port"
   fi
 } > "$stage/install.override.yaml"
 }

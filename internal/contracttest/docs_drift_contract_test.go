@@ -558,7 +558,7 @@ func TestDocsSetCoversEveryDocsGuide(t *testing.T) {
 		listed[p] = true
 	}
 	// Pages deliberately outside the doc set: the append-only upgrade
-	// history (sha256-pinned by TestW254UpgradeByteIdentical), the Chinese
+	// history (its frozen prefix pinned by TestW254UpgradeAppendOnly), the Chinese
 	// routing page (not an English page) and the user guide (its own drift
 	// check, TestUserGuideNoDrift).
 	excluded := map[string]bool{

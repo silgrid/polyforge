@@ -12,6 +12,8 @@
 // ROOT is a pf-channel root (the mirror R/../mirror/root, a rehearsal copy): dl/channels/<ch>/…, ledger.tsv.
 // ITEMS.json: {"channel","version","items":[…]} where an item is one of
 //   {"kind":"mac-app"|"android-apk"|"base"|"installer","file":"/abs/path","name"?:…,"payload"?:{extra fields}}
+//        a base item names its "arch":"amd64"|"arm64" (base/<arch>, payload platform linux/<arch>): amd64 is the Linux host
+//        image the installer pins, arm64 the Mac's, which the Mac app downloads (MACSPLIT, dev.31)
 //        a mac-app item may add "dmg":"/abs/<name>.dmg" (owner 2026-12-03): uploaded to mac/ beside the zip and named
 //        in the payload as dmg {file, size, sha256} (pf-channel references it like the zip: promote, prune, latest.dmg)
 //   {"kind":"bundle","arch":"arm64"|"amd64","components":[{"name","file","expanded"}],"payload"?:{"requires":{"base":1}}}
@@ -44,8 +46,8 @@ import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const KEEP_VERSIONS = 5;
-export const SERIES = { 'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', installer: 'installer', mac: 'mac-app', android: 'android-apk' };
-const SERIES_OF_KIND = { 'mac-app': 'mac', 'android-apk': 'android', base: 'base/amd64', installer: 'installer' };
+export const SERIES = { 'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', 'base/arm64': 'base', installer: 'installer', mac: 'mac-app', android: 'android-apk' };
+const SERIES_OF_KIND = { 'mac-app': 'mac', 'android-apk': 'android', base: 'base/', installer: 'installer' };
 const RESERVED = new Set(['schema', 'kind', 'channel', 'version', 'published', 'file', 'size', 'sha256', 'components', 'platform', 'dmg']);
 const namePattern = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/;
 const sitePattern = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}(\/[A-Za-z0-9][A-Za-z0-9._+-]{0,127}){0,7}$/;
@@ -268,11 +270,12 @@ async function build(args) {
       payloads[series] = payload;
       signed[series] = { bytes, raw };
     } else if (SERIES_OF_KIND[item.kind]) {
-      const series = SERIES_OF_KIND[item.kind];
-      if (payloads[series]) fail(`two ${item.kind} items`);
+      if (item.kind === 'base' ? !['amd64', 'arm64'].includes(item.arch) : item.arch !== undefined) fail(`${item.kind}: arch ${item.arch}`);
+      const series = item.kind === 'base' ? `base/${item.arch}` : SERIES_OF_KIND[item.kind];
+      if (payloads[series]) fail(`two ${series} items`);
       if (!namePattern.test(name ?? '') || name.startsWith('manifest')) fail(`invalid file name ${name}`);
       const entry = addFile(`${c}/${series}/${name}`, item.file);
-      const platform = item.kind === 'base' ? { platform: 'linux/amd64' } : {};   // base/amd64: the only base series
+      const platform = item.kind === 'base' ? { platform: `linux/${item.arch}` } : {};
       let dmg = {};
       if (item.dmg !== undefined) {
         if (item.kind !== 'mac-app') fail(`${item.kind}: only a mac-app item carries a dmg`);

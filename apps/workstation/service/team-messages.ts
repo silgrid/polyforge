@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { count } from './cells.ts';
 import { cellOutOfScope, isProfile, scopePairs, scopeUnavailable, workspaceParam } from './data-scope.ts';
-import { HttpError, json, readJson, record } from './http.ts';
+import { HttpError, json, readJson, record, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
 import { msgAck, msgContacts, msgConversations, msgGroupCreate, msgGroupDelete, msgMessages, msgSend, projectsGet,
@@ -67,7 +67,11 @@ type Sequenced = Message & { seq: number; from: string };
 type Project = { name: string; members: string[] };
 type Verify = () => void;
 /** One (Cell, workspace) request: pf runs with --profile in cwd; projects are the Cell's projects in scope. */
-type Target = Readonly<{ cwd: string; projects: readonly string[] }>;
+/**
+ * One request's Cell directory and projects. `signal` (requestAborted): the request's pf calls still waiting for a slot
+ * when it ends leave the queue and never run; a send's target has none (its retries share it).
+ */
+type Target = Readonly<{ cwd: string; projects: readonly string[]; signal?: AbortSignal }>;
 type SendInput = { to: string; text: string } | { conversation: string; text: string };
 
 function bounded(value: unknown, maxBytes: number): value is string {
@@ -216,7 +220,7 @@ function createTeamCell(pf: Pf, profile: string) {
   /** One pf op of this Cell in `target.cwd`: its answer's JSON (`body` makes it), or pf's refusal. */
   function exec(target: Target, op: string, body: (ctx: OpContext, cli: CliContext) => Promise<unknown>, timeout = readTimeoutMs): Promise<unknown> {
     if (!isAbsolute(target.cwd)) return Promise.resolve(new PfRefusal(op, { detail: 'pf 的工作目录不存在。', declined: false }));
-    return settled(pf.cell(op, { profile, cwd: target.cwd }, body, { timeoutMs: timeout }));
+    return settled(pf.cell(op, { profile, cwd: target.cwd }, body, { timeoutMs: timeout, signal: target.signal }));
   }
 
   async function run(target: Target, op: string, body: (ctx: OpContext, cli: CliContext) => Promise<unknown>, timeout = readTimeoutMs) {
@@ -566,7 +570,8 @@ export function createTeamMessagesRoute(pf: Pf, scope: WorkspaceScope): RouteHan
         if (request && request.fingerprint !== fingerprint) throw new HttpError(409, '此请求 ID 已用于另一条团队消息。');
         if (!request) {
           if (requests.size >= messageRetryLimit) throw new HttpError(429, '发送请求过多，请稍后再试。');
-          const receipt = cell.send(target, input, verify);
+          // the receipt answers this request's retries too: no request's end takes its calls out of the queue
+          const receipt = cell.send({ cwd: target.cwd, projects: target.projects }, input, verify);
           const pending = { fingerprint, receipt, expiresAt: Infinity };
           const expire = () => { pending.expiresAt = Date.now() + messageRetryWindowMs; };
           void receipt.then(expire, expire);
@@ -590,7 +595,7 @@ export function createTeamMessagesRoute(pf: Pf, scope: WorkspaceScope): RouteHan
     }
     const mine = pairs.filter(pair => pair.profile === profile);
     if (!mine.length) throw new HttpError(403, cellOutOfScope);
-    const target: Target = { cwd: mine[0].workspace, projects: [...new Set(mine.map(pair => pair.project))] };
+    const target: Target = { cwd: mine[0].workspace, projects: [...new Set(mine.map(pair => pair.project))], signal: requestAborted(res) };
     let cell = cells.get(profile);
     if (!cell) cells.set(profile, cell = createTeamCell(pf, profile));
     const result = await action(cell, target);
