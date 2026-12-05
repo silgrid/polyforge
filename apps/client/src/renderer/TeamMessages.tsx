@@ -5,6 +5,7 @@ import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
 import { isCount, randomUuid, record } from '../shared/wire.ts';
 import { ScopePicker, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
+import { SidebarResize } from './SidebarResize.tsx';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import { fetchWithLogin } from './host-login.ts';
 import './team-messages.css';
@@ -212,31 +213,6 @@ function Unread({ count }: { count: number }) {
 function WorkItemLink({ id, open, inline = false }: { id: string; open: (id: string) => void; inline?: boolean }) {
   return <button type="button" className={inline ? 'team-messages-inline-ref' : 'shell-button team-messages-link team-messages-ref'}
     title={`打开工单 ${id}`} onClick={() => open(id)}>{id}</button>;
-}
-
-function ContactsDivider({ width, min, max, resize }: { width: number; min: number; max: number; resize: (width: number) => void }) {
-  const drag = useRef<{ id: number; x: number; width: number }>(undefined);
-  return <div className="team-messages-divider" role="separator" tabIndex={0} aria-label="调整联系人列表宽度"
-    aria-orientation="vertical" aria-valuemin={min} aria-valuemax={max} aria-valuenow={width}
-    onPointerDown={event => {
-      if (event.button !== 0 || drag.current) return;
-      drag.current = { id: event.pointerId, x: event.clientX, width };
-      event.currentTarget.setPointerCapture(event.pointerId);
-      event.currentTarget.focus({ preventScroll: true });
-      event.preventDefault();
-    }} onPointerMove={event => {
-      const start = drag.current;
-      if (start?.id === event.pointerId) resize(start.width + start.x - event.clientX);
-    }} onLostPointerCapture={event => {
-      if (drag.current?.id === event.pointerId) drag.current = undefined;
-    }} onKeyDown={event => {
-      if (event.key === 'Home') resize(min);
-      else if (event.key === 'End') resize(max);
-      else if (event.key === 'ArrowLeft') resize(width + 16);
-      else if (event.key === 'ArrowRight') resize(width - 16);
-      else return;
-      event.preventDefault();
-    }} />;
 }
 
 /**
@@ -764,7 +740,8 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
             <p className="team-messages-placeholder">{rows.length ? '从右侧选择联系人或群聊' : '暂无联系人或会话'}</p>
           </>}
         </section>
-        {!collapsed && <ContactsDivider width={width} min={min} max={max} resize={value => onContactsWidth(clampWidth(value))} />}
+        {!collapsed && <SidebarResize side="right" className="team-messages-divider" label="调整联系人列表宽度" width={width} min={min}
+          max={max} onResize={value => onContactsWidth(clampWidth(value))} />}
         <section className="team-messages-contacts" aria-label="联系人分组">
           <div className="team-messages-contacts-head"><h3>联系人</h3>
             <button type="button" className="shell-button team-messages-link" aria-expanded={!collapsed} aria-controls={contactListId}
