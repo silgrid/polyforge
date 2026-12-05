@@ -35,8 +35,8 @@ export type SettingsTarget = {
   focus?: SettingsFocus;
   section?: string;
 };
-/** A page and where on it. */
-export type SettingsPlace = SettingsTarget & { page: SettingsPage };
+/** A page and where on it; no page: a phone's first level, the list of pages (a desktop's first page). */
+export type SettingsPlace = SettingsTarget & { page?: SettingsPage };
 export type SettingsAction<T = void> = (input: T) => void | Promise<void>;
 /** 使用偏好 › 入门's steps: a host to work on, a model connection, a first session. */
 export type SettingsOnboardingStep = 'workstation' | 'connection' | 'session';
@@ -203,7 +203,7 @@ export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' |
 export type SettingsViewProps = {
   open: boolean;
   onClose: () => void;
-  /** Where the dialog opens; without it, on the first page. A new place opens the dialog again there. */
+  /** Where the dialog opens; without it (or its page), on the first page, a phone's on its list. A new place opens the dialog again there. */
   place?: SettingsPlace;
   /** Each page the dialog goes to, to open on it next time (S17). */
   onNavigate?: (page: SettingsPage) => void;

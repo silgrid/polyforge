@@ -1,9 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { usePhone } from './mobile-shell.ts';
 import { landingPage, visibleNav } from './settings/nav.tsx';
 import type { SettingsNavPage } from './settings/nav.tsx';
+import { settingsPath } from './settings/terms.ts';
 import type { SettingsPage, SettingsPlace, SettingsTarget, SettingsViewProps } from './settings/types.ts';
-import { Button, Icon, PageNotices, ReadState } from './settings/ui.tsx';
+import { Button, FrameTitle, Icon, PageNotices, ReadState } from './settings/ui.tsx';
 import { useResolvedTheme } from './ui/theme.ts';
 import './settings-view.css';
 
@@ -23,31 +25,40 @@ export function SettingsView(props: SettingsViewProps) {
 
 /**
  * The page shown and where on it; `visits` counts, per mount, the navigations naming a place on it: each mounts that
- * page afresh at its place.
+ * page afresh at its place. `list`: a phone shows its first level, the list of pages (opened at no page, or back from
+ * one); `page` is then the page it came back from.
  */
-type At = { page: SettingsPage; target: SettingsTarget; visits: Readonly<Record<string, number>> };
+type At = { page: SettingsPage; target: SettingsTarget; visits: Readonly<Record<string, number>>; list: boolean };
 
 /**
  * The dialog: its title and ×, the grouped navigation on the left (settings/nav.tsx), the page on the right with one
  * notice place atop it. Every change saves where it is made (its row's ✓), so there is no footer and no 「完成」:
  * × and Esc close it (owner Q10).
+ *
+ * On a phone (mobile-shell.ts usePhone) the same navigation is two levels on the whole screen (dev.30 M-SETTINGS):
+ * the first lists the groups' pages, the second is one page under ← and its title with its path (设置 › 界面). ←, Esc
+ * and the phone's back go up one level, from the list they close 设置. Opened at a page, it shows that page.
  */
 function SettingsDialog({ props }: { props: SettingsViewProps }) {
   const { onClose, onNavigate, workstation } = props;
   // The page's own root carries the theme in App; a fixture without App gets it from here.
   const shownTheme = useResolvedTheme(props.preferences?.theme);
+  const phone = usePhone();
   const groups = visibleNav(props);
   // The page asked for stays asked for: one listed only once a read answers (AIHub › 用户 for an admin) shows then;
   // until it is listed, landingPage gives the page standing in for it.
   const [at, setAt] = useState<At>(() => {
     const { page, ...target } = props.place ?? {};
-    return { page: page ?? landingPage(undefined, groups).id, target, visits: {} };
+    return { page: page ?? landingPage(undefined, groups).id, target, visits: {}, list: page === undefined };
   });
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
+  const categories = useRef<HTMLElement>(null);
   const navigated = useRef(false);
+  const closing = useRef(false);
   const row = landingPage(at.page, groups);
+  const listing = phone && at.list;
   const mountOf = (page: SettingsNavPage) => page.mount ?? page.id;
 
   useLayoutEffect(() => {
@@ -57,21 +68,29 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
     element.showModal();
     element.querySelector<HTMLElement>('[data-settings-focus]')?.focus({ preventScroll: true });
     return () => {
+      closing.current = true;
       element.close();
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
   }, []);
 
-  // Each page shown, the one this dialog opens on included, is the one it opens on next time (S17).
-  useEffect(() => { onNavigate?.(row.id); }, [row.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Each page shown, the one this dialog opens on included, is the one it opens on next time (S17); a phone's list is
+  // no page.
+  useEffect(() => { if (!listing) onNavigate?.(row.id); }, [row.id, listing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     if (!navigated.current) return;
+    // Back on a phone's list: its row of the page left, in view.
+    if (listing) {
+      categories.current?.querySelector<HTMLElement>(`[data-settings-page="${row.id}"]`)?.focus();
+      return;
+    }
     scroll.current?.scrollTo(0, 0);
-    const shown = scroll.current?.querySelector('.pf-settings-page:not([hidden])');
-    const target = shown?.querySelector('.pf-settings-page-head h2');
+    // A phone's page has its title in the head; a desktop's in the page.
+    const shown = phone ? dialog.current : scroll.current?.querySelector('.pf-settings-page:not([hidden])');
+    const target = shown?.querySelector(phone ? '.pf-settings-head h2' : '.pf-settings-page-head h2');
     if (target instanceof HTMLElement) target.focus({ preventScroll: true });
-  }, [at]);
+  }, [at]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Where the dialog opened on its page: the field to put the caret in, or the section to scroll to, once it shows (a
   // page may still be reading its data).
@@ -99,32 +118,56 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
 
   function navigate(page: SettingsPage, target: SettingsTarget = {}) {
     const placed = Object.keys(target).length > 0;
-    if (page === at.page && !placed) return;
+    if (page === at.page && !placed && !listing) return;
     navigated.current = true;
     const mount = mountOf(landingPage(page, groups));
-    setAt(previous => ({ page, target, visits: placed ? { ...previous.visits, [mount]: (previous.visits[mount] ?? 0) + 1 } : previous.visits }));
+    setAt(previous => ({ page, target, list: false,
+      visits: placed ? { ...previous.visits, [mount]: (previous.visits[mount] ?? 0) + 1 } : previous.visits }));
   }
 
-  // The page shown, and those kept mounted while hidden; rows sharing a mount render as one.
+  /** A phone's page back to the list; on the list (and on a desktop) closes 设置. */
+  function back() {
+    if (!phone || listing) {
+      onClose();
+      return;
+    }
+    navigated.current = true;
+    setAt(previous => ({ ...previous, target: {}, list: true }));
+  }
+
+  // The page shown, and those kept mounted while hidden; rows sharing a mount render as one. A phone's list shows none.
   const rows = groups.flatMap(group => group.pages);
-  const mounted = [row, ...rows.filter(item => item.keep && mountOf(item) !== mountOf(row))];
+  const kept = rows.filter(item => item.keep && (listing || mountOf(item) !== mountOf(row)));
+  const mounted = listing ? kept : [row, ...kept];
   const read = row.read?.(props);
-  return <dialog className="pf-settings" data-view={row.id} data-theme={shownTheme}
-    ref={dialog} aria-labelledby={titleId} onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
-    // React bubbles a nested dialog's cancel here; Escape in an edit dialog closes only that dialog.
-    onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); onClose(); }}>
-    <header className="pf-settings-head">
+  const group = groups.find(item => item.pages.includes(row));
+  return <dialog className="pf-settings" data-view={row.id} data-theme={shownTheme} data-phone={phone || undefined}
+    ref={dialog} aria-labelledby={phone ? undefined : titleId} aria-label={phone ? '设置' : undefined}
+    onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
+    // React bubbles a nested dialog's cancel here; Escape in an edit dialog closes only that dialog. A cancel the browser
+    // will not let be kept (no user activation since the last) closes the dialog: onClose then closes it for App too.
+    onCancel={event => { if (event.target !== event.currentTarget || !event.cancelable) return; event.preventDefault(); back(); }}
+    onClose={event => { if (event.target === event.currentTarget && !closing.current) onClose(); }}>
+    {phone ? <header className="pf-settings-head">
+      <Button icon={<Icon name="back" />} kind="icon" aria-label={listing ? '关闭设置' : '返回设置列表'} onClick={back} />
+      <div className="pf-settings-head-title">
+        <h2 id={titleId} tabIndex={-1} data-settings-focus>{listing ? '设置' : row.label}</h2>
+        {!listing && <small>{settingsPath(...group?.title ? [group.title] : [])}</small>}
+      </div>
+    </header> : <header className="pf-settings-head">
       <h2 id={titleId} tabIndex={-1} data-settings-focus><Icon name="settings" />设置</h2>
       <Button icon={<Icon name="close" />} kind="icon" size="small" aria-label="关闭设置" onClick={onClose} />
-    </header>
+    </header>}
     <div className="pf-settings-layout">
-      <nav className="pf-settings-categories" aria-label="设置分类">
+      <nav className="pf-settings-categories" aria-label="设置分类" ref={categories} hidden={phone && !listing}>
         {groups.map(group => <NavGroup key={group.id} title={group.title}>
-          {group.pages.map(page => <button key={page.id} type="button" aria-current={page.id === row.id ? 'page' : undefined}
-            onClick={() => navigate(page.id)}><Icon name={page.icon} />{page.label}</button>)}
+          {group.pages.map(page => <button key={page.id} type="button" data-settings-page={page.id}
+            aria-current={!phone && page.id === row.id ? 'page' : undefined} onClick={() => navigate(page.id)}>
+            {phone ? <>{page.label}<span className="pf-settings-nav-go"><Icon name="chevron" /></span></> : <><Icon name={page.icon} />{page.label}</>}
+          </button>)}
         </NavGroup>)}
       </nav>
-      <div className="pf-settings-content" ref={scroll}>
+      <div className="pf-settings-content" ref={scroll} hidden={listing}>
         <PageNotices notices={[
           props.issues?.station ? { id: 'station', tone: 'error', role: 'note', content: props.issues.station } : undefined,
           ...row.notices?.(props) ?? [],
@@ -133,12 +176,14 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
               onRetry={props.onRefreshSettings && (() => void props.onRefreshSettings?.())} /> } : undefined,
         ]} />
         {mounted.map(page => {
-          const active = page === row;
+          const active = !listing && page === row;
           const mount = mountOf(page);
           return <section key={`${mount}:${workstation?.id ?? ''}:${at.visits[mount] ?? 0}`} className="pf-settings-page"
             aria-label={pageLabel(active ? row.label : page.label)} hidden={!active}>
-            {page.render({ props, page: active ? row.id : page.id, active,
-              target: mountOf(row) === mount ? at.target : {}, navigate })}
+            <FrameTitle value={phone && active ? row.label : undefined}>
+              {page.render({ props, page: active ? row.id : page.id, active,
+                target: mountOf(row) === mount ? at.target : {}, navigate })}
+            </FrameTitle>
           </section>;
         })}
       </div>

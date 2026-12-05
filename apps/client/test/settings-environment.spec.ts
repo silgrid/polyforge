@@ -315,8 +315,8 @@ test('the log streams in on the page\'s event stream (host-env frames) without r
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   // A terminal opens the page's event stream.
-  await page.getByRole('button', { name: 'Shell', exact: true }).click();
-  await expect(page.getByRole('complementary', { name: 'Shell', exact: true }).getByRole('status')).toHaveText('已连接');
+  await page.getByRole('button', { name: '终端', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: '终端', exact: true }).getByRole('status')).toHaveText('已连接');
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '开发环境', exact: true }).click();
   await expect(badge(page, 'Go')).toHaveText('未安装');

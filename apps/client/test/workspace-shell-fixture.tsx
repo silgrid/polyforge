@@ -32,7 +32,7 @@ function Fixture() {
         .then(connection => setKey(connection.key))}>连接</button>
       <button onClick={() => setSession('one')}>会话一</button>
       <button onClick={() => setSession('two')}>会话二</button>
-      <button onClick={() => setOpen(true)}>打开 Shell</button>
+      <button onClick={() => setOpen(true)}>打开终端</button>
       <button onClick={() => setSettings(true)}>设置</button>
       <SettingsVersionPopover bundleVersion="0.3.0-dev.19" bundlePreviousVersion={null} loading={false} onCheck={check} />
     </nav>
