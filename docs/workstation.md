@@ -10,7 +10,9 @@ of them by changing the tag. Everything below is the v0.2.x image's own Go
 pf — its `pf supervise`, `pf components`, daemon and tmux-free supervision —
 kept as the record of what such a machine runs; a dev.29 host (polyforge#286,
 [getting started](getting-started.md)) runs none of it: its execution
-engine lives in the station the launcher keeps alive.
+engine lives in the station the launcher keeps alive. Pi Web, the web UI
+this image carries, left the repository in v0.3.0-dev.30: every Pi Web
+passage below describes the v0.2.x image's own copy.
 
 The workstation is a whole polyforge machine inside one container: the
 daemon runs there, `pf supervise` keeps it (and, in the default boot,

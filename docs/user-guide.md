@@ -56,7 +56,7 @@ unbound: the station still serves the reads (`pf recall --project P`,
 `pf queue --project P`, `pf msg`) and executes no work item
 (polyforge#286); a mapping added later applies without a restart. One
 host serves several AIHubs, one Cell per AIHub: Cells and their keys
-live in the workstation's settings, and `pf --profile <name> …`
+live in the host page's Settings › Polyforge › AIHub, and `pf --profile <name> …`
 addresses one. Two Cells may
 map the same workspace directory when their projects there are disjoint;
 a command run there names its project (`--project`, a `<project>#<seq>`
@@ -67,7 +67,7 @@ to the Cell's configured connection, so the station must be up for them;
 `pf config`, `pf init` and `pf doctor` work without it. If
 the station is not up, start the station (the workstation launcher runs
 it), then `pf doctor`. Later edits go through `pf config set|unset` or
-the workstation's settings too; either asks the station to apply the
+the host page's settings too; either asks the station to apply the
 write right after it.
 
 Upgrading a host is a Bundle update — the launcher's transaction; a
@@ -86,11 +86,13 @@ to the right `pf` verb: file a ticket for X, how is polyforge#140 going, pause
 that one. Ask for what you want in plain words; the skill routes, runs the verb,
 relays the result, and asks rather than guesses when the intent is ambiguous.
 
-Human decisions: the daemon's decision feed — and its list in pi-web's
-Polyforge panel — was removed in dev.29. `pf ops status` lists every work
-item the host runs with its status and the question it waits on, and
-`pf watch <id> --once` shows one work item with its pending question; the
-workstation's work-item views show the same. No harness session is woken
+Human decisions: the host page's Work items panel (the top bar's work
+items button) and its Work items view show each work item waiting on you
+with its question and an answer box. In a terminal, `pf ops status` lists
+every work item the host runs with its status and the question it waits
+on, and `pf watch <id> --once` shows one work item with its pending
+question. The daemon's decision feed that once listed them was removed in
+dev.29. No harness session is woken
 and nothing needs wiring. A
 decision is for the human, not the agent: the agent relays the question and
 answers only with the human's own words.
@@ -148,8 +150,8 @@ forms.
   section](design/polyforge-vnext/reference.md#8-capsule-and-git-chain-).
 - **Decision feed** -- removed in dev.29: the daemon's machine-wide list of
   human decisions is gone. What needs you is `pf ops status` plus
-  `pf watch <id> --once` (its pending question), and the workstation's
-  work-item views. The rules for the agent are
+  `pf watch <id> --once` (its pending question), and the host page's
+  Work items view and panel. The rules for the agent are
   [SKILL.md](../skills/polyforge/SKILL.md)'s human-decisions section.
 
 ## The flow of a work item
@@ -408,7 +410,7 @@ reason when a named Cell has no usable model-credential source: set
 `[model] source` in its `cli-<profile>.toml` to `shared-default` (reuse the
 default Cell's pi credentials — only the credential files are copied) or
 to an absolute directory carrying `auth.json` (claude steps need neither:
-every Cell's run on the operator's `~/.claude`), through the workstation's
+every Cell's run on the operator's `~/.claude`), through the host page's
 settings or `pf config set`; it is a restart-only key, which the
 station's next start applies (a Cell disabled for having no workspace
 opens once a `[workspace]` mapping is added). Business commands
