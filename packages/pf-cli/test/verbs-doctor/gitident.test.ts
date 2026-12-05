@@ -7,10 +7,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { lookPathSync } from '@polyforge/pf-core/exec';
 import { gitIdentityCheck } from '../../src/verbs/doctor/gitident.ts';
 import { doctorChecks, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
 import { seams } from '../../src/verbs/doctor/seams.ts';
-import { lookPath } from '../../src/verbs/doctor/proc.ts';
 import { deadSocket, doctorJSON, find, machine, Temps } from './helpers.ts';
 
 const t = new Temps();
@@ -23,7 +23,7 @@ afterEach(async () => {
   await t.cleanup();
 });
 const T = { timeout: 60_000 };
-const realGit = lookPath('git', process.env.PATH ?? '')!;
+const realGit = lookPathSync('git', process.env.PATH ?? '')!;
 const noreply = '1234+owner@users.noreply.github.com';
 const company = 'owner@gmicloud.example';
 const ownerSample = `[user]\n\tname = Owner Name\n\temail = ${noreply}\n` +

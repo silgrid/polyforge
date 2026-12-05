@@ -2,11 +2,12 @@
 // polyforge#286 dev.29 B1; docs/reference/workflow-contract.md). Every
 // reader of a lane definition calls load and nothing else. It decodes
 // strictly (every unknown key at every level and every duplicate key is a
-// defect) through the yaml.v3 port (../yaml), judges the lane against the
+// defect) over yaml.v3's node trees (../yaml), judges the lane against the
 // registry (registry.ts), resolves and parses every step's definition file
 // and skill and renders every definition with its vars and fragments. It
 // collects every defect before it answers; the defects, their order and
-// their text are the Go loader's byte for byte.
+// their text are the Go loader's byte for byte (a YAML syntax error's text
+// is npm yaml's since dev.30 COMPAT).
 //
 // Go shapes kept: a nil slice or map is null (a non-nil empty one []/an
 // empty Map), a nil pointer null; Go maps are Maps; a Go int is a GoInt

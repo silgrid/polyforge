@@ -1,4 +1,4 @@
-// The yaml.v3 port's leaf modules against Go (polyforge#286 dev.29 B1):
+// The yaml.v3 leaf modules src/yaml keeps against Go (polyforge#286 dev.29 B1):
 // resolve.go's resolve/parseTimestamp, Go strconv's ParseInt/ParseUint/
 // ParseFloat/FormatFloat('g', -1), base64.StdEncoding.DecodeString and
 // time.ParseDuration. Every expected value below is what Go 1.26.11 with
@@ -16,7 +16,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { YAMLError } from '../src/yaml/errors.ts';
 import { GoTime, parseTimestamp } from '../src/yaml/gotime.ts';
-import { stdDecodeString } from '../src/yaml/base64.ts';
+import { stdDecodeString } from '../src/yaml/decode.ts';
 import { parseDuration } from '../src/gostd/duration.ts';
 import { longTag, resolve, resolvableTag, shortTag } from '../src/yaml/resolve.ts';
 import { formatFloatG, parseFloat, parseInt, parseUint, underscoreOK } from '../src/gostd/strconv.ts';

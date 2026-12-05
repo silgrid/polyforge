@@ -1,12 +1,13 @@
-// carries: apps/workstation/bundle/build-station.mjs, apps/workstation/service/hub-key.ts
+// carries: apps/workstation/bundle/build-station.mjs, apps/workstation/service/hub-key.ts, packages/pf-cli/scripts/third-party.mjs
 // The station as one esbuild bundle (A1 H1, CONTRACT 附录 D): the files a module finds beside itself keep their places,
 // import.meta.main stays an entry's, the version is bin/pf's, and anything the bundle could not serve fails the build.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildStation, STATION_ENTRIES } from './build-station.mjs';
@@ -69,6 +70,11 @@ test('the real station builds: station.mjs and hub-key.mjs load under node with 
   const sizes = await buildStation({ out, version: 'v0.3.0-dev.29', commit: 'abc123' });
   assert.deepEqual(Object.keys(sizes).sort(), Object.keys(STATION_ENTRIES).sort());
   execFileSync(process.execPath, ['--check', join(out, 'station.mjs')]);
+  // the bundled npm yaml's license notice (ISC: in all copies) opens each file, its LICENSE verbatim
+  const yamlDir = dirname(createRequire(import.meta.url).resolve('yaml/package.json'));
+  const { version } = JSON.parse(readFileSync(join(yamlDir, 'package.json'), 'utf8'));
+  const head = `/*! Third-party code in this file: yaml@${version} (ISC)\n\n${readFileSync(join(yamlDir, 'LICENSE'), 'utf8').trimEnd()}\n*/\n`;
+  for (const file of Object.keys(STATION_ENTRIES)) assert.ok(readFileSync(join(out, file), 'utf8').startsWith(head), `${file} opens with npm yaml's license notice`);
   // The launcher's import (hub.mjs bindHubKey): the module loads alone and exports the one function.
   const exported = execFileSync(process.execPath, ['--input-type=module', '-e',
     `const m = await import(${JSON.stringify(pathToFileURL(join(out, 'hub-key.mjs')).href)}); process.stdout.write(Object.keys(m).join(',') + ':' + typeof m.bindHubKey);`],

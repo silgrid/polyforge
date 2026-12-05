@@ -1,8 +1,7 @@
-// decode.ts — gopkg.in/yaml.v3 v3.0.1 decode.go in TS (polyforge#286
-// dev.29 B1): the composer (decode.go's `parser`: events → yaml.Node tree,
-// anchors, comment placement, parse errors) and the decoder (Node → a
-// typed value over the descriptors of types.ts: duplicate keys, merge
-// keys, aliases and the excessive-aliasing guard, the TypeError texts).
+// decode.ts — the decoder of gopkg.in/yaml.v3 v3.0.1 decode.go in TS
+// (polyforge#286 dev.29 B1): Node → a typed value over the descriptors of
+// types.ts (duplicate keys, merge keys, aliases and the excessive-aliasing
+// guard, the TypeError texts). The Node trees come from compose.ts.
 //
 // Ported from decode.go: Copyright (c) 2011-2019 Canonical Ltd, Apache-2.0.
 //
@@ -12,29 +11,31 @@
 // them with an explicit stack, so depth costs heap, not native stack. Read
 // `x = yield this.f(a)` as Go's `x = p.f(a)`.
 
-import { yaml_parser_set_input, yaml_parser_initialize } from './apic.ts';
-import { stdDecodeString } from './base64.ts';
 import { parseDuration } from '../gostd/duration.ts';
 import { failf, goPanic, idx } from './errors.ts';
-import { goQuote } from '../gostd/text.ts';
+import { decodeGoString, goQuote } from '../gostd/text.ts';
 import { GoTime } from './gotime.ts';
 import {
-  AliasNode, copyNode, DocumentNode, DoubleQuotedStyle, FlowStyle, FoldedStyle, indicatedString, isZeroNode,
-  LiteralStyle, MappingNode, nodeShortTag, ScalarNode, SequenceNode, SingleQuotedStyle, TaggedStyle, zeroNode,
-  type Node,
+  AliasNode, copyNode, DocumentNode, indicatedString, isZeroNode, MappingNode, nodeShortTag, ScalarNode, SequenceNode,
+  zeroNode, type Node,
 } from './node.ts';
-import { yaml_parser_parse } from './parserc.ts';
 import { binaryTag, mapTag, mergeTag, nullTag, resolve, seqTag, shortTag, strTag } from './resolve.ts';
 import { formatFloatG } from '../gostd/strconv.ts';
 import { GENERAL_MAP_TYPE, IFACE_SLICE_TYPE, STRING_MAP_TYPE, y, type YField, type YType } from './types.ts';
 import { GoAnyMap, goKey, GoUint, type GoValue } from './values.ts';
-import {
-  eventString, goString, newEvent, yaml_ALIAS_EVENT, yaml_DOCUMENT_END_EVENT, yaml_DOCUMENT_START_EVENT,
-  yaml_DOUBLE_QUOTED_SCALAR_STYLE, yaml_FLOW_MAPPING_STYLE, yaml_FLOW_SEQUENCE_STYLE, yaml_FOLDED_SCALAR_STYLE,
-  yaml_LITERAL_SCALAR_STYLE, yaml_MAPPING_END_EVENT, yaml_MAPPING_START_EVENT, yaml_NO_ERROR, yaml_NO_EVENT,
-  yaml_SCALAR_EVENT, yaml_SCANNER_ERROR, yaml_SEQUENCE_END_EVENT, yaml_SEQUENCE_START_EVENT, yaml_SINGLE_QUOTED_SCALAR_STYLE,
-  yaml_STREAM_END_EVENT, yaml_STREAM_START_EVENT, yaml_TAIL_COMMENT_EVENT, type Bytes, type Event, type YamlParser,
-} from './yamlh.ts';
+
+/** Go's string(b) read as yaml.v3's callers read it: each byte utf8.DecodeRune refuses is U+FFFD. */
+function goString(b: Uint8Array): string {
+  return decodeGoString(b).replace(/[\udc80-\udcff]/gu, '\ufffd');
+}
+
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+/** base64.StdEncoding.DecodeString (\r and \n skipped, padding required); null = not base64. */
+export function stdDecodeString(s: string): Uint8Array | null {
+  const t = s.replace(/[\r\n]/g, '');
+  return BASE64.test(t) ? new Uint8Array(Buffer.from(t, 'base64')) : null;
+}
 
 // ---------------------------------------------------------------------------
 // The trampoline.
@@ -57,241 +58,6 @@ export function run<T>(g: Call<T>): T {
       stack.push(r.value);
       input = undefined;
     }
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Parser, produces a node tree out of a libyaml event stream.
-
-const mergeTagName = mergeTag;
-
-/** decode.go's `parser` (newParser / newParserFromReader). */
-export class Composer {
-  parser: YamlParser;
-  event: Event = newEvent();
-  doc: Node | null = null;
-  anchors: Map<string, Node> = new Map();
-  doneInit = false;
-  textless = false;
-
-  /** newParser(b) when fromReader is false (empty input reads as "\n"), else newParserFromReader. */
-  constructor(input: Uint8Array, fromReader: boolean) {
-    this.parser = yaml_parser_initialize();
-    if (!fromReader && input.length === 0) input = new Uint8Array([0x0a]);
-    yaml_parser_set_input(this.parser, input);
-  }
-
-  /** init */
-  init(): void {
-    if (this.doneInit) return;
-    this.anchors = new Map();
-    this.expect(yaml_STREAM_START_EVENT);
-    this.doneInit = true;
-  }
-
-  /** expect consumes an event from the event stream and checks that it's of the expected type. */
-  expect(e: number): void {
-    if (this.event.typ === yaml_NO_EVENT) {
-      if (!yaml_parser_parse(this.parser, this.event)) this.fail();
-    }
-    if (this.event.typ === yaml_STREAM_END_EVENT) failf('attempted to go past the end of stream; corrupted value?');
-    if (this.event.typ !== e) {
-      this.parser.problem = `expected ${eventString(e)} event but got ${eventString(this.event.typ)}`;
-      this.fail();
-    }
-    // yaml_event_delete
-    this.event = newEvent();
-    this.event.typ = yaml_NO_EVENT;
-  }
-
-  /** peek peeks at the next event in the event stream, puts the results into p.event and returns the event type. */
-  peek(): number {
-    if (this.event.typ !== yaml_NO_EVENT) return this.event.typ;
-    // It's curious choice from the underlying API to generally return a
-    // positive result on success, but on this case return true in an error
-    // scenario. This was the source of bugs in the past (issue #666).
-    if (!yaml_parser_parse(this.parser, this.event) || this.parser.error !== yaml_NO_ERROR) this.fail();
-    return this.event.typ;
-  }
-
-  /** fail */
-  fail(): never {
-    let where = '';
-    let line = 0;
-    if (this.parser.context_mark.line !== 0) {
-      line = this.parser.context_mark.line;
-      // Scanner errors don't iterate line before returning error
-      if (this.parser.error === yaml_SCANNER_ERROR) line++;
-    } else if (this.parser.problem_mark.line !== 0) {
-      line = this.parser.problem_mark.line;
-      // Scanner errors don't iterate line before returning error
-      if (this.parser.error === yaml_SCANNER_ERROR) line++;
-    }
-    if (line !== 0) where = 'line ' + line + ': ';
-    let msg: string;
-    if (this.parser.problem.length > 0) msg = this.parser.problem;
-    else msg = 'unknown problem parsing YAML content';
-    failf(where + msg);
-  }
-
-  /** anchor */
-  anchor(n: Node, anchor: Bytes | null): void {
-    if (anchor !== null) {
-      n.anchor = goString(anchor);
-      this.anchors.set(n.anchor, n);
-    }
-  }
-
-  /** parse */
-  *parse(): Call<Node | null> {
-    this.init();
-    switch (this.peek()) {
-      case yaml_SCALAR_EVENT:
-        return this.scalar();
-      case yaml_ALIAS_EVENT:
-        return this.alias();
-      case yaml_MAPPING_START_EVENT:
-        return (yield this.mapping()) as Node;
-      case yaml_SEQUENCE_START_EVENT:
-        return (yield this.sequence()) as Node;
-      case yaml_DOCUMENT_START_EVENT:
-        return (yield this.document()) as Node;
-      case yaml_STREAM_END_EVENT:
-        // Happens when attempting to decode an empty buffer.
-        return null;
-      case yaml_TAIL_COMMENT_EVENT:
-        goPanic('internal error: unexpected tail comment event (please report)');
-      default:
-        goPanic('internal error: attempted to parse unknown event (please report): ' + eventString(this.event.typ));
-    }
-  }
-
-  /** node */
-  node(kind: number, defaultTag: string, tag: string, value: string): Node {
-    let style = 0;
-    if (tag !== '' && tag !== '!') {
-      tag = shortTag(tag);
-      style = TaggedStyle;
-    } else if (defaultTag !== '') {
-      tag = defaultTag;
-    } else if (kind === ScalarNode) {
-      [tag] = resolve('', value);
-    }
-    const n = zeroNode();
-    n.kind = kind;
-    n.tag = tag;
-    n.value = value;
-    n.style = style;
-    if (!this.textless) {
-      n.line = this.event.start_mark.line + 1;
-      n.column = this.event.start_mark.column + 1;
-      n.headComment = goString(this.event.head_comment);
-      n.lineComment = goString(this.event.line_comment);
-      n.footComment = goString(this.event.foot_comment);
-    }
-    return n;
-  }
-
-  /** parseChild */
-  *parseChild(parent: Node): Call<Node | null> {
-    const child = (yield this.parse()) as Node | null;
-    parent.content.push(child as Node);
-    return child;
-  }
-
-  /** document */
-  *document(): Call<Node> {
-    const n = this.node(DocumentNode, '', '', '');
-    this.doc = n;
-    this.expect(yaml_DOCUMENT_START_EVENT);
-    yield this.parseChild(n);
-    if (this.peek() === yaml_DOCUMENT_END_EVENT) n.footComment = goString(this.event.foot_comment);
-    this.expect(yaml_DOCUMENT_END_EVENT);
-    return n;
-  }
-
-  /** alias */
-  alias(): Node {
-    const n = this.node(AliasNode, '', '', goString(this.event.anchor));
-    n.alias = this.anchors.get(n.value) ?? null;
-    if (n.alias === null) failf(`unknown anchor '${n.value}' referenced`);
-    this.expect(yaml_ALIAS_EVENT);
-    return n;
-  }
-
-  /** scalar */
-  scalar(): Node {
-    const parsedStyle = this.event.style;
-    let nodeStyle = 0;
-    if ((parsedStyle & yaml_DOUBLE_QUOTED_SCALAR_STYLE) !== 0) nodeStyle = DoubleQuotedStyle;
-    else if ((parsedStyle & yaml_SINGLE_QUOTED_SCALAR_STYLE) !== 0) nodeStyle = SingleQuotedStyle;
-    else if ((parsedStyle & yaml_LITERAL_SCALAR_STYLE) !== 0) nodeStyle = LiteralStyle;
-    else if ((parsedStyle & yaml_FOLDED_SCALAR_STYLE) !== 0) nodeStyle = FoldedStyle;
-    const nodeValue = goString(this.event.value);
-    const nodeTag = goString(this.event.tag);
-    let defaultTag = '';
-    if (nodeStyle === 0) {
-      if (nodeValue === '<<') defaultTag = mergeTagName;
-    } else {
-      defaultTag = strTag;
-    }
-    const n = this.node(ScalarNode, defaultTag, nodeTag, nodeValue);
-    n.style |= nodeStyle;
-    this.anchor(n, this.event.anchor);
-    this.expect(yaml_SCALAR_EVENT);
-    return n;
-  }
-
-  /** sequence */
-  *sequence(): Call<Node> {
-    const n = this.node(SequenceNode, seqTag, goString(this.event.tag), '');
-    if ((this.event.style & yaml_FLOW_SEQUENCE_STYLE) !== 0) n.style |= FlowStyle;
-    this.anchor(n, this.event.anchor);
-    this.expect(yaml_SEQUENCE_START_EVENT);
-    while (this.peek() !== yaml_SEQUENCE_END_EVENT) yield this.parseChild(n);
-    n.lineComment = goString(this.event.line_comment);
-    n.footComment = goString(this.event.foot_comment);
-    this.expect(yaml_SEQUENCE_END_EVENT);
-    return n;
-  }
-
-  /** mapping */
-  *mapping(): Call<Node> {
-    const n = this.node(MappingNode, mapTag, goString(this.event.tag), '');
-    let block = true;
-    if ((this.event.style & yaml_FLOW_MAPPING_STYLE) !== 0) {
-      block = false;
-      n.style |= FlowStyle;
-    }
-    this.anchor(n, this.event.anchor);
-    this.expect(yaml_MAPPING_START_EVENT);
-    while (this.peek() !== yaml_MAPPING_END_EVENT) {
-      const k = nonNil((yield this.parseChild(n)) as Node | null);
-      if (block && k.footComment !== '') {
-        // Must be a foot comment for the prior value when being dedented.
-        if (n.content.length > 2) {
-          n.content[n.content.length - 3]!.footComment = k.footComment;
-          k.footComment = '';
-        }
-      }
-      const v = nonNil((yield this.parseChild(n)) as Node | null);
-      if (k.footComment === '' && v.footComment !== '') {
-        k.footComment = v.footComment;
-        v.footComment = '';
-      }
-      if (this.peek() === yaml_TAIL_COMMENT_EVENT) {
-        if (k.footComment === '') k.footComment = goString(this.event.foot_comment);
-        this.expect(yaml_TAIL_COMMENT_EVENT);
-      }
-    }
-    n.lineComment = goString(this.event.line_comment);
-    n.footComment = goString(this.event.foot_comment);
-    if ((n.style & FlowStyle) === 0 && n.footComment !== '' && n.content.length > 1) {
-      n.content[n.content.length - 2]!.footComment = n.footComment;
-      n.footComment = '';
-    }
-    this.expect(yaml_MAPPING_END_EVENT);
-    return n;
   }
 }
 

@@ -1474,6 +1474,12 @@ export function createFixture({ tls, assets } = {}) {
         // A session's sub-agent worktrees still on disk (pi-worktree.ts piSessionWorktrees), for the delete confirmation.
         const keptWorktrees = () => [...background].filter(([slot, item]) => slot.startsWith(`${id}:`) && item.worktree &&
           item.worktree.state !== 'removed');
+        if (family === 'sessions' && resource === 'file-index' && method === 'GET') {
+          if (!row) return json(response, { error: 'Session not found.' }, 404);
+          // The composer's 「@」 menu (workstation/service/files.ts indexSessionFiles).
+          return json(response, { files: ['README.md', 'docs/plan.md', 'docs/my notes/todo.md', 'src/app.ts', 'src/lib/chat.ts',
+            'src/components/ChatInput.tsx'], truncated: false });
+        }
         if (family === 'sessions' && resource === 'worktrees' && method === 'GET') {
           if (!row) return json(response, { error: 'Session not found.' }, 404);
           return json(response, { worktrees: row.harness === 'pi' ? keptWorktrees().map(([, item]) => item.worktree) : [] });
@@ -1550,6 +1556,19 @@ export function createFixture({ tls, assets } = {}) {
         }
         if (input?.type === 'abort') { end(row, true); return json(response, { success: true, data: null }); }
         if (input?.type === 'resume') return json(response, { success: true });
+        // The 「/」 palette's list (workstation/service/host.ts commands): Pi's extension commands and skills, Claude's own
+        // commands and skills, the page's /compact among them as Claude Code lists it.
+        if (input?.type === 'get_commands') {
+          return json(response, { commands: row.harness === 'claude' ? [
+            { name: 'compact', description: 'Clear conversation history but keep a summary in context', source: 'command' },
+            { name: 'review', description: 'Review a pull request', source: 'command' },
+            { name: 'deep-research', description: 'Deep research harness', source: 'skill' },
+          ] : [
+            { name: 'review', description: 'Review the working tree', source: 'extension' },
+            { name: 'skill:polyforge', description: '把自然语言路由到 pf 动词', source: 'skill' },
+            { name: 'skill:dataviz', description: 'Charts that read as one system', source: 'skill' },
+          ] });
+        }
         if (input?.type === 'extension_ui_response') {
           if (loseAnswer) {
             loseAnswer = false;

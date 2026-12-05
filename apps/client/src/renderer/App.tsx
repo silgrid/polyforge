@@ -616,11 +616,10 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const connections = managedConnections.rows;
   // Signing in: the Mac app signs in again with the saved key; a browser asks for the host password.
   const signInLabel = hosts ? WORKSTATION_COPY.expiredAction : '登录主机';
-  const polyforgeConnectionAction = !restoring ? connection
+  // The data pages' 「设置 Polyforge」 (AIHub › 连接), or signing in.
+  const dataConnectionAction = !restoring ? connection
     ? { label: '设置 Polyforge', run: () => openSettings('cells') }
     : { label: signInLabel, run: signIn } : undefined;
-  // Phones have no settings (plan-android §4): the data pages' 「设置 Polyforge」 is left out there.
-  const dataConnectionAction = phoneShell() && connection ? undefined : polyforgeConnectionAction;
   // The data pages' 「尚未添加工作空间」 empty state opens the same dialog as the sidebar's 「+」.
   const addWorkspaceAction = connection ? () => openWorkspaceAdd() : undefined;
   const connectPolyforgeHint = restoring ? '正在检查主机登录状态…' : '请先登录主机。';
@@ -829,14 +828,11 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   /**
    * Opens 设置 at `page` and where on it (settings/types.ts SettingsTarget: a host that refused its saved key is
    * `{ host, focus: 'key' }`, the rail's 「需要先更新镜像」 is 此主机 at `{ section: 'image' }`). Without a page, on the
-   * page shown last (S17, kept in the client state), else the first; a phone on 设置's list.
+   * page shown last (S17, kept in the client state), else the first; a phone (the phone apps too, since dev.30) on
+   * 设置's list.
    */
   menuSettings.current = () => openSettings();
   function openSettings(page?: SettingsPage, target: SettingsTarget = {}) {
-    if (phoneShell()) {
-      toast('手机上没有设置，请在电脑上打开 Polyforge 设置。');
-      return;
-    }
     setDialog(undefined);
     if (stationMenu.current) stationMenu.current.open = false;
     setMobileNav(false);
@@ -1231,12 +1227,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     setMobileNav(false);
     if (viewport <= 1000 && drawers.conversation && drawers.conversation !== 'closed') setPanel('closed', 'conversation');
     if (!startHarness) {
-      // A phone has no settings (openSettings' own sentence would replace this one): one sentence says where to go.
-      if (phoneShell()) toast('没有可用的 Harness，请在电脑上打开 Polyforge 设置安装。');
-      else {
-        toast('没有可用的 Harness，请先在设置中安装');
-        openSettings('models', { section: 'install' });
-      }
+      toast('没有可用的 Harness，请先在设置中安装');
+      openSettings('models', { section: 'install' });
       return;
     }
     void startSession(cwd, startHarness, row => {
@@ -1507,7 +1499,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
                 choose: harness => switchHarness(row, pane.id, harness),
                 onManage: () => openSettings('models', { harness: harnessOptions.find(option => option.blocked)?.id, section: 'install' }),
               } : undefined}
-              onManageConnections={() => openSettings('models', { harness: row.harness === 'claude' ? 'claude' : 'pi', section: 'auth' })} />
+              onManageConnections={() => openSettings('models', { harness: row.harness === 'claude' ? 'claude' : 'pi', section: 'auth' })}
+              onNewSession={canCreate ? () => newSession(pane.id) : undefined} />
               : <main className="shell-empty" data-split={panes.length > 1}>
                 <span className="shell-empty-icon"><Icon name={connection ? 'session' : 'station'} /></span>
                 <h1>{connection ? (panes.length > 1 ? '在此窗格打开会话' : '选择会话') : '连接主机'}</h1>
