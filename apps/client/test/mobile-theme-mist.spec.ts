@@ -1,6 +1,8 @@
-// carries: apps/client/src/renderer/style.css, apps/client/src/renderer/ui/theme.ts, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings-view.css, apps/client/src/renderer/pwa.ts
-// 设置 → 主题 → 雾青 on a phone: the four swatches share one row, and the page takes pi-web mist's colours.
+// carries: apps/client/src/renderer/style.css, apps/client/src/renderer/ui/theme.ts, apps/client/src/renderer/ui/window-chrome.ts, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings-view.css, apps/client/src/renderer/pwa.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
+// 设置 → 主题 → 雾青 on a phone: the four swatches share one row, and the page takes pi-web mist's colours; the Android
+// app hears it as light with its canvas, for the colour behind its system bars.
 import { expect, test } from '@playwright/test';
+import { androidShim } from './android-shim.ts';
 import { colour, mist, mistTokens, pickTheme, savedTheme, settingsDialog, signIn, themeColours, tokens } from './theme-mist-fixture.ts';
 
 test.beforeEach(async ({ request }) => {
@@ -49,4 +51,33 @@ test('on a phone 雾青 sits beside the other swatches and repaints the page; a 
   await pickTheme(page, '浅色');
   await expect(html).toHaveAttribute('data-theme', 'light');
   expect(await tokens(page)).toMatchObject({ '--surface': '#fff', '--blue': '#245bce' });
+});
+
+test('in the Android app each palette reaches the app as its scheme with its canvas; 跟随系统 without one', async ({ page }) => {
+  test.setTimeout(60_000);
+  // The app's side of polyforgeAndroid (WebShell's listener): records what the shim posts.
+  await page.addInitScript(() => {
+    const posted: unknown[] = [];
+    Object.assign(window, { __posted: posted, polyforgeAndroid: { onmessage: null, postMessage: (m: unknown) => posted.push(m) } });
+  });
+  await page.addInitScript(androidShim('0.3.0-dev.30'));
+  const themes = () => page.evaluate(() => (window as unknown as { __posted: unknown[] }).__posted
+    .flatMap(m => typeof m === 'string' ? [JSON.parse(m) as { t: string }] : []).filter(m => m.t === 'theme'));
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await signIn(page);
+  await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
+  const system = { t: 'theme', value: 'system' };
+  await expect.poll(themes).toEqual([system]);
+  await pickTheme(page, '雾青');
+  const mistTheme = { t: 'theme', value: 'light', canvas: '#ecf3f0' };
+  await expect.poll(themes).toEqual([system, mistTheme]);
+  const settings = settingsDialog(page);
+  const theme = settings.getByRole('group', { name: /^主题/ });
+  for (const [label, value, canvas] of [['浅色', 'light', '#f7f7f8'], ['深色', 'dark', '#1e1e20']]) {
+    await theme.getByText(label, { exact: true }).click();
+    await expect.poll(async () => (await themes()).at(-1)).toEqual({ t: 'theme', value, canvas });
+  }
+  await theme.getByText('跟随系统', { exact: true }).click();
+  await expect.poll(async () => (await themes()).at(-1)).toEqual(system);
+  expect(await themes()).toHaveLength(5);
 });

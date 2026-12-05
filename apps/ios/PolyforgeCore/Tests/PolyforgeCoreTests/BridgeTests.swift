@@ -189,6 +189,24 @@ final class BridgeTests: XCTestCase {
     }
     #endif
 
+    /// No fixed wait after a load judges the host page (dev.30 SHELLFIX, as Android in dev.28 ANDLOAD): a page still
+    /// downloading 5 s after its load began is slow, not old. The host's version gate is the device API at pairing and
+    /// login (HostFailure.tooOld). The app layer builds only on a Mac, so its sources are read here.
+    func testNoTimedPageCheck() throws {
+        let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardized
+        var read = 0
+        for dir in ["App/Sources", "PolyforgeCore/Sources/PolyforgeCore"] {
+            let at = ios.appendingPathComponent(dir)
+            for name in try FileManager.default.contentsOfDirectory(atPath: at.path) where name.hasSuffix(".swift") {
+                let text = try String(contentsOf: at.appendingPathComponent(name), encoding: .utf8)
+                read += 1
+                XCTAssertFalse(text.contains("pageReady"), "\(dir)/\(name)")
+                XCTAssertFalse(text.contains("主机页面版本较旧"), "\(dir)/\(name)")
+            }
+        }
+        XCTAssertGreaterThan(read, 10)
+    }
+
     func testNavGate() {
         var g = NavGate()
         g.finish()

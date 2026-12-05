@@ -5,7 +5,8 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 
 - **S5/S6 (shell)**: host list, QR pairing (ZXing) and manual entry, device credential in the Android Keystore, device
   login → CookieManager → host page, the origin-restricted bridge (`platform`, `version`, `onBack`, `reauth`,
-  `setThemeSource`), back button, file chooser, WebView policies, version gate, revoked/unauthorized handling.
+  `setThemeSource`: the page's canvas, 雾青's among them, colours the area behind the system bars while the page shows,
+  icons by contrast, `SystemBars`), back button, file chooser, WebView policies, version gate, revoked/unauthorized handling.
 - **Saving, sharing, the clipboard (dev.30 M-BRIDGE, owner Q3)**: the bridge's `saveFile` / `share` stream a file to
   the shell as a header, ArrayBuffer messages (≤ 256 KiB) and an end (`Transfers`, `SavePolicy.kt`); a host route
   (the active origin's `/api/` only) is read by the page itself, with its own login and way to the host, so the shell

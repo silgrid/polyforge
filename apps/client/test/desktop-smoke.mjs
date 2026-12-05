@@ -431,6 +431,7 @@ try {
   // The page's theme choice reaches nativeTheme and the window background on every platform; bad values and other
   // windows change nothing. With no windowChrome the bridge has no full-screen members to call.
   const themeSource = () => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
+  const backgrounds = async () => (await windowChrome(app)).windows.map(([, shown]) => shown);
   assert.deepEqual(await remote.evaluate(() => [typeof window.polyforgeClient.setThemeSource, window.polyforgeClient.windowChrome?.fullScreen,
     typeof window.polyforgeClient.windowChrome?.onFullScreenChange]), ['function', undefined, 'undefined']);
   for (const [value, color] of [['dark', '#1e1e20'], ['light', '#f7f7f8']]) {
@@ -438,6 +439,13 @@ try {
     await expect.poll(themeSource).toBe(value);
     await expect.poll(async () => (await windowChrome(app)).windows.map(([, shown]) => shown)).toEqual([color]);
   }
+  // 雾青 goes as light with its canvas, the window's background while its page shows; a canvas that is no #rrggbb goes
+  // as none, and so does none: the scheme's colour again.
+  for (const [canvas, color] of [['#ecf3f0', '#ecf3f0'], ['ecf3f0', '#f7f7f8'], ['#ECF3F0', '#ecf3f0'], [undefined, '#f7f7f8']]) {
+    await remote.evaluate(([theme, value]) => window.polyforgeClient.setThemeSource(theme, value), ['light', canvas]);
+    await expect.poll(backgrounds).toEqual([color]);
+  }
+  assert.equal(await themeSource(), 'light');
   for (const bad of ['blue', 'System', '', null, 1, {}]) {
     assert.match(await remote.evaluate(theme => {
       try { window.polyforgeClient.setThemeSource(theme); return 'accepted'; } catch (error) { return error.message; }
@@ -460,10 +468,10 @@ try {
   assert.equal(otherWindowCalls[0], 'dark');
   assert.match(otherWindowCalls[1], /此页面无权管理主机/);
   assert.equal(await themeSource(), 'light');
-  // The page bridge: the theme hook, the hosts, the SSH install, the menu's host update and the data migration; client
+  // The page bridge: the theme hook, the hosts, the SSH install, the menu's host update, 设置 and the data migration; client
   // updates live in the app menu.
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient)),
-    ['setThemeSource', 'workstations', 'remoteInstall', 'onHostUpdateRequest', 'migration']);
+    ['setThemeSource', 'workstations', 'remoteInstall', 'onHostUpdateRequest', 'onSettingsRequest', 'migration']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.migration).sort()), ['cancelLocal', 'connectSaved',
     'installKit', 'localContainers', 'localEngines', 'localPackages', 'pumpLocal', 'relay', 'removeKey', 'saveKit']);
   // The migration relay answers through the main process: a host not saved is not found, a route outside
@@ -597,9 +605,10 @@ try {
   // A hidden page's theme is kept for its window and leaves the app's theme alone until it shows.
   await labPage.evaluate(() => window.polyforgeClient.setThemeSource('dark'));
   await expect.poll(themeSource).toBe('dark');
-  await inWindow(app, officeApp, `window.polyforgeClient.setThemeSource('light')`);
+  await inWindow(app, officeApp, `window.polyforgeClient.setThemeSource('light', '#ecf3f0')`);
   await delay(200);
   assert.equal(await themeSource(), 'dark');
+  assert.deepEqual(await backgrounds(), ['#1e1e20']);
 
   // The window resized: the attached page follows at once, a detached one when it shows again.
   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().find(window => !window.webContents).setContentSize(1000, 700));
@@ -616,6 +625,7 @@ try {
   // The keyboard went to the page shown.
   await expect.poll(() => app.evaluate(({ webContents }) => webContents.getFocusedWebContents()?.getURL())).toBe(officeApp);
   await expect.poll(themeSource).toBe('light');
+  await expect.poll(backgrounds).toEqual(['#ecf3f0']);
   await expect(remote.getByText('已登录')).toBeVisible();
   assert.deepEqual(await client(remote, `open('local')`), { ok: false, code: 'not-found', message: '找不到这个主机，它可能已被移除。' });
   // No 本机 in this app (Linux): removing the shown host has nowhere to switch to first, so nothing is deleted.
@@ -777,6 +787,8 @@ try {
   await menu(app, 'connection-settings');
   await expect.poll(() => visible(app)).toEqual([launcher.url()]);
   await expect.poll(launcherCanvas).toBe(canvas.dark);
+  // The launcher has no canvas of its own: the window takes the scheme's colour, not the hidden 雾青 page's.
+  await expect.poll(backgrounds).toEqual(['#1e1e20']);
   await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'system'; });
   assert.equal((await windowState(app)).length, 3);
   await expect(launcher.getByRole('button', { name: '办公室', exact: true })).toBeVisible();
@@ -785,6 +797,7 @@ try {
   await launcher.getByRole('button', { name: '办公室', exact: true }).click();
   await expect.poll(() => visible(app)).toEqual([officeApp]);
   assert.equal(office.pages.length, beforeRow);
+  await expect.poll(backgrounds).toEqual(['#ecf3f0']);
   await remote.evaluate(() => window.polyforgeClient.setThemeSource('dark'));
   await expect.poll(themeSource).toBe('dark');
   await quit(app);

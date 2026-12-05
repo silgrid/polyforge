@@ -397,9 +397,12 @@ export type ClientAppBridge = {
   windowChrome?: WindowChrome;
   /**
    * Sets the app's theme (Electron nativeTheme.themeSource) and the window background to match the page's theme.
-   * Throws a TypeError for any other value.
+   * Throws a TypeError for any other value. `canvas` (`#rrggbb`) is the page's --canvas for a palette it picked (雾青
+   * goes as light with its own colour): the Mac app paints its window with it, the Android app its system bars, instead
+   * of the scheme's colour. Anything but `#rrggbb` is ignored; so is the argument in the iPhone app and in apps older
+   * than dev.30.
    */
-  setThemeSource(theme: 'system' | 'light' | 'dark'): void;
+  setThemeSource(theme: 'system' | 'light' | 'dark', canvas?: string): void;
   /** Switching between and adding hosts. */
   workstations: ClientWorkstations;
   /** Installing a remote host over SSH. */
@@ -433,7 +436,7 @@ export type ClientAppBridge = {
    * at most 300 ms). `true`: the page closed something (a dialog, a menu, a panel, the drawer, a detail) or went back in
    * its own history; `false`: the page has nothing to close, so the app goes on (Android: back to its host list, else to
    * the background; iPhone: back to its host list). Returns the unsubscribe function; one listener at a time, a later
-   * one replaces it. The iPhone app shows 「主机页面版本较旧」 when the page registers none within 5 s of loading.
+   * one replaces it. Before the page registers one, the app goes on as on `false`.
    */
   onBack?(listener: () => boolean): () => void;
   /**

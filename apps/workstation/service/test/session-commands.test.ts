@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/host.ts, apps/workstation/service/station.ts, packages/shared/src/session-tools.ts
+// carries: apps/workstation/service/host.ts, apps/workstation/service/station.ts, packages/shared/src/session-tools.ts, apps/workstation/service/adapters/fixtures/pi.mjs
 // carries: apps/workstation/service/adapters/pi.ts, apps/workstation/service/adapters/claude.ts, apps/workstation/service/adapters/claude-options.ts
 // The composer's 「/」 palette (polyforge#286 dev.30 SLASHCMD): POST /api/agent/<id> {type: 'get_commands'}.
 import assert from 'node:assert/strict';
@@ -10,11 +10,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import type { SessionCommand } from '@polyforge/shared';
 import { pi } from '../adapters/pi.ts';
 import { claude } from '../adapters/fixtures/claude-adapter.ts';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';
 import { readConfig } from '../config.ts';
+import { HttpError } from '../http.ts';
+import { SessionHost } from '../host.ts';
 import { createStation } from '../station.ts';
+import { SessionStore } from '../store.ts';
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'station-session-commands-'));
@@ -113,13 +118,13 @@ test('a Claude session answers get_commands without starting it, then by the nam
   const id = await station.create('claude');
   const before = await station.command(id, 'get_commands');
   assert.equal(before.status, 200);
-  assert.deepEqual(before.value.commands.map((row: { name: string }) => row.name), ['compact', 'review', 'deep-research', 'retired']);
+  // Never compact (the page's own), clear (the exclusion table); doctor until an init frame says only a terminal runs it.
+  assert.deepEqual(before.value.commands.map((row: { name: string }) => row.name), ['review', 'deep-research', 'retired', 'doctor']);
   // Only the standalone initialize ran: no session process wrote the fixture's log.
   await assert.rejects(readFile(log, 'utf8'), { code: 'ENOENT' });
   assert.equal((await station.command(id, 'prompt', { message: 'hello' })).status, 200);
   await eventually(() => station.command(id, 'get_harness_options'), reply => reply.value.locked === false);
   assert.deepEqual((await station.command(id, 'get_commands')).value, { commands: [
-    { name: 'compact', description: 'Clear conversation history but keep a summary in context', source: 'command' },
     { name: 'review', description: 'Review a pull request', source: 'command' },
     { name: 'deep-research', description: 'Deep research harness', source: 'skill' },
     { name: 'release-notes', source: 'command' },
@@ -155,4 +160,174 @@ test('a session under a restricted permission profile offers none of the Harness
   // Only Claude's 按需确认, which runs natively, was asked; no runtime started for the question.
   assert.equal(listed, 1);
   assert.equal(starts.length, 0);
+});
+
+// SLASHFIX B2: a Pi /compact turn takes no steer; the host says why with the runtime's reason, nothing was written.
+test('a steer during a Pi compaction is refused with its reason, and a stop ends the compaction', { timeout: 15_000 }, async t => {
+  const { serve, log } = await fixture(t);
+  // The fixture Pi logs the compaction it took in.
+  const compactions = `${log}.pi`;
+  const previous = process.env.PF_STATION_PI_FIXTURE_ARGS;
+  process.env.PF_STATION_PI_FIXTURE_ARGS = compactions;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PF_STATION_PI_FIXTURE_ARGS;
+    else process.env.PF_STATION_PI_FIXTURE_ARGS = previous;
+  });
+  const station = await serve();
+  const id = await station.create('pi');
+  assert.equal((await station.command(id, 'prompt', { message: '/compact hold' })).status, 200);
+  await eventually(() => readFile(compactions, 'utf8').catch(() => ''), text => text.includes('"compact":"hold"'));
+  const steer = await station.command(id, 'prompt', { message: '压缩时插话', streamingBehavior: 'steer' });
+  assert.deepEqual([steer.status, steer.value], [409, { error: 'Pi is compacting the context; send once it ends.', accepted: false, reason: 'pi-compacting' }]);
+  assert.equal((await station.command(id, 'abort')).status, 200);
+  await eventually(() => station.command(id, 'get_harness_options'), reply => reply.value.locked === false);
+});
+
+/**
+ * SLASHFIX A1: a session host on a test runtime whose every start waits for the test (`starts`, resolved or rejected),
+ * so the 「/」 palette's start is known to be in progress when the next request comes.
+ */
+async function heldStart(t: TestContext) {
+  const dir = await mkdtemp(join(tmpdir(), 'station-held-start-'));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
+  const workspace = join(dir, 'work');
+  await mkdir(workspace);
+  const store = new SessionStore(join(dir, 'state'));
+  const { id } = store.create('pi', workspace);
+  const starts: PromiseWithResolvers<void>[] = [];
+  const prompts: string[] = [];
+  const configured: unknown[] = [];
+  const listed: SessionCommand[] = [{ name: 'review', source: 'extension' }];
+  const adapter: Adapter = {
+    available: async () => true,
+    catalog: async () => ({ models: [{ provider: 'fixture', id: 'pi-fast', name: 'Pi Fast' }] }),
+    async start(input) {
+      const gate = Promise.withResolvers<void>();
+      starts.push(gate);
+      await gate.promise;
+      return {
+        async prompt(text) {
+          prompts.push(text);
+          input.onEvent({ type: 'agent_start' });
+          input.onEvent({ type: 'prompt_done' });
+        },
+        abort: async () => {}, close() {},
+        commands: async () => listed,
+        configure: async picks => { configured.push(picks); },
+        options: () => ({}),
+      };
+    },
+  };
+  const host = new SessionHost(store, store.sessions.get(id)!, adapter, workspace);
+  t.after(() => host.close());
+  const events: Record<string, unknown>[] = [];
+  host.subscribe(event => events.push(event), false);
+  const started = async (count: number) => {
+    const deadline = Date.now() + 3000;
+    while (starts.length < count) {
+      if (Date.now() > deadline) assert.fail(`start ${count} did not begin`);
+      await setImmediate();
+    }
+    return starts[count - 1];
+  };
+  const until = async (type: string) => {
+    const deadline = Date.now() + 3000;
+    while (!events.some(event => event.type === type)) {
+      if (Date.now() > deadline) assert.fail(`no ${type}: ${events.map(event => event.type).join(', ')}`);
+      await setImmediate();
+    }
+    return events.find(event => event.type === type)!;
+  };
+  const busy = (error: unknown) => error instanceof HttpError && error.status === 409;
+  return { host, starts, started, prompts, configured, listed, events, until, busy };
+}
+
+test('a message sent while the palette\'s start is in progress waits for it; one during a 恢复 start is still refused', { timeout: 10_000 }, async t => {
+  const h = await heldStart(t);
+  const answer = h.host.commands(() => {});
+  const start = await h.started(1);
+  // The start is known to be in progress: the message waits for it rather than being refused or overtaking it.
+  h.host.prompt('/skill:polyforge 列出工单');
+  await setImmediate();
+  assert.deepEqual(h.prompts, []);
+  start.resolve();
+  assert.deepEqual(await answer, { commands: h.listed });
+  await h.until('prompt_done');
+  assert.deepEqual(h.prompts, ['/skill:polyforge 列出工单']);
+  // 恢复 is the user's own start: a message during it is refused as before.
+  h.host.close();
+  const again = await heldStart(t);
+  const resumed = again.host.resume();
+  (await again.started(1));
+  assert.throws(() => again.host.prompt('hello'), again.busy);
+  again.starts[0].resolve();
+  await resumed;
+});
+
+test('a palette start that fails ends the message waiting for it with prompt_error and prompt_done', { timeout: 10_000 }, async t => {
+  const h = await heldStart(t);
+  const answer = h.host.commands(() => {});
+  const start = await h.started(1);
+  h.host.prompt('hello');
+  start.reject(new Error('fixture start failed'));
+  await assert.rejects(answer, (error: unknown) => error instanceof HttpError && error.status === 502);
+  assert.equal((await h.until('prompt_error')).errorMessage, 'Could not start the session runtime.');
+  assert.deepEqual(await h.until('prompt_done'), { type: 'prompt_done', aborted: true, interrupted: false });
+  assert.deepEqual(h.prompts, []);
+  assert.equal(h.host.status().running, false);
+  // The next message starts the runtime again.
+  h.host.prompt('again');
+  (await h.started(2)).resolve();
+  await h.until('agent_start');
+  assert.deepEqual(h.prompts, ['again']);
+});
+
+test('a stop while the palette\'s start is in progress ends the waiting message unsent', { timeout: 10_000 }, async t => {
+  const h = await heldStart(t);
+  const answer = h.host.commands(() => {});
+  const start = await h.started(1);
+  h.host.prompt('hello');
+  await h.host.abort();
+  start.resolve();
+  assert.deepEqual(await answer, { commands: h.listed });
+  assert.deepEqual(await h.until('prompt_done'), { type: 'prompt_done', aborted: true });
+  assert.deepEqual(h.prompts, []);
+  assert.equal(h.host.status().running, false);
+});
+
+test('a model change while the palette\'s start is in progress waits for it; a permission change is still refused', { timeout: 10_000 }, async t => {
+  const h = await heldStart(t);
+  const answer = h.host.commands(() => {});
+  const start = await h.started(1);
+  let settled = false;
+  const changed = h.host.configureHarness({ model: { provider: 'fixture', id: 'pi-fast' } }, () => {}).finally(() => { settled = true; });
+  await assert.rejects(h.host.configurePermissions('workspace', () => {}), h.busy);
+  await setImmediate();
+  assert.equal(settled, false);
+  start.resolve();
+  await answer;
+  const options = await changed;
+  assert.deepEqual(h.configured, [{ model: { provider: 'fixture', id: 'pi-fast' } }]);
+  assert.deepEqual(options.requested, { model: { provider: 'fixture', id: 'pi-fast' } });
+});
+
+// SLASHFIX ②: a Claude list that could not be read is not kept; the page says why and asks again next time.
+test('a Claude command list that could not be read answers 502 and is read again on the next ask', { timeout: 10_000 }, async t => {
+  const { serve } = await fixture(t);
+  let reads = 0;
+  const flaky = (): Adapter => ({
+    available: async () => true,
+    commands: async () => ++reads === 1 ? null : [{ name: 'review', source: 'command' }],
+    start: async () => { throw new Error('not started in this test'); },
+  });
+  const station = await serve({ pi: flaky(), claude: flaky() });
+  const id = await station.create('claude');
+  const failed = await station.command(id, 'get_commands');
+  assert.equal(failed.status, 502);
+  assert.equal(failed.value.error, '未能读取 Claude 的命令列表。');
+  assert.equal(failed.value.unavailable, undefined);
+  assert.deepEqual((await station.command(id, 'get_commands')).value, { commands: [{ name: 'review', source: 'command' }] });
+  // A list that was read is kept for 30 s.
+  assert.deepEqual((await station.command(id, 'get_commands')).value, { commands: [{ name: 'review', source: 'command' }] });
+  assert.equal(reads, 2);
 });

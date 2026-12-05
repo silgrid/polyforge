@@ -6,7 +6,6 @@ import type { CellRef } from '@polyforge/shared';
 import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '@polyforge/shared';
 import { aihubName } from '../aihub-label.ts';
 import type { ClientState } from '../client-state.ts';
-import { phoneShell } from '../mobile-shell.ts';
 import { FailureReason } from '../ReadFailure.tsx';
 import type { SettingsPage, SettingsTarget } from '../settings/types.ts';
 import { Button, EmptyState, ErrorDetail } from '../ui/index.ts';
@@ -103,7 +102,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
   const label = useId();
   // The sidebar opens and leaves this page: opening it moves focus to the page, so the next Tab reaches its controls.
   useLayoutEffect(() => { page.current?.focus({ preventScroll: true }); }, []);
-  const jumps = useMemo<SettingsJumps>(() => ({ profile, open: openSettings, phone: phoneShell() !== undefined }), [profile, openSettings]);
+  const jumps = useMemo<SettingsJumps>(() => ({ profile, open: openSettings }), [profile, openSettings]);
 
   const showTab = (next: DashboardTab) => save({ dashboardTab: next });
   const showActive = (status: DashboardStatus, tag?: ActiveTag) => {
@@ -161,7 +160,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
               {hubs.map(cell => <option key={cell.profile} value={cell.profile}>{aihubName(cells, cell.profile)}
                 {cellProblem(cell, '') ? '（不可用）' : ''}</option>)}</select>
             : <strong>{name}</strong>}</label>
-          <SettingsJump jump={{ to: 'aihub' }} label="管理 AIHub 连接 ›" shortcut />
+          <SettingsJump jump={{ to: 'aihub' }} label="管理 AIHub 连接 ›" />
           {readable && <>
             <label className="dash-field"><span>项目</span><select aria-label="项目" value={project}
               onChange={event => { setProject(event.target.value); setSelected(undefined); setProjectShown(undefined); }}>

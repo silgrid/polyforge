@@ -21,9 +21,6 @@ public enum Bridge {
     public static let backScript = "return (typeof window.\(backFunction) === 'function') ? window.\(backFunction)() : false;"
     /// The page's onBack gets this long before the shell goes back to the host list (AS3 §1).
     public static let backTimeoutMs = 300
-    /// The page registers onBack within this long of loading, or the shell shows the 「主机页面版本较旧」 banner.
-    public static let pageReadyMs = 5_000
-    public static let pageTooOld = "主机页面版本较旧：返回手势和自动重新登录不可用。请把主机更新到 0.3.0-dev.26 或更新版本。"
     /// The most bytes one base64 `chunk` carries (192 KiB, 256 KiB of base64).
     public static let chunkBytes = 196_608
     /// The longest text `share` takes, and the most characters readClipboard hands over (the contract's CLIPBOARD_MAX_CHARS).

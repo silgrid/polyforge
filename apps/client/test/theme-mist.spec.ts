@@ -45,15 +45,16 @@ test('设置 → 主题 offers 雾青 after 浅色; it repaints the page in pi-w
   // A light theme: the toolbar's switch offers dark; the browser's bars take mist's surface.
   await expect(page.getByRole('button', { name: '切换深色主题', exact: true })).toBeVisible();
   expect(await themeColours(page)).toEqual(['#f4f8f7', '#f4f8f7']);
-  // Saved on the workstation; the app hears light, the one it knows of 雾青's scheme, and nothing threw.
+  // Saved on the workstation; the app hears light, the one it knows of 雾青's scheme, with 雾青's canvas for its window,
+  // and nothing threw.
   await expect.poll(() => savedTheme(page)).toBe('mist');
-  expect(await themeSources(page)).toEqual(['system', 'light']);
+  expect(await themeSources(page)).toEqual(['system', 'light #ecf3f0']);
   expect(errors).toEqual([]);
 
   await page.reload();
   await expect(html).toHaveAttribute('data-theme', 'mist');
   expect(await tokens(page)).toEqual(mistTokens);
-  await expect.poll(() => themeSources(page)).toEqual(['light']);
+  await expect.poll(() => themeSources(page)).toEqual(['light #ecf3f0']);
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   await expect(settings.getByRole('radio', { name: '雾青' })).toBeChecked();
 
@@ -67,7 +68,7 @@ test('设置 → 主题 offers 雾青 after 浅色; it repaints the page in pi-w
   expect(await html.evaluate(root => getComputedStyle(root).colorScheme)).toBe('dark');
   expect(await tokens(page)).toMatchObject({ '--canvas': '#1e1e20', '--surface': '#1a1a1c', '--blue': '#a4c2f4', '--line': '#3b3b40' });
   expect(await themeColours(page)).toEqual(['#1a1a1c', '#1a1a1c']);
-  await expect.poll(() => themeSources(page)).toEqual(['light', 'light', 'dark']);
+  await expect.poll(() => themeSources(page)).toEqual(['light #ecf3f0', 'light #f7f7f8', 'dark #1e1e20']);
   await expect.poll(() => savedTheme(page)).toBe('dark');
   expect(errors).toEqual([]);
 });
