@@ -126,12 +126,12 @@ test('TestStepAgentDirMinimalSetAndPlacement: exactly the minimal set, under the
   await assertAbsent(join(dir, 'agents/reviewer.md'), 'operator agent definitions must not be copied');
   // extensions/ carries the allowlisted extensions and NOTHING else (name-sorted: guard before subagent)
   assert.deepEqual(await listDirNames(join(dir, 'extensions')), ['guard', 'subagent'], 'extensions/ must hold exactly guard and subagent');
-  for (const rel of ['extensions/subagent/index.ts', 'extensions/guard/index.ts', 'extensions/guard/rules.ts']) {
+  for (const rel of ['extensions/subagent/index.ts', 'extensions/guard/index.ts', 'extensions/guard/rules.ts', 'extensions/guard/access.ts', 'extensions/guard/match.ts']) {
     await stat(join(dir, rel));
   }
   // the guard extension rides the same embed: the installed bytes are the embedded bytes, and a test file never
   // reaches the step dir
-  for (const rel of ['extensions/guard/index.ts', 'extensions/guard/rules.ts']) {
+  for (const rel of ['extensions/guard/index.ts', 'extensions/guard/rules.ts', 'extensions/guard/access.ts', 'extensions/guard/match.ts']) {
     assert.ok((await readFile(join(dir, rel))).equals(embedded(rel)), `the guard file ${rel} must match the embedded bytes`);
   }
   for (const rel of await walkFiles(dir)) assert.ok(!rel.endsWith('.test.ts'), `a node test file reached the step agent dir: ${rel}`);
@@ -143,7 +143,7 @@ test('TestStepAgentDirMinimalSetAndPlacement: exactly the minimal set, under the
   // the same discipline for the guard: an operator-placed guard file never replaces the embedded one
   await put(src, 'extensions/guard/index.ts', 'operator guard');
   await refreshStepAgentDir(cfg);
-  for (const rel of ['extensions/guard/index.ts', 'extensions/guard/rules.ts']) {
+  for (const rel of ['extensions/guard/index.ts', 'extensions/guard/rules.ts', 'extensions/guard/access.ts', 'extensions/guard/match.ts']) {
     assert.ok((await readFile(join(dir, rel))).equals(embedded(rel)), `the embedded ${rel} was replaced by operator content`);
   }
   // models.json keeps the source mode (0600 here)
@@ -284,6 +284,8 @@ test('TestStepAgentDirRefreshAfterOperatorExtensionDeleted: refresh restores eve
     'extensions/subagent/SOURCE.md',
     'extensions/guard/index.ts',
     'extensions/guard/rules.ts',
+    'extensions/guard/access.ts',
+    'extensions/guard/match.ts',
   ]) {
     assert.ok((await readFile(join(dir, rel))).equals(embedded(rel)), `after refresh ${rel} differs from the embedded resource`);
   }
@@ -313,8 +315,9 @@ test('TestExportPiSubagentProbeStepAgent: export a refreshed step-agent copy for
 
 test('validateEmbeddedStepAgentDir: a missing or altered built-in file is a pi_resources refusal naming it', T, async (t) => {
   const dir = await tempDir(t);
-  // the pre-#227 subset plus SOURCE.md and rules.ts, missing the guard's index.ts: the full built-in set is the unit
-  for (const rel of ['agents/worker.md', 'extensions/subagent/index.ts', 'extensions/subagent/agents.ts', 'extensions/subagent/SOURCE.md', 'extensions/guard/rules.ts']) {
+  // the pre-#227 subset plus SOURCE.md and the guard's other files, missing its index.ts: the full built-in set is the unit
+  for (const rel of ['agents/worker.md', 'extensions/subagent/index.ts', 'extensions/subagent/agents.ts', 'extensions/subagent/SOURCE.md',
+    'extensions/guard/rules.ts', 'extensions/guard/access.ts', 'extensions/guard/match.ts']) {
     await mkdir(dirname(join(dir, rel)), { recursive: true });
     await writeFile(join(dir, rel), embedded(rel));
   }
@@ -377,8 +380,8 @@ test('copyStepAgentFile: an unchanged pair is a no-op (mtime compared to the mil
 test('installEmbeddedTree: installs the embedded subtree 0644, skips equal bytes, refuses an unknown source', T, async (t) => {
   const dst = join(await tempDir(t), 'ext', 'guard');
   await installEmbeddedTree('extensions/guard', dst);
-  assert.deepEqual(await listDirNames(dst), ['index.ts', 'rules.ts']);
-  for (const rel of ['index.ts', 'rules.ts']) {
+  assert.deepEqual(await listDirNames(dst), ['access.ts', 'index.ts', 'match.ts', 'rules.ts']);
+  for (const rel of ['access.ts', 'index.ts', 'match.ts', 'rules.ts']) {
     assert.ok((await readFile(join(dst, rel))).equals(embedded('extensions/guard/' + rel)));
     assert.equal((await stat(join(dst, rel))).mode & 0o777, 0o644);
   }

@@ -144,9 +144,32 @@ export function keyIssue(key: unknown): WorkstationIssue | undefined {
 const hostName = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
 const ipv4 = /^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
 
-/** install-workstation.sh's --host: a lowercase DNS name or an IPv4 literal. */
+/**
+ * install-workstation.sh's --host: a lowercase DNS name, an IPv4 literal, or an IPv6 literal as a URL writes its host
+ * (parseOrigin): in brackets, compressed, hex groups only (the installer takes no zone and no embedded IPv4).
+ */
 function installHost(host: string) {
+  if (host.startsWith('[')) return /^\[[0-9a-f:]+\]$/.test(host) && URL.parse(`http://${host}/`)?.hostname === host && host !== '[::]';
   return host.length <= 253 && hostName.test(host) && (!/^[0-9.]+$/.test(host) || ipv4.test(host));
+}
+
+/**
+ * A host only its own server reaches, where install-workstation.sh still takes HTTP (its loopback bind): localhost,
+ * *.localhost, 127.0.0.0/8 and [::1]. A host the Mac installs on is published on another address: HTTPS only.
+ */
+export function loopbackHost(host: string): boolean {
+  return host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || (ipv4.test(host) && host.startsWith('127.'));
+}
+
+/**
+ * Whether `to` is where install-workstation.sh moved the HTTP host at `from`: the same host and port over HTTPS (an
+ * HTTP install published on a non-loopback address, upgraded since dev.31). Both are origins as parseOrigin writes them.
+ */
+export function httpsMove(from: string, to: string): boolean {
+  const before = parseOrigin(from);
+  const after = parseOrigin(to);
+  return before.ok && after.ok && before.scheme === 'http' && after.scheme === 'https' && before.host === after.host &&
+    before.port === after.port;
 }
 
 function validPort(port: unknown): port is number {
@@ -154,12 +177,14 @@ function validPort(port: unknown): port is number {
 }
 
 /**
- * A new Docker host's address against its published port: the host must be one the installer takes, and the address
- * port must equal the published one (HTTPS 443 and HTTP 80 may be left out). Connecting to an existing host skips this.
+ * A new Docker host's address against its published port: the host must be one the installer takes, HTTP only on a
+ * loopback host, and the address port must equal the published one (HTTPS 443 and HTTP 80 may be left out).
+ * Connecting to an existing host skips this.
  */
 export function installAddressIssue(address: WorkstationAddress, port: unknown): WorkstationIssue | undefined {
   if (!validPort(port)) return issue('port', err.port);
   if (!installHost(address.host)) return issue('address', err.installHost);
+  if (address.scheme === 'http' && !loopbackHost(address.host)) return issue('address', err.httpRemote);
   if (address.port !== port) return issue('address', err.portMismatch(port, address.scheme));
 }
 
@@ -243,6 +268,7 @@ export function shellPath(path: string): string {
 export function installPlanIssue(input: InstallPlan): WorkstationIssue | undefined {
   if (input.scheme !== 'https' && input.scheme !== 'http') return issue('address', err.address);
   if (typeof input.host !== 'string' || !installHost(input.host)) return issue('address', err.installHost);
+  if (input.scheme === 'http' && !loopbackHost(input.host)) return issue('address', err.httpRemote);
   if (!validPort(input.port)) return issue('port', err.port);
   return installPathIssue(input.dataDir, input.workspaceDir) ?? resourceIssue(input);
 }

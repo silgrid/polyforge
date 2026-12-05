@@ -5,6 +5,7 @@
 // milliseconds named `…Ms`, an error return a rejected Promise (or a throw for pure code); a struct the caller
 // fills has optional fields (undefined = Go's zero value), one the callee answers has required fields.
 
+import type { StepAccess } from '@polyforge/harness/access';
 import * as gostd from '@polyforge/pf-core/gostd';
 
 /** Params describes one agent derivation. */
@@ -57,6 +58,14 @@ export interface Params {
    * overlay), exported as envParamName(name) each; null = the step declares none.
    */
   params?: ReadonlyMap<string, string> | null;
+  /**
+   * The step's access (polyforge#286 dev.31: the lane's `access`, its defaults layered in; auth-model §2.3, §4.2).
+   * The spawner compiles it for its harness (@polyforge/harness/access compileStep): claude — the rules join the
+   * step's `--settings` and network open adds the web tools to its surface; pi — EnvStepAccess, the step guard's
+   * input. undefined = the step declares none: today's argv and environment, byte for byte. A capsule path the rules
+   * cannot carry rejects the derivation.
+   */
+  access?: StepAccess;
   journal?: ((pid: number, startedAt: string) => Promise<void>) | null;
   /**
    * When set, builds the initial prompt AFTER the runtime has verified this dispatch's pi capability
@@ -188,6 +197,13 @@ export const EnvCell = 'PF_CELL';
 export const EnvCellServer = 'PF_CELL_SERVER';
 export const EnvDeployEnv = 'PF_DEPLOY_ENV';
 export const EnvCellTargets = 'PF_CELL_TARGETS';
+
+/**
+ * EnvStepAccess (polyforge#286 dev.31) carries a pi step's compiled access (Params.access, JSON) to the step guard,
+ * set only when the access has something to enforce. It is neither a credential nor an entry point: the guard reads
+ * it to block the file writes and commands the step's lane denies. One name, @polyforge/harness/access's.
+ */
+export { EnvStepAccess } from '@polyforge/harness/access';
 
 /**
  * Capability is the verified capability profile of one pi dispatch: what the runtime's startup gate proved about

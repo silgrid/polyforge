@@ -63,8 +63,18 @@ assert.equal(args.lastIndexOf('--append-system-prompt'), rulesArg);
 if (disallowArg !== -1) assert.equal(args[disallowArg], '--disallowedTools=Agent,Workflow');
 const optionIndices = new Set([...[modelArg, effortArg, permissionArg, settingsArg, agentsArg, rulesArg].filter(index => index !== -1).flatMap(index => [index, index + 1]),
   ...(disallowArg !== -1 ? [disallowArg] : [])]);
-// The workstation always names the mode: bypassPermissions without a profile, default with one.
-assert.ok(['default', 'bypassPermissions'].includes(args[permissionArg + 1]));
+// The workstation always names the mode its point compiles to (@polyforge/harness/access compileClaudeSession).
+assert.ok(['default', 'acceptEdits', 'bypassPermissions'].includes(args[permissionArg + 1]));
+const launchMode = args[permissionArg + 1];
+// Each init frame echoes the mode and the tools, less those a bare-name or `prefix*` deny in --settings removes, as
+// Claude does; PF_STATION_CLAUDE_FIXTURE_ECHO=tools keeps every tool, =mode echoes default whatever the launch said.
+const deniedTools = settingsArg === -1 ? [] : JSON.parse(args[settingsArg + 1]).permissions?.deny ?? [];
+const echoFault = process.env.PF_STATION_CLAUDE_FIXTURE_ECHO;
+const echo = {
+  permissionMode: echoFault === 'mode' ? 'default' : launchMode,
+  tools: ['Agent', 'Bash', 'Edit', 'Glob', 'Grep', 'NotebookEdit', 'Read', 'WebFetch', 'WebSearch', 'Write', 'mcp__fixture__lookup']
+    .filter(tool => echoFault === 'tools' || !deniedTools.some(rule => rule === tool || (rule.endsWith('*') && tool.startsWith(rule.slice(0, -1))))),
+};
 let selectedModel = catalog.find(model => model.value === args[modelArg + 1]);
 let activeModel = selectedModel?.resolvedModel ?? 'fixture-model';
 assert.deepEqual(args.slice(0, -2).filter((_, index) => !optionIndices.has(index)), [
@@ -250,7 +260,7 @@ function backgroundWake(holdMs = 0) {
     emit({ type: 'system', subtype: 'task_notification', task_id: 'wake-stopped', tool_use_id: stopped.id, status: 'stopped' });
     emit({ type: 'system', subtype: 'task_notification', task_id: 'wake-bash', tool_use_id: bash.id, status: 'completed', summary: 'sleep then echo' });
     emit({ type: 'system', subtype: 'task_notification', task_id: 'wake-agent', tool_use_id: agent.id, status: 'completed', summary: 'Agent "复核日志" finished' });
-    emit({ type: 'system', subtype: 'init', model: activeModel });
+    emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
     stream({ type: 'message_start', message: { model: activeModel } });
     stream({ type: 'content_block_start', index: 0, content_block: textFrame('') });
     stream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '后台任务跑完了' } });
@@ -325,7 +335,7 @@ function usageTurn() {
   usageTurns += 1;
   const messageId = `msg_fixture_${usageTurns}`;
   const usage = { input_tokens: 100, cache_creation_input_tokens: 2000, cache_read_input_tokens: 3000 };
-  emit({ type: 'system', subtype: 'init', model: activeModel, claude_code_version: '2.1.326' });
+  emit({ type: 'system', subtype: 'init', model: activeModel, claude_code_version: '2.1.326', ...echo });
   stream({ type: 'message_start', message: { id: messageId, model: activeModel, usage: { ...usage, output_tokens: 1 } } });
   emit({ type: 'assistant', parent_tool_use_id: null, message: {
     id: messageId, model: activeModel, content: [textFrame('统计')], usage: { ...usage, output_tokens: 1 },
@@ -415,11 +425,11 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       steerFixture = { mode: prompt, base: frame.uuid, steers: [] };
       lifecycle(frame.uuid, 'queued');
       lifecycle(frame.uuid, 'started');
-      emit({ type: 'system', subtype: 'init' });
+      emit({ type: 'system', subtype: 'init', ...echo });
       if (prompt !== 'browser-steer') permission('before-steer');
       continue;
     }
-    if (turn === 1) emit({ type: 'system', subtype: 'init', model: activeModel, ...slashCommands });
+    if (turn === 1) emit({ type: 'system', subtype: 'init', model: activeModel, ...slashCommands, ...echo });
     if (Array.isArray(prompt)) {
       finish(`received ${prompt.filter(block => block.type === 'image').length} image(s)`);
       continue;
@@ -535,7 +545,7 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
         steerResult(base, second);
         lifecycle(base, 'completed');
         lifecycle(first, 'started');
-        emit({ type: 'system', subtype: 'init' });
+        emit({ type: 'system', subtype: 'init', ...echo });
         permission('after-first-result');
       } else {
         assert.equal(request_id, 'after-first-result');
@@ -552,18 +562,18 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     finish(frame.response.response.behavior);
   } else if (frame.type === 'control_request') {
     if (frame.request.subtype === 'set_permission_mode') {
-      assert.deepEqual(frame.request, { subtype: 'set_permission_mode', mode: 'default' });
+      assert.deepEqual(frame.request, { subtype: 'set_permission_mode', mode: launchMode });
       const behavior = process.env.PF_STATION_CLAUDE_FIXTURE_PERMISSION;
       const reply = (request_id, response, session_id = id) => emit({ type: 'control_response', session_id, response: {
         request_id, subtype: 'success', response,
       } });
-      reply(randomUUID(), { mode: 'default' });
-      reply(frame.request_id, { mode: 'default' }, randomUUID());
+      reply(randomUUID(), { mode: launchMode });
+      reply(frame.request_id, { mode: launchMode }, randomUUID());
       if (behavior === 'missing') continue;
       if (behavior === 'refuse') {
         emit({ type: 'control_response', response: { request_id: frame.request_id, subtype: 'error', error: 'Mode refused' } });
       } else {
-        reply(frame.request_id, behavior === 'mismatch' ? { mode: 'plan' } : behavior === 'no-echo' ? {} : { mode: 'default' });
+        reply(frame.request_id, behavior === 'mismatch' ? { mode: 'plan' } : behavior === 'no-echo' ? {} : { mode: launchMode });
       }
       continue;
     }
