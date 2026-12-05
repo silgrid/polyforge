@@ -116,7 +116,7 @@ test.describe('iPhone Safari, for the Home Screen app', () => {
 
   test('the host\'s refusals read as they are: a used code, a cleartext address, a host before dev.27', async ({ page }) => {
     const cases: [Claim, RegExp][] = [
-      [{ status: 401, body: { error: '二维码已失效（过期、已用过或已重新生成），请在主机的「设置 → 对外访问 → 手机」重新生成。', code: 'pairing-invalid' } }, /^二维码已失效/],
+      [{ status: 401, body: { error: '二维码已失效（过期、已用过或已重新生成），请在主机的「设置 › 主机 › 手机」重新生成。', code: 'pairing-invalid' } }, /^二维码已失效/],
       [{ status: 403, body: { error: '浏览器只能经 https 地址配对：…', code: 'pairing-needs-https' } }, /^浏览器只能经 https 地址配对/],
       [{ status: 404, body: { error: 'Not found.' } }, /^此主机版本过旧，不支持浏览器配对/],
     ];

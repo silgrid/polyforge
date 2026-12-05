@@ -34,6 +34,8 @@ test('on a phone 雾青 sits beside the other swatches and repaints the page; a 
   }
   expect(layout.row.right).toBeLessThanOrEqual(layout.content.right);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  // A phone's page goes back to the list of pages, which closes 设置.
+  await settings.getByRole('button', { name: '返回设置列表', exact: true }).click();
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
   expect(await colour(page.locator('.shell-topbar'))).toBe(mist('--sub'));

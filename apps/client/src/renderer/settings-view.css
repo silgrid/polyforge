@@ -199,56 +199,20 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-badge[data-tone='green'] { color: var(--green); background: var(--green-bg); }
 .pf-settings-badge[data-tone='amber'] { color: var(--amber); background: var(--amber-bg); }
 .pf-settings-badge[data-tone='red'] { color: var(--red); background: var(--red-bg); }
-.pf-settings-harness-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-block: 5px; }
-.pf-settings-harness-line > .pf-settings-grow { flex: 1 1 220px; }
-.pf-settings-harness-install-copy, .pf-settings-harness-connection-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
-/* Pi's extensions: one line, the whole reason in the tooltip. */
-.pf-settings-pi-extensions { margin-block: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A failed install or update (FailureReason, read-failure.css): the host's reason in red, flush with the lines around it. */
-.read-failure.pf-settings-failure { margin-top: 0; }
-.pf-settings-failure .read-failure-reason { color: var(--red); }
-/* The install line's actions, right-aligned: the host's npm registry left of 更新 or 初始化, the two on one line 8px apart,
-   the select as tall as the button. A narrow page wraps the actions under the status; the select narrows before the button. */
-.pf-settings-harness-actions { justify-content: end; margin-inline-start: auto; max-width: 100%; }
-.pf-settings-harness-download { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
-.pf-settings-harness-download > * { flex: none; }
-.pf-settings-harness-download > .pf-settings-npm-registry { flex: 0 1 auto; }
-.pf-settings .pf-settings-npm-registry select { min-width: 7em; max-width: min(100%, 240px); min-height: calc(30px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; }
-.pf-settings-models > .pf-settings-section-head { margin-bottom: 10px; }
-.pf-settings-model-group {
-  --pf-model-header: var(--sub);
-  --pf-model-accent: var(--line);
-  margin-top: 10px;
-  border: 1px solid var(--pf-model-accent);
-  border-radius: 10px;
-  background: var(--surface);
-}
-.pf-settings-model-group[data-managed] {
-  --pf-model-header: var(--blue-bg);
-  --pf-model-accent: color-mix(in srgb, var(--blue) 25%, var(--line));
-}
-.pf-settings-model-group-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  padding: 10px 12px;
-  border-radius: 9px 9px 0 0;
-  border-bottom: 1px solid var(--pf-model-accent);
-  background: var(--pf-model-header);
-}
-.pf-settings-model-group-head .pf-settings-tile { width: 30px; height: 30px; background: var(--surface); }
-.pf-settings-model-group-title { flex: 1 1 95px; min-width: 0; }
-.pf-settings-model-group-title p { font-size: calc(11px * var(--pf-ui-scale, 1)); color: var(--muted); }
-.pf-settings-model-group-title h4 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 650); }
-.pf-settings-model-count { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); white-space: nowrap; }
-.pf-settings-model-group-actions { display: flex; }
-.pf-settings-model-list { padding-inline: 12px; }
-.pf-settings-model-list > .pf-settings-empty { padding-block: 12px; }
+/* 模型列表管理 (dev.30 Q8): a configured connection is a card (its models in rows, no box inside); the native catalog
+   only reads and folds until asked for, a provider a run of rows under its name. */
+.pf-settings-model-group { margin-top: 10px; padding-block: 6px; }
+.pf-settings-model-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 32px; }
+.pf-settings-model-group-head small { white-space: nowrap; }
+.pf-settings-native-catalog { margin-top: 12px; }
+.pf-settings-native-catalog > summary { display: flex; align-items: center; gap: 6px; width: fit-content; min-height: 30px; color: var(--blue); cursor: pointer; }
+.pf-settings-native-catalog > summary::-webkit-details-marker { display: none; }
+.pf-settings-native-catalog:not([open]) > summary .pf-settings-icon { transform: rotate(-90deg); }
+.pf-settings-native-group { margin-top: 8px; }
+.pf-settings-native-group > .pf-settings-model-group-head { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-model-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: start; }
-.pf-settings-model-row + .pf-settings-model-row { border-top: 1px solid var(--line); }
-.pf-settings-model-row > button { margin-top: 8px; }
-.pf-settings-model-row summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 46px; padding: 8px 0; }
+.pf-settings-model-row > :nth-child(n + 3) { grid-column: 1 / -1; }
+.pf-settings-model-row summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 40px; padding: 6px 0; cursor: pointer; }
 .pf-settings-model-row summary::-webkit-details-marker { display: none; }
 .pf-settings-model-row summary .pf-settings-icon { color: var(--muted); }
 .pf-settings-model-row details:not([open]) summary .pf-settings-icon { transform: rotate(-90deg); }
@@ -261,28 +225,25 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pf-settings-model-metadata { display: grid; gap: 10px; margin-bottom: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; }
+/* An open model's parameters: indented under its name, no box of their own. */
+.pf-settings-model-metadata { display: grid; gap: 10px; margin: 0 0 10px; padding-inline-start: 23px; }
 .pf-settings-model-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
 .pf-settings-model-fields dt { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .pf-settings-model-fields dd { margin: 2px 0 0; }
 .pf-settings-efforts { grid-column: 1 / -1; }
 .pf-settings-efforts ul { display: flex; flex-wrap: wrap; gap: 4px; padding: 0; margin: 0; list-style: none; }
 .pf-settings-model-form { display: grid; gap: 10px; }
-.pf-settings-effort-options { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
-.pf-settings-effort-options legend { padding: 0 4px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-effort-options { display: flex; flex-wrap: wrap; gap: 6px 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.pf-settings-effort-options legend { margin-bottom: 4px; padding: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-effort-options legend small, .pf-settings-effort-options > small { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .pf-settings-effort-options > small { flex-basis: 100%; }
 .pf-settings-effort-options label { display: inline-flex; align-items: center; gap: 4px; }
 .pf-settings-effort-options .pf-settings-effort-default { flex-basis: 100%; }
 .pf-settings-model-row[data-enabled='false'] .pf-settings-model-name { color: var(--muted); }
-.pf-settings-default-fields { border: 1px solid var(--line); border-radius: 9px; padding-inline: 12px; }
-.pf-settings-default-fields > * + * { border-top: 1px solid var(--line); }
-.pf-settings-default-fields > * { padding-block: 9px; }
-.pf-settings-default-fields select { width: 228px; text-overflow: ellipsis; }
-.pf-settings-default-readonly span { margin-inline-start: 8px; color: var(--blue); }
+.pf-settings-default-readonly .pf-settings-row-control > span { color: var(--blue); }
 .pf-settings-claude-form { display: grid; gap: 6px; margin-top: 10px; }
 .pf-settings-claude-form input { flex: 1 1 130px; }
-.pf-settings-terminal { max-height: 220px; overflow: auto; padding: 10px; margin: 8px 0; white-space: pre-wrap; border: 1px solid var(--line); border-radius: 6px; background: var(--sub); }
+.pf-settings-terminal { max-height: 220px; overflow: auto; margin: 8px 0; white-space: pre-wrap; }
 .pf-settings a { color: var(--blue); }
 .pf-settings-read-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 6px; }
 .pf-settings-read-state > .desktop-error { flex: 0 1 auto; }
@@ -301,26 +262,13 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-candidates[data-dragging] .pf-settings-handle { cursor: grabbing; }
 .pf-settings-grip { width: 12px; height: 18px; background: radial-gradient(circle, currentColor 1.3px, transparent 1.6px) 0 0 / 6px 6px; forced-color-adjust: none; }
 @media (any-pointer: coarse) { .pf-settings-handle { width: 44px; height: 44px; } }
-/* A candidate's connection beside its model name; 「请先在 Harness 里配置模型连接」 beside its link. */
+/* A candidate's connection beside its model name; 「请先在 Harness 里配置模型连接」 and its 「去 Harness ›」. */
 .pf-settings-tier-model > .pf-settings-muted { margin-inline-start: 8px; }
-.pf-settings-tier-hint { margin-top: 8px; }
-.pf-settings-tier-hint > p { margin: 0; }
-/* A page's bottom band (design .fallback-page-footer): an explainer sits under the page, at the bottom of the view. */
-.pf-settings-content:has(> section > .pf-settings-page-footer) { display: flex; flex-direction: column; }
-.pf-settings-content > section:has(> .pf-settings-page-footer) { display: flex; flex: 1 0 auto; flex-direction: column; }
-.pf-settings-content > section:has(> .pf-settings-page-footer) > .pf-settings-split { flex: 1 0 auto; }
-.pf-settings-page-footer { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
-/* 能力档's explainer under the page (a fold in a panel); not ui.tsx Help, the one-line help under a row. */
-.pf-settings-footer-help { padding: 8px 12px; background: var(--sub); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-footer-help summary { color: var(--dim); }
-.pf-settings-footer-help p { margin-top: 5px; color: var(--muted); }
+.pf-settings-tier-hint { margin: 8px 0 0; }
+.pf-settings-candidates + .pf-settings-learn-more, .pf-settings-detail .pf-settings-learn-more { margin-top: 12px; }
+.pf-settings-learn-more p + p { margin-top: 4px; }
 .pf-settings-cell-url { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 
-@media (max-width: 850px) {
-  .pf-settings-harness-split { gap: 6px; }
-  .pf-settings-harness-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-  .pf-settings-harness-list .pf-settings-list-row + .pf-settings-list-row { margin-top: 0; }
-}
 @media (min-width: 851px) {
   .pf-settings-split { grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 0; }
   .pf-settings-split > :first-child { padding-inline-end: 16px; }
@@ -342,10 +290,78 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 @media (max-width: 440px) {
   .pf-settings-default-fields .pf-settings-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .pf-settings-default-fields select { width: 100%; max-width: none; }
-  .pf-settings-model-group-head, .pf-settings-model-list { padding-inline: 9px; }
-  .pf-settings-model-group-actions { flex-basis: 100%; justify-content: end; }
-  .pf-settings-models :is(button, select) { min-height: 36px; }
+  .pf-settings-harness-detail [data-settings-section="models"] :is(button, select) { min-height: 36px; }
 }
+/* A phone (SettingsView data-phone, mobile-shell.ts usePhone; dev.30 M-SETTINGS after the M-DESIGN phone screens): the
+   whole screen, two levels. The head is ← and the level's title (19/500), a page's path under it; the first level lists
+   the navigation's groups as cards of 48px rows (a titled group under its title, the others untitled); the second is
+   the page. The safe areas and an iPhone's keyboard (--pf-keyboard-inset, app-shell.css) pad it. */
+.pf-settings[data-phone] {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) max(env(safe-area-inset-bottom), var(--pf-keyboard-inset, 0px)) env(safe-area-inset-left);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: calc(14px * var(--pf-ui-scale, 1));
+}
+.pf-settings[data-phone] .pf-settings-head { justify-content: start; gap: 4px; min-height: 52px; padding: 4px 12px 4px 4px; background: var(--surface); }
+.pf-settings[data-phone] .pf-settings-head .desktop-button { flex: none; width: 44px; height: 44px; }
+.pf-settings[data-phone] .pf-settings-head-title { display: grid; min-width: 0; }
+.pf-settings[data-phone] .pf-settings-head h2 { display: block; font-size: calc(19px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 1.3; }
+.pf-settings[data-phone] .pf-settings-head small { font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1.4; }
+.pf-settings[data-phone] .pf-settings-layout { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.pf-settings[data-phone] .pf-settings-categories:not([hidden]) { display: block; padding: 12px 16px 24px; border: 0; background: var(--sub); }
+.pf-settings[data-phone] .pf-settings-nav-group { display: grid; gap: 0; }
+.pf-settings[data-phone] .pf-settings-nav-group + .pf-settings-nav-group { margin-top: 20px; }
+.pf-settings[data-phone] .pf-settings-nav-title { display: block; padding: 0 4px 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.pf-settings[data-phone] .pf-settings-categories button {
+  min-height: 48px;
+  padding: 4px 12px 4px 14px;
+  border: 1px solid var(--line);
+  border-top-width: 0;
+  border-radius: 0;
+  background: var(--surface);
+  font-size: calc(14px * var(--pf-ui-scale, 1));
+}
+.pf-settings[data-phone] .pf-settings-categories button:first-of-type { border-top-width: 1px; border-start-start-radius: 12px; border-start-end-radius: 12px; }
+.pf-settings[data-phone] .pf-settings-categories button:last-of-type { border-end-start-radius: 12px; border-end-end-radius: 12px; }
+.pf-settings[data-phone] .pf-settings-categories button:active { background: var(--hover); }
+.pf-settings-nav-go { display: inline-flex; margin-inline-start: auto; color: var(--muted); }
+.pf-settings-nav-go .pf-settings-icon { transform: rotate(-90deg); }
+.pf-settings[data-phone] .pf-settings-content { padding: 12px 16px 24px; scrollbar-gutter: auto; }
+/* A phone's rows (the design's rule, owner may overrule): a narrow control — a switch, a value, buttons — on the
+   label's line at its right; a wide one — a text field, a drop-down, a slider, segments — under the label across the
+   row; the help under the label across the row, above a wide control. Read-only facts as the narrow rows. */
+.pf-settings[data-phone] .pf-settings-row { grid-template-columns: minmax(0, auto) minmax(0, auto); gap: 4px 12px; min-height: 48px; padding: 6px 0; }
+.pf-settings[data-phone] .pf-settings-row > :nth-child(2) { justify-self: end; justify-content: end; text-align: end; }
+.pf-settings[data-phone] .pf-settings-row > :is(.pf-settings-help, .pf-inline-description) { order: 1; }
+.pf-settings[data-phone] .pf-settings-row > :nth-child(n + 3):not(.pf-settings-help, .pf-inline-description) { order: 2; }
+.pf-settings[data-phone] .pf-settings-row:has(> .pf-inline-cell, > .pf-inline-segments,
+  > :nth-child(2) :is(select, textarea, input:not([type='checkbox'], [type='radio'], [type='button'], [type='submit'], [type='hidden']))) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pf-settings[data-phone] .pf-settings-row:has(> .pf-inline-cell, > .pf-inline-segments,
+  > :nth-child(2) :is(select, textarea, input:not([type='checkbox'], [type='radio'], [type='button'], [type='submit'], [type='hidden']))) > :nth-child(2) {
+  order: 2; justify-self: stretch; justify-content: normal; width: 100%; text-align: start;
+}
+.pf-settings[data-phone] .pf-settings-row > :nth-child(2) > :is(select, textarea, input:not([type='checkbox'], [type='radio'])) { flex: 1 1 12em; }
+.pf-settings[data-phone] .pf-inline-cell { width: 100%; }
+.pf-settings[data-phone] .pf-inline-instant .pf-inline-range { flex: 1 1 auto; width: auto; }
+.pf-settings[data-phone] .pf-inline-segments { display: flex; }
+.pf-settings[data-phone] .pf-inline-segments label { flex: 1 1 0; justify-content: center; min-height: 44px; font-size: inherit; }
+.pf-settings[data-phone] .pf-settings-info { grid-template-columns: minmax(0, auto) minmax(0, auto); column-gap: 12px; }
+.pf-settings[data-phone] .pf-settings-info dd { justify-self: end; text-align: end; }
+/* A finger's targets (44px, plan-android §2.4); a field's text follows 界面字号 with a floor of 16px (style.css's
+   --pf-ui-min-font, raised here), the size an iPhone does not zoom into. */
+.pf-settings[data-phone] :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea, .desktop-button) { min-height: 44px; }
+.pf-settings[data-phone] :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea) {
+  --pf-ui-min-font: 16px;
+  font-size: max(var(--pf-ui-min-font, 0px), calc(14px * var(--pf-ui-scale, 1)));
+}
+.pf-settings[data-phone] :is(.pf-inline-range-reset, .pf-inline-revert) { width: 44px; height: 44px; }
 /* 工作空间: per-AIHub project choices. */
 .pf-settings-projects { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .pf-settings-projects legend { margin-bottom: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }

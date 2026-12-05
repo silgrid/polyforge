@@ -9,7 +9,7 @@ function actions() {
   const calls: string[] = [];
   const record = (name: keyof MenuActions) => () => { calls.push(name); };
   const all: MenuActions = {
-    checkClientUpdate: record('checkClientUpdate'), connectionSettings: record('connectionSettings'),
+    checkClientUpdate: record('checkClientUpdate'), openSettings: record('openSettings'), connectionSettings: record('connectionSettings'),
     reloadWorkstation: record('reloadWorkstation'), updateWorkstation: record('updateWorkstation'),
     cancelLocalUpdate: record('cancelLocalUpdate'),
   };
@@ -18,30 +18,36 @@ function actions() {
 const items = (menu: MenuItemConstructorOptions) => (menu.submenu as MenuItemConstructorOptions[])
   .map(item => item.type === 'separator' ? '—' : `${item.role ?? item.id}:${item.label}`);
 
-test('the macOS app menu names Polyforge in Chinese, with 「检查更新…」 right after 「关于」', () => {
+test('the macOS app menu names Polyforge in Chinese, with 「检查更新…」 right after 「关于」 and 「设置…」 (⌘,) after them', () => {
   const { all, calls } = actions();
   const menu = applicationMenu('darwin', all);
   assert.equal(APP_NAME, 'Polyforge');
   assert.deepEqual(menu.map(item => item.label), ['Polyforge', '编辑', '主机']);
   assert.deepEqual(items(menu[0]), [
-    'about:关于 Polyforge', 'update-mac-client:检查更新…', '—', 'hide:隐藏 Polyforge', 'hideOthers:隐藏其他', 'unhide:全部显示',
-    '—', 'quit:退出 Polyforge',
+    'about:关于 Polyforge', 'update-mac-client:检查更新…', '—', 'open-settings:设置…', '—', 'hide:隐藏 Polyforge', 'hideOthers:隐藏其他',
+    'unhide:全部显示', '—', 'quit:退出 Polyforge',
   ]);
-  // Roles keep their standard accelerators: no item overrides them.
-  assert.ok((menu[0].submenu as MenuItemConstructorOptions[]).every(item => item.accelerator === undefined));
-  const check = (menu[0].submenu as MenuItemConstructorOptions[]).find(item => item.id === 'update-mac-client');
-  (check?.click as () => void)();
-  assert.deepEqual(calls, ['checkClientUpdate']);
+  const entries = menu[0].submenu as MenuItemConstructorOptions[];
+  // Roles keep their standard accelerators: no role item overrides them. ⌘, opens 设置 (S5), as macOS apps do.
+  assert.ok(entries.filter(item => item.role).every(item => item.accelerator === undefined));
+  assert.equal(entries.find(item => item.id === 'open-settings')?.accelerator, 'CmdOrCtrl+,');
+  (entries.find(item => item.id === 'update-mac-client')?.click as () => void)();
+  (entries.find(item => item.id === 'open-settings')?.click as () => void)();
+  assert.deepEqual(calls, ['checkClientUpdate', 'openSettings']);
+  // ⌘, is 设置's alone: the host list no longer takes it.
+  const host = menu[2].submenu as MenuItemConstructorOptions[];
+  assert.deepEqual(host.filter(item => item.accelerator === 'CmdOrCtrl+,').map(item => item.id), []);
 });
 
 test('a package without a release (no bundled base.json) has no 「检查更新…」', () => {
   const { checkClientUpdate: _check, ...rest } = actions().all;
   assert.deepEqual(items(applicationMenu('darwin', rest)[0]), [
-    'about:关于 Polyforge', '—', 'hide:隐藏 Polyforge', 'hideOthers:隐藏其他', 'unhide:全部显示', '—', 'quit:退出 Polyforge',
+    'about:关于 Polyforge', '—', 'open-settings:设置…', '—', 'hide:隐藏 Polyforge', 'hideOthers:隐藏其他', 'unhide:全部显示', '—',
+    'quit:退出 Polyforge',
   ]);
 });
 
-test('the edit and workstation menus keep their items; other platforms have no app menu', () => {
+test('the edit and workstation menus keep their items; other platforms have no app menu, so 「设置…」 (Ctrl+,) leads the 主机 menu', () => {
   const { all, calls } = actions();
   for (const platform of ['linux', 'win32']) {
     assert.deepEqual(applicationMenu(platform, all).map(item => item.label), ['编辑', '主机']);
@@ -49,11 +55,16 @@ test('the edit and workstation menus keep their items; other platforms have no a
   const [edit, workstation] = applicationMenu('linux', all);
   assert.deepEqual(items(edit), ['undo:撤销', 'redo:重做', '—', 'cut:剪切', 'copy:复制', 'paste:粘贴', 'selectAll:全选']);
   assert.deepEqual(items(workstation), [
-    'connection-settings:连接设置', 'reload-workstation:刷新主机界面', 'update-workstation:检查主机更新…',
+    'open-settings:设置…', 'connection-settings:主机列表', 'reload-workstation:刷新主机界面', 'update-workstation:检查主机更新…',
     'cancel-local-update:取消本机更新', '—', 'close:关闭窗口', 'quit:退出 Polyforge',
   ]);
   for (const item of workstation.submenu as MenuItemConstructorOptions[]) (item.click as (() => void) | undefined)?.();
-  assert.deepEqual(calls, ['connectionSettings', 'reloadWorkstation', 'updateWorkstation', 'cancelLocalUpdate']);
+  assert.deepEqual(calls, ['openSettings', 'connectionSettings', 'reloadWorkstation', 'updateWorkstation', 'cancelLocalUpdate']);
+  const entries = workstation.submenu as MenuItemConstructorOptions[];
+  assert.equal(entries.find(item => item.id === 'open-settings')?.accelerator, 'CmdOrCtrl+,');
+  assert.equal(entries.find(item => item.id === 'connection-settings')?.accelerator, undefined);
+  // On macOS the 主机 menu has the host list and no 「设置…」 of its own (the app menu has it).
+  assert.deepEqual(items(applicationMenu('darwin', all)[2]).slice(0, 2), ['connection-settings:主机列表', 'reload-workstation:刷新主机界面']);
 });
 
 test('the app is named Polyforge while userData stays in the polyforge-client directory', () => {

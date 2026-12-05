@@ -19,12 +19,13 @@ async function signIn(page: Page) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
-/** Settings → 主机's 「退出登录」 ends the browser login on the host; Settings closes with the connection. */
+/** 设置 › 主机 › 此主机's 「退出此浏览器」 (asked first) ends the browser login on the host; Settings closes with the connection. */
 async function signOut(page: Page) {
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
-  await settings.getByRole('button', { name: '退出登录', exact: true }).click();
+  await settings.getByRole('button', { name: '退出此浏览器', exact: true }).click();
+  await page.getByRole('dialog', { name: '退出此浏览器？' }).getByRole('button', { name: '退出', exact: true }).click();
   await expect(settings).toHaveCount(0);
   expect((await page.context().cookies()).filter(cookie => cookie.name === 'pi_web_session')).toEqual([]);
 }
@@ -97,8 +98,9 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await harnessButton(page, 'Pi').focus();
   await page.waitForTimeout(300);
   expect(await harnessCalls(page, 'GET')).toHaveLength(3);
-  // Pi is not installed: 「检查安装状态」 is offered, and it reads again.
-  const checkButton = pi.getByRole('button', { name: '检查安装状态', exact: true });
+  // The page's one 「刷新」 (at its head) reads the installs again; the install line has no refresh of its own.
+  const checkButton = harnessPanel(page).locator('.pf-settings-page-head').getByRole('button', { name: '刷新', exact: true });
+  await expect(pi.getByRole('button', { name: '检查安装状态' })).toHaveCount(0);
   const releaseCheck = Promise.withResolvers<void>();
   await page.route('**/api/harnesses', async route => {
     await releaseCheck.promise;
@@ -106,9 +108,8 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   }, { times: 1 });
   try {
     await checkButton.click();
-    await expect(pi.getByRole('button', { name: '正在检查…', exact: true })).toBeDisabled();
   } finally { releaseCheck.resolve(); }
-  await expect(pi.getByRole('alert')).toContainText('无法检查 Harness 安装状态，请重试。');
+  await expect(pi.getByRole('alert')).toContainText('无法读取 Harness 安装状态。');
   await expect(pi.getByRole('status')).toHaveText('未安装');
   await page.evaluate(() => window.dispatchEvent(new FocusEvent('focus')));
   await expect.poll(async () => (await harnessCalls(page, 'GET')).length).toBe(4);
@@ -121,8 +122,7 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await pi.getByRole('button', { name: '初始化 Pi' }).click();
   await expect(pi.getByRole('status')).toHaveText('安装中…');
   await expect(pi.getByRole('button', { name: '初始化 Pi' })).toHaveCount(0);
-  // An install in progress polls by itself: no 「检查安装状态」; it says how long it has taken, by the host's start time.
-  await expect(checkButton).toHaveCount(0);
+  // An install in progress polls by itself; it says how long it has taken, by the host's start time.
   await expect(pi.locator('.pf-settings-elapsed')).toHaveText(/^正在安装… 已用 \d+ 秒$/);
   const shown = Number(/\d+/.exec(await pi.locator('.pf-settings-elapsed').innerText())![0]);
   await expect.poll(async () => Number(/\d+/.exec(await pi.locator('.pf-settings-elapsed').innerText())![0])).toBeGreaterThan(shown);
@@ -164,7 +164,7 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await pi.getByRole('button', { name: '复制详情', exact: true }).click();
   await expect(pi.getByText('已复制', { exact: true })).toBeVisible();
   expect(await copies()).toEqual([`${reason}\n${detail}`]);
-  // A failed install offers 「检查安装状态」 again, which reads the installs.
+  // After a failed install the page's 「刷新」 reads the installs again.
   const reads = (await harnessCalls(page, 'GET')).length;
   await checkButton.click();
   await expect.poll(async () => (await harnessCalls(page, 'GET')).length).toBe(reads + 1);
@@ -192,8 +192,8 @@ test('updates installed Pi and Claude Code and displays the version read back fr
   const pi = installation(page, 'pi');
   const claude = installation(page, 'claude');
   await expect(pi.getByRole('status')).toHaveText('已安装 · 1.0.0');
-  await expect(pi.getByRole('button', { name: '检查安装状态', exact: true })).toHaveCount(0);
-  const update = pi.getByRole('button', { name: '更新', exact: true });
+  // 「更新到最新版」 downloads: its own icon, not the one a refresh has (B7).
+  const update = pi.getByRole('button', { name: '更新到最新版', exact: true });
   await update.click();
   await expect(update).toBeDisabled();
   await expect(pi.getByRole('status')).toHaveText('更新中… · 1.0.0');
@@ -205,7 +205,7 @@ test('updates installed Pi and Claude Code and displays the version read back fr
 
   await harnessButton(page, 'Claude Code').click();
   await expect(claude.getByRole('status')).toHaveText('已安装 · 2.0.0');
-  await claude.getByRole('button', { name: '更新', exact: true }).click();
+  await claude.getByRole('button', { name: '更新到最新版', exact: true }).click();
   await expect.poll(async () => (await harnessCalls(page, 'POST')).map(({ harness, action }) => ({ harness, action })))
     .toEqual([{ harness: 'pi', action: 'update' }, { harness: 'claude', action: 'update' }]);
   await finish(page, 'claude', undefined, '2.0.0');
@@ -224,9 +224,9 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     await openHarnessSettings(page);
     const pi = installation(page, 'pi');
     const choice = pi.getByRole('combobox', { name: 'npm 源', exact: true });
-    const update = pi.getByRole('button', { name: '更新', exact: true });
+    const update = pi.getByRole('button', { name: '更新到最新版', exact: true });
     const posts = async () => (await trace(page)).filter(call => call.pathname === '/api/harnesses' && call.method === 'POST').length;
-    const inUse = (url: string) => new RegExp(`^当前：${url.replace(/[.?/]/g, '\\$&')}（主机共用`);
+    const inUse = (url: string) => new RegExp(`^当前：${url.replace(/[.?/]/g, '\\$&')}。两个 Harness 共用`);
     await expect(choice).toHaveValue('npmmirror');
     await expect(choice.locator('option:checked')).toHaveText('npmmirror 国内镜像（默认）');
     await expect(choice.locator('option')).toHaveText(['npmmirror 国内镜像（默认）', '官方 registry.npmjs.org', '自定义地址…']);
@@ -365,7 +365,7 @@ test('keeps session creation available when an update fails and the old version 
   await signIn(page);
   await openHarnessSettings(page);
   const pi = installation(page, 'pi');
-  const update = pi.getByRole('button', { name: '更新', exact: true });
+  const update = pi.getByRole('button', { name: '更新到最新版', exact: true });
   await update.click();
   await expect.poll(async () => (await harnessCalls(page, 'POST')).length).toBe(1);
   const reason = '装好的 Pi 运行「pi --offline --version」超过 5 秒没有结束。';
@@ -470,7 +470,7 @@ test('an update keeps the installed harness usable: the list says 更新中…, 
   await openHarnessSettings(page);
   const detail = harnessPanel(page).getByRole('region', { name: 'Harness 详情', exact: true });
   const pi = installation(page, 'pi');
-  await pi.getByRole('button', { name: '更新', exact: true }).click();
+  await pi.getByRole('button', { name: '更新到最新版', exact: true }).click();
   await expect(pi.getByRole('status')).toHaveText('更新中… · 1.0.0');
   await expect(harnessButton(page, 'Pi')).toContainText('更新中…');
   await expect(harnessButton(page, 'Pi')).not.toContainText('安装中…');
@@ -479,11 +479,11 @@ test('an update keeps the installed harness usable: the list says 更新中…, 
   await expect(detail.getByText('安装后可设置新会话默认值')).toHaveCount(0);
 
   await harnessButton(page, 'Claude Code').click();
-  const login = detail.getByRole('region', { name: 'Claude Code 本机登录', exact: true });
+  const login = detail.getByRole('region', { name: 'Claude Code 登录', exact: true });
   await login.getByRole('button', { name: '开始登录', exact: true }).click();
   await expect(login.getByLabel('一次性授权输入')).toBeVisible();
   const claude = installation(page, 'claude');
-  await claude.getByRole('button', { name: '更新', exact: true }).click();
+  await claude.getByRole('button', { name: '更新到最新版', exact: true }).click();
   await expect(claude.getByRole('status')).toHaveText('更新中… · 2.0.0');
   await expect(harnessButton(page, 'Claude Code')).toContainText('更新中…');
   await expect(login.getByLabel('一次性授权输入')).toBeVisible();
@@ -499,7 +499,7 @@ test('a Claude Code login in progress survives a look at Pi: back on Claude Code
   await signIn(page);
   await openHarnessSettings(page);
   await harnessButton(page, 'Claude Code').click();
-  const login = harnessPanel(page).getByRole('region', { name: 'Claude Code 本机登录', exact: true });
+  const login = harnessPanel(page).getByRole('region', { name: 'Claude Code 登录', exact: true });
   await login.getByRole('button', { name: '开始登录', exact: true }).click();
   const code = login.getByLabel('一次性授权输入');
   await expect(code).toBeVisible();

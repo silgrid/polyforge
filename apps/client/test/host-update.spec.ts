@@ -58,7 +58,7 @@ test.beforeEach(async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
 });
 
-test('the brand\'s 「更新」 updates the host: progress through the restart, then the page reloads on the new version', async ({ page }, info) => {
+test('the brand\'s 「更新到 X」 asks first, then updates the host: progress through the restart, then the page reloads on the new version @host30', async ({ page }, info) => {
   const f = await host(page, {
     post: () => ({ status: 202, json: running('downloading').json }),
     gets: [{ json: { phase: 'idle' } }, running('downloading'), running('switching'), running('switching'), 'down', 'down',
@@ -70,8 +70,12 @@ test('the brand\'s 「更新」 updates the host: progress through the restart, 
   await trigger.click();
   const status = panel(page).getByRole('status');
   await expect(status).toHaveText('可更新到 0.3.0-dev.21');
-  const update = panel(page).getByRole('button', { name: '更新', exact: true });
+  // Named for its version and asked first (K6): the update restarts the host's service.
+  const update = panel(page).getByRole('button', { name: '更新到 0.3.0-dev.21', exact: true });
   await update.click();
+  await expect(panel(page).getByRole('alert')).toHaveText('更新会重启主机服务，页面会重新连接。');
+  expect(f.posts).toEqual([]);
+  await panel(page).getByRole('button', { name: '确认更新', exact: true }).click();
   // Started on the page's own origin; the line and the strip under the toolbar follow each step.
   await expect(status).toHaveText('正在下载并验证 0.3.0-dev.21…');
   expect(f.posts).toEqual([{ body: { version: '0.3.0-dev.21' }, origin: new URL(page.url()).origin }]);
@@ -94,7 +98,7 @@ test('the brand\'s 「更新」 updates the host: progress through the restart, 
   expect(f.posts).toHaveLength(1);
 });
 
-test('the Bundle update asks before it closes running terminals, and shows why the host kept its version', async ({ page }, info) => {
+test('the Bundle update asks before it closes running terminals, and shows why the host kept its version @host30', async ({ page }, info) => {
   const f = await host(page, {
     post: body => body.closeTerminals === true ? { status: 202, json: running('downloading').json }
       : { status: 409, json: { error: '有 2 个终端在运行，更新会关闭它们。', terminals: 2 } },
@@ -105,8 +109,10 @@ test('the Bundle update asks before it closes running terminals, and shows why t
   const trigger = rail(page).locator('.shell-brand-button');
   await trigger.click();
   await expect(panel(page).getByRole('status')).toHaveText('可更新到 0.3.0-dev.21');
-  const update = panel(page).getByRole('button', { name: '更新', exact: true });
+  const update = panel(page).getByRole('button', { name: '更新到 0.3.0-dev.21', exact: true });
+  const confirm = panel(page).getByRole('button', { name: '确认更新', exact: true });
   await update.click();
+  await confirm.click();
   await expect(panel(page).getByRole('alert')).toHaveText('有 2 个终端在运行，更新会关闭它们。');
   await page.screenshot({ path: info.outputPath('host-update-confirm.png') });
   // 取消 starts nothing.
@@ -114,6 +120,7 @@ test('the Bundle update asks before it closes running terminals, and shows why t
   await expect(panel(page).getByRole('alert')).toHaveCount(0);
   expect(f.posts.map(post => post.body)).toEqual([{ version: '0.3.0-dev.21' }]);
   await update.click();
+  await confirm.click();
   await panel(page).getByRole('button', { name: '关闭终端并更新', exact: true }).click();
   await expect(panel(page).getByRole('status')).toHaveText('正在下载并验证 0.3.0-dev.21…');
   expect(f.posts.map(post => post.body)).toEqual([{ version: '0.3.0-dev.21' }, { version: '0.3.0-dev.21' },
@@ -136,12 +143,12 @@ test('an update another window started shows on opening; a rollback reloads the 
   await signIn(page);
   await rail(page).locator('.shell-brand-button').click();
   await expect(panel(page).getByRole('status')).toHaveText('正在切换到 0.3.0-dev.21，主机服务会短暂中断…');
-  await expect(panel(page).getByRole('button', { name: '更新', exact: true })).toBeDisabled();
+  await expect(panel(page).getByRole('button', { name: /^更新到/ })).toBeDisabled();
   await expect(toasts(page)).toHaveText('主机更新失败，已恢复更新前的版本。新版本的主机服务未通过健康检查。', { timeout: 15_000 });
   await expect(rail(page).locator('.shell-brand-button')).toHaveAccessibleName('Bundle 版本 0.3.0-dev.20');
 });
 
-test('the Mac app menu\'s 「检查主机更新…」 opens the brand\'s version popover, which checks at once and offers 「更新」', async ({ page }) => {
+test('the Mac app menu\'s 「检查主机更新…」 opens the brand\'s version popover, which checks at once and offers 「更新到 X」 @host30', async ({ page }) => {
   // The bridge member of a Mac app with the menu item: the page's listeners, and the item chosen.
   await page.addInitScript(() => {
     const listeners = new Set<() => void>();
@@ -169,7 +176,8 @@ test('the Mac app menu\'s 「检查主机更新…」 opens the brand\'s version
   await expect(panel(page)).toBeVisible();
   await expect(panel(page)).toBeFocused();
   await expect(panel(page).getByRole('status')).toHaveText('可更新到 0.3.0-dev.21');
-  await panel(page).getByRole('button', { name: '更新', exact: true }).click();
+  await panel(page).getByRole('button', { name: '更新到 0.3.0-dev.21', exact: true }).click();
+  await panel(page).getByRole('button', { name: '确认更新', exact: true }).click();
   await expect(panel(page).getByRole('status')).toHaveText('正在下载并验证 0.3.0-dev.21…');
   expect(f.posts.map(post => post.body)).toEqual([{ version: '0.3.0-dev.21' }]);
   // Chosen again while it is open: it stays as it is.

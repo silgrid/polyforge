@@ -43,11 +43,9 @@
   .workstation-dialog-modes button { min-height: 40px; }
 }
 
-/* Settings → 主机: the shown host's card, its install parameters and export, the list of every host, a host's page. */
-.pf-settings-host-install { display: grid; gap: 4px; padding-top: 4px; }
-.pf-settings-host-install h4 { color: var(--dim); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
-.pf-settings-host-reinstall, .pf-settings-host-export-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.pf-settings-host-export { display: grid; gap: 4px; padding: 8px 0 10px; border-top: 1px solid var(--line); }
+/* 设置 › 主机 › 此主机 and 这台 Mac 保存的主机: the sections are the shared ones (settings/ui.tsx); here only what is
+   the host pages' own — the export's result line, the saved list, a host's back button, the version rows. */
+.pf-settings-host-export-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .pf-settings-host-list { display: grid; }
 .pf-settings-host-list .pf-settings-list-row { cursor: pointer; }
 .pf-settings-host-list .pf-settings-list-row > .pf-settings-icon { color: var(--muted); }
@@ -130,27 +128,10 @@
   .workstation-dialog-limits { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Settings → 主机: the resource limits row (this Mac's edited in place, a remote host's read only). */
-.pf-settings-host-resources { display: grid; gap: 4px; padding: 8px 0 10px; border-top: 1px solid var(--line); }
-.pf-settings-host-network { display: grid; gap: 4px; padding: 8px 0 10px; border-top: 1px solid var(--line); }
-.pf-settings-host-network h4 { margin: 0; color: var(--dim); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
-.pf-settings-host-network-ca { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.pf-settings-host-resources h4 { margin: 0; color: var(--dim); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
-.pf-settings-host-resources-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.pf-settings-host-resources p { margin: 0; }
 /* The question before a remote host's limits apply: what changes, then what it stops (or that it stops nothing). */
 .pf-settings-host-resources-ask { display: grid; gap: 8px; }
 .pf-settings-host-resources-ask p { margin: 0; }
-/* Why applying failed: red like the group's other refusals, 「复制详情」 beside it. */
-.pf-settings-host-resources-failure .read-failure-reason { color: var(--red); }
-/* 「移除」 on the shown remote host's card: its own block, after the resource limits. */
-.pf-settings-host-remove { display: grid; gap: 4px; padding: 10px 0 2px; border-top: 1px solid var(--line); }
-.pf-settings-host-remove-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.pf-settings-host-remove .pf-settings-error { margin: 0; }
-.pf-settings-host-remove-ask { display: grid; gap: 8px; }
-.pf-settings-host-remove-ask p { margin: 0; }
 /* 本机's host key (LocalHostKey). */
-.pf-settings-host-key { display: grid; gap: 4px; padding: 8px 0 10px; border-top: 1px solid var(--line); }
 .pf-settings-host-key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 /* Outranks .pf-inline-input's own width and transparent border (settings/inline.css). */
 :is(.pf-settings, .pf-inline-scope) .pf-settings-host-key-row .pf-settings-host-key-value { flex: 0 1 400px; width: auto; border-color: var(--line); background: var(--surface);
@@ -159,14 +140,15 @@
 .pf-settings-host-key .pf-settings-error { margin: 0; }
 .pf-settings-host-key-ask { display: grid; gap: 8px; }
 .pf-settings-host-key-ask p { margin: 0; }
-/* Settings → 主机 →「镜像版本」's check and upgrade (SettingsHostImage.tsx): its own block under the facts. */
-.pf-settings-host-image { display: grid; gap: 6px; padding: 8px 0 10px; border-top: 1px solid var(--line); }
+/* The version rows: a value and its button on one line. */
+.pf-settings-version { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+/* 此主机 ›「镜像版本」's check and upgrade (SettingsHostImage.tsx): under its row. */
+.pf-settings-host-image { display: grid; gap: 6px; padding: 0 0 8px; }
 .pf-settings-host-image:empty { display: none; }
 .pf-settings-host-image p { margin: 0; overflow-wrap: anywhere; }
 .pf-settings-host-image-available { color: var(--blue); font-weight: var(--pf-ui-medium, 600); }
 .pf-settings-host-image-upgrade, .pf-settings-host-image-manual, .pf-settings-host-image-done { display: grid; gap: 6px; justify-items: start; }
 .pf-settings-host-image-manual > .workstation-dialog-fix { justify-self: stretch; }
-.pf-settings-host-image-failure .read-failure-reason { color: var(--red); }
 .pf-settings-host-image-ask { display: grid; gap: 8px; }
 .pf-settings-host-image-ask p { margin: 0; }
 .pf-settings-host-image-actions { display: flex; flex-wrap: wrap; gap: 8px; }

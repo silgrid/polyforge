@@ -113,6 +113,10 @@ dialog:modal > header { -webkit-app-region: no-drag; }
 .desktop-error-detail { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .desktop-error-detail > summary { width: max-content; cursor: pointer; }
 .desktop-error-detail > pre { margin: 4px 0 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 「复制」 under the reason: a text button in the detail's own grey, its result beside it. */
+.desktop-error-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.desktop-error-copy > button { padding: 0; border: 0; background: none; color: var(--blue); font: inherit; cursor: pointer; }
+.desktop-error-copy > button:hover { text-decoration: underline; }
 
 /* Empty and unavailable states of a data page: a bordered card, centred icon tile, title, muted explanation, actions. */
 .desktop-empty {

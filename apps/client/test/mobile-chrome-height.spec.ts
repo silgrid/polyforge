@@ -99,6 +99,37 @@ test('the work page\'s 工单/任务 tabs are 15% shorter', async ({ page }) => 
   await controlsInside(tabs, tabs.getByRole('button'), shorter(before.workTab));
 });
 
+// The drawer tighter (owner 2026-12-05, after the Android app's screenshots): its one-line rows 44 → 36 px, a two-line row
+// (a workspace's name over its AIHub·project, a session's title over its time) as tall as its content needs, the blank
+// around a group's dividing line halved; the type keeps its size and every row stays clickable across its whole width.
+test('the drawer\'s rows are compact: one-line rows 36 px apart, two-line rows by their content, dividers closer', async ({ page }, info) => {
+  await signIn(page);
+  await navButton(page).click();
+  const drawer = rail(page);
+  await expect(drawer).toBeVisible();
+  const top = async (locator: Locator) => (await box(locator)).top;
+  const links = ['工单入口', '记忆', '工作流', 'AIHub'].map(name => drawer.getByRole('button', { name, exact: true }));
+  for (let at = 1; at < links.length; at++) {
+    const step = await top(links[at]) - await top(links[at - 1]);
+    expect(step, `${at}`).toBeLessThanOrEqual(38);
+    expect((await box(links[at])).height).toBeGreaterThanOrEqual(target);
+  }
+  const workspace = drawer.locator('.shell-workspace .shell-directory-toggle').first();
+  expect((await box(workspace)).height).toBeLessThanOrEqual(46);
+  const sessions = drawer.locator('.shell-session-row');
+  expect(await sessions.count()).toBeGreaterThanOrEqual(2);
+  expect(await top(sessions.nth(1)) - await top(sessions.nth(0))).toBeLessThanOrEqual(46);
+  // From the last page link (AIHub) to the 工作空间 heading below the dividing line: the halved blank.
+  const heading = drawer.getByRole('button', { name: '工作空间', exact: true });
+  expect(await top(heading) - await top(links.at(-1)!)).toBeLessThanOrEqual(46);
+  // The type keeps its size; a row is as wide as the drawer's column.
+  expect(await links[0].evaluate(element => getComputedStyle(element).fontSize)).toBe('12px');
+  const width = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().width);
+  expect(Math.abs(await width(links[0]) - await width(drawer.locator('.shell-rail-links')))).toBeLessThanOrEqual(1);
+  expect((await box(sessions.first())).height).toBeGreaterThanOrEqual(target);
+  await page.screenshot({ path: info.outputPath(`drawer-${page.viewportSize()!.width}.png`), animations: 'disabled' });
+});
+
 test('the phone apps keep their safe areas: the bar sits below the status bar at its shorter height', async ({ page }) => {
   // The Android app pads its WebView itself (no inset); the iPhone app and an installed PWA leave the status bar and the
   // home indicator to env(safe-area-inset-*): Chromium's override stands in for an iPhone with a Dynamic Island.
