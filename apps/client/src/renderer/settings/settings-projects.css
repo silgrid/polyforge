@@ -14,6 +14,8 @@
 .pf-projects-workflows li { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
 .pf-projects-workflows li + li { border-top: 1px solid var(--line); }
 .pf-projects-workflows .pf-settings-badge { margin-inline-start: 6px; }
+/* the workflow's name: bold, semibold on a 普通屏 (style.css --pf-ui-bold) */
+.pf-projects-workflows strong { font-weight: var(--pf-ui-bold, 700); }
 .pf-projects-member + .pf-projects-member { border-top: 1px solid var(--line); }
 .pf-projects-member .pf-settings-grow small { overflow-wrap: anywhere; }
 .pf-projects-member-actions { display: flex; align-items: center; gap: 8px; }
