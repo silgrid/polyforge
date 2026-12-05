@@ -65,6 +65,8 @@ test('the relay table: every route of A.1 the page may send, with its timeout; a
     ['POST', `/api/migrations/${id}/cancel`, 30_000],
     ['POST', `/api/migrations/${id}/retry`, 30_000],
     ['POST', `/api/migrations/${id}/import`, 30_000],
+    // 「把导出工具装进这个容器」: the target host runs it over its ssh to the source.
+    ['POST', `/api/migrations/${id}/kit`, 60_000],
   ];
   for (const [method, path, timeout] of allowed) assert.deepEqual(relayRoute(method, path), { timeout }, `${method} ${path}`);
   const refused: [unknown, unknown][] = [
