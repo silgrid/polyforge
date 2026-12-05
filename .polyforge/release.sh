@@ -3,6 +3,8 @@
 #
 # Usage:
 #   sh .polyforge/release.sh [patch] --pins <file>   release (default: patch)
+#   sh .polyforge/release.sh --channel dev --version vX.Y.Z-dev.N --commit <sha> \
+#        (--dry-run | --confirm vX.Y.Z-dev.N)       dev-channel release (below)
 #   sh .polyforge/release.sh --verify <tag>          read-only audit of a release
 #   sh .polyforge/release.sh --help
 #
@@ -64,6 +66,48 @@
 # (zero side effects): a middle-number (minor) jump needs an explicit owner
 # ruling and a major one an architecture rebuild, neither of which this script
 # can judge.
+#
+# Dev channel (polyforge#286 dev.30): `--channel dev --version vX.Y.Z-dev.N
+# --commit <sha>` releases the shared AIHub of a development-channel version
+# (the version tools/release/dev-release.sh ships to hosts as X.Y.Z-dev.N)
+# so .polyforge/deploy.sh can deploy it. It publishes the same objects as a
+# formal release - the annotated tag, the image <image>:<tag>, a GitHub
+# release (marked --prerelease) carrying the same three assets - and runs
+# the same steps (the repository-identity check, the preflight, the
+# registry check, the resume, the workflow-contract check, the xrefs gate,
+# the build, the dependency audit, the image build, the claim, the publish),
+# with these differences, each because the check belongs to the formal
+# main line only:
+#   - the release object is --commit, never pins: the clone must be a clean
+#     release worktree whose HEAD is DETACHED at it (the dev channel's
+#     "release from a commit", tools/release/README.md), and the commit must
+#     already be on a branch of REMOTE (a tag push uploads its commit: a dev
+#     release never makes an unpushed commit public). The green integrate
+#     batch (--pins) is not read: the dev line has no AIHub integrate batch,
+#     and the notes say its test evidence is the dev channel's own release
+#     gates, which this script does not check;
+#   - the PR-only check is skipped: it judges main's first-parent history,
+#     and the dev line's first parents are lane merges, not merged PRs;
+#   - the version is --version, never computed: it must have the shape
+#     vX.Y.Z-dev.N on the unified line (major 0, minor >= 2) and be strictly
+#     above (SemVer precedence) every other dev tag and every plain tag of
+#     the unified line on ORIGIN; a commit already carrying another release
+#     tag on origin refuses. --version's tag already on origin at the same
+#     commit is RESUMED exactly like a formal release; on another commit it
+#     refuses;
+#   - the binary is built from `git archive <commit>` (the whole tree) in a
+#     scratch directory and copied to artifacts/release-<tag>/aihub, so no
+#     ignored local file can reach the shipped bytes (the xrefs gate and the
+#     audit read the checkout, which is that commit);
+#   - publishing is public and cannot be undone, so it needs a person:
+#     --dry-run runs every check and the build and stops before the claim,
+#     printing what would be published (nothing pushed, no release made);
+#     a real run needs --confirm <the version again> and prints the same
+#     list before it pushes. Neither refuses before any work.
+# The dev tags never move the formal line: its version computation, its
+# resume and --verify read plain vX.Y.Z tags only (TAG_RE), and --verify
+# audits formal releases only. A repository with .polyforge/release.conf
+# (a suffixed line) has no dev channel: --channel refuses there.
 #
 # Release, in order (nothing is published before a check passes):
 #   1. refuse a dirty worktree; read and validate the pins (python3 parses
@@ -307,6 +351,8 @@ BRANCH="${RELEASE_BRANCH:-main}"
 IMAGE="${RELEASE_IMAGE:-ghcr.io/silgrid/polyforge-aihub}"
 GH_REPO="${RELEASE_GH_REPO:-silgrid/polyforge}"
 SEMVER_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
+# The dev channel's versions (see "Dev channel" in the header).
+DEV_RE='^v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$'
 # Suffixed versions (see the header): set from .polyforge/release.conf below.
 RELEASE_CONF=".polyforge/release.conf"
 SUFFIX=""; UPSTREAM=""; ULS=""; TAG_RE="$SEMVER_RE"
@@ -357,6 +403,8 @@ remote_urls() {
 usage() {
   cat <<'USAGE'
 usage: release.sh [patch] --pins <file>   cut a release (bump: patch, default patch)
+       release.sh --channel dev --version vX.Y.Z-dev.N --commit <sha> (--dry-run | --confirm vX.Y.Z-dev.N)
+                                          dev-channel release of the shared AIHub (a GitHub pre-release)
        release.sh --verify <tag>          read-only verification of a published release
        release.sh --help
 
@@ -364,6 +412,9 @@ usage: release.sh [patch] --pins <file>   cut a release (bump: patch, default pa
 one entry per repo the batch judged) - the pinned commits are the release
 object; this repo releases its own pin (the clone at it, on the default
 branch's history).
+--channel dev releases --commit (a clean release worktree detached at it, the
+commit already on a branch of the remote) as --version; --dry-run publishes
+nothing, a real run needs --confirm <the version again>.
 USAGE
 }
 
@@ -542,6 +593,12 @@ key() {
   fi
 }
 gt() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | LC_ALL=C sort | tail -n1)" = "$1" ]; }
+# devkey <tag>: the dev channel's comparison key of a plain vX.Y.Z or a
+# vX.Y.Z-dev.N tag - SemVer precedence for these two shapes: the core
+# numerically, a pre-release below its core release, then N.
+devkey() {
+  printf '%s\n' "$1" | sed 's/^v//' | awk -F'[.-]' '{ n = ($4 == "dev") ? $5 : 999999999999; printf "%012d%012d%012d%012d", $1, $2, $3, n }'
+}
 rank_against() {
   _mykey=$(key "$2")
   NOTGT=""; OTHERS=0; HIGH=""
@@ -748,9 +805,12 @@ fi
 
 # --------------------------------------------------------------- release mode
 # The arguments: one optional bump (patch, the default) and the required
-# --pins <file> (the green integrate batch's pins - the release object).
-BUMP="patch"
+# --pins <file> (the green integrate batch's pins - the release object);
+# or the dev channel's --channel dev --version --commit and --dry-run |
+# --confirm (see "Dev channel" in the header).
+BUMP="patch"; BUMP_SET=""
 PINS=""
+CHANNEL=""; DEV=""; DEV_VERSION=""; DEV_COMMIT=""; DEV_DRY=""; DEV_CONFIRM=""; DEV_CONFIRM_SET=""
 set -- "$@"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -758,19 +818,63 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || { usage >&2; die "--pins needs the pins file (the green integrate batch's pins: {batch, repos: {<name>: <sha>}}); nothing built or published"; }
       PINS="$2"; shift 2 ;;
     patch|minor|major)
-      BUMP="$1"; shift ;;
+      BUMP="$1"; BUMP_SET=1; shift ;;
+    --channel|--version|--commit|--confirm)
+      [ $# -ge 2 ] || { usage >&2; die "$1 needs a value; nothing built or published"; }
+      case "$1" in
+        --channel) CHANNEL="$2" ;;
+        --version) DEV_VERSION="$2" ;;
+        --commit) DEV_COMMIT="$2" ;;
+        --confirm) DEV_CONFIRM="$2"; DEV_CONFIRM_SET=1 ;;
+      esac
+      shift 2 ;;
+    --dry-run)
+      DEV_DRY=1; shift ;;
     *)
       usage >&2; die "unknown argument \"$1\" (a release is [bump] --pins <file>; --verify <tag> audits a published release); nothing built or published" ;;
   esac
 done
+if [ -n "$CHANNEL$DEV_VERSION$DEV_COMMIT$DEV_DRY$DEV_CONFIRM_SET" ]; then
+  # the dev channel: every refusal here comes before any work
+  [ "$CHANNEL" = dev ] || die "--channel \"$CHANNEL\": the one channel is dev, and --version, --commit, --dry-run and --confirm belong to it; nothing built or published"
+  DEV=1
+  [ -z "$PINS$BUMP_SET" ] || die "--channel dev takes no --pins and no bump: its release object is --commit and its version --version; nothing built or published"
+  [ -z "$SUFFIX" ] || die "--channel dev: this repository releases the suffixed line $SUFFIX ($RELEASE_CONF), which has no dev channel; nothing built or published"
+  [ -n "$DEV_VERSION" ] || die "--channel dev needs --version vX.Y.Z-dev.N; nothing built or published"
+  printf '%s\n' "$DEV_VERSION" | grep -Eq "$DEV_RE" || die "--version \"$DEV_VERSION\" is not vX.Y.Z-dev.N; nothing built or published"
+  printf '%s\n' "$DEV_VERSION" | grep -Eq "$CUTOVER_LINE_RE" || die "--version $DEV_VERSION is not on the unified line (v0.2 or later on major 0), the only line deploy.sh ranks it in; nothing built or published"
+  [ -n "$DEV_COMMIT" ] || die "--channel dev needs --commit <sha> (the commit it releases); nothing built or published"
+  [ -z "$DEV_DRY" ] || [ -z "$DEV_CONFIRM_SET" ] || die "--dry-run and --confirm exclude each other; nothing built or published"
+  if [ -z "$DEV_DRY" ]; then
+    [ -n "$DEV_CONFIRM_SET" ] || die "a dev release publishes in public (the tag, the image, a GitHub pre-release) and needs --confirm $DEV_VERSION - or --dry-run, which publishes nothing; nothing built or published"
+    [ "$DEV_CONFIRM" = "$DEV_VERSION" ] || die "--confirm \"$DEV_CONFIRM\" does not equal --version $DEV_VERSION; nothing built or published"
+  fi
+else
 case "$BUMP" in
   patch) ;;
   minor|major) die "bump $BUMP refused, nothing published: 中间版本号跳跃需 owner 明确声明 - routine releases are patch only; a minor/major jump needs an explicit owner ruling (CONTRIBUTING.md \"Version line\")" ;;
 esac
 [ -n "$PINS" ] || die "--pins <file> is required (the green integrate batch's pins: {batch, repos: {<name>: <sha>}}) - the release object is the batch's pinned commits, never a branch head; nothing built or published"
+fi
 
 cd "$(git rev-parse --show-toplevel)"
 
+if [ -n "$DEV" ]; then
+  # 1 (dev). a clean release worktree detached at --commit, the commit
+  # already on a branch of REMOTE (the tag push must not publish it).
+  [ -z "$(git status --porcelain)" ] || die "worktree is dirty: a dev release ships one commit from a clean release worktree; nothing built or published"
+  if _br=$(git symbolic-ref -q --short HEAD); then
+    die "HEAD is on branch $_br: a dev release runs in a release worktree detached at the commit it ships (git checkout --detach $DEV_COMMIT); nothing built or published"
+  fi
+  _want=$(git rev-parse -q --verify "$DEV_COMMIT^{commit}") || die "--commit $DEV_COMMIT: no such commit in this clone; nothing built or published"
+  COMMIT=$(git rev-parse HEAD)
+  [ "$_want" = "$COMMIT" ] || die "--commit $DEV_COMMIT is $_want, but HEAD is $COMMIT: move the release worktree to it (git checkout --detach $_want); nothing built or published"
+  git fetch "$REMOTE" >/dev/null 2>&1 || die "git fetch $REMOTE failed"
+  _on=$(git for-each-ref --contains "$COMMIT" --format='%(refname:short)' "refs/remotes/$REMOTE/" | grep -v '/HEAD$' | tr '\n' ' ' | sed 's/ $//')
+  [ -n "$_on" ] || die "commit $COMMIT is on no branch of $REMOTE: pushing tag $DEV_VERSION would upload an unpublished commit - push its branch first; nothing built or published"
+  echo "release: dev channel: $DEV_VERSION from $COMMIT (on $_on)"
+  BATCH=""; RED_AFTER=""
+else
 # 1. clean tree, the pins, HEAD on the pins' commit and on the default branch.
 [ -z "$(git status --porcelain)" ] || die "worktree is dirty; commit or stash first"
 # python3 is a hard prerequisite BEFORE the preflight: the pins file is parsed
@@ -816,6 +920,7 @@ OMAIN=$(git rev-parse "refs/remotes/$REMOTE/$BRANCH" 2>/dev/null) || die "$REMOT
 printf '%s\n' "$PINS_SHAS" | grep -qx "$COMMIT" || die "HEAD ($COMMIT) is none of the pins the batch names ($(printf '%s' "$PINS_SHAS" | tr '\n' ' '))- the clone must sit at its repo's pinned commit; nothing built or published"
 git merge-base --is-ancestor "$COMMIT" "$OMAIN" || die "HEAD ($COMMIT) is not on the history of $REMOTE/$BRANCH ($OMAIN) - the green batch's pinned commit is gone from the default branch; a new green batch is needed; nothing built or published"
 echo "release: the green integrate batch $BATCH pins this repo at $COMMIT (origin/$BRANCH at $OMAIN)"
+fi
 
 # 1b. the origin tags are the only source of truth: a failing ls-remote is fatal.
 LS=$(ls_tags) || die "git ls-remote --tags $REMOTE failed - cannot read the origin tags; nothing built or published"
@@ -823,12 +928,39 @@ RT=$(tags_of "$LS")
 if [ -n "$SUFFIX" ]; then
   ULS=$(git ls-remote --tags "$UPSTREAM" 2>/dev/null) || die "git ls-remote --tags $UPSTREAM (upstream, $RELEASE_CONF) failed - cannot read the public releases; nothing built or published"
 fi
+RESUME=""; PREVCOMMIT=""
+if [ -n "$DEV" ]; then
+  # 1b (dev). the version is --version: its tag on origin at this commit is
+  # resumed, on another commit refused; this commit under another release
+  # tag refuses; it must rank above every other dev tag and every plain tag
+  # of the unified line on origin (devkey: SemVer precedence).
+  TAG="$DEV_VERSION"
+  _tc=$(tag_commit "$LS" "$TAG")
+  if [ -n "$_tc" ] && [ "$_tc" != "$COMMIT" ]; then
+    die "tag $TAG already exists on $REMOTE on another commit ($_tc, not $COMMIT); nothing published, a human decides"
+  fi
+  _other=$(printf '%s\n' "$LS" | awk -v c="$COMMIT" '$1 == c {print $2}' | sed -n 's|^refs/tags/||p' | sed 's/\^{}$//' | grep -E "$SEMVER_RE|$DEV_RE" | grep -vx "$TAG" | sort -Vu | tr '\n' ' ' | sed 's/ $//' || true)
+  [ -z "$_other" ] || die "commit $COMMIT already carries release tag(s) $_other on $REMOTE: one commit is released under one version; nothing published, a human decides"
+  _mykey=$(devkey "$TAG"); _notgt=""; PREVTAG=""
+  for _t in $( { tags_of "$LS" "$SEMVER_RE" | grep -E "$CUTOVER_LINE_RE"; tags_of "$LS" "$DEV_RE"; } | grep -vx "$TAG" || true); do
+    _k=$(devkey "$_t")
+    if [ "$_k" = "$_mykey" ] || gt "$_k" "$_mykey"; then _notgt="$_notgt $_t"; continue; fi
+    if [ -z "$PREVTAG" ] || gt "$_k" "$(devkey "$PREVTAG")"; then PREVTAG=$_t; fi
+  done
+  [ -z "$_notgt" ] || die "version $TAG is not above every release tag of the unified line on $REMOTE (not below it:$_notgt) - deploy.sh would rank it a downgrade; nothing published, a human decides"
+  [ -z "$PREVTAG" ] || PREVCOMMIT=$(tag_commit "$LS" "$PREVTAG")
+  if [ -n "$_tc" ]; then
+    RESUME=1
+    echo "release: dev channel: $COMMIT already carries $TAG on $REMOTE - resuming $TAG: what is already published is checked and kept, only what is missing is published"
+  else
+    echo "release: dev channel: version $TAG (previous release ${PREVTAG:-none}), commit $COMMIT"
+  fi
+else
 # A commit that already carries its release tag on origin is never released as
 # a second version: that release is RESUMED. An earlier run may
 # have died after the claim (#120, #265), or a later lane may carry it on to
 # deploy (#285); before, every such run was refused and the version burned.
 HEADTAGS=$(tags_at "$LS" "$COMMIT")
-RESUME=""; PREVCOMMIT=""
 case "$(printf '%s\n' "$HEADTAGS" | grep -c . || true)" in
   0)
     if [ -n "$SUFFIX" ]; then
@@ -877,12 +1009,14 @@ case "$(printf '%s\n' "$HEADTAGS" | grep -c . || true)" in
   *)
     die "HEAD ($COMMIT) carries more than one release tag on $REMOTE ($(printf '%s\n' "$HEADTAGS" | tr '\n' ' ' | sed 's/ $//')): cannot tell which one to resume; nothing published, a human decides" ;;
 esac
+fi
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/release.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT INT TERM
 OUT="$WORK/out"; mkdir "$OUT"
 PAYLOADS="aihub-image.digest"
 ASSETS="$PAYLOADS SHA256SUMS release-manifest.json"
+# shellcheck disable=SC2086 # ASSETS is a word list, split on purpose
 printf '%s\n' $ASSETS >"$WORK/assets.want"
 REL_EXISTS=""; REL_DRAFT=""; REL_ASSETS=""
 has_asset() { printf '%s\n' "$REL_ASSETS" | grep -qx "$1"; }
@@ -1107,7 +1241,9 @@ fi
 # 1c. PR-only: every commit that entered the branch since the previous release
 # came through a merged PR or is owner-direct (audited with a PASS line). A
 # resumed first release has no previous tag to check against.
-if [ -n "$PREVTAG" ]; then
+if [ -n "$DEV" ]; then
+  echo "release: pr-only: skipped (dev channel: the check judges main's first-parent history; the dev line's first parents are lane merges)"
+elif [ -n "$PREVTAG" ]; then
   PRO=$(pr_only_check "$PREVTAG" "$PREVCOMMIT" "$COMMIT")
   owner_direct_of "$PRO" | while IFS= read -r l; do echo "PASS pr-only: $l"; done
   WHY=$(pr_only_why_of "$PRO" | tr '\n' ';' | sed 's/;$//; s/;/; /g')
@@ -1213,7 +1349,22 @@ fi
 # in the registry keeps that image and builds nothing).
 export TAG
 ART="artifacts/release-$TAG"
-if [ -n "$NEED_IMAGE" ]; then
+if [ -n "$NEED_IMAGE" ] && [ -n "$DEV" ]; then
+  # the dev channel builds from `git archive <commit>` (the whole tree) in
+  # the scratch directory, then copies the binary to $ART: no ignored
+  # local file reaches the shipped bytes
+  SRC="$WORK/src"; mkdir "$SRC"
+  git archive --format=tar "$COMMIT" | tar -x -C "$SRC" || die "git archive of $COMMIT failed; nothing published, $NOCLAIM"
+  echo "release: dev channel: building $TAG from git archive $COMMIT"
+  if [ -n "${RELEASE_BUILD_CMD:-}" ]; then
+    (cd "$SRC" && sh -c "$RELEASE_BUILD_CMD") || die "build failed (RELEASE_BUILD_CMD, in the archive of $COMMIT); nothing published, $NOCLAIM"
+  else
+    (cd "$SRC" && GOWORK=off make release VERSION="$TAG") || die "build failed (make release in the archive of $COMMIT); nothing published, $NOCLAIM"
+  fi
+  [ -f "$SRC/$ART/aihub" ] || die "build did not produce the aihub binary, missing: $ART/aihub (in the archive of $COMMIT)"
+  mkdir -p "$ART" || die "cannot create $ART; nothing published, $NOCLAIM"
+  cp "$SRC/$ART/aihub" "$ART/aihub" || die "copying the built aihub binary to $ART failed; nothing published, $NOCLAIM"
+elif [ -n "$NEED_IMAGE" ]; then
   if [ -n "${RELEASE_BUILD_CMD:-}" ]; then sh -c "$RELEASE_BUILD_CMD"; else GOWORK=off make release VERSION="$TAG"; fi
   [ -f "$ART/aihub" ] || die "build did not produce the aihub binary, missing: $ART/aihub"
 fi
@@ -1293,14 +1444,24 @@ if [ -z "$REL_EXISTS" ]; then
       fi
     } >"$WORK/notes.md"
   fi
+  if [ -n "$DEV" ]; then
+    {
+      printf '\n## Dev channel\n\n'
+      # shellcheck disable=SC2016 # the backticks are Markdown, not a command
+      printf 'A development-channel pre-release of commit `%s` (release.sh --channel dev), not a formal release.\n' "$COMMIT"
+      printf 'Its test evidence is the dev channel'"'"'s own release gates (tools/release), which this procedure does not check;\nthe green integrate batch and the PR-only check belong to formal releases.\n'
+    } >>"$WORK/notes.md"
+  else
   {
     printf '\n## Integration batch\n\n'
+    # shellcheck disable=SC2016 # the backticks are Markdown, not a command
     printf 'Released from the green integrate batch `%s` - its pinned commits are the release object;\nits full-gate run is the test evidence (this procedure runs no test gate of its own).\n' "$BATCH"
     if [ -n "$RED_AFTER" ]; then
       printf '\nRed batch(es) closed after it: %s (for the information of the owner).\n' "$(printf '%s' "$RED_AFTER" | tr ',' ' ')"
     fi
   } >>"$WORK/notes.md"
-  if [ -n "$ALLOW_COMMITS" ]; then
+  fi
+  if [ -n "$ALLOW_COMMITS" ] && [ -z "$DEV" ]; then
     {
       printf '\n## PR-only exceptions\n\nFirst-parent commits without a merged PR, let through for this release by RELEASE_ALLOW_COMMITS:\n\n'
       for _a in $ALLOW_COMMITS; do printf -- '- %s %s\n' "$_a" "$(git log -1 --format=%s "$_a")"; done
@@ -1313,6 +1474,26 @@ if [ -z "$REL_EXISTS" ]; then
   _sz=$(wc -c <"$WORK/notes.md")
   [ "$_sz" -le "$NOTES_MAX" ] || die "the release notes of $TAG assemble to $_sz bytes, over the $NOTES_MAX-byte GitHub release-notes limit - shorten docs/release-notes/$TAG.md (a committed notes file is never truncated; the generated list keeps the newest commits within the budget); nothing published, $NOCLAIM"
   NOTES="$WORK/notes.md"
+fi
+
+# The dev channel names what it is about to publish - public, not undoable -
+# and a --dry-run stops here, before the claim, with nothing published.
+if [ -n "$DEV" ]; then
+  echo "release: dev channel: publishing $TAG means (public, cannot be undone):"
+  if [ -z "$RESUME" ]; then echo "  - git push $REMOTE refs/tags/$TAG (annotated tag on $COMMIT)"; fi
+  if [ -n "$NEED_IMAGE" ]; then echo "  - docker push $IMAGE:$TAG"; fi
+  if [ -z "$REL_EXISTS" ]; then
+    echo "  - gh release create $TAG --prerelease -R $GH_REPO with $ASSETS"
+  else
+    echo "  - gh release upload of the missing asset(s) of $TAG on $GH_REPO:${MISSING_ASSETS:- none}${REL_DRAFT:+ (draft: $REL_DRAFT)}"
+  fi
+  if [ -n "$DEV_DRY" ]; then
+    echo "release: dry-run: every check and the build passed; stopped before the claim - nothing published (no tag pushed, no image pushed, no GitHub release; the image $IMAGE:$TAG exists on this machine only). Publish with --confirm $TAG instead of --dry-run."
+    echo "dry-run=$TAG"
+    echo "commit=$COMMIT"
+    exit 0
+  fi
+  echo "release: --confirm $TAG given - publishing"
 fi
 
 # 4. the atomic claim: tag push, no force. A resume claimed $TAG before.
@@ -1329,6 +1510,9 @@ else
 fi
 
 POSTFAIL() {
+  if [ -n "$DEV" ]; then
+    printf '\nrelease: dev channel: resume with the same command - release.sh --channel dev --version %s --commit %s --confirm %s - from the same clean release worktree detached at %s\n' "$TAG" "$COMMIT" "$TAG" "$COMMIT" >&2
+  fi
   cat >&2 <<MSG
 
 ##########################################################################
@@ -1382,7 +1566,12 @@ fi
 # whose release exists uploads only the missing assets (never --clobber)
 # and publishes a draft.
 resume_recheck "the GitHub release update"
-if [ -z "$REL_EXISTS" ]; then
+if [ -z "$REL_EXISTS" ] && [ -n "$DEV" ]; then
+  # the dev channel's release is a GitHub pre-release: never "Latest"
+  URL=$(gh_ release create "$TAG" --verify-tag --prerelease --title "$TAG" --notes-file "$NOTES" \
+    "$OUT/aihub-image.digest" "$OUT/SHA256SUMS" \
+    "$OUT/release-manifest.json") || POSTFAIL "gh release create"
+elif [ -z "$REL_EXISTS" ]; then
   URL=$(gh_ release create "$TAG" --verify-tag --title "$TAG" --notes-file "$NOTES" \
     "$OUT/aihub-image.digest" "$OUT/SHA256SUMS" \
     "$OUT/release-manifest.json") || POSTFAIL "gh release create"
