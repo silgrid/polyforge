@@ -4,6 +4,10 @@
 // dispatch's transcripts (cfg.dispatchUsage); a usage read that fails, or none wired, is recorded unknown.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readEventsFile } from '../../src/observe/events.ts';
 import type { UsageSummary } from '../../src/stepcall/index.ts';
 import { run } from '../../src/driver/loop/driver.ts';
 import { FailExitOther } from '../../src/driver/state/index.ts';
@@ -131,5 +135,22 @@ test('a cancelled dispatch (pause, recovery relaunch): dispatch_ended names it, 
     assert.equal((ev[0]!.usage as { input: number }).input, 5, 'an interrupted dispatch\'s tokens are summed too');
   } finally {
     await env.cleanup();
+  }
+});
+
+test('rollback: the events reader dev.30 ships (unchanged since) lists a dispatch_ended line like any other kind', T, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'de-roll-'));
+  try {
+    const path = join(dir, 'wi-wi_x.jsonl');
+    await writeFile(
+      path,
+      '{"at":"2026-12-05T08:00:00Z","kind":"step_started","work_item":"wi_x","body":{"step":"s"},"seq":1}\n' +
+        '{"at":"2026-12-05T08:00:09Z","kind":"dispatch_ended","work_item":"wi_x","body":{"spawn_n":1,"step":"s","outcome":"result","usage":{"known":false}},"seq":2}\n' +
+        '{"at":"2026-12-05T08:00:10Z","kind":"step_done","work_item":"wi_x","body":{"step":"s"},"seq":3}\n',
+    );
+    const es = await readEventsFile(path);
+    assert.deepEqual(es.map((e) => [e.seq, e.kind]), [[1, 'step_started'], [2, 'dispatch_ended'], [3, 'step_done']]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
