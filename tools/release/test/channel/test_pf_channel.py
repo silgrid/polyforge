@@ -525,6 +525,25 @@ class StatusAndPurge(unittest.TestCase):
             st = json.loads(call('status', '--json')[1])
         self.assertEqual((st['disk_free_bytes'], st['disk_used_pct']), (250 * 4096, 75))
 
+    def test_status_reports_helpers_and_the_daily_selfcheck(self):
+        """B7 (dev.31): status --json names the three tools next to pf-channel (the self-check among them) and the last
+        daily self-check (PF_VM_CHECK_STATE): {time, ok, failed}; none before the first; an unreadable one says so."""
+        state = os.path.join(self.r.dir, 'last.json')
+        with mock.patch.dict(os.environ, {'PF_VM_CHECK_STATE': state}):
+            st = json.loads(call('status', '--json')[1])
+            self.assertEqual(sorted(st['helpers']), ['pf-channel', 'pf-channel-ssh', 'pf-vm-selfcheck'])
+            self.assertIsNone(st['selfcheck'])
+            with open(state, 'w') as f:
+                json.dump({'schema': 1, 'time': '2026-12-05T02:31:00Z', 'ok': False, 'checks': [
+                    {'name': 'disk', 'level': 'PASS', 'detail': ''}, {'name': 'site a.example', 'level': 'FAIL', 'detail': 'x'},
+                    {'name': 'incoming', 'level': 'WARN', 'detail': ''}]}, f)
+            self.assertEqual(json.loads(call('status', '--json')[1])['selfcheck'],
+                             {'time': '2026-12-05T02:31:00Z', 'ok': False, 'failed': ['site a.example']})
+            with open(state, 'w') as f:
+                f.write('{not json')
+            self.assertIn('error', json.loads(call('status', '--json')[1])['selfcheck'])
+        self.assertIn('pf_vm_selfcheck_sha256=', call('status')[1])
+
     def test_purge_test_only_and_ledger_kept(self):
         r = self.r
         promote(r, r.run('0.0.1-dev.1', {**r.mac('0.0.1-dev.1'), **r.bundle('0.0.1-dev.1', {'pf': b'p'})}), '0.0.1-dev.1')

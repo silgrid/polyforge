@@ -94,6 +94,18 @@ install -m 0644 "$STAGE_DIR/10-pf.conf" /etc/ssh/sshd_config.d/10-pf.conf
 sshd -t
 systemctl reload ssh
 
+log "daily self-check (pf-vm-check.timer: pf-vm-selfcheck as $PUB_USER, read only)"
+install -m 0755 "$STAGE_DIR/pf-vm-selfcheck" /usr/local/bin/pf-vm-selfcheck
+sha256sum /usr/local/bin/pf-vm-selfcheck
+sed "s/__PUB_USER__/$PUB_USER/" "$STAGE_DIR/pf-vm-check.service.tmpl" > /etc/systemd/system/pf-vm-check.service
+install -m 0644 "$STAGE_DIR/pf-vm-check.timer" /etc/systemd/system/pf-vm-check.timer
+printf 'SITE_HOST=%s\nDL_HOST=%s\nDL_ENABLED=%s\n' "$SITE_HOST" "$DL_HOST" "$DL_ENABLED" > /etc/pf-vm-check.env
+chmod 0644 /etc/systemd/system/pf-vm-check.service /etc/pf-vm-check.env
+systemctl daemon-reload
+systemctl enable --now pf-vm-check.timer >/dev/null
+# One run now: the result is there before the timer's first (vm-check reads it); a FAIL does not stop provisioning.
+systemctl start pf-vm-check.service || echo "note: the self-check reported FAIL (journalctl -u pf-vm-check -p err)"
+
 log "ufw"
 ufw --force default deny incoming >/dev/null
 ufw --force default allow outgoing >/dev/null
