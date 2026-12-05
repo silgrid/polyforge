@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { expectBrandMark } from './brand-mark.ts';
 import { checkCompactBox } from './composer-layout.ts';
+import { routeFiles } from './file-explorer-fixture.ts';
 
 declare global {
   interface Window { __pfBack?: () => boolean; __pfBackSubscriptions?: number }
@@ -95,9 +96,9 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await signIn(page);
   await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
   expect(await page.evaluate(() => window.__pfBackSubscriptions)).toBe(1);
-  // Phones offer no files, terminal, settings or AIHub (plan-android §4); 工单 and 团队消息 stay.
-  await expect(tool(page, '文件')).toBeHidden();
-  await expect(tool(page, 'Shell')).toBeHidden();
+  // The phone apps offer the files panel and the terminal too (dev.30 M-NAV): the top bar's five tools.
+  await expect(tool(page, '文件')).toBeVisible();
+  await expect(tool(page, 'Shell')).toBeVisible();
   await expect(tool(page, '工单')).toBeVisible();
   // Nor the page's own host menu: the app's host list switches hosts (AND2).
   await expect(page.getByRole('banner').locator('.shell-station-menu')).toHaveCount(0);
@@ -110,8 +111,11 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
 
   await navButton(page).click();
   await expect(rail(page)).toBeVisible();
-  await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeHidden();
-  await expect(rail(page).getByRole('link', { name: 'aihub' })).toBeHidden();
+  // The drawer: 工单, 记忆, 工作流 and AIHub at its top, 设置 at its foot (dev.30 M-NAV); no 数据迁移 (owner 12-05).
+  for (const name of ['工单入口', '记忆', '工作流']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
+  await expect(rail(page).getByRole('link', { name: 'aihub' })).toBeVisible();
+  await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
+  await expect(rail(page).getByRole('button', { name: /数据迁移/ })).toHaveCount(0);
   await shot(page, info, '02-session-list');
   expect(await back(page)).toBe(true);
   await expect(rail(page)).toBeHidden();
@@ -263,6 +267,48 @@ test('a new session with no Harness in the Android shell says so in one toast', 
   expect(await toasts()).toEqual(['没有可用的 Harness，请在电脑上打开 Polyforge 设置安装。']);
   await expect(page.getByRole('dialog', { name: '设置', exact: true })).toHaveCount(0);
 });
+
+// The top bar in the app (dev.30 M-NAV, design M-DESIGN): 工单, 团队消息, 文件, the terminal and the theme, each a finger
+// wide, all inside the window at 360 px too; files and the terminal open over the whole width, and back closes them.
+test('the Android shell\'s top bar holds five finger-wide tools; files and the terminal open full width and back closes them',
+  async ({ page }, info) => {
+    await routeFiles(page);
+    await signIn(page);
+    await navButton(page).click();
+    await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
+    const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
+    await expect(tools).toHaveCount(5);
+    expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
+      .toEqual(['工单', '团队消息', '文件', 'Shell', expect.stringMatching(/^切换(深色|浅色)主题$/)]);
+    const width = page.viewportSize()!.width;
+    for (const button of await tools.all()) {
+      await expect(button).toBeVisible();
+      const box = (await button.boundingBox())!;
+      expect(box.width, String(button)).toBeGreaterThanOrEqual(44);
+      expect(box.x + box.width, String(button)).toBeLessThanOrEqual(width);
+    }
+    await fitsWidth(page);
+
+    await tool(page, '文件').click();
+    const files = page.getByRole('complementary', { name: '文件', exact: true });
+    await expect(files.getByRole('navigation', { name: '项目文件树' })).toBeVisible();
+    expect((await files.boundingBox())!.width).toBe(width);
+    await fitsWidth(page);
+    await shot(page, info, '12-files');
+    expect(await back(page)).toBe(true);
+    await expect(files).toBeHidden();
+    await expect(tool(page, '文件')).toBeFocused();
+
+    await tool(page, 'Shell').click();
+    const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+    await expect(shell.getByRole('status')).toHaveText('已连接');
+    expect((await shell.boundingBox())!.width).toBe(width);
+    await fitsWidth(page);
+    await shot(page, info, '13-terminal');
+    expect(await back(page)).toBe(true);
+    await expect(shell).toBeHidden();
+    await expect(page.getByText('Pi 历史回答')).toBeVisible();
+  });
 
 test('back closes the overlays top first: dialog, menu, drawer, panel, then history', async ({ page }) => {
   await signIn(page);
