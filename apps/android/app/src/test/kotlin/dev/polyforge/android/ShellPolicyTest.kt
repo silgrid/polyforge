@@ -37,7 +37,13 @@ class ShellPolicyTest {
         assertEquals(Bridge.Message.Back(3, true), Bridge.parse("""{"t":"back","id":3,"handled":true}"""))
         assertEquals(Bridge.Message.Call(7, "reauth"), Bridge.parse("""{"t":"call","id":7,"method":"reauth"}"""))
         assertEquals(Bridge.Message.Call(8, "clipboard"), Bridge.parse("""{"t":"call","id":8,"method":"clipboard"}"""))
-        assertNull("only reauth and clipboard are callable", Bridge.parse("""{"t":"call","id":7,"method":"credential"}"""))
+        assertEquals(Bridge.Message.Call(9, "hosts"), Bridge.parse("""{"t":"call","id":9,"method":"hosts"}"""))
+        assertNull("only reauth, clipboard and hosts are callable", Bridge.parse("""{"t":"call","id":7,"method":"credential"}"""))
+        assertEquals(Bridge.Message.Switch(10, "bbbbbbbbbbbbbbbb"), Bridge.parse("""{"t":"switch","id":10,"host":"bbbbbbbbbbbbbbbb"}"""))
+        assertNull("a host id is a string", Bridge.parse("""{"t":"switch","id":10,"host":7}"""))
+        assertNull(Bridge.parse("""{"t":"switch","id":10,"host":"${"x".repeat(65)}"}"""))
+        assertEquals(Bridge.Message.HostList, Bridge.parse("""{"t":"hostList"}"""))
+        assertEquals("""{"t":"reply","id":9,"value":[]}""", Bridge.reply(9, org.json.JSONArray()))
         assertEquals(Bridge.Message.Theme("dark"), Bridge.parse("""{"t":"theme","value":"dark"}"""))
         assertNull(Bridge.parse("""{"t":"theme","value":"pink"}"""))
         assertNull(Bridge.parse("nope"))
@@ -92,7 +98,7 @@ class ShellPolicyTest {
         assertTrue("version is a JSON string", js.contains("\"0.3.0-dev.26\\\"<\\/script>\""))
         for (member in listOf("onBack(listener)", "reauth()", "setThemeSource(theme)", "onConnection(listener)", "retryConnection()",
             "m.t === 'connection'", "t: 'retry'", "window.top !== window", "saveFile(source, name, mime)", "share(input)",
-            "readClipboard()", "const binary = true", "'__polyforgeAndroidSave'", "u.pathname.startsWith('/api/')")) assertTrue(member, js.contains(member))
+            "readClipboard()", "listHosts()", "switchHost(host)", "openHostList()", "const binary = true", "'__polyforgeAndroidSave'", "u.pathname.startsWith('/api/')")) assertTrue(member, js.contains(member))
         assertTrue("the shim's JavaScript has no Kotlin template left", !Regex("""\$[A-Za-z{]""").containsMatchIn(js))
         assertTrue("without ArrayBuffer messages no saveFile or share", Bridge.shim("1", binary = false).contains("const binary = false"))
         assertTrue("no credential crosses the bridge", !js.contains("credential") && !js.contains("cookie"))

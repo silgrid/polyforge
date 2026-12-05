@@ -49,7 +49,7 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
     private class Saved(val uri: Uri, val name: String, val mime: String)
     private class Shared(val uri: Uri, val mime: String)
 
-    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "pf-saves").apply { isDaemon = true } }
+    private val io get() = IO
     private val main = Handler(Looper.getMainLooper())
     private val resolver get() = activity.contentResolver
     private val authority = activity.packageName + ".files"
@@ -205,5 +205,7 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
     companion object {
         const val TAG = "PF-SHELL"
         const val MAX_TEXT = 256 * 1024
+        /** One I/O thread for the process (an activity recreated keeps it). */
+        private val IO = Executors.newSingleThreadExecutor { r -> Thread(r, "pf-saves").apply { isDaemon = true } }
     }
 }

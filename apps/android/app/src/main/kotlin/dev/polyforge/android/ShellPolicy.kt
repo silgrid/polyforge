@@ -96,6 +96,10 @@ object QrImage {
  * DownloadListener's way back in: an <a download> of a host route the page did not hand to saveFile (an older host
  * page) is read by the page the same way. Without ArrayBuffer messages (`binary` false) saveFile and share are left
  * out, so the page keeps its <a download>.
+ *
+ * Host switching (owner 12-05 「乙」): `listHosts` answers the app's saved hosts (HostSwitch.list), `switchHost` logs
+ * the device in to another one first and only then replaces the page (a failure leaves the page as it is, with its
+ * reason), `openHostList` goes back to the app's own list (adding a host stays there).
  */
 object Bridge {
     const val OBJECT = "polyforgeAndroid"
@@ -223,6 +227,15 @@ object Bridge {
     readClipboard() {
       return call('clipboard').then((v) => v && typeof v.text === 'string' ? { text: v.text, truncated: v.truncated === true } : null);
     },
+    listHosts() { return call('hosts').then((v) => Array.isArray(v) ? v : []); },
+    switchHost(host) {
+      if (typeof host !== 'string') return Promise.resolve({ ok: false, code: 'not-found', message: '这台主机已不在 App 的主机列表里。' });
+      const id = ++seq;
+      const reply = answer(id);
+      send({ t: 'switch', id, host });
+      return reply.then((v) => v && v.ok === true ? { ok: true } : { ok: false, code: v && v.code || 'failed', message: v && v.message || '未能切换主机。' });
+    },
+    openHostList() { send({ t: 'hostList' }); },
   }, files));
   send({ t: 'hello' });
 })();
@@ -244,9 +257,13 @@ object Bridge {
         data class Begin(val id: Int, val kind: Kind, val name: String, val mime: String, val fallback: Boolean = false) : Message()
         /** A transfer's end: `size` bytes sent, or the page could not read them all (`aborted`). */
         data class End(val id: Int, val size: Long, val aborted: Boolean) : Message()
+        /** switchHost: to the saved host `host` (its id; an unknown one is answered 'not-found'). */
+        data class Switch(val id: Int, val host: String) : Message()
+        /** openHostList: back to the app's own host list. */
+        object HostList : Message()
     }
 
-    private val callable = setOf("reauth", "clipboard")
+    private val callable = setOf("reauth", "clipboard", "hosts")
 
     /** A message from the page; null for anything malformed or unknown. */
     fun parse(data: String?): Message? {
@@ -269,13 +286,15 @@ object Bridge {
                 Message.Begin(o.optInt("id"), kind, o.getString("name"), o.getString("mime"), kind == Kind.SAVE && o.optBoolean("fallback"))
             }
             "end" -> if (o.has("id") && o.has("size")) Message.End(o.optInt("id"), o.optLong("size", -1), o.optBoolean("abort")) else null
+            "switch" -> (o.opt("host") as? String)?.takeIf { o.has("id") && it.length <= 64 }?.let { Message.Switch(o.optInt("id"), it) }
+            "hostList" -> Message.HostList
             else -> null
         }
     }
 
     fun reply(id: Int, value: Boolean) = JSONObject().put("t", "reply").put("id", id).put("value", value).toString()
-    /** A reply carrying an object (a transfer's result, the clipboard) or null. */
-    fun reply(id: Int, value: JSONObject?) = JSONObject().put("t", "reply").put("id", id).put("value", value ?: JSONObject.NULL).toString()
+    /** A reply carrying an object (a transfer's result, the clipboard), an array (the hosts) or null. */
+    fun reply(id: Int, value: Any?) = JSONObject().put("t", "reply").put("id", id).put("value", value ?: JSONObject.NULL).toString()
     fun backRequest(id: Int) = JSONObject().put("t", "back").put("id", id).toString()
     fun connection(down: Boolean) = """{"t":"connection","down":$down}"""
     /** The DownloadListener's call into the page (evaluateJavascript). */

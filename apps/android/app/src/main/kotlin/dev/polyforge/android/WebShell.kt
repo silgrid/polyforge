@@ -67,6 +67,12 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         fun renderGoneTooOften()
         /** M-BRIDGE: saveFile's and share's ends in the shell (the hint with 「打开」, the share sheet, a permission). */
         val saveUi: Saves.Ui
+        /** The page's host switcher (owner 12-05 「乙」): the saved hosts (HostSwitch.list). */
+        fun listHosts(): org.json.JSONArray
+        /** Switches to saved host `id` (a login first; the page stays on a failure); `reply` exactly once, on the main thread. */
+        fun switchHost(id: String, reply: (org.json.JSONObject) -> Unit)
+        /** Back to the app's own host list (adding a host is done there). */
+        fun openHostList()
     }
 
     val container = FrameLayout(activity)
@@ -167,6 +173,8 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
                 is Bridge.Message.Back -> backWaiters.remove(m.id)?.complete(m.handled)
                 is Bridge.Message.Call -> if (m.method == "clipboard") {
                     replyProxy.postMessage(Bridge.reply(m.id, readClipboard()))
+                } else if (m.method == "hosts") {
+                    replyProxy.postMessage(Bridge.reply(m.id, events.listHosts()))
                 } else {
                     Log.i(TAG, "page asked for reauth")
                     var answered = false
@@ -176,6 +184,8 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
                 }
                 is Bridge.Message.Begin -> saves.begin(m) { result -> replyProxy.postMessage(Bridge.reply(m.id, result)) }
                 is Bridge.Message.End -> saves.end(m)
+                is Bridge.Message.Switch -> events.switchHost(m.host) { result -> replyProxy.postMessage(Bridge.reply(m.id, result)) }
+                Bridge.Message.HostList -> events.openHostList()
                 is Bridge.Message.Theme -> events.theme(m.value)
                 Bridge.Message.Retry -> events.retryConnection()
                 null -> Unit

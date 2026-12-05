@@ -41,6 +41,37 @@ final class BridgeTests: XCTestCase {
         XCTAssertNil(Bridge.parse(["t": "clipboard", "x": 1]))
     }
 
+    func testHostMessages() {
+        XCTAssertEqual(Bridge.parse(["t": "hosts"]), .hosts)
+        XCTAssertEqual(Bridge.parse(["t": "hostList"]), .hostList)
+        XCTAssertEqual(Bridge.parse(["t": "switch", "host": "bbbbbbbbbbbbbbbb"]), .switchHost("bbbbbbbbbbbbbbbb"))
+        XCTAssertNil(Bridge.parse(["t": "switch", "host": 7]))
+        XCTAssertNil(Bridge.parse(["t": "switch", "host": String(repeating: "x", count: 65)]))
+        XCTAssertNil(Bridge.parse(["t": "hosts", "x": 1]))
+    }
+
+    /// The page's host switcher (owner 12-05 「乙」): the list it sees, what a switch does first, a failed switch's reason.
+    func testHostSwitch() {
+        let a = PairedHost(id: "aaaaaaaaaaaaaaaa", name: "家里", origin: "http://192.168.1.5:30190", deviceId: "d1", deviceName: "iPhone", addedAt: 1)
+        let b = PairedHost(id: "bbbbbbbbbbbbbbbb", name: "pf.tail1.ts.net", origin: "https://pf.tail1.ts.net", deviceId: "d2", deviceName: "iPhone", addedAt: 1)
+        let c = PairedHost(id: "cccccccccccccccc", name: "旧主机", origin: "http://10.0.0.8:30190", deviceId: "d3", deviceName: "iPhone", addedAt: 1, revoked: true)
+        let rows = HostSwitch.list([a, b, c], looks: [b.id: .offline("连不上主机（超时）。"), c.id: .online], current: a.id)
+        XCTAssertEqual(rows.map { $0["id"] as? String }, [a.id, b.id, c.id])
+        XCTAssertEqual(rows.map { $0["status"] as? String }, ["online", "offline", "revoked"])
+        XCTAssertEqual(rows.map { $0["current"] as? Bool }, [true, false, false])
+        XCTAssertEqual(rows[1]["detail"] as? String, "连不上主机（超时）。")
+        XCTAssertNil(rows[2]["detail"])
+        XCTAssertEqual(HostSwitch.list([b], looks: [:], current: a.id).first?["status"] as? String, "unchecked")
+        XCTAssertEqual(HostSwitch.plan(id: a.id, hosts: [a, b, c], current: a.id), .current, "the page's own host: nothing to do")
+        XCTAssertEqual(HostSwitch.plan(id: b.id, hosts: [a, b, c], current: a.id), .login(b))
+        XCTAssertEqual(HostSwitch.plan(id: "ffffffffffffffff", hosts: [a, b], current: a.id), .refuse(code: "not-found", message: HostSwitch.notFound))
+        XCTAssertEqual(HostSwitch.plan(id: c.id, hosts: [a, b, c], current: a.id), .refuse(code: "revoked", message: HostFailure.deviceInvalid.message))
+        XCTAssertEqual(HostSwitch.code(.unreachable("超时")), "unreachable")
+        XCTAssertEqual(HostSwitch.code(.unavailable), "unreachable")
+        XCTAssertEqual(HostSwitch.code(.refused("")), "refused")
+        XCTAssertEqual(HostSwitch.code(.tls), "failed")
+    }
+
     func testHostRoute() {
         let o = "http://10.0.0.5:30190"
         XCTAssertTrue(Origins.hostRoute(active: o, url: "\(o)/api/migrations/kit"))

@@ -11,7 +11,8 @@ import Foundation
 /// route (only the active origin's /api/) goes to the app as its URL, which WKDownload reads in the page's own data
 /// store (its cookie, its proxy); bytes go as a `save`/`share` header, base64 `chunk`s of at most `chunkBytes` bytes,
 /// each answered before the next, and an `end` with their count. `readClipboard` asks the app for UIPasteboard's text
-/// (iOS may ask 「允许粘贴」 first).
+/// (iOS may ask 「允许粘贴」 first). Host switching (owner 12-05 「乙」): `listHosts` (HostSwitch.list), `switchHost`
+/// (a device login first; the page stays on a failure, with its reason), `openHostList` (the app's own list).
 public enum Bridge {
     public static let handlerName = "polyforgeIOS"
     /// The hidden function the shell calls (callAsyncJavaScript) to give the page the back gesture.
@@ -110,6 +111,13 @@ public enum Bridge {
             readClipboard() {
               return send({ t: 'clipboard' }).then((v) => v && typeof v.text === 'string' ? { text: v.text, truncated: v.truncated === true } : null, () => null);
             },
+            listHosts() { return send({ t: 'hosts' }).then((v) => Array.isArray(v) ? v : [], () => []); },
+            switchHost(host) {
+              if (typeof host !== 'string') return Promise.resolve({ ok: false, code: 'not-found', message: '这台主机已不在 App 的主机列表里。' });
+              const no = (v) => ({ ok: false, code: v && v.code || 'failed', message: v && v.message || '未能切换主机。' });
+              return send({ t: 'switch', host }).then((v) => v && v.ok === true ? { ok: true } : no(v), () => no(null));
+            },
+            openHostList() { send({ t: 'hostList' }).catch(() => {}); },
           });
           send({ t: 'hello' }).catch(() => {});
         })();
@@ -140,6 +148,10 @@ public enum Bridge {
         /// Transfer `id` sent `size` bytes in all.
         case end(id: Int, size: Int)
         case clipboard
+        case hosts
+        /// switchHost: to the saved host with this id (an unknown one is answered 'not-found').
+        case switchHost(String)
+        case hostList
     }
 
     /// A message body from the page (WKScriptMessage.body); nil for anything malformed or unknown.
@@ -151,6 +163,11 @@ public enum Bridge {
         case "onBack" where o.count == 1: return .onBack
         case "reauth" where o.count == 1: return .reauth
         case "clipboard" where o.count == 1: return .clipboard
+        case "hosts" where o.count == 1: return .hosts
+        case "hostList" where o.count == 1: return .hostList
+        case "switch" where o.count == 2:
+            guard let host = o["host"] as? String, host.count <= 64 else { return nil }
+            return .switchHost(host)
         case "theme" where o.count == 2:
             guard let v = o["value"] as? String, ["system", "light", "dark"].contains(v) else { return nil }
             return .theme(v)

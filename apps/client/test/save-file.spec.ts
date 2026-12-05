@@ -3,7 +3,8 @@
 // still go to the browser's downloads; with a phone app that offers saveFile they go to the app instead, its failure
 // in the page's words. Then the two apps' own shims, read from their sources as the apps inject them, over a fake
 // native side: Android sends a header, ArrayBuffer chunks and an end (a host route read by the page itself, only the
-// host's /api/), iPhone a host route as its URL and bytes as base64 chunks; both read the clipboard through the app.
+// host's /api/), iPhone a host route as its URL and bytes as base64 chunks; both read the clipboard through the app
+// and list and switch the app's saved hosts (owner 12-05 「乙」).
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -66,7 +67,7 @@ declare global {
   }
 }
 /** The phone apps' file members as the shims install them. */
-type AppWindow = { polyforgeClient: Required<Pick<ClientAppBridge, 'saveFile' | 'share' | 'readClipboard'>> };
+type AppWindow = { polyforgeClient: Required<Pick<ClientAppBridge, 'saveFile' | 'share' | 'readClipboard' | 'listHosts' | 'switchHost' | 'openHostList'>> };
 
 test('with an app that saves files the SVG and the image go to the app, its failure in the page\'s words', async ({ page }) => {
   await page.addInitScript(() => {
@@ -145,6 +146,8 @@ async function androidApp(page: Page) {
         const answer = (value: unknown) => setTimeout(() => port.onmessage?.({ data: JSON.stringify({ t: 'reply', id: m.id, value }) }));
         if (m.t === 'end') answer(m.abort ? { ok: false, code: 'failed', message: '页面读取文件时出错，未能保存。' } : { ok: true });
         if (m.t === 'call' && m.method === 'clipboard') answer({ text: '剪贴板里的字', truncated: false });
+        if (m.t === 'call' && m.method === 'hosts') answer([{ id: 'aaaaaaaaaaaaaaaa', name: '家里', origin: location.origin, current: true, status: 'online' }]);
+        if (m.t === 'switch') answer(m.host === 'aaaaaaaaaaaaaaaa' ? { ok: true } : { ok: false, code: 'unreachable', message: '连不上主机（连接被拒绝）。' });
       },
     };
     (window as unknown as Record<string, unknown>).polyforgeAndroid = port;
@@ -159,7 +162,7 @@ const transfers = async (page: Page) => (await native(page)).filter(m => !['hell
 /** One transfer's bytes, put back together from its ArrayBuffer messages. */
 const joined = (messages: Native[]) => Buffer.concat(messages.filter(m => m.bytes !== undefined).map(m => Buffer.from(m.base64!, 'base64')));
 
-test('the Android app\'s shim streams a file as a header, ArrayBuffer chunks and an end; it reads only the host\'s /api/ itself',
+test('the Android app\'s shim streams a file as a header, ArrayBuffer chunks and an end, reads only the host\'s /api/ itself, lists and switches hosts',
   async ({ page }) => {
     await androidApp(page);
     const history = await openReply(page);
@@ -177,7 +180,7 @@ test('the Android app\'s shim streams a file as a header, ArrayBuffer chunks and
     // A host route: the page reads it with its own login and streams it in chunks of at most 256 KiB; the name and type
     // are the reply's when the page gives none.
     await page.evaluate(() => { window.__native.length = 0; });
-    const routed = await page.evaluate(() => (window as unknown as AppWindow).polyforgeClient.saveFile!({ url: '/api/sessions/seed-pi/file-download?path=big.bin' }, '', ''));
+    const routed = await page.evaluate(() => (window as unknown as AppWindow).polyforgeClient.saveFile({ url: '/api/sessions/seed-pi/file-download?path=big.bin' }, '', ''));
     expect(routed).toEqual({ ok: true });
     const sent = await transfers(page);
     expect(sent[0]).toMatchObject({ t: 'save', name: 'big.bin', mime: 'application/octet-stream' });
@@ -189,20 +192,20 @@ test('the Android app\'s shim streams a file as a header, ArrayBuffer chunks and
     // Nothing but the host's own /api/ is read; a refusal by the host comes back with its status, nothing sent.
     await page.evaluate(() => { window.__native.length = 0; });
     const refused = await page.evaluate(async () => [
-      await (window as unknown as AppWindow).polyforgeClient.saveFile!({ url: '/app/' }, 'x', ''),
-      await (window as unknown as AppWindow).polyforgeClient.saveFile!({ url: 'http://127.0.0.2:9/api/x' }, 'x', ''),
-      await (window as unknown as AppWindow).polyforgeClient.saveFile!({ url: '/api/sessions/seed-pi/file-download?path=missing.bin' }, 'x', ''),
+      await (window as unknown as AppWindow).polyforgeClient.saveFile({ url: '/app/' }, 'x', ''),
+      await (window as unknown as AppWindow).polyforgeClient.saveFile({ url: 'http://127.0.0.2:9/api/x' }, 'x', ''),
+      await (window as unknown as AppWindow).polyforgeClient.saveFile({ url: '/api/sessions/seed-pi/file-download?path=missing.bin' }, 'x', ''),
     ]);
     expect(refused.map(r => r.ok ? 'ok' : r.code)).toEqual(['refused', 'refused', 'failed']);
     expect(refused[2]).toMatchObject({ status: 404, message: '主机拒绝了下载（HTTP 404）。' });
     expect(await transfers(page)).toEqual([]);
 
     // A text to share, the clipboard, and the DownloadListener's way back in (hidden from the page's own keys).
-    expect(await page.evaluate(() => (window as unknown as AppWindow).polyforgeClient.share!({ text: '你好，世界' }))).toEqual({ ok: true });
+    expect(await page.evaluate(() => (window as unknown as AppWindow).polyforgeClient.share({ text: '你好，世界' }))).toEqual({ ok: true });
     const shared = await transfers(page);
     expect(shared[0]).toMatchObject({ t: 'share', text: true, mime: 'text/plain' });
     expect(joined(shared).toString('utf8')).toBe('你好，世界');
-    expect(await page.evaluate(() => (window as unknown as AppWindow).polyforgeClient.readClipboard!())).toEqual({ text: '剪贴板里的字', truncated: false });
+    expect(await page.evaluate(() => (window as unknown as AppWindow).polyforgeClient.readClipboard())).toEqual({ text: '剪贴板里的字', truncated: false });
     expect((await native(page)).at(-1)).toMatchObject({ t: 'call', method: 'clipboard' });
     await page.evaluate(() => { window.__native.length = 0; });
     expect(await page.evaluate(() => Object.keys(window).includes('__polyforgeAndroidSave'))).toBe(false);
@@ -212,6 +215,23 @@ test('the Android app\'s shim streams a file as a header, ArrayBuffer chunks and
     const fallback = await transfers(page);
     expect(fallback[0]).toMatchObject({ t: 'save', name: 'big.bin', mime: 'application/octet-stream', fallback: true });
     expect(sha(joined(fallback))).toBe(sha(big));
+
+    // The app's saved hosts: listed, switched (a failure with its reason), and its own list opened.
+    await page.evaluate(() => { window.__native.length = 0; });
+    const hosts = await page.evaluate(async () => {
+      const app = (window as unknown as AppWindow).polyforgeClient;
+      const list = await app.listHosts();
+      const same = await app.switchHost('aaaaaaaaaaaaaaaa');
+      const away = await app.switchHost('bbbbbbbbbbbbbbbb');
+      app.openHostList();
+      return { list, same, away };
+    });
+    expect(hosts.list).toEqual([{ id: 'aaaaaaaaaaaaaaaa', name: '家里', origin: new URL(page.url()).origin, current: true, status: 'online' }]);
+    expect(hosts.same).toEqual({ ok: true });
+    expect(hosts.away).toEqual({ ok: false, code: 'unreachable', message: '连不上主机（连接被拒绝）。' });
+    const asked = await transfers(page);
+    expect(asked).toEqual([{ t: 'call', id: asked[0].id, method: 'hosts' }, { t: 'switch', id: asked[1].id, host: 'aaaaaaaaaaaaaaaa' },
+      { t: 'switch', id: asked[2].id, host: 'bbbbbbbbbbbbbbbb' }, { t: 'hostList' }]);
   });
 
 /** Bridge.shim(version:origin:) of Bridge.swift for `origin`: its Swift string template with the interpolations filled. */
@@ -229,7 +249,7 @@ function iosShim(origin: string) {
   });
 }
 
-test('the iPhone app\'s shim hands the app a host route as its URL and bytes as base64 chunks', async ({ page, baseURL }) => {
+test('the iPhone app\'s shim hands the app a host route as its URL and bytes as base64 chunks; it lists and switches hosts', async ({ page, baseURL }) => {
   const origin = new URL(baseURL!).origin;
   await page.addInitScript(() => {
     window.__native = [];
@@ -237,6 +257,8 @@ test('the iPhone app\'s shim hands the app a host route as its URL and bytes as 
       window.__native.push(m);
       if (m.t === 'end' || (m.t === 'save' && 'url' in m) || (m.t === 'share' && 'text' in m)) return { ok: true };
       if (m.t === 'clipboard') return { text: '备忘录里的字', truncated: false };
+      if (m.t === 'hosts') return [{ id: 'aaaaaaaaaaaaaaaa', name: '家里', origin: location.origin, current: true, status: 'online' }];
+      if (m.t === 'switch') return (m as unknown as { host: string }).host === 'aaaaaaaaaaaaaaaa' ? { ok: true } : { ok: false, code: 'revoked', message: '此设备已被主机移除，请重新扫码。' };
       return true;
     } } } };
   });
@@ -254,17 +276,26 @@ test('the iPhone app\'s shim hands the app a host route as its URL and bytes as 
 
   await page.evaluate(() => { window.__native.length = 0; });
   const results = await page.evaluate(async () => [
-    await (window as unknown as AppWindow).polyforgeClient.saveFile!({ url: '/api/sessions/seed-pi/file-download?path=big.bin' }, 'big.bin', ''),
-    await (window as unknown as AppWindow).polyforgeClient.saveFile!({ url: '/app/' }, 'x', ''),
-    await (window as unknown as AppWindow).polyforgeClient.share!({ text: '你好' }),
-    await (window as unknown as AppWindow).polyforgeClient.readClipboard!(),
+    await (window as unknown as AppWindow).polyforgeClient.saveFile({ url: '/api/sessions/seed-pi/file-download?path=big.bin' }, 'big.bin', ''),
+    await (window as unknown as AppWindow).polyforgeClient.saveFile({ url: '/app/' }, 'x', ''),
+    await (window as unknown as AppWindow).polyforgeClient.share({ text: '你好' }),
+    await (window as unknown as AppWindow).polyforgeClient.readClipboard(),
+    await (window as unknown as AppWindow).polyforgeClient.listHosts(),
+    await (window as unknown as AppWindow).polyforgeClient.switchHost('aaaaaaaaaaaaaaaa'),
+    await (window as unknown as AppWindow).polyforgeClient.switchHost('cccccccccccccccc'),
+    (window as unknown as AppWindow).polyforgeClient.openHostList() ?? null,
   ]);
   expect(results).toEqual([{ ok: true }, { ok: false, code: 'refused', message: '只能保存当前主机的文件。' }, { ok: true },
-    { text: '备忘录里的字', truncated: false }]);
+    { text: '备忘录里的字', truncated: false }, [{ id: 'aaaaaaaaaaaaaaaa', name: '家里', origin, current: true, status: 'online' }],
+    { ok: true }, { ok: false, code: 'revoked', message: '此设备已被主机移除，请重新扫码。' }, null]);
   const sent = await transfers(page);
   expect(sent).toEqual([
     { t: 'save', id: sent[0].id, url: `${origin}/api/sessions/seed-pi/file-download?path=big.bin`, name: 'big.bin', mime: '' },
     { t: 'share', id: sent[1].id, text: '你好' },
     { t: 'clipboard' },
+    { t: 'hosts' },
+    { t: 'switch', host: 'aaaaaaaaaaaaaaaa' },
+    { t: 'switch', host: 'cccccccccccccccc' },
+    { t: 'hostList' },
   ]);
 });

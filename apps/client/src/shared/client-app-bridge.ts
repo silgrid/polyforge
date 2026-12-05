@@ -465,6 +465,21 @@ export type ClientAppBridge = {
    * clipboard holds no text or the app may not read it now; `truncated` when it held more than CLIPBOARD_MAX_CHARS.
    */
   readClipboard?(): Promise<{ text: string; truncated: boolean } | null>;
+  /**
+   * Phone apps of dev.30 and later (owner 12-05 「乙」, the toolbar's host switcher): the hosts the app has saved, in its
+   * own list's order, `current` for this page's. Nothing new is stored: the app's host list and its last look at each
+   * host (asking also starts a fresh look, at most every 30 s, for the next call). The page reaches these three through
+   * app-hosts.ts; a Mac app has `workstations` instead (client-workstations.ts).
+   */
+  listHosts?(): Promise<AppHost[]>;
+  /**
+   * Phone apps of dev.30 and later: shows saved host `id`. The app logs the device in first (Android: the embedded
+   * Tailscale node too); only once the host let it in is this page replaced by that host's page (the answer may not
+   * arrive before). On any failure this page stays and the answer says why. The page's own host: nothing happens, ok.
+   */
+  switchHost?(id: string): Promise<AppHostSwitchResult>;
+  /** Phone apps of dev.30 and later: back to the app's own host list, where hosts are added (scan or manual entry) and removed. */
+  openHostList?(): void;
   /** The data migration panel's main-process half (Mac app, dev.29 and later); absent in browsers, phone apps and older Mac apps. */
   migration?: ClientMigration;
 };
@@ -483,6 +498,28 @@ export type AppFileSource = { url: string } | { bytes: Blob };
  * reading or writing failed. `message` is a sentence in the page's language.
  */
 export type AppFileResult = { ok: true } | { ok: false; code: 'cancelled' | 'refused' | 'failed'; message: string; status?: number };
+
+/**
+ * A host in a phone app's saved list. `status` is the app's last look: 'online'; 'offline' or 'refused' (`detail` says
+ * why, in the page's language); 'checking'; 'unchecked' (not looked at since the app started); 'revoked' (the host
+ * removed this phone: pair again in the app's own list).
+ */
+export type AppHost = {
+  id: string;
+  name: string;
+  origin: string;
+  current: boolean;
+  status: 'online' | 'offline' | 'refused' | 'checking' | 'unchecked' | 'revoked';
+  detail?: string;
+};
+
+/**
+ * Why switchHost did not switch: 'not-found' (no longer saved), 'revoked' (the host removed this phone), 'tailscale'
+ * (the embedded Tailscale node is not connected: log in or wait for approval in the app), 'unreachable' (no answer, or
+ * the host is reconnecting), 'refused' (the host or Tailscale refused the phone), 'failed' (anything else). `message` is
+ * the app's sentence.
+ */
+export type AppHostSwitchResult = { ok: true } | { ok: false; code: 'not-found' | 'revoked' | 'tailscale' | 'unreachable' | 'refused' | 'failed'; message: string };
 
 /** The most text readClipboard hands over; the rest is cut off (`truncated`). */
 export const CLIPBOARD_MAX_CHARS = 262_144;

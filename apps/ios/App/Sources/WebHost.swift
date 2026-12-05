@@ -21,6 +21,10 @@ protocol WebHostEvents: AnyObject {
     func backToList()
     func openExternal(_ url: URL)
     func renderGoneTooOften(hostId: String)
+    /// The page's host switcher (owner 12-05 「乙」): the saved hosts, a switch (a login first), the app's own list.
+    func listHosts() -> [[String: Any]]
+    func switchHost(_ id: String) async -> [String: Any]
+    func openHostList()
 }
 
 /// WKWebsiteDataStore per host, the cookie side of DeviceAuth (CookieSink).
@@ -77,6 +81,13 @@ final class BridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
         case .chunk(let id, let data): replyHandler(page.files.chunk(id: id, data: data), nil)
         case .end(let id, let size): page.files.end(id: id, size: size) { replyHandler($0, nil) }
         case .clipboard: replyHandler(PageFiles.clipboard(), nil)
+        case .hosts: replyHandler(page.events?.listHosts() ?? [], nil)
+        case .switchHost(let id):
+            Task { @MainActor in
+                let r = await page.events?.switchHost(id) ?? HostSwitch.failure("failed", "未能切换主机。")
+                replyHandler(r, nil)
+            }
+        case .hostList: page.events?.openHostList(); replyHandler(true, nil)
         }
     }
 }

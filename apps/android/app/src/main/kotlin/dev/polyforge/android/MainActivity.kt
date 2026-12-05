@@ -670,6 +670,48 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         }
     }
 
+    // ---------------------------------------------------------------- the page's host switcher (owner 12-05 「乙」)
+
+    private var hostsProbedAt = 0L
+
+    override fun listHosts(): JSONArray {
+        refreshHosts()
+        val list = HostSwitch.list(m.hosts, m.status, shell?.hostId)
+        // The answer is what the host list knew; a look at every host (at most every 30 s) freshens the next one.
+        val now = SystemClock.elapsedRealtime()
+        if (now - hostsProbedAt > 30_000) { hostsProbedAt = now; probeAll() }
+        return list
+    }
+
+    override fun switchHost(id: String, reply: (JSONObject) -> Unit) {
+        when (val p = HostSwitch.plan(id, app.hosts.all(), shell?.hostId)) {
+            HostSwitch.Plan.Current -> reply(HostSwitch.ok())
+            is HostSwitch.Plan.Refuse -> reply(p.json())
+            is HostSwitch.Plan.Login -> lifecycleScope.launch {
+                val host = p.host
+                Log.i(TAG, "page asked to switch hosts")
+                if (EmbeddedTs.carries(host.origin)) {
+                    val g = EmbeddedTs.awaitReady(null)
+                    if (g != Tailnet.Gate.Ready) { reply(HostSwitch.failure("tailscale", Tailnet.gateText(g))); return@launch }
+                }
+                // The device login first: only a host that let this phone in replaces the page.
+                when (val o = loginRetrying(host.id) {}) {
+                    is DeviceAuth.Outcome.Ok -> {
+                        reply(HostSwitch.ok())
+                        cookieHost = host.id
+                        m.webHost = o.host; m.webError = null; m.webBanner = null; m.webGate = null
+                        beginLoad(listOf(PageLoad.Step.DOWNLOAD, PageLoad.Step.START))
+                        show(o.host)
+                    }
+                    is DeviceAuth.Outcome.Revoked -> { refreshHosts(); reply(HostSwitch.failure("revoked", o.message)) }
+                    is DeviceAuth.Outcome.Failed -> reply(HostSwitch.failure(HostSwitch.code(o.failure), failureText(host.origin, o.failure)))
+                }
+            }
+        }
+    }
+
+    override fun openHostList() = showHosts()
+
     override fun openSaved() {
         val hint = m.savedHint ?: return
         val uri = hint.uri ?: return
