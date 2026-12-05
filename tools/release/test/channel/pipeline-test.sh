@@ -262,5 +262,26 @@ rc_is 'site：plan.json 的 files 不空 → 拒绝（rc 1）' 1 site_rel_in "$S
 jq --arg p "$evil_rel" 'del(.files[$p]) | .pointers["dl/channels/test/index.json"] = ("0" * 64)' "$S4/channel/plan.json" > "$T/plan.json" && mv "$T/plan.json" "$S4/channel/plan.json"
 rc_is 'site：plan.json 有非 site/ 指针 → 拒绝（rc 1）' 1 site_rel_in "$S4" --resume rehearse
 ok 'site：三次拒绝后 VM 仍未动' test "$tree_before" = "$(vm_tree)"
+
+# b8 (dev.31): the page stops writing favicon.svg (published by the first site run) → that run removes it from the VM
+# and the mirror (promote's last action), the post-check sees 404, the handoff says so; the run's snapshot brings it back.
+sed -i "/'favicon.svg': src('favicon.svg'),/d" "$SV/site/build.mjs"
+fav=$(sha256sum < "$VMROOT/site/favicon.svg" | cut -c1-64)
+ok 'site：主页不再生成 favicon.svg → 发布' site_rel
+S5=$(newest_run)
+ok 'site：PROMOTE.json 的 remove、plan 的 site.remove、VM promote 的最后一步都是 favicon.svg；diff 列出「删除」' bash -c '
+  [[ $(jq -c .remove "$1/channel/upload/PROMOTE.json") == "[\"site/favicon.svg\"]" && $(jq -c .site.remove "$1/channel/plan.json") == "[\"favicon.svg\"]" ]] &&
+  [[ $(jq -r ".actions[-1] | \"\(.action) \(.path) \(.sha256)\"" "$1/channel/vm-promote.json") == "remove site/favicon.svg $2" ]] &&
+  grep -q "^删除（发布过、这次不再生成）：site/favicon.svg" "$1/channel/site.diff"' _ "$S5" "$fav"
+ok 'site：VM 与镜像目录都没有 favicon.svg 了，公网后检查见 404，handoff 写了删除，VM = 镜像目录' bash -c '
+  test ! -e "$1/site/favicon.svg" -a ! -e "$2/site/favicon.svg" && grep -q "^site gone .*/favicon.svg" "$3/channel/post-check.txt" &&
+  grep -q "删除（发布过、这次不再生成）\`site/favicon.svg\`" "$3/handoff.md" && [[ $4 == "$5" ]]' _ "$VMROOT" "$MIRROR_ROOT" "$S5" "$(vm_tree)" "$(mirror_tree)"
+snap5=$MIRROR/snapshots/$(cat "$S5/channel/run").json
+ok 'site：revert --snapshot（VM）把删掉的 favicon.svg 还原' revert_to "$snap5"
+ok 'site：revert --snapshot（镜像目录）同样还原，VM = 镜像目录' bash -c '
+  PF_CHANNEL_ROOT=$1 python3 -I "$2" revert test --snapshot - --confirm "$(sha256sum < "$3" | cut -d " " -f1)" < "$3" > /dev/null &&
+  [[ $(sha256sum < "$4/site/favicon.svg" | cut -c1-64) == "$5" && $(sha256sum < "$1/site/favicon.svg" | cut -c1-64) == "$5" ]]' \
+  _ "$MIRROR_ROOT" "$PF_CHANNEL" "$snap5" "$VMROOT" "$fav"
+ok 'site：回退后 VM = 镜像目录' test "$(vm_tree)" = "$(mirror_tree)"
 printf '\n通过 %d，失败 %d\n' "$pass" "$fail"
 (( fail == 0 ))
