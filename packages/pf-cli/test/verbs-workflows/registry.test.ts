@@ -361,16 +361,31 @@ test('looser access: clone and install wait for the operator\'s confirmation', T
     let r = await pf(b, ['workflows', 'install', 'open', '--project', 'proj']);
     assert.equal(r.code, 1);
     assert.match(r.stdout, /blocked: open@v1 is looser than the default access — step work network open; confirm it \(--yes\)/);
+    const record = join(b.dir, 'pfdata', 'lane-confirmations.json');
+    assert.ok(!existsSync(record));
     r = await pf(b, ['workflows', 'install', 'open', '--project', 'proj', '--yes']);
     assert.equal(r.code, 0, r.stderr);
+    // The confirmation is this host's (its data dir; REG-HOST's record): a claim of a work item pinned to open@v1 runs here.
+    const hash = 'sha256:' + createHash('sha256').update(archiveOf(files)).digest('hex');
+    const confirmed = () => (JSON.parse(readFileSync(record, 'utf8')) as { confirmed: { hash: string; name: string; version: number; keys: string[] }[] }).confirmed
+      .map((c) => [c.hash, c.name, c.version, c.keys]);
+    assert.deepEqual(confirmed(), [[hash, 'open', 1, ['work.network=open']]]);
     const out = join(b.dir, 'out');
     r = await pf(b, ['workflows', 'clone', 'open@v1', '--as', 'mine', '--out', out]);
     assert.equal(r.code, 1);
     assert.ok(!existsSync(join(out, 'mine')));
     r = await pf(b, ['workflows', 'clone', 'open@v1', '--as', 'mine', '--out', out, '--yes']);
     assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(confirmed(), [[hash, 'open', 1, ['work.network=open']]]);
   });
 });
+
+test('a version that loosens nothing records no confirmation on install or clone', T, () => withBench(async (b) => {
+  b.reg.seed('plain', archiveOf(laneFiles('plain')));
+  assert.equal((await pf(b, ['workflows', 'install', 'plain', '--project', 'proj'])).code, 0);
+  assert.equal((await pf(b, ['workflows', 'clone', 'plain@v1', '--as', 'mine', '--out', join(b.dir, 'out')])).code, 0);
+  assert.ok(!existsSync(join(b.dir, 'pfdata', 'lane-confirmations.json')));
+}));
 
 test('no station: the registry subcommands that judge a lane say so, naming the subcommand', T, () => withBench(async (b) => {
   const dir = writeLane(join(b.dir, 'src'), 'alpha', laneFiles('alpha'));

@@ -24,7 +24,7 @@ import { api, go, type GoType } from '@polyforge/pf-core/contract';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import { emitJSON, goAbs, onlyFlags, S, stringFlag } from './common.ts';
 import {
-  builtinName, contractText, filesOfDir, hostLanes, hubFor, judgeLane, looserRefusal, looserText, notFound, onRegistry, parseRef, readPublicVersion,
+  builtinName, confirmHere, contractText, filesOfDir, hostLanes, hubFor, judgeLane, looserRefusal, looserText, notFound, onRegistry, parseRef, readPublicVersion,
   refText, registryCli, textOf, writeFiles, type VersionRef,
 } from './registry.ts';
 
@@ -128,6 +128,8 @@ export async function workflowsClone(cli: CliContext, input: WorkflowsCloneInput
     const wait = looserRefusal(what, looser, input.confirmRelaxations === true);
     if (wait !== null) throw new Error(`workflows clone: ${wait}`);
     renameSync(dir, target);
+    // A public version's looser keys, confirmed: this host keeps that confirmation (a built-in lane is no pinned version).
+    if (src.source === 'public') await confirmHere(cli, { name: src.name, version: src.version, hash: src.content_hash }, looser);
     const publish = `pf workflows publish ${shellWord(target)} --derived-from ${shellWord(src.derived_from)}`;
     return { name: as, dir: target, source: what, derived_from: src.derived_from, files: files.length, looser, publish };
   } finally {

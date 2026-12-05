@@ -632,16 +632,16 @@ site_only_guard() {
   [[ ! -e $cw/upload/files/site ]] || bad=$(cd "$cw/upload" && find files/site -mindepth 1 ! -type f ! -type d)
   [[ -z $bad ]] || { echo "只发主页：upload/ 里有非普通文件：$bad" >&2; return 1; }
 }
-# vm_helpers_current STATUS_JSON: the VM's pf-channel and pf-channel-ssh (a `pf-channel status --json`) are the kit's
+# vm_helpers_current STATUS_JSON: the VM's pf-channel, pf-channel-ssh and pf-vm-selfcheck (a `pf-channel status --json`) are the kit's
 # bytes (preflight's vm_ready, publish-vm). Otherwise names the ones that differ and the remedy: an older pf-channel
 # refuses what this kit stages (dev.31: the base/arm64 series), so the first release after a kit change reinstalls them.
 vm_helpers_current() {
   local h vm kit bad=''
-  for h in pf-channel pf-channel-ssh; do
+  for h in pf-channel pf-channel-ssh pf-vm-selfcheck; do
     vm=$(jq -r --arg h "$h" '.helpers[$h] // "无"' "$1" 2> /dev/null) kit=$(sha256sum "$VM_KIT/files/$h" | cut -d ' ' -f1)
     [[ $vm == "$kit" ]] || bad+="${bad:+、}$h（VM ${vm:0:12}，kit ${kit:0:12}）"
   done
-  [[ -z $bad ]] || { echo "VM 上的 $bad 与 kit 不同：先用 vm/provision.sh 重装 VM 上的 pf-channel 与 pf-channel-ssh（只装 kit 的字节，不动频道内容；dev.31 起 kit 发 base/arm64 系列，旧的 pf-channel 拒收），再重跑这一步" >&2; return 1; }
+  [[ -z $bad ]] || { echo "VM 上的 $bad 与 kit 不同：先用 vm/provision.sh 重装 VM 上的 pf-channel、pf-channel-ssh 与 pf-vm-selfcheck（只装 kit 的字节，不动频道内容；dev.31 起 kit 发 base/arm64 系列，旧的 pf-channel 拒收），再重跑这一步" >&2; return 1; }
 }
 # vm_room STATUS_JSON UPLOAD_DIR: the VM (a `pf-channel status --json`) has room for UPLOAD_DIR: disk_free_bytes >= 2 x
 # its bytes + 1 GiB (plan v1 §4.2: the upload lands in incoming/, promote links it into place; the margin keeps the

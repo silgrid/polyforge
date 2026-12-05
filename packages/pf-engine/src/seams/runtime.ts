@@ -236,10 +236,13 @@ export interface RuntimeFacade {
   start(signal: AbortSignal, wi: string, opts: StartOpts): Promise<void>;
   /** The project's workspace yaml (null = the workspace carries none); an unmapped project or a refused yaml is a typed error. */
   loadWorkspace(project: string): Promise<config.WorkspaceConfig | null>;
-  /** The pre-claim lane read: rejects (DAEMON-414) a lane the project's lane set does not carry or the loader refuses. */
-  checkBundle(wi: string, project: string, bundle: string): Promise<void>;
-  /** Keyed by `<project> <lane>`, every {project, lane} pair whose claim checkBundle would refuse. */
-  refusedBundles(pairs: [project: string, lane: string][]): Promise<Map<string, Error>>;
+  /**
+   * The pre-claim lane read: rejects (DAEMON-414) a lane this host cannot carry or the loader refuses — the work
+   * item's pin's (dev.31 REG-HOST), else the one the project's lane set resolves.
+   */
+  checkBundle(wi: string, project: string, bundle: string, pin?: api.LanePin | null): Promise<void>;
+  /** Keyed by bundleKey (`<project> <lane>`, then the pin when given), every lane whose claim checkBundle would refuse. */
+  refusedBundles(pairs: [project: string, lane: string, pin?: api.LanePin | null][]): Promise<Map<string, Error>>;
   /** Seals wi with a terminal reason, or performs the operator pause close (reason paused). */
   stop(signal: AbortSignal, wi: string, reason: string): Promise<void>;
   /** The bridge handle of a driver-driven work item; null when the job's agent is not one. */

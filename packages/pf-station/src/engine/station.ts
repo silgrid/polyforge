@@ -35,6 +35,7 @@ import { TokenRegistry } from '@polyforge/pf-engine/token';
 import { defaultBarLoadThreshold, DefaultMaxConcurrentBars, probePython, resolvePython } from '@polyforge/pf-core/config';
 import { lookPath } from '@polyforge/pf-core/exec';
 import { CellEngine, NeedsOperatorError, wipLimitMs, type HostServices } from './cell.ts';
+import { LaneCache, laneCacheRoot } from '@polyforge/pf-core/workflow';
 import { cellConfig, flagPinned, type CellBase, type CellConfig } from './cellconfig.ts';
 import { acquireDataDirLock, type DataDirLock } from './datalock.ts';
 import { ENGINE_EXIT, EngineRefusal, type EngineHost, type EngineOptions } from './host.ts';
@@ -124,6 +125,8 @@ class Station implements EngineHost {
   readonly #build: (profile: string, file: FileConfig) => Promise<CellConfig>;
   readonly #python: string;
   readonly #pfDir: string;
+  /** the Host's cache of public workflow versions, one for every Cell (dev.31 REG-HOST) */
+  readonly #laneCache: LaneCache;
   #server: StationServer | null = null;
   #lock: DataDirLock | null = null;
   #shutdown: Promise<void> | null = null;
@@ -138,6 +141,7 @@ class Station implements EngineHost {
     this.#python = python;
     this.#pfDir = pfDir;
     this.#build = build;
+    this.#laneCache = new LaneCache(laneCacheRoot(dataDir));
     this.#harnesses = opts.harnesses ?? null;
     this.done = new Promise((res) => (this.#doneResolve = res));
     this.#hostSlots = new HostSlots(maxConcurrent > 0 ? maxConcurrent : DefaultMaxConcurrentJobs, () => this.#serving().map((c) => c.slotCell()));
@@ -218,6 +222,8 @@ class Station implements EngineHost {
       },
       env: this.#opts.env,
       pfDir: this.#pfDir,
+      dataDir: this.dataDir,
+      laneCache: this.#laneCache,
       log: (line: string) => this.#opts.log(line),
       now: () => this.#now(),
     };
@@ -290,6 +296,8 @@ class Station implements EngineHost {
     } catch (err) {
       throw new EngineRefusal((err as Error).message, ENGINE_EXIT.FAILURE, { cause: err });
     }
+    // a public workflow download a kill -9 cut short left only its temporary directory: it goes, the next claim fetches again
+    await this.#laneCache.sweepTemps().catch((err: unknown) => log(`station: the lane cache's leftover downloads were not swept: ${(err as Error).message}`));
     try {
       await stampServedLayout(this.dataDir, this.#now());
       for (const e of this.#registry.sorted()) {
