@@ -3445,7 +3445,9 @@ A blocked work item pinned to a public version whose steps loosen access
 keys this host has not confirmed (a claim of it here ends blocked before
 anything runs) says so on its page, naming the version and the keys;
 「确认并继续」 records them on this host (`<data-dir>/lane-confirmations.json`,
-never in AIHub) and resumes the work item.
+never in AIHub) and resumes the work item. Installing or cloning such a
+version with its looser access confirmed — on the page, or `pf workflows
+install|clone --yes` — records the same confirmation on the host it runs on.
 
 Deleting a workflow-author session with 删除会话 now removes its system
 prompt file under `<state>/workflows/author/` too (deleting its draft did
