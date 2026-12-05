@@ -93,6 +93,10 @@ spawns) follows. A step may be a gate. Steps hand off through one
 document, `artifacts/handoff.md` (below), and through the files they write
 (specs, plans, code, result files); the driver keeps its own progress in
 `runtime-state/execution.json`, which no step reads.
+What a step's tools may touch is the lane's word too: a step's `access`
+(or the lane's `defaults.access`) narrows where its file tools write, adds
+the web tools or refuses named actions — a soft guard against accidents,
+not an enclosure ([workflow contract](reference/workflow-contract.md#access-keys)).
 
 ### Result delivery
 
