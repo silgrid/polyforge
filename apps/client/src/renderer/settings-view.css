@@ -339,13 +339,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-field { display: grid; min-width: 0; gap: 4px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-field input { min-height: calc(30px * var(--pf-ui-scale, 1)); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 
-.pf-settings-onboarding-body { display: grid; gap: 10px; }
-.pf-settings-onboarding-steps { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 8px; }
-.pf-settings-onboarding-steps li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
-.pf-settings-onboarding-steps li + li { border-top: 1px solid var(--line); }
-.pf-settings-onboarding-steps :is(h3, p) { margin: 0; }
-.pf-settings-onboarding-steps h3 { display: flex; align-items: center; gap: 6px; font-size: inherit; font-weight: var(--pf-ui-medium, 500); }
-
 @media (max-width: 850px) {
   .pf-settings-harness-split { gap: 6px; }
   .pf-settings-harness-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
@@ -374,7 +367,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   .pf-settings-default-fields select { width: 100%; max-width: none; }
   .pf-settings-model-group-head, .pf-settings-model-list { padding-inline: 9px; }
   .pf-settings-model-group-actions { flex-basis: 100%; justify-content: end; }
-  .pf-settings-onboarding-steps li { flex-wrap: wrap; }
   .pf-settings-models :is(button, select) { min-height: 36px; }
 }
 /* Cells (design cell-connection.js): folder tiles, a check on the selected Cell, its projects per directory. */

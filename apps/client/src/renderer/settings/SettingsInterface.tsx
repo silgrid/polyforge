@@ -1,14 +1,16 @@
-import type { SettingsPreferences, SettingsSessionFilter, SettingsViewProps } from './types.ts';
+import type { SettingsOnboardingStep, SettingsPreferences, SettingsSessionFilter, SettingsViewProps } from './types.ts';
+import type { SettingsPageContext } from './nav.tsx';
 import { hideRules, maxRecentDays, recentDays } from '../session-filter.ts';
-import { defaultPreferences, rangePreferences, uiFontSizeKey } from '../shell-preferences.ts';
-import type { RangePreference } from '../shell-preferences.ts';
+import { defaultPreferences, fontStackProblem, rangePreferences, scrollbackProblem, scrollbackRange, terminalFonts, terminalFontSizes,
+  uiFontSizeKey } from '../shell-preferences.ts';
+import type { RangePreference, TerminalFont } from '../shell-preferences.ts';
 import { useHighDpi } from '../screen-density.ts';
-import { InlineField, InlineRange, InlineSelect, InlineStatus, InlineSwitch, useInstant } from './inline.tsx';
-import { SettingsShell } from './SettingsShell.tsx';
-import { Button, choices, Icon, PageHead, Row, Section, useSettingsAction } from './ui.tsx';
+import { InlineField, InlineRadio, InlineRange, InlineSelect, InlineStatus, InlineSwitch, useInstant } from './inline.tsx';
+import { Button, choices, Icon, PageHead, Row, Section, StatusBadge } from './ui.tsx';
 
 // 设置 › 界面: 外观, 使用偏好 and 终端. Their values are the shown host's client state (client-state.ts: every device
-// opening this host shares them, another host keeps its own), so each section says 此主机.
+// opening this host shares them, another host keeps its own), so each section says 此主机. Choices of up to four short
+// options are segments, font sizes and widths are sliders, a long list (fonts) a drop-down (inventory C10).
 
 const daysProblem = (value: string) =>
   /^\d+$/.test(value) && recentDays(Number(value)) !== undefined ? undefined : `请填写 0–${maxRecentDays} 的整数天数。`;
@@ -17,11 +19,11 @@ const daysProblem = (value: string) =>
 function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter; onChange?: SettingsViewProps['onChangeSessionFilter'] }) {
   return <>
     <InlineField label="隐藏规则" multiline mono value={filter.hideRules.join('\n')} placeholder="例如 Execute the pinned skill entry"
-      description="每行一个关键词（Shift+Enter 换行），名称或首条消息含该词的会话不在侧栏列出（不分大小写）。"
+      description="每行一个关键词（Shift+Enter 换行），命中名称或首条消息的会话不在侧栏显示。"
       onSave={onChange && (value => onChange({ hideRules: hideRules(value.split('\n')) }))} />
     <InlineSwitch label="显示已过滤的会话" description="仍列出被隐藏规则命中的会话。" checked={filter.showFiltered}
       onChange={onChange && (showFiltered => onChange({ showFiltered }))} />
-    <InlineField label="只显示最近 N 天" description={`按最近活动时间，0–${maxRecentDays}，0 为不限；打开中的会话始终列出。`}
+    <InlineField label="只显示最近 N 天" description="按最近活动算，0 为不限；已打开的会话总会显示。"
       value={String(filter.recentDays)} inputMode="numeric" validate={daysProblem}
       onSave={onChange && (value => onChange({ recentDays: Number(value) }))} />
   </>;
@@ -48,66 +50,119 @@ function ThemeOptions({ value, onChange }: { value?: ThemeChoice; onChange?: (th
   </fieldset>;
 }
 
-/** A preference's change: written through App (its ✓ waits for the host to store it); undefined while unknown. */
+/**
+ * The preferences and their writes, through App (a ✓ waits for the host to store the value). `when(key, write)` is the
+ * write while that value is known, else undefined (its control shows disabled).
+ */
 function usePreferences(props: SettingsViewProps) {
   const { preferences: prefs, onChangePreferences } = props;
   const save = onChangePreferences && ((patch: Partial<SettingsPreferences>) => onChangePreferences(patch));
+  const when = <V,>(key: keyof SettingsPreferences, write: (value: V) => void | Promise<void>) =>
+    save && prefs?.[key] !== undefined ? write : undefined;
   // A slider row's props for a preference kept as its digits: its range, its default for ↺, and its value as a number.
   const range = (key: RangePreference) => ({
     ...rangePreferences[key], reset: Number(defaultPreferences[key]), value: prefs?.[key] === undefined ? undefined : Number(prefs[key]),
-    onChange: save && prefs?.[key] !== undefined ? (value: number) => save({ [key]: `${value}` }) : undefined,
+    onChange: when(key, (value: number) => save!({ [key]: `${value}` })),
   });
-  return { prefs, save, range };
+  return { prefs, save, when, range };
 }
 
 export function AppearancePage({ props }: { props: SettingsViewProps }) {
-  const { prefs, save, range } = usePreferences(props);
+  const { prefs, save, when, range } = usePreferences(props);
   const highDpi = useHighDpi();
   return <>
     <PageHead title="外观" />
     <Section title="主题" scope="host">
       <ThemeOptions value={prefs?.theme} onChange={save && (theme => save({ theme }))} />
     </Section>
-    <Section title="字体与排版" scope="host">
+    <Section title="字号" scope="host">
       {/* One value for each kind of screen: the one this window is on shows, and the slider follows it to another. */}
       <InlineRange key={uiFontSizeKey(highDpi)} label="界面字号" {...range(uiFontSizeKey(highDpi))}
         description={`侧栏、设置等界面文字；当前为${highDpi ? '高清屏' : '普通屏'}，两类屏幕分别记住。`} />
       <InlineRange label="对话字号" {...range('chatFontSize')} />
-      <InlineSelect label="会话宽度" value={prefs?.chatContentWidth} options={widths}
-        onChange={save && prefs?.chatContentWidth !== undefined ? value => save({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }) : undefined} />
+    </Section>
+    <Section title="布局" scope="host">
+      <InlineRadio label="会话宽度" className="pf-settings-row" value={prefs?.chatContentWidth} options={widths}
+        onChange={when('chatContentWidth', (value: string) => save!({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }))} />
+      <InlineRange label="窗格最小宽度" description="桌面分屏放不下时可左右滚动。" {...range('paneMinWidth')} />
+      <InlineSwitch label="紧凑列表" description="缩小侧栏的行高，一屏显示更多。" checked={prefs?.compact ?? false}
+        onChange={when('compact', (compact: boolean) => save!({ compact }))} />
     </Section>
   </>;
 }
 
-export function PreferencesPage({ props }: { props: SettingsViewProps }) {
-  const { prefs, save, range } = usePreferences(props);
-  const { onOpenOnboarding } = props;
-  const action = useSettingsAction();
+/** 入门's steps, in order: what each is, where it goes, and its button. */
+const onboardingSteps = [
+  { id: 'workstation', title: '连接主机', hint: '在本机或远程主机运行 Agent，凭据留在所选主机。', action: '添加或切换主机' },
+  { id: 'connection', title: '连接账号或 API', hint: '为 Pi 或 Claude Code 准备一个可用的连接。', action: '管理连接' },
+  { id: 'session', title: '打开第一个会话', hint: '选择项目、Agent 和模型，检查能否开始对话。', action: '新建会话' },
+] as const satisfies readonly { id: SettingsOnboardingStep; title: string; hint: string; action: string }[];
+
+/**
+ * 入门 (inventory S2): the three steps to a first session, each a row with its state and its way there. The first two
+ * go to their page in 设置; the last closes 设置 and starts a session. A step App knows is done says 已完成.
+ */
+function Onboarding({ props, navigate }: { props: SettingsViewProps; navigate: SettingsPageContext['navigate'] }) {
+  const { onboarding: done, onNewSession } = props;
+  const go: Record<SettingsOnboardingStep, (() => void) | undefined> = {
+    workstation: () => navigate('workstation'), connection: () => navigate('models'),
+    session: onNewSession && (() => void onNewSession()),
+  };
+  return <Section title="入门">
+    {onboardingSteps.map(({ id, title, hint, action }, index) => <Row key={id}
+      label={<>{index + 1}. {title}{done?.[id] && <> <StatusBadge label="已完成" tone="green" /></>}</>}
+      // Why the last step cannot start, when it cannot: there is no host to start it on yet.
+      help={go[id] || done?.workstation ? hint : '连接主机后才能新建会话。'}>
+      <Button size="small" icon={<Icon name="arrow" />} disabled={!go[id]} onClick={go[id]}>{action}</Button>
+    </Row>)}
+  </Section>;
+}
+
+export function PreferencesPage({ props, navigate }: { props: SettingsViewProps; navigate: SettingsPageContext['navigate'] }) {
+  const { prefs, save, when } = usePreferences(props);
   return <>
     <PageHead title="使用偏好" />
     <Section title="对话" scope="host">
-      <InlineSelect label="发送快捷键" value={prefs?.chatSendKey} options={shortcuts}
-        onChange={save && prefs?.chatSendKey !== undefined ? value => save({ chatSendKey: value as SettingsPreferences['chatSendKey'] }) : undefined} />
-      <InlineRange label="窗格最小宽度" description="桌面分屏放不下时可左右滚动。" {...range('paneMinWidth')} />
+      {/* The desktop's: a phone always breaks the line on Enter and sends with the button (owner 2026-12-05). */}
+      <InlineRadio label="发送快捷键" className="pf-settings-row" description="手机上回车总是换行，用发送按钮发送。"
+        value={prefs?.chatSendKey} options={shortcuts}
+        onChange={when('chatSendKey', (value: string) => save!({ chatSendKey: value as SettingsPreferences['chatSendKey'] }))} />
     </Section>
-    <Section title="侧栏" scope="host">
-      <InlineSwitch label="紧凑列表" description="缩小行高，一屏显示更多。" checked={prefs?.compact ?? false}
-        onChange={save && prefs?.compact !== undefined ? compact => save({ compact }) : undefined} />
-      {props.sessionFilter && <SessionFilterRows filter={props.sessionFilter} onChange={props.onChangeSessionFilter} />}
-    </Section>
-    <Section title="入门与演示">
-      <Row label="首次使用" help="从连接主机到打开第一个会话。" error={action.error}>
-        <Button icon={<Icon name="arrow" />} disabled={!onOpenOnboarding || action.pending}
-          onClick={() => onOpenOnboarding && void action.run(() => onOpenOnboarding())}>打开引导</Button>
-      </Row>
-    </Section>
+    {props.sessionFilter && <Section title="侧栏" scope="host">
+      <SessionFilterRows filter={props.sessionFilter} onChange={props.onChangeSessionFilter} />
+    </Section>}
+    <Onboarding props={props} navigate={navigate} />
   </>;
 }
 
-/** The Shell panel's terminals (SettingsShell). */
+const cursorStyles = choices([['block', '方块'], ['bar', '竖线'], ['underline', '下划线']]);
+const fonts = [...Object.entries(terminalFonts).map(([value, [label]]) => ({ value, label })), { value: 'custom', label: '自定义' }];
+
+/**
+ * 终端: the Shell panel's terminals. Each value applies to the running terminals at once; a new font or size fits them
+ * to the panel again. Every value waits for the saved ones to be known.
+ */
 export function TerminalPage({ props }: { props: SettingsViewProps }) {
+  const { prefs, save } = usePreferences(props);
+  const write = save && prefs?.terminalScrollback !== undefined ? save : undefined;
   return <>
     <PageHead title="终端" />
-    <SettingsShell props={props} />
+    <Section title="Shell 面板" scope="host">
+      <InlineField label="历史行数" description={`每个终端保留 ${scrollbackRange.min}–${scrollbackRange.max} 行`}
+        value={String(prefs?.terminalScrollback ?? '')} inputMode="numeric" validate={scrollbackProblem}
+        onSave={write && (value => write({ terminalScrollback: Number(value) }))} />
+      <InlineRadio label="光标样式" className="pf-settings-row" value={prefs?.terminalCursorStyle} options={cursorStyles}
+        onChange={write && (value => write({ terminalCursorStyle: value as SettingsPreferences['terminalCursorStyle'] }))} />
+      <InlineSwitch label="光标闪烁" checked={prefs?.terminalCursorBlink ?? false}
+        onChange={write && (terminalCursorBlink => write({ terminalCursorBlink }))} />
+      <InlineSelect label="字体" value={prefs?.terminalFont} options={fonts}
+        onChange={write && (value => write({ terminalFont: value as TerminalFont }))} />
+      {prefs?.terminalFont === 'custom' && <InlineField label="自定义字体" layout="stack" mono value={prefs.terminalFontCustom ?? ''}
+        description="多个字体用逗号分隔；这台电脑没有的字体会退回系统等宽字体。"
+        placeholder={'"Iosevka Term", Menlo'} maxLength={200} validate={fontStackProblem}
+        onSave={write && (value => write({ terminalFontCustom: value }))} />}
+      <InlineRange label="字号" {...terminalFontSizes} step={1} reset={defaultPreferences.terminalFontSize} value={prefs?.terminalFontSize}
+        onChange={write && (value => write({ terminalFontSize: value }))} />
+    </Section>
   </>;
 }

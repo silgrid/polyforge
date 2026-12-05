@@ -84,9 +84,10 @@ Polyforge › AIHub shows the built-in AIHub's state, address and data
 location, and stops or starts it; a stop keeps the data. Its projects never
 mix with a team AIHub's — a team AIHub is an extra (step 6).
 
-The first-use guide (Settings › General › Getting started, **Open guide**)
-walks the three things a session needs: a host, a model connection for Pi or
-Claude Code (Settings › Harness), and a first chat session. The model
+The first-use steps (Settings › Interface › Preferences › Getting started)
+list the three things a session needs, each with a button that goes there: a
+host, a model connection for Pi or Claude Code (Settings › Harness), and a
+first chat session. The model
 connection is a real prerequisite of running a work item (step 5) — every
 workflow step is a harness session on the host.
 

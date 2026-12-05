@@ -210,7 +210,7 @@ test('the pane minimum width preference decides when desktop splits scroll', asy
   expect(await widths()).toEqual([380, 380, 380]);
 });
 
-// 设置 → 使用偏好 → 窗格最小宽度 is a slider as pi-web's (280–640 px, step 10): a saved preset ('380') reads as its number.
+// 设置 › 外观 › 布局 › 窗格最小宽度 is a slider as pi-web's (280–640 px, step 10): a saved preset ('380') reads as its number.
 for (const width of [1280, 1440]) {
   test(`the pane minimum width slider drags and steps by keyboard, shows its px, and the saved value splits the panes (${width})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -220,9 +220,10 @@ for (const width of [1280, 1440]) {
     await open(page, 'Pi 历史');
     await sidebar(page).getByRole('button', { name: '设置', exact: true }).click();
     const settings = page.getByRole('dialog', { name: '设置', exact: true });
-    await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+    await settings.getByRole('button', { name: '外观', exact: true }).click();
     const slider = settings.getByRole('slider', { name: '窗格最小宽度' });
-    const shown = settings.locator('output[for]').filter({ hasText: /px$/ });
+    // 外观 has three sliders: this one's own value.
+    const shown = slider.locator('xpath=following-sibling::output[1]');
     await expect(slider).toHaveValue('380');
     await expect(slider).toHaveAttribute('min', '280');
     await expect(slider).toHaveAttribute('max', '640');
