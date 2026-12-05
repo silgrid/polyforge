@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/**, apps/client/src/shared/**
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { checkTabs, longTitles, setScale, tabSessions } from './session-tabs.ts';
 
 const panes = (page: Page) => page.locator('.conversation-pane');
 const message = (pane: Locator) => pane.getByRole('textbox', { name: '消息', exact: true });
@@ -365,4 +366,30 @@ test('a split\'s divider is the panes\' own background with its one line: the tu
   expect(await rows.evaluate(node => getComputedStyle(node, '::after').height)).toBe('1px');
   expect((await rows.boundingBox())!.height).toBe(10);
   await page.emulateMedia({ colorScheme: 'light' });
+});
+
+// Owner 2026-12-05 (session-tabs.ts): at most 180 px at scale 1, growing with the interface font; no icon before the title.
+test('a session tab is at most 180 px wide at scale 1 and grows with the interface font; a long title ends in …, no icon before it', async ({ page }, testInfo) => {
+  const titles = [...longTitles, '你好，帮我查下天气'];
+  expect((await page.request.post('/__fixture/reset', { data: {
+    jobMode: 'ack', clientState: { uiFontSizeStandard: '12', rightSidebarWidth: 389 }, sessions: tabSessions(titles),
+  } })).ok()).toBe(true);
+  await page.setViewportSize({ width: 1700, height: 900 });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  for (const title of titles) await sidebar(page).getByTitle(title, { exact: true }).click();
+  const pane = panes(page).first();
+  await expect(pane.getByRole('tab')).toHaveCount(3);
+  await page.screenshot({ path: testInfo.outputPath('session-tabs-1700x900.png'), clip: { x: 0, y: 0, width: 1700, height: 120 } });
+
+  const natural = await checkTabs(pane, titles, 180, 'scale 1');
+  await setScale(page, 1.5);
+  expect(await checkTabs(pane, titles, 270, 'scale 1.5')).toBeGreaterThan(natural);
+  await page.screenshot({ path: testInfo.outputPath('session-tabs-1700x900-scale-1.5.png'), clip: { x: 0, y: 0, width: 1700, height: 120 } });
+  await setScale(page, 1);
+
+  // A split pane's tabs keep the same cap.
+  await split(pane, '左右分屏');
+  await expect(panes(page)).toHaveCount(2);
+  await checkTabs(pane, titles, 180, 'split');
 });

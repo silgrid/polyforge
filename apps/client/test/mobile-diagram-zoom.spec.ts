@@ -143,7 +143,7 @@ test('in a phone\'s browser an .svg file in the files panel opens on a tap, a ve
   await connect(page);
   await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).click();
   const explorer = page.getByRole('complementary', { name: '文件', exact: true });
-  await explorer.getByRole('tab', { name: 'work', exact: true }).click();
+  // A phone's files page opens on the tree (M-FILES).
   await explorer.getByRole('button', { name: 'sketch.svg', exact: true }).click();
   const trigger = explorer.locator('.file-view').getByRole('button', { name: '放大查看：sketch.svg', exact: true });
   await trigger.tap();

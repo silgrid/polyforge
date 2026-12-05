@@ -12,7 +12,6 @@
 // surrogate, so the mapping is lossless in both directions.
 
 import { readFileSync } from 'node:fs';
-import { compareKeys } from '../contract/gojson.ts';
 import { GO_LOWER_RUNS, GO_PRINT_RANGES } from './unicode-go.ts';
 
 const strict = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -285,7 +284,20 @@ function hexPad(n: number, w: number): string {
 }
 
 /** Go's string order (sort.Strings, map-key order): by UTF-8 bytes, i.e. by code point. */
-export const compareGo: (a: string, b: string) => number = compareKeys;
+export function compareGo(a: string, b: string): number {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    const x = a.charCodeAt(i);
+    const y = b.charCodeAt(i);
+    if (x !== y) {
+      const xs = x >= 0xd800 && x <= 0xdfff;
+      const ys = y >= 0xd800 && y <= 0xdfff;
+      if (xs !== ys) return xs ? 1 : -1; // a supplementary code point sorts after every BMP one
+      return x - y;
+    }
+  }
+  return a.length - b.length;
+}
 
 /** sort.Strings on a copy. */
 export function sortedGo(list: Iterable<string>): string[] {

@@ -166,9 +166,12 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeInViewport();
   await fitsWidth(page);
   await shot(page, info, '06-attach');
-  const prompt = page.waitForRequest(item => item.method() === 'POST' && item.url().endsWith('/api/agent/seed-pi') && item.postDataJSON()?.type === 'prompt');
+  // Its answer, not just the request: the fixture starts the turn when it handles the prompt, and /__fixture/release
+  // refuses a turn that has not started (409) — the request leaving the page is no sign of that.
+  const prompt = page.waitForResponse(item => item.request().method() === 'POST' && item.url().endsWith('/api/agent/seed-pi')
+    && item.request().postDataJSON()?.type === 'prompt');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  expect((await prompt).postDataJSON().images).toHaveLength(1);
+  expect((await prompt).request().postDataJSON().images).toHaveLength(1);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 
   // Back from the conversation shows the session list; the next press leaves the app.
@@ -251,11 +254,8 @@ test('the Android shell walks through memory: list, detail, and back', async ({ 
   await expect(page.getByRole('main', { name: '记忆' })).toHaveCount(0);
 });
 
-// A phone has no settings: 「+」 with no Harness that can run says once why and where to install one, instead of the
-// desktop's sentence followed at once by the settings entry's own (which replaced it).
-test('a new session with no Harness in the Android shell says so in one toast', async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: { empty: true, claude: false, harnesses: {} } })).ok()).toBe(true);
-  await signIn(page);
+/** The page's toasts from now on, in order. */
+async function watchToasts(page: Page) {
   await page.evaluate(() => {
     const seen: string[] = [];
     (window as unknown as { __pfToasts: string[] }).__pfToasts = seen;
@@ -263,12 +263,56 @@ test('a new session with no Harness in the Android shell says so in one toast', 
       if (node instanceof HTMLElement && node.textContent) seen.push(node.textContent);
     }))).observe(document.querySelector('.desktop-toast-host')!, { childList: true });
   });
+  return () => page.evaluate(() => (window as unknown as { __pfToasts: string[] }).__pfToasts);
+}
+
+const settingsDialog = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
+/** The settings level shown on a phone (M-SETTINGS): its title in the head. */
+const settingsTitle = (page: Page) => settingsDialog(page).locator('.pf-settings-head').getByRole('heading', { level: 2 });
+
+// The phone apps have 设置 since dev.30 (M-SETTINGS' two levels, M-NAV batch 3): 「+」 with no Harness that can run says
+// so as the desktop does and opens 设置 at Harness.
+test('a new session with no Harness in the Android shell says so and opens 设置 at Harness', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { empty: true, claude: false, harnesses: {} } })).ok()).toBe(true);
+  await signIn(page);
+  const toasts = await watchToasts(page);
   await page.getByRole('button', { name: '新建会话', exact: true }).click();
-  const toasts = () => page.evaluate(() => (window as unknown as { __pfToasts: string[] }).__pfToasts);
   await expect.poll(toasts).not.toEqual([]);
   await page.waitForTimeout(300);
-  expect(await toasts()).toEqual(['没有可用的 Harness，请在电脑上打开 Polyforge 设置安装。']);
-  await expect(page.getByRole('dialog', { name: '设置', exact: true })).toHaveCount(0);
+  expect(await toasts()).toEqual(['没有可用的 Harness，请先在设置中安装']);
+  await expect(settingsTitle(page)).toHaveText('Harness');
+});
+
+// Every way into 设置 opens it in the app (M-NAV batch 3): the drawer's 设置 on its list, an entry that names a place
+// straight at its page — a workspace's 「⋯ → 重命名」, the data pages' 「设置 Polyforge」 — and back goes up a level.
+test('in the Android shell 设置 opens: the drawer\'s on its list, a workspace\'s 重命名 and 设置 Polyforge at their pages', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', workspaces: {
+    list: [{ path: '/fixture/work', name: 'work', bindings: [] }], cells: [{ profile: 'public', state: 'serving', configHash: 'sha-1' }],
+  } } })).ok()).toBe(true);
+  await signIn(page);
+  const toasts = await watchToasts(page);
+  await navButton(page).click();
+  await rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  await expect(settingsTitle(page)).toHaveText('设置');
+  await expect(settingsDialog(page).getByRole('navigation', { name: '设置分类', exact: true })).toBeVisible();
+  expect(await back(page)).toBe(true);
+  await expect(settingsDialog(page)).toHaveCount(0);
+
+  await navButton(page).click();
+  await rail(page).locator('summary[aria-label="work 工作空间菜单"]').click();
+  await rail(page).getByRole('menuitem', { name: '重命名', exact: true }).click();
+  await expect(settingsTitle(page)).toHaveText('工作空间');
+  expect(await back(page)).toBe(true);
+  await expect(settingsTitle(page)).toHaveText('设置');
+  expect(await back(page)).toBe(true);
+  await expect(settingsDialog(page)).toHaveCount(0);
+
+  // A workspace without AIHub · 项目: 记忆 offers 设置 Polyforge, which opens AIHub › 连接.
+  await navButton(page).click();
+  await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
+  await page.getByRole('button', { name: '设置 Polyforge', exact: true }).click();
+  await expect(settingsTitle(page)).toHaveText('连接');
+  expect(await toasts()).toEqual([]);
 });
 
 // The top bar in the app (dev.30 M-NAV, design M-DESIGN): 工单, 团队消息, 文件, the terminal and the theme, each a finger
@@ -385,6 +429,37 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     await expect(hosts).toBeHidden();
     expect(await calls()).toEqual(['list', 'list', 'switch h2', 'list', 'list', 'open list']);
   });
+
+// Outside the bridge's contract a switch may throw (a broken app): the page still says so, in one general sentence, and
+// the menu takes the next choice.
+test('a host switch that throws says 切换主机失败 with its reason, and the menu works again', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
+      platform: 'android', version: '0.3.0-test',
+      onBack(listener: () => boolean) { window.__pfBack = listener; return () => undefined; },
+      async listHosts() {
+        return [{ id: 'h1', name: '开发机', origin: location.origin, current: true, status: 'online' },
+          { id: 'h2', name: '办公室', origin: 'https://office.example.ts.net', current: false, status: 'online' }];
+      },
+      async switchHost() { throw new Error('桥断开'); },
+      openHostList() {},
+    }) });
+  });
+  await signIn(page);
+  const toasts = await watchToasts(page);
+  const menu = page.getByRole('banner').locator('.shell-station-menu');
+  const hosts = menu.getByRole('group', { name: '主机' });
+  await menu.locator('summary').click();
+  await hosts.getByRole('button', { name: /办公室/ }).click();
+  await expect.poll(toasts).toEqual(['切换主机失败：桥断开']);
+  await expect(hosts).toBeHidden();
+  await expect(menu.getByRole('status')).toHaveCount(0);
+  // Not left waiting: the next choice runs (and fails the same way).
+  await menu.locator('summary').click();
+  await expect(hosts).not.toHaveAttribute('aria-busy');
+  await hosts.getByRole('button', { name: /办公室/ }).click();
+  await expect.poll(toasts).toEqual(['切换主机失败：桥断开', '切换主机失败：桥断开']);
+});
 
 test('back closes the overlays top first: dialog, menu, drawer, panel, then history', async ({ page }) => {
   await signIn(page);

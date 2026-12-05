@@ -57,11 +57,12 @@ export const usePhone = () => useSyncExternalStore(watchPhone, () => onPhone(), 
 
 /**
  * What a back press (Android's back button or gesture, the iPhone app's left-edge swipe) closes, top first after the page's modal dialogs, popovers and menus (found in the DOM): the
- * navigation drawer (drawn over everything else), the right panel, a detail's 「返回列表」 (`[data-back-action]`, found in the DOM), a data page
+ * navigation drawer (drawn over everything else), a level inside the right panel (the files panel's editor back to the
+ * file, the file back to the tree), the right panel, a detail's 「返回列表」 (`[data-back-action]`, found in the DOM), a data page
  * (工单, 记忆) back to the conversations, and an open conversation back to the session list.
  */
-export type BackRank = 'drawer' | 'panel' | 'detail' | 'page' | 'session';
-const ranks: readonly BackRank[] = ['drawer', 'panel', 'detail', 'page', 'session'];
+export type BackRank = 'drawer' | 'panel-level' | 'panel' | 'detail' | 'page' | 'session';
+const ranks: readonly BackRank[] = ['drawer', 'panel-level', 'panel', 'detail', 'page', 'session'];
 /** `close` returns false when it did not close anything after all; the next layer is tried then. */
 export type BackLayer = { rank: BackRank; close: () => boolean | void };
 
@@ -162,7 +163,7 @@ function historyBack(win: Window) {
 }
 
 /**
- * One back press, as Esc would close things: dialog → popover → menu → drawer → right panel → detail → page →
+ * One back press, as Esc would close things: dialog → popover → menu → drawer → a level in the right panel → right panel → detail → page →
  * conversation → this origin's history. False: nothing left, the app goes on (its host list or the background).
  */
 export function handleBack(doc: Document = document, win: Window = window) {

@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +32,10 @@ test('build: one ESM file, the image node shebang, node --check clean, no node:h
   build(pkg, bin);
   const text = readFileSync(bin, 'utf8');
   assert.ok(text.startsWith('#!/opt/polyforge/node/bin/node\n'), text.slice(0, 60));
+  // the bundled npm yaml's license notice (ISC: in all copies), its LICENSE verbatim
+  const yamlDir = dirname(createRequire(import.meta.url).resolve('yaml/package.json'));
+  const yamlVersion = (JSON.parse(readFileSync(join(yamlDir, 'package.json'), 'utf8')) as { version: string }).version;
+  assert.ok(text.startsWith(`#!/opt/polyforge/node/bin/node\n/*! Third-party code in this file: yaml@${yamlVersion} (ISC)\n\n${readFileSync(join(yamlDir, 'LICENSE'), 'utf8').trimEnd()}\n*/\n`), text.slice(0, 200));
   assert.equal(spawnSync(process.execPath, ['--check', bin]).status, 0);
   assert.doesNotMatch(text, /from\s*"node:https?"/);
   const probe = `process.argv=[process.argv[0], ${JSON.stringify(bin)}, '--json', 'version']; await import(${JSON.stringify('file://' + bin)}); process.on('exit', () => process.stderr.write('\\n' + JSON.stringify(process.moduleLoadList)))`;
