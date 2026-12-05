@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -10,7 +11,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { zstdCompressSync } from 'node:zlib';
-import { legacyImages, offlineArgs } from './start.mjs';
+import { handArgs, handScript, legacyImages, offlineArgs } from './start.mjs';
 
 const exec = promisify(execFile);
 const launcher = new URL('./start.mjs', import.meta.url);
@@ -126,7 +127,7 @@ async function fixture(t, { baseChanges, archive: archiveOverride, hostImage, he
     `, JSON.stringify({ base, archive, hostImage: hostImagePath, port, ...fast, ...options })], { env }),
     log: async () => (await readFile(calls, 'utf8')).split('\n').filter(Boolean).map(JSON.parse),
     state: async () => JSON.parse(await readFile(`${calls}.state`, 'utf8')),
-    // The app stopped its container (`--rm` removed it).
+    // The app stopped its container (`docker stop`, as at quit: the container stays, stopped).
     stopAll: async () => {
       const value = JSON.parse(await readFile(`${calls}.state`, 'utf8'));
       for (const c of Object.values(value.containers)) c.running = false;
@@ -136,10 +137,17 @@ async function fixture(t, { baseChanges, archive: archiveOverride, hostImage, he
   };
 }
 
-const commands = log => log.map(c => c.args[0] === 'context' ? 'context' : c.args[1] === 'inspect' || c.args[1] === 'ls' || c.args[1] === 'rm' ||
-  c.args[1] === 'stop' ? c.args.slice(0, 2).join(' ') : c.args[0]).filter((c, i, all) => c !== 'exec' || all[i - 1] !== 'exec');
+// The handover's one-shot runs (start.mjs handScript): `hand check`, `hand hand`.
+const isHand = c => c.args[0] === 'run' && c.args.includes('/bin/sh') && c.args.at(-4) === 'hand';
+// `container find`: start.mjs looking up the host container by name (its ID, whether it runs, its configuration label).
+const isFind = c => c.args[0] === 'container' && c.args[1] === 'inspect' && c.args.at(-1) === 'polyforge-kiri-workstation';
+const commands = log => log.map(c => c.args[0] === 'context' ? 'context' : isHand(c) ? `hand ${c.args.at(-1)}` :
+  isFind(c) ? 'container find' :
+  c.args[1] === 'inspect' || c.args[1] === 'ls' || c.args[1] === 'rm' ||
+  c.args[1] === 'stop' || c.args[1] === 'start' ? c.args.slice(0, 2).join(' ') : c.args[0]).filter((c, i, all) => c !== 'exec' || all[i - 1] !== 'exec');
 const runs = log => log.filter(c => c.args[0] === 'run' && c.args[1] === '--detach').map(c => c.args.at(-1));
-const offline = log => log.filter(c => c.args[0] === 'run' && c.args[1] === '--rm').map(c => c.args);
+const offline = log => log.filter(c => c.args[0] === 'run' && c.args[1] === '--rm' && !isHand(c)).map(c => c.args);
+const hands = log => log.filter(isHand).map(c => c.args.at(-1));
 const removed = log => log.filter(c => c.args[0] === 'image' && c.args[1] === 'rm').map(c => c.args[2]);
 
 async function expectFailure(run, message) {
@@ -163,8 +171,10 @@ test('first start: verifies and loads the base archive, runs it, and records it 
   assert.equal(result.stderr, '');
   const log = await f.log();
   assert.ok(log.every(c => c.contextFlag === '--context' && c.context === 'kiri' && !c.overridesPresent));
-  assert.deepEqual(commands(log), ['context', 'image ls', 'image inspect', 'load', 'image inspect', 'run', 'run',
-    'container inspect', 'exec', 'image ls', 'image ls']);
+  assert.deepEqual(commands(log), ['context', 'image ls', 'image inspect', 'load', 'image inspect', 'run', 'container find',
+    'hand check', 'run', 'container inspect', 'exec', 'image ls', 'image ls']);
+  assert.deepEqual(log.find(isFind).args, ['container', 'inspect', '--format',
+    '{{.Id}} {{.State.Running}} {{index .Config.Labels "ai.silgrid.polyforge.config"}}', 'polyforge-kiri-workstation']);
   assert.deepEqual(log.map(c => c.passwordPresent), log.map(c => c.args[0] === 'run' && c.args[1] === '--detach'));
   const load = log.find(c => c.args[0] === 'load');
   assert.deepEqual(load.args.slice(0, 2), ['load', '--input']);
@@ -172,19 +182,32 @@ test('first start: verifies and loads the base archive, runs it, and records it 
   await assert.rejects(stat(load.args[2]), { code: 'ENOENT' });
   // The volume's Bundle before the trial, read by the new image's stage 0 with only the state volume and no network.
   assert.deepEqual(offline(log), [offlineArgs(NEW, ['status'])]);
-  assert.deepEqual(offlineArgs(NEW, ['status']), ['run', '--rm', '--network', 'none', '--init', '--platform', platform,
-    '--pull', 'never', '--mount', 'type=volume,src=polyforge-kiri-state,dst=/var/lib/polyforge/station',
-    '--entrypoint', '/opt/polyforge/bootstrap/enter-station.sh', NEW,
+  // As the host user, root (0:0): the volume holds root's 0600 files; not privileged, so no engine gate.
+  assert.deepEqual(offlineArgs(NEW, ['status']), ['run', '--rm', '--network', 'none', '--init', '--user', '0:0',
+    '--platform', platform, '--pull', 'never', '--mount', 'type=volume,src=polyforge-kiri-state,dst=/var/lib/polyforge/station',
+    '--env', 'PF_STATION_USER=0:0', '--entrypoint', '/opt/polyforge/bootstrap/enter-station.sh', NEW,
     '/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs', 'status']);
-  // Privileged and entered as root (dev.31): enter-station.sh starts the engine gate, then becomes node (1000:1000,
-  // the image's own user, so nothing is rewritten) for the bootstrap, as on Linux.
-  assert.deepEqual(log.find(c => c.args[1] === '--detach').args, ['run', '--detach', '--rm', '--init',
+  // Before the container, a one-shot root container with both volumes checks that they are root's (handScript).
+  assert.deepEqual(log.find(isHand).args, ['run', '--rm', '--network', 'none', '--init', '--user', '0:0',
+    '--platform', platform, '--pull', 'never',
+    '--mount', 'type=volume,src=polyforge-kiri-state,dst=/var/lib/polyforge/station',
+    '--mount', 'type=volume,src=polyforge-kiri-workspace,dst=/workspace',
+    '--entrypoint', '/bin/sh', NEW, '-c', handScript, 'hand', '/var/lib/polyforge/station', '/workspace', 'check']);
+  assert.deepEqual(handArgs(NEW, 'hand').slice(0, -1), handArgs(NEW, 'check').slice(0, -1));
+  // Privileged and entered as root: enter-station.sh starts the engine gate and stays root, the host user (0:0, as an
+  // SSH-installed Linux host), with IS_SANDBOX=1 for Claude Code's root check. Kept when it stops (no --rm), restarted
+  // by Kiri unless stopped, as Compose runs a Linux host; its configuration label is a SHA-256.
+  const detach = log.find(c => c.args[1] === '--detach').args;
+  const config = detach[detach.indexOf('ai.silgrid.polyforge.host=1') + 2];
+  assert.match(config, /^ai\.silgrid\.polyforge\.config=[0-9a-f]{64}$/);
+  assert.deepEqual(detach, ['run', '--detach', '--restart', 'unless-stopped', '--init',
     '--privileged', '--user', '0:0',
-    '--name', 'polyforge-kiri-workstation', '--label', 'ai.silgrid.polyforge.host=1',
+    '--name', 'polyforge-kiri-workstation', '--label', 'ai.silgrid.polyforge.host=1', '--label', config,
     '--platform', platform, '--pull', 'never', '--publish', `127.0.0.1:${f.port}:30141/tcp`,
     '--mount', 'type=volume,src=polyforge-kiri-state,dst=/var/lib/polyforge/station',
     '--mount', 'type=volume,src=polyforge-kiri-workspace,dst=/workspace',
-    '--env', `PF_STATION_ORIGIN=${f.origin}`, '--env', 'PF_STATION_USER=1000:1000', '--env', 'PF_STATION_PASSWORD', NEW]);
+    '--env', `PF_STATION_ORIGIN=${f.origin}`, '--env', 'PF_STATION_USER=0:0', '--env', 'IS_SANDBOX=1',
+    '--env', 'PF_STATION_PASSWORD', NEW]);
   assert.deepEqual(log.find(c => c.args[0] === 'exec').args,
     ['exec', container, '/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs', 'status']);
   assert.deepEqual(await f.hostImage(), recorded(NEW));
@@ -207,6 +230,180 @@ test('a later start of the same image skips the load and the trial', async t => 
   await f.stopAll();
   assert.equal(JSON.parse((await f.run()).stdout).image, 'current');
 });
+
+test('volumes not yet root\'s are handed over once, before the container, saying so on stderr', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }], handed: false });
+  const result = await f.run();
+  assert.equal(JSON.parse(result.stdout).image, 'current');
+  assert.equal(result.stderr, 'kiri-start hand-volumes\n');
+  assert.deepEqual(commands(await f.log()).slice(0, 6), ['context', 'image inspect', 'container find', 'hand check', 'hand hand', 'run']);
+  // The next start of the kept container checks nothing; a new container finds the volumes root's: one check.
+  await f.stopAll();
+  assert.equal((await f.run()).stderr, '');
+  assert.deepEqual(hands(await f.log()), ['check', 'hand']);
+  await f.start({ owner: { login: 'alice', name: 'Alice' } });
+  assert.deepEqual(hands(await f.log()), ['check', 'hand', 'check']);
+});
+
+test('a handover that fails stops the start before any container runs on the volumes; the next start goes on', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }], handed: false, handFail: true });
+  const before = await readFile(f.hostImagePath, 'utf8');
+  await assert.rejects(f.run(), error => {
+    assert.equal(error.code, 1);
+    assert.equal(error.stdout, '');
+    assert.equal(error.stderr, 'kiri-start hand-volumes\nkiri-start hand-volumes-failed\n' +
+      'Could not hand the volumes to the host user (root); start again to go on with it.\n');
+    return true;
+  });
+  assert.deepEqual(runs(await f.log()), []);
+  assert.deepEqual(f.requests, []);
+  assert.equal(await readFile(f.hostImagePath, 'utf8'), before);
+  await f.config(value => ({ ...value, handFail: false }));
+  assert.equal(JSON.parse((await f.run()).stdout).image, 'current');
+  assert.deepEqual(hands(await f.log()), ['check', 'hand', 'check', 'hand']);
+});
+
+// ---- the container is kept: started again while its configuration holds, replaced when it changes ----
+
+test('a quit app leaves its container stopped; a start of the same configuration starts it again, with no new container', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }] });
+  const first = JSON.parse((await f.run()).stdout);
+  await f.stopAll();
+  const before = (await f.log()).length;
+  const again = JSON.parse((await f.run()).stdout);
+  assert.deepEqual([again.container, again.image], [first.container, 'current']);
+  const log = (await f.log()).slice(before);
+  assert.deepEqual(log.filter(c => c.args[1] === 'start').map(c => c.args), [['container', 'start', container]]);
+  assert.deepEqual([runs(log), hands(log)], [[], []]);
+  assert.ok(!log.some(c => c.args[1] === 'rm' || c.args[1] === 'stop'));
+});
+
+test('a running container of the same configuration is taken over through the same health gate', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }] });
+  await f.run();
+  const before = (await f.log()).length;
+  assert.equal(JSON.parse((await f.run()).stdout).image, 'current');
+  const log = (await f.log()).slice(before);
+  assert.deepEqual([runs(log), hands(log)], [[], []]);
+  assert.ok(!log.some(c => ['start', 'stop', 'rm'].includes(c.args[1])));
+  assert.ok(f.requests.length > 1);
+});
+
+test('a started or taken-over container that fails the gate is stopped and removed; the next start makes a new one', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }] });
+  await f.run();
+  for (const stopped of [true, false]) {
+    if (stopped) await f.stopAll();
+    f.healthy.length = 0;
+    const before = (await f.log()).length;
+    await expectFailure(() => f.start({ healthTimeoutMs: 400 }), /did not become healthy/);
+    const log = (await f.log()).slice(before);
+    assert.deepEqual(log.filter(c => ['start', 'stop', 'rm'].includes(c.args[1])).map(c => c.args),
+      [...stopped ? [['container', 'start', container]] : [], ['container', 'stop', '--time', '90', container], ['container', 'rm', container]]);
+    f.healthy.push(NEW);
+    const next = (await f.log()).length;
+    assert.equal(JSON.parse((await f.run()).stdout).image, 'current');
+    assert.deepEqual([runs((await f.log()).slice(next)), hands((await f.log()).slice(next))], [[NEW], ['check']]);
+  }
+});
+
+test('a kept container that cannot start is stopped, removed and replaced', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }] });
+  await f.run();
+  await f.stopAll();
+  await f.config(value => ({ ...value, startFail: true }));
+  const before = (await f.log()).length;
+  assert.equal(JSON.parse((await f.run()).stdout).image, 'current');
+  assert.deepEqual(commands((await f.log()).slice(before)).filter(c => /^(container (find|stop|rm|start)|hand|run)/.test(c)),
+    ['container find', 'container start', 'container stop', 'container rm', 'hand check', 'run']);
+});
+
+test('another configuration (here the owner\'s name) replaces the container: stop, remove, check the volumes, run', async t => {
+  const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }] });
+  const label = c => c.args[c.args.indexOf('ai.silgrid.polyforge.host=1') + 2];
+  await f.start({ owner: { login: 'alice', name: 'Alice' } });
+  const before = (await f.log()).length;
+  assert.equal(JSON.parse((await f.start({ owner: { login: 'alice', name: 'Alice Liddell' } })).stdout).image, 'current');
+  const log = (await f.log()).slice(before);
+  assert.deepEqual(commands(log).filter(c => /^(container (find|stop|rm|start)|hand|run)/.test(c)),
+    ['container find', 'container stop', 'container rm', 'hand check', 'run']);
+  const [one, two] = (await f.log()).filter(c => c.args[1] === '--detach').map(label);
+  assert.notEqual(one, two);
+  // The same configuration again: taken over.
+  const again = (await f.log()).length;
+  await f.start({ owner: { login: 'alice', name: 'Alice Liddell' } });
+  assert.deepEqual(runs((await f.log()).slice(again)), []);
+});
+
+// handScript itself on real files: as root here (it owns files as uid 1000 and hands them to 0), with a chown that is
+// killed at the state directory's own chown — the mark — the way an app quit or a power loss cuts a handover short.
+test('handScript hands node\'s files to root, the state directory last, and a run cut short before the mark converges on the next',
+  { skip: process.getuid?.() !== 0 && 'needs root to own files as uid 1000', timeout: 30_000 }, async t => {
+    const { chown, lstat, mkdir, symlink } = await import('node:fs/promises');
+    const dir = await mkdtemp(join(tmpdir(), 'polyforge-kiri-hand-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const [state, workspace, bin] = ['state', 'workspace', 'bin'].map(name => join(dir, name));
+    const node = [
+      state, join(state, 'home'), join(state, 'home', '.ssh'), join(state, 'home', '.ssh', 'config'),
+      join(state, 'containers'), join(state, 'containers', 'bin'),
+      workspace, join(workspace, 'repo'), join(workspace, 'repo', '.git'), join(workspace, 'repo', '.git', 'HEAD'),
+      join(workspace, 'link'),
+    ];
+    // Image layers in the engine's data keep their owners, node's (1000) included; another user's file stays its.
+    const kept = [join(state, 'containers', 'lib'), join(state, 'containers', 'lib', 'layer'),
+      join(state, 'containers', 'home'), join(state, 'containers', 'home', 'file')];
+    const other = join(workspace, 'postgres');
+    for (const path of [...node, ...kept, other]) {
+      if (path.endsWith('link')) await symlink('repo', path);
+      else if (/config$|HEAD$|layer$|file$|postgres$/.test(path)) await writeFile(path, 'x');
+      else await mkdir(path, { recursive: true });
+    }
+    for (const path of [...node, ...kept]) await chown(path, 1000, 1000).catch(() => {}); // a link: lchown below
+    await (await import('node:fs/promises')).lchown(join(workspace, 'link'), 1000, 1000);
+    await chown(other, 999, 999);
+    await mkdir(bin);
+    // chown, killed (with its shell) when it is asked for the state directory itself.
+    await writeFile(join(bin, 'chown'), `#!/bin/sh\nfor arg; do [ "$arg" != "$CUT" ] || kill -9 $PPID $$; done\nexec /bin/chown "$@"\n`);
+    await chmod(join(bin, 'chown'), 0o755);
+    const hand = (mode, env = {}) => new Promise(resolve => execFile('/bin/sh', ['-c', handScript, 'hand', state, workspace, mode],
+      { env: { PATH: `${bin}${delimiter}/usr/bin:/bin`, ...env } }, (error, stdout) => resolve({ code: error ? error.code ?? error.signal : 0, stdout })));
+    const owner = async path => { const info = await lstat(path); return `${info.uid}:${info.gid}`; };
+    const owners = paths => Promise.all(paths.map(owner));
+
+    assert.deepEqual(await hand('check'), { code: 0, stdout: 'unhanded\n' });
+    assert.deepEqual(await owners(node), node.map(() => '1000:1000'));
+    // Never under a running host: its stage 0 holds the supervisor lock (here flock(1) on the same file).
+    await mkdir(join(state, 'components'));
+    await chown(join(state, 'components'), 1000, 1000);
+    // flock keeps the lock itself (--close: not in its child), in its own process group, killed whole.
+    const holder = (await import('node:child_process')).spawn('flock', ['--nonblock', '--close',
+      join(state, 'components', 'supervisor.lock'), 'sh', '-c', 'echo locked; exec sleep 30'],
+    { stdio: ['ignore', 'pipe', 'ignore'], detached: true });
+    const release = () => { try { process.kill(-holder.pid, 'SIGKILL'); } catch { /* gone */ } };
+    t.after(release);
+    assert.equal(String((await once(holder.stdout, 'data'))[0]), 'locked\n');
+    assert.deepEqual(await hand('hand'), { code: 0, stdout: 'busy\n' });
+    assert.deepEqual(await owners(node), node.map(() => '1000:1000'));
+    const exited = once(holder, 'exit');
+    release();
+    await exited;
+    node.push(join(state, 'components'));
+    // Cut short at the mark: the workspace and the state's content are root's, the state directory still node's.
+    assert.equal((await hand('hand', { CUT: state })).code, 'SIGKILL');
+    assert.deepEqual(await owners(node.slice(1)), node.slice(1).map(() => '0:0'));
+    assert.equal(await owner(state), '1000:1000');
+    assert.deepEqual(await hand('check'), { code: 0, stdout: 'unhanded\n' });
+    // The next start redoes it whole and sets the mark.
+    assert.deepEqual(await hand('hand'), { code: 0, stdout: 'handed\n' });
+    assert.deepEqual(await owners(node), node.map(() => '0:0'));
+    assert.deepEqual(await owners(kept), kept.map(() => '1000:1000'));
+    assert.equal(await owner(other), '999:999');
+    // Done: both modes answer at once, nothing changes.
+    await chown(join(workspace, 'repo', '.git', 'HEAD'), 1000, 1000);
+    assert.deepEqual(await hand('check'), { code: 0, stdout: 'handed\n' });
+    assert.deepEqual(await hand('hand'), { code: 0, stdout: 'handed\n' });
+    assert.equal(await owner(join(workspace, 'repo', '.git', 'HEAD')), '1000:1000');
+  });
 
 test('reloads the recorded image when Kiri no longer has it', async t => {
   const f = await fixture(t, { hostImage: recorded(NEW), images: [] });
@@ -425,7 +622,7 @@ test('passes the host owner and the built-in AIHub default to the container thro
   const log = await f.log();
   const run = log.find(c => c.args[1] === '--detach');
   assert.deepEqual(run.args.slice(run.args.indexOf('--env')), ['--env', `PF_STATION_ORIGIN=${f.origin}`,
-    '--env', 'PF_STATION_USER=1000:1000',
+    '--env', 'PF_STATION_USER=0:0', '--env', 'IS_SANDBOX=1',
     '--env', 'PF_STATION_PASSWORD', '--env', 'PF_STATION_OWNER_LOGIN', '--env', 'PF_STATION_OWNER_NAME',
     '--env', 'PF_STATION_AIHUB_DEFAULT', NEW]);
   assert.deepEqual(run.station, { PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: name, PF_STATION_AIHUB_DEFAULT: 'on' });
@@ -447,7 +644,7 @@ test('leaves out an owner value with a control character and a default other tha
     env: { PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: 'bad\nname', PF_STATION_AIHUB_DEFAULT: 'yes' } });
   await f.run();
   const run = (await f.log()).find(c => c.args[1] === '--detach');
-  assert.deepEqual(run.args.filter((arg, i) => run.args[i - 1] === '--env').slice(2), ['PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN']);
+  assert.deepEqual(run.args.filter((arg, i) => run.args[i - 1] === '--env').slice(3), ['PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN']);
   assert.deepEqual(run.station, { PF_STATION_OWNER_LOGIN: 'alice' });
 });
 

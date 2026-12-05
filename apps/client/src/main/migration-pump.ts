@@ -3,9 +3,9 @@
 // Mac's host runs in Kiri's VM on a named volume, with no Docker socket inside. So the main process moves the bytes
 // itself with the app's bundled Docker CLI, never the user's PATH:
 //   docker -H unix://<engine> exec <c> tail -c +<N+1> -- <package>   (a stopped container: docker cp <c>:<package> -)
-//     → docker --context kiri exec -i --user node polyforge-kiri-workstation sh -c 'cat >> "$1"' _ <partPath>
-// appending from the offset B (this Mac's host) reports, written as node, the station's user (the container is entered
-// as root since dev.31, kiri/start.mjs, so a plain exec would write a root-owned part). A dropped stream goes on
+//     → docker --context kiri exec -i --user 0:0 polyforge-kiri-workstation sh -c 'cat >> "$1"' _ <partPath>
+// appending from the offset B (this Mac's host) reports, written as root, the station's user (the Mac's host user is
+// root since dev.31, kiri/start.mjs; the part's directory is root's 0700). A dropped stream goes on
 // from B's new offset after a pause; once B holds every byte it hears POST …/pumped and checks the sha256 itself. A job
 // outlives the app: each time this Mac's host is up, its unfinished mac-local jobs go on (registerMigration).
 import { execFile, spawn } from 'node:child_process';
@@ -582,7 +582,7 @@ export class LocalMigration {
     const found = await access.reader.describe(run.source.path);
     if (!found || run.stopped) return 'failed';
     if (found.size !== job.size) return 'changed';
-    const writer = spawn(this.deps.docker, [...this.deps.kiri, 'exec', '-i', '--user', 'node', this.deps.kiriContainer, 'sh', '-c', 'cat >> "$1"', '_', job.partPath], {
+    const writer = spawn(this.deps.docker, [...this.deps.kiri, 'exec', '-i', '--user', '0:0', this.deps.kiriContainer, 'sh', '-c', 'cat >> "$1"', '_', job.partPath], {
       env: this.env, stdio: ['pipe', 'ignore', 'ignore'],
     });
     run.children.add(writer);
