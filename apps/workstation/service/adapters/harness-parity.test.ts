@@ -15,6 +15,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { test, type TestContext } from 'node:test';
+import { presets } from '@polyforge/harness/access';
 import type { Adapter, Runtime } from './types.ts';
 
 type Frame = Record<string, any>;
@@ -154,7 +155,7 @@ async function claudeSession(t: TestContext, env: Awaited<ReturnType<typeof clau
     runtime.close();
     await exit.promise;
   });
-  const started = await env.claude.start({ id, cwd: env.cwd, stateDir: env.stateDir, permissionProfile: profile,
+  const started = await env.claude.start({ id, cwd: env.cwd, stateDir: env.stateDir, access: profile && presets.ask,
     onEvent: event => events.push(event), onExit: exit.resolve }).then(value => { runtime = value; return { runtime: value }; },
     (error: Error) => ({ error: error.message }));
   return { id, events, exit: exit.promise, started, runtime: () => runtime! };
@@ -230,7 +231,8 @@ test('parity (Claude): the confirm profile\'s mode echo, a refused mode, and an 
   const log: Log = [];
   const confirm = await claudeSession(t, env, 'confirm');
   assert.ok('runtime' in confirm.started);
-  note(log, confirm.events, 'start confirm', { permissionProfile: confirm.runtime().permissionProfile!() });
+  // The golden keeps dev.30's word for the point Claude confirmed: 按需确认 (confirm).
+  note(log, confirm.events, 'start confirm', { permissionProfile: confirm.runtime().access!() === presets.ask ? 'confirm' : 'other' });
   await step(log, confirm.events, 'prompt exit', () => confirm.runtime().prompt('exit'), () => count(confirm.events, 'agent_start') >= 1);
   await step(log, confirm.events, 'exit', async () => (await confirm.exit)?.message);
 
@@ -261,7 +263,7 @@ async function piSession(t: TestContext) {
   const id = randomUUID();
   const events: Frame[] = [];
   const exit = Promise.withResolvers<Error | undefined>();
-  const runtime = await pi.start({ id, cwd, stateDir, onEvent: event => events.push(event), onExit: exit.resolve });
+  const runtime = await pi.start({ id, cwd, stateDir, access: undefined, onEvent: event => events.push(event), onExit: exit.resolve });
   let exited = false;
   void exit.promise.then(() => { exited = true; });
   t.after(async () => {

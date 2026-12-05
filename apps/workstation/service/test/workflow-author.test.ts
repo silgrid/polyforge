@@ -99,7 +99,7 @@ async function hostedFixture(t: TestContext) {
     call: async request => { calls.push(request); return JSON.stringify({ ok: true, text: 'answered by the host' }); } };
   const events: Record<string, unknown>[] = [];
   const exit = Promise.withResolvers<Error | undefined>();
-  const input: RuntimeInput = { id: randomUUID(), cwd: join(dir, 'workspace'), stateDir, hosted, onEvent: event => events.push(event), onExit: exit.resolve };
+  const input: RuntimeInput = { id: randomUUID(), cwd: join(dir, 'workspace'), stateDir, access: undefined, hosted, onEvent: event => events.push(event), onExit: exit.resolve };
   const launches = async () => (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   const adapter = createPiAdapter(() => binary, { launch: async () => { throw new Error('no Bundle extension self-check for a hosted session'); },
     startFailed: async () => false, status: async () => ({ state: 'enabled' }) });
@@ -299,7 +299,7 @@ test('POST /api/sessions makes a draft\'s one workflow-author session, left out 
   for (let index = 0; index < 100 && !s.starts.length; index++) await delay(10);
   const [start] = s.starts;
   assert.equal(start.id, sessionId);
-  assert.equal(start.permissionProfile, undefined);
+  assert.equal(start.access, undefined);
   assert.deepEqual(start.hosted?.tools, authorTools);
   assert.equal(start.hosted?.cwd, join(s.state, 'workflows', 'drafts', draftId));
   assert.equal(start.hosted?.extension, authorExtension);
@@ -404,7 +404,7 @@ test('a real Pi runs the workflow-author session with exactly the wf_* tools, th
   const stateDir = join(root, 'session-runtime');
   await mkdir(stateDir);
   const events: Record<string, unknown>[] = [];
-  runtime = await workflows.adapter(createPiAdapter(() => '/usr/bin/pi')).start({ id: sessionId, cwd: ws, stateDir,
+  runtime = await workflows.adapter(createPiAdapter(() => '/usr/bin/pi')).start({ id: sessionId, cwd: ws, stateDir, access: undefined,
     onEvent: event => events.push(event), onExit: () => {} });
   await runtime.prompt('把 README 改一下');
   for (let index = 0; index < 500 && !events.some(event => event.type === 'prompt_done'); index++) await delay(20);

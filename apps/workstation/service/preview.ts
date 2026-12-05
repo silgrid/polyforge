@@ -1,0 +1,373 @@
+import { readdir, readFile, readlink } from 'node:fs/promises';
+import { request } from 'node:http';
+import type { ClientRequest, IncomingMessage, ServerResponse } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { pipeline } from 'node:stream';
+import { homedir } from 'node:os';
+import { basename, relative, sep } from 'node:path';
+import { contains } from './config.ts';
+import { HttpError, json } from './http.ts';
+import type { RouteHandler } from './workspace-index.ts';
+
+// The preview (polyforge#286 dev.31 PREVIEW): `/preview/<port>/…` of the station forwards to a dev server an agent
+// started inside the host, so a browser or a phone opens a prototype through whichever way it reaches the host (the
+// HTTPS front, 对外访问's ts.net name, the Mac app's loopback). The station's gate admits a request first — its Host,
+// 对外访问's D2, the same origin, the host login (station.ts) — and this module then picks the port's listener from the
+// kernel's socket table and forwards to it, WebSocket upgrades included.
+//
+// The path is forwarded as it is, prefix and all: the dev server serves under the base /preview/<port>/ (the session
+// rules tell an agent so, adapters/session-rules.ts). It sees a local request: Host `localhost:<port>`, the host's
+// Origin and Referer as `http://localhost:<port>`, no proxy headers and not the host's login cookie, so the host checks
+// of Vite, webpack-dev-server and Next.js pass as they do on the machine itself.
+//
+// Step agents: no. A step agent holds no host login (only the local token the station mints for its dispatch, which
+// reaches the station over its socket), so this route answers it 401; it needs none either, since a step runs inside
+// the same host and opens localhost:<port> directly. The same holds for GET /api/preview/ports.
+
+/** The launcher's container ingress (launcher/common.mjs ingressPort) and the built-in AIHub (launcher/hub.mjs hubPort). */
+export const hostPorts = [30141, 8420] as const;
+
+const cookieName = 'pi_web_session';
+const previewPath = /^\/preview\/([1-9][0-9]{0,4})(\/.*)?$/;
+const tableMs = 1_000;
+const maxCommand = 80;
+const maxPlace = 60;
+
+/**
+ * Whether a request's target names a preview address (its path, dot segments resolved): the station hands only these
+ * upgrades to `upgrade`, and keeps its request IDs off them.
+ */
+export function isPreviewTarget(target: string | undefined): boolean {
+  const path = URL.parse(target ?? '', 'http://host')?.pathname;
+  return path === '/preview' || !!path?.startsWith('/preview/');
+}
+
+/** The port a preview path names; `slash` when it lacks the slash after the port; undefined when it is no preview address. */
+export function previewPort(pathname: string): { port: number; slash: boolean } | undefined {
+  const match = previewPath.exec(pathname);
+  const port = Number(match?.[1]);
+  if (!match || port > 65_535) return;
+  return { port, slash: match[2] !== undefined };
+}
+
+/** One listening TCP socket of the kernel's table (`/proc/net/tcp`, `tcp6`). */
+export type Listener = { port: number; address: string; uid: number; inode: string };
+
+/** The listening sockets of `/proc/net/tcp` or `/proc/net/tcp6` text: state 0A, the address as the kernel wrote it. */
+export function parseListeners(text: string): Listener[] {
+  const listeners: Listener[] = [];
+  for (const line of text.split('\n')) {
+    const fields = line.trim().split(/\s+/);
+    const local = /^([0-9A-F]{8}|[0-9A-F]{32}):([0-9A-F]{4})$/.exec(fields[1] ?? '');
+    if (!local || fields[3] !== '0A' || !/^\d+$/.test(fields[7] ?? '') || !/^\d+$/.test(fields[9] ?? '')) continue;
+    listeners.push({ port: parseInt(local[2], 16), address: address(local[1]), uid: Number(fields[7]), inode: fields[9] });
+  }
+  return listeners;
+}
+
+/** The kernel's hex address (each 32-bit word in host order, little-endian here) as text; an IPv4-mapped one as IPv4. */
+function address(hex: string): string {
+  const words = hex.match(/.{8}/g)!.map(word => word.match(/../g)!.reverse().join(''));
+  const bytes = words.join('').match(/../g)!.map(byte => parseInt(byte, 16));
+  if (bytes.length === 4) return bytes.join('.');
+  if (bytes.slice(0, 10).every(byte => byte === 0) && bytes[10] === 255 && bytes[11] === 255) return bytes.slice(12).join('.');
+  const groups = Array.from({ length: 8 }, (_, i) => (bytes[2 * i] << 8 | bytes[2 * i + 1]).toString(16));
+  // The longest run of zero groups (two or more) becomes `::`.
+  let best = [-1, 0];
+  for (let i = 0; i < 8;) {
+    let j = i;
+    while (j < 8 && groups[j] === '0') j++;
+    if (j - i > best[1]) best = [i, j - i];
+    i = j > i ? j : i + 1;
+  }
+  if (best[1] < 2) return groups.join(':');
+  return `${groups.slice(0, best[0]).join(':')}::${groups.slice(best[0] + best[1]).join(':')}`;
+}
+
+/** Where to connect for a listener's address: the loopback of its family for a wildcard, else the address itself. */
+const target = (address: string) => address === '0.0.0.0' ? '127.0.0.1' : address === '::' ? '::1' : address;
+const rank = (address: string) => address === '0.0.0.0' ? 0 : address.startsWith('127.') ? 1 : address === '::' ? 2 : address === '::1' ? 3 : 4;
+
+export type Verdict = { ok: true; address: string } | { ok: false; status: 403 | 404; reason: 'privileged' | 'host' | 'user' | 'closed' };
+export type PreviewPort = { port: number; process: string | null; cwd: string | null };
+
+export type PreviewOptions = {
+  /** The host's own service ports: hostPorts and the station's PF_STATION_PORT. */
+  denied: Iterable<number>;
+  /** The workstation root: a process's folder is named relative to it. */
+  workspace: string;
+  home?: string;
+  /** Test only: a stand-in for /proc. */
+  proc?: string;
+  /** Test only: the user whose listeners are forwarded, else this process's. */
+  uid?: number;
+};
+
+type Table = { at: number; listeners: Map<number, Listener[]>; own: Set<string> };
+
+export function createPreview({ denied, workspace, home = homedir(), proc = '/proc', uid = process.getuid?.() ?? -1 }: PreviewOptions) {
+  const deniedPorts = new Set(denied);
+  let table: Promise<Table> | undefined;
+  /** Open WebSocket tunnels and forwarded requests: the station's close ends them (closeAllConnections misses tunnels). */
+  const open = new Set<{ destroy(): void }>();
+
+  async function read(): Promise<Table> {
+    const texts = await Promise.all(['tcp', 'tcp6'].map(name => readFile(`${proc}/net/${name}`, 'utf8').catch(() => '')));
+    const listeners = new Map<number, Listener[]>();
+    for (const listener of texts.flatMap(parseListeners)) listeners.set(listener.port, [...listeners.get(listener.port) ?? [], listener]);
+    return { at: performance.now(), listeners, own: await sockets(`${proc}/self`) };
+  }
+
+  /** The table at most a second old; `fresh` reads it again unless it was read just now (a server that just started). */
+  async function current(fresh = false): Promise<Table> {
+    const cached = table && await table;
+    if (cached && performance.now() - cached.at < (fresh ? 50 : tableMs)) return cached;
+    const reading = read();
+    table = reading;
+    return reading;
+  }
+
+  /** Whether `port` may be previewed, and the address its listener answers on. */
+  async function check(port: number): Promise<Verdict> {
+    if (port < 1024) return { ok: false, status: 403, reason: 'privileged' };
+    if (deniedPorts.has(port)) return { ok: false, status: 403, reason: 'host' };
+    let found = (await current()).listeners.get(port);
+    if (!found) found = (await current(true)).listeners.get(port);
+    if (!found) return { ok: false, status: 404, reason: 'closed' };
+    const { own } = await current();
+    if (found.some(listener => own.has(listener.inode))) return { ok: false, status: 403, reason: 'host' };
+    // Only the host service's own user: a root process (Kiri's container engine, say) or another account's stays out.
+    const mine = found.filter(listener => listener.uid === uid);
+    if (!mine.length) return { ok: false, status: 403, reason: 'user' };
+    return { ok: true, address: target(mine.toSorted((a, b) => rank(a.address) - rank(b.address))[0].address) };
+  }
+
+  /** The ports `check` admits, each with the command and folder of the process that listens there (null when unknown). */
+  async function ports(): Promise<PreviewPort[]> {
+    const { listeners } = await current(true);
+    const admitted: number[] = [];
+    for (const port of [...listeners.keys()].sort((a, b) => a - b)) if ((await check(port)).ok) admitted.push(port);
+    const owners = new Map<string, string>();
+    const wanted = new Set(admitted.flatMap(port => listeners.get(port)!.map(listener => listener.inode)));
+    for (const pid of (await readdir(proc).catch(() => [])).filter(name => /^\d+$/.test(name))) {
+      for (const inode of await sockets(`${proc}/${pid}`)) if (wanted.has(inode) && !owners.has(inode)) owners.set(inode, pid);
+    }
+    return Promise.all(admitted.map(async port => {
+      const pid = listeners.get(port)!.map(listener => owners.get(listener.inode)).find(Boolean);
+      if (!pid) return { port, process: null, cwd: null };
+      const [command, cwd] = await Promise.all([readFile(`${proc}/${pid}/cmdline`, 'utf8').catch(() => ''), readlink(`${proc}/${pid}/cwd`).catch(() => '')]);
+      return { port, process: summary(command) || null, cwd: cwd ? place(cwd) : null };
+    }));
+  }
+
+  /** `node /a/b/vite --base /x/` → `node vite --base /x/`: the program and its script by name, at most 80 characters. */
+  function summary(cmdline: string): string {
+    const args = cmdline.split('\0').filter(Boolean).map((arg, i) => i < 2 && arg.startsWith('/') ? basename(arg) : arg);
+    const text = args.join(' ');
+    return text.length > maxCommand ? `${text.slice(0, maxCommand - 1)}…` : text;
+  }
+
+  /** A folder relative to the workstation root or as `~/…`, its last three names when it is long. */
+  function place(cwd: string): string {
+    const named = contains(workspace, cwd) && cwd !== workspace ? relative(workspace, cwd)
+      : contains(home, cwd) ? `~${cwd === home ? '' : `/${relative(home, cwd)}`}` : cwd;
+    return named.length > maxPlace ? `…/${named.split(sep).slice(-3).join('/')}` : named;
+  }
+
+  /** The station gate admitted the request: forward it to the port's listener, or answer why not with a page. */
+  async function serve(req: IncomingMessage, res: ServerResponse, url: URL, origin: URL): Promise<void> {
+    const named = previewPort(url.pathname);
+    if (!named) return refusePage(res, 400);
+    if (!named.slash) {
+      res.writeHead(308, { location: `${url.pathname}/${url.search}` }).end();
+      return;
+    }
+    const verdict = await check(named.port);
+    if (!verdict.ok) return portPage(res, named.port, verdict);
+    const upstream = request({ host: verdict.address, port: named.port, method: req.method, path: url.pathname + url.search,
+      headers: forwardHeaders(req, origin, named.port), setHost: false, agent: false });
+    const done = { destroy: () => { upstream.destroy(); res.destroy(); } };
+    open.add(done);
+    res.once('close', () => {
+      open.delete(done);
+      if (!res.writableFinished) upstream.destroy();
+    });
+    upstream.on('response', answer => {
+      res.writeHead(answer.statusCode ?? 502, answer.statusMessage, answerHeaders(answer, named.port));
+      pipeline(answer, res, () => undefined);
+    });
+    upstream.on('error', () => {
+      if (!res.headersSent) page(res, 502, `连不上端口 ${named.port} 上的服务`, ['服务可能刚退出或正在重启，稍后刷新本页。']);
+      else res.destroy();
+    });
+    pipeline(req, upstream, () => undefined);
+  }
+
+  /** A WebSocket (or any upgrade) the station gate admitted: tunnel it to the listener once it switches protocols. */
+  async function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer, url: URL, origin: URL): Promise<void> {
+    const named = previewPort(url.pathname);
+    const verdict = named?.slash ? await check(named.port) : undefined;
+    if (!named?.slash || !verdict?.ok) {
+      const status = !named?.slash ? 400 : verdict && !verdict.ok ? verdict.status : 400;
+      return rawReply(socket, status, status === 400 ? '预览地址无效。' : status === 404 ? '端口上没有服务在监听。' : '这个端口不能预览。');
+    }
+    const upstream: ClientRequest = request({ host: verdict.address, port: named.port, method: req.method, path: url.pathname + url.search,
+      headers: forwardHeaders(req, origin, named.port, true), setHost: false, agent: false });
+    const tunnel = { destroy: () => { upstream.destroy(); socket.destroy(); } };
+    open.add(tunnel);
+    socket.once('close', () => {
+      open.delete(tunnel);
+      upstream.destroy();
+    });
+    socket.on('error', () => socket.destroy());
+    upstream.on('upgrade', (answer, peer, peerHead) => {
+      peer.on('error', () => peer.destroy());
+      peer.once('close', () => socket.destroy());
+      socket.once('close', () => peer.destroy());
+      socket.write(`HTTP/1.1 101 ${answer.statusMessage || 'Switching Protocols'}\r\n${headerLines(answerHeaders(answer, named.port, true))}\r\n`);
+      if (peerHead.length) socket.write(peerHead);
+      if (head.length) peer.write(head);
+      peer.pipe(socket);
+      socket.pipe(peer);
+    });
+    upstream.on('response', answer => {
+      // The dev server refused the upgrade (Vite without its token, say): its answer goes back as it is.
+      socket.write(`HTTP/1.1 ${answer.statusCode} ${answer.statusMessage ?? ''}\r\n${headerLines([...answerHeaders(answer, named.port),
+        'connection', 'close'])}\r\n`);
+      answer.pipe(socket);
+    });
+    upstream.on('error', () => rawReply(socket, 502, `连不上端口 ${named.port} 上的服务。`));
+    upstream.end();
+  }
+
+  /** The answer to a request the gate refused for its login or its origin: a page the browser shows. */
+  function refusePage(res: ServerResponse, status: 400 | 401 | 403): void {
+    if (status === 401) return page(res, 401, '请先登录主机', ['预览只对已登录主机的浏览器开放。请先打开主机页面登录，再回到这个链接。'], [{ href: '/app/', text: '打开主机页面' }]);
+    if (status === 403) return page(res, 403, '请求来源不被允许', ['预览链接只能从主机页面打开，或直接输入到地址栏。']);
+    return page(res, 400, '预览地址无效', ['预览地址的格式是 /preview/<端口>/，端口是主机里开发服务器监听的端口。']);
+  }
+
+  async function portPage(res: ServerResponse, port: number, verdict: Verdict & { ok: false }): Promise<void> {
+    if (verdict.reason === 'privileged') return page(res, 403, `端口 ${port} 不能预览`, ['1024 以下的端口不转发。']);
+    if (verdict.reason === 'host') return page(res, 403, `端口 ${port} 不能预览`, ['这是主机自身的服务端口。']);
+    if (verdict.reason === 'user') return page(res, 403, `端口 ${port} 不能预览`, ['它由另一个用户的进程监听；预览只转发与主机服务同一用户的进程。']);
+    const others = await ports().catch(() => []);
+    page(res, 404, `端口 ${port} 上没有服务在监听`, [`在主机里启动开发服务器时把 /preview/${port}/ 设为 base（例如 vite --base /preview/${port}/），再刷新本页。`,
+      others.length ? '主机里正在监听的端口：' : '主机里现在没有可预览的端口。'],
+    others.map(row => ({ href: `/preview/${row.port}/`, text: `${row.port}${row.process ? ` · ${row.process}` : ''}` })));
+  }
+
+  /** GET /api/preview/ports: the page's 「预览」 list. */
+  const route: RouteHandler = async (req, res, url, { verify }) => {
+    if (url.pathname !== '/api/preview/ports') return false;
+    if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+    if (url.search) throw new HttpError(400, '预览端口列表不接受查询参数。');
+    const listed = await ports();
+    verify();
+    json(res, 200, { ports: listed });
+    return true;
+  };
+
+  function close(): void {
+    for (const item of open) item.destroy();
+    open.clear();
+  }
+
+  return { check, ports, serve, upgrade, refusePage, route, close };
+}
+
+/** The socket inodes a process (`/proc/<pid>` or `/proc/self`) holds open; empty when its descriptors cannot be read. */
+async function sockets(dir: string): Promise<Set<string>> {
+  const found = new Set<string>();
+  const fds = await readdir(`${dir}/fd`).catch(() => []);
+  await Promise.all(fds.map(async fd => {
+    const link = await readlink(`${dir}/fd/${fd}`).catch(() => '');
+    const inode = /^socket:\[(\d+)\]$/.exec(link)?.[1];
+    if (inode) found.add(inode);
+  }));
+  return found;
+}
+
+// Hop-by-hop headers (RFC 9110 §7.6.1) and the ones a proxy in front of the host adds: never forwarded.
+const hopByHop = new Set(['connection', 'keep-alive', 'proxy-connection', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding',
+  'upgrade', 'expect', 'host', 'forwarded', 'x-real-ip']);
+const proxyAdded = /^(x-forwarded-|tailscale-)/;
+
+/** The request's headers as the dev server gets them (raw pairs, duplicates kept): a local request, see the top. */
+function forwardHeaders(req: IncomingMessage, origin: URL, port: number, upgrading = false): string[] {
+  const local = `http://localhost:${port}`;
+  const named = new Set(String(req.headers.connection ?? '').toLowerCase().split(',').map(name => name.trim()).filter(Boolean));
+  const out = ['host', `localhost:${port}`];
+  const raw = req.rawHeaders;
+  for (let i = 0; i < raw.length; i += 2) {
+    const name = raw[i].toLowerCase();
+    let value = raw[i + 1];
+    if (hopByHop.has(name) || named.has(name) || proxyAdded.test(name)) continue;
+    if (name === 'origin' && value === origin.origin) value = local;
+    else if (name === 'referer' && (value === origin.origin || value.startsWith(`${origin.origin}/`))) value = local + value.slice(origin.origin.length);
+    else if (name === 'cookie') {
+      value = value.split(';').map(part => part.trim()).filter(part => part && !part.startsWith(`${cookieName}=`)).join('; ');
+      if (!value) continue;
+    }
+    out.push(raw[i], value);
+  }
+  if (upgrading) out.push('connection', 'Upgrade', 'upgrade', String(req.headers.upgrade));
+  return out;
+}
+
+/** The dev server's answer headers as the browser gets them (raw pairs): see the module comment for what changes. */
+function answerHeaders(answer: IncomingMessage, port: number, upgraded = false): string[] {
+  const named = new Set(String(answer.headers.connection ?? '').toLowerCase().split(',').map(name => name.trim()).filter(Boolean));
+  const out: string[] = [];
+  const raw = answer.rawHeaders;
+  for (let i = 0; i < raw.length; i += 2) {
+    const name = raw[i].toLowerCase();
+    let value = raw[i + 1];
+    // A 101 keeps its Connection and Upgrade: they are the switch itself.
+    if (!(upgraded && (name === 'connection' || name === 'upgrade')) && (hopByHop.has(name) || named.has(name))) continue;
+    // A page under /preview/ never reaches the host page's login or its service worker (/app/sw.js).
+    if (name === 'service-worker-allowed' || name === 'clear-site-data') continue;
+    if (name === 'set-cookie' && value.trimStart().startsWith(`${cookieName}=`)) continue;
+    if (name === 'location') value = localLocation(value, port);
+    out.push(raw[i], value);
+  }
+  return out;
+}
+
+/** A redirect to the dev server's own local address becomes the same path on the host; any other stays. */
+function localLocation(value: string, port: number): string {
+  const url = URL.parse(value);
+  if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:') || url.port !== String(port) ||
+      !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return value;
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+const headerLines = (pairs: string[]) => {
+  let text = '';
+  for (let i = 0; i < pairs.length; i += 2) text += `${pairs[i]}: ${pairs[i + 1]}\r\n`;
+  return text;
+};
+
+/** A plain-text answer on an upgrade's socket, which then closes. */
+export function rawReply(socket: Duplex, status: number, message: string, headers: Record<string, string> = {}): void {
+  if (socket.destroyed) return;
+  const body = Buffer.from(`${message}\n`);
+  const extra = Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`).join('');
+  socket.end(`HTTP/1.1 ${status} ${statusText[status] ?? 'Error'}\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: ${body.length}\r\n${extra}connection: close\r\n\r\n${body}`);
+}
+
+const statusText: Record<number, string> = { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 502: 'Bad Gateway', 503: 'Service Unavailable' };
+
+const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const escape = (text: string) => text.replace(/[&<>"']/g, char => entities[char]);
+
+/** A small page in the host's words: the title, its lines, and links (a port's preview, the host page). */
+function page(res: ServerResponse, status: number, title: string, lines: string[], links: { href: string; text: string }[] = []): void {
+  const body = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escape(title)}</title><style>:root{color-scheme:light dark;font:15px/1.6 system-ui,sans-serif}body{max-width:38rem;margin:12vh auto;padding:0 20px}
+h1{font-size:1.25rem}p,li{opacity:.85}a{color:inherit}</style></head><body><h1>${escape(title)}</h1>
+${lines.map(line => `<p>${escape(line)}</p>`).join('\n')}${links.length ? `\n<ul>${links.map(link => `<li><a href="${escape(link.href)}">${escape(link.text)}</a></li>`).join('')}</ul>` : ''}
+</body></html>\n`;
+  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'content-length': Buffer.byteLength(body) });
+  res.end(body);
+}

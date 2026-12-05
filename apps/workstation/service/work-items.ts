@@ -38,6 +38,11 @@ const readTimeout = 10_000;
 // http.Client), so these reads wait 65 s: long enough for pf to report its own error (DAEMON-503 … while reading body)
 // instead of being cut off first. Every other read keeps readTimeout.
 const listTimeout = 65_000;
+/**
+ * How long a Cell's `pf ops status` answer is shared: the pages poll every list, view and page, and each of them reads
+ * the Cell's jobs. A read started within this window of another is that read (a job list at most this old).
+ */
+const jobsShare = 5_000;
 /** The work-item statuses of the AIHub (internal/common/api). */
 const unfinished = ['queued', 'running', 'paused', 'blocked'] as const;
 const finished = ['wrapped', 'failed', 'canceled'] as const;
@@ -640,8 +645,11 @@ function transcriptPage(raw: Data | undefined, wi: string) {
  * item names its Cell and is refused when its project lies outside the scope.
  */
 export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
-  /** `listTimeoutMs`: the time limit of the queue and task-list reads (listTimeout); tests shorten it. */
-  { listTimeoutMs = listTimeout }: { listTimeoutMs?: number } = {}): RouteHandler {
+  /**
+   * `listTimeoutMs`: the time limit of the queue and task-list reads (listTimeout); `jobsShareMs`: how long a Cell's ops
+   * status read is shared (jobsShare; 0 = never). Tests change them.
+   */
+  { listTimeoutMs = listTimeout, jobsShareMs = jobsShare }: { listTimeoutMs?: number; jobsShareMs?: number } = {}): RouteHandler {
   const answering = new Set<string>();
   const overriding = new Set<string>();
   /** The Cells with a file create in flight: one at a time per Cell. */
@@ -824,9 +832,41 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
     return failed(readFailure(cell.profile, '读取执行步骤', 'watch', cell, readTimeout, result, '可读的执行快照（work_item、known 与 execution）'));
   }
 
+  /** Each Cell's ops status read, shared within jobsShareMs of its start; `signal` is the end of the request that started it. */
+  const opsReads = new Map<string, { at: number; read: Promise<Run>; signal: AbortSignal | undefined }>();
+  const jobList = (result: Run) => {
+    const ops = decoded(result);
+    return record(ops?.queue) !== undefined && Array.isArray(ops?.jobs);
+  };
+
+  /**
+   * The Cell's `pf ops status`: one read for every request within jobsShareMs of its start, whatever its projects in
+   * scope. A refusal or an answer without the job list is dropped once it settles, never shared later. The read carries
+   * the end of the request that started it (requestAborted): when that request ended while the read waited for a slot,
+   * a request still waiting reads again.
+   */
+  async function opsStatusOf(cell: Cell): Promise<Run> {
+    const mine = reading.getStore();
+    for (;;) {
+      const now = performance.now();
+      let entry = opsReads.get(cell.profile);
+      if (!entry || now - entry.at >= jobsShareMs) {
+        const started = { at: now, read: run(cell, 'ops status', async ctx => jsonOf(await opsStatus(ctx))), signal: mine };
+        const drop = () => { if (opsReads.get(cell.profile) === started) opsReads.delete(cell.profile); };
+        started.read.then(result => { if (!jobList(result)) drop(); }, drop);
+        opsReads.set(cell.profile, entry = started);
+      }
+      try {
+        return await entry.read;
+      } catch (error) {
+        if (mine?.aborted || entry.signal === mine || !entry.signal?.aborted) throw error;
+      }
+    }
+  }
+
   /** The Cell's daemon jobs in its projects in scope, as one `pf ops status` lists them, or why they could not be read. */
   async function daemonJobs(cell: Cell, verify: Verify) {
-    const result = await run(cell, 'ops status', async ctx => jsonOf(await opsStatus(ctx)));
+    const result = await opsStatusOf(cell);
     verify();
     const failure = () => readFailure(cell.profile, '读取运行状态', 'ops status', cell, readTimeout, result, '运行队列（queue 与 jobs）');
     const ops = decoded(result);

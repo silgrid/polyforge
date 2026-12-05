@@ -6,18 +6,21 @@ import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { allowAll, sameAccess } from '@polyforge/harness/access';
+import type { Access } from '@polyforge/harness/access';
 import { sameModel } from '@polyforge/shared';
 import type { HarnessPicks, ModelRef } from '@polyforge/shared';
 import { contains } from '../config.ts';
 import { HttpError, record } from '../http.ts';
 import type { PermissionProfile } from '../permissions.ts';
 import { parsePiSession } from './pi-fork.ts';
-import type { PermissionCapability, RuntimeInput } from './types.ts';
+import type { AccessCapability, RuntimeInput } from './types.ts';
 
 // Tested on Pi 1.4.0 and 1.7.0 (pi-restricted.native.test.ts). Any later 1.x is accepted: each start still proves the
 // nonce, the exact tool set, an empty command list and the model endpoint, and refuses a Pi that does not.
 const supportedPi = 'Pi 1.x（不低于 1.4.0）';
 export const restrictedPiMissing = `需要已安装的 ${supportedPi}。`;
+const unsupportedPoint = '此主机的 Pi 会话尚不支持这组权限。';
 function supportedVersion(version: string | undefined): boolean {
   const match = /^1\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})$/.exec(version ?? '');
   return match !== null && Number(match[1]) >= 4;
@@ -279,13 +282,23 @@ async function inspectReadiness(executable: string, project: string, requested?:
   return { bin, cwd, transcript, snapshot, selected: selectedModel };
 }
 
-export async function restrictedPiCapability(executable: string, cwd: string, requested?: HarnessPicks, stateDir?: string): Promise<PermissionCapability> {
+/** The restricted profile a hard point runs as (auth-model §2.2); undefined for a soft point or one hard cannot take. */
+export function restrictedPiProfile(access: Access): PermissionProfile | undefined {
+  if (access.enforce !== 'hard' || access.files === 'any' || access.network !== 'off') return undefined;
+  return access.files === 'read-only' ? 'read-only' : access.autonomy === 'ask' ? 'confirm' : 'workspace';
+}
+
+/** What a Pi session can start here: 全部放行 always, a hard point once the restricted Pi's prerequisites hold. */
+export async function restrictedPiCapability(executable: string, cwd: string, requested?: HarnessPicks, stateDir?: string): Promise<AccessCapability> {
+  let restricted: string | undefined;
   try {
     await inspectReadiness(executable, cwd, requested, stateDir);
-    return { profiles: restrictedPiProfiles };
   } catch (error) {
-    return { profiles: [], reason: error instanceof ReadinessError ? error.message : '无法核验 Pi 运行环境。' };
+    restricted = error instanceof ReadinessError ? error.message : '无法核验 Pi 运行环境。';
   }
+  return {
+    refusal: access => sameAccess(access, allowAll) ? undefined : restrictedPiProfile(access) ? restricted : unsupportedPoint,
+  };
 }
 
 export type RestrictedPi = Awaited<ReturnType<typeof prepareRestrictedPi>>;

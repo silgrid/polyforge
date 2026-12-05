@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { pfConcurrency } from '../station-pf.ts';
 import { createTeamMessagesRoute } from '../team-messages.ts';
 import type { Pair } from '../workspace-index.ts';
 import { serveRoute, stubScope, unregistered } from './data-routes.ts';
@@ -151,13 +152,14 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
   };
   const replies = async (overrides: Record<string, unknown> = {}) => { current = { ...baseline, ...overrides } as Record<string, Reply>; };
   await replies();
-  function raw(path: string, { method = 'GET', body, messageKey = randomUUID() }:
-    { method?: string; body?: unknown; messageKey?: string | null } = {}) {
+  /** `signal`: the client gives up (its connection closes) when it aborts. */
+  function raw(path: string, { method = 'GET', body, messageKey = randomUUID(), signal }:
+    { method?: string; body?: unknown; messageKey?: string | null; signal?: AbortSignal } = {}) {
     const headers: Record<string, string> = {};
     if (path.startsWith(`${api}?`) && method === 'POST' && messageKey) headers['idempotency-key'] = messageKey;
-    return served.raw(path, { method, body, headers });
+    return served.raw(path, { method, body, headers, signal });
   }
-  return { ...served, raw, a, b, pairs, state, calls, allCalls, waitForCall, replies, release: (name: string) => writeFile(join(root, name), '') };
+  return { ...served, raw, a, b, pairs, state, station, calls, allCalls, waitForCall, replies, release: (name: string) => writeFile(join(root, name), '') };
 }
 
 function markAmbient(t: TestContext) {
@@ -652,4 +654,34 @@ test('a group pf answers 404 or 403 for is dropped from the listing and refused,
   assert.equal((await f.raw(at(api), { method: 'POST', body: { conversation: 'conv_unknown', text: 'x' } })).status, 404);
   assert.equal((await f.raw(at(api), { method: 'POST', body: { conversation: id, text: 'x' } })).status, 400);
   assert.deepEqual((await f.calls()).filter(isSend).map(args => JSON.parse(args.slice(args.indexOf('{'))).text), ['hi team', 'again']);
+});
+
+test('a request that ends while its pf calls wait for a slot runs none of them later; a send, shared by its retries, still runs (B9)', async t => {
+  const f = await fixture(t);
+  // Every service-wide pf slot busy for about 1.5 s.
+  const busy = Array.from({ length: pfConcurrency }, () => f.station.pf.local('hold', { cwd: f.a }, () => delay(1500)));
+  const gone = async (path: string, options: { method?: string; body?: unknown } = {}) => {
+    const client = new AbortController();
+    const request = f.raw(path, { ...options, signal: client.signal });
+    await delay(200);
+    client.abort();
+    await assert.rejects(request, { name: 'AbortError' });
+  };
+  await gone(at(api));
+  await gone(at(`${api}/${id}`));
+  await gone(at(`${api}/${id}/read`), { method: 'POST', body: { seq: 7 } });
+  await gone(at(groupsApi), { method: 'POST', body: { name: 'x', members: [peer] } });
+  const key = randomUUID();
+  const client = new AbortController();
+  const send = f.raw(at(api), { method: 'POST', body: { to: peer, text: sent.text }, messageKey: key, signal: client.signal });
+  await delay(200);
+  client.abort();
+  await assert.rejects(send, { name: 'AbortError' });
+  await Promise.all(busy);
+  await f.waitForCall(sendArgs(peer, sent.text));
+  // Only the send ran (its owner, contacts and conversations read first); its retry answers its receipt without sending again.
+  assert.deepEqual((await f.calls()).sort(), [whoamiArgs, contactsArgs('polyforge'), contactsArgs('web'), listArgs, sendArgs(peer, sent.text)].sort());
+  const retry = await f.raw(at(api), { method: 'POST', body: { to: peer, text: sent.text }, messageKey: key });
+  assert.equal(retry.status, 200);
+  assert.equal((await f.calls()).filter(isSend).length, 1);
 });

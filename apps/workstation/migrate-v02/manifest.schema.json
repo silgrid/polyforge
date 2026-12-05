@@ -255,7 +255,7 @@
       }
     },
     "externalWorkItems": {
-      "description": "Increment 2 (12-03): external mode only (null in local mode). The unfinished work items this v0.2 machine worked on, from read-only pf (team AIHub queue running/paused/blocked, kept when this daemon holds the session or the workspace has the capsule dir; current step from pf watch --once). Metadata only. hubQueried=false: a queue list could not be read, items may be incomplete.",
+      "description": "Increment 2 (12-03): external mode only (null in local mode). The unfinished work items this v0.2 machine worked on, from read-only pf (team AIHub queue running/paused/blocked, kept when this daemon holds the session or the workspace has the capsule dir; current step from pf watch --once). Metadata only. hubQueried=false: a queue list could not be read, or one project's list came back at pf's 200-row cap (it may hold more); items may be incomplete.",
       "type": ["object", "null"],
       "additionalProperties": false,
       "required": ["hubQueried", "items"],

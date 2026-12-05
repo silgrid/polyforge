@@ -183,6 +183,14 @@ export function claimRoute(deps: JobsDeps): RouteHandler {
         return answerErrorOf(again);
       }
     }
+    // an unbinding reload may have closed the plane while this submit awaited the hub: the plane is checked again in
+    // the same synchronous step as the admission reservation, which the unbind's held-work check counts — so either the
+    // unbind sees this submit and is refused, or this submit sees the closed plane and queues nothing
+    const closed = cell.execDisabledRefusal();
+    if (closed !== null) {
+      if (sw !== null) queue.dropSubmitWait(canonical, sw);
+      return answerErrorOf(closed);
+    }
     const admitted = cell.beginAdmit();
     try {
       await queue.enqueue({ workItemID: canonical, priority: body.priority ?? '', models, origin });
