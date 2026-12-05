@@ -2585,3 +2585,27 @@ Rolling back to dev.29 needs no step for anything pf wrote. A hand-written
 YAML file in one of the three forms dev.30 reads and dev.29 refuses must be
 rewritten before the rollback, or dev.29 refuses it (a lane with WFC-110,
 `.polyforge.yaml` with its refusal).
+
+## v0.3.0, a repeat `pf pause` finishes a pause aihub did not take; a project delete takes its comments (polyforge#286, dev.30)
+
+A `pf pause` whose `session-end(paused)` failed stops the local run and
+keeps the record paused, but aihub still shows the work item running; until
+now only the next station restart sent the pause again. Running `pf pause
+<id>` again now finishes it at once: the station checks the session at
+aihub, sends the pause again while aihub says running, takes it as landed
+when aihub already says paused with `clean_pause` (the first answer was
+lost), and answers `DAEMON-503` with nothing changed while aihub cannot be
+reached. Once settled, `pf ops drain --upgrade` counts that pause as idle,
+so it no longer needs a restart or `--force`. A settled pause still answers
+`already_paused`. A repeat pause of a pause still parked on its old run, or
+of a paused work item whose wrap or cancel is still being retried, now gets
+that close's `DAEMON-409` instead of `already_paused`.
+
+`pf projects delete` of a project whose work items carry comments failed
+with `CORE-500 … FOREIGN KEY constraint failed`; the delete now removes the
+comments with their work items. Its refusals are unchanged.
+
+Rolling back to dev.29 needs nothing: no file or table changed. A dev.29
+station answers a repeat pause `already_paused` again and sends a pending
+pause only at its next start; a dev.29 AIHub refuses the delete of a
+project with comments again.
