@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { errorText, WriteRefused } from '../shared/contract.ts';
+import { errorText } from '../shared/contract.ts';
+import { HostError, writeRefused } from './host-login.ts';
 import { Button, Dialog, ErrorDetail, toast, useClosed } from './ui/index.ts';
-import { findings as readFindings, publishDraft, publishPreviewOf, readPublishPreview, WorkflowRefusal } from './workflow-client.ts';
+import { findings as readFindings, publishDraft, publishPreviewOf, readPublishPreview } from './workflow-client.ts';
 import type { Draft, Finding, PublishPreview } from './workflow-client.ts';
 import { reviewChecklist } from './workflow-model.ts';
 import { DiffView, finalLabel, Findings, scenarioLabel } from './workflow-parts.tsx';
@@ -54,20 +55,20 @@ export function PublishReview({ draft, onClose, onPublished }: {
       else onPublished(result.lane, result.version);
     } catch (error) {
       if (closed.current) {
-        toast(error instanceof WorkflowRefusal && error.code === 'stale-preview' ? `草稿或工作流在审阅期间变了，${draft.lane} 没有发布。`
-          : error instanceof WorkflowRefusal && error.code === 'checks-failed' ? `主机重新校验未通过，${draft.lane} 没有发布。`
-            : error instanceof WriteRefused ? `主机拒绝发布 ${draft.lane}，工作空间里的工作流未改动：${error.message}`
+        toast(error instanceof HostError && error.code === 'stale-preview' ? `草稿或工作流在审阅期间变了，${draft.lane} 没有发布。`
+          : error instanceof HostError && error.code === 'checks-failed' ? `主机重新校验未通过，${draft.lane} 没有发布。`
+            : writeRefused(error) ? `主机拒绝发布 ${draft.lane}，工作空间里的工作流未改动：${error.message}`
               : `无法确认 ${draft.lane} 是否已发布，请刷新列表核对：${errorText(error)}`, { tone: 'error' });
-      } else if (error instanceof WorkflowRefusal && error.code === 'stale-preview' && error.body.preview) {
+      } else if (error instanceof HostError && error.code === 'stale-preview' && error.body.preview) {
         // What the person reviewed is no longer what would be written: review the new preview from the start.
         setPreview(publishPreviewOf(error.body.preview));
         setConfirmed(new Set());
         setReviewed(false);
         setState({ stale: true });
-      } else if (error instanceof WorkflowRefusal && error.code === 'checks-failed') {
+      } else if (error instanceof HostError && error.code === 'checks-failed') {
         setState({ error: '主机重新校验未通过，没有发布。', failed: readFindings(error.body.findings) });
       } else {
-        setState(error instanceof WriteRefused ? { error: '主机拒绝发布，工作空间里的工作流未改动。', detail: error.message }
+        setState(writeRefused(error) ? { error: '主机拒绝发布，工作空间里的工作流未改动。', detail: error.message }
           : { error: `无法确认是否已发布，请刷新列表核对：${errorText(error)}` });
       }
     }

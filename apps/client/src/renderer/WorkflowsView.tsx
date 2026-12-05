@@ -5,7 +5,8 @@ import { ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { useClientState } from './client-state.ts';
 import { phoneShell } from './mobile-shell.ts';
 import { Button, ConfirmDialog, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
-import { createDraft, deletePreview, deletePreviewOf, deleteWorkflow, listWorkflows, stalePreview, WorkflowRefusal } from './workflow-client.ts';
+import { HostError } from './host-login.ts';
+import { createDraft, deletePreview, deletePreviewOf, deleteWorkflow, listWorkflows, stalePreview } from './workflow-client.ts';
 import type { DeletePreview, DraftRow, DraftSource, WorkflowList, WorkflowRow } from './workflow-client.ts';
 import { WorkflowDetail } from './workflow-detail.tsx';
 import { WorkflowEditor } from './workflow-editor.tsx';
@@ -291,7 +292,7 @@ function CreateWorkflow({ workspace, list, initial, taken, onClose, onCreated }:
       if (closed.current) toast(`已新建草稿 ${value}`);
       onCreated(draft.id, closed.current);
     } catch (error) {
-      const code = error instanceof WorkflowRefusal ? error.code : undefined;
+      const code = error instanceof HostError ? error.code : undefined;
       const refusal = code === 'name-builtin' ? '与内置工作流同名。' : code === 'name-taken' ? '这个工作空间已有同名的自定义工作流。' : undefined;
       if (closed.current) toast(refusal ? `没有新建草稿 ${value}：${refusal}` : `新建草稿 ${value} 出错：${errorText(error)}`, { tone: 'error' });
       else setState({ error: refusal ?? `无法新建草稿：${errorText(error)}` });
