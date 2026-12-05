@@ -2,9 +2,11 @@
 
 package test
 
-// w286_migration_pf_verbs_contract_test.go (polyforge#286 dev.29 CELLLIST):
-// every pf verb the Bundle's v0.2 → v0.3 migration scripts call is one the
-// pf under test dispatches. The scripts' own unit tests run them against a
+// w286_migration_pf_verbs_test.go (polyforge#286 dev.29 CELLLIST): the
+// contract that every pf verb the Bundle's v0.2 → v0.3 migration scripts
+// call is one the pf under test dispatches. It runs the built pf, so it is
+// an acceptance test of this package, not a whole-repo contract scan
+// (internal/contracttest reads repository files only). The scripts' own unit tests run them against a
 // fake pf (apps/workstation/migrate-v02/test/import-fake-pf.mjs) that
 // answers whatever they ask — it kept answering `cell list` after dev.29's
 // pf had dropped the whole `cell` verb, and the migration only failed in
