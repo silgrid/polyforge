@@ -7,11 +7,7 @@ import * as fsp from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import * as path from 'node:path';
 import { gotext } from '@polyforge/pf-core/config';
-
-/** Go's %v of an error (the message), or String(x) of anything else thrown. */
-export function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** glibc strerror texts Go's syscall.Errno.Error() answers on linux. */
 const STRERROR: Record<string, string> = {
@@ -49,7 +45,7 @@ export class GoOSError extends Error {
 }
 
 function strerror(e: unknown): string {
-  return STRERROR[errnoCode(e)] ?? errText(e);
+  return STRERROR[errnoCode(e)] ?? errorText(e);
 }
 
 /** Go's *fs.PathError: `<op> <path>: <strerror>`. */

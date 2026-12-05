@@ -17,7 +17,7 @@
 import { access, constants, realpath, stat } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import type { protocol } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/pf-core/errors';
 import { candidateString, effortArgs, of as harnessOf, type Candidate } from '@polyforge/pf-core/harness';
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/pf-core/layout';
 import { attachOnce, type Stdio } from '@polyforge/harness/frame';
@@ -157,10 +157,6 @@ export interface ExecRunnerOptions {
 
 const noResult = (): RunResult => ({ report: '', tokens: 0, tokenCapped: false });
 
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /**
  * Go's `start <bin>: <err>` of a harness that could not be started, its cause in os/exec's words: a missing path is
  * fork/exec's ENOENT, a bare name off PATH exec's not-found (resolveBin left it unresolved), a denied one EACCES.
@@ -169,7 +165,7 @@ function startError(bin: string, err: unknown): PfError {
   let cause: unknown = err;
   while (cause instanceof Error && cause.cause !== undefined && (cause as NodeJS.ErrnoException).code === undefined) cause = cause.cause;
   const code = (cause as NodeJS.ErrnoException | null)?.code;
-  let text = errText(cause);
+  let text = errorText(cause);
   if (code === 'ENOENT') {
     text = bin.includes('/') ? `fork/exec ${bin}: no such file or directory` : `exec: ${JSON.stringify(bin)}: executable file not found in $PATH`;
   } else if (code === 'EACCES') {

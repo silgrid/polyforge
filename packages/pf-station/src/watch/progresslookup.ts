@@ -15,7 +15,7 @@
 // face read. The relay runs on the Cell's own signed machine face: no credential leaves the station.
 
 import { ERROR_CODES, api, decode, marshal, protocol } from '@polyforge/pf-core/contract';
-import { asPfError, PfError } from '@polyforge/pf-core/errors';
+import { asPfError, PfError, errorText } from '@polyforge/pf-core/errors';
 import { config } from '@polyforge/pf-core';
 import { stepOriginRefusal } from '../guard/index.ts';
 import { answerError, answerJSON, type RouteHandler } from '../routes/index.ts';
@@ -149,7 +149,7 @@ export async function maybeRemoteSnapshot(
   try {
     remote = decode(protocol.WatchSnapshot, raw) ?? ({} as protocol.WatchSnapshot);
   } catch (e) {
-    throw new PfError(ERROR_CODES.ErrDaemonInternal, 'relayed snapshot is unreadable: ' + (e instanceof Error ? e.message : String(e)));
+    throw new PfError(ERROR_CODES.ErrDaemonInternal, 'relayed snapshot is unreadable: ' + errorText(e));
   }
   remote.holder_machine = ans.holder_machine;
   snaps.put(it, remote);

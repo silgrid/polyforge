@@ -61,6 +61,11 @@ export class WrappedError extends Error {
   }
 }
 
+/** An error's text: its message, or String(e) for a thrown non-Error (the one spelling of that conversion). */
+export function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
 /** errors.As over WrappedError chains. */
 export function asError<T extends Error>(err: unknown, cls: abstract new (...args: never[]) => T): T | null {
   let e: unknown = err;

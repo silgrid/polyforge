@@ -16,7 +16,7 @@
 
 import { parseRFC3339Nano } from '@polyforge/pf-core/capsule';
 import { cli, formatTime } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/pf-core/errors';
 import { conciseRule, of as harnessOf, parseCandidate, taskProhibitedActions } from '@polyforge/pf-core/harness';
 import { EnvScratchDir, EnvScratchRawDir, taskScratch } from '@polyforge/pf-core/layout';
 import { supportsUsage } from '@polyforge/harness/parse';
@@ -194,10 +194,6 @@ function capReport(report: string): { text: string; cut: boolean } {
     }
   }
   return { text: bytes.subarray(0, end).toString('utf8') + '\ufffd'.repeat(partial), cut: true };
-}
-
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 /** Go Manager: the task manager of one Cell. */
@@ -388,7 +384,7 @@ export class Manager {
         break;
       }
       if (err !== null && !signal.aborted) {
-        lastErr = `${cand}: ${errText(err)}`;
+        lastErr = `${cand}: ${errorText(err)}`;
         continue;
       }
       completed = err === null && !signal.aborted;
@@ -430,7 +426,7 @@ export class Manager {
     try {
       await this.cfg.store.save(t);
     } catch (err) {
-      if (!t.error) t.error = 'report store: ' + errText(err);
+      if (!t.error) t.error = 'report store: ' + errorText(err);
     }
     await this.cfg.store.prune(now).catch(() => 0);
     this.cfg.slots?.release();
@@ -448,7 +444,7 @@ export class Manager {
     try {
       await this.cfg.onTerminal(cloneTask(t));
     } catch (err) {
-      process.stderr.write(`station: task ${t.id}: onTerminal: ${errText(err)}\n`);
+      process.stderr.write(`station: task ${t.id}: onTerminal: ${errorText(err)}\n`);
     }
   }
 

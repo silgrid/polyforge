@@ -8,14 +8,14 @@
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { ERROR_CODES, cli, go, marshal, type GoType, type api } from '@polyforge/pf-core/contract';
 import { normalizeModels } from '@polyforge/pf-core/config';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import { ErrClaimClosed, FinishFailed, FinishPaused, FinishWrapped } from '@polyforge/pf-engine/runtime/core';
 import { ResumeAttached } from '@polyforge/pf-engine/runtime/recover';
 import { AdoptNotQueued, adoptRefusal } from '@polyforge/pf-engine/runtime/scene';
 import { StatePaused } from '@polyforge/pf-engine/runtime/state';
 import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { decodeBody } from './body.ts';
-import { StatusBlocked, StatusQueued, canonWI, errText, isError, mapCloseErr, resolveWI, terminalStatus } from './daemon.ts';
+import { StatusBlocked, StatusQueued, canonWI, isError, mapCloseErr, resolveWI, terminalStatus } from './daemon.ts';
 import { ctxOf, shuttingDownText, type JobsCtx, type JobsDeps, type SubmitWait } from './deps.ts';
 import { ReqOrigin, originOf } from './identity.ts';
 import { placementFor, type SubmitPlacement } from './placement.ts';
@@ -116,7 +116,7 @@ export function claimRoute(deps: JobsDeps): RouteHandler {
       try {
         models = normalizeModels(body.models);
       } catch (e) {
-        return answerError(ERROR_CODES.ErrDaemonBadInput, 'models: ' + errText(e));
+        return answerError(ERROR_CODES.ErrDaemonBadInput, 'models: ' + errorText(e));
       }
     }
     if (cell.shuttingDown()) return admissionRefusal();
@@ -164,10 +164,10 @@ export function claimRoute(deps: JobsDeps): RouteHandler {
         const ae = asPfError(err);
         if (ae === null || ae.code !== ERROR_CODES.ErrDaemonHubUnavailable) {
           // a pf wrap/pause landed while this claim was materializing
-          if (isError(err, ErrClaimClosed)) return answerError(ERROR_CODES.ErrDaemonConflict, errText(err));
+          if (isError(err, ErrClaimClosed)) return answerError(ERROR_CODES.ErrDaemonConflict, errorText(err));
           return answerErrorOf(err);
         }
-        process.stderr.write(`daemon: resume ${canonical} deferred, queued for the claim: ${errText(err)}\n`);
+        process.stderr.write(`daemon: resume ${canonical} deferred, queued for the claim: ${errorText(err)}\n`);
       }
     }
     // `accepted` (or a deferred resume) is answered only once the entry is on disk; the submit's waiter is armed
@@ -187,7 +187,7 @@ export function claimRoute(deps: JobsDeps): RouteHandler {
       await queue.enqueue({ workItemID: canonical, priority: body.priority ?? '', models, origin });
     } catch (err) {
       if (sw !== null) queue.dropSubmitWait(canonical, sw);
-      return answerError(ERROR_CODES.ErrDaemonInternal, 'submit queue could not be persisted: ' + errText(err));
+      return answerError(ERROR_CODES.ErrDaemonInternal, 'submit queue could not be persisted: ' + errorText(err));
     } finally {
       admitted();
     }
@@ -215,7 +215,7 @@ export function claimRoute(deps: JobsDeps): RouteHandler {
       return queuedSubmit(canonical, placement, 'aihub could not be reached; the claim is retried with backoff');
     }
     if (engine.isClaimDeferred(outcome)) return queuedSubmit(canonical, placement, 'the daemon is shutting down; the claim replays at its next start');
-    if (isError(outcome, ErrClaimClosed)) return answerError(ERROR_CODES.ErrDaemonConflict, errText(outcome));
+    if (isError(outcome, ErrClaimClosed)) return answerError(ERROR_CODES.ErrDaemonConflict, errorText(outcome));
     return answerErrorOf(outcome);
   };
 }
@@ -241,7 +241,7 @@ export function adoptRoute(deps: JobsDeps): RouteHandler {
       if (ae !== null && ae.httpStatus < 500) return answerErrorOf(err);
       return answerError(
         ERROR_CODES.ErrDaemonHubUnavailable,
-        `adopt: the work item ${wi} could not be read at aihub (nothing staged; retry later): ${errText(err)}`,
+        `adopt: the work item ${wi} could not be read at aihub (nothing staged; retry later): ${errorText(err)}`,
       );
     }
     if (!item || item.id === '' || item.project === '') {

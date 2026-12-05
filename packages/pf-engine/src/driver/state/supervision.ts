@@ -42,6 +42,7 @@ import {
   type TransitionRequest,
 } from './transition.ts';
 import { toolWindowMs, type StepSpec } from './workflow.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 // Failure causes recorded on attempts (Attempt.failure_cause): the supervisor verdict causes plus the driver's
 // own exit sub-classes.
@@ -423,6 +424,6 @@ export async function emit(d: DriverCore, kind: string, body: Record<string, unk
   try {
     await d.log.append(d.wi.id, kind, body);
   } catch (e) {
-    process.stderr.write(`driver: ${d.wi.id}: event ${kind} append failed (degraded, state unaffected): ${e instanceof Error ? e.message : String(e)}\n`);
+    process.stderr.write(`driver: ${d.wi.id}: event ${kind} append failed (degraded, state unaffected): ${errorText(e)}\n`);
   }
 }

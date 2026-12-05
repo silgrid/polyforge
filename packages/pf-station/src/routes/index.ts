@@ -13,7 +13,7 @@
 import type { EngineRequest, EngineResponse } from '@polyforge/pf-cli/kernel';
 import type { Claims } from '@polyforge/pf-engine/token';
 import { ERROR_CODES, UDS_ROUTES, envelopeLine } from '@polyforge/pf-core/contract';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import { guardRefusal } from '../guard/index.ts';
 import { compile, match, parseTarget, type Pattern, type Target } from './match.ts';
 
@@ -328,7 +328,7 @@ export function answerError(code: string, detail: string): EngineResponse {
 export function answerErrorOf(err: unknown): EngineResponse {
   const pe = asPfError(err);
   if (pe !== null) return envelope(pe);
-  return answerError(ERROR_CODES.ErrDaemonInternal, err instanceof Error ? err.message : String(err));
+  return answerError(ERROR_CODES.ErrDaemonInternal, errorText(err));
 }
 
 function envelope(e: PfError): EngineResponse {

@@ -10,6 +10,7 @@ import { issueImportToken } from './import-v02-sessions.ts';
 import { writeFileAtomic } from './state-file.ts';
 import type { Harness, Session, SessionInitialOptions, SessionStore } from './store.ts';
 import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 // Landing a v0.2 export package (lanes/D29/MIGX-LAND/interface.md). The 「数据迁移」 panel's transfer (migrations.ts)
 // leaves a verified package in a workspace; landPackage puts it under <ws>/v02-import/<first 8 hex>/package/ (or takes
@@ -171,7 +172,7 @@ export async function startConversation(deps: Pick<ImportV02Deps, 'store' | 'ava
     deps.prompt(session, message);
     return { id: session.id, title, harness };
   } catch (error) {
-    return { error: `未能新建对话：${error instanceof Error ? error.message : String(error)}` };
+    return { error: `未能新建对话：${errorText(error)}` };
   }
 }
 

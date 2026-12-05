@@ -25,7 +25,7 @@ import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { formatRFC3339NanoUTC, parseRFC3339Nano } from '@polyforge/pf-core/capsule';
 import { decode, formatTime, go, GoTyped, GO_ZERO_TIME, marshalIndent, protocol } from '@polyforge/pf-core/contract';
 import { at as crashAt } from '@polyforge/pf-core/crashpoint';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError, errorText } from '@polyforge/pf-core/errors';
 import { EvSubmitDropped } from '@polyforge/pf-engine/observe';
 import { StateClaiming } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';
@@ -456,10 +456,6 @@ function logOf(c: { log?: (line: string) => void }): (line: string) => void {
   return c.log ?? ((line) => void process.stderr.write(line + '\n'));
 }
 
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /** Go statePath: <DataDir>/daemon-state.json. */
 export function statePath(dataDir: string): string {
   return join(dataDir, daemonStateFile);
@@ -495,7 +491,7 @@ export async function persistModeQuietly(c: Pick<ModesCell, 'dataDir' | 'modes' 
   try {
     await persistDaemonState(c);
   } catch (err) {
-    logOf(c)(`daemon: state persist failed: ${messageOf(err)}`);
+    logOf(c)(`daemon: state persist failed: ${errorText(err)}`);
   }
 }
 
@@ -520,7 +516,7 @@ export async function loadPersistedQueue(c: Pick<ModesCell, 'dataDir' | 'log'>):
   try {
     raw = await readFile(path);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') logOf(c)(`daemon: ${submitQueueFile} unreadable: ${messageOf(err)}`);
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') logOf(c)(`daemon: ${submitQueueFile} unreadable: ${errorText(err)}`);
     return [];
   }
   let st: SubmitQueueRecord;
@@ -528,7 +524,7 @@ export async function loadPersistedQueue(c: Pick<ModesCell, 'dataDir' | 'log'>):
     st = decode(submitQueueType, raw.toString('utf8'));
   } catch (err) {
     await rename(path, path + '.corrupt').catch(() => {});
-    logOf(c)(`daemon: ${submitQueueFile} unparsable (set aside as .corrupt): ${messageOf(err)}`);
+    logOf(c)(`daemon: ${submitQueueFile} unparsable (set aside as .corrupt): ${errorText(err)}`);
     return [];
   }
   return (st.entries ?? []).map(entryOf);
@@ -582,7 +578,7 @@ export async function replaySubmitQueue(c: ModesCell): Promise<void> {
   try {
     await c.q.restore(keep);
   } catch (err) {
-    logOf(c)(`daemon: submit replay: queue persist failed: ${messageOf(err)}`);
+    logOf(c)(`daemon: submit replay: queue persist failed: ${errorText(err)}`);
   }
 }
 
@@ -592,7 +588,7 @@ export async function autoOffPurge(c: Pick<ModesCell, 'q' | 'obs' | 'log'>): Pro
   try {
     dropped = await c.q.purgeOrigin(OriginAuto);
   } catch (err) {
-    logOf(c)(`daemon: auto-off queue purge failed: ${messageOf(err)}`);
+    logOf(c)(`daemon: auto-off queue purge failed: ${errorText(err)}`);
     return;
   }
   for (const e of dropped) {

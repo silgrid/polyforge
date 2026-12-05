@@ -26,7 +26,7 @@ import {
   type Config,
 } from '@polyforge/pf-core/config';
 import { ERROR_CODES, type cli } from '@polyforge/pf-core/contract';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import type { CellCore } from './core.ts';
 import { KeyAppliedOutcome, KeyRemovedOutcome, checkConnectionChange } from './drain.ts';
 
@@ -37,11 +37,6 @@ export const ExecDisabledNoWorkspace =
 /** Go d.profile(). */
 function profileOf(core: CellCore): string {
   return core.profile === '' ? DefaultProfile : core.profile;
-}
-
-/** Go err.Error(). */
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 /** Go d.plan(): the live mapping. */
@@ -59,14 +54,14 @@ async function reloadLocked(core: CellCore): Promise<cli.ConfigReloadResponse> {
   try {
     next = core.ports.loadFile();
   } catch (err) {
-    throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errText(err));
+    throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errorText(err));
   }
   const newServer = core.flagPinned.has('server') ? core.server : next.server; // an explicit launch flag pins it
   const newKey = core.flagPinned.has('api_key') ? core.effectiveKey : next.apiKey;
   try {
     validateConfigForDaemon(next);
   } catch (err) {
-    throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errText(err));
+    throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errorText(err));
   }
   // the cross-Cell conflict and the mapping removal checks run before anything is applied: all-or-nothing
   if (!cellPlan(core).equal(next.mapping)) {
@@ -90,7 +85,7 @@ async function reloadLocked(core: CellCore): Promise<cli.ConfigReloadResponse> {
     try {
       connOutcome = await checkConnectionChange(core, newServer, newKey);
     } catch (err) {
-      throw new PfError(ERROR_CODES.ErrDaemonConflict, asPfError(err)?.detail ?? errText(err));
+      throw new PfError(ERROR_CODES.ErrDaemonConflict, asPfError(err)?.detail ?? errorText(err));
     }
 
     // everything validated — apply. Restart-only and CLI-only keys compare against the startup file (they never
@@ -140,7 +135,7 @@ async function reloadLocked(core: CellCore): Promise<cli.ConfigReloadResponse> {
         try {
           applyLive(core, key, next);
         } catch (err) {
-          throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errText(err));
+          throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errorText(err));
         }
         add(key, cls, 'applied', '');
       }
@@ -316,7 +311,7 @@ export function checkMappingProposal(core: CellCore, entries: readonly { workspa
   try {
     plan = Plan.build(entries.map((e) => ({ workspace: e.workspace, projects: e.projects ?? [] })));
   } catch (err) {
-    throw new PfError(ERROR_CODES.ErrDaemonBadInput, errText(err));
+    throw new PfError(ERROR_CODES.ErrDaemonBadInput, errorText(err));
   }
   const refusal = checkMappingRemoval(core, plan);
   if (refusal !== null) throw refusal;

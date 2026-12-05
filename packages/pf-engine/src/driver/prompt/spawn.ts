@@ -32,7 +32,7 @@ import {
 } from '@polyforge/pf-core/capsule';
 import { gotext } from '@polyforge/pf-core/config';
 import { decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError, errorText } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import {
   GoPathError,
@@ -424,7 +424,7 @@ export class StepSpawnAdapter implements driver.StepSpawner {
         try {
           await copyReadonly(src, t);
         } catch (e) {
-          stderr(`driver: ${this.wi.id}: copy the previous claude session for reference: ${e instanceof Error ? e.message : String(e)}`);
+          stderr(`driver: ${this.wi.id}: copy the previous claude session for reference: ${errorText(e)}`);
         }
       }
     }
@@ -715,7 +715,7 @@ export class AdapterStepRun implements driver.StepRun, driver.MetaRun, RelayRun,
       await this.handle.terminate(teardownBoundMs);
     } catch (e) {
       stderr(
-        `driver: step ${this.sp.stepID ?? ''} spawn ${this.sp.spawnN ?? 0} teardown after its hand-off failed (the hand-off is recorded): ${e instanceof Error ? e.message : String(e)}`,
+        `driver: step ${this.sp.stepID ?? ''} spawn ${this.sp.spawnN ?? 0} teardown after its hand-off failed (the hand-off is recorded): ${errorText(e)}`,
       );
     }
     return res;
