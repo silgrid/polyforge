@@ -2738,3 +2738,28 @@ heartbeat answer carries no `telemetry_version`, so the host sends no `live`;
 the older AIHub ignores `mine=` and answers no `mine`, and a client that
 asked for `mine` refuses such an answer rather than show the unfiltered list.
 Rolling back needs nothing: no data to migrate or undo.
+## v0.3.0, an upgrade downloads only the changed components; the host's channel requests go through a proxy (polyforge#286, dev.31)
+
+An upgrade no longer fetches all four component ZIPs: a component whose
+signed tree a release already installed on the host has (the running one,
+the previous one) is copied from that release directory once its tree is
+recomputed and matches; only the changed components are downloaded. The
+staged release is still checked against all four signed trees, so the
+switch, its checks and its rollback are unchanged.
+
+The host's channel requests read `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`
+(and their lower-case forms, which win) from the container's environment,
+by the rules of Node's own `proxyEnv`: an https origin through a CONNECT
+tunnel, an http origin as a request to the proxy, a `NO_PROXY` match
+directly. This covers `check` and the manifest and ZIPs of an upgrade, and,
+once the host image carries dev.31's stage 0, the first boot of an empty
+volume. A proxy URL Node cannot parse fails as `download-proxy-invalid`
+(`channel-unavailable` for `check`); the URL and any user:pass in it never
+reach a log or an error. The installers do not pass these variables
+themselves.
+
+Rolling back to dev.30 needs nothing: release directories and
+`.release.json` keep their shape, so a dev.30 launcher reads a release
+installed this way like any other; it downloads all four ZIPs again on its
+next upgrade and ignores the proxy variables. A host image built before
+dev.31 keeps its stage 0, which installs a first Bundle without the proxy.
