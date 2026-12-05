@@ -76,6 +76,8 @@ export interface FakeStation {
   route(method: string, path: string, answer: FakeHandler | FakeReply, scope?: Scope): void;
   /** writes cli.toml (`default`) or cli-<profile>.toml */
   cell(profile: string, cell: FakeCell): void;
+  /** fields the registry reports for `profile` over what its file says (a state, execution_disabled); null: as its file says */
+  patch(profile: string, fields: Record<string, unknown> | null): void;
   /** the engine stops (each call that needs it refuses DAEMON-410, `reason` the page's cause) or runs again */
   down(reason?: string): void;
   up(): void;
@@ -127,6 +129,7 @@ export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: 
   const unanswered: string[] = [];
   const hubAnswers: { method: string; path: RegExp; answer: FakeHandler | FakeReply }[] = [];
   const rowAnswers = new Map<string, FakeHandler | FakeReply>();
+  const patches = new Map<string, Record<string, unknown>>();
   let running = true;
   let reason: string | undefined;
 
@@ -146,6 +149,7 @@ export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: 
         ...(cell.cfg ? { server: cell.cfg.server } : {}), workspaces: cell.cfg?.mapping.workspaces() ?? [], running: 0, pending: 0, pending_change: '' });
       if (valid) index.push(...indexOf(cell.profile, cell.cfg!.mapping));
     }
+    for (const row of profiles) Object.assign(row, patches.get(String(row.profile)));
     return { dir: set.dir, profiles, index };
   });
   const defaults: Record<string, FakeHandler> = {
@@ -203,6 +207,7 @@ export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: 
     hub(method, path, answer) { hubAnswers.push({ method, path: pattern(path), answer }); },
     route(method, path, answer, scope) { rowAnswers.set(`${scope ? `${scope} ` : ''}${method} ${path}`, answer); },
     cell: writeCell,
+    patch(profile, fields) { if (fields) patches.set(profile, fields); else patches.delete(profile); },
     down(why) { running = false; reason = why; },
     up() { running = true; reason = undefined; },
     reset() { seen.length = 0; unanswered.length = 0; },
