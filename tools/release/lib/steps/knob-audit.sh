@@ -6,7 +6,8 @@
 #     android-smoke, else apps/android): every knob the product reads is registered
 #     (name, class bypass/trust/test/debug/build, reach, files). A new knob stops the release until it is audited.
 #  2. host images: Config.Env, Entrypoint and Cmd of both host images (W/image-<arch>/inspect.json) and of the shipped
-#     image tars (W/host Linux base, the Mac package's kiri/base/base.tar.zst) set no knob.
+#     image tars (W/host: the Linux base/amd64 and, since MACSPLIT, the Mac's base/arm64; the app carries none) set
+#     no knob.
 #  3. launch files: the installer's compose.linux.yaml, Caddyfile.linux, install-workstation.sh, segfetch.sh, the Mac
 #     package's kiri/start.mjs (its docker run arguments) and the image's enter-station.sh/boot-station.sh neither set
 #     nor pass a knob (a file may read its own: install-workstation.sh's PF_INSTALL_TEST_*, segfetch.sh's SEGFETCH_*).
@@ -53,12 +54,11 @@ for arch in "${ARCHES[@]}"; do
 done
 base_tar=$W/host/polyforge-base-$VERSION-amd64.tar.zst
 if need "$base_tar" 'Linux 主机镜像 tar'; then audit image-tar --label 'Linux 主机镜像 tar（发布的字节）' "$base_tar"; fi
+mac_base_tar=$W/host/polyforge-base-$VERSION-arm64.tar.zst
+if need "$mac_base_tar" 'Mac 主机镜像 tar'; then audit image-tar --label 'Mac 主机镜像 tar（base/arm64，发布的字节）' "$mac_base_tar"; fi
 mac_zip=$W/delivery/Polyforge-$VERSION-arm64.zip
 if need "$mac_zip" 'Mac 包'; then
-  run_to "$out/mac-base.log" unzip -o -j "$mac_zip" Polyforge.app/Contents/Resources/kiri/base/base.tar.zst \
-    Polyforge.app/Contents/Resources/kiri/start.mjs -d "$out/mac"
-  audit image-tar --label 'Mac 包的 kiri/base/base.tar.zst' "$out/mac/base.tar.zst"
-  run rm -f "$out/mac/base.tar.zst"
+  run_to "$out/mac-start.log" unzip -o -j "$mac_zip" Polyforge.app/Contents/Resources/kiri/start.mjs -d "$out/mac"
 fi
 
 note '3. 启动文件：安装包、Mac 的 start.mjs（docker run 参数）、镜像入口脚本'
