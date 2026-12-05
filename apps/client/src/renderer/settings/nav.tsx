@@ -70,12 +70,12 @@ export const settingsNav: readonly SettingsNavGroup[] = [
     // The Mac app's saved hosts (owner Q3): a list kept on this Mac, so only where its host bridge is.
     { id: 'hosts', label: '这台 Mac 保存的主机', icon: 'grid', shown: () => Boolean(workstationsBridge()),
       render: ({ target, navigate }) => <SettingsSavedHosts target={target} navigate={navigate} /> },
-    { id: 'github', label: 'GitHub', icon: 'link', render: ({ props }) => <SettingsGitHub enabled={connected(props)} /> },
-    { id: 'git-identity', label: 'Git 身份', icon: 'person', render: ({ props }) => <SettingsGitIdentity enabled={connected(props)} /> },
-    { id: 'remote', label: '对外访问', icon: 'globe', render: ({ props, navigate }) => <SettingsRemote enabled={connected(props)}
+    { id: 'github', label: 'GitHub', icon: 'link', render: ({ props }) => <SettingsGitHub connected={connected(props)} /> },
+    { id: 'git-identity', label: 'Git 身份', icon: 'person', render: ({ props }) => <SettingsGitIdentity connected={connected(props)} /> },
+    { id: 'remote', label: '对外访问', icon: 'globe', render: ({ props, navigate }) => <SettingsRemote connected={connected(props)}
       onOpenPairing={() => navigate('devices', { focus: 'pair' })} /> },
-    { id: 'devices', label: '手机', icon: 'phone', render: ({ props }) => <SettingsDevices enabled={connected(props)} /> },
-    { id: 'environment', label: '开发环境', icon: 'code', render: ({ props }) => <SettingsEnvironment enabled={connected(props)} /> },
+    { id: 'devices', label: '手机', icon: 'phone', render: ({ props }) => <SettingsDevices connected={connected(props)} /> },
+    { id: 'environment', label: '开发环境', icon: 'code', render: ({ props }) => <SettingsEnvironment connected={connected(props)} /> },
   ] },
   { id: 'agents', pages: [
     // Harness reads the host's settings, its session defaults and model connections (App's settingsLoading/Error).

@@ -343,8 +343,8 @@ test('the built-in AIHub reads 「内置 AIHub」 wherever its projects are name
   await rail.getByRole('button', { name: '添加工作空间', exact: true }).click();
   const add = page.getByRole('dialog', { name: '添加工作空间' });
   await add.getByRole('textbox', { name: '名称', exact: true }).fill('gamma');
-  await add.getByRole('checkbox', { name: /^关联 AIHub 项目/ }).check();
-  await expect(add.getByRole('group', { name: 'AIHub 项目' }).locator('label > span')).toHaveText(['内置 AIHub·notes', 'public.web']);
+  await add.getByRole('checkbox', { name: /^关联 AIHub · 项目/ }).check();
+  await expect(add.getByRole('group', { name: 'AIHub · 项目' }).locator('label > span')).toHaveText(['内置 AIHub·notes', 'public.web']);
 });
 
 test('工作空间 names a stop under way as the AIHub tab does: 正在停止, not 已停止', async ({ page }) => {

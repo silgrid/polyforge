@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { copyText } from '../clipboard.ts';
 import { countdown, dateMinute } from '../format.ts';
-import { ErrorDetail } from '../ui/index.ts';
-import { ConfirmActionDialog, useConfirmAction } from './confirm-action.tsx';
+import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../ui/index.ts';
 import { androidApp, fingerprintText } from './android-app.ts';
 import { HostError } from '../host-login.ts';
 import { usePhone } from '../mobile-shell.ts';
@@ -34,9 +33,9 @@ type Failure = { message: string };
 /** The open QR code: when this page received it, so the countdown never depends on the host's clock. */
 type Shown = Pairing & { receivedAt: number };
 
-export function SettingsDevices({ enabled }: { enabled: boolean }) {
+export function SettingsDevices({ connected }: { connected: boolean }) {
   const [list, setList] = useState<DeviceList>();
-  const [loading, setLoading] = useState(enabled);
+  const [loading, setLoading] = useState(connected);
   const [readError, setReadError] = useState<HostError>();
   const [shown, setShown] = useState<Shown>();
   const [now, setNow] = useState(() => Date.now());
@@ -72,9 +71,9 @@ export function SettingsDevices({ enabled }: { enabled: boolean }) {
   }, []);
 
   useEffect(() => {
-    if (enabled) void read();
+    if (connected) void read();
     return () => abort.current?.abort();
-  }, [enabled, read]);
+  }, [connected, read]);
 
   // The code's countdown, and the list read again until the phone that scanned it shows up.
   const open = Boolean(shown);
@@ -156,7 +155,7 @@ export function SettingsDevices({ enabled }: { enabled: boolean }) {
   return <section id="settings-devices" className="pf-settings-devices" aria-label="手机" tabIndex={-1}
     data-settings-target={!canPair && !loading ? 'pair' : undefined}>
     <PageHead title="手机" description="「添加手机」的码免输密钥，5 分钟内有效、只能用一次。" />
-    {!enabled ? <Empty>未连接主机</Empty> : <>
+    {!connected ? <Empty>未连接主机</Empty> : <>
       <Section title="添加手机" scope="host" actions={canPair && list ? <Button size="small" kind="primary" icon={<Icon name="plus" />}
         data-settings-target="pair" disabled={pending === 'pair' || full} onClick={() => void pair()}>
         {pending === 'pair' ? '正在生成…' : '添加手机'}</Button> : undefined}>

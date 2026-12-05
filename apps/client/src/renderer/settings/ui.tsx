@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { errorText } from '../../shared/contract.ts';
 import { formatBytes } from '../format.ts';
 import { Button } from '../ui/Button.tsx';
-import { ErrorDetail } from '../ui/ErrorDetail.tsx';
+import { ErrorDetail, failureDetail } from '../ui/ErrorDetail.tsx';
 import { settingsScopeText } from './terms.ts';
 import type { SettingsScope } from './terms.ts';
 
@@ -232,9 +232,8 @@ export function Empty({ children }: { children: ReactNode }) {
 
 export const choices = (entries: readonly (readonly [string, string])[]) => entries.map(([value, label]) => ({ value, label }));
 
-/** pf's or the workstation's own words a refusal carries beside its sentence, shown under 「详情」; empty without. */
-export const failureDetail = (failure: unknown) =>
-  failure instanceof Error && 'detail' in failure && typeof failure.detail === 'string' ? failure.detail : '';
+/** pf's or the host's own words a refusal carries, for ErrorDetail's `detail` (the client's one reader of them). */
+export { failureDetail };
 
 /**
  * A page's one-off actions (CM10): one runs at a time (a second is ignored while one runs), `current` names the one in

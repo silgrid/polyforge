@@ -225,7 +225,7 @@ test('without an AIHub · 项目 linked, the 工单 panel shows a neutral empty 
   const jobs = page.getByRole('complementary', { name: '工单', exact: true });
   if (!(await jobs.isVisible())) await page.getByRole('button', { name: '工单', exact: true }).click();
   const note = jobs.locator('.jobs-note');
-  await expect(note).toContainText('尚未关联 AIHub 项目');
+  await expect(note).toContainText('尚未关联 AIHub · 项目');
   await expect(note).toContainText('在 设置 → AIHub 添加 AIHub，并给工作空间关联项目后，这里会列出进行中的工单。');
   // Neutral, not the red failure: no alert, the muted colour, none of the failure's words.
   await expect(jobs.getByRole('alert')).toHaveCount(0);

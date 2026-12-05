@@ -192,7 +192,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
       toast(`已发布 ${name} v${version}`);
       onPublished(name);
     }} />}
-    {discarding && <ConfirmDialog title="放弃草稿" danger confirmLabel="放弃" busy={discarding.busy}
+    {discarding && <ConfirmDialog title="放弃草稿？" danger confirmLabel="放弃" busy={discarding.busy}
       onCancel={() => setDiscarding(undefined)} onConfirm={() => void discard()}
       message={<>
         <p>放弃草稿「{draft.lane}」？它的全部版本和 AI 对话记录都会删除，无法恢复。{draft.editing ? '已发布的工作流不受影响。' : ''}</p>

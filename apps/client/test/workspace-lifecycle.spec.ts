@@ -123,7 +123,7 @@ test('a project the AIHub maps to another workspace is named on binding, and 「
   await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
   const add = page.getByRole('dialog', { name: '添加工作空间' });
   await add.getByRole('textbox', { name: '名称', exact: true }).fill('gamma');
-  await add.getByRole('checkbox', { name: /^关联 AIHub 项目/ }).check();
+  await add.getByRole('checkbox', { name: /^关联 AIHub · 项目/ }).check();
   const option = add.locator('label', { hasText: 'default.polyforge' });
   await expect(option).toContainText('已绑定到工作空间 alpha');
   await option.getByRole('checkbox').check();

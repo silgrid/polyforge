@@ -28,7 +28,7 @@ type Confirming = { localOnly: boolean; failure?: Failure };
  * then offers 「仅在此主机退出」 when GitHub could not revoke the token (CU8). A login runs on the host: closing the page
  * leaves it running, and the page that opens next shows its code again.
  */
-export function SettingsGitHub({ enabled }: { enabled: boolean }) {
+export function SettingsGitHub({ connected }: { connected: boolean }) {
   const [status, setStatus] = useState<GitHubStatus>();
   // When the status arrived, so the elapsed time and the code's countdown run on without asking the host.
   const [at, setAt] = useState(0);
@@ -71,16 +71,16 @@ export function SettingsGitHub({ enabled }: { enabled: boolean }) {
   }
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!connected) return;
     const controller = new AbortController();
     void load(false, controller.signal);
     return () => controller.abort();
-  }, [enabled]);
+  }, [connected]);
 
   const job = status?.job;
   const runningId = job?.state === 'running' ? job.id : undefined;
   useEffect(() => {
-    if (!enabled || !runningId) return;
+    if (!connected || !runningId) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
@@ -99,7 +99,7 @@ export function SettingsGitHub({ enabled }: { enabled: boolean }) {
     const clockTimer = setInterval(() => tick(count => count + 1), 1000);
     // No poll retries once this ends: its failure stops showing.
     return () => { controller.abort(); clearTimeout(timer); clearInterval(clockTimer); setPollError(false); };
-  }, [enabled, runningId]);
+  }, [connected, runningId]);
 
   async function run(action: GitHubAction, after?: () => void) {
     if (busy.current) return;
@@ -169,19 +169,19 @@ export function SettingsGitHub({ enabled }: { enabled: boolean }) {
   const account = status?.account;
   const installing = running && installSteps.has(job.step);
   const loggingIn = running && job.kind === 'login' && !installing;
-  const blocked = !enabled || Boolean(status?.issue) || Boolean(pending) || running;
+  const blocked = !connected || Boolean(status?.issue) || Boolean(pending) || running;
   const login = account && 'login' in account ? account.login : undefined;
   const ghBadge: [string, BadgeTone?] = installing ? ['正在安装', 'blue'] : gh?.state === 'ready' ? ['已安装', 'green'] : gh?.state === 'outdated' ? ['版本过旧', 'amber']
     : gh?.state === 'broken' ? ['不可用', 'red'] : gh ? ['未安装'] : ['正在读取…'];
   const accountBadge: [string, BadgeTone?] = loggingIn ? ['正在登录', 'blue'] : account?.state === 'signed-in' ? ['已登录', 'green']
     : account?.state === 'error' ? ['需要处理', 'amber'] : gh?.state === 'ready' && !account ? ['正在读取…'] : ['未登录'];
-  const refresh = <Button size="small" icon={<Icon name="refresh" />} disabled={!enabled || reading || Boolean(pending)}
+  const refresh = <Button size="small" icon={<Icon name="refresh" />} disabled={!connected || reading || Boolean(pending)}
     onClick={() => { setFailure(undefined); void load(true); }}>刷新</Button>;
 
   return <section className="pf-settings-github" aria-label="GitHub 授权">
     <PageHead title="GitHub" description="在此主机登录 GitHub 后，git 推送、gh 和工单步骤共用这份授权。" />
-    {!enabled && <Empty>未连接主机</Empty>}
-    {enabled && !status && <ReadState loading={reading || !readError} error={readError} what="GitHub 状态"
+    {!connected && <Empty>未连接主机</Empty>}
+    {connected && !status && <ReadState loading={reading || !readError} error={readError} what="GitHub 状态"
       onRetry={() => void load(true)} />}
     {status && readError && <ErrorDetail className="pf-settings-error">{readError}</ErrorDetail>}
     {status?.issue && <p className="pf-settings-error" role="note">{status.issue}</p>}

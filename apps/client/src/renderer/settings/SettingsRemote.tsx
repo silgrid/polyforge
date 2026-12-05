@@ -67,12 +67,12 @@ function viaTailnet(address?: string) {
 type Failure = { message: string; detail?: string };
 
 /** `onOpenPairing`: the address QR's pointer to pairing, 设置 › 主机 › 手机 with the focus on its 添加手机. */
-export function SettingsRemote({ enabled, onOpenPairing }: { enabled: boolean; onOpenPairing?: () => void }) {
-  const read = useHostRemote(enabled);
+export function SettingsRemote({ connected, onOpenPairing }: { connected: boolean; onOpenPairing?: () => void }) {
+  const read = useHostRemote(connected);
   const remote = read.data;
   return <section className="pf-settings-remote" aria-label="对外访问">
     <PageHead title="对外访问" description="经 Tailscale 在手机上打开此主机，自带 HTTPS。" />
-    {!enabled ? <Empty>未连接主机</Empty>
+    {!connected ? <Empty>未连接主机</Empty>
       : !remote ? <ReadState loading={read.loading} error={read.error?.message ?? '无法读取对外访问状态。'} detail={read.error?.detail}
         what="对外访问状态" onRetry={() => void read.refresh()} />
       : <RemoteCard remote={remote} read={read} onOpenPairing={onOpenPairing} />}

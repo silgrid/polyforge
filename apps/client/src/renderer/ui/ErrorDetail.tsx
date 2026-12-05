@@ -13,6 +13,10 @@ export type ErrorDetailProps = {
   className?: string;
 };
 
+/** pf's or the host's own words a refusal carries beside its sentence, shown under 「详情」; empty without. */
+export const failureDetail = (failure: unknown) =>
+  failure instanceof Error && 'detail' in failure && typeof failure.detail === 'string' ? failure.detail : '';
+
 /**
  * A failure shown in a page or dialog: a short sentence, the raw reason collapsed beneath it with 「复制」, which copies
  * the sentence and the reason (what the owner sends when asking why; dev.30 C5, the one way a failure's detail shows).

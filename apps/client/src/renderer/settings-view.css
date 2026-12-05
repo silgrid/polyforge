@@ -426,3 +426,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   .pf-settings-download-bar::after { transition: none; }
   .pf-settings-download-bar[data-indeterminate]::after { animation: none; }
 }
+/* A hand-written confirm message (对外访问, GitHub): its lines and a failure that stays in it. */
+.pf-settings-confirm { display: grid; gap: 8px; }
+.pf-settings-confirm p { margin: 0; }

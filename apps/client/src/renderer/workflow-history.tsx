@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
 import { dateMinute } from './format.ts';
-import { ConfirmAction } from './settings/confirm-action.tsx';
-import { Button, ErrorDetail } from './ui/index.ts';
+import { Button, ConfirmActionDialog, ErrorDetail, useConfirmAction } from './ui/index.ts';
 import { readHistory, readHistoryVersion, rollbackDraft } from './workflow-client.ts';
 import type { HistoryVersion, HistoryVersionView } from './workflow-client.ts';
 import { DiffView, LaneDocs } from './workflow-parts.tsx';
@@ -26,7 +25,8 @@ export function WorkflowHistory({ lane, workspace, current, drafts, deleted = fa
   const [read, setRead] = useState<{ versions?: HistoryVersion[]; error?: string }>({});
   const [attempt, setAttempt] = useState(0);
   const [shown, setShown] = useState<number>();
-  const [restoring, setRestoring] = useState<HistoryVersion>();
+  const restoring = useConfirmAction<HistoryVersion>();
+  const asked = restoring.subject;
   const made = useRef<string>(undefined);
   useEffect(() => {
     const controller = new AbortController();
@@ -56,24 +56,24 @@ export function WorkflowHistory({ lane, workspace, current, drafts, deleted = fa
               <Button size="small" aria-pressed={shown === item.version} onClick={() => setShown(value => value === item.version ? undefined : item.version)}>
                 {shown === item.version ? '收起' : '查看'}</Button>
               {onRestored && item.version !== current && !(running && item.contentHash === running) && <Button size="small"
-                onClick={() => setRestoring(item)}>{deleted ? '复制回来…' : '回滚到此版本…'}</Button>}
+                onClick={() => restoring.ask(item)}>{deleted ? '复制回来…' : '回滚到此版本…'}</Button>}
             </span>
           </div>
           {shown === item.version && <VersionView lane={lane} workspace={workspace} version={item.version} />}
         </li>)}</ol>}
-    {restoring && onRestored && <ConfirmAction title={deleted ? `把 v${restoring.version} 复制回来？` : `回滚到 v${restoring.version}？`}
+    {asked && onRestored && <ConfirmActionDialog action={restoring} title={deleted ? `把 v${asked.version} 复制回来？` : `回滚到 v${asked.version}？`}
       confirmLabel={deleted ? '新建草稿' : '新建回滚草稿'}
       points={[
-        `用 v${restoring.version} 的内容新建草稿，审阅发布后成为新版本 v${latest + 1}。`,
+        `用 v${asked.version} 的内容新建草稿，审阅发布后成为新版本 v${latest + 1}。`,
         // Content this page did not publish is in no version: publishing replaces it.
         ...deleted ? ['这个工作流已删除：发布后重新回到工作空间。', '历史不删不改，发布前什么都不变。']
           : [current ? `当前的 v${current} 仍留在历史里，历史不删不改。` : '现在的内容不是从这里发布的，发布后会被替换。',
             '发布前，工作空间里的工作流不变。'],
       ]}
       more={drafts > 0 ? <p className="wf-muted">这个工作流已有草稿：它不受影响，这里另建一个草稿。</p> : undefined}
-      result={`已用 v${restoring.version} 新建草稿 ${lane}：审阅并发布后${deleted ? '复制回来' : '生成新版本'}。`}
-      work={async () => { made.current = (await rollbackDraft(workspace, lane, restoring.version)).id; }}
-      onClose={() => setRestoring(undefined)} done={() => { if (made.current) onRestored(made.current); }} />}
+      result={`已用 v${asked.version} 新建草稿 ${lane}：审阅并发布后${deleted ? '复制回来' : '生成新版本'}。`}
+      onConfirm={async item => { made.current = (await rollbackDraft(workspace, lane, item.version)).id; }}
+      done={() => { if (made.current) onRestored(made.current); }} />}
   </section>;
 }
 

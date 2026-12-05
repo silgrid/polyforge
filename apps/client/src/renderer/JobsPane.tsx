@@ -66,7 +66,7 @@ const PaneNote = (props: Omit<ListNoteProps, 'className'>) => <ListNote classNam
 /** Nothing to list because no workspace links an AIHub · 项目 yet: an empty state that says where one is added. */
 function Unconfigured({ what, onOpenSettings }: { what: string; onOpenSettings?: () => void }) {
   return <div className="jobs-note">
-    <p>尚未关联 AIHub 项目</p>
+    <p>尚未关联 AIHub · 项目</p>
     <p>在 设置 → AIHub 添加 AIHub，并给工作空间关联项目后，这里会列出进行中的{what}。</p>
     {onOpenSettings && <button type="button" className="shell-button jobs-link jobs-note-action" onClick={onOpenSettings}>
       打开 设置 → AIHub

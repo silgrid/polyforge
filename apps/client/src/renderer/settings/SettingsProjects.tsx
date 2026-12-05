@@ -5,14 +5,13 @@ import type {
   ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsList, ProjectUser, ProjectWrite,
 } from '@polyforge/shared';
 import { errorText } from '../../shared/contract.ts';
-import { ErrorDetail } from '../ui/index.ts';
+import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../ui/index.ts';
 import { HostError } from '../host-login.ts';
 import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from './inline.tsx';
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
 import type { HostAihubRead } from './aihub-client.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
 import { Button, Empty, failureDetail, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, useSettingsAction } from './ui.tsx';
-import { ConfirmAction, useConfirm } from './confirm-action.tsx';
 import './settings-projects.css';
 
 // 设置 › AIHub › 项目 (polyforge#286): each AIHub's projects I can see on the left, one project's members and repos on
@@ -300,7 +299,7 @@ function RepoRow({ repo, editable, onEdit, onDescribe, onRemove }: {
   repo: ProjectRepoRow; editable: boolean; onEdit: (url: string) => Promise<void>; onDescribe: (description: string) => Promise<void>;
   onRemove: () => Promise<void>;
 }) {
-  const confirm = useConfirm();
+  const confirm = useConfirmAction();
   return <li className="pf-projects-repo" aria-label={repo.name}>
     <div className="pf-projects-repo-line">
       <code className="pf-projects-repo-name">{repo.name}</code>
@@ -308,15 +307,15 @@ function RepoRow({ repo, editable, onEdit, onDescribe, onRemove }: {
         ? <InlineField className="pf-projects-repo-url" layout="bare" label={`${repo.name} 的地址`} mono maxLength={2048} value={repo.url}
           validate={repoUrlProblem} onSave={onEdit} />
         : <code className="pf-projects-repo-url">{repo.url}</code>}
-      {editable && <RemoveButton label="删除" onClick={confirm.open} />}
+      {editable && <RemoveButton label="删除" onClick={() => confirm.ask(true)} />}
     </div>
     {editable
       ? <InlineField className="pf-projects-repo-note" layout="bare" label={`${repo.name} 的说明`} maxLength={500}
         value={repo.description ?? ''} placeholder="添加说明" validate={repoDescriptionProblem} onSave={onDescribe} />
       : repo.description && <p className="pf-settings-muted pf-projects-repo-note">{repo.description}</p>}
-    {confirm.shown && <ConfirmAction title={`从项目删除仓库 ${repo.name}？`} confirmLabel="删除" onClose={confirm.close} work={onRemove}
+    <ConfirmActionDialog action={confirm} title={`从项目删除仓库 ${repo.name}？`} confirmLabel="删除" onConfirm={onRemove}
       result={`已从项目删除仓库 ${repo.name}。`}
-      points={['认领工单时不再克隆此仓库。', '登记了它的排队工单将无法认领。', '远端仓库本身不受影响。']} />}
+      points={['认领工单时不再克隆此仓库。', '登记了它的排队工单将无法认领。', '远端仓库本身不受影响。']} />
   </li>;
 }
 
@@ -324,7 +323,7 @@ function MemberRow({ member, canManage, last, onRole, onRemove }: {
   member: ProjectMemberRow; canManage: boolean; last: boolean;
   onRole: (role: ProjectRole) => Promise<void>; onRemove: () => Promise<void>;
 }) {
-  const confirm = useConfirm();
+  const confirm = useConfirmAction();
   const name = member.me ? `${member.displayName}（我）` : member.displayName;
   const points: ReactNode[] = [
     '对方将失去此项目的权限。',
@@ -337,12 +336,12 @@ function MemberRow({ member, canManage, last, onRole, onRemove }: {
       {canManage ? <span className="pf-projects-member-actions">
         <InlineSelect layout="bare" label={`${member.displayName} 的角色`} value={member.role} options={roleOptions}
           disabled={last} onChange={next => onRole(next as ProjectRole)} />
-        <RemoveButton label="移除" disabled={last} title={last ? lastMaintainerText : undefined} onClick={confirm.open} />
+        <RemoveButton label="移除" disabled={last} title={last ? lastMaintainerText : undefined} onClick={() => confirm.ask(true)} />
       </span> : <span className="pf-settings-badge" data-tone={member.role === 'maintainer' ? 'blue' : undefined}>{roleText[member.role]}</span>}
     </div>
     {canManage && last && <p className="pf-settings-muted pf-projects-member-note">{lastMaintainerText}</p>}
-    {confirm.shown && <ConfirmAction title={`从项目移除 ${member.displayName}？`} confirmLabel="移除" onClose={confirm.close} work={onRemove}
-      result={`已从项目移除 ${member.displayName}。`} points={points} />}
+    <ConfirmActionDialog action={confirm} title={`从项目移除 ${member.displayName}？`} confirmLabel="移除" onConfirm={onRemove}
+      result={`已从项目移除 ${member.displayName}。`} points={points} />
   </li>;
 }
 

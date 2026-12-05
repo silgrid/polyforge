@@ -82,6 +82,12 @@
   overscroll-behavior: contain;
 }
 .desktop-dialog-message { white-space: pre-wrap; }
+/* A confirmed action's dialog (ui/ConfirmAction.tsx): its points, anything more, and a failure that stays in it. */
+.desktop-confirm { display: grid; gap: 8px; white-space: normal; }
+.desktop-confirm > p { margin: 0; }
+.desktop-confirm-points { display: grid; gap: 4px; margin: 0; padding-inline-start: 18px; }
+.desktop-confirm-points li { overflow-wrap: anywhere; }
+.desktop-confirm-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .desktop-dialog-footer { justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--line); }
 .desktop-dialog-footer .desktop-button { min-height: calc(28px * var(--pf-ui-scale, 1)); padding: 3px 10px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 /* The Mac app's inset title bar (app-shell.css): the toolbar and brand rows move the window, and a press there never

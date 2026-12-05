@@ -68,7 +68,7 @@ export function WorkspacesTab({ props, selected, onSelect, aihub, navigate }: {
   const shown = (known ? selected : undefined) ?? listed.find(item => !item.disabled)?.path ?? listed[0]?.path
     ?? (index?.unregistered.length ? 'unregistered' : undefined);
   return <>
-    <PageHead title="工作空间" description="此主机的工作空间，及其映射的 AIHub 项目。" actions={props.onRefreshWorkspaces &&
+    <PageHead title="工作空间" description="此主机的工作空间，及其映射的 AIHub · 项目。" actions={props.onRefreshWorkspaces &&
       <Button icon={<Icon name="refresh" />} disabled={props.workspacesRead?.loading} onClick={() => props.onRefreshWorkspaces?.()}>刷新</Button>} />
     <div className="pf-settings-split">
       <WorkspaceNav props={props} selected={shown} onSelect={onSelect} />
@@ -486,7 +486,7 @@ export function UnregisteredMappings({ props }: { props: SettingsViewProps }) {
   for (const { path, ...binding } of rows) pending.set(path, [...pending.get(path) ?? [], binding]);
   const paths = [...new Set([...pending.keys(), ...registered.keys()])];
   return <>
-    <PageHead title="未登记的映射" description="已映射 AIHub 项目、但未登记为工作空间的目录。" />
+    <PageHead title="未登记的映射" description="已映射 AIHub · 项目、但未登记为工作空间的目录。" />
     {paths.length ? paths.map(path => <RegisterRow key={path} props={props} path={path} name={topFolder(props.workspaces?.root ?? '', path)}
       bindings={pending.get(path) ?? registered.get(path) ?? []}
       onRegistered={() => setRegistered(current => new Map(current).set(path, pending.get(path) ?? []))} />)
