@@ -1,12 +1,15 @@
 """Verify the Mac package of a full release (lib/smoke/verify-mac.py; from dev.22's verify-mac.py, itself from dev.16's):
-one top-level Polyforge.app; Kiri resources against the exported base (M: kiri/start.mjs + base/{base.json,
-base.tar.zst} from kiri/export-base.mjs, VERSION = the release's); app.asar carries W/source's build (package.json
-name polyforge-client, no top-level productName: userData stays polyforge-client); Info.plist names Polyforge (Dock);
-blockmap against the ZIP bytes; ad-hoc signature. Feature needles are dev.24's: update them here when a feature changes.
-Usage: verify-mac.py W ARM64_IMAGE ZIP_NAME VERSION   (W: the run directory, W/kiri-base the export-base output; it
-writes W/mac-verify and W/mac-verify-asar)
+one top-level Polyforge.app; Kiri resources (kiri_checks; MACSPLIT, dev.31: no host image in the app, only start.mjs,
+the pinned Kiri runtime and release.json = this release and the app's lowest base level, which the arm64 base the app
+pairs with, W/mac-base.json, meets); app.asar carries W/source's build (package.json name polyforge-client, no top-level
+productName: userData stays polyforge-client); Info.plist names Polyforge (Dock); blockmap against the ZIP bytes;
+ad-hoc signature. Feature needles are dev.24's: update them here when a feature changes.
+Usage: verify-mac.py W ZIP_NAME VERSION   (W: the run directory with W/mac-base.json; it writes W/mac-verify and
+W/mac-verify-asar)
        verify-mac.py --static CLIENT_OUT PACKAGE_JSON   (RELFLOW C, INTEG before the freeze: only the checks of the client
-build, client_build_checks, on V/client/out and V/client/package.json; every failure listed, exit 1 on any)"""
+build, client_build_checks, on V/client/out and V/client/package.json; every failure listed, exit 1 on any)
+       verify-mac.py --kiri KIRI_DIR APPS VERSION MAC_BASE_JSON   (kiri_checks alone, on a package's Resources/kiri;
+every failure listed, exit 1 on any)"""
 import base64, gzip, hashlib, json, os, plistlib, re, subprocess, zlib
 import sys
 
@@ -88,6 +91,43 @@ def client_build_checks(out_dir, package_json):
 # --- end client build checks
 
 
+def kiri_checks(kiri, apps, version, pair):
+    """The package's Resources/kiri (MACSPLIT): start.mjs = APPS', runtime.json and its archive, release.json = {version,
+    minBaseLevel = kiri-pin.mjs MIN_BASE_LEVEL}, no host image; the paired arm64 base (PAIR, W/mac-base.json) reaches
+    that level. Returns (passed lines, failures)."""
+    passed, failures = [], []
+
+    def need(cond, what):
+        (passed if cond else failures).append(what)
+        return cond
+    names = sorted(os.listdir(kiri))
+    need('base' not in names, f'Resources/kiri has no host image (base/): {names}')
+    runtime = json.load(open(f'{kiri}/runtime.json')) if 'runtime.json' in names else {}
+    need(names == sorted(['start.mjs', 'runtime.json', 'release.json', runtime.get('archive', '?')]),
+         f'Resources/kiri = start.mjs, runtime.json, release.json and the runtime archive: {names}')
+    if 'start.mjs' in names:
+        need(sha(f'{kiri}/start.mjs') == sha(f'{apps}/workstation/kiri/start.mjs'), 'start.mjs = W/source')
+    pin = re.search(r'^export const MIN_BASE_LEVEL = (\d+);$', open(f'{apps}/client/src/main/kiri-pin.mjs', encoding='utf8').read(), re.M)
+    minimum = int(pin.group(1)) if pin else None
+    need(minimum is not None, f'kiri-pin.mjs names MIN_BASE_LEVEL: {minimum}')
+    release = json.load(open(f'{kiri}/release.json')) if 'release.json' in names else None
+    need(release == {'version': version, 'minBaseLevel': minimum}, f'release.json = version {version}, minBaseLevel {minimum}: {release}')
+    level = pair.get('level')
+    need(isinstance(level, int) and minimum is not None and level >= minimum,
+         f'the paired arm64 base {pair.get("version")} (level {level}) reaches the app\'s lowest base level {minimum}')
+    return passed, failures
+
+
+sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest()
+
+if sys.argv[1:2] == ['--kiri']:
+    ok_lines, bad = kiri_checks(sys.argv[2], sys.argv[3], sys.argv[4], json.load(open(sys.argv[5])))
+    for line in ok_lines:
+        print(f'PASS {line}')
+    for line in bad:
+        print(f'FAIL {line}')
+    sys.exit(1 if bad else 0)
+
 if sys.argv[1:2] == ['--static']:
     ok_lines, bad = client_build_checks(sys.argv[2], sys.argv[3])
     for line in ok_lines:
@@ -97,14 +137,13 @@ if sys.argv[1:2] == ['--static']:
     print(f'verify-mac static: {len(ok_lines)} PASS, {len(bad)} FAIL')
     sys.exit(1 if bad else 0)
 
-W, IMAGE, ZIP_NAME, VERSION = sys.argv[1:5]
+W, ZIP_NAME, VERSION = sys.argv[1:4]
 APPS = f'{W}/source/apps'  # the frozen commit's product tree (W/source is the whole checkout, its install at the root)
 rel = f'{APPS}/client/release'
 zip_path = f'{rel}/{ZIP_NAME}'
 out = f'{W}/mac-verify'
 rcodesign = os.environ['RCODESIGN']  # mac.sh passes the kit's deps/ copy
 asar = f'{W}/source/node_modules/.bin/asar'  # the workspaces install hoists @electron/asar to the root
-sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest()
 assert not os.path.exists(out)
 subprocess.run(['unzip', '-q', zip_path, '-d', out], check=True)
 assert os.listdir(out) == ['Polyforge.app'], os.listdir(out)
@@ -117,26 +156,17 @@ assert info['LSMinimumSystemVersion'] == '14', info['LSMinimumSystemVersion']  #
 print(f'PASS one top-level Polyforge.app; Info.plist CFBundleName {info["CFBundleName"]}, executable {info["CFBundleExecutable"]}, '
       f'id {info["CFBundleIdentifier"]}, version {info["CFBundleShortVersionString"]}, macOS >= {info["LSMinimumSystemVersion"]}')
 kiri = f'{app}/Contents/Resources/kiri'
-names = sorted(os.listdir(kiri))
-assert names == sorted(['base', 'start.mjs', 'runtime.json', 'Kiri-0.3.0-arm64.tar.gz']), names
-assert sorted(os.listdir(f'{kiri}/base')) == ['base.json', 'base.tar.zst'], os.listdir(f'{kiri}/base')
-base = json.load(open(f'{W}/kiri-base/base.json'))
-assert open(f'{kiri}/base/base.json', 'rb').read() == open(f'{W}/kiri-base/base.json', 'rb').read()
-assert sha(f'{kiri}/base/base.tar.zst') == sha(f'{W}/kiri-base/base.tar.zst') == base['sha256']
-assert os.path.getsize(f'{kiri}/base/base.tar.zst') == base['size']
-assert sha(f'{kiri}/start.mjs') == sha(f'{APPS}/workstation/kiri/start.mjs')
+pair = json.load(open(f'{W}/mac-base.json'))
+ok_lines, bad = kiri_checks(kiri, APPS, VERSION, pair)
+for line in bad:
+    print(f'FAIL {line}')
+assert not bad, f'{len(bad)} Resources/kiri check(s) failed (FAIL lines above)'
 runtime = json.load(open(f'{kiri}/runtime.json'))
 assert runtime == {'version': '0.3.0', 'archive': 'Kiri-0.3.0-arm64.tar.gz',
                    'sha256': '932badac44bbfa879f0260ccabff5c28314916e2b87ff7d2fab304363ba5a8c1'}, runtime
 assert sha(f'{kiri}/Kiri-0.3.0-arm64.tar.gz') == runtime['sha256']
-image_id = subprocess.run(['docker', 'image', 'inspect', '--format', '{{.Id}}', IMAGE],
-                          capture_output=True, text=True, check=True).stdout.strip()
-# Seedless (boot/CONTRACT.md 附录 B): base.json names the image's stage 0 version (export-base.mjs, from the label).
-assert sorted(base) == sorted(['schema', 'platform', 'version', 'level', 'imageId', 'sha256', 'size', 'rawSize', 'stage0']), base
-assert base['stage0'] >= 2, base
-assert base['imageId'] == image_id and base['platform'] == 'linux/arm64' and base['version'] == VERSION, (base, image_id)
-print(f'PASS Resources/kiri = {names} + base/{{base.json, base.tar.zst}}; base.tar.zst sha256 {base["sha256"]} = image {IMAGE} '
-      f'{base["imageId"]}, version {base["version"]}, level {base["level"]}; start.mjs = W/source; runtime.json pinned Kiri 0.3.0')
+print(f'PASS Resources/kiri = {sorted(os.listdir(kiri))}, no host image (MACSPLIT); start.mjs = W/source; runtime.json pinned '
+      f'Kiri 0.3.0; release.json {open(f"{kiri}/release.json").read().strip()}; paired arm64 base {pair}')
 unpacked = f'{out}-asar'
 subprocess.run([asar, 'extract', f'{app}/Contents/Resources/app.asar', unpacked], check=True)
 for part in ('main/index.js', 'preload/index.js', 'preload/local-workstation.js', 'renderer/index.html'):
