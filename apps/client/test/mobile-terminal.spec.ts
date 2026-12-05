@@ -1,0 +1,333 @@
+// carries: apps/client/src/renderer/WorkspaceShell.tsx, apps/client/src/renderer/workspace-shell.css, apps/client/src/renderer/terminal-keys.ts, apps/client/src/renderer/SidePanelTabs.tsx, apps/client/src/renderer/side-panel-tabs.css
+// The Shell panel on a phone, once per phone width (playwright.config.ts phone-*), mounted by itself
+// (workspace-shell-fixture.tsx) while the phone apps still hide its entry: the key bar and its sticky Ctrl and Alt,
+// none of whose buttons takes the keyboard from the terminal; the long-press menu; 粘贴 through the app's
+// readClipboard; A−/A+ in the 44 px tab bar; the 30-minute banner; a double-tapped word that no longer eats the next
+// composed word (M-SPIKE defect A) and a selection that outlives the keyboard opening and closing (defect B).
+// workspace-shell.spec.ts: the desktop, unchanged.
+import { expect, test } from '@playwright/test';
+import type { CDPSession, Locator, Page } from '@playwright/test';
+import { selectWord, station, supported } from './workspace-shell-station.ts';
+import type { Station } from './workspace-shell-station.ts';
+
+test.describe.configure({ timeout: 60_000 });
+
+const run = (f: Station) => f.shell.locator('.workspace-shell-run:not([hidden])');
+const input = (f: Station) => run(f).locator('.xterm-helper-textarea');
+const bar = (f: Station) => run(f).getByRole('toolbar', { name: '按键条' });
+const key = (f: Station, name: string) => bar(f).getByRole('button', { name, exact: true });
+/** The status line between the terminal and the key bar. */
+const hint = (f: Station) => run(f).locator('.workspace-shell-hint');
+const menu = (f: Station) => f.shell.getByRole('menu', { name: '终端菜单' });
+const item = (f: Station, name: string) => menu(f).getByRole('menuitem', { name, exact: true });
+const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+
+/** Runs `text` as a command and waits until the host has its Enter: what is sent after is the next key's. */
+async function typed(f: Station, text: string) {
+  const before = f.inputs().length;
+  await f.command(text);
+  await expect.poll(() => f.inputs().slice(before).at(-1)).toBe('\r');
+}
+
+async function connect(page: Page, f: Station) {
+  await page.getByRole('button', { name: '连接' }).click();
+  await expect(f.status).toHaveText('已连接');
+  await expect(input(f)).toBeFocused();
+}
+
+/** A finger held on `target` at `position` for 700 ms, as the browser delivers it (touch, no mouse). */
+async function longPress(page: Page, target: Locator, position: { x: number; y: number }) {
+  const box = (await target.boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  const point = { x: box.x + position.x, y: box.y + position.y };
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  await page.waitForTimeout(700);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+/** An IME composing `steps` one after another (as Gboard composes a word) and committing the last. */
+async function compose(cdp: CDPSession, steps: string[]) {
+  for (const text of steps) await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+  await cdp.send('Input.insertText', { text: steps.at(-1)! });
+}
+
+test('the key bar sends Esc, Tab, the arrows and | ~ / -, by the cursor key mode, and keeps the keyboard on the terminal', async ({ page }, info) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  const f = await station(page);
+  try {
+    await connect(page, f);
+    await expect(bar(f).getByRole('button')).toHaveText(['Esc', 'Tab', 'Ctrl', 'Alt', '↑', '↓', '←', '→', '|', '~', '/', '-', '粘贴', '']);
+    for (const button of await bar(f).getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const sent = f.inputs().length;
+    for (const name of ['Esc', 'Tab', '上', '下', '右', '左', '|', '~', '/', '-']) await key(f, name).tap();
+    await expect.poll(() => f.inputs().slice(sent)).toEqual(['\x1b', '\t', '\x1b[A', '\x1b[B', '\x1b[C', '\x1b[D', '|', '~', '/', '-']);
+    // No tap took the focus: the soft keyboard stays up.
+    await expect(input(f)).toBeFocused();
+
+    // An application in cursor key mode (less, vim) gets SS3 arrows.
+    await page.keyboard.press('Control+U');
+    await f.command("printf '\\033[?1h'; printf 'MODE_%s\\n' SET");
+    await expect(f.screen).toContainText('MODE_SET');
+    const before = f.inputs().length;
+    await key(f, '上').tap();
+    await expect.poll(() => f.inputs().slice(before)).toEqual(['\x1bOA']);
+    await key(f, 'Ctrl').tap();
+    await page.screenshot({ path: info.outputPath(`terminal-${page.viewportSize()!.width}-keybar.png`), animations: 'disabled' });
+    await key(f, 'Ctrl').tap();
+
+    // 「收起键盘」 lets the keyboard go; the keys still send, and 「打开键盘」 brings it back.
+    await key(f, '收起键盘').tap();
+    await expect(input(f)).not.toBeFocused();
+    const hidden = f.inputs().length;
+    await key(f, 'Esc').tap();
+    await expect.poll(() => f.inputs().slice(hidden)).toEqual(['\x1b']);
+    await expect(input(f)).not.toBeFocused();
+    await key(f, '打开键盘').tap();
+    await expect(input(f)).toBeFocused();
+  } finally {
+    await f.close();
+  }
+});
+
+test('a sticky Ctrl or Alt applies to the next key only: a keyboard\'s key, typed text, a composed word or a bar key', async ({ page }) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  const f = await station(page);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await connect(page, f);
+    await typed(f, 'sleep 30');
+    await key(f, 'Ctrl').tap();
+    await expect(key(f, 'Ctrl')).toHaveAttribute('aria-pressed', 'true');
+    await expect(hint(f)).toHaveText('Ctrl 已按下，作用于下一个键');
+    await expect(input(f)).toBeFocused();
+    // A key with its own keydown (a hardware keyboard, the iPhone's soft keyboard).
+    let sent = f.inputs().length;
+    await page.keyboard.press('c');
+    await expect.poll(() => f.inputs().slice(sent)).toEqual(['\x03']);
+    await expect(key(f, 'Ctrl')).toHaveAttribute('aria-pressed', 'false');
+    await expect(hint(f)).toHaveText('已发送 Ctrl+C');
+    await f.command("printf 'AFTER_%s\\n' CTRL");
+    await expect(f.screen).toContainText('AFTER_CTRL');
+
+    // Typed text without a keydown of its own (a soft keyboard's insertText): its first character takes the modifier.
+    await key(f, 'Ctrl').tap();
+    sent = f.inputs().length;
+    await page.keyboard.insertText('u');
+    await expect.poll(() => f.inputs().slice(sent)).toEqual(['\x15']);
+    await expect(key(f, 'Ctrl')).toHaveAttribute('aria-pressed', 'false');
+
+    // A composed word (Gboard composes even one letter): Ctrl+C goes at the first letter, the committed word without it.
+    await typed(f, 'sleep 30');
+    await key(f, 'Ctrl').tap();
+    sent = f.inputs().length;
+    await cdp.send('Input.imeSetComposition', { text: 'c', selectionStart: 1, selectionEnd: 1 });
+    await expect.poll(() => f.inputs().slice(sent)).toEqual(['\x03']);
+    await cdp.send('Input.insertText', { text: 'c' });
+    await f.command("printf 'AFTER_%s\\n' COMPOSED");
+    await expect(f.screen).toContainText('AFTER_COMPOSED');
+    expect(f.inputs().slice(sent).join('')).not.toContain('c\r');
+
+    // Alt and Ctrl on the bar's own keys; tapping a modifier again lets it go.
+    sent = f.inputs().length;
+    await key(f, 'Alt').tap();
+    await key(f, '左').tap();
+    await key(f, 'Ctrl').tap();
+    await key(f, '上').tap();
+    await expect.poll(() => f.inputs().slice(sent)).toEqual(['\x1b[1;3D', '\x1b[1;5A']);
+    await expect(hint(f)).toHaveText('已发送 Ctrl+↑');
+    await key(f, 'Alt').tap();
+    await key(f, 'Alt').tap();
+    await expect(key(f, 'Alt')).toHaveAttribute('aria-pressed', 'false');
+    sent = f.inputs().length;
+    await page.keyboard.press('b');
+    await expect.poll(() => f.inputs().slice(sent)).toEqual(['b']);
+    await expect(input(f)).toBeFocused();
+  } finally {
+    await cdp.detach();
+    await f.close();
+  }
+});
+
+test('a long press opens the terminal menu at the finger: copy, paste, select all, copy what is shown, clear; the keyboard stays', async ({ page, context }, info) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const f = await station(page);
+  try {
+    await connect(page, f);
+    await f.command("printf 'MENU_%s\\n' ROW");
+    await expect(f.screen).toContainText('MENU_ROW');
+    await longPress(page, f.area, { x: 60, y: 60 });
+    await expect(menu(f).getByRole('menuitem')).toHaveText(['复制', '粘贴', '全选', '复制全部可见内容', '清屏']);
+    await expect(item(f, '复制')).toBeDisabled();
+    await expect(input(f)).toBeFocused();
+    await page.screenshot({ path: info.outputPath(`terminal-${page.viewportSize()!.width}-menu.png`), animations: 'disabled' });
+    for (const button of await menu(f).getByRole('menuitem').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+    // 全选, then 复制: the selection outlives the menu, and the keyboard never moved.
+    await item(f, '全选').tap();
+    await expect(menu(f)).toBeHidden();
+    await expect(f.selection.first()).toBeVisible();
+    await expect(input(f)).toBeFocused();
+    await longPress(page, f.area, { x: 60, y: 60 });
+    await item(f, '复制').tap();
+    await expect.poll(() => clipboard(page)).toContain('MENU_ROW');
+    await expect(hint(f)).toHaveText(/^已复制 \d+ 行$/);
+
+    // 复制全部可见内容: the rows on the screen, trailing blanks dropped; a finger cannot drag a selection.
+    await page.evaluate(() => navigator.clipboard.writeText('stale'));
+    await longPress(page, f.area, { x: 60, y: 60 });
+    await item(f, '复制全部可见内容').tap();
+    await expect.poll(() => clipboard(page)).toContain('MENU_ROW');
+    const shown = await clipboard(page);
+    expect(shown).not.toMatch(/\n\s*$/);
+    await expect(hint(f)).toHaveText(`已复制 ${shown.split('\n').length} 行`);
+    await expect(input(f)).toBeFocused();
+
+    // A tap elsewhere closes it.
+    await longPress(page, f.area, { x: 60, y: 60 });
+    await expect(menu(f)).toBeVisible();
+    await page.getByRole('button', { name: '会话二' }).tap();
+    await expect(menu(f)).toBeHidden();
+  } finally {
+    await f.close();
+  }
+});
+
+test('a double-tapped word no longer eats the next composed word (defect A)', async ({ page }) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  const f = await station(page);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await connect(page, f);
+    await f.command("printf 'alpha-%s\\n' one");
+    await expect(f.rows.locator(':scope > div').filter({ hasText: /^alpha-one\s*$/ })).toHaveCount(1);
+    // xterm puts a selection on Linux (Android included) into its input field, selected, for the primary selection.
+    await selectWord(page, f, 'alpha-one');
+    await expect(input(f)).toBeFocused();
+    const sent = f.inputs().length;
+    await compose(cdp, ['e', 'ec', 'ech', 'echo']);
+    await compose(cdp, [' ']);
+    await compose(cdp, ['o', 'ok']);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => f.inputs().slice(sent).join('')).toBe('echo ok\r');
+    await expect(f.rows.locator(':scope > div').filter({ hasText: /^ok\s*$/ })).toHaveCount(1);
+  } finally {
+    await cdp.detach();
+    await f.close();
+  }
+});
+
+test('a selection outlives the keyboard opening and closing, and is copied after (defect B)', async ({ page, context }) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const f = await station(page);
+  const width = page.viewportSize()!.width;
+  try {
+    await connect(page, f);
+    await f.command("printf 'KEEP_%s\\n' ME");
+    await selectWord(page, f, 'KEEP_ME');
+    const rows = f.sizes().at(-1)!.rows;
+    // The keyboard opens: the Android app shrinks the page by its height (adjustResize), the terminal loses rows.
+    await page.setViewportSize({ width, height: 480 });
+    await expect.poll(() => f.sizes().at(-1)!.rows).toBeLessThan(rows);
+    await expect(f.selection.first()).toBeVisible();
+    // It closes again.
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(() => f.sizes().at(-1)!.rows).toBe(rows);
+    await expect(f.selection.first()).toBeVisible();
+    await longPress(page, f.area, { x: 60, y: 60 });
+    await item(f, '复制').tap();
+    await expect.poll(() => clipboard(page)).toBe('KEEP_ME');
+  } finally {
+    await f.close();
+  }
+});
+
+test('粘贴 reads the clipboard through the phone app; without the app and the browser\'s read it names the keyboard\'s own clipboard', async ({ page }) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  // The app's bridge (M-BRIDGE's readClipboard), as the Android and iPhone apps of dev.30 offer it.
+  await page.addInitScript(() => {
+    const reads: string[] = [];
+    Object.assign(window, { __reads: reads, polyforgeClient: { async readClipboard() {
+      reads.push('read');
+      return { text: 'FROM_APP', truncated: false };
+    } } });
+    Clipboard.prototype.readText = () => Promise.reject(new DOMException('Read permission denied.', 'NotAllowedError'));
+  });
+  const f = await station(page);
+  try {
+    await connect(page, f);
+    await page.keyboard.type('echo ');
+    await key(f, '粘贴').tap();
+    await expect(f.screen).toContainText('echo FROM_APP');
+    await page.keyboard.press('Enter');
+    await expect(f.rows.locator(':scope > div').filter({ hasText: /^FROM_APP\s*$/ })).toHaveCount(1);
+    expect(await page.evaluate(() => (window as unknown as { __reads: string[] }).__reads.length)).toBe(1);
+    await expect(input(f)).toBeFocused();
+
+    // An app without readClipboard (before dev.30), and a browser that refuses the read: the keyboard's clipboard.
+    await page.evaluate(() => { delete (window as { polyforgeClient?: unknown }).polyforgeClient; });
+    const sent = f.inputs().length;
+    await longPress(page, f.area, { x: 60, y: 60 });
+    await expect(item(f, '粘贴')).toBeEnabled();
+    await item(f, '粘贴').tap();
+    await expect(run(f).getByRole('alert')).toHaveText('无法读取剪贴板，请用输入法自带的剪贴板粘贴。');
+    expect(f.inputs().slice(sent)).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+test('A−/A+ in the 44 px tab bar resize this panel\'s text between 10 and 20 px, naming size and columns, without saving it', async ({ page }) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  const f = await station(page);
+  try {
+    await connect(page, f);
+    expect((await f.shell.locator('.side-tabs-head').boundingBox())!.height).toBe(44);
+    for (const name of ['新建终端', '缩小字号', '放大字号', '关闭终端栏']) {
+      expect((await f.shell.getByRole('button', { name, exact: true }).boundingBox())!.height, name).toBeGreaterThanOrEqual(44);
+    }
+    const before = f.sizes().at(-1)!;
+    await f.shell.getByRole('button', { name: '放大字号' }).tap();
+    await expect.poll(() => f.sizes().at(-1)!.cols).toBeLessThan(before.cols);
+    await expect(hint(f)).toHaveText(`字号 14 · 约 ${f.sizes().at(-1)!.cols} 列`);
+    await expect.poll(() => f.rows.evaluate(rows => getComputedStyle(rows).fontSize)).toBe('14px');
+    await expect(input(f)).toBeFocused();
+    for (let i = 0; i < 4; i++) await f.shell.getByRole('button', { name: '缩小字号' }).tap();
+    await expect(hint(f)).toHaveText(/^字号 10 · 约 \d+ 列$/);
+    await expect(f.shell.getByRole('button', { name: '缩小字号' })).toBeDisabled();
+    // Only this display: the host's preferences keep their size.
+    const state = await page.evaluate(async () => (await (await fetch('/api/client-state')).json()).state);
+    expect(state?.terminalFontSize ?? 13).toBe(13);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a dropped stream shows 「已断开 · 30 分钟内重新连上可接着用」 and 「重新连接」 attaches it again at once', async ({ page }, info) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  const f = await station(page);
+  const attaches = () => f.requests.filter(([action, body]) => action === 'shell' && body.type === 'attach');
+  try {
+    await connect(page, f);
+    await f.command("printf 'BEFORE_%s\\n' DROP");
+    await expect(f.screen).toContainText('BEFORE_DROP');
+    // The host refuses the attaches for a while: the page tries again after 0.25, 1, 2, 4 s ….
+    let refuse = true;
+    await page.route(/\/api\/stream\/[\w-]+\/shell$/, route => refuse && route.request().postDataJSON().type === 'attach' ? route.abort() : route.continue());
+    expect(f.dropStreams()).toBe(1);
+    await expect(f.status).toHaveText('已断开 · 30 分钟内重新连上可接着用');
+    await expect(f.tab(1).locator('.workspace-shell-dot')).toHaveAttribute('data-status', 'connecting');
+    await page.screenshot({ path: info.outputPath(`terminal-${page.viewportSize()!.width}-lost.png`), animations: 'disabled' });
+    // Past the third try the next one is 4 s away; 「重新连接」 does not wait for it.
+    await expect.poll(() => attaches().length, { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
+    refuse = false;
+    await run(f).getByRole('button', { name: '重新连接' }).tap();
+    await expect(f.status).toHaveText('已连接', { timeout: 3_000 });
+    await f.command("printf 'AFTER_%s\\n' DROP");
+    await expect(f.screen).toContainText('AFTER_DROP');
+  } finally {
+    await f.close();
+  }
+});
