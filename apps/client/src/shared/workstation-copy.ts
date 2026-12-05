@@ -99,7 +99,20 @@ export const WORKSTATION_COPY = {
   fail: {
     keyRejected: (name: string) => `${name} 拒绝了密钥，请更新密钥。`,
     offline: (name: string) => `${name} 当前离线。`,
-    tls: (name: string) => `无法验证 ${name} 的 HTTPS 证书，请先在这台 Mac 的系统中信任它的证书。`,
+    /**
+     * An HTTPS certificate this Mac cannot verify, with a way to the internal CA only that host's page trusts
+     * (main/remote-auth.ts tlsMessage): `saved`, the saved host at that address, reads it again over its saved SSH
+     * target (`ssh`, 「重新取回证书」 in its 网络 block); else the add dialog's SSH login reads it (「直接连接」), whose form
+     * takes no name or address saved already, so a host saved by hand is removed first.
+     */
+    tls: (name: string, saved?: { name: string; ssh: boolean }) => {
+      const where = `设置 › ${TERM.host} › 这台 Mac 保存的${TERM.host}`;
+      const login = `用「添加${TERM.remote} › 新建 Docker ${TERM.host}」登录这台服务器，在已有${TERM.host}里选「直接连接」，会经 SSH 取回证书（不重装）`;
+      const system = '在这台 Mac 的系统中信任它的证书';
+      if (!saved) return `无法验证 ${name} 的 HTTPS 证书：${login}；或${system}。`;
+      if (saved.ssh) return `无法验证 ${name} 的 HTTPS 证书：到 ${where} › ${saved.name} › 网络，点「重新取回证书」。`;
+      return `无法验证 ${name} 的 HTTPS 证书：${system}；或在 ${where} 移除「${saved.name}」，再${login}。`;
+    },
     hostMismatch: `地址与${TERM.host}安装时的地址不一致（主机名或端口不同）。`,
     notWorkstation: `这个地址不是 Polyforge ${TERM.host}。`,
     rateLimited: (seconds: number) => `登录尝试过多，请 ${seconds} 秒后重试。`,

@@ -202,7 +202,7 @@ test('E5-1/E5-2: the texts that named deleted verbs name what replaces them', T,
   assert.equal(res.status, 404);
   assert.equal(
     JSON.parse(res.text).detail,
-    `unknown profile "nofile": no Cell file ${join(h.conf, 'cli-nofile.toml')} exists — write it (or add the Cell in the workstation's settings) first`,
+    `unknown profile "nofile": no Cell file ${join(h.conf, 'cli-nofile.toml')} exists — write it (or add the Cell in the host page's 设置 › AIHub › 连接) first`,
   );
   h.def.core.effectiveKey = '';
   const refused = await h.call('GET', '/aihub/api/v1/work-items', user(''));

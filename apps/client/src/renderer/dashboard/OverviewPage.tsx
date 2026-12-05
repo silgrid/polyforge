@@ -1,7 +1,7 @@
 // 运行态势 (design v2 §4): the numbers dev.30 can count, a placeholder for each one it cannot yet, 异常汇总, 需要关注 (one
 // row per work item, the host's order) and 项目分布 — or, 只看我的, my numbers and 我的执行.
 import type { ReactNode } from 'react';
-import type { AttentionRow, DashboardOverview, DashboardStatus, Row } from '../../shared/dashboard.ts';
+import type { AttentionRow, DashboardOverview, DashboardStatus, Row } from '@polyforge/shared';
 import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
 import { countText, later, machineLabel, reasonLabels, sinceText, spanText } from './model.ts';
 import type { ActiveTag, Later } from './model.ts';

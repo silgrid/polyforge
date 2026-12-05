@@ -135,6 +135,28 @@ test('edits Cell step and stall timeouts with pf CAS and confirms the normalized
   await assert.rejects(service.write({ ...stall, value: '5m', expected: '-1m' }, () => { throw new Error('revoked'); }), /revoked/);
 });
 
+// 「模型凭据来源」 (owner Q12): a named Cell's [model] source read into its row and written through pf config set/unset
+// against the file read; the default Cell's is the host's own, never written here.
+test('reads and writes a named Cell\'s model credential source with pf CAS; the default Cell\'s is not written', async context => {
+  const { configDir, service } = await setup(context);
+  await service.write(newCell, verify);
+  const file = () => readFile(join(configDir, 'cli-second.toml'), 'utf8');
+  const second = async () => (await service.read(verify)).cells?.find((cell: { id: string }) => cell.id === 'second');
+  assert.equal((await second())?.modelSource, 'shared-default');
+  const unset = { kind: 'cell-model-source', id: 'second', source: null, expected: 'shared-default' };
+  for (const invalid of [{ id: 'default' }, { source: '/abs/dir' }, { source: 'shared-default' }, { id: 'Bad' }, { extra: 1 }]) {
+    await assert.rejects(service.write({ ...unset, ...invalid }, verify), (error: { status?: number }) => error.status === 400);
+  }
+  assert.deepEqual(await service.write(unset, verify), { kind: 'cell-model-source', id: 'second', source: null });
+  assert.doesNotMatch(await file(), /\[model\]/);
+  assert.equal((await second())?.modelSource, null);
+  // A page that read the old value is refused, nothing written.
+  await assert.rejects(service.write(unset, verify), /已变化/);
+  assert.deepEqual(await service.write({ ...unset, source: 'shared-default', expected: null }, verify),
+    { kind: 'cell-model-source', id: 'second', source: 'shared-default' });
+  assert.match(await file(), /\[model\]\nsource = "shared-default"/);
+});
+
 test('finds the capability tiers and lane steps that name each Pi model, by provider or bare id, with or without an effort', async context => {
   const { cwd, service, trace, station } = await setup(context);
   // The tier strong and the integrate lane's full-gate chain for project docs (the workspace's .polyforge.yaml) both run

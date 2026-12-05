@@ -4,7 +4,7 @@
 //   --repos name=url[,name=url...]   Go's (cli.go parseRepoRefs), unchanged:
 //                                    it has no spelling for a description,
 //                                    so a write through it drops them;
-//   --repos-json <json|@file|->      owner, dev.30 (an allowed difference):
+//   --repos-json <json|@file|->      owner, dev.30 (not in Go):
 //                                    a JSON array of {name, url, description?}
 //                                    objects, descriptions kept.
 

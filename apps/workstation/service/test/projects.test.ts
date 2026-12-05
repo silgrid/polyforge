@@ -301,7 +301,7 @@ test('pf failures: a daemon or pf that cannot answer, a write whose outcome is u
 
   await f.change(world => { world.faults = { 'public/members-add': { refuse: 'AUTH-401', detail: 'invalid api key' } }; });
   const key = await f.post(add);
-  assert.deepEqual([key.status, key.body.error], [502, 'AIHub 不接受此 AIHub 连接的密钥，请在「AIHub」标签更换 Token。']);
+  assert.deepEqual([key.status, key.body.error], [502, 'AIHub 不接受此连接的 AIHub 密钥。']);
 
   // A Cell whose whoami fails for another reason keeps its list, without rights, and says why.
   await f.change(world => { world.faults = { 'public/whoami': { refuse: 'DAEMON-503', detail: 'upstream unreachable' } }; });

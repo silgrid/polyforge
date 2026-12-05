@@ -14,7 +14,7 @@
 // declared directory from the clone's root (a symlink or non-directory
 // refuses) immediately before an rm that never follows a symlink — the
 // same refusal, with the check-then-act window Go's os.Root closes
-// (registered as a dev.29 allowed difference).
+// (a difference from Go since dev.29).
 
 import { lstatSync, rmSync } from 'node:fs';
 import { posix } from 'node:path';

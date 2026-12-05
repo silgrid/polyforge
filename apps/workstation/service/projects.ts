@@ -33,7 +33,8 @@ const writeTimeoutMs = 30_000;
 // A description change names the new text and the one the page showed (up to 2000 characters).
 const bodyBytes = 32 * 1024;
 const roles = new Set(['viewer', 'writer', 'maintainer'] as const);
-const userIdPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+/** An AIHub user id as the pages pass it on (users.ts too). */
+export const userIdPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const controls = /[\x00-\x1f\x7f-\x9f]/;
 const searchChars = 64;
 const shownChars = 2000;
@@ -48,7 +49,7 @@ const shownChars = 2000;
 const projectsText = {
   lastMaintainer: '项目至少要保留一名维护者。',
   unsupported: 'AIHub 版本过旧，不支持项目管理。',
-  keyRejected: 'AIHub 不接受此 AIHub 连接的密钥，请在「AIHub」标签更换 Token。',
+  keyRejected: 'AIHub 不接受此连接的 AIHub 密钥。',
   daemon: '无法连接 Polyforge 服务（pf daemon），请稍后重试。',
   busy: '此 AIHub 正有一项项目操作进行中，请稍后再试。',
   writeUnknown: '无法确认操作是否已生效，请刷新核对。',
@@ -57,7 +58,7 @@ const projectsText = {
   inactive: '此 AIHub 当前未运行，无法读取项目。',
   builtinStopped: '内置 AIHub 已停止，启动后可管理项目。',
   builtinStarting: '内置 AIHub 正在启动，就绪后可管理项目。',
-  builtinFailed: '内置 AIHub 出现故障，请在「AIHub」标签查看原因。',
+  builtinFailed: '内置 AIHub 出现故障，可在「连接」页查看原因。',
   repoUnwritable: '此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。',
   repoUnreadable: '无法识别此项目的仓库列表，暂不能在此修改仓库。',
 } as const;
@@ -178,7 +179,7 @@ function reposOf(value: unknown): { held: HeldRepo[]; repos: ProjectRepoRow[]; b
   return { held, repos, ...(block ? { block } : {}) };
 }
 
-function projectOf(value: unknown, me: ProjectsMe | undefined):
+export function projectOf(value: unknown, me: ProjectsMe | undefined):
   { row: ProjectRow; members: ProjectMemberRow[]; repos: ProjectRepoRow[]; reposBlock?: string } | undefined {
   const doc = record(value);
   const id = line(doc?.id, 128);

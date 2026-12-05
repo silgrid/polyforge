@@ -5,7 +5,8 @@
 // `old`, the way an AIHub before it does (no /api/v1/me: its router's "404 page not found", admin-only lists and
 // creation, a search read as a user id). A refusal writes nothing. `faults["<profile>/<op>"]` (or `faults["<op>"]`)
 // replaces one op's answer — ops: cell-list, whoami, users-search, projects-list, projects-get, projects-create,
-// projects-patch, members-add (a member PATCH that adds or changes one), members-remove — with `{refuse: code,
+// projects-patch, members-add (a member PATCH that adds or changes one), members-remove, users-list, users-create,
+// api-keys-create (users.ts: an admin's routes; a key's plaintext answered once) — with `{refuse: code,
 // detail?, extra?}`, `{stderr: text}` (DAEMON-500), `{timeout: true}`, `{garbage: true}` (a body that is no JSON) or
 // `{wait: "<file in dir>"}` (held until the file appears).
 import { existsSync } from 'node:fs';
@@ -58,6 +59,29 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
     if (req.method === 'GET' && req.path === '/api/v1/me') {
       return faulted(req.profile, 'whoami', () => hub.old ? { status: 404, text: '404 page not found' }
         : ok({ id: me.id, display_name: me.display_name, user_type: me.user_type, role: me.role, ...(hub.scope ? { project_scope: hub.scope } : {}) }));
+    }
+    if (req.path === '/api/v1/users' || req.path === '/api/v1/api-keys') {
+      const op = req.path === '/api/v1/api-keys' ? 'api-keys-create' : req.method === 'GET' ? 'users-list' : 'users-create';
+      return faulted(req.profile, op, () => {
+        if (!admin) return refuse('AUTH-403', 'admin role required');
+        if (op === 'users-list') {
+          const items = hub.users.map((user: any) => ({ email: '', api_tokens: [], created_at: '2026-11-01T00:00:00Z', ...user }));
+          return ok({ items, total: items.length });
+        }
+        if (op === 'users-create') {
+          const kind = body?.user_type || 'human';
+          if (!String(body?.display_name ?? '').trim() || (kind === 'human' && !body?.email)) return refuse('CORE-400', 'display_name required; a human user needs an email');
+          const user = { id: `usr_new${hub.users.length}`, display_name: body.display_name, email: body.email ?? '', user_type: kind,
+            role: body?.role || 'writer', api_tokens: [], created_at: '2026-12-05T00:00:00Z' };
+          hub.users.push(user);
+          return ok(user);
+        }
+        const user = hub.users.find((candidate: any) => candidate.id === body?.user_id);
+        if (!user) return refuse('CORE-404', `user ${body?.user_id} not found`);
+        const token = { id: `tok_${(user.api_tokens?.length ?? 0) + 1}_${user.id}`, name: body?.name ?? '', created_at: '2026-12-05T00:00:00Z' };
+        user.api_tokens = [...user.api_tokens ?? [], token];
+        return ok({ token, plain: `pf_secret_${token.id}` }, 201);
+      });
     }
     if (req.method === 'GET' && req.path === '/api/v1/users/search') {
       return faulted(req.profile, 'users-search', () => {
