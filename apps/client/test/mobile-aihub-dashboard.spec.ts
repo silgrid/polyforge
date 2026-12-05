@@ -5,7 +5,8 @@
 // returns to it; each 「去设置 ›」 opens 设置 on its page, as on a desktop.
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
-import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
+import { dashState, routeDashboard, stepRows } from './aihub-dashboard-fixture.ts';
+import type { DashState } from './aihub-dashboard-fixture.ts';
 
 declare global {
   interface Window { __pfBack?: () => boolean }
@@ -49,8 +50,8 @@ async function noOverflow(page: Page) {
 }
 
 /** The drawer's 「AIHub」: the page shows, the drawer closes, and the entry is the current page as on the desktop's rail. */
-async function openFromDrawer(page: Page) {
-  await routeDashboard(page, dashState());
+async function openFromDrawer(page: Page, state: DashState = dashState()) {
+  await routeDashboard(page, state);
   await page.goto('/');
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   const entry = rail(page).getByRole('button', { name: 'AIHub', exact: true });
@@ -66,11 +67,11 @@ async function openFromDrawer(page: Page) {
   await expect(rail(page).getByRole('link', { name: /aihub/i })).toHaveCount(0);
 }
 
-async function openInApp(page: Page) {
+async function openInApp(page: Page, state?: DashState) {
   await fakeBridge(page);
   expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
   expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
-  await openFromDrawer(page);
+  await openFromDrawer(page, state);
 }
 
 /** 设置 shows one page on the whole screen: its title, and the path it sits under. */
@@ -140,6 +141,30 @@ test('the drawer\'s AIHub opens the page: one row of four tabs, the lens a whole
   test.setTimeout(60_000);
   await openInApp(page);
   await phoneLayout(page, info);
+});
+
+test('只看我的 on a phone: my queue counted and listed as cards; a step past 60 minutes marks its card\'s 已运行, exactly 60 does not (v2 §18-Q2, Q4)', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  const at = Date.parse('2026-12-05T12:00:00Z');
+  await page.clock.setFixedTime(at);
+  const state = dashState();
+  state.rows.running = [...stepRows(at), ...state.rows.running.slice(1)];
+  await openInApp(page, state);
+  await dash(page).getByRole('group', { name: '视角' }).getByRole('button', { name: '只看我的' }).click();
+  await expect(dash(page).getByRole('region', { name: '我的排队', exact: true }).locator('.dash-metric-value')).toHaveText('8');
+  await dash(page).getByRole('region', { name: '我的排队', exact: true }).locator('.dash-metric-value').click();
+  const table = dash(page).getByRole('table', { name: '执行列表' });
+  await expect(table.locator('tbody tr')).toHaveCount(8);
+  await noOverflow(page);
+  await dash(page).getByRole('group', { name: '状态' }).getByRole('button', { name: /^运行中/ }).click();
+  const ran = (name: RegExp) => table.getByRole('row', { name }).locator('td[data-label="已运行"]');
+  await expect(ran(/#901/)).toHaveAttribute('data-tone', 'amber');
+  await expect(ran(/#901/)).toContainText('本步已超过 60 分钟');
+  await expect(ran(/#901/)).toBeVisible();
+  await expect(ran(/#902/)).not.toHaveAttribute('data-tone', /./);
+  await expect(ran(/#902/)).not.toContainText('本步已超过');
+  await noOverflow(page);
+  await page.screenshot({ path: info.outputPath(`aihub-phone-mine-${page.viewportSize()!.width}.png`), fullPage: true });
 });
 
 test.describe('at 375×812', () => {

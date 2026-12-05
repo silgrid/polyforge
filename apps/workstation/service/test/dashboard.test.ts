@@ -1,7 +1,8 @@
 // carries: apps/workstation/service/dashboard.ts packages/shared/src/dashboard.ts apps/workstation/service/station-pf.ts
 // The AIHub 大盘's host routes (design v2 §13/§15) on the in-process station (test/station-fake.ts) and a fake AIHub
 // that pages its work items the way AIHub does: created_at DESC, id DESC, past `after`, at most `limit`, summary rows
-// without the full row's fields. The assertions read the AIHub requests the station's pf made.
+// without the full row's body; `mine=` filters by the key's user and is echoed (dev.31), an `oldHub` ignores it.
+// The assertions read the AIHub requests the station's pf made.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -33,8 +34,8 @@ function wi(status: string, extra: Item = {}): Item {
     priority: 'normal', bundle_name: 'develop', reporter: 'usr_other', assignee: null, created_at: ago(500_000 - seq),
     updated_at: ago(600), content: '# 正文', labels: [], attrs: {}, comments: [], ...extra };
 }
-const summaryOf = ({ content: _c, attrs: _a, labels: _l, comments: _m, reporter: _r, assignee: _s, session_machine: _sm,
-  session_started_at: _st, project_id: _p, ...kept }: Item) => ({ ...kept, child_count: 0, content_facts: {} });
+/** A summary row as a dev.31 AIHub answers it: no body, but reporter, assignee and the session's machine and start. */
+const summaryOf = ({ content: _c, attrs: _a, labels: _l, comments: _m, project_id: _p, ...kept }: Item) => ({ ...kept, child_count: 0, content_facts: {} });
 const cursorOf = (item: Item) => Buffer.from(`${item.created_at}|${item.id}`).toString('base64url');
 const before = (a: Item, b: Item) => a.created_at !== b.created_at ? a.created_at > b.created_at : a.id > b.id;
 
@@ -42,6 +43,8 @@ type World = {
   me: Item; projects: Item[]; items: Item[]; machines?: Item[]; jobs?: Item[]; watch?: Record<string, Item>;
   /** an AIHub request's answer replaced: `me`, `projects`, `project`, `item`, `machines`, `list:<status>`, `summary:<status>` */
   faults?: Record<string, FakeReply>;
+  /** an AIHub before dev.31: it ignores `mine=` and echoes nothing */
+  oldHub?: true;
 };
 
 async function fixture(t: TestContext, world: World,
@@ -68,12 +71,19 @@ async function fixture(t: TestContext, world: World,
     if (faulted) return faulted;
     const after = q.get('after');
     const from = after ? Buffer.from(after, 'base64url').toString('utf8').split('|') : undefined;
+    const mine = world.oldHub ? null : q.get('mine');
+    if (mine && !['any', 'reported', 'assigned', 'ran'].includes(mine)) return refuse('CORE-400', `invalid mine ${mine}`);
+    const operated = new Set((world.machines ?? []).filter(machine => machine.operator_id === world.me.id).map(machine => machine.id));
+    const owned = (item: Item) => !mine ||
+      ((mine === 'reported' || mine === 'any') && item.reporter === world.me.id) ||
+      ((mine === 'assigned' || mine === 'any') && item.assignee === world.me.id) ||
+      ((mine === 'ran' || mine === 'any') && operated.has(item.session_machine));
     const rows = world.items.filter(item => (!status || item.status === status) && (!q.get('project') || item.project === q.get('project')) &&
-      (!q.get('bundle') || item.bundle_name === q.get('bundle')) && (!from || before({ created_at: from[0], id: from[1] }, item)))
+      (!q.get('bundle') || item.bundle_name === q.get('bundle')) && owned(item) && (!from || before({ created_at: from[0], id: from[1] }, item)))
       .sort((a, b) => before(a, b) ? -1 : 1);
     const page = rows.slice(0, Number(q.get('limit') || 50));
     return ok({ items: page.map(item => summary ? summaryOf(item) : item), total: page.length,
-      next_cursor: rows.length > page.length ? cursorOf(page.at(-1)!) : '' });
+      next_cursor: rows.length > page.length ? cursorOf(page.at(-1)!) : '', ...(mine ? { mine } : {}) });
   };
   s.hub('GET', '/api/v1/work-items', list(false));
   // after the item row: the summary path matches its pattern too, and the latest registration wins
@@ -150,61 +160,79 @@ test('B5: the queue wait is the nearest-rank p50 and p95 of now − updated_at o
   assert.equal('queueWait' in answer, false);
 });
 
-test('B6: 只看我的 keeps reporter = me or assignee = me; queued is absent, not filtered; 运维视角 shows all again', async t => {
+test('B6: 只看我的 is the AIHub\'s own filter (mine=any) on every status, queued too; the host keeps what it answers', async t => {
   const mine = [wi('running', { reporter: 'usr_lin' }), wi('running', { assignee: 'usr_lin', session_machine: 'm-lin', session_started_at: ago(30) }),
-    wi('paused', { reporter: 'usr_lin', updated_at: ago(50) }), wi('blocked', { assignee: 'usr_lin', updated_at: ago(70) })];
+    wi('paused', { reporter: 'usr_lin', updated_at: ago(50) }), wi('blocked', { assignee: 'usr_lin', updated_at: ago(70) }),
+    // on a machine I operate, filed and claimed by others (ran): AIHub counts it as mine, the host does not judge
+    wi('running', { reporter: 'usr_wang', assignee: 'usr_ci', session_machine: 'm-mine', session_started_at: ago(10) }),
+    wi('queued', { reporter: 'usr_lin', updated_at: ago(90) })];
   const others = [wi('running'), wi('paused', { assignee: 'usr_ci' }), wi('blocked', { reporter: 'usr_wang' }), wi('queued'), wi('queued')];
-  const f = await fixture(t, { me, projects: projects(), items: [...mine, ...others] });
+  const f = await fixture(t, { me, projects: projects(), items: [...mine, ...others],
+    machines: [{ id: 'm-mine', operator_id: 'usr_lin' }, { id: 'm-ci', operator_id: 'usr_ci' }] });
 
   const overview = (await f.get('/api/dashboard?profile=public&lens=mine')).body;
   assert.equal(overview.lens, 'mine');
-  assert.deepEqual(overview.counts, { running: 2, paused: 1, blocked: 1, awaitingLocal: 0, capped: [] });
+  assert.deepEqual(overview.counts, { running: 3, paused: 1, blocked: 1, queued: 1, awaitingLocal: 0, capped: [] });
   assert.equal('queueWait' in overview, false);
-  assert.deepEqual(overview.byProject, { polyforge: { running: 2, paused: 1, blocked: 1 } });
+  assert.deepEqual(overview.byProject, { polyforge: { running: 3, paused: 1, blocked: 1, queued: 1 } });
   assert.deepEqual(overview.attention.map((row: AttentionRow) => [row.slug, row.reasons]),
     [[mine[3]!.slug, ['blocked']], [mine[2]!.slug, ['paused']]]);
-  // 我的执行: the latest started or changed first
-  assert.deepEqual(ids(overview.recent), [mine[1]!.slug, mine[2]!.slug, mine[3]!.slug, mine[0]!.slug]);
-  // lens=mine reads full rows (they say who filed and who claimed), at most 200 of each status, and no queued list
+  // 我的执行: the latest started or changed first (a summary row carries the session's start now)
+  assert.deepEqual(ids(overview.recent), [mine[4]!.slug, mine[1]!.slug, mine[2]!.slug, mine[3]!.slug, mine[0]!.slug]);
+  // one summary read per status, mine=any, at most 200: no full rows, nothing filtered here
   const reads = f.hubCalls().filter(call => call.path.startsWith('/api/v1/work-items'));
-  assert.deepEqual(reads.map(call => [call.path, call.query.status, call.query.limit]).sort(), [
-    ['/api/v1/work-items', 'blocked', '200'], ['/api/v1/work-items', 'paused', '200'], ['/api/v1/work-items', 'running', '200']]);
+  assert.deepEqual(reads.map(call => `${call.path}?${new URLSearchParams(Object.entries(call.query).sort()).toString()}`).sort(), [
+    '/api/v1/work-items/summary?limit=200&mine=any&status=blocked', '/api/v1/work-items/summary?limit=200&mine=any&status=paused',
+    '/api/v1/work-items/summary?limit=200&mine=any&status=queued', '/api/v1/work-items/summary?limit=200&mine=any&status=running']);
 
-  for (const [status, expected] of [['running', [mine[1]!.slug, mine[0]!.slug]], ['paused', [mine[2]!.slug]], ['blocked', [mine[3]!.slug]]] as const) {
+  for (const [status, expected] of [['running', [mine[4]!.slug, mine[1]!.slug, mine[0]!.slug]], ['paused', [mine[2]!.slug]],
+    ['blocked', [mine[3]!.slug]], ['queued', [mine[5]!.slug]]] as const) {
     const page = (await f.get(`/api/dashboard/active?profile=public&lens=mine&status=${status}`)).body;
     assert.deepEqual(ids(page.items), expected, status);
+    assert.deepEqual(f.hubCalls().filter(call => call.path.startsWith('/api/v1/work-items')).map(call => [call.path, call.query]),
+      [[status === 'queued' ? '/api/v1/work-items/summary' : '/api/v1/work-items', { status, mine: 'any', limit: '25' }]], status);
   }
-  f.hubCalls();
-  const queued = await f.get('/api/dashboard/active?profile=public&lens=mine&status=queued');
-  assert.equal(queued.status, 200);
-  assert.equal('items' in queued.body, false);
-  assert.deepEqual(f.hubCalls(), []);
 
   const ops = (await f.get('/api/dashboard?profile=public&lens=ops')).body;
-  assert.deepEqual(ops.counts, { running: 3, paused: 2, blocked: 2, queued: 2, awaitingLocal: 0, capped: [] });
+  assert.deepEqual(ops.counts, { running: 4, paused: 2, blocked: 2, queued: 3, awaitingLocal: 0, capped: [] });
   assert.equal(ops.attention.length, 4);
+  assert.equal(f.hubCalls().some(call => 'mine' in call.query), false);
 });
 
-test('B6: 只看我的 pages its rows on this host: 25 a page, the host\'s cursor, capped once the read stopped at 200', async t => {
+test('B6: 只看我的 pages at the AIHub: 25 a page, its cursor passed through as is; never a host cursor or a host cap', async t => {
   const items = Array.from({ length: 30 }, () => wi('running', { reporter: 'usr_lin' }));
   const f = await fixture(t, { me, projects: projects(), items: [...items, wi('running')] });
   const first = (await f.get('/api/dashboard/active?profile=public&lens=mine&status=running')).body;
   assert.equal(first.items.length, 25);
   assert.equal(first.items[0].slug, items[29]!.slug);
-  assert.equal(first.capped, undefined);
+  assert.equal(first.nextCursor, cursorOf(items[5]!));
+  assert.equal('capped' in first, false);
   const second = (await f.get(`/api/dashboard/active?profile=public&lens=mine&status=running&cursor=${first.nextCursor}`)).body;
   assert.deepEqual(ids(second.items), items.slice(0, 5).reverse().map(item => item.slug));
   assert.equal('nextCursor' in second, false);
-  // both pages came from one read of the AIHub (the second within 10 s of it)
   assert.deepEqual(f.hubCalls().filter(call => call.path === '/api/v1/work-items').map(call => call.query),
-    [{ status: 'running', limit: '200' }]);
-  // a cursor of another shape is refused
-  assert.equal((await f.get('/api/dashboard/active?profile=public&lens=mine&status=running&cursor=bm90LWEtcGxhY2U')).status, 400);
+    [{ status: 'running', mine: 'any', limit: '25' }, { status: 'running', mine: 'any', limit: '25', after: first.nextCursor }]);
+  // a cursor of another shape is refused before any read
+  assert.equal((await f.get('/api/dashboard/active?profile=public&lens=mine&status=running&cursor=-bad')).status, 400);
+  assert.deepEqual(f.hubCalls(), []);
+});
 
-  const many = await fixture(t, { me, projects: projects(), items: Array.from({ length: 201 }, () => wi('running', { assignee: 'usr_lin' })) });
-  const capped = (await many.get('/api/dashboard/active?profile=public&lens=mine&status=running')).body;
-  assert.equal(capped.capped, true);
-  assert.equal(capped.items.length, 25);
+test('B6: an AIHub before dev.31 does not echo mine: 只看我的 says it is too old and shows nothing; 运维视角 still reads', async t => {
+  const f = await fixture(t, { me, projects: projects(), items: [wi('running', { reporter: 'usr_lin' }), wi('running'), wi('queued')], oldHub: true });
+  const overview = (await f.get('/api/dashboard?profile=public&lens=mine')).body;
+  assert.equal(overview.issue.reason, 'unsupported');
+  assert.equal(overview.issue.error, '此 AIHub 版本过旧，不支持「只看我的」，请切换到运维视角，或联系 AIHub 管理员升级。');
+  assert.match(overview.issue.detail, /queue --mine: this AIHub does not filter the list by owner/);
+  assert.match(overview.issue.detail, /AIHub 版本过旧，不支持按我筛选，请升级 AIHub/);
+  assert.deepEqual(overview.counts, { running: null, paused: null, blocked: null, queued: null, awaitingLocal: 0, capped: [] });
+  assert.equal(overview.attention.length, 0);
+  const page = (await f.get('/api/dashboard/active?profile=public&lens=mine&status=running')).body;
+  assert.equal(page.issue.reason, 'unsupported');
+  assert.equal('items' in page, false);
+  const ops = (await f.get('/api/dashboard?profile=public&lens=ops')).body;
+  assert.equal(ops.issue, undefined);
+  assert.deepEqual(ops.counts, { running: 2, paused: 0, blocked: 0, queued: 1, awaitingLocal: 0, capped: [] });
+  for (const word of ['工作站', '客户端', '宿主机', 'Cell']) assert.equal(JSON.stringify([overview.issue.error, page.issue.error]).includes(word), false, word);
 });
 
 test('B7: 执行 asks AIHub for one page: status, bundle, after and limit=25, no project; the cursor goes through unchanged', async t => {
@@ -315,7 +343,8 @@ test('item, progress and project detail read one work item or project; the key d
   const item = await f.get(`/api/dashboard/item?profile=public&wi=${local.id}`);
   assert.equal(item.status, 200);
   assert.equal(item.body.item.content, '# 正文');
-  assert.deepEqual(item.body.item.local, { step: 'build' });
+  // this host's job: its step and since when it runs it (the snapshot's started_at of the current step)
+  assert.deepEqual(item.body.item.local, { step: 'build', stepStartedAt: ago(30) });
   assert.equal((await f.get('/api/dashboard/item?profile=public&wi=wi_missing')).status, 404);
 
   const progress = (await f.get(`/api/dashboard/progress?profile=public&wi=${local.id}`)).body;
