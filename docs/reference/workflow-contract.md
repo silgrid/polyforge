@@ -634,10 +634,15 @@ ends (its hand-off accepted, its process gone, a seal, a pause, a wrap, a
 cancel, a newer spawn of the step); a daemon restart revokes every token, so an orphaned
 step's call is refused and the restart reconciliation re-dispatches the
 step. A one-shot task agent is started the same way with `PF_TASK_ID` and
-its own token, `PF_TASK_TOKEN` (`pftk_…`). A step's own copy of any of them
-never reaches it. `TMPDIR` is `<capsule>/artifacts/downloads/tmp/`, created before the harness starts; failure to create it rejects the spawn rather than falling back to shared `/tmp`. A tool or configuration that explicitly overwrites `TMPDIR` is outside this daemon guarantee. The complete variable table is in [Scripts](#scripts), while this section describes process inheritance and `PATH`.
+its own token, `PF_TASK_TOKEN` (`pftk_…`). A pi step whose lane declares
+`access` also carries `PF_STEP_ACCESS`, the step's access compiled for the
+guard (JSON, set only when there is something to enforce: files
+`read-only` or `workspace`, or a denied command); it is no credential and
+opens no entry point — only the guard reads it (below). A Claude step
+carries its access in its arguments instead ([config.md](config.md),
+`claude_bin`). A step's own copy of any of them never reaches it. `TMPDIR` is `<capsule>/artifacts/downloads/tmp/`, created before the harness starts; failure to create it rejects the spawn rather than falling back to shared `/tmp`. A tool or configuration that explicitly overwrites `TMPDIR` is outside this daemon guarantee. The complete variable table is in [Scripts](#scripts), while this section describes process inheritance and `PATH`.
 
-A pi step process also loads the daemon-owned step guard from its dedicated agent directory (`extensions/guard/`, polyforge#214): before a `bash` tool call runs, the guard blocks a command that starts a background job this call does not wait for (`&` with no later `wait` or `kill` in the same call, `nohup`, `setsid`, `disown`) or sleeps more than 3 s in one go — the tool result is an error whose text starts with `step guard: blocked` and names the sanctioned shape (foreground with a logged exit code, or a bounded wait inside the same call). In the `build` step (every lane whose step id is `build`) it also blocks a whole-suite test command — a full-phase test command of the repository's own `verify-scope --full --json` declaration at the command's effective directory, run against the whole tree — with the reason naming the written fast-check form (`fast_checks.py --repo <name> --close-scoped …`, run from the capsule root) and the test runner's own name filter; a command the declaration puts in a cheaper phase (fast, scoped or a base setup), a `fast_checks.py` command, and a targeted or filtered test run pass, and a projection that cannot be read fails open. After an `edit` or `write` of a `.go`/`.ts`/`.tsx`/`.mts`/`.cts`/`.js`/`.mjs`/`.cjs`/`.py`/`.json` file, a fast syntax check of that file runs and its finding is appended to the tool result; the check never blocks or fails the edit, and a type without a checker is returned untouched. Claude steps run no guard (`--safe-mode` skips hooks; `claude` is out of scope); what a step's tools may touch is declared by its lane's [`access`](#access-keys).
+A pi step process also loads the daemon-owned step guard from its dedicated agent directory (`extensions/guard/`, polyforge#214): before a `bash` tool call runs, the guard blocks a command that starts a background job this call does not wait for (`&` with no later `wait` or `kill` in the same call, `nohup`, `setsid`, `disown`) or sleeps more than 3 s in one go — the tool result is an error whose text starts with `step guard: blocked` and names the sanctioned shape (foreground with a logged exit code, or a bounded wait inside the same call). In the `build` step (every lane whose step id is `build`) it also blocks a whole-suite test command — a full-phase test command of the repository's own `verify-scope --full --json` declaration at the command's effective directory, run against the whole tree — with the reason naming the written fast-check form (`fast_checks.py --repo <name> --close-scoped …`, run from the capsule root) and the test runner's own name filter; a command the declaration puts in a cheaper phase (fast, scoped or a base setup), a `fast_checks.py` command, and a targeted or filtered test run pass, and a projection that cannot be read fails open. After an `edit` or `write` of a `.go`/`.ts`/`.tsx`/`.mts`/`.cts`/`.js`/`.mjs`/`.cjs`/`.py`/`.json` file, a fast syntax check of that file runs and its finding is appended to the tool result; the check never blocks or fails the edit, and a type without a checker is returned untouched. Before those rules the guard enforces the step's access from `PF_STEP_ACCESS`: `files: read-only` blocks an `edit` or `write` under `<capsule>/repos/` (`artifacts/` stays writable), `files: workspace` blocks one outside the capsule (each target judged where its symlinks lead), and a `bash` command one of the denied actions matches — segment by segment, by the station's own matcher — is blocked; every such refusal starts with `step access: blocked` and names the access that refused it, and a `PF_STEP_ACCESS` the guard cannot read refuses every write and every command but `pf step`. Only the main agent's file-tool writes and direct commands are judged: a write a command makes, a script or `bash -c` is not seen, nor what the daemon-owned worker does (`pi_subagents: on`; it starts without extensions). `network: open` has no pi form (pi has no web tool, and its shell reaches the network either way): it is recorded as not enforced, never refused. Claude steps run no guard (`--safe-mode` skips hooks): a Claude step's access is compiled into its own arguments — the rules into its `--settings`, the web tools onto its tool list ([config.md](config.md), `claude_bin`) — and Claude Code refuses a denied call under the step's `dontAsk`. What a step's tools may touch is declared by its lane's [`access`](#access-keys).
 
 ### The prompt
 
@@ -654,7 +659,14 @@ Every dispatch's prompt is six parts, in this order, and nothing else:
    new conversation takes the value in effect when it is dispatched; a
    dispatch that resumes the previous conversation keeps that
    conversation's language. The dispatch's spawn-journal line records it
-   (`language`).
+   (`language`). A step whose lane declares `access` also has its access
+   stated here: the access in effect, that a refused call is not to be
+   retried or worked around (hand off `blocked` when the step cannot
+   finish without it), and each value this harness does not enforce
+   (recorded, never refused); the spawn-journal line records the same
+   (`access`: `files`, `network`, `deny`, `degraded`). A dispatch that
+   resumes a conversation whose access has changed since restates it, in
+   every resume shape, replacing the one stated earlier.
 2. **Prohibited actions**: unless the step's own
    definition explicitly requires it, never read or write the daemon's
    data or config, never create or change a `.claude/settings*.json`, a
@@ -824,7 +836,7 @@ body. Every step, the owner and the panel read it (the daemon's
 | Part | Written by | Holds |
 |---|---|---|
 | opening | the daemon, at the claim | the work item, its goal, the acceptance list verbatim, the lane's step order (each step the work item skips noted `skipped`, the last step that runs noted as the last step) |
-| section header | the daemon | step, round, dispatch, start, end, duration, model, status; the events of the step's round (a model switch, a re-dispatch); the owner's messages to the step this round, verbatim; the message `--per-owner` cites, verbatim; each task repo's start and end commit and diff stat; the evidence paths |
+| section header | the daemon | step, round, dispatch, start, end, duration, model, status; the access the dispatch ran under when its step declares one (its spawn-journal line: the access in effect and what its harness did not enforce); the events of the step's round (a model switch, a re-dispatch); the owner's messages to the step this round, verbatim; the message `--per-owner` cites, verbatim; each task repo's start and end commit and diff stat; the evidence paths |
 | section body | the step, `--body` | the template's seven sections in the dispatch's language, plus the re-entry heading on a re-run |
 | event | the daemon | a rewind (the steps to redo, why, the count n/`max_rewinds`, and the lane-declared uncounted class's own n/cap beside it once it has a rewind); an owner command; the wrap |
 

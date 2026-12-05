@@ -369,7 +369,21 @@ overrides the step's environment — `pf doctor` warns when it gives one of
 the adapter's own switches another value, or sets `CLAUDE_CONFIG_DIR`),
 `permissions` (a deny or ask rule refuses the matching tool call of a
 step), `sandbox` (`pf doctor` warns when it is on), `apiKeyHelper` and the
-like. A step's native session lands in
+like. A step's tool surface is pre-approved and nothing else exists
+(`--tools`/`--allowedTools Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent
+--permission-mode dontAsk --permission-prompts none`); a step whose lane
+declares `access` ([workflow-contract.md](workflow-contract.md),
+Environment) changes two arguments and nothing else: its compiled rules
+join `permissions` in the flag-level `--settings` JSON beside the
+AGENTS.md plugin switch — `files: read-only` a deny rule
+`Edit(//<capsule>/repos/**)` (Write stays, for `artifacts/`),
+`files: workspace` `blockWritesOutsideWorkingDirectories: true` (Claude
+Code 2.1.314 or later), each denied command a `Bash(<glob>)` deny rule —
+and `network: open` appends `WebFetch,WebSearch` to both tool lists.
+These flag-level rules add to the `permissions` of
+`~/.claude/settings.json` (a deny anywhere wins), and under `dontAsk` a
+denied call is refused at once. A step that declares no `access` gets the
+argv above byte for byte. A step's native session lands in
 `~/.claude/projects/<capsule path>/` beside the operator's own. The
 guided writer is the host page's Settings › Harness (a Claude model
 connection), which puts the gateway's address and key into the env block

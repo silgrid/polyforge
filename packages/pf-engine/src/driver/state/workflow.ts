@@ -5,6 +5,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join, normalize } from 'node:path';
+import type { StepAccess } from '@polyforge/harness/access';
 import { capsule, workflow } from '@polyforge/pf-core';
 import { decode, go } from '@polyforge/pf-core/contract';
 import { rewindArchive } from './driver.ts';
@@ -41,6 +42,12 @@ export interface StepSpec {
   wrapAttrs?: string[] | null;
   fastCheckProof?: workflow.FastCheckProof | null;
   factsProof?: workflow.FastCheckProof | null;
+  /**
+   * The step's access (polyforge#286 dev.31): the lane's `access`, defaults.access layered in by the loader (pf-core
+   * workflow composeAccess; its StepAccess is harness's, held assignable both ways); undefined = no layer declares a
+   * key (today's tool surface). The spawn adapter compiles it at every dispatch.
+   */
+  access?: StepAccess;
 }
 
 /** The fields of a Workflow (its constructor's argument; absent = Go's zero value). */
@@ -335,6 +342,8 @@ export function workflowOf(lane: workflow.Lane): Workflow {
         factsProof: s.factsProof,
       };
       if (s.onFailTarget !== '') step.onFail = { target: s.onFailTarget };
+      // the composed access (the step's own keys over defaults.access; polyforge#286 dev.31): compiled at dispatch
+      if (s.access !== undefined) step.access = s.access;
       return step;
     }),
   });
