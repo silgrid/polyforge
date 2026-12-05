@@ -109,7 +109,9 @@ data and the on-disk state. A data dir still on the pre-Cell layout is
 migrated on dev.28 first: dev.29 requires `layout-version=cells-v1`.
 dev.29's image is base level 3 (it adds `curl` and `govulncheck`), so an
 older host's settings offer an image update as well; the dev.29 Bundle
-still runs on the older image.
+still runs on the older image. dev.31's is base level 4 (it adds
+`build-essential`: `gcc`, `g++`, `make` and the C library headers), offered
+the same way; the dev.31 Bundle still runs on level 1 and later.
 
 The per-version history, the server-side schema changes included, is
 [upgrade.md](upgrade.md).

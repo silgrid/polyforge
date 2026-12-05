@@ -53,7 +53,7 @@ git -C "$(dirname "$PR")/release" checkout --detach <新 sha>           # 下次
 | `image` | 很少：升 level、修 stage 0、安全更新（`--security`） | base ×2（base/amd64 给 Linux 安装包，base/arm64 给 Mac 应用下载）、deps（caddy）、installer、key、mac-app。Bundle 只打包作冒烟输入，不上频道 | 镜像门禁（8 道）、smoke-local、ssh-e2e、drill、smoke-bundle、knob-audit |
 | `full` | 三样一起（dev.27） | 全部 | 全部 |
 
-每个镜像/客户端信封都带 `stage0`（`STAGE0`=2）与 `security`（缺省 false，`--security` 置 true），Bundle 信封同样带（package.mjs `--stage0 --security`；门槛仍是 `requires.base`=`BUNDLE_REQUIRES_BASE`=1，level-1 的 dev.26 主机照常收到）。镜像 B 为 level 3（dev.27 的 level 2 = apt 安全更新；dev.29 的 level 3 加 curl 与 govulncheck），`BASE_LEVEL=3`。
+每个镜像/客户端信封都带 `stage0`（`STAGE0`=2）与 `security`（缺省 false，`--security` 置 true），Bundle 信封同样带（package.mjs `--stage0 --security`；门槛仍是 `requires.base`=`BUNDLE_REQUIRES_BASE`=1，level-1 的 dev.26 主机照常收到）。镜像 B 为 level 4（dev.27 的 level 2 = apt 安全更新；dev.29 的 level 3 加 curl 与 govulncheck；dev.31 的 level 4 加 build-essential），`BASE_LEVEL=4`；level 变了，base 步骤按新 level 构建一次两种架构的 B 并存档到 `ARTIFACTS/base/L4/`，之后的发布复用。
 
 ## 流程（full）
 
