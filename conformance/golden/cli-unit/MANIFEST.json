@@ -1,9 +1,9 @@
 {
   "recording": "cli-unit (re-recorded from a TS pf: packages/pf-cli/test/replay/record.ts)",
-  "commit": "1258343db8f95e9c04268c008af31d49af39f0bd",
-  "describe": "src/v0.3.0-dev.28-1062-g1258343d",
-  "pf_under_test": "this tree's TS pf (node packages/pf-cli/scripts/build.mjs) at 2f2388e5 + lane/dev30/RE2SUB",
-  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW51ConfigGetListKey,TestAihubFaceVerbExitCodeGoldens,TestD30QueueReadable",
+  "commit": "8c5dcf2c407013eb59dcc4a2f62ed203666501ae",
+  "describe": "src/v0.3.0-dev.28-1117-g8c5dcf2c",
+  "pf_under_test": "this tree's TS pf (node packages/pf-cli/scripts/build.mjs) at 8c5dcf2c + lane/dev30/AIHUBMAINT",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestAihubServerVerbHelpOnlyExitGoldens",
   "format": "packages/pf-cli/test/replay/golden.ts (file comment)",
   "files": 356,
   "first_recording": {
