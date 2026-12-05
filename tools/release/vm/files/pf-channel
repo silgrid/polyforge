@@ -1,15 +1,15 @@
 #!/usr/bin/python3 -I
 """pf-channel: the only writer of the distribution channel on the VM (plan-distribution v2 §4; v1 §1.4–1.6, §4.2).
 
-Runs as pfpub (via the forced command pf-channel-ssh) on the VM, and unchanged on the dev machine against the mirror
+Runs as the publishing account (via the forced command pf-channel-ssh) on the VM, and unchanged on the dev machine against the mirror
 (R/../mirror/root) and the rehearsal copy (PF_CHANNEL_ROOT). Python 3 standard library only. It never signs and holds
 no key: it checks envelope structure and cross-references, the dev machine verifies signatures before upload and
 again over public HTTPS after promote.
 
 Root layout (PF_CHANNEL_ROOT, default /srv/polyforge):
-  dl/channels/<ch>/...     served by Caddy (dl.polyforge.silgrid.ai)
+  dl/channels/<ch>/...     served by Caddy (the download host, <dl-host>)
   dl/keys/<dev|stable>.pem public keys (manual verification), immutable
-  site/...                 served by Caddy (polyforge.silgrid.ai)
+  site/...                 served by Caddy (the home page host, <site-host>)
   incoming/<run>/          uploads (rrsync -wo): PROMOTE.json + files/<root-relative path>
   ledger.tsv               append-only (chattr +a on the VM): path sha256 kind version published pruned run
   pointers/<sha256>        every pointer / site file content ever served (for revert); never pruned

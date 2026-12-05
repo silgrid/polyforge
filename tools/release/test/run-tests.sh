@@ -943,6 +943,10 @@ p2_hits() {   # p2_hits KIT VALUE...: the P2 grep over KIT, the release config's
 }
 p2_clean() { local hits; hits=$(p2_hits "$@"); [[ -z $hits ]] || { printf '%s\n' "$hits"; return 1; }; }
 ok 'P2：kit 里（文档也算）没有本机路径、ssh 密钥路径、VM/旧服务器/发布机地址' p2_clean "$KIT" "${REAL_ENV_VALUES[0]}" "${REAL_ENV_VALUES[3]}" "${REAL_ENV_VALUES[4]}"
+# The VM helpers are installed byte for byte (the VM, the mirror and the rehearsal run the same file): their comments
+# name neither the publishing account nor the hosts, which the release config gives (lib/config.sh).
+ok 'VM 的 pf-channel、pf-channel-ssh 注释里没有发布账号名与域名（中性占位）' bash -c '! grep -nE "pfpub|silgrid|polyforge\.[a-z]" "$@"' \
+  _ "$VM_KIT/files/pf-channel" "$VM_KIT/files/pf-channel-ssh"
 mkdir -p "$T/p2-probe/lib"
 printf 'stage=%s/pf-provision\n' "/roo""t" > "$T/p2-probe/lib/a.sh"; printf 'host 192.0.2.77\n' > "$T/p2-probe/lib/b.md"
 eq 'P2 的检查能查出本机路径与配置里的地址（探针）' 2 bash -c 'wc -l <<< "$1"' _ "$(p2_hits "$T/p2-probe" 192.0.2.77/32)"
