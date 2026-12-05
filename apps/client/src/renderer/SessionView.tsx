@@ -34,6 +34,7 @@ import type { HarnessChoice } from './SessionModelControls.tsx';
 import { useSessionOptions } from './useSessionOptions.ts';
 import { sentAttachments, uploadSessionFile } from './session-upload.ts';
 import { sessionPlace } from './session-place.ts';
+import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import { sendQueue } from './send-queue.ts';
 import type { QueuedMessage } from './send-queue.ts';
 import { call } from './transport.ts';
@@ -299,6 +300,15 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
   const notify = useRef({ onSettled, onToolEnd });
   const thread = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  // The message box comes and goes with the composer; its line breaks continue Markdown lists while it is there.
+  const inputRef = useCallback((element: HTMLTextAreaElement | null) => {
+    input.current = element;
+    const detach = continueMarkdownLists(element);
+    return () => {
+      input.current = null;
+      detach?.();
+    };
+  }, []);
   const summaryId = useId();
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [turnTarget, setTurnTarget] = useState<string>();
@@ -1059,7 +1069,7 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
   const composerOpen = !unavailable && (!session.archived || status.running);
   // The box holds only the textarea and 发送/停止 (with 引导 / 后续消息 while a turn runs); 添加附件, the pickers and the
   // context use sit in the row under it, the place and the state above it.
-  const textarea = <textarea ref={input} aria-label="消息" rows={1} value={draft} readOnly={Boolean(waiting)} onChange={event => {
+  const textarea = <textarea ref={inputRef} aria-label="消息" rows={1} value={draft} readOnly={Boolean(waiting)} onChange={event => {
     const text = event.target.value;
     updateComposer(current => ({ ...current, draft: text }));
   }} onPaste={event => {

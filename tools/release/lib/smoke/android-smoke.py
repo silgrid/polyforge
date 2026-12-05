@@ -131,6 +131,15 @@ def crash_lines(main_log, crash_log, pkg=PKG):
     return bad
 
 
+def station_argv(station, state):
+    """The host's command line: the Bundle's station component as stage 1 runs it (launcher/components.mjs
+    stationEntry, station/station.mjs since dev.29; station/src.ts is only a layout placeholder there), the engine's
+    Host file and data directory inside this pass's throwaway state. The path is absolute: the station runs in its own
+    directory."""
+    return ["node", "--disable-warning=ExperimentalWarning", os.path.join(os.path.abspath(station), "station.mjs"),
+            "--config", os.path.join(state, "cli.toml"), "--data-dir", os.path.join(state, "data")]
+
+
 def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -369,7 +378,7 @@ class Smoke:
                "PF_STATION_STATE": state, "PF_STATION_WORKSPACE": os.path.join(state, "work"),
                "PF_STATION_WEB": os.path.abspath(self.a.web), "PF_STATION_PF": os.path.join(state, "absent-pf")}
         logf = open(os.path.join(self.out, f"station-{self.pass_name}.log"), "a")
-        self.station = subprocess.Popen(["node", "--disable-warning=ExperimentalWarning", os.path.join(self.a.station, "src.ts")],
+        self.station = subprocess.Popen(station_argv(self.a.station, state),
                                         env=env, stdout=logf, stderr=logf, cwd=self.a.station, start_new_session=True)
         for _ in range(60):
             try:
@@ -602,6 +611,11 @@ def self_test():
     expect("boot: a pre-TESTB page without the guard → ok (app shell checked elsewhere)", boot_verdict({"guard": False, "boot": None, "fatal": None})[0])
     expect("boot: the old standalone alert → not ok", not boot_verdict({"guard": False, "boot": None, "fatal": "standalone"})[0])
     expect("boot: no state → not ok", not boot_verdict(None)[0])
+    argv = station_argv("/r/station", "/w/state")
+    expect("station: the Bundle's station.mjs, as stage 1 starts it (not the src.ts placeholder)",
+           argv[:3] == ["node", "--disable-warning=ExperimentalWarning", "/r/station/station.mjs"] and "src.ts" not in " ".join(argv))
+    expect("station: the engine's Host file and data under the pass's state",
+           argv[3:] == ["--config", "/w/state/cli.toml", "--data-dir", "/w/state/data"])
     p1 = free_port()
     expect("free port in range", 1024 < p1 < 65536)
     return 0 if ok else 1

@@ -1,16 +1,9 @@
 // golden.test.ts — G1 for the admin verbs (polyforge#286 dev.29 C3) through
-// CR's cli-unit replay (test/replay, cut-list applied): every recorded Go
-// test whose runs reach msg, whoami, users, api-keys, machines, projects or
-// backup, replayed against a bin/pf built from this tree.
-//
-// A run of one of these verbs must pass, with one allowance:
-//   A1 — its one difference (a text line, or the --json envelope's detail)
-//        starts at DAEMON-410's remedy, which names the station instead of
-//        the deleted `pf daemon ensure` (C0
-//        interface.md §2; C0's run.test.ts pins the whole TS text).
-// A run of another lane's verb in the same Go test (file, submit, task…)
-// may still wait for its lane ("not in this build of the TS pf yet").
-// PF_C3_GOLDEN_REPORT=<file> writes the counts.
+// CR's cli-unit replay (test/replay): every recorded test whose runs reach
+// msg, whoami, users, api-keys, machines, projects or backup, replayed
+// against a bin/pf built from this tree. The recording is the TS pf's own
+// (re-recorded in dev.30, test/replay/record.ts): every run must pass as
+// recorded. PF_C3_GOLDEN_REPORT=<file> writes the counts.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +12,6 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { acceptedBy, allowedGolden } from '../replay/allowed.ts';
 import { replaySuite } from '../replay/suite.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -49,22 +41,20 @@ function verbOf(argv: readonly string[]): string {
 const dir = mkdtempSync(join(tmpdir(), 'c3-g1-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
-test('golden G1 (admin verbs): every replayed run of msg/whoami/users/api-keys/machines/projects/backup passes (A1 allowed)', { timeout: 300_000 }, async () => {
+test('golden G1 (admin verbs): every replayed run of msg/whoami/users/api-keys/machines/projects/backup passes', { timeout: 300_000 }, async () => {
   const bin = join(dir, 'pf');
   const b = spawnSync(process.execPath, [join(pkg, 'scripts', 'build.mjs'), '--outfile', bin], { cwd: pkg, encoding: 'utf8', env: { PATH: process.env.PATH! } });
   assert.equal(b.status, 0, b.stderr);
-  const counts = { runs: 0, pass: 0, allowed: 0, otherLane: 0, skipped: 0, fail: 0 };
-  const golden = allowedGolden(dir).dir;
+  const counts = { runs: 0, pass: 0, mine: 0, skipped: 0, fail: 0 };
   const fails: string[] = [];
   for (const sel of [{ groups: GROUPS }, { only: ALSO }]) {
-    const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, golden, ...sel, cut: true, runTimeoutMs: 30_000, jobs: 4 });
+    const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, ...sel, runTimeoutMs: 30_000, jobs: 4 });
     for (const t of rep.tests) {
       for (const r of t.runs) {
         counts.runs++;
+        if (VERBS.has(verbOf(r.argv))) counts.mine++;
         if (r.status === 'pass') counts.pass++;
         else if (r.status === 'skipped') counts.skipped++;
-        else if (!VERBS.has(verbOf(r.argv)) && r.problems.some((p) => p.includes('not in this build of the TS pf yet'))) counts.otherLane++;
-        else if (acceptedBy(t.name, r.run, r.problems) !== null) counts.allowed++;
         else {
           counts.fail++;
           fails.push(`${r.test} run ${r.run} ${JSON.stringify(r.argv)}:\n  ${r.problems.join('\n  ')}`);

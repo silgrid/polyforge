@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # secret-scan: the run's logs (L), scripts and outputs (W) for the signing key (body lines and the PEM armor), any PEM
-# private key armor, a GitHub token or a password value; then the shipped artifacts' contents (the component and
-# old-format ZIPs; full: the Mac ZIP, the installer package, the zstd host images for Linux and the Mac) for the signing
-# key's body and a GitHub token. Only file
+# private key armor, a GitHub token or a password value; then the shipped artifacts' contents (the component ZIPs;
+# full: the Mac ZIP, the installer package, the zstd host images for Linux and the Mac) for the signing key's body and
+# a GitHub token. Only file
 # names are printed, never a match. The test fixtures' throwaway TLS keys (test-results, desktop smoke scratch) are
 # deleted first. Exit 1 on any hit.
 # The key's body reaches grep -F only as its pattern list through a pipe (process substitution <(...)): no copy on
@@ -17,7 +17,7 @@ need_context
 
 note "删 W、L 下测试夹具的一次性 TLS 私钥（test-results、desktop-smoke、W/tmp 下的 key.pem、ca-key.pem）"
 note "日志与脚本：grep -rl 签名私钥正文行与 'PRIVATE KEY-----'、gh[opsu]_/github_pat_ token、PF_STATION_PASSWORD= 与 \"password\": 值（只列文件名）"
-note "制品：W/bundle/*/components/*.zip、W/bundle/*/legacy/*.zip$( [[ $MODE == full ]] && printf '、W/delivery/*.zip、W/installer/*.tar.gz、W/host/*.tar.zst、W/kiri-base/base.tar.zst') 的内容里找私钥正文与 token"
+note "制品：W/bundle/*/components/*.zip$( [[ $MODE == full ]] && printf '、W/delivery/*.zip、W/installer/*.tar.gz、W/host/*.tar.zst、W/kiri-base/base.tar.zst') 的内容里找私钥正文与 token"
 if dry; then exit 0; fi
 find "$W" "$L" \( -path '*/test-results/*' -o -path '*/desktop-smoke/*' -o -path "$W/tmp/*" \) \( -name key.pem -o -name ca-key.pem \) -delete
 key_body() { grep -v -- '-----' "$KEY"; }
@@ -25,7 +25,7 @@ key_patterns() { key_body; echo 'PRIVATE KEY-----'; }
 exclude=(--exclude-dir=source --exclude-dir=web --exclude-dir=release --exclude-dir=node_modules --exclude-dir=bundle
   --exclude-dir=bundle-check --exclude-dir=pf-artifact --exclude-dir=pf-src --exclude-dir='image-*' --exclude-dir=desktop
   --exclude-dir=desktop-mac --exclude-dir=mac-verify --exclude-dir=mac-verify-asar --exclude-dir=installer-x
-  --exclude-dir=channel-before --exclude-dir=smoke-stage --exclude-dir=smoke-pkg --exclude-dir=host
+  --exclude-dir=channel-before --exclude-dir=smoke-pkg --exclude-dir=host
   --exclude-dir=kiri-base --exclude-dir=caddy --exclude-dir=launcher-broken --exclude-dir=pf-broken
   --exclude-dir=gsrc --exclude-dir=v024src --exclude='fakepi-*'
   --exclude='*.zip' --exclude='*.dmg' --exclude='*.tar' --exclude='*.tar.gz' --exclude='*.tar.zst' --exclude='*.png' --exclude='*.blockmap')
@@ -43,7 +43,7 @@ tar_key() { tar -xzOf "$1" | grep -acF -f <(key_body); }
 zst_key() { zstd -dcq "$1" | grep -acF -f <(key_body); }
 art=()
 shopt -s nullglob
-for zip in "$W"/bundle/*/components/*.zip "$W"/bundle/*/legacy/*.zip "$W"/delivery/*.zip; do
+for zip in "$W"/bundle/*/components/*.zip "$W"/delivery/*.zip; do
   [[ $(count zip_key "$zip") == 0 ]] || art+=("$zip:key")
   [[ $(count zip_token "$zip") == 0 ]] || art+=("$zip:token")
 done

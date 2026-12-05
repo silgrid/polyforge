@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionModelControls.tsx, apps/client/src/renderer/session-view.css
+// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionModelControls.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/markdown-list-continuation.ts
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
@@ -272,4 +272,82 @@ test('a session with a requested model reads no catalog until its menu opens', a
   await model.click();
   await expect(page.getByRole('option', { name: /Pi Standard/ })).toBeVisible();
   expect(catalogReads()).toBe(1);
+});
+
+// Markdown list continuation (owner 2026-12-04, markdown-list-continuation.ts): a line break the box inserts in a list
+// item starts the next one, and one in an empty item ends the list.
+test('Shift+Enter continues a Markdown list, an empty item ends it and one undo takes a continuation back', async ({ page }) => {
+  await open(page);
+  const draft = page.getByRole('textbox', { name: '消息' });
+  await draft.pressSequentially('- a');
+  await draft.press('Shift+Enter');
+  await expect(draft).toHaveValue('- a\n- ');
+  await draft.press('ControlOrMeta+z');
+  await expect(draft).toHaveValue('- a');
+  await draft.press('Shift+Enter');
+  await draft.pressSequentially('b');
+  await draft.press('Shift+Enter');
+  await expect(draft).toHaveValue('- a\n- b\n- ');
+  await draft.press('Shift+Enter');
+  await expect(draft).toHaveValue('- a\n- b\n');
+  await draft.pressSequentially('1、第一项');
+  await draft.press('Shift+Enter');
+  await expect(draft).toHaveValue('- a\n- b\n1、第一项\n2、');
+  expect(await prompts(page)).toBe(0);
+  // The edits reach the draft itself, not just the box: what goes out is the continued text.
+  await draft.press('Shift+Enter');
+  await expect(draft).toHaveValue('- a\n- b\n1、第一项\n');
+  const prompt = page.waitForRequest(isPrompt);
+  await draft.press('Enter');
+  expect((await prompt).postDataJSON().message).toBe('- a\n- b\n1、第一项\n');
+});
+
+test('a line break an input method inserts while composing leaves the list alone', async ({ page }) => {
+  await open(page);
+  const draft = page.getByRole('textbox', { name: '消息' });
+  await draft.pressSequentially('- a');
+  // The input method's own line break arrives while it composes; the list does not continue on it.
+  const prevented = await draft.evaluate(element => {
+    element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    const event = new InputEvent('beforeinput', { inputType: 'insertLineBreak', isComposing: true, bubbles: true, cancelable: true });
+    element.dispatchEvent(event);
+    element.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+    return event.defaultPrevented;
+  });
+  expect(prevented).toBe(false);
+  await expect(draft).toHaveValue('- a');
+  await draft.press('Shift+Enter');
+  await expect(draft).toHaveValue('- a\n- ');
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+
+  test('Enter that breaks the line continues the list: an input method Enter and the Ctrl/⌘+Enter send mode', async ({ page }) => {
+    await open(page);
+    const draft = page.getByRole('textbox', { name: '消息' });
+    await draft.pressSequentially('1. a');
+    // A phone input method reports its Enter as keyCode 229: the box does not send, the textarea breaks the line.
+    const cdp = await page.context().newCDPSession(page);
+    const imeEnter = async () => {
+      for (const type of ['keyDown', 'keyUp'] as const) {
+        await cdp.send('Input.dispatchKeyEvent', {
+          type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 229, ...(type === 'keyDown' ? { text: '\r' } : {}),
+        });
+      }
+    };
+    await imeEnter();
+    await expect(draft).toHaveValue('1. a\n2. ');
+    await imeEnter();
+    await expect(draft).toHaveValue('1. a\n');
+    expect(await prompts(page)).toBe(0);
+
+    await open(page, '?sendKey=modifier');
+    await draft.pressSequentially('- [x] done');
+    await draft.press('Enter');
+    await expect(draft).toHaveValue('- [x] done\n- [ ] ');
+    await draft.press('Enter');
+    await expect(draft).toHaveValue('- [x] done\n');
+    expect(await prompts(page)).toBe(0);
+  });
 });

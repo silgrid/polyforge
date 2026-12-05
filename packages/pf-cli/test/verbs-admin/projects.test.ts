@@ -5,8 +5,8 @@
 // holds run-0 requests only): projects_delete_test.go (5 + the help face),
 // w30_projects_verbs_test.go (3), w290_projects_list_test.go (2).
 //
-// Part 2 is the owner's dev.30 addition (an allowed difference, the T lane
-// registers it): `projects patch` writes a repo's description — the op takes
+// Part 2 is the owner's dev.30 addition (not in the Go pf): `projects
+// patch` writes a repo's description — the op takes
 // the whole ProjectRepo[] list, the CLI's structured entry is
 // --repos-json <json|@file|->; the old --repos keeps Go's semantics byte for
 // byte, so a description is dropped by it.
@@ -197,7 +197,7 @@ test('TestW290ProjectsListUnauthorized: AUTH-401 is a client-class failure (exit
   }
 });
 
-// ---- the repo description (owner, dev.30 allowed difference) ---------------
+// ---- the repo description (the owner's dev.30 addition) --------------------
 
 /** A stateful AIHub with one project: GET answers it, PATCH replaces its repos as the server does (store.go: the list as sent). */
 function oneProject() {
