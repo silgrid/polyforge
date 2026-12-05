@@ -49,7 +49,8 @@ verify_item() {
     boot-test) sub boot-test "$apps" bash -c 'node --test workstation/boot/*.test.mjs workstation/boot/test/vectors/*.test.mjs' ;;
     launcher-test) sub launcher-test "$apps" bash -c 'node --test --test-concurrency=1 workstation/launcher/test/*.test.mjs' ;;
     channel-test) sub channel-test "$apps" "${netns[@]}" bash -c 'node --test workstation/channel/envelope.test.mjs && workstation/channel/test/run-tests.sh' ;;
-    migrate-test) sub migrate-test "$apps" "${netns[@]}" bash -c 'node --test --test-timeout=120000 workstation/migrate-v02/test/*.test.mjs' ;;
+    # migrate's harness test imports the host's session import (service TS): the workspace packages run from source.
+    migrate-test) sub migrate-test "$apps" "${netns[@]}" bash -c 'node --conditions=source --test --test-timeout=120000 workstation/migrate-v02/test/*.test.mjs' ;;
     site-test) sub site-test "$apps" "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh' ;;
     *) echo "未知的核心验证子项：$name（${VERIFY_ITEMS[*]}）" >&2; return 2 ;;
   esac

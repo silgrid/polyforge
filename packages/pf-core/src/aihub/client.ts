@@ -955,13 +955,17 @@ export class AihubClient {
   workflowArchive(contentHash: string): Promise<Buffer> {
     return this.#call('GET', '/api/v1/workflow-archives/' + p(contentHash.replace(/^sha256:/, '')), undefined);
   }
-  /** Publishes a version: base 0 creates the name, base N adds N+1 (CORE-409 WORKFLOW_BASE_STALE when N is not the newest). */
+  /** Publishes a version: base 0 creates the name with its scope (scope "global", or "project" with project; required), base N adds N+1 (CORE-409 WORKFLOW_BASE_STALE when N is not the newest). */
   publishWorkflow(name: string, req: api.WorkflowPublishRequest): Promise<api.WorkflowVersion> {
     return this.#typed(api.WorkflowVersion, 'POST', '/api/v1/workflows/' + p(name) + '/versions', new GoTypedBody(api.WorkflowPublishRequest, req));
   }
-  /** Deletes a workflow: a tombstone (the publisher or an admin); every version stays readable. */
+  /** Deletes a workflow: a tombstone (the publisher or an admin; a project workflow also that project's maintainer); every version stays readable. */
   deleteWorkflow(name: string): Promise<api.Workflow> {
     return this.#typed(api.Workflow, 'DELETE', '/api/v1/workflows/' + p(name));
+  }
+  /** Widens a project workflow to global (the original publisher; a scope never narrows; a global one answers as it stands). */
+  widenWorkflow(name: string): Promise<api.Workflow> {
+    return this.#typed(api.Workflow, 'POST', '/api/v1/workflows/' + p(name) + '/widen', {});
   }
   /** One project's installs. */
   projectWorkflows(project: string): Promise<api.WorkflowInstallsList> {

@@ -13,9 +13,9 @@ import { memoryText, TERM, WORKSTATION_COPY } from '../src/shared/workstation-co
 import {
   authorizedKeyCommand, compareHostVersions, DEFAULT_DATA_DIR, DEFAULT_DOCKER_OPTIONS, DEFAULT_SSH_PORT, DEFAULT_SSH_USER,
   DEFAULT_WORKSPACE_DIR, defaultResources, DOCKER_DAEMON_JSON, dockerDaemonConfig, dockerInstallOffer, dockerInstallPreview,
-  dockerInstallScript, dockerOptionsIssue, draftIssue, hostKeyCheckCommand, INSTALLER_DIR, installAddress, installAddressIssue, installCommand,
+  dockerInstallScript, dockerOptionsIssue, draftIssue, hostKeyCheckCommand, httpsMove, INSTALLER_DIR, installAddress, installAddressIssue, installCommand,
   installerError, installerOutcome, installerProgress, installPathIssue, installPlanIssue, issueFailure, keyIssue, linkedWorkspaceDir, MIN_MEMORY_MIB, nameIssue,
-  osFamily, parseAddress, parseLimit, parseOrigin, parseOsRelease, parsePort, parseRemoteMarker, parseSshTarget,
+  loopbackHost, osFamily, parseAddress, parseLimit, parseOrigin, parseOsRelease, parsePort, parseRemoteMarker, parseSshTarget,
   reinstallCommand, remoteIssueFailure, resourceIssue, ROOT_AUTHORIZED_KEYS, shellPath, shellQuote, splitHostAddress, splitPastedAddress,
   imageUpgradeCommand, sshAuthIssue, sshImageUpgradeScript, sshInstallScript, sshTargetIssue, validAihubOwner,
 } from '../src/shared/workstation-install.ts';
@@ -97,7 +97,7 @@ test('a pasted address with a scheme splits into the protocol select and the res
   assert.equal(splitPastedAddress('ftp://office.example.com'), undefined);
 });
 
-test('HTTP and HTTPS both take any host name', () => {
+test('a connected address takes HTTP or HTTPS on any host name; a new Docker host takes HTTP only on a loopback host', () => {
   assert.deepEqual(address('http', 'office.example.com:8080'),
     { ok: true, origin: 'http://office.example.com:8080', scheme: 'http', host: 'office.example.com', port: 8080 });
   assert.deepEqual(address('http', '10.0.0.5'), { ok: true, origin: 'http://10.0.0.5', scheme: 'http', host: '10.0.0.5', port: 80 });
@@ -105,7 +105,26 @@ test('HTTP and HTTPS both take any host name', () => {
     { ok: true, origin: 'https://office.example.com', scheme: 'https', host: 'office.example.com', port: 443 });
   assert.equal(address('https', '[::1]:9443').origin, 'https://[::1]:9443');
   assert.deepEqual(parseOrigin('HTTP://box.lan:30143'), { ok: true, origin: 'http://box.lan:30143', scheme: 'http', host: 'box.lan', port: 30143 });
-  assert.ok(command({ scheme: 'http', host: '192.168.1.20', port: 8080 }).includes('--scheme http --host \'192.168.1.20\' --port 8080 '));
+  assert.ok(command({ scheme: 'http', host: 'localhost', port: 8080 }).includes('--scheme http --host \'localhost\' --port 8080 '));
+  // install-workstation.sh serves a host published on a non-loopback address over HTTPS only (dev.31).
+  for (const host of ['192.168.1.20', 'office.example.com', '[2001:db8::1]']) {
+    assert.deepEqual(installCommand({ ...input, scheme: 'http', host }), { ok: false, code: 'invalid', field: 'address', message: err.httpRemote }, host);
+    assert.equal(installPlanIssue({ scheme: 'http', host, port: 8080, dataDir: '/srv/d', workspaceDir: '/srv/w' })?.message, err.httpRemote, host);
+  }
+  assert.equal(err.httpRemote, '远程主机只能用 HTTPS；HTTP 只用于 localhost、127.0.0.0/8 或 ::1。');
+  for (const host of ['localhost', 'box.localhost', '127.0.0.1', '127.1.2.3', '[::1]']) assert.equal(loopbackHost(host), true, host);
+  for (const host of ['localhost.example.com', '10.0.0.5', '128.0.0.1', '[::]', '[::2]', '127.example.com']) assert.equal(loopbackHost(host), false, host);
+});
+
+test('the installer\'s move of an HTTP host to HTTPS: the same host and port, any spelling of the default port', () => {
+  assert.equal(httpsMove('http://office.example.com:8080', 'https://office.example.com:8080'), true);
+  assert.equal(httpsMove('http://10.0.0.5', 'https://10.0.0.5:80'), true);
+  assert.equal(httpsMove('http://[2001:db8::1]:8080', 'https://[2001:db8::1]:8080'), true);
+  for (const [from, to] of [['http://office.example.com:8080', 'https://office.example.com:8443'], ['http://office.example.com:8080', 'https://other.example.com:8080'],
+    ['https://office.example.com:8080', 'https://office.example.com:8080'], ['http://office.example.com', 'https://office.example.com'],
+    ['https://office.example.com:8080', 'http://office.example.com:8080'], ['nope', 'https://office.example.com']]) {
+    assert.equal(httpsMove(from, to), false, `${from} ${to}`);
+  }
 });
 
 test('an address must be a root origin: a path, query, fragment or credentials are refused', () => {
@@ -125,16 +144,18 @@ test('an address must be a root origin: a path, query, fragment or credentials a
 test('a new Docker host needs the address port to equal the published port; HTTPS 443 and HTTP 80 may be left out', () => {
   assert.equal(installAddressIssue(address('https', 'h.example'), 443), undefined);
   assert.equal(installAddressIssue(address('https', 'h.example:443'), 443), undefined);
-  assert.equal(installAddressIssue(address('http', 'h.example'), 80), undefined);
+  assert.equal(installAddressIssue(address('http', 'localhost'), 80), undefined);
+  assert.deepEqual(installAddressIssue(address('http', 'h.example'), 80), { ok: false, code: 'invalid', field: 'address', message: err.httpRemote });
   assert.equal(installAddressIssue(address('https', 'h.example:8443'), 8443), undefined);
   assert.deepEqual(installAddressIssue(address('https', 'h.example'), 8443),
     { ok: false, code: 'invalid', field: 'address', message: '主机地址的端口应为 8443。HTTPS 的默认端口 443 可省略。' });
-  assert.equal(installAddressIssue(address('http', 'h.example:8080'), 8081)?.message, '主机地址的端口应为 8081。HTTP 的默认端口 80 可省略。');
+  assert.equal(installAddressIssue(address('http', 'localhost:8080'), 8081)?.message, '主机地址的端口应为 8081。HTTP 的默认端口 80 可省略。');
   for (const port of [0, 65536, 1.5, Number.NaN, parsePort('8e3'), parsePort('')]) {
     assert.equal(installAddressIssue(address('https', 'h.example'), port)?.field, 'port', String(port));
   }
   assert.equal(parsePort(' 8443 '), 8443);
-  assert.equal(installAddressIssue(address('https', '[::1]:443'), 443)?.message, err.installHost);
+  assert.equal(installAddressIssue(address('https', '[::1]:443'), 443), undefined);
+  assert.equal(installAddressIssue(address('http', '[::1]:8080'), 8080), undefined);
   assert.equal(installAddressIssue(address('https', 'under_score.example'), 443)?.message, err.installHost);
 });
 
@@ -159,14 +180,23 @@ test('a new Docker host\'s address is built from protocol, host and published po
   assert.equal((installAddress('http', 'h.example', 80) as WorkstationAddress).origin, 'http://h.example');
   // The old address-port mismatch cannot happen.
   for (const [scheme, port] of [['https', 8443], ['https', 443], ['http', 80], ['http', 30141]] as const) {
-    assert.equal(installAddressIssue(installAddress(scheme, 'h.example', port) as WorkstationAddress, port), undefined, `${scheme} ${port}`);
+    const host = scheme === 'http' ? 'localhost' : 'h.example';
+    assert.equal(installAddressIssue(installAddress(scheme, host, port) as WorkstationAddress, port), undefined, `${scheme} ${port}`);
   }
-  // IPv6 gets its brackets; the installer takes a DNS name or IPv4 only.
+  // IPv6 gets its brackets and is installed so (install-workstation.sh takes the bracketed form, dev.31).
   for (const host of ['2001:DB8:0:0::1', '[2001:db8::1]']) {
     const address = installAddress('https', host, 8443) as WorkstationAddress;
     assert.equal(address.origin, 'https://[2001:db8::1]:8443', host);
-    assert.equal(installAddressIssue(address, 8443)?.message, err.installHost, host);
+    assert.equal(installAddressIssue(address, 8443), undefined, host);
   }
+  assert.ok(command({ host: '[2001:db8::1]' }).includes(`--scheme https --host '[2001:db8::1]' --port 8443 `));
+  // Not one the installer takes: the unspecified address, a zone. An embedded IPv4 address goes as the URL writes it, in hex.
+  for (const host of ['::', 'fe80::1%25eth0']) {
+    const address = installAddress('https', host, 8443);
+    const issue = address.ok ? installAddressIssue(address, 8443) : address;
+    assert.equal(issue?.message, err.installHost, host);
+  }
+  assert.equal((installAddress('https', '::ffff:192.0.2.1', 8443) as WorkstationAddress).host, '[::ffff:c000:201]');
   assert.deepEqual(installAddress('https', '  ', 8443), { ok: false, code: 'invalid', field: 'address', message: err.installHostMissing });
   for (const host of ['h.example/app', 'user@h.example', 'h.example?x', 'h.example#x']) {
     assert.equal((installAddress('https', host, 8443) as WorkstationIssue).message, err.root, host);
@@ -329,6 +359,8 @@ test('installCommand and reinstallCommand carry --cpus and --memory only when gi
     assert.equal(result.ok ? '' : issueFailure(result).field, 'install');
   }
   assert.equal(installPlanIssue({ scheme: 'https', host: 'h.example', port: 443, dataDir: '/srv/d', workspaceDir: '/srv/w' }), undefined);
+  assert.equal(installPlanIssue({ scheme: 'https', host: '[2001:db8::1]', port: 443, dataDir: '/srv/d', workspaceDir: '/srv/w' }), undefined);
+  assert.equal(installPlanIssue({ scheme: 'https', host: '[2001:0db8::1]', port: 443, dataDir: '/srv/d', workspaceDir: '/srv/w' })?.message, err.installHost);
 });
 
 test('--aihub only for aihub: true and --aihub-owner only when given, quoted, after the limits and before --key-stdin', () => {
