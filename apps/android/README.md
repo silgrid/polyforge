@@ -118,6 +118,10 @@ python3 -I e2e/run_e2e.py --work <dir>          # after s0/redroid.sh up and ass
 # S9 end to end: the embedded node against the private Headscale and a real V station reachable only via the tailnet
 # (default mode, login, pairing, reverse bypass, background > 60 s, network change, D2, key expiry, logout, fallback)
 python3 -I e2e/run_e2e_ts.py --work <dir> --s0-work <redroid.sh WORK>
+# dev.31 HTTPS-PHONE: a host on an IP address behind the real Caddy front (Caddyfile.linux) and the real V station, a
+# Redroid of its own: QR pairing with the CA's pin, the page through the pinned CA, 设置 → 主机证书 removal, a new scan,
+# a replaced CA refused. The redroid APK built WITHOUT -Ppf.testCa; containers/network/volumes named <prefix>-*, removed after
+python3 -I e2e/run_e2e_pinned_ca.py --work <dir> --prefix <name prefix> [--subnet 172.31.231] [--adb-port 15631]
 ```
 
 ```sh
