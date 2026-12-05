@@ -6,6 +6,7 @@
 import { fetchWithLogin } from '../host-login.ts';
 import { clientApp } from '../client-workstations.ts';
 import { MIGRATION_COPY } from '../../shared/migration-copy.ts';
+import { isRecord, record } from '../../shared/wire.ts';
 import type {
   ClientMigration, LocalEngine, LocalEngineId, LocalSourceKind, MigrationFailure as BridgeFailure,
 } from '../../shared/client-app-bridge.ts';
@@ -79,18 +80,15 @@ type Method = 'GET' | 'POST' | 'DELETE';
 /** One request to one host: the JSON answer, else a MigrationError. */
 export type HostRequest = (method: Method, path: string, body?: unknown) => Promise<Record<string, unknown>>;
 
-const object = (value: unknown): Record<string, unknown> | undefined =>
-  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-
 /** Turns a host's answer (`status`, its parsed JSON) into the body, else the MigrationError it says. */
 export function answer(status: number, parsed: unknown): Record<string, unknown> {
-  const body = object(parsed);
+  const body = record(parsed);
   if (status < 200 || status > 299) {
-    const error = typeof body?.error === 'string' && body.error ? body.error : MIGRATION_COPY.failure.unknown(status);
-    throw new MigrationError(status, error, typeof body?.code === 'string' ? body.code : undefined, body ?? {});
+    const error = typeof body.error === 'string' && body.error ? body.error : MIGRATION_COPY.failure.unknown(status);
+    throw new MigrationError(status, error, typeof body.code === 'string' ? body.code : undefined, body);
   }
-  if (!body) throw new MigrationError(status, MIGRATION_COPY.failure.unreadable);
-  return body;
+  if (!isRecord(parsed)) throw new MigrationError(status, MIGRATION_COPY.failure.unreadable);
+  return parsed;
 }
 
 /** The login, the package search and the kit's install wait on an SSH login or a command on the source machine (design §1.1: 60 s). */
@@ -168,7 +166,7 @@ const bridgeText: Partial<Record<MigrationFailure['code'], (name: string, detail
 /** A bridge call's failure as a MigrationError: a host's refusal ('host-error') keeps its status, code and body. */
 export function bridgeError(result: MigrationFailure, name: string): MigrationError {
   if (typeof result.status === 'number' && result.status > 0) {
-    const body = object(result.body) ?? {};
+    const body = record(result.body);
     return new MigrationError(result.status, typeof body.error === 'string' && body.error ? body.error
       : result.message ?? MIGRATION_COPY.failure.unknown(result.status), typeof body.code === 'string' ? body.code : result.code, body);
   }
@@ -178,8 +176,8 @@ export function bridgeError(result: MigrationFailure, name: string): MigrationEr
 }
 
 const job = (body: Record<string, unknown>): MigrationJob => {
-  const value = object(body.job);
-  if (typeof value?.id !== 'string' || typeof value.status !== 'string') throw new MigrationError(200, MIGRATION_COPY.failure.unreadable);
+  const value = record(body.job);
+  if (typeof value.id !== 'string' || typeof value.status !== 'string') throw new MigrationError(200, MIGRATION_COPY.failure.unreadable);
   return value as MigrationJob;
 };
 const list = <T>(body: Record<string, unknown>, key: string): T[] => {
@@ -198,7 +196,7 @@ export function migrationApi(request: HostRequest) {
      */
     async list(workspace?: string): Promise<{ jobs: MigrationJob[]; kit: MigrationKit | null; free?: number; workspaces?: MigrationWorkspace[] }> {
       const body = await request('GET', workspace ? `${migrationsPath}?${new URLSearchParams({ workspace })}` : migrationsPath);
-      return { jobs: list<MigrationJob>(body, 'jobs'), kit: object(body.kit) ? body.kit as MigrationKit : null,
+      return { jobs: list<MigrationJob>(body, 'jobs'), kit: isRecord(body.kit) ? body.kit as MigrationKit : null,
         ...(typeof body.free === 'number' ? { free: body.free } : {}),
         ...(Array.isArray(body.workspaces) ? { workspaces: body.workspaces as MigrationWorkspace[] } : {}) };
     },
@@ -218,8 +216,8 @@ export function migrationApi(request: HostRequest) {
     retry: async (id: string) => job(await request('POST', at(id, 'retry'))),
     async importJob(id: string): Promise<ImportResult> {
       const body = await request('POST', at(id, 'import'));
-      const session = object(body.session);
-      if (!session) throw new MigrationError(200, MIGRATION_COPY.failure.unreadable);
+      const session = body.session;
+      if (!isRecord(session)) throw new MigrationError(200, MIGRATION_COPY.failure.unreadable);
       return { job: job(body), session: session as ImportResult['session'] };
     },
     remove: async (id: string) => { await request('DELETE', at(id)); },
@@ -261,7 +259,7 @@ export async function downloadKit(doc: Document = document): Promise<{ file: str
 /** 「⋯ → 导出」: the host opens the export conversation in the workspace at `path`. */
 export async function exportWorkspace(path: string): Promise<StartedSession> {
   const body = await sameOriginRequest('POST', exportPath, { workspace: path });
-  const session = object(body.session);
-  if (typeof session?.id !== 'string') throw new MigrationError(200, MIGRATION_COPY.failure.unreadable);
+  const session = record(body.session);
+  if (typeof session.id !== 'string') throw new MigrationError(200, MIGRATION_COPY.failure.unreadable);
   return { ...(session as Omit<StartedSession, 'cwd'>), cwd: path };
 }

@@ -3,11 +3,14 @@ import type { ComponentType } from 'react';
 import { errorText } from '../shared/contract.ts';
 import { record } from '../shared/wire.ts';
 import { ListEnd, usePagedRead } from './PagedList.tsx';
+import { ListNote } from './ReadFailure.tsx';
+import type { ListNoteProps } from './ReadFailure.tsx';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
-import { Button, EmptyState, ErrorDetail } from './ui/index.ts';
+import { Button, EmptyState } from './ui/index.ts';
+import { BackIcon } from './ui/icons.tsx';
 import { HostError, hostJson } from './host-login.ts';
 import './list-filters.css';
 import './memory-view.css';
@@ -18,7 +21,7 @@ type Listing = { rows: MemoryItem[]; next?: string; unavailable?: string };
 /** The selected Pair as request parameters: profile and project, and the workspace outside the global view. */
 type Pair = Readonly<Record<string, string>>;
 type Filters = { pair: Pair; q: string };
-type Icon = ComponentType<{ name: 'arrow' | 'back' | 'folder' | 'link' | 'search' }>;
+type Icon = ComponentType<{ name: 'arrow' | 'folder' | 'link' | 'search' }>;
 /** What a reference carries into the session's draft (SessionView's toggleReference). */
 type ReferencedMemory = Pick<Memory, 'id' | 'title' | 'text'>;
 type Actions = {
@@ -135,12 +138,7 @@ function updatedLabel(value: string) {
   return date.toDateString() === today.toDateString() ? '昨天' : dateFormat.format(date);
 }
 
-function MemoryNote({ message, error = false, detail, retry }: { message: string; error?: boolean; detail?: string; retry?: () => void }) {
-  return <div className="memory-note">
-    {error ? <ErrorDetail detail={detail}>{message}</ErrorDetail> : <p role="status">{message}</p>}
-    {retry && <Button onClick={retry}>重试</Button>}
-  </div>;
-}
+const MemoryNote = (props: Omit<ListNoteProps, 'className'>) => <ListNote className="memory-note" {...props} />;
 
 /** Why the open session cannot take a reference to this Pair's memories; undefined when it can (or none is open). */
 function referenceRefusal(target: string | undefined, sessionWorkspace: string | undefined, workspace: { path: string; name: string } | undefined) {
@@ -183,11 +181,11 @@ function MemoryDetail({ item, pair, workspace, target, sessionWorkspace, referen
       <span className="memory-tag" title={row.type}>{memoryTypeLabel(row.type)}</span>
       <time dateTime={row.updatedAt} title={row.updatedAt}>{updatedLabel(row.updatedAt)}</time>
     </div>
-    {!result ? <MemoryNote message="正在读取记忆详情…" />
-      : 'error' in result ? <MemoryNote message={result.error} error retry={() => {
+    {!result ? <MemoryNote kind="loading">正在读取记忆详情…</MemoryNote>
+      : 'error' in result ? <MemoryNote kind="error" retry={() => {
         setResult(undefined);
         setRetry(count => count + 1);
-      }} />
+      }}>{result.error}</MemoryNote>
         : <>
           {/* The body is Markdown, rendered as a session reply is (no raw HTML). */}
           {result.memory.text ? <div className="memory-text"><SafeSessionMarkdown text={result.memory.text} /></div>
@@ -263,16 +261,16 @@ function MemoryResults({ pair, q, type, workspace, icon: Icon, ...actions }: Act
           </button>
         </li>)}
       </ul>}
-      {firstPending ? <MemoryNote message="正在读取记忆…" />
-        : first.error !== undefined ? <MemoryNote message={first.error} error retry={paged.retry} />
-          : !available ? <MemoryNote error message="无法读取此项目的记忆。" detail={listing?.unavailable} />
-            : !rows.length && paged.end === 'done' ? <MemoryNote message={q || type ? '没有匹配的记忆' : '暂无记忆'} />
+      {firstPending ? <MemoryNote kind="loading">正在读取记忆…</MemoryNote>
+        : first.error !== undefined ? <MemoryNote kind="error" retry={paged.retry}>{first.error}</MemoryNote>
+          : !available ? <MemoryNote kind="error" detail={listing?.unavailable}>无法读取此项目的记忆。</MemoryNote>
+            : !rows.length && paged.end === 'done' ? <MemoryNote>{q || type ? '没有匹配的记忆' : '暂无记忆'}</MemoryNote>
               : <ListEnd state={paged.end} error={paged.error} onLoad={paged.more} noun="记忆" count={paged.rows.length} read={first} />}
     </section>
     <section className="memory-detail" ref={detail} aria-label="记忆详情" data-picked={picked || undefined}>
       {/* One column (a phone): the detail replaces the list until 返回列表; a phone app's back (Android button, iPhone edge swipe) presses it. */}
       {picked && <button type="button" className="shell-button memory-detail-back" data-back-action
-        onClick={() => setSelected(undefined)}><Icon name="back" />返回列表</button>}
+        onClick={() => setSelected(undefined)}><BackIcon strokeWidth={1.25} />返回列表</button>}
       {active ? <MemoryDetail key={memoryKey(active)} item={active} pair={pair} workspace={workspace} icon={Icon} {...actions} />
         : <p className="memory-detail-empty">{firstPending || paged.end === 'loading' ? '正在加载列表…' : '暂无详情'}</p>}
     </section>

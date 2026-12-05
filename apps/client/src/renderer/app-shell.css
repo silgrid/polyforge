@@ -1,11 +1,14 @@
 .app-shell {
   /* Colours come from the document tokens (style.css :root / [data-theme='dark'], design client-chrome.css). */
   --shell-toolbar-height: 42px;
-  /* The sidebar's brand row, the toolbar's 44 × 1.1 (owner 2026-12-01: the brand area 10% taller, the toolbar 5% shorter),
-     so the two rows' bottom lines no longer meet. The Mac traffic lights centre in it (main/window-chrome.ts). */
-  --shell-brand-height: 48px;
   /* The session tab bar and every side panel's header: 35 × .9 rounded to whole pixels, 42 on touch (below). */
   --shell-tabs-height: 32px;
+  /* The sidebar's brand block: the toolbar and the session tab bar together, so its bottom line continues the tab bar's
+     (owner 12-05, as pi-web); it follows both wherever they change (touch, phone). */
+  --shell-brand-height: calc(var(--shell-toolbar-height) + var(--shell-tabs-height));
+  /* The Mac traffic lights' row at the window's top (main/window-chrome.ts TRAFFIC_LIGHT_ROW_HEIGHT): with the inset title
+     bar the brand's mark and name centre in it, not in the whole block. */
+  --shell-lights-height: 48px;
   display: grid;
   grid-template-columns: var(--shell-rail-width) 5px minmax(0, 1fr);
   grid-template-rows: var(--shell-toolbar-height) minmax(0, 1fr);
@@ -21,14 +24,17 @@
 .shell-rail, .shell-topbar { user-select: none; }
 /* The Mac app's inset title bar (ui/window-chrome.ts): the toolbar row and the brand row move the window, the
    toolbar's controls and popovers stay clickable, and the traffic lights keep --titlebar-inset at the window's top
-   left (the brand row, centred in its 48px; or the toolbar when the sidebar is folded away, 3px below its 42px centre). */
+   left (the brand's top 48px, --shell-lights-height; or the toolbar when the sidebar is folded away, 3px below its 42px centre). */
 :root[data-titlebar='inset'] :is(.shell-topbar, .shell-brand) { -webkit-app-region: drag; }
 :root[data-titlebar='inset'] .shell-topbar :is(button, a, input, select, textarea, summary, label,
   [tabindex], [role='menu'], [role='listbox'], [popover], .shell-station-popover) { -webkit-app-region: no-drag; }
 /* A press on a drag region never reaches the page: while the version popover is open the two rows do not move the
    window, so a click there closes it (SettingsVersionPopover.tsx). */
 :root[data-titlebar='inset']:has(.pf-version:popover-open) :is(.shell-topbar, .shell-brand) { -webkit-app-region: no-drag; }
-:root[data-titlebar='inset'] .shell-brand { padding-inline-start: max(12px, var(--titlebar-inset)); }
+:root[data-titlebar='inset'] .shell-brand {
+  padding-inline-start: max(12px, var(--titlebar-inset));
+  padding-bottom: calc(var(--shell-brand-height) - var(--shell-lights-height));
+}
 /* Until the workstation returns the saved theme, show nothing rather than the default theme. */
 .app-shell[data-state-pending] { visibility: hidden; }
 .shell-icon { width: 14px; height: 14px; flex: none; }
@@ -69,7 +75,7 @@
   align-items: center;
   gap: 8px;
   flex: none;
-  min-height: var(--shell-brand-height);
+  height: var(--shell-brand-height);
   margin: 0 -8px 6px;
   padding-inline: 12px;
   border-bottom: 1px solid var(--line);

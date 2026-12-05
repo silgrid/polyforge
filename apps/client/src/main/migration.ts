@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import type { App, BaseWindow, ClientRequest, Dialog, IncomingMessage, IpcMain, IpcMainInvokeEvent, Net, Session } from 'electron';
+import type { App, BaseWindow, Dialog, IpcMain, IpcMainInvokeEvent, Net, Session } from 'electron';
 import { CLIENT_MIGRATION } from '../shared/client-app-bridge.ts';
 import type {
   ClientMigration, LocalEngineId, MigrationFailure, MigrationFailureCode, MigrationRelayResult, MigrationResult, SshTarget, WorkstationFailure,
@@ -21,10 +21,11 @@ import type {
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { shellQuote } from '../shared/workstation-install.ts';
+import { isRecord } from '../shared/wire.ts';
 import { bundledEngine } from './kiri-runtime.ts';
 import { CONTAINER_ID, ENGINE_IDS, ENGINE_SOCKETS, KIRI_CONTAINER, LocalMigration } from './migration-pump.ts';
 import type { PumpJobs } from './migration-pump.ts';
-import { AuthNetworkError, authFailure, netRequest, networkErrorKind } from './remote-auth.ts';
+import { AuthNetworkError, authFailure, netCall, netRequest } from './remote-auth.ts';
 import type { AuthRequest } from './remote-auth.ts';
 import { REFUSED } from './remote-install.ts';
 import type { LoginOptions } from './ssh-session.ts';
@@ -154,7 +155,6 @@ if [ $# -gt 1 ]; then swap "$c" || { undo "$p"; exit 34; }; fi
 for d; do printf '%s\\n' "$d/export-v02"; done
 `;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const refuse = (): never => { throw new Error(REFUSED); };
 const failure = (code: MigrationFailureCode, extra: Partial<MigrationFailure> = {}): MigrationFailure => ({ ok: false, code, ...extra });
 
@@ -178,50 +178,9 @@ function lostLogin(status: number, body: unknown): boolean {
   return status === 401 && !(isRecord(body) && typeof body.code === 'string');
 }
 
-/**
- * A GET of `path` on `origin` through `profile`, as netRequest makes it, keeping the bytes and the headers: the kit.
- * Fails with an AuthNetworkError.
- */
+/** A GET of `path` on `origin` through `profile` (remote-auth.ts netCall), keeping the bytes and the headers: the kit. */
 export function netDownload(net: Pick<Net, 'request'>, profile: Session, origin: string): MigrationHost['download'] {
-  return (path, maxBody, timeout) => new Promise((resolve, reject) => {
-    let request: ClientRequest;
-    let done = false;
-    const finish = (error?: AuthNetworkError, value?: { status: number; body: Buffer; headers: Record<string, string> }) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      if (error) {
-        try { request.abort(); } catch { /* already ended */ }
-        reject(error);
-      } else resolve(value!);
-    };
-    const timer = setTimeout(() => finish(new AuthNetworkError('timeout')), timeout);
-    try {
-      request = net.request({
-        method: 'GET', url: `${origin}${path}`, session: profile, origin, credentials: 'include', redirect: 'error', cache: 'no-store',
-      });
-    } catch (error) {
-      finish(new AuthNetworkError(networkErrorKind(String(error)), String(error)));
-      return;
-    }
-    request.on('response', (response: IncomingMessage) => {
-      const chunks: Buffer[] = [];
-      let size = 0;
-      response.on('data', chunk => {
-        size += chunk.length;
-        if (size > maxBody) finish(new AuthNetworkError('unreachable', 'Response too large.'));
-        else chunks.push(chunk);
-      });
-      response.on('end', () => {
-        const headers: Record<string, string> = {};
-        for (const [name, value] of Object.entries(response.headers)) headers[name.toLowerCase()] = Array.isArray(value) ? value[0] : String(value);
-        finish(undefined, { status: response.statusCode, body: Buffer.concat(chunks), headers });
-      });
-      response.on('error', () => finish(new AuthNetworkError('unreachable')));
-    });
-    request.on('error', error => finish(new AuthNetworkError(networkErrorKind(error.message), error.message)));
-    request.end();
-  });
+  return (path, maxBody, timeout) => netCall(net, profile, origin, path, { method: 'GET', credentials: 'include', timeout, maxBody });
 }
 
 /** SSH login failures in the SSH install's words (remote-install.ts loginFailure). */
