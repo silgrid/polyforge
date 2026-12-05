@@ -137,7 +137,7 @@ function installText(plan: InstallPlan, result: api.WorkflowInstallResult | null
   if (plan.from !== null) for (const d of plan.diff) b += `  ${d.status.padEnd(8)} ${d.path} +${d.added} −${d.removed}\n`;
   for (const r of plan.blockers) b += `blocked: ${r}\n`;
   if (result !== null) {
-    b += `installed ${refText(result.install.name, result.install.version)} in project ${result.install.project_id}\n`;
+    b += `installed ${refText(result.install.name, result.install.version)} in project ${plan.project}\n`;
     const ids = result.repinned ?? [];
     b += plan.repin_unclaimed ? `re-pinned ${ids.length} unclaimed work item(s)${ids.length > 0 ? ': ' + ids.join(', ') : ''}\n` : 'unclaimed work items keep their pin (--no-repin)\n';
   }
@@ -191,5 +191,5 @@ export async function runWorkflowsUninstall(cli: CliContext, fs: FlagSet, args: 
   registryCli(cli);
   const removed = await workflowsUninstall(cli, { project, name: ref.name });
   if (cli.json) emitJSON(cli, UninstallT, removed);
-  else cli.stdout.write(`uninstalled ${refText(removed.name, removed.version)} from project ${removed.project_id}; its pinned work items keep running it, and a new work item can no longer choose it\n`);
+  else cli.stdout.write(`uninstalled ${refText(removed.name, removed.version)} from project ${project}; its pinned work items keep running it, and a new work item can no longer choose it\n`);
 }

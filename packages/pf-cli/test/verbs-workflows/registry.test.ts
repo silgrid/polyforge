@@ -257,7 +257,7 @@ test('install: a deleted workflow is refused; --dry-run writes nothing; --json p
 
 test('uninstall removes the project\'s install; delete needs --yes and tombstones the workflow', T, () => withBench(async (b) => {
   b.reg.seed('alpha', archiveOf(laneFiles('alpha')));
-  b.reg.installs.set('proj/alpha', { project_id: 'proj', name: 'alpha', version: 1, content_hash: b.reg.workflows.get('alpha')!.versions[0]!.content_hash, installed_by: 'u', installed_at: 't' });
+  b.reg.installs.set('proj/alpha', { project_id: 'prj_proj', name: 'alpha', version: 1, content_hash: b.reg.workflows.get('alpha')!.versions[0]!.content_hash, installed_by: 'u', installed_at: 't' });
   let r = await pf(b, ['workflows', 'uninstall', 'alpha', '--project', 'proj']);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.stdout, 'uninstalled alpha@v1 from project proj; its pinned work items keep running it, and a new work item can no longer choose it\n');
@@ -279,7 +279,7 @@ test('uninstall removes the project\'s install; delete needs --yes and tombstone
 test('the listing: --public adds the catalog, --project the installs with their newest version; without them nothing is read from AIHub', T, () => withBench(async (b) => {
   b.reg.seed('alpha', archiveOf(laneFiles('alpha')));
   b.reg.seed('alpha', archiveOf({ ...laneFiles('alpha'), 'README.md': 'v2\n' }));
-  b.reg.installs.set('proj/alpha', { project_id: 'proj', name: 'alpha', version: 1, content_hash: b.reg.workflows.get('alpha')!.versions[0]!.content_hash, installed_by: 'u', installed_at: 't' });
+  b.reg.installs.set('proj/alpha', { project_id: 'prj_proj', name: 'alpha', version: 1, content_hash: b.reg.workflows.get('alpha')!.versions[0]!.content_hash, installed_by: 'u', installed_at: 't' });
   let r = await pf(b, ['workflows']);
   assert.equal(r.code, 0, r.stderr);
   let doc = JSON.parse(r.stdout) as { bundles: { name: string; source: string }[]; catalog?: { name: string; latest_version: number }[]; installed?: { project: string; installs: { name: string; version: number; latest_version: number; status: string }[] }; registry_reason?: string };
@@ -290,7 +290,7 @@ test('the listing: --public adds the catalog, --project the installs with their 
   assert.equal(r.code, 0, r.stderr);
   doc = JSON.parse(r.stdout);
   assert.deepEqual(doc.catalog!.map((w) => [w.name, w.latest_version]), [['alpha', 2]]);
-  assert.deepEqual(doc.installed, { project: 'proj', installs: [{ project_id: 'proj', name: 'alpha', version: 1, content_hash: b.reg.workflows.get('alpha')!.versions[0]!.content_hash, installed_by: 'u', installed_at: 't', status: 'active', latest_version: 2 }] });
+  assert.deepEqual(doc.installed, { project: 'proj', installs: [{ project_id: 'prj_proj', name: 'alpha', version: 1, content_hash: b.reg.workflows.get('alpha')!.versions[0]!.content_hash, installed_by: 'u', installed_at: 't', status: 'active', latest_version: 2 }] });
 }));
 
 test('show <name>@v<N>: the public version as the loader reads it on this host, with its registry facts; paths lane-relative', T, () => withBench(async (b) => {

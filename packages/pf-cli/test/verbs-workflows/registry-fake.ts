@@ -48,6 +48,7 @@ interface Wf {
 }
 
 interface Install {
+  /** the project's id (AIHub answers its prj_ id, not the name the caller used) */
   project_id: string;
   name: string;
   version: number;
@@ -171,7 +172,7 @@ export class FakeRegistry {
       return ok(this.meta(v), 201);
     }
     if ((m = /^\/api\/v1\/projects\/([^/]+)\/workflows$/.exec(p)) && r.method === 'GET') {
-      return ok({ installs: [...this.installs.values()].filter((i) => i.project_id === m![1]).sort((a, b) => (a.name < b.name ? -1 : 1)).map((i) => this.installJSON(i)) });
+      return ok({ installs: [...this.installs.values()].filter((i) => i.project_id === `prj_${m![1]}`).sort((a, b) => (a.name < b.name ? -1 : 1)).map((i) => this.installJSON(i)) });
     }
     if ((m = /^\/api\/v1\/projects\/([^/]+)\/workflows\/([^/]+)$/.exec(p))) {
       const [project, name] = [m[1]!, m[2]!];
@@ -183,7 +184,7 @@ export class FakeRegistry {
         if (w.status === 'deleted') return err(409, 'CORE-409', `workflow ${name} is deleted`, 'WORKFLOW_DELETED');
         const v = req.version ? w.versions.find((x) => x.version === req.version) : w.versions[w.versions.length - 1];
         if (!v) return err(404, 'CORE-404', 'version not found');
-        const install: Install = { project_id: project, name, version: v.version, content_hash: v.content_hash, installed_by: 'usr_owner', installed_at: T0 };
+        const install: Install = { project_id: `prj_${project}`, name, version: v.version, content_hash: v.content_hash, installed_by: 'usr_owner', installed_at: T0 };
         this.installs.set(key, install);
         const repinned: string[] = [];
         if (req.repin_unclaimed) {
