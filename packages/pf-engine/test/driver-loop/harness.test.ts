@@ -12,7 +12,11 @@ import {
   CauseInfraFailure,
   CauseSupersededByRewind,
   decideFailureLocked,
+  disposition,
   FailExitModel,
+  FailRateLimited,
+  FailUpstreamTransient,
+  retryOwed,
   stepOf,
   type DriverCore,
 } from '../../src/driver/state/index.ts';
@@ -35,7 +39,11 @@ function persistedAnchor(attempts: readonly capsule.Attempt[]): string {
 }
 
 /** Go: harnessDriverErr — a driver over a seeded in_progress "review" step, its dispatch composed from list. */
-async function harnessDriver(list: string[] | null, attempts: capsule.Attempt[] | null): Promise<[d: DriverCore, cleanup: () => Promise<void>]> {
+async function harnessDriver(
+  list: string[] | null,
+  attempts: capsule.Attempt[] | null,
+  seed: { anchor?: string; nextDispatch?: string } = {},
+): Promise<[d: DriverCore, cleanup: () => Promise<void>]> {
   const dir = await mkdtemp(join(tmpdir(), 'd2c-harness-'));
   const cleanup = (): Promise<void> => rm(dir, { recursive: true, force: true });
   try {
@@ -49,8 +57,9 @@ async function harnessDriver(list: string[] | null, attempts: capsule.Attempt[] 
         review: {
           status: capsule.StepInProgress,
           attempts,
-          candidate: persistedAnchor(attempts ?? []),
+          candidate: seed.anchor ?? persistedAnchor(attempts ?? []),
           step_started_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+          ...(seed.nextDispatch ? { supervision: { next_dispatch: seed.nextDispatch } } : {}),
         },
       },
       version: 1,
@@ -161,5 +170,92 @@ test('TestComposeRefusesUnprefixedCandidates', { timeout: 20_000 }, async () => 
   ];
   for (const [input, want] of cases) {
     await assert.rejects(harnessDriver(['pi:ok/x', input], null), (e: Error) => e.message.includes(want), input);
+  }
+});
+
+// G9FIX (polyforge#286 dev.30, owner ruling 2026-12-05): a transient death moves to the next candidate on the third
+// in a row on the same one; the last candidate keeps backing off; the backoff restarts on a new candidate.
+test('G9FIX: the third transient death in a row on one candidate switches to the next, in a fresh session', { timeout: 20_000 }, async () => {
+  const [A, B] = ['pi:p/glm', 'pi:p/gpt'];
+  const ut = (n: number, c: string, cause = FailUpstreamTransient) => infraAttempt(n, cause, c);
+  const cases: [name: string, attempts: capsule.Attempt[] | null, cause: string, switched: boolean, backoffMs: number][] = [
+    ['the first transient death retries the same model after 1 s', null, FailUpstreamTransient, false, 1_000],
+    ['the second after 2 s', [ut(1, A)], FailUpstreamTransient, false, 2_000],
+    ['the third moves on, owing no wait', [ut(1, A), ut(2, A)], FailUpstreamTransient, true, 0],
+    ['a rate limit climbs the same streak', [ut(1, A, FailRateLimited), ut(2, A)], FailRateLimited, true, 0],
+    ['another cause in between restarts the streak', [ut(1, A), ut(2, A), infraAttempt(3, 'exit_other', A), ut(4, A)], FailUpstreamTransient, false, 2_000],
+  ];
+  for (const [name, attempts, cause, switched, backoffMs] of cases) {
+    const [d, cleanup] = await harnessDriver([A, B], attempts, { anchor: A });
+    try {
+      const dec = decideFailureLocked(d, 'review', stepOf(d.exec, 'review')!, { cause });
+      assert.equal(dec.switch, switched, `${name}: ${JSON.stringify(dec)}`);
+      assert.equal(dec.backoffMs, backoffMs, name);
+      assert.equal(dec.block, false, name);
+      if (switched) {
+        assert.deepEqual([dec.from, dec.to, dec.fresh, disposition(dec)], [A, B, true, 'switch_model'], name);
+      } else {
+        assert.equal(disposition(dec), 'retry_same_model', name);
+      }
+    } finally {
+      await cleanup();
+    }
+  }
+});
+
+test('G9FIX: the last candidate keeps backing off on transient deaths, its streak its own', { timeout: 20_000 }, async () => {
+  const [A, B, C] = ['pi:p/glm', 'pi:p/gpt', 'pi:p/kimi'];
+  const ut = (n: number, c: string) => infraAttempt(n, FailUpstreamTransient, c);
+  const cases: [name: string, list: string[], attempts: capsule.Attempt[], anchor: string, backoffMs: number][] = [
+    ['the only candidate: never spent, the ladder climbs', [A], [ut(1, A), ut(2, A), ut(3, A), ut(4, A), ut(5, A)], A, 32_000],
+    ['the last of two after a switch: its own streak of two', [A, B], [ut(1, A), ut(2, A), ut(3, A), ut(4, B), ut(5, B)], B, 4_000],
+    ['the new candidate starts the ladder over at 1 s', [A, B, C], [ut(1, A), ut(2, A), ut(3, A)], B, 1_000],
+  ];
+  for (const [name, list, attempts, anchor, backoffMs] of cases) {
+    const [d, cleanup] = await harnessDriver(list, attempts, { anchor });
+    try {
+      const dec = decideFailureLocked(d, 'review', stepOf(d.exec, 'review')!, { cause: FailUpstreamTransient });
+      assert.deepEqual([dec.switch, dec.block, dec.exhausted, dec.backoffMs], [false, false, false, backoffMs], `${name}: ${JSON.stringify(dec)}`);
+    } finally {
+      await cleanup();
+    }
+  }
+});
+
+test('G9FIX: the backoff a transient death owes is read back per candidate after a crash', { timeout: 20_000 }, () => {
+  const [A, B] = ['pi:p/glm', 'pi:p/gpt'];
+  const startedAt = '2026-12-05T01:00:00Z';
+  const died = (n: number, c: string): capsule.Attempt => ({
+    ...infraAttempt(n, FailUpstreamTransient, c), started_at: startedAt, interrupted_at: '2026-12-05T01:00:10Z',
+  });
+  const exec = (attempts: capsule.Attempt[], anchor: string): capsule.Execution => ({
+    capsule_id: 'c', work_item_id: 'w', workflow_status: 'running', current_step: 'review', version: 1,
+    steps: { review: { status: capsule.StepInProgress, attempts, candidate: anchor, step_started_at: startedAt } },
+  });
+  const now = new Date('2026-12-05T01:00:10Z');
+  // B's first transient death after three on A owes B's first rung, 1 s — not the fourth rung of one long streak
+  assert.deepEqual(retryOwed(exec([died(1, A), died(2, A), died(3, A), died(4, B)], B), now), [1_000, FailUpstreamTransient]);
+  // the third death on A switched to B: nothing is owed before B's first dispatch
+  assert.deepEqual(retryOwed(exec([died(1, A), died(2, A), died(3, A)], B), now), [0, '']);
+});
+
+test('G9FIX: the dispatch after a transient switch names the model it left', { timeout: 20_000 }, async () => {
+  const [A, B] = ['pi:p/glm', 'pi:p/gpt'];
+  const ut = (n: number, c: string, cause = FailUpstreamTransient) => infraAttempt(n, cause, c);
+  let [d, cleanup] = await harnessDriver([A, B], [ut(1, A), ut(2, A), ut(3, A)], { anchor: B, nextDispatch: capsule.NextDispatchFresh });
+  try {
+    const [sp] = prepareDispatch(d, 'review');
+    assert.deepEqual([sp.candidate, sp.fresh, sp.transientSwitchFrom], [B, true, A]);
+  } finally {
+    await cleanup();
+  }
+  // a model-class switch keeps its prompt unchanged: no transient note
+  [d, cleanup] = await harnessDriver([A, B], [ut(1, A, FailExitModel)], { anchor: B, nextDispatch: capsule.NextDispatchFresh });
+  try {
+    const [sp] = prepareDispatch(d, 'review');
+    assert.equal(sp.candidate, B);
+    assert.equal(sp.transientSwitchFrom ?? '', '');
+  } finally {
+    await cleanup();
   }
 });

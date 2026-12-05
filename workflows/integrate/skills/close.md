@@ -54,7 +54,7 @@ write to aihub but through that registration, never tag, and never edit a result
      its units were attributed to (each `fixes` entry's `items`), then hand off `done`.
    - **2** — not judged (an input unreadable, a fetch failed, the pool unreadable through
      the hub, every judged repo passed but one carries no tag, the gate decision
-     contradicting the gate files): wait one minute and run 2 again, at most twice more;
+     contradicting the gate files): run 2 again at once, at most twice more;
      still 2 → hand off `blocked` with the command's `summary`. A passed batch without its
      tag, or a decision the gate files contradict, is the full-gate step's to redo: say so
      in the body.

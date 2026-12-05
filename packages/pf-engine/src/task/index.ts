@@ -42,6 +42,7 @@ export {
   ErrNotRunning,
   ErrClosed,
   ErrorCancelled,
+  ErrorTransientCapped,
   Slots,
   type Config,
   type SpawnSpec,
@@ -51,6 +52,8 @@ export {
 
 export {
   type RunSpec,
+  type RunExitFacts,
+  RunFailure,
   StuckError,
   type RunResult,
   type RunOutcome,
