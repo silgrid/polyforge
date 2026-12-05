@@ -21,6 +21,7 @@ import {
   shellPath, shellQuote, sshAuthIssue, sshImageUpgradeScript, sshInstallScript, validAihubOwner,
 } from '../shared/workstation-install.ts';
 import { memoryText, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import { isRecord, record } from '../shared/wire.ts';
 import { hostCa } from './host-trust.ts';
 import { ImageUpgradeJobs, imageUpgradeQuitGate } from './image-upgrade-jobs.ts';
 import type { ImageJobSink } from './image-upgrade-jobs.ts';
@@ -692,11 +693,10 @@ function dropOnAbort(signal: AbortSignal, connection: SshConnection) {
   signal.addEventListener('abort', drop, { once: true });
   void connection.closed.then(() => signal.removeEventListener('abort', drop));
 }
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object';
 
 /** Only the plan's own fields, whatever else the page sent; `aihub` only when it is exactly true (else no --aihub). */
 function planOf(value: unknown): InstallPlan {
-  const plan = (isRecord(value) ? value : {}) as Record<string, unknown>;
+  const plan = record(value);
   return {
     scheme: plan.scheme, host: plan.host, port: plan.port, dataDir: plan.dataDir, workspaceDir: plan.workspaceDir,
     ...(plan.cpus !== undefined && { cpus: plan.cpus }), ...(plan.memoryMiB !== undefined && { memoryMiB: plan.memoryMiB }),
@@ -870,7 +870,7 @@ export class RemoteInstaller {
   }
 
   private async openSession(owner: number, input: unknown, signal: AbortSignal): Promise<SshResult<{ session: string; hostKey: SshHostKey; keyAdded: boolean }>> {
-    const value = (isRecord(input) ? input : {}) as Record<string, unknown>;
+    const value = record(input);
     const target = parseSshTarget({ host: value.host, port: value.port, user: value.user });
     if (!target.ok) return remoteIssueFailure(target);
     const authIssue = sshAuthIssue(value.auth);
@@ -1005,7 +1005,7 @@ export class RemoteInstaller {
   }
 
   async connectExisting(owner: number, id: unknown, input: unknown): Promise<WorkstationResult<{ id: WorkstationId }> | SshFailure> {
-    const { container: wanted, name } = (isRecord(input) ? input : {}) as Record<string, unknown>;
+    const { container: wanted, name } = record(input);
     return this.request(owner, id, session => this.withLogin(session, connection => this.connectFound(session, connection, wanted, name)));
   }
 
@@ -1042,7 +1042,7 @@ export class RemoteInstaller {
   }
 
   async startExisting(owner: number, id: unknown, input: unknown): Promise<WorkstationResult<{ id: WorkstationId }> | SshFailure> {
-    const { container: wanted, name } = (isRecord(input) ? input : {}) as Record<string, unknown>;
+    const { container: wanted, name } = record(input);
     return this.request(owner, id, session => this.withLogin(session, async connection => {
       const found = await this.found(session, connection);
       if ('ok' in found) return found;
@@ -1060,7 +1060,7 @@ export class RemoteInstaller {
   }
 
   async updateResources(owner: number, id: unknown, input: unknown): Promise<SshResult> {
-    const { container: wanted, cpus, memoryMiB } = (isRecord(input) ? input : {}) as Record<string, unknown>;
+    const { container: wanted, cpus, memoryMiB } = record(input);
     // Both limits, always: docker update sets exactly these.
     const limits = { cpus: cpus ?? Number.NaN, memoryMiB: memoryMiB ?? Number.NaN };
     const formIssue = resourceIssue(limits);
@@ -1182,7 +1182,7 @@ export class RemoteInstaller {
   }
 
   async installDocker(owner: number, id: unknown, options: unknown): Promise<SshResult<{ run: string }>> {
-    const value = (isRecord(options) ? options : {}) as Record<string, unknown>;
+    const value = record(options);
     const wanted = { dataRoot: value.dataRoot, logMaxSize: value.logMaxSize, logMaxFile: value.logMaxFile } as DockerInstallOptions;
     const script = dockerInstallScript(wanted);
     if (!script.ok) return remoteIssueFailure(script);
@@ -1194,7 +1194,7 @@ export class RemoteInstaller {
   }
 
   async install(owner: number, id: unknown, input: unknown): Promise<SshResult<{ run: string }>> {
-    const value = (isRecord(input) ? input : {}) as Record<string, unknown>;
+    const value = record(input);
     const plan = planOf(value.plan);
     const planIssue = installPlanIssue(plan);
     if (planIssue) return remoteIssueFailure(planIssue);
@@ -1205,7 +1205,7 @@ export class RemoteInstaller {
       const issue = nameIssue(name, saved.map(row => row.name));
       if (issue) return remoteIssueFailure(issue);
     }
-    const key = (isRecord(value.key) ? value.key : {}) as Record<string, unknown>;
+    const key = record(value.key);
     if (key.kind === 'new') {
       const issue = keyIssue(key.key);
       if (issue) return remoteIssueFailure(issue);

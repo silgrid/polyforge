@@ -537,7 +537,10 @@ database) and rsync `git/` alongside it, as `deploy.sh` does. There is
 no backup-only mode: `deploy.sh`'s online backup (snapshot, rsync
 catch-up, consistency check, off-host copy) runs only as part of a
 deploy, so an ad-hoc full backup is these manual steps (or a copy of the
-whole data dir while aihub is stopped).
+whole data dir while aihub is stopped). The server keeps only the newest
+three `aihub-<time>.db` snapshots in `backups/` (`pf aihub --backup-keep`,
+[below](#pf-aihub-upkeep--the-repos-weekly-gc-and-the-snapshot-retention)):
+copy one off the server to keep it longer.
 
 `pf projects delete <id-or-name> [--yes]` (`DELETE /api/v1/projects/{id}`,
 admin only) hard-deletes a project and everything it owns — work items, events,
@@ -703,7 +706,16 @@ pf task analysis-write --content <text|@file|->   (a running analysis task only)
 ```
 
 A task is ONE fresh harness agent started from a prompt (no session
-reuse, no resume, no retry), id `task_` + 16 hex. dev.29 starts tasks only
+reuse, no resume), id `task_` + 16 hex. It walks the project's
+task candidates by the step's own rule: a transient failure (a rate
+limit, an unavailable upstream — the step's classification, the Host's
+added patterns included) runs the same candidate again after 1 s, then
+2 s, and the third in a row moves to the next candidate; a stuck verdict,
+a model-class or any other failure moves on at once; on the last
+candidate a transient failure keeps backing off until the wall budget
+ends — `capped` with the error naming the outage, and an analysis capped
+so is re-queued once. `task show` lists each ended run: `stuck:` for a
+stuck verdict, `failed:` for a transient one. dev.29 starts tasks only
 for the station's own analysis requests — the pre-submit analysis
 (polyforge#72, `pf submit` above) and its redo (polyforge#233); the
 user-started errand is gone (cut-list D10: a session runs an errand on its
@@ -712,7 +724,9 @@ own sub-agents). A task runs in the background; `pf task show <id>`
 the report) reads it. The `--json` documents of `task list` and `task show` carry
 durations as integer **nanoseconds** in `max_duration_ns` and
 `wall_consumed_ns`; the field name states the unit, while the human output
-keeps Go durations (`20m0s`). Each `task list --json` row carries
+keeps Go durations (`20m0s`). While a task runs, `wall_consumed_ns` (and
+`show`'s `wall:` line) is the time since its start, read anew at every
+`list` and `show`; a finished task keeps the value its end recorded. Each `task list --json` row carries
 `prompt_summary` — the prompt's first non-empty line, at most 120 code points
 (empty for an empty prompt) — and no full prompt or report; `task show`
 carries both. Each row also carries `reporter` and
@@ -1930,7 +1944,9 @@ full reference.
   answers with the full tier, or a selected command that cannot run,
   records `incomplete` with the reason kept and exits non-zero, claiming
   nothing (the full bar stays `verification`'s; the owner decides a
-  full-tier fallback). The result's `details.selected` is the change
+  full-tier fallback) — except a root or nested root whose conf pins
+  `stack=none` with no fallback diagnostic: its full answer is its
+  declared bar, run and recorded like a light selection. The result's `details.selected` is the change
   analysis's machine selection record — the repo's head, tree, base and
   default branch, the engine invocations, the conf's identity, the
   selection's paths and suites, every command with its evidence (or its
@@ -2417,6 +2433,35 @@ then finds the restored `D` locked). An opener that finds `D` gone with
 `aihub-restore-interrupted` and creates nothing at `D` (it never starts on
 a new empty store there); the same `pf aihub restore` command finishes it.
 
+## `pf aihub` upkeep — the repos' weekly gc and the snapshot retention
+
+A running AIHub server looks after two things on its own disk:
+
+- **The bare repos' gc.** Every work item's bare repo (`git/<wi>.git`)
+  gets a full `git gc` at least once a week. The janitor runs a pass every
+  `--git-janitor-period` (default `1h`); each pass takes the repos whose
+  last full gc is about a week old, or that never had one, oldest first —
+  at most the share of all repos that brings every one round within the
+  week (757 repos at the hourly default: five a pass) — and gc's them one
+  at a time. A gc running past 10 minutes is killed (its whole process
+  group), logged and skipped; a later pass retries it after the repos
+  still waiting their turn. A repo where git's own gc is already running
+  (a push can start one) is not forced: it is skipped the same way. Each
+  gc logs one line with the repo's size on disk before and after
+  (`git janitor: full gc <wi>.git: <before> -> <after> bytes in <time>`).
+  The time of a repo's last full gc is the `pf-last-full-gc` file inside
+  it; git ignores the file, and gc changes no ref's value. Pushes go on
+  during a gc under git's own locks. A server stopping kills a gc in
+  flight.
+- **The database snapshot retention.** After each `pf backup`
+  (`POST /api/v1/admin/backup`) has written its new
+  `backups/aihub-<time>.db`, the server removes the older snapshots of
+  that name shape beyond the newest `--backup-keep` (default `3`), by the
+  time in their names; the snapshot just written always stays. Nothing
+  is removed at start-up or when a snapshot fails to write, and no other
+  file under `backups/` is touched. `--backup-keep` below 1 is refused
+  (exit 2).
+
 ## The station's engine — what the daemon became (dev.29)
 
 The execution engine — runtime, driver and supervisor behind the local
@@ -2613,7 +2658,12 @@ problem: the next candidate at once, and none left parks the work item
 the same session resumes with the reminder to end with a hand-off, and
 the third in a row parks. `rate_limited` and `upstream_transient` retry
 the same model after a backoff of 1 s, doubling to at most 3 min, never
-counted. The classification is configurable on the Host (polyforge#51):
+counted — until the third such death in a row on one model, which
+switches to the next candidate at once, in a new conversation whose
+prompt names the switch (`switch_model`, `candidate_switched`); the
+backoff restarts at 1 s on the new model, and the last candidate keeps
+retrying on its own ladder, never spending the list (polyforge#286
+dev.30; the one rule a task follows too). The classification is configurable on the Host (polyforge#51):
 the `[daemon] transient_error_patterns` and `model_error_patterns` lists
 hold additional plain texts, each matched as a case-insensitive
 substring, judged after the allowance/auth row (which

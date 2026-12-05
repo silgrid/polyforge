@@ -11,8 +11,8 @@ a malformed `carries:` declaration, one matching nothing it touched)
 are judged red, naming the unit, or the repo, suite and reason; the
 compliant fixture passes; an unusable units file is exit 2, and the
 wiring states the close's own exit-2 rules — the two review lines
-(build with the replay, plan-conformance) retried after one minute at
-most twice and, still 2, disclosed in the hand-off, never judged
+(build with the replay, plan-conformance) retried at once, at most
+twice more, and, still 2, disclosed in the hand-off, never judged
 blocked, while carries keeps exit 2 no pass. Review's own pre-written
 lines, extracted from the review skill the same way, agree with the
 close: the build line is review's own, argv for argv, and the static
@@ -116,7 +116,7 @@ class BuildCloseFactsTest(GitCase):
                 self.assertIn("artifacts/facts/carries.json", c)
                 self.assertIn("--json", p)
                 self.assertIn("artifacts/facts/plan-conformance.json", p)
-                self.assertIn("wait one minute and run that line again, at most twice", flat(path),
+                self.assertIn("run that line again at once, at most twice more", flat(path),
                               "SYMPTOM: the wiring must state the exit-2 retry the close makes before it discloses")
                 self.assertIn("never `blocked` for it", flat(path),
                               "SYMPTOM: an exit 2 that stayed 2 is disclosed in the hand-off, never judged blocked")

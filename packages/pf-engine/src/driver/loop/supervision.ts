@@ -25,7 +25,7 @@ import {
   type StepDead,
   type Thresholds,
 } from '../../supervise/index.ts';
-import { ExitedError, teardownBoundMs, type FinalLookRun } from '../prompt/index.ts';
+import { ExitedError, tailLine, teardownBoundMs, type FinalLookRun } from '../prompt/index.ts';
 import {
   emit,
   FailEndedWithoutResult,
@@ -227,6 +227,26 @@ export function classifyWaitFailureWith(
   if (cause === '') [cause, source] = [FailExitOther, ''];
   else if (source !== '') text = msg;
   return [cause, -1, msg, source, text];
+}
+
+/**
+ * classifyExitFacts (G9FIX): the failure cause of a task run's exit facts — the exit path's classification a step's
+ * death gets (classifyWaitFailureWith over an ExitedError: the stderr tail's last lines, then the harness's last
+ * error texts, each once), over rules (null = the built-in rows only). The station binds it to the task runner.
+ */
+export function classifyExitFacts(
+  f: { exitCode: number; signal: string; stderrTail: string; lastErrors: readonly string[]; turnError: boolean; turnOK: boolean },
+  rules: driver.TextRules | null,
+): string {
+  const parts: string[] = [];
+  for (const t of [tailLine(f.stderrTail), ...f.lastErrors]) {
+    const v = trimSpace(t);
+    if (v !== '' && !parts.includes(v)) parts.push(v);
+  }
+  const exited = new ExitedError({
+    step: 'task', exitCode: f.exitCode, signal: f.signal, lastError: parts.join(' | '), turnError: f.turnError, turnOK: f.turnOK,
+  });
+  return classifyWaitFailureWith(exited, rules)[0];
 }
 
 /**

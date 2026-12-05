@@ -40,8 +40,8 @@
 html { height: 100%; }
 body {
   display: grid;
-  /* The top row is TRAFFIC_LIGHT_ROW_HEIGHT (window-chrome.ts), as the workstation's brand row: the traffic lights sit
-     centred in it on macOS. */
+  /* The top row is TRAFFIC_LIGHT_ROW_HEIGHT (window-chrome.ts), as the top of the workstation's brand block: the traffic
+     lights sit centred in it on macOS. */
   grid-template-rows: 48px minmax(0, 1fr) auto;
   min-height: 100%;
   margin: 0;

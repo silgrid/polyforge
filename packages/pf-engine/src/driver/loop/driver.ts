@@ -29,6 +29,7 @@ import {
   epicChildrenBlocked,
   epicResumePath,
   epicResumePending,
+  auditOnly,
   FailEndedWithoutResult,
   isTerminalStatus,
   loadExecution,
@@ -45,6 +46,7 @@ import {
   StatusRunning,
   stepOf,
   toolWindowMs,
+  transientCause,
   transition,
   TransBlocked,
   TransClaimReentry,
@@ -700,6 +702,16 @@ export function prepareDispatch(d: DriverCore, stepID: string): [sp: driver.Step
       sp.candidate = cand;
     } catch {
       // no usable candidate: pi's default
+    }
+  }
+  // a fresh dispatch on another candidate than the one whose transient deaths switched it names that switch
+  // (G9FIX): the newest attempt that is no restart's audit entry died transient on the model it left
+  if (sp.fresh && (sp.candidate ?? '') !== '') {
+    let j = attempts.length - 1;
+    while (j >= 0 && auditOnly(attempts[j]!)) j--;
+    const last = j >= 0 ? attempts[j]! : null;
+    if (last !== null && transientCause(last.failure_cause) && (last.candidate ?? '') !== '' && last.candidate !== sp.candidate) {
+      sp.transientSwitchFrom = last.candidate;
     }
   }
   sp.toolWindowMs = toolWindowMs(d.workflow.step(stepID));

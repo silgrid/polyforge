@@ -16,7 +16,7 @@ import { protocol, type api, type cli } from '@polyforge/pf-core/contract';
 import type { capsule } from '@polyforge/pf-core';
 import { PfError } from '@polyforge/pf-core/errors';
 import { workflow } from '@polyforge/pf-core';
-import { start as startDriver, type StartConfig } from '@polyforge/pf-engine/driver/loop';
+import { classifyExitFacts, start as startDriver, type StartConfig } from '@polyforge/pf-engine/driver/loop';
 import { newObserve, DefaultRevalidateEvery, EvQueueFetchDenied, EvUserLaneRefused, type Handle as ObserveHandle, type Observe } from '@polyforge/pf-engine/observe';
 import { sweepAskpass, sweepCarrierTemps } from '@polyforge/pf-engine/gitops';
 import { ErrClaimClosed, fill, isClaimDeferred, newRuntime, runtimeFacade, type Runtime } from '@polyforge/pf-engine/runtime/core';
@@ -305,6 +305,8 @@ export class CellEngine implements Cell {
         envSecrets: () => [d.core.effectiveKey],
         nodeCompileCacheDir: nodeCompileCacheDir(cfg.dataDir),
         baseEnv: () => host.env,
+        // a task's failures are classified by the step's own rules (G9FIX), the Host's live added patterns included
+        classify: (f) => classifyExitFacts(f, d.#textRules()),
       }),
       resolve: async (project) => (await d.facade.taskModels(project))[0],
       limits: () => d.liveLimits(),

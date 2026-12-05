@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Locator } from '@playwright/test';
 
-// The sidebar's brand row (App.tsx .shell-brand) as the owner's icon draws it (apps/brand, owner 2026-12-04): at 25 px
-// the small master (stem and ring), beside the name, centred on it, the row keeping its 48 px.
+// The sidebar's brand block (App.tsx .shell-brand) as the owner's icon draws it (apps/brand, owner 2026-12-04): at 25 px
+// the small master (stem and ring), beside the name, centred on it, the block as tall as the toolbar and the session tab
+// bar together (owner 12-05).
 const small = readFileSync('../brand/icon-small.svg', 'utf8').trim();
 
 /** The SVG a data: URL carries (Vite inlines a small asset as one, quotes as '). */
@@ -24,7 +25,11 @@ export async function expectBrandMark(brand: Locator) {
   const icon = (await mark.boundingBox())!;
   const name = (await mark.locator('xpath=following-sibling::div[1]').boundingBox())!;
   expect([icon.width, icon.height]).toEqual([25, 25]);
-  expect(row.height).toBe(48);
+  const tall = await brand.evaluate(node => {
+    const shell = getComputedStyle(node.closest('.app-shell')!);
+    return parseFloat(shell.getPropertyValue('--shell-toolbar-height')) + parseFloat(shell.getPropertyValue('--shell-tabs-height'));
+  });
+  expect(row.height).toBe(tall);
   // Centred on the name (and its version line, when there is one), the name 8 px after it, all inside the row.
   expect(Math.abs((icon.y + icon.height / 2) - (name.y + name.height / 2))).toBeLessThanOrEqual(1);
   expect(Math.abs(name.x - (icon.x + icon.width) - 8)).toBeLessThanOrEqual(0.5);

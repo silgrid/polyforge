@@ -869,7 +869,7 @@ step, which hands off with `--per-owner`.
 |---|---|
 | the process exited without `pf step handoff` | resumes the same session, reminding it to end with a hand-off; the third time in a row parks blocked |
 | a model error (an error, a missing model, too slow, stuck) | the next candidate; none left parks blocked |
-| a transient upstream failure or rate limit | retries the same model after a backoff (1 s to 3 min), charged to nothing |
+| a transient upstream failure or rate limit | retries the same model after a backoff (1 s, then 2 s), charged to nothing; the third in a row on one model switches to the next candidate in a new conversation (the prompt names the switch); the last candidate keeps retrying, the backoff doubling to at most 3 min |
 | a timeout (the step's wall time, or one tool call hung) | resumes once with the limit doubled; a second timeout parks blocked |
 | any other exit | resumes once; a second failure parks blocked |
 
