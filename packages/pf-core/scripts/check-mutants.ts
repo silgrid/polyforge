@@ -30,15 +30,15 @@ export const MUTANTS: readonly Mutant[] = [
   { id: 'omitempty-ignored', rule: 'rule: omitempty', from: '    if (f.omitempty && isEmpty(f.type, fv)) continue;\n', to: '' },
   // the first draft: -0 assumed non-empty (Go 1.26 reflect.IsZero: Float() == 0)
   { id: 'omitempty-negzero-first-draft', rule: 'rule: omitempty', from: "return v === undefined || v === 0; // -0 too: reflect's IsZero is Float() == 0", to: 'return v === undefined || (v === 0 && !Object.is(v, -0));' },
-  { id: 'html-never-escaped', rule: 'rule: HTML escaping', from: '(escapeHTML && (c === 0x3c || c === 0x3e || c === 0x26))', to: 'false' },
-  { id: 'html-always-escaped', rule: 'rule: HTML escaping', from: '(escapeHTML && (c === 0x3c || c === 0x3e || c === 0x26))', to: '(c === 0x3c || c === 0x3e || c === 0x26)' },
-  { id: 'line-separators-literal', rule: 'rule: U\\+2028', from: '} else if (c === 0x2028 || c === 0x2029) {', to: '} else if (false) {' },
+  { id: 'html-never-escaped', rule: 'rule: HTML escaping', from: 'escapeHTML ? GO_ESCAPES : GO_ESCAPES_NO_HTML', to: 'GO_ESCAPES_NO_HTML' },
+  { id: 'html-always-escaped', rule: 'rule: HTML escaping', from: 'escapeHTML ? GO_ESCAPES : GO_ESCAPES_NO_HTML', to: 'GO_ESCAPES' },
+  { id: 'line-separators-literal', rule: 'rule: U\\+2028', from: '|[<>&\\u2028\\u2029]/g;', to: '|[<>&]/g;' },
   { id: 'time-fraction-zeros-kept', rule: 'rule: time.Time', from: ".slice(0, 9).replace(/0+$/, '');", to: '.slice(0, 9);' },
   { id: 'time-zero-offset-kept', rule: 'rule: time.Time', from: "m[8] === '+00:00' || m[8] === '-00:00' ? 'Z' : m[8]!", to: 'm[8]!' },
   { id: 'nil-slice-as-empty', rule: 'rule: nil slice/map', from: "    case 'slice':\n      if (v === undefined || v === null) return 'null';", to: "    case 'slice':\n      if (v === undefined || v === null) return '[]';" },
   { id: 'nil-map-as-empty', rule: 'rule: nil slice/map', from: "    case 'map':\n      if (v === undefined || v === null) return 'null';", to: "    case 'map':\n      if (v === undefined || v === null) return '{}';" },
-  { id: 'map-keys-utf16-order', rule: 'rule: map keys', from: '      if (xs !== ys) return xs ? 1 : -1;', to: '' },
-  { id: 'float-negzero-dropped', rule: 'rule: floats', from: "if (n === 0) return Object.is(n, -0) ? '-0' : '0';", to: "if (n === 0) return '0';" },
+  { id: 'map-keys-utf16-order', rule: 'rule: map keys', from: '.sort((a, b) => compareGo(a[0], b[0]))', to: '.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))' },
+  { id: 'float-negzero-dropped', rule: 'rule: floats', from: "return Object.is(n, -0) ? '-0' : String(n);", to: 'return String(n);' },
 ];
 
 /** The exit code of the rule tests; a red that is not an assertion (a crash, a syntax error) counts as 99. */

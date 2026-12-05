@@ -35,8 +35,8 @@ test('one interface and descriptor per schema file, fields in go-layout.json ord
       const fields = t.fields!() as readonly GoField[];
       const want = layout[`${g}/${f}`].fields;
       assert.deepEqual(
-        fields.map((x) => [x.name, Boolean(x.omitempty), Boolean(x.omitzero), Boolean(x.string)]),
-        want.map((x: any) => [x.name, Boolean(x.omitempty), Boolean(x.omitzero), Boolean(x.string)]),
+        fields.map((x) => [x.name, Boolean(x.omitempty)]),
+        want.map((x: any) => [x.name, Boolean(x.omitempty)]),
         `${g}/${f}`,
       );
       n++;

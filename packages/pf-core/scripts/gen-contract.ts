@@ -129,13 +129,13 @@ function convert(s: Json, goType: string, inline: LayoutField[] | undefined, ctx
       if (s.description === 'time.Duration: nanoseconds') return ptr(['number', 'go.duration']);
       return ptr(['number', /^uint/.test(goLeaf(goType)) ? 'go.uint' : 'go.int']);
     case 'number':
-      return ptr(['number', goLeaf(goType) === 'float32' ? 'go.float32' : 'go.float64']);
+      if (goLeaf(goType) === 'float32') throw new Error(`${path}: float32 is not supported (the encoder writes float64)`);
+      return ptr(['number', 'go.float64']);
     case 'array': {
       const elemGo = goType.replace(/^\*?(\[\d*\])/, '');
       const [ts, desc] = convert(s.items, elemGo, inline, ctx, path + '[]');
       const wrapped = /[|&]/.test(ts) ? `(${ts})` : ts;
       if (nullable) return [`${wrapped}[] | null`, `go.slice(${desc})`];
-      if (typeof s.minItems === 'number' && s.minItems === s.maxItems) return [`${wrapped}[]`, `go.array(${desc}, ${s.minItems})`];
       throw new Error(`${path}: unknown array shape ${JSON.stringify(s)}`);
     }
     case 'object': {
@@ -168,10 +168,11 @@ function structBody(s: Json, layout: LayoutField[], ctx: Ctx, path: string): { t
   const ts: string[] = [];
   const desc: string[] = [];
   for (const f of layout) {
-    const optional = Boolean(f.omitempty || f.omitzero);
-    if (optional === required.has(f.name)) throw new Error(`${path}.${f.name}: required ${required.has(f.name)} but omitempty/omitzero ${optional}`);
+    if (f.omitzero || f.string) throw new Error(`${path}.${f.name}: omitzero and ,string are not supported (the encoder has omitempty only)`);
+    const optional = Boolean(f.omitempty);
+    if (optional === required.has(f.name)) throw new Error(`${path}.${f.name}: required ${required.has(f.name)} but omitempty ${optional}`);
     const [t, d] = convert(props[f.name], f.type, f.inline, ctx, `${path}.${f.name}`);
-    const opts = [f.omitempty && "'omitempty'", f.omitzero && "'omitzero'", f.string && "'string'"].filter(Boolean);
+    const opts = f.omitempty ? ["'omitempty'"] : [];
     const key = /^[A-Za-z_$][\w$]*$/.test(f.name) ? f.name : lit(f.name);
     const tsLines = t.split('\n');
     tsLines[tsLines.length - 1] += `; // ${f.go} ${f.type}`;

@@ -117,7 +117,7 @@ function structTypes(): StructInfo[] {
       const t = v as GoType;
       if (typeof t !== 'object' || t === null || t.kind !== 'struct') continue;
       const fields = t.fields!() as readonly GoField[];
-      out.push({ name: `${mod}.${name}`, type: t, names: new Set(fields.map((f) => f.name)), required: fields.filter((f) => !f.omitempty && !f.omitzero).map((f) => f.name) });
+      out.push({ name: `${mod}.${name}`, type: t, names: new Set(fields.map((f) => f.name)), required: fields.filter((f) => !f.omitempty).map((f) => f.name) });
     }
   }
   return out;
