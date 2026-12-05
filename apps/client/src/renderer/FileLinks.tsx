@@ -2,7 +2,7 @@ import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState }
 import type { ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
 import { fileLinkName, resolveFileLink } from './file-link.ts';
-import type { FileLinkTarget, FileSearchResult } from './file-link.ts';
+import type { FileLinkTarget, FileMatch, FileSearchResult, WorkspaceSearchResult } from './file-link.ts';
 import { useOpenInFiles } from './open-in-files.ts';
 import type { OpenInFilesResult } from './open-in-files.ts';
 import { readSessionRoute, sessionRouteFailure } from './session-upload.ts';
@@ -43,10 +43,29 @@ async function searchFiles(sessionId: string, path: string, signal: AbortSignal)
   return { error: '主机返回了无效的查找结果。' };
 }
 
+/**
+ * The host's workspace-search (files.ts searchWorkspaces, FILELINK2): an absolute path's registered workspace, or a
+ * relative path in the host's other workspaces.
+ */
+async function searchWorkspaces(sessionId: string, path: string, signal: AbortSignal): Promise<WorkspaceSearchResult> {
+  const { ok, status, body } = await readSessionRoute(sessionId, 'workspace-search', path, signal);
+  if (status === 404) return { error: '主机上已没有这个会话。' };
+  if (!ok) return { error: sessionRouteFailure(status, '目录') };
+  const { matches, truncated } = body;
+  const text = (value: unknown): value is string => typeof value === 'string';
+  if (!Array.isArray(matches) || typeof truncated !== 'boolean') return { error: '主机返回了无效的查找结果。' };
+  const found: Required<FileMatch>[] = [];
+  for (const match of matches as Record<string, unknown>[]) {
+    if (!text(match?.path) || !text(match.workspace) || !text(match.name) || !text(match.root)) return { error: '主机返回了无效的查找结果。' };
+    found.push({ path: match.path, workspace: { id: match.workspace, name: match.name, path: match.root } });
+  }
+  return { matches: found, truncated };
+}
+
 type Notice =
   | { kind: 'searching'; path: string }
   | { kind: 'message'; text: string }
-  | { kind: 'choose'; target: FileLinkTarget; matches: string[]; truncated: boolean };
+  | { kind: 'choose'; target: FileLinkTarget; matches: FileMatch[]; truncated: boolean };
 
 /** A superseded click's further opens: nothing happens, and its outcome is not shown. */
 const superseded: OpenInFilesResult = { ok: false, reason: 'no-session', message: '' };
@@ -73,6 +92,7 @@ export function useFileLinks(session: { id: string; cwd: string; workspace: stri
     void resolveFileLink({ sessionId: id, cwd, root }, target, {
       open: request => current() ? openInFiles(request) : Promise.resolve(superseded),
       search: (sessionId, path) => searchFiles(sessionId, path, controller.signal),
+      searchWorkspaces: (sessionId, path) => searchWorkspaces(sessionId, path, controller.signal),
       searching: () => { if (current()) setNotice({ kind: 'searching', path: target.path }); },
     }).then(outcome => {
       if (!current()) return;
@@ -88,11 +108,12 @@ export function useFileLinks(session: { id: string; cwd: string; workspace: stri
     search.current?.abort();
     setNotice(undefined);
   };
-  const choose = (target: FileLinkTarget, path: string) => {
+  const choose = (target: FileLinkTarget, { path, workspace }: FileMatch) => {
     if (!openInFiles) return;
     const mine = ++serial.current;
     setNotice(undefined);
-    void openInFiles({ sessionId: id, path, ...target.line && { line: target.line }, ...target.column && { column: target.column } })
+    void openInFiles({ sessionId: id, path, ...workspace && { workspace }, ...target.line && { line: target.line },
+      ...target.column && { column: target.column } })
       .then(result => { if (mine === serial.current && !result.ok) setNotice({ kind: 'message', text: result.message }); });
   };
 
@@ -100,13 +121,16 @@ export function useFileLinks(session: { id: string; cwd: string; workspace: stri
     : notice.kind === 'searching' ? <p className="session-notice" role="status">正在工作空间里查找 {notice.path}…</p>
     : notice.kind === 'message' ? <div className="session-notice session-notice-action" role="alert">{notice.text}
       <button type="button" className="session-link" onClick={dismiss}>关闭</button></div>
-    : <FileChoices key={serial.current} notice={notice} onChoose={path => choose(notice.target, path)} onCancel={dismiss} />;
+    : <FileChoices key={serial.current} notice={notice} onChoose={match => choose(notice.target, match)} onCancel={dismiss} />;
   return { open, notice: view };
 }
 
-/** Several files match a link's path: each one, to open, and 取消; the first takes the focus, Esc cancels. */
+/**
+ * Several files match a link's path: each one — with its workspace's name when it lies in another registered workspace
+ * — to open, and 取消; the first takes the focus, Esc cancels.
+ */
 function FileChoices({ notice, onChoose, onCancel }: {
-  notice: Extract<Notice, { kind: 'choose' }>; onChoose: (path: string) => void; onCancel: () => void;
+  notice: Extract<Notice, { kind: 'choose' }>; onChoose: (match: FileMatch) => void; onCancel: () => void;
 }) {
   const first = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => { first.current?.focus({ preventScroll: true }); }, []);
@@ -117,10 +141,14 @@ function FileChoices({ notice, onChoose, onCancel }: {
       event.stopPropagation();
       onCancel();
     }}>
-    <p>工作空间里有 {matches.length} 个 {target.path}{truncated ? '（文件太多，只查找了一部分）' : ''}，选择要打开的：</p>
+    <p>{matches.some(match => match.workspace) ? '本主机的工作空间里' : '工作空间里'}有 {matches.length} 个 {target.path}
+      {truncated ? '（文件太多，只查找了一部分）' : ''}，选择要打开的：</p>
     <ul>
-      {matches.map((path, index) => <li key={path}><button ref={index ? undefined : first} type="button" className="session-file-choice"
-        title={fileLinkName({ ...target, path })} onClick={() => onChoose(path)}>{path}</button></li>)}
+      {matches.map((match, index) => <li key={`${match.workspace?.id ?? ''}:${match.path}`}>
+        <button ref={index ? undefined : first} type="button" className="session-file-choice"
+          title={fileLinkName({ ...target, path: match.workspace ? `${match.workspace.path}/${match.path}` : match.path })}
+          onClick={() => onChoose(match)}>
+          {match.workspace && <><span className="session-file-choice-workspace">{match.workspace.name}</span>{' '}</>}{match.path}</button></li>)}
     </ul>
     <button type="button" className="session-link" onClick={onCancel}>取消</button>
   </div>;

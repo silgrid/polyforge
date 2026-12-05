@@ -14,6 +14,7 @@ import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
 import { claudePermissionCapability, confirmsRestrictedClaude, prepareRestrictedClaude } from './claude-restricted.ts';
 import { workspaceAllowed, workspaceRequest, workspaceServer, workspaceToolNames } from './claude-workspace-mcp.mjs';
 import { harnessLaunch, withMiseShims } from '../mise-shims.ts';
+import { SESSION_RULES } from './session-rules.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
@@ -233,6 +234,9 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     ...claudeOptionArgs(input.requested),
     // 设置 → Harness → 子代理 (claude-subagents.ts), read at each start. A restricted profile has no Agent tool (`--tools ''`).
     ...(restricted ? [] : claudeSubagentArgs(readClaudeSubagents())),
+    // The host's session rules (session-rules.ts), the text Pi's native start appends too. A restricted profile reaches
+    // no file outside its workspace and keeps its own fixed prompt.
+    ...(restricted ? [] : ['--append-system-prompt', SESSION_RULES]),
     '--permission-mode', profile ? 'default' : 'bypassPermissions',
     '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio',
     resume ? '--resume' : '--session-id', resume ?? input.id,

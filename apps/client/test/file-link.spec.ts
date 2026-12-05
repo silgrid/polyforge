@@ -1,9 +1,10 @@
-// carries: apps/client/src/renderer/FileLinks.tsx, apps/client/src/renderer/file-link.ts, apps/client/src/renderer/SafeSessionMarkdown.tsx, apps/client/src/renderer/session-markdown.css, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/session-upload.ts, apps/client/src/renderer/open-in-files.ts, apps/workstation/service/files.ts
+// carries: apps/client/src/renderer/FileLinks.tsx, apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/file-explorer.css, apps/client/src/renderer/file-link.ts, apps/client/src/renderer/SafeSessionMarkdown.tsx, apps/client/src/renderer/session-markdown.css, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/session-upload.ts, apps/client/src/renderer/open-in-files.ts, apps/workstation/service/files.ts
 // A reply's file paths open in the files panel (owner 12-04): inline code that reads as a path and a Markdown link to a
 // local file are links named 「在文件浏览器中打开 X」; a click finds the file (the session directory, else the host's search
 // by suffix) and opens it there at its line; several matches are offered, a miss and a path outside the workspace are
-// said; web links stay web links. Real file routes over real files (workstation/service/files.ts); screenshots go to
-// PF_FILELINK_SHOTS when it is set.
+// said; web links stay web links. A path the session's workspace lacks is looked up in the host's other registered
+// workspaces and opens there, the files panel marked 「来自工作空间 <名>」 (FILELINK2, the owner's osp-wx/gmi-ws case). Real
+// file routes over real files (workstation/service/files.ts); screenshots go to PF_FILELINK_SHOTS when it is set.
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
@@ -13,7 +14,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
-import { readSessionFiles, searchSessionFiles, sessionFileDownload } from '../../workstation/service/files.ts';
+import { readSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload, workspacePlaceId } from '../../workstation/service/files.ts';
 import { HttpError } from '../../workstation/service/http.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
@@ -24,6 +25,10 @@ let server: Server;
 let origin: string;
 let root: string;
 let work: string;
+
+/** The host's registered workspaces: the session's (work) and two more, as their folders lie on this disk. */
+const places = () => [['work', 'work'], ['gmi-ws', 'gmi-ws'], ['alpha', 'alpha']].map(([folder, name]) =>
+  ({ id: workspacePlaceId(join(root, folder)), name, path: join(root, folder) }));
 
 const reply = [
   '按这条线读源码：`indexer/traits.rs` 看 `apply_event`，→ `scheduling/selector/reference.rs:3` 看评分 → `routing_host.rs` 看派发。',
@@ -52,10 +57,10 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
-/** Signs in and opens the Pi history session, whose one reply is `reply`. */
-async function openReply(page: Page, { phone = false } = {}) {
+/** Signs in and opens the Pi history session, whose one reply is `text` (`reply`). */
+async function openReply(page: Page, { phone = false, text = reply, first = 'indexer/traits.rs' } = {}) {
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
-    messages: [{ role: 'user', content: '源码从哪读起？' }, { role: 'assistant', content: reply }], entryIds: ['u', 'a'], hasMore: false,
+    messages: [{ role: 'user', content: '源码从哪读起？' }, { role: 'assistant', content: text }], entryIds: ['u', 'a'], hasMore: false,
   } } }));
   await page.goto(origin);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -64,7 +69,7 @@ async function openReply(page: Page, { phone = false } = {}) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   if (phone) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
-  await expect(fileLink(page, 'indexer/traits.rs')).toBeVisible();
+  await expect(fileLink(page, first)).toBeVisible();
 }
 
 test.use({ viewport: { width: 1280, height: 860 } });
@@ -78,17 +83,22 @@ test.beforeAll(async ({}, info) => {
   server.removeListener('request', fallback);
   server.on('request', async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', origin);
-    const files = /^\/api\/sessions\/seed-pi\/(files|file-preview|file-image|file-download|file-search)$/.exec(url.pathname);
+    // The session's routes read `work`; a registered workspace's place id (FILELINK2) reads that workspace's folder.
+    const files = /^\/api\/sessions\/(seed-pi|workspace-[0-9a-f]{32})\/(files|file-preview|file-image|file-download|file-search|workspace-search)$/
+      .exec(url.pathname);
     try {
-      if (files) {
+      const cwd = files?.[1] === 'seed-pi' ? work : places().find(place => place.id === files?.[1])?.path;
+      if (files && cwd) {
         const verify = () => { if (!(req.headers.cookie ?? '').includes(cookie)) throw new HttpError(401, '主机登录已失效，请重新登录。', { accepted: false }); };
         verify();
-        if (files[1] === 'file-download') {
-          await sessionFileDownload(root, () => ({ cwd: work }))(req, res, url, { token: 'fixture', verify, origin: new URL(origin) });
-        } else if (files[1] === 'file-search') {
-          json(res, await searchSessionFiles(root, work, url.search));
+        if (files[2] === 'file-download') {
+          await sessionFileDownload(root, () => ({ cwd }))(req, res, url, { token: 'fixture', verify, origin: new URL(origin) });
+        } else if (files[2] === 'file-search') {
+          json(res, await searchSessionFiles(root, cwd, url.search));
+        } else if (files[2] === 'workspace-search') {
+          json(res, await searchWorkspaces(root, places(), url.search, cwd));
         } else {
-          json(res, await readSessionFiles(root, work, url.search, files[1] as 'files' | 'file-preview' | 'file-image'));
+          json(res, await readSessionFiles(root, cwd, url.search, files[2] as 'files' | 'file-preview' | 'file-image'));
         }
         return;
       }
@@ -127,6 +137,10 @@ test.beforeEach(async ({ page }) => {
   put('a/routing_host.rs', lines('a/routing_host.rs', 5));
   put('b/routing_host.rs', lines('b/routing_host.rs', 5));
   put('docs/guide.md', '# 指南\n\n第三行说明。\n\n第五行。\n');
+  // The other registered workspaces (FILELINK2): gmi-ws holds the repository the session's reply names.
+  put('../gmi-ws/.repo/ieops-datachain/kv-indexer/Cargo.toml', '[package]\nname = "kv-indexer"\nversion = "0.1.0"\n');
+  put('../gmi-ws/tools/shared.toml', 'gmi\n');
+  put('../alpha/tools/shared.toml', 'alpha\n');
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
 });
 
@@ -183,16 +197,68 @@ test('a path not where it says opens its one match, offers several, and says a m
   await expect(tab(page, 'routing_host.rs')).toHaveAttribute('aria-selected', 'true');
   await expect(fileView(page).locator('.file-view-path')).toHaveText('b/routing_host.rs');
 
+  // Nowhere in the host's workspaces (FILELINK2: the other workspaces are searched too).
   await fileLink(page, 'missing_file.rs').click();
-  await expect(notice(page, '工作空间里找不到 missing_file.rs。')).toBeVisible();
+  await expect(notice(page, '本主机的工作空间里都找不到 missing_file.rs。')).toBeVisible();
   await shoot(page, 'filelink-1280-missing');
-  await notice(page, '工作空间里找不到 missing_file.rs。').getByRole('button', { name: '关闭', exact: true }).click();
+  await notice(page, '本主机的工作空间里都找不到 missing_file.rs。').getByRole('button', { name: '关闭', exact: true }).click();
   await expect(page.locator('.session-notices')).toBeEmpty();
 
   const tabsBefore = await explorer(page).getByRole('tab').count();
   await fileLink(page, '/etc/hosts').click();
-  await expect(notice(page, '/etc/hosts 不在工作空间内，未打开。')).toBeVisible();
+  await expect(notice(page, '/etc/hosts 不在本主机的工作空间里，文件栏只打开工作空间里的文件。')).toBeVisible();
   await expect(explorer(page).getByRole('tab')).toHaveCount(tabsBefore);
+});
+
+/**
+ * The owner's case (12-05): a session of osp-wx names `ieops-datachain/kv-indexer/Cargo.toml`, a file of the workspace
+ * gmi-ws (its .repo), relatively and by its absolute path; another path lies in two other workspaces.
+ */
+const ownerReply = () => [
+  '依赖在 `ieops-datachain/kv-indexer/Cargo.toml`，绝对路径是 `' + join(root, 'gmi-ws/.repo/ieops-datachain/kv-indexer/Cargo.toml') + ':2`。',
+  '',
+  '两边都有的配置：`tools/shared.toml`。',
+].join('\n');
+const originNote = (page: Page) => explorer(page).getByRole('note');
+
+async function ownerCase(page: Page, phone: boolean) {
+  const absolute = join(root, 'gmi-ws/.repo/ieops-datachain/kv-indexer/Cargo.toml');
+  await openReply(page, { phone, text: ownerReply(), first: 'ieops-datachain/kv-indexer/Cargo.toml' });
+  // Not in the session's workspace: found in gmi-ws, the files panel switching to it and saying so.
+  await fileLink(page, 'ieops-datachain/kv-indexer/Cargo.toml')[phone ? 'tap' : 'click']();
+  await expect(originNote(page)).toContainText('来自工作空间 gmi-ws');
+  await expect(tab(page, 'Cargo.toml')).toHaveAttribute('aria-selected', 'true');
+  await expect(fileView(page).locator('.file-view-path')).toHaveText('.repo/ieops-datachain/kv-indexer/Cargo.toml');
+  await expect(fileView(page)).toContainText('name = "kv-indexer"');
+  await expect(page.locator('.session-notices')).toBeEmpty();
+  await shoot(page, `filelink2-${phone ? 390 : 1280}-other-workspace`);
+  return absolute;
+}
+
+test('the owner\'s case: a path of another registered workspace opens there, marked, and the way back is the session\'s directory', async ({ page }) => {
+  const absolute = await ownerCase(page, false);
+  // 「插入草稿」 writes such a file's absolute path (the session rule for files outside the workspace).
+  await fileView(page).getByRole('button', { name: '插入草稿', exact: true }).click();
+  await expect(page.locator('.session-composer textarea')).toHaveValue(`@${absolute} `);
+  await originNote(page).getByRole('button', { name: '回到会话目录', exact: true }).click();
+  await expect(originNote(page)).toHaveCount(0);
+  await expect(explorer(page).getByRole('navigation', { name: '项目文件树' })).toContainText('scheduling');
+
+  // Its absolute path with a line opens in gmi-ws too, at the line.
+  await fileLink(page, `${absolute} 第 2 行`).click();
+  await expect(originNote(page)).toContainText('来自工作空间 gmi-ws');
+  await expect(tab(page, 'Cargo.toml')).toHaveAttribute('aria-selected', 'true');
+  await expect(currentLine(page)).toHaveText('2');
+
+  // In two other workspaces: both offered with their workspaces' names; the chosen one opens there.
+  await fileLink(page, 'tools/shared.toml').click();
+  const choices = page.getByRole('group', { name: '选择要打开的 tools/shared.toml', exact: true });
+  await expect(choices).toContainText('本主机的工作空间里有 2 个 tools/shared.toml，选择要打开的：');
+  await expect(choices.getByRole('button')).toHaveText(['gmi-ws tools/shared.toml', 'alpha tools/shared.toml', '取消']);
+  await shoot(page, 'filelink2-1280-choose');
+  await choices.getByRole('button', { name: 'alpha tools/shared.toml', exact: true }).click();
+  await expect(originNote(page)).toContainText('来自工作空间 alpha');
+  await expect(fileView(page)).toContainText('alpha');
 });
 
 test('a web link to a repository file still opens the page; the icon after it opens the workspace\'s copy at its line', async ({ page }) => {
@@ -256,5 +322,10 @@ test.describe('phone 390', () => {
     await expect(currentLine(page)).toHaveText('3');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await shoot(page, 'filelink-390-opened');
+  });
+
+  test('a path of another registered workspace opens there on a phone too, marked', async ({ page }) => {
+    await ownerCase(page, true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
 });
