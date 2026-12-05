@@ -26,7 +26,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional, Sequence, Tuple
 
-from . import git, gostr, targetbranch
+from . import git, gotext, targetbranch
 from .engine import TIER_LIGHT, EngineCommand, EngineReport, argv_of as engine_argv_of, choose, nested_roots, reached_roots
 from .shellwords import shell_quote
 
@@ -96,7 +96,7 @@ def resolve_default(repo_dir: str) -> str:
     else main, else master ("" = none)."""
     c = git.run(repo_dir, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD", timeout=GIT_TIMEOUT)
     if c.exit_code == 0:
-        b = gostr.trim_space(c.stdout.decode("utf-8", "replace"))
+        b = gotext.trim_space(c.stdout.decode("utf-8", "replace"))
         if b.startswith("origin/"):
             b = b[len("origin/"):]
         if b:
@@ -221,7 +221,7 @@ def plan_light(repo_dir: str, cwd_rel: str, base: str, ask: Ask) -> LightPlan:
         plan.nested_declared = nested_declared
     if not chosen:
         plan.status = PLAN_EMPTY
-        plan.reason = "the engine planned no command (stack %s, conf %s)" % (gostr.quote(rep.stack), rep.conf)
+        plan.reason = "the engine planned no command (stack %s, conf %s)" % (gotext.quote(rep.stack), rep.conf)
         return plan
     plan.status, plan.commands = PLAN_PLANNED, chosen
     return plan

@@ -2345,6 +2345,36 @@ back to dev.28 needs no step of its own: no SQL changed, so the built-in
 AIHub keeps its data, and dev.28 reads the state dev.29 wrote; a token
 means nothing to dev.28 and none is on disk.
 
+## v0.3.0, Pi Web leaves the repository (polyforge#286, dev.30)
+
+dev.30 deletes `pi-web/`, the Pi Web package's tree. Nothing on a host or in
+the AIHub changes: no SQL, no on-disk state, no route.
+
+- **The formal release carries no Pi Web package.** `.polyforge/release.sh`
+  publishes `aihub-image.digest`, `SHA256SUMS` and `release-manifest.json`
+  (the manifest's ordering statement drops its Pi Web clause), no
+  `silgrid-pi-web-<tag>.tgz`; `release.sh --verify` checks that set, so a
+  release that still carries the tarball (every release before dev.30)
+  fails its asset-set check — audit such a release with the release.sh of
+  its own tag.
+- **`deploy.sh --component pi-web` is gone**: it is an unknown component
+  (exit 2); `aihub`, the default, is unchanged.
+- **A machine that runs Pi Web keeps it.** The installed package and its
+  service are not touched. A reinstall must name a release that still
+  carries the tarball (`PIWEB_INSTALL_VERSION=v0.2.4` for
+  `deploy-piweb.sh`): a release after dev.30 has none, so the script's
+  latest-release path fails.
+- **Gates.** CI, `make check` and the verification bar no longer run the
+  Pi Web package's install, lint, type check, unit tests or browser suites
+  (pf CI's `full-e2e` job is gone); the full gate's `go` group stays. The
+  verification image drops the second Chromium build, so its gate id and
+  caches start fresh.
+- **An older checkout** keeps its ignored `pi-web/node_modules` and
+  `.next` after it moves past dev.30; the root `.gitignore` ignores
+  `/pi-web/`, and `rm -rf pi-web` removes them.
+
+Rolling back to dev.29 needs no step of its own.
+
 ## v0.3.0, a model that keeps failing temporarily is switched; a `stack=none` close runs its commands (polyforge#286, dev.30)
 
 Two behaviour changes a running work item may meet after the upgrade

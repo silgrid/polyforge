@@ -108,7 +108,7 @@ from pfstep.hub import HubError  # noqa: E402
 from pfstep.hub import Runner as HubRunner  # noqa: E402
 from pfstep.hub import runner as hub_runner  # noqa: E402
 from pfstep.invoke import Invocation, duration_flag, go_list  # noqa: E402
-from pfstep.gitmerge import gostr  # noqa: E402
+from pfstep import gotext  # noqa: E402
 from pfstep.gitmerge import merge as gm  # noqa: E402
 from pfstep.gitmerge import revert as gr  # noqa: E402
 from pfstep.gitmerge.ctx import Ctx, GoError, background  # noqa: E402
@@ -443,7 +443,7 @@ def read_plan(plan: Plan) -> None:
     except FileNotFoundError:
         return
     except OSError as err:
-        raise GoError("the plan record %s: %s" % (plan.path, gostr.os_error("open", plan.path, err))) from None
+        raise GoError("the plan record %s: %s" % (plan.path, gotext.os_error("open", err, plan.path))) from None
     try:
         doc = json.loads(raw.decode("utf-8", "replace"))
         if not isinstance(doc, dict):
@@ -492,7 +492,7 @@ def read_repair(path: str) -> List[FixRepo]:
     except FileNotFoundError:
         return []
     except OSError as err:
-        raise _Bad("the repair plan %s: %s" % (path, gostr.os_error("open", path, err))) from None
+        raise _Bad("the repair plan %s: %s" % (path, gotext.os_error("open", err, path))) from None
     try:
         doc = json.loads(raw.decode("utf-8", "replace"))
         if not isinstance(doc, dict):
@@ -663,12 +663,12 @@ class Revert:
                 pass
         except GoError:
             pass
-        inv.say("landed the repair of repos/%s: %s merged as %s" % (f.name, gostr.or_text(url, "(already merged)"), gostr.short(merge)))
+        inv.say("landed the repair of repos/%s: %s merged as %s" % (f.name, gotext.or_text(url, "(already merged)"), gotext.short(merge)))
         return True
 
     def carry_out(self, capsule: str, plan: Plan, details: Details, batch: Batch) -> int:
         g, inv = self.g, self.inv
-        batch_id = gostr.or_text(inv.getenv("PF_WI_ID"), NAME)
+        batch_id = gotext.or_text(inv.getenv("PF_WI_ID"), NAME)
         for e in details.reverts:
             if e.done:
                 continue
@@ -691,7 +691,7 @@ class Revert:
                     conf = gm.conf_at(g, d, "refs/remotes/origin/" + base)
                 except GoError as err:
                     return self.not_judged("reverting %s in repos/%s: %s" % (e.name, r.name, err))
-                inv.say("reverting %s in repos/%s: %s" % (e.name, r.name, ", ".join(gostr.short(m) for m in merges)))
+                inv.say("reverting %s in repos/%s: %s" % (e.name, r.name, ", ".join(gotext.short(m) for m in merges)))
                 url, merge, fail = gr.revert(
                     g, d, base, conf, merges, gr.revert_branch(e.name),
                     "Revert %s (integration batch %s)" % (e.name, batch_id),
@@ -735,7 +735,7 @@ class Revert:
                 except GoError:
                     pass
                 inv.say("reverted %s in repos/%s: %s merged as %s" % (
-                    e.name, r.name, gostr.or_text(url, "(already on the default branch)"), gostr.short(merge)))
+                    e.name, r.name, gotext.or_text(url, "(already on the default branch)"), gotext.short(merge)))
             e.done = True
             try:
                 plan.save()
@@ -744,7 +744,7 @@ class Revert:
         # the batch's repair branches land after the reverts: a fix grew on
         # the head the gate judged, so its merge onto the default branch is
         # the newest landing and the pin the re-run gate judges
-        batch_id = gostr.or_text(inv.getenv("PF_WI_ID"), NAME)
+        batch_id = gotext.or_text(inv.getenv("PF_WI_ID"), NAME)
         reverting = {it for e in details.reverts for it in (e.group or [e.wi])}
         for f in details.fixes:
             if fix_blamed(f, reverting):
@@ -786,7 +786,7 @@ def run(inv: Invocation, a: argparse.Namespace, held: List[Details]) -> int:
         with open(a.batch, "rb") as f:
             raw = f.read()
     except OSError as err:
-        return inv.usage("--batch: %s" % gostr.os_error("open", a.batch, err))
+        return inv.usage("--batch: %s" % gotext.os_error("open", err, a.batch))
     try:
         batch = parse_batch(json.loads(raw.decode("utf-8", "replace")))
     except ValueError as err:
@@ -800,7 +800,7 @@ def run(inv: Invocation, a: argparse.Namespace, held: List[Details]) -> int:
     except GoError as err:
         return inv.usage(str(err))
     for ref in a.item:
-        ref = gostr.trim_text(ref)
+        ref = gotext.trim_space(ref)
         item: Optional[BatchItem] = None
         group = batch.items
         for it in batch.items:

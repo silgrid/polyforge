@@ -113,27 +113,6 @@ step 6); its projects then bind to workspaces beside the built-in AIHub's.
 A host's built-in AIHub is never deployed this way: it ships inside the
 host's Bundle and changes only with it.
 
-## Optional: the web workbench (pi-web)
-
-Pi Web (npm package `@silgrid/pi-web`, its own MIT-licensed package,
-developed in this repository under [`pi-web/`](../pi-web/) and released with
-each formal release's tag) is a local browser UI for the pi coding
-agent with a Polyforge panel. A host does not need it: the host's own UI is
-its workstation service. Pi Web ships only as part of the formal GitHub
-Release — the `silgrid-pi-web-<tag>.tgz` asset with its `SHA256SUMS` line —
-and is not installed from the npm registry; the host-installed path that
-used to install it beside `pf` is removed. To run it as a long-lived
-service, the package ships `pi-web/deploy-piweb.sh`; its deployment options
-are documented in the [Pi Web README](../pi-web/README.md), and a pinned
-release is deployed with
-`.polyforge/deploy.sh <version> --confirm <version> --component pi-web`
-([release](reference/release.md)). To run the package's install check by
-hand after an install:
-
-```
-node "$(npm root -g)/@silgrid/pi-web/bin/pi-web-install-check.js"
-```
-
 ## Dependency-audit tools
 
 A machine that runs the full verification bar outside a container (a

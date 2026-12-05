@@ -25,7 +25,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, TypeVar
 from .. import git as hardened
 from .. import proc
 from ..runner import Interrupted
-from . import gostr
+from .. import gotext
 from .ctx import Ctx, GoError
 
 IDENTITY_NAME = "polyforge daemon"
@@ -297,7 +297,7 @@ class Git:
             if not isinstance(v, dict):
                 raise ValueError("not an object")
         except ValueError as err:
-            raise GoError("gh pr view %s: unreadable answer %s: %s" % (url, gostr.quote(out.strip()), _json_why(out, err))) from None
+            raise GoError("gh pr view %s: unreadable answer %s: %s" % (url, gotext.quote(out.strip()), _json_why(out, err))) from None
         return PR(state=_str(v.get("state")), head_ref_name=_str(v.get("headRefName")),
                   base_ref_name=_str(v.get("baseRefName")), merge_commit=_oid(v.get("mergeCommit")))
 
@@ -349,7 +349,7 @@ class Git:
             if not isinstance(v, list):
                 raise ValueError("not an array")
         except ValueError as err:
-            raise GoError("gh pr list --head %s: unreadable answer %s: %s" % (branch, gostr.quote(out.strip()), _json_why(out, err))) from None
+            raise GoError("gh pr list --head %s: unreadable answer %s: %s" % (branch, gotext.quote(out.strip()), _json_why(out, err))) from None
         if not v:
             return None
         p = v[0] if isinstance(v[0], dict) else {}
