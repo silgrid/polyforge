@@ -6,7 +6,7 @@
 // Reach: POST /step/call serves step agents only — the caller is the dispatch its step token names; a task token
 // is refused by the guard, the user face by the route (DAEMON-403). No other entry point here is a route.
 
-import type { Router } from '../routes/index.ts';
+import type { Route, Router } from '../routes/index.ts';
 import { stepCallHandler } from './stepcall.ts';
 import type { StepDeps } from './types.ts';
 
@@ -26,7 +26,10 @@ export { stampSessionWriter, memoryCreateBizPath } from './writerstamp.ts';
 export { cellStepEnv, configFile, deployEnvPath, stepPathNow, commandPathNow, commandEnv, type CellEnvSource } from './stepenv.ts';
 export { readCapsuleExecution, capsuleLaneGraph } from './lanegraph.ts';
 
-/** The step face's one row: POST /step/call at the Cell layer (uds-routes.json, daemon.stepCallRoute). */
+/** The step face's one row: POST /step/call at the Cell layer (Go daemon.stepCallRoute). */
+export const STEP_ROUTES: readonly Route<StepDeps>[] = Object.freeze([{ scope: 'cell', method: 'POST', path: '/step/call', handler: stepCallHandler }]);
+
+/** Attaches the step face's row (STEP_ROUTES). */
 export function registerStep(router: Pick<Router, 'registerRoute'>, deps: StepDeps): void {
-  router.registerRoute('POST', '/step/call', 'cell', stepCallHandler(deps));
+  for (const r of STEP_ROUTES) router.registerRoute(r.method, r.path, r.scope, r.handler(deps));
 }
