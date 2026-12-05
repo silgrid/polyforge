@@ -1,9 +1,8 @@
 // replay.test.ts — the cli-unit replay under node --test (polyforge#286 dev.29 CR → G1). Runs only with
 // PF_UNDER_TEST set to the pf command to replay against (run.ts --pf takes the same), e.g.
-//   PF_UNDER_TEST=/tmp/cr-bin/pf-go node --test packages/pf-cli/test/replay/replay.test.ts
-// One test per recorded Go test; an unreplayable one is skipped with its reason. What dev.29 deletes
-// (cut-list) is skipped too unless CR_REPLAY_NO_CUT=1 (the Go pf still has it). CR_REPLAY_GROUPS=verbs,...
-// narrows to Go test files (groups.json); node's --test-name-pattern narrows further.
+//   PF_UNDER_TEST='node /tmp/cr-bin/pf' node --test packages/pf-cli/test/replay/replay.test.ts
+// One test per recorded test; an unreplayable one is skipped with its reason. CR_REPLAY_GROUPS=verbs,...
+// narrows to the recorded test files (groups.json); node's --test-name-pattern narrows further.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -20,7 +19,6 @@ const TIMEOUT = { timeout: 180_000 };
 if (PF === '') {
   test('cli-unit replay', { skip: 'PF_UNDER_TEST is unset (the pf command to replay against)', timeout: 1_000 }, () => {});
 } else {
-  const cut = process.env.CR_REPLAY_NO_CUT !== '1';
   const groups = (process.env.CR_REPLAY_GROUPS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   const opt: ReplayOptions = { pf: PF, repo: REPO_ROOT, hostPath: process.env.PATH ?? '', runTimeoutMs: 30_000 };
   const golden = selectTests(loadGoldenDir(GOLDEN_DIR), { groups });
@@ -28,7 +26,7 @@ if (PF === '') {
   describe(`cli-unit replay against ${PF}`, { concurrency: 8, timeout: 1_800_000 }, () => {
     for (const g of golden) {
       test(g.name, TIMEOUT, async (t) => {
-        const r = await replayTest(g, opt, factsFor(g.name, cut));
+        const r = await replayTest(g, opt, factsFor(g.name));
         for (const n of r.notes) t.diagnostic(n);
         if (r.status === 'unreplayable') {
           t.skip(r.reason);
@@ -46,7 +44,7 @@ if (PF === '') {
   describe('red-green on the pf under test', { timeout: 120_000 }, () => {
     const name = 'TestVerbFileShowWaitingAndDeps';
     const text = readFileSync(join(GOLDEN_DIR, `${name}.jsonl`), 'utf8');
-    const replay = (body: string) => replayTest(parseGolden(name, 'mem', body), opt, factsFor(name, cut));
+    const replay = (body: string) => replayTest(parseGolden(name, 'mem', body), opt, factsFor(name));
 
     test(`${name} as recorded`, TIMEOUT, async (t) => {
       const r = await replay(text);
@@ -116,7 +114,7 @@ if (PF === '') {
     ];
     for (const c of cases) {
       const recorded = readFileSync(join(GOLDEN_DIR, `${c.name}.jsonl`), 'utf8');
-      const again = (body: string) => replayTest(parseGolden(c.name, 'mem', body), opt, factsFor(c.name, cut));
+      const again = (body: string) => replayTest(parseGolden(c.name, 'mem', body), opt, factsFor(c.name));
       test(`${c.name} with ${c.what} fails`, TIMEOUT, async (t) => {
         if ((await again(recorded)).status !== 'pass') return t.skip(`needs a pf that passes ${c.name}`);
         const broken = mutated(recorded, c.fn);

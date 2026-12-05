@@ -2,7 +2,7 @@
 // dev.29 C3): what the replay cannot judge (a peak of concurrent reads,
 // the op called the station's way) and the cut-list D2 change (msg analyze
 // and msg prompt are gone: the usage and the refusals no longer offer
-// them — an allowed difference the T lane registers).
+// them).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

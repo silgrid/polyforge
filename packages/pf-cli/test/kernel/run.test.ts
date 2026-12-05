@@ -12,7 +12,6 @@ import { probeTable } from './probes.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoRoot, runPf } from './helpers.ts';
-import { rewriteText } from '../replay/allowed.ts';
 
 const STEP = { PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' };
 const stepRefused = (verb: string) =>
@@ -89,11 +88,10 @@ test('run: a verb whose lane has not landed answers exit 2, naming the verb', { 
   assert.deepEqual(r, { code: 2, stdout: '', stderr: `pf: ${missing}: not in this build of the TS pf yet\n` });
 });
 
-test('run: `pf` alone prints Go’s usage, less the rows of the verbs dev.29 deletes (exit 2); `pf help` the same on stdout', { timeout: 10_000 }, async () => {
+test('run: `pf` alone prints the usage the recording holds (exit 2); `pf help` the same on stdout', { timeout: 10_000 }, async () => {
   const rows = readFileSync(join(repoRoot, 'conformance', 'golden', 'cli-unit', 'TestUsageErrors.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  const go = rows.find((r) => r.kind === 'run' && r.argv.length === 0).stderr as string;
-  const want = rewriteText(go); // A2 (the deleted verbs' rows) and CDEDUP-5 (the summaries), conformance/allowed-diffs.json
-  assert.notEqual(want, go);
+  const want = rows.find((r) => r.kind === 'run' && r.argv.length === 0).stderr as string;
+  assert.match(want, /^pf — polyforge client CLI\n/);
   assert.deepEqual(await runPf([], {}), { code: 2, stdout: '', stderr: want });
   assert.deepEqual(await runPf(['help'], {}), { code: 0, stdout: want, stderr: '' });
   assert.deepEqual(await runPf(['--bogus'], {}), { code: 2, stdout: '', stderr: 'flag provided but not defined: -bogus\n' + want });

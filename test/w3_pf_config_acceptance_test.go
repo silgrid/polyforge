@@ -1054,7 +1054,7 @@ func TestW3ConfigReloadFlagPinnedStepTimeout(t *testing.T) {
 // live key alone leaves the running daemon's effective config unchanged, and
 // an explicit reload applies it (no watcher/polling). The reload is the
 // engine's POST /config/reload (engineReload): dev.29 drops the `pf config
-// reload` verb that drove it (cut-list M5, allowed difference A-C4-5).
+// reload` verb that drove it (cut-list M5).
 func TestW3ConfigHandEditNeedsReload(t *testing.T) {
 	ws := t.TempDir()
 	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: ws, projects: []string{"e2e"}}})

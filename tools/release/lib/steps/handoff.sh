@@ -18,7 +18,6 @@ note "前面各步都是 0 时：$STATE_DIR/last-release.env$( builds_images "$M
 if dry; then exit 0; fi
 
 first() { [[ -f $1 ]] && head -n 1 "$1" || echo -; }
-mval() { [[ -f $1/manifest.json ]] && jq -r ".$2" "$1/manifest.json" || echo -; }
 read -r -a plan <<< "$(plan_for "$MODE")"
 complete=1
 for s in "${plan[@]}"; do
@@ -50,7 +49,7 @@ mac_dmg=Polyforge-$VERSION-arm64.dmg
 host_file=polyforge-base-$VERSION-amd64.tar.zst
 
 {
-  echo "bundle=$VERSION channel=$CHANNEL mode=$MODE"
+  echo "bundle=$VERSION channel=$DIST_CHANNEL mode=$MODE"
   echo "commit=$commit"
   echo "source=W/source fingerprint=$fingerprint ($files files, W/source-files.sha256)"
   echo "pf=TS build.mjs + make dev-build (aihub) version=$(pf_info version) commit=$(pf_info commit)"
@@ -58,7 +57,6 @@ host_file=polyforge-base-$VERSION-amd64.tar.zst
   for arch in "${ARCHES[@]}"; do echo "aihub.$arch=$(pf_sha "$arch/aihub")"; done
   for arch in "${ARCHES[@]}"; do
     echo "bundle.$arch.envelope=$(sha256sum "$W/bundle/$arch/manifest-$VERSION.json" 2> /dev/null | cut -d ' ' -f1 || echo -)"
-    [[ -n $DEV2_FROZEN ]] || echo "bundle.$arch.dev2=$(mval "$W/release/$CHANNEL/$arch" sha256) $(mval "$W/release/$CHANNEL/$arch" size) B"
   done
   if builds_images "$MODE"; then
     for arch in "${ARCHES[@]}"; do
@@ -97,9 +95,9 @@ done
   echo "# $VERSION 开发版发布 handoff（$MODE）"
   echo
   if (( complete )); then
-    echo "结论：全部步骤通过。冒烟（发布前、本地频道）通过后，$VERSION 已发布到分发频道 $DIST_CHANNEL（$DL_ORIGIN，主页 $SITE_ORIGIN）$( [[ -n $DEV2_FROZEN ]] || printf '，老格式双发到 /bundle/%s' "$CHANNEL")；/bundle/dev 发布前后都是 $DEV_FROZEN，Docker 已回到基线，secret-scan 为 0。"
+    echo "结论：全部步骤通过。冒烟（发布前、本地频道）通过后，$VERSION 已发布到分发频道 $DIST_CHANNEL（$DL_ORIGIN，主页 $SITE_ORIGIN）；老服务器未动（/bundle/dev $DEV_FROZEN、/bundle/$CHANNEL $DEV2_FROZEN，preflight 断言），Docker 已回到基线，secret-scan 为 0。"
   else
-    published="分发频道：$( [[ $(steps_last_rc "$W/steps.tsv" publish-vm) == 0 ]] && echo 已发布 || echo '未发布（VM 与镜像目录没动）')；/bundle/$CHANNEL：$( [[ $(steps_last_rc "$W/steps.tsv" publish-legacy) == 0 ]] && echo 已发布 || echo 没动)"
+    published="分发频道：$( [[ $(steps_last_rc "$W/steps.tsv" publish-vm) == 0 ]] && echo 已发布 || echo '未发布（VM 与镜像目录没动）')"
     echo "结论：**未完成**，失败或停在 \`${failed_step:-?}\`（$published）。修好后续跑：\`$KIT/dev-release.sh $MODE --version $VERSION --resume ${failed_step:-<step>}\`"
   fi
   echo
@@ -117,9 +115,8 @@ done
   ch=$DL_ORIGIN/channels/$DIST_CHANNEL
   for arch in "${ARCHES[@]}"; do
     echo "| Bundle 信封 $arch | \`$ch/bundle/$arch/manifest-$VERSION.json\`（组件在 blobs/sha256/） | \`$(sha256sum "$W/bundle/$arch/manifest-$VERSION.json" 2> /dev/null | cut -d ' ' -f1 || echo -)\` |"
-    [[ -n $DEV2_FROZEN ]] || echo "| dev2 老格式 $arch | \`$ORIGIN/bundle/$CHANNEL/$arch/bundle-$VERSION-$arch.zip\` | \`$(mval "$W/release/$CHANNEL/$arch" sha256)\`，$(mval "$W/release/$CHANNEL/$arch" size) B |"
   done
-  echo "| /bundle/dev | 未动，应为 $DEV_FROZEN（preflight 断言$( [[ -n $DEV2_FROZEN ]] || printf '，publish-legacy 前后再断言')） | — |"
+  echo "| /bundle/dev、/bundle/$CHANNEL | 未动，应为 $DEV_FROZEN、$DEV2_FROZEN（preflight 断言） | — |"
   if builds_images "$MODE"; then
     for arch in "${ARCHES[@]}"; do
       echo "| 主机镜像 $arch | \`$(host_tag "$arch")\`（FROM B \`$(jq -r .manifestDigest "$(base_dir "$arch")/base.json" 2> /dev/null || echo -)\`） | \`$(first "$W/image-$arch/image-id.txt")\` |"
