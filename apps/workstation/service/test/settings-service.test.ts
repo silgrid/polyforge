@@ -435,6 +435,23 @@ test('removes a Cell through the cell remove op, which deletes its file and leav
   await assert.rejects(service.write({ ...removal, id: 'third' }, () => { throw new Error('revoked'); }), /revoked/);
 });
 
+test('adds a just-removed Cell again under the same name; a listed Cell of that name still refuses it', async context => {
+  const { service, trace } = await setup(context);
+  await service.write(newCell, verify);
+  await service.write(removal, verify);
+  assert.equal((await service.read(verify)).cells?.find(cell => cell.id === 'second')?.state, 'removed');
+  const receipt = await service.write(newCell, verify);
+  assert.equal(receipt.kind, 'cell-add');
+  assert.equal(receipt.cell?.id, 'second');
+  assert.equal(receipt.cell?.state, 'serving');
+  assert.equal(trace().filter(line => line === '|POST /profiles {"profile":"second"}').length, 3);
+  // serving again: the name is taken, as is a removed name whose address another listed Cell serves
+  await assert.rejects(service.write(newCell, verify), { status: 409, message: /已在注册表中/ });
+  await service.write({ ...newCell, id: 'third', server: 'https://hub-3.example.test' }, verify);
+  await service.write({ ...removal, id: 'third' }, verify);
+  await assert.rejects(service.write({ ...newCell, id: 'third' }, verify), { status: 409, message: /已在注册表中/ });
+});
+
 // 设置 → AIHub 「工单执行」 names why pf keeps a Cell's execution plane closed (daemon cells.go / main.go reasons), as a fixed
 // code the page turns into a sentence and a fix; pf's text itself never reaches the page.
 test('projects why a Cell cannot run work items as a fixed reason code', async context => {

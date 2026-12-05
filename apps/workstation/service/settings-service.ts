@@ -689,7 +689,8 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     const capability = await cellAddCapability(registry, cells);
     verify();
     if (!capability.dir) throw new HttpError(503, capability.issue ?? cellConfigUnavailable);
-    if (cells?.some(cell => cell.id === id || (cell.state !== 'removed' && cell.server === `${origin}/`))) {
+    // A removed Cell keeps only its state dir: its name may be added again (pf restores it), its address is free.
+    if (cells?.some(cell => cell.state !== 'removed' && (cell.id === id || cell.server === `${origin}/`))) {
       throw new HttpError(409, '此 AIHub 名称或地址已在注册表中。');
     }
     const file = `cli-${id}.toml`;
