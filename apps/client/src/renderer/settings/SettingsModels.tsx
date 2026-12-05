@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useNow } from '../session-time.ts';
 import { ErrorDetail } from '../ui/index.ts';
 import { installationLabels } from '../useHarnessSetup.ts';
 import { FailureReason } from '../ReadFailure.tsx';
@@ -108,13 +109,7 @@ export function ReferenceLinks({ message, onDefaults, onTiers }: { message?: str
 
 /** Seconds since `startedAt`, ticking each second while there is one. */
 function useElapsed(startedAt?: number) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (startedAt === undefined) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [startedAt]);
+  const now = useNow(1_000, startedAt !== undefined);
   return startedAt === undefined ? undefined : Math.max(0, Math.floor((now - startedAt) / 1000));
 }
 

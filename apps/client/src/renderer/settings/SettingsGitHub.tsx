@@ -6,6 +6,8 @@ import { countdown, formatDuration } from '../format.ts';
 import { ConfirmDialog, toast } from '../ui/index.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { HostError } from '../host-login.ts';
+import { usePoll } from '../poll.ts';
+import { useNow } from '../session-time.ts';
 import { changeGitHub, readGitHub } from './github-client.ts';
 import type { GitHubAction, GitHubJob, GitHubStatus } from './github-client.ts';
 import { InlineStatus } from './inline.tsx';
@@ -42,7 +44,6 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
   const [confirming, setConfirming] = useState<Confirming>();
   const asked = useRef<Confirming>(undefined);
   const [copied, setCopied] = useState('');
-  const [, tick] = useState(0);
   const busy = useRef(false);
   const alive = useRef(true);
   const savedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -79,27 +80,21 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
 
   const job = status?.job;
   const runningId = job?.state === 'running' ? job.id : undefined;
-  useEffect(() => {
-    if (!connected || !runningId) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      try {
-        const next = await readGitHub(false, controller.signal);
-        if (controller.signal.aborted) return;
-        setPollError(false);
-        accept(next);
-      } catch {
-        if (controller.signal.aborted) return;
-        setPollError(true);
-      }
-      timer = setTimeout(() => void poll(), 1000);
+  const following = connected && Boolean(runningId);
+  // The job's elapsed time moves on each second while it runs.
+  useNow(1_000, following);
+  usePoll(async signal => {
+    try {
+      const next = await readGitHub(false, signal);
+      if (signal.aborted) return;
+      setPollError(false);
+      accept(next);
+    } catch {
+      if (!signal.aborted) setPollError(true);
     }
-    timer = setTimeout(() => void poll(), 1000);
-    const clockTimer = setInterval(() => tick(count => count + 1), 1000);
-    // No poll retries once this ends: its failure stops showing.
-    return () => { controller.abort(); clearTimeout(timer); clearInterval(clockTimer); setPollError(false); };
-  }, [connected, runningId]);
+  }, following ? 1000 : undefined, [connected, runningId], false);
+  // No poll retries once this ends: its failure stops showing.
+  useEffect(() => () => setPollError(false), [connected, runningId]);
 
   async function run(action: GitHubAction, after?: () => void) {
     if (busy.current) return;

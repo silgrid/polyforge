@@ -4,6 +4,7 @@
 // whose plaintext comes back in that one answer and nowhere else.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { hostJson } from '../host-login.ts';
+import { object } from '../../shared/wire.ts';
 
 export type UserKind = 'human' | 'machine';
 export type UserRole = 'writer' | 'admin';
@@ -22,9 +23,6 @@ export type IssuedKey = { id: string; name: string; plain: string };
 
 const api = '/api/settings/users';
 
-function object(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-}
 const text = (value: unknown) => typeof value === 'string' ? value : undefined;
 // A refusal is a HostError in the host's words, pf's own under `detail` (the 「详情」 fold).
 

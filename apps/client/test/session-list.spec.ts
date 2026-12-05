@@ -170,6 +170,25 @@ test('delete asks first, naming the session and the harness file it removes; its
   await expect(confirm).toContainText('Claude Code 自己的会话文件（~/.claude/projects 下的会话 JSONL，之后不能再用 claude --resume 打开）');
 });
 
+test('a delete the host refuses after its confirmation closed says so in a toast; the session stays', async ({ page, request }) => {
+  await start(page, request);
+  const gate = Promise.withResolvers<void>();
+  await page.route(url => url.pathname === '/api/sessions/seed-pi/delete', async route => {
+    await gate.promise;
+    await route.fulfill({ status: 409, json: { error: '会话正在运行，不能删除。' } });
+  });
+  await menu(page, 'Pi 历史', '删除');
+  const confirm = page.getByRole('dialog', { name: '删除会话' });
+  await confirm.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(confirm.getByRole('button', { name: '正在删除…', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  gate.resolve();
+  await expect(page.locator('.desktop-toast')).toHaveText(/^删除会话未完成：/);
+  await expect(page.locator('.desktop-toast')).toHaveAttribute('data-tone', 'error');
+  await expect(row(page, 'Pi 历史 Pi')).toBeVisible();
+});
+
 test('a delete that finishes after its confirmation closed (Esc, owner 12-03) removes the session and leaves a confirmation opened since alone', async ({ page, request }) => {
   await start(page, request);
   const gate = Promise.withResolvers<void>();

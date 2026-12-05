@@ -6,14 +6,13 @@ import type { AihubQuarantine, AihubSnapshot, HostAihub } from '@polyforge/share
 import { aihubReason } from '../../shared/bundle-update-reasons.ts';
 import { HostError, hostJson } from '../host-login.ts';
 import type { HostJsonInit } from '../host-login.ts';
+import { usePoll } from '../poll.ts';
+import { object } from '../../shared/wire.ts';
 
 const hostAihubPath = '/api/host/aihub';
 const states = new Set(['running', 'starting', 'stopped', 'failed', 'disabled', 'unknown']);
 const pollMs = 1500;
 
-function object(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-}
 
 const text = (value: unknown) => typeof value === 'string' && value ? value : undefined;
 const size = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
@@ -130,10 +129,8 @@ export function useHostAihub(connected: boolean, onChanged?: () => void): HostAi
   useEffect(() => {
     if (wasBusy.current && !busy) changed.current?.();
     wasBusy.current = busy;
-    if (!busy || !connected) return;
-    const timer = setTimeout(() => void refresh(), pollMs);
-    return () => clearTimeout(timer);
-  }, [busy, connected, data, refresh]);
+  }, [busy]);
+  usePoll(() => refresh(), busy && connected ? pollMs : undefined, [busy, connected, refresh], false);
 
   const change = useCallback(async (action: 'start' | 'stop') => {
     try {

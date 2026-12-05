@@ -9,7 +9,10 @@ import { InlineRadio } from './inline.tsx';
 import { Button, Empty, failureDetail, Icon, LearnMore, PageHead, ReadState, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
 import { hostJson } from '../host-login.ts';
+import { usePoll } from '../poll.ts';
+import { useNow } from '../session-time.ts';
 import './settings-environment.css';
+import { object } from '../../shared/wire.ts';
 
 // The page's side of /api/host/env (workstation/service/host-env.ts): the host's language toolchains through mise. These
 // shapes are the route's answers as the page reads them (host-env.ts builds them from its own job state), kept in step by
@@ -39,7 +42,6 @@ class EnvironmentError extends Error {
   }
 }
 
-const object = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 const invalid = () => new EnvironmentError('主机返回了无效的开发环境状态。');
 const toolIds = new Set(['node', 'python', 'go', 'java', 'rust']);
@@ -109,7 +111,6 @@ export function SettingsEnvironment({ connected }: { connected: boolean }) {
   const [pending, setPending] = useState<string>();
   const removing = useConfirmAction<{ tool: Tool; version: string }>();
   const [log, setLog] = useState<{ id: string; from: number; lines: string[] }>();
-  const [, tick] = useState(0);
   const busy = useRef(false);
   const alive = useRef(true);
   const logRef = useRef<HTMLPreElement>(null);
@@ -150,21 +151,15 @@ export function SettingsEnvironment({ connected }: { connected: boolean }) {
 
   const job = status?.job;
   const runningId = job?.state === 'running' ? job.id : undefined;
-  useEffect(() => {
-    if (!connected || !runningId) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        const next = await call(undefined, controller.signal);
-        if (!controller.signal.aborted && alive.current) accept(next);
-      } catch { /* the next poll retries */ }
-      if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 1500);
-    };
-    timer = setTimeout(() => void poll(), 1500);
-    const clock = setInterval(() => tick(count => count + 1), 1000);
-    return () => { controller.abort(); clearTimeout(timer); clearInterval(clock); };
-  }, [connected, runningId]);
+  const following = connected && Boolean(runningId);
+  // The job's elapsed time moves on each second while it runs.
+  useNow(1_000, following);
+  usePoll(async signal => {
+    try {
+      const next = await call(undefined, signal);
+      if (!signal.aborted && alive.current) accept(next);
+    } catch { /* the next poll retries */ }
+  }, following ? 1500 : undefined, [connected, runningId], false);
 
   // The host's frames: new log lines in order are appended; a gap, another operation or an end reads the status again.
   useEffect(() => {

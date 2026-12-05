@@ -5,6 +5,8 @@ import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../ui/index.
 import { androidApp, fingerprintText } from './android-app.ts';
 import { HostError } from '../host-login.ts';
 import { usePhone } from '../mobile-shell.ts';
+import { usePoll } from '../poll.ts';
+import { useNow } from '../session-time.ts';
 import { SETTINGS_TERMS } from './terms.ts';
 import { cancelPairing, cleartextOrigin, createPairing, loopbackOrigin, readDevices, removeDevice } from './devices-client.ts';
 import type { DeviceList, Pairing, PairedDevice } from './devices-client.ts';
@@ -38,7 +40,6 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
   const [loading, setLoading] = useState(connected);
   const [readError, setReadError] = useState<HostError>();
   const [shown, setShown] = useState<Shown>();
-  const [now, setNow] = useState(() => Date.now());
   const [pending, setPending] = useState<'pair' | 'remove'>();
   const [failure, setFailure] = useState<Failure>();
   const [added, setAdded] = useState('');
@@ -77,17 +78,13 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
 
   // The code's countdown, and the list read again until the phone that scanned it shows up.
   const open = Boolean(shown);
-  useEffect(() => {
-    if (!open) return;
-    const tick = setInterval(() => setNow(Date.now()), 1000);
-    const poll = setInterval(() => void read(true).then(next => {
-      const fresh = next?.devices.find(device => !known.current?.has(device.id));
-      if (!fresh) return;
-      setShown(undefined);
-      setAdded(`已添加「${fresh.name}」。`);
-    }), pollMs);
-    return () => { clearInterval(tick); clearInterval(poll); };
-  }, [open, read]);
+  const now = useNow(1_000, open);
+  usePoll(async () => {
+    const fresh = (await read(true))?.devices.find(device => !known.current?.has(device.id));
+    if (!fresh) return;
+    setShown(undefined);
+    setAdded(`已添加「${fresh.name}」。`);
+  }, open ? pollMs : undefined, [open, read], false);
 
   // A code left open when the page goes elsewhere stops working at once.
   const showing = useRef(false);
@@ -102,7 +99,6 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
     try {
       const pairing = await createPairing();
       known.current = new Set(list?.devices.map(device => device.id));
-      setNow(Date.now());
       setCopied(false);
       setShown({ ...pairing, receivedAt: Date.now() });
     } catch (error) {
@@ -144,7 +140,7 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
     }
   }
 
-  const remaining = shown ? shown.expiresIn - (now - shown.receivedAt) / 1000 : 0;
+  const remaining = shown ? shown.expiresIn - Math.max(0, now - shown.receivedAt) / 1000 : 0;
   const expired = Boolean(shown) && remaining <= 0;
   const fingerprint = androidApp.certificateSha256;
 
