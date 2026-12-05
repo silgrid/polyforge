@@ -1223,7 +1223,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       if (phoneShell()) toast('没有可用的 Harness，请在电脑上打开 Polyforge 设置安装。');
       else {
         toast('没有可用的 Harness，请先在设置中安装');
-        openSettings('models');
+        openSettings('models', { section: 'install' });
       }
       return;
     }
@@ -1490,9 +1490,11 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
               location={{ project: placed(row).general ? undefined : groupLabel(placed(row)), workstation: station }}
               harnessChoice={placed(row).workspace || placed(row).general ? {
                 current: row.harness === 'claude' ? 'claude' : 'pi', options: harnessOptions, busy: creating,
-                choose: harness => switchHarness(row, pane.id, harness), onManage: () => openSettings('models'),
+                // 「打开 Harness 设置」 under a Harness that cannot run: that one's install (S7).
+                choose: harness => switchHarness(row, pane.id, harness),
+                onManage: () => openSettings('models', { harness: harnessOptions.find(option => option.blocked)?.id, section: 'install' }),
               } : undefined}
-              onManageConnections={() => openSettings('models')} />
+              onManageConnections={() => openSettings('models', { harness: row.harness === 'claude' ? 'claude' : 'pi', section: 'auth' })} />
               : <main className="shell-empty" data-split={panes.length > 1}>
                 <span className="shell-empty-icon"><Icon name={connection ? 'session' : 'station'} /></span>
                 <h1>{connection ? (panes.length > 1 ? '在此窗格打开会话' : '选择会话') : '连接主机'}</h1>
@@ -1537,7 +1539,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
               session={{ ...session, title: `编辑工作流 ${lane}`, workspace }}
               composer={composers?.sessions.get(session.id) ?? emptyComposer}
               updateComposer={update => updateSessionComposer(connection.key, session.id, update)}
-              sendKey={preferences.chatSendKey} onManageConnections={() => openSettings('models')}
+              sendKey={preferences.chatSendKey} onManageConnections={() => openSettings('models', { section: 'auth' })}
               onToolEnd={tool => { if (tool.toolName.startsWith('wf_')) onChange(); }} onSettled={onChange} />}</AuthorChat> : undefined} />
         </div>}
         {(migrationOpen || migrationMounted) && <div className="shell-center-page" hidden={!migrationOpen}>
