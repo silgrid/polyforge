@@ -69,9 +69,11 @@ func w198Dirty(t *testing.T, dir string) {
 
 // w198Doctor runs `pf --json doctor [extra…]` with a config mapping ws to
 // the e2e project (server/key from the install unless server overrides).
+// Its HOME names a default git identity, so the "git identity" row names
+// no clone and the rows under test are the clone fence's alone.
 func w198Doctor(t *testing.T, inst *v1Install, ws, server, sock string, extra ...string) (*w113DoctorDoc, string, int) {
 	t.Helper()
-	env := w113Env{json: true}
+	env := w113Env{home: w113IdentityHome(t), json: true}
 	if server == "" {
 		server = inst.url
 	} else {

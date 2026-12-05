@@ -25,8 +25,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/capsule"
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
 )
 
 // TestW107DaemonCLIWriterStampE2E is the AC4 scenario.

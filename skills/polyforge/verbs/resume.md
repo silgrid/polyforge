@@ -61,8 +61,10 @@ refuses a gate's FAIL that does not cite the owner once the budget is spent, so
 the gate asks the owner first (`pf step ask`) and hands off as the reply says.
 A `blocked: contract` work item is no resume: its lane snapshot targets another
 workflow contract version than the daemon runs (a work item a contract
-upgrade's drain left in flight), and resuming only parks it again — tell the
-human to `pf cancel` it and file it anew (docs/upgrade.md names the section).
+upgrade's drain left in flight), or carries keys this pf does not know (a work
+item a newer pf claimed before the host went back), and resuming only parks it
+again — tell the human to `pf cancel` it and file it anew (docs/upgrade.md names
+the section), or to upgrade pf when the reason names unknown keys.
 
 Success: `resumed <slug>: the workflow was parked blocked (incomplete
 result) — the §6.4 owner move re-established execution over the parked
@@ -99,6 +101,26 @@ resumes it (no event). Only for a `blocked` work item — on
 any other status the flag is refused before anything changes. Use it only
 when the user explicitly accepts the loss; otherwise continue on the
 sealing machine.
+
+A blocked work item on a public workflow (its pin names `public`,
+`name@vN`) — stuck on a broken version, or blocked because this machine has
+not confirmed the version's looser access keys — has two more moves. A
+version's looser keys (the blocked reason lists `<step>.<key>=<value>`)
+are confirmed on the work item's page on that machine, or by installing or
+cloning that version there; then a plain `pf resume <id>`. To run another
+version of the workflow instead:
+
+```
+pf resume <id> --lane-version v<M>
+```
+
+It re-pins the blocked work item to version M (aihub records
+`lane_repinned`, old version → new; the same permission as the door), then
+resumes it, so the re-claim runs vM. Only for a `blocked` work item — on
+any other status it is refused and the pin is unchanged; aihub refuses a
+pin that is not public, a version that does not exist, or the version it
+already runs. The first claim froze the pin, so this is the only way to
+move it; use it only when the user names the version.
 
 `pf wrap <id> --fail` is NOT a door into a parked workflow: the daemon
 refuses it (`DAEMON-409`; or `DAEMON-404` plus the same hint when it cannot
@@ -170,12 +192,13 @@ refused before anything else happens.
 | `DAEMON-503` (paused door) | The hub was unreachable while the holder daemon re-validated or re-attached the paused session | Nothing was resumed (`clean_pause` is already cleared, so the holder also attaches on its next start); retry `pf resume` once aihub answers. |
 | (200, `deferred: true`) | The hub was unreachable when the daemon went to claim after the resume door | Not an error and no error code: the claim is queued in the daemon (persisted, retried with backoff) and `pf resume` answers `resumed ...: the hub is unreachable right now; the claim is queued`. Do not run `pf resume` again — it would only find the work item already queued (`DAEMON-409`). |
 | `DAEMON-412` | The project has no `[workspace]` mapping on this machine (a claim/submit cannot place its capsule) | Re-add the project to a `[workspace."<path>"]` section (`pf doctor` checks it), then `pf resume`. |
+| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), the argument is a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was resumed. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 | `DAEMON-516` | The claim behind the resume could not clone the capsule for a work item with published progress; a local init would restart the workflow at step 1, so it is refused and the claim returns to blocked | Fix aihub reachability / credentials, then `pf resume` again. |
 | `DAEMON-518` | The aihub capsule head is not the sealed head, and the claiming daemon is not the sealing one or (on the sealing machine) no quarantined scene holds the sealed head | Continue it on the machine that sealed it, or abandon with `pf cancel <id>`; if the sealed work is gone and the user accepts losing it, `pf resume <id> --accept-lost-work`. |
 | `CORE-409 NOT_BLOCKED` | The resume door on a work item that is no longer blocked | The state moved — check `pf queue`/`pf watch <id> --once`; a paused WI unpauses with this same verb. |
 | `CORE-409 SESSION_HELD` (from the resume door) | The blocked WI still carries a session (a half-settled close) | Nobody may resume it until the holder settles — check the holder daemon, or an admin/maintainer ends the session with `pf ops end-session`. |
 | `CORE-404` (from the resume door, on claim) | Another machine claimed the work item between the door and the claim | It resumed elsewhere — watch it there. |
-| `dial unix …` | Daemon not running | The blocked-door resume re-establishes execution, so a daemon must be involved — run `pf daemon ensure`, then retry once (or check `--socket`). The paused-door resume still cleared `clean_pause` at the hub; once the holder daemon starts, its restart reconciliation attaches the paused session (to continue without it, `pf ops end-session` + `pf submit`). |
+| `dial unix …` | Daemon not running | The blocked-door resume re-establishes execution, so a daemon must be involved — tell the owner to start the station (the workstation launcher runs it) (or check `--socket`). The paused-door resume still cleared `clean_pause` at the hub; once the holder daemon starts, its restart reconciliation attaches the paused session (to continue without it, `pf ops end-session` + `pf submit`). |
 
 Do not route "continue / go on" of a **running** work item here — that is
 `watch`. A blocked work item is woken by your message (`pf answer`,
@@ -188,5 +211,5 @@ prints that hint.
 ## Watching after a resume
 
 Nothing to re-arm: like a submitted one, the resumed work item's decisions
-land in the daemon's decision feed (Pi Web's Polyforge panel; `pf watch
-decisions`), and progress is one `pf watch <id> --once`.
+show in the host page's work item view, and progress is one
+`pf watch <id> --once`.

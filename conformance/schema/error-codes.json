@@ -1,0 +1,271 @@
+{
+  "codes": [
+    {
+      "code": "AUTH-401",
+      "name": "ErrAuthUnauthorized",
+      "family": "AUTH",
+      "http_status": 401,
+      "doc": "AUTH — authentication/authorization at the HTTP boundary"
+    },
+    {
+      "code": "AUTH-403",
+      "name": "ErrAuthForbidden",
+      "family": "AUTH",
+      "http_status": 403
+    },
+    {
+      "code": "CORE-400",
+      "name": "ErrCoreBadInput",
+      "family": "CORE",
+      "http_status": 400,
+      "doc": "CORE — work item / project / user business errors (reference.md §5)"
+    },
+    {
+      "code": "CORE-403",
+      "name": "ErrCoreForbidden",
+      "family": "CORE",
+      "http_status": 403
+    },
+    {
+      "code": "CORE-404",
+      "name": "ErrCoreNotFound",
+      "family": "CORE",
+      "http_status": 404
+    },
+    {
+      "code": "CORE-409",
+      "name": "ErrCoreConflict",
+      "family": "CORE",
+      "http_status": 409
+    },
+    {
+      "code": "CORE-410",
+      "name": "ErrCoreGone",
+      "family": "CORE",
+      "http_status": 410
+    },
+    {
+      "code": "CORE-413",
+      "name": "ErrCoreTooLarge",
+      "family": "CORE",
+      "http_status": 413,
+      "doc": "text/artifact over the bound"
+    },
+    {
+      "code": "CORE-422",
+      "name": "ErrCoreSecret",
+      "family": "CORE",
+      "http_status": 422,
+      "doc": "secret-shaped message, nothing stored"
+    },
+    {
+      "code": "CORE-429",
+      "name": "ErrCoreTooMany",
+      "family": "CORE",
+      "http_status": 429,
+      "doc": "anti-flood cap"
+    },
+    {
+      "code": "CORE-500",
+      "name": "ErrCoreInternal",
+      "family": "CORE",
+      "http_status": 500
+    },
+    {
+      "code": "CORE-501",
+      "name": "ErrCoreUnsupported",
+      "family": "CORE",
+      "http_status": 501,
+      "doc": "holder lacks the capability"
+    },
+    {
+      "code": "CORE-503",
+      "name": "ErrCoreUpstream",
+      "family": "CORE",
+      "http_status": 503,
+      "doc": "holder did not answer within the deadline"
+    },
+    {
+      "code": "CORE-504",
+      "name": "ErrCoreStaleHolder",
+      "family": "CORE",
+      "http_status": 504,
+      "doc": "holder heartbeat stale"
+    },
+    {
+      "code": "CORE-507",
+      "name": "ErrCoreStorage",
+      "family": "CORE",
+      "http_status": 507,
+      "doc": "ErrCoreStorage: the SQLite backup (VACUUM INTO) failed."
+    },
+    {
+      "code": "CORE-508",
+      "name": "ErrCoreLockHeld",
+      "family": "CORE",
+      "http_status": 508
+    },
+    {
+      "code": "DAEMON-400",
+      "name": "ErrDaemonBadInput",
+      "family": "DAEMON",
+      "http_status": 400,
+      "doc": "DAEMON — pf daemon UDS surface (reference.md §6.1)"
+    },
+    {
+      "code": "DAEMON-403",
+      "name": "ErrDaemonForbidden",
+      "family": "DAEMON",
+      "http_status": 403
+    },
+    {
+      "code": "DAEMON-404",
+      "name": "ErrDaemonNotFound",
+      "family": "DAEMON",
+      "http_status": 404
+    },
+    {
+      "code": "DAEMON-409",
+      "name": "ErrDaemonConflict",
+      "family": "DAEMON",
+      "http_status": 409
+    },
+    {
+      "code": "DAEMON-410",
+      "name": "ErrDaemonGone",
+      "family": "DAEMON",
+      "http_status": 410
+    },
+    {
+      "code": "DAEMON-412",
+      "name": "ErrDaemonUnmappedProject",
+      "family": "DAEMON",
+      "http_status": 412,
+      "doc": "ErrDaemonUnmappedProject is the #113 claim-time placement refusal: the work item's project is not in the machine's [workspace] mapping, so no capsule home exists for it. Raised BEFORE any capsule is created or server-side claim state changes (DAEMON-412: a precondition of placement is missing — remediation is config, not retry)."
+    },
+    {
+      "code": "DAEMON-414",
+      "name": "ErrDaemonWorkspaceYaml",
+      "family": "DAEMON",
+      "http_status": 414,
+      "doc": "ErrDaemonWorkspaceYaml is the polyforge#79 pre-claim refusal: the workspace's .polyforge.yaml failed to parse or violated the strict schema. Raised BEFORE the aihub claim (like DAEMON-412): the work item stays queued so another machine may take it, no capsule exists; remediation is fixing the local file, not retrying."
+    },
+    {
+      "code": "DAEMON-500",
+      "name": "ErrDaemonInternal",
+      "family": "DAEMON",
+      "http_status": 500
+    },
+    {
+      "code": "DAEMON-503",
+      "name": "ErrDaemonHubUnavailable",
+      "family": "DAEMON",
+      "http_status": 503,
+      "doc": "ErrDaemonHubUnavailable is the transient pre-claim refusal: the work-item probe could not reach the hub (transport loss or a 5xx). Nothing was claimed; the caller retries."
+    },
+    {
+      "code": "DAEMON-507",
+      "name": "ErrDaemonSpawnFail",
+      "family": "DAEMON",
+      "http_status": 507
+    },
+    {
+      "code": "DAEMON-516",
+      "name": "ErrDaemonCapsuleClone",
+      "family": "DAEMON",
+      "http_status": 516,
+      "doc": "ErrDaemonCapsuleClone is the re-claim clone refusal: the capsule clone failed for a work item that has published progress (or whose published state cannot be determined), so a local init — which would restart the workflow from step 1 — is refused."
+    },
+    {
+      "code": "DAEMON-518",
+      "name": "ErrDaemonSealedHeadMismatch",
+      "family": "DAEMON",
+      "http_status": 518,
+      "doc": "ErrDaemonSealedHeadMismatch is the sealed-head continue refusal (v2-converge §7): a blocked WI whose aihub capsule head is not the head the sealing daemon recorded, continued on a different daemon or on the sealing one with no quarantined scene holding that head — the clone would be pre-blocked state."
+    },
+    {
+      "code": "GIT-400",
+      "name": "ErrGitBadRequest",
+      "family": "GIT",
+      "http_status": 400,
+      "doc": "smart-HTTP method/target mismatch at the proxy"
+    },
+    {
+      "code": "GIT-401",
+      "name": "ErrGitUnauthorized",
+      "family": "GIT",
+      "http_status": 401,
+      "doc": "attempt-scoped credential rejected (stale-session fencing)"
+    },
+    {
+      "code": "GIT-403",
+      "name": "ErrGitForbidden",
+      "family": "GIT",
+      "http_status": 403
+    },
+    {
+      "code": "GIT-404",
+      "name": "ErrGitNotFound",
+      "family": "GIT",
+      "http_status": 404
+    },
+    {
+      "code": "GIT-412",
+      "name": "ErrGitGitlink",
+      "family": "GIT",
+      "http_status": 412,
+      "doc": "gitlink (mode 160000) in pushed tree"
+    },
+    {
+      "code": "GIT-500",
+      "name": "ErrGitInternal",
+      "family": "GIT",
+      "http_status": 500
+    },
+    {
+      "code": "MEM-400",
+      "name": "ErrMemBadInput",
+      "family": "MEM",
+      "http_status": 400,
+      "doc": "MEM — memory errors (06 §5)"
+    },
+    {
+      "code": "MEM-403",
+      "name": "ErrMemForbidden",
+      "family": "MEM",
+      "http_status": 403
+    },
+    {
+      "code": "MEM-404",
+      "name": "ErrMemNotFound",
+      "family": "MEM",
+      "http_status": 404
+    },
+    {
+      "code": "MEM-409",
+      "name": "ErrMemConflict",
+      "family": "MEM",
+      "http_status": 409
+    },
+    {
+      "code": "MEM-413",
+      "name": "ErrMemTooLarge",
+      "family": "MEM",
+      "http_status": 413
+    },
+    {
+      "code": "MEM-502",
+      "name": "ErrMemUpstream",
+      "family": "MEM",
+      "http_status": 502
+    },
+    {
+      "code": "MEM-503",
+      "name": "ErrMemUnavailable",
+      "family": "MEM",
+      "http_status": 503
+    }
+  ],
+  "envelope": "a refusal is {\"code\",\"detail\",\"extra\"} (api.Error); the CLI's stderr carries it as its last line under --json, and the HTTP status is the code's numeric suffix",
+  "source": "internal/common/api/errors.go"
+}

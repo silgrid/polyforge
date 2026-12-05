@@ -1,0 +1,71 @@
+# Linux host: the host image (linux/amd64) that image.json pins, run by image ID (a loaded image has no repo
+# digest). install-workstation.sh copies this file next to its override
+# (published ports, the two host directories bound to /var/lib/polyforge/station
+# and /workspace, PF_STATION_WORKSPACE_HOST, PF_STATION_STATE_HOST and the
+# built-in AIHub's administrator (PF_STATION_OWNER_LOGIN, PF_STATION_OWNER_NAME),
+# PF_STATION_MACHINE_NAME (对外访问's default tailnet name polyforge-<name>),
+# PF_STATION_USER: the user who runs the installer, whom the image's
+# entrypoint becomes, with IS_SANDBOX for root, and for HTTPS the Caddy image's ID)
+# and supplies the project name, WORKSTATION_IMAGE (the host image's ID),
+# PF_STATION_ORIGIN, WORKSTATION_HTTPS_HOST and the password. A host published on
+# a non-loopback address is HTTPS only (profile https, Caddy in front); plain
+# HTTP publishes the station itself on a loopback address only.
+services:
+  station:
+    image: ${WORKSTATION_IMAGE:?Set WORKSTATION_IMAGE}
+    pull_policy: never
+    init: true
+    # Privileged (dev.31): every kernel capability and device, so the image's
+    # entrypoint starts the container engine's gate as root before it becomes
+    # PF_STATION_USER, and Kiri can mount, network and make cgroups (Settings
+    # › 开发环境 › 容器引擎; kiri/engine-gate.mjs). Root in this container, and
+    # the host user through the engine's socket, can control this machine.
+    privileged: true
+    # stage 0 stops stage 1 (station, pf daemon, built-in AIHub) within 85
+    # seconds, then kills what is left (boot/CONTRACT.md I1.10).
+    stop_grace_period: 90s
+    restart: unless-stopped
+    environment:
+      PF_STATION_ORIGIN: ${PF_STATION_ORIGIN:?Set PF_STATION_ORIGIN}
+      PF_STATION_PASSWORD: ${PF_STATION_PASSWORD:?Set PF_STATION_PASSWORD}
+      # Caddy's internal CA (Caddyfile.linux, in-network listener), which phones pin when they pair; unused over plain HTTP.
+      PF_STATION_HTTPS_CA_URL: http://caddy:8079/
+    healthcheck:
+      # Ready once the bootstrap exposes the station on 30141: GET
+      # /api/web-auth with the origin's Host answers 200 and enabled:true.
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          const host = new URL(process.env.PF_STATION_ORIGIN).host;
+          require('node:http').get({ host: '127.0.0.1', port: 30141, path: '/api/web-auth', headers: { host }, timeout: 4000 }, res => {
+          let body = ''; res.on('data', chunk => { body += chunk; });
+          res.on('end', () => { try { process.exit(res.statusCode === 200 && JSON.parse(body).enabled === true ? 0 : 1); } catch { process.exit(1); } });
+          }).on('timeout', function () { this.destroy(); }).on('error', () => process.exit(1));
+      interval: 5s
+      timeout: 6s
+      retries: 3
+      start_period: 120s
+
+  caddy:
+    profiles: [https]
+    # The override names the pinned Caddy image by ID (image.json's caddy, from the channel, never Docker Hub).
+    # Compose wants an image even for a service whose profile is off; this name is never run or pulled.
+    image: polyforge-caddy:named-by-install-override
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      station:
+        condition: service_healthy
+    environment:
+      WORKSTATION_HTTPS_HOST: ${WORKSTATION_HTTPS_HOST:?Set WORKSTATION_HTTPS_HOST}
+    volumes:
+      - ./Caddyfile.linux:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+# The HTTPS front's CA: clients that trust it keep working across reinstalls.
+volumes:
+  caddy-data:
+  caddy-config:

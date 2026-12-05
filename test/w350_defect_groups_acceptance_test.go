@@ -12,7 +12,6 @@ package test
 // the pre-implementation tree lacks.
 
 import (
-	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -21,11 +20,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/aihubclient"
+	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
 // w350RunSplit runs the real pf binary with stdout and stderr separated, so
@@ -64,45 +62,16 @@ func w350RunSplit(t *testing.T, e w348Env, dir string, args ...string) (stdout, 
 	return out.String(), errb.String(), code
 }
 
-// w350LockHeld reports whether another process holds the data dir's Host lock
-// (it takes and releases the same flock the Host and the migration use).
-func w350LockHeld(path string) bool {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return true
-	}
-	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-	return false
-}
-
-// w350Tasks reads the Cell's task list through the real CLI face.
-func w350Tasks(t *testing.T, h *w348Host, profile string) []map[string]any {
-	t.Helper()
-	out, code := h.pf("", "--profile", profile, "task", "list", "--json")
-	if code != 0 {
-		t.Fatalf("pf --profile %s task list --json: exit %d (%q)", profile, code, out)
-	}
-	var doc struct {
-		Tasks []map[string]any `json:"tasks"`
-	}
-	if err := json.Unmarshal([]byte(w113JSONDocOf(out)), &doc); err != nil {
-		t.Fatalf("task list is not a {tasks:[...]} document: %v (%q)", err, out)
-	}
-	return doc.Tasks
-}
-
-// w350QueueRunning answers a Cell's real admission count from GET /status
-// (the profile header forwards to that Cell), never from a config file.
+// w350QueueRunning answers a Cell's real admission count from its status
+// (`pf --json --profile <cell> ops status`: GET /status with the profile
+// header, forwarded to that Cell), never from a config file.
 func w350QueueStats(t *testing.T, h *w348Host, profile string) map[string]any {
 	t.Helper()
-	status, body := w348UDS(t, h.sock, "GET", "/status", map[string]string{"X-PF-Profile": profile}, "")
-	if status != 200 {
-		t.Fatalf("GET /status for %s: %d (%s)", profile, status, body)
+	raw, err := engineCLI(h.sock, 120*time.Second, "--profile", profile, "ops", "status")
+	if err != nil {
+		t.Fatalf("GET /status for %s: %v", profile, err)
 	}
+	body := string(raw)
 	q, ok := w348Field(w348JSON(t, "status", body), "queue")
 	if !ok {
 		t.Fatalf("GET /status for %s carries no queue block: %s", profile, body)
@@ -132,130 +101,10 @@ func w350QueuePending(t *testing.T, h *w348Host, profile string) int {
 	return int(n)
 }
 
-// w350WriteDefaultTaskPlan makes one-off tasks run long enough to stay
-// running while the test observes admission and the idle gate.
-func w350WriteDefaultTaskPlan(t *testing.T, plans string, ms int) {
-	t.Helper()
-	raw, err := json.Marshal([]map[string]any{{"do": "envelope", "id": "task", "outcome": "completed", "ms": ms}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	w348WriteFile(t, filepath.Join(plans, "default.json"), string(raw)+"\n")
-}
-
 // ---------------------------------------------------------------------------
 // D1 — a completed migration never overwrites post-migration state; a
 // completed layout re-applies as a byte-identical no-op.
 // ---------------------------------------------------------------------------
-
-func TestW350D1ReapplyKeepsPostMigrationWrites(t *testing.T) {
-	h := w348NewHost(t)
-	w348OldLayout(t, h.dataDir)
-	w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--apply")
-	marker := filepath.Join(h.dataDir, "cells", "default", "migration-accepted-work")
-	event := filepath.Join(h.dataDir, "cells", "default", "events", "post-migration.json")
-	w348WriteFile(t, marker, "accepted after the migration\n")
-	w348WriteFile(t, event, `{"kind":"post-migration","seq":2}`+"\n")
-	before := w348TreeHashes(t, filepath.Join(h.dataDir, "cells", "default"))
-
-	out := w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--apply")
-	if got := w348ReadString(t, event); got != `{"kind":"post-migration","seq":2}`+"\n" {
-		t.Fatalf("re-apply replaced the post-migration event: %q", got)
-	}
-	if !w348Exists(marker) {
-		t.Fatalf("re-apply deleted the accepted-work marker")
-	}
-	w348SameTree(t, before, w348TreeHashes(t, filepath.Join(h.dataDir, "cells", "default")), "a re-apply after a post-migration write")
-	if !strings.Contains(strings.ToLower(out), "already on the cell layout") {
-		t.Fatalf("a completed layout must re-apply as a no-op saying it is already on the cell layout: %q", out)
-	}
-	// A second re-apply changes no byte either.
-	w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--apply")
-	w348SameTree(t, before, w348TreeHashes(t, filepath.Join(h.dataDir, "cells", "default")), "the second no-op re-apply")
-	fmt.Println("PASS S01")
-}
-
-func TestW350D1RollbackKeepsPostMigrationWrites(t *testing.T) {
-	h := w348NewHost(t)
-	w348OldLayout(t, h.dataDir)
-	w348RunWant(t, 0, h.env(), "", "migrate", "cell-layout", "--apply")
-	event := filepath.Join(h.dataDir, "cells", "default", "events", "post-migration.json")
-	w348WriteFile(t, event, `{"kind":"post-migration"}`+"\n")
-	before := w348TreeHashes(t, h.dataDir)
-
-	out, code := h.pf("", "migrate", "cell-layout", "--rollback")
-	after := w348TreeHashes(t, h.dataDir)
-	if code == 0 {
-		if !w348Exists(event) {
-			t.Fatalf("rollback deleted the post-migration event: %q", out)
-		}
-		for name, sum := range after {
-			if before[name] != sum {
-				t.Fatalf("a seemingly successful rollback changed %s", name)
-			}
-		}
-	} else {
-		low := strings.ToLower(out)
-		if !strings.Contains(low, "refus") || !strings.Contains(low, "events") {
-			t.Fatalf("a refused rollback must name the state that blocks it (the events member): %q", out)
-		}
-		w348SameTree(t, before, after, "a refused rollback")
-	}
-	fmt.Println("PASS S02")
-}
-
-// TestW350D1MigrationHoldsHostLock probes the data-dir lock while a real
-// migration runs: the lock must be held for the whole run, so a concurrent
-// Host start cannot interleave (and write Cell state) with it.
-func TestW350D1MigrationHoldsHostLock(t *testing.T) {
-	h := w348NewHost(t)
-	w348OldLayout(t, h.dataDir)
-	// Enough members that the migration lasts well past the probe's settle
-	// delay; the copy fsyncs every file.
-	for i := 0; i < 3000; i++ {
-		w348WriteFile(t, filepath.Join(h.dataDir, "events", fmt.Sprintf("bulk-%05d.json", i)), strings.Repeat("x", 2048)+"\n")
-	}
-	lockPath := filepath.Join(h.dataDir, "daemon.lock")
-	cmd := exec.Command(filepath.Join(v1Bins(t), "pf"), "migrate", "cell-layout", "--apply")
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + h.home, "XDG_CONFIG_HOME=" + h.xdg,
-		"POLYFORGE_DATA_DIR=" + h.dataDir}
-	cmd.Dir = h.dataDir
-	ownGroup(cmd)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	deadline := time.Now().Add(120 * time.Second)
-	settle := time.Now().Add(40 * time.Millisecond)
-	sawHeld := false
-	for {
-		if time.Now().After(settle) && w350LockHeld(lockPath) {
-			sawHeld = true
-		}
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Fatalf("migrate --apply failed: %v", err)
-			}
-			if !sawHeld {
-				t.Fatalf("the migration never held the data-dir Host lock while it ran; a Host start can interleave with it")
-			}
-			if !w348Exists(filepath.Join(h.dataDir, "layout-version")) {
-				t.Fatalf("the migration did not publish layout-version")
-			}
-			fmt.Println("PASS S03")
-			return
-		default:
-		}
-		if time.Now().After(deadline) {
-			killGroup(cmd)
-			<-done
-			t.Fatalf("migrate --apply did not finish within %v", 120*time.Second)
-		}
-		time.Sleep(time.Millisecond)
-	}
-}
 
 // ---------------------------------------------------------------------------
 // D2 — routing reads the Host's effective index, never a file on disk, and
@@ -365,9 +214,7 @@ func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
 	if out, code := h.pf("", "--profile", "alpha", "config", "set", "cell_max_concurrent_jobs", "7"); code != 0 {
 		t.Fatalf("formal config writer: exit %d (%q)", code, out)
 	}
-	if out, code := h.pf("", "--profile", "alpha", "config", "reload"); code != 0 {
-		t.Fatalf("config reload: exit %d (%q)", code, out)
-	}
+	engineReloadOK(t, h.sock, "alpha") // the reload route (`pf config reload` is gone, cut-list M5)
 	waitUntil(t, 20*time.Second, "real admission never reached the reloaded Cell limit 7", func() bool {
 		return w350QueueRunning(t, h, "alpha") == 7
 	})
@@ -395,9 +242,7 @@ func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
 	if out, code := h.pf("", "--profile", "alpha", "config", "set", "cell_max_concurrent_jobs", "2"); code != 0 {
 		t.Fatalf("formal config writer (lower): exit %d (%q)", code, out)
 	}
-	if out, code := h.pf("", "--profile", "alpha", "config", "reload"); code != 0 {
-		t.Fatalf("config reload (lower): exit %d (%q)", code, out)
-	}
+	engineReloadOK(t, h.sock, "alpha")
 	waitUntil(t, 10*time.Second, "the lowered Cell limit never became effective", func() bool {
 		return w348Num(t, profileAlpha(), "max_concurrent") == 2
 	})
@@ -411,9 +256,7 @@ func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
 	if out, code := h.pf("", "--profile", "alpha", "config", "unset", "cell_max_concurrent_jobs"); code != 0 {
 		t.Fatalf("formal config writer (unset): exit %d (%q)", code, out)
 	}
-	if out, code := h.pf("", "--profile", "alpha", "config", "reload"); code != 0 {
-		t.Fatalf("config reload (unset): exit %d (%q)", code, out)
-	}
+	engineReloadOK(t, h.sock, "alpha")
 	waitUntil(t, 10*time.Second, "the removed Cell limit never fell back to the Host cap 8", func() bool {
 		return w348Num(t, profileAlpha(), "max_concurrent") == 8
 	})
@@ -437,143 +280,9 @@ func TestW350D3ReloadedCellLimitGovernsAdmission(t *testing.T) {
 // not idle.
 // ---------------------------------------------------------------------------
 
-func TestW350D4PendingRefusesNewTaskSpawn(t *testing.T) {
-	def := newV1Install(t)
-	alpha := newV1Install(t)
-	plans := t.TempDir()
-	def.planDir, alpha.planDir = plans, plans
-	hold := alpha.newWI(t, "w350 pending hold", w348LongPlan(30000), nil)
-	wsAlpha := t.TempDir()
-	w348WorkspaceYAML(t, wsAlpha, "e2e")
-	h := w348NewHost(t)
-	w348WriteHostWithModel(t, h, def.url, def.adminKey, 4, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
-	if out, code := h.pf("", "--profile", "alpha", "submit", hold); code != 0 {
-		t.Fatalf("submit hold job: exit %d (%q)", code, out)
-	}
-	w348WaitJobStatus(t, h, "alpha", hold, "running", 30*time.Second)
-	rotated := w348RotatedKey(t, alpha, "w350-pending-task")
-	w348WriteCellWithModel(t, h, "alpha", alpha.url, rotated, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	if out, code := h.pf("", "--profile", "alpha", "config", "reload"); code != 0 {
-		t.Fatalf("rotation reload: exit %d (%q)", code, out)
-	}
-	w348WaitProfiles(t, h, "alpha pending", func(rows map[string]map[string]any) bool {
-		row := rows["alpha"]
-		return row != nil && row["draining"] == true
-	}, 10*time.Second)
-	before := len(w350Tasks(t, h, "alpha"))
-	out, code := h.pf("", "--profile", "alpha", "task", "spawn", "--project", "e2e", "w350 pending refusal")
-	if code == 0 || !strings.Contains(out, "DAEMON-409") {
-		t.Fatalf("a new task was admitted while the rotation was pending: exit %d (%q)", code, out)
-	}
-	if low := strings.ToLower(out); !strings.Contains(low, "pending connection rotation") && !strings.Contains(low, "draining for a connection change") {
-		t.Fatalf("the refusal must name the pending connection rotation: %q", out)
-	}
-	if after := len(w350Tasks(t, h, "alpha")); after != before {
-		t.Fatalf("the refused task created a record (%d -> %d)", before, after)
-	}
-	fmt.Println("PASS S07")
-}
-
-func TestW350D4RunningTaskBlocksPendingSwitch(t *testing.T) {
-	def := newV1Install(t)
-	alpha := newV1Install(t)
-	plans := t.TempDir()
-	def.planDir, alpha.planDir = plans, plans
-	wsAlpha := t.TempDir()
-	// The fake harness interprets a one-shot task call as the summarize
-	// persona; a "slow" model keeps it running long enough to observe the
-	// idle gate (the real harness's equivalent is a live task process).
-	w348WriteFile(t, filepath.Join(wsAlpha, ".polyforge.yaml"),
-		"steps:\n  e2e:\n    task:\n      models: [\"pi:slow\"]\n")
-	h := w348NewHost(t)
-	w348WriteHostWithModel(t, h, def.url, def.adminKey, 4, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	w348WriteCellWithModel(t, h, "alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
-	if out, code := h.pf("", "--profile", "alpha", "task", "spawn", "--project", "e2e", "w350 idle task"); code != 0 {
-		t.Fatalf("task spawn (setup): exit %d (%q)", code, out)
-	}
-	waitUntil(t, 20*time.Second, "the setup task never started", func() bool {
-		for _, row := range w350Tasks(t, h, "alpha") {
-			if st, _ := row["state"].(string); st == "running" {
-				return true
-			}
-		}
-		return false
-	})
-	rotated := w348RotatedKey(t, alpha, "w350-idle-task")
-	w348WriteCellWithModel(t, h, "alpha", alpha.url, rotated, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	if out, code := h.pf("", "--profile", "alpha", "config", "reload"); code != 0 {
-		t.Fatalf("rotation reload: exit %d (%q)", code, out)
-	}
-	w348WaitProfiles(t, h, "alpha pending", func(rows map[string]map[string]any) bool {
-		row := rows["alpha"]
-		return row != nil && row["draining"] == true
-	}, 10*time.Second)
-	for {
-		tasks := w350Tasks(t, h, "alpha")
-		running := false
-		for _, row := range tasks {
-			if st, _ := row["state"].(string); st == "running" {
-				running = true
-			}
-		}
-		rows := w348WaitProfiles(t, h, "alpha registered", func(rows map[string]map[string]any) bool { return rows["alpha"] != nil }, 5*time.Second)
-		if rows["alpha"]["draining"] != true {
-			t.Fatalf("the pending rotation switched while a task was still running: %v", rows["alpha"])
-		}
-		if !running {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	w348WaitProfiles(t, h, "alpha switched after the task ended", func(rows map[string]map[string]any) bool {
-		row := rows["alpha"]
-		return row != nil && row["draining"] != true && row["pending_change"].(string) == ""
-	}, 30*time.Second)
-	fmt.Println("PASS S08")
-}
-
 // ---------------------------------------------------------------------------
 // D5 — an execution-disabled Cell starts nothing, from a spawn or a resume.
 // ---------------------------------------------------------------------------
-
-func TestW350D5DisabledCellRefusesTaskSpawn(t *testing.T) {
-	def := newV1Install(t)
-	alpha := newV1Install(t)
-	wsAlpha := t.TempDir()
-	w348WorkspaceYAML(t, wsAlpha, "e2e")
-	h := w348NewHost(t)
-	w348WriteHostWithModel(t, h, def.url, def.adminKey, 4, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	// A workspace is mapped but no [model] source is declared: the Cell's
-	// execution plane is disabled for that reason.
-	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	w348LaunchWithPlans(t, h, t.TempDir(), alpha.workflowsPath(), 30*time.Second)
-	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
-	if status != 200 {
-		t.Fatalf("GET /profiles: %d (%s)", status, body)
-	}
-	if reason, _ := w348ProfileRow(t, body, "alpha")["execution_disabled"].(string); !strings.Contains(reason, "no model-credential source") {
-		t.Fatalf("the fixture Cell is not disabled for a missing model source: %v", reason)
-	}
-	for i := 0; i < 2; i++ {
-		out, code := h.pf("", "--profile", "alpha", "task", "spawn", "--project", "e2e", "w350 disabled task")
-		if code == 0 {
-			t.Fatalf("an execution-disabled Cell accepted a task spawn: %q", out)
-		}
-		if low := strings.ToLower(out); !strings.Contains(low, "no model-credential source") && !strings.Contains(low, "execution is disabled") {
-			t.Fatalf("the refusal must name the execution-disabled reason: %q", out)
-		}
-	}
-	if got := len(w350Tasks(t, h, "alpha")); got != 0 {
-		t.Fatalf("the refused spawns leaked %d task record(s)", got)
-	}
-	if out, code := h.pf("", "--profile", "alpha", "--json", "projects", "list"); code != 0 || !strings.Contains(out, `"e2e"`) {
-		t.Fatalf("the disabled Cell's data plane stopped answering: exit %d (%q)", code, out)
-	}
-	fmt.Println("PASS S09")
-}
 
 func TestW350D5DisabledCellRefusesResume(t *testing.T) {
 	def := newV1Install(t)
@@ -747,11 +456,12 @@ func TestW350D6WhitelistAndExplicitFlagBoundary(t *testing.T) {
 		"PF_SERVER=http://inherited.invalid", "PF_API_KEY=inherited-secret-value",
 	}}
 	initWS := t.TempDir()
+	// polyforge#286 dev.29: the whitelisted `pf profile` and `pf migrate
+	// cell-layout` are gone (cut-list §1.5 / D6);
+	// the whitelist boundary is the same for the verbs that stay.
 	for _, args := range [][]string{
-		{"profile"},
 		{"version"},
 		{"init", initWS},
-		{"migrate", "cell-layout"},
 	} {
 		stdout, stderr, code := w350RunSplit(t, env, home, args...)
 		if code != 0 {
@@ -777,10 +487,11 @@ func TestW350D6WhitelistAndExplicitFlagBoundary(t *testing.T) {
 			t.Fatalf("the refusal of pf %v must name --server: %q / %q", args, stdout, stderr)
 		}
 	}
-	// A non-whitelisted verb keeps refusing the inherited environment.
-	stdout, stderr, code := w350RunSplit(t, env, home, "cell", "list")
+	// A non-whitelisted verb keeps refusing the inherited environment (a
+	// business read; dev.29 has no `pf cell`, cut-list O1).
+	stdout, stderr, code := w350RunSplit(t, env, home, "projects", "list")
 	if code == 0 || !strings.Contains(stdout+stderr, "PF_SERVER") {
-		t.Fatalf("pf cell still must refuse the inherited PF_SERVER: exit %d (%q / %q)", code, stdout, stderr)
+		t.Fatalf("pf projects list still must refuse the inherited PF_SERVER: exit %d (%q / %q)", code, stdout, stderr)
 	}
 	fmt.Println("PASS S12")
 }

@@ -2,7 +2,7 @@
 from the Go integrate package's tests (merges_test.go, hold_test.go: the
 every-merge rules of the batch, a fix ticket's release of a hold and the
 green cover; the stuck hold) and the Go step commands' pool-reader and
-record tests (internal/polyforge/stepscripts runs the script end to end),
+record tests (internal/stepscripts runs the script end to end),
 with the R13 waiver fallback and the call ledger's filed tickets."""
 
 import json

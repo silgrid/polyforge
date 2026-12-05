@@ -6,8 +6,9 @@ package test
 // parallel groups are a repository declaration (owner Q2: group=<name>|
 // <full-N|command> and full_parallel=<N>, default 2, an invalid value
 // diagnosed and serial), this repository declares the owner-confirmed
-// Go / pi-web split (Q7: the first 3 full commands, the last 5, the
-// dependency audit in neither), and the documents that describe the full
+// Go group (Q7: the two Go full commands — pi-web's group left with
+// pi-web/ in polyforge#286 dev.30 —, the dependency audit in no group),
+// and the documents that describe the full
 // gate carry the same contract — the config reference's key table, the
 // commands reference's --parallel (Q10), the concepts page's progress
 // interleaving, the release reference's plan digest rule (Q3: groups are
@@ -63,16 +64,15 @@ func gateGroupsConf(t *testing.T, root string) (full []string, groups map[string
 }
 
 // TestGateGroupsRepoDeclaration pins this repository's own grouping: the
-// owner's Go / pi-web split over the full tail, nothing else.
+// owner's Go group over the full tail, nothing else.
 func TestGateGroupsRepoDeclaration(t *testing.T) {
 	root := v1Root(t)
 	full, groups, order, parallel := gateGroupsConf(t, root)
-	if len(full) != 8 {
-		t.Fatalf("the full tail must carry 8 full_command= lines (the Go 3 and the pi-web 5), got %d: %v", len(full), full)
+	if len(full) != 2 {
+		t.Fatalf("the full tail must carry 2 full_command= lines (the Go unit packages and the acceptance harness), got %d: %v", len(full), full)
 	}
 	want := map[string][]string{
-		"go":     {"full-1", "full-2", "full-3"},
-		"pi-web": {"full-4", "full-5", "full-6", "full-7", "full-8"},
+		"go": {"full-1", "full-2"},
 	}
 	for name, targets := range want {
 		if strings.Join(groups[name], ",") != strings.Join(targets, ",") {
@@ -80,7 +80,7 @@ func TestGateGroupsRepoDeclaration(t *testing.T) {
 		}
 	}
 	if len(groups) != len(want) {
-		t.Fatalf("want exactly the go and pi-web groups, got %v (declared in order %v)", groups, order)
+		t.Fatalf("want exactly the go group, got %v (declared in order %v)", groups, order)
 	}
 	// The dependency audit is the engine's own appended command: no group
 	// line may claim it (it runs serially after the groups).

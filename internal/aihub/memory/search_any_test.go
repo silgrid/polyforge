@@ -299,7 +299,7 @@ func TestAnyTermsCJKParticles(t *testing.T) {
 // answer out of the any-term candidate window nor cost a load each.
 func TestSearchModeProjectNarrowsCandidates(t *testing.T) {
 	e := newEnv(t)
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.user); err != nil {
 		t.Fatalf("project beta: %v", err)
 	}
 	for i := 0; i < anyCandidateFloor+20; i++ {

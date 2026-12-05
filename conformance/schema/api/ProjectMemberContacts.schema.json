@@ -1,0 +1,20 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/ProjectMemberContacts.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "contacts": {
+      "items": {
+        "$ref": "ProjectMemberContact.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "contacts"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.ProjectMemberContacts",
+  "type": "object"
+}

@@ -25,8 +25,8 @@ failed dispatch retries with the words, an open ask re-enters with the
 answer). The command opens the work item's door with your own
 key first (the one `pf resume` opens), then the daemon records the words
 and claims the work item. Only a park no agent can start (no usable model,
-a snapshot of another contract) is refused — then `pf resume` after the
-fix, or `pf cancel`.
+a snapshot of another contract or with keys this pf does not know) is
+refused — then `pf resume` after the fix, or `pf cancel`.
 
 ## Triggers
 
@@ -72,16 +72,17 @@ work item is woken — <how it continues>`.
 |---|---|---|
 | `DAEMON-409` (no driver handle) | The work item has no live driver handle (the workflow is between derivations) | Retry shortly, after the daemon re-derives the workflow. |
 | `DAEMON-409` (no step agent) | No step agent can be talked to: the workflow is terminal, or no step is in progress under a dispatch | Nothing is running to talk to — check `pf watch <id> --once`. |
-| `DAEMON-409` `WAKE_CANNOT_START` | The work item is parked and its agent cannot start (no usable model, a failed candidate composition, a lane snapshot of another contract); nothing was recorded | Relay the reason; fix it (e.g. the step's models in `.polyforge.yaml`), then `pf resume <id>` (`resume.md`), or `pf cancel <id>`. |
+| `DAEMON-409` `WAKE_CANNOT_START` | The work item is parked and its agent cannot start (no usable model, a failed candidate composition, a lane snapshot of another contract or with keys this pf does not know); nothing was recorded | Relay the reason; fix it (e.g. the step's models in `.polyforge.yaml`), then `pf resume <id>` (`resume.md`), or `pf cancel <id>`. |
 | (door refused) `answer: <id> is parked …; opening its door was refused` | aihub refused the resume door with your key (you are not the reporter, a maintainer, an admin or the machine's operator) | Nothing was recorded; ask someone who may resume it. |
 | `DAEMON-409` (disabled Cell) | The Cell's execution plane is closed (the error names why) | Nothing was recorded; fix the Cell's cause first. |
 | `DAEMON-400` (empty or oversize message) | The `--text` words are blank or over 64 KiB; nothing was recorded | Say it in words, at most 64 KiB (split a longer message). |
 | `DAEMON-400` (reserved author) | `--by daemon:auto-recommendation` — the daemon's automatic-reply identity (polyforge#239); nothing was recorded | Use your own user id; the automatic reply is the daemon's, never a `pf answer`. |
 | `DAEMON-400` (a question id or an option) | The request named a `question_id` or an `option` — the fields of an earlier answer shape (an older client) | Answer with `--text` alone; the step's agent reads the words. |
+| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), the argument is a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was recorded. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 | `DAEMON-403` (step process — the only 403) | The caller runs inside a step agent's process tree (polyforge#122: the daemon checks the UDS peer, its ancestors and its process group for the step markers) | Questions are a human's to answer — a step agent never answers; answer from your own session. |
 | `DAEMON-404` | No local job for this work item | The work item is not running on this machine — answer from the machine that runs it. |
 | (no code) `answer: --text is required` / `… identity required` | Local usage refusal | Fill in the required flags; no request left the machine. |
-| `dial unix …` | Daemon not running | Run `pf daemon ensure`, then retry once (or check `--socket`). |
+| `dial unix …` | The station is not answering | Tell the owner to start the station (the workstation launcher runs it) (or check `--socket`). |
 
 Every question comes from a step's own agent (`pf step ask`), and your
 words continue that agent's conversation; the daemon itself asks nothing. A

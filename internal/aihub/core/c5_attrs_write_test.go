@@ -245,7 +245,7 @@ func TestC5ListFiltersOnAttrsPaths(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		items, err := env.WIs.List(ListFilters{Project: "alpha", Attrs: ms})
+		items, _, err := env.WIs.List(ListFilters{Project: "alpha", Attrs: ms})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -2,20 +2,48 @@ Polyforge — license notice
 
 This repository is licensed by path:
 
-- Everything outside pi-web/ is licensed under the PolyForm Noncommercial
-  License 1.0.0 (see LICENSE at the repository root), with the additional
-  grant stated in README.md ("Commercial licensing").
+- Everything except the material listed below is licensed under the
+  PolyForm Noncommercial License 1.0.0 (see LICENSE at the repository
+  root), with the additional grant stated in README.md ("Commercial
+  licensing").
 
-- pi-web/ (the Pi Web package, npm @silgrid/pi-web) is licensed under the
-  MIT License, Copyright (c) 2026 agegr (see pi-web/LICENSE). It is a fork
-  of agegr/pi-web; its provenance is recorded in pi-web/PROVENANCE.md and
-  the fork baseline in pi-web/README.md.
+- Code ported from the Pi Web package (npm @silgrid/pi-web, a fork of
+  agegr/pi-web at upstream v0.14.2, commit 025e24e), which this repository
+  carried under pi-web/ until v0.3.0-dev.29 (pi-web/ left in
+  polyforge#286 dev.30), is licensed under the MIT License, Copyright (c)
+  2026 agegr: the background-task extension
+  apps/workstation/service/pi-extensions/bg-tasks/ and its test (the
+  directory's SOURCE.md names each file and the pi-web/ file it was ported
+  from) and every other file under apps/ whose comments name a pi-web/ file
+  it follows. The MIT
+  license of that code is not changed by its location in this repository,
+  and the PolyForm Noncommercial license of the rest of the repository
+  does not extend to it. Pi Web's license notice is reproduced here:
 
-The MIT license of pi-web/ is not changed by its location in this
-repository, and the PolyForm Noncommercial license of the rest of the
-repository does not extend to pi-web/.
+    MIT License
 
-Third-party material outside pi-web/
+    Copyright (c) 2026 agegr
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the
+    "Software"), to deal in the Software without restriction, including
+    without limitation the rights to use, copy, modify, merge, publish,
+    distribute, sublicense, and/or sell copies of the Software, and to
+    permit persons to whom the Software is furnished to do so, subject to
+    the following conditions:
+
+    The above copyright notice and this permission notice shall be included
+    in all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+    OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+    IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+    TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+    SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Other third-party material
 
 - workflows/_shared/test_quality.md (the "What counts as a test" rule)
   is adapted from spec-superflow's
@@ -27,6 +55,117 @@ Third-party material outside pi-web/
     MIT License
 
     Copyright (c) 2026 MageByte
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the
+    "Software"), to deal in the Software without restriction, including
+    without limitation the rights to use, copy, modify, merge, publish,
+    distribute, sublicense, and/or sell copies of the Software, and to
+    permit persons to whom the Software is furnished to do so, subject to
+    the following conditions:
+
+    The above copyright notice and this permission notice shall be included
+    in all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+    OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+    IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+    TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+    SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+- packages/pf-core/src/yaml/ holds TypeScript translations of parts of
+  gopkg.in/yaml.v3 v3.0.1 (https://github.com/go-yaml/yaml, branch v3),
+  changed from Go to TypeScript; each file names the Go file it
+  translates. The file translated from yamlh.go is libyaml-derived and
+  remains under the MIT License, Copyright (c) 2006-2010 Kirill Simonov,
+  Copyright (c) 2006-2011 Kirill Simonov, with the same permission notice
+  as reproduced above (substituting those copyright lines). The files
+  translated from the rest of yaml.v3 (decode.go, resolve.go, yaml.go) are
+  used under
+  the Apache License, Version 2.0
+  (http://www.apache.org/licenses/LICENSE-2.0), Copyright (c) 2011-2019
+  Canonical Ltd; yaml.v3's NOTICE reads: "Copyright 2011-2016 Canonical
+  Ltd. Licensed under the Apache License, Version 2.0".
+
+- The npm package yaml 2.9.1 (https://github.com/eemeli/yaml) is a
+  dependency of packages/pf-core and is bundled into the built pf
+  (packages/pf-cli/scripts/build.mjs) and the station's station.mjs and
+  hub-key.mjs (apps/workstation/bundle/build-station.mjs); each of those
+  files opens with its license notice (packages/pf-cli/scripts/
+  third-party.mjs). It is licensed under the ISC License; that notice is
+  reproduced here:
+
+    Copyright Eemeli Aro <eemeli@gmail.com>
+
+    Permission to use, copy, modify, and/or distribute this software for any
+    purpose with or without fee is hereby granted, provided that the above
+    copyright notice and this permission notice appear in all copies.
+
+    THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+    WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+    MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+    ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+    WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+    ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+    OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+- apps/client/src/renderer/fonts/noto-sans-mono/ holds Noto Sans Mono 2.014
+  (https://github.com/notofonts/latin-greek-cyrillic), the seven WOFF2
+  subsets Pi Web shipped through next/font, bundled with the client's page as
+  its code font. Copyright 2022 The Noto Project Authors. It is licensed
+  under the SIL Open Font License, Version 1.1; the license is reproduced
+  in that directory's OFL.txt (https://openfontlicense.org).
+
+- apps/client/src/renderer/terminal-themes.ts holds the terminal colour
+  palettes of the client's Settings › 界面 › 终端 › 主题: hex colour values
+  taken from the upstreams below and written into one TypeScript table (no
+  upstream file is copied; each palette's values are recast as an object):
+  - 默认's 16 ANSI colours: xterm.js's default colours
+    (https://github.com/xtermjs/xterm.js, @xterm/xterm 6.0.0, ThemeService),
+    MIT License; Copyright (c) 2017-2019, The xterm.js authors
+    (https://github.com/xtermjs/xterm.js), Copyright (c) 2014-2016,
+    SourceLair Private Company (https://www.sourcelair.com), Copyright (c)
+    2012-2013, Christopher Jeffrey (https://github.com/chjj/).
+  - One Dark: https://github.com/Binaryify/OneDark-Pro,
+    themes/OneDark-Pro.json (commit a191df8), MIT License; Copyright (c)
+    2013-2022 Binaryify.
+  - Dracula: https://github.com/dracula/windows-terminal, dracula.json
+    (commit 6b3f66f), MIT License; Copyright (c) 2019 thismat.
+  - Nord: https://github.com/nordtheme/alacritty, src/nord.yaml (commit
+    d6aca4d), MIT License; Copyright (c) 2016-present Sven Greb
+    <development@svengreb.de> (https://www.svengreb.de).
+  - Solarized Dark and Solarized Light:
+    https://github.com/altercation/solarized, xresources/solarized (commit
+    2e91a73) and iterm2-colors-solarized/ (commit 62f656a), MIT License;
+    Copyright (c) 2011 Ethan Schoonover. Two values are changed for
+    readability: Solarized Dark's bright black and Solarized Light's bright
+    white, upstream each its palette's background.
+  - Gruvbox Dark: https://github.com/morhetz/gruvbox, colors/gruvbox.vim
+    (commit 0401386). The repository has no LICENSE file and names no
+    copyright holder: its README states the license as "MIT/X11", and
+    colors/gruvbox.vim names its author as morhetz. The values are used
+    under the MIT License, with no copyright line to reproduce.
+  - Tokyo Night: https://github.com/folke/tokyonight.nvim,
+    extras/kitty/tokyonight_night.conf (commit 21ad5c2). The repository's
+    LICENSE is the Apache License, Version 2.0, with no copyright line
+    filled in (its appendix keeps the template "Copyright [yyyy] [name of
+    copyright owner]"), and the repository has no NOTICE file; the file's
+    own header reads "license: MIT" and "author: Folke Lemaitre". The values
+    are used under the Apache License, Version 2.0, whose text is in
+    apps/android/app/licenses/Apache-2.0.txt
+    (http://www.apache.org/licenses/LICENSE-2.0); terminal-themes.ts is a
+    modified form of that material (its colour values recast as a
+    TypeScript object), and says so beside the table.
+  - GitHub Light: https://github.com/primer/github-vscode-theme,
+    src/theme.js (commit 84734a7) and src/colors.js (commit 28f8704), MIT
+    License; Copyright (c) 2020 Primer. Its colours come from
+    @primer/primitives 7.10.0 (https://github.com/primer/primitives),
+    dist/json/colors/light.json, MIT License; Copyright (c) 2018 GitHub Inc.
+
+  Each MIT-licensed source above is used under its copyright line as given
+  there and this permission notice, which every one of them carries:
 
     Permission is hereby granted, free of charge, to any person obtaining a
     copy of this software and associated documentation files (the

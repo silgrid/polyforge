@@ -1,0 +1,133 @@
+// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/send-queue.ts, apps/client/src/shared/page-stream.ts, apps/client/src/shared/workstation.ts, apps/client/src/shared/pi-web.ts, apps/workstation/service/event-stream.ts, apps/workstation/service/host.ts, apps/workstation/service/request-ids.ts, apps/workstation/service/station.ts
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+// The page against a real host service behind a proxy that takes the network away (test/conn-host-server.mjs): a
+// message sent offline waits with its text in the composer, survives a reload, can be cancelled, and goes once when the
+// host is back; a send whose answer was lost goes again with its request ID and runs once; a stream cut mid-reply
+// catches up with what it missed without reading the history again.
+
+const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 7;
+const base = `http://127.0.0.1:${port}`;
+let server: ChildProcess | undefined;
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(async () => {
+  test.setTimeout(180_000);
+  server = spawn(process.execPath, ['test/conn-host-server.mjs'], { env: { ...process.env, CONN_PORT: String(port) }, stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise<void>((resolve, reject) => {
+    server!.once('exit', code => reject(new Error(`conn-host-server exited ${code}`)));
+    server!.stdout!.on('data', chunk => { if (String(chunk).includes('listening')) resolve(); });
+  });
+});
+test.afterAll(() => { server?.kill('SIGTERM'); });
+
+async function control(page: Page, path: string, data: Record<string, unknown> = {}) {
+  const response = await page.request.post(`${base}/__conn/${path}`, { data });
+  expect(response.ok(), `${path}: ${await response.text()}`).toBe(true);
+  return response.json() as Promise<Record<string, unknown>>;
+}
+const sent = async (page: Page, id: string) => (await (await page.request.get(`${base}/__conn/sent?id=${id}`)).json()) as string[];
+const hostLog = async (page: Page) => (await (await page.request.get(`${base}/__conn/log`)).json()) as { method: string; url: string; replayed: boolean }[];
+
+async function signIn(page: Page) {
+  await page.goto(`${base}/app/`);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('conn-fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  // The host keeps the page's tabs: an earlier test's may open again.
+  await expect(page.getByText('普通对话', { exact: true })).toBeVisible();
+}
+
+async function open(page: Page, name: string) {
+  // A row reads its name, then when and with which Harness (「刚刚 · pi」).
+  await page.getByRole('button', { name: new RegExp(`^${name}`) }).first().click();
+  const pane = page.locator('.conversation-pane[data-selected="true"]');
+  await expect(pane.getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
+  return pane;
+}
+
+test('offline, a message waits with its text in the composer, survives a reload, can be cancelled, and goes once when the host is back', async ({ page }) => {
+  const { id } = await control(page, 'session', { name: '离线发送' }) as { id: string };
+  await signIn(page);
+  let pane = await open(page, '离线发送');
+  const composer = () => pane.getByRole('textbox', { name: '消息', exact: true });
+  const notice = () => pane.getByRole('status').filter({ hasText: '网络已断开，恢复后自动发送。' });
+
+  await control(page, 'network', { offline: true });
+  await composer().fill('断网时写的消息');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(notice()).toBeVisible();
+  await expect(composer()).toHaveValue('断网时写的消息');
+  await expect(composer()).toHaveJSProperty('readOnly', true);
+  await expect(page.locator('.connection-bar')).toContainText('1 条消息待发送', { timeout: 10_000 });
+  expect(await sent(page, id)).toEqual([]);
+
+  // A reload keeps it: the queue is in the page's storage.
+  await page.reload();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('polyforge.sendQueue.v1') ?? '[]').map((item: { text: string }) => item.text)))
+    .toEqual(['断网时写的消息']);
+  await control(page, 'network', { offline: false });
+  await page.reload();
+  pane = page.locator('.conversation-pane[data-selected="true"]');
+  if (!await composer().isVisible().catch(() => false)) pane = await open(page, '离线发送');
+  // Back online, it goes by itself, once.
+  await expect(pane.getByText('回复：断网时写的消息', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(notice()).toHaveCount(0);
+  await expect(composer()).toHaveValue('');
+  expect(await sent(page, id)).toEqual(['断网时写的消息']);
+
+  // Cancelled, it stays in the composer and never goes.
+  await control(page, 'network', { offline: true });
+  await composer().fill('取消的消息');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(notice()).toBeVisible();
+  await pane.getByRole('button', { name: '取消发送', exact: true }).click();
+  await expect(notice()).toHaveCount(0);
+  await expect(composer()).toHaveValue('取消的消息');
+  await expect(composer()).toHaveJSProperty('readOnly', false);
+  await control(page, 'network', { offline: false });
+  await expect(page.locator('.connection-bar')).toHaveCount(0, { timeout: 20_000 });
+  expect(await sent(page, id)).toEqual(['断网时写的消息']);
+});
+
+test('a send whose answer was lost goes again with the same request ID once the connection is back, and runs once', async ({ page }) => {
+  const { id } = await control(page, 'session', { name: '丢失回应' }) as { id: string };
+  await signIn(page);
+  const pane = await open(page, '丢失回应');
+  const composer = pane.getByRole('textbox', { name: '消息', exact: true });
+  await control(page, 'lose', { path: `/api/agent/${id}` });
+  await composer.fill('只执行一次');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(pane.getByText('回复：只执行一次', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(composer).toHaveValue('');
+  // The send went again with its request ID: the host answered it from the first run (the page's option reads share the route).
+  const posts = (await hostLog(page)).filter(row => row.method === 'POST' && row.url === `/api/agent/${id}`);
+  expect(posts.filter(row => row.replayed)).toHaveLength(1);
+  expect(await sent(page, id)).toEqual(['只执行一次']);
+});
+
+test('a stream cut mid-reply catches up with what it missed, without reading the history again', async ({ page }) => {
+  const { id } = await control(page, 'session', { name: '续传' }) as { id: string };
+  await signIn(page);
+  const pane = await open(page, '续传');
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 续传');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(pane.getByText('hold 续传', { exact: true })).toBeVisible();
+  await control(page, 'emit', { id, text: '甲' });
+  await expect(pane.locator('[data-streaming]')).toContainText('甲');
+  const before = (await hostLog(page)).length;
+  await control(page, 'cut');
+  // The reply goes on while the page is away.
+  await control(page, 'emit', { id, text: '乙' });
+  await expect.poll(async () => (await hostLog(page)).slice(before).filter(row => row.url.endsWith('/watch')).length, { timeout: 10_000 }).toBe(1);
+  await control(page, 'emit', { id, text: '丙' });
+  await expect(pane.locator('[data-streaming]')).toContainText('甲乙丙');
+  const history = (await hostLog(page)).slice(before).filter(row => row.method === 'GET' && row.url.startsWith(`/api/sessions/${id}`));
+  expect(history).toEqual([]);
+  await control(page, 'settle', { id });
+  await expect(pane.getByText('甲乙丙', { exact: true })).toHaveCount(1);
+});

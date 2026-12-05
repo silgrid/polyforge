@@ -1,4 +1,4 @@
-// carries: internal/polyforge/daemon/analysis_prompt.md, internal/contracttest/testdata/analysis_estimate_lines.tsv
+// carries: packages/pf-station/src/analysis/analysis_prompt.md, internal/contracttest/testdata/analysis_estimate_lines.tsv
 
 package test
 
@@ -76,7 +76,7 @@ func TestEstimateLineSamplesTSV(t *testing.T) {
 // estimate-line format, and filling its placeholders must match the
 // parser above.
 func TestEstimateLineTemplateMatchesParser(t *testing.T) {
-	prompt := w68Raw(t, filepath.Join("internal", "polyforge", "daemon", "analysis_prompt.md"))
+	prompt := w68Raw(t, filepath.Join("packages", "pf-station", "src", "analysis", "analysis_prompt.md"))
 	var fragments []string
 	for rest := prompt; ; {
 		i := strings.Index(rest, "`")

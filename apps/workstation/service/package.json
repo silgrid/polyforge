@@ -1,0 +1,23 @@
+{
+  "name": "@polyforge/workstation-service",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "start": "node --conditions=source --disable-warning=ExperimentalWarning src.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "npm run test:unit",
+    "test:unit": "node --conditions=source --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-timeout=60000 test/*.test.ts adapters/*.test.ts pi-extensions/test/*.test.ts"
+  },
+  "dependencies": {
+    "@polyforge/harness": "0.0.0",
+    "@polyforge/pf-cli": "0.0.0",
+    "@polyforge/pf-core": "0.0.0",
+    "@polyforge/pf-engine": "0.0.0",
+    "@polyforge/pf-station": "0.0.0",
+    "@polyforge/shared": "0.0.0"
+  }
+}

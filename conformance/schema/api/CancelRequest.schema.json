@@ -1,0 +1,14 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/CancelRequest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "question_id": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    }
+  },
+  "title": "github.com/silgrid/polyforge/internal/common/api.CancelRequest",
+  "type": "object"
+}

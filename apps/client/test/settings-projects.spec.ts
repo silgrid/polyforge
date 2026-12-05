@@ -1,0 +1,557 @@
+// carries: apps/client/src/renderer/settings/SettingsProjects.tsx, apps/client/src/renderer/settings/projects-client.ts, apps/client/src/renderer/settings/settings-projects.css, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/settings/ProjectWorkflows.tsx, apps/client/src/renderer/workflow-install.tsx
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { aihubRows, aihubTab, goToSettings } from './settings-nav.ts';
+
+const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
+// On a desktop (dev.31 SETLAYOUT) 项目 is a tab of the AIHub page: the AIHub list on the left, each AIHub's projects folding
+// under its row; the AIHub picked on the right, its 项目 tab listing its projects (with 「＋ 新建项目」) until one is picked.
+const nav = (page: Page) => settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true });
+/** The AIHub picked, its 项目 tab with no project picked: its projects, its state, 「＋ 新建项目」. */
+const group = (page: Page, profile = 'default') => settings(page).getByRole('region', { name: `AIHub ${profile}`, exact: true });
+/** An AIHub's projects under its row in the list (shown while it is unfolded). */
+const projectsOf = (page: Page, profile = 'default') => nav(page).getByRole('group', { name: `AIHub ${profile} 的项目`, exact: true });
+const projectRow = (page: Page, name: string, profile = 'default') => projectsOf(page, profile).getByRole('button', { name: new RegExp(`^${name}`) });
+/** The project shown: on the AIHub's 项目 tab (a desktop's AIHub 详情), or a level deeper on a phone's 项目 page (项目详情). */
+const detail = (page: Page) => settings(page).getByRole('region', { name: /^(AIHub |项目)详情$/ });
+/** Picks an AIHub in the list: its 项目 tab then lists its projects. */
+const showGroup = (page: Page, profile: string) => aihubRows(page).filter({ hasText: new RegExp(`^${profile}`) }).click();
+/** Picks a project under its AIHub's row, unfolding the row first when it is folded. */
+async function pickProject(page: Page, name: string, profile = 'default') {
+  const fold = nav(page).getByRole('button', { name: `AIHub ${profile} 的项目`, exact: true });
+  if (await fold.getAttribute('aria-expanded') === 'false') await fold.click();
+  await projectRow(page, name, profile).click();
+}
+const memberList = (page: Page) => detail(page).getByRole('list', { name: '成员列表', exact: true });
+const member = (page: Page, name: string) => memberList(page).getByRole('listitem', { name, exact: true });
+const roleSelect = (page: Page, name: string) => member(page, name).getByRole('combobox', { name: `${name} 的角色`, exact: true });
+const membersSection = (page: Page) => detail(page).getByRole('region', { name: /^成员（\d+）$/ });
+const reposSection = (page: Page) => detail(page).getByRole('region', { name: /^仓库（\d+）$/ });
+/** A section's one help line (ui.tsx Help): a note under its head. */
+const sectionNote = (section: Locator) => section.locator('.pf-settings-help');
+const repoList = (page: Page) => reposSection(page).getByRole('list', { name: '仓库列表', exact: true });
+const repo = (page: Page, name: string) => repoList(page).getByRole('listitem', { name, exact: true });
+const repoUrl = (page: Page, name: string) => repo(page, name).getByRole('textbox', { name: `${name} 的地址`, exact: true });
+const repoNote = (page: Page, name: string) => repo(page, name).getByRole('textbox', { name: `${name} 的说明`, exact: true });
+const refresh = (page: Page) => settings(page).getByRole('button', { name: '刷新', exact: true }).click();
+/** The check one in-place field shows once its value is saved (another field's may still be fading beside it). */
+const savedAt = (field: Locator) => field.locator('xpath=..').getByRole('status', { name: '已保存' });
+type Trace = { method: string; pathname: string; action?: string }[];
+
+/** The host's AIHub list (GET /api/settings) as the same profiles the projects read names: the fixture's own by default. */
+const settingsCells = (cells: { profile: string; server?: string }[] = [{ profile: 'default', server: 'https://hub.example.test' }]) => ({
+  cells: cells.map(({ profile, server }) => ({ id: profile, name: profile, state: 'serving', server: server ?? `https://${profile}.example.test/`,
+    limit: 0, effectiveLimit: 8, stepTimeout: null, stallWindow: null, workspaces: [] })), canAddCells: true, canWriteCells: true });
+
+type ProjectsCell = { profile: string; server?: string } & Record<string, unknown>;
+
+async function reset(page: Page, projects?: { cells?: ProjectsCell[] } & Record<string, unknown>) {
+  const settings = settingsCells(projects?.cells);
+  expect((await page.request.post('/__fixture/reset', { data: projects ? { projects, settings } : { settings } })).ok()).toBe(true);
+}
+
+async function openProjects(page: Page, projects?: { cells?: ProjectsCell[] } & Record<string, unknown>) {
+  await reset(page, projects);
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  // A narrow page keeps 设置 in the session drawer.
+  const drawer = page.getByRole('button', { name: '会话导航', exact: true });
+  if (await drawer.isVisible()) await drawer.click();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '项目');
+  if (!await settings(page).getAttribute('data-phone')) await expect(aihubTab(page, '项目')).toHaveAttribute('aria-selected', 'true');
+}
+
+/** 设置 at AIHub › 项目 with a project picked (polyforge by default), its members and repos shown. */
+async function openProject(page: Page, name = 'polyforge') {
+  await openProjects(page);
+  await pickProject(page, name);
+  await expect(detail(page).getByRole('heading', { name, exact: true })).toBeVisible();
+}
+
+async function writes(page: Page) {
+  const trace: Trace = await (await page.request.get('/__fixture/trace')).json();
+  return trace.filter(call => call.pathname === '/api/settings/projects' && call.method === 'POST').map(call => call.action);
+}
+
+async function expectRole(select: Locator, role: string) {
+  await expect(select.locator('option:checked')).toHaveText(role);
+}
+
+test.use({ viewport: { width: 1280, height: 900 } });
+
+test('lists each AIHub\'s projects under its row in a 240px column and shows a project\'s members with their type and role', async ({ page }) => {
+  await openProjects(page);
+  // The AIHub's 项目 tab lists its projects until one is picked; its row in the list shows them too.
+  const head = group(page).getByRole('heading');
+  await expect(head).toContainText('AIHub default');
+  await expect(head).toContainText('以 张三 身份');
+  await expect(group(page).getByRole('button', { name: /^polyforge/ })).toContainText('维护者 · 3 名成员');
+  await expect(projectRow(page, 'polyforge')).toContainText('维护者 · 3 名成员');
+  await expect(projectRow(page, 'workbench')).toContainText('可写 · 3 名成员');
+  const width = await nav(page).evaluate(element => element.parentElement!.getBoundingClientRect().width);
+  // The list column is 240px wide (its 16px gutter is padding inside it).
+  expect(Math.round(width)).toBe(240);
+
+  await expect(projectRow(page, 'polyforge')).toHaveAttribute('aria-pressed', 'false');
+  await projectRow(page, 'polyforge').click();
+  await expect(projectRow(page, 'polyforge')).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail(page).getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
+  await expect(detail(page).getByText('主仓库')).toBeVisible();
+  await expect(detail(page).getByRole('heading', { name: '成员（3）' })).toBeVisible();
+  await expect(member(page, '张三')).toContainText('张三（我）');
+  await expect(member(page, '张三')).toContainText('usr_me · 人');
+  await expect(member(page, 'build-bot')).toContainText('usr_bot · 机器');
+  await expectRole(roleSelect(page, '李四'), '可写');
+  await expect(detail(page).getByText('成员变动最多两分钟后同步到团队消息的联系人。')).toBeVisible();
+});
+
+test('a plain member reads the member list only: no role menus, no remove, no add', async ({ page }) => {
+  await openProjects(page);
+  await projectRow(page, 'workbench').click();
+  await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
+  await expect(sectionNote(membersSection(page))).toHaveText('你是「可写」成员，只能查看成员。');
+  await expect(member(page, '王五').locator('.pf-settings-badge')).toHaveText('维护者');
+  await expect(member(page, '赵六').locator('.pf-settings-badge')).toHaveText('只读');
+  await expect(memberList(page).getByRole('combobox')).toHaveCount(0);
+  await expect(memberList(page).getByRole('button', { name: '移除' })).toHaveCount(0);
+  await expect(detail(page).getByRole('button', { name: '添加成员' })).toHaveCount(0);
+});
+
+test('creates a project in place: the name is checked, Esc drops it, Enter creates it and I am its maintainer', async ({ page }) => {
+  await openProjects(page);
+  const add = group(page).getByRole('button', { name: '新建项目', exact: true });
+  await add.click();
+  const form = group(page).getByRole('group', { name: '在 AIHub default 新建项目' });
+  const name = form.getByLabel('项目名', { exact: true });
+  await expect(name).toBeFocused();
+  await name.fill('Bad Name');
+  await name.press('Enter');
+  await expect(form.getByRole('alert')).toHaveText('只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。');
+  await name.press('Escape');
+  await expect(form).toHaveCount(0);
+  await expect(add).toBeFocused();
+  expect(await writes(page)).toEqual([]);
+
+  // A name AIHub already has: the host's refusal shows in the group, which stays open.
+  await add.click();
+  await name.fill('workbench');
+  await name.press('Enter');
+  await expect(form.getByRole('alert')).toHaveText('项目名已被占用，请换一个名称。');
+
+  await name.fill('demo');
+  await form.getByLabel('描述（可选）', { exact: true }).fill('试验项目');
+  await form.getByLabel('描述（可选）', { exact: true }).press('Enter');
+  await expect(form).toHaveCount(0);
+  await expect(projectRow(page, 'demo')).toContainText('维护者 · 1 名成员');
+  await expect(projectRow(page, 'demo')).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail(page).getByRole('heading', { name: 'demo', exact: true })).toBeVisible();
+  await expect(detail(page).getByText('试验项目')).toBeVisible();
+  await expectRole(roleSelect(page, '张三'), '维护者');
+  expect(await writes(page)).toEqual(['create', 'create']);
+});
+
+test('adds a member with the user picker: people only, a shared name shows its id, members are greyed', async ({ page }) => {
+  await openProject(page);
+  await detail(page).getByRole('button', { name: '添加成员', exact: true }).click();
+  const form = detail(page).getByRole('group', { name: '添加成员到 polyforge' });
+  const search = form.getByLabel('用户', { exact: true });
+  await expect(search).toBeFocused();
+  // Enter before a pick is refused in place.
+  await search.press('Enter');
+  await expect(form.getByRole('alert')).toHaveText('请先按显示名搜索，并选择一名用户。');
+
+  await search.fill('李');
+  const results = form.getByRole('group', { name: '搜索结果' });
+  await expect(results.getByRole('radio')).toHaveCount(2);
+  // Two people share 李四: each shows its id. The first is a member already.
+  await expect(results.locator('label').nth(0)).toContainText('李四 usr_li（已是成员）');
+  await expect(results.locator('label').nth(1)).toContainText('李四 usr_li2');
+  await expect(results.getByRole('radio').nth(0)).toBeDisabled();
+  // The machine user is never offered.
+  await search.fill('bot');
+  await expect(form.getByText('没有显示名含「bot」的用户。')).toBeVisible();
+
+  await search.fill('王');
+  await results.getByRole('radio', { name: '王五' }).check();
+  await form.getByLabel('角色', { exact: true }).selectOption({ label: '只读' });
+  await form.getByLabel('角色', { exact: true }).press('Enter');
+  await expect(form).toHaveCount(0);
+  await expect(detail(page).getByRole('heading', { name: '成员（4）' })).toBeVisible();
+  await expectRole(roleSelect(page, '王五'), '只读');
+  await expect(projectRow(page, 'polyforge')).toContainText('维护者 · 4 名成员');
+  expect(await writes(page)).toEqual(['member-add']);
+});
+
+test('changes a role at once and removes a member after a confirmation', async ({ page }) => {
+  await openProject(page);
+  await roleSelect(page, '李四').selectOption({ label: '维护者' });
+  await expect(member(page, '李四').getByRole('status', { name: '已保存' })).toBeVisible();
+  await expectRole(roleSelect(page, '李四'), '维护者');
+
+  await member(page, 'build-bot').getByRole('button', { name: '移除', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '从项目移除 build-bot？' });
+  await expect(confirm.getByRole('listitem')).toHaveText(['对方将失去此项目的权限。', '对应主机不能再认领此项目的工单。']);
+  await expect(confirm.getByRole('button', { name: '移除', exact: true })).toHaveAttribute('data-kind', 'danger');
+  await confirm.getByRole('button', { name: '取消' }).click();
+  await expect(member(page, 'build-bot')).toBeVisible();
+  expect(await writes(page)).toEqual(['member-role']);
+
+  await member(page, 'build-bot').getByRole('button', { name: '移除', exact: true }).click();
+  await page.getByRole('dialog', { name: '从项目移除 build-bot？' }).getByRole('button', { name: '移除', exact: true }).click();
+  await expect(member(page, 'build-bot')).toHaveCount(0);
+  await expect(detail(page).getByRole('heading', { name: '成员（2）' })).toBeVisible();
+  expect(await writes(page)).toEqual(['member-role', 'member-remove']);
+});
+
+test('the last maintainer can be neither removed nor demoted, and AIHub\'s own refusal shows too', async ({ page }) => {
+  await openProject(page);
+  const me = member(page, '张三');
+  await expect(roleSelect(page, '张三')).toBeDisabled();
+  await expect(me.getByRole('button', { name: '移除', exact: true })).toBeDisabled();
+  await expect(me).toContainText('项目至少要保留一名维护者，不能移除或降级。');
+
+  // With a second maintainer both may change; AIHub meanwhile demotes the other behind the page's back.
+  await roleSelect(page, '李四').selectOption({ label: '维护者' });
+  await expect(roleSelect(page, '张三')).toBeEnabled();
+  await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
+    members: [['usr_me', 'maintainer'], ['usr_li', 'writer'], ['usr_bot', 'writer']] } });
+  await roleSelect(page, '张三').selectOption({ label: '可写' });
+  await expect(me.getByRole('alert')).toHaveText('项目至少要保留一名维护者。');
+  await expectRole(roleSelect(page, '张三'), '维护者');
+});
+
+test('an old AIHub says it cannot manage projects; a non-serving one says it is not running', async ({ page }) => {
+  await openProjects(page, { cells: [
+    { profile: 'legacy', state: 'serving', server: 'https://old.example.test', me: 'usr_root', old: true, projects: [
+      { name: 'polyforge', members: [['usr_me', 'maintainer']] }] },
+    { profile: 'stopped', state: 'invalid', me: 'usr_me', projects: [] },
+  ] });
+  await expect(group(page, 'legacy').getByRole('status')).toContainText('AIHub 版本过旧，不支持项目管理。');
+  await expect(group(page, 'legacy').getByRole('button', { name: '新建项目', exact: true })).toBeDisabled();
+  await showGroup(page, 'stopped');
+  await expect(group(page, 'stopped').getByRole('status')).toContainText('此 AIHub 当前未运行，无法读取项目。');
+  // The old AIHub's admin still reads its projects, read-only and by user id.
+  await pickProject(page, 'polyforge', 'legacy');
+  await expect(detail(page).getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
+  await expect(memberList(page).getByRole('combobox')).toHaveCount(0);
+  await expect(member(page, 'usr_me')).toContainText('usr_me · 类型未知');
+});
+
+test('lists a project\'s repos; a maintainer adds one in place, re-points it and deletes one after a confirmation', async ({ page }) => {
+  await openProject(page);
+  await expect(reposSection(page).getByRole('heading', { name: '仓库（1）' })).toBeVisible();
+  await expect(repoUrl(page, 'polyforge')).toHaveValue('https://github.com/silgrid/polyforge.git');
+
+  const add = reposSection(page).getByRole('button', { name: '添加仓库', exact: true });
+  await add.click();
+  const form = reposSection(page).getByRole('group', { name: '添加仓库到 polyforge' });
+  const name = form.getByLabel('仓库名', { exact: true });
+  const url = form.getByLabel('地址', { exact: true });
+  await expect(name).toBeFocused();
+  // The page checks a name and an address as the host does, before anything is sent.
+  await name.fill('a/b');
+  await url.fill('https://token@git.example.test/team/pi-web.git');
+  await url.press('Enter');
+  await expect(form.getByRole('alert')).toHaveText([
+    '仓库名只能用字母、数字、.、- 和 _，以字母或数字开头，最多 64 个字符，不能含「..」或以 .lock 结尾。',
+    '地址里不要写账号、密码或令牌：认领工单的主机用自己的 git 凭据克隆。',
+  ]);
+  expect(await writes(page)).toEqual([]);
+  // A name the project has: the host's refusal shows under the name, and the group stays open.
+  await name.fill('polyforge');
+  await url.fill('https://git.example.test/team/pi-web.git');
+  await url.press('Enter');
+  await expect(form.getByRole('alert')).toHaveText('此项目已有名为「polyforge」的仓库。');
+  await expect(name).toBeFocused();
+  await name.fill('pi-web');
+  // A description is entered with the repo: one line of at most 500 characters, as the host takes it.
+  const note = form.getByLabel('说明', { exact: true });
+  await expect(note).toHaveAttribute('maxlength', '500');
+  await note.fill('前端');
+  await name.press('Enter');
+  await expect(form).toHaveCount(0);
+  await expect(reposSection(page).getByRole('heading', { name: '仓库（2）' })).toBeVisible();
+  await expect(repoUrl(page, 'pi-web')).toHaveValue('https://git.example.test/team/pi-web.git');
+  await expect(repoNote(page, 'pi-web')).toHaveValue('前端');
+
+  // The address is changed where it shows: Enter saves it.
+  await repoUrl(page, 'pi-web').fill('git@git.example.test:team/pi-web.git');
+  await repoUrl(page, 'pi-web').press('Enter');
+  await expect(repo(page, 'pi-web').getByRole('status', { name: '已保存' })).toBeVisible();
+  await expect(repoUrl(page, 'pi-web')).toHaveValue('git@git.example.test:team/pi-web.git');
+
+  await repo(page, 'polyforge').getByRole('button', { name: '删除', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '从项目删除仓库 polyforge？' });
+  await expect(confirm.getByRole('listitem')).toHaveText(['认领工单时不再克隆此仓库。', '登记了它的排队工单将无法认领。', '远端仓库本身不受影响。']);
+  await confirm.getByRole('button', { name: '取消' }).click();
+  await expect(repo(page, 'polyforge')).toBeVisible();
+  await repo(page, 'polyforge').getByRole('button', { name: '删除', exact: true }).click();
+  await page.getByRole('dialog', { name: '从项目删除仓库 polyforge？' }).getByRole('button', { name: '删除', exact: true }).click();
+  await expect(repo(page, 'polyforge')).toHaveCount(0);
+  await expect(reposSection(page).getByRole('heading', { name: '仓库（1）' })).toBeVisible();
+  expect(await writes(page)).toEqual(['repo-add', 'repo-add', 'repo-edit', 'repo-remove']);
+});
+
+test('a repo another client re-pointed since the page read it is not overwritten: the page says so and 刷新 shows the new address', async ({ page }, info) => {
+  await openProject(page);
+  await expect(repoUrl(page, 'polyforge')).toHaveValue('https://github.com/silgrid/polyforge.git');
+  await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
+    repos: [{ name: 'polyforge', url: 'git@github.com:silgrid/polyforge.git' }] } });
+  await repoUrl(page, 'polyforge').fill('https://git.example.test/mirror/polyforge.git');
+  await repoUrl(page, 'polyforge').press('Enter');
+  await expect(repo(page, 'polyforge').getByRole('alert')).toHaveText('仓库「polyforge」的地址已被他人修改，请刷新后重试。');
+  await reposSection(page).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('repo-stale.png') });
+  // The removal names the address the page showed as well; its refusal stays in the confirm dialog (CU8).
+  await repo(page, 'polyforge').getByRole('button', { name: '删除', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '从项目删除仓库 polyforge？' });
+  await confirm.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(confirm.getByRole('alert')).toHaveText('仓库「polyforge」的地址已被他人修改，请刷新后重试。');
+  await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  await refresh(page);
+  await expect(repoUrl(page, 'polyforge')).toHaveValue('git@github.com:silgrid/polyforge.git');
+  await repoUrl(page, 'polyforge').fill('https://git.example.test/mirror/polyforge.git');
+  await repoUrl(page, 'polyforge').press('Enter');
+  await expect(repo(page, 'polyforge').getByRole('status', { name: '已保存' })).toBeVisible();
+  expect(await writes(page)).toEqual(['repo-edit', 'repo-remove', 'repo-edit']);
+});
+
+for (const width of [1280, 390]) {
+  test(`at ${width} wide a maintainer edits a repo's description in place; 刷新 reads it back and nothing is read-only`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width > 400 ? 900 : 844 });
+    await openProject(page);
+    // A description written elsewhere: once the reason the list was read-only, now one more value to edit.
+    await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
+      repos: [{ name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git', description: '主干代码' }] } });
+    await refresh(page);
+    await expect(repoNote(page, 'polyforge')).toHaveValue('主干代码');
+    await expect(sectionNote(reposSection(page))).toHaveText('认领工单时用主机自己的 git 凭据克隆这些仓库。');
+    await expect(repoUrl(page, 'polyforge')).toBeEditable();
+    await expect(reposSection(page).getByRole('button', { name: '添加仓库', exact: true })).toBeVisible();
+
+    await repoNote(page, 'polyforge').fill('主干代码与发布脚本');
+    await repoNote(page, 'polyforge').press('Enter');
+    await expect(savedAt(repoNote(page, 'polyforge'))).toBeVisible();
+    await refresh(page);
+    await expect(repoNote(page, 'polyforge')).toHaveValue('主干代码与发布脚本');
+    await expectFits(page, 'repo with a description');
+    await reposSection(page).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`repo-description-${width}.png`) });
+
+    // A new address keeps the description; an emptied description is cleared.
+    await repoUrl(page, 'polyforge').fill('git@github.com:silgrid/polyforge.git');
+    await repoUrl(page, 'polyforge').press('Enter');
+    await expect(savedAt(repoUrl(page, 'polyforge'))).toBeVisible();
+    await repoNote(page, 'polyforge').fill('');
+    await repoNote(page, 'polyforge').press('Enter');
+    await expect(savedAt(repoNote(page, 'polyforge'))).toBeVisible();
+    await refresh(page);
+    await expect(repoUrl(page, 'polyforge')).toHaveValue('git@github.com:silgrid/polyforge.git');
+    await expect(repoNote(page, 'polyforge')).toHaveValue('');
+    await expect(repoNote(page, 'polyforge')).toHaveAttribute('placeholder', '添加说明');
+    expect(await writes(page)).toEqual(['repo-edit', 'repo-edit', 'repo-edit']);
+  });
+}
+
+test('a description another client changed since the page read it is not overwritten: the page says so', async ({ page }, info) => {
+  await openProject(page);
+  await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
+    repos: [{ name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git', description: '主干代码' }] } });
+  await refresh(page);
+  await expect(repoNote(page, 'polyforge')).toHaveValue('主干代码');
+  await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
+    repos: [{ name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git', description: '他人写的说明' }] } });
+  await repoNote(page, 'polyforge').fill('我的说明');
+  await repoNote(page, 'polyforge').press('Enter');
+  await expect(repo(page, 'polyforge').getByRole('alert')).toHaveText('仓库「polyforge」的说明已被他人修改，请刷新后重试。');
+  await reposSection(page).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('repo-description-stale.png') });
+  await refresh(page);
+  await expect(repoNote(page, 'polyforge')).toHaveValue('他人写的说明');
+  expect(await writes(page)).toEqual(['repo-edit']);
+});
+
+test('a plain member reads the repos and their descriptions only; a name or address pf would trim leaves the list read-only and says why', async ({ page }, info) => {
+  await openProjects(page);
+  await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'workbench',
+    repos: [{ name: 'workbench', url: 'git@git.example.test:team/workbench.git', description: '团队工作台' }] } });
+  await projectRow(page, 'workbench').click();
+  await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
+  await expect(sectionNote(reposSection(page))).toHaveText('你是「可写」成员，只能查看仓库。');
+  await expect(repo(page, 'workbench')).toContainText('git@git.example.test:team/workbench.git');
+  await expect(repo(page, 'workbench')).toContainText('团队工作台');
+  await expect(repoList(page).getByRole('textbox')).toHaveCount(0);
+  await expect(repoList(page).getByRole('button', { name: '删除' })).toHaveCount(0);
+  await expect(reposSection(page).getByRole('button', { name: '添加仓库' })).toHaveCount(0);
+
+  // The maintainer's project gets an address with a blank at its end behind the page's back.
+  await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
+    repos: [{ name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git ', description: '主干代码' }] } });
+  await projectRow(page, 'polyforge').click();
+  await expect(repo(page, 'polyforge')).toContainText('主干代码');
+  await expect(sectionNote(reposSection(page))).toHaveText('此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。');
+  await reposSection(page).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('repo-unwritable.png') });
+  await expect(repoList(page).getByRole('textbox')).toHaveCount(0);
+  await expect(reposSection(page).getByRole('button', { name: '添加仓库' })).toHaveCount(0);
+  expect(await writes(page)).toEqual([]);
+});
+
+/** Nothing on the open settings page sticks out sideways or scrolls sideways. */
+async function expectFits(page: Page, name: string) {
+  const fit = await settings(page).evaluate(dialog => {
+    const content = dialog.querySelector('.pf-settings-content')!;
+    const bounds = content.getBoundingClientRect();
+    const label = (element: Element) => `${element.tagName.toLowerCase()}.${element.getAttribute('class') ?? ''}`;
+    return {
+      content: content.scrollWidth - content.clientWidth,
+      sticking: [...content.querySelectorAll('*')].filter(element => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 1 && (rect.right > bounds.right + 1 || rect.left < bounds.left - 1);
+      }).map(label),
+    };
+  });
+  expect(fit, name).toEqual({ content: 0, sticking: [] });
+}
+
+test('fits at 1280x800 with the new-project, add-member and add-repo groups open', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openProjects(page);
+  await expectFits(page, 'list and detail');
+  await group(page).getByRole('button', { name: '新建项目', exact: true }).click();
+  await group(page).getByLabel('项目名', { exact: true }).fill('a-very-long-project-name-of-forty-chars');
+  await expectFits(page, 'new project');
+  await page.screenshot({ path: info.outputPath('new-project.png') });
+  await pickProject(page, 'polyforge');
+  await detail(page).getByRole('button', { name: '添加成员', exact: true }).click();
+  await detail(page).getByLabel('用户', { exact: true }).fill('李');
+  await expect(detail(page).getByRole('group', { name: '搜索结果' }).getByRole('radio')).toHaveCount(2);
+  await expectFits(page, 'add member');
+  await page.screenshot({ path: info.outputPath('add-member.png') });
+  await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
+    repos: [{ name: 'a-rather-long-repository-name-for-the-layout', url: `https://git.example.test/${'deeply/nested/'.repeat(8)}repo.git`,
+      description: '一段较长的仓库说明，'.repeat(12) }] } });
+  await projectRow(page, 'workbench').click();
+  await projectRow(page, 'polyforge').click();
+  await expect(repo(page, 'a-rather-long-repository-name-for-the-layout')).toBeVisible();
+  await reposSection(page).getByRole('button', { name: '添加仓库', exact: true }).click();
+  await reposSection(page).getByLabel('地址', { exact: true }).fill(`https://git.example.test/${'x'.repeat(200)}.git`);
+  await reposSection(page).getByLabel('说明', { exact: true }).fill('一段较长的仓库说明，'.repeat(12));
+  await expectFits(page, 'repos');
+  await page.screenshot({ path: info.outputPath('repos.png') });
+});
+
+test('fits at 390 wide with the repos and the add-repo group open', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openProjects(page);
+  await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge', repos: [
+    { name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git' },
+    { name: 'a-rather-long-repository-name-for-the-layout', url: `https://git.example.test/${'deeply/nested/'.repeat(8)}repo.git`,
+      description: '一段较长的仓库说明，'.repeat(12) },
+  ] } });
+  await projectRow(page, 'workbench').click();
+  await expect(sectionNote(reposSection(page))).toHaveText('你是「可写」成员，只能查看仓库。');
+  await expectFits(page, 'read-only repos');
+  await reposSection(page).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('repos-390-readonly.png') });
+  await projectRow(page, 'polyforge').click();
+  await expect(repo(page, 'a-rather-long-repository-name-for-the-layout')).toBeVisible();
+  await reposSection(page).getByRole('button', { name: '添加仓库', exact: true }).click();
+  const form = reposSection(page).getByRole('group', { name: '添加仓库到 polyforge' });
+  await form.getByLabel('仓库名', { exact: true }).fill('a/b');
+  await form.getByLabel('地址', { exact: true }).fill(`https://git.example.test/${'x'.repeat(200)}.git`);
+  await form.getByLabel('说明', { exact: true }).fill('一段较长的仓库说明，'.repeat(12));
+  await form.getByLabel('地址', { exact: true }).press('Enter');
+  await expect(form.getByRole('alert')).toHaveCount(1);
+  await expectFits(page, 'repos and add-repo');
+  await reposSection(page).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('repos-390-add.png') });
+});
+
+// S13: an AIHub that refused the host's key offers 「更换密钥 ›」, straight to that AIHub's key field on 连接.
+const workflowsSection = (page: Page) => detail(page).getByRole('region', { name: /^工作流（\d+）$/ });
+async function workflowTrace(page: Page) {
+  const trace: Trace = await (await page.request.get('/__fixture/trace')).json();
+  return trace.filter(call => call.pathname.startsWith('/api/workflow-installs')).map(call => `${call.method} ${call.pathname}`);
+}
+
+test('the project\'s 工作流 section: its installs with a newer version or its author\'s delete; 升级 shows vN → vM and re-pins by default; 卸载 asks first', async ({ page }, info) => {
+  await openProject(page);
+  const section = workflowsSection(page);
+  await expect(section.getByRole('heading', { name: '工作流（2）' })).toBeVisible();
+  const rows = section.getByRole('list', { name: '已安装的工作流' }).getByRole('listitem');
+  await expect(rows).toHaveText([/^team-review v1有新版本 v2/, /^old-flow v1作者已删除，不再更新/]);
+  // A deleted workflow takes no upgrade; it can be uninstalled.
+  await expect(rows.nth(1).getByRole('button', { name: '升级…' })).toHaveCount(0);
+  await rows.first().getByRole('button', { name: '升级…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'team-review：v1 → v2', exact: false });
+  await expect(dialog).toContainText('项目 polyforge');
+  await expect(dialog.getByRole('region', { name: '改动', exact: true })).toContainText('v1 → v2 的改动');
+  const repin = dialog.getByRole('checkbox', { name: /同时改钉本项目尚未认领的工单/ });
+  await expect(repin).toBeChecked();
+  await expect(dialog).toContainText('（最多 4 张，已认领过的不改）');
+  await page.screenshot({ path: info.outputPath('project-workflows-upgrade-1280.png') });
+  await dialog.getByRole('button', { name: '升级', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.desktop-toast')).toHaveText('已升级 team-review v2 到项目 polyforge，改钉了 2 张工单');
+  await expect(rows.first()).toHaveText(/^team-review v2/);
+  await expect(rows.first().getByRole('button', { name: '升级…' })).toHaveCount(0);
+
+  await rows.nth(1).getByRole('button', { name: '卸载' }).click();
+  const confirm = page.getByRole('dialog', { name: '从项目 polyforge 卸载 old-flow？' });
+  await expect(confirm).toContainText('已钉住 old-flow 的工单照常执行；这个项目的新工单不能再选它。');
+  await confirm.getByRole('button', { name: '卸载', exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await expect(section.getByRole('heading', { name: '工作流（1）' })).toBeVisible();
+  expect(await workflowTrace(page)).toEqual(['GET /api/workflow-installs', 'GET /api/workflow-installs/plan', 'PUT /api/workflow-installs',
+    'GET /api/workflow-installs', 'DELETE /api/workflow-installs', 'GET /api/workflow-installs']);
+
+  // A writer of another project (not its maintainer) changes its installs too: installing needs a writer, as filing a work item.
+  await projectRow(page, 'workbench').click();
+  await expect(sectionNote(workflowsSection(page))).toHaveText('安装决定这个项目的新工单能选哪些公共工作流、钉哪一版；在「工作流」页的公共目录里安装。');
+  await expect(workflowsSection(page)).toContainText('这个项目还没有安装公共工作流。');
+});
+
+test.describe('on a phone, the 工作流 section', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+    userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36' });
+
+  test('reads the installs only', async ({ page }) => {
+    await openProjects(page);
+    // A phone's 项目 is a page of its own: every AIHub's projects listed, one a level deeper.
+    await settings(page).getByRole('navigation', { name: '项目列表', exact: true }).getByRole('button', { name: /^polyforge/ }).click();
+    const section = workflowsSection(page);
+    await expect(section.getByRole('list', { name: '已安装的工作流' }).getByRole('listitem')).toHaveCount(2);
+    await expect(sectionNote(section)).toHaveText('手机上只能查看；安装、升级和卸载请在电脑或平板上操作。');
+    await expect(section.getByRole('button', { name: /^(升级…|卸载)$/ })).toHaveCount(0);
+  });
+});
+
+test('a refused key offers 「更换密钥 ›」, which opens that AIHub\'s 详情 with the caret in its key', async ({ page }) => {
+  const hub = (id: string) => ({ id, name: id, state: 'serving', server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8,
+    stepTimeout: null, stallWindow: null, workspaces: [] });
+  expect((await page.request.post('/__fixture/reset', { data: { settings: { cells: [hub('alpha'), hub('team')], canAddCells: true,
+    canWriteCells: true } } })).ok()).toBe(true);
+  await page.route('**/api/settings/projects', route => route.request().method() !== 'GET' ? route.fallback() : route.fulfill({ json: { cells: [
+    { profile: 'alpha', state: 'serving', canCreate: true, projects: [] },
+    { profile: 'team', state: 'serving', canCreate: false, issue: { reason: 'unavailable', error: 'AIHub 不接受此连接的密钥。', code: 'AUTH-401',
+      detail: 'AUTH-401: invalid api key' } },
+  ] } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '项目');
+  await expect(group(page, 'alpha').getByRole('button', { name: '更换密钥 ›' })).toHaveCount(0);
+  await showGroup(page, 'team');
+  await group(page, 'team').getByRole('button', { name: '更换密钥 ›', exact: true }).click();
+  await expect(aihubTab(page, '详情')).toHaveAttribute('aria-selected', 'true');
+  await expect(settings(page).getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button', { name: /^team/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(settings(page).locator('[data-settings-target="key"] input')).toBeFocused();
+});

@@ -7,9 +7,7 @@ package test
 // network, no docker, no gh, no npm registry, no real remote is ever touched.
 
 import (
-	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -52,48 +50,12 @@ func relWrite(t *testing.T, path, body string, mode os.FileMode) {
 	}
 }
 
-// relPiwebPkg is an npm-shaped (pretty-printed) pi-web package.json.
-func relPiwebPkg(version string) string {
-	return fmt.Sprintf("{\n  \"name\": \"@silgrid/pi-web\",\n  \"version\": \"%s\"\n}\n", version)
-}
-
-// relPiwebTgz is an npm-pack-shaped tarball: package/package.json at version
-// (in-memory writers cannot fail).
-func relPiwebTgz(version string) string {
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gz)
-	body := relPiwebPkg(version)
-	_ = tw.WriteHeader(&tar.Header{Name: "package/package.json", Mode: 0o644, Size: int64(len(body))})
-	_, _ = tw.Write([]byte(body))
-	_ = tw.Close()
-	_ = gz.Close()
-	return buf.String()
-}
-
-// relRepin recomputes a fake release's SHA256SUMS over its 6 payloads and its
-// manifest (keeping the manifest's commit), so a case that swaps a payload
-// fails only the check it targets.
-func relRepin(f map[string]string, tag string) {
-	tgz := "silgrid-pi-web-" + tag + ".tgz"
-	var sums strings.Builder
-	for _, n := range []string{"pf-linux-amd64", "pf-darwin-arm64", "pf-darwin-amd64", "aihub-image.digest", "workstation-image.digest", tgz} {
-		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256([]byte(f[n])), n)
-	}
-	f["SHA256SUMS"] = sums.String()
-	commit := ""
-	if m := strings.SplitN(f["release-manifest.json"], `"commit": "`, 2); len(m) == 2 {
-		commit = strings.SplitN(m[1], `"`, 2)[0]
-	}
-	f["release-manifest.json"] = relManifest(tag, commit, sums.String())
-}
-
 // relManifest is release-manifest.json as release.sh's manifest_of writes it
 // for tag/commit over the SHA256SUMS content sums.
 func relManifest(tag, commit, sums string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "{\n  \"tag\": \"%s\",\n  \"commit\": \"%s\",\n", tag, commit)
-	b.WriteString("  \"order\": \"aihub first: the aihub image and the pf binaries are published with this tag before tools/install.sh can consume the release; the pi-web package rides the same release\",\n")
+	b.WriteString("  \"order\": \"the aihub image is published with this tag\",\n")
 	b.WriteString("  \"artifacts\": [\n")
 	var rows []string
 	for _, l := range strings.Split(strings.TrimSpace(sums), "\n") {
@@ -118,7 +80,7 @@ func relGateTree(t *testing.T, dir string) {
 	t.Helper()
 	relWrite(t, filepath.Join(dir, ".polyforge", "verify-scope.conf"), relGateConf, 0o644)
 	relWrite(t, filepath.Join(dir, ".polyforge", "Dockerfile.verify"), relGateDockerfile, 0o644)
-	for _, tool := range []string{"tools/gate-id", "tools/green-tag", "tools/package-pi-web.sh", "workflows/_shared/scripts/verify-scope", "workflows/_shared/scripts/audit-deps"} {
+	for _, tool := range []string{"tools/gate-id", "tools/green-tag", "workflows/_shared/scripts/verify-scope", "workflows/_shared/scripts/audit-deps"} {
 		raw, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(tool)))
 		if err != nil {
 			t.Fatal(err)
@@ -192,9 +154,6 @@ func newRelWorld(t *testing.T, originTags, localTags []string) *relWorld {
 	// like the real repo: the build output never dirties the worktree, so a
 	// second run (a resume) starts from a clean tree
 	relWrite(t, filepath.Join(w.work, ".gitignore"), "/artifacts/release-*/\n", 0o644)
-	// the pi-web package the release packs: main keeps its
-	// development version; the tag's version reaches only the packed copy.
-	relWrite(t, filepath.Join(w.work, "pi-web", "package.json"), relPiwebPkg("0.2.0-dev.0"), 0o644)
 	// the test gate's definition and its tools (the gate id and the green
 	// tag), like the real tree: the release reads them from
 	// the commit it releases
@@ -233,22 +192,16 @@ registry_has() {
       [ -e "$CALLLOG.pushed" ] && return 0
       case " $FAKE_REGISTRY_HAS " in *" $_t "*) return 0 ;; esac
       git --git-dir="$FAKE_ORIGIN" rev-parse -q --verify "refs/tags/$_t" >/dev/null 2>&1 ;;
-    *)  # the workstation image (polyforge#86): explicit only - this world
-      # pushed it or FAKE_REGISTRY_HAS_WS names it, never an origin tag
-      # (a partial publish leaves the tag on origin without the image)
-      [ -e "$CALLLOG.pushed-ws" ] && return 0
-      case " $FAKE_REGISTRY_HAS_WS " in *" $_t "*) return 0 ;; esac
-      return 1 ;;
+    *) return 1 ;;
   esac
 }
 _ah="${RELEASE_IMAGE:-ghcr.io/silgrid/polyforge-aihub}"
-# registry_read_gate <ref>: the not-found knobs, per image - FAKE_REGISTRY_MISSING
-# ("not found" until this world pushed that image) and
+# registry_read_gate <ref>: the not-found knobs - FAKE_REGISTRY_MISSING
+# ("not found" until this world pushed the image) and
 # FAKE_REGISTRY_APPEARS_ON (another run pushes meanwhile).
 registry_read_gate() {
   case "$1" in
     "$_ah":*) [ -n "$FAKE_REGISTRY_MISSING" ] && [ ! -e "$CALLLOG.pushed" ] && { echo "ERROR: $1: not found" >&2; exit 1; } ;;
-    *) [ -n "$FAKE_REGISTRY_MISSING" ] && [ ! -e "$CALLLOG.pushed-ws" ] && { echo "ERROR: $1: not found" >&2; exit 1; } ;;
   esac
   [ -n "$FAKE_REGISTRY_APPEARS_ON" ] && [ ! -e "$FAKE_REGISTRY_APPEARS_ON" ] && { echo "ERROR: $1: not found" >&2; exit 1; }
 }
@@ -309,80 +262,35 @@ case "$1" in
   # FAKE_REGISTRY_NEEDS_LOGIN - unauthorized until a docker login succeeded.
   # Otherwise the registry holds a tag when origin carries it as a release,
   # this world pushed an image, or FAKE_REGISTRY_HAS names it (another
-  # build's tag in the same package). The workstation image (polyforge#86)
-  # has its own marker (a buildx --push) and its own FAKE_REGISTRY_HAS_WS.
+  # build's tag in the same package). Any other buildx subcommand (a
+  # build) is logged and fails: the release builds with docker build only.
   buildx) [ -n "$FAKE_NO_BUILDX" ] && { echo "docker: 'buildx' is not a docker command." >&2; exit 1; }
     case "$2" in
-      version) echo "github.com/docker/buildx v0.17.1" ;;
-      inspect) echo "Name: default"
-        if [ -n "$FAKE_NO_ARM64" ]; then echo "Platforms: linux/amd64"; else echo "Platforms: linux/amd64, linux/arm64"; fi ;;
-      build)
-        echo "docker buildx $*" >> "$CALLLOG"
-        # FAKE_WS_BUILD_FAIL fails only the --push build (the pre-claim
-        # cacheonly build still succeeds, so the failure lands after the claim)
-        case "$*" in *" --push"*) [ -n "$FAKE_WS_BUILD_FAIL" ] && { echo "ERROR: $FAKE_WS_BUILD_FAIL" >&2; exit 1; } ;; esac
-        case "$*" in *" --push"*) : > "$CALLLOG.pushed-ws" ;; esac ;;
-      *)
+      imagetools)
     [ -n "$FAKE_REGISTRY_NEEDS_LOGIN" ] && [ ! -e "$CALLLOG.loggedin" ] && { echo "ERROR: unauthorized: authentication required" >&2; exit 1; }
-    # FAKE_ANON_UNAUTHORIZED: with no stored credential (an empty
-    # DOCKER_CONFIG - the anonymous read polyforge#86's --verify makes) the
-    # package answers unauthorized: it is still private
-    [ -n "$FAKE_ANON_UNAUTHORIZED" ] && [ ! -f "${DOCKER_CONFIG:-$HOME/.docker}/config.json" ] && { echo "ERROR: unauthorized: authentication required" >&2; exit 1; }
     [ -n "$FAKE_REGISTRY_UNREADABLE" ] && { echo "ERROR: failed to authorize: 403 Forbidden" >&2; exit 1; }
-    # FAKE_WS_REGISTRY_UNREADABLE (polyforge#86 r1#2): the workstation
-    # image's repository alone answers nothing - unreadable, never absent
-    case "$4" in
-      "$_ah":*) ;;
-      *) [ -n "$FAKE_WS_REGISTRY_UNREADABLE" ] && { echo "ERROR: failed to authorize: 403 Forbidden" >&2; exit 1; } ;;
-    esac
     [ -n "$FAKE_BUILDX_ERROR" ] && { echo "ERROR: $FAKE_BUILDX_ERROR" >&2; exit 1; }
     registry_read_gate "$4"
     registry_has "$4" || { echo "ERROR: $4: not found" >&2; exit 1; }
-    echo "Name: x"; echo "Digest: $FAKE_REGISTRY_DIGEST"
-    # the index's platforms (polyforge#86's --verify reads them);
-    # FAKE_WS_NO_ARM64 drops the arm64 child - a broken index
-    echo "Manifests:"
-    echo "  Name: x@sha256:1111111111111111111111111111111111111111111111111111111111111111"
-    echo "  Platform: linux/amd64"
-    if [ -z "$FAKE_WS_NO_ARM64" ]; then
-      echo "  Name: x@sha256:2222222222222222222222222222222222222222222222222222222222222222"
-      echo "  Platform: linux/arm64"
-    fi ;;
+    echo "Name: x"; echo "Digest: $FAKE_REGISTRY_DIGEST" ;;
+      *) echo "docker buildx $*" >> "$CALLLOG"; echo "docker buildx $2: not faked" >&2; exit 1 ;;
     esac ;;
   # config/layer digests come BEFORE the Descriptor here, so only the
   # Descriptor-scoped read can find the manifest digest
   manifest)
     [ -n "$FAKE_REGISTRY_UNREADABLE" ] && { echo "unauthorized: authentication required" >&2; exit 1; }
-    [ -n "$FAKE_ANON_UNAUTHORIZED" ] && [ ! -f "${DOCKER_CONFIG:-$HOME/.docker}/config.json" ] && { echo "unauthorized: authentication required" >&2; exit 1; }
-    [ -n "$FAKE_WS_REGISTRY_UNREADABLE" ] && case "$4" in
-      "$_ah":*) ;;
-      *) echo "unauthorized: authentication required" >&2; exit 1 ;;
-    esac
     [ -n "$FAKE_REGISTRY_NEEDS_LOGIN" ] && [ ! -e "$CALLLOG.loggedin" ] && { echo "unauthorized: authentication required" >&2; exit 1; }
     registry_read_gate "$4"
     registry_has "$4" || { echo "no such manifest: $4" >&2; exit 1; }
-    case "$4" in
-      "$_ah":*)
-        # single-arch image: one object; config/layer digests come BEFORE the
-        # Descriptor, so only the Descriptor-scoped read finds the manifest digest
-        printf '{\n\t"Ref": "x",\n\t"SchemaV2Manifest": {\n\t\t"config": {\n\t\t\t"digest": "sha256:cccc"\n\t\t},\n\t\t"layers": [\n\t\t\t{\n\t\t\t\t"Digest": "sha256:dddd"\n\t\t\t}\n\t\t]\n\t},\n\t"Descriptor": {\n\t\t"mediaType": "m",\n\t\t"digest": "%s",\n\t\t"size": 952\n\t}\n}\n' "$FAKE_REGISTRY_DIGEST" ;;
-      *)
-        # multi-arch index: docker manifest inspect -v answers an ARRAY, one
-        # object per platform - every Descriptor.digest is a CHILD manifest's
-        # and the index digest appears nowhere (which is why the workstation
-        # digest is read through buildx alone, polyforge#86 r1#1)
-        printf '[\n\t{\n\t\t"Ref": "x",\n\t\t"Descriptor": {\n\t\t\t"mediaType": "m",\n\t\t\t"digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",\n\t\t\t"size": 952,\n\t\t\t"platform": {\n\t\t\t\t"architecture": "amd64",\n\t\t\t\t"os": "linux"\n\t\t\t}\n\t\t},\n\t\t"SchemaV2Manifest": {\n\t\t\t"config": {\n\t\t\t\t"digest": "sha256:cccc"\n\t\t\t}\n\t\t}\n\t},\n\t{\n\t\t"Ref": "y",\n\t\t"Descriptor": {\n\t\t\t"mediaType": "m",\n\t\t\t"digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",\n\t\t\t"size": 952,\n\t\t\t"platform": {\n\t\t\t\t"architecture": "arm64",\n\t\t\t\t"os": "linux"\n\t\t\t}\n\t\t},\n\t\t"SchemaV2Manifest": {\n\t\t\t"config": {\n\t\t\t\t"digest": "sha256:eeee"\n\t\t\t}\n\t\t}\n\t}\n]\n' ;;
-    esac
+    # a single-arch image: one object; config/layer digests come BEFORE the
+    # Descriptor, so only the Descriptor-scoped read finds the manifest digest
+    printf '{\n\t"Ref": "x",\n\t"SchemaV2Manifest": {\n\t\t"config": {\n\t\t\t"digest": "sha256:cccc"\n\t\t},\n\t\t"layers": [\n\t\t\t{\n\t\t\t\t"Digest": "sha256:dddd"\n\t\t\t}\n\t\t]\n\t},\n\t"Descriptor": {\n\t\t"mediaType": "m",\n\t\t"digest": "%s",\n\t\t"size": 952\n\t}\n}\n' "$FAKE_REGISTRY_DIGEST"
     ;;
 esac
 exit 0
 `, 0o755)
-	// npm: the pi-web pack stage in the exported tree. `version X` rewrites the
-	// exported package.json like npm does; `pack` writes a real
-	// silgrid-pi-web-<version>.tgz (package/package.json inside).
-	// FAKE_NPM_FAIL=<subcommand> fails that subcommand.
+	// npm: every call is logged.
 	relWrite(t, filepath.Join(w.bin, "npm"), `#!/bin/sh
-[ -n "$FAKE_NPM_FAIL" ] && [ "$1" = "$FAKE_NPM_FAIL" ] && { echo "npm $1 failed" >&2; exit 1; }
 case "$1" in
   ci) echo "npm ci" >> "$CALLLOG" ;;
   # the dependency-audit gate's surface run (the engine's audit command,
@@ -390,14 +298,7 @@ case "$1" in
   # production-only alike
   audit) echo "npm $*" >> "$CALLLOG"
     printf '{"auditReportVersion":2,"vulnerabilities":{},"metadata":{}}\n' ;;
-  run) echo "npm run $2 PI_WEB_RELEASE_VERSION=$PI_WEB_RELEASE_VERSION" >> "$CALLLOG" ;;
-  version) echo "npm $*" >> "$CALLLOG"
-    printf '{\n  "name": "@silgrid/pi-web",\n  "version": "%s"\n}\n' "$2" > package.json ;;
-  pack) echo "npm $*" >> "$CALLLOG"
-    dest=.; [ "$2" = --pack-destination ] && dest=$3
-    v=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' package.json)
-    st=$(mktemp -d); mkdir "$st/package"; cp package.json "$st/package/"
-    tar -czf "$dest/silgrid-pi-web-$v.tgz" -C "$st" package; rm -rf "$st" ;;
+  *) echo "npm $*" >> "$CALLLOG" ;;
 esac
 exit 0
 `, 0o755)
@@ -455,6 +356,8 @@ case "$cmd" in
           cp "$2" "$FAKE_GH/$tag/.body"; shift 2 ;;
         --title|-R) shift 2 ;;
         --verify-tag) shift ;;
+        # a pre-release (the dev channel's): kept as a marker file
+        --prerelease) : > "$FAKE_GH/$tag/.prerelease"; shift ;;
         *) cp "$1" "$FAKE_GH/$tag/"; shift ;;
       esac
     done
@@ -635,9 +538,7 @@ func (w *relWorld) env(extra ...string) []string {
 		// origin is a local bare repo: state which GitHub repo it stands for
 		// (release.sh refuses a remote it cannot read as one)
 		"RELEASE_REMOTE_IS=silgrid/polyforge",
-		"RELEASE_BUILD_CMD=echo build >> \"$CALLLOG\"; mkdir -p artifacts/release-$TAG; echo pf-bin > artifacts/release-$TAG/pf; "+
-			"echo pf-arm64-bin > artifacts/release-$TAG/pf-darwin-arm64; "+
-			"echo pf-amd64-bin > artifacts/release-$TAG/pf-darwin-amd64",
+		"RELEASE_BUILD_CMD=echo build >> \"$CALLLOG\"; mkdir -p artifacts/release-$TAG; echo aihub-bin > artifacts/release-$TAG/aihub",
 	)
 	return append(env, extra...)
 }
@@ -711,7 +612,7 @@ func TestReleaseScriptHappyPathOrderAndAssets(t *testing.T) {
 		t.Fatalf("release failed: %v\n%s", err, out)
 	}
 	calls := w.calls()
-	order := []string{"xrefs", "build", "audit", "docker build", "docker buildx build", "npm ci", "npm run build", "npm version", "npm pack", "git push", "docker push", "docker inspect", "gh release create"}
+	order := []string{"xrefs", "build", "audit", "docker build", "git push", "docker push", "docker inspect", "gh release create"}
 	last := -1
 	for _, p := range order {
 		i := relIndex(calls, p)
@@ -724,67 +625,47 @@ func TestReleaseScriptHappyPathOrderAndAssets(t *testing.T) {
 		if strings.Contains(c, "force") || (strings.HasPrefix(c, "git push") && strings.Contains(c, " -f")) {
 			t.Fatalf("forced operation: %s", c)
 		}
+		// the workstation image is retired with dist/workstation: the
+		// release builds and pushes the aihub image alone
+		if strings.HasPrefix(c, "docker buildx") || strings.Contains(c, "workstation") {
+			t.Fatalf("the release must build no workstation image: %s", c)
+		}
 	}
 	if !strings.Contains(strings.Join(calls, "\n"), "docker build -f deploy/Dockerfile -t ghcr.io/silgrid/polyforge-aihub:v1.2.1") {
 		t.Fatalf("image build line wrong: %v", calls)
 	}
-	// the image is built from the linux pf binary alone
-	// (deploy/Dockerfile copies pf and runs `pf aihub`)
-	if relIndex(calls, "docker build context: pf ") < 0 {
-		t.Fatalf("image build context must carry exactly the linux pf binary: %v", calls)
+	// the image is built from the aihub binary alone
+	// (deploy/Dockerfile copies aihub and runs `/aihub`)
+	if relIndex(calls, "docker build context: aihub ") < 0 {
+		t.Fatalf("image build context must carry exactly the aihub binary: %v", calls)
 	}
 	if got := w.originTags(); !strings.Contains(got, "v1.2.1") {
 		t.Fatalf("v1.2.1 not on origin: %q", got)
 	}
-	// the pi-web bundle is built with the tag's version and the
-	// tag's version (without v) is stamped into the packed metadata.
-	for _, want := range []string{"npm run build PI_WEB_RELEASE_VERSION=v1.2.1", "npm version 1.2.1 --no-git-tag-version"} {
-		if relIndex(calls, want) < 0 {
-			t.Fatalf("pi-web pack stage lacks %q: %v", want, calls)
-		}
-	}
-	if st := relGit(t, w.work, "status", "--porcelain", "--", "pi-web"); st != "" {
-		t.Fatalf("the release touched the worktree's pi-web/ (the pi-web pack must run in the staging export): %q", st)
-	}
-	if got := relGit(t, w.work, "show", "HEAD:pi-web/package.json"); !strings.Contains(got, "0.2.0-dev.0") {
-		t.Fatalf("main's pi-web/package.json must keep its development value: %q", got)
+	// no npm package is packed any more (the pi-web package left the
+	// release with pi-web/ in polyforge#286 dev.30)
+	if relIndex(calls, "npm ") >= 0 {
+		t.Fatalf("the release must run no npm step: %v", calls)
 	}
 	rel := filepath.Join(w.fakeRel, "v1.2.1")
-	relFiles := []string{"pf-linux-amd64", "pf-darwin-arm64", "pf-darwin-amd64", "aihub-image.digest", "workstation-image.digest", "silgrid-pi-web-v1.2.1.tgz", "SHA256SUMS", "release-manifest.json", ".body"}
+	relFiles := []string{"aihub-image.digest", "SHA256SUMS", "release-manifest.json", ".body"}
 	for _, f := range relFiles {
 		if _, err := os.Stat(filepath.Join(rel, f)); err != nil {
 			t.Fatalf("release missing %s: %v", f, err)
 		}
 	}
 	if ents, _ := os.ReadDir(rel); len(ents) != len(relFiles) {
-		t.Fatalf("release has %d files, want exactly %v (no aihub binary asset,; the pi-web tarball and the manifest,)", len(ents), relFiles)
-	}
-	for n, want := range map[string]string{"pf-linux-amd64": "pf-bin", "pf-darwin-arm64": "pf-arm64-bin", "pf-darwin-amd64": "pf-amd64-bin"} {
-		if got, _ := os.ReadFile(filepath.Join(rel, n)); strings.TrimSpace(string(got)) != want {
-			t.Fatalf("%s content = %q, want %q (the staged darwin binary, copied under its asset name)", n, got, want)
-		}
+		t.Fatalf("release has %d files, want exactly %v (no binary asset: the aihub binary ships inside the image)", len(ents), relFiles)
 	}
 	dg, _ := os.ReadFile(filepath.Join(rel, "aihub-image.digest"))
 	if strings.TrimSpace(string(dg)) != relFakeDigest {
 		t.Fatalf("digest file = %q", dg)
 	}
-	if wsd, _ := os.ReadFile(filepath.Join(rel, "workstation-image.digest")); strings.TrimSpace(string(wsd)) != relFakeDigest {
-		t.Fatalf("workstation-image.digest = %q, want the registry's index digest", wsd)
-	}
 	sums, _ := os.ReadFile(filepath.Join(rel, "SHA256SUMS"))
-	if n := strings.Count(string(sums), "\n"); n != 6 || strings.Contains(string(sums), "SHA256SUMS") || strings.Contains(string(sums), "release-manifest") {
-		t.Fatalf("SHA256SUMS should cover exactly the 6 payload files: %q", sums)
-	}
-	for _, n := range []string{"pf-linux-amd64", "pf-darwin-arm64", "pf-darwin-amd64", "aihub-image.digest", "workstation-image.digest", "silgrid-pi-web-v1.2.1.tgz"} {
-		if !strings.Contains(string(sums), "  "+n+"\n") {
-			t.Fatalf("SHA256SUMS lacks %s: %q", n, sums)
-		}
+	if n := strings.Count(string(sums), "\n"); n != 1 || !strings.Contains(string(sums), "  aihub-image.digest\n") {
+		t.Fatalf("SHA256SUMS should cover exactly the 1 payload file aihub-image.digest: %q", sums)
 	}
 	head := relGit(t, w.work, "rev-parse", "HEAD")
-	tgz := exec.Command("tar", "-xzOf", filepath.Join(rel, "silgrid-pi-web-v1.2.1.tgz"), "package/package.json")
-	if pkg, err := tgz.Output(); err != nil || !strings.Contains(string(pkg), `"version": "1.2.1"`) {
-		t.Fatalf("the packed pi-web package must carry the tag's version 1.2.1: %v %q", err, pkg)
-	}
 	if man, _ := os.ReadFile(filepath.Join(rel, "release-manifest.json")); string(man) != relManifest("v1.2.1", head, string(sums)) {
 		t.Fatalf("release-manifest.json = %q, want the tag, the commit and every SHA256SUMS payload", man)
 	}
@@ -796,10 +677,16 @@ func TestReleaseScriptHappyPathOrderAndAssets(t *testing.T) {
 			t.Fatalf("tail line %d = %q want %q\n%s", i, tail[i], want[i], out)
 		}
 	}
-	// the script's own verify passes against what it just published
+	// the script's own verify passes against what it just published: the
+	// exact asset set and sha256sum -c over the downloaded payloads
 	vout, verr := w.run(nil, "--verify", "v1.2.1")
 	if verr != nil {
 		t.Fatalf("verify of fresh release failed: %v\n%s", verr, vout)
+	}
+	for _, want := range []string{"PASS exactly the 1 payload asset + SHA256SUMS + release-manifest.json", "PASS sha256sum -c SHA256SUMS"} {
+		if !strings.Contains(vout, want) {
+			t.Fatalf("verify of the fresh release lacks %q:\n%s", want, vout)
+		}
 	}
 }
 
@@ -871,7 +758,7 @@ func relAuditCmd(t *testing.T, w *relWorld) string {
 // release's audit gate is the scope engine's own dependency-audit command,
 // verbatim - the invocation log names exactly the command the engine's
 // --json --full report names, declared production level included - and the
-// gate runs after the binaries build, before anything is published, on a
+// gate runs after the binary build, before anything is published, on a
 // tree with an auditable Go module and npm lockfile whose stub tools answer
 // green.
 func TestReleaseScriptAudit(t *testing.T) {
@@ -907,7 +794,7 @@ func TestReleaseScriptAudit(t *testing.T) {
 	iAudit := relIndex(calls, "npm audit")
 	iImage := relIndex(calls, "docker build")
 	if iBuild < 0 || iAudit < 0 || iImage < 0 || !(iBuild < iAudit && iAudit < iImage) {
-		t.Fatalf("the audit must run after the binaries build and before the image build: %v", calls)
+		t.Fatalf("the audit must run after the binary build and before the image build: %v", calls)
 	}
 	// the audit really ran: both surface runs, whole tree and production-only
 	if flat := strings.Join(calls, "\n"); !strings.Contains(flat, "--include=dev") || !strings.Contains(flat, "--omit=dev") {
@@ -935,7 +822,7 @@ func TestReleaseScriptAuditGateStopsBeforePublish(t *testing.T) {
 		if !strings.Contains(out, "nothing published") {
 			t.Fatalf("message does not say nothing was published:\n%s", out)
 		}
-		// the gate sits after the binaries build; every publish effect must NOT have run
+		// the gate sits after the binary build; every publish effect must NOT have run
 		if relIndex(w.calls(), "build") < 0 {
 			t.Fatalf("the build did not run before the audit gate: %v", w.calls())
 		}
@@ -1015,7 +902,7 @@ func TestReleaseScriptVersionFloorAndBump(t *testing.T) {
 func TestReleaseScriptTagTakenOnOriginStopsBeforePublish(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	// a parallel release claims the computed version while we build
-	build := "echo build >> \"$CALLLOG\"; mkdir -p artifacts/release-$TAG; for n in pf pf-darwin-arm64 pf-darwin-amd64; do echo bin > artifacts/release-$TAG/$n; done; " +
+	build := "echo build >> \"$CALLLOG\"; mkdir -p artifacts/release-$TAG; echo bin > artifacts/release-$TAG/aihub; " +
 		"git tag -a -m other \"$TAG\" HEAD~1 && git push -q origin \"$TAG\" && git tag -d \"$TAG\" >/dev/null"
 	out, err := w.runPinned([]string{"RELEASE_BUILD_CMD=" + build})
 	if err == nil {
@@ -1106,12 +993,12 @@ func TestReleaseScriptPostFailTextIsAccurate(t *testing.T) {
 	}
 	// a failure after the claim no longer burns the version -
 	// the text says so and how to resume it.
-	for _, want := range []string{"FAILED AFTER v1.2.1 WAS CLAIMED", "failing step: docker push", "NOT\nburned", "resumes it", "immutable", "artifacts/release-v1.2.1/pf and the two darwin", "artifacts/release-v1.2.1/pf-darwin-{arm64,amd64}", "buildx builder's cache", "staging directory"} {
+	for _, want := range []string{"FAILED AFTER v1.2.1 WAS CLAIMED", "failing step: docker push", "NOT\nburned", "resumes it", "immutable", "local files that survive: artifacts/release-v1.2.1/aihub (the built\n    binary)", "staging directory"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("post-fail text lacks %q\n%s", want, out)
 		}
 	}
-	for _, bad := range []string{"delete the tag by hand", "BURNED", "Do not retry"} {
+	for _, bad := range []string{"delete the tag by hand", "BURNED", "Do not retry", "pf-darwin"} {
 		if strings.Contains(out, bad) {
 			t.Errorf("post-fail text must not say %q\n%s", bad, out)
 		}
@@ -1178,11 +1065,10 @@ func TestReleaseScriptCommittedNotesUsedAsIs(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	body, _ := os.ReadFile(filepath.Join(w.fakeRel, "v1.2.1", ".body"))
-	// the committed notes, byte for byte, then the workstation image's
-	// section (polyforge#86), then the integration batch's record - which
-	// stays the LAST section (#14 r1#5); the committed file itself is not
-	// touched
-	if !strings.HasPrefix(string(body), "# hand written\n\n## Workstation image\n\n") || !strings.Contains(string(body), "ghcr.io/silgrid/polyforge-workstation:v1.2.1") || !strings.Contains(string(body), "green integrate batch `wi_b`") {
+	// the committed notes, byte for byte, then the integration batch's
+	// record - which stays the LAST section (#14 r1#5); the committed file
+	// itself is not touched
+	if !strings.HasPrefix(string(body), "# hand written\n\n## Integration batch\n\n") || !strings.Contains(string(body), "green integrate batch `wi_b`") {
 		t.Fatalf("notes = %q", body)
 	}
 	if got := relGit(t, w.work, "status", "--porcelain"); got != "" {
@@ -1322,8 +1208,8 @@ func TestReleaseScriptLoginWhenNotLoggedIn(t *testing.T) {
 // ---- --verify
 
 // publishFake plants a release in the fake gh store; mutate lets a case break it.
-// The planted release's images are in the fake registry too (both push
-// markers): --verify reads them.
+// The planted release's image is in the fake registry too (the push
+// marker): --verify reads it.
 func (w *relWorld) publishFake(tag string, files map[string]string) {
 	d := filepath.Join(w.fakeRel, tag)
 	for n, c := range files {
@@ -1331,25 +1217,18 @@ func (w *relWorld) publishFake(tag string, files map[string]string) {
 	}
 	relWrite(w.t, filepath.Join(d, ".body"), "notes\n", 0o644)
 	relWrite(w.t, w.log+".pushed", "", 0o644)
-	relWrite(w.t, w.log+".pushed-ws", "", 0o644)
 }
 
-// goodRelease is a complete release of tag: the 6 payloads, SHA256SUMS and
+// goodRelease is a complete release of tag: the 1 payload, SHA256SUMS and
 // the manifest naming the tag's commit on origin (empty when origin has no
 // such tag).
 func (w *relWorld) goodRelease(tag string) map[string]string {
 	w.t.Helper()
-	tgz := "silgrid-pi-web-" + tag + ".tgz"
 	f := map[string]string{
-		"pf-linux-amd64": "P", "pf-darwin-arm64": "Pa", "pf-darwin-amd64": "Px",
-		"aihub-image.digest":       relFakeDigest + "\n",
-		"workstation-image.digest": relFakeDigest + "\n",
-		tgz:                        relPiwebTgz(strings.TrimPrefix(tag, "v")),
+		"aihub-image.digest": relFakeDigest + "\n",
 	}
 	var sums strings.Builder
-	for _, n := range []string{"pf-linux-amd64", "pf-darwin-arm64", "pf-darwin-amd64", "aihub-image.digest", "workstation-image.digest", tgz} {
-		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256([]byte(f[n])), n)
-	}
+	fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256([]byte(f["aihub-image.digest"])), "aihub-image.digest")
 	f["SHA256SUMS"] = sums.String()
 	commit, _ := exec.Command("git", "-C", w.origin, "rev-list", "-n", "1", tag).Output()
 	f["release-manifest.json"] = relManifest(tag, strings.TrimSpace(string(commit)), sums.String())
@@ -1367,48 +1246,40 @@ func TestReleaseScriptVerify(t *testing.T) {
 	}{
 		{name: "pass", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"}},
 		{name: "pass first release", tag: "v1.0.0", origin: []string{"v1.0.0"}},
-		{name: "checksum mismatch (linux)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
-			mut: func(f map[string]string) { f["pf-linux-amd64"] = "tampered" }, fail: "sha256sum"},
-		{name: "checksum mismatch (darwin)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
-			mut: func(f map[string]string) { f["pf-darwin-arm64"] = "tampered" }, fail: "sha256sum"},
+		// a well-formed digest file the checksum does not cover
+		{name: "checksum mismatch (image digest file)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
+			mut: func(f map[string]string) { f["aihub-image.digest"] = "sha256:" + strings.Repeat("b", 64) + "\n" }, fail: "sha256sum"},
 		{name: "wrong asset set", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) { f["extra.txt"] = "x" }, fail: "asset set"},
-		{name: "aihub binary asset (pre-consolidation matrix)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
+		// the aihub binary ships only inside the image, and the v0.2.x pf
+		// binaries are no asset any more
+		{name: "aihub binary asset", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) { f["aihub-linux-amd64"] = "A" }, fail: "asset set"},
-		{name: "missing asset", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
-			mut: func(f map[string]string) { delete(f, "pf-linux-amd64") }, fail: "asset set"},
-		// the pi-web tarball and the manifest are part of the set
-		{name: "missing pi-web tarball", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
-			mut: func(f map[string]string) { delete(f, "silgrid-pi-web-v1.3.0.tgz") }, fail: "asset set"},
+		{name: "pf binary asset (the v0.2.x matrix)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
+			mut: func(f map[string]string) { f["pf-linux-amd64"] = "P" }, fail: "asset set"},
+		{name: "missing image digest file", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
+			mut: func(f map[string]string) { delete(f, "aihub-image.digest") }, fail: "asset set"},
+		// the manifest is part of the set; the pi-web tarball of a release
+		// before polyforge#286 dev.30 is no asset any more
 		{name: "missing manifest", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) { delete(f, "release-manifest.json") }, fail: "asset set"},
-		{name: "checksum mismatch (pi-web tarball)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
-			mut: func(f map[string]string) { f["silgrid-pi-web-v1.3.0.tgz"] = "tampered" }, fail: "sha256sum"},
+		{name: "pi-web tarball asset (a release before dev.30)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
+			mut: func(f map[string]string) { f["silgrid-pi-web-v1.3.0.tgz"] = "T" }, fail: "asset set"},
 		{name: "manifest names another commit", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) {
 				f["release-manifest.json"] = relManifest("v1.3.0", strings.Repeat("0", 40), f["SHA256SUMS"])
 			}, fail: "release-manifest.json"},
 		{name: "manifest misses a payload", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) {
-				lines := strings.SplitAfter(f["SHA256SUMS"], "\n")
-				f["release-manifest.json"] = relManifest("v1.3.0", "x", strings.Join(lines[:3], ""))
+				f["release-manifest.json"] = relManifest("v1.3.0", "x", "")
 			}, fail: "release-manifest.json"},
-		{name: "pi-web tarball carries another version", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
-			mut: func(f map[string]string) {
-				f["silgrid-pi-web-v1.3.0.tgz"] = relPiwebTgz("0.2.0-dev.0")
-				relRepin(f, "v1.3.0")
-			}, fail: "pi-web package version"},
 		{name: "digest mismatch", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			env: []string{"FAKE_REGISTRY_DIGEST=sha256:bbbb"}, fail: "digest mismatch"},
-		// no buildx: the aihub image's digest still reads through the
+		// no buildx: the aihub image's digest reads through the
 		// `docker manifest inspect -v` fallback (one object, the lowercase
-		// "digest" inside "Descriptor"), but the workstation image's index
-		// digest needs buildx - the manifest fallback answers only the
-		// per-platform CHILD manifests' digests, so matching a digest out of
-		// it would be wrong (r1#1). This case is red on the old fallback
-		// reader: it reported a digest MISMATCH, never named buildx.
-		{name: "no buildx: the workstation index digest needs buildx", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
-			env: []string{"FAKE_NO_BUILDX=1"}, fail: "needs docker buildx"},
+		// "digest" inside "Descriptor")
+		{name: "no buildx: the aihub digest reads through the manifest fallback", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
+			env: []string{"FAKE_NO_BUILDX=1"}},
 		{name: "digest mismatch via manifest fallback (the aihub image)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			env: []string{"FAKE_NO_BUILDX=1", "FAKE_REGISTRY_DIGEST=sha256:bbbb"}, fail: "digest mismatch"},
 		{name: "non-monotonic", tag: "v1.2.0", origin: []string{"v1.02.0", "v1.2.0"}, fail: "monotonic"},
@@ -1952,36 +1823,11 @@ func TestReleaseScriptVerifyOwnerDirectAllowlist(t *testing.T) {
 	}
 }
 
-// the pi-web package is packed before the tag push, so a
-// failing npm stage stops the release with nothing claimed or published.
-func TestReleaseScriptPiwebPackFailureStopsBeforeTag(t *testing.T) {
-	for _, stage := range []string{"ci", "run", "pack"} {
-		t.Run(stage, func(t *testing.T) {
-			w := newRelWorld(t, []string{"v1.2.0"}, nil)
-			out, err := w.runPinned([]string{"FAKE_NPM_FAIL=" + stage})
-			if err == nil || !strings.Contains(out, "pi-web package failed; nothing published") {
-				t.Fatalf("expected the pi-web stage refusal: %v\n%s", err, out)
-			}
-			calls := w.calls()
-			for _, p := range []string{"git push", "docker push", "gh release create"} {
-				if relIndex(calls, p) >= 0 {
-					t.Fatalf("%q ran after the pi-web stage failed: %v", p, calls)
-				}
-			}
-			if got := w.originTags(); strings.Contains(got, "v1.2.1") {
-				t.Fatalf("v1.2.1 was claimed: %q", got)
-			}
-			if st := relGit(t, w.work, "status", "--porcelain", "--", "pi-web"); st != "" {
-				t.Fatalf("the failed pack touched the worktree's pi-web/: %q", st)
-			}
-		})
-	}
-}
-
 // the one named version-line cutover. A v2.20.x floor (no
 // v0.2.0 on origin yet) releases exactly v0.2.0; once v0.2.0 is on origin
-// the floor is the v0.2 line's highest tag, so the retired, numerically
-// higher v2.20.x tags never decide a version again; every other floor
+// the floor is the unified line's highest tag (v0.2.x, v0.3.x, ...), so
+// the retired, numerically higher v2.20.x tags never decide a version
+// again and a v0.3.0 moves it past every v0.2.x; every other floor
 // patch-bumps as before. --verify judges a v0.2.x tag inside its line and,
 // for v0.2.0 alone, takes the highest v2.20.x tag as the previous release;
 // every other older target stays refused.
@@ -1996,6 +1842,8 @@ func TestReleaseScriptVersionLineCutover(t *testing.T) {
 		{"v2.20.x floor cuts over to exactly v0.2.0", []string{"v2.19.9", "v2.20.22"}, "v0.2.0"},
 		{"after the cutover the v0.2 line is the floor", []string{"v2.20.22", "v0.2.0"}, "v0.2.1"},
 		{"patch inside the v0.2 line", []string{"v2.20.22", "v0.2.0", "v0.2.1"}, "v0.2.2"},
+		// the unified line goes on past v0.2: a v0.3.0 on origin is the floor
+		{"a v0.3.0 on origin is the floor above every v0.2.x", []string{"v2.20.22", "v0.2.0", "v0.2.4", "v0.3.0"}, "v0.3.1"},
 		{"any other floor patch-bumps as before", []string{"v2.19.5"}, "v2.19.6"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -2027,6 +1875,7 @@ func TestReleaseScriptVersionLineCutover(t *testing.T) {
 		tag    string
 	}{
 		{"v0.2.0 is refused once v0.2.2 exists", []string{"v2.20.22", "v0.2.0", "v0.2.2"}, "v0.2.0"},
+		{"v0.2.5 is refused once v0.3.0 exists", []string{"v2.20.22", "v0.2.0", "v0.2.4", "v0.3.0"}, "v0.2.5"},
 		{"v0.1.9 below v2.20.22 is refused", []string{"v2.20.22", "v0.1.9"}, "v0.1.9"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -2158,7 +2007,7 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 	t.Run("row 1: first suffixed release of the public v0.2.0", func(t *testing.T) {
 		w := newRelSuffixWorld(t, relSuffixConf("fork"))
 		head := relGit(t, w.work, "rev-parse", "HEAD")
-		out, err := w.runPinned([]string{"RELEASE_WORKSTATION_IMAGE=ghcr.io/example-org/fork-workstation"})
+		out, err := w.runPinned(nil)
 		if err != nil || !strings.Contains(out, "version=v0.2.0-fork.1\n") {
 			t.Fatalf("want version v0.2.0-fork.1: %v\n%s", err, out)
 		}
@@ -2178,7 +2027,7 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 		if strings.Contains(string(body), "second change") || strings.Contains(string(body), "topic-second") {
 			t.Fatalf("the notes of the first suffixed release must not list the pre-absorption history:\n%s", body)
 		}
-		vout, verr := w.run([]string{"RELEASE_WORKSTATION_IMAGE=ghcr.io/example-org/fork-workstation"}, "--verify", "v0.2.0-fork.1")
+		vout, verr := w.run(nil, "--verify", "v0.2.0-fork.1")
 		if verr != nil || strings.Contains(vout, "FAIL") ||
 			!strings.Contains(vout, "since v0.2.0 came through a merged PR") {
 			t.Fatalf("case 7: --verify v0.2.0-fork.1 must pass against the public v0.2.0: %v\n%s", verr, vout)
@@ -2189,7 +2038,7 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 	t.Run("row 2: the next number of the same base", func(t *testing.T) {
 		w := newRelSuffixWorld(t, relSuffixConf("fork"))
 		w.tagOn("v0.2.0-fork.3", "HEAD^1")
-		out, err := w.runPinned([]string{"RELEASE_WORKSTATION_IMAGE=ghcr.io/example-org/fork-workstation"})
+		out, err := w.runPinned(nil)
 		if err != nil || !strings.Contains(out, "version=v0.2.0-fork.4\n") {
 			t.Fatalf("want version v0.2.0-fork.4: %v\n%s", err, out)
 		}
@@ -2201,7 +2050,7 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 		w := newRelSuffixWorld(t, relSuffixConf("fork"))
 		w.tagOn("v0.2.0-fork.4", "HEAD")
 		w.absorbPublic("v0.2.1")
-		out, err := w.runPinned([]string{"RELEASE_WORKSTATION_IMAGE=ghcr.io/example-org/fork-workstation"})
+		out, err := w.runPinned(nil)
 		if err != nil || !strings.Contains(out, "version=v0.2.1-fork.1\n") {
 			t.Fatalf("want version v0.2.1-fork.1: %v\n%s", err, out)
 		}
@@ -2214,7 +2063,7 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 			strings.Contains(string(body), "second change") {
 			t.Fatalf("the notes between the line's own versions must keep the whole range: %v\n%s", nerr, body)
 		}
-		vout, verr := w.run([]string{"RELEASE_WORKSTATION_IMAGE=ghcr.io/example-org/fork-workstation"}, "--verify", "v0.2.1-fork.1")
+		vout, verr := w.run(nil, "--verify", "v0.2.1-fork.1")
 		if verr != nil || strings.Contains(vout, "FAIL") ||
 			!strings.Contains(vout, "since v0.2.0-fork.4 came through a merged PR") {
 			t.Fatalf("case 7: --verify v0.2.1-fork.1 must pass against v0.2.0-fork.4: %v\n%s", verr, vout)
@@ -2235,10 +2084,10 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 	// resumed, never released as a second version.
 	t.Run("case 6: a claimed suffixed version is resumed", func(t *testing.T) {
 		w := newRelSuffixWorld(t, relSuffixConf("fork"))
-		if out, err := w.runPinned([]string{"RELEASE_WORKSTATION_IMAGE=ghcr.io/example-org/fork-workstation", "FAKE_PUSH_FAIL=1"}); err == nil || !strings.Contains(out, "FAILED AFTER v0.2.0-fork.1 WAS CLAIMED") {
+		if out, err := w.runPinned([]string{"FAKE_PUSH_FAIL=1"}); err == nil || !strings.Contains(out, "FAILED AFTER v0.2.0-fork.1 WAS CLAIMED") {
 			t.Fatalf("setup: the first run must fail after claiming v0.2.0-fork.1: %v\n%s", err, out)
 		}
-		out, err := w.runPinned([]string{"RELEASE_WORKSTATION_IMAGE=ghcr.io/example-org/fork-workstation", "FAKE_REGISTRY_MISSING=1"})
+		out, err := w.runPinned([]string{"FAKE_REGISTRY_MISSING=1"})
 		if err != nil || !strings.Contains(out, "resuming v0.2.0-fork.1") || !strings.Contains(out, "version=v0.2.0-fork.1\n") {
 			t.Fatalf("the re-run must resume v0.2.0-fork.1: %v\n%s", err, out)
 		}
@@ -2251,7 +2100,7 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 	// Case 8: the name is the configuration's, not the script's.
 	t.Run("case 8: another configured name", func(t *testing.T) {
 		w := newRelSuffixWorld(t, relSuffixConf("other"))
-		out, err := w.runPinned([]string{"RELEASE_WORKSTATION_IMAGE=ghcr.io/example-org/other-workstation"})
+		out, err := w.runPinned(nil)
 		if err != nil || !strings.Contains(out, "version=v0.2.0-other.1\n") {
 			t.Fatalf("want version v0.2.0-other.1: %v\n%s", err, out)
 		}

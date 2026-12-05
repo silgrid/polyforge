@@ -1,0 +1,118 @@
+      <svg class="wf wf-wide" viewBox="0 0 1040 350" aria-hidden="true" focusable="false">
+      <defs><marker id="wf-ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="wf-arh" d="M1 1 9 5 1 9z"/></marker></defs>
+      <text class="wf-row" x="20" y="58">团队</text>
+      <text class="wf-row" x="20" y="262">智能体</text>
+      <rect class="wf-card" x="20" y="132" width="150" height="76" rx="12"/>
+      <text class="wf-card-k" x="36" y="158">工单 web#42</text>
+      <text class="wf-card-t" x="36" y="180">目标 · 验收标准</text>
+      <text class="wf-card-s" x="36" y="198">develop 执行方案</text>
+      <path class="wf-line" d="M170 170H208" marker-end="url(#wf-ar)"/>
+      <rect class="wf-node wf-node-done" x="210" y="140" width="120" height="60" rx="12"/>
+      <text class="wf-node-t" x="270" y="167" text-anchor="middle">分析</text>
+      <text class="wf-node-s" x="270" y="187" text-anchor="middle">analysis</text>
+      <path class="wf-line" d="M330 170H363" marker-end="url(#wf-ar)"/>
+      <path class="wf-dash" d="M270 200V236"/>
+      <rect class="wf-agent" x="253.8" y="238" width="32.4" height="30" rx="15"/>
+      <text class="wf-agent-t" x="270" y="258" text-anchor="middle">Pi</text>
+      <rect class="wf-human" x="218" y="36" width="104" height="34" rx="17"/>
+      <circle class="wf-human-i" cx="236" cy="53" r="5"/>
+      <text class="wf-human-t" x="278" y="58" text-anchor="middle">确认分析</text>
+      <path class="wf-dash wf-dash-h" d="M270 70V138"/>
+      <rect class="wf-node wf-node-done" x="365" y="140" width="120" height="60" rx="12"/>
+      <text class="wf-node-t" x="425" y="167" text-anchor="middle">构建</text>
+      <text class="wf-node-s" x="425" y="187" text-anchor="middle">build</text>
+      <path class="wf-line" d="M485 170H518" marker-end="url(#wf-ar)"/>
+      <path class="wf-dash" d="M425 200V236"/>
+      <rect class="wf-agent" x="408.8" y="238" width="32.4" height="30" rx="15"/>
+      <text class="wf-agent-t" x="425" y="258" text-anchor="middle">Pi</text>
+      <rect class="wf-human" x="373" y="36" width="104" height="34" rx="17"/>
+      <circle class="wf-human-i" cx="391" cy="53" r="5"/>
+      <text class="wf-human-t" x="433" y="58" text-anchor="middle">答复提问</text>
+      <path class="wf-dash wf-dash-h" d="M425 70V138"/>
+      <rect class="wf-node wf-node-done" x="520" y="140" width="120" height="60" rx="12"/>
+      <text class="wf-node-t" x="580" y="167" text-anchor="middle">评审</text>
+      <text class="wf-node-s" x="580" y="187" text-anchor="middle">review</text>
+      <path class="wf-line" d="M640 170H673" marker-end="url(#wf-ar)"/>
+      <path class="wf-dash" d="M580 200V236"/>
+      <rect class="wf-agent" x="526.9" y="238" width="106.2" height="30" rx="15"/>
+      <text class="wf-agent-t" x="580" y="258" text-anchor="middle">Claude Code</text>
+      <rect class="wf-node wf-node-on" x="675" y="140" width="120" height="60" rx="12"/>
+      <text class="wf-node-t" x="735" y="167" text-anchor="middle">验证</text>
+      <text class="wf-node-s" x="735" y="187" text-anchor="middle">verification</text>
+      <path class="wf-line" d="M795 170H828" marker-end="url(#wf-ar)"/>
+      <path class="wf-dash" d="M735 200V236"/>
+      <rect class="wf-agent" x="718.8" y="238" width="32.4" height="30" rx="15"/>
+      <text class="wf-agent-t" x="735" y="258" text-anchor="middle">Pi</text>
+      <rect class="wf-human" x="683" y="36" width="104" height="34" rx="17"/>
+      <circle class="wf-human-i" cx="701" cy="53" r="5"/>
+      <text class="wf-human-t" x="743" y="58" text-anchor="middle">裁定异常</text>
+      <path class="wf-dash wf-dash-h" d="M735 70V138"/>
+      <rect class="wf-node" x="830" y="140" width="120" height="60" rx="12"/>
+      <text class="wf-node-t" x="890" y="167" text-anchor="middle">发布</text>
+      <text class="wf-node-s" x="890" y="187" text-anchor="middle">publish</text>
+      <path class="wf-dash" d="M890 200V236"/>
+      <rect class="wf-agent" x="873.8" y="238" width="32.4" height="30" rx="15"/>
+      <text class="wf-agent-t" x="890" y="258" text-anchor="middle">Pi</text>
+      <path class="wf-line" d="M950 170H982" marker-end="url(#wf-ar)"/>
+      <circle class="wf-end" cx="1002" cy="170" r="18"/><path class="wf-end-i" d="M994 170l5.5 5.5 10-11"/>
+      <text class="wf-node-s" x="1002" y="210" text-anchor="middle">已合并</text>
+      <rect class="wf-mem" x="20" y="298" width="1000" height="40" rx="12"/>
+      <text class="wf-mem-t" x="520.0" y="323" text-anchor="middle"><tspan class="wf-mem-k">团队记忆</tspan>　每一步都读取项目记忆，并把新的经验和裁定写回去，下一张工单直接用上</text>
+      </svg>
+      <svg class="wf wf-tall" viewBox="0 0 360 720" aria-hidden="true" focusable="false">
+      <defs><marker id="wf-ar2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="wf-arh" d="M1 1 9 5 1 9z"/></marker></defs>
+      <rect class="wf-card" x="20" y="8" width="320" height="64" rx="12"/>
+      <text class="wf-card-k" x="36" y="34">工单 web#42</text>
+      <text class="wf-card-t" x="36" y="56">目标 · 验收标准 · develop</text>
+      <text class="wf-row" x="54" y="104" text-anchor="middle">团队</text>
+      <text class="wf-row" x="306" y="104" text-anchor="middle">智能体</text>
+      <path class="wf-line" d="M180 72V118" marker-end="url(#wf-ar2)"/>
+      <rect class="wf-node wf-node-done" x="118" y="120" width="124" height="58" rx="12"/>
+      <text class="wf-node-t" x="180" y="146" text-anchor="middle">分析</text>
+      <text class="wf-node-s" x="180" y="165" text-anchor="middle">analysis</text>
+      <path class="wf-line" d="M180 178V220" marker-end="url(#wf-ar2)"/>
+      <path class="wf-dash" d="M242 149H286.0"/>
+      <rect class="wf-agent" x="286.0" y="135" width="40.0" height="28" rx="14"/>
+      <text class="wf-agent-t wf-sm" x="306" y="154" text-anchor="middle">Pi</text>
+      <rect class="wf-human" x="8" y="135" width="92" height="28" rx="14"/>
+      <text class="wf-human-t wf-sm" x="54" y="154" text-anchor="middle">确认分析</text>
+      <path class="wf-dash wf-dash-h" d="M100 149H118"/>
+      <rect class="wf-node wf-node-done" x="118" y="222" width="124" height="58" rx="12"/>
+      <text class="wf-node-t" x="180" y="248" text-anchor="middle">构建</text>
+      <text class="wf-node-s" x="180" y="267" text-anchor="middle">build</text>
+      <path class="wf-line" d="M180 280V322" marker-end="url(#wf-ar2)"/>
+      <path class="wf-dash" d="M242 251H286.0"/>
+      <rect class="wf-agent" x="286.0" y="237" width="40.0" height="28" rx="14"/>
+      <text class="wf-agent-t wf-sm" x="306" y="256" text-anchor="middle">Pi</text>
+      <rect class="wf-human" x="8" y="237" width="92" height="28" rx="14"/>
+      <text class="wf-human-t wf-sm" x="54" y="256" text-anchor="middle">答复提问</text>
+      <path class="wf-dash wf-dash-h" d="M100 251H118"/>
+      <rect class="wf-node wf-node-done" x="118" y="324" width="124" height="58" rx="12"/>
+      <text class="wf-node-t" x="180" y="350" text-anchor="middle">评审</text>
+      <text class="wf-node-s" x="180" y="369" text-anchor="middle">review</text>
+      <path class="wf-line" d="M180 382V424" marker-end="url(#wf-ar2)"/>
+      <path class="wf-dash" d="M242 353H258.3"/>
+      <rect class="wf-agent" x="258.3" y="339" width="95.4" height="28" rx="14"/>
+      <text class="wf-agent-t wf-sm" x="306" y="358" text-anchor="middle">Claude Code</text>
+      <rect class="wf-node wf-node-on" x="118" y="426" width="124" height="58" rx="12"/>
+      <text class="wf-node-t" x="180" y="452" text-anchor="middle">验证</text>
+      <text class="wf-node-s" x="180" y="471" text-anchor="middle">verification</text>
+      <path class="wf-line" d="M180 484V526" marker-end="url(#wf-ar2)"/>
+      <path class="wf-dash" d="M242 455H286.0"/>
+      <rect class="wf-agent" x="286.0" y="441" width="40.0" height="28" rx="14"/>
+      <text class="wf-agent-t wf-sm" x="306" y="460" text-anchor="middle">Pi</text>
+      <rect class="wf-human" x="8" y="441" width="92" height="28" rx="14"/>
+      <text class="wf-human-t wf-sm" x="54" y="460" text-anchor="middle">裁定异常</text>
+      <path class="wf-dash wf-dash-h" d="M100 455H118"/>
+      <rect class="wf-node" x="118" y="528" width="124" height="58" rx="12"/>
+      <text class="wf-node-t" x="180" y="554" text-anchor="middle">发布</text>
+      <text class="wf-node-s" x="180" y="573" text-anchor="middle">publish</text>
+      <path class="wf-line" d="M180 586V628" marker-end="url(#wf-ar2)"/>
+      <path class="wf-dash" d="M242 557H286.0"/>
+      <rect class="wf-agent" x="286.0" y="543" width="40.0" height="28" rx="14"/>
+      <text class="wf-agent-t wf-sm" x="306" y="562" text-anchor="middle">Pi</text>
+      <circle class="wf-end" cx="180" cy="648" r="18"/><path class="wf-end-i" d="M172 648l5.5 5.5 10-11"/>
+      <text class="wf-node-s" x="214" y="653">已合并</text>
+      <rect class="wf-mem" x="20" y="680" width="320" height="34" rx="10"/>
+      <text class="wf-mem-t wf-sm" x="180" y="702" text-anchor="middle"><tspan class="wf-mem-k">团队记忆</tspan>　每一步读取并写回经验与裁定</text>
+      </svg>

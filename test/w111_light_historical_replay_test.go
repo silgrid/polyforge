@@ -1,20 +1,24 @@
-// carries: workflows/_shared/scripts/*, .polyforge/verify-scope.conf, pi-web/.polyforge/verify-scope.conf, pi-web/e2e/w367-default-cell-pinned.mjs, pi-web/e2e/claude-composer-272.mjs, test/w348_cell_e2e_acceptance_test.go, test/w113_workspace_mapping_acceptance_test.go, test/testdata/light-replay/*
+// carries: workflows/_shared/scripts/*, .polyforge/verify-scope.conf, test/testdata/light-replay/*
 
 package test
 
 // w111_light_historical_replay_test.go (polyforge#111 u3): the historical
 // miss-replay corpus. Five real changes reached the develop lane's light
 // verification green and broke only at the integration full gate
-// (polyforge#87's five, each with its own fix ticket); each is replayed as
-// its actual changed-path list — a synthetic commit on a clean worktree of
-// HEAD, the current tree's state and the current selection rules — through
-// the release-shipped engine's real --light report, at the root the case's
-// target lives in (the repository root or the pi-web nested root). The
-// corpus asserts the target that was red at the full gate is selected, and
-// that the selection stays inside the per-case caps the corpus records
-// (the old set's measured counts plus the additions this change allows):
-// a selection rule that quietly regresses — or quietly balloons — cannot
-// land, the corpus reds. The judgment runs through the baseline commit
+// (polyforge#87's five, each with its own fix ticket); one is replayed —
+// polyforge#20's and polyforge#74's targets went with the bare-metal
+// installer and the Go pf (polyforge#286), and their changes were Go pf
+// sources with no successor, so those two cases are retired; polyforge#51's
+// and polyforge#71's (with its covered counterpart) lived in the pi-web
+// nested root and went with pi-web/ (polyforge#286 dev.30). The case is
+// replayed as its actual changed-path list — a synthetic commit on a clean
+// worktree of HEAD, the current tree's state and the current selection
+// rules — through the release-shipped engine's real --light report, at the
+// root the case's target lives in. The corpus asserts the target that was red at the full gate is
+// selected, and that the selection stays inside the per-case caps the corpus
+// records (the old set's measured counts plus the additions this change
+// allows): a selection rule that quietly regresses — or quietly balloons —
+// cannot land, the corpus reds. The judgment runs through the baseline commit
 // cases.json records (polyforge#126): a Test function the baseline commit
 // does not define is named in the log as passed — the corpus judges the
 // tests the baseline already defines — and a baseline commit missing from
@@ -47,7 +51,7 @@ type w111lrTarget struct {
 type w111lrCase struct {
 	Id         string                   `json:"id"`
 	Status     string                   `json:"status"` // miss | covered
-	Root       string                   `json:"root"`   // "" = the repository root, "pi-web" = the nested root
+	Root       string                   `json:"root"`   // "" = the repository root, else a nested engine root
 	Paths      []string                 `json:"paths"`
 	Target     w111lrTarget             `json:"target"`
 	Note       string                   `json:"note"`
@@ -81,8 +85,8 @@ func w111lrLoad(t *testing.T) w111lrDoc {
 	if err := json.Unmarshal(raw, &d); err != nil {
 		t.Fatalf("the corpus must parse: %v", err)
 	}
-	if len(d.Cases) != 5 || d.Counterexample == "" || len(d.Ac3Paths) == 0 || d.Baseline == "" {
-		t.Fatalf("the corpus must carry five cases, a counterexample, the AC3 paths and its baseline commit: %d cases, counterexample %q, %d ac3 paths, baseline %q", len(d.Cases), d.Counterexample, len(d.Ac3Paths), d.Baseline)
+	if len(d.Cases) != 1 || d.Counterexample == "" || len(d.Ac3Paths) == 0 || d.Baseline == "" {
+		t.Fatalf("the corpus must carry its one case, a counterexample, the AC3 paths and its baseline commit: %d cases, counterexample %q, %d ac3 paths, baseline %q", len(d.Cases), d.Counterexample, len(d.Ac3Paths), d.Baseline)
 	}
 	return d
 }
@@ -163,7 +167,7 @@ func w111lrReplayMods(t *testing.T, wt, base, root string, paths []string, mods 
 	for rel, body := range mods {
 		w25e2eWrite(t, wt, rel, body)
 	}
-	w25e2eCommit(t, wt, "w111 replay")
+	w25ioCommit(t, wt, "w111 replay")
 	dir := wt
 	if root != "" {
 		dir = filepath.Join(wt, filepath.FromSlash(root))
@@ -180,8 +184,7 @@ func TestLightHistoricalReplay(t *testing.T) {
 	doc := w111lrLoad(t)
 	root := w25e2eRoot(t)
 	base := w25e2eGit(t, root, "rev-parse", "HEAD")
-	wt, cleanup := w25ioWorktree(t, root, base)
-	defer cleanup()
+	wt := w25ioWorktree(t, root, base)
 	if err := w111lrBaselineErr(root, doc.Baseline); err != nil {
 		t.Fatal(err)
 	}
@@ -307,8 +310,8 @@ func TestLightHistoricalReplay(t *testing.T) {
 		pull := "// w126: the literal workflows/_shared/scripts/revert.py pulls this file in\n"
 		mods := map[string]string{}
 		for _, harness := range []string{
-			"test/w174_daemon_env_hygiene_test.go",   // existed at the baseline, references no case path
-			"test/w218_doctor_prerequisites_test.go", // the same, a second injection: a first-stop judge fails here
+			"test/toolchain_pin_test.go",          // existed at the baseline, references no case path
+			"test/w320_baseline_coverage_test.go", // the same, a second injection: a first-stop judge fails here
 		} {
 			body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(harness)))
 			if err != nil {
@@ -322,7 +325,7 @@ func TestLightHistoricalReplay(t *testing.T) {
 		}
 		violations, _, counts := w111lrJudge(c, r, doc.Baseline, atBaseline)
 		joined := strings.Join(violations, "\n")
-		for _, name := range []string{"TestW174EnsureDaemonEnvIsTheCallersAllowList", "TestW218DoctorPrerequisitesRowWarns"} {
+		for _, name := range []string{"TestToolchainPinsAgree", "TestW320BaselineCoverage"} {
 			if !strings.Contains(joined, name) {
 				t.Fatalf("%s: every baseline-era test newly selected through a case path must be reported as a violation, all at once — %s missing from:\n%s", c.Id, name, joined)
 			}
@@ -352,14 +355,14 @@ func TestLightHistoricalReplay(t *testing.T) {
 	// never a pass-through (review r1 #1/#3).
 	t.Run("judge-counts-what-the-caps-judge", func(t *testing.T) {
 		c := w111lrCaseById(doc, "polyforge-36")
-		runTrailing := "GOWORK=off go test -count=1 -run '^(TestW126NeverAddedAnywhere)$' ./internal/polyforge/stepscripts E2E_EXTRA=1"
-		runUnparsed := "GOWORK=off go test -count=1 -run '^(TestW126NeverAddedAnywhere)$' internal/polyforge/stepscripts"
+		runTrailing := "GOWORK=off go test -count=1 -run '^(TestW126NeverAddedAnywhere)$' ./internal/stepscripts E2E_EXTRA=1"
+		runUnparsed := "GOWORK=off go test -count=1 -run '^(TestW126NeverAddedAnywhere)$' internal/stepscripts"
 		e2eTrailing := "E2E_RUN='^(TestW126NeverAddedAnywhere)$' sh test/e2e-parallel.sh --extra"
 		rep := w111scReport{Commands: []w111scCommand{
 			{Name: "conf-one", Phase: "scoped", Source: "conf", Cmd: "echo CONF-ONE"},
 			{Name: "conf-two", Phase: "scoped", Source: "conf", Cmd: "echo CONF-TWO"},
 			{Name: "suites", Phase: "scoped", Source: "default", Cmd: "npm run test:e2e:all -- e2e/a.mjs e2e/b.mjs e2e/c.mjs"},
-			{Name: "run-new", Phase: "scoped", Source: "default", Cmd: "GOWORK=off go test -count=1 -run '^(TestW126NeverAddedAnywhere)$' ./internal/polyforge/stepscripts"},
+			{Name: "run-new", Phase: "scoped", Source: "default", Cmd: "GOWORK=off go test -count=1 -run '^(TestW126NeverAddedAnywhere)$' ./internal/stepscripts"},
 			{Name: "run-trailing", Phase: "scoped", Source: "default", Cmd: runTrailing},
 			{Name: "run-unparsed", Phase: "scoped", Source: "default", Cmd: runUnparsed},
 			{Name: "e2e-new", Phase: "scoped", Source: "default", Cmd: "E2E_RUN='^(TestW126NeverAddedAnywhere|not-an-identifier)$' sh test/e2e-parallel.sh"},
@@ -391,7 +394,7 @@ func TestLightHistoricalReplay(t *testing.T) {
 }
 
 // w111lrCaseById answers the corpus's case with the id — the corpus carries
-// exactly the five cases the loader validated, so a miss is impossible.
+// exactly the case the loader validated, so a miss is impossible.
 func w111lrCaseById(doc w111lrDoc, id string) w111lrCase {
 	for _, c := range doc.Cases {
 		if c.Id == id {

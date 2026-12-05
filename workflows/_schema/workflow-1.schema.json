@@ -21,8 +21,50 @@
     },
     "defaults": {
       "additionalProperties": false,
-      "description": "map {model_candidates, tiers}",
+      "description": "map {model_candidates, tiers, access}",
       "properties": {
+        "access": {
+          "additionalProperties": false,
+          "description": "map {files, network, deny} (default none): every step's access key the step does not declare itself",
+          "properties": {
+            "deny": {
+              "description": "[]push|destructive|install|cmd:<glob>, each at most once (default none): the actions refused with a reason — a built-in action class or a command glob (`*` its only wildcard, matched command segment by segment; the glob trimmed and its blank runs folded to one space); a layer's list replaces the next layer's whole",
+              "items": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "push",
+                      "destructive",
+                      "install"
+                    ]
+                  },
+                  {
+                    "pattern": "^cmd:.*\\S",
+                    "type": "string"
+                  }
+                ]
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "files": {
+              "description": "any|workspace|read-only (the built-in default any): where the step's file tools may write — workspace: inside its capsule; read-only: never under the capsule's repos/ (artifacts/ stays writable); a shell command goes around it",
+              "enum": [
+                "any",
+                "workspace",
+                "read-only"
+              ]
+            },
+            "network": {
+              "description": "open|off (the built-in default off): open offers the step its harness's web tools (Claude's WebFetch and WebSearch; Pi has none); the model endpoint is no network here, and a shell reaches the network either way",
+              "enum": [
+                "open",
+                "off"
+              ]
+            }
+          },
+          "type": "object"
+        },
         "model_candidates": {
           "description": "[]<harness>:<model>[:<effort>]",
           "items": {
@@ -103,6 +145,48 @@
       "items": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "additionalProperties": false,
+            "description": "map {files, network, deny} (default none): the step's tool surface — each key from the nearest layer that declares it: this map, else defaults.access, else the built-in default (files any, network off, no deny); autonomy, confirm and enforce are a session's keys (WFC-112 with the rewrite)",
+            "properties": {
+              "deny": {
+                "description": "[]push|destructive|install|cmd:<glob>, each at most once (default none): the actions refused with a reason — a built-in action class or a command glob (`*` its only wildcard, matched command segment by segment; the glob trimmed and its blank runs folded to one space); a layer's list replaces the next layer's whole",
+                "items": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "push",
+                        "destructive",
+                        "install"
+                      ]
+                    },
+                    {
+                      "pattern": "^cmd:.*\\S",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "type": "array",
+                "uniqueItems": true
+              },
+              "files": {
+                "description": "any|workspace|read-only (the built-in default any): where the step's file tools may write — workspace: inside its capsule; read-only: never under the capsule's repos/ (artifacts/ stays writable); a shell command goes around it",
+                "enum": [
+                  "any",
+                  "workspace",
+                  "read-only"
+                ]
+              },
+              "network": {
+                "description": "open|off (the built-in default off): open offers the step its harness's web tools (Claude's WebFetch and WebSearch; Pi has none); the model endpoint is no network here, and a shell reaches the network either way",
+                "enum": [
+                  "open",
+                  "off"
+                ]
+              }
+            },
+            "type": "object"
+          },
           "budget": {
             "additionalProperties": false,
             "description": "map {wall_minutes, tool_minutes}",

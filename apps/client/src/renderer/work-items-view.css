@@ -1,0 +1,214 @@
+.work-workspace {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  container-type: inline-size;
+  background: var(--canvas);
+  line-height: 1.5;
+}
+.work-workspace:focus { outline: 0; }
+.work-content {
+  max-width: 1440px;
+  min-width: 0;
+  min-height: 100%;
+  margin-inline: auto;
+  padding: 14px 20px 20px;
+  background: var(--surface);
+}
+.work-navigation { display: grid; justify-items: start; gap: 10px; margin-bottom: 16px; }
+.work-content .work-link { color: var(--blue); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.work-content .work-link .shell-icon { width: 16px; height: 16px; }
+.work-segments {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 1px;
+  min-height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--sub);
+}
+.work-segments button {
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.work-segments button[aria-pressed='true'] { border-color: var(--line); background: var(--surface); color: var(--blue); }
+.work-page-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
+.work-page-head > div { flex: 1 1 240px; min-width: 0; }
+/* The page's one primary action keeps the design's page-head size (index.html:16 .btn, 34px). */
+.work-page-head .work-create-open { min-height: 34px; padding-inline: 14px; }
+.work-create-open .shell-icon { width: 16px; height: 16px; }
+/* A page-level alert the owner acts on stays inline, in the design's attention-card shape; receipts go to toast. */
+.work-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; padding: 6px 10px;
+  border-inline-start: 2px solid var(--amber); border-radius: 6px; background: var(--amber-bg); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
+.work-notice p { min-width: 0; margin: 0; }
+.work-notice button { flex: none; }
+.work-notice-text { min-width: 0; }
+.work-page-head h1 { font-size: calc(21px * var(--pf-ui-scale, 1)); font-weight: 700; line-height: 27px; }
+.work-page-head p { margin-top: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+/* The list column's width is the list pages' one value (list-filters.css), so 工单 and 记忆 lists are equally wide. */
+.work-columns { display: grid; grid-template-columns: var(--list-columns); align-items: start; gap: 16px 14px; }
+.work-list-pane, .work-detail { display: grid; gap: 16px; min-width: 0; }
+/* The filter row heads the list column only, so the detail column's top is level with it (design work.js:141). One row
+   (owner 2026-12-02), laid out by list-filters.css (.list-toolbar): 项目, 类型, 状态, then the search, which collapses to
+   a magnifier where the column is narrow. */
+.work-unavailable-scope { margin-bottom: 10px; }
+.work-card { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 5px; }
+.work-list ul { list-style: none; margin: 0; padding: 0; }
+.work-list li + li { border-top: 1px solid var(--line); }
+.work-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 55px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: start;
+}
+.work-row:has(> .work-ref) { display: grid; grid-template-columns: 4ch minmax(0, 1fr) auto; }
+.work-row:has(> .work-ref) > .work-status { max-width: 8em; }
+.work-list li:first-child .work-row { border-start-start-radius: 4px; border-start-end-radius: 4px; }
+.work-list li:last-child .work-row { border-end-start-radius: 4px; border-end-end-radius: 4px; }
+.work-row:focus-visible { outline-offset: -2px; }
+.work-row[aria-pressed='true'] { background: var(--blue-bg); }
+.work-row[aria-pressed='true'] strong { color: var(--blue); }
+.work-row-icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 5px; color: var(--dim); background: var(--hover); }
+.work-row-icon .shell-icon { width: 16px; height: 16px; }
+.work-ref { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: calc(12px * var(--pf-ui-scale, 1)) var(--pf-font-mono); }
+.work-row-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.work-row-text strong { display: block; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; }
+/* A title takes at most two lines, then an ellipsis; the full title is the row title's tooltip. */
+.work-row-text .work-row-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.work-row-text small { display: block; margin-top: 3px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+/* The type tag leads the title, neutral in both themes; 普通 (the default lane) has none. */
+.work-type {
+  display: inline-block;
+  margin-inline-end: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--sub);
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: 400;
+  line-height: 17px;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+.work-row-text small:empty { display: none; }
+.work-detail { gap: 16px; }
+.work-detail-empty { display: grid; place-items: center; min-height: 230px; }
+.work-detail-summary { display: grid; justify-items: start; gap: 16px; padding: 15px 16px; overflow-wrap: anywhere; }
+.work-detail-title { display: flex; width: 100%; align-items: center; gap: 8px; justify-content: space-between; }
+.work-detail-title h2 { font-size: calc(20px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 29px; }
+.work-detail-title h2:focus { outline: 0; }
+.work-content .work-detail-back { display: none; }
+.work-fields {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(80px, 105px) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px 12px;
+  margin: 0;
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+}
+.work-fields dt { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.work-fields dd { margin: 0; }
+.work-prose { white-space: pre-wrap; }
+.work-body { width: 100%; }
+.work-body > summary { width: fit-content; color: var(--blue); }
+.work-body[open] > summary { margin-bottom: 6px; }
+.work-callout {
+  width: 100%;
+  padding: 14px 15px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--sub);
+  overflow-wrap: anywhere;
+}
+.work-callout strong { display: block; font-weight: var(--pf-ui-medium, 500); }
+.work-callout strong + p { margin-top: 5px; white-space: pre-wrap; }
+.work-note { display: grid; justify-items: center; gap: 8px; padding: 22px 12px; color: var(--muted); text-align: center; font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
+.work-note .desktop-error { color: var(--red); }
+.work-detail-summary .work-note { justify-items: start; padding: 0; text-align: start; }
+.work-execution > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; min-height: 50px; padding: 7px 11px; border-bottom: 1px solid var(--line); background: var(--sub); border-radius: 4px 4px 0 0; }
+.work-execution-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.work-execution-actions:empty { display: none; }
+.work-execution-actions .work-link { min-height: 28px; padding-block: 2px; }
+.work-execution h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
+.work-job-answer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  max-height: 48dvh;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.work-job-answer:empty { display: none; }
+.work-job-answer .jobs-question { max-height: none; overflow: visible; padding: 0; border: 0; }
+.work-job-answer .jobs-earlier + .jobs-question { margin-top: 8px; }
+.work-job-answer .work-callout small { display: block; margin-top: 6px; color: var(--muted); }
+.work-execution-body { display: grid; gap: 16px; padding: 16px; }
+
+/* Two columns: the page head, the filter row and the search stay put; the list and the detail each scroll on their own
+   (owner 2026-12-01). The list card is only as tall as its rows, up to the column's height. One column (below) keeps the
+   page scrolling as a whole. */
+@media (min-width: 901px) {
+  @container (min-width: 651px) {
+    .work-content { display: flex; flex-direction: column; height: 100%; }
+    .work-content > .work-columns { flex: 1 1 0; min-height: 0; }
+    .work-columns { grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+    .work-list-pane { grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+    .work-list { align-self: start; max-height: 100%; overflow: auto; overscroll-behavior: contain; }
+    .work-detail { align-content: start; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+  }
+}
+@media (max-width: 900px) {
+  .work-columns { grid-template-columns: minmax(0, 1fr); }
+  .work-columns.has-selection > .work-list-pane, .work-columns:not(.has-selection) > .work-detail { display: none; }
+  .work-content .work-detail-back { display: inline-flex; }
+}
+@container (max-width: 650px) {
+  .work-columns { grid-template-columns: minmax(0, 1fr); }
+  .work-columns.has-selection > .work-list-pane, .work-columns:not(.has-selection) > .work-detail { display: none; }
+  .work-content .work-detail-back { display: inline-flex; }
+}
+@media (max-width: 700px) {
+  .work-content { padding: 8px 12px 20px; background: transparent; }
+  .work-navigation { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .work-content .work-link { min-height: 40px; }
+  .work-page-head { margin-bottom: 8px; }
+  .work-columns, .work-list-pane, .work-detail { row-gap: 6px; }
+  .work-segments button, .work-page-head .work-create-open { min-height: 44px; }
+  /* The page's 工单/任务 tabs 85% of their height, as the top bar (owner 2026-12-03): 48 → 41 px with the 1 px padding and border. */
+  .work-section-tabs button { min-height: 37px; }
+  .work-row { gap: 6px; min-height: 48px; }
+  .work-row-text small { margin-top: 1px; }
+  .work-detail-summary { gap: 6px; padding: 10px; border-radius: 12px; }
+  .work-detail-title h2 { font-size: calc(17px * var(--pf-ui-scale, 1)); }
+  .work-execution { border: 0; background: transparent; }
+  .work-execution > header { min-height: 0; padding: 4px 0; border: 0; background: transparent; }
+  .work-execution h2 { font-size: calc(15px * var(--pf-ui-scale, 1)); }
+  .work-execution-actions .work-link { padding-inline: 3px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+  .work-execution-body { gap: 8px; padding: 0; }
+  .work-job-answer { padding-block-end: max(6px, env(safe-area-inset-bottom)); }
+}

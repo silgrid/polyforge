@@ -28,7 +28,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
-from . import gostr
+from . import gotext
 from .shellwords import shell_words
 
 # The unit kinds.
@@ -49,7 +49,7 @@ MAX_TEXT_BYTES = 4 << 10
 MAX_LINE_BYTES = 64 << 10
 
 _A = re.ASCII
-_S = gostr.SPACE  # RE2's \s
+_S = gotext.RE2_SPACE  # RE2's \s
 _NS = r"[^\t\n\f\r ]"  # RE2's \S
 
 
@@ -126,7 +126,7 @@ _UNITTEST_RAN = re.compile(r"Ran [1-9][0-9]* tests?\b", _A)
 
 def cap_text(s: str) -> str:
     """s cut to MAX_TEXT_BYTES on a rune boundary, the cut marked."""
-    return gostr.cap_text(s, MAX_TEXT_BYTES)
+    return gotext.cap_text(s, MAX_TEXT_BYTES)
 
 
 def norm_sig(s: str) -> str:
@@ -134,7 +134,7 @@ def norm_sig(s: str) -> str:
     space collapsed, real source positions (``x_test.go:12``, a traceback's
     ``line 7``) read as N, a Go t.TempDir() path's random suffix dropped —
     nothing else: a message's own content stays."""
-    s = " ".join(gostr.fields(s))
+    s = " ".join(gotext.fields(s))
     s = _TEMP_DIR.sub(r"\g<1>/\g<2>/\g<3>", s)
     s = _SRC_POS.sub(r"\g<1>:N", s)
     return cap_text(_PY_LINE.sub("line N", s))
@@ -214,7 +214,7 @@ def parse_units(lines: Sequence[str], failfast: bool = False) -> List[Unit]:
     def settle_harness(m: "re.Match[str]", marker: str) -> None:
         nonlocal bare_fail, panic_line
         flush("e2e")
-        for name in gostr.fields(m.group(4)):
+        for name in gotext.fields(m.group(4)):
             u = index.get(KIND_GO + "\x00e2e\x00" + name)
             if u is None or not u.failed:
                 add(Unit(kind=KIND_GO, name=name, pkg="e2e", failed=True, marker=marker))
@@ -344,7 +344,7 @@ def parse_units(lines: Sequence[str], failfast: bool = False) -> List[Unit]:
 
 
 def _indent_of(line: str) -> int:
-    return len(line) - len(gostr.trim_left_space(line))
+    return len(line) - len(gotext.trim_left_space(line))
 
 
 def go_signature(lines: Sequence[str], at: int, name: str) -> str:
@@ -362,7 +362,7 @@ def go_signature(lines: Sequence[str], at: int, name: str) -> str:
         k = j + 1
         while k < end:
             ln = lines[k]
-            if gostr.trim_space(ln) == "" or _indent_of(ln) <= ind:
+            if gotext.trim_space(ln) == "" or _indent_of(ln) <= ind:
                 break
             sig.append(norm_sig(ln))
             k += 1
@@ -398,7 +398,7 @@ def go_signature(lines: Sequence[str], at: int, name: str) -> str:
     j = at + 1
     while j < len(lines):
         ln = lines[j]
-        if gostr.trim_space(ln) == "":
+        if gotext.trim_space(ln) == "":
             j += 1
             continue
         if ln[0] != " " and ln[0] != "\t" and not ln.startswith("panic: "):
@@ -423,7 +423,7 @@ def pytest_section(lines: Sequence[str], node_id: str) -> str:
             if PYTEST_SECTION.match(x):
                 break
             if x.startswith("E "):
-                return gostr.trim_space(x[1:])
+                return gotext.trim_space(x[1:])
     return ""
 
 
@@ -457,7 +457,7 @@ def libtest_signature(lines: Sequence[str], name: str) -> str:
                 break
             if "panicked at" in lines[j]:
                 for k in range(j + 1, len(lines)):
-                    t = gostr.trim_space(lines[k])
+                    t = gotext.trim_space(lines[k])
                     if t != "" and not _LIBTEST_STDOUT.match(lines[k]):
                         return norm_sig(t)
                 return norm_sig(lines[j])
@@ -467,7 +467,7 @@ def libtest_signature(lines: Sequence[str], name: str) -> str:
 def mjs_signature(lines: Sequence[str], at: int) -> str:
     """The first line after a suite's ``FAIL: <title>``."""
     for ln in lines[at + 1:]:
-        t = gostr.trim_space(ln)
+        t = gotext.trim_space(ln)
         if t == "":
             continue
         if _MJS.match(ln):
@@ -557,7 +557,7 @@ def log_tail(log_path: str) -> str:
     skipped), joined for a one-line reason."""
     lines = read_lines(log_path)
     lines = lines[2:] if len(lines) > 2 else []
-    keep = [gostr.trim_space(ln) for ln in lines if gostr.trim_space(ln) != ""]
+    keep = [gotext.trim_space(ln) for ln in lines if gotext.trim_space(ln) != ""]
     if len(keep) > 4:
         keep = keep[-4:]
     return " | ".join(keep) if keep else "(no output)"

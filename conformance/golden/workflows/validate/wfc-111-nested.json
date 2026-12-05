@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "--json",
+    "workflows",
+    "validate",
+    "internal/common/workflow/testdata/bad/wfc-111-nested"
+  ],
+  "exit": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"contract\": 1,\n  \"lanes\": [\n    {\n      \"name\": \"wfc-111-nested\",\n      \"dir\": \"internal/common/workflow/testdata/bad/wfc-111-nested\",\n      \"ok\": false,\n      \"errors\": [\n        {\n          \"code\": \"WFC-111\",\n          \"file\": \"internal/common/workflow/testdata/bad/wfc-111-nested/workflow.yaml\",\n          \"line\": 9,\n          \"path\": \"steps[1](check).on_fail.rewind\",\n          \"message\": \"this lane uses key \\\"rewind\\\", which this pf (workflow contract 1) does not know: upgrade pf — a newer release may define it (the keys this pf takes here: target)\"\n        }\n      ]\n    }\n  ]\n}\n",
+  "stderr": "pf: workflows validate: lanes with contract errors — see the report above\n"
+}

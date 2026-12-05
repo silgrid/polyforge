@@ -26,7 +26,7 @@ func projectIDOfName(t *testing.T, e *srvEnv, name string) string {
 // project parameter, so results spanned every project the caller can read.
 func TestReproB5MemorySearchHonorsProjectFilter(t *testing.T) {
 	e := newSrvEnv(t)
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}); err != nil {
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.adminID); err != nil {
 		t.Fatalf("create beta: %v", err)
 	}
 	alphaID := projectIDOfName(t, e, "alpha")

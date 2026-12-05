@@ -562,7 +562,6 @@ func TestW079InvalidYamlRefusesWithoutClaim(t *testing.T) {
 		{"entry a scalar", "steps:\n  e2e:\n    default: abc\n", []string{"steps.e2e.default: must be `{ models: [...] }`"}},
 		{"empty model id", "steps:\n  e2e:\n    default: { models: [\"\"] }\n", nil},
 		{"legacy models as a scalar", "models: 42\n", []string{`unknown top-level key "models"`}},
-		{"project not mapped to this workspace", "steps:\n  w079ghost:\n    default: { models: [pi:a] }\n", []string{"w079ghost", "not mapped to this workspace"}},
 		{"duplicate project key", "steps:\n  e2e:\n    default: { models: [pi:a] }\n  w079dup:\n    default: { models: [pi:a] }\n  w079dup:\n    default: { models: [pi:b] }\n", []string{"w079dup"}},
 		{"duplicate list key", "steps:\n  e2e:\n    default: { models: [pi:a] }\n    default: { models: [pi:b] }\n", []string{"default"}},
 	}
@@ -610,6 +609,21 @@ func TestW079FixYamlAndResubmitIsClean(t *testing.T) {
 	}
 	if got := w079Model(t, capDir, "fix"); got != "w079-reclaimed" {
 		t.Fatalf("post-fix fix model %q, want w079-reclaimed", got)
+	}
+}
+
+// TestW079OtherProjectKeysDoNotRefuse (polyforge#291 D2): a project key
+// this Cell does not map in the workspace — another Cell's project in a
+// shared directory, or no Cell's — refuses nothing: the claim runs on its
+// own project's keys (pf doctor warns about a key no Cell maps there).
+func TestW079OtherProjectKeysDoNotRefuse(t *testing.T) {
+	inst := newV1Install(t)
+	ws := t.TempDir()
+	w079Yaml(t, ws, "steps:\n  e2e:\n    default: { models: [pi:w079-own] }\n  w079ghost:\n    default: { models: [pi:w079-other] }\n")
+	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e"}})
+	capDir := w079Run(t, d, inst, ws, w113NewWI(t, inst, "e2e", "w079 another project's keys", envelopeMicro()))
+	if got := w079Model(t, capDir, "fix"); got != "w079-own" {
+		t.Fatalf("fix model %q, want the claim's own project key (w079-own)", got)
 	}
 }
 
@@ -991,10 +1005,12 @@ func w079Doc(t *testing.T, parts ...string) string {
 
 // TestW079InitFragmentPointerAndWorkspaceInit: verbs/init.md carries the
 // machine-level POINTER and the workspace-level init content (scan,
-// selective sync, the [workspace] mapping, the models yaml).
+// selective sync, the [workspace] mapping, the models yaml). polyforge#286
+// dev.29 drops the bare-metal installer: the pointer names the Mac app's
+// mainline page (docs/getting-started.md) and the host's Bundle.
 func TestW079InitFragmentPointerAndWorkspaceInit(t *testing.T) {
 	text := w079Doc(t, "skills", "polyforge", "verbs", "init.md")
-	for _, tok := range []string{"docs/install.md", "install.sh", ".polyforge.yaml", "[workspace", "scan", "sync", "models:"} {
+	for _, tok := range []string{"docs/getting-started.md", "Bundle", ".polyforge.yaml", "[workspace", "scan", "sync", "models:"} {
 		if !strings.Contains(strings.ToLower(text), strings.ToLower(tok)) {
 			t.Fatalf("verbs/init.md does not carry %q", tok)
 		}
@@ -1054,20 +1070,6 @@ func TestW079RepoInventoryComesFromTheRegistry(t *testing.T) {
 		if strings.Contains(string(raw), "`projects` section") {
 			t.Fatalf("%s still teaches the retired yaml projects section", e.Name())
 		}
-	}
-}
-
-// TestW079InstallScriptStaysWorkspaceBlind pins the installer half of
-// the init split: tools/install.sh never learns about workspaces — no
-// .polyforge.yaml mention anywhere in the machine-install path. Green
-// before AND after.
-func TestW079InstallScriptStaysWorkspaceBlind(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(v1Root(t), "tools", "install.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(raw), "polyforge.yaml") {
-		t.Fatal("tools/install.sh learned about workspaces — machine install must stay workspace-blind")
 	}
 }
 

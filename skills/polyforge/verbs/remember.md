@@ -23,7 +23,7 @@ refused `DAEMON-400` and never forwarded.
 ## Command
 
 ```
-pf remember --project P --type T [--title S] [--visibility V] [--tags a,b] [--work-item ID] <content | - (stdin) | @file>
+pf remember --project P --type T [--title S] [--visibility V] [--tags a,b] [--work-item ID] [--related id,...] [--idempotency-key K] <content | - (stdin) | @file>
 ```
 
 `--type` is required and has the form `kind.name` (e.g. `experience.debug`,
@@ -35,12 +35,15 @@ existing kind; never invent a top-level type. Without
 `--title` aihub derives one from the content's first line (markdown
 markers stripped, cut to 80 characters). The content
 is the positional text; `-` reads it from stdin, `@file` from a file.
-`--project` is REQUIRED (polyforge#113 — no default project exists) and
-must be a project of the `[workspace]` mapping of the Cell the invocation
-routes to — cli.toml for the default Cell, `cli-<profile>.toml` for a
-named one (polyforge#17; owner ruling 2026-10-16, superseding the
-2026-10-13 C15 ruling): an unmapped project — or no mapping at all — is
-refused locally, naming that Cell's mapped projects, and nothing is sent. aihub then gates memory by project membership on its own: a search
+`--project` is REQUIRED (polyforge#113 — no default project exists). On a
+bound Cell it must be a project of the `[workspace]` mapping of the Cell
+the invocation routes to — cli.toml for the default Cell,
+`cli-<profile>.toml` for a named one (polyforge#17; owner ruling
+2026-10-16, superseding the 2026-10-13 C15 ruling): an unmapped project
+is refused locally, naming that Cell's mapped projects, and nothing is
+sent. On an unbound Cell (no mapping at all, polyforge#286, owner ruling
+2026-12-01) any `--project` is sent, and without one the refusal says the
+Cell is unbound. aihub then gates memory by project membership on its own: a search
 answers only memories of projects the caller can read; `project=` naming an
 unknown project or one the caller cannot read answers the same non-leaking
 `CORE-404`; reading a memory needs read access to its project (else `MEM-404`);
@@ -50,6 +53,22 @@ optionally attributes the memory to a work item (id or `<project>#<seq>`
 slug; an unknown one is a typed CORE-404). The work item must belong to
 `--project` — a memory belongs to one project; another project's work
 item is refused with CORE-400.
+
+`--related id,...` stores the ids of related memories (the `related`
+field of the memory's metadata). Every element must be a memory id
+(`mem_…`, no blank element, no whitespace — `"mem_a ,mem_b"` is
+refused) — checked locally, because aihub
+stores related ids as given without checking that they exist.
+
+`--idempotency-key K` makes the write safe to retry (a script re-running
+after a crash):
+
+| The key | Answer |
+|---|---|
+| new | the memory is stored as usual |
+| already used by you in this project, memory still active | the ORIGINAL memory — same id, same output as a fresh store; this call's content, tags and other fields are ignored and nothing is written |
+| held by another author or another project | `MEM-409` (`IDEMPOTENCY_KEY_REUSED`), nothing written |
+| already used by you in this project, memory since redacted | `MEM-404` naming the redacted id, nothing written — writing again needs a new key |
 
 ## Shared documents go here, not into files (polyforge#177)
 
@@ -79,7 +98,7 @@ server never reads it. Drafts live in `scratch/`; the stored memory is
 the authoritative map.
 
 Pass the body as `@file` (≤1 MiB). A memory cannot be edited — store a
-new one (or redact). Local disposable output belongs in the workspace's
+new one (or redact it: `pf memory redact <id>`, `verbs/memory.md`). Local disposable output belongs in the workspace's
 `scratch/` categories (`raw/` for raw data, `sessions/` for the rest;
 `SKILL.md` names the retention of each).
 
@@ -114,20 +133,32 @@ visibility V)`.
 |---|---|---|
 | `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` (`pf [--profile NAME] config set api_key`). |
 | `MEM-400` | Blank content, missing `--type`, a type whose kind is not one of the server's kinds, or an invalid visibility | Give real content, a `kind.name` type with a kind the error names, and a valid visibility — read `detail` for the exact field. |
-| `CORE-404` | Unknown project (the server's project lookup) | The project does not exist — check `--project` (there is no default project; it must also be listed in a `[workspace]` section of the routed Cell's mapping file). |
+| `CORE-404` | Unknown project (the server's project lookup) | The project does not exist — check `--project` (there is no default project; on a bound Cell it must also be listed in a `[workspace]` section of the routed Cell's mapping file). |
 | `MEM-403` | You lack the writer (or maintainer) role on the project | Ask a project maintainer for the writer role; nothing was saved. |
 | `MEM-413` | Content (or the whole authority document) exceeds 1 MiB | Split the memory or trim the content. |
+| `MEM-409` `IDEMPOTENCY_KEY_REUSED` | `--idempotency-key` names a key another author or project already used | Nothing was saved. Use a key of your own (scripts derive it from what they write). |
+| `MEM-404` | `--idempotency-key` names your key whose memory was redacted | Nothing was saved. Pass a new key to store it again. |
+| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), `--project` names a project none of those Cells maps (`project "x" picks none of them`) — local refusal, exit 1, nothing sent | Nothing was saved. Name a project the message lists; if the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |
 
 A local `pf: remember: ...` line (exit 1, no typed code) means a local
 refusal before any wire call — missing `--type`, missing content, a
-missing `--project`, or a `--project` that is not listed under a
-`[workspace."<path>"]` section of the routed Cell's mapping file
-(cli.toml for the default Cell, `cli-<profile>.toml` for a named one;
-the message names that Cell's mapped projects; `pf doctor` checks the
-mapping).
+`--related` element that is not a `mem_…` id or carries whitespace, a
+missing `--project` (on an unbound Cell: `remember: --project is required
+— this Cell is unbound …`), or, on a bound Cell, a `--project` that is not
+listed under a `[workspace."<path>"]` section of the routed Cell's
+mapping file (cli.toml for the default Cell, `cli-<profile>.toml` for a
+named one; the message names that Cell's mapped projects; `pf doctor`
+checks the mapping).
 
 Transport: like every data-plane verb this one goes through the local daemon
 to the resolved Cell's AIHub connection (`--profile NAME` / `PF_PROFILE` /
 the cwd's mapped Cell / `default`); `--server`, `--api-key`, `PF_SERVER` and
-`PF_API_KEY` are refused, and with the daemon down it fails with
-`DAEMON-410` (`pf daemon ensure`, then retry once).
+`PF_API_KEY` are refused, and with the station down it fails with
+`DAEMON-410` (tell the owner to start the station — the workstation
+launcher runs it).
+
+Reach: a human session only. Inside a workflow step `pf remember` is
+refused `DAEMON-403` (the step's one write is `pf step remember`, above);
+inside a task agent it is refused `DAEMON-403` before any request
+(`--related` and `--idempotency-key` included); the daemon's /aihub proxy
+refuses an agent process on its own.

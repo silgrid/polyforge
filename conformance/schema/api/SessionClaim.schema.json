@@ -1,0 +1,45 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/SessionClaim.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "bundle_name": {
+      "type": "string"
+    },
+    "claimed_at": {
+      "type": "string"
+    },
+    "machine_id": {
+      "type": "string"
+    },
+    "repos": {
+      "items": {
+        "$ref": "ProjectRepo.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "sealed_head": {
+      "type": "string"
+    },
+    "sealed_machine": {
+      "type": "string"
+    },
+    "session_fingerprint": {
+      "type": "string"
+    },
+    "work_item_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "bundle_name",
+    "claimed_at",
+    "machine_id",
+    "session_fingerprint",
+    "work_item_id"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.SessionClaim",
+  "type": "object"
+}

@@ -13,39 +13,22 @@
 #     deploy is redeployed by running this script again with the same
 #     version, never by cutting a new release of the same commit.
 #
-# Scope: one component per run, chosen by --component:
-#   aihub   (the default - every invocation without --component means it) the
-#           aihub SERVICE HOST: everything below this list describes it.
-#   pi-web  the Pi Web package service on THIS machine: the package-level
-#           channel pi-web/deploy-piweb.sh installs exactly <version>'s
-#           silgrid-pi-web-<version>.tgz from the same GitHub Release
-#           (PIWEB_INSTALL_REPO=$GH_REPO, PIWEB_INSTALL_VERSION=<version>;
-#           download -> checksum -> npm install -g -> tmux service swap ->
-#           probes are the channel's) and restarts the service. No AIHub
-#           step runs at all: no AIHub preflight or required variable, no
-#           ssh, docker, compose, SQL, backup, lock or AIHub health probe.
-#           The installed version is read before (npm ls -g) and the state is
-#           reported from evidence: previous_version=, version=,
-#           state=deployed | not_changed (failed before the service swap: the
-#           old service runs untouched) | changed (the service was swapped
-#           but is not verified healthy, or a failure followed an install).
-#           --dry-run prints that plan and changes nothing; --force does not
-#           apply. deploy-piweb.sh stays the package's standalone path.
-# Reach: the release workflow's deploy step and a human operator, like the
-# aihub component; both need --confirm <version>.
-# Work machines are out of scope (they re-run tools/install.sh, one at a
-# time - printed at the end of an aihub deploy).
+# Scope: the aihub SERVICE HOST, the one thing this script deploys:
+# everything below describes it. (The --component flag that chose it left
+# with the pi-web component in polyforge#286 dev.30.)
+# Reach: the release workflow's deploy step and a human operator; both need
+# --confirm <version>.
+# Hosts are out of scope: a host's own AIHub and pf ship inside its Bundle
+# and change only through the Bundle runtime's upgrade.
 #
 # What it does: promote an already-released version onto the aihub docker
 # service. The release (release.sh) publishes the aihub image to the GHCR
 # package ghcr.io/silgrid/polyforge-aihub:<tag> plus the release assets
-# (the one pf binary for linux-amd64, darwin-arm64,
-# darwin-amd64, aihub-image.digest, the pi-web tarball,
-# SHA256SUMS covering those five and release-manifest.json; the image is
-# built from the linux pf and its entrypoint runs `pf aihub`). The aihub
-# deployer consumes the linux pf and the digest file; its checksum check
-# verifies exactly those (the darwin assets belong to work machines,
-# tools/install.sh; the tarball to the pi-web component). This
+# (aihub-image.digest, SHA256SUMS covering it and release-manifest.json;
+# the image is built from cmd/aihub and its entrypoint runs `/aihub`; a
+# v0.2.x release also published pf binaries and the pi-web tarball, and its
+# image runs `pf aihub`). The aihub deployer consumes the digest file; its
+# checksum check verifies exactly that. This
 # script runs on the DEPLOYER machine (which holds the GitHub / GHCR
 # credentials), pulls that image, verifies it, and ships it to the server with
 # `docker save | ssh docker load`: the server never holds GitHub credentials
@@ -62,9 +45,9 @@
 # just those tables inside the window (before and after its upgrade SQL); the
 # SQL itself and those counts are the whole in-window work.
 #
-#   0 preflight   tag, release assets + SHA256SUMS (covers the binaries and
+#   0 preflight   tag, release assets + SHA256SUMS (covers
 #                 aihub-image.digest), docker pull ghcr.io/silgrid/polyforge-aihub:<tag> on
-#                 this machine, repo digest == aihub-image.digest, /pf aihub -version,
+#                 this machine, repo digest == aihub-image.digest, -version (/pf aihub, else /aihub),
 #                 ssh, container, running version (/pf aihub -version, else
 #                 /aihub -version; must print a release tag), compose file,
 #                 versions, disk space; for a running version without a
@@ -77,10 +60,13 @@
 #                 that tag only, never from the working tree; the
 #                 upgrade-SQL plan: server python3 SQLite >= 3.35 gate, then the
 #                 structural probe per version in (old, tag] with a deploy/sql dir
-#                 (read-only; the probes decide what the window will apply)
+#                 (read-only; the probes decide what the window will apply) -
+#                 a dev target vX.Y.Z-dev.N adds deploy/sql/vX.Y.Z from its own
+#                 tree when the running version is below vX.Y.Z (its probe
+#                 decides like every other's)
 #   1 baseline    read-only: integrity_check, table row counts, file counts, sizes
-#   2 save old binary   docker cp <container>:/pf (a pre-consolidation image:
-#                       /aihub) -> <root>/aihub-bin-<old>-<TS>;
+#   2 save old binary   docker cp <container>:/pf (a v0.2.x image), else
+#                       :/aihub -> <root>/aihub-bin-<old>-<TS>;
 #                       rollback image polyforge/aihub:<old>: if the old release has
 #                       a GHCR image, ship it like the new one; otherwise reuse the
 #                       running container's image when its ID verifies as <old>
@@ -95,9 +81,11 @@
 #                       has its memory.md in the backup (a snapshot predating
 #                       memories.content: rows == memory.md files)
 #   5 off-host          rsync backup to BACKUP_ROOT, manifests equal, integrity + counts
-#                       then mark it .verified (both sides) and keep the newest 3 verified
+#                       then mark it .verified (both sides) and keep the newest
+#                       BACKUP_KEEP (default 3, or all) verified
 #                       aihub-backup-<ver>-<TS> dirs (this one included) on the server and
-#                       locally, prune older verified ones; unmarked ones are never pruned
+#                       locally, prune older verified ones - only those the plan named
+#                       and --confirm-prune confirmed; unmarked ones are never pruned
 #   6 load + swap       docker save | ssh docker load (service keeps running), verify
 #                       the image ID on the server == the verified local one, tag it
 #                       polyforge/aihub:<tag>, back up and edit ONLY the aihub service
@@ -118,6 +106,14 @@
 # Safety rails:
 #   * Confirmation is a mandatory flag, never a prompt: --confirm <version> must
 #     equal the positional version (refused BEFORE any network work otherwise).
+#   * A backup is deleted only by name (owner ruling 2026-12-05, polyforge#286
+#     dev.30): the plan - --dry-run included - lists every backup dir step 5
+#     would prune, and a real deploy whose plan prunes anything is REFUSED
+#     before any change unless --confirm-prune names each of them;
+#     BACKUP_KEEP=all keeps every backup and needs no confirmation. For a
+#     target from v0.3.0-dev.30 on the plan also names the AIHub's own
+#     database snapshots (<data>/backups) its next `pf backup` would remove
+#     (the deploy runs none and removes none).
 #   * Server-side deploy lock (see "Deploy lock" below): two deploys can not
 #     mutate the server at once; held from step 2 through verification/rollback,
 #     and the lock session is checked before every long step and before the swap.
@@ -134,30 +130,40 @@
 #     re-run: if it reports the version applied, its rollback.sql runs too.
 #   * The SQL plan reads the LOCAL git tags: the target tag must exist locally
 #     (refused in step 0 otherwise - `git fetch --tags`).
-#   * Server version probes: the consolidated
-#     image answers `/pf aihub -version`. A probe has read a version only when
-#     the last word it printed has the release-tag shape (tagshape); anything
-#     else - nothing, or a usage error such as the dual-binary image's old /pf
-#     printing `... directory` - is "not read". TRANSITION (the safe-rollback
-#     exception of AGENTS.md's no-compat rule): a pre-consolidation image (only
-#     /aihub, or an old /pf without the aihub subcommand) can still be met on
-#     the old side - the running container before the swap, the saved old
-#     binary, the rollback image, the rollback container - so EVERY probe
-#     (probe_ctr/probe_img, whoever calls it) tries `/pf aihub -version` first
-#     and, only when that did not yield a release tag, `/aihub -version`; the
-#     step-2 save copies the path that answered. The new image may therefore
-#     also pass its version check through /aihub; its identity is pinned by
-#     aihub-image.digest and the repo-digest check, not by the layout. When no
-#     attempt yields a release tag, the error quotes every attempt's raw
-#     stdout (PROBE_RAW). Delete the /aihub attempt (probe_read's second
-#     call in probe_ctr/probe_img and OLD_LAYOUT=aihub) once no
-#     pre-consolidation release remains a deploy or rollback target.
+#   * Server version probes: an image from polyforge#286 dev.29 on (and a
+#     pre-consolidation one) answers `/aihub -version`; a v0.2.x image (the
+#     consolidated `pf`) answers `/pf aihub -version`. A probe has read a
+#     version only when the last word it printed has the release-tag shape
+#     (tagshape); anything else - nothing, an image without /pf, or a usage
+#     error such as the dual-binary image's old /pf printing `... directory` -
+#     is "not read". EVERY probe (probe_ctr/probe_img, whoever calls it)
+#     tries `/pf aihub -version` first and, only when that did not yield a
+#     release tag, `/aihub -version`; the step-2 save copies the path that
+#     answered. An image's identity is pinned by aihub-image.digest and the
+#     repo-digest check, not by the layout. When no attempt yields a release
+#     tag, the error quotes every attempt's raw stdout (PROBE_RAW).
+#     TRANSITION (the safe-rollback exception of AGENTS.md's no-compat rule):
+#     the `/pf aihub` attempt (probe_read's first call in
+#     probe_ctr/probe_img and OLD_LAYOUT=pf) serves the v0.2.x images still
+#     met on the old side - the running container before the swap, the saved
+#     old binary, the rollback image, the rollback container; delete it once
+#     no v0.2.x release remains a deploy or rollback target.
 #
 # Usage:
-#   .polyforge/deploy.sh <version> --confirm <version> [--component aihub|pi-web] [--dry-run] [--force]
-#     --component  aihub (default) or pi-web (see Scope above).
+#   .polyforge/deploy.sh <version> --confirm <version> [--dry-run] [--force]
+#                        [--confirm-prune <backup>[,<backup>...]] [--running-image sha256:<id>]
 #     --confirm  REQUIRED for a real deploy; must equal <version>. There is
 #                deliberately no prompt and no --yes.
+#     --confirm-prune  the backup dirs (names, comma separated) this run may
+#                delete; a real deploy whose plan prunes a dir it does not
+#                name is refused before any change (see Safety rails).
+#     --running-image  TRANSITION: the image ID (sha256:<64 hex>) the
+#                running container must run, read from the record of a
+#                hand deploy; any other image refuses. It also lets a
+#                running dev-channel build (vX.Y.Z-dev.N) without a tag here
+#                through the foreign-line check (see "Several deploy
+#                targets"). Delete it once no shared AIHub runs a dev build
+#                without a release record (both past v0.3.0-dev.25).
 #     --dry-run  steps 0-1 run for real (strictly read-only on the server),
 #                steps 2-8 are printed as a plan; nothing is changed, no lock
 #                is taken. --confirm is not required (if given it must match).
@@ -180,7 +186,7 @@
 #   11  deploy failed AND the rollback failed: production state is uncertain;
 #       loud manual instructions are printed.  deployed=UNKNOWN previous=<old> attempted=<version>
 #
-# Several deploy targets (polyforge#76, --component aihub only): a step
+# Several deploy targets (polyforge#76): a step
 # process carries PF_CELL_TARGETS, one "<profile>\t<server>\t<deploy
 # configuration file>" line per serving Cell of this machine. Every Cell
 # whose deploy configuration file exists is one deploy target; with fewer
@@ -203,7 +209,10 @@
 # Two targets with the same BACKUP_ROOT are REFUSED before any network
 # work. Every run (one target or several) REFUSES a target whose running
 # version carries a pre-release suffix with no tag in this repo - a
-# foreign version line, handled by hand (exit 1, not_changed).
+# foreign version line, handled by hand (exit 1, not_changed) - except a
+# dev-channel version vX.Y.Z-dev.N whose image --running-image confirms.
+# A dev release (release.sh --channel dev) carries its tag, so it passes
+# like any release once the tags are fetched.
 #
 # Deploy lock: `flock -n` on the server (DEPLOY_LOCK_FILE, required) taken
 # through a long-lived background ssh session that runs
@@ -243,33 +252,39 @@
 #   is not a github.com URL, DEPLOY_REMOTE_IS=<owner>/<repo> states it -
 #   anything else refuses before any work)
 #   AIHUB_SERVICE=aihub
+#   BACKUP_KEEP=3 (how many verified aihub-backup-* dirs stay on each side; all = never prune)
 #   DRAIN_SECS=15 (stop_grace_period; > aihub's own 10s drain)   MAX_DOWNTIME_SECS=20 (warn; > DRAIN_SECS)   UP_WAIT_SECS=120 (fail;
 #   covers aihub's one-time memory content migration at its first start)
 #   LOCK_WAIT_SECS=20
 #
-# --preflight [--component aihub|pi-web]: a READ-ONLY check of
+# --preflight: a READ-ONLY check of
 # this machine and the deploy target, run BEFORE a release is published (the
 # release workflow's release step runs it first), so a missing prerequisite
 # fails a release lane before a version is claimed instead of after it (#283:
 # the release and its audit passed, then the deploy died on "ssh ... failed
 # (BatchMode)"). It takes no version and needs no --confirm; it reads the same
 # environment / deploy.env, and reports EVERY problem it finds in one message:
-# aihub - the required variables, the local tools, gh's login, ssh BatchMode
-# to AIHUB_HOST, the server tools, docker compose and the running container;
-# pi-web - the package channel and its local tools. Exit 0 = ready, 1 = not
+# the required variables, the local tools, gh's login, ssh BatchMode
+# to AIHUB_HOST, the server tools, docker compose and the running container.
+# Exit 0 = ready, 1 = not
 # (nothing is changed either way: no download, lock, backup or docker call
 # that mutates).
 set -eu
 
-USAGE="usage: .polyforge/deploy.sh <version> --confirm <version> [--component aihub|pi-web] [--dry-run] [--force]
-       .polyforge/deploy.sh --preflight [--component aihub|pi-web]"
+USAGE="usage: .polyforge/deploy.sh <version> --confirm <version> [--dry-run] [--force]
+                            [--confirm-prune <backup>[,<backup>...]] [--running-image sha256:<id>]
+       .polyforge/deploy.sh --preflight"
 TAG=""
-COMPONENT="aihub"
 DRY=""
 PREFLIGHT=""
 FORCE=""
 CONFIRM=""
 CONFIRM_SET=""
+CONFIRM_PRUNE=""; CONFIRM_PRUNE_SET=""   # the backup dirs the operator lets this run delete (see "Backup retention")
+RUNNING_IMAGE=""                          # TRANSITION: the operator's confirmation of the running image (see "--running-image")
+# The exact name of a backup directory this script makes (and the only
+# shape its retention ever considers): aihub-backup-<version>-<UTC stamp>.
+BACKUP_NAME_RE='^aihub-backup-[A-Za-z0-9._+-]+-[0-9]{8}T[0-9]{6}Z$'
 # the original command line, kept for the per-target subprocesses (the
 # parse loop below shifts the arguments away)
 _mt_argv="$*"
@@ -283,28 +298,34 @@ while [ $# -gt 0 ]; do
       if [ $# -lt 1 ]; then echo "deploy: --confirm needs a value (the version again)" >&2; echo "$USAGE" >&2; exit 2; fi
       CONFIRM="$1"; CONFIRM_SET=1; shift ;;
     --confirm=*) CONFIRM="${a#--confirm=}"; CONFIRM_SET=1 ;;
-    --component)
-      if [ $# -lt 1 ]; then echo "deploy: --component needs a value (aihub or pi-web)" >&2; echo "$USAGE" >&2; exit 2; fi
-      COMPONENT="$1"; shift ;;
-    --component=*) COMPONENT="${a#--component=}" ;;
+    --confirm-prune|--running-image)
+      if [ $# -lt 1 ]; then echo "deploy: $a needs a value" >&2; echo "$USAGE" >&2; exit 2; fi
+      if [ "$a" = --running-image ]; then RUNNING_IMAGE="$1"; else CONFIRM_PRUNE="$1"; CONFIRM_PRUNE_SET=1; fi
+      shift ;;
+    --confirm-prune=*) CONFIRM_PRUNE="${a#--confirm-prune=}"; CONFIRM_PRUNE_SET=1 ;;
+    --running-image=*) RUNNING_IMAGE="${a#--running-image=}" ;;
     --yes|-y) echo "deploy: --yes is not allowed - confirm with --confirm <version>" >&2; exit 2 ;;
-    -*) echo "deploy: unknown flag $a (use --confirm <version>, --component aihub|pi-web, --dry-run, --force)" >&2; exit 2 ;;
+    -*) echo "deploy: unknown flag $a (use --confirm <version>, --dry-run, --force, --confirm-prune <backups>, --running-image <id>)" >&2; exit 2 ;;
     *)
       if [ -n "$TAG" ]; then echo "deploy: more than one version given" >&2; exit 2; fi
       TAG="$a" ;;
   esac
 done
 if [ -n "$PREFLIGHT" ]; then
-  if [ -n "$TAG$CONFIRM_SET$DRY$FORCE" ]; then echo "deploy: --preflight takes no version and no other flag than --component" >&2; echo "$USAGE" >&2; exit 2; fi
+  if [ -n "$TAG$CONFIRM_SET$DRY$FORCE$CONFIRM_PRUNE_SET$RUNNING_IMAGE" ]; then echo "deploy: --preflight takes no version and no other flag" >&2; echo "$USAGE" >&2; exit 2; fi
 elif [ -z "$TAG" ]; then
   echo "$USAGE" >&2
   exit 2
 fi
-case "$COMPONENT" in
-  aihub) ;;
-  pi-web) [ -z "$FORCE" ] || { echo "deploy: --force applies to the aihub component only" >&2; echo "$USAGE" >&2; exit 2; } ;;
-  *) echo "deploy: unknown component \"$COMPONENT\" (aihub or pi-web)" >&2; echo "$USAGE" >&2; exit 2 ;;
-esac
+if [ -n "$RUNNING_IMAGE" ] && ! printf '%s\n' "$RUNNING_IMAGE" | grep -Eqx 'sha256:[0-9a-f]{64}'; then
+  echo "deploy: --running-image must be an image ID, sha256:<64 hex> (got \"$RUNNING_IMAGE\")" >&2; exit 2
+fi
+if [ -n "$CONFIRM_PRUNE_SET" ]; then
+  for _cp in $(printf '%s' "$CONFIRM_PRUNE" | tr ',' ' '); do
+    printf '%s\n' "$_cp" | grep -Eq "$BACKUP_NAME_RE" \
+      || { echo "deploy: --confirm-prune: \"$_cp\" is not a backup directory name (aihub-backup-<version>-<YYYYMMDDTHHMMSSZ>)" >&2; exit 2; }
+  done
+fi
 if [ -z "$PREFLIGHT" ]; then
 case "$TAG" in
   v[0-9]*.[0-9]*.[0-9]*) ;;
@@ -365,7 +386,7 @@ _tc_differs() {
 # script (PF_DEPLOY_ONE=1 marks it) that carries only its own Cell's
 # facts (PF_CELL, PF_CELL_SERVER, PF_DEPLOY_ENV) and reads only its own
 # Cell's configuration - one target's values can never reach another's.
-if [ "$COMPONENT" = aihub ] && [ -n "${PF_CELL_TARGETS:-}" ] && [ -z "${PF_DEPLOY_ONE:-}" ]; then
+if [ -n "${PF_CELL_TARGETS:-}" ] && [ -z "${PF_DEPLOY_ONE:-}" ]; then
   _mt_rows=""
   while IFS='	' read -r _mt_p _mt_s _mt_e; do
     [ -n "$_mt_p" ] || continue
@@ -389,6 +410,7 @@ EOF
     # _mt_var <file> <NAME>: NAME's merged value for that target
     _mt_var() {
       ( _mt_snap="$(export -p)"
+        # shellcheck source=/dev/null # an operator-owned deploy configuration
         [ -f "$1" ] && { set -a; . "$1"; set +a; eval "$_mt_snap"; }
         eval "printf '%s' \"\${$2:-}\"" )
     }
@@ -467,6 +489,7 @@ $(printf '%s' "$_mt_rows" | awk -v me="${PF_CELL:-}" 'NF && $1 != me' | sort -k1
         continue
       fi
       echo "deploy: ---- target $_mt_p ($_mt_s, $_mt_e) ----"
+      # shellcheck disable=SC2086 # the original arguments, split on purpose
       { env PF_DEPLOY_ONE=1 PF_CELL="$_mt_p" PF_CELL_SERVER="$_mt_s" PF_DEPLOY_ENV="$_mt_e" sh "$0" $_mt_argv </dev/null \
           && echo 0 >"$_mt_tmp/rc" || echo "$?" >"$_mt_tmp/rc"; } | tee "$_mt_tmp/out"
       _mt_one="$(cat "$_mt_tmp/rc")"
@@ -496,7 +519,7 @@ fi
 # set wins over the file. The file itself is PF_DEPLOY_ENV's when the daemon
 # of the work item's Cell started the step (that Cell's deploy configuration);
 # it must exist or the deploy REFUSES here - before ANY network work, --dry-run
-# and --preflight included, both components alike: a Cell never falls back to
+# and --preflight included: a Cell never falls back to
 # another Cell's configuration.
 DEPLOY_ENV="${HOME:-}/.config/polyforge/deploy.env"
 if [ -n "${PF_DEPLOY_ENV:-}" ]; then
@@ -509,6 +532,7 @@ fi
 if [ -n "${HOME:-}" ] && [ -f "$DEPLOY_ENV" ]; then
   ENV_SNAPSHOT="$(export -p)"
   set -a
+  # shellcheck source=/dev/null # an operator-owned deploy configuration
   . "$DEPLOY_ENV"
   set +a
   eval "$ENV_SNAPSHOT"   # the environment wins over the file
@@ -576,93 +600,42 @@ if [ -n "$PREFLIGHT" ]; then
     for _c in "$@"; do command -v "$_c" >/dev/null 2>&1 || _miss="$_miss $_c"; done
     [ -z "$_miss" ] || pf_problem "local tool(s) not on PATH:$_miss"
   }
-  if [ "$COMPONENT" = pi-web ]; then
-    _ch="$(cd "$(dirname "$0")/.." && pwd)/pi-web/deploy-piweb.sh"
-    [ -f "$_ch" ] || pf_problem "the pi-web package channel $_ch is missing"
-    pf_tools gh npm tmux
-  else
-    _vars=""
-    for v in AIHUB_HOST AIHUB_DATA COMPOSE_FILE COMPOSE_PROJECT DEPLOY_LOCK_FILE; do
-      eval "[ -n \"\${$v:-}\" ]" || _vars="$_vars $v"
-    done
-    [ -z "$_vars" ] || pf_problem "required variable(s) unset:$_vars - set them in the environment or in $DEPLOY_ENV (see this script's header)"
-    # the Cell's target gate (polyforge#75): before the ssh probe below
-    # reaches the network, and as one reported problem among the rest
-    if [ -z "${PF_CELL_SERVER:-}" ]; then
-      echo "target check: skipped (no Cell stated)"
-    elif [ -n "${AIHUB_HOST:-}" ] && [ -n "$(_tc_mismatch)" ]; then
-      pf_problem "$(_tc_mismatch)"
-    fi
-    pf_tools gh docker ssh scp rsync python3 sha256sum
-    if command -v gh >/dev/null 2>&1 && ! gh auth status >/dev/null 2>&1; then
-      pf_problem "gh is not logged in (gh auth status) - the deploy downloads the release assets of $GH_REPO with it"
-    fi
-    if [ -n "${AIHUB_HOST:-}" ]; then
-      pf_ssh() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$AIHUB_HOST" "$@"; }
-      if ! _e=$(pf_ssh true 2>&1); then
-        pf_problem "ssh to $AIHUB_HOST failed (BatchMode): $(printf '%s' "$_e" | tail -n 1) - the deploy needs non-interactive ssh: load the key into ssh-agent or name it in ~/.ssh/config for this host"
-      else
-        _cont="${AIHUB_CONTAINER:-aihub}"
-        # shellcheck disable=SC2016
-        _m="$(pf_ssh 'for c in docker python3 rsync flock curl; do command -v "$c" >/dev/null 2>&1 || printf "%s " "$c"; done' 2>/dev/null || true)"
-        [ -z "$_m" ] || pf_problem "required tool(s) missing on $AIHUB_HOST: $_m"
-        pf_ssh docker compose version >/dev/null 2>&1 || pf_problem "docker compose (v2 plugin) is not available on $AIHUB_HOST"
-        _st="$(pf_ssh docker inspect -f '{{.State.Status}}' "$_cont" 2>/dev/null || true)"
-        [ "$_st" = running ] || pf_problem "container $_cont on $AIHUB_HOST is ${_st:-absent}, not running"
-      fi
+  _vars=""
+  for v in AIHUB_HOST AIHUB_DATA COMPOSE_FILE COMPOSE_PROJECT DEPLOY_LOCK_FILE; do
+    eval "[ -n \"\${$v:-}\" ]" || _vars="$_vars $v"
+  done
+  [ -z "$_vars" ] || pf_problem "required variable(s) unset:$_vars - set them in the environment or in $DEPLOY_ENV (see this script's header)"
+  # the Cell's target gate (polyforge#75): before the ssh probe below
+  # reaches the network, and as one reported problem among the rest
+  if [ -z "${PF_CELL_SERVER:-}" ]; then
+    echo "target check: skipped (no Cell stated)"
+  elif [ -n "${AIHUB_HOST:-}" ] && [ -n "$(_tc_mismatch)" ]; then
+    pf_problem "$(_tc_mismatch)"
+  fi
+  pf_tools gh docker ssh scp rsync python3 sha256sum
+  if command -v gh >/dev/null 2>&1 && ! gh auth status >/dev/null 2>&1; then
+    pf_problem "gh is not logged in (gh auth status) - the deploy downloads the release assets of $GH_REPO with it"
+  fi
+  if [ -n "${AIHUB_HOST:-}" ]; then
+    pf_ssh() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$AIHUB_HOST" "$@"; }
+    if ! _e=$(pf_ssh true 2>&1); then
+      pf_problem "ssh to $AIHUB_HOST failed (BatchMode): $(printf '%s' "$_e" | tail -n 1) - the deploy needs non-interactive ssh: load the key into ssh-agent or name it in ~/.ssh/config for this host"
+    else
+      _cont="${AIHUB_CONTAINER:-aihub}"
+      # shellcheck disable=SC2016
+      _m="$(pf_ssh 'for c in docker python3 rsync flock curl; do command -v "$c" >/dev/null 2>&1 || printf "%s " "$c"; done' 2>/dev/null || true)"
+      [ -z "$_m" ] || pf_problem "required tool(s) missing on $AIHUB_HOST: $_m"
+      pf_ssh docker compose version >/dev/null 2>&1 || pf_problem "docker compose (v2 plugin) is not available on $AIHUB_HOST"
+      _st="$(pf_ssh docker inspect -f '{{.State.Status}}' "$_cont" 2>/dev/null || true)"
+      [ "$_st" = running ] || pf_problem "container $_cont on $AIHUB_HOST is ${_st:-absent}, not running"
     fi
   fi
   if [ -n "$PF_PROBLEMS" ]; then
-    echo "deploy: preflight FAILED for component $COMPONENT (read-only check; nothing was touched) - fix these before releasing:$PF_PROBLEMS" >&2
+    echo "deploy: preflight FAILED (read-only check; nothing was touched) - fix these before releasing:$PF_PROBLEMS" >&2
     exit 1
   fi
-  echo "deploy: preflight OK for component $COMPONENT${AIHUB_HOST:+ (target $AIHUB_HOST)}"
+  echo "deploy: preflight OK${AIHUB_HOST:+ (target $AIHUB_HOST)}"
   exit 0
-fi
-
-# ------------------------------------------------------- the pi-web component
-# (see Scope in the header): no AIHub step below this branch ever runs for it.
-if [ "$COMPONENT" = pi-web ]; then
-  PKG="@silgrid/pi-web"
-  CHANNEL="$(cd "$(dirname "$0")/.." && pwd)/pi-web/deploy-piweb.sh"
-  [ -f "$CHANNEL" ] || { echo "deploy: the pi-web package channel $CHANNEL is missing. Nothing was touched." >&2; exit 1; }
-  piweb_installed() {
-    npm ls -g "$PKG" --depth=0 2>/dev/null | sed -n 's|.*@silgrid/pi-web@\([0-9][0-9A-Za-z.+-]*\).*|\1|p' | head -n 1
-  }
-  PREV="$(piweb_installed)"
-  if [ -n "$DRY" ]; then
-    echo "deploy: --dry-run, component pi-web: nothing is changed. The plan:"
-    echo "  installed now: $PKG ${PREV:-absent}"
-    echo "  run: PIWEB_INSTALL_REPO=$GH_REPO PIWEB_INSTALL_VERSION=$TAG bash pi-web/deploy-piweb.sh"
-    echo "       (download silgrid-pi-web-$TAG.tgz + SHA256SUMS of release $TAG, verify the checksum,"
-    echo "        npm install -g it, swap and probe the tmux service; no AIHub step)"
-    echo "previous_version=${PREV:-absent}"
-    echo "version=$TAG"
-    echo "state=not_changed"
-    exit 0
-  fi
-  RC=0
-  PIWEB_INSTALL_REPO="$GH_REPO" PIWEB_INSTALL_VERSION="$TAG" bash "$CHANNEL" || RC=$?
-  echo "previous_version=${PREV:-absent}"
-  if [ "$RC" -eq 0 ]; then
-    echo "version=$TAG"
-    echo "state=deployed"
-    exit 0
-  fi
-  # The channel failed: judge the machine by evidence. Exit 3 is the
-  # channel's failed post-swap service probe (the service WAS replaced, even
-  # on a same-version redeploy); otherwise an unchanged install means the
-  # failure preceded the swap (the channel installs before it touches tmux).
-  NOW="$(piweb_installed)"
-  if [ "$RC" -ne 3 ] && [ "$NOW" = "$PREV" ]; then
-    echo "state=not_changed"
-    echo "deploy: pi-web $TAG failed before the service swap (exit $RC); the old service runs untouched - the reason is above." >&2
-    exit 1
-  fi
-  echo "installed_version=${NOW:-absent}"
-  echo "state=changed"
-  echo "deploy: pi-web $TAG failed after the service was swapped or the package installed (exit $RC); it is not verified healthy - the reason is above." >&2
-  exit 1
 fi
 
 MISSING=""
@@ -673,6 +646,11 @@ if [ -n "$MISSING" ]; then
   echo "deploy: missing required variable(s):$MISSING - set them in the environment or in $DEPLOY_ENV (see this script's header). Nothing was touched." >&2
   exit 2
 fi
+# BACKUP_KEEP (see "Backup retention"): all, or how many verified backups stay
+case "${BACKUP_KEEP:-3}" in
+  all) ;;
+  ''|*[!0-9]*|0*) echo "deploy: BACKUP_KEEP must be all or a whole number of 1 or more (got \"${BACKUP_KEEP:-}\"). Nothing was touched." >&2; exit 2 ;;
+esac
 # the Cell's target gate (polyforge#75): after the variables are known,
 # before any network work below (step 0 included) - the same check the
 # preflight reports; a mismatch REFUSES with both sides named
@@ -697,7 +675,6 @@ case "$AIHUB_DATA$BACKUP_ROOT" in
   *[!A-Za-z0-9._/+@:,%=-]*) echo "deploy: AIHUB_DATA ($AIHUB_DATA) and BACKUP_ROOT ($BACKUP_ROOT) must be plain paths (letters, digits, . _ / + - @ : , % =)" >&2; exit 2 ;;
 esac
 KEY_TABLES="work_items memories projects users api_keys machines"
-ASSET_PF="pf-linux-amd64"
 ASSET_DIGEST="aihub-image.digest"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 
@@ -713,6 +690,7 @@ RUNIMG_ID=""; REUSE_PLAN=""       # the running container's image ID ({{.Image}}
 OLD_LAYOUT=""; OLD_VCMD=""   # the running (old) container's layout: pf | aihub (TRANSITION), and its -version command
 GOT=""; GOT_LAYOUT=""        # probe_ctr / probe_img results
 PROBE_RAW=""                 # what each probe attempt printed (probe_ctr / probe_img reset it per call)
+SQL_CORE=""       # a dev target's core version vX.Y.Z when its deploy/sql dir is a candidate (step 0)
 SQLVERS=""        # release tags in (OLDVER, TAG] carrying deploy/sql/<tag>/, ascending
 SQLTODO=""        # the subset whose probe reports not-yet-applied (applied in the window)
 APPLIED_VERS=""   # versions whose upgrade.sql was applied THIS run (rollback.sql targets)
@@ -734,11 +712,20 @@ dk() { rssh docker "$@"; }
 step() { STEP="$1"; printf '\n== step %s: %s ==\n' "$1" "$2"; }
 note() { printf '   %s\n' "$*"; }
 
-# release_lock: closing the fifo ends the remote `cat`; the kill is the belt
-# to that pair of braces. Idempotent.
+# release_lock: closing the fifo ends the remote `cat`, flock exits and drops
+# the lock, and the ssh session ends with it. Waiting (at most 5s) for that
+# session to end by itself means the lock is free when this returns, so a
+# deploy started right after this one exits does not find it held; killing
+# the session at once instead dropped the lock only some time after this
+# script was gone. The kill is the belt for a session that does not end (a
+# partition). Idempotent.
 release_lock() {
   if [ -n "$LOCK_PID" ]; then
     exec 7>&-
+    rw=0
+    while kill -0 "$LOCK_PID" 2>/dev/null && [ "$rw" -lt 50 ]; do
+      sleep 0.1; rw=$((rw + 1))
+    done
     kill "$LOCK_PID" 2>/dev/null || true
     wait "$LOCK_PID" 2>/dev/null || true
     LOCK_PID=""
@@ -888,6 +875,7 @@ auto_rollback() {
     echo "reason: $1"
     echo "verified: container image $OLDIMG, version $OLDVER answers, HTTP up (${down}s)"
     if [ -n "$APPLIED_VERS" ]; then
+      # shellcheck disable=SC2086 # a version list, split on purpose
       echo "schema: rolled back by the rollback.sql of $(printf '%s ' $APPLIED_VERS)(applied this run, descending order)"
     else
       echo "schema: untouched by the rollback (no upgrade SQL was applied this run)"
@@ -901,16 +889,19 @@ auto_rollback() {
 }
 
 # The named version-line cutover: the unified product line
-# v0.2.x follows the retired internal v2.20.x line, so every version compare
-# below ranks a v0.2.x version above the whole retired line (VLINE_AWK maps
-# major 0 / minor 2 to major 1000). A running v2.20.x -> a v0.2.x target is
-# therefore an upgrade whose SQL plan is the tags in (running, target] by
-# that rank - the v0.2.x dirs only, never the retired v2.4.0..v2.20.x dirs
-# below the running version; every other downgrade (v0.2.2 -> v0.2.0,
-# v2.20.22 -> v0.1.9) is still a downgrade. Delete VLINE_AWK's mapping
-# together with .polyforge/release.sh's CUTOVER_* branches, once no v2.20.x
-# release is the current line anywhere (every deployed aihub and installed
-# pf runs v0.2.x).
+# v0.2.x, v0.3.x, ... follows the retired internal v2.20.x line, so every
+# version compare below ranks a v0.2-or-later version above the whole
+# retired line (VLINE_AWK maps major 0 / minor >= 2 to major 1000, keeping
+# the minor: v0.3.0 is above every v0.2.x). A running v2.20.x -> a v0.2.x or
+# v0.3.x target is therefore an upgrade whose SQL plan is the tags in
+# (running, target] by that rank - the unified line's dirs only, never the
+# retired v2.4.0..v2.20.x dirs below the running version; every other
+# downgrade (v0.3.0 -> v0.2.4, v0.2.2 -> v0.2.0, v2.20.22 -> v0.1.9) is
+# still a downgrade. Delete VLINE_AWK's mapping together with
+# .polyforge/release.sh's CUTOVER_* branches, once no v2.20.x release is the
+# current line anywhere (every deployed aihub and installed pf runs the
+# unified line) - and before any v1.x release, which the mapping would rank
+# below v0.2.
 # vord(a, b) -> -1 / 0 / 1 orders two release versions vX.Y.Z[-<pre>] by
 # SemVer 2.0 precedence (build metadata +... ignored): the line-mapped core
 # numerically, then a pre-release below its core release, pre-release
@@ -930,8 +921,8 @@ VLINE_AWK='function vid(x, y,  xn, yn) {
       pa = ""; i = index(a, "-"); if (i) { pa = substr(a, i + 1); a = substr(a, 1, i - 1) }
       pb = ""; i = index(b, "-"); if (i) { pb = substr(b, i + 1); b = substr(b, 1, i - 1) }
       split(a, x, "."); split(b, y, ".")
-      if (x[1] + 0 == 0 && x[2] + 0 == 2) x[1] = 1000
-      if (y[1] + 0 == 0 && y[2] + 0 == 2) y[1] = 1000
+      if (x[1] + 0 == 0 && x[2] + 0 >= 2) x[1] = 1000
+      if (y[1] + 0 == 0 && y[2] + 0 >= 2) y[1] = 1000
       for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) return -1; if (x[i] + 0 > y[i] + 0) return 1 }
       if (pa == pb) return 0
       if (pa == "") return 1
@@ -958,10 +949,11 @@ vcmp() {
 # sql_candidate_versions: release tags strictly between the running version
 # (exclusive) and the target (inclusive), ascending. A same-version
 # re-deploy (--force) considers the target itself - the probe decides, so a
-# re-deploy of an already-upgraded version is a no-op for the SQL.
+# re-deploy of an already-upgraded version is a no-op for the SQL. A dev
+# target adds its core version's dir last (SQL_CORE, set in step 0).
 sql_candidate_versions() {
-  if [ "$OLDVER" = "$TAG" ]; then printf '%s\n' "$TAG"; return 0; fi
-  sql_tags_between "$OLDVER" "$TAG"
+  if [ "$OLDVER" = "$TAG" ]; then printf '%s\n' "$TAG"; else sql_tags_between "$OLDVER" "$TAG"; fi
+  [ -z "$SQL_CORE" ] || printf '%s\n' "$SQL_CORE"
 }
 
 # sql_tags_between <lo> <hi>: the LOCAL release tags in (lo, hi], ascending
@@ -986,6 +978,13 @@ sql_tags_between() {
 # version has no such file (no dir -> no schema change for it).
 sql_fetch() {
   sv="$1"; sf="$2"; dst="$3"
+  # a dev target's core version dir has no tag of its own: it is read from
+  # the target tag's tree and nowhere else
+  if [ -n "$SQL_CORE" ] && [ "$sv" = "$SQL_CORE" ]; then
+    if git -C "$SCRIPT_DIR" show "$TAG:deploy/sql/$sv/$sf" >"$dst" 2>/dev/null && [ -s "$dst" ]; then return 0; fi
+    rm -f "$dst"
+    return 1
+  fi
   if git -C "$SCRIPT_DIR" show "$sv:deploy/sql/$sv/$sf" >"$dst" 2>/dev/null && [ -s "$dst" ]; then
     return 0
   fi
@@ -1113,6 +1112,7 @@ sql_plan() {
   [ -n "$SQLVERS" ] || { note "upgrade SQL: none (no deploy/sql dir in ($OLDVER, $TAG]) - the window is exactly today's"; return 0; }
   sql_version_gate
   if [ -n "$DRY" ]; then
+    # shellcheck disable=SC2086 # a version list, split on purpose
     note "upgrade SQL candidates (dry-run - the probes run at deploy time): $(printf '%s ' $SQLVERS)"
     return 0
   fi
@@ -1362,10 +1362,10 @@ probe_read() {
 
 # probe_ctr: read the running container's version into GOT and the layout
 # that answered into GOT_LAYOUT (pf | aihub; both "" when no attempt printed a
-# release tag - PROBE_RAW then says what each attempt printed). Tries
-# `/pf aihub -version`, then - only when that did not yield a release tag -
-# the TRANSITION `/aihub -version` of a pre-consolidation image (see the
-# header), for every caller. Always returns 0.
+# release tag - PROBE_RAW then says what each attempt printed). Tries the
+# TRANSITION `/pf aihub -version` of a v0.2.x image (see the header), then -
+# only when that did not yield a release tag - `/aihub -version`, for every
+# caller. Always returns 0.
 probe_ctr() {
   GOT=""; GOT_LAYOUT=""; PROBE_RAW=""
   probe_read pf dk exec "$AIHUB_CONTAINER" /pf aihub -version \
@@ -1403,7 +1403,7 @@ wait_version() { # wait_version <want>  -> 0 when running and version==want
 # version (step 2): a release from before the GHCR image existed, or one
 # whose running image has drifted. The saved old binary is placed in the
 # context under the name the OLD release's deploy/Dockerfile copies - its
-# unique COPY source (`pf` since the consolidation, `aihub` before); a
+# unique COPY source (`aihub`, or `pf` in a v0.2.x release); a
 # hardcoded context name is exactly what this fallback once got wrong.
 # Delete this function (and the step-0 fallback that reads the old release's
 # deploy/Dockerfile) once no release without a GHCR image remains a deploy
@@ -1441,36 +1441,32 @@ ghcr_login() {
     || die "docker login ghcr.io failed (gh auth status?): $(tail -3 "$WORK/login.log")"
 }
 
-# fetch_release <tag> <dir> <required-digest 1|0>: download the release assets
-# and verify them against SHA256SUMS (which covers the binaries and the image
-# digest file). Prints nothing; sets nothing; dies on any problem.
+# fetch_release <tag> <dir> <required-digest 1|0>: download the release's
+# image digest file and SHA256SUMS and verify the one against the other.
+# Prints nothing; sets nothing; dies on any problem.
 fetch_release() {
   ft="$1"; fd="$2"; need="$3"
   mkdir -p "$fd"
-  gh release download "$ft" -R "$GH_REPO" -D "$fd" -p "$ASSET_PF" -p "$ASSET_DIGEST" -p SHA256SUMS >"$WORK/gh.log" 2>&1 \
+  gh release download "$ft" -R "$GH_REPO" -D "$fd" -p "$ASSET_DIGEST" -p SHA256SUMS >"$WORK/gh.log" 2>&1 \
     || die "gh release download $ft failed: $(cat "$WORK/gh.log")"
-  for f in "$ASSET_PF" SHA256SUMS; do
-    [ -s "$fd/$f" ] || die "release $ft has no asset $f"
-  done
+  [ -s "$fd/SHA256SUMS" ] || die "release $ft has no asset SHA256SUMS"
   if [ "$need" = 1 ] && [ ! -s "$fd/$ASSET_DIGEST" ]; then
     die "release $ft has no asset $ASSET_DIGEST - it was not published with a GHCR image; nothing to deploy"
   fi
-  # SHA256SUMS covers every payload asset (the darwin binaries the deployer
-  # does not consume, and a pre-consolidation release's aihub binaries);
-  # verify exactly the downloaded set.
-  grep -E "[[:space:]]($ASSET_PF|$ASSET_DIGEST)\$" "$fd/SHA256SUMS" >"$fd/SHA256SUMS.deploy" \
-    || die "release $ft: SHA256SUMS does not cover $ASSET_PF/$ASSET_DIGEST"
-  (cd "$fd" && sha256sum -c SHA256SUMS.deploy) >"$WORK/sha.log" 2>&1 || die "sha256sum -c of release $ft failed: $(cat "$WORK/sha.log")"
+  # SHA256SUMS covers every payload asset (a v0.2.x release's pf binaries
+  # and pi-web tarball, the deployer does not consume); verify exactly the
+  # digest file.
   if [ -s "$fd/$ASSET_DIGEST" ]; then
-    grep -q "[[:space:]]$ASSET_DIGEST\$" "$fd/SHA256SUMS" || die "release $ft: $ASSET_DIGEST is not covered by SHA256SUMS"
+    grep -E "[[:space:]]$ASSET_DIGEST\$" "$fd/SHA256SUMS" >"$fd/SHA256SUMS.deploy" \
+      || die "release $ft: $ASSET_DIGEST is not covered by SHA256SUMS"
+    (cd "$fd" && sha256sum -c SHA256SUMS.deploy) >"$WORK/sha.log" 2>&1 || die "sha256sum -c of release $ft failed: $(cat "$WORK/sha.log")"
   fi
 }
 
 # pull_verified <tag> <release-dir> <want-version>: pull the GHCR image on
 # THIS machine, require its repo digest == the release's aihub-image.digest
-# and its -version == <want-version> (probe_img: /pf aihub, else the
-# TRANSITION /aihub of a pre-consolidation rollback image). Sets PULLED_ID to
-# the local image ID.
+# and its -version == <want-version> (probe_img: the TRANSITION /pf aihub of
+# a v0.2.x image, else /aihub). Sets PULLED_ID to the local image ID.
 pull_verified() {
   pt="$1"; pd="$2"; pv="$3"
   pref="$GHCR_IMAGE:$pt"
@@ -1632,17 +1628,40 @@ state="$(dk inspect -f '{{.State.Status}}' "$AIHUB_CONTAINER" 2>/dev/null || tru
 [ "$state" = "running" ] || die "container $AIHUB_CONTAINER is $state, not running - fix the service first, then deploy"
 probe_ctr
 OLDVER="$GOT"; OLD_LAYOUT="$GOT_LAYOUT"
-[ -n "$OLDVER" ] || die "could not read the running version: neither docker exec $AIHUB_CONTAINER /pf aihub -version nor /aihub -version (a pre-consolidation image) printed a release tag; probe output: $PROBE_RAW"
+[ -n "$OLDVER" ] || die "could not read the running version: neither docker exec $AIHUB_CONTAINER /pf aihub -version nor /aihub -version printed a release tag; probe output: $PROBE_RAW"
 if [ "$OLD_LAYOUT" = pf ]; then OLD_VCMD="/pf aihub -version"; else OLD_VCMD="/aihub -version"; fi
 note "container: running, version $OLDVER ($OLD_VCMD) -> $TAG"
+# TRANSITION (--running-image, polyforge#286 dev.30): the operator states
+# the running container's image ID from the record of a hand deploy; it
+# must be the image the container runs, or the deploy refuses. Delete the
+# flag (and its use below) once no shared AIHub runs a dev build without a
+# release record - both shared AIHubs past v0.3.0-dev.25, the last build
+# deployed by hand before release.sh --channel dev existed.
+if [ -n "$RUNNING_IMAGE" ]; then
+  runimg_now="$(dk inspect -f '{{.Image}}' "$AIHUB_CONTAINER" 2>/dev/null || true)"
+  [ "$runimg_now" = "$RUNNING_IMAGE" ] \
+    || die "REFUSED: --running-image is $RUNNING_IMAGE, but container $AIHUB_CONTAINER on $AIHUB_HOST runs image \"${runimg_now:-unreadable}\" - not the build you confirmed (nothing was changed)"
+  note "running image: $runimg_now, as --running-image confirms"
+fi
 # (polyforge#76, AC4) a running version with a pre-release suffix this
 # repo has no tag for is a foreign version line (another fork's build):
 # its schema and its rollback path are unknown here - never deployed over
-# automatically, single target or one of several
+# automatically, single target or one of several. The one exception is a
+# dev-channel version (vX.Y.Z-dev.N, this repository's own channel) whose
+# image the operator confirmed with --running-image (TRANSITION, above):
+# a dev release from release.sh --channel dev carries its tag, so this
+# covers only a dev build deployed by hand before that existed.
 case "$OLDVER" in
   v[0-9]*.[0-9]*.[0-9]*-*)
-    git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$OLDVER^{commit}" >/dev/null \
-      || die "REFUSED: $AIHUB_HOST runs $OLDVER, a foreign version line (a pre-release suffix with no tag $OLDVER in this repo) - its schema and rollback are unknown here; handle this target by hand (nothing was changed)" ;;
+    if ! git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$OLDVER^{commit}" >/dev/null; then
+      if printf '%s\n' "$OLDVER" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+' && [ -n "$RUNNING_IMAGE" ]; then
+        note "running $OLDVER: a dev-channel build with no tag in this repo, accepted on --running-image (its image ID checked above)"
+      elif printf '%s\n' "$OLDVER" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+'; then
+        die "REFUSED: $AIHUB_HOST runs $OLDVER, a dev-channel build with no tag $OLDVER in this repo (deployed by hand, no release record) - confirm it with --running-image <its image ID, from that deploy's record>, or handle this target by hand (nothing was changed)"
+      else
+        die "REFUSED: $AIHUB_HOST runs $OLDVER, a foreign version line (a pre-release suffix with no tag $OLDVER in this repo) - its schema and rollback are unknown here; handle this target by hand (nothing was changed)"
+      fi
+    fi ;;
 esac
 cmp="$(vcmp "$TAG" "$OLDVER")"
 if [ "$TAG" = "$OLDVER" ] || [ "$cmp" = "0" ]; then
@@ -1673,6 +1692,22 @@ fi
 # first deploy from an old running version needs nothing else).
 git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null \
   || die "tag $TAG not in the local repo - git fetch --tags"
+
+# A dev target (vX.Y.Z-dev.N) sorts below its core release vX.Y.Z, so the
+# range (OLDVER, TAG] never reaches deploy/sql/vX.Y.Z - yet a dev build
+# carries the schema that release is building. When the target's tree has
+# that dir and the running version is below vX.Y.Z, it is one more
+# candidate (SQL_CORE), read from the target's tree and judged by its probe
+# like every other: applied -> skipped, not applied -> run in the window
+# (and rolled back with the rest on failure).
+SQL_CORE=""
+if printf '%s\n' "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+'; then
+  sql_core="${TAG%%-*}"
+  if [ "$(vcmp "$sql_core" "$OLDVER")" = 1 ] && git -C "$SCRIPT_DIR" cat-file -e "$TAG:deploy/sql/$sql_core/upgrade.sql" 2>/dev/null; then
+    SQL_CORE="$sql_core"
+    note "dev target: deploy/sql/$sql_core of $TAG's tree is a candidate too (its probe decides)"
+  fi
+fi
 
 # The upgrade-SQL plan (polyforge#154): which versions in (OLDVER, TAG] ship
 # a deploy/sql dir, and - outside dry-run - which of them the structural
@@ -1722,6 +1757,7 @@ else
     git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$OLDVER^{commit}" >/dev/null \
       || die "tag $OLDVER (the running version) not in the local repo - git fetch --tags; the running image does not verify as $OLDVER, so its deploy/Dockerfile is needed for the legacy rollback image build (nothing on the server was touched)"
     DOCKERFILE="$WORK/Dockerfile"
+    # shellcheck disable=SC2015 # the show and the size test refuse alike
     git -C "$SCRIPT_DIR" show "$OLDVER:deploy/Dockerfile" >"$DOCKERFILE" 2>/dev/null && [ -s "$DOCKERFILE" ] \
       || die "tag $OLDVER has no deploy/Dockerfile - needed for the legacy rollback image of $OLDVER (nothing on the server was touched)"
   fi
@@ -1772,8 +1808,15 @@ BACKUP_NAME="aihub-backup-$OLDVER-$TS"
 # hand. Only directories whose name matches the exact pattern
 # aihub-backup-<version>-<YYYYMMDDTHHMMSSZ> are ever considered; age is
 # the timestamp suffix, and this run's backup is never pruned.
-KEEP_BACKUPS=3
-BACKUP_NAME_RE='^aihub-backup-[A-Za-z0-9._+-]+-[0-9]{8}T[0-9]{6}Z$'
+# KEEP_BACKUPS comes from BACKUP_KEEP (environment or deploy configuration
+# file): a whole number >= 1 (default 3), or all - nothing is ever pruned.
+# A prune deletes for good, so it needs a person (owner ruling 2026-12-05,
+# polyforge#286 dev.30): the plan (dry-run included) lists every directory
+# it would delete, and a real deploy whose plan deletes anything REFUSES
+# before any change unless --confirm-prune names every one of them (comma
+# separated; one list may cover several targets). Step 5 then deletes only
+# directories that were in that confirmed plan.
+KEEP_BACKUPS="${BACKUP_KEEP:-3}"
 # one line per backup-shaped dir: "v <name>" (verified) or "u <name>"
 # shellcheck disable=SC2016
 LIST_BACKUPS='cd "$1" 2>/dev/null || exit 0
@@ -1788,6 +1831,7 @@ local_backups() { sh -c "$LIST_BACKUPS" sh "$BACKUP_ROOT"; }
 # beyond the newest KEEP_BACKUPS once this run's $BACKUP_NAME is counted
 # in (it may not exist yet: the plan), never $BACKUP_NAME itself.
 prune_candidates() {
+  if [ "$KEEP_BACKUPS" = all ]; then cat >/dev/null; return 0; fi
   { awk '$1 == "v" { print $2 }'; printf '%s\n' "$BACKUP_NAME"; } | grep -E "$BACKUP_NAME_RE" | LC_ALL=C sort -u \
     | awk '{ print substr($0, length($0) - 15) " " $0 }' | LC_ALL=C sort -r \
     | awk -v keep="$KEEP_BACKUPS" -v cur="$BACKUP_NAME" 'NR > keep && $2 != cur { print $2 }'
@@ -1804,6 +1848,33 @@ PLAN_SRV_PRUNE="$(printf '%s\n' "$PLAN_SRV_LIST" | prune_candidates)"
 PLAN_LOCAL_PRUNE="$(printf '%s\n' "$PLAN_LOCAL_LIST" | prune_candidates)"
 PLAN_SRV_UNVER="$(printf '%s\n' "$PLAN_SRV_LIST" | unverified_backups)"
 PLAN_LOCAL_UNVER="$(printf '%s\n' "$PLAN_LOCAL_LIST" | unverified_backups)"
+# what the plan deletes (both sides, one name list) and what of it the
+# operator's --confirm-prune does not name
+printf '%s\n' "$PLAN_SRV_PRUNE" | grep . >"$WORK/prune.srv" || true
+printf '%s\n' "$PLAN_LOCAL_PRUNE" | grep . >"$WORK/prune.local" || true
+LC_ALL=C sort -u "$WORK/prune.srv" "$WORK/prune.local" >"$WORK/prune.plan"
+printf '%s' "$CONFIRM_PRUNE" | tr ',' '\n' | grep . >"$WORK/prune.confirmed" || true
+PRUNE_UNCONFIRMED="$(grep -vxF -f "$WORK/prune.confirmed" "$WORK/prune.plan" || true)"
+PRUNE_FLAG="--confirm-prune $(tr '\n' ',' <"$WORK/prune.plan" | sed 's/,$//')"
+# The AIHub's own database snapshots (<data>/backups/aihub-<time>.db, the
+# ones `pf backup` writes): from SNAPSHOT_RETENTION_FROM on, the AIHub
+# itself keeps only the newest --backup-keep of them (default 3) after
+# each new one. This deploy never takes such a snapshot, so it deletes
+# none - but the next `pf backup` on the new version does, and the plan
+# names which (read-only listing; the keep is the aihub service's
+# --backup-keep when the compose file passes one, else the default).
+SNAPSHOT_RETENTION_FROM="v0.3.0-dev.30"
+SNAP_LINE=""
+if [ "$(vcmp "$TAG" "$SNAPSHOT_RETENTION_FROM")" != "-1" ]; then
+  snap_keep="$(rssh "grep -o -E -- '--backup-keep[=\" ,]+[0-9]+' '$COMPOSE_FILE'" 2>/dev/null | head -n 1 | sed 's/.*[^0-9]//' || true)"
+  snap_src="the aihub service's --backup-keep in $COMPOSE_FILE"
+  [ -n "$snap_keep" ] || { snap_keep=3; snap_src="the AIHub default"; }
+  snap_gone="$(rssh "find '$AIHUB_DATA/backups' -maxdepth 1 -type f -name 'aihub-*.db' -printf '%f\n' 2>/dev/null" 2>/dev/null \
+    | grep -E '^aihub-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}_[0-9]{2}_[0-9]{2}(\.[0-9]+)?Z\.db$' \
+    | awk '{ t = substr($0, 7, 19); f = substr($0, 26); sub(/Z\.db$/, "", f); sub(/^\./, "", f); if (f == "") f = 0; print t, "0." f, $0 }' \
+    | LC_ALL=C sort -k1,1r -k2,2gr | awk -v k="$snap_keep" 'NR >= k { print $3 }' || true)"
+  SNAP_LINE="AIHub snapshots under $AIHUB_DATA/backups that $TAG removes at its next pf backup (keeps the newest $snap_keep, $snap_src; this deploy runs none): $(words "$snap_gone")"
+fi
 OLDIMG="$IMAGE_REPO:$OLDVER"
 NEWIMG="$IMAGE_REPO:$TAG"
 COMPOSE_BAK="$COMPOSE_FILE.bak-$TS"
@@ -1814,12 +1885,19 @@ elif [ -n "$REUSE_PLAN" ]; then
 else
   OLD_PLAN="legacy fallback: docker build from the saved old binary + $OLDVER's deploy/Dockerfile (the running image did not verify as $OLDVER)"
 fi
+if [ "$KEEP_BACKUPS" = all ]; then
+  RETAIN_TEXT="keep every verified aihub-backup-* dir (BACKUP_KEEP=all)"
+else
+  RETAIN_TEXT="keep the newest $KEEP_BACKUPS verified aihub-backup-* dirs (this one included; BACKUP_KEEP=$KEEP_BACKUPS)"
+fi
 
 echo
 echo "== plan for steps 2-8 (ONLINE backup; the only interruption is the switch window: old container stop -> optional read-only count of the declared tables -> upgrade SQL -> count them again -> new container start) =="
 if [ -n "$SQLTODO" ]; then
+  # shellcheck disable=SC2086 # a version list, split on purpose
   SQL_LINE=": $(printf '%s ' $SQLTODO)(ascending, one transaction each)"
 elif [ -n "$DRY" ] && [ -n "$SQLVERS" ]; then
+  # shellcheck disable=SC2086 # a version list, split on purpose
   SQL_LINE=": candidates $(printf '%s ' $SQLVERS)(the probes run at deploy time)"
 else
   SQL_LINE=": none (no pending deploy/sql in ($OLDVER, $TAG])"
@@ -1835,7 +1913,7 @@ cat <<EOF
                      a snapshot predating memories.content: its memories rows == memory.md files under $SRV_BACKUP/memory (retry up to 2x; still different -> stop)
 5. off-host copy     rsync $AIHUB_HOST:$SRV_BACKUP/ -> $LOCAL_BACKUP/
                      server manifest == local manifest; integrity_check ok + row counts == frozen baseline on the local aihub.db
-   retention         then mark this backup .verified on both sides and keep the newest $KEEP_BACKUPS verified aihub-backup-* dirs (this one included) on each side; would prune:
+   retention         then mark this backup .verified on both sides and $RETAIN_TEXT on each side; would prune:
                      server $SRV_ROOT: $(words "$PLAN_SRV_PRUNE")
                      local $BACKUP_ROOT: $(words "$PLAN_LOCAL_PRUNE")
                      unverified, kept (remove by hand): server: $(words "$PLAN_SRV_UNVER") ; local: $(words "$PLAN_LOCAL_UNVER")
@@ -1860,12 +1938,32 @@ else
   die "cannot compute the compose edit of $COMPOSE_FILE (service $AIHUB_SERVICE): the real deploy would fail the same way. Nothing was changed."
 fi
 echo
-echo "   work machines: re-run tools/install.sh <api-key> on each, one at a time"
+echo "   hosts: nothing to run - a host's own AIHub and pf change only through its Bundle upgrade"
+echo
+# Every backup this run would delete, named once more on its own (see
+# "Backup retention"): a deletion is for good and needs --confirm-prune.
+echo "== backups =="
+if [ -s "$WORK/prune.plan" ]; then
+  echo "   this deploy DELETES for good, after its own backup verified (BACKUP_KEEP=$KEEP_BACKUPS): server $SRV_ROOT: $(words "$PLAN_SRV_PRUNE") ; local $BACKUP_ROOT: $(words "$PLAN_LOCAL_PRUNE")"
+  if [ -n "$PRUNE_UNCONFIRMED" ]; then
+    echo "   a real deploy refuses before any change until you decide: delete them with $PRUNE_FLAG, or keep every backup with BACKUP_KEEP=all (or keep more with BACKUP_KEEP=<N>)"
+  else
+    echo "   --confirm-prune names every one of them"
+  fi
+else
+  echo "   this deploy deletes no backup ($RETAIN_TEXT)"
+fi
+[ -z "$SNAP_LINE" ] || echo "   $SNAP_LINE"
 echo
 
 if [ -n "$DRY" ]; then
   echo "dry-run: steps 0-1 ran read-only (the image pull is local to this machine); steps 2-8 above were NOT executed. Nothing was changed."
   exit 0
+fi
+# A real deploy never deletes a backup nobody named (owner ruling
+# 2026-12-05): refused here, before the lock and before any change.
+if [ -n "$PRUNE_UNCONFIRMED" ]; then
+  die "REFUSED: this deploy would delete backup(s) that --confirm-prune does not name: $(words "$PRUNE_UNCONFIRMED")- read the list above, then run again with $PRUNE_FLAG to delete them, or with BACKUP_KEEP=all to keep every backup (nothing was changed)"
 fi
 
 # From here on the server is mutated: take the deploy lock first (held until exit).
@@ -1876,12 +1974,16 @@ note "lock $DEPLOY_LOCK_FILE held on $AIHUB_HOST until this script exits"
 # preflight and the lock would make OLDVER (and the rollback target) stale.
 probe_ctr; nowv="$GOT"
 [ "$nowv" = "$OLDVER" ] || die "the running version changed to \"$nowv\" (was $OLDVER at preflight) - another deploy ran meanwhile; re-run (probe output: $PROBE_RAW)"
+if [ -n "$RUNNING_IMAGE" ]; then
+  runimg_now="$(dk inspect -f '{{.Image}}' "$AIHUB_CONTAINER" 2>/dev/null || true)"
+  [ "$runimg_now" = "$RUNNING_IMAGE" ] || die "the running image changed to \"$runimg_now\" (was $RUNNING_IMAGE at preflight, as --running-image confirmed) - another deploy ran meanwhile; re-run"
+fi
 
 # ---------------------------------------------------------------- step 2
 step 2 "save the old binary"
 check_lock
-# the binary the running container answered with (TRANSITION: /aihub on a
-# pre-consolidation image), read with its own -version invocation
+# the binary the running container answered with (TRANSITION: /pf on a
+# v0.2.x image), read with its own -version invocation
 dk cp "$AIHUB_CONTAINER:/$OLD_LAYOUT" "$BIN_SAVED" >"$WORK/cp.log" 2>&1 || die "docker cp of the old binary failed: $(cat "$WORK/cp.log")"
 rssh "test -s '$BIN_SAVED' && chmod +x '$BIN_SAVED'" || die "saved binary $BIN_SAVED is missing or empty"
 if [ "$OLD_LAYOUT" = pf ]; then
@@ -2054,8 +2156,13 @@ note "local row counts equal the frozen baseline"
 # backup is good); an unmarked backup is simply never pruned.
 rssh "touch '$SRV_BACKUP/.verified'" || note "WARN: could not mark $SRV_BACKUP verified (retention will leave it alone)"
 touch "$LOCAL_BACKUP/.verified" || note "WARN: could not mark $LOCAL_BACKUP verified (retention will leave it alone)"
+# only directories of each side's plan (all named by --confirm-prune) are
+# deleted: a candidate that appeared since the plan is kept and named
 SRV_LIST="$(srv_backups)" || SRV_LIST=""
-SRV_PRUNE="$(printf '%s\n' "$SRV_LIST" | prune_candidates)"
+SRV_ALL="$(printf '%s\n' "$SRV_LIST" | prune_candidates)"
+SRV_PRUNE="$(printf '%s\n' "$SRV_ALL" | grep -xF -f "$WORK/prune.srv" || true)"
+SRV_SKIP="$(printf '%s\n' "$SRV_ALL" | grep . | grep -vxF -f "$WORK/prune.srv" || true)"
+[ -z "$SRV_SKIP" ] || note "retention: kept on the server, not in the plan --confirm-prune named: $(words "$SRV_SKIP")"
 if [ -n "$SRV_PRUNE" ]; then
   # shellcheck disable=SC2016,SC2086 # remote script in single quotes; names match BACKUP_NAME_RE: no blanks or quotes
   if printf '%s\n' 'cd "$1" && shift && rm -rf -- "$@"' | rssh sh -s -- "'$SRV_ROOT'" $SRV_PRUNE; then
@@ -2064,10 +2171,13 @@ if [ -n "$SRV_PRUNE" ]; then
     note "WARN: retention: could not prune on the server ($SRV_ROOT): $(words "$SRV_PRUNE")"
   fi
 else
-  note "retention: nothing to prune on the server (keeping the newest $KEEP_BACKUPS verified)"
+  note "retention: nothing to prune on the server ($RETAIN_TEXT)"
 fi
 LOCAL_LIST="$(local_backups)" || LOCAL_LIST=""
-LOCAL_PRUNE="$(printf '%s\n' "$LOCAL_LIST" | prune_candidates)"
+LOCAL_ALL="$(printf '%s\n' "$LOCAL_LIST" | prune_candidates)"
+LOCAL_PRUNE="$(printf '%s\n' "$LOCAL_ALL" | grep -xF -f "$WORK/prune.local" || true)"
+LOCAL_SKIP="$(printf '%s\n' "$LOCAL_ALL" | grep . | grep -vxF -f "$WORK/prune.local" || true)"
+[ -z "$LOCAL_SKIP" ] || note "retention: kept locally, not in the plan --confirm-prune named: $(words "$LOCAL_SKIP")"
 if [ -n "$LOCAL_PRUNE" ]; then
   # shellcheck disable=SC2086 # names match BACKUP_NAME_RE: no blanks or quotes
   if (cd "$BACKUP_ROOT" && rm -rf -- $LOCAL_PRUNE); then
@@ -2076,7 +2186,7 @@ if [ -n "$LOCAL_PRUNE" ]; then
     note "WARN: retention: could not prune locally ($BACKUP_ROOT): $(words "$LOCAL_PRUNE")"
   fi
 else
-  note "retention: nothing to prune locally (keeping the newest $KEEP_BACKUPS verified)"
+  note "retention: nothing to prune locally ($RETAIN_TEXT)"
 fi
 SRV_UNVER="$(printf '%s\n' "$SRV_LIST" | unverified_backups)"
 LOCAL_UNVER="$(printf '%s\n' "$LOCAL_LIST" | unverified_backups)"
@@ -2233,6 +2343,7 @@ echo
 echo "== summary =="
 echo "  version:        $OLDVER -> $TAG   (downtime ${down}s)"
 if [ -n "$APPLIED_VERS" ]; then
+  # shellcheck disable=SC2086 # a version list, split on purpose
   echo "  upgrade SQL:    applied $(printf '%s ' $APPLIED_VERS)(deploy/sql/<tag>/upgrade.sql, one transaction each)"
 else
   echo "  upgrade SQL:    none (no pending deploy/sql in ($OLDVER, $TAG])"
@@ -2243,6 +2354,6 @@ echo "  local backup:   $LOCAL_BACKUP"
 echo "  baseline counts (snapshot; files: memory/ $MEM_FILES, git/ $GIT_FILES at step 1):"
 show_counts "$WORK/frozen.counts"
 echo
-echo "work machines: re-run tools/install.sh <api-key> on each, one at a time"
+echo "hosts: nothing to run - a host's own AIHub and pf change only through its Bundle upgrade"
 FINISHED=1
 echo "deployed=$TAG previous=$OLDVER"

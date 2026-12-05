@@ -16,13 +16,14 @@ package test
 // file compiles and vets against the tree as it stands today.
 //
 // The atomicity scenario arms the repo's existing crashpoint mechanism
-// (PF_CRASH_AT, internal/polyforge/crashpoint) with the two points the plan
+// (PF_CRASH_AT, internal/common/crashpoint) with the two points the plan
 // pins for the config writer: config.before-rename / config.after-rename.
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,7 +31,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/cli"
+	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 )
 
 // ---------------------------------------------------------------------------
@@ -122,18 +123,15 @@ func w3NewDaemon(t *testing.T, inst *v1Install, ws []w113WS, args ...string) (*w
 	return w113NewDaemon(t, inst, opts...), cfg
 }
 
-// w3Status reads GET /status off a daemon socket.
-func w3Status(t *testing.T, sock string) cli.StatusResponse {
+// w3Status reads the engine's status document (`pf --json ops status`)
+// off a daemon socket.
+func w3Status(t *testing.T, sock string) pfstatus.StatusResponse {
 	t.Helper()
-	raw, err := cli.NewDaemonClient(sock).Status()
+	st, _, err := engineStatus(sock)
 	if err != nil {
 		t.Fatalf("daemon status on %s: %v", sock, err)
 	}
-	var st cli.StatusResponse
-	if err := json.Unmarshal(raw, &st); err != nil {
-		t.Fatalf("status undecodable: %v (%s)", err, raw)
-	}
-	return st
+	return *st
 }
 
 // w3SHA is the sha256 of path (the atomicity oracle's fact).
@@ -679,14 +677,16 @@ func w3JSONDocOf(s string) string {
 }
 
 // ---------------------------------------------------------------------------
-// R11/O4b — a mapping addition is live at the next claim (DAEMON-414 gone).
+// R11/O4b — a mapping addition is live at the next claim (DAEMON-412 gone).
 // ---------------------------------------------------------------------------
 
 // TestW3ConfigReloadMappingAdditionWithoutRestart pins O4b: with the
-// workspace yaml declaring a project the start-time mapping lacks, a claim
-// is refused DAEMON-414; after a reload adds the project's mapping, claims
-// for both the existing and the added project dispatch with the daemon PID
-// unchanged.
+// workspace yaml declaring a project the start-time mapping lacks, that
+// project's claim is refused DAEMON-412 while the mapped project's claim
+// dispatches (polyforge#291 D2: a yaml key of a project this Cell does not
+// map there governs nothing for it, it no longer refuses the claim); after
+// a reload adds the project's mapping, claims for both the existing and
+// the added project dispatch with the daemon PID unchanged.
 func TestW3ConfigReloadMappingAdditionWithoutRestart(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "w3new")
@@ -698,14 +698,21 @@ func TestW3ConfigReloadMappingAdditionWithoutRestart(t *testing.T) {
 	d.start()
 	pid := d.cmd.Process.Pid
 
-	// Pre-reload: the yaml declares w3new, the startup mapping lacks it.
+	// Pre-reload: the yaml declares w3new, the startup mapping lacks it —
+	// the mapped project's claim is not refused for that key, w3new's is
+	// refused as unmapped.
 	pre := w113NewWI(t, inst, "e2e", "w3 o4b pre-reload", envelopeMicro())
-	preOut, preCode := w3PF(t, inst, w113Env{config: cfg, socket: d.sock}, "", "submit", pre)
+	d.pfWant(inst, -1, "submit", pre)
+	capPre := w113Capsule(t, inst, ws, pre)
+	w113WaitCapsule(t, capPre, 90*time.Second)
+	w113WaitCompleted(t, capPre, 120*time.Second)
+	preNew := w113NewWI(t, inst, "w3new", "w3 o4b pre-reload unmapped", envelopeMicro())
+	preOut, preCode := w3PF(t, inst, w113Env{config: cfg, socket: d.sock}, "", "submit", preNew)
 	if preCode == 0 {
-		t.Fatalf("a claim over a yaml-declared-but-unmapped project was accepted: %q", preOut)
+		t.Fatalf("a claim of a project the mapping lacks was accepted: %q", preOut)
 	}
-	if !strings.Contains(preOut, "DAEMON-414") {
-		t.Fatalf("the pre-reload refusal must be the DAEMON-414 mapping yaml check; got %q", preOut)
+	if !strings.Contains(preOut, "DAEMON-412") || !strings.Contains(preOut, "w3new") {
+		t.Fatalf("the pre-reload refusal must be the DAEMON-412 placement check naming w3new; got %q", preOut)
 	}
 
 	// The reload adds the project: next-claim, no restart.
@@ -782,7 +789,7 @@ func TestW3ConfigReloadRemovalInFlightRefused(t *testing.T) {
 // TestW3ConfigReloadRemovalWithoutInFlight pins R12's second scenario: a
 // mapping removal with NO in-flight job succeeds, leaves the daemon
 // running, and takes effect at the next claim (a claim for the removed
-// project is refused DAEMON-414).
+// project is refused DAEMON-412).
 func TestW3ConfigReloadRemovalWithoutInFlight(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "w3new")
@@ -811,13 +818,13 @@ func TestW3ConfigReloadRemovalWithoutInFlight(t *testing.T) {
 
 	// The removal took effect at the next claim: w3new is still declared
 	// by the workspace yaml but no longer mapped, so the claim is refused
-	// DAEMON-414 (the same check the pre-reload addition scenario uses).
+	// DAEMON-412 (the same check the pre-reload addition scenario uses).
 	wi := w113NewWI(t, inst, "w3new", "w3 r12 removal took effect", envelopeMicro())
 	out, code := w3PF(t, inst, w113Env{config: cfg, socket: d.sock}, "", "submit", wi)
 	if code == 0 {
 		t.Fatalf("a claim for the removed project was accepted: %q", out)
 	}
-	if !strings.Contains(out, "DAEMON-412") && !strings.Contains(out, "DAEMON-414") {
+	if !strings.Contains(out, "DAEMON-412") {
 		t.Fatalf("the post-removal claim must be refused by the mapping check; got %q", out)
 	}
 	if !strings.Contains(out, "w3new") {
@@ -893,12 +900,14 @@ func TestW3ConfigReloadBadFileInert(t *testing.T) {
 	if err := os.WriteFile(cfg, []byte(broken), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, code := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "", "config", "reload")
-	if code == 0 {
+	// the station's reload route (the `pf config reload` verb is gone in
+	// dev.29, cut-list M5; the route it drove stays)
+	code, out := engineReload(d.sock, "")
+	if code == http.StatusOK {
 		t.Fatalf("a reload of a broken file succeeded: %q", out)
 	}
 	if !strings.Contains(strings.ToLower(out), "error") && !strings.Contains(out, "max_concurrent_jobs") {
-		t.Fatalf("the bad reload must report an error naming the key; got %q", out)
+		t.Fatalf("the bad reload must report an error naming the key; got HTTP %d %q", code, out)
 	}
 	if d.cmd == nil || d.cmd.Process.Pid != pid {
 		t.Fatalf("the daemon died or restarted on a bad reload")
@@ -906,34 +915,13 @@ func TestW3ConfigReloadBadFileInert(t *testing.T) {
 	if got := w3Status(t, d.sock).Queue.MaxConcurrent; got != beforeCap {
 		t.Fatalf("a bad reload half-applied (cap %d -> %d)", beforeCap, got)
 	}
-	// R14: exactly one config_reload_failed event, carrying the key names
-	// only (never a value).
+	// R14 (dev.30 D5): no reload writes an event any more — the refusal is
+	// the answer above; the daemon's events log carries no config_reload kind.
 	eventsPath := filepath.Join(d.dataDir, "cells", "default", "events", "daemon.jsonl")
-	rawEvents, err := os.ReadFile(eventsPath)
-	if err != nil {
+	if rawEvents, err := os.ReadFile(eventsPath); err == nil && strings.Contains(string(rawEvents), "config_reload") {
+		t.Fatalf("a bad reload wrote a config_reload event: %s", rawEvents)
+	} else if err != nil && !os.IsNotExist(err) {
 		t.Fatalf("the daemon events log is unreadable: %v", err)
-	}
-	failed := 0
-	for _, line := range strings.Split(strings.TrimSpace(string(rawEvents)), "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		var e struct {
-			Kind string `json:"kind"`
-			Body struct {
-				Keys []string `json:"keys"`
-			} `json:"body"`
-		}
-		if json.Unmarshal([]byte(line), &e) != nil || e.Kind != "config_reload_failed" {
-			continue
-		}
-		failed++
-		if len(e.Body.Keys) != 1 || e.Body.Keys[0] != "max_concurrent_jobs" {
-			t.Fatalf("config_reload_failed must carry the key names only; got %s", line)
-		}
-	}
-	if failed != 1 {
-		t.Fatalf("a bad reload must emit exactly one config_reload_failed event; got %d (%s)", failed, rawEvents)
 	}
 }
 
@@ -1043,7 +1031,9 @@ func TestW3ConfigReloadFlagPinnedStepTimeout(t *testing.T) {
 
 // TestW3ConfigHandEditNeedsReload pins R8's hand-edit half: a hand edit to a
 // live key alone leaves the running daemon's effective config unchanged, and
-// an explicit `pf config reload` applies it (no watcher/polling).
+// an explicit reload applies it (no watcher/polling). The reload is the
+// engine's POST /config/reload (engineReload): dev.29 drops the `pf config
+// reload` verb that drove it (cut-list M5).
 func TestW3ConfigHandEditNeedsReload(t *testing.T) {
 	ws := t.TempDir()
 	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: ws, projects: []string{"e2e"}}})
@@ -1061,14 +1051,12 @@ func TestW3ConfigHandEditNeedsReload(t *testing.T) {
 
 	// The hand edit alone is inert: no watcher, no polling.
 	if got := w3Status(t, d.sock).Queue.MaxConcurrent; got != 4 {
-		t.Fatalf("a hand edit took effect without `pf config reload`: cap %d, want the default 4", got)
+		t.Fatalf("a hand edit took effect without an explicit reload: cap %d, want the default 4", got)
 	}
 
-	if out, code := w3PF(t, nil, w113Env{config: cfg, socket: d.sock}, "", "config", "reload"); code != 0 {
-		t.Fatalf("config reload: exit %d (%q)", code, out)
-	}
+	engineReloadOK(t, d.sock, "")
 	if got := w3Status(t, d.sock).Queue.MaxConcurrent; got != 6 {
-		t.Fatalf("pf config reload did not apply the hand edit: cap %d, want 6", got)
+		t.Fatalf("the explicit reload did not apply the hand edit: cap %d, want 6", got)
 	}
 	if d.cmd.Process.Pid != pid {
 		t.Fatalf("the daemon restarted across an explicit reload (%d -> %d)", pid, d.cmd.Process.Pid)
@@ -1102,25 +1090,15 @@ func TestW3ConfigWriteWithoutDaemonReportsNextStart(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// R17 — install.sh and the docs write through / name pf config.
+// R17 — the docs name pf config (the installer half left with
+// tools/install.sh, polyforge#286 dev.29).
 // ---------------------------------------------------------------------------
 
-// TestW3InstallAndDocsThroughPFConfig pins R17: tools/install.sh lands its
-// first-install config through `pf config` (the heredoc writer is gone) and
-// the docs/init skill name `pf config` as the one recommended way while the
-// old "edit the table, then restart" instruction is deleted.
-func TestW3InstallAndDocsThroughPFConfig(t *testing.T) {
+// TestW3DocsNamePFConfig pins R17's docs half: the docs/init skill name
+// `pf config` as the one recommended way while the old "edit the table,
+// then restart" instruction is deleted.
+func TestW3DocsNamePFConfig(t *testing.T) {
 	root := v1Root(t)
-	install, err := os.ReadFile(filepath.Join(root, "tools", "install.sh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(install), "config set") {
-		t.Fatalf("tools/install.sh does not write its config through `pf config set`")
-	}
-	if strings.Contains(string(install), "CFGEOF") {
-		t.Fatalf("tools/install.sh still carries the ad-hoc heredoc config writer")
-	}
 
 	for _, rel := range []string{"docs/reference/config.md", "skills/polyforge/verbs/init.md"} {
 		raw, err := os.ReadFile(filepath.Join(root, rel))

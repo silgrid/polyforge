@@ -1,0 +1,119 @@
+/* A file tab (FileView): a 28px bar over the file rendered by its type. Token colours: code-highlight.css. */
+.file-view { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
+.file-view-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 28px;
+  padding-inline: 8px 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+}
+.file-view-path { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--pf-font-mono); }
+.file-view-modes { display: flex; flex: none; padding: 1px; border-radius: 5px; background: var(--hover); }
+.file-view-modes button, .file-view-insert, .file-view-download { min-height: 22px; padding: 0 7px; border: 0; border-radius: 4px; background: transparent; font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.file-view-modes button { color: var(--muted); }
+.file-view-modes button[aria-pressed='true'] { color: var(--text); background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.file-view-insert, .file-view-download { flex: none; color: var(--blue); }
+.file-view-download:disabled { color: var(--muted); }
+.file-view-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.file-view-note { margin: 0; padding: 8px 10px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
+.file-view-note[role='alert'] { color: var(--red); }
+.file-view-note + .file-view-note { padding-top: 0; }
+
+/* Code: a sticky line-number gutter beside unwrapped source that scrolls sideways under it. The gutter is a layer above
+   the source (whose body is positioned, and drew over the numbers), within the block's own stacking context. */
+.file-code {
+  display: grid;
+  isolation: isolate;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-width: 0;
+  font-family: var(--pf-font-mono);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 18px;
+}
+.file-code:focus-visible { outline-offset: -2px; }
+.file-code pre { margin: 0; padding-block: 6px; }
+.file-code-gutter {
+  position: sticky;
+  z-index: 1;
+  inset-inline-start: 0;
+  padding-inline: 8px 8px;
+  border-inline-end: 1px solid var(--line);
+  background: var(--sub);
+  color: var(--muted);
+  text-align: end;
+  user-select: none;
+}
+/* As wide as its longest line, so a marked line's band spans what scrolls into view sideways. */
+.file-code-body { position: relative; isolation: isolate; width: max-content; min-width: 100%; padding-inline: 10px; white-space: pre; tab-size: 4; }
+/* A target line (「在文件浏览器里打开」): a band behind its text, 18px lines below the 6px padding, and its number bold. */
+.file-code-line-mark { position: absolute; z-index: -1; inset-inline: 0; top: calc(6px + var(--line) * 18px); height: 18px;
+  background: var(--blue-bg); box-shadow: inset 2px 0 0 var(--blue); pointer-events: none; }
+.file-code-gutter [data-current-line] { color: var(--text); font-weight: var(--pf-ui-medium, 650); }
+.file-text-line { display: inline-block; width: 100%; vertical-align: top; background: var(--blue-bg); box-shadow: -2px 0 0 var(--blue); color: inherit; }
+.file-code-body code { font: inherit; }
+.file-view-text {
+  margin: 0;
+  padding: 8px 10px;
+  font-family: var(--pf-font-mono);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.file-view-markdown { padding: 10px 14px 16px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+
+/* Images: contained in the panel on a checkerboard, size below. */
+.file-image { display: grid; gap: 6px; margin: 0; padding: 10px; }
+.file-image-frame {
+  display: grid;
+  place-items: center;
+  min-height: 80px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background-color: var(--surface);
+  background-image: conic-gradient(var(--hover) 25%, transparent 0 50%, var(--hover) 0 75%, transparent 0);
+  background-size: 16px 16px;
+}
+.file-image img { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; }
+.file-image figcaption { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); text-align: center; font-variant-numeric: tabular-nums; }
+
+/* A phone's files page (FileExplorer.tsx, FileView.tsx; design client-phone-files, -file-view, -file-edit): each level under
+   a header of the side panels' height (app-shell.css --shell-tabs-height) — the tree's folder, or a file's name over its
+   path — with finger-wide buttons; the editor adds one row of 44px tools that never wraps (at a large text size it
+   scrolls sideways instead). */
+.shell-files-panel .file-phone-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  height: var(--shell-tabs-height);
+  padding-inline: 2px 4px;
+  border-bottom: 1px solid var(--line);
+  background: var(--sub);
+}
+.file-phone-head > .file-phone-title:first-child { padding-inline-start: 10px; }
+.file-phone-title { display: grid; flex: 1; min-width: 0; line-height: 1.25; }
+.file-phone-title > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-phone-title h2 { margin: 0; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
+.file-phone-title span { color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); }
+.shell-files-panel .file-phone-head .shell-icon-button { flex: none; width: 44px; height: 100%; min-height: 0; }
+.file-phone-head .shell-icon { width: 16px; height: 16px; }
+.file-phone-action { flex: none; height: calc(100% - 6px); padding: 0 14px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--surface); color: var(--text); font-size: calc(14px * var(--pf-ui-scale, 1)); }
+.file-phone-head .shell-group-menu { height: 100%; }
+.file-phone-head .shell-group-popover { min-width: 168px; }
+.file-phone-head .shell-group-popover .shell-button { min-height: 44px; padding-inline: 12px; font-size: calc(14px * var(--pf-ui-scale, 1)); }
+.file-phone-tools { display: flex; flex: none; gap: 6px; padding: 4px 8px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
+.file-phone-tools::-webkit-scrollbar { display: none; }
+.file-phone-tools button { flex: none; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
+  color: var(--text); font-size: calc(14px * var(--pf-ui-scale, 1)); white-space: nowrap; }
+.file-phone-tools .file-phone-save { border-color: var(--blue); background: var(--blue); color: var(--surface); font-weight: var(--pf-ui-medium, 600); }
+.file-phone-tools button:disabled { opacity: .5; }
+/* 放弃未保存的修改？ at the phone's bottom edge (above a keyboard that covers the page, desktop-surfaces.css). */
+.shell-files-panel[data-phone] .desktop-dialog.file-discard-dialog[open] { margin-block: auto max(12px, env(safe-area-inset-bottom, 0px)); }

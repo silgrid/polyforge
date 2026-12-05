@@ -1,4 +1,4 @@
-// carries: .polyforge/verify-scope.conf, internal/polyforge/cli/*
+// carries: .polyforge/verify-scope.conf, packages/pf-cli/src/verbs/doctor/*
 
 package test
 
@@ -6,8 +6,9 @@ package test
 // prerequisite of its own. Every tool a repository needs on the host comes
 // from that repository's `host_requires=` declaration in its
 // .polyforge/verify-scope.conf; the doctor's code only probes what the
-// scope engine lists. So no non-test Go file of the doctor's package
-// (internal/polyforge/cli; testdata skipped) mentions the name of any
+// scope engine lists. So no non-test source file of the doctor (the TS
+// pf's packages/pf-cli/src/verbs/doctor since polyforge#286 dev.29;
+// testdata skipped) mentions the name of any
 // prerequisite this repository declares — in any case mix, in an
 // identifier, a string literal or a comment alike (a comment naming the
 // tool is the first step back to special-casing it). Test files are out
@@ -41,7 +42,7 @@ import (
 )
 
 // w530DoctorTree is the scanned tree, relative to the repository root.
-const w530DoctorTree = "internal/polyforge/cli"
+const w530DoctorTree = "packages/pf-cli/src/verbs/doctor"
 
 // w530Hits answers "<name>:<line>" for every line of src that mentions
 // one of words, case-insensitively (substring match, comments included).
@@ -121,7 +122,7 @@ func TestW530DoctorCodeNamesNoDeclaredHostTool(t *testing.T) {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if !strings.HasSuffix(path, ".ts") || strings.HasSuffix(path, ".test.ts") {
 			return nil
 		}
 		raw, err := os.ReadFile(path)
@@ -139,14 +140,14 @@ func TestW530DoctorCodeNamesNoDeclaredHostTool(t *testing.T) {
 		t.Fatalf("scan %s: %v", w530DoctorTree, err)
 	}
 	if scanned == 0 {
-		t.Fatalf("scan %s read no Go file", w530DoctorTree)
+		t.Fatalf("scan %s read no source file", w530DoctorTree)
 	}
-	for _, must := range []string{"doctor_host_requires.go", "verbs_doctor.go"} {
+	for _, must := range []string{"hostrequires.ts", "verb.ts"} {
 		if !seen[must] {
 			t.Fatalf("scan %s did not read %s (read %d files): the check no longer covers the doctor", w530DoctorTree, must, scanned)
 		}
 	}
-	t.Logf("scanned %d Go files under %s", scanned, w530DoctorTree)
+	t.Logf("scanned %d source files under %s", scanned, w530DoctorTree)
 	sort.Strings(bad)
 	if len(bad) > 0 {
 		t.Errorf("the doctor's code names a host prerequisite a repository declares (%q, any case, comments included) — the doctor names none of its own; it probes what the scope engine lists: %s", words, strings.Join(bad, ", "))

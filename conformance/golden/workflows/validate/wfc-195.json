@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "--json",
+    "workflows",
+    "validate",
+    "internal/common/workflow/testdata/bad/wfc-195"
+  ],
+  "exit": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"contract\": 1,\n  \"lanes\": [\n    {\n      \"name\": \"wfc-195\",\n      \"dir\": \"internal/common/workflow/testdata/bad/wfc-195\",\n      \"ok\": false,\n      \"errors\": [\n        {\n          \"code\": \"WFC-195\",\n          \"file\": \"internal/common/workflow/testdata/bad/wfc-195/steps/hole.md\",\n          \"line\": 7,\n          \"message\": \"{{nowhere}} resolves to no var or param of the step and no fragment _shared/nowhere.md\"\n        }\n      ]\n    }\n  ]\n}\n",
+  "stderr": "pf: workflows validate: lanes with contract errors — see the report above\n"
+}

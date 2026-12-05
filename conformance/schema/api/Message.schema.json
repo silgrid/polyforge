@@ -1,0 +1,40 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/Message.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "about_wi": {
+      "type": "string"
+    },
+    "conversation_id": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "reply_to": {
+      "type": "string"
+    },
+    "sender_id": {
+      "type": "string"
+    },
+    "seq": {
+      "type": "integer"
+    },
+    "text": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "conversation_id",
+    "created_at",
+    "id",
+    "sender_id",
+    "seq",
+    "text"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.Message",
+  "type": "object"
+}

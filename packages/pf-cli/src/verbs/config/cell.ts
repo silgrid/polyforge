@@ -1,0 +1,290 @@
+// cell.ts — the Cell lifecycle ops of this Host (polyforge#286 dev.29 C4;
+// Go: internal/polyforge/cli/verbs_cell.go). O-a (owner 12-04): the
+// lifecycle actions (add, update, repair, rotate-key, remove, cleanup) have
+// no CLI verb any more — these ops are what the station's cells module (F1)
+// and the workstation launcher (F2: hub.mjs bindHubKey) call, with the same
+// checks, writes and Host requests the Go verbs made. `pf cell list`, the
+// read-only registry, stays a CLI verb (#286 release): the v0.2→v0.3
+// migration scripts read it (migrate-v02 import/export).
+//
+// ctx.engine must be the Host face of the station: no Cell stamp
+// (X-PF-Profile) — the /profiles routes are Host routes. The Cell files
+// live next to the Host file: dirname(DefaultConfigPath()) resolved from
+// ctx.env ($XDG_CONFIG_HOME when absolute, else $HOME/.config). An api key
+// is an input value only: it never reaches an error, a result or a log.
+
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { cli, decode, ERROR_CODES } from '@polyforge/pf-core/contract';
+import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
+import {
+  cellFileName, ConfigLines, defaultConfigPath, DefaultProfile, editConfigFile, mappingWriteConflict, normalizeServer, parseConfigText, renderCellFile,
+  unknownProfileDetail, validName, validNamedProfile, withConfigWriter, writeConfigAtomic,
+} from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
+import type { Verb } from '../../kernel/command.ts';
+import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';
+import { finishAs } from '../../render/index.ts';
+import { callEngine, noStationAnswer } from '../../transport/index.ts';
+
+/** The directory the Cell files live in: the Host file's (Go: filepath.Dir(DefaultConfigPath())). */
+function cellDir(ctx: OpContext): string {
+  return dirname(defaultConfigPath(ctx.env));
+}
+
+/** A station request; null = no station answered (noStationAnswer); a typed refusal throws. */
+async function hostCall(ctx: OpContext, method: string, path: string, body?: unknown): Promise<RawJSON | null> {
+  try {
+    return await callEngine(ctx.engine, method, path, { body, signal: ctx.signal });
+  } catch (err) {
+    if (!noStationAnswer(err)) throw err;
+    return null;
+  }
+}
+
+/** cellList's input: none. */
+export type CellListInput = Record<string, never>;
+
+/** `pf cell list`: the Host's Cell registry, GET /profiles's answer as the station sent it (cli.ProfilesResponse). */
+export const cellList: Op<CellListInput, RawJSON> = async (ctx) => callEngine(ctx.engine, 'GET', '/profiles', { signal: ctx.signal });
+
+/**
+ * `pf cell list` (Go runCell → cellList): GET /profiles on the Host face — --socket, PF_DAEMON_SOCKET, the Host
+ * file's daemon_socket, no X-PF-Profile — printed as the station answered under --json, else one line per Cell. No
+ * station is the transport's failure (Go's too): the registry is never read from the files here. Any other action is
+ * refused before anything is read or sent.
+ */
+export const cellVerb: Verb = {
+  usage: 'pf cell list',
+  setup() {},
+  async run(inv, _fs, args) {
+    if (args.length === 0) throw new Error('cell: expected list (see `pf help cell`)');
+    if (args[0] !== 'list') {
+      throw new Error(`cell: unknown action ${gostd.goQuote(args[0]!)} (only list: Cells are added, changed and removed in the host page's 设置 › AIHub)`);
+    }
+    // the Host face, as the station's own `cell list` gets it: no Cell stamp, no Cell resolution
+    finishAs(inv, await cellList(inv.hostContext(), {}), cli.ProfilesResponse, (p) => {
+      for (const c of p.profiles ?? []) {
+        let line = `${gostd.padRunes(c.profile, 16)} ${gostd.padRunes(c.state, 9)} ${c.server ?? ''}`;
+        if (c.reason) line += `  (${c.reason})`;
+        if (c.execution_disabled) line += `  [execution disabled: ${c.execution_disabled}]`;
+        inv.stdout.write(line.replace(/ +$/, '') + '\n');
+      }
+    });
+  },
+};
+
+export interface CellAddInput {
+  /** a valid named profile (never `default`) */
+  profile: string;
+  /** the Cell's AIHub base URL */
+  server: string;
+  /** the Cell's api key (trimmed; refused when empty) */
+  apiKey: string;
+  /** "shared-default" or an absolute directory; "" / undefined = none */
+  modelSource?: string;
+  /** a workspace path the Cell maps (with projects) */
+  workspace?: string;
+  /** the comma-separated projects of workspace */
+  projects?: string;
+}
+
+export interface CellAddResult {
+  /** the Cell file written: <config dir>/cli-<profile>.toml */
+  path: string;
+  /** the Host's POST /profiles answer (the Cell applied); null = no station answered — saved, applied at its next start */
+  applied: RawJSON | null;
+}
+
+/** `pf cell add`: writes cli-<profile>.toml (refused when it exists or its mapping conflicts) and asks the Host to add the Cell. */
+export const cellAdd: Op<CellAddInput, CellAddResult> = async (ctx, input) => {
+  const { profile, server } = input;
+  const ws = input.workspace ?? '';
+  const projects = input.projects ?? '';
+  const bad = validNamedProfile(profile);
+  if (bad !== '') throw new Error(`cell add: ${bad}`);
+  if (server === '') throw new Error('cell add: --server is required');
+  try {
+    normalizeServer(server);
+  } catch (err) {
+    throw new Error(`cell add: ${(err as Error).message}`, { cause: err });
+  }
+  if ((ws === '') !== (projects === '')) throw new Error('cell add: --workspace and --projects go together');
+  if (gostd.trimSpace(input.apiKey) === '') throw new Error('cell add: an api key is required on stdin — nothing was written');
+  const path = join(cellDir(ctx), cellFileName(profile));
+  const exists = () => {
+    if (existsSync(gostd.fsPath(path))) {
+      throw new Error(`cell add: ${path} already exists — use \`pf --profile ${profile} config set …\` then \`pf cell update ${profile}\``);
+    }
+  };
+  exists();
+  const text = renderCellFile({ server, apiKey: input.apiKey, modelSource: input.modelSource, workspace: ws, projects });
+  let cfg;
+  try {
+    cfg = parseConfigText(path, text);
+  } catch (err) {
+    throw new WrappedError('cell add: ', err);
+  }
+  // a workspace another Cell maps with one of its projects, or one strictly inside another Cell's, writes nothing (polyforge#291)
+  mappingWriteConflict(path, null, cfg.mapping);
+  await withConfigWriter(path, () => {
+    exists();
+    try {
+      writeConfigAtomic(path, text);
+    } catch (err) {
+      throw new WrappedError(`cell add: write ${path}: `, err);
+    }
+  });
+  return { path, applied: await hostCall(ctx, 'POST', '/profiles', { profile }) };
+};
+
+export interface CellRotateKeyInput {
+  /** `default` or a named Cell */
+  profile: string;
+  /** the new api key (trimmed; refused when empty) */
+  apiKey: string;
+}
+
+/** `pf --json cell rotate-key`'s answer, field for field (never the key). */
+export interface RotateKeyResult {
+  profile: string;
+  /** the Cell's file the key was written to */
+  path: string;
+  /** the Hub user the new key answers for (POST /profiles/{profile}/verify-key) */
+  hub_user: string;
+  /** the api_key outcome of the Host's apply (applied, pending-drain, …), "unchanged", or "saved" when no station answered the apply */
+  status: string;
+  detail?: string;
+  outcomes: cli.ConfigKeyOutcome[];
+}
+
+/**
+ * `pf cell rotate-key`: verifies the new key with the Host against the
+ * Cell's AIHub identity, then writes it into the Cell's file (the locked
+ * config writer) and asks the Host to apply the file. A key the Hub does
+ * not verify, or no station to ask, writes nothing.
+ */
+export const cellRotateKey: Op<CellRotateKeyInput, RotateKeyResult> = async (ctx, input) => {
+  const { profile } = input;
+  const dir = cellDir(ctx);
+  if (validName(profile) !== '') throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(profile, dir));
+  const path = join(dir, cellFileName(profile));
+  let cur: string;
+  try {
+    cur = gostd.readGoText(path);
+  } catch (err) {
+    if ((err as { code?: string }).code === 'ENOENT') throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(profile, dir));
+    throw new Error(`cell rotate-key: ${gostd.readFileError(path, err).message}`, { cause: err });
+  }
+  const key = gostd.trimSpace(input.apiKey);
+  if (key === '') throw new Error('cell rotate-key: an api key is required on stdin — nothing was written');
+  const setKey = (text: string): string => {
+    const c = new ConfigLines(text);
+    c.setFlat('api_key', key);
+    return c.toString();
+  };
+  // the edited file must load before the Hub is asked anything (a parse error of an api_key line never echoes its value)
+  try {
+    parseConfigText(path, setKey(cur));
+  } catch (err) {
+    throw suffixed(new WrappedError('cell rotate-key: ', err), ' — nothing was written');
+  }
+  let raw: RawJSON;
+  try {
+    raw = await callEngine(ctx.engine, 'POST', `/profiles/${profile}/verify-key`, { body: { api_key: key }, signal: ctx.signal });
+  } catch (err) {
+    if (!noStationAnswer(err)) throw err;
+    throw new PfError(ERROR_CODES.ErrDaemonGone, `cell rotate-key: no daemon answers (${(err as Error).message}), so the new api key cannot be verified against Cell ${profile}'s AIHub identity — nothing was written; start the station (the workstation launcher runs it) and retry`);
+  }
+  let v: cli.KeyVerifyResponse;
+  try {
+    v = decode(cli.KeyVerifyResponse, raw.toString('utf8'));
+  } catch (err) {
+    throw new Error(`cell rotate-key: unreadable verify-key answer: ${(err as Error).message} — nothing was written`, { cause: err });
+  }
+  try {
+    await editConfigFile(path, setKey);
+  } catch (err) {
+    throw suffixed(new WrappedError('cell rotate-key: ', err), ' — the file keeps its old api key');
+  }
+  const res: RotateKeyResult = { profile, path, hub_user: v.user, status: 'unchanged', outcomes: [] };
+  let applied: RawJSON | null;
+  try {
+    applied = await hostCall(ctx, 'POST', '/profiles', { profile });
+  } catch (err) {
+    const ae = asPfError(err)!;
+    throw new PfError(ae.code, `cell rotate-key: the verified api key was written to ${path}, but the Host did not apply the file: ${ae.detail}`);
+  }
+  if (applied === null) {
+    res.status = 'saved';
+    res.detail = 'no daemon answers the apply: the Host applies the file at its next start (through the same identity check)';
+    return res;
+  }
+  let rr: cli.ConfigReloadResponse;
+  try {
+    rr = decode(cli.ConfigReloadResponse, applied.toString('utf8'));
+  } catch (err) {
+    throw new WrappedError(`cell rotate-key: the verified api key was written to ${path}, but the Host's apply answer is unreadable: `, err);
+  }
+  if (rr.outcomes !== null) res.outcomes = rr.outcomes;
+  for (const o of rr.outcomes ?? []) {
+    if (o.key === 'api_key') {
+      res.status = o.status;
+      res.detail = o.detail;
+    }
+  }
+  return res;
+};
+
+/** err with text appended to its message (Go's "…: %w — <text>"), its typed cause still reachable. */
+function suffixed(err: Error, text: string): Error {
+  err.message += text;
+  return err;
+}
+
+export interface CellRemoveInput {
+  /** a named Cell (the default Cell cannot be removed) */
+  profile: string;
+}
+
+export interface CellRemoveResult {
+  /** the Cell file removed */
+  path: string;
+  /** the Host's POST /profiles answer (cli.ConfigReloadResponse: outcome `cell <profile>` removed) */
+  raw: RawJSON;
+}
+
+/**
+ * `pf cell remove`: removes the Cell's file, then asks the Host to apply it — a Cell whose file is gone is removed
+ * (Go applyProfile → removeLocked: refused while it holds work, the Cell stopped, its state dir kept). The Host route
+ * Go's verb called (DELETE /profiles/{profile}) is cut (E0 R-3), so the order turns round: when the Host refuses or no
+ * station answers, the file is put back byte for byte — nothing was removed, as with Go's DELETE.
+ */
+export const cellRemove: Op<CellRemoveInput, CellRemoveResult> = async (ctx, input) => {
+  const { profile } = input;
+  if (profile === DefaultProfile) throw new Error('cell remove: the default Cell cannot be removed');
+  const path = join(cellDir(ctx), cellFileName(profile));
+  const file = gostd.fsPath(path);
+  let saved: { bytes: Buffer; mode: number } | null = null;
+  await withConfigWriter(path, () => {
+    try {
+      saved = { bytes: readFileSync(file), mode: statSync(file).mode & 0o777 };
+      rmSync(file);
+    } catch (err) {
+      if ((err as { code?: string }).code === 'ENOENT') return;
+      throw new WrappedError(`cell remove: its file ${path} could not be removed: `, err);
+    }
+  });
+  try {
+    return { path, raw: await callEngine(ctx.engine, 'POST', '/profiles', { body: { profile }, signal: ctx.signal }) };
+  } catch (err) {
+    const back = saved as { bytes: Buffer; mode: number } | null;
+    if (back !== null) {
+      await withConfigWriter(path, () => {
+        // a file written meanwhile (a new `cell add`) is the newer truth: it stays
+        if (!existsSync(file)) writeFileSync(file, back.bytes, { mode: back.mode, flag: 'wx' });
+      });
+    }
+    throw err;
+  }
+};

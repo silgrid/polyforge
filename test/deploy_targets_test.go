@@ -38,7 +38,7 @@ func cellTargetsVar(rows ...[3]string) string {
 // secondTarget lays a second fake deploy target (the host fakehost2) with
 // its own world (data tree, compose file, deploy lock, backup root) beside
 // the world's own fakehost, reached through the ssh stub's per-host
-// dispatch (FAKE_W2): its container runs old (the consolidated layout),
+// dispatch (FAKE_W2): its container runs old (the v0.2.x layout, /pf),
 // its compose service image lives under IMAGE_REPO=polyforge/aihub2 (so
 // the two targets' images and backups never collide), and its deploy
 // configuration lands in the Cell public's file deploy-public.env.
@@ -168,8 +168,8 @@ func TestDeployPreflightListsEveryTarget(t *testing.T) {
 		t.Errorf("the preflight must name every target up front:\n%s", out)
 	}
 	for _, want := range []string{
-		"deploy: preflight OK for component aihub (target root@fakehost)",
-		"deploy: preflight OK for component aihub (target root@fakehost2)",
+		"deploy: preflight OK (target root@fakehost)",
+		"deploy: preflight OK (target root@fakehost2)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the preflight must check every target, missing %q:\n%s", want, out)
@@ -204,7 +204,7 @@ func TestDeployTargetsSingleTargetBehavesAsPolyforge75(t *testing.T) {
 	}
 	d.assertSecondUntouched("v2.2.1")
 	out, err = d.run("", "--preflight")
-	if err != nil || !strings.Contains(out, "deploy: preflight OK for component aihub (target root@fakehost2)") {
+	if err != nil || !strings.Contains(out, "deploy: preflight OK (target root@fakehost2)") {
 		t.Fatalf("one target keeps the polyforge#75 preflight wording: %v\n%s", err, out)
 	}
 	if strings.Contains(out, "targets (") {

@@ -1,0 +1,154 @@
+import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { createEngine, EngineRefusal, EngineUsageError, parseEngineArgs } from '@polyforge/pf-station/engine';
+import type { EngineHost, EngineLaunch } from '@polyforge/pf-station/engine';
+import { readConfig } from './config.ts';
+import { createHarnesses } from './harnesses.ts';
+import { withMiseShims } from './mise-shims.ts';
+import { engineDownText, engineRetryMs, engineRetrySoonMs } from './engine-state.ts';
+import { createStationPf, pfEnv } from './station-pf.ts';
+import { createStation } from './station.ts';
+import { stationPreflight } from './station-preflight.ts';
+import { errorText } from '@polyforge/pf-core/errors';
+
+/**
+ * The station's engine in this process (polyforge#286 dev.29 F1, plan-arch §1): the launcher's flags (--config,
+ * --data-dir, --workflows-dir, …: E6's launch vocabulary), its socket bound by start(). A start the engine refuses
+ * (EngineRefusal: a configuration only the operator can fix) leaves the station serving its pages — the settings that
+ * fix it among them — with every pf call answering why, and the engine is tried again after 30 s, doubling to 5 min,
+ * and 1 s after a configuration write (engine-state.ts; the launcher serves the pages degraded meanwhile). An engine
+ * that stops on its own ends the station, which the launcher restarts (crash equals shutdown).
+ */
+async function startEngine(launch: EngineLaunch, harnesses: ReturnType<typeof createHarnesses>, onStopped: (code: number) => void): Promise<{ engine: EngineHost } | { down: string }> {
+  // The engine's environment: the station's (its secrets already removed), mise's shims first on PATH so the steps it
+  // spawns find the toolchains Settings installed (the launcher's withMiseShims for the old daemon, plan-arch §5.1).
+  const env = withMiseShims({ ...process.env });
+  try {
+    // GET /status?harnesses=1 answers each Cell's harness facts from the station's own probes (harnesses.ts statuses).
+    const engine = await createEngine(launch, { env, home: homedir(), cwd: process.cwd(), log: line => process.stderr.write(`${line}\n`),
+      harnesses: cell => harnesses.statuses(cell) });
+    await engine.start();
+    void engine.done.then(onStopped);
+    return { engine };
+  } catch (error) {
+    const message = errorText(error);
+    process.stderr.write(`${error instanceof EngineRefusal ? 'pf daemon: refusing to start: ' : 'pf daemon: '}${message}\n`);
+    return { down: message };
+  }
+}
+
+async function main(): Promise<void> {
+  let config: ReturnType<typeof readConfig>;
+  let launch: EngineLaunch | undefined;
+  let launchIssue: string | undefined;
+  try { launch = parseEngineArgs(process.argv.slice(2)); }
+  catch (error) {
+    if (error instanceof EngineUsageError) {
+      process.stderr.write(`${error.message}\n`);
+      process.exitCode = 2;
+      return;
+    }
+    launchIssue = errorText(error);
+  }
+  try {
+    // In a Bundle the station runs from <release>/station, whose skills/polyforge is pf's routing skill (session-skills.ts);
+    // run from source there is none and nothing is linked.
+    config = { ...readConfig(), skill: fileURLToPath(new URL('./skills/polyforge', import.meta.url)),
+      workflowAuthorExtension: fileURLToPath(new URL('./pi-extensions/workflow-author/index.ts', import.meta.url)) };
+  }
+  catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : 'Invalid workstation configuration.'}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  // The precondition reads the environment the image started the station with, before the deletions below. Both are
+  // transition code for older apps and images: delete at the v0.3.0 release (station-preflight.ts).
+  const stationIssue = stationPreflight(config.state);
+  if (stationIssue) config.stationIssue = stationIssue;
+  // Runtime children must never inherit the station login secret. Pi and Claude keep their configuration in the
+  // default ~/.pi/agent and ~/.claude: no child may be pointed elsewhere by an outdated image's variables.
+  delete process.env.PF_STATION_PASSWORD;
+  delete process.env.PI_CODING_AGENT_DIR;
+  delete process.env.CLAUDE_CONFIG_DIR;
+  const [{ createPiAdapter }, { createClaudeAdapter }] = await Promise.all([import('./adapters/pi.ts'), import('./adapters/claude.ts')]);
+  const harnesses = createHarnesses(config);
+  const adapters = {
+    pi: createPiAdapter(() => harnesses.executable('pi')),
+    claude: createClaudeAdapter(() => harnesses.executable('claude')),
+  };
+  // pf in this process (station-pf.ts): the engine's Router once it serves; until then, and when it is down, each call
+  // that needs it refuses that the engine is not running.
+  let engine: EngineHost | undefined;
+  let down: string | undefined = launchIssue ?? 'starting';
+  let failures = 0;
+  let retry: NodeJS.Timeout | undefined;
+  let attempting = false;
+  let stopping = false;
+  const direct = createStationPf({ engine: () => engine?.router ?? null, down: () => down, env: pfEnv() });
+  // A configuration the pages wrote while the engine is down may be what kept it down: try again in a second.
+  config.pfCalls = {
+    ...direct,
+    async local(op, at, body, options) {
+      const result = await direct.local(op, at, body, options);
+      if (!engine && configWrites.has(op)) schedule(engineRetrySoonMs);
+      return result;
+    },
+  };
+  config.engineDown = () => engine ? undefined : engineDownText(down);
+  let station: ReturnType<typeof createStation>;
+  try { station = createStation(config, adapters, harnesses); }
+  catch { throw new Error('Could not open workstation session state.'); }
+  const { server, close } = station;
+  // One stop: the engine first refuses new work and drains in its W72 order, the pages close beside it.
+  const stop = async (cause: string) => {
+    if (stopping) return;
+    stopping = true;
+    clearTimeout(retry);
+    await Promise.all([engine?.shutdown(cause), close()]);
+  };
+  /** The engine's next start in MS (a sooner one replaces a later); none once it runs, while it starts, or stopping. */
+  function schedule(ms: number) {
+    if (!launch || engine || attempting || stopping) return;
+    clearTimeout(retry);
+    retry = setTimeout(() => void attempt(), ms);
+  }
+  async function attempt() {
+    if (!launch || engine || attempting || stopping) return;
+    attempting = true;
+    retry = undefined;
+    const started = await startEngine(launch, harnesses, code => {
+      engine = undefined;
+      down = `stopped with exit code ${code}`;
+      if (code !== 0) process.exitCode = code;
+      void stop('the engine stopped');
+    });
+    attempting = false;
+    if ('engine' in started) {
+      if (stopping) return void started.engine.shutdown('the station is stopping');
+      engine = started.engine;
+      down = undefined;
+      failures = 0;
+      return;
+    }
+    down = started.down;
+    failures += 1;
+    schedule(engineRetryMs(failures));
+  }
+  server.once('error', () => {
+    process.stderr.write('Could not listen on the configured workstation address.\n');
+    process.exitCode = 1;
+    void stop('the workstation address is taken');
+  });
+  process.once('SIGINT', () => void stop('SIGINT'));
+  process.once('SIGTERM', () => void stop('SIGTERM'));
+  server.listen(config.port, config.host, () => process.stdout.write(`Workstation listening on ${config.host}:${config.port}\n`));
+  await attempt();
+}
+
+/** The pf calls that write the Host or a Cell file (Settings' configuration edits, a workspace's init). */
+const configWrites: ReadonlySet<string> = new Set(['config set', 'config unset', 'init']);
+
+void main().catch(() => {
+  process.stderr.write('Could not start the workstation service.\n');
+  process.exitCode = 1;
+});

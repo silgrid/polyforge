@@ -126,14 +126,11 @@ type WIView struct {
 	inv string
 }
 
-// WaitingBlocker is one entry of the derived waiting_for list. Via
-// (polyforge#77, additive) says why it waits: "child" for a child of a
-// bundle-bound parent; omitted for a `blocks` dependency edge.
-type WaitingBlocker struct {
-	Slug   string `json:"slug"`
-	Status string `json:"status"`
-	Via    string `json:"via,omitempty"`
-}
+// WaitingBlocker is one entry of the derived waiting_for list (the wire
+// shape, api.WaitingBlocker). Via (polyforge#77, additive) says why it
+// waits: "child" for a child of a bundle-bound parent; omitted for a
+// `blocks` dependency edge.
+type WaitingBlocker = api.WaitingBlocker
 
 // waitingForBatch derives the waiting_for lists of many WIs in ONE query.
 // Only queued dependents carry one (the only status a claim starts
@@ -264,6 +261,14 @@ func (m *SessionManager) Claim(wiID string, req api.SessionClaimRequest, callerI
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, Fail(api.ErrCoreConflict, "RACE_LOST", "state changed concurrently")
+	}
+	// polyforge#286 dev.31: the first claim backfills the lane pin of a
+	// work item filed without one, inside this same transaction (before
+	// its session_claimed event marks the claim as not the first).
+	if req.LanePin != nil && m.db.RegistryPresent() {
+		if err := backfillLanePinTx(tx, wiID, req.LanePin, now); err != nil {
+			return nil, err
+		}
 	}
 	if err := appendEventTx(tx, wiID, now, callerIdentity, "session_claimed",
 		map[string]any{"session_fingerprint": fp, "machine_id": machine}); err != nil {

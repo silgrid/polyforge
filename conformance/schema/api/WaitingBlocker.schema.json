@@ -1,0 +1,21 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/WaitingBlocker.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "slug": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    },
+    "via": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "slug",
+    "status"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.WaitingBlocker",
+  "type": "object"
+}

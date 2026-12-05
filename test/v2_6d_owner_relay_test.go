@@ -32,11 +32,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/common/capsule"
-	"github.com/silgrid/polyforge/internal/common/protocol"
-	"github.com/silgrid/polyforge/internal/common/spawn"
-	"github.com/silgrid/polyforge/internal/polyforge/crashpoint"
-	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
+	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
+	"github.com/silgrid/polyforge/conformance/go/oracle/crashpoint"
+	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
+	"github.com/silgrid/polyforge/conformance/go/oracle/spawn"
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
 const v26dReply = "/lean — and keep the existing tests"

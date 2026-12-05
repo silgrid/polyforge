@@ -1,0 +1,6 @@
+node_modules/
+out/
+release/
+.cache/
+playwright-report/
+test-results/

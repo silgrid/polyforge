@@ -39,6 +39,10 @@ type SpawnJournalEntry struct {
 	// predates #78): the audit record, and what a resume of the same
 	// conversation compares the current values against.
 	Params map[string]string `json:"params,omitempty"`
+	// Round is the step round the dispatch belongs to (Step.Round, the
+	// PF_ROUND it ran with; polyforge#287): what the transcript read face
+	// selects a step's round by. 0 = the line predates #287.
+	Round int64 `json:"round,omitempty"`
 }
 
 // ReadSpawnJournal is the one reader of the capsule spawn journal. It is

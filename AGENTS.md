@@ -14,47 +14,71 @@ below as a blocking finding.
 - **Resumable capsules.** Every work item has a complete capsule and can resume
   from any stage. Shutdown is designed as crash-equals-shutdown; the kill -9
   chaos tests must keep passing.
-- **Runtime locking.** One actor (mailbox + goroutine) per work item owns
-  its state. The job-table lock only guards shared data and no I/O happens
-  while it is held.
-- **No aihub credentials in step agents.** Memory reads and writes go through
-  the daemon. A new daemon or aihub entry point states whether a step agent
+- **Runtime locking.** One serial queue per work item owns its state: every
+  operation that changes it is one turn of that queue, and the turns run one
+  at a time. Shared tables are read and written with no `await` in between,
+  and no invariant spans an `await` outside a turn of the work item's own
+  queue; a lock held across I/O guards one resource and is never taken
+  inside another.
+- **No aihub credentials in step agents.** A step agent holds only the local
+  token the station mints for its one dispatch; memory reads and writes go
+  through the station. A new station or aihub entry point states whether a step agent
   can reach it; an unstated one is a finding.
-- **Supervision.** The daemon is kept alive by tmux on a host (containers have no
-  systemd) and by `pf supervise` inside the workstation container
-  (docs/workstation.md), and inherits only allowlisted environment variables.
+- **Supervision.** The workstation launcher keeps the station alive: it starts
+  the station, restarts it when it exits and stops it — no `pf` verb and no
+  session supervises it. A step or task process the station spawns inherits
+  only allowlisted environment variables.
 - **No backward-compatibility code.** No compat shims, dual paths or
   legacy fallbacks: when behavior changes, the old shape is deleted. The one
   exception is transition code a safe rollback needs, and it must state the
   condition under which it is deleted.
 - **doctor and workspace layout.** `pf doctor`'s checks and the `pf init` /
   workspace conventions stay; a simplification changes only their
-  implementation.
-- **Release and deploy.** The aihub server (`pf aihub`) ships before
-  `tools/install.sh`; `.polyforge/release.sh` and `.polyforge/deploy.sh`
-  are the only entry points.
+  implementation. A check whose object is deleted goes with it: its row,
+  and its line in the doctor verb's enumeration, are deleted in the same
+  change.
+- **Release and deploy.** The shared aihub server (the `aihub` binary,
+  `cmd/aihub`, shipped as an image) ships before the hosts' Bundles of the
+  same release; `.polyforge/release.sh` and `.polyforge/deploy.sh` are its
+  only entry points. A host's built-in AIHub is never deployed: it ships
+  as `station/aihub/aihub` inside the host Bundle (`pf aihub` hands its
+  arguments to it) and changes only through the Bundle runtime's
+  transaction (snapshot → `pf aihub migrate` → start → commit, or
+  restore), which keeps server-before-client by migrating and starting
+  the hub before the same release's station. A `deploy/sql/<version>`
+  directory is written once and must pass both executors, deploy.sh's
+  and `pf aihub migrate`. A data change an older AIHub cannot read ships
+  as a `deploy/sql/<version>` directory even when no column or table
+  changes — a new value in an existing column, a new memory type, a
+  stored shape an older reader rejects: a rollback to an older Bundle
+  keeps the built-in hub's data only when the older AIHub refuses a store
+  it cannot read, and its one signal is `aihub-schema-newer`, a version
+  in `schema.json` it does not embed; a change outside a version reaches
+  that AIHub unannounced.
 - **Coupled obligations.** A plan names, for every file it writes, the
   documents, tables and projection rules that must change with it (or an
   explicit none with a reason). A new file has no incoming references, so a
   grep for its name cannot find these; check this list before deciding:
   - a new `pf doctor` check needs its row in the doctor verb's enumeration,
     `skills/polyforge/verbs/doctor.md`.
-  - `docs/upgrade.md` is append-only: a change adds a section at its end and
-    rewrites no existing byte, and every append moves the file's sha256 pin in
-    `test/w254_docs_set_acceptance_test.go` in the same commit (a pin left on
-    the old bytes is a red full bar). Each upgrade.md append adds one line at
-    the end of the list in that pin's comment, between its
-    `upgrade-sections:begin` and `upgrade-sections:end` lines — one whole
-    line per section, never words spliced into an existing line (the
-    daemon's mechanical merge — develop's sync and merge steps — unions two
-    lines appended at once, and nothing else).
+  - `docs/upgrade.md` is append-only: a change adds whole sections at its
+    end, each opening with a `## v<version>, …` heading, and rewrites no
+    existing byte; the append is the whole obligation — no pin moves, no
+    list grows. `TestW254UpgradeAppendOnly`
+    (`test/w254_docs_set_acceptance_test.go`) pins the file's frozen
+    prefix, its byte length and sha256, and requires everything past it to
+    be such sections: a rewritten, inserted or deleted byte of the prefix
+    is a red full bar. Two changes appending at once merge mechanically
+    (the daemon's merge — develop's sync and merge steps — keeps the
+    default branch's sections first, then the branch's).
   - a section appended to `docs/upgrade.md` takes as its heading version
     the next patch of the latest tag (after `v0.2.2` that is `v0.2.3`),
     unless the ticket names the version, and every section appended after
     one tag shares that one version; a section the latest tag does not
     include may still be corrected in place — its heading version included
-    — with the sha256 pin and the pin's list line moved in the same
-    commit, while a released section's bytes are never rewritten.
+    — and when it lies in that frozen prefix, the same commit re-pins the
+    prefix's length and sha256 to the whole corrected file, while a
+    released section's bytes are never rewritten.
     `test/pf123_upgrade_section_version_test.go` pins the version rule.
   - what a change alters maps to the documents that describe it, checked
     one document at a time: a document the change affects is modified in
@@ -63,8 +87,7 @@ below as a blocking finding.
     and `skills/polyforge/verbs/<verb>.md`; conf and config keys →
     `docs/reference/config.md`; a step's or skill's behavior →
     `docs/reference/workflow-contract.md`, `docs/concepts.md` and
-    `docs/bundles.md`; a new pi-web file or route → the File Map in
-    `pi-web/AGENTS.md`.
+    `docs/bundles.md`.
 
   Review treats a coupled obligation named here that the plan omits, or that
   the delivered diff leaves unchanged, as a blocking finding.

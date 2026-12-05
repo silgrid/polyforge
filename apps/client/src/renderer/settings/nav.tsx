@@ -1,0 +1,189 @@
+import type { ReactNode } from 'react';
+import { ClaudeLogin } from './ClaudeLogin.tsx';
+import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, terminalSummary } from './SettingsInterface.tsx';
+import { SettingsDevices } from './SettingsDevices.tsx';
+import { SettingsEnvironment } from './SettingsEnvironment.tsx';
+import { SettingsGitHub } from './SettingsGitHub.tsx';
+import { SettingsGitIdentity } from './SettingsGitIdentity.tsx';
+import { SettingsHealth } from './SettingsHealth.tsx';
+import { harnessSummary, SettingsModels } from './SettingsModels.tsx';
+import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge } from './SettingsPolyforge.tsx';
+import { SettingsRemote } from './SettingsRemote.tsx';
+import { SettingsSubagentsPage } from './SettingsSubagents.tsx';
+import { SettingsTiers } from './SettingsTiers.tsx';
+import { adminCells } from './SettingsUsers.tsx';
+import { SettingsSavedHosts, SettingsWorkstations } from './SettingsWorkstations.tsx';
+import { workspacesSummary } from './SettingsWorkspaces.tsx';
+import { workstationsBridge } from '../client-workstations.ts';
+import { onPhone } from '../mobile-shell.ts';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
+import type { IconName, PageNotice } from './ui.tsx';
+
+/*
+ * 设置's navigation (owner Q4, Q7): groups of pages, the one table the desktop dialog and the phone's two-level frame
+ * both draw. A phone lists the groups: a group with a title is a titled list (界面, 主机, AIHub), one without a list of
+ * pages that stand alone (Harness, 子代理, 能力档; 工作空间). A desktop draws dev.29's layout (owner 12-05, desktopRows):
+ * a narrow first column of categories, one line each — 界面 and 主机 (each its pages a second list beside the page),
+ * Harness, 子代理, 能力档, AIHub (连接, 项目 and 用户 as the tabs of one page) and 工作空间; the same names a phone's
+ * list and every 「设置 › …」 path use. A page lane adds its page as a row of its group here and nowhere else. On a phone a row says its page's `summary` at its right, and a page that lists objects
+ * shows one a level deeper (dev.31 PHONESET): `detail` says which places name an object.
+ */
+
+/** What a page's render gets. */
+export type SettingsPageContext = {
+  props: SettingsViewProps;
+  /** The page shown: a row sharing its `mount` renders for each of them. */
+  page: SettingsPage;
+  /** Whether it shows now (a `keep` page renders while another one shows). */
+  active: boolean;
+  /** Where on it 设置 opened, when it opened on this page (or one sharing its mount); else empty. */
+  target: SettingsTarget;
+  /** Goes to another page, at `target` there. */
+  navigate: (page: SettingsPage, target?: SettingsTarget) => void;
+};
+
+export type SettingsNavPage = {
+  id: SettingsPage;
+  label: string;
+  icon: IconName;
+  render: (context: SettingsPageContext) => ReactNode;
+  /** Rows of one mount keep one mounted page while either shows: its selections outlive a switch between them. */
+  mount?: string;
+  /** Kept mounted while hidden (Harness: Claude Code's login runs on). */
+  keep?: boolean;
+  /** Listed only while it answers true (a page only the Mac app has, one only an AIHub admin sees). */
+  shown?: (props: SettingsViewProps) => boolean;
+  /** The data the page reads from App, its state atop the page (ReadState) with 「重试」. */
+  read?: (props: SettingsViewProps) => { loading?: boolean; error?: string } | undefined;
+  /** Notices of its own atop the page (the dialog's one notice place). */
+  notices?: (props: SettingsViewProps) => readonly (PageNotice | undefined)[];
+  /**
+   * Its value in a word or two (浅色, 2 个), at its row's right in a phone's list (M-DESIGN; a desktop's navigation shows
+   * none), from what 设置 has read already: undefined while unknown or when there is nothing to say.
+   */
+  summary?: (props: SettingsViewProps) => string | undefined;
+  /**
+   * A page that lists objects (ui.tsx useDetailLevel): whether 设置 opened at `target` names one of its objects, or a
+   * place on one (a section, a field). A phone then shows that object a level deeper, not the list.
+   */
+  detail?: (target: SettingsTarget) => boolean;
+  /** false: never the page 设置 opens on next time (调试: going there writes nothing). */
+  remember?: false;
+};
+
+/**
+ * A desktop's first-level row a group is (owner 12-05: dev.29's layout): `list` shows its pages as a second list beside
+ * the page (界面, 主机), `tabs` as the tabs of one page (AIHub, SettingsPolyforge). A group without one lists each of its
+ * pages as a row of its own. A phone ignores it. A page added to a group lands in its row's list or tabs by itself.
+ */
+export type SettingsCategory = { id: string; label: string; icon: IconName; kind: 'list' | 'tabs' };
+
+export type SettingsNavGroup = { id: string; title?: string; category?: SettingsCategory; pages: readonly SettingsNavPage[] };
+
+
+
+const connected = (props: SettingsViewProps) => Boolean(props.workstation?.connected);
+/** The host's sentence while its pf engine does not run (F2), atop every AIHub page and 工作空间. */
+const engine = (props: SettingsViewProps) => [props.issues?.engine ? { id: 'engine', tone: 'error' as const, content: props.issues.engine } : undefined];
+
+export const settingsNav: readonly SettingsNavGroup[] = [
+  { id: 'interface', title: '界面', category: { id: 'interface', label: '界面', icon: 'moon', kind: 'list' }, pages: [
+    { id: 'appearance', label: '外观', icon: 'moon', summary: appearanceSummary, render: ({ props }) => <AppearancePage props={props} /> },
+    { id: 'preferences', label: '使用偏好', icon: 'settings', render: ({ props, navigate }) => <PreferencesPage props={props} navigate={navigate} /> },
+    { id: 'terminal', label: '终端', icon: 'terminal', summary: terminalSummary, render: ({ props }) => <TerminalPage props={props} /> },
+  ] },
+  { id: 'host', title: '主机', category: { id: 'host', label: '主机', icon: 'computer', kind: 'list' }, pages: [
+    { id: 'workstation', label: '此主机', icon: 'computer', read: props => props.polyforgeSettingsRead, summary: props => props.workstation?.name,
+      render: ({ props, target, navigate }) => <SettingsWorkstations props={props} target={target} navigate={navigate} /> },
+    // 健康检查 (dev.31 HEALTH): the shown host's pf doctor and its components in one list, each with its fix.
+    { id: 'health', label: '健康检查', icon: 'check',
+      render: ({ props, navigate }) => <SettingsHealth connected={connected(props)} cells={props.cells} navigate={navigate} /> },
+    // The Mac app's saved hosts (owner Q3): a list kept on this Mac, so only where its host bridge is.
+    { id: 'hosts', label: '这台 Mac 保存的主机', icon: 'grid', shown: () => Boolean(workstationsBridge()),
+      render: ({ target, navigate }) => <SettingsSavedHosts target={target} navigate={navigate} /> },
+    { id: 'github', label: 'GitHub', icon: 'link', render: ({ props }) => <SettingsGitHub connected={connected(props)} /> },
+    { id: 'git-identity', label: 'Git 身份', icon: 'person', render: ({ props }) => <SettingsGitIdentity connected={connected(props)} /> },
+    { id: 'remote', label: '对外访问', icon: 'globe', render: ({ props, navigate }) => <SettingsRemote connected={connected(props)}
+      onOpenPairing={() => navigate('devices', { focus: 'pair' })} /> },
+    { id: 'devices', label: '手机', icon: 'phone', render: ({ props }) => <SettingsDevices connected={connected(props)} /> },
+    { id: 'environment', label: '开发环境', icon: 'code', render: ({ props }) => <SettingsEnvironment connected={connected(props)} /> },
+    { id: 'debug', label: '调试', icon: 'bug', shown: () => onPhone(), remember: false, render: ({ props, active }) => props.debugPanel?.(active) },
+  ] },
+  { id: 'agents', pages: [
+    // Harness reads the host's settings, its session defaults and model connections (App's settingsLoading/Error).
+    // Its sections open by openSettings('models', { harness, section }): 'install', 'auth', 'models', 'defaults'.
+    { id: 'models', label: 'Harness', icon: 'spark', keep: true, summary: harnessSummary,
+      // A Harness named (M-DESIGN: Harness › Pi); a section alone opens the list, and the row picked shows it there.
+      detail: target => Boolean(target.harness),
+      read: props => ({ loading: props.settingsLoading, error: props.settingsError }),
+      // The station kept an operator's own entry where it links the polyforge skill for Harness sessions (inventory b10).
+      notices: props => [props.issues?.skill ? { id: 'skill', content: props.issues.skill } : undefined],
+      render: ({ props, active, target, navigate }) => <SettingsModels key={`${props.workstation?.id ?? ''}-${Boolean(props.claudeLoginEnabled)}`}
+        props={props} active={active} harness={target.harness} section={target.section} onOpenTiers={() => navigate('tiers')}
+        claudePanel={(onAuthenticated, shown, revision) => <ClaudeLogin active={active && shown} hidden={!shown} revision={revision}
+          enabled={Boolean(props.claudeLoginEnabled)} onAuthenticated={onAuthenticated} />} /> },
+    { id: 'subagents', label: '子代理', icon: 'agents',
+      render: ({ props, active, navigate }) => <SettingsSubagentsPage props={props} active={active} onOpenTiers={() => navigate('tiers')} /> },
+    { id: 'tiers', label: '能力档', icon: 'flow', read: props => props.polyforgeSettingsRead,
+      render: ({ props, navigate }) => <SettingsTiers props={props} onOpenHarness={() => navigate('models', { section: 'auth' })} /> },
+  ] },
+  { id: 'aihub', title: 'AIHub', category: { id: 'aihub', label: 'AIHub', icon: 'grid', kind: 'tabs' }, pages: [
+    { id: 'cells', label: '连接', icon: 'grid', mount: 'aihub', read: cellsRead, notices: cellsNotices, summary: cellsSummary,
+      detail: target => Boolean(target.cell),
+      render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="cells" target={target} navigate={navigate} /> },
+    { id: 'projects', label: '项目', icon: 'person', mount: 'aihub', notices: engine, detail: target => Boolean(target.project),
+      render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="projects" target={target} navigate={navigate} /> },
+    // An AIHub admin's page only (owner W:859): listed once the host's key reads admin on some AIHub.
+    { id: 'users', label: '用户', icon: 'key', mount: 'aihub', notices: engine, shown: props => adminCells(props).length > 0,
+      render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="users" target={target} navigate={navigate} /> },
+  ] },
+  { id: 'workspaces', pages: [
+    { id: 'workspaces', label: '工作空间', icon: 'folder', mount: 'aihub', notices: engine, summary: workspacesSummary,
+      detail: target => Boolean(target.workspace),
+      render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="workspaces" target={target} navigate={navigate} /> },
+  ] },
+];
+
+/** A desktop's first-level row: a category's pages, or a page standing alone (its own label and icon). */
+export type SettingsNavRow = { id: string; label: string; icon: IconName; kind: 'list' | 'tabs' | 'page'; pages: readonly SettingsNavPage[] };
+
+/** The listed groups as a desktop's first level (owner 12-05: dev.29's narrow column of one-line categories). */
+export function desktopRows(groups: readonly SettingsNavGroup[]): SettingsNavRow[] {
+  const rows: SettingsNavRow[] = [];
+  for (const group of groups) {
+    const { category } = group;
+    if (!category) {
+      rows.push(...group.pages.map(page => ({ id: page.id, label: page.label, icon: page.icon, kind: 'page' as const, pages: [page] })));
+      continue;
+    }
+    const row = rows.find(item => item.id === category.id);
+    if (row) row.pages = [...row.pages, ...group.pages];
+    else rows.push({ ...category, pages: group.pages });
+  }
+  return rows;
+}
+
+/** The groups and pages listed for these props. */
+export function visibleNav(props: SettingsViewProps): SettingsNavGroup[] {
+  return settingsNav.map(group => ({ ...group, pages: group.pages.filter(page => page.shown?.(props) ?? true) }))
+    .filter(group => group.pages.length);
+}
+
+/** A remembered page's id, when the navigation knows it. */
+export function settingsPageOf(value: unknown): SettingsPage | undefined {
+  return typeof value === 'string' && settingsNav.some(group => group.pages.some(page => page.id === value))
+    ? value as SettingsPage : undefined;
+}
+
+/**
+ * The row an opening at `page` lands on: that page when listed; one not listed for these props, the first listed page
+ * of its group; nothing given, the first page.
+ */
+export function landingPage(page: SettingsPage | undefined, groups: readonly SettingsNavGroup[]): SettingsNavPage {
+  const rows = groups.flatMap(group => group.pages);
+  const listed = rows.find(row => row.id === page);
+  if (listed) return listed;
+  const group = settingsNav.find(item => item.pages.some(row => row.id === page));
+  const sibling = group && groups.find(item => item.id === group.id)?.pages[0];
+  return sibling ?? rows[0];
+}

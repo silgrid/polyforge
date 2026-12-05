@@ -29,6 +29,8 @@ package test
 // Run (targeted): GOWORK=off go test ./test/ -run '^TestW25FrozenContrast' -count=1
 
 import (
+	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path"
@@ -60,19 +62,50 @@ func w25ioMerges(t *testing.T, root string, n int) []string {
 	return merges
 }
 
-// w25ioWorktree adds a detached throwaway worktree at sha and answers its dir.
-func w25ioWorktree(t *testing.T, root, sha string) (dir string, cleanup func()) {
+// w25ioWorktree adds a detached throwaway worktree at sha and answers its
+// dir; t.Cleanup removes it. Every run of a test on this machine registers
+// its worktree in the one .git/worktrees of the clone the tree lives in,
+// shared by every worktree of that clone (parallel lanes, their gates), so
+// the worktree's name — the entry's name there — is unique to this call
+// (pid + random): with one fixed name, a run's entry reused the name another
+// run had just removed, and that run's prune — which had judged the old
+// entry stale — deleted the live one ("not a git repository:
+// .git/worktrees/wt", "Could not write new index file"). The cleanup
+// removes this entry only; it never prunes the shared registry.
+func w25ioWorktree(t *testing.T, root, sha string) string {
 	t.Helper()
-	base := t.TempDir()
-	dir = filepath.Join(base, "wt")
+	name := fmt.Sprintf("w25-%d-%016x", os.Getpid(), rand.Uint64())
+	dir := filepath.Join(t.TempDir(), name)
 	if out, err := exec.Command("git", "-C", root, "worktree", "add", "--detach", dir, sha).CombinedOutput(); err != nil {
 		t.Fatalf("git worktree add %s: %v\n%s", sha, err, out)
 	}
-	cleanup = func() {
+	raw, err := exec.Command("git", "-C", dir, "rev-parse", "--absolute-git-dir").Output()
+	admin := strings.TrimSpace(string(raw))
+	t.Cleanup(func() {
 		_, _ = exec.Command("git", "-C", root, "worktree", "remove", "--force", dir).CombinedOutput()
-		_, _ = exec.Command("git", "-C", root, "worktree", "prune").CombinedOutput()
+		// a remove that failed leaves the entry: drop it by name, it is ours
+		if filepath.Base(admin) == name && filepath.Base(filepath.Dir(admin)) == "worktrees" {
+			_ = os.RemoveAll(admin)
+		}
+	})
+	if err != nil || filepath.Base(admin) != name {
+		t.Fatalf("the worktree %s must have its own entry .git/worktrees/%s, rev-parse answered %q (%v)", dir, name, admin, err)
 	}
-	return dir, cleanup
+	return dir
+}
+
+// w25ioCommit stages everything in a worktree w25ioWorktree made, commits and
+// answers the new HEAD. The commit starts none of git's automatic housekeeping
+// (gc.auto=0, maintenance.auto=false): its objects land in the object store of
+// the clone every lane worktree shares, whose loose objects the other
+// worktrees' work keeps near gc's threshold, and an automatic gc a commit here
+// started ran detached on that store past the test — the process sweep then
+// redded a passing test (TDEBT2).
+func w25ioCommit(t *testing.T, dir, msg string) string {
+	t.Helper()
+	w25e2eGit(t, dir, "add", "-A")
+	w25e2eGit(t, dir, "-c", "gc.auto=0", "-c", "maintenance.auto=false", "commit", "-q", "-m", msg)
+	return w25e2eGit(t, dir, "rev-parse", "HEAD")
 }
 
 // TestW25FrozenContrastOnRealRanges replays the last ten merge ranges in
@@ -98,8 +131,7 @@ func TestW25FrozenContrastOnRealRanges(t *testing.T) {
 		merge := merge
 		t.Run(merge[:12], func(t *testing.T) {
 			base := strings.TrimSpace(w25engGit(t, root, "rev-parse", merge+"^1"))
-			dir, cleanup := w25ioWorktree(t, root, merge)
-			defer cleanup()
+			dir := w25ioWorktree(t, root, merge)
 			// The placeholder front-end build (see the header); dist is ignored,
 			// so it is in no diff either side reads.
 			if fi, err := os.Stat(filepath.Join(dir, "webui")); err == nil && fi.IsDir() {

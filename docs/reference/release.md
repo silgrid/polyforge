@@ -3,7 +3,10 @@
 How a release is cut, what the build and test surface is, and where each
 authority lives. The [concepts page](../concepts.md) defines the terms
 (bundle, lane, gate); the unattended-mode policy that releases never
-merge unattended is there too.
+merge unattended is there too. Where this page says "the daemon", it means
+the station's execution engine — the part of a host's one resident process
+that claims and runs work items; the `[daemon]` config table keeps its
+name.
 
 ## Release flow
 
@@ -55,10 +58,11 @@ different times, and the change carries its own transition: the procedure
 contract (`--pins`) acts from the merge on — a script that requires
 `--pins` refuses a run without it immediately — while the step text that
 HANDS the pins (the resolver, the pinned checkout, the refusals) reaches a
-work machine only with its next daemon install (`pf daemon ensure` sets a
-daemon's lanes from `<data-dir>/release/current/workflows`, the installed
-release's copy). Between the merge and the first release cut with the new
-script, a daemon still running the old lane text calls the procedure
+host only with the workflows it runs (on a dev.29 host they ship in the
+host Bundle, and the station names its own workflows directory — there is
+no fallback to an installed release's copy). Between the merge and the
+first release cut with the new script, a daemon still running the old lane
+text calls the procedure
 without `--pins` — from the origin head, per its old text — and the new
 script refuses (`--pins <file> is required`), nothing built or published:
 the lane cannot cut that first version, by design (never a silent branch-head
@@ -67,8 +71,8 @@ hand: take the project's most recent green integrate batch (its record's
 `main`, through the aihub), write the pins file
 `{"batch": "<id>", "repos": {"<repo>": "<sha>", ...}}`, sit the owner repo
 at its pinned commit and run
-`.polyforge/release.sh [patch] --pins <pins file>` yourself; once that
-release is installed on the daemon, its lane text runs the resolver and
+`.polyforge/release.sh [patch] --pins <pins file>` yourself; once the
+daemon runs that release's lane text, the text runs the resolver and
 the lane releases on its own. The
 step-by-step checks and failure codes are in
 [workflows/release/README.md](../../workflows/release/README.md)
@@ -78,7 +82,7 @@ How the lane runs the procedures: each
 step's own agent runs its procedure itself — in the owner repo, inside one
 tool call, under the daemon's command PATH (the step's own `PATH`: the
 `[daemon] command_path` the daemon's own in-process commands run under,
-its own PATH when unset), the output teed into the capsule
+the PATH the station hands its engine when unset), the output teed into the capsule
 (`artifacts/release.log`, `artifacts/deploy.log`); the step's report is
 what the procedure printed, and the next step
 re-derives everything from the remote. What an operator sees: the
@@ -109,7 +113,7 @@ then `tiers.<project>.mid.models`) or the project default ([config](config.md),
 "Tiers"). `verify` names no tier: it runs on its step key or the project
 default, the strong model.
 No gate of the lane is waivable (`waivable: false`) and none declares
-`on_fail`: a FAIL ends the work item, and a `waive` hand-off is refused. A step process killed mid-procedure (a daemon stop, kill -9) takes
+`on_fail`: a FAIL ends the work item, and a `waive` hand-off is refused. A step process killed mid-procedure (kill -9, say) takes
 the procedure with it; the step's next dispatch reads what was published
 and resumes the claimed version.
 
@@ -152,56 +156,43 @@ below; patch bumps only — no argument means `patch`;
 owner ruling; the one named exception is the version-line cutover: a
 `v2.20.x` floor, or the existing public `v0.1.x` floor, releases exactly
 `v0.2.0`, the unified product line's first tag, after which the floor is
- the highest `v0.2.x` tag and
-`--verify` judges a `v0.2.x` tag inside that line, taking the highest
+ the highest tag of the unified line (`v0.2.x`, `v0.3.x`, …: major 0,
+minor ≥ 2 — a `v0.3.0` on origin moves it past every `v0.2.x`) and
+`--verify` judges such a tag inside that line, taking the highest
 `v2.20.x` tag (public `v0.1.x` when no retired internal tag exists) as
 `v0.2.0`'s previous release; every other version compare
-of the product ranks the `v0.2.x` line above the whole retired line:
-`tools/install.sh` accepts any `v0.2.x` release over an installed
-`v2.20.x` pf, `deploy.sh` treats a running `v2.20.x` → a `v0.2.x` target
-as an upgrade, the AIHub's unsigned-heartbeat gate counts a `v0.2.x`
-daemon as at or after the signing release `v2.20.8`, and Pi Web's pf
-capability floors count a `v0.2.x` pf as newer than every `2.20.x` floor;
+of the product ranks the unified line above the whole retired line:
+`deploy.sh` treats a running `v2.20.x` → a `v0.2.x` or
+`v0.3.x` target as an upgrade (and `v0.3.0` above every `v0.2.x`), the
+AIHub's unsigned-heartbeat gate counts such a daemon as at or after the
+signing release `v2.20.8` (and Pi Web's pf capability floors counted
+such a pf as newer than every `2.20.x` floor until `pi-web/` left in
+polyforge#286 dev.30);
 it is all transition code, deleted together once no `v2.20.x` release is
 the current line anywhere — every other downgrade stays refused) is the one release entry for every artifact of a tag: it
-publishes the six payload assets — `pf-linux-amd64`, `pf-darwin-arm64`,
-`pf-darwin-amd64`, `aihub-image.digest`, `workstation-image.digest` and the
-Pi Web package `silgrid-pi-web-<tag>.tgz` — plus `SHA256SUMS` covering those
-six and `release-manifest.json` (the tag, the commit, every payload with
-its sha256 and the aihub-first ordering statement), and two images:
-`ghcr.io/silgrid/polyforge-aihub:<tag>`, built from the linux `pf` binary with the
-entrypoint `pf aihub` (the image stays linux/amd64-only; another
+publishes the one payload asset its header lists — `aihub-image.digest` —
+plus `SHA256SUMS` covering it and `release-manifest.json` (the tag, the
+commit, every payload with its sha256 and the ordering statement), and one
+image:
+`ghcr.io/silgrid/polyforge-aihub:<tag>`, built from the linux-amd64 build of
+`cmd/aihub` (`make release`) with the entrypoint `/aihub` (the image stays
+linux/amd64-only; another
 deployment names its own package with `RELEASE_IMAGE`, and `deploy.sh`
-with `GHCR_IMAGE`), and the workstation image
-`ghcr.io/silgrid/polyforge-workstation:<tag>` (polyforge#86) — built with
-buildx for linux/amd64 AND linux/arm64 in one pass, its multi-arch index
-built before the version is claimed and only pushed after it, its index
-digest published as `workstation-image.digest`. The public channel pushes
-the default repository above with the plain immutable version tag; a
-suffixed (internal) line must name its own workstation repository
-explicitly with `RELEASE_WORKSTATION_IMAGE` — unset, the release refuses
-before any work — and pushes `vX.Y.Z-<name>.N` there (private: a group
-member logs in with a `read:packages` token). The preflight checks buildx
-and the builder's platforms (arm64 needs the binfmt handlers registered or
-a native arm64 builder), and a fresh release refuses when either image's
-tag already exists in its package; a resume keeps the image that is
-already in the registry and publishes only the missing one, per image. GHCR creates the package on its first push, and a new
-package is private: once, an owner of the organization makes it public
-(the package's settings, "Danger Zone", "Change visibility", Public) so
-the image pulls without a login — `release.sh --verify` proves it for the
-workstation image with an anonymous read (an empty `DOCKER_CONFIG`), and
-checks that its index carries both platforms. A fresh release (not a resume) refuses
+with `GHCR_IMAGE`). The v0.2.x releases also built and published the
+single-container workstation image (`workstation-image.digest`,
+polyforge#86); it is retired, its source tree `dist/workstation/` left the
+repository in v0.3.0, and no release builds or verifies it any more. A
+resume keeps the image that is already in the registry. GHCR creates the
+package on its first push, and a new package is private: once, an owner of
+the organization makes it public (the package's settings, "Danger Zone",
+"Change visibility", Public) so the image pulls without a login. A fresh release (not a resume) refuses
 before any build or claim when its image tag already exists in the
-package, so it never pushes over another build's image. Pi Web
-(`pi-web/`, its own MIT npm package) is packed by the same entry from the
-released commit's tree: `npm ci`, `npm run build` with
-`PI_WEB_RELEASE_VERSION=<tag>`, the tag's version stamped into the packed
-metadata after the build and before `npm pack` — `pi-web/package.json` on
-`main` keeps its development value, so the tag is the only version
-source and there is no second version line. The aihub image and the pf
-binaries are published with the tag before `tools/install.sh` can consume
-the release (aihub first); `release.sh --verify` checks the exact asset
-set, `SHA256SUMS`, the manifest and the packed Pi Web version. Before
+package, so it never pushes over another build's image. The v0.2.x
+releases also carried the Pi Web package `silgrid-pi-web-<tag>.tgz`; it
+left the release with `pi-web/` in polyforge#286 dev.30. The aihub image
+is published with the tag; `release.sh --verify` checks the exact asset
+set, `SHA256SUMS` and the manifest (a release that still carries the Pi Web
+tarball fails its asset-set check). Before
 anything is built, `release.sh` checks the workflow contract against the
 previous release: while `internal/common/workflow/contract-pending.md`
 registers an incompatible change and `ContractVersion` is still the
@@ -211,36 +202,26 @@ drain ([workflow contract](workflow-contract.md), "Versions and the
 drain"). A previous release whose tree carries no workflow contract (no
 `internal/common/workflow/contract.go`, or one without a `ContractVersion`
 line) makes the release the first with one: it must declare
-`ContractVersion` 1 with an empty list, else it refuses. There is one
-binary, `pf`: the server runs as `pf aihub`, the work machine as the CLI
-plus `pf daemon`. The same tag is the same build for both roles, but
-promoting the server and upgrading work machines stay separate, manual
-decisions — a tag that changes only the daemon does not require the
-server to follow; an upgrade order is needed only for a tag that changes
-the daemon↔aihub wire contract. `deploy.sh` promotes that image onto the
-aihub service host with seconds of downtime (no startup auto-migration,
-see [upgrade.md](../upgrade.md)), reading the new server's version with
-`pf aihub -version`. Deploying a work machine is re-running
-`tools/install.sh` ([install](../install.md)).
+`ContractVersion` 1 with an empty list, else it refuses. The release
+publishes no `pf` binary (since dev.29; the v0.2.x releases published a
+linux and two macOS builds of the Go `pf` for the removed host installer):
+a host's `pf` CLI and its built-in AIHub ship inside the host Bundle
+([the development channel](#the-development-channel-the-bundle-channel)
+below) and change only through the Bundle's update ([install](../install.md)).
+Promoting the server and updating hosts stay separate, manual decisions — a
+change on the host side only does not require the server to follow; an
+upgrade order is needed only for a change to the daemon↔aihub wire
+contract. `deploy.sh` promotes the image onto the aihub service host with
+seconds of downtime (no startup auto-migration, see
+[upgrade.md](../upgrade.md)), reading the new server's version with
+`pf aihub -version`.
 
-`deploy.sh` is component-aware behind that one entry:
-`.polyforge/deploy.sh <version> --confirm <version> [--component
-aihub|pi-web]`, reachable by the release workflow's deploy step and a human
-operator (both need the confirmation). `--component` defaults to `aihub`,
-so every invocation without it keeps its meaning: the AIHub path above,
-unchanged. `--component pi-web` deploys the Pi Web service on the machine
-it runs on: it drives the package's own channel `pi-web/deploy-piweb.sh`
-with `PIWEB_INSTALL_REPO` (the release repository, `GH_REPO`) and
-`PIWEB_INSTALL_VERSION=<version>` — the release's `silgrid-pi-web-<tag>.tgz`
-is downloaded, checksum-verified, installed and the tmux service swapped and
-probed — and runs no AIHub step at all (no AIHub preflight or variable, no
-ssh, docker, compose, SQL, backup or AIHub health probe). It reports
-`previous_version=`, `version=` and `state=deployed`, `not_changed` (failed
-before the service swap) or `changed`; `--dry-run` prints the plan and
-changes nothing (it does not download; the read-only integrity check of a
-release's assets, the Pi Web tarball included, is `release.sh --verify
-<tag>`). A Pi Web-only change publishes the unified release but need
-not redeploy AIHub.
+`deploy.sh` deploys the AIHub path above and nothing else:
+`.polyforge/deploy.sh <version> --confirm <version>`,
+reachable by the release workflow's deploy step and a human operator (both
+need the confirmation). (The `pi-web` component left with `pi-web/` in
+polyforge#286 dev.30, and with it the `--component` flag that chose
+between the two: it is an unknown flag now, exit 2.)
 
 The deploy configuration follows the work item's Cell: the daemon gives
 every step process its Cell's facts — `PF_CELL` (the Cell's name),
@@ -248,7 +229,7 @@ every step process its Cell's facts — `PF_CELL` (the Cell's name),
 configuration file its deploys read: `deploy.env` for the default Cell,
 `deploy-<profile>.env` for a named one, in the Host configuration
 directory) — and `deploy.sh` reads that file when it is set, refusing,
-before any work and both components alike, when it does not exist — a Cell
+before any work, when it does not exist — a Cell
 never falls back to another Cell's configuration — and checks, before
 any network work, that the merged `AIHUB_HOST` names that Cell's server
 (`ssh -G` resolves an alias locally), refusing with both values otherwise;
@@ -261,8 +242,8 @@ Cell's facts — `PF_CELL_TARGETS`, one line per Cell: its profile, its
 server and its deploy configuration file — and every Cell whose deploy
 configuration file exists is one deploy target; a Cell without one (a
 client only) is not. With fewer than two targets the run is the
-single-target one above, unchanged. With two or more, `deploy.sh
---component aihub` checks before any network work — a real deploy,
+single-target one above, unchanged. With two or more, `deploy.sh`
+checks before any network work — a real deploy,
 `--dry-run` and `--preflight` alike, the preflight naming every target
 first: the work item's Cell must be one of the targets; every target's
 configuration (the merged `AIHUB_HOST`) must point at its own Cell's
@@ -283,8 +264,13 @@ before a failed one is production state `partial`, still a
 failure. Every run, one target or several, refuses a target running a
 foreign version line — a running version with a pre-release suffix this
 repo has no tag for (another fork's build): its schema and rollback are
-unknown here, so it is handled by hand (`not_changed`). `--component
-pi-web` has no targets and is unchanged.
+unknown here, so it is handled by hand (`not_changed`). The one exception
+is a development version (`vX.Y.Z-dev.N`, this repository's own channel)
+deployed by hand before `release.sh --channel dev` existed (the shared
+AIHubs' v0.3.0-dev.25): `--running-image <image ID>` names the image the
+container must run, from that deploy's record, and any other image refuses
+(transition, deleted once no shared AIHub runs such a build). A dev release
+carries its tag, so it passes like any release.
 
 Both procedures check their machine before anything is published.
 `release.sh` runs a preflight after computing the version and before its
@@ -298,7 +284,7 @@ audit command, and go and govulncheck when the repository root carries a
 go.mod
 (the audit's `--go` surface runs on the release host, after the build) —
 so a missing tool is a preflight problem, never a red audit after the
-test gate and the build. `deploy.sh --preflight [--component aihub|pi-web]`
+test gate and the build. `deploy.sh --preflight`
 takes no version and changes nothing: the required variables, the local
 tools, gh's login, ssh `BatchMode` to `AIHUB_HOST`, the server tools,
 docker compose and the running container, every problem in one message;
@@ -313,18 +299,25 @@ each publish action and refuses, with nothing more pushed, if either
 changed since its first read.
 
 The version-line cutover on the aihub component: with a `v2.20.x` server
-running, a `v0.2.x` target is an upgrade, not a downgrade — no `--force`,
+running, a `v0.2.x` or `v0.3.x` target is an upgrade, not a downgrade — no `--force`,
 and its upgrade-SQL plan is the `deploy/sql/<tag>` dirs in (running,
-target] by the line-aware rank, i.e. only the `v0.2.x` dirs, never the
+target] by the line-aware rank, i.e. only the unified line's dirs, never the
 retired `v2.4.0`…`v2.20.x` dirs below the running version. An ordinary
-downgrade (`v0.2.2` → `v0.2.0`, `v2.20.22` → `v0.1.9`) still needs
-`--force` and is still refused across a schema change.
+downgrade (`v0.3.0` → `v0.2.4`, `v0.2.2` → `v0.2.0`, `v2.20.22` → `v0.1.9`) still needs
+`--force` and is still refused across a schema change. A
+`deploy/sql/<version>` dir runs only when the target tag is that version
+or later: a pre-release target sorts below its core release, so
+`v0.3.0-<name>.N` skips `deploy/sql/v0.3.0`. A development target
+`vX.Y.Z-dev.N` is the exception: a dev build carries the schema its core
+release is building, so when the running version is below `vX.Y.Z` and the
+target's tree has `deploy/sql/vX.Y.Z`, that dir (read from the target's
+tree) is one more candidate, and its probe decides like every other's.
 
 A suffixed release version `vX.Y.Z-<name>.N` is ordered by SemVer 2.0
-precedence wherever the product compares versions — `tools/install.sh`'s
-downgrade refusal, `deploy.sh`'s upgrade/downgrade check and its
-upgrade-SQL plan, the AIHub's unsigned-heartbeat gate and Pi Web's pf
-capability floors: the core numerically (with the line-aware rank above),
+precedence wherever the product compares versions — `deploy.sh`'s
+upgrade/downgrade check and its
+upgrade-SQL plan and the AIHub's unsigned-heartbeat gate: the core
+numerically (with the line-aware rank above),
 then a pre-release below its core release, pre-release identifiers one by
 one (numeric ones as numbers and below alphanumeric ones, alphanumeric ones
 in ASCII order, a shorter prefix first). So `v0.2.0-<name>.9` →
@@ -332,8 +325,8 @@ in ASCII order, a shorter prefix first). So `v0.2.0-<name>.9` →
 `v0.2.0-<name>.1` and `v0.2.12` → `v0.2.0-<name>.1` are downgrades, and
 `deploy.sh`'s SQL plan for (running, target] follows the same order. A
 running version that is not a release tag (`dev`) has nothing to compare:
-the installer installs over it, while `deploy.sh` still refuses when it
-cannot read a release tag from the running aihub.
+`deploy.sh` refuses when it cannot read a release tag from the running
+aihub.
 
 `release.sh` cuts such a version only in a repository that carries the
 optional `.polyforge/release.conf` (`suffix=<name>`, one alphanumeric
@@ -367,53 +360,67 @@ own versions the plain range stands, unchanged.
                mono-repo git tag (single semver per tag)
                               |
                               v
-     GitHub release: pf-linux-amd64, pf-darwin-arm64,
-     pf-darwin-amd64, aihub-image.digest,
-     workstation-image.digest, silgrid-pi-web-<tag>.tgz,
-     SHA256SUMS, release-manifest.json
+     GitHub release: aihub-image.digest, SHA256SUMS,
+     release-manifest.json
                               |  +  ghcr.io aihub image <tag> (linux/amd64,
-                              |     pf, entrypoint `pf aihub`)
-                              |  +  workstation image <tag> (linux/amd64
-                              |     and linux/arm64, one buildx index)
+                              |     cmd/aihub, entrypoint `/aihub`)
                               v
- DEPLOYMENT: `deploy.sh` for the aihub host; re-run `tools/install.sh` on work machines
- +-----------------------------------------------------------+
- |  fetch+verify -> refuse if jobs run -> stop -> swap -> ensure    |
- +-----------------------------------------------------------+
+ DEPLOYMENT: `deploy.sh` for the aihub host only; hosts update through
+ their Bundle (the development channel below), never from this release
 ```
 
-## The development channel (`--dev`)
+## The development channel (the Bundle channel)
 
-`tools/install.sh --dev` is the channel beside the formal release
-(polyforge#136): a work machine takes the latest green tag (see "Green
-tags" below), builds pf locally from that commit — through the Makefile's
-`make dev-build` entry, the one build path the installer calls — and
-installs
-`v<next patch of the latest release tag>-dev.<N>` — `N` the
-first-parent commit count release-tag..green-commit, stable because main
-only fast-forwards — and nothing is published: no release, no asset, no
-push. The two AIHubs do not follow it, and the AIHub-side preflight is
-graded (polyforge#188): a green commit whose release-tag..green diff
-touches a path of `tools/aihub-interface-paths.conf` (the client-server
-wire contracts) is refused in prepare, needing a formal release
-instead — the one exception (polyforge#219) being a modified `.go`
-file whose two versions differ only in Go comments: it passes as
-comment-only, judged by the green tree's own `tools/gocommentonly`,
-with one info line naming the file, and everything else (a mode
-change, a new or deleted file, an unparseable version, no working
-judge) still refuses — fail closed — while the diff's other AIHub-side paths (`tools/aihub-paths.conf`:
-the server's insides, its SQL, the deploy tree) pass with one WARN
-naming every hit — those changes stay undeployed and wait for a formal
-release; a green tag whose lists are missing, empty or of an
-unsupported shape is refused too (fail closed). The channel's
-residual risk is the green tag's own ("The residual risk" below): the
-tag proves its record matches the commit's gate, not who wrote it. The
-development version is a SemVer pre-release of the next formal release,
-so a formal release over a dev install is an ordinary upgrade while
-the formal channel stays refused until it ships;
-`tools/package-pi-web.sh` is the one packaging path both channels
-share, and `docs/install.md` carries the operator's page — the
-prerequisites, the boundaries and the way back.
+Hosts do not take the formal release above: their software comes from the
+Bundle channel. `tools/release/dev-release.sh` publishes Polyforge
+development builds to the self-hosted distribution channel
+`https://dl.polyforge.silgrid.ai/channels/<channel>/` (today only `dev`;
+`--channel` has no default; the home page is <https://polyforge.silgrid.ai>).
+One run publishes one commit: the HEAD of a dedicated release worktree,
+detached on that commit and clean. A run builds, smoke-tests and rehearses
+before it publishes, and `--until rehearse` stops with nothing published.
+Its release kinds are `bundle` (often: the pages, the host service, the
+launcher, pf — the Bundle envelopes of both architectures, never a client),
+`app` (a change to the Mac app or the Android app), `image` (rarely: a new
+base level, a stage 0 fix, a security update) and `full` (all three). Every
+envelope is signed on the development machine; the channel's server never
+sees the private key. The procedure, its steps, its hard constraints and
+how a failed run resumes are in
+[tools/release/README.md](../../tools/release/README.md) (in Chinese). The
+one-line installer's local development channel this section used to
+describe is removed together with the host-installed `pf`.
+
+The shared AIHub of a development version does not come from
+`dev-release.sh`: `.polyforge/release.sh --channel dev --version
+vX.Y.Z-dev.N --commit <sha>` releases it, and `.polyforge/deploy.sh`
+deploys it like any release — still the only two entry points. The dev
+release publishes what a formal release does (the annotated tag, the image
+`ghcr.io/silgrid/polyforge-aihub:<tag>`, a GitHub release with the same
+three assets, marked a pre-release) and runs the same checks, except three
+that belong to the formal main line: it reads no green-batch pins (its notes
+say its test evidence is the dev channel's own release gates), it runs no
+PR-only check (the dev line's first parents are lane merges), and its
+version is `--version`, which must rank above every other dev tag and every
+plain tag of the unified line on origin. Its release object is `--commit`:
+a clean release worktree detached at that commit, the commit already on a
+branch of origin (a tag push would publish it otherwise); the binary is
+built from `git archive` of the commit. Publishing is public and cannot be
+undone: `--dry-run` runs every check and the build and stops before the
+claim, printing what it would publish; a real run needs `--confirm <the
+version again>`. The formal path never reads a dev tag, and `--verify`
+audits formal releases only.
+
+A deploy deletes a backup only by name (owner ruling 2026-12-05): step 5
+keeps `BACKUP_KEEP` verified `aihub-backup-*` directories on the server and
+locally (default 3; `all` keeps every one, set in the environment or the
+deploy configuration file), and when the plan would delete any, the plan —
+`--dry-run` included — lists them with the exact `--confirm-prune
+<name>,...` flag, and a real deploy refuses before any change until that
+flag names each one; step 5 then deletes only directories of that
+confirmed plan. For a target from v0.3.0-dev.30 on, the plan also names the
+AIHub's own snapshots under `<data>/backups` that its next `pf backup` would
+remove (the AIHub keeps the newest `--backup-keep`, default 3); the deploy
+itself takes and removes none.
 
 ## The test gate
 
@@ -601,8 +608,8 @@ and the release:
   NO test gate of its own (polyforge#154): the green integrate batch's own
   full-gate run - the run that made the batch green, on exactly the pinned
   commits the script releases - is the test evidence, no green tag is read
-  and none is written (`tools/green-tag` stays, for the integrate workflow
-  and the dev channel). The release still checks its own pre-claim
+  and none is written (`tools/green-tag` stays, for the integrate
+  workflow). The release still checks its own pre-claim
   preconditions: the pins' shape and the pinned commit's place on the
   default branch, the design-doc cross-reference check, the PR-only check,
   the workflow contract, the machine preflight. After the binaries build
@@ -652,194 +659,33 @@ classes.
 | G. deploy procedure logic (fixed earlier) | #71 (rollback: the row-count guard read the migration's intended row deletion as loss), #240 #242 (a failed `/pf` probe read as version "directory") | `deploy.sh` post-swap baseline guard; `probe_ctr`'s last-word parse | 75a86952 (`expected_deltas`); 303d5555 and 9a4e9590 | `TestDeployAcceptsDeclaredRowDelta`, `TestDeployRefusesUndeclaredRowLoss`, `TestW243DualLayoutContainerDeploys`, `TestW243OldAihubLayoutPreflight` |
 | H. release notes over GitHub's 125000-character body limit | #14 (found in analysis: a suffix line's first release once listed 3243 commits; closed before a release ran into it) | `git log $PREV..HEAD` listed the whole absorbed history on a suffix line's first release, and no length check existed anywhere, so `gh release create` would fail only after the tag was pushed and the image shipped | the suffix line's first release lists only the absorption's descendants (`--ancestry-path`); the generated list is cut to the newest commits within a byte budget (a 「还有 N 个提交」 notice and a compare link on the previous release's commit id); an overlong committed notes file refuses the release before the claim | `TestReleaseScriptSuffixVersion`, `TestReleaseScriptNotesTooLongAreTruncated`, `TestReleaseScriptNotesTooLongResume`, `TestReleaseScriptCommittedNotesTooLongRefused` |
 
-## Clean-room acceptance (workstation)
-
-The workstation image's acceptance is two halves: the scripted passes
-(`sh smoke.sh onboarding`, `sh smoke.sh persist`) and the owner-run
-evidence on real machines. This section is the checklist and the
-sanitized evidence template; the measured evidence itself is attached to
-the work item (polyforge#168), never committed to the repository.
-
-### What "clean" means
-
-- A fresh VM, or at minimum a new compose project name, empty volumes and
-  a state after `docker logout` — never the development machine's
-  `~/.config/polyforge`, data directory, volumes or workspaces.
-- The host has Docker with compose v2 and the system `sh`, nothing else.
-  `sh smoke.sh onboarding` refuses a host that carries `pf`, `aihub`, `pi`
-  or `claude`; a development machine fails it honestly.
-- The browser starts a fresh site session for the first-open check.
-
-### The assets (polyforge#86)
-
-A published release needs no checkout and no `gh`. The image address plus
-the version is the whole install; the host-side files export from the
-image itself, so the versions always match:
-
-```sh
-docker run --rm --entrypoint tar ghcr.io/silgrid/polyforge-workstation:<tag> \
-  -C /opt/polyforge/host-files -cf - . | tar -xf -
-```
-
-writes `compose.yaml`, `seccomp.json`, `seccomp.json.sha256`, `Caddyfile`
-and `smoke.sh` into the current directory — the smoke's own five-file
-export set. There is no separate `.env.example`: `PI_WEB_PASSWORD` is a
-compose-required environment variable, so export a long unique one, or
-keep it in a permission-restricted `.env` the operator alone can read.
-(The owner ruled on 2026-11-23 that this five-file set is the delivery
-and the environment variable — or that restricted `.env` — stands in for
-a sample file; AC1's `.env.example` wording predates #86's settled set.)
-The newcomer mainline (`docs/getting-started.md`) and its `<PF_*>` image,
-compose and smoke placeholders land with 91-docs (polyforge#166);
-replacing them with #86's values is that page's follow-up, not this work
-item's (same owner ruling). Then:
-
-```sh
-export WORKSTATION_IMAGE=ghcr.io/silgrid/polyforge-workstation:<tag>
-export PI_WEB_PASSWORD='<a long, unique secret>'
-docker compose pull
-docker compose --profile aihub up -d
-```
-
-### AC1 — the fresh machine (scripted)
-
-`sh smoke.sh onboarding` resets its own disposable project's volumes,
-boots the default AIHub profile, and checks inside the container: the
-image-managed `/api/onboarding` view has all four steps unfinished
-(`nextStep` `aihub`, `dismissed` false) and the first boot's connection
-is local (`mode` `local`, default Cell `default`, server
-`http://<local-aihub>:<port>`, user and key ready); the `pf --json doctor`
-necessary rows pass (`config`, `workspace mapping`, `workspace dirs`,
-`server reach`, `daemon socket`, `daemon supervision`, `workflow lanes`,
-`aihub projects`, `auth`); and `pf --json cell list` holds exactly one
-`default` Cell that is `serving`, `valid`, on that local server. It also
-proves the host carries no polyforge component. An HTTP 200 alone is
-never a pass, and the report's overall `ok` is never the proof.
-
-The AC1 proof line's `docker compose up -d` is this `--profile aihub`
-boot: the compose file names a profile and compose starts no profiled
-service without it (review r1#10). Then the human half: open
-`http://<pi-web-host>:<port>` in a fresh browser session, sign in with
-the password, and record that the first open shows the onboarding
-wizard. The wizard asks for the AIHub step; on the
-default path it is the image's local AIHub.
-
-Evidence: the pass's PASS line, the doctor row statuses and the Cell row
-(redacted below), the browser screenshot of the first open (no
-credential in frame), and the `docker compose`/image versions.
-
-### AC2 — a real ticket on the default path (owner-run)
-
-Prerequisites the owner provides, supplied at the wizard or in the
-container only — never on a command line, in a log, in a screenshot, in
-the repository or in the ticket:
-
-- the test repository `silgrid/polyforge-sandbox` (public, default branch
-  `main`; a harmless change and an open PR are possible);
-- a GitHub fine-grained `token` scoped to that repository only (Contents
-  and Pull requests read/write) and the model-account `key`;
-- both enter through the wizard, or through `stdin` / a
-  permission-restricted `.env` on the acceptance machine.
-
-The owner, following only the newcomer mainline, signs in to the harness,
-files one develop ticket against the sandbox repository and runs it to a
-merged PR. Evidence, all inside the container:
-
-```sh
-docker compose exec -T -w /workspace workstation pf --json file show <wi>
-docker compose exec -T -w /workspace workstation pf --json doctor
-docker compose exec -T -w /workspace workstation gh pr view <n> \
-  -R silgrid/polyforge-sandbox --json state,mergedAt,url
-```
-
-The `file show` answer names the same develop ticket; the `gh pr view`
-answer has `state` `MERGED` and a non-empty `mergedAt`; the doctor's
-necessary rows pass (the same list as AC1). A PR that is only opened, a
-ticket that does not correspond to the PR, a local-only simulation, or a
-credential anywhere in the evidence is a fail. Until this evidence comes
-back, AC2 is **not complete** — the default path is not claimed done.
-
-### AC3 — the team path (NOT RUN this version)
-
-The team mode (a second fresh environment connecting the wizard to a
-shared AIHub) is **NOT RUN** in this version by the owner's ruling; it
-does not block closing this work item. It needs a separate shared-AIHub
-test account and a second clean environment; do not substitute a CLI
-`pf cell add` for the wizard, and do not record it as a pass.
-
-### AC4 — persistence, the checklist and the upgrade pointer
-
-`sh smoke.sh persist` runs after a first boot in its own disposable
-project: it completes the wizard through Pi Web's own API and proves the
-onboarding completion record survives two `compose down && up` cycles
-and a new image tag, beside the six volume facts (harness marker,
-`cli.toml`, workspace file, AIHub user row, Podman image, components
-current). The newcomer page's upgrade section
-([`docs/workstation.md`](../workstation.md#upgrading)) points at the
-in-container upgrade entry in [`docs/upgrade.md`](../upgrade.md)
-(polyforge#92); the "a state survives an upgrade across two
-image-bearing releases" test needs two published releases and is tracked
-in polyforge#169 — this work item does not claim it.
-
-### AC5 — Apple silicon (owner-run)
-
-On an Apple-silicon Mac with Docker Desktop or OrbStack, in an empty
-directory: pull the release's `linux/arm64` image
-(`ghcr.io/silgrid/polyforge-workstation:<tag>`) and start it with the same
-compose file, then run the in-container Podman verification:
-
-```sh
-sh smoke.sh podman-verify
-```
-
-Record the OS/architecture, the Docker/OrbStack and compose versions, the
-image tag/digest, the commands and the output summary (redacted). A
-skipped test, an amd64 image, a Linux-only run or a start with no Podman
-verification is not a pass. Without an Apple-silicon machine, AC5 stays
-open (review's call), never simulated.
-
-### Redaction — the evidence template
-
-Attach only these fields:
-
-| Field | Content |
-|---|---|
-| work item | the sandbox develop ticket's id and title |
-| PR | the `gh pr view` URL, `state`, `mergedAt` |
-| environment | OS/architecture, Docker/OrbStack and compose versions, the image tag and digest |
-| doctor | the necessary rows' names and statuses (pass/skip/warn), one line each — never the full document |
-| cell | the default Cell's profile, `state`, `valid`, `server` |
-| commands | the pass's PASS lines and the exit codes of the commands above |
-| deviations | any step that differed from the documentation |
-| reviewer | the second person who read the evidence for credentials |
-
-Never attach a `token`, a `key`, an auth file, a full `env` dump, an
-expanded `docker compose config`, a full `docker inspect`, full doctor or
-account-API text, or a `screenshot`/log that contains any of them. The
-redaction reviewer confirms the absence of those values before the
-evidence is attached to the ticket.
-
 ## Build and test
 
 ```
-make check     # build + vet + fmt + xrefs + test, all packages, + pi-web lint/test
+make check     # build + vet + fmt + xrefs + test, all packages
 make test      # unit packages, then the e2e suite in parallel (a developer subset)
 python3 workflows/_shared/scripts/gate.py --isolation container  # the full verification (the integrate gate; the release runs none)
 make xrefs     # design-doc cross-references only
-make pi-web-build  # the pi-web package's production build (pi-web/)
-make pi-web-lint   # pi-web: npm run lint + tsc --noEmit
-make pi-web-test   # pi-web: npm test
-make pi-web-e2e    # pi-web: every e2e suite (npm run test:e2e:all)
 go build ./...
 go test ./... -timeout 20m  # the same, e2e suite serial (over go's 10m default)
+npm ci                # the npm workspaces (apps/client, apps/workstation/service, packages/*), one root lockfile
+npm run check         # typecheck + test:unit + test:station + make aihub-check
+make aihub-check      # webui build, then go build/vet/gofmt/test over cmd/ and internal/
+npm run test:browser  # client Playwright suites, in a loopback-only network namespace (tools/netns-run.sh)
+npm run test:e2e      # client workstation-e2e, in the same namespace
 ```
 
-`make fmt` lists tracked `.go` files only, and `pi-web/go.mod` is a marker
-that ends the root module there, so the Go gates never walk
-`pi-web/node_modules`. The full verification bar is the union of the Go
-bar and the pi-web package's bar
-([contributing](../contributing.md)); a `pi-web/` change always runs it
-in full.
+The root `package.json` scripts run the workspaces' own scripts and the
+station-side suites (`tools/test-station.sh`, the same commands as the
+release kit's verify step). `tools/netns-run.sh` needs root; `PF_NETNS=0`
+runs without the namespace, where the channel and site suites refuse to
+run beside a default route. `npm run build:pf` bundles the TypeScript
+`pf` CLI (`packages/pf-cli`) into one JavaScript file,
+`packages/pf-cli/dist/bin/pf` by default.
+
+`make fmt` lists tracked `.go` files only: an untracked tree (an older
+checkout's `pi-web/node_modules`) may carry stray `.go` files. The full
+verification bar is the Go bar ([contributing](../contributing.md)).
 
 `make test` runs the `./test` e2e package through
 `test/e2e-parallel.sh`: one process per test, `E2E_JOBS` at a time

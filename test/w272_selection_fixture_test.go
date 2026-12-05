@@ -204,9 +204,9 @@ func w111AskFiles(t *testing.T, sixC, sixD []string, dropSixD string) map[string
 // TestW111GoHarnessAskPathsSelectConsumers (polyforge#272 AC1): a change
 // confined to the asks record's format or to a path that reads or writes it
 // selects both asks harness suites — v2_6c (the ask and the awaiting wait)
-// and v2_6d (the owner's reply and its delivery) — on the light tier; on
-// the default tier the asks record itself stays scoped with both, and the
-// driver/daemon paths take the full tier with the whole harness. The
+// and v2_6d (the owner's reply and its delivery) — on the light tier and on
+// the default tier alike (the paths are the suites' carries declarations;
+// the fixture plants them). The
 // expected names are parsed from the real suites; the real 6c/6d opening
 // blocks and the real conf are the declarations under test.
 func TestW111GoHarnessAskPathsSelectConsumers(t *testing.T) {
@@ -267,10 +267,11 @@ func TestW111GoHarnessAskPathsSelectConsumers(t *testing.T) {
 		mustSelect(w111ChangeOne(t, files, rel, true), "light "+rel, want)
 	}
 
-	// Default tier: the record stays scoped with all 8; driver and daemon
-	// paths are forced to the full tier, whose harness runs unfiltered.
-	mustSelect(w111ChangeOne(t, files, "internal/common/capsule/asks.go", false), "default internal/common/capsule/asks.go", want)
+	// Default tier: the record and its readers and writers stay scoped with
+	// all 8 — the conf forces no driver or daemon path to the full tier any
+	// more (those were the Go engine's, deleted in polyforge#286 dev.29).
 	for _, rel := range []string{
+		"internal/common/capsule/asks.go",
 		"internal/polyforge/driver/ask.go",
 		"internal/polyforge/driver/relay.go",
 		"internal/polyforge/driver/autoanswer.go",
@@ -278,20 +279,7 @@ func TestW111GoHarnessAskPathsSelectConsumers(t *testing.T) {
 		"internal/polyforge/daemon/stepcall.go",
 		"internal/polyforge/daemon/answer.go",
 	} {
-		r := w111ChangeOne(t, files, rel, false)
-		if r.Mode != "full" {
-			t.Fatalf("default %s: a forced_full path must take the full tier, got %q (diagnostics %v)", rel, r.Mode, r.Diagnostics)
-		}
-		harness := false
-		for _, c := range r.phase("full") {
-			if strings.Contains(c, "E2E_RUN") {
-				t.Fatalf("default %s: the full tier's harness runs unfiltered, got %q", rel, c)
-			}
-			harness = harness || c == "GOWORK=off sh "+w111Harness
-		}
-		if !harness {
-			t.Fatalf("default %s: the full tier must run GOWORK=off sh %s:\n%v", rel, w111Harness, r.phase("full"))
-		}
+		mustSelect(w111ChangeOne(t, files, rel, false), "default "+rel, want)
 	}
 
 	// Negative cases: an unrelated doc selects none of the 8; runtime.go

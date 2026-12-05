@@ -1,0 +1,23 @@
+/* 设置 › 子代理 › 自定义类型 (SettingsSubagentTypes.tsx): a card per type (settings-view.css .pf-settings-card), the
+   client's theme colours. */
+.pf-subagent-types { display: grid; gap: 8px; }
+.pf-subagent-type-file code, .pf-subagent-types .pf-settings-learn-more code { font-size: calc(12px * var(--pf-ui-scale, 1)); word-break: break-all; }
+.pf-subagent-types-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pf-subagent-type { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 8px 10px; }
+.pf-subagent-type[data-valid="false"] { border-color: var(--red); }
+.pf-subagent-type-main { min-width: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.pf-subagent-type-name { font-weight: 600; font-family: var(--pf-font-mono); font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
+.pf-subagent-type-badge {
+  font-size: calc(11.5px * var(--pf-ui-scale, 1)); padding: 1px 6px; border-radius: 5px; background: var(--sub); color: var(--muted);
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pf-subagent-type-badge[data-tone="error"] { background: var(--red-bg); color: var(--red); }
+.pf-subagent-type-description, .pf-subagent-type-file { flex-basis: 100%; margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-subagent-type-errors { flex-basis: 100%; margin: 0; padding-left: 18px; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--red); }
+/* 编辑 and 删除 apart: the destructive one is not beside the everyday one. */
+.pf-subagent-type-actions { display: flex; gap: 16px; flex-shrink: 0; }
+.pf-subagent-type-harness { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 10px; margin: 10px 0 0; }
+.pf-subagent-type-harness legend { font-size: calc(12.5px * var(--pf-ui-scale, 1)); font-weight: 600; padding: 0 4px; }
+.pf-subagent-type-tools { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 8px; font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
+.pf-subagent-type-isolation { display: block; margin-top: 10px; font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
+.pf-subagent-type-editor textarea { width: 100%; font-family: var(--pf-font-mono); font-size: calc(12px * var(--pf-ui-scale, 1)); }

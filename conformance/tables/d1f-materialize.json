@@ -1,0 +1,3131 @@
+{
+ "comment": "Go's answers for the capsule scene port (polyforge#286 D1f); regenerate: PF_WRITE_D1F_VECTORS=1 GOWORK=off go test -count=1 -run TestD1FMaterializeVectors ./internal/polyforge/runtime (from the repository root)",
+ "cases": [
+  {
+   "name": "demo-fresh",
+   "op": "materialize",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "wi": "wi_v1",
+   "project": "proj",
+   "bundle": "demo-bundle",
+   "item": {
+    "id": "wi_v1",
+    "slug": "proj#7",
+    "seq": 7,
+    "project": "proj",
+    "goal": "ship the <thing> & more",
+    "content": "body\nline 2",
+    "status": "queued",
+    "priority": "high",
+    "labels": [
+     "a",
+     "b"
+    ],
+    "attrs": {
+     "k": "v"
+    }
+   },
+   "result": {
+    "tree": [
+     {
+      "path": ".gitignore",
+      "kind": "file",
+      "mode": "0644",
+      "size": 59,
+      "sha256": "fa79de65ea7935daeddf3b4f73f4fe173be22c5ddc97dfe28b9efc7275f7bd71"
+     },
+     {
+      "path": "artifacts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "capsule.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"work_item_id\": \"wi_v1\",\n  \"capsule_id\": \"cap_wi_v1\",\n  \"project\": \"proj\",\n  \"bundle_name\": \"demo-bundle\",\n  \"repos\": {},\n  \"created_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "logs",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "logs/session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "repos",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state/work-item.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"id\": \"wi_v1\",\n  \"slug\": \"proj#7\",\n  \"project\": \"proj\",\n  \"goal\": \"ship the \\u003cthing\\u003e \\u0026 more\",\n  \"content\": \"body\\nline 2\",\n  \"labels\": [\n    \"a\",\n    \"b\"\n  ],\n  \"priority\": \"high\",\n  \"milestone\": null,\n  \"bundle_name\": \"demo-bundle\",\n  \"attrs\": {\n    \"k\": \"v\"\n  },\n  \"updated_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync/materialized.json",
+      "kind": "file",
+      "mode": "0444",
+      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 1,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:548b0e47fe3b5176191584fd38a014e81be7201e7c11f3e80b26bfa5fe246bbc\",\n  \"targets\": [\n    \"workflows/_rendered/step.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/demo-bundle/README.md\",\n    \"workflows/demo-bundle/fragments/note.md\",\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "workflows",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_rendered",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_rendered/step.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 83,
+      "sha256": "1abe151f68d49da2dff03da48f159112d32a74eaca125582e97687ba7870998b"
+     },
+     {
+      "path": "workflows/_shared",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts/gate.py",
+      "kind": "file",
+      "mode": "0444",
+      "size": 14,
+      "sha256": "61423f16d6b1cce88d9746979d5ceb34dab487efd0c6bede04d93c3080c21765"
+     },
+     {
+      "path": "workflows/_shared/scripts/testsuite.txt",
+      "kind": "file",
+      "mode": "0444",
+      "size": 37,
+      "sha256": "bbc1ed574c90ac6efc062a0cb0106cf236a10cbedf11071cb248540f1e446efd"
+     },
+     {
+      "path": "workflows/_shared/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/steps/deliver.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 73,
+      "sha256": "e09b1e22d28138e2294233ed0dbed0fb115e90b4fa5e9f6d6bd45ced68f0b7e9"
+     },
+     {
+      "path": "workflows/demo-bundle",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/README.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 14,
+      "sha256": "4d46112ceab13243f8135623fb9557f51a661c7859247c7059596396998e580f"
+     },
+     {
+      "path": "workflows/demo-bundle/fragments",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/fragments/note.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 12,
+      "sha256": "428d96f192d36de7180092949892739af842b2b254eca5b2157b9a4a273c8dbf"
+     },
+     {
+      "path": "workflows/demo-bundle/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/steps/step.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 80,
+      "sha256": "b7efc9693a39acbd94d6b372b9fc88960b36e6b7faff05d5b47fdcb0484f0c07"
+     },
+     {
+      "path": "workflows/demo-bundle/workflow.yaml",
+      "kind": "file",
+      "mode": "0444",
+      "size": 130,
+      "sha256": "8eabb655f687e21b3dc01fa75afaf084845208f17f85890133eb4b78260b4552"
+     }
+    ]
+   }
+  },
+  {
+   "name": "demo-prestaged",
+   "op": "materialize",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "wi": "wi_v1",
+   "project": "proj",
+   "bundle": "demo-bundle",
+   "item": {
+    "id": "wi_v1",
+    "slug": "proj#7",
+    "seq": 7,
+    "project": "proj",
+    "goal": "ship the <thing> & more",
+    "content": "body\nline 2",
+    "status": "queued",
+    "priority": "high",
+    "labels": [
+     "a",
+     "b"
+    ],
+    "attrs": {
+     "k": "v"
+    }
+   },
+   "prestage": true,
+   "result": {
+    "tree": [
+     {
+      "path": ".gitignore",
+      "kind": "file",
+      "mode": "0644",
+      "size": 59,
+      "sha256": "fa79de65ea7935daeddf3b4f73f4fe173be22c5ddc97dfe28b9efc7275f7bd71"
+     },
+     {
+      "path": "artifacts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "capsule.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"work_item_id\": \"wi_v1\",\n  \"capsule_id\": \"cap_wi_v1\",\n  \"project\": \"proj\",\n  \"bundle_name\": \"demo-bundle\",\n  \"repos\": {},\n  \"created_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "logs",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "logs/session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "repos",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state/work-item.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"id\": \"wi_v1\",\n  \"slug\": \"proj#7\",\n  \"project\": \"proj\",\n  \"goal\": \"ship the \\u003cthing\\u003e \\u0026 more\",\n  \"content\": \"body\\nline 2\",\n  \"labels\": [\n    \"a\",\n    \"b\"\n  ],\n  \"priority\": \"high\",\n  \"milestone\": null,\n  \"bundle_name\": \"demo-bundle\",\n  \"attrs\": {\n    \"k\": \"v\"\n  },\n  \"updated_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync/materialized.json",
+      "kind": "file",
+      "mode": "0444",
+      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 1,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:548b0e47fe3b5176191584fd38a014e81be7201e7c11f3e80b26bfa5fe246bbc\",\n  \"targets\": [\n    \"workflows/_rendered/step.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/demo-bundle/README.md\",\n    \"workflows/demo-bundle/fragments/note.md\",\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "workflows",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_rendered",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_rendered/step.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 83,
+      "sha256": "1abe151f68d49da2dff03da48f159112d32a74eaca125582e97687ba7870998b"
+     },
+     {
+      "path": "workflows/_shared",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts/gate.py",
+      "kind": "file",
+      "mode": "0444",
+      "size": 14,
+      "sha256": "61423f16d6b1cce88d9746979d5ceb34dab487efd0c6bede04d93c3080c21765"
+     },
+     {
+      "path": "workflows/_shared/scripts/testsuite.txt",
+      "kind": "file",
+      "mode": "0444",
+      "size": 37,
+      "sha256": "bbc1ed574c90ac6efc062a0cb0106cf236a10cbedf11071cb248540f1e446efd"
+     },
+     {
+      "path": "workflows/_shared/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/steps/deliver.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 73,
+      "sha256": "e09b1e22d28138e2294233ed0dbed0fb115e90b4fa5e9f6d6bd45ced68f0b7e9"
+     },
+     {
+      "path": "workflows/demo-bundle",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/README.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 14,
+      "sha256": "4d46112ceab13243f8135623fb9557f51a661c7859247c7059596396998e580f"
+     },
+     {
+      "path": "workflows/demo-bundle/fragments",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/fragments/note.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 12,
+      "sha256": "428d96f192d36de7180092949892739af842b2b254eca5b2157b9a4a273c8dbf"
+     },
+     {
+      "path": "workflows/demo-bundle/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/steps/step.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 80,
+      "sha256": "b7efc9693a39acbd94d6b372b9fc88960b36e6b7faff05d5b47fdcb0484f0c07"
+     },
+     {
+      "path": "workflows/demo-bundle/workflow.yaml",
+      "kind": "file",
+      "mode": "0444",
+      "size": 130,
+      "sha256": "8eabb655f687e21b3dc01fa75afaf084845208f17f85890133eb4b78260b4552"
+     }
+    ]
+   }
+  },
+  {
+   "name": "demo-torn",
+   "op": "materialize",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "capsule": {
+    ".gitignore": {
+     "text": "/repos/\n",
+     "mode": "0600"
+    },
+    "capsule.json": {
+     "text": "{\"work_item_id\":\"wi_old\",\"repos\":{}}"
+    },
+    "runtime-state/work-item.json": {
+     "text": "{\"id\":\"wi_old\"}"
+    },
+    "sync/materialized.json": {
+     "text": "{\"bundle_name\":\"demo-bundle\",\"targets\":[\"workflows/gone.md\"]}",
+     "mode": "0444"
+    },
+    "workflows/_rendered/gone.md": {
+     "text": "gone\n",
+     "mode": "0444"
+    },
+    "workflows/_shared/old.md": {
+     "text": "old\n"
+    },
+    "workflows/demo-bundle/steps/stale.md": {
+     "text": "stale\n",
+     "mode": "0444"
+    },
+    "workflows/demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: vandalized\nsteps:\n  - { id: step }\n"
+    },
+    "workflows/other-lane/keep.md": {
+     "text": "another lane's tree stays\n"
+    }
+   },
+   "wi": "wi_v1",
+   "project": "proj",
+   "bundle": "demo-bundle",
+   "item": {
+    "id": "wi_v1",
+    "slug": "proj#7",
+    "seq": 7,
+    "project": "proj",
+    "goal": "ship the <thing> & more",
+    "content": "body\nline 2",
+    "status": "queued",
+    "priority": "high",
+    "labels": [
+     "a",
+     "b"
+    ],
+    "attrs": {
+     "k": "v"
+    }
+   },
+   "result": {
+    "tree": [
+     {
+      "path": ".gitignore",
+      "kind": "file",
+      "mode": "0644",
+      "size": 59,
+      "sha256": "fa79de65ea7935daeddf3b4f73f4fe173be22c5ddc97dfe28b9efc7275f7bd71"
+     },
+     {
+      "path": "artifacts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "capsule.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"work_item_id\": \"wi_v1\",\n  \"capsule_id\": \"cap_wi_v1\",\n  \"project\": \"proj\",\n  \"bundle_name\": \"demo-bundle\",\n  \"repos\": {},\n  \"created_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "logs",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "logs/session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "repos",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state/work-item.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"id\": \"wi_v1\",\n  \"slug\": \"proj#7\",\n  \"project\": \"proj\",\n  \"goal\": \"ship the \\u003cthing\\u003e \\u0026 more\",\n  \"content\": \"body\\nline 2\",\n  \"labels\": [\n    \"a\",\n    \"b\"\n  ],\n  \"priority\": \"high\",\n  \"milestone\": null,\n  \"bundle_name\": \"demo-bundle\",\n  \"attrs\": {\n    \"k\": \"v\"\n  },\n  \"updated_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync/materialized.json",
+      "kind": "file",
+      "mode": "0444",
+      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 1,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:548b0e47fe3b5176191584fd38a014e81be7201e7c11f3e80b26bfa5fe246bbc\",\n  \"targets\": [\n    \"workflows/_rendered/step.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/demo-bundle/README.md\",\n    \"workflows/demo-bundle/fragments/note.md\",\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "workflows",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_rendered",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_rendered/step.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 83,
+      "sha256": "1abe151f68d49da2dff03da48f159112d32a74eaca125582e97687ba7870998b"
+     },
+     {
+      "path": "workflows/_shared",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts/gate.py",
+      "kind": "file",
+      "mode": "0444",
+      "size": 14,
+      "sha256": "61423f16d6b1cce88d9746979d5ceb34dab487efd0c6bede04d93c3080c21765"
+     },
+     {
+      "path": "workflows/_shared/scripts/testsuite.txt",
+      "kind": "file",
+      "mode": "0444",
+      "size": 37,
+      "sha256": "bbc1ed574c90ac6efc062a0cb0106cf236a10cbedf11071cb248540f1e446efd"
+     },
+     {
+      "path": "workflows/_shared/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/steps/deliver.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 73,
+      "sha256": "e09b1e22d28138e2294233ed0dbed0fb115e90b4fa5e9f6d6bd45ced68f0b7e9"
+     },
+     {
+      "path": "workflows/demo-bundle",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/README.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 14,
+      "sha256": "4d46112ceab13243f8135623fb9557f51a661c7859247c7059596396998e580f"
+     },
+     {
+      "path": "workflows/demo-bundle/fragments",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/fragments/note.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 12,
+      "sha256": "428d96f192d36de7180092949892739af842b2b254eca5b2157b9a4a273c8dbf"
+     },
+     {
+      "path": "workflows/demo-bundle/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/steps/step.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 80,
+      "sha256": "b7efc9693a39acbd94d6b372b9fc88960b36e6b7faff05d5b47fdcb0484f0c07"
+     },
+     {
+      "path": "workflows/demo-bundle/workflow.yaml",
+      "kind": "file",
+      "mode": "0444",
+      "size": 130,
+      "sha256": "8eabb655f687e21b3dc01fa75afaf084845208f17f85890133eb4b78260b4552"
+     },
+     {
+      "path": "workflows/other-lane",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/other-lane/keep.md",
+      "kind": "file",
+      "mode": "0644",
+      "size": 26,
+      "sha256": "dff19f6298270d8a388e3ca5a04bd9c0cfcd4cd1a4f8ea6e816a0ce03b4132ef"
+     }
+    ]
+   }
+  },
+  {
+   "name": "gitignore-current-kept",
+   "op": "materialize",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "capsule": {
+    ".gitignore": {
+     "text": "/repos/\n/artifacts/release-*/\n/artifacts/downloads/\n/sync/\n",
+     "mode": "0600"
+    }
+   },
+   "wi": "wi_v1",
+   "project": "proj",
+   "bundle": "demo-bundle",
+   "item": {
+    "id": "wi_v1",
+    "slug": "proj#7",
+    "seq": 7,
+    "project": "proj",
+    "goal": "ship the <thing> & more",
+    "content": "body\nline 2",
+    "status": "queued",
+    "priority": "high",
+    "labels": [
+     "a",
+     "b"
+    ],
+    "attrs": {
+     "k": "v"
+    }
+   },
+   "result": {
+    "tree": [
+     {
+      "path": ".gitignore",
+      "kind": "file",
+      "mode": "0600",
+      "size": 59,
+      "sha256": "fa79de65ea7935daeddf3b4f73f4fe173be22c5ddc97dfe28b9efc7275f7bd71"
+     },
+     {
+      "path": "artifacts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "capsule.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"work_item_id\": \"wi_v1\",\n  \"capsule_id\": \"cap_wi_v1\",\n  \"project\": \"proj\",\n  \"bundle_name\": \"demo-bundle\",\n  \"repos\": {},\n  \"created_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "logs",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "logs/session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "repos",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state/work-item.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"id\": \"wi_v1\",\n  \"slug\": \"proj#7\",\n  \"project\": \"proj\",\n  \"goal\": \"ship the \\u003cthing\\u003e \\u0026 more\",\n  \"content\": \"body\\nline 2\",\n  \"labels\": [\n    \"a\",\n    \"b\"\n  ],\n  \"priority\": \"high\",\n  \"milestone\": null,\n  \"bundle_name\": \"demo-bundle\",\n  \"attrs\": {\n    \"k\": \"v\"\n  },\n  \"updated_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync/materialized.json",
+      "kind": "file",
+      "mode": "0444",
+      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 1,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:548b0e47fe3b5176191584fd38a014e81be7201e7c11f3e80b26bfa5fe246bbc\",\n  \"targets\": [\n    \"workflows/_rendered/step.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/demo-bundle/README.md\",\n    \"workflows/demo-bundle/fragments/note.md\",\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "workflows",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_rendered",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_rendered/step.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 83,
+      "sha256": "1abe151f68d49da2dff03da48f159112d32a74eaca125582e97687ba7870998b"
+     },
+     {
+      "path": "workflows/_shared",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts/gate.py",
+      "kind": "file",
+      "mode": "0444",
+      "size": 14,
+      "sha256": "61423f16d6b1cce88d9746979d5ceb34dab487efd0c6bede04d93c3080c21765"
+     },
+     {
+      "path": "workflows/_shared/scripts/testsuite.txt",
+      "kind": "file",
+      "mode": "0444",
+      "size": 37,
+      "sha256": "bbc1ed574c90ac6efc062a0cb0106cf236a10cbedf11071cb248540f1e446efd"
+     },
+     {
+      "path": "workflows/_shared/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/steps/deliver.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 73,
+      "sha256": "e09b1e22d28138e2294233ed0dbed0fb115e90b4fa5e9f6d6bd45ced68f0b7e9"
+     },
+     {
+      "path": "workflows/demo-bundle",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/README.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 14,
+      "sha256": "4d46112ceab13243f8135623fb9557f51a661c7859247c7059596396998e580f"
+     },
+     {
+      "path": "workflows/demo-bundle/fragments",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/fragments/note.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 12,
+      "sha256": "428d96f192d36de7180092949892739af842b2b254eca5b2157b9a4a273c8dbf"
+     },
+     {
+      "path": "workflows/demo-bundle/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/steps/step.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 80,
+      "sha256": "b7efc9693a39acbd94d6b372b9fc88960b36e6b7faff05d5b47fdcb0484f0c07"
+     },
+     {
+      "path": "workflows/demo-bundle/workflow.yaml",
+      "kind": "file",
+      "mode": "0444",
+      "size": 130,
+      "sha256": "8eabb655f687e21b3dc01fa75afaf084845208f17f85890133eb4b78260b4552"
+     }
+    ]
+   }
+  },
+  {
+   "name": "kept-contract",
+   "op": "bundle",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "capsule": {
+    "workflows/demo-bundle/steps/step.md": {
+     "text": "---\nname: step\ndescription: test definition step\n---\n\nRun step.\n"
+    },
+    "workflows/demo-bundle/workflow.md": {
+     "text": "---\nname: demo-bundle\ndescription: an old snapshot\nsteps:\n  - id: step\n---\n\n# old\n"
+    }
+   },
+   "wi": "wi_v1",
+   "project": "proj",
+   "bundle": "demo-bundle",
+   "result": {
+    "tree": [
+     {
+      "path": "sync",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync/materialized.json",
+      "kind": "file",
+      "mode": "0444",
+      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 0,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:f96a50c146e6e1985f99e14f4e70b69a15d661eebc8b325c1f63c399315bccd7\",\n  \"targets\": [\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.md\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "workflows",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/steps/step.md",
+      "kind": "file",
+      "mode": "0644",
+      "size": 64,
+      "sha256": "49ad7672f6fbc88cde26b9941b2cd21573d5437f816a1f132f524f1b61c17267"
+     },
+     {
+      "path": "workflows/demo-bundle/workflow.md",
+      "kind": "file",
+      "mode": "0644",
+      "size": 82,
+      "sha256": "c8370891b46372968ac6653b0bedb822244b47d1c8dd092e2bc9c2281bb83001"
+     }
+    ]
+   }
+  },
+  {
+   "name": "kept-contract-materialize",
+   "op": "materialize",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "capsule": {
+    "workflows/demo-bundle/workflow.yaml": {
+     "text": "contract: 9\nname: demo-bundle\ndescription: from the future\nsteps:\n  - { id: step }\n"
+    }
+   },
+   "wi": "wi_v1",
+   "project": "proj",
+   "bundle": "demo-bundle",
+   "item": {
+    "id": "wi_v1",
+    "slug": "proj#7",
+    "seq": 7,
+    "project": "proj",
+    "goal": "ship the <thing> & more",
+    "content": "body\nline 2",
+    "status": "queued",
+    "priority": "high",
+    "labels": [
+     "a",
+     "b"
+    ],
+    "attrs": {
+     "k": "v"
+    }
+   },
+   "result": {
+    "tree": [
+     {
+      "path": ".gitignore",
+      "kind": "file",
+      "mode": "0644",
+      "size": 59,
+      "sha256": "fa79de65ea7935daeddf3b4f73f4fe173be22c5ddc97dfe28b9efc7275f7bd71"
+     },
+     {
+      "path": "artifacts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "capsule.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"work_item_id\": \"wi_v1\",\n  \"capsule_id\": \"cap_wi_v1\",\n  \"project\": \"proj\",\n  \"bundle_name\": \"demo-bundle\",\n  \"repos\": {},\n  \"created_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "logs",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "logs/session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "repos",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state/work-item.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"id\": \"wi_v1\",\n  \"slug\": \"proj#7\",\n  \"project\": \"proj\",\n  \"goal\": \"ship the \\u003cthing\\u003e \\u0026 more\",\n  \"content\": \"body\\nline 2\",\n  \"labels\": [\n    \"a\",\n    \"b\"\n  ],\n  \"priority\": \"high\",\n  \"milestone\": null,\n  \"bundle_name\": \"demo-bundle\",\n  \"attrs\": {\n    \"k\": \"v\"\n  },\n  \"updated_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync/materialized.json",
+      "kind": "file",
+      "mode": "0444",
+      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 9,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:dab072125a3f14fca65c3de44b7dd52570baa51b49bd5534de07a117d8ed6327\",\n  \"targets\": [\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "workflows",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/workflow.yaml",
+      "kind": "file",
+      "mode": "0644",
+      "size": 83,
+      "sha256": "b5986f66362a2b87cbf2c4a70a1330de80d418573ad0787b012f5a66c944559a"
+     }
+    ]
+   }
+  },
+  {
+   "name": "shared-fallback",
+   "op": "materialize",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    },
+    "two-step/steps/plan.md": {
+     "text": "---\nname: plan\ndescription: test definition plan\n---\n\nRun plan.\n"
+    },
+    "two-step/workflow.yaml": {
+     "text": "contract: 1\nname: two-step\ndescription: test lane two-step\nsteps:\n  - { id: plan }\n  - { id: deliver }\n"
+    }
+   },
+   "wi": "wi_v2",
+   "project": "proj",
+   "bundle": "two-step",
+   "item": {
+    "id": "wi_v1",
+    "slug": "proj#7",
+    "seq": 7,
+    "project": "proj",
+    "goal": "ship the <thing> & more",
+    "content": "body\nline 2",
+    "status": "queued",
+    "priority": "high",
+    "labels": [
+     "a",
+     "b"
+    ],
+    "attrs": {
+     "k": "v"
+    }
+   },
+   "result": {
+    "tree": [
+     {
+      "path": ".gitignore",
+      "kind": "file",
+      "mode": "0644",
+      "size": 59,
+      "sha256": "fa79de65ea7935daeddf3b4f73f4fe173be22c5ddc97dfe28b9efc7275f7bd71"
+     },
+     {
+      "path": "artifacts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "capsule.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"work_item_id\": \"wi_v2\",\n  \"capsule_id\": \"cap_wi_v2\",\n  \"project\": \"proj\",\n  \"bundle_name\": \"two-step\",\n  \"repos\": {},\n  \"created_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "logs",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "logs/session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "repos",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state/work-item.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"id\": \"wi_v2\",\n  \"slug\": \"proj#7\",\n  \"project\": \"proj\",\n  \"goal\": \"ship the \\u003cthing\\u003e \\u0026 more\",\n  \"content\": \"body\\nline 2\",\n  \"labels\": [\n    \"a\",\n    \"b\"\n  ],\n  \"priority\": \"high\",\n  \"milestone\": null,\n  \"bundle_name\": \"two-step\",\n  \"attrs\": {\n    \"k\": \"v\"\n  },\n  \"updated_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync/materialized.json",
+      "kind": "file",
+      "mode": "0444",
+      "text": "{\n  \"bundle_name\": \"two-step\",\n  \"contract\": 1,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:f906f155a1f02a5b6249fac9aa3bb1c42bb8d708190b5ad575c64271f4c8f538\",\n  \"targets\": [\n    \"workflows/_rendered/deliver.md\",\n    \"workflows/_rendered/plan.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/two-step/steps/plan.md\",\n    \"workflows/two-step/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "workflows",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_rendered",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_rendered/deliver.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 73,
+      "sha256": "e09b1e22d28138e2294233ed0dbed0fb115e90b4fa5e9f6d6bd45ced68f0b7e9"
+     },
+     {
+      "path": "workflows/_rendered/plan.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 64,
+      "sha256": "4dcb4d32448000b28ac47e05a24c6dc0da6823fa76cd8a6a04f3f963da2f25e4"
+     },
+     {
+      "path": "workflows/_shared",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts/gate.py",
+      "kind": "file",
+      "mode": "0444",
+      "size": 14,
+      "sha256": "61423f16d6b1cce88d9746979d5ceb34dab487efd0c6bede04d93c3080c21765"
+     },
+     {
+      "path": "workflows/_shared/scripts/testsuite.txt",
+      "kind": "file",
+      "mode": "0444",
+      "size": 37,
+      "sha256": "bbc1ed574c90ac6efc062a0cb0106cf236a10cbedf11071cb248540f1e446efd"
+     },
+     {
+      "path": "workflows/_shared/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/steps/deliver.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 73,
+      "sha256": "e09b1e22d28138e2294233ed0dbed0fb115e90b4fa5e9f6d6bd45ced68f0b7e9"
+     },
+     {
+      "path": "workflows/two-step",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/two-step/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/two-step/steps/plan.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 64,
+      "sha256": "4dcb4d32448000b28ac47e05a24c6dc0da6823fa76cd8a6a04f3f963da2f25e4"
+     },
+     {
+      "path": "workflows/two-step/workflow.yaml",
+      "kind": "file",
+      "mode": "0444",
+      "size": 103,
+      "sha256": "b99d6d4c0d0fe4d17d593c6421a6da3e28ebd7ae781a3b4c696ccaae3c6dc554"
+     }
+    ]
+   }
+  },
+  {
+   "name": "user-lane",
+   "op": "materialize",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "user": {
+    "mine/steps/draft.md": {
+     "text": "---\nname: draft\ndescription: test definition draft\n---\n\nRun draft.\n"
+    },
+    "mine/workflow.yaml": {
+     "text": "contract: 1\nname: mine\ndescription: test lane mine\nsteps:\n  - { id: draft }\n  - { id: deliver }\n"
+    }
+   },
+   "wi": "wi_v3",
+   "project": "proj",
+   "bundle": "mine",
+   "item": {
+    "id": "wi_v1",
+    "slug": "proj#7",
+    "seq": 7,
+    "project": "proj",
+    "goal": "ship the <thing> & more",
+    "content": "body\nline 2",
+    "status": "queued",
+    "priority": "high",
+    "labels": [
+     "a",
+     "b"
+    ],
+    "attrs": {
+     "k": "v"
+    }
+   },
+   "prestage": true,
+   "result": {
+    "tree": [
+     {
+      "path": ".gitignore",
+      "kind": "file",
+      "mode": "0644",
+      "size": 59,
+      "sha256": "fa79de65ea7935daeddf3b4f73f4fe173be22c5ddc97dfe28b9efc7275f7bd71"
+     },
+     {
+      "path": "artifacts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "capsule.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"work_item_id\": \"wi_v3\",\n  \"capsule_id\": \"cap_wi_v3\",\n  \"project\": \"proj\",\n  \"bundle_name\": \"mine\",\n  \"repos\": {},\n  \"created_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "logs",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "logs/session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "repos",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state/work-item.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"id\": \"wi_v3\",\n  \"slug\": \"proj#7\",\n  \"project\": \"proj\",\n  \"goal\": \"ship the \\u003cthing\\u003e \\u0026 more\",\n  \"content\": \"body\\nline 2\",\n  \"labels\": [\n    \"a\",\n    \"b\"\n  ],\n  \"priority\": \"high\",\n  \"milestone\": null,\n  \"bundle_name\": \"mine\",\n  \"attrs\": {\n    \"k\": \"v\"\n  },\n  \"updated_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync/materialized.json",
+      "kind": "file",
+      "mode": "0444",
+      "text": "{\n  \"bundle_name\": \"mine\",\n  \"contract\": 1,\n  \"source\": \"workspace\",\n  \"content_hash\": \"sha256:4856c27079e58c9b70f16e9d67650edd3c1d61928806eda67fc15f1eeee70c1e\",\n  \"targets\": [\n    \"workflows/_rendered/deliver.md\",\n    \"workflows/_rendered/draft.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/mine/steps/draft.md\",\n    \"workflows/mine/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "workflows",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_rendered",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_rendered/deliver.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 73,
+      "sha256": "e09b1e22d28138e2294233ed0dbed0fb115e90b4fa5e9f6d6bd45ced68f0b7e9"
+     },
+     {
+      "path": "workflows/_rendered/draft.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 67,
+      "sha256": "79727545baf3df2452821c01d260399e2916ec6b2bc6db3505beabdcba86c1d7"
+     },
+     {
+      "path": "workflows/_shared",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts/gate.py",
+      "kind": "file",
+      "mode": "0444",
+      "size": 14,
+      "sha256": "61423f16d6b1cce88d9746979d5ceb34dab487efd0c6bede04d93c3080c21765"
+     },
+     {
+      "path": "workflows/_shared/scripts/testsuite.txt",
+      "kind": "file",
+      "mode": "0444",
+      "size": 37,
+      "sha256": "bbc1ed574c90ac6efc062a0cb0106cf236a10cbedf11071cb248540f1e446efd"
+     },
+     {
+      "path": "workflows/_shared/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/steps/deliver.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 73,
+      "sha256": "e09b1e22d28138e2294233ed0dbed0fb115e90b4fa5e9f6d6bd45ced68f0b7e9"
+     },
+     {
+      "path": "workflows/mine",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/mine/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/mine/steps/draft.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 67,
+      "sha256": "79727545baf3df2452821c01d260399e2916ec6b2bc6db3505beabdcba86c1d7"
+     },
+     {
+      "path": "workflows/mine/workflow.yaml",
+      "kind": "file",
+      "mode": "0444",
+      "size": 96,
+      "sha256": "9f5a2718456b489d9e1cc1df3414bf6546d8318acf5ccd46c4371b0c71038b40"
+     }
+    ]
+   }
+  },
+  {
+   "name": "user-lane-unmapped",
+   "op": "bundle",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "user": {
+    "mine/steps/draft.md": {
+     "text": "---\nname: draft\ndescription: test definition draft\n---\n\nRun draft.\n"
+    },
+    "mine/workflow.yaml": {
+     "text": "contract: 1\nname: mine\ndescription: test lane mine\nsteps:\n  - { id: draft }\n  - { id: deliver }\n"
+    }
+   },
+   "wi": "wi_v4",
+   "project": "other",
+   "bundle": "mine",
+   "result": {
+    "err": "runtime: wi_v4: WFC-123 the work item's lane mine is not in this daemon's lane set (<builtin> has no mine/workflow.yaml); nothing is claimed — re-bind a queued work item to an installed lane (pf file edit <wi> --bundle <lane>), cancel any other and file it again",
+    "tree": []
+   }
+  },
+  {
+   "name": "user-lane-unmapped-stage",
+   "op": "stage",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "user": {
+    "mine/steps/draft.md": {
+     "text": "---\nname: draft\ndescription: test definition draft\n---\n\nRun draft.\n"
+    },
+    "mine/workflow.yaml": {
+     "text": "contract: 1\nname: mine\ndescription: test lane mine\nsteps:\n  - { id: draft }\n  - { id: deliver }\n"
+    }
+   },
+   "wi": "wi_v4",
+   "project": "other",
+   "bundle": "mine",
+   "result": {
+    "stage_err": "DAEMON-414: the workflow bundle of wi_v4 refused the claim before it was made (the work item stays queued): WFC-123 the work item's lane mine is not in this daemon's lane set (<builtin> has no mine/workflow.yaml); nothing is claimed — re-bind a queued work item to an installed lane (pf file edit <wi> --bundle <lane>), cancel any other and file it again",
+    "tree": []
+   }
+  },
+  {
+   "name": "user-lane-stage",
+   "op": "stage",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "user": {
+    "mine/steps/draft.md": {
+     "text": "---\nname: draft\ndescription: test definition draft\n---\n\nRun draft.\n"
+    },
+    "mine/workflow.yaml": {
+     "text": "contract: 1\nname: mine\ndescription: test lane mine\nsteps:\n  - { id: draft }\n  - { id: deliver }\n"
+    }
+   },
+   "wi": "wi_v3",
+   "project": "proj",
+   "bundle": "mine",
+   "result": {
+    "staged": [
+     "_shared/scripts/gate.py 61423f16d6b1cce88d9746979d5ceb34dab487efd0c6bede04d93c3080c21765",
+     "_shared/scripts/testsuite.txt bbc1ed574c90ac6efc062a0cb0106cf236a10cbedf11071cb248540f1e446efd",
+     "_shared/steps/deliver.md e09b1e22d28138e2294233ed0dbed0fb115e90b4fa5e9f6d6bd45ced68f0b7e9",
+     "mine/steps/draft.md 79727545baf3df2452821c01d260399e2916ec6b2bc6db3505beabdcba86c1d7",
+     "mine/workflow.yaml 9f5a2718456b489d9e1cc1df3414bf6546d8318acf5ccd46c4371b0c71038b40"
+    ],
+    "tree": []
+   }
+  },
+  {
+   "name": "shared-not-bundle",
+   "op": "bundle",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "wi": "wi_v5",
+   "project": "proj",
+   "bundle": "_shared",
+   "result": {
+    "err": "runtime: wi_v5: \"_shared\" holds the shared step definitions and is not a workflow bundle",
+    "tree": []
+   }
+  },
+  {
+   "name": "shared-not-bundle-stage",
+   "op": "stage",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "wi": "wi_v5",
+   "project": "proj",
+   "bundle": "_shared",
+   "result": {
+    "stage_err": "DAEMON-414: the workflow bundle of wi_v5 refused the claim before it was made (the work item stays queued): \"_shared\" holds the shared step definitions and is not a workflow bundle",
+    "tree": []
+   }
+  },
+  {
+   "name": "missing-lane-stage",
+   "op": "stage",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "wi": "wi_v6",
+   "project": "proj",
+   "bundle": "nope",
+   "result": {
+    "stage_err": "DAEMON-414: the workflow bundle of wi_v6 refused the claim before it was made (the work item stays queued): WFC-123 the work item's lane nope is not in this daemon's lane set (<builtin> has no nope/workflow.yaml, and neither has the workspace's user lanes <root>/ws/.polyforge/workflows); nothing is claimed — re-bind a queued work item to an installed lane (pf file edit <wi> --bundle <lane>), cancel any other and file it again",
+    "tree": []
+   }
+  },
+  {
+   "name": "missing-lane-bundle",
+   "op": "bundle",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "wi": "wi_v6",
+   "project": "proj",
+   "bundle": "nope",
+   "result": {
+    "err": "runtime: wi_v6: WFC-123 the work item's lane nope is not in this daemon's lane set (<builtin> has no nope/workflow.yaml, and neither has the workspace's user lanes <root>/ws/.polyforge/workflows); nothing is claimed — re-bind a queued work item to an installed lane (pf file edit <wi> --bundle <lane>), cancel any other and file it again",
+    "tree": []
+   }
+  },
+  {
+   "name": "broken-lane-stage",
+   "op": "stage",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "broken/steps/a.md": {
+     "text": "---\nname: a\ndescription: test definition a\n---\n\nRun a.\n"
+    },
+    "broken/workflow.yaml": {
+     "text": "contract: 1\nname: broken\ndescription: test lane broken\nsteps:\n  - { id: a }\n  - { id: a }\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "wi": "wi_v7",
+   "project": "proj",
+   "bundle": "broken",
+   "result": {
+    "stage_err": "DAEMON-414: the workflow bundle of wi_v7 refused the claim before it was made (the work item stays queued): workflow bundle broken refused: workflow lane <builtin>/broken refused (1 contract error):\n  WFC-130 <builtin>/broken/workflow.yaml:6 steps[1].id: duplicate step id \"a\"",
+    "tree": []
+   }
+  },
+  {
+   "name": "broken-lane-bundle",
+   "op": "bundle",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "broken/steps/a.md": {
+     "text": "---\nname: a\ndescription: test definition a\n---\n\nRun a.\n"
+    },
+    "broken/workflow.yaml": {
+     "text": "contract: 1\nname: broken\ndescription: test lane broken\nsteps:\n  - { id: a }\n  - { id: a }\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "wi": "wi_v7",
+   "project": "proj",
+   "bundle": "broken",
+   "result": {
+    "err": "runtime: wi_v7: the lane snapshot does not load: workflow lane <root>/capsules/wi_v7/workflows/broken refused (1 contract error):\n  WFC-130 <root>/capsules/wi_v7/workflows/broken/workflow.yaml:6 steps[1].id: duplicate step id \"a\"",
+    "tree": [
+     {
+      "path": "workflows",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts/gate.py",
+      "kind": "file",
+      "mode": "0444",
+      "size": 14,
+      "sha256": "61423f16d6b1cce88d9746979d5ceb34dab487efd0c6bede04d93c3080c21765"
+     },
+     {
+      "path": "workflows/_shared/scripts/testsuite.txt",
+      "kind": "file",
+      "mode": "0444",
+      "size": 37,
+      "sha256": "bbc1ed574c90ac6efc062a0cb0106cf236a10cbedf11071cb248540f1e446efd"
+     },
+     {
+      "path": "workflows/_shared/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/steps/deliver.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 73,
+      "sha256": "e09b1e22d28138e2294233ed0dbed0fb115e90b4fa5e9f6d6bd45ced68f0b7e9"
+     },
+     {
+      "path": "workflows/broken",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/broken/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/broken/steps/a.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 55,
+      "sha256": "06e619ef8904b0435d1d7c444becf0f98f22f8533eb2e9d238825b83c098f1f6"
+     },
+     {
+      "path": "workflows/broken/workflow.yaml",
+      "kind": "file",
+      "mode": "0444",
+      "size": 90,
+      "sha256": "38858b572cf637feb6be909b5a3f5da65d9457b4a3392529bf8c554bd0f84b9e"
+     }
+    ]
+   }
+  },
+  {
+   "name": "demo-stage",
+   "op": "stage",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "wi": "wi_v1",
+   "project": "proj",
+   "bundle": "demo-bundle",
+   "result": {
+    "staged": [
+     "_shared/scripts/gate.py 61423f16d6b1cce88d9746979d5ceb34dab487efd0c6bede04d93c3080c21765",
+     "_shared/scripts/testsuite.txt bbc1ed574c90ac6efc062a0cb0106cf236a10cbedf11071cb248540f1e446efd",
+     "_shared/steps/deliver.md e09b1e22d28138e2294233ed0dbed0fb115e90b4fa5e9f6d6bd45ced68f0b7e9",
+     "demo-bundle/README.md 4d46112ceab13243f8135623fb9557f51a661c7859247c7059596396998e580f",
+     "demo-bundle/fragments/note.md 428d96f192d36de7180092949892739af842b2b254eca5b2157b9a4a273c8dbf",
+     "demo-bundle/steps/step.md b7efc9693a39acbd94d6b372b9fc88960b36e6b7faff05d5b47fdcb0484f0c07",
+     "demo-bundle/workflow.yaml 8eabb655f687e21b3dc01fa75afaf084845208f17f85890133eb4b78260b4552"
+    ],
+    "tree": []
+   }
+  },
+  {
+   "name": "unbound-stage",
+   "op": "stage",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "wi": "wi_v1",
+   "project": "proj",
+   "bundle": "",
+   "result": {
+    "tree": []
+   }
+  },
+  {
+   "name": "no-steps",
+   "op": "materialize",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/close.md": {
+     "text": "---\nname: close\ndescription: test definition close\n---\n\nRun close.\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    },
+    "empty/README.md": {
+     "text": "# no steps dir\n"
+    },
+    "empty/notes/a.md": {
+     "text": "a\n"
+    },
+    "empty/workflow.yaml": {
+     "text": "contract: 1\nname: empty\ndescription: test lane empty\nsteps:\n  - { id: close }\n"
+    }
+   },
+   "wi": "wi_v8",
+   "project": "proj",
+   "bundle": "empty",
+   "item": {
+    "id": "wi_v1",
+    "slug": "proj#7",
+    "seq": 7,
+    "project": "proj",
+    "goal": "ship the <thing> & more",
+    "content": "body\nline 2",
+    "status": "queued",
+    "priority": "high",
+    "labels": [
+     "a",
+     "b"
+    ],
+    "attrs": {
+     "k": "v"
+    }
+   },
+   "result": {
+    "tree": [
+     {
+      "path": ".gitignore",
+      "kind": "file",
+      "mode": "0644",
+      "size": 59,
+      "sha256": "fa79de65ea7935daeddf3b4f73f4fe173be22c5ddc97dfe28b9efc7275f7bd71"
+     },
+     {
+      "path": "artifacts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "capsule.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"work_item_id\": \"wi_v8\",\n  \"capsule_id\": \"cap_wi_v8\",\n  \"project\": \"proj\",\n  \"bundle_name\": \"empty\",\n  \"repos\": {},\n  \"created_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "logs",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "logs/session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "repos",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state/work-item.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"id\": \"wi_v8\",\n  \"slug\": \"proj#7\",\n  \"project\": \"proj\",\n  \"goal\": \"ship the \\u003cthing\\u003e \\u0026 more\",\n  \"content\": \"body\\nline 2\",\n  \"labels\": [\n    \"a\",\n    \"b\"\n  ],\n  \"priority\": \"high\",\n  \"milestone\": null,\n  \"bundle_name\": \"empty\",\n  \"attrs\": {\n    \"k\": \"v\"\n  },\n  \"updated_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync/materialized.json",
+      "kind": "file",
+      "mode": "0444",
+      "text": "{\n  \"bundle_name\": \"empty\",\n  \"contract\": 1,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:56c5bed39566dcca98d2da628610db6c6cc61e15d1de057b704344bb6f2fadc9\",\n  \"targets\": [\n    \"workflows/_rendered/close.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/close.md\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/empty/README.md\",\n    \"workflows/empty/notes/a.md\",\n    \"workflows/empty/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "workflows",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_rendered",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_rendered/close.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 67,
+      "sha256": "1227ef7ef5683a7d49ddebcdffe71b8a7275f4cd68a45973aa7d71ada6bd25c8"
+     },
+     {
+      "path": "workflows/_shared",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts/gate.py",
+      "kind": "file",
+      "mode": "0444",
+      "size": 14,
+      "sha256": "61423f16d6b1cce88d9746979d5ceb34dab487efd0c6bede04d93c3080c21765"
+     },
+     {
+      "path": "workflows/_shared/scripts/testsuite.txt",
+      "kind": "file",
+      "mode": "0444",
+      "size": 37,
+      "sha256": "bbc1ed574c90ac6efc062a0cb0106cf236a10cbedf11071cb248540f1e446efd"
+     },
+     {
+      "path": "workflows/_shared/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/steps/close.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 67,
+      "sha256": "1227ef7ef5683a7d49ddebcdffe71b8a7275f4cd68a45973aa7d71ada6bd25c8"
+     },
+     {
+      "path": "workflows/_shared/steps/deliver.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 73,
+      "sha256": "e09b1e22d28138e2294233ed0dbed0fb115e90b4fa5e9f6d6bd45ced68f0b7e9"
+     },
+     {
+      "path": "workflows/empty",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/empty/README.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 15,
+      "sha256": "2d49c62cff563a8aa45fe84a22bb767fe71d7a6d3e9a6d88947ed5465515636d"
+     },
+     {
+      "path": "workflows/empty/notes",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/empty/notes/a.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 2,
+      "sha256": "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+     },
+     {
+      "path": "workflows/empty/workflow.yaml",
+      "kind": "file",
+      "mode": "0444",
+      "size": 78,
+      "sha256": "3a69edef33f1fa82e5d732ea2f95f289e47c628e709e412048a999f081bce692"
+     }
+    ]
+   }
+  },
+  {
+   "name": "no-workflows-dir",
+   "op": "materialize",
+   "no_workflows": true,
+   "wi": "wi_v9",
+   "project": "proj",
+   "bundle": "demo-bundle",
+   "item": {
+    "id": "wi_v1",
+    "slug": "proj#7",
+    "seq": 7,
+    "project": "proj",
+    "goal": "ship the <thing> & more",
+    "content": "body\nline 2",
+    "status": "queued",
+    "priority": "high",
+    "labels": [
+     "a",
+     "b"
+    ],
+    "attrs": {
+     "k": "v"
+    }
+   },
+   "result": {
+    "tree": [
+     {
+      "path": ".gitignore",
+      "kind": "file",
+      "mode": "0644",
+      "size": 59,
+      "sha256": "fa79de65ea7935daeddf3b4f73f4fe173be22c5ddc97dfe28b9efc7275f7bd71"
+     },
+     {
+      "path": "artifacts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "capsule.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"work_item_id\": \"wi_v9\",\n  \"capsule_id\": \"cap_wi_v9\",\n  \"project\": \"proj\",\n  \"bundle_name\": \"demo-bundle\",\n  \"repos\": {},\n  \"created_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "logs",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "logs/session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "repos",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state/work-item.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"id\": \"wi_v9\",\n  \"slug\": \"proj#7\",\n  \"project\": \"proj\",\n  \"goal\": \"ship the \\u003cthing\\u003e \\u0026 more\",\n  \"content\": \"body\\nline 2\",\n  \"labels\": [\n    \"a\",\n    \"b\"\n  ],\n  \"priority\": \"high\",\n  \"milestone\": null,\n  \"bundle_name\": \"demo-bundle\",\n  \"attrs\": {\n    \"k\": \"v\"\n  },\n  \"updated_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows",
+      "kind": "dir",
+      "mode": "0755"
+     }
+    ]
+   }
+  },
+  {
+   "name": "item-variants",
+   "op": "materialize",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "wi": "wi_v10",
+   "project": "proj",
+   "bundle": "demo-bundle",
+   "item": {
+    "id": "wi_v10",
+    "slug": "",
+    "seq": 1,
+    "project": "proj",
+    "goal": "ünïcode —   <b>",
+    "content": null,
+    "status": "queued",
+    "priority": "",
+    "milestone": "m<1>&",
+    "labels": null,
+    "attrs": {
+     "b": 1,
+     "a": {
+      "z": [
+       1,
+       2.5,
+       "x"
+      ]
+     },
+     "html": "<x>&",
+     "big": 1e21,
+     "neg": -0.5,
+     "t": true,
+     "n": null
+    }
+   },
+   "result": {
+    "tree": [
+     {
+      "path": ".gitignore",
+      "kind": "file",
+      "mode": "0644",
+      "size": 59,
+      "sha256": "fa79de65ea7935daeddf3b4f73f4fe173be22c5ddc97dfe28b9efc7275f7bd71"
+     },
+     {
+      "path": "artifacts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "capsule.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"work_item_id\": \"wi_v10\",\n  \"capsule_id\": \"cap_wi_v10\",\n  \"project\": \"proj\",\n  \"bundle_name\": \"demo-bundle\",\n  \"repos\": {},\n  \"created_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "logs",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "logs/session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "repos",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state/work-item.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\n  \"id\": \"wi_v10\",\n  \"project\": \"proj\",\n  \"goal\": \"ünïcode — \\u2028 \\u003cb\\u003e\",\n  \"content\": null,\n  \"labels\": [],\n  \"priority\": \"normal\",\n  \"milestone\": \"m\\u003c1\\u003e\\u0026\",\n  \"bundle_name\": \"demo-bundle\",\n  \"attrs\": {\n    \"a\": {\n      \"z\": [\n        1,\n        2.5,\n        \"x\"\n      ]\n    },\n    \"b\": 1,\n    \"big\": 1e+21,\n    \"html\": \"\\u003cx\\u003e\\u0026\",\n    \"n\": null,\n    \"neg\": -0.5,\n    \"t\": true\n  },\n  \"updated_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "sync/materialized.json",
+      "kind": "file",
+      "mode": "0444",
+      "text": "{\n  \"bundle_name\": \"demo-bundle\",\n  \"contract\": 1,\n  \"source\": \"builtin\",\n  \"content_hash\": \"sha256:548b0e47fe3b5176191584fd38a014e81be7201e7c11f3e80b26bfa5fe246bbc\",\n  \"targets\": [\n    \"workflows/_rendered/step.md\",\n    \"workflows/_shared/scripts/gate.py\",\n    \"workflows/_shared/scripts/testsuite.txt\",\n    \"workflows/_shared/steps/deliver.md\",\n    \"workflows/demo-bundle/README.md\",\n    \"workflows/demo-bundle/fragments/note.md\",\n    \"workflows/demo-bundle/steps/step.md\",\n    \"workflows/demo-bundle/workflow.yaml\"\n  ],\n  \"completed_at\": \"<ts>\"\n}"
+     },
+     {
+      "path": "workflows",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_rendered",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_rendered/step.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 83,
+      "sha256": "1abe151f68d49da2dff03da48f159112d32a74eaca125582e97687ba7870998b"
+     },
+     {
+      "path": "workflows/_shared",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/scripts/gate.py",
+      "kind": "file",
+      "mode": "0444",
+      "size": 14,
+      "sha256": "61423f16d6b1cce88d9746979d5ceb34dab487efd0c6bede04d93c3080c21765"
+     },
+     {
+      "path": "workflows/_shared/scripts/testsuite.txt",
+      "kind": "file",
+      "mode": "0444",
+      "size": 37,
+      "sha256": "bbc1ed574c90ac6efc062a0cb0106cf236a10cbedf11071cb248540f1e446efd"
+     },
+     {
+      "path": "workflows/_shared/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/_shared/steps/deliver.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 73,
+      "sha256": "e09b1e22d28138e2294233ed0dbed0fb115e90b4fa5e9f6d6bd45ced68f0b7e9"
+     },
+     {
+      "path": "workflows/demo-bundle",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/README.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 14,
+      "sha256": "4d46112ceab13243f8135623fb9557f51a661c7859247c7059596396998e580f"
+     },
+     {
+      "path": "workflows/demo-bundle/fragments",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/fragments/note.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 12,
+      "sha256": "428d96f192d36de7180092949892739af842b2b254eca5b2157b9a4a273c8dbf"
+     },
+     {
+      "path": "workflows/demo-bundle/steps",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows/demo-bundle/steps/step.md",
+      "kind": "file",
+      "mode": "0444",
+      "size": 80,
+      "sha256": "b7efc9693a39acbd94d6b372b9fc88960b36e6b7faff05d5b47fdcb0484f0c07"
+     },
+     {
+      "path": "workflows/demo-bundle/workflow.yaml",
+      "kind": "file",
+      "mode": "0444",
+      "size": 130,
+      "sha256": "8eabb655f687e21b3dc01fa75afaf084845208f17f85890133eb4b78260b4552"
+     }
+    ]
+   }
+  },
+  {
+   "name": "repo-recorded-without-url",
+   "op": "materialize",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "capsule": {
+    "capsule.json": {
+     "text": "{\"work_item_id\":\"wi_v12\",\"repos\":{\"zeta\":\"abc\",\"alpha\":\"def\"}}"
+    }
+   },
+   "wi": "wi_v12",
+   "project": "proj",
+   "bundle": "demo-bundle",
+   "item": {
+    "id": "wi_v1",
+    "slug": "proj#7",
+    "seq": 7,
+    "project": "proj",
+    "goal": "ship the <thing> & more",
+    "content": "body\nline 2",
+    "status": "queued",
+    "priority": "high",
+    "labels": [
+     "a",
+     "b"
+    ],
+    "attrs": {
+     "k": "v"
+    }
+   },
+   "result": {
+    "err": "DAEMON-507: work item wi_v12: task repo alpha (): recorded in the prior capsule.json but absent from the claim inventory: no URL to clone from",
+    "tree": [
+     {
+      "path": ".gitignore",
+      "kind": "file",
+      "mode": "0644",
+      "size": 59,
+      "sha256": "fa79de65ea7935daeddf3b4f73f4fe173be22c5ddc97dfe28b9efc7275f7bd71"
+     },
+     {
+      "path": "artifacts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "capsule.json",
+      "kind": "file",
+      "mode": "0644",
+      "text": "{\"work_item_id\":\"wi_v12\",\"repos\":{\"zeta\":\"abc\",\"alpha\":\"def\"}}"
+     },
+     {
+      "path": "logs",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "logs/session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "repos",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows",
+      "kind": "dir",
+      "mode": "0755"
+     }
+    ]
+   }
+  },
+  {
+   "name": "repo-unsafe-name",
+   "op": "materialize",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "wi": "wi_v13",
+   "project": "proj",
+   "bundle": "demo-bundle",
+   "item": {
+    "id": "wi_v1",
+    "slug": "proj#7",
+    "seq": 7,
+    "project": "proj",
+    "goal": "ship the <thing> & more",
+    "content": "body\nline 2",
+    "status": "queued",
+    "priority": "high",
+    "labels": [
+     "a",
+     "b"
+    ],
+    "attrs": {
+     "k": "v"
+    }
+   },
+   "repos": [
+    {
+     "name": "../escape",
+     "url": "file:///nowhere"
+    }
+   ],
+   "result": {
+    "err": "DAEMON-507: work item wi_v13: task repo ../escape (file:///nowhere): repo name \"../escape\" is not a single safe path element",
+    "tree": [
+     {
+      "path": ".gitignore",
+      "kind": "file",
+      "mode": "0644",
+      "size": 59,
+      "sha256": "fa79de65ea7935daeddf3b4f73f4fe173be22c5ddc97dfe28b9efc7275f7bd71"
+     },
+     {
+      "path": "artifacts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "logs",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "logs/session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "repos",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows",
+      "kind": "dir",
+      "mode": "0755"
+     }
+    ]
+   }
+  },
+  {
+   "name": "repo-control-name",
+   "op": "materialize",
+   "builtin": {
+    "_shared/scripts/gate.py": {
+     "text": "print('gate')\n",
+     "mode": "0755"
+    },
+    "_shared/scripts/tests/data/f.txt": {
+     "text": "fixture\n"
+    },
+    "_shared/scripts/tests/test_x.py": {
+     "text": "assert True\n"
+    },
+    "_shared/scripts/testsuite.txt": {
+     "text": "kept: only scripts/tests is left out\n"
+    },
+    "_shared/steps/deliver.md": {
+     "text": "---\nname: deliver\ndescription: test definition deliver\n---\n\nRun deliver.\n"
+    },
+    "demo-bundle/README.md": {
+     "text": "# demo-bundle\n"
+    },
+    "demo-bundle/fragments/note.md": {
+     "text": "a long note\n"
+    },
+    "demo-bundle/steps/step.md": {
+     "text": "---\r\nname: step\r\ndescription: test definition step\r\n---\r\n\r\nRun step.\r\n{{note}}\r\n"
+    },
+    "demo-bundle/workflow.yaml": {
+     "text": "contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n"
+    }
+   },
+   "wi": "wi_v14",
+   "project": "proj",
+   "bundle": "demo-bundle",
+   "item": {
+    "id": "wi_v1",
+    "slug": "proj#7",
+    "seq": 7,
+    "project": "proj",
+    "goal": "ship the <thing> & more",
+    "content": "body\nline 2",
+    "status": "queued",
+    "priority": "high",
+    "labels": [
+     "a",
+     "b"
+    ],
+    "attrs": {
+     "k": "v"
+    }
+   },
+   "repos": [
+    {
+     "name": "ab\tc",
+     "url": "file:///nowhere"
+    }
+   ],
+   "result": {
+    "err": "DAEMON-507: work item wi_v14: task repo ab\tc (file:///nowhere): repo name \"a\\x7fb\\tc\" is not a single safe path element",
+    "tree": [
+     {
+      "path": ".gitignore",
+      "kind": "file",
+      "mode": "0644",
+      "size": 59,
+      "sha256": "fa79de65ea7935daeddf3b4f73f4fe173be22c5ddc97dfe28b9efc7275f7bd71"
+     },
+     {
+      "path": "artifacts",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "logs",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "logs/session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "repos",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "runtime-state",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "session",
+      "kind": "dir",
+      "mode": "0755"
+     },
+     {
+      "path": "workflows",
+      "kind": "dir",
+      "mode": "0755"
+     }
+    ]
+   }
+  },
+  {
+   "name": "seal-modes",
+   "op": "seal",
+   "capsule": {
+    "a644": {
+     "text": "a\n"
+    },
+    "b755": {
+     "text": "b\n",
+     "mode": "0755"
+    },
+    "bin/.hidden.sh": {
+     "text": "#!/bin/sh\n",
+     "mode": "0775"
+    },
+    "c600": {
+     "text": "c\n",
+     "mode": "0600"
+    },
+    "d700": {
+     "text": "d\n",
+     "mode": "0700"
+    },
+    "e640": {
+     "text": "e\n",
+     "mode": "0640"
+    },
+    "empty": {
+     "dir": true,
+     "mode": "0777"
+    },
+    "f200": {
+     "text": "f\n",
+     "mode": "0200"
+    },
+    "sub": {
+     "dir": true,
+     "mode": "0700"
+    },
+    "sub/dangling": {
+     "symlink": "/nonexistent/target"
+    },
+    "sub/deep": {
+     "dir": true,
+     "mode": "0750"
+    },
+    "sub/deep/x": {
+     "text": "x\n",
+     "mode": "0666"
+    },
+    "sub/link": {
+     "symlink": "../a644"
+    }
+   },
+   "wi": "wi_v15",
+   "project": "",
+   "bundle": "",
+   "result": {
+    "tree": [
+     {
+      "path": "a644",
+      "kind": "file",
+      "mode": "0444",
+      "size": 2,
+      "sha256": "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+     },
+     {
+      "path": "b755",
+      "kind": "file",
+      "mode": "0555",
+      "size": 2,
+      "sha256": "0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+     },
+     {
+      "path": "bin",
+      "kind": "dir",
+      "mode": "0555"
+     },
+     {
+      "path": "bin/.hidden.sh",
+      "kind": "file",
+      "mode": "0555",
+      "size": 10,
+      "sha256": "a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf"
+     },
+     {
+      "path": "c600",
+      "kind": "file",
+      "mode": "0400",
+      "size": 2,
+      "sha256": "a3a5e715f0cc574a73c3f9bebb6bc24f32ffd5b67b387244c2c909da779a1478"
+     },
+     {
+      "path": "d700",
+      "kind": "file",
+      "mode": "0500",
+      "size": 2,
+      "sha256": "8d74beec1be996322ad76813bafb92d40839895d6dd7ee808b17ca201eac98be"
+     },
+     {
+      "path": "e640",
+      "kind": "file",
+      "mode": "0440",
+      "size": 2,
+      "sha256": "a2bbdb2de53523b8099b37013f251546f3d65dbe7a0774fa41af0a4176992fd4"
+     },
+     {
+      "path": "empty",
+      "kind": "dir",
+      "mode": "0555"
+     },
+     {
+      "path": "f200",
+      "kind": "file",
+      "mode": "0000",
+      "size": 2,
+      "sha256": "092fcfbbcfca3b5be7ae1b5e58538e92c35ab273ae13664fed0d67484c8e78a6"
+     },
+     {
+      "path": "sub",
+      "kind": "dir",
+      "mode": "0555"
+     },
+     {
+      "path": "sub/dangling",
+      "kind": "symlink",
+      "mode": "0777",
+      "target": "/nonexistent/target"
+     },
+     {
+      "path": "sub/deep",
+      "kind": "dir",
+      "mode": "0555"
+     },
+     {
+      "path": "sub/deep/x",
+      "kind": "file",
+      "mode": "0444",
+      "size": 2,
+      "sha256": "73cb3858a687a8494ca3323053016282f3dad39d42cf62ca4e79dda2aac7d9ac"
+     },
+     {
+      "path": "sub/link",
+      "kind": "symlink",
+      "mode": "0777",
+      "target": "../a644"
+     }
+    ]
+   }
+  }
+ ]
+}

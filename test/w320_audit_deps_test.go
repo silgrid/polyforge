@@ -337,7 +337,7 @@ func TestW320AuditToolMissing(t *testing.T) {
 	}
 	errb, code, _ = w320aExec(t, dir, w320aRun{path: bin, args: []string{"--go"}})
 	w320aWant(t, "govulncheck absent", errb, code, 1,
-		[]string{"tool-missing: govulncheck", "go install golang.org/x/vuln/cmd/govulncheck@v1.9.0"},
+		[]string{"tool-missing: govulncheck", "go install golang.org/x/vuln/cmd/govulncheck@v1.10.0"},
 		[]string{"db-unreachable:", "finding:"})
 	// A valid row is not reported stale when a surface could not be audited.
 	ledger := w320aLedger(t, w320aRow("GHSA-587h-7wmj-h5pm", "vite", w320aDay(-1), w320aDay(30)))

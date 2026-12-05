@@ -51,8 +51,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/internal/polyforge/runtime"
-	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
 // v29ReleaseScript is the fake release procedure the task repo carries
@@ -369,10 +368,11 @@ func TestV29ReleaseLaneRunsTheProceduresItself(t *testing.T) {
 		t.Errorf("the second call is not verify's `--verify V`: %v", calls[1])
 	}
 	wantCwd := filepath.Join(capDir, "repos", v29Repo)
+	// the station takes the pf a step calls from its own PATH, the link
+	// itself (never its target: a linked pf under test stays <bin>/pf;
+	// packages/pf-station/src/engine/station.ts), and the harness puts the
+	// pf under test first there (engine_host_test.go stationPath)
 	pfDir, harnessDir := filepath.Dir(inst.pfPath), filepath.Dir(inst.fakepiPath)
-	if r, err := filepath.EvalSymlinks(inst.pfPath); err == nil {
-		pfDir = filepath.Dir(r)
-	}
 	for i, c := range calls {
 		if got, _ := filepath.EvalSymlinks(c["cwd"]); got != wantCwd {
 			if want, _ := filepath.EvalSymlinks(wantCwd); got != want {
@@ -381,8 +381,18 @@ func TestV29ReleaseLaneRunsTheProceduresItself(t *testing.T) {
 		}
 		// the step's PATH is the daemon's pf directory, the harness binary's
 		// directory and the command PATH, each entry once; the fake harness
-		// puts its own bin dir first again for the commands it runs
-		if want := harnessDir + string(os.PathListSeparator) + runtime.JoinPath(pfDir, harnessDir, commandPath); c["path"] != want || c["command_path"] != "" {
+		// puts its own bin dir first again for the commands it runs. The
+		// harness binary the station launches is the harness's per-launch
+		// wrapper of fakepi (engine_host_test.go tsHarnessWrappers,
+		// <bin>/ts-launch-<n>/), so its directory is that wrapper's.
+		stepHarnessDir := harnessDir
+		for _, d := range filepath.SplitList(c["path"]) {
+			if strings.HasPrefix(d, harnessDir+string(os.PathSeparator)+"ts-launch-") {
+				stepHarnessDir = d
+				break
+			}
+		}
+		if want := harnessDir + string(os.PathListSeparator) + v29JoinPath(pfDir, stepHarnessDir, commandPath); c["path"] != want || c["command_path"] != "" {
 			t.Errorf("call %d ran under PATH %q (PF_COMMAND_PATH %q), want the step PATH behind the harness's bin dir, %q, and no PF_COMMAND_PATH", i, c["path"], c["command_path"], want)
 		}
 	}
@@ -530,4 +540,22 @@ func TestV29DeployRefusesAVerifiedVersionThatIsNotReleases(t *testing.T) {
 	if spawns := spawnJournal(t, capDir); len(spawns) != 3 {
 		t.Fatalf("the FAIL is terminal (no rewind, no re-dispatch): %d spawns", len(spawns))
 	}
+}
+
+// v29JoinPath is the dev.28 step-PATH join (internal/polyforge/runtime
+// JoinPath, frozen here as the expectation): every list's entries in
+// order, each directory once, empty entries dropped.
+func v29JoinPath(paths ...string) string {
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range paths {
+		for _, dir := range filepath.SplitList(p) {
+			if dir == "" || seen[dir] {
+				continue
+			}
+			seen[dir] = true
+			out = append(out, dir)
+		}
+	}
+	return strings.Join(out, string(os.PathListSeparator))
 }

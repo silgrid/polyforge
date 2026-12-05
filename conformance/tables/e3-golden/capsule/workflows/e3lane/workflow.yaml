@@ -1,0 +1,16 @@
+contract: 1
+name: e3lane
+description: test lane e3lane
+max_rewinds: 3
+steps:
+  - id: build
+    params:
+      image: base-img
+      level: "2"
+  - id: review
+    gate: true
+    on_fail: { target: build }
+    params:
+      flag: ""
+  - id: merge
+    skippable: true

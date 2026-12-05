@@ -44,6 +44,72 @@ type WorkItem struct {
 	// epic 3/3): this ticket's own queue state only. Omitted when a reader
 	// or a hub that predates it has no evidence; never a hub main status.
 	LeaseProjection *LeaseProjection `json:"landing_lock,omitempty"`
+	// LanePin is the work item's pinned lane (polyforge#286 dev.31, the
+	// workflow registry, workflows.go): omitted when none was written, and
+	// by an AIHub or a store that predates it.
+	LanePin *LanePin `json:"lane_pin,omitempty"`
+}
+
+// WorkItemSummary is one row of the work-item summary list (GET
+// /api/v1/work-items/summary, polyforge#286): the fields a work-item list
+// shows, without the bodies — no content, attrs, labels, comments or
+// repo inventory, which made polyforge's 292-item list 5.3 MB. The JSON
+// tags are WorkItem's own, so a reader of the full list reads a summary
+// row the same way. ContentFacts stands in for the omitted content: what
+// it carries for `pf queue`'s needs-interaction marks.
+type WorkItemSummary struct {
+	ID          string  `json:"id"`
+	Slug        string  `json:"slug"`
+	Seq         int64   `json:"seq"`
+	ProjectName string  `json:"project"`
+	Goal        string  `json:"goal"`
+	Status      string  `json:"status"`
+	Priority    string  `json:"priority"`
+	ParentID    *string `json:"parent_id"`
+	// Reporter and Assignee (polyforge#286 dev.31) say whose work item it
+	// is — what ?mine= narrows by.
+	Reporter   string  `json:"reporter"`
+	Assignee   *string `json:"assignee"`
+	BundleName *string `json:"bundle_name"`
+	CreatedAt  string  `json:"created_at"`
+	UpdatedAt  string  `json:"updated_at"`
+	ClosedAt   *string `json:"closed_at"`
+	// SessionFingerprint is the public handle of the work item's current
+	// session (omitted without one) — never the secret or its hash;
+	// SessionMachine and SessionStartedAt (dev.31) are where and since when
+	// that session runs.
+	SessionFingerprint string           `json:"session_fingerprint,omitempty"`
+	SessionMachine     string           `json:"session_machine,omitempty"`
+	SessionStartedAt   string           `json:"session_started_at,omitempty"`
+	LeaseProjection    *LeaseProjection `json:"landing_lock,omitempty"`
+	// WaitingFor is the full list's derived waiting_for: the unfinished
+	// blockers of a queued work item (omitted when it waits on nobody).
+	WaitingFor   []WaitingBlocker `json:"waiting_for,omitempty"`
+	ContentFacts ContentFacts     `json:"content_facts"`
+	// ChildCount is how many work items name this one their parent, of
+	// any status (a detached child no longer counts). A work item with
+	// children is an epic (v2-converge §12, ruling 1: no kind column), so
+	// a list can show the type without reading every row's children.
+	ChildCount int `json:"child_count"`
+}
+
+// WaitingBlocker is one waiting_for entry: a blocker's slug and status;
+// Via is "child" for a child of a bundle-bound parent and omitted for a
+// `blocks` dependency edge.
+type WaitingBlocker struct {
+	Slug   string `json:"slug"`
+	Status string `json:"status"`
+	Via    string `json:"via,omitempty"`
+}
+
+// ContentFacts says what a work item's content carries for the checks
+// `pf submit`, the auto-pull wave and `pf queue` share
+// (workflow.ContentFactsOf): an acceptance criterion, an analysis section
+// with text, and that section's unconfirmed auto-analysis marker.
+type ContentFacts struct {
+	Acceptance          bool `json:"acceptance"`
+	Analysis            bool `json:"analysis"`
+	AnalysisUnconfirmed bool `json:"analysis_unconfirmed"`
 }
 
 // DisplayName answers the human-facing name of a work item: its slug
@@ -136,9 +202,36 @@ type ProjectRepo struct {
 	Description string `json:"description,omitempty"`
 }
 
+// ProjectMember is one membership row. Every project answer carries the
+// member's display name and user type, joined from its user row
+// (polyforge#286); a PATCH `members` entry names user_id and role only,
+// and the server ignores the two answer fields there.
 type ProjectMember struct {
-	UserID string `json:"user_id"`
-	Role   string `json:"role"` // maintainer|writer|viewer
+	UserID      string `json:"user_id"`
+	Role        string `json:"role"` // maintainer|writer|viewer
+	DisplayName string `json:"display_name,omitempty"`
+	UserType    string `json:"user_type,omitempty"` // human|machine
+}
+
+// Me is the GET /api/v1/me answer (polyforge#286): the calling key's
+// user — id, display name, user type, global role — and the key's
+// project scope (the one project id it is limited to; absent for an
+// unscoped key).
+type Me struct {
+	ID           string `json:"id"`
+	DisplayName  string `json:"display_name"`
+	UserType     string `json:"user_type"` // human|machine
+	Role         string `json:"role"`      // admin|writer (global)
+	ProjectScope string `json:"project_scope,omitempty"`
+}
+
+// UserSummary is one row of the user search (GET
+// /api/v1/users/search, polyforge#286): a human user's id, display
+// name and type — never the email, the global role or the keys.
+type UserSummary struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name"`
+	UserType    string `json:"user_type"`
 }
 
 // ProjectMemberContact is one row of the project member face (GET
@@ -269,6 +362,10 @@ type MachineHeartbeat struct {
 	Role       string          `json:"role,omitempty"`
 	Force      bool            `json:"force,omitempty"`
 	Capability *CapabilityCard `json:"capability,omitempty"`
+	// Live is the station's live summary (fleet.go, polyforge#286 dev.31):
+	// sent only to an AIHub whose heartbeat answer carried
+	// TelemetryVersion; absent = this machine reports none.
+	Live *MachineLive `json:"live,omitempty"`
 }
 
 // MachineHeartbeatResult is the heartbeat answer (the daemon heartbeats
@@ -286,6 +383,9 @@ type MachineHeartbeatResult struct {
 	Superseded         bool   `json:"superseded,omitempty"`
 	SupersededBy       string `json:"superseded_by,omitempty"`
 	InteractiveRefused string `json:"interactive_refused,omitempty"`
+	// TelemetryVersion (fleet.go): this AIHub keeps the live summary a
+	// heartbeat carries; absent (an older AIHub) = send none.
+	TelemetryVersion int `json:"telemetry_version,omitempty"`
 }
 
 // MachineStatus is one GET /api/v1/machines row (admin read face): the
@@ -349,6 +449,11 @@ type SessionClaimRequest struct {
 	WorkItemID string `json:"work_item_id"`
 	SessionID  string `json:"session_id"`
 	MachineID  string `json:"machine_id"`
+	// LanePin (polyforge#286 dev.31) backfills the pin of a work item
+	// created without one: written inside the claim's own transaction
+	// only on its FIRST claim and only while the work item has no pin
+	// (validated as a create's pin); otherwise ignored.
+	LanePin *LanePin `json:"lane_pin,omitempty"`
 }
 
 // ForceEndSessionRequest is the admin/maintainer force-end body (reason

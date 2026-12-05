@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "--json",
+    "workflows",
+    "validate",
+    "internal/common/workflow/testdata/bad/wfc-198"
+  ],
+  "exit": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"contract\": 1,\n  \"lanes\": [\n    {\n      \"name\": \"wfc-198\",\n      \"dir\": \"internal/common/workflow/testdata/bad/wfc-198\",\n      \"ok\": false,\n      \"errors\": [\n        {\n          \"code\": \"WFC-198\",\n          \"file\": \"internal/common/workflow/testdata/bad/wfc-198/workflow.yaml\",\n          \"line\": 6,\n          \"path\": \"steps[0](work).model_candidates[0]\",\n          \"message\": \"\\\"model-without-harness\\\" needs a harness prefix (pi:… or claude:…)\"\n        }\n      ]\n    }\n  ]\n}\n",
+  "stderr": "pf: workflows validate: lanes with contract errors — see the report above\n"
+}

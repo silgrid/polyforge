@@ -23,26 +23,12 @@ committed to a git revision chain, so any interruption is recoverable —
 a crash behaves exactly like a shutdown, and the run resumes where it
 stopped.
 
-The system splits in two roles, both served by the one `pf` binary: a
-server (**aihub**, run as `pf aihub` on the service host) that stores the
-work items, the projects, the memories and the git revision chain, and
-the work machine (`pf` CLI plus `pf daemon`) that executes the work on
-your own machine.
-
-## Web workbench
-
-Polyforge's recommended web UI is **Pi Web** (its own npm package
-`@silgrid/pi-web`, developed in this repository under [`pi-web/`](pi-web/)
-and released with the same tag as `pf`): a local browser UI for the pi
-coding agent with a Polyforge panel — work items, jobs and their step
-graphs, project memory and messages. It is optional; `pf` works from any
-harness without it. It ships only as part of the GitHub Release (the
-`silgrid-pi-web-<tag>.tgz` asset, the same release as `pf`) and is installed
-by the installer's `--with-pi-web`, not from npm — see
-[install: the web workbench](docs/install.md#optional-the-web-workbench-pi-web).
-That installer step is the host path; the workstation image is the other
-path, where Pi Web is a versioned component the first boot populates and an
-in-place upgrade moves — see [the workstation page](docs/workstation.md).
+The system splits in two roles: a server (**aihub**, the `aihub` binary —
+a team's shared one runs as a container on a service host, and every host
+carries a built-in one) that stores the work items, the projects, the
+memories and the git revision chain, and the **host** (the Mac app's local
+host or a Linux server it adds) whose station runs the execution engine
+and the `pf` CLI that drives it.
 
 ## Core concepts
 
@@ -62,17 +48,19 @@ in-place upgrade moves — see [the workstation page](docs/workstation.md).
   items, spawns a step agent per step inside the capsule, and keeps
   every run recoverable.
 
-## Try it on the workstation image
+## Try it with the Mac app
 
-The recommended first run is the workstation image: Docker on the host, the
-published image, compose up, and the first boot hands you a working machine
-with a local AIHub, Pi Web and the daemon on it —
-[getting started](docs/getting-started.md) walks it from zero to a first
-submitted work item.
+The recommended first run is the Polyforge Mac app (Apple silicon): one
+install line, and the local host starts on your Mac with its built-in AIHub,
+the daemon and the workflows on it; a Linux server joins as a remote host
+through the app's wizard —
+[getting started](docs/getting-started.md) walks it from zero to a workspace
+bound to an AIHub project and explains work items.
 
-Already running a team's aihub on a host? The
-[host installation](docs/install.md) is one line, and the
-[user guide](docs/user-guide.md) takes you from there to competent daily use.
+Already running a team's aihub? A host joins it from the app's settings —
+[install](docs/install.md) covers hosts, upgrades and the shared AIHub —
+and the [user guide](docs/user-guide.md) takes you from there to competent
+daily use.
 
 ## What you get
 
@@ -81,10 +69,9 @@ The three pillars, in features:
 **Coordination** — the work runs accurately and recovers:
 
 - **Durable, resumable runs** — every step's work lives in a capsule
-  committed to the git revision chain; tmux keeps the daemon alive on a
-  host (inside the workstation container, `pf supervise` does), a
-  crash behaves exactly like a shutdown, and the run resumes where it
-  stopped.
+  committed to the git revision chain; the host's launcher keeps the
+  station and its engine alive, a crash behaves exactly like a shutdown,
+  and the run resumes where it stopped.
 - **Tiered verification** — a lane's verification step runs the tier it
   declares (develop: the light tier, in the daemon); the integration
   lane's full gate runs over what landed. An e2e suite declares what it
@@ -109,14 +96,13 @@ The three pillars, in features:
 **Communication** — the team stays in the loop:
 
 - **Cross-machine messaging** — `pf msg` carries permanent
-  user-to-user 1:1 conversations with read cursors, so the people
-  around the work stay in one place.
-- **One place for human decisions** — every question, gate and
-  failed or blocked run lands in the daemon's decision feed, shown and
-  handled in pi-web's Polyforge panel (`pf watch decisions` on the
-  CLI); `pf watch` shows each step's status, and a work item held on
-  another machine is watchable through a signed, relayed progress
-  query.
+  user-to-user conversations — 1:1 and named groups — with read
+  cursors, so the people around the work stay in one place.
+- **One place for human decisions** — `pf ops status` lists every work
+  item the host runs with its status and the question it waits on;
+  `pf watch <id> --once` shows one work item's steps and its pending
+  question, and a work item held on another machine is watchable through
+  a signed, relayed progress query.
 - **One-shot task agents** — `pf task spawn` starts a single fresh
   harness agent from a free-text prompt, budget-capped and pollable,
   for small jobs that need no work item.
@@ -124,8 +110,8 @@ The three pillars, in features:
 ## Documentation
 
 - 中文导读 (Chinese orientation): [docs/zh.md](docs/zh.md)
-- New to Polyforge? The workstation image mainline from Docker to your first
-  work item: [getting started](docs/getting-started.md)
+- New to Polyforge? The Mac app mainline from the install line to a bound
+  workspace: [getting started](docs/getting-started.md)
 - What a term means: [concepts and glossary](docs/concepts.md) — every
   term a newcomer meets, defined once
 - Installing, platforms, upgrading a work machine: [install](docs/install.md)
@@ -142,8 +128,8 @@ The three pillars, in features:
 - Extending without changing code: [extending](docs/extending.md)
 - Authoring a custom workflow bundle: [bundles](docs/bundles.md)
 - Contributing, filing work items, change coverage: [contributing](docs/contributing.md)
-- Daily use, including the recommended pi-web UI: [user guide](docs/user-guide.md)
-- The workstation container — a whole machine with podman inside: [workstation](docs/workstation.md)
+- Daily use: [user guide](docs/user-guide.md)
+- The workstation container (retired; published v0.2.x images only) — a whole machine with podman inside: [workstation](docs/workstation.md)
 
 ## Commercial licensing
 
@@ -152,10 +138,13 @@ Polyforge is licensed under the
 development/modification and distribution are allowed for noncommercial
 purposes.
 
-The license is mixed by path ([NOTICE](NOTICE)): `pi-web/` (the Pi Web
-package) is MIT licensed, Copyright (c) 2026 agegr
-([pi-web/LICENSE](pi-web/LICENSE)); the PolyForm Noncommercial license and
-the grant below cover the rest of the repository.
+The license is mixed by path ([NOTICE](NOTICE)): the code ported from the
+Pi Web package (which this repository carried under `pi-web/` until
+v0.3.0-dev.29) into `apps/workstation/service/pi-extensions/bg-tasks/` and
+the other `apps/` files that name a `pi-web/` file they follow stays MIT
+licensed, Copyright (c) 2026 agegr (the license text is in
+[NOTICE](NOTICE)); the PolyForm Noncommercial license and the grant below
+cover the rest of the repository.
 
 In addition to that license, silgrid grants: personal and team internal use
 is free, including within for-profit organizations for their own internal

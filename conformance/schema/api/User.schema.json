@@ -1,0 +1,44 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/User.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "api_tokens": {
+      "items": {
+        "$ref": "APIToken.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "display_name": {
+      "type": "string"
+    },
+    "email": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "role": {
+      "type": "string"
+    },
+    "user_type": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "api_tokens",
+    "created_at",
+    "display_name",
+    "email",
+    "id",
+    "role",
+    "user_type"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.User",
+  "type": "object"
+}

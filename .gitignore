@@ -10,13 +10,26 @@
 webui/dist/
 webui/node_modules/
 
+# The npm workspaces' install (package.json "workspaces": apps/client,
+# apps/workstation/service, packages/*) lands in one node_modules at the
+# root; never tracked.
+/node_modules/
+
+# The TS pf packages' build output (exports "default": ./dist/*.mjs; pf-cli's
+# build): built, never tracked.
+packages/*/dist/
+
 # Python bytecode: the step scripts' tests leave none in a
 # clean run (entry scripts set sys.dont_write_bytecode), but a hand run of
 # the shared library may; nothing under __pycache__ is ever tracked.
 __pycache__/
 
-# A process core dump (a root shell's `core` landed in the tree once, review
-# r1#1 of polyforge#150): never tracked — anchored to the one place it
-# appeared (r2#1: an unanchored `core` would also ignore the tracked
-# internal/aihub/core/ package).
-/pi-web/core
+# pi-web/ left the repository in polyforge#286 dev.30. An older checkout keeps
+# its ignored install and build output there (pi-web/node_modules, .next, a
+# core dump), which would otherwise turn up as untracked files; transition
+# line, deleted once no checkout from before dev.30 is in use.
+/pi-web/
+
+# The release kit's state lives outside the repository (release.env PF_RELEASE_STATE_DIR); a stray
+# tools/release/state/ (the kit's old default) is never tracked.
+tools/release/state/

@@ -1,0 +1,2 @@
+{"type":"message","timestamp":"2026-11-30T10:00:01Z","message":{"role":"user","content":"# Build\nbuild the thing"}}
+{"type":"message","timestamp":"2026-11-30T10:00:02Z","message":{"role":"assistant","content":[{"type":"text","text":"building — done"}]}}

@@ -1,0 +1,41 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/LeaseGrant.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "expires_at": {
+      "type": "string"
+    },
+    "held_since": {
+      "type": "string"
+    },
+    "key": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "position": {
+      "type": "integer"
+    },
+    "queued_ms": {
+      "type": "integer"
+    },
+    "request_id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    },
+    "token": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "key",
+    "kind",
+    "request_id",
+    "status"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.LeaseGrant",
+  "type": "object"
+}

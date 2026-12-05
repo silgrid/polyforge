@@ -3,7 +3,7 @@ item moves to reverted as its whole record read through the step's hub,
 under the lane's rules — the develop lane's keys kept, fenced on the record as read;
 none for a record an earlier round already moved, a refusal for one the
 rules do not move. (The reverts themselves run against git and a fake gh
-in internal/polyforge/stepscripts.)"""
+in internal/stepscripts.)"""
 
 import json
 import os

@@ -29,7 +29,7 @@ func TestPF233AnalysisRedoDocumentation(t *testing.T) {
 		},
 		filepath.Join("docs", "reference", "uds-routes.md"): {
 			"`/analysis/redo`",
-			"step and task processes refused",
+			"step and task tokens refused",
 		},
 		filepath.Join("docs", "reference", "workflow-contract.md"): {
 			"pf file analysis redo",
@@ -75,10 +75,9 @@ func TestPF233AnalysisRedoDocumentation(t *testing.T) {
 		}
 	}
 
-	// `pf help file` is the fourth entry AC4 names; the real help output is
-	// pinned by the CLI package's TestPF233HelpFileNamesRedo, and the one
-	// usage source carries the same line.
-	usage := pf27Flat(pf27Read(t, filepath.Join("internal", "polyforge", "cli", "verbs_aihub.go")))
+	// `pf help file` is the fourth entry AC4 names: the one usage source
+	// (the TS pf's file verb, polyforge#286 dev.29) carries the same line.
+	usage := pf27Flat(pf27Read(t, filepath.Join("packages", "pf-cli", "src", "verbs", "file", "cli.ts")))
 	for _, want := range []string{
 		"pf file analysis redo <id>",
 		"旧分析",

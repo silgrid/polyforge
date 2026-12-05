@@ -1,0 +1,16 @@
+[
+ {
+  "step": "prompt exit",
+  "events": [],
+  "result": {
+   "value": "rejected: Pi RPC exited (11): fixture child failed"
+  }
+ },
+ {
+  "step": "exit",
+  "events": [],
+  "result": {
+   "value": "Pi RPC exited (11): fixture child failed"
+  }
+ }
+]

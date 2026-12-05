@@ -12,12 +12,14 @@ first time in a session. `pf <verb> -help` prints only that verb's own
 registered flags (empty for verbs whose flags live on sub-actions) and
 exits 2.
 
-Delivery has no verb (`verbs/ship.md`). The newcomer mainline is the
-workstation image: `docs/getting-started.md` (release checkout:
-`~/.local/share/polyforge/release/current/docs/getting-started.md`) — Docker,
-the image, compose, the first boot, a first submitted work item. Host
-install / upgrade is `tools/install.sh` (`verbs/init.md`), the path for a
-machine joining an existing team. The daily-use guide is
-`docs/user-guide.md` (release checkout:
-`~/.local/share/polyforge/release/current/docs/user-guide.md`) — the flow, the core concepts, memory and the
+Delivery has no verb (`verbs/ship.md`). The workflow registry —
+publish, clone, install, upgrade, uninstall, widen, delete — is the `workflow`
+routing verb, `pf workflows`' registry subcommands (`verbs/workflow.md`);
+writing a lane is the host page's workflow editor. The newcomer mainline is the
+Polyforge Mac app: `docs/getting-started.md` — the
+app, its local host and built-in AIHub, a Linux remote host added by the
+app's wizard, a workspace bound to an AIHub project, and what a work item
+is (running one is the user guide's); a host's setup and upgrade are the
+app's (`verbs/init.md`). The daily-use guide is
+`docs/user-guide.md` — the flow, the core concepts, memory and the
 recovery moves.

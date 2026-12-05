@@ -71,7 +71,8 @@ settled before it runs: `pf submit` refuses an execution ticket (one with a
 bundle) whose content lists no criterion under `## Acceptance` or `## 验收` (the
 driver reads both headings the same), and the session grills the acceptance in
 before submitting; `--allow-no-acceptance` submits it anyway, on the owner's
-explicit say-so. The daemon's auto-pull skips such a ticket too: it stays
+explicit say-so. The daemon's auto-pull (the daemon: the station's
+execution engine on a host) skips such a ticket too: it stays
 queued and `pf queue` marks it 需要交互：缺验收 until its acceptance is
 written in or it is submitted by hand. On the same lanes a pre-submit
 analysis rides (polyforge#27): `pf submit` also refuses an execution ticket
@@ -169,17 +170,20 @@ the serial plan), each group's own commands in the plan's order.
 develop lane's build close runs the same light selection before its
 hand-off (`fast_checks.py --close-scoped`): the existing tests the engine
 selects run there, not first at verification, and a full-tier fallback
-records `incomplete` and is the owner's to settle. A lane's
+records `incomplete` and is the owner's to settle — a repository whose
+conf pins `stack=none` excepted: it declares no analyzer, so the conf's
+own commands are its whole selection and the close runs and judges them
+like a light one. A lane's
 verification step runs the tier it declares (`with: { tier: light }`, else
 `full`); a work item chooses no tier (workflow contract 1). The
 scope comes from the engine `workflows/_shared/scripts/verify-scope` (with
 its dependency-audit helper `audit-deps` beside it), which is part of the
 workflow: it travels in the lane snapshot every capsule carries
 (`$PF_SHARED_DIR/scripts/verify-scope`, where a step's scripts — `verify.py`
-among them — find it) and in the release checkout,
-`<data-dir>/release/current/workflows/_shared/scripts/verify-scope`
-(`<data-dir>` is `$POLYFORGE_DATA_DIR` when set, else
-`~/.local/share/polyforge`), where a hand run finds it. A
+among them — find it) and in the workflows dir the station names (the
+host Bundle's `workflows/`), as
+`<workflows-dir>/_shared/scripts/verify-scope`, where a hand run finds
+it. A
 snapshot's copy is read-only, never executable: run it as `python3 <path>` (the
 engine is a python3 program). This
 repository declares its specifics in `.polyforge/verify-scope.conf`; a
@@ -187,7 +191,7 @@ repository without that file gets the engine's conservative zero-config
 defaults. The report of a diff and the commands to run:
 
 ```sh
-<data-dir>/release/current/workflows/_shared/scripts/verify-scope [--base <rev>] [--full | --micro | --light] [--json] [--run] [--since <rev>]
+<workflows-dir>/_shared/scripts/verify-scope [--base <rev>] [--full | --micro | --light] [--json] [--run] [--since <rev>]
 ```
 
 **The light tier (develop).** The develop lane's
@@ -197,8 +201,8 @@ ticket but an integration batch's fix (its attrs carry the
 the full bar, the engine planning `--full`, everything the light tier runs
 and the rest):
 `workflows/_shared/scripts/verify-scope --light` in each touched repo and in every nested engine root the diff
-reaches (a subdirectory with its own tracked `.polyforge/verify-scope.conf`,
-such as `pi-web/`; its commands run behind `cd <root> &&`), so the bar is
+reaches (a subdirectory with its own tracked `.polyforge/verify-scope.conf`;
+its commands run behind `cd <root> &&`), so the bar is
 the fast gates, the affected unit tests, the e2e suites the change added or
 changed or whose `carries:` meet it, plus the build's unit runs
 (`--unit-runs`) and the change analysis's listed tests
@@ -236,7 +240,7 @@ items that merged.
   list).
 - **Nested project root.** The repository is the engine's working directory.
   Run from a subdirectory of a git work tree that carries its own conf (a
-  nested project root, such as `cd pi-web`), the engine reports and matches
+  nested project root, such as `cd web`), the engine reports and matches
   the diff's paths relative to that directory, like every other path it
   reads — the conf's globs, the `carries:` declarations and the listed
   files — although git names them from the work tree's top. A changed path
@@ -339,11 +343,12 @@ items that merged.
   exist before any `go build`, and a `webui/` change forces the full tier),
   `go build ./...`, `go vet ./...`, a
   clean `gofmt -l` over the tracked Go files
-  (`test -z "$(gofmt -l $(git ls-files '*.go'))"`, which replaced
-  `gofmt -l .` when pi-web/ joined the tree), the design-doc xref check
+  (`test -z "$(gofmt -l $(git ls-files '*.go'))"`: an untracked tree, such
+  as an older checkout's `pi-web/node_modules`, may carry stray `.go`
+  files), the design-doc xref check
   `python3 -I docs/design/polyforge-vnext/tools/check-xrefs.py` (python3 is
-  required — without it the gate fails loudly, it is never skipped), the
-  darwin arm64/amd64 cross-builds, and the workflow step scripts' type check
+  required — without it the gate fails loudly, it is never skipped), and
+  the workflow step scripts' type check
   `cd workflows/_shared/scripts && python3 -m mypy --strict --python-version
   3.9 pfstep tests *.py` (pf CI's python-types job, the same
   command, so the light and full tiers catch a type error before a merge;
@@ -357,16 +362,13 @@ items that merged.
   failure can be excluded from the command that carries it (the harness takes
   `E2E_SKIP='^(TestA|TestB)$'`, an extended regexp (`grep -E`, while `E2E_RUN`
   is a Go regexp) of top-level tests not to run, which its trailer counts as
-  excluded; the unit line's inner `go list` carries its own `GOWORK=off`),
-  with the daemon package's tests once more under the race detector between
-  the two (`go test -race -count=1 -timeout 30m ./internal/polyforge/daemon/`,
-  a new data race there fails the bar; 210-226 s on a
-  32-core host) —
+  excluded; the unit line's inner `go list` carries its own `GOWORK=off`;
+  the harness drives this tree's TS pf and station, so it needs the root
+  `npm ci`) —
   its forced-full
   paths include `go.mod`,
-  `go.sum`, `Makefile`, `.polyforge/`, `internal/polyforge/driver/`,
-  `internal/polyforge/daemon/`, the `test/` infrastructure, `webui/` and `pi-web/`; its Go
-  spanning roots are `cmd`, `internal/aihub`, `internal/polyforge` and
+  `go.sum`, `Makefile`, `.polyforge/`, the `test/` infrastructure and
+  `webui/`; its Go spanning roots are `cmd`, `internal/aihub` and
   `internal/common`, and it declares
   `go_harness=test/e2e-parallel.sh`.
 - **Always-run contract checks.** Contract tests that scan the whole
@@ -393,10 +395,11 @@ items that merged.
   drops it in the change that declares the check.
 - **This repository's micro lane.** The root conf opts the docs into the
   micro lane: its `micro_path=` lines (the conf holds the exact list) cover
-  the top-level guides one by one, `docs/reference/*.md`, and the design
+  the top-level guides one by one, the Chinese pages `docs/zh/*.md`,
+  `docs/reference/*.md`, and the design
   docs `docs/design/polyforge-vnext/*.md` and its `archive/*.md`. They leave
-  out `docs/upgrade.md` (append-only, and a test pins its sha256: any byte
-  changed moves that pin in the same commit) and the design directory's
+  out `docs/upgrade.md` (append-only: a test pins its frozen prefix, and
+  only a section appended at its end passes) and the design directory's
   `tools/` (the xrefs check is a fast gate, which a micro change must not
   rewrite).
   Its `micro_check=` lines run the doc-reading tests that the
@@ -410,32 +413,10 @@ items that merged.
   lines in the same change — a `*_contract_test.go` test goes in the
   whole-repo contract package instead (the `contract-scan` check runs
   it).
-- **The pi-web gate boundary.** `pi-web/` is the web workbench's own npm
-  package inside this repository. `pi-web/go.mod` is a marker module with no
-  packages: it ends the root module at that directory, so `go build ./...`,
-  `go vet ./...` and `go list ./...` never walk `pi-web/node_modules` (npm
-  packages may ship stray `.go` files), and the gofmt gate lists tracked
-  files only for the same reason. A change under `pi-web/` is forced to the
-  full tier (`forced_full=pi-web`).
-- **The union bar.** The full tail is the union of both former
-  repositories' bars: after the Go unit packages and the acceptance harness
-  it runs the pi-web package's bar from `pi-web/` — `npm ci`,
-  `npm run lint`, `node_modules/.bin/tsc --noEmit`, `npm test` and
-  `npm run test:e2e:all` (whose `polyforge-workflow-216.mjs` builds this
-  repository's `pf` from `./cmd/pf`, no sibling checkout). The Makefile
-  carries the same surface: `pi-web-build`, `pi-web-lint`, `pi-web-test`,
-  `pi-web-e2e`, and `check` runs the Go gates plus `pi-web-lint` and
-  `pi-web-test`. There are two scope confs: this root conf for the
-  repository, and `pi-web/.polyforge/verify-scope.conf`, the subtree's own
-  npm-stack conf, which applies only when the engine runs with `cd pi-web`
-  (a nested project root, above: its paths and `carries:` globs are relative
-  to `pi-web/`);
-  the root conf forcing the full tier for `pi-web/` paths is what keeps a
-  scoped run of the repository from under-verifying a pi-web change. The
-  light tier (develop) applies no forced-full path: a pi-web
-  change runs the subtree conf's light report (its fast gates and the suites
-  whose `carries:` meet it), and the rest of the package's bar is the
-  integration run's.
+- **This repository's group.** The full tail's two commands are its one
+  declared group, `go` (`group=go|full-1`, `group=go|full-2`; the pi-web
+  package's bar and its group left with `pi-web/` in polyforge#286 dev.30);
+  the dependency audit belongs to no group (the full gate's groups, below).
 - **The integrate gate and the release.** This conf's full tier, run inside
   the image built from `.polyforge/Dockerfile.verify` — or, when the step's
   `image` parameter names one, inside that prepared image — is the one
@@ -452,35 +433,31 @@ items that merged.
   Dockerfile is a change to what a green tag means. `make test` is a developer
   subset and gates nothing. The contract is in
   [docs/reference/release.md](reference/release.md#the-test-gate).
-- **CI.** Two GitHub workflows, reachable by any push to `main` and any
+- **CI.** One GitHub workflow, reachable by any push to `main` and any
   pull request: `.github/workflows/pf-ci.yml` runs the Go/console fast gates
-  (`make build vet fmt xrefs`) for every pull request outside `pi-web/**`
-  and every push to `main`, and `.github/workflows/pi-web-ci.yml` runs the
-  pi-web package's checks (`npm ci`, lint, `tsc --noEmit`, `npm test`) and
-  its browser e2e job from `pi-web/` for a change under `pi-web/**`. No
-  workflow lives under `pi-web/`, and none releases: `.polyforge/release.sh`
-  is the only release entry.
+  (`make build vet fmt xrefs`) and the npm workspaces' `ts-gates` job (the
+  root `npm ci`, `npm run typecheck`, `npm run test:unit`,
+  `npm run test:station`) for every pull request and every push to `main`.
+  It releases nothing: `.polyforge/release.sh` is the only release entry.
 - **Code size on every pull request.** `pf-ci.yml`'s
   `loc-report` job writes `tools/locreport`'s per-package table of code
   lines — Go and `workflows/**/scripts/**/*.py`, non-test and test code
   apart, comments, docstrings and blank lines left out; its header states
-  the rule — into the job summary of every pull request outside
-  `pi-web/**`. A repository non-test net change beyond the threshold
+  the rule — into the job summary of every pull request. A repository
+  non-test net change beyond the threshold
   (`defaultThreshold` in `tools/locreport/main.go`, the one place it is set)
   is a `::warning` annotation; the check stays green. Locally:
   `go run ./tools/locreport $(git merge-base origin/main HEAD) HEAD`.
 - **The full bar after the merge.** Every push to `main` —
   each merge, whatever paths it touches — runs this repository's full bar in
-  CI: the `full-bar`, `full-e2e` and `full-audit` jobs of `pf-ci.yml` run
+  CI: the `full-bar` and `full-audit` jobs of `pf-ci.yml` run
   every `full_command=` line of the root conf verbatim and in its order
-  (the Go unit packages, the daemon package under the race detector, the Go
-  acceptance harness, pi-web's install, lint,
-  typecheck and unit tests, then every pi-web e2e suite) plus the engine's
+  (the Go unit packages, then the Go acceptance harness) plus the engine's
   dependency-audit gate, never on a pull request (the bar's steps as root,
   like the hosts verification runs on); a manual dispatch runs
   them on any ref. Each merge keeps its own run (a later push never cancels
   it), and `test/w375_main_full_bar_ci_test.go` fails when the jobs drift
-  from the engine's full-tier report. A red `full-bar` or `full-e2e` on
+  from the engine's full-tier report. A red `full-bar` on
   `main` is filed as a bug work item for the merge it ran on; a red
   `full-audit` is usually a newly published advisory or an expired
   exemption rather than that merge. Nothing reverts automatically.
@@ -678,11 +655,8 @@ items that merged.
   a second template for one name is diagnosed and dropped; the first wins).
   In a run that reported a data race, a template without `-race` is no
   re-run: the red stays a failure, as for a derived re-run. This repository
-  declares
-  `rerun=full-8|cd pi-web && E2E_SERVER_MODE=start npm run test:e2e:all -- {unit}`
-  for its pi-web e2e bar (and `base_setup=cd pi-web && npm ci`, so a suite
-  re-runs on the base); `test/w403_light_engine_test.go` pins that the
-  anonymous name still binds that command. An aggregate runner's closing
+  declares no template since its aggregate e2e command left with `pi-web/`
+  (polyforge#286 dev.30). An aggregate runner's closing
   summary — after `===== summary =====` one `PASS|FAIL <suite> <secs>s` line
   per settled suite and a `<p>/<n> passed` tally matching them, `n` equal to
   the suite count the runner announced first (`e2e/all: <N> suite(s)`), each
@@ -752,10 +726,9 @@ declaration.
   selects a few suites rather than dozens. A shared file (the locale tables,
   the app shell) is declared only by the 1–3 suites that exercise it
   directly; every other suite still runs in the full bar, and a shared
-  file's own unit tests guard it in between. Pi Web enforces the rule with
-  an ordinary unit test, `pi-web/lib/e2e-carries.test.mjs`, which fails on a
-  path more suites declare and names them; the engine itself never falls
-  back to the full tier over it.
+  file's own unit tests guard it in between. A repository enforces the rule
+  with an ordinary unit test that fails on a path more suites declare and
+  names them; the engine itself never falls back to the full tier over it.
 - **Full-tier e2e selection (opt-in).** A repository opts in by declaring
   its smoke suites, one repeatable `smoke_suite=<suite>` line each; no
   `carries:` header alone opts a repository in. Only then, only when the

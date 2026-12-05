@@ -8,9 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,7 +31,18 @@ type AdminManager struct {
 	// accepted: this is flood control, not a guarantee.
 	floodMu sync.Mutex
 	flood   map[string][]time.Time
+
+	// BackupKeep is how many aihub-<time>.db snapshots Backup leaves in
+	// backups/ (the newest; the one just written always among them). Zero
+	// keeps DefaultBackupKeep; aihub.Main (pf aihub) wires it to
+	// --backup-keep.
+	BackupKeep int
+	backupMu   sync.Mutex // one Backup (write, then prune) at a time
 }
+
+// DefaultBackupKeep is the snapshot count Backup keeps when BackupKeep is
+// unset.
+const DefaultBackupKeep = 3
 
 func NewAdminManager(db *DB) *AdminManager {
 	return &AdminManager{db: db, flood: map[string][]time.Time{}}
@@ -169,6 +183,58 @@ func (m *AdminManager) ListUsers() ([]api.User, int, error) {
 		out = append(out, *u)
 	}
 	return out, total, nil
+}
+
+// searchUsersCap bounds one user search answer (one page, no cursor;
+// the caller refines the keyword when total says more matched).
+const searchUsersCap = 20
+
+// SearchUsers is the user picker's search (polyforge#286): the human
+// users whose display name contains q (case-insensitive for ASCII; any
+// other text matches as written), ordered by display name then id, as
+// id + display name + type only — at most searchUsersCap rows beside
+// the true match count. A blank q is CORE-400 (the search never lists
+// the whole directory); machine users never match.
+func (m *AdminManager) SearchUsers(q string) ([]api.UserSummary, int, error) {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return nil, 0, Fail(api.ErrCoreBadInput, "", "q required: a non-blank part of a display name")
+	}
+	const match = `FROM users WHERE kind='human' AND instr(lower(display_name), lower(?1)) > 0`
+	var total int
+	if err := m.db.QueryRow(`SELECT COUNT(*) `+match, q).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := m.db.Query(`SELECT id, display_name, kind `+match+` ORDER BY display_name, id LIMIT ?2`, q, searchUsersCap)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := []api.UserSummary{}
+	for rows.Next() {
+		var u api.UserSummary
+		if err := rows.Scan(&u.ID, &u.DisplayName, &u.UserType); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, u)
+	}
+	return out, total, rows.Err()
+}
+
+// Me answers the identity of userID for GET /api/v1/me (polyforge#286):
+// id, display name, user type and global role; the server adds the
+// calling key's project scope.
+func (m *AdminManager) Me(userID string) (*api.Me, error) {
+	var me api.Me
+	err := m.db.QueryRow(`SELECT id, display_name, kind, role FROM users WHERE id=?1`, userID).
+		Scan(&me.ID, &me.DisplayName, &me.UserType, &me.Role)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, Fail(api.ErrCoreNotFound, "", "user %s", userID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &me, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -695,8 +761,10 @@ func validPreRelease(pre string) bool {
 // release (v2.20.8-<name>.N predates v2.20.8). Any other shape fails closed.
 //
 // The named version-line cutover: the unified product line
-// v0.2.x follows the retired internal v2.20.x line, so a v0.2.x daemon is at
-// or after the signing release although it compares numerically lower.
+// v0.2.x, v0.3.x, ... follows the retired internal v2.20.x line, so a daemon
+// of major 0 / minor >= 2 is at or after the signing release although it
+// compares numerically lower (v0.1.x is the public pre-unification line and
+// predates it).
 // Delete this branch together with .polyforge/release.sh's CUTOVER_*
 // branches, once no v2.20.x release is the current line anywhere (every
 // deployed aihub and installed pf runs v0.2.x).
@@ -709,7 +777,7 @@ func belowSigningRelease(v string) bool {
 	if !ok {
 		return false
 	}
-	if got[0] == 0 && got[1] == 2 {
+	if got[0] == 0 && got[1] >= 2 {
 		return false
 	}
 	for i := range got {
@@ -978,8 +1046,11 @@ var projectNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-_]{0,39}$`)
 // CreateProjectRequest is the projects create body.
 type CreateProjectRequest = api.ProjectCreateRequest
 
-// CreateProject inserts a project.
-func (m *AdminManager) CreateProject(req CreateProjectRequest) (*api.Project, error) {
+// CreateProject inserts a project and, in the same transaction, makes
+// creatorID — an existing user, the server's caller — its first
+// maintainer (polyforge#286: the creator manages the project's members
+// from the start).
+func (m *AdminManager) CreateProject(req CreateProjectRequest, creatorID string) (*api.Project, error) {
 	if !projectNameRe.MatchString(req.Name) {
 		return nil, Fail(api.ErrCoreBadInput, "", "project name must be 1-40 chars of [a-z0-9-_]")
 	}
@@ -994,13 +1065,24 @@ func (m *AdminManager) CreateProject(req CreateProjectRequest) (*api.Project, er
 	if err != nil {
 		return nil, err
 	}
+	tx, err := m.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
 	now := Now()
-	if _, err := m.db.Exec(`INSERT INTO projects(id, name, description, status, repos, created_at, updated_at)
+	if _, err := tx.Exec(`INSERT INTO projects(id, name, description, status, repos, created_at, updated_at)
 		VALUES (?1,?2,?3,'active',?4,?5,?5)`,
 		id, req.Name, req.Description, string(repos), now); err != nil {
 		if isUniqueViolation(err) {
 			return nil, Fail(api.ErrCoreConflict, "", "project %q already exists", req.Name)
 		}
+		return nil, err
+	}
+	if err := upsertMember(tx, id, creatorID, "maintainer"); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return m.GetProject(id)
@@ -1029,8 +1111,13 @@ func (m *AdminManager) GetProject(idOrName string) (*api.Project, error) {
 	return &p, nil
 }
 
+// projectMembers answers the project's membership rows, each with the
+// member's display name and user type (polyforge#286), ordered by
+// display name then id.
 func (m *AdminManager) projectMembers(projectID string) ([]api.ProjectMember, error) {
-	rows, err := m.db.Query(`SELECT user_id, role FROM project_members WHERE project_id=?1`, projectID)
+	rows, err := m.db.Query(`SELECT pm.user_id, pm.role, u.display_name, u.kind
+		FROM project_members pm JOIN users u ON u.id=pm.user_id
+		WHERE pm.project_id=?1 ORDER BY u.display_name, u.id`, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -1038,7 +1125,7 @@ func (m *AdminManager) projectMembers(projectID string) ([]api.ProjectMember, er
 	out := []api.ProjectMember{}
 	for rows.Next() {
 		var mem api.ProjectMember
-		if err := rows.Scan(&mem.UserID, &mem.Role); err != nil {
+		if err := rows.Scan(&mem.UserID, &mem.Role, &mem.DisplayName, &mem.UserType); err != nil {
 			return nil, err
 		}
 		out = append(out, mem)
@@ -1077,22 +1164,37 @@ func (m *AdminManager) ListProjectMemberContacts(projectID, callerID string, inc
 	return out, rows.Err()
 }
 
-// ListProjects returns the oldest listProjectsCap projects and the
-// total project count (the caller's object access is decided per object
-// at the business endpoints). A deactivated project is hidden unless
-// includeDeactivated is set (polyforge#30: the default lists carry the
-// active line only); the total stays the true count of every project
-// — the same page semantics a capped list already has.
-func (m *AdminManager) ListProjects(includeDeactivated bool) ([]api.Project, int, error) {
-	total, err := m.countRows("projects")
-	if err != nil {
+// ListProjects returns the oldest listProjectsCap projects of the
+// readable set and that set's total project count. readable is the
+// server's readable-project set (Server.readableProjects): nil = every
+// project (a global admin with an unscoped key), a non-nil set = exactly
+// those project ids (a member's projects, or a scoped key's one
+// project), and a non-nil EMPTY set = nothing, answered without a query.
+// A deactivated project is hidden unless includeDeactivated is set
+// (polyforge#30: the default lists carry the active line only); the
+// total stays the true count of every project in the set, deactivated
+// ones included — the same page semantics a capped list already has.
+func (m *AdminManager) ListProjects(includeDeactivated bool, readable []string) ([]api.Project, int, error) {
+	if readable != nil && len(readable) == 0 {
+		return []api.Project{}, 0, nil
+	}
+	scope, args := "1=1", []any{}
+	if readable != nil {
+		scope = "id IN (" + strings.TrimSuffix(strings.Repeat("?,", len(readable)), ",") + ")"
+		for _, id := range readable {
+			args = append(args, id)
+		}
+	}
+	var total int
+	if err := m.db.QueryRow(`SELECT COUNT(*) FROM projects WHERE `+scope, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	filter := ""
+	filter := scope
 	if !includeDeactivated {
-		filter = " WHERE status='active'"
+		filter += " AND status='active'"
 	}
-	rows, err := m.db.Query(`SELECT id FROM projects`+filter+` ORDER BY created_at LIMIT ?1`, listProjectsCap)
+	rows, err := m.db.Query(`SELECT id FROM projects WHERE `+filter+` ORDER BY created_at LIMIT ?`,
+		append(args, listProjectsCap)...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1155,7 +1257,11 @@ type ProjectPatchRequest = api.ProjectPatchRequest
 // Removal runs AFTER the upsert loop, so an explicit removal wins when
 // the same user appears in both lists of one request. The whole patch is
 // one transaction: a refused entry (bad role, unknown user) leaves the
-// project exactly as it was.
+// project exactly as it was. A project that has a maintainer keeps one
+// (polyforge#286): a patch that would leave it with none — removing or
+// demoting its last maintainer — answers CORE-409 LAST_MAINTAINER and
+// writes nothing, whoever asks (an admin too); a project that never had
+// a maintainer is not held to it.
 func (m *AdminManager) PatchProject(idOrName string, req ProjectPatchRequest) (*api.Project, error) {
 	tx, err := m.db.Begin()
 	if err != nil {
@@ -1167,6 +1273,10 @@ func (m *AdminManager) PatchProject(idOrName string, req ProjectPatchRequest) (*
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "project %q", idOrName)
 	}
+	if err != nil {
+		return nil, err
+	}
+	maintainersBefore, err := countMaintainers(tx, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -1198,6 +1308,16 @@ func (m *AdminManager) PatchProject(idOrName string, req ProjectPatchRequest) (*
 			}
 		}
 	}
+	if maintainersBefore > 0 {
+		after, err := countMaintainers(tx, projectID)
+		if err != nil {
+			return nil, err
+		}
+		if after == 0 {
+			return nil, Fail(api.ErrCoreConflict, "LAST_MAINTAINER",
+				"project %q would be left without a maintainer: make another member maintainer first", idOrName)
+		}
+	}
 	sets := []string{"updated_at=?"}
 	args := []any{Now()}
 	if req.Description != nil {
@@ -1220,6 +1340,14 @@ func (m *AdminManager) PatchProject(idOrName string, req ProjectPatchRequest) (*
 		return nil, err
 	}
 	return m.GetProject(projectID)
+}
+
+// countMaintainers answers the project's maintainer count inside tx.
+func countMaintainers(tx *sql.Tx, projectID string) (int, error) {
+	var n int
+	err := tx.QueryRow(`SELECT COUNT(*) FROM project_members WHERE project_id=?1 AND role='maintainer'`,
+		projectID).Scan(&n)
+	return n, err
 }
 
 // ---------------------------------------------------------------------------
@@ -1331,8 +1459,9 @@ func (m *AdminManager) RestoreProject(idOrName string) (*api.Project, error) {
 }
 
 // DeleteProject hard-deletes a project and everything it owns — work
-// items, events, dependency edges, memories (with their FTS rows),
-// memberships and revoked project-scoped api keys — in ONE SQLite
+// items, events, comments, dependency edges, memories (with their FTS rows),
+// memberships, workflow installs, its project workflows (with their
+// versions) and revoked project-scoped api keys — in ONE SQLite
 // transaction, recording one admin_audit row. The checks and the
 // cascade run inside that same transaction (no check-then-act gap):
 //
@@ -1449,10 +1578,18 @@ func (m *AdminManager) DeleteProject(idOrName, actorID string, dryRun bool) (*ap
 		`DELETE FROM memory_fts WHERE mem_id IN (SELECT id FROM memories WHERE project_id=?1)`,
 		`DELETE FROM memories WHERE project_id=?1`,
 		`DELETE FROM wi_events WHERE work_item_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
+		`DELETE FROM wi_comments WHERE work_item_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
 		`DELETE FROM wi_dependencies WHERE blocking_wi_id IN (SELECT id FROM work_items WHERE project_id=?1)
 			OR blocked_wi_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
 		`DELETE FROM work_items WHERE project_id=?1`,
 		`DELETE FROM project_members WHERE project_id=?1`,
+		// the project's workflow installs (polyforge#286 dev.31), then its
+		// project workflows with their versions — visible in this project
+		// only, they are installed and pinned nowhere else; a global
+		// workflow (a widened one included) stays
+		`DELETE FROM workflow_installs WHERE project_id=?1`,
+		`DELETE FROM workflow_versions WHERE name IN (SELECT name FROM workflows WHERE project_id=?1)`,
+		`DELETE FROM workflows WHERE project_id=?1`,
 		`DELETE FROM api_keys WHERE project_id=?1 AND revoked_at IS NOT NULL`,
 		`DELETE FROM projects WHERE id=?1`,
 	} {
@@ -1528,17 +1665,85 @@ func sanitizeFilename(s string) string {
 // <dataDir>/backups and returns the snapshot file name. Scope: the SQLite
 // file only — memory content files (dataDir/memory) are NOT part of this
 // snapshot (the v0 backupBarrier machinery is not part of the v1 lane).
+// Once the snapshot is written, the older snapshots Backup wrote beyond
+// the newest BackupKeep are removed (pruneBackups); a failed write
+// removes nothing, and a failed removal leaves the snapshot answered.
 func (m *AdminManager) Backup(dataDir string) (string, error) {
 	if dataDir == "" {
 		return "", Fail(api.ErrCoreInternal, "", "backup: data dir not configured")
 	}
-	if err := os.MkdirAll(filepath.Join(dataDir, "backups"), 0o750); err != nil {
+	m.backupMu.Lock()
+	defer m.backupMu.Unlock()
+	dir := filepath.Join(dataDir, "backups")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", err
 	}
 	name := sanitizeFilename("aihub-" + Now() + ".db")
-	target := filepath.Join(dataDir, "backups", name)
+	target := filepath.Join(dir, name)
 	if _, err := m.db.Exec(`VACUUM INTO ?1`, target); err != nil {
 		return "", Fail(api.ErrCoreStorage, "", "vacuum into %s: %v", target, err)
 	}
+	keep := m.BackupKeep
+	if keep < 1 {
+		keep = DefaultBackupKeep
+	}
+	if err := pruneBackups(dir, name, keep); err != nil {
+		log.Printf("aihub: backup %s written; removing the older snapshots: %v (the next backup retries)", name, err)
+	}
 	return name, nil
+}
+
+// backupNameRe matches the name Backup writes: "aihub-", the RFC 3339
+// UTC time of Now with every ':' made '_', ".db".
+var backupNameRe = regexp.MustCompile(`^aihub-(\d{4}-\d{2}-\d{2}T\d{2}_\d{2}_\d{2}(?:\.\d+)?Z)\.db$`)
+
+// backupTime answers the time a Backup snapshot's name carries; ok is
+// false for any other name.
+func backupTime(name string) (at time.Time, ok bool) {
+	sub := backupNameRe.FindStringSubmatch(name)
+	if sub == nil {
+		return time.Time{}, false
+	}
+	at, err := time.Parse(time.RFC3339Nano, strings.ReplaceAll(sub[1], "_", ":"))
+	return at, err == nil
+}
+
+// pruneBackups removes from dir the regular files named as Backup names
+// its snapshots beyond the newest keep (keep >= 1), by the time in the
+// name; justWritten, the snapshot just written, always stays and counts
+// as one of them. Nothing else in dir is touched.
+func pruneBackups(dir, justWritten string, keep int) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	type snapshot struct {
+		name string
+		at   time.Time
+	}
+	var older []snapshot
+	for _, e := range entries {
+		if e.Name() == justWritten || !e.Type().IsRegular() {
+			continue
+		}
+		if at, ok := backupTime(e.Name()); ok {
+			older = append(older, snapshot{e.Name(), at})
+		}
+	}
+	sort.Slice(older, func(a, b int) bool {
+		if !older[a].at.Equal(older[b].at) {
+			return older[a].at.After(older[b].at)
+		}
+		return older[a].name > older[b].name
+	})
+	var errs []error
+	for i, s := range older {
+		if i < keep-1 {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, s.name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }

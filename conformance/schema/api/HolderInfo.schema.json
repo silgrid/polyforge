@@ -1,0 +1,38 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/HolderInfo.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "age_seconds": {
+      "type": "integer"
+    },
+    "capability": {
+      "anyOf": [
+        {
+          "$ref": "CapabilityCard.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "deregistered": {
+      "type": "boolean"
+    },
+    "fresh": {
+      "type": "boolean"
+    },
+    "machine_id": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "fresh",
+    "machine_id",
+    "status"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.HolderInfo",
+  "type": "object"
+}

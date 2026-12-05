@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "--json",
+    "workflows",
+    "validate",
+    "internal/common/workflow/testdata/bad/wfc-110-both"
+  ],
+  "exit": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"contract\": 1,\n  \"lanes\": [\n    {\n      \"name\": \"wfc-110-both\",\n      \"dir\": \"internal/common/workflow/testdata/bad/wfc-110-both\",\n      \"ok\": false,\n      \"errors\": [\n        {\n          \"code\": \"WFC-110\",\n          \"file\": \"internal/common/workflow/testdata/bad/wfc-110-both/workflow.md\",\n          \"message\": \"the lane carries workflow.md, the lane file of the earlier releases, beside its workflow.yaml — workflow contract 1 reads workflow.yaml: move workflow.md's frontmatter (the YAML between its --- fences) into workflow.yaml with `contract: 1`, its Markdown body into README.md, and delete workflow.md\"\n        }\n      ]\n    }\n  ]\n}\n",
+  "stderr": "pf: workflows validate: lanes with contract errors — see the report above\n"
+}

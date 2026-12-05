@@ -16,8 +16,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/silgrid/polyforge/internal/polyforge/runtime/stepagentassets"
 )
 
 // TestPiSubagentLifecycleDocs pins the docs against the delivered
@@ -69,9 +67,10 @@ func TestPiSubagentLifecycleDocs(t *testing.T) {
 	}
 
 	// Cross-checks (r1#7): the docs' numbers and kinds are the source's,
-	// not free text. The embedded extension declares the timeout default;
-	// the driver declares the blocked kind.
-	ext, err := stepagentassets.FS.ReadFile("extensions/subagent/index.ts")
+	// not free text. The embedded extension (the station's step agent
+	// resources, packages/pf-engine/stepagentassets) declares the timeout
+	// default; the driver declares the blocked kind.
+	ext, err := os.ReadFile(filepath.Join(v1Root(t), "packages", "pf-engine", "stepagentassets", "extensions", "subagent", "index.ts"))
 	if err != nil {
 		t.Fatalf("the embedded extension: %v", err)
 	}
@@ -84,11 +83,11 @@ func TestPiSubagentLifecycleDocs(t *testing.T) {
 	if !strings.Contains(dispatch, "默认 "+def) {
 		t.Errorf("build_subagents.md's timeout default must match the extension's DEFAULT_TIMEOUT_SECONDS = %s", def)
 	}
-	handoff, err := os.ReadFile(filepath.Join(v1Root(t), "internal", "polyforge", "driver", "handoff.go"))
+	handoff, err := os.ReadFile(filepath.Join(v1Root(t), "packages", "pf-engine", "src", "driver", "interact", "handoff.ts"))
 	if err != nil {
-		t.Fatalf("the driver's handoff.go: %v", err)
+		t.Fatalf("the driver's handoff.ts: %v", err)
 	}
-	km := regexp.MustCompile(`BlockerKindCleanupFailed = "([^"]+)"`)
+	km := regexp.MustCompile(`BlockerKindCleanupFailed = '([^']+)'`)
 	kfound := km.FindStringSubmatch(string(handoff))
 	if kfound == nil {
 		t.Fatal("the driver no longer declares BlockerKindCleanupFailed — the cross-check must follow it")

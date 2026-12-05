@@ -1,0 +1,1827 @@
+.session-view {
+  /* Colours come from the document tokens (style.css :root / [data-theme='dark']). */
+  /* Shell preferences: data-chat-width on <html> and --pf-chat-font-size. */
+  --session-chat-width: 100%;
+  /* The message column: the transcript's inline padding inside the chat width (pi-web's 16px); the dock below uses the
+     same column. The chat width is the whole session by default (owner 2026-12-03: no narrower reading width). */
+  --session-gutter: 16px;
+  /* The turn rail at the right edge with its line, 70% of its former 13 px (owner 2026-12-04); 7 px on a phone, below. */
+  --session-rail-width: 9.1px;
+  /* The session reads as pi-web (owner 2026-12-03): its prompt block in the mist theme's light teal (pine's in dark),
+     and its tool card tones (pi-web ToolCallCard.tsx toolCallCardTone). */
+  --session-user-bg: #e0efeb;
+  --session-user-line: rgb(59 130 246 / .2);
+  --session-tool-line: rgb(34 197 94 / .25);
+  --session-tool-fill: rgb(34 197 94 / .04);
+  --session-tool-divider: rgb(34 197 94 / .2);
+  --session-tool-name: #16a34a;
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  color: var(--text);
+  line-height: 1.6;
+}
+
+:root[data-chat-width='narrow'] .session-view { --session-chat-width: 680px; }
+:root[data-chat-width='moderate'] .session-view { --session-chat-width: 960px; }
+:root[data-chat-width='tiled'] .session-view { --session-chat-width: 100%; }
+
+[data-theme='dark'] .session-view {
+  --session-user-bg: #25382f;
+}
+
+.session-view :focus-visible {
+  outline-color: var(--blue);
+}
+
+.session-view :is(button, input, textarea) {
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.session-view button:not(:disabled):hover {
+  background: var(--hover);
+}
+
+.session-view .primary {
+  border-color: transparent;
+  background: var(--blue);
+  color: var(--surface);
+}
+
+.session-view .primary:not(:disabled):hover {
+  background: var(--blue-hover);
+}
+
+.session-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.session-icon {
+  display: inline-block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
+
+.session-transcript-frame {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.session-thread {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+}
+
+.session-transcript {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--session-chat-width);
+  margin-inline: auto;
+  padding: 14px var(--session-gutter);
+}
+
+/* The next page loads as it comes near (SessionView's IntersectionObserver); the button stays for keyboard use. */
+.session-transcript > .session-older {
+  justify-self: center;
+}
+
+.session-turn-rail {
+  flex: 0 0 var(--session-rail-width);
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  border-inline-start: 1px solid var(--line);
+  background: var(--sub);
+}
+
+.session-turn-rail ol {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+}
+
+.session-turn-rail button {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.session-turn-rail button::after {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  content: '';
+}
+
+.session-turn-rail button:is(:hover, :focus-visible, [aria-current]) {
+  background: var(--hover);
+  color: var(--blue);
+  outline-offset: -2px;
+}
+
+.session-turn-rail button[aria-current]::after {
+  width: 7px;
+  height: 7px;
+}
+
+.session-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.session-message[data-role='user'] {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.session-message[data-role='assistant'] {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+/* A turn's head, once per turn: pi-web's small line over a reply (MessageView.tsx model label), no avatar. */
+.session-turn-head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.session-turn-head > h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: 400;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-turn-head .session-model-name {
+  font-size: inherit;
+}
+
+/* While the turn's reply streams: its estimated output tokens and tokens per second beside the model (pi-web
+   MessageView), in numbers of one width so the line holds still as they change. pi-web's four rate colours are the
+   theme's: from 50 t/s blue, from 30 green, from 15 amber, below red. The fastest fills its badge with the accent: 雾青's
+   accent is a teal close to its green, and the fill tells the two apart in every theme. */
+.session-stream-rate {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: 6px;
+  color: var(--text);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.session-stream-tokens {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.session-stream-tokens .session-icon {
+  width: 10px;
+  height: 10px;
+}
+
+.session-stream-tps {
+  min-width: 7.5ch;
+  margin-inline-start: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  color: var(--stream-rate);
+  background: var(--stream-rate-bg);
+  text-align: center;
+}
+
+.session-stream-tps[data-tier='fast'] { --stream-rate: var(--surface); --stream-rate-bg: var(--blue); }
+.session-stream-tps[data-tier='good'] { --stream-rate: var(--green); --stream-rate-bg: var(--green-bg); }
+.session-stream-tps[data-tier='fair'] { --stream-rate: var(--amber); --stream-rate-bg: var(--amber-bg); }
+.session-stream-tps[data-tier='slow'] { --stream-rate: var(--red); --stream-rate-bg: var(--red-bg); }
+
+/* What the head heads sits 4px under it (pi-web's margin-bottom 4px). */
+.session-turn-head + * {
+  margin-block-start: -12px;
+}
+
+.session-message-body {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--pf-chat-font-size, 14px);
+  line-height: 1.7;
+}
+
+/* pi-web's prompt block: on the right, as wide as its text up to 85%, a long one scrolling inside 300px. */
+.session-message[data-role='user'] .session-message-body {
+  flex: 0 1 auto;
+  max-width: 85%;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--session-user-line);
+  border-radius: 12px;
+  background: var(--session-user-bg);
+  line-height: 1.6;
+}
+
+.session-message[data-selected] .session-message-body,
+.session-message[data-role='user']:focus-visible .session-message-body {
+  outline: 2px solid var(--blue);
+}
+
+.session-message[data-role='user']:focus-visible {
+  outline: none;
+}
+
+/* The reply's model in the head's lighter type; a reply written by another model than the one before it names it. */
+.session-model-name {
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-weight: 400;
+}
+
+.session-model-switch {
+  margin: 0 0 3px;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 1.5;
+}
+
+/* The prompt 「从此处编辑」 is editing: pi-web's accent-tinted block. */
+.session-message[data-editing] .session-message-body {
+  border-color: color-mix(in srgb, var(--blue) 62%, var(--session-user-bg));
+  background: color-mix(in srgb, var(--blue) 14%, var(--session-user-bg));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 16%, transparent);
+}
+
+/* pi-web's message actions (MessageView.tsx): 复制 · 从此处编辑 · 新会话 under a prompt, 复制 under a turn's answer, shown on
+   hover or focus (owner 2026-12-03); a phone has no hover: a tap on the message shows them, a second tap or a tap
+   elsewhere hides them (owner 2026-12-04, SessionMessage.tsx). The time always shows, at the row's end. */
+.session-message-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px 3px;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+}
+
+.session-message[data-role='assistant'] > .session-message-actions {
+  flex: 1 0 100%;
+  justify-content: flex-start;
+}
+
+.session-message[data-role='assistant'] > .session-message-actions > time {
+  margin-inline-start: auto;
+}
+
+.session-message-actions > time {
+  margin-inline-start: 3px;
+  font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1)));
+  white-space: nowrap;
+}
+
+.session-message-actions .session-plain {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  color: inherit;
+  font-size: inherit;
+  font-weight: 400;
+  opacity: 0;
+  transition: opacity .12s, color .12s;
+}
+
+@media (hover: hover) {
+  .session-message:is(:hover, :focus-within) .session-message-actions .session-plain {
+    opacity: 1;
+  }
+}
+
+.session-message-actions .session-plain:is([data-active], [data-copied]) {
+  opacity: 1;
+}
+
+.session-message-actions .session-plain:is(:not(:disabled):hover, [data-active], [data-copied]) {
+  color: var(--blue);
+}
+
+/* No hover on a phone: tapped (data-actions-shown) or with keyboard focus. A tap on the message focuses it, which shows
+   nothing; a hidden button takes no tap, so a finger on the row shows it rather than pressing what it cannot see. */
+@media (hover: none) {
+  .session-message:is([data-actions-shown], :focus-visible, :has(:focus-visible)) .session-message-actions .session-plain {
+    opacity: 1;
+  }
+
+  .session-message:not([data-actions-shown], :focus-visible, :has(:focus-visible)) .session-message-actions .session-plain:not([data-active], [data-copied]) {
+    pointer-events: none;
+  }
+}
+
+/* A reply before its turn's answer, or in a turn still running, keeps no row for 复制: the button floats at the
+   reply's top right on hover or keyboard focus, or on a phone when the reply is tapped (and while it says 已复制), over
+   the text on the page's own surface. Hidden, it takes no pointer, so the text under it stays selectable; Tab still
+   reaches it and shows it. */
+.session-message[data-intermediate] {
+  position: relative;
+}
+
+.session-message[data-intermediate] > .session-message-actions {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  padding-inline: 2px;
+  border-radius: 8px;
+  background: var(--surface);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s;
+}
+
+@media (hover: hover) {
+  .session-message[data-intermediate]:is(:hover, :focus-within) > .session-message-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (hover: none) {
+  .session-message[data-intermediate]:is([data-actions-shown], :focus-visible, :has(:focus-visible)) > .session-message-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.session-message[data-intermediate] > .session-message-actions:has([data-copied]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.session-message-actions .session-icon {
+  width: 11px;
+  height: 11px;
+}
+
+.session-attachment-records {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  width: min(100%, 460px);
+  margin: 2px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-attachment-records > li {
+  width: 100%;
+  min-width: 0;
+}
+
+.session-attachment-record {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+}
+
+.session-attachment-record > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  list-style: none;
+}
+
+.session-attachment-record > summary::-webkit-details-marker {
+  display: none;
+}
+
+.session-attachment-record > summary:hover {
+  background: var(--hover);
+}
+
+.session-attachment-record > summary:focus-visible {
+  outline-offset: -2px;
+}
+
+.session-attachment-record > summary .session-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+
+.session-attachment-record[open] > summary > .session-icon:last-child {
+  transform: rotate(180deg);
+}
+
+.session-attachment-record-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-attachment-kind {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--dim);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 620);
+  white-space: nowrap;
+}
+
+.session-attachment-record-body {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  padding: 7px 9px 9px;
+  border-block-start: 1px solid var(--line);
+  color: var(--dim);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  overflow-wrap: anywhere;
+}
+
+.session-attachment-record-body code,
+.session-attachment-record-body pre {
+  font-family: var(--pf-font-mono);
+}
+
+.session-attachment-record-body pre {
+  max-height: 240px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--sub);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.session-attachment-record-body [role='alert'] {
+  color: var(--red);
+}
+
+.session-message-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Markdown in a reply: session-markdown.css, with SafeSessionMarkdown. */
+
+/* pi-web's thread: every block 16px under the one before it, turns included; all of them start at the column's edge. */
+.session-tools {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 16px;
+}
+
+/* Background work that ended and woke the agent: a line inside the turn it continues, in line with its tool rows. */
+.session-notice-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.session-notice-row .session-icon {
+  width: 13px;
+  height: 13px;
+  margin-block-start: 2px;
+}
+
+/* While a turn runs with nothing streaming and no tool running: a line that it is at work (design: undefined; plan §P1-4).
+   Under the turn's head it continues the turn, in line with the reply text. */
+.session-working {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+}
+
+.session-working-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.session-working-dots > i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: session-working-pulse 1.2s ease-in-out infinite;
+}
+
+.session-working-dots > i:nth-child(2) { animation-delay: .2s; }
+.session-working-dots > i:nth-child(3) { animation-delay: .4s; }
+
+@keyframes session-working-pulse {
+  0%, 80%, 100% { opacity: .25; }
+  40% { opacity: 1; }
+}
+
+/* A finished turn's process folds under one line (pi-web ProcessDetailsGroup): plain text, no box, its rows 8px under it. */
+.session-process,
+.session-process-body {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.session-view .session-process-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  text-align: start;
+}
+
+.session-view .session-process-toggle:not(:disabled):hover {
+  background: transparent;
+  color: var(--text);
+}
+
+.session-process-toggle > svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  transition: transform .15s;
+}
+
+.session-process-toggle[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+
+.session-process-toggle > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A tool card is pi-web's ToolCallCard: a rounded card in the call's tone (green, red for a failed call), one header
+   line (the call, a one-line preview, its state, the chevron), the body under a divider in the tone. */
+.session-tool {
+  --tool-line: var(--session-tool-line);
+  --tool-fill: var(--session-tool-fill);
+  --tool-divider: var(--session-tool-divider);
+  --tool-name: var(--session-tool-name);
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--tool-line);
+  border-radius: 7px;
+  background: var(--tool-fill);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-tool[data-state='error'] {
+  --tool-line: rgb(248 113 113 / .45);
+  --tool-fill: rgb(248 113 113 / .05);
+  --tool-divider: rgb(248 113 113 / .25);
+  --tool-name: #f87171;
+}
+
+/* Consecutive calls stay together: 6px apart in the thread, as in an open process. */
+.session-tools > .session-tool + .session-tool {
+  margin-block-start: -10px;
+}
+
+.session-process-body > .session-tool + .session-tool {
+  margin-block-start: -2px;
+}
+
+.session-tool > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 0;
+  padding: 6px 10px;
+  color: var(--muted);
+  line-height: 1.5;
+  list-style: none;
+}
+
+.session-tool > summary::-webkit-details-marker {
+  display: none;
+}
+
+.session-tool > summary:hover {
+  background: color-mix(in srgb, var(--tool-line) 30%, transparent);
+}
+
+.session-tool > summary:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The call's name in the tone, 600, as pi-web writes the tool name; a plain call has no icon (an edit or a sub-agent keeps
+   its kind's). */
+.session-tool-label {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: 7px;
+  min-width: 0;
+  color: var(--tool-name);
+  font-weight: var(--pf-ui-medium, 600);
+  overflow-wrap: anywhere;
+}
+
+.session-tool-label > .session-icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* One line, as pi-web's header: a long path or command ends in an ellipsis (the body has it whole). */
+.session-tool-label > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What the call does it to: pi-web's preview type, 11px mono in the muted colour. */
+.session-tool-subject {
+  color: var(--muted);
+  font: 400 calc(11px * var(--pf-ui-scale, 1)) var(--pf-font-mono);
+}
+
+/* The chevron: pi-web's down arrow in the muted colour, turned when open. */
+.session-tool > summary > .session-icon {
+  width: 12px;
+  height: 12px;
+  color: var(--muted);
+  transition: transform .15s;
+}
+
+.session-tool[open] > summary > .session-icon {
+  transform: rotate(180deg);
+}
+
+.session-tool-preview {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font: calc(11px * var(--pf-ui-scale, 1)) var(--pf-font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The state is one of the header's small stats (pi-web ToolCallCardStat); running, failed and unknown take a colour. */
+.session-tool-status {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.session-tool[data-state='running'] .session-tool-status {
+  color: var(--blue);
+}
+
+/* A running call's state pulses a dot. */
+.session-tool[data-state='running'] .session-tool-status::before {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-inline-end: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
+  content: '';
+  animation: session-working-pulse 1.2s ease-in-out infinite;
+}
+
+.session-tool[data-state='error'] .session-tool-status {
+  color: var(--red);
+}
+
+.session-tool[data-state='unknown'] .session-tool-status {
+  color: var(--amber);
+}
+
+/* A call right after the reply that made it: the same card, a turning triangle for its chevron. */
+.session-tool[data-inline] > summary::before {
+  flex: none;
+  border-block: 4px solid transparent;
+  border-inline-start: 6px solid var(--muted);
+  content: '';
+  transition: transform .15s;
+}
+
+.session-tool[data-inline][open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.session-tool[data-inline] .session-tool-label {
+  gap: 4px;
+}
+
+.session-tool[data-inline] .session-tool-preview {
+  display: none;
+}
+
+.session-tool[data-inline][data-state='success']:not([open]) .session-tool-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.session-tool-body {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  padding: 6px 10px 8px;
+  border-block-start: 1px solid var(--tool-divider);
+  background: var(--session-subtle);
+  color: var(--dim);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  overflow-wrap: anywhere;
+}
+
+.session-tool-body > pre {
+  max-height: 400px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid color-mix(in srgb, var(--tool-divider) 75%, transparent);
+  border-radius: 5px;
+  background: var(--surface);
+  font: calc(12px * var(--pf-ui-scale, 1))/1.5 var(--pf-font-mono);
+  white-space: pre-wrap;
+}
+
+.session-tool-diff [data-change='add'] {
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+.session-tool-diff [data-change='remove'] {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+.session-dock {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-height: 60dvh;
+  padding: 0 0 10px;
+  overflow: auto;
+}
+
+/* The dock sits under the thread, so beside the turn rail it leaves the rail's width free: both center the same column. */
+.session-view[data-rail] .session-dock {
+  padding-inline-end: var(--session-rail-width);
+}
+
+/* The notices, the meta row and the composer share the message column; no rule above them (owner 2026-12-03). */
+.session-dock-column {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: calc(min(100%, var(--session-chat-width)) - 2 * var(--session-gutter));
+  margin-inline: auto;
+  padding-top: 4px;
+}
+
+.session-dock-column > * {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.session-notices {
+  display: grid;
+  flex: none;
+  gap: 5px;
+  margin-block-end: 5px;
+  max-height: 25dvh;
+  overflow: auto;
+  color: var(--dim);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  overflow-wrap: anywhere;
+}
+
+.session-notices:empty {
+  display: none;
+}
+
+/* A notice with its own action (已核对, 取消编辑). */
+.session-notice-action {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+/* Ongoing states above the composer; one-off receipts are toasts (ui/toast). */
+.session-notice {
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.session-notice[role='alert'] {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+.session-notice ul {
+  margin: 3px 0 0;
+  padding-left: 18px;
+}
+
+/* Several files match a reply's file link (FileLinks.tsx): one button per file, then 取消. */
+.session-file-choices {
+  display: grid;
+  gap: 4px;
+}
+
+.session-file-choices > p {
+  margin: 0;
+}
+
+.session-notice.session-file-choices ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-view .session-file-choice {
+  width: 100%;
+  min-height: 24px;
+  padding: 2px 6px;
+  color: var(--text);
+  font-family: var(--pf-font-mono);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+/* The other workspace a match lies in, before its path (FILELINK2). */
+.session-file-choice-workspace {
+  margin-inline-end: 2px;
+  color: var(--muted);
+}
+
+.session-file-choices > .session-link {
+  justify-self: start;
+}
+
+.session-view .history-note {
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+/* A session without any history yet (design panes.js empty('开启一段新对话。')). */
+.session-empty-note {
+  justify-self: stretch;
+  padding: 28px 18px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.session-queue {
+  display: grid;
+  gap: 3px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--sub);
+}
+
+.session-queue strong {
+  font-weight: var(--pf-ui-bold, 700);
+}
+
+.session-queue p {
+  color: var(--muted);
+}
+
+.session-queue ol {
+  display: grid;
+  gap: 2px;
+  max-height: 3.6em;
+  margin: 0;
+  padding-left: 22px;
+  overflow: auto;
+  color: var(--muted);
+}
+
+.session-queue li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Above the composer box: the place, the state and 总结 (owner 2026-12-03). */
+.session-meta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 26px;
+  padding: 0 2px 2px;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-location {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+/* An embedded panel without the place (SessionPanel showLocation={false}): the state keeps its place at the end. */
+.session-meta:not([data-place]) > .session-state {
+  margin-inline-start: auto;
+}
+
+/* Under the box, one slim row (owner 2026-12-03, pi-web's bottom bar): 添加附件, model, Effort, 权限档, the context use. */
+.session-composer-bar {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 3px 0 0;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-composer-bar > .session-context-meter {
+  margin-inline-start: auto;
+}
+
+.session-location > .session-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.session-location > span:not(.session-sr-only) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-state {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--hover);
+  color: var(--dim);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 620);
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+.session-state[data-tone='running'] {
+  background: var(--blue-bg);
+  color: var(--blue);
+}
+
+.session-state[data-tone='awaiting'] {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.session-plain {
+  min-height: 24px;
+  padding: 1px 5px;
+  border-color: transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 600);
+  white-space: nowrap;
+}
+
+.session-view .session-plain {
+  border-color: transparent;
+  background: transparent;
+}
+
+.session-meta .session-plain {
+  min-height: 25px;
+}
+
+.session-meta .session-stop {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  border-radius: 5px;
+}
+
+.session-meta .session-stop .session-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.session-summary {
+  flex: none;
+  max-height: min(138px, 21dvh);
+  margin-block-end: 5px;
+  padding: 7px 9px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--sub);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  overflow-wrap: anywhere;
+}
+
+.session-summary dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 3px 10px;
+  margin: 0;
+}
+
+.session-summary dt {
+  color: var(--muted);
+}
+
+.session-summary dd {
+  margin: 0;
+}
+
+.session-summary h2 {
+  margin-block: 4px 1px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 500);
+}
+
+.session-summary p {
+  color: var(--muted);
+}
+
+/* The composer (owner 2026-12-03, pi-web ComposerBox): a box with only the textarea and 发送/停止, the slim row under it. */
+.session-composer {
+  flex: none;
+  min-width: 0;
+}
+
+.session-composer-box {
+  container-type: inline-size;
+  min-width: 0;
+  padding: 7px 7px 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%), 0 8px 24px -12px rgb(15 23 42 / 10%);
+  transition: border-color .15s;
+}
+
+.session-composer[data-running] > .session-composer-box {
+  border-color: var(--amber);
+}
+
+.session-composer-box:focus-within {
+  border-color: var(--blue);
+}
+
+/* One line that grows with the text up to 200px; the buttons keep to its bottom line. A running turn's 立即引导 / 排队后续
+   wrap under the text when the box is too narrow for them beside it. */
+.session-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.session-input-row > textarea {
+  display: block;
+  flex: 1 1 160px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: calc(30px * var(--pf-ui-scale, 1));
+  max-height: min(30dvh, 200px);
+  field-sizing: content;
+  margin: 0;
+  padding: 5px 2px;
+  border: 0;
+  background: transparent;
+  line-height: 1.45;
+  resize: none;
+}
+
+.session-input-row > textarea:focus-visible {
+  outline: none;
+}
+
+/* A placeholder keeps one line however narrow the box; a long one ends in an ellipsis (owner 2026-12-03). */
+.session-input-row > textarea::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-references {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 2px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.session-references > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding-inline-end: 6px;
+  border-radius: 4px;
+  background: var(--blue-bg);
+  color: var(--blue);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-references span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.session-view .session-references button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+
+.session-references .session-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.session-composer-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 4px 0;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-view .session-link {
+  min-height: 24px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--blue);
+  font-size: inherit;
+  font-weight: var(--pf-ui-medium, 600);
+  text-decoration: underline;
+}
+
+.session-view .session-actions > .session-resume {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  color: var(--dim);
+}
+
+.session-resume .session-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.session-send-group,
+.session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.session-send-group {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+
+.session-actions {
+  justify-content: flex-end;
+}
+
+.session-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dim);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  transition: background .12s, color .12s;
+}
+
+.session-view .session-chip {
+  background: transparent;
+}
+
+/* Text with no border and, since owner 2026-12-04, no chevron (pi-web ModelSelector): a hover or press shows a soft
+   background. */
+.session-view .session-chip:not(:disabled, [aria-disabled='true']):is(:hover, :active) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.session-chip .session-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.session-view button.session-paperclip {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.session-paperclip .session-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.session-paperclip[aria-disabled='true'] {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.session-picker-group {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+}
+
+.session-view .session-permission:disabled {
+  opacity: 1;
+  color: var(--muted);
+}
+
+.session-permission .session-icon {
+  color: var(--blue);
+}
+
+/* The context use: a small ring and its percent; the tokens are in the title and the detail. */
+.session-context-meter {
+  flex: none;
+  gap: 5px;
+  padding-inline: 6px;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+.session-context-meter strong {
+  font-weight: normal;
+}
+
+.session-context-meter small {
+  display: none;
+}
+
+.session-context-ring {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  border-radius: 50%;
+  background: conic-gradient(var(--blue) var(--context-used, 0%), var(--line) 0);
+  mask-image: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
+}
+
+.session-view button.session-context-meter[aria-expanded='true'] {
+  background: var(--blue-bg);
+}
+
+/* The usage detail opens centred over the window, like the design's dialog. */
+.session-context-detail {
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--desktop-dialog-radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--desktop-dialog-shadow);
+}
+
+.session-context-detail h2 {
+  margin: 0 0 8px;
+  font-size: calc(14px * var(--pf-ui-scale, 1));
+}
+
+.session-context-detail p {
+  margin: 6px 0 0;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.session-context-detail p:last-child {
+  color: var(--muted);
+}
+
+.session-context-detail strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.session-context-detail .session-context-subtitle {
+  margin-top: -4px;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+}
+
+.session-context-total {
+  margin-top: 10px;
+}
+
+.session-context-total p {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.session-context-total p span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Used share of the window; the dashed mark is the auto-compaction threshold. */
+.session-context-bar {
+  position: relative;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--blue) var(--context-used, 0%), var(--line) 0);
+}
+
+.session-context-bar i {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: var(--context-mark);
+  border-left: 1px dashed var(--text);
+  opacity: .7;
+}
+
+.session-context-detail .session-context-compact {
+  margin-top: 8px;
+}
+
+.session-context-section {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--desktop-menu-radius);
+}
+
+.session-context-section h3 {
+  margin: 0;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 600);
+}
+
+.session-context-categories {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 3px 12px;
+  margin: 6px 0 0;
+  padding: 0;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+}
+
+.session-context-categories li {
+  display: contents;
+}
+
+.session-context-categories li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-context-categories li span + span {
+  text-align: end;
+}
+
+.session-context-categories li span:last-child {
+  color: var(--muted);
+}
+
+.session-context-totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 16px;
+  margin: 6px 0 0;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-context-totals div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Derived rows span both columns. */
+.session-context-totals .session-context-wide {
+  grid-column: 1 / -1;
+}
+
+.session-context-totals dt {
+  color: var(--muted);
+}
+
+.session-context-totals dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-context-detail .session-context-note {
+  color: var(--muted);
+}
+
+.session-actions > button {
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-actions > .session-command {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 8px;
+}
+
+.session-view .session-stop,
+.session-view .session-steer {
+  border-color: transparent;
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.session-view .session-followup {
+  border-color: transparent;
+  background: var(--blue-bg);
+  color: var(--blue);
+}
+
+.session-view .session-actions > .session-turn {
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-weight: var(--pf-ui-medium, 650);
+  white-space: nowrap;
+}
+
+.session-view .session-actions > :is(.session-turn, .session-stop):hover:not(:disabled) {
+  border-color: currentColor;
+}
+
+/* The composer's buttons one size smaller (owner 2026-12-03): 引导, 后续消息, 停止/发送 (and 恢复, 再次发送) 26 px with
+   11px text, 30 px and 12px before; the box keeps its height, which the textarea's row sets. */
+.session-view .session-composer .session-actions > button {
+  min-height: 26px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+}
+
+.session-view .session-composer .session-actions > .session-turn {
+  padding: 3px 7px;
+}
+
+.session-view .session-composer .session-actions > .session-command {
+  width: 26px;
+  height: 26px;
+}
+
+.session-composer .session-command .session-icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* The smaller buttons sit on the middle of the textarea's last line, as the taller ones did ((30 - 26) / 2). */
+.session-composer .session-send-group {
+  margin-block-end: 2px;
+}
+
+.session-dialog {
+  min-width: 0;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-inline-start: 2px solid var(--blue);
+  border-radius: 7px;
+  background: var(--sub);
+}
+
+.session-dialog[data-confirm] {
+  border-inline-start-color: var(--amber);
+  background: var(--amber-bg);
+}
+
+.session-dialog-body {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+}
+
+.session-dialog-body > .session-icon {
+  width: 16px;
+  height: 16px;
+  margin-block-start: 3px;
+  color: var(--blue);
+}
+
+.session-dialog[data-confirm] .session-dialog-body > .session-icon {
+  color: var(--amber);
+}
+
+.session-dialog-content {
+  display: grid;
+  gap: 4px;
+  line-height: 1.5;
+}
+
+.session-dialog-content p {
+  white-space: pre-wrap;
+}
+
+.session-dialog-title {
+  color: var(--text);
+  font-weight: var(--pf-ui-medium, 600);
+}
+
+.session-dialog-content :is(input, textarea) {
+  min-width: 0;
+  padding: 5px 8px;
+}
+
+.session-dialog-content textarea {
+  resize: vertical;
+}
+
+.session-dialog-content .session-actions {
+  justify-content: start;
+  gap: 6px;
+}
+
+.session-dialog-content button {
+  max-width: 100%;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  overflow-wrap: anywhere;
+}
+
+/* The design's .btn: 600, r8. */
+.session-dialog-content .session-actions > button {
+  min-height: 28px;
+  border-radius: 8px;
+  font-weight: var(--pf-ui-medium, 600);
+}
+
+.session-dialog-content p[role='alert'] {
+  color: var(--red);
+}
+
+@media (pointer: coarse) {
+  .session-view .session-references button {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+@media (max-width: 700px) {
+  /* The turn rail as wide as the current turn's dot, 6 px beside its line, and the dots one size smaller (owner
+     2026-12-05): 3 px, the current turn's 6 px across the rail. */
+  .session-view {
+    --session-rail-width: 7px;
+  }
+
+  .session-turn-rail button {
+    min-height: 34px;
+  }
+
+  .session-turn-rail button::after {
+    width: 3px;
+    height: 3px;
+  }
+
+  .session-turn-rail button[aria-current]::after {
+    width: 6px;
+    height: 6px;
+  }
+
+  .session-dialog-content .session-actions button {
+    min-height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-process-toggle > svg {
+    transition: none;
+  }
+
+  :is(.session-working-dots > i, .session-tool[data-state='running'] .session-tool-status::before) {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* A phone's touch screen (plan-android §2.4): approve and answer at 44 px, the composer's stop, steer and queue one size
+   smaller at 37 px (owner 2026-12-03); long diff and code lines scroll inside their block instead of widening the
+   conversation. */
+@media (max-width: 700px) and (pointer: coarse) {
+  /* A finger misses the 7 px rail: a marker also takes taps over its line and the transcript's right gutter (23 px in
+     all), where no text runs, so the messages stay theirs to tap and select. The list scrolls in place of the rail and
+     spans that strip; it takes no tap itself, so below the markers the strip still scrolls the history. */
+  .session-turn-rail {
+    overflow: visible;
+  }
+
+  .session-turn-rail ol {
+    height: 100%;
+    margin-inline-start: calc(-1px - var(--session-gutter));
+    padding-inline-start: calc(1px + var(--session-gutter));
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    pointer-events: none;
+  }
+
+  .session-turn-rail button {
+    position: relative;
+    pointer-events: auto;
+  }
+
+  .session-turn-rail button::before {
+    position: absolute;
+    inset-block: 0;
+    inset-inline: calc(-1px - var(--session-gutter)) 0;
+    content: '';
+  }
+
+  .session-view .session-actions > button,
+  .session-view .session-actions > .session-turn,
+  .session-dialog-content .session-actions button {
+    min-height: 44px;
+  }
+
+  .session-view .session-actions > .session-command {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* The composer's own buttons one size smaller (owner 2026-12-03): 37 px; the textarea's 44 px row keeps the box's
+     height. Approve, answer and choice buttons stay 44. */
+  .session-view .session-composer .session-actions > button {
+    min-height: 37px;
+  }
+
+  .session-view .session-composer .session-actions > .session-command {
+    width: 37px;
+    height: 37px;
+  }
+
+  .session-composer .session-send-group {
+    margin-block-end: 3.5px;
+  }
+
+  .session-view .session-chip {
+    min-height: 36px;
+  }
+
+  .session-view button.session-paperclip {
+    width: 40px;
+    height: 36px;
+    margin-inline-start: -8px;
+  }
+
+  .session-composer-box {
+    padding: 5px 5px 5px 9px;
+  }
+
+  /* A 120 px start (160 px on a desktop) keeps 引导, 后续消息 and 停止 beside the text down to a 360 px phone. */
+  .session-input-row > textarea {
+    flex-basis: 120px;
+    min-height: 44px;
+    padding-block: 10px;
+    font-size: calc(16px * var(--pf-ui-scale, 1));
+  }
+}
+
+@media (max-width: 700px) {
+  .session-view :is(pre, .session-tool-diff) {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .session-dock {
+    padding-block-end: 6px;
+  }
+}

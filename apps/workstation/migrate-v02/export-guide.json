@@ -1,0 +1,47 @@
+{
+  "format": "pf-export-guide/1",
+  "title": "导出工具使用说明",
+  "intro": "按旧环境照做，导出一个数据包：",
+  "sha256": "新主机「数据迁移」第 ① 步显示的 sha256",
+  "skippable": "已装，可跳过",
+  "environments": [
+    {
+      "id": "v024",
+      "label": "v0.2.4（Pi Web）",
+      "steps": [
+        { "text": "在旧环境的 Pi Web 文件浏览器里，把导出工具上传到要导出的那个工作空间。", "skippable": true,
+          "hint": "就是这个工作空间里会话的工作目录，文件浏览器默认就能进。" },
+        { "text": "在这个工作空间新建一个会话，粘贴这段话：", "skippable": true,
+          "code": "工作空间里有 {file}，sha256 应为 {sha256}。请核对，一致就解压到 /root/.pi/agent/skills/（应得到 export-v02/SKILL.md 和 export-v02.mjs），解压后把工作空间里的这个压缩包删掉，不一致就停下告诉我。",
+          "hint": "用 Claude Code 会话时，目录换成 /root/.claude/skills/。" },
+        { "text": "解压完成后说这句，按它的提问逐项回答：", "code": "用 export-v02 skill 导出" },
+        { "text": "记下 AI 给出的数据包路径，回到「数据迁移」点「我已导出，下一步」。" }
+      ],
+      "notes": ["AI 说找不到这个 skill 时，新开一个会话再说一次。"]
+    },
+    {
+      "id": "bare",
+      "label": "裸机 pf",
+      "steps": [
+        { "text": "用 scp 把导出工具传到那台机器的家目录：", "code": "scp {file} 用户@机器:~/" },
+        { "text": "进入要导出的工作空间目录，开一个会话，粘贴：",
+          "code": "家目录下有 {file}，sha256 应为 {sha256}。请核对，一致就解压到 ~/.pi/agent/skills/（应得到 export-v02/SKILL.md 和 export-v02.mjs），不一致就停下告诉我。",
+          "hint": "用 Claude Code 会话时，目录换成 ~/.claude/skills/。" },
+        { "text": "说这句，按它的提问逐项回答：", "code": "用 export-v02 skill 导出" },
+        { "text": "记下 AI 给出的数据包路径，回到「数据迁移」点「我已导出，下一步」。" }
+      ],
+      "notes": ["pf 的 daemon 要在跑（pf daemon ensure）。", "包在工作空间的 scratch/raw/ 下，只保留 3 天，请尽快迁移。",
+        "AI 说找不到这个 skill 时，新开一个会话再说一次。"]
+    },
+    {
+      "id": "v03",
+      "label": "另一台 v0.3 主机",
+      "steps": [
+        { "text": "在那台主机的工作空间行点「⋯ → 导出」，不用装工具。" },
+        { "text": "按导出对话的提问逐项回答。" },
+        { "text": "记下 AI 给出的数据包路径，回到「数据迁移」点「我已导出，下一步」。" }
+      ],
+      "notes": ["回来后在 ② 把数据来源选为那台主机。"]
+    }
+  ]
+}

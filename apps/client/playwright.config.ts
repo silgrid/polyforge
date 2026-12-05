@@ -1,0 +1,79 @@
+import { registerHooks } from 'node:module';
+import { availableParallelism, loadavg } from 'node:os';
+import { delimiter, resolve } from 'node:path';
+import { defineConfig } from '@playwright/test';
+
+// Parallel slots: every Playwright worker has a fixture server of its own (a spec drives that server's state through
+// /__fixture/reset, /__fixture/emit and the like, so two workers on one server would step on each other). The runner
+// starts one server per slot, slot i on base + SLOT_PORTS·i, the base CLIENT_FIXTURE_PORT (default 31866); a spec's own
+// servers sit on that slot's next ports (pwa-host +1, connection-offline +7, session-reply-replay +8, engine-down +11,
+// debug-pool +13, pool-hint +14 and +15, session-activity +16, host-cookie-ports +17 and +18;
+// test/playwright-slots.test.ts keeps every offset below SLOT_PORTS), so a slot
+// owns a block of SLOT_PORTS ports. The worker count is CLIENT_BROWSER_WORKERS, by default a quarter of the
+// cores the 1-minute load leaves free, 1 to 6 (a conservative share of a shared machine); `--workers N` can only lower
+// it, as there are only that many servers. Each worker runs this file once more with TEST_PARALLEL_INDEX set (its slot)
+// and sees CLIENT_FIXTURE_PORT as its own server's port from then on, as do the specs it loads and what they spawn.
+const SLOT_PORTS = 20;
+const basePort = Number(process.env.CLIENT_FIXTURE_PORT || 31866);
+const workers = Number(process.env.CLIENT_BROWSER_WORKERS)
+  || Math.max(1, Math.min(6, Math.floor((availableParallelism() - loadavg()[0]) / 4)));
+process.env.CLIENT_BROWSER_WORKERS = String(workers);
+const slotPorts = Array.from({ length: workers }, (_, slot) => basePort + SLOT_PORTS * slot);
+const slot = process.env.TEST_PARALLEL_INDEX === undefined ? undefined : Number(process.env.TEST_PARALLEL_INDEX);
+if (slot !== undefined && slot >= workers) {
+  throw new Error(`Playwright worker slot ${slot} has no fixture server (CLIENT_BROWSER_WORKERS=${workers}): raise CLIENT_BROWSER_WORKERS, not --workers`);
+}
+const port = slotPorts[slot ?? 0];
+if (slot !== undefined) process.env.CLIENT_FIXTURE_PORT = String(port);
+// The phone specs (the Android app's shell, plan-android §8 S3) run once per phone width, touch on, as a Pixel-class
+// Chrome; every other spec runs once in the desktop project.
+const phoneSpecs = '**/mobile-*.spec.ts';
+const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
+const phone = (width: number) => ({
+  name: `phone-${width}`, testMatch: phoneSpecs,
+  use: { viewport: { width, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: phoneAgent },
+});
+// A failed test keeps its evidence in its output directory (README「失败证据」; --output picks the root, test-results/ by
+// default): trace.zip, test-failed-*.png, video.webm, error-context.md, and from the reporter console.log (the browser's
+// console and page errors) and fixture-server.log (its slot's requests while it ran); failure-index.json lists them all.
+// Playwright keeps none of it for a passing test. The env variable also reaches the reporter when --reporter replaces the
+// list here (--reporter=line,./test/failure-evidence-reporter.mjs).
+const fixtureLog = (slotPort: number) => resolve(`.cache/browser-fixture-${slotPort}.log`);
+process.env.CLIENT_FIXTURE_LOGS = slotPorts.map(fixtureLog).join(delimiter);
+// The renderer as slot 0's web server builds it (test/serve-fixture.mjs), once before any spec runs; every slot's server
+// serves it, and a spec that serves the page from a server of its own (a TLS origin, its own routes) serves these files
+// too (test/fixture.mjs fixtureAssets) instead of building the renderer again in its beforeAll — a build of 15–25 s that
+// crowded the hook's 30 s under load.
+const fixtureAssets = resolve(`.cache/browser-fixture-${basePort}`);
+process.env.CLIENT_FIXTURE_ASSETS = fixtureAssets;
+// The host service that specs and their servers import (../workstation/service) runs the @polyforge/* packages from
+// source, through their "source" export condition (packages/*/src), as `npm run test:unit` does with --conditions=source;
+// a checkout builds no dist/. The runner is already running when it reads this file, so a resolve hook adds the
+// condition to its own module resolution (it loads the specs to list them); everything it starts gets the flag through
+// NODE_OPTIONS: the workers, the fixture server and the host servers specs spawn (conn-host-server.mjs). That scope is
+// Playwright's own process tree. The real host service is started without the flag (F3), so a real Pi it spawns never
+// inherits a --conditions flag; under Playwright the Pi and Claude Code are fakes, which may inherit it.
+const sourceCondition = '--conditions=source';
+registerHooks({
+  resolve: (specifier, context, next) =>
+    next(specifier, context.conditions.includes('source') ? context : { ...context, conditions: [...context.conditions, 'source'] }),
+});
+const nodeOptions = (process.env.NODE_OPTIONS ?? '').split(/\s+/).filter(Boolean);
+if (!nodeOptions.includes(sourceCondition)) process.env.NODE_OPTIONS = [...nodeOptions, sourceCondition].join(' ');
+export default defineConfig({
+  testDir: './test',
+  testMatch: '**/*.spec.ts',
+  workers,
+  reporter: [[process.env.CI ? 'dot' : 'list'], ['./test/failure-evidence-reporter.mjs']],
+  use: {
+    baseURL: `http://127.0.0.1:${port}`, browserName: 'chromium', viewport: { width: 1100, height: 740 },
+    trace: 'retain-on-failure', screenshot: 'only-on-failure', video: 'retain-on-failure',
+  },
+  projects: [{ name: 'desktop', testIgnore: phoneSpecs }, phone(360), phone(390), phone(412)],
+  webServer: slotPorts.map((slotPort, index) => ({
+    command: 'node test/serve-fixture.mjs',
+    env: { CLIENT_FIXTURE_PORT: String(slotPort), CLIENT_FIXTURE_ASSETS: fixtureAssets, CLIENT_FIXTURE_LOG: fixtureLog(slotPort),
+      CLIENT_FIXTURE_BUILD: index === 0 ? '1' : '0' },
+    url: `http://127.0.0.1:${slotPort}`,
+  })),
+});

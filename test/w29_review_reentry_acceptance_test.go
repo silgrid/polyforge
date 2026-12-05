@@ -42,7 +42,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/silgrid/polyforge/internal/polyforge/stepcall"
+	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
 // The second review's scripted first commands: what a later round reads

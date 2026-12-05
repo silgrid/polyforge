@@ -1,0 +1,400 @@
+// carries: apps/client/src/renderer/**, apps/client/src/shared/**
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
+import { checkTabs, longTitles, setScale, tabSessions } from './session-tabs.ts';
+
+const panes = (page: Page) => page.locator('.conversation-pane');
+const message = (pane: Locator) => pane.getByRole('textbox', { name: '消息', exact: true });
+const tab = (pane: Locator, name: string) => pane.getByRole('tab', { name, exact: true });
+const sidebar = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
+const open = (page: Page, name: string) => sidebar(page).getByRole('button', { name }).click();
+
+async function split(pane: Locator, axis: '左右分屏' | '上下分屏') {
+  await pane.locator('summary[aria-label="窗格布局"]').click();
+  await pane.getByRole('button', { name: axis, exact: true }).click();
+}
+
+async function signIn(page: Page) {
+  const login = page.getByRole('button', { name: '设置主机', exact: true });
+  await expect.poll(() => login.evaluate(button => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  })).toBe(true);
+  await login.click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+}
+
+test.use({ viewport: { width: 1440, height: 980 } });
+test.beforeEach(async ({ page, request }) => {
+  // The panes' widths below are measured beside a right panel dragged to 389px (the default before owner 12-04 widened it).
+  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
+  await page.goto('/');
+  await signIn(page);
+});
+
+test('1440×980 split geometry, pane selection and tab ownership survive merge', async ({ page }, testInfo) => {
+  const [left, upper, lower] = [0, 1, 2].map(index => panes(page).nth(index));
+  await expect(panes(page)).toHaveCount(1);
+  await open(page, 'Pi 历史');
+  await message(left).fill('左侧 Pi 的草稿');
+  await split(left, '左右分屏');
+  await expect(selected(page)).toHaveAttribute('data-session', '');
+  await expect(upper.getByRole('button', { name: '选择会话', exact: true })).toBeFocused();
+  await open(page, 'Claude 历史');
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
+  await message(upper).fill('右上 Claude 的草稿');
+  await split(upper, '上下分屏');
+  // A new session starts in a registered workspace: add a new one beside the seeds' and reread the sidebar.
+  expect((await page.request.post('/api/workspaces', { data: { name: 'third-pane', create: true, bindings: [] } })).ok()).toBe(true);
+  // The list rereads by a wheel pulled past its top (the station menu has no refresh item).
+  const list = page.getByLabel('会话列表', { exact: true });
+  await list.evaluate(el => { el.scrollTop = 0; });
+  await list.hover();
+  await page.waitForTimeout(350);
+  await page.mouse.wheel(0, -120);
+  await expect(sidebar(page).getByTitle('/fixture/third-pane', { exact: true })).toBeVisible();
+  // The lower pane is selected; a workspace's 「+」 opens the new tab there at once.
+  await lower.getByRole('button', { name: '选择会话', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await sidebar(page).getByRole('button', { name: '在 third-pane 新建会话', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
+  await expect(lower).toHaveAttribute('data-session', 'fixture-1');
+  await message(lower).fill('右下新会话的草稿');
+  await expect(page.getByRole('complementary', { name: '工单', exact: true })).toBeVisible();
+
+  const boxes = await panes(page).evaluateAll(nodes => nodes.map(node => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return { x, y, width, height };
+  }));
+  expect(boxes.map(box => box.width)).toEqual([640, 640, 640]);
+  expect(boxes[1].x - boxes[0].x).toBe(650);
+  expect(boxes[2].x).toBe(boxes[1].x);
+  expect(boxes[2].height).toBeCloseTo(boxes[1].height, 0);
+  expect(boxes[2].y - boxes[1].y - boxes[1].height).toBe(10);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440);
+  const viewport = page.getByRole('region', { name: '会话分屏区域' });
+  expect(await viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+  await page.screenshot({ path: testInfo.outputPath('session-splits-1440x980.png') });
+  await page.getByRole('button', { name: '向左滚动窗格', exact: true }).click();
+  await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBe(0);
+  const jump = page.getByRole('combobox', { name: '跳到会话窗格' });
+  await jump.selectOption({ label: '新会话' });
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
+  await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+
+  // Selecting the sliver of the left pane must not move its button before pointerup.
+  await left.getByRole('button', { name: '总结', exact: true }).click();
+  await expect(left.getByRole('button', { name: '收起总结', exact: true })).toBeVisible();
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
+  await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+
+  // Creating the third-pane session expanded its project and folded the others.
+  const work = sidebar(page).getByTitle('/fixture/work', { exact: true });
+  await expect(work).toHaveAttribute('aria-expanded', 'false');
+  await expect(sidebar(page).getByTitle('/fixture/third-pane', { exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await work.click();
+  await open(page, 'Pi 历史');
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
+  await expect(page.getByRole('tab', { name: 'Pi 历史' })).toHaveCount(1);
+  await expect(page.locator('[data-session="seed-pi"]')).toHaveCount(1);
+  await expect(message(left)).toHaveValue('左侧 Pi 的草稿');
+  await jump.selectOption({ label: '新会话' });
+  await lower.getByRole('button', { name: '关闭窗格', exact: true }).click();
+  await expect(panes(page)).toHaveCount(2);
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
+  await expect(message(upper)).toHaveValue('右上 Claude 的草稿');
+  await tab(upper, '新会话').click();
+  await expect(message(upper)).toHaveValue('右下新会话的草稿');
+  await expect(left.getByRole('button', { name: '关闭窗格', exact: true })).toHaveCount(0);
+});
+
+test('pointer and keyboard resize tracks, extra splits stop at four, and mobile switches panes', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 2200, height: 980 });
+  const left = panes(page).nth(0);
+  const right = panes(page).nth(1);
+  await open(page, 'Pi 历史');
+  await message(left).fill('左窗格草稿');
+  await split(left, '左右分屏');
+  await open(page, 'Claude 历史');
+  await message(right).fill('右窗格草稿');
+  const columns = page.getByRole('separator', { name: '调整窗格大小' }).and(page.locator('[aria-orientation="vertical"]'));
+  const initial = (await left.boundingBox())!.width;
+  await columns.press('ArrowRight');
+  await expect(columns).toHaveAttribute('aria-valuenow', '55');
+  expect((await left.boundingBox())!.width - initial).toBeGreaterThan(40);
+  const handle = (await columns.boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(handle.x - 100, handle.y + 100, { steps: 5 });
+  await page.mouse.up();
+  expect((await left.boundingBox())!.width).toBeLessThan(initial);
+
+  await split(right, '上下分屏');
+  const rows = page.getByRole('separator', { name: '调整窗格大小' }).and(page.locator('[aria-orientation="horizontal"]'));
+  const height = (await right.boundingBox())!.height;
+  await rows.press('ArrowUp');
+  await expect(rows).toHaveAttribute('aria-valuenow', '45');
+  expect((await right.boundingBox())!.height).toBeLessThan(height - 30);
+  await split(panes(page).nth(2), '上下分屏');
+  await expect(panes(page)).toHaveCount(4);
+  const rightHeights = await panes(page).evaluateAll(nodes => nodes.slice(1).map(node => node.getBoundingClientRect().height));
+  expect(Math.max(...rightHeights) - Math.min(...rightHeights)).toBeLessThan(1);
+  await selected(page).locator('summary[aria-label="窗格布局"]').click();
+  await expect(selected(page).getByRole('button', { name: '左右分屏' })).toBeDisabled();
+  await expect(selected(page).getByRole('button', { name: '上下分屏' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panes(page).filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByRole('separator', { name: '调整窗格大小' })).toHaveCount(0);
+  const switcher = () => selected(page).locator('summary[aria-label="切换会话窗格"]');
+  await switcher().click();
+  await selected(page).getByRole('button', { name: 'Claude 历史', exact: true }).click();
+  await expect(switcher()).toBeFocused();
+  await expect(message(selected(page))).toHaveValue('右窗格草稿');
+  await switcher().click();
+  await selected(page).getByRole('button', { name: 'Pi 历史', exact: true }).click();
+  await expect(message(selected(page))).toHaveValue('左窗格草稿');
+  await expect(panes(page).filter({ visible: true })).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.screenshot({ path: testInfo.outputPath('session-splits-390x844.png') });
+});
+
+test('distinct panes stream simultaneously while focusing and splitting retain live views', async ({ page, request }) => {
+  const left = panes(page).nth(0);
+  const right = panes(page).nth(1);
+  await open(page, 'Pi 历史');
+  await message(left).fill('左侧并行测试');
+  await left.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(left.locator('[data-streaming]')).toBeVisible();
+  await split(left, '上下分屏');
+  await right.getByRole('button', { name: '选择会话', exact: true }).click();
+  await page.getByRole('dialog', { name: '在当前窗格打开会话' }).getByRole('button', { name: /Claude 历史/ }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
+  await expect(left.locator('[data-streaming]')).toBeVisible();
+  await message(right).fill('右侧并行测试');
+  await right.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(right.locator('[data-streaming]')).toBeVisible();
+  await expect(left.locator('[data-streaming]')).toBeVisible();
+  await message(right).fill('等待发出的右侧草稿');
+  await left.getByRole('button', { name: '总结', exact: true }).focus();
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
+  await expect(message(right)).toHaveValue('等待发出的右侧草稿');
+  for (const id of ['seed-pi', 'seed-claude']) {
+    expect((await request.post('/__fixture/release', { data: { id } })).ok()).toBe(true);
+  }
+  for (const pane of [left, right]) await expect(pane.getByText('流式回答完成', { exact: true })).toHaveCount(1);
+  const trace = await (await request.get('/__fixture/trace')).json() as { pathname: string; session?: string }[];
+  // Both panes watch on the page's one event stream.
+  expect(trace.filter(row => row.pathname === '/api/stream')).toHaveLength(1);
+  expect(trace.filter(row => row.pathname.endsWith('/watch')).map(row => row.session).sort()).toEqual(['seed-claude', 'seed-pi']);
+});
+
+test('the pane minimum width preference decides when desktop splits scroll', async ({ page }) => {
+  // 600 px, the least it takes (owner 12-05: 600–1980): a window wide enough for two such panes beside the side bars.
+  await page.setViewportSize({ width: 2200, height: 900 });
+  expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '600', rightSidebarWidth: 389 } } })).ok()).toBe(true);
+  // The browser login resumes on reload.
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  const jump = page.getByRole('combobox', { name: '跳到会话窗格' });
+  await open(page, 'Pi 历史');
+  await split(panes(page).first(), '左右分屏');
+  await expect(panes(page)).toHaveCount(2);
+  await expect(jump).toHaveCount(0);
+  const widths = () => panes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
+  for (const width of await widths()) expect(width).toBeGreaterThan(600);
+  await split(selected(page), '左右分屏');
+  await expect(jump).toBeVisible();
+  expect(await widths()).toEqual([600, 600, 600]);
+});
+
+// 设置 › 外观 › 布局 › 窗格最小宽度 is a slider as pi-web's, 600–1980 px in 10 px steps (owner 12-05): a saved value ('700')
+// reads as its number.
+for (const width of [1280, 1440]) {
+  test(`the pane minimum width slider drags and steps by keyboard, shows its px, and the saved value splits the panes (${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '700' } } })).ok()).toBe(true);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+    await open(page, 'Pi 历史');
+    await sidebar(page).getByRole('button', { name: '设置', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: '设置', exact: true });
+    await goToSettings(page, '外观');
+    const slider = settings.getByRole('slider', { name: '窗格最小宽度' });
+    // 外观 has three sliders: this one's own value.
+    const shown = slider.locator('xpath=following-sibling::output[1]');
+    await expect(slider).toHaveValue('700');
+    await expect(slider).toHaveAttribute('min', '600');
+    await expect(slider).toHaveAttribute('max', '1980');
+    await expect(slider).toHaveAttribute('step', '10');
+    await expect(shown).toHaveText('700 px');
+
+    // Dragging applies as it moves, before the button is released.
+    const box = (await slider.boundingBox())!;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width * (100 / 360), y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.75, y, { steps: 8 });
+    const dragged = Number(await slider.inputValue());
+    expect(dragged).toBeGreaterThan(1300);
+    expect(dragged % 10).toBe(0);
+    await expect(shown).toHaveText(`${dragged} px`);
+    await page.mouse.up();
+    await expect(slider).toHaveValue(String(dragged));
+
+    // The keyboard: arrows step 10 px, Home and End go to the ends.
+    await slider.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(shown).toHaveText(`${Math.min(1980, dragged + 10)} px`);
+    await page.keyboard.press('Home');
+    await expect(slider).toHaveValue('600');
+    await expect(shown).toHaveText('600 px');
+    await page.keyboard.press('End');
+    await expect(shown).toHaveText('1980 px');
+    await page.keyboard.press('Home');
+    for (let step = 0; step < 10; step += 1) await page.keyboard.press('ArrowRight');
+    await expect(slider).toHaveValue('700');
+    await expect(shown).toHaveText('700 px');
+    await expect.poll(async () => (await (await page.request.get('/api/client-state')).json() as { state: Record<string, unknown> }).state.paneMinWidth)
+      .toBe('700');
+    await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+
+    // Three side-by-side panes keep 700 px each and the area scrolls.
+    const widths = () => panes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
+    await split(panes(page).first(), '左右分屏');
+    await split(selected(page), '左右分屏');
+    await expect(panes(page)).toHaveCount(3);
+    await expect(page.getByRole('combobox', { name: '跳到会话窗格' })).toBeVisible();
+    expect(await widths()).toEqual([700, 700, 700]);
+    await page.reload();
+    await expect(panes(page)).toHaveCount(3);
+    await expect.poll(widths).toEqual([700, 700, 700]);
+  });
+}
+
+/**
+ * How many screen pixels across the middle of each turn rail are the rail's own grey, the rail's and whatever touches
+ * it: the screenshot of that row decoded in the page (no image library), the run through the rail's centre counted.
+ */
+async function railGrey(page: Page) {
+  const rails = page.getByRole('navigation', { name: '会话轮次' });
+  await expect(rails).toHaveCount(2);
+  const runs: number[] = [];
+  for (const rail of await rails.all()) {
+    const box = (await rail.boundingBox())!;
+    const x = Math.max(0, Math.floor(box.x) - 24);
+    const clip = { x, y: Math.round(box.y + box.height / 2), width: Math.min(page.viewportSize()!.width - x, Math.ceil(box.width) + 48), height: 1 };
+    const png = (await page.screenshot({ clip, animations: 'disabled' })).toString('base64');
+    const grey = await rail.evaluate(node => getComputedStyle(node).backgroundColor);
+    runs.push(await page.evaluate(async ({ png, grey, centre }) => {
+      const bytes = Uint8Array.from(atob(png), char => char.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      const row = context.getImageData(0, 0, bitmap.width, 1).data;
+      const [r, g, b] = grey.match(/\d+/g)!.map(Number);
+      const isGrey = (index: number) => index >= 0 && index < bitmap.width
+        && Math.abs(row[index * 4] - r) <= 1 && Math.abs(row[index * 4 + 1] - g) <= 1 && Math.abs(row[index * 4 + 2] - b) <= 1;
+      let start = Math.round(centre);
+      let end = start;
+      while (isGrey(start - 1)) start--;
+      while (isGrey(end + 1)) end++;
+      return isGrey(Math.round(centre)) ? end - start + 1 : 0;
+    }, { png, grey, centre: box.x + box.width / 2 - x }));
+  }
+  return runs;
+}
+
+test('a split\'s divider is the panes\' own background with its one line: the turn rails beside it show the same grey', async ({ page }, testInfo) => {
+  // Owner 2026-12-04: the first pane's turn rail ran on into the divider's grey, wider than the last pane's.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const left = panes(page).nth(0);
+  const right = panes(page).nth(1);
+  await open(page, 'Pi 历史');
+  await split(left, '左右分屏');
+  await open(page, 'Claude 历史');
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
+  const columns = page.getByRole('separator', { name: '调整窗格大小' });
+  await expect(columns).toHaveCount(1);
+  const colour = (locator: Locator, pseudo?: string) => locator.evaluate((node, pseudo) => getComputedStyle(node, pseudo).backgroundColor, pseudo);
+  const token = (name: string) => page.evaluate(name => {
+    const probe = document.createElement('span');
+    probe.style.background = `var(${name})`;
+    document.body.append(probe);
+    const value = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return value;
+  }, name);
+  const theme = async (scheme: 'light' | 'dark') => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
+    await page.mouse.move(1, 1);
+    await page.waitForTimeout(200);
+  };
+  for (const scheme of ['light', 'dark'] as const) {
+    await theme(scheme);
+    await page.screenshot({ path: testInfo.outputPath(`pane-divider-1280-${scheme}.png`) });
+    const edge = (await columns.boundingBox())!;
+    await page.screenshot({ path: testInfo.outputPath(`pane-divider-1280-${scheme}-zoom.png`),
+      clip: { x: edge.x - 60, y: edge.y + 40, width: 130, height: 160 } });
+  }
+  for (const scheme of ['light', 'dark'] as const) {
+    await theme(scheme);
+    const [first, last] = await railGrey(page);
+    expect(first).toBeGreaterThan(0);
+    expect(Math.abs(first - last), `${scheme}: first pane's rail ${first} px of grey, last pane's ${last} px`).toBeLessThanOrEqual(1);
+    const content = await colour(left.locator('.session-view'));
+    expect(await colour(right.locator('.session-view'))).toBe(content);
+    expect(await colour(columns)).toBe(content);
+    // Only the line in its middle stays, a pixel of the theme's line colour.
+    expect(await colour(columns, '::after')).toBe(await token('--line'));
+    expect(await columns.evaluate(node => getComputedStyle(node, '::after').width)).toBe('1px');
+  }
+  // Hover still turns the line blue; the handle keeps its width and cursor.
+  await columns.hover();
+  await expect.poll(() => colour(columns, '::after')).toBe(await token('--blue'));
+  expect((await columns.boundingBox())!.width).toBe(10);
+  expect(await columns.evaluate(node => getComputedStyle(node).cursor)).toBe('col-resize');
+
+  // A split into rows the same.
+  await split(right, '上下分屏');
+  const rows = page.getByRole('separator', { name: '调整窗格大小' }).and(page.locator('[aria-orientation="horizontal"]'));
+  await expect(rows).toHaveCount(1);
+  expect(await colour(rows)).toBe(await colour(right.locator('.session-view')));
+  expect(await rows.evaluate(node => getComputedStyle(node, '::after').height)).toBe('1px');
+  expect((await rows.boundingBox())!.height).toBe(10);
+  await page.emulateMedia({ colorScheme: 'light' });
+});
+
+// Owner 2026-12-05 (session-tabs.ts): at most 180 px at scale 1, growing with the interface font; no icon before the title.
+test('a session tab is at most 180 px wide at scale 1 and grows with the interface font; a long title ends in …, no icon before it', async ({ page }, testInfo) => {
+  const titles = [...longTitles, '你好，帮我查下天气'];
+  expect((await page.request.post('/__fixture/reset', { data: {
+    jobMode: 'ack', clientState: { uiFontSizeStandard: '12', rightSidebarWidth: 389 }, sessions: tabSessions(titles),
+  } })).ok()).toBe(true);
+  await page.setViewportSize({ width: 1700, height: 900 });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  for (const title of titles) await sidebar(page).getByTitle(title, { exact: true }).click();
+  const pane = panes(page).first();
+  await expect(pane.getByRole('tab')).toHaveCount(3);
+  await page.screenshot({ path: testInfo.outputPath('session-tabs-1700x900.png'), clip: { x: 0, y: 0, width: 1700, height: 120 } });
+
+  const natural = await checkTabs(pane, titles, 180, 'scale 1');
+  await setScale(page, 1.5);
+  expect(await checkTabs(pane, titles, 270, 'scale 1.5')).toBeGreaterThan(natural);
+  await page.screenshot({ path: testInfo.outputPath('session-tabs-1700x900-scale-1.5.png'), clip: { x: 0, y: 0, width: 1700, height: 120 } });
+  await setScale(page, 1);
+
+  // A split pane's tabs keep the same cap.
+  await split(pane, '左右分屏');
+  await expect(panes(page)).toHaveCount(2);
+  await checkTabs(pane, titles, 180, 'split');
+});

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Redroid build type only (local E2E, never handed to anyone): RedroidApp (test CA for the private Headscale),
+     TestHookActivity (E2E commands) and the S0 screen. None exported: the scripts start them as root
+     (`adb shell su 0 am start -n …`). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application
+        android:name=".RedroidApp"
+        tools:replace="android:name">
+        <activity
+            android:name=".S0Activity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".TestHookActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="dev.polyforge.android.testhook"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    </application>
+</manifest>

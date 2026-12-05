@@ -1,0 +1,4646 @@
+{
+  "note": "written by PF_WRITE_C0_VECTORS=1 go test ./conformance/go/c0xval (from the repository root)",
+  "sets": [
+    {
+      "name": "pf verb",
+      "defs": [
+        {
+          "kind": "bool",
+          "name": "json",
+          "def": "false",
+          "usage": "machine-readable output (server JSON as-is)"
+        },
+        {
+          "kind": "bool",
+          "name": "x",
+          "def": "false",
+          "usage": "one-letter bool"
+        },
+        {
+          "kind": "bool",
+          "name": "on",
+          "def": "true",
+          "usage": "a bool defaulting to true"
+        },
+        {
+          "kind": "string",
+          "name": "config",
+          "def": "",
+          "usage": "config file (default ~/.config/polyforge/cli.toml)"
+        },
+        {
+          "kind": "string",
+          "name": "data-dir",
+          "def": "/var/lib/polyforge/aihub",
+          "usage": "AIHub data directory"
+        },
+        {
+          "kind": "string",
+          "name": "quoted",
+          "def": "a \"b\"\tc",
+          "usage": "a default needing %q"
+        },
+        {
+          "kind": "string",
+          "name": "s",
+          "def": "",
+          "usage": "a `NAME` from the usage"
+        },
+        {
+          "kind": "int",
+          "name": "limit",
+          "def": "50",
+          "usage": "max items"
+        },
+        {
+          "kind": "int",
+          "name": "n",
+          "def": "0",
+          "usage": "a number"
+        },
+        {
+          "kind": "int64",
+          "name": "after",
+          "def": "0",
+          "usage": "sequence cursor"
+        },
+        {
+          "kind": "duration",
+          "name": "timeout",
+          "def": "0",
+          "usage": "how long"
+        },
+        {
+          "kind": "duration",
+          "name": "every",
+          "def": "60s",
+          "usage": "cadence\nsecond line of the usage"
+        },
+        {
+          "kind": "optString",
+          "name": "goal",
+          "def": "",
+          "usage": "new goal"
+        },
+        {
+          "kind": "stringList",
+          "name": "label",
+          "def": "",
+          "usage": "label (repeatable)"
+        },
+        {
+          "kind": "kvList",
+          "name": "attr",
+          "def": "",
+          "usage": "key=value (repeatable)"
+        }
+      ]
+    },
+    {
+      "name": "pf cancel",
+      "defs": null
+    },
+    {
+      "name": "pf",
+      "defs": [
+        {
+          "kind": "bool",
+          "name": "json",
+          "def": "false",
+          "usage": "machine-readable output (server JSON as-is)"
+        },
+        {
+          "kind": "string",
+          "name": "config",
+          "def": "",
+          "usage": "config file (default ~/.config/polyforge/cli.toml)"
+        },
+        {
+          "kind": "bool",
+          "name": "version",
+          "def": "false",
+          "usage": "print version and exit"
+        }
+      ]
+    }
+  ],
+  "defaults": {
+    "pf": "  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -version\n    \tprint version and exit\n",
+    "pf cancel": "",
+    "pf verb": "  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n"
+  },
+  "cases": [
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "a"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "a"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "--x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-x=true"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-x=false"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-x=0"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-x=T"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-x",
+        "false"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "false"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-x=maybe"
+      ],
+      "err": "invalid boolean value \"maybe\" for -x: parse error",
+      "help": false,
+      "output": "invalid boolean value \"maybe\" for -x: parse error\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-x="
+      ],
+      "err": "invalid boolean value \"\" for -x: parse error",
+      "help": false,
+      "output": "invalid boolean value \"\" for -x: parse error\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-on=false",
+        "rest"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "rest"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "false",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "on"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "--json",
+        "--config",
+        "c.toml",
+        "a",
+        "b"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "a",
+        "b"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "c.toml",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "true",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "config",
+        "json"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-config=a=b"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "a=b",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "config"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "--config="
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "config"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-config"
+      ],
+      "err": "flag needs an argument: -config",
+      "help": false,
+      "output": "flag needs an argument: -config\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-s",
+        "-x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "-x",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "s"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-limit",
+        "7"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "7",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "--limit=0x1F"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "31",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-limit",
+        "0o17"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "15",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-limit",
+        "0b101"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "5",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-limit",
+        "017"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "15",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-limit",
+        "1_000"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "1000",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-limit",
+        "_1"
+      ],
+      "err": "invalid value \"_1\" for flag -limit: parse error",
+      "help": false,
+      "output": "invalid value \"_1\" for flag -limit: parse error\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "0",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-limit",
+        "1__0"
+      ],
+      "err": "invalid value \"1__0\" for flag -limit: parse error",
+      "help": false,
+      "output": "invalid value \"1__0\" for flag -limit: parse error\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "0",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-limit",
+        "-3"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "-3",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-limit",
+        "+3"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "3",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-limit",
+        "abc"
+      ],
+      "err": "invalid value \"abc\" for flag -limit: parse error",
+      "help": false,
+      "output": "invalid value \"abc\" for flag -limit: parse error\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "0",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-limit",
+        "9223372036854775807"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "9223372036854775807",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-limit",
+        "9223372036854775808"
+      ],
+      "err": "invalid value \"9223372036854775808\" for flag -limit: value out of range",
+      "help": false,
+      "output": "invalid value \"9223372036854775808\" for flag -limit: value out of range\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "9223372036854775807",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-limit",
+        "-9223372036854775808"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "-9223372036854775808",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-limit",
+        ""
+      ],
+      "err": "invalid value \"\" for flag -limit: parse error",
+      "help": false,
+      "output": "invalid value \"\" for flag -limit: parse error\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "0",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-after",
+        "-1"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "-1",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "after"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-timeout",
+        "1m30s"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "1m30s",
+        "x": "false"
+      },
+      "visited": [
+        "timeout"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-timeout",
+        "1.5h"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "1h30m0s",
+        "x": "false"
+      },
+      "visited": [
+        "timeout"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-timeout",
+        "bad"
+      ],
+      "err": "invalid value \"bad\" for flag -timeout: parse error",
+      "help": false,
+      "output": "invalid value \"bad\" for flag -timeout: parse error\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-timeout",
+        "0"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "timeout"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-timeout",
+        "300ms"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "300ms",
+        "x": "false"
+      },
+      "visited": [
+        "timeout"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-goal",
+        ""
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "goal"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-goal=x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "x",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "goal"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-label",
+        "a",
+        "-label",
+        "b"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "a,b",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "label"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-attr",
+        "k=v",
+        "--attr=x=y=z"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "k=v,x=y=z",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "attr"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-attr",
+        "=v"
+      ],
+      "err": "invalid value \"=v\" for flag -attr: expected key=value, got \"=v\"",
+      "help": false,
+      "output": "invalid value \"=v\" for flag -attr: expected key=value, got \"=v\"\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-attr",
+        "novalue"
+      ],
+      "err": "invalid value \"novalue\" for flag -attr: expected key=value, got \"novalue\"",
+      "help": false,
+      "output": "invalid value \"novalue\" for flag -attr: expected key=value, got \"novalue\"\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-nope"
+      ],
+      "err": "flag provided but not defined: -nope",
+      "help": false,
+      "output": "flag provided but not defined: -nope\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "--nope=1"
+      ],
+      "err": "flag provided but not defined: -nope",
+      "help": false,
+      "output": "flag provided but not defined: -nope\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-h"
+      ],
+      "err": "flag: help requested",
+      "help": true,
+      "output": "Usage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "--help"
+      ],
+      "err": "flag: help requested",
+      "help": true,
+      "output": "Usage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-help=1"
+      ],
+      "err": "flag: help requested",
+      "help": true,
+      "output": "Usage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "---x"
+      ],
+      "err": "bad flag syntax: ---x",
+      "help": false,
+      "output": "bad flag syntax: ---x\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [
+        "---x"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-=x"
+      ],
+      "err": "bad flag syntax: -=x",
+      "help": false,
+      "output": "bad flag syntax: -=x\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [
+        "-=x"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "--=x"
+      ],
+      "err": "bad flag syntax: --=x",
+      "help": false,
+      "output": "bad flag syntax: --=x\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [
+        "--=x"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "-"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "--",
+        "-x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "-x"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "a",
+        "-x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "a",
+        "-x"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "a",
+        "-x",
+        "b",
+        "--limit",
+        "3",
+        "c"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "a",
+        "-x",
+        "b",
+        "--limit",
+        "3",
+        "c"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "--",
+        "a",
+        "-x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "a",
+        "-x"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "a",
+        "--",
+        "-x",
+        "b"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "a",
+        "--",
+        "-x",
+        "b"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-x",
+        "-",
+        "-limit",
+        "2"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "-",
+        "-limit",
+        "2"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-limit"
+      ],
+      "err": "flag needs an argument: -limit",
+      "help": false,
+      "output": "flag needs an argument: -limit\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "a",
+        "-limit"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "a",
+        "-limit"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "parse",
+      "argv": [
+        "-s",
+        "v",
+        "a",
+        "-nope"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "a",
+        "-nope"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "v",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "s"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "a"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "a"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "--x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-x=true"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-x=false"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-x=0"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-x=T"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-x",
+        "false"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "false"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-x=maybe"
+      ],
+      "err": "invalid boolean value \"maybe\" for -x: parse error",
+      "help": false,
+      "output": "invalid boolean value \"maybe\" for -x: parse error\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-x="
+      ],
+      "err": "invalid boolean value \"\" for -x: parse error",
+      "help": false,
+      "output": "invalid boolean value \"\" for -x: parse error\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-on=false",
+        "rest"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "rest"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "false",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "on"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "--json",
+        "--config",
+        "c.toml",
+        "a",
+        "b"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "a",
+        "b"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "c.toml",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "true",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "config",
+        "json"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-config=a=b"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "a=b",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "config"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "--config="
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "config"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-config"
+      ],
+      "err": "flag needs an argument: -config",
+      "help": false,
+      "output": "flag needs an argument: -config\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-s",
+        "-x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "-x",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "s"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-limit",
+        "7"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "7",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "--limit=0x1F"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "31",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-limit",
+        "0o17"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "15",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-limit",
+        "0b101"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "5",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-limit",
+        "017"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "15",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-limit",
+        "1_000"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "1000",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-limit",
+        "_1"
+      ],
+      "err": "invalid value \"_1\" for flag -limit: parse error",
+      "help": false,
+      "output": "invalid value \"_1\" for flag -limit: parse error\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "0",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-limit",
+        "1__0"
+      ],
+      "err": "invalid value \"1__0\" for flag -limit: parse error",
+      "help": false,
+      "output": "invalid value \"1__0\" for flag -limit: parse error\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "0",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-limit",
+        "-3"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "-3",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-limit",
+        "+3"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "3",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-limit",
+        "abc"
+      ],
+      "err": "invalid value \"abc\" for flag -limit: parse error",
+      "help": false,
+      "output": "invalid value \"abc\" for flag -limit: parse error\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "0",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-limit",
+        "9223372036854775807"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "9223372036854775807",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-limit",
+        "9223372036854775808"
+      ],
+      "err": "invalid value \"9223372036854775808\" for flag -limit: value out of range",
+      "help": false,
+      "output": "invalid value \"9223372036854775808\" for flag -limit: value out of range\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "9223372036854775807",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-limit",
+        "-9223372036854775808"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "-9223372036854775808",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "limit"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-limit",
+        ""
+      ],
+      "err": "invalid value \"\" for flag -limit: parse error",
+      "help": false,
+      "output": "invalid value \"\" for flag -limit: parse error\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "0",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-after",
+        "-1"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "-1",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "after"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-timeout",
+        "1m30s"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "1m30s",
+        "x": "false"
+      },
+      "visited": [
+        "timeout"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-timeout",
+        "1.5h"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "1h30m0s",
+        "x": "false"
+      },
+      "visited": [
+        "timeout"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-timeout",
+        "bad"
+      ],
+      "err": "invalid value \"bad\" for flag -timeout: parse error",
+      "help": false,
+      "output": "invalid value \"bad\" for flag -timeout: parse error\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-timeout",
+        "0"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "timeout"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-timeout",
+        "300ms"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "300ms",
+        "x": "false"
+      },
+      "visited": [
+        "timeout"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-goal",
+        ""
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "goal"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-goal=x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "x",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "goal"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-label",
+        "a",
+        "-label",
+        "b"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "a,b",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "label"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-attr",
+        "k=v",
+        "--attr=x=y=z"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "k=v,x=y=z",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "attr"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-attr",
+        "=v"
+      ],
+      "err": "invalid value \"=v\" for flag -attr: expected key=value, got \"=v\"",
+      "help": false,
+      "output": "invalid value \"=v\" for flag -attr: expected key=value, got \"=v\"\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-attr",
+        "novalue"
+      ],
+      "err": "invalid value \"novalue\" for flag -attr: expected key=value, got \"novalue\"",
+      "help": false,
+      "output": "invalid value \"novalue\" for flag -attr: expected key=value, got \"novalue\"\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-nope"
+      ],
+      "err": "flag provided but not defined: -nope",
+      "help": false,
+      "output": "flag provided but not defined: -nope\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "--nope=1"
+      ],
+      "err": "flag provided but not defined: -nope",
+      "help": false,
+      "output": "flag provided but not defined: -nope\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-h"
+      ],
+      "err": "flag: help requested",
+      "help": true,
+      "output": "Usage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "--help"
+      ],
+      "err": "flag: help requested",
+      "help": true,
+      "output": "Usage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-help=1"
+      ],
+      "err": "flag: help requested",
+      "help": true,
+      "output": "Usage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "---x"
+      ],
+      "err": "bad flag syntax: ---x",
+      "help": false,
+      "output": "bad flag syntax: ---x\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-=x"
+      ],
+      "err": "bad flag syntax: -=x",
+      "help": false,
+      "output": "bad flag syntax: -=x\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "--=x"
+      ],
+      "err": "bad flag syntax: --=x",
+      "help": false,
+      "output": "bad flag syntax: --=x\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "-"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "--",
+        "-x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "a",
+        "-x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "a"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "a",
+        "-x",
+        "b",
+        "--limit",
+        "3",
+        "c"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "a",
+        "b",
+        "c"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "3",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "limit",
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "--",
+        "a",
+        "-x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "a"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "a",
+        "--",
+        "-x",
+        "b"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "a",
+        "b"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-x",
+        "-",
+        "-limit",
+        "2"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "-"
+      ],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "2",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "true"
+      },
+      "visited": [
+        "limit",
+        "x"
+      ]
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-limit"
+      ],
+      "err": "flag needs an argument: -limit",
+      "help": false,
+      "output": "flag needs an argument: -limit\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "a",
+        "-limit"
+      ],
+      "err": "flag needs an argument: -limit",
+      "help": false,
+      "output": "flag needs an argument: -limit\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf verb",
+      "mode": "command",
+      "argv": [
+        "-s",
+        "v",
+        "a",
+        "-nope"
+      ],
+      "err": "flag provided but not defined: -nope",
+      "help": false,
+      "output": "flag provided but not defined: -nope\nUsage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every duration\n    \tcadence\n    \tsecond line of the usage (default 1m0s)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -timeout duration\n    \thow long\n  -x\tone-letter bool\n",
+      "rest": [],
+      "values": {
+        "after": "0",
+        "attr": "",
+        "config": "",
+        "data-dir": "/var/lib/polyforge/aihub",
+        "every": "1m0s",
+        "goal": "",
+        "json": "false",
+        "label": "",
+        "limit": "50",
+        "n": "0",
+        "on": "true",
+        "quoted": "a \"b\"\tc",
+        "s": "v",
+        "timeout": "0s",
+        "x": "false"
+      },
+      "visited": [
+        "s"
+      ]
+    },
+    {
+      "set": "pf cancel",
+      "mode": "parse",
+      "argv": [],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {},
+      "visited": []
+    },
+    {
+      "set": "pf cancel",
+      "mode": "parse",
+      "argv": [
+        "wi_x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "wi_x"
+      ],
+      "values": {},
+      "visited": []
+    },
+    {
+      "set": "pf cancel",
+      "mode": "parse",
+      "argv": [
+        "--no-such-flag",
+        "x"
+      ],
+      "err": "flag provided but not defined: -no-such-flag",
+      "help": false,
+      "output": "flag provided but not defined: -no-such-flag\nUsage of pf cancel:\n",
+      "rest": [
+        "x"
+      ],
+      "values": {},
+      "visited": []
+    },
+    {
+      "set": "pf cancel",
+      "mode": "parse",
+      "argv": [
+        "wi_x",
+        "--no-such-flag"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "wi_x",
+        "--no-such-flag"
+      ],
+      "values": {},
+      "visited": []
+    },
+    {
+      "set": "pf cancel",
+      "mode": "parse",
+      "argv": [
+        "-h"
+      ],
+      "err": "flag: help requested",
+      "help": true,
+      "output": "Usage of pf cancel:\n",
+      "rest": [],
+      "values": {},
+      "visited": []
+    },
+    {
+      "set": "pf cancel",
+      "mode": "parse",
+      "argv": [
+        "--",
+        "x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "x"
+      ],
+      "values": {},
+      "visited": []
+    },
+    {
+      "set": "pf cancel",
+      "mode": "parse",
+      "argv": [
+        "-",
+        "x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "-",
+        "x"
+      ],
+      "values": {},
+      "visited": []
+    },
+    {
+      "set": "pf cancel",
+      "mode": "command",
+      "argv": [],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {},
+      "visited": []
+    },
+    {
+      "set": "pf cancel",
+      "mode": "command",
+      "argv": [
+        "wi_x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "wi_x"
+      ],
+      "values": {},
+      "visited": []
+    },
+    {
+      "set": "pf cancel",
+      "mode": "command",
+      "argv": [
+        "--no-such-flag",
+        "x"
+      ],
+      "err": "flag provided but not defined: -no-such-flag",
+      "help": false,
+      "output": "flag provided but not defined: -no-such-flag\nUsage of pf cancel:\n",
+      "rest": [],
+      "values": {},
+      "visited": []
+    },
+    {
+      "set": "pf cancel",
+      "mode": "command",
+      "argv": [
+        "wi_x",
+        "--no-such-flag"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "wi_x",
+        "--no-such-flag"
+      ],
+      "values": {},
+      "visited": []
+    },
+    {
+      "set": "pf cancel",
+      "mode": "command",
+      "argv": [
+        "-h"
+      ],
+      "err": "flag: help requested",
+      "help": true,
+      "output": "Usage of pf cancel:\n",
+      "rest": [],
+      "values": {},
+      "visited": []
+    },
+    {
+      "set": "pf cancel",
+      "mode": "command",
+      "argv": [
+        "--",
+        "x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "x"
+      ],
+      "values": {},
+      "visited": []
+    },
+    {
+      "set": "pf cancel",
+      "mode": "command",
+      "argv": [
+        "-",
+        "x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "-",
+        "x"
+      ],
+      "values": {},
+      "visited": []
+    },
+    {
+      "set": "pf",
+      "mode": "parse",
+      "argv": [
+        "--json",
+        "version"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "version"
+      ],
+      "values": {
+        "config": "",
+        "json": "true",
+        "version": "false"
+      },
+      "visited": [
+        "json"
+      ]
+    },
+    {
+      "set": "pf",
+      "mode": "parse",
+      "argv": [
+        "-version"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "config": "",
+        "json": "false",
+        "version": "true"
+      },
+      "visited": [
+        "version"
+      ]
+    },
+    {
+      "set": "pf",
+      "mode": "parse",
+      "argv": [
+        "--bogus"
+      ],
+      "err": "flag provided but not defined: -bogus",
+      "help": false,
+      "output": "flag provided but not defined: -bogus\nUsage of pf:\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -version\n    \tprint version and exit\n",
+      "rest": [],
+      "values": {
+        "config": "",
+        "json": "false",
+        "version": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf",
+      "mode": "parse",
+      "argv": [
+        "-json=nope",
+        "x"
+      ],
+      "err": "invalid boolean value \"nope\" for -json: parse error",
+      "help": false,
+      "output": "invalid boolean value \"nope\" for -json: parse error\nUsage of pf:\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -version\n    \tprint version and exit\n",
+      "rest": [
+        "x"
+      ],
+      "values": {
+        "config": "",
+        "json": "false",
+        "version": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf",
+      "mode": "parse",
+      "argv": [
+        "cancel",
+        "--json"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "cancel",
+        "--json"
+      ],
+      "values": {
+        "config": "",
+        "json": "false",
+        "version": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf",
+      "mode": "parse",
+      "argv": [
+        "--config",
+        "a",
+        "--json",
+        "x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "x"
+      ],
+      "values": {
+        "config": "a",
+        "json": "true",
+        "version": "false"
+      },
+      "visited": [
+        "config",
+        "json"
+      ]
+    },
+    {
+      "set": "pf",
+      "mode": "command",
+      "argv": [
+        "--json",
+        "version"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "version"
+      ],
+      "values": {
+        "config": "",
+        "json": "true",
+        "version": "false"
+      },
+      "visited": [
+        "json"
+      ]
+    },
+    {
+      "set": "pf",
+      "mode": "command",
+      "argv": [
+        "-version"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [],
+      "values": {
+        "config": "",
+        "json": "false",
+        "version": "true"
+      },
+      "visited": [
+        "version"
+      ]
+    },
+    {
+      "set": "pf",
+      "mode": "command",
+      "argv": [
+        "--bogus"
+      ],
+      "err": "flag provided but not defined: -bogus",
+      "help": false,
+      "output": "flag provided but not defined: -bogus\nUsage of pf:\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -version\n    \tprint version and exit\n",
+      "rest": [],
+      "values": {
+        "config": "",
+        "json": "false",
+        "version": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf",
+      "mode": "command",
+      "argv": [
+        "-json=nope",
+        "x"
+      ],
+      "err": "invalid boolean value \"nope\" for -json: parse error",
+      "help": false,
+      "output": "invalid boolean value \"nope\" for -json: parse error\nUsage of pf:\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -version\n    \tprint version and exit\n",
+      "rest": [],
+      "values": {
+        "config": "",
+        "json": "false",
+        "version": "false"
+      },
+      "visited": []
+    },
+    {
+      "set": "pf",
+      "mode": "command",
+      "argv": [
+        "cancel",
+        "--json"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "cancel"
+      ],
+      "values": {
+        "config": "",
+        "json": "true",
+        "version": "false"
+      },
+      "visited": [
+        "json"
+      ]
+    },
+    {
+      "set": "pf",
+      "mode": "command",
+      "argv": [
+        "--config",
+        "a",
+        "--json",
+        "x"
+      ],
+      "err": null,
+      "help": false,
+      "output": "",
+      "rest": [
+        "x"
+      ],
+      "values": {
+        "config": "a",
+        "json": "true",
+        "version": "false"
+      },
+      "visited": [
+        "config",
+        "json"
+      ]
+    }
+  ],
+  "quote": [
+    [
+      "",
+      "\"\""
+    ],
+    [
+      "a",
+      "\"a\""
+    ],
+    [
+      "a \"b\"\tc",
+      "\"a \\\"b\\\"\\tc\""
+    ],
+    [
+      "back\\slash",
+      "\"back\\\\slash\""
+    ],
+    [
+      "\u0000\u0007",
+      "\"\\x00\\a\\x7f\""
+    ],
+    [
+      "é☃",
+      "\"é☃\""
+    ],
+    [
+      "\u2028",
+      "\"\\u2028\""
+    ],
+    [
+      "😀",
+      "\"😀\""
+    ],
+    [
+      "﻿",
+      "\"\\ufeff\""
+    ],
+    [
+      "­",
+      "\"\\u00ad\""
+    ],
+    [
+      "line\nbreak",
+      "\"line\\nbreak\""
+    ]
+  ],
+  "durations": [
+    [
+      "0",
+      "0s"
+    ],
+    [
+      "0s",
+      "0s"
+    ],
+    [
+      "1ns",
+      "1ns"
+    ],
+    [
+      "1us",
+      "1µs"
+    ],
+    [
+      "1µs",
+      "1µs"
+    ],
+    [
+      "1.5ms",
+      "1.5ms"
+    ],
+    [
+      "1s",
+      "1s"
+    ],
+    [
+      "60s",
+      "1m0s"
+    ],
+    [
+      "90m",
+      "1h30m0s"
+    ],
+    [
+      "1h0m0s",
+      "1h0m0s"
+    ],
+    [
+      "1.5h",
+      "1h30m0s"
+    ],
+    [
+      "-2m",
+      "-2m0s"
+    ],
+    [
+      "+3s",
+      "3s"
+    ],
+    [
+      "100h",
+      "100h0m0s"
+    ],
+    [
+      ".5s",
+      "500ms"
+    ],
+    [
+      "5.s",
+      "5s"
+    ],
+    [
+      "1e3s",
+      "error"
+    ],
+    [
+      "bad",
+      "error"
+    ],
+    [
+      "",
+      "error"
+    ],
+    [
+      "3",
+      "error"
+    ],
+    [
+      "2h45m30.5s",
+      "2h45m30.5s"
+    ],
+    [
+      "9223372036854775807ns",
+      "2562047h47m16.854775807s"
+    ],
+    [
+      "9223372036854775808ns",
+      "error"
+    ]
+  ]
+}

@@ -29,7 +29,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatalf("user: %v", err)
 	}
-	if _, err := admin.CreateProject(core.CreateProjectRequest{Name: "alpha"}); err != nil {
+	if _, err := admin.CreateProject(core.CreateProjectRequest{Name: "alpha"}, u.ID); err != nil {
 		t.Fatalf("project: %v", err)
 	}
 	return &env{db: db, store: NewStore(db, t.TempDir()), admin: admin, user: u.ID}

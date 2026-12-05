@@ -5,7 +5,7 @@ bisection, the baseline, the attribution without a re-run, and the pool
 read through the step's hub. The Go side's twins were verifyrun's
 w404_gate_session_test.go and integrate's attribute_test.go,
 bisect_test.go, merges_test.go (the baseline) and w404_triage_rules_test.go;
-the command end to end is internal/polyforge/stepscripts' gate_test.go and
+the command end to end is internal/stepscripts' gate_test.go and
 w404_rules_test.go."""
 
 import json
@@ -16,6 +16,7 @@ from typing import Any, Dict, List
 
 import gate
 from pfstep.engine import EngineReport
+from pfstep.gotext import short
 from pfstep.preexisting import ABSENT, PRESENT, UNKNOWN
 
 from .fakebox import FakeRuntime
@@ -247,7 +248,7 @@ class BaselineTest(unittest.TestCase):
                 with self.subTest(name):
                     rev, label = gate.triage_baseline(g, d, head, merges)
                     self.assertEqual(rev, parent)
-                    self.assertIn(gate.short(m1), label)
+                    self.assertIn(short(m1), label)
             git_t(d, "tag", "-a", "-m", "{}", "green/20261102-1", m1)
             self.assertEqual(gate.triage_baseline(g, d, head, [m2]), ("refs/tags/green/20261102-1", "green/20261102-1"))
             e = os.path.join(td, "e")

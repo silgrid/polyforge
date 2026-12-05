@@ -1,0 +1,144 @@
+// carries: apps/client/src/renderer/settings/SettingsInterface.tsx, apps/client/src/renderer/settings/nav.tsx, apps/client/src/renderer/settings/types.ts, apps/client/src/renderer/App.tsx
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expectSettingsPage, goToSettings } from './settings-nav.ts';
+
+// 设置 › 界面 (dev.30 SETPAGE-UI): 外观 holds the theme, the font sizes and the layout (S3); a choice of a few short options
+// is segments and every font size a slider (C10); 使用偏好 draws 入门's three steps in place, with no guide dialog (S2);
+// 终端 is one section, the Shell panel's. Each section says once that it writes on this host; a help line is one line
+// of at most 40 字, and no page says a banned word.
+
+const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
+const nav = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true });
+const go = goToSettings;
+const shown = (page: Page) => settings(page).locator('.pf-settings-page:not([hidden])');
+const section = (page: Page, name: string) => shown(page).getByRole('region', { name, exact: true });
+const banned = ['工作站', '客户端', '宿主机', 'Cell'];
+
+async function signIn(page: Page) {
+  expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密码').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+}
+
+async function open(page: Page) {
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await expect(settings(page)).toBeVisible();
+}
+
+const saved = async (page: Page) => (await (await page.request.get('/api/client-state')).json()).state as Record<string, unknown>;
+
+/**
+ * The shown page's sections, each title with where it writes (or nothing); its help lines, words and controls' right
+ * edges. dev.29's rows (dev.31 SETLAYOUT): a help line sits under its label, left of the control, so it may take a few
+ * lines there; every control ends at the rows' right edge.
+ */
+async function expectTidy(page: Page, sections: readonly (readonly [string, string])[]) {
+  for (const [title, scope] of sections) {
+    const tag = section(page, title).locator(':scope > .pf-settings-section-head .pf-settings-scope-tag');
+    if (scope) await expect(tag, title).toHaveText(scope);
+    else await expect(tag, title).toHaveCount(0);
+  }
+  await expect(shown(page).locator('h3')).toHaveText(sections.map(([title]) => title));
+  const help = await shown(page).locator('.pf-settings-help, .pf-inline-description').evaluateAll(nodes => nodes.map(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const lines = new Set([...range.getClientRects()].filter(box => box.width > 2).map(box => Math.round(box.top))).size;
+    return { text: node.textContent ?? '', chars: (node.textContent?.match(/[\p{L}\p{N}]/gu) ?? []).length, lines };
+  }));
+  expect(help.length).toBeGreaterThan(0);
+  for (const line of help) {
+    expect(line.lines, line.text).toBeLessThanOrEqual(3);
+    expect(line.chars, line.text).toBeLessThanOrEqual(40);
+  }
+  const text = await shown(page).innerText();
+  expect(banned.filter(word => text.includes(word))).toEqual([]);
+  // Every control of the page ends on one line: the rows' right edge.
+  const ends = await shown(page).locator('.pf-settings-row > :nth-child(2)').evaluateAll(cells =>
+    [...new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().right)))]);
+  expect(ends).toHaveLength(1);
+}
+
+test.use({ viewport: { width: 1280, height: 980 } });
+
+test('外观 has 主题, 字号 and 布局: the layout choices sit together, the sizes are sliders and their ↺ line up', async ({ page }) => {
+  test.setTimeout(60_000);
+  await signIn(page);
+  await open(page);
+  await expectSettingsPage(page, '外观');
+  await expectTidy(page, [['主题', '此主机'], ['字号', '此主机'], ['布局', '此主机']]);
+  await expect(section(page, '字号').getByRole('slider')).toHaveCount(2);
+  const layout = section(page, '布局');
+  const width = layout.getByRole('group', { name: /^会话宽度/ });
+  await expect(width.getByRole('radio')).toHaveCount(3);
+  await expect(width.locator('label')).toHaveText(['窄', '适度', '平铺']);
+  await expect(layout.getByRole('slider', { name: '窗格最小宽度' })).toBeVisible();
+  await expect(layout.getByRole('switch', { name: '紧凑列表' })).toBeVisible();
+  // No drop-down is left on the page.
+  await expect(shown(page).getByRole('combobox')).toHaveCount(0);
+  // The three sliders' ↺ stand on one line.
+  const resets = await shown(page).locator('.pf-inline-range-reset').evaluateAll(buttons =>
+    buttons.map(button => Math.round(button.getBoundingClientRect().left)));
+  expect(resets).toHaveLength(3);
+  expect(new Set(resets).size).toBe(1);
+  // A segment applies at once and is saved on the host.
+  await width.getByRole('radio', { name: '窄', exact: true }).check();
+  await expect(width.getByRole('status', { name: '已保存' })).toBeVisible();
+  await expect.poll(async () => (await saved(page)).chatContentWidth).toBe('narrow');
+  await layout.getByRole('switch', { name: '紧凑列表' }).check();
+  await expect.poll(async () => (await saved(page)).compact).toBe(true);
+});
+
+test('使用偏好 draws 入门\'s steps in place: they go to 此主机 and Harness, and the last closes 设置 and starts a session', async ({ page }) => {
+  test.setTimeout(60_000);
+  await signIn(page);
+  await open(page);
+  await go(page, '使用偏好');
+  await expectTidy(page, [['对话', '此主机'], ['侧栏', '此主机'], ['入门', '']]);
+  const send = section(page, '对话').getByRole('group', { name: /^发送快捷键/ });
+  await expect(send.locator('label')).toHaveText(['Enter', 'Ctrl / ⌘ + Enter']);
+  await send.getByRole('radio', { name: 'Ctrl / ⌘ + Enter', exact: true }).check();
+  await expect.poll(async () => (await saved(page)).chatSendKey).toBe('modifier');
+  // 窗格最小宽度 and 紧凑列表 moved to 外观 › 布局.
+  await expect(shown(page).getByRole('slider')).toHaveCount(0);
+  await expect(shown(page).getByRole('switch', { name: '紧凑列表' })).toHaveCount(0);
+
+  const steps = section(page, '入门');
+  await expect(steps.locator('.pf-settings-row-label')).toHaveText([/^1\. 连接主机/, /^2\. 连接账号或 API/, /^3\. 打开第一个会话/]);
+  // The host is connected: its step says so.
+  await expect(steps.locator('.pf-settings-row-label').first()).toContainText('已完成');
+  await expect(settings(page).getByRole('button', { name: '打开引导', exact: true })).toHaveCount(0);
+  await steps.getByRole('button', { name: '添加或切换主机', exact: true }).click();
+  await expectSettingsPage(page, '此主机');
+  await go(page, '使用偏好');
+  await section(page, '入门').getByRole('button', { name: '管理连接', exact: true }).click();
+  await expect(nav(page).getByRole('button', { name: 'Harness', exact: true })).toHaveAttribute('aria-current', 'page');
+  // It lands on the connections' own section, as the composer's 「管理连接」 does.
+  await expect(settings(page).locator('[data-settings-section="auth"]')).toBeInViewport();
+  await go(page, '使用偏好');
+  await section(page, '入门').getByRole('button', { name: '新建会话', exact: true }).click();
+  await expect(settings(page)).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.conversation-pane[data-selected="true"]')).toHaveAttribute('data-session', 'fixture-1');
+});
+
+test('终端 is the Shell panel\'s one section; its 字号 is a slider with ↺ that saves on the host', async ({ page }) => {
+  test.setTimeout(60_000);
+  await signIn(page);
+  await open(page);
+  await go(page, '终端');
+  await expectTidy(page, [['终端面板', '此主机']]);
+  const size = shown(page).getByRole('slider', { name: '字号' });
+  await expect(size).toHaveValue('13');
+  await expect(size).toHaveAttribute('min', '11');
+  await expect(size).toHaveAttribute('max', '20');
+  await expect(shown(page).getByRole('combobox')).toHaveCount(1);
+  await size.fill('16');
+  await expect.poll(async () => (await saved(page)).terminalFontSize).toBe(16);
+  await shown(page).getByRole('button', { name: '重置字号', exact: true }).click();
+  await expect(size).toHaveValue('13');
+  await expect.poll(async () => (await saved(page)).terminalFontSize).toBe(13);
+});

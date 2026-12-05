@@ -1,0 +1,73 @@
+// carries: apps/client/src/renderer/preview-link.ts
+// A reply's preview links (preview-link.ts, polyforge#286 dev.31 PREVIEW): the bare /preview/<port>/ path the session
+// rules ask for, and the dev server's own local address under it, become the host's /preview/<port>/ link; the port list
+// the 「预览」 dialog reads is checked before it is shown.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Root } from 'mdast';
+import { previewHref, previewPorts, remarkPreviewLinks, splitPreviewText } from '../src/renderer/preview-link.ts';
+
+const T = { timeout: 10_000 };
+
+test('a preview address: the bare path, or the dev server\'s local URL under the same port; anything else is none', T, () => {
+  const cases: [string, string | undefined][] = [
+    ['/preview/5173/', '/preview/5173/'],
+    ['/preview/5173/src/App.tsx?x=1#top', '/preview/5173/src/App.tsx?x=1#top'],
+    ['/preview/65535/', '/preview/65535/'],
+    ['http://localhost:5173/preview/5173/', '/preview/5173/'],
+    ['http://127.0.0.1:3000/preview/3000/about?q=1', '/preview/3000/about?q=1'],
+    ['https://[::1]:8080/preview/8080/', '/preview/8080/'],
+    ['/preview/5173', undefined],
+    ['/preview/0/', undefined],
+    ['/preview/05173/', undefined],
+    ['/preview/65536/', undefined],
+    ['/preview/abc/', undefined],
+    ['/preview/5173/ x', undefined],
+    ['http://localhost:5173/', undefined],
+    ['http://localhost:5174/preview/5173/', undefined],
+    ['https://example.com/preview/5173/', undefined],
+    ['http://user@localhost:5173/preview/5173/', undefined],
+    ['src/preview/5173/', undefined],
+  ];
+  for (const [text, expected] of cases) assert.equal(previewHref(text), expected, text);
+});
+
+test('plain text: each /preview/<port>/ path is a link, trailing punctuation and other paths left as text', T, () => {
+  assert.deepEqual(splitPreviewText('打开 /preview/5173/ 看看。'), [{ text: '打开 ' }, { href: '/preview/5173/', text: '/preview/5173/' }, { text: ' 看看。' }]);
+  assert.deepEqual(splitPreviewText('预览：/preview/5173/。'), [{ text: '预览：' }, { href: '/preview/5173/', text: '/preview/5173/' }, { text: '。' }]);
+  assert.deepEqual(splitPreviewText('(/preview/3000/about), then /preview/8080/x.'), [{ text: '(' },
+    { href: '/preview/3000/about', text: '/preview/3000/about' }, { text: '), then ' }, { href: '/preview/8080/x', text: '/preview/8080/x' }, { text: '.' }]);
+  for (const text of ['src/preview/5173/a', 'nothing here', '/preview/5173', 'http://host/preview/5173/']) {
+    assert.deepEqual(splitPreviewText(text), [{ text }], text);
+  }
+});
+
+test('the remark plugin links preview paths in text, never inside a link or code', T, () => {
+  const tree: Root = { type: 'root', children: [
+    { type: 'paragraph', children: [
+      { type: 'text', value: '在 /preview/5173/ 打开，' },
+      { type: 'strong', children: [{ type: 'text', value: '/preview/3000/' }] },
+      { type: 'inlineCode', value: '/preview/8080/' },
+      { type: 'link', url: 'https://example.com', children: [{ type: 'text', value: '/preview/4000/' }] },
+    ] },
+    { type: 'code', value: '/preview/9000/' },
+  ] };
+  remarkPreviewLinks()(tree);
+  assert.deepEqual(tree.children[0], { type: 'paragraph', children: [
+    { type: 'text', value: '在 ' },
+    { type: 'link', url: '/preview/5173/', children: [{ type: 'text', value: '/preview/5173/' }] },
+    { type: 'text', value: ' 打开，' },
+    { type: 'strong', children: [{ type: 'link', url: '/preview/3000/', children: [{ type: 'text', value: '/preview/3000/' }] }] },
+    { type: 'inlineCode', value: '/preview/8080/' },
+    { type: 'link', url: 'https://example.com', children: [{ type: 'text', value: '/preview/4000/' }] },
+  ] });
+  assert.deepEqual(tree.children[1], { type: 'code', value: '/preview/9000/' });
+});
+
+test('the port list: rows of a port with an optional command and folder; anything else is unreadable', T, () => {
+  assert.deepEqual(previewPorts({ ports: [{ port: 5173, process: 'node vite', cwd: 'demo/app' }, { port: 8080, process: null, cwd: null }] }),
+    [{ port: 5173, process: 'node vite', cwd: 'demo/app' }, { port: 8080, process: null, cwd: null }]);
+  assert.deepEqual(previewPorts({ ports: [] }), []);
+  for (const bad of [{}, { ports: 'x' }, { ports: [{ port: '5173', process: null, cwd: null }] }, { ports: [{ port: 0, process: null, cwd: null }] },
+    { ports: [{ port: 5173, process: 7, cwd: null }] }]) assert.equal(previewPorts(bad), undefined, JSON.stringify(bad));
+});

@@ -16,13 +16,17 @@ package test
 //     such mechanism exists; the attention grades stay, the wake claim
 //     goes;
 //   - "the skill loads again at the next session start": there is no
-//     auto-reload; what persists across sessions and compaction is the
-//     context-file rule (pf doctor --fix-harness-prompts keeps it
-//     there);
+//     auto-reload; what persists across sessions and compaction is what
+//     the harness context file carries (polyforge#286 dev.29: the doctor's
+//     prompt-hygiene rows and `--fix-harness-prompts` are deferred, cut-list
+//     Y3, so the skill no longer names that flag);
 //   - the envelope face is a `pf step ask` question card (the retired
 //     v1 needs_input is gone);
-//   - the retired summarize lane is gone from the panel face; the
-//     200-character cap is Pi Web's own panel truncation.
+//   - the retired summarize lane is gone from the panel face; so is Pi
+//     Web's 200-character panel cap (polyforge#286 dev.30: Pi Web left the
+//     repository) — the host page's work-item views show a status on their
+//     own, outside this skill.
+//   - diagrams: the ```svg fence is drawn by the host page, not pi-web.
 
 import (
 	"os"
@@ -40,7 +44,7 @@ func TestPF101OutputFormatSkillContract(t *testing.T) {
 	flat := strings.Join(strings.Fields(s), " ")
 
 	// every retired claim gone, each with its replacement present
-	for _, gone := range []string{"schema-bound envelopes", "wakes the session", "loads again at the next session start", "needs_input", "The `summarize` lane"} {
+	for _, gone := range []string{"schema-bound envelopes", "wakes the session", "loads again at the next session start", "needs_input", "The `summarize` lane", "Pi Web caps a panel summary", "pi-web renders the SVG"} {
 		if strings.Contains(flat, gone) {
 			t.Errorf("the skill still carries the retired claim %q", gone)
 		}
@@ -49,9 +53,10 @@ func TestPF101OutputFormatSkillContract(t *testing.T) {
 		"the persistent short rule sets the floor, this skill carries the details", // the division
 		"the short output-discipline rule",                                         // what the step/task prompts and context files carry
 		"Surface it immediately",                                                   // the decision line's demand, without the wake claim
-		"`pf doctor --fix-harness-prompts`",                                        // what persists across sessions and compaction
-		"`pf step ask`",                                                            // the envelope face's subject
-		"Pi Web caps a panel summary",                                              // the panel face's 200-character fact
+		"what the harness context file carries, not a reload of this skill",        // what persists across sessions and compaction
+		"`pf step ask`", // the envelope face's subject
+		"The host page's work-item views show a work item's status on their own", // the panel face: page displays are not this skill's
+		"the host page draws the fence as a picture",                             // where a ```svg fence renders
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("the skill must carry %q", want)

@@ -1,0 +1,636 @@
+{
+  "algorithm": "pf-tree-v1",
+  "contract": "V/workstation/boot/CONTRACT.md §I2",
+  "generatedBy": "node V/workstation/boot/test/vectors/make-vectors.mjs",
+  "entryFormat": "type file|dir|symlink|fifo; path (UTF-8, relative) or pathB64 (raw bytes); file content text (UTF-8) or b64; mode octal string. Directories are created 0700.",
+  "tree": [
+    {
+      "name": "station-ordering-and-names",
+      "note": "Byte order of the whole path: \"a-b\" (0x2d) < \"a.txt\" (0x2e) < \"a/b\" (0x2f); \"B\" < \"a\"; multi-byte UTF-8 sorts last and U+FF61 (EF BD A1) < U+1F600 (F0 9F 98 80), the reverse of UTF-16 order; a space inside a name is kept; an empty file; group-only and other-only exec bits count as x; empty directories add no line.",
+      "root": "station",
+      "entries": [
+        {
+          "type": "file",
+          "path": "station/src.ts",
+          "text": "export {};\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/a-b",
+          "text": "dash\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/a.txt",
+          "text": "dot\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/a/b",
+          "text": "slash\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/B",
+          "text": "upper\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/with space.txt",
+          "text": "space\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/ünï.txt",
+          "text": "unicode\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/｡",
+          "text": "halfwidth\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/😀",
+          "text": "emoji\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/empty",
+          "text": "",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/run.sh",
+          "text": "#!/bin/sh\nexit 0\n",
+          "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "station/group-exec",
+          "text": "g\n",
+          "mode": "0610"
+        },
+        {
+          "type": "file",
+          "path": "station/other-exec",
+          "text": "o\n",
+          "mode": "0601"
+        },
+        {
+          "type": "file",
+          "path": "station/bytes.bin",
+          "b64": "AAECA/7/",
+          "mode": "0600"
+        },
+        {
+          "type": "dir",
+          "path": "station/emptydir"
+        },
+        {
+          "type": "dir",
+          "path": "station/a/nested-empty"
+        }
+      ],
+      "manifest": "e83189db38554920ea572093f9ad32facf682f28ccecdac085c1511735a2b492 - 6 station/B\nf8359416cedbf4b44bd1cab71b791b4121e3b33748187c530e70207af87c3f39 - 5 station/a-b\n5ddbce254c08372e429a250112c6f4593868687ab01e9a126193e5a83560362b - 4 station/a.txt\n8578a26bad9cf662e6e0cd91540eea63fb2ed5b5b2cebc471364c137b12931e6 - 6 station/a/b\n7ea646958715ed687aa9ac2f5d785feb1a93411f4f25fdd6c7fcc6ab07fdf0e3 - 6 station/bytes.bin\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 - 0 station/empty\n768c71d785bf6bbbf8c4d6af6582041f2659027140a962cd0c55b11eddfd5e3d x 2 station/group-exec\n7427d152005f9ed0fa31c76ef9963cf4bb47dce6e2768111d9eb0edbfe59c704 x 2 station/other-exec\n306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb x 17 station/run.sh\n8e609bb71c20b858c77f0e9f90bb1319db8477b13f9f965f1a1e18524bf50881 - 11 station/src.ts\n9d39745403e5faf662463b32d613eedf45037d0180983ae8bc87f538cf0c9653 - 6 station/with space.txt\nebc45fabefbabdd06424b3c476b11e93fec784069ff10844e7383d59f491f8cb - 8 station/ünï.txt\nf9801afbfd93301b67bde3255324b680c81cd831ecee9ff84f3d68a54eb76353 - 10 station/｡\n5312b0b582d805303c95d7e2b1bc6fad70e04b3dde5413aae758b68767b06ada - 6 station/😀\n",
+      "tree": "4283a136d1a050f08eb239c7484c4885837b76834dc20ce5f70f590c6b72caaf"
+    },
+    {
+      "name": "bin-pf",
+      "root": "bin",
+      "entries": [
+        {
+          "type": "file",
+          "path": "bin/pf",
+          "text": "ELF not really\n",
+          "mode": "0700"
+        }
+      ],
+      "manifest": "6e847842bc45d582b611a1454d213058dafc211174bcff3ba92c50c2bca4ea0a x 16 bin/pf\n",
+      "tree": "58dfed8af51c19fa92ce6a17657dc32cea0ad8974c77965dd0483a8ee3712b6e"
+    },
+    {
+      "name": "empty-root",
+      "note": "A root without regular files (empty directories only) has the empty manifest; tree = sha256(\"\").",
+      "root": "workflows",
+      "entries": [
+        {
+          "type": "dir",
+          "path": "workflows"
+        },
+        {
+          "type": "dir",
+          "path": "workflows/x"
+        },
+        {
+          "type": "dir",
+          "path": "workflows/x/y"
+        }
+      ],
+      "manifest": "",
+      "tree": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "exec-bit-off",
+      "root": "web",
+      "entries": [
+        {
+          "type": "file",
+          "path": "web/index.html",
+          "text": "<!doctype html>\n",
+          "mode": "0644"
+        }
+      ],
+      "manifest": "335fca8574f060eea24ebcdae6b78f32414f5de03da1084fd0e73d710768e3a9 - 16 web/index.html\n",
+      "tree": "2ee98dd204436866c739a7b2abc294e88bedcce0621f235f96ac43f063939ddc"
+    },
+    {
+      "name": "exec-bit-on",
+      "note": "Same bytes as exec-bit-off, owner exec bit set: a different tree.",
+      "root": "web",
+      "entries": [
+        {
+          "type": "file",
+          "path": "web/index.html",
+          "text": "<!doctype html>\n",
+          "mode": "0744"
+        }
+      ],
+      "manifest": "335fca8574f060eea24ebcdae6b78f32414f5de03da1084fd0e73d710768e3a9 x 16 web/index.html\n",
+      "tree": "1a726d7fc1608d3b1bc19398c3b382dfeba428e30be75eb610b05a19c66fd2b4"
+    }
+  ],
+  "treeErrors": [
+    {
+      "name": "symlink-inside",
+      "root": "station",
+      "entries": [
+        {
+          "type": "file",
+          "path": "station/a",
+          "text": "a\n",
+          "mode": "0600"
+        },
+        {
+          "type": "symlink",
+          "path": "station/link",
+          "target": "a"
+        }
+      ],
+      "error": "release-layout-invalid"
+    },
+    {
+      "name": "symlink-root",
+      "root": "station",
+      "entries": [
+        {
+          "type": "dir",
+          "path": "real"
+        },
+        {
+          "type": "symlink",
+          "path": "station",
+          "target": "real"
+        }
+      ],
+      "error": "release-layout-invalid"
+    },
+    {
+      "name": "fifo-inside",
+      "root": "station",
+      "entries": [
+        {
+          "type": "fifo",
+          "path": "station/pipe"
+        }
+      ],
+      "error": "release-layout-invalid"
+    },
+    {
+      "name": "root-missing",
+      "root": "station",
+      "entries": [
+        {
+          "type": "dir",
+          "path": "web"
+        }
+      ],
+      "error": "release-layout-invalid"
+    },
+    {
+      "name": "root-is-file",
+      "root": "station",
+      "entries": [
+        {
+          "type": "file",
+          "path": "station",
+          "text": "x\n",
+          "mode": "0600"
+        }
+      ],
+      "error": "release-layout-invalid"
+    },
+    {
+      "name": "newline-in-name",
+      "root": "station",
+      "entries": [
+        {
+          "type": "file",
+          "path": "station/a\nb",
+          "text": "x\n",
+          "mode": "0600"
+        }
+      ],
+      "error": "release-layout-invalid"
+    },
+    {
+      "name": "control-byte-in-name",
+      "root": "station",
+      "entries": [
+        {
+          "type": "file",
+          "path": "station/ab",
+          "text": "x\n",
+          "mode": "0600"
+        }
+      ],
+      "error": "release-layout-invalid"
+    },
+    {
+      "name": "non-utf8-name",
+      "root": "station",
+      "entries": [
+        {
+          "type": "dir",
+          "path": "station"
+        },
+        {
+          "type": "file",
+          "pathB64": "c3RhdGlvbi//YQ==",
+          "text": "x\n",
+          "mode": "0600"
+        }
+      ],
+      "error": "release-layout-invalid"
+    }
+  ],
+  "release": {
+    "note": "A complete release directory: materialise entries, add .release.json = releaseJson; releaseTrees must equal trees and the envelope must verify with publicKeyPem (TEST-ONLY key).",
+    "entries": [
+      {
+        "type": "file",
+        "path": "bin/pf",
+        "text": "ELF fake pf\n",
+        "mode": "0700"
+      },
+      {
+        "type": "file",
+        "path": "station/package.json",
+        "text": "{\"type\":\"module\"}\n",
+        "mode": "0600"
+      },
+      {
+        "type": "file",
+        "path": "station/src.ts",
+        "text": "export {};\n",
+        "mode": "0600"
+      },
+      {
+        "type": "file",
+        "path": "station/launcher/supervise.mjs",
+        "text": "// stage 1\n",
+        "mode": "0600"
+      },
+      {
+        "type": "file",
+        "path": "station/launcher/cli.mjs",
+        "text": "// cli\n",
+        "mode": "0600"
+      },
+      {
+        "type": "file",
+        "path": "station/launcher/settle.mjs",
+        "text": "// settle\n",
+        "mode": "0600"
+      },
+      {
+        "type": "file",
+        "path": "web/index.html",
+        "text": "<!doctype html>\n",
+        "mode": "0600"
+      },
+      {
+        "type": "file",
+        "path": "workflows/README.md",
+        "text": "# workflows\n",
+        "mode": "0600"
+      }
+    ],
+    "trees": {
+      "pf": "bb4991450f5ddf59e8268b71694fc3bfae776aedb51a3d355fbab345a2142481",
+      "station": "bc4cffcb3898ce934d6d7b8ec0ebb687588b1bc528cfd1e4262a63bcfb7a5a49",
+      "web": "2ee98dd204436866c739a7b2abc294e88bedcce0621f235f96ac43f063939ddc",
+      "workflows": "ad10c021872f5fd12813303adf2bf17baa42a21aa4c0f6fdbfaa3189ee7ba9f1"
+    },
+    "keyId": "test-bb4ffbe44a561702",
+    "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAVUqBwtoUU4LJtXgWb/VYwbaWDSLGAnVzYdBf3OxOX7w=\n-----END PUBLIC KEY-----\n",
+    "payloadText": "{\"schema\":2,\"kind\":\"bundle\",\"channel\":\"test\",\"version\":\"0.3.0-test.1\",\"platform\":\"linux/amd64\",\"published\":\"2026-12-03T00:00:00Z\",\"requires\":{\"base\":1},\"components\":[{\"name\":\"pf\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"size\":1002,\"expanded\":2002,\"tree\":\"bb4991450f5ddf59e8268b71694fc3bfae776aedb51a3d355fbab345a2142481\"},{\"name\":\"station\",\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1007,\"expanded\":2007,\"tree\":\"bc4cffcb3898ce934d6d7b8ec0ebb687588b1bc528cfd1e4262a63bcfb7a5a49\"},{\"name\":\"web\",\"sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"size\":1003,\"expanded\":2003,\"tree\":\"2ee98dd204436866c739a7b2abc294e88bedcce0621f235f96ac43f063939ddc\"},{\"name\":\"workflows\",\"sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"size\":1009,\"expanded\":2009,\"tree\":\"ad10c021872f5fd12813303adf2bf17baa42a21aa4c0f6fdbfaa3189ee7ba9f1\"}]}",
+    "releaseJson": "{\"schema\":1,\"envelope\":{\"key\":\"test-bb4ffbe44a561702\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJidW5kbGUiLCJjaGFubmVsIjoidGVzdCIsInZlcnNpb24iOiIwLjMuMC10ZXN0LjEiLCJwbGF0Zm9ybSI6ImxpbnV4L2FtZDY0IiwicHVibGlzaGVkIjoiMjAyNi0xMi0wM1QwMDowMDowMFoiLCJyZXF1aXJlcyI6eyJiYXNlIjoxfSwiY29tcG9uZW50cyI6W3sibmFtZSI6InBmIiwic2hhMjU2IjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsInNpemUiOjEwMDIsImV4cGFuZGVkIjoyMDAyLCJ0cmVlIjoiYmI0OTkxNDUwZjVkZGY1OWU4MjY4YjcxNjk0ZmMzYmZhZTc3NmFlZGI1MWEzZDM1NWZiYWIzNDVhMjE0MjQ4MSJ9LHsibmFtZSI6InN0YXRpb24iLCJzaGEyNTYiOiJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwic2l6ZSI6MTAwNywiZXhwYW5kZWQiOjIwMDcsInRyZWUiOiJiYzRjZmZjYjM4OThjZTkzNGQ2ZDdiOGVjMGViYjY4NzU4OGIxYmM1MjhjZmQxZTQyNjJhNjNiY2ZiN2E1YTQ5In0seyJuYW1lIjoid2ViIiwic2hhMjU2IjoiY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjYyIsInNpemUiOjEwMDMsImV4cGFuZGVkIjoyMDAzLCJ0cmVlIjoiMmVlOThkZDIwNDQzNjg2NmM3MzlhN2IyYWJjMjk0ZTg4YmVkY2NlMDYyMWYyMzVmOTZhYzQzZjA2MzkzOWRkYyJ9LHsibmFtZSI6IndvcmtmbG93cyIsInNoYTI1NiI6ImRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGQiLCJzaXplIjoxMDA5LCJleHBhbmRlZCI6MjAwOSwidHJlZSI6ImFkMTBjMDIxODcyZjVmZDEyODEzMzAzYWRmMmJmMTdiYWE0MmEyMWFhNGMwZjZmZGJmYWEzMTg5ZWU3YmE5ZjEifV19\",\"signature\":\"CAXShcjHP8j6u5alwEqn//GXiKkCcYOpQLUL0po0n6gsaiZ6g0OZF0+E24PsUNvsxQ5d/KiJ9E2vHiwqLTguCQ==\"}}\n"
+  },
+  "releaseErrors": [
+    {
+      "name": "extra-top-level-entry",
+      "entries": [
+        {
+          "type": "file",
+          "path": "bin/pf",
+          "text": "ELF fake pf\n",
+          "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "station/package.json",
+          "text": "{\"type\":\"module\"}\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/src.ts",
+          "text": "export {};\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/supervise.mjs",
+          "text": "// stage 1\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/cli.mjs",
+          "text": "// cli\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/settle.mjs",
+          "text": "// settle\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "web/index.html",
+          "text": "<!doctype html>\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "workflows/README.md",
+          "text": "# workflows\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "extra.txt",
+          "text": "x\n",
+          "mode": "0600"
+        }
+      ],
+      "error": "release-layout-invalid"
+    },
+    {
+      "name": "bin-extra-file",
+      "entries": [
+        {
+          "type": "file",
+          "path": "bin/pf",
+          "text": "ELF fake pf\n",
+          "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "station/package.json",
+          "text": "{\"type\":\"module\"}\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/src.ts",
+          "text": "export {};\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/supervise.mjs",
+          "text": "// stage 1\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/cli.mjs",
+          "text": "// cli\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/settle.mjs",
+          "text": "// settle\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "web/index.html",
+          "text": "<!doctype html>\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "workflows/README.md",
+          "text": "# workflows\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "bin/pf2",
+          "text": "x\n",
+          "mode": "0700"
+        }
+      ],
+      "error": "release-layout-invalid"
+    },
+    {
+      "name": "bin-pf-is-directory",
+      "entries": [
+        {
+          "type": "file",
+          "path": "station/package.json",
+          "text": "{\"type\":\"module\"}\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/src.ts",
+          "text": "export {};\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/supervise.mjs",
+          "text": "// stage 1\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/cli.mjs",
+          "text": "// cli\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/settle.mjs",
+          "text": "// settle\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "web/index.html",
+          "text": "<!doctype html>\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "workflows/README.md",
+          "text": "# workflows\n",
+          "mode": "0600"
+        },
+        {
+          "type": "dir",
+          "path": "bin/pf"
+        },
+        {
+          "type": "file",
+          "path": "bin/pf/x",
+          "text": "x\n",
+          "mode": "0600"
+        }
+      ],
+      "error": "release-layout-invalid"
+    },
+    {
+      "name": "release-json-is-directory",
+      "entries": [
+        {
+          "type": "file",
+          "path": "bin/pf",
+          "text": "ELF fake pf\n",
+          "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "station/package.json",
+          "text": "{\"type\":\"module\"}\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/src.ts",
+          "text": "export {};\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/supervise.mjs",
+          "text": "// stage 1\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/cli.mjs",
+          "text": "// cli\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/settle.mjs",
+          "text": "// settle\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "web/index.html",
+          "text": "<!doctype html>\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "workflows/README.md",
+          "text": "# workflows\n",
+          "mode": "0600"
+        },
+        {
+          "type": "dir",
+          "path": ".release.json"
+        }
+      ],
+      "error": "release-layout-invalid"
+    },
+    {
+      "name": "component-root-missing",
+      "entries": [
+        {
+          "type": "file",
+          "path": "bin/pf",
+          "text": "ELF fake pf\n",
+          "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "station/package.json",
+          "text": "{\"type\":\"module\"}\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/src.ts",
+          "text": "export {};\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/supervise.mjs",
+          "text": "// stage 1\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/cli.mjs",
+          "text": "// cli\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/settle.mjs",
+          "text": "// settle\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "web/index.html",
+          "text": "<!doctype html>\n",
+          "mode": "0600"
+        }
+      ],
+      "error": "release-layout-invalid"
+    }
+  ]
+}

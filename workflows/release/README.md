@@ -42,8 +42,9 @@ version check rests on two independent records, never on `verify`'s file alone.
 **Tiers.** `release` and `deploy`, which run a procedure and report it, name the `mid`
 tier (`model_tier: mid`), one of the two placeholder tiers every shipped lane declares
 (`cheap`, `mid`): their models come from the workspace yaml — the step's own
-`steps.<project>.<step-id>.models`, then `tiers.<project>.mid.models` — else the project
-default (a placeholder never outranks it). `verify`, the lane's judgment gate, is a
+`steps.<project>.<step-id>.models`, then `tiers.<project>.mid.models` — else the Host
+`cli.toml`'s `[step_tiers]` `mid` row, else the project default (a placeholder never
+outranks it). `verify`, the lane's judgment gate, is a
 strong step and names **no** tier: its models are the step's own key or the project
 default — the strong model — never a tier list.
 

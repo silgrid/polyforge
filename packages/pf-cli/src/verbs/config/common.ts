@@ -1,0 +1,41 @@
+// common.ts — the small pieces the config verbs share (polyforge#286 dev.29
+// C4; Go: internal/polyforge/cli verbs_config.go emitJSON/orUnset,
+// verbs_config.go readAPIKey).
+
+import { createHash } from 'node:crypto';
+import { encodeLine, go } from '@polyforge/pf-core/contract';
+import * as gostd from '@polyforge/pf-core/gostd';
+import type { Writer } from '../../kernel/flag.ts';
+import type { Reader } from '../../kernel/context.ts';
+import { readOneLine, readSecretLine, termiosOK } from '../../kernel/tty.ts';
+
+/** Go emitJSON: json.Encoder with SetIndent("", "  ") — HTML-escaped, one value, a trailing newline. */
+export function emitJSON(o: { stdout: Writer }, v: unknown): void {
+  o.stdout.write(encodeLine(go.any, v, { indent: '  ' }));
+}
+
+/** Writes text the way Go writes a string: its bytes as they are (a Go string's invalid UTF-8 included). */
+export function put(w: Writer, text: string): void {
+  w.write(gostd.encodeGoString(text));
+}
+
+/** Go orUnset. */
+export function orUnset(s: string): string {
+  return s === '' ? '<unset>' : s;
+}
+
+/** Go hex(sha256(raw)). */
+export function sha256Hex(raw: Uint8Array): string {
+  return createHash('sha256').update(raw).digest('hex');
+}
+
+/** Go readAPIKey: stdin only — a no-echo prompt on a terminal, else one line ("\r\n" trimmed). */
+export function readAPIKey(stdin: Reader, stderr: Writer): string {
+  if (stdin.fd !== undefined) {
+    if (termiosOK(stdin.fd)) return readSecretLine(stdin.fd, stderr);
+    return readOneLine(stdin.fd);
+  }
+  const all = stdin.readAll().toString('utf8');
+  const nl = all.indexOf('\n');
+  return (nl < 0 ? all : all.slice(0, nl + 1)).replace(/[\r\n]+$/, '');
+}

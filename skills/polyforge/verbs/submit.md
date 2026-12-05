@@ -17,8 +17,12 @@ submit as usual.
 ## Command
 
 ```
-pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis]
+pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis] [--adopt-capsule <chain.bundle>]
 ```
+
+`--adopt-capsule` continues an exported capsule chain as this registration
+ticket — the section "Adopting an exported capsule chain" below; without it
+`pf submit` is the plain claim this fragment describes.
 
 `--priority` defaults to `normal`. `--models` is a manual model-candidate
 list for this work item: it is the candidate chain of every step below the
@@ -31,11 +35,12 @@ or duplicate candidates, else a local bad-input refusal. Every candidate is
 `<harness>:<model>[:<effort>]` (e.g. `--models
 claude:claude-opus-5-5:high,pi:example-gateway/model-a`); a candidate without a
 prefix, with an unknown prefix, an empty model or an effort the harness does
-not take is refused up front, naming it. The recommended candidates live in
+not take is refused up front, naming it. The machine's tier models live in
 cli.toml's `[step_tiers]` catalog (the step tier list, `pf config list --host`;
 doctor's `step tiers catalog` row warns when a written candidate sits outside
-it) — the catalog recommends, it never gates: a candidate it does not name
-still submits. Syntax and precedence (the
+it) — every step without a list of its own runs on it (a step's tier row, else
+the `default` row; polyforge#286), and `--models` outranks it; it never gates:
+a candidate it does not name still submits. Syntax and precedence (the
 per-step overlay, an overlay capability tier included, is the highest
 level; `--models` is the highest bulk layer): the "Model candidates" subsection of
 docs/extending.md (routing to docs/reference/config.md's `steps:`
@@ -140,7 +145,7 @@ such a ticket with a plain `pf submit` (polyforge#47).
   ticket and `pf queue` marks it 需要交互：分析待确认. A stopped analysis leaves a
   comment on the ticket; what it wrote stays. If no analysis was scheduled
   (the create's notice said 未安排分析), the fallback is the session's own
-  errand — a read-only `pf task spawn` over the ticket and the code it
+  errand — a read-only sub-agent of the session over the ticket and the code it
   touches, the session writing its report with
   `pf file edit <id> --content @file` — and on the owner's explicit skip
   the dated line below.
@@ -225,8 +230,7 @@ daemon)` — the daemon holds the work item.
   `pf watch <id>` ``. Nothing is claimed: the dispatcher claims it when a
   slot frees (priority-desc against the machine's concurrency cap). A
   refusal at that later claim is recorded as the work item's
-  `submit_rejected` event — `pf watch <id>` shows it, and so does the
-  decision feed.
+  `submit_rejected` event — `pf watch <id>` shows it.
 
 When the mapped workspace lacks a git clone under
 `<workspace>/.repo/<name>` for a repo the claim will clone, a warning
@@ -248,7 +252,7 @@ invests work.
 ## Failure branches
 
 A claim aihub refuses is also recorded as the work item's `submit_rejected`
-event — `pf watch <id>` and the decision feed show it — whether the refusal
+event — `pf watch <id>` shows it — whether the refusal
 came back on the spot or at a later claim.
 
 | Code | When | What to tell the user |
@@ -256,7 +260,7 @@ came back on the spot or at a later claim.
 | `CORE-404` | Unknown or invisible id (CLI precheck) | No such work item — check the `wi_` id. |
 | (no code) `submit: <slug> is terminal (<status>)` | The work item is already wrapped/failed/canceled (CLI precheck) | It is finished and can never be claimed again — file a new work item instead. |
 | (no code) `submit: <slug> has no acceptance section …` | An execution ticket with no criterion under `## Acceptance` / `## 验收`, on a lane that requires acceptance (`acceptance`, default `required`; CLI check, exit 1; nothing submitted) | 这张票需要先交互、补齐验收才能提交 — run the acceptance check above, then submit. |
-| (no code) `submit: <slug> has no analysis section …` | An execution ticket with no content under `## 分析` / `## Analysis`, on a lane that requires acceptance (the same lanes as the acceptance check; CLI check, exit 1; nothing submitted) | 这张票需要先提交前分析 — run the analysis check above (a `pf task spawn` errand, the report into `## 分析`), or the owner's dated 免分析, then submit; `--allow-no-analysis` only on the owner's explicit say-so. |
+| (no code) `submit: <slug> has no analysis section …` | An execution ticket with no content under `## 分析` / `## Analysis`, on a lane that requires acceptance (the same lanes as the acceptance check; CLI check, exit 1; nothing submitted) | 这张票需要先提交前分析 — run the analysis check above (a read-only sub-agent errand of your own session, the report into `## 分析`), or the owner's dated 免分析, then submit; `--allow-no-analysis` only on the owner's explicit say-so. |
 | `DAEMON-409` | The work item is already active or queued on this daemon, or a `pf wrap` / `pf pause` landed while this submit's claim was materializing | Wait for the running attempt; after a wrap or pause, `pf watch <id> --once` shows where it stands. |
 | `DAEMON-410` (`SHUTTING_DOWN`) | The daemon is shutting down | Wait for the shutdown to finish and the daemon to restart, then submit again. |
 | (exit 0) `queued: aihub could not be reached; …` | The hub could not be reached when the daemon went to claim (transient) | Nothing was claimed yet; the entry stays queued in the daemon and is retried with backoff (1s doubling to 30s). Check aihub reachability; `pf watch <id> --once` shows it once claimed, or the `submit_rejected` event if the claim is later refused. |
@@ -264,9 +268,62 @@ came back on the spot or at a later claim.
 | `CORE-4xx` (other) | aihub refused the claim for another reason, e.g. `NOT_CLAIMABLE` / `ALREADY_HELD` (exit 1; `<slug> was not submitted — aihub refused the claim; nothing stays queued: <aihub's detail>`) | Nothing was submitted or kept queued; relay aihub's reason. Another session holding it: see the recovery section below. |
 | `CORE-403` `PROJECT_DEACTIVATED` | aihub refused the claim: the work item's project is deactivated (read-only on the server) | Nothing was submitted or kept queued; the refusal names the project and the restore command (`pf projects restore <project>`, a maintainer or an admin). Restore first, then submit again. |
 | `DAEMON-400` | Malformed request body | Fix the invocation. |
+| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), the argument is a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was submitted. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 | `DAEMON-412` | The work item's project is not in the `[workspace]` mapping of this machine (refused before any capsule or claim state exists) | Add the project to a `[workspace."<path>"]` section; `pf doctor` checks the mapping. |
+| `DAEMON-403` (`--adopt-capsule`) | Run inside a workflow step or a task | Adopting a chain is the owner's move: run it from the owner's session. |
+| `DAEMON-409` `ADOPT_NOT_QUEUED` / `ADOPT_LANE_MISMATCH` / `ADOPT_LANE_UNFIT` (`--adopt-capsule`) | The ticket is not a queued, unclaimed registration ticket; it is bound to another lane than the chain's; or this machine's lane cannot continue the chain (exit 1, nothing changed). `ADOPT_LANE_MISMATCH` at the claim instead: re-bound since the staging — the ticket ends blocked, nothing published | See "Adopting an exported capsule chain": keep it a registration ticket; never re-bind the lane to force it. |
+| `DAEMON-409` `ADOPT_CHAIN_NOT_EMPTY` (`--adopt-capsule`) | At the claim: the ticket's AIHub chain holds other history (the ticket ends blocked; nothing overwritten) | Tell the owner; `pf cancel <id>` and adopt into a new registration ticket. |
 | `DAEMON-516` | (surfaces as a `submit_rejected` event) re-claim clone refusal: the capsule clone failed for a work item with published progress, so a local init that would restart at step 1 is refused | Fix aihub reachability / credentials, then `pf resume <id>`. |
-| `dial unix …` | The daemon is not running on this machine | Run `pf daemon ensure`, then retry once (or check `--socket` / `PF_DAEMON_SOCKET`). |
+| `dial unix …` | The station is not answering on this machine | Nothing was submitted — tell the owner to start the station (the workstation launcher runs it) (or check `--socket` / `PF_DAEMON_SOCKET`). |
+
+## Adopting an exported capsule chain (`--adopt-capsule`)
+
+The v0.2 → v0.3 import (built-in AIHub mode) brings an unfinished work item's
+capsule chain as a bundle (`capsules/<slug>/chain.bundle` under the import
+directory; its `RESUME.md` names it). It continues as a NEW registration ticket:
+
+```
+pf submit <new-id> --adopt-capsule <path>/chain.bundle
+```
+
+- `<new-id>` was filed with `pf file create` and **no** `--bundle` (a
+  registration ticket nothing can claim with an empty chain), is `queued` and
+  was never claimed. The command binds it to the chain's lane itself, with
+  your own key, and submits it; the claim grafts the chain in and the work
+  item continues at the step where it stopped — finished steps are not run
+  again, the task repos come back on their last commit with the uncommitted
+  work on top.
+- The acceptance and analysis checks do not apply. Ask the owner before
+  running it like any submit (placement precheck above); run it only from
+  the owner's session, never from a step (refused `DAEMON-403`).
+- Success adds one line before the usual answer, exactly
+  `adopted capsule <head12> of <source_work_item> into <slug>: lane <lane>, resumes at step <current_step>[, done: <steps>][, task repos: <repos>][, uncommitted work: <repos>]` (each bracketed part only when non-empty;
+  `resumes at the first step` when the chain carries no execution record).
+  Relay it with the placement line. `--json` adds an `adopt` object (`lane`,
+  `head`, `current_step`, `steps_done`, `task_refs`, `wip_refs`,
+  `lane_bound`, …).
+- `DAEMON-409` `ADOPT_LANE_UNFIT` (the installed lane cannot continue the
+  chain: missing, a recorded step it lacks, another workflow contract) or
+  `DAEMON-400` (not a capsule bundle): nothing changed — keep the ticket a
+  registration ticket and tell the owner it cannot resume here; the import's
+  reference markdown stays its record.
+- `DAEMON-409` `ADOPT_LANE_MISMATCH` at the claim: the ticket was re-bound to
+  another lane after the staging; the ticket is blocked and nothing reached
+  AIHub — tell the owner; never re-bind a ticket you adopt into.
+- `DAEMON-409` `ADOPT_CHAIN_NOT_EMPTY` at the claim: the ticket's AIHub chain
+  already has other history; it is never overwritten and the ticket is
+  blocked — tell the owner; the way out is `pf cancel <new-id>` and adopting
+  into another new registration ticket.
+- A ticket canceled before any claim took its chain leaves the staged copy
+  in the daemon's data dir; `pf doctor --prune-capsules` removes it once the
+  ticket is terminal past the retention (the doctor's `capsule retention` row).
+- On a team AIHub another machine's auto-pull can take the ticket once its
+  lane is bound — in the moment before this command's claim, and for as long
+  as that claim waits on the queue (the answer `queued: …`, no free slot):
+  the ticket then sits at AIHub queued and bound. That machine starts it from
+  step 1, and this machine's claim later refuses `ADOPT_CHAIN_NOT_EMPTY`. The
+  built-in AIHub has no other machine. Confirm with the team first when the
+  AIHub is shared.
 
 ## Recovering a work item held by a dead or stuck daemon
 
@@ -279,9 +336,9 @@ has not been ended yet.
 
 ## Watching what you submitted
 
-There is nothing to arm or subscribe: the work item's decisions land in the
-daemon's decision feed, which the human handles in Pi Web's Polyforge panel
-(`pf watch decisions` on the CLI). Progress is one `pf watch <id> --once`.
+There is nothing to arm or subscribe: the work item's decisions show in the
+host page's work item view, where the human handles them (on the CLI,
+`pf ops status`, then `pf watch <id> --once`). Progress is one `pf watch <id> --once`.
 Until the daemon registers the work item with a monitor it shows as
 `queued/preparing` — not an error. Full rules: the human-decisions section
 of `SKILL.md`.

@@ -1,13 +1,16 @@
 // Package aihub is the v1 server assembly behind `pf aihub`:
 // single-active, SQLite-backed, one HTTP port for the business face, the
-// admin face and the git proxy. cmd/pf/main.go intercepts `pf aihub`
-// before the CLI dispatch and calls Main, exactly as it does for
-// `pf daemon` (internal/polyforge/daemon.Main).
+// admin face and the git proxy. Its one binary is cmd/aihub, which calls
+// Main with its whole argv; on a host `pf aihub <args>` hands <args> to
+// that binary (the Bundle's station/aihub/aihub) unchanged.
 //
 // Entry-point reach: Main is the service host's server entry, run by a
 // human operator (or the deployed container's entrypoint). It holds no
 // aihub client credential and adds no path by which a step agent reaches
-// aihub; a step agent still reaches memory only through its daemon.
+// aihub; a step agent still reaches memory only through its station. Its
+// local store subcommands — init, migrate, snapshot, restore, check — refuse
+// a step or task environment, hold service.lock and open no listener
+// (init.go, migrate.go, snapshot.go, check.go).
 //
 // Architecture: docs/design/polyforge-vnext/reference.md §4.
 // Modules: internal/aihub/{core,memory,git,server}.
@@ -17,9 +20,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -41,7 +46,30 @@ import (
 // lockDataDir takes the exclusive single-active lock. Uses an open file
 // descriptor held for the process lifetime (flock), matching the v0
 // service.lock discipline; a second aihub fails immediately.
+//
+// The data dir is found or created under the swap lock (lockSwap), the
+// one `pf aihub restore` holds around its renames (review G-3): an
+// opener never sees D gone between restore's D → Q and D.restore → D,
+// and a D that is gone while D.restore exists — a restore killed between
+// the two — is refused aihub-restore-interrupted instead of becoming a
+// new empty store (the same restore command finishes it).
 func lockDataDir(dataDir string) (func(), error) {
+	dataDir = filepath.Clean(dataDir)
+	releaseSwap, err := lockSwap(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseSwap()
+	if _, err := os.Lstat(dataDir); errors.Is(err, fs.ErrNotExist) {
+		built := dataDir + restoreSuffix
+		if ok, err := exists(built); err != nil {
+			return nil, err
+		} else if ok {
+			return nil, fmt.Errorf("aihub-restore-interrupted: %s does not exist and %s is an interrupted restore's store — finish it with the same `pf aihub restore --data-dir %s --from S --aside Q` before a store is opened here", dataDir, built, dataDir)
+		}
+	} else if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(dataDir, 0o750); err != nil {
 		return nil, err
 	}
@@ -59,11 +87,45 @@ func lockDataDir(dataDir string) (func(), error) {
 	}, nil
 }
 
+// lockSwap takes the swap lock of dataDir: an exclusive flock on its
+// parent directory, waited for. It is held only for a few syscalls — by
+// lockDataDir while it finds or creates the data dir and takes
+// service.lock, by restore around its renames — never for a process's
+// lifetime, so stores that share a parent never wait on one another for
+// long. A lock on the directory itself adds no file to the layout.
+func lockSwap(dataDir string) (func(), error) {
+	parent := filepath.Dir(filepath.Clean(dataDir))
+	if err := os.MkdirAll(parent, 0o750); err != nil {
+		return nil, err
+	}
+	f, err := os.Open(parent)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+		if !errors.Is(err, syscall.EINTR) {
+			break
+		}
+	}
+	if err != nil {
+		f.Close()
+		return nil, fmt.Errorf("the swap lock on %s: %w", parent, err)
+	}
+	return func() {
+		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		_ = f.Close()
+	}, nil
+}
+
 // Flags carries the command-line configuration DefineFlags fills.
 type Flags struct {
 	dataDir     string
 	listen      string
 	janitorFreq time.Duration
+	// backupKeep: how many aihub-<time>.db database snapshots backups/
+	// keeps after each POST /api/v1/admin/backup (core.AdminManager.Backup).
+	backupKeep int
 	// Machines liveness threshold for GET /api/v1/machines: 5× the
 	// daemon heartbeat default (60s). Tune to ≥5× the actual
 	// -heartbeat-every the fleet runs with.
@@ -84,25 +146,56 @@ func DefineFlags(fs *flag.FlagSet) *Flags {
 		dataDir:     "/var/lib/polyforge/aihub",
 		listen:      ":8420",
 		janitorFreq: time.Hour,
+		backupKeep:  core.DefaultBackupKeep,
 		staleAfter:  5 * time.Minute,
 	}
 	fs.StringVar(&f.dataDir, "data-dir", f.dataDir, "AIHub data directory")
 	fs.StringVar(&f.listen, "listen", ":8420", "HTTP listen address")
 	fs.DurationVar(&f.janitorFreq, "git-janitor-period", f.janitorFreq, "bare-repo gc/repack period")
+	fs.IntVar(&f.backupKeep, "backup-keep", f.backupKeep, "how many aihub-<time>.db database snapshots backups/ keeps after each new one (at least 1: below 1 the server exits 2)")
 	fs.DurationVar(&f.staleAfter, "machines-stale-after", f.staleAfter, "machines liveness threshold for the stale projection (default 5m = 5× heartbeat default)")
 	fs.BoolVar(&f.showVersion, "version", false, "print version and exit")
 	return f
 }
 
+// SubcommandFlagSets answers each `pf aihub <subcommand>`'s own flag set
+// (init, migrate, snapshot, restore, check), registered by the same functions
+// the subcommands parse with — the CLI's help text and its
+// documentation-drift check read them, never a prose scan.
+func SubcommandFlagSets() []*flag.FlagSet {
+	in := flag.NewFlagSet("pf aihub init", flag.ContinueOnError)
+	defineInitFlags(in)
+	mi := flag.NewFlagSet("pf aihub migrate", flag.ContinueOnError)
+	defineMigrateFlags(mi)
+	sn := flag.NewFlagSet("pf aihub snapshot", flag.ContinueOnError)
+	defineSnapshotFlags(sn)
+	re := flag.NewFlagSet("pf aihub restore", flag.ContinueOnError)
+	defineRestoreFlags(re)
+	ch := flag.NewFlagSet("pf aihub check", flag.ContinueOnError)
+	defineCheckFlags(ch)
+	return []*flag.FlagSet{in, mi, sn, re, ch}
+}
+
 // Main executes `pf aihub <flags>` and returns the process exit code.
 // Fatal start-up errors exit through log.Fatalf as before.
 func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	// `pf aihub init`: the local first-boot initialization entry
-	// (polyforge#176) — a subcommand with its own flag set, dispatched
-	// before the server's own flags so DefineFlags stays exactly the
-	// server's knobs (main_test.go pins that set).
-	if len(argv) > 0 && argv[0] == "init" {
-		return initMain(argv[1:], stdin, stdout, stderr)
+	// The local store subcommands — `pf aihub init` (polyforge#176), and
+	// migrate, snapshot, restore and check (polyforge#286) — each with its own
+	// flag set, dispatched before the server's own flags so DefineFlags
+	// stays exactly the server's knobs (main_test.go pins that set).
+	if len(argv) > 0 {
+		switch argv[0] {
+		case "init":
+			return initMain(argv[1:], stdin, stdout, stderr)
+		case "migrate":
+			return migrateMain(argv[1:], stdout, stderr)
+		case "snapshot":
+			return snapshotMain(argv[1:], stdout, stderr)
+		case "restore":
+			return restoreMain(argv[1:], stdout, stderr)
+		case "check":
+			return checkMain(argv[1:], stdout, stderr)
+		}
 	}
 	fs := flag.NewFlagSet("pf aihub", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -118,6 +211,10 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, version.Version)
 		return 0
 	}
+	if fl.backupKeep < 1 {
+		fmt.Fprintf(stderr, "pf aihub: --backup-keep must be at least 1 (the newest snapshot is never removed), got %d\n", fl.backupKeep)
+		return 2
+	}
 
 	// Single-active guard: exclusive lock on the data dir (CORE-508).
 	release, err := lockDataDir(fl.dataDir)
@@ -125,6 +222,14 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		log.Fatalf("aihub: %v", err)
 	}
 	defer release()
+
+	// The schema start gate (polyforge#286): a store with a schema.json
+	// (one `pf aihub init` created) must carry exactly the embedded
+	// migrations — never a version this binary does not know, never one
+	// it embeds still pending. No schema.json, no gate.
+	if err := schemaGate(fl.dataDir); err != nil {
+		log.Fatalf("aihub: %v", err)
+	}
 
 	db, err := core.Open(fl.dataDir)
 	if err != nil {
@@ -150,6 +255,7 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	srv := server.New(db, fl.dataDir, gitMgr)
 	srv.StaleAfter = fl.staleAfter
+	srv.Admin.BackupKeep = fl.backupKeep
 	httpSrv := server.NewHTTPServer(fl.listen, srv)
 
 	// Bind first, then migrate, then serve: a client connecting during the

@@ -3,8 +3,8 @@
 The bundle-authoring chapter: what a workflow bundle is, the format of
 its files, and a worked custom-bundle example whose every file
 is the real format — the acceptance test
-(`internal/polyforge/driver/docs_example_test.go`) runs this page's
-example through the same loader the daemon runs bundles with, so the
+(`internal/common/workflow/docs_example_test.go`) runs this page's
+example through the Go lane loader (`internal/common/workflow`), so the
 documented example cannot drift from the actual format. What a bundle IS (the concept) is
 defined on the [concepts page](concepts.md); the model-candidate
 format is the [config reference](reference/config.md)'s
@@ -12,7 +12,8 @@ format is the [config reference](reference/config.md)'s
 
 ## The layout
 
-A bundle is a directory under the daemon's workflows dir:
+A bundle is a directory under the workflows dir of the daemon (the
+station's execution engine):
 
     workflows/
       _shared/               # not a bundle: the shared material
@@ -26,6 +27,8 @@ A bundle is a directory under the daemon's workflows dir:
         skills/<name>.md     # shared skills
       _schema/               # not a bundle: the lane file's JSON Schema
         workflow-1.schema.json
+      _authoring/            # not a bundle: the authoring skill the host
+        SKILL.md            # page's Workflows view gives its AI session
       develop/               # a shipped bundle
         workflow.yaml        # the lane: the steps, their order, budgets, candidates
         README.md            # the lane's narrative (the daemon never reads it)
@@ -42,12 +45,11 @@ existing format and the subagent tool's existing output protocol.
 A work item runs the bundle it was filed with (`pf file create --bundle
 <name>`). A step with no file of its own in the bundle falls back to the
 shared `workflows/_shared/steps/<id>.md` beside the bundles (the
-bundle's own file always wins; `internal/common/workflow` is the
-loader). The daemon loads the bundles from its `--workflows-dir`, which
-`pf daemon ensure` sets to `<data-dir>/release/current/workflows` — the
-installed release's copy of this repository's `workflows/`. Each
-installed version is its own directory, so a bundle added there by hand
-does not survive the next install; ship a bundle by adding it under
+bundle's own file always wins; the lane loader in `packages/pf-core`
+applies the rule). The daemon loads the bundles
+from the workflows dir the station names — the host Bundle's
+`workflows/`, its copy of this repository's `workflows/`. A bundle added
+there by hand is part of no release; ship a bundle by adding it under
 `workflows/` here and releasing.
 
 A workspace may also keep bundles of its own — user lanes — under
@@ -220,7 +222,12 @@ and YAML path, before a claim ever meets it. The keys:
   written and the claim keeps the default branch.
 - `defaults:` — `model_candidates`, the workflow-level fallback chain
   (the format and the whole precedence chain: the
-  [config reference](reference/config.md)), and `tiers`. The chain's
+  [config reference](reference/config.md)), and `tiers`. Both are the
+  chain's lowest levels: the Host `cli.toml`'s `[step_tiers]` catalog
+  outranks them — its row of a step's tier above `tiers`, its `default`
+  row above `model_candidates` — and the workspace yaml outranks the
+  catalog (polyforge#286), so a lane ships placeholders and the machine
+  or the workspace names the real models. The chain's
   per-ticket overlay may carry a Host `[step_tiers]` capability tier
   (`pf override <id> --step <s> --tier <name>`, polyforge#81): the
   dispatch expands it to that tier's candidates above `--models` and
@@ -228,6 +235,8 @@ and YAML path, before a claim ever meets it. The keys:
   accepted on a step that already ran or is running too and governs its
   next dispatch (the finished round or live dispatch is unchanged); a step
   the lane will not dispatch again refuses it (polyforge#270).
+  `defaults.access` is the lane's layer under every step's own `access`
+  (below): a step takes each key it does not declare from it.
 - `steps:` — one entry per step, in order. Each entry:
   - `id` — the step id (the step definition file's name).
   - `gate: true` — the step can FAIL the run: it ends its dispatch with
@@ -286,6 +295,22 @@ and YAML path, before a claim ever meets it. The keys:
     keys it may write with `pf step hub attrs`: the aihub reads it makes
     and the writes it leaves pending for the daemon. A step with no `hub:`
     reaches aihub only for memories.
+  - `access:` — what the step's tools may touch, three optional keys:
+    `files` (`any`, the default; `workspace`: write inside the capsule
+    only; `read-only`: leave the task repositories under `repos/`
+    untouched, `artifacts/` stays writable), `network` (`off`, the default;
+    `open` offers the step its harness's web tools) and `deny` (actions
+    refused with a reason: a built-in class — `push`, `destructive`,
+    `install` — or `cmd:<glob>`). Each key comes from the step's own map,
+    else `defaults.access`; a `deny` list replaces the lane's whole. For
+    example a review step that only judges: `access: { files: read-only,
+    deny: [push] }`. `autonomy`, `confirm` and `enforce` are a session's
+    keys and `WFC-112` in a lane (a step runs unattended — list the action
+    in `deny` instead). Every value is soft: a shell command goes around
+    `files` and `network`, so the key keeps an honest step from an
+    accident, it does not enclose it; write generic action classes and
+    command globs, never a project's names
+    ([reference](reference/workflow-contract.md#access-keys)).
   - `resources:`, `budget.tool_minutes`, `model_tier` — the heavy-run
     admission and merge lock a dispatch takes, the step's own tool window
     and its tier: the [reference](reference/workflow-contract.md#step-keys).
@@ -374,13 +399,15 @@ steps:
     gate: true
     on_fail: { target: regen }
     model_candidates: [pi:prov/model-b, claude:claude-opus-5-5]
+    access: { files: read-only, deny: [push] }
     vars:
       checks_file: artifacts/verify-checks.md
 ```
 
 Its `README.md` tells the flow for a reader: scan writes
 artifacts/scan.md, which regen reads by that path; verify gates the build
-and rewinds to regen on FAIL; every step reads artifacts/handoff.md first
+and rewinds to regen on FAIL, its file tools leaving the task repositories
+as regen left them (`access`); every step reads artifacts/handoff.md first
 and ends with pf step handoff.
 
 The step definitions, one file per step id — `steps/scan.md`:
@@ -449,14 +476,149 @@ regen.
 
 Check it with `pf workflows validate workflows/apidocs` (the daemon's own
 loader: every defect at once). Ship it by adding `workflows/apidocs/`
-under this repository's `workflows/` and releasing — the next install materializes it beside
-`_shared`, and only then does `pf file create --bundle apidocs` resolve
+under this repository's `workflows/` and releasing — the host Bundle of
+that release carries it beside `_shared`, and only then does `pf file create --bundle apidocs` resolve
 it. Nothing here installs or ships with a release by itself. To keep it
 in one workspace instead, place the same files at
 `<workspace>/.polyforge/workflows/apidocs/` (a user lane): the work items
 of the projects that workspace maps resolve it at their next claim, and
 `pf workflows validate` in the workspace judges it with the rest of its
 lane set.
+
+## Checking and simulating a custom lane
+
+A custom lane — a user lane one workspace keeps by hand, or a draft in the
+host page's Workflows view (an AI session that edits a draft only through
+patches these checks pass; the session's instructions are the release's
+`workflows/_authoring/SKILL.md`) that is published to AIHub — is judged by
+three read-only verbs before it is published
+([commands reference](reference/commands.md#pf-workflows-show--one-lane-as-the-loader-read-it)):
+
+- `pf workflows show <lane> [--cwd <dir>]` prints the lane as the loader
+  read it: every key, where each step's definition and skill resolved
+  (the lane's own file or the shared tree's), every file with its sha256
+  and the model chain each step resolves to on this machine.
+- `pf workflows check <lane-dir>` is the authoring lint: rules stricter
+  than the contract, with `WFL-*` codes outside it. It wants a
+  `budget.wall_minutes` on every step, admits none of the epic keys
+  (`epic`, `children_branch`, `resume_reset`), keeps the files to the
+  authoring layout (`workflow.yaml`, `README.md`, `steps/*.md`,
+  `skills/*.md`, `fragments/*.md`, `tests/*.yaml`, `scripts/*.py`), and
+  reports the rewind bound, steps that resolve to no real model on this machine
+  and merge-class steps with no protected stop before them. A custom lane
+  may carry `scripts/*.py`: check lists every script with its sha256 and
+  the steps that run it, beside the high-risk keys (`hub.verbs`,
+  `hub.attrs`, `resources.locks`, `exclusive`, `landing_lock`,
+  `human_mergeable`, `waivable`, `*_proof.command`), and a person reads
+  every one in full before the lane is published.
+- `pf workflows simulate <lane-dir> --scenario <file|dir>` runs test
+  scenarios through the real execution driver over stub steps in a
+  temporary capsule. No daemon, aihub or repository is involved, and no
+  lane script, proof or command ever runs: a step's result is the
+  scenario's word, done when it says nothing. `--auto` adds generated
+  scenarios: all green, each gate failing once, the rewind budget spent,
+  each skippable step skipped, each human-mergeable step done by a person.
+
+A test scenario is a file `tests/<name>.yaml` of the lane — for the
+`apidocs` example above:
+
+```
+name: verify-fails-once
+work_item:
+  goal: Regenerate the client library's API reference
+  body: |
+    ## Acceptance
+    - AC1 every public entry point has a reference page — carried by regen
+    - AC2 the docs build is green — carried by verify
+script:
+  verify:
+    - fail: the docs build reports two broken links
+expect:
+  steps: [scan, regen, verify, regen, verify]
+  final: completed
+  rewinds: 1
+```
+
+`script` lists, per step, the outcome of each of its dispatches in order:
+`done` (or `{done: <summary>}`), `{fail: <reason>}` (a gate's),
+`{blocked: <reason>}` or `{ask: <question>, answer: <reply>}`; past the
+list a step hands off done. A fail on a spent rewind budget asks the owner
+first; `owner: waive`, `rewind` or `cancel` beside it is the owner's word,
+and without one the run stops awaiting the owner, as an unanswered ask
+does. `project.steps.<step>` sets what a project's workspace yaml would:
+`skip: true` on a skippable step, `by: human` on a human-mergeable one,
+`params`. `expect` names what the run must come to — the steps started, in
+order (`steps`), the final state (`final`: `completed`, `failed_gate`,
+`cancelled`, `blocked` or `awaiting_owner`), the number of asks and of
+rewinds — and a scenario whose expect does not hold fails. Check reads
+the same files statically: each is a valid scenario of the lane, and on a
+lane that requires acceptance each criterion of its work item names the
+step that carries it.
+
+The host page's Workflows view keeps each revision of a draft in a mirror
+of a workspace (`<drafts>/<id>/rev/<n>/ws/.polyforge/workflows/<lane>/`), so
+`pf workflows validate` judges the draft as a user lane, and publishing it
+uploads the reviewed revision to AIHub as a public workflow's next version
+(below) — the same judgment and review as `pf workflows publish`. The view
+never writes a workspace: a user lane kept by hand stays as it is, and a
+draft copied from it is how it moves to AIHub.
+
+## Publishing and installing a workflow
+
+A workspace's user lane runs only on the hosts that map that workspace.
+To share a lane, publish it to AIHub's workflow registry: a published
+workflow has a name unique across the AIHub (the lane name rule, never a
+built-in lane's name), a **scope** — one project's (only that project's
+members see it, and it installs there only) or global (everyone on the
+AIHub sees it) — versions that never change once published, and an
+original publisher: only that user adds versions; anyone else clones it
+into a workflow of their own. The built-in lanes
+are not in the registry: they ship with the host Bundle, and a host runs
+its own.
+
+```
+pf workflows publish .polyforge/workflows/apidocs --project P  # the first version, apidocs@v1, P's only
+pf workflows publish .polyforge/workflows/apidocs --base v1    # the next one, reviewed against v1
+pf workflows widen apidocs --yes                               # make it global (no way back)
+pf workflows clone develop --as my-develop --out .polyforge/workflows
+pf workflows clone apidocs@v1 --as my-apidocs --out .polyforge/workflows
+pf workflows install apidocs --project P                       # or apidocs@v2: install, upgrade, move
+pf workflows --project P                                       # the project's installs, newer versions
+```
+
+- **Publish** judges the lane the way a claiming host will — the loader
+  over the host's built-in shared tree (`_shared` never travels: a public
+  lane's definitions, fragments and scripts fall back on the claiming
+  host's Bundle), then `pf workflows check` — and prints the whole diff
+  against the newest version and the review list before it uploads.
+  The name is the lane's name. The first version names the scope:
+  `--project <p>` (P's members only; AIHub installs it in P at once) or
+  `--global`. A new version keeps the scope and names the newest version
+  it was reviewed against (`--base v<N>`); a stale one is refused, so two
+  publishers never overwrite each other unseen. **Widen** (the publisher)
+  turns a project workflow global; a scope never narrows.
+- **Clone** derives a new workflow from a built-in lane of the host
+  (its Bundle) or a public version (a deleted workflow's too, to take
+  over its maintenance): the files land as `<dir>/<new-name>/` with
+  their `name` changed, and clone prints the `publish` that creates the
+  new name with its derivation record (`--derived-from`); you add its
+  scope. Nothing is written to AIHub until that publish.
+- **Install** makes one version choosable by a project's new work items;
+  a work item pins the version when it binds its lane and keeps it from
+  its first claim on, so the host that claims it — any host — fetches
+  exactly that version by its content hash. Installing a newer version
+  is the upgrade: it re-pins the project's work items that were never
+  claimed (`--no-repin` keeps them), and nothing upgrades on its own.
+  A project workflow installs in its own project only.
+  **Uninstall** takes the choice away; pinned work items keep running.
+- **Delete** (the publisher or an admin) retires a workflow for good: no
+  new install or pin, the name never reused, every version still
+  readable so a pinned work item still runs.
+
+Clone and install judge the version on the host they run on and refuse
+access looser than the default unless it is confirmed (`--yes`). The
+commands' flags, documents and refusals are the [commands
+reference](reference/commands.md#pf-workflows-publishcloneinstalluninstallwidendelete--the-aihub-workflow-registry)'s.
 
 ## Sedimenting a flow into a bundle
 

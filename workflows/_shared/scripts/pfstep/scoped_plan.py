@@ -26,7 +26,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional, Sequence, Tuple
 
-from . import git, gostr, targetbranch
+from . import git, gotext, targetbranch
 from .engine import TIER_LIGHT, EngineCommand, EngineReport, argv_of as engine_argv_of, choose, nested_roots, reached_roots
 from .shellwords import shell_quote
 
@@ -65,6 +65,9 @@ class LightPlan:
     report: Optional[EngineReport] = None
     base_setup: List[str] = field(default_factory=list)
     nested_full: List[str] = field(default_factory=list)
+    # the nested_full entries of nested roots whose full answer is their
+    # declared bar (declared_full): the build close takes those as complete
+    nested_declared: List[str] = field(default_factory=list)
 
     def planned(self) -> bool:
         return self.status == PLAN_PLANNED
@@ -93,7 +96,7 @@ def resolve_default(repo_dir: str) -> str:
     else main, else master ("" = none)."""
     c = git.run(repo_dir, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD", timeout=GIT_TIMEOUT)
     if c.exit_code == 0:
-        b = gostr.trim_space(c.stdout.decode("utf-8", "replace"))
+        b = gotext.trim_space(c.stdout.decode("utf-8", "replace"))
         if b.startswith("origin/"):
             b = b[len("origin/"):]
         if b:
@@ -135,6 +138,14 @@ def fallback_reasons(rep: EngineReport) -> List[str]:
     return why or [NO_FALLBACK_DIAGNOSTIC]
 
 
+def declared_full(rep: EngineReport) -> bool:
+    """Whether a full report is the repository's declared bar rather than a
+    fallback: its conf pins ``stack=none`` (no analyzer, so the conf's own
+    commands are its whole selection) and no diagnostic names a fall back
+    to the full tier (a forced-full path or a closed carries key would)."""
+    return rep.stack == "none" and not any(FALLBACK_PHRASE in d for d in (rep.diagnostics or []))
+
+
 def nested_full_reasons(root: str, rep: EngineReport) -> List[str]:
     """Why a nested engine root's light report made the run full."""
     why = [d for d in (rep.diagnostics or []) if FALLBACK_PHRASE in d]
@@ -145,25 +156,30 @@ def nested_full_reasons(root: str, rep: EngineReport) -> List[str]:
 
 
 def _nested(repo_dir: str, cwd_rel: str, base: str, ask: Ask, paths: List[str]
-            ) -> Tuple[List[EngineCommand], List[str], List[str], List[str], str]:
+            ) -> Tuple[List[EngineCommand], List[str], List[str], List[str], List[str], str]:
     """The nested engine roots the changed paths reach (each path owned by
     its deepest root): their commands behind ``cd <root> &&`` (named
     ``<root>/<name>``), their base setup likewise, the engine invocations,
     and — for a nested root whose own light report fell back to the full
-    tier — why the run is full; the last answer is why a nested engine
-    failed ("" = none did)."""
+    tier — why the run is full (and which of those reasons are a declared
+    bar, declared_full); the last answer is why a nested engine failed
+    ("" = none did)."""
     cmds: List[EngineCommand] = []
     setup: List[str] = []
     refs: List[str] = []
     nested_full: List[str] = []
+    nested_declared: List[str] = []
     for d in reached_roots(nested_roots(repo_dir), paths):
         rep, ref, why = ask(os.path.join(repo_dir, d), cwd_rel + "/" + d, base)
         if rep is None:
-            return [], [], [], [], "the nested engine root %s: %s" % (d, why)
+            return [], [], [], [], [], "the nested engine root %s: %s" % (d, why)
         refs.append(ref + " (in " + d + ")")
         chosen, mode = choose(rep, TIER_LIGHT)
         if mode != TIER_LIGHT:
-            nested_full.extend(nested_full_reasons(d, rep))
+            why_full = nested_full_reasons(d, rep)
+            nested_full.extend(why_full)
+            if declared_full(rep):
+                nested_declared.extend(why_full)
         cd = "cd " + shell_quote(d) + " && "
         for c in chosen:
             cmds.append(EngineCommand(
@@ -172,7 +188,7 @@ def _nested(repo_dir: str, cwd_rel: str, base: str, ask: Ask, paths: List[str]
                 rerun=cd + c.rerun if c.rerun else "", source=c.source, dir=d, inner=c.cmd,
             ))
         setup += [cd + s for s in rep.base_setup]
-    return cmds, setup, refs, nested_full, ""
+    return cmds, setup, refs, nested_full, nested_declared, ""
 
 
 def plan_light(repo_dir: str, cwd_rel: str, base: str, ask: Ask) -> LightPlan:
@@ -194,7 +210,7 @@ def plan_light(repo_dir: str, cwd_rel: str, base: str, ask: Ask) -> LightPlan:
     plan.mode = mode
     plan.base_setup = append_new([], rep.base_setup)
     if mode == TIER_LIGHT:
-        nested, setup, refs, nested_full, nwhy = _nested(repo_dir, cwd_rel, base, ask, rep.paths or [])
+        nested, setup, refs, nested_full, nested_declared, nwhy = _nested(repo_dir, cwd_rel, base, ask, rep.paths or [])
         if nwhy:
             plan.status, plan.reason = PLAN_ENGINE_FAILED, nwhy
             return plan
@@ -202,9 +218,10 @@ def plan_light(repo_dir: str, cwd_rel: str, base: str, ask: Ask) -> LightPlan:
         plan.base_setup = append_new(plan.base_setup, setup)
         plan.engine_ref += "".join("; " + r for r in refs)
         plan.nested_full = nested_full
+        plan.nested_declared = nested_declared
     if not chosen:
         plan.status = PLAN_EMPTY
-        plan.reason = "the engine planned no command (stack %s, conf %s)" % (gostr.quote(rep.stack), rep.conf)
+        plan.reason = "the engine planned no command (stack %s, conf %s)" % (gotext.quote(rep.stack), rep.conf)
         return plan
     plan.status, plan.commands = PLAN_PLANNED, chosen
     return plan

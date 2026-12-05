@@ -1,0 +1,28 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/MachinesList.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "count": {
+      "type": "integer"
+    },
+    "machines": {
+      "items": {
+        "$ref": "MachineStatus.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "stale_after_seconds": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "count",
+    "machines",
+    "stale_after_seconds"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.MachinesList",
+  "type": "object"
+}

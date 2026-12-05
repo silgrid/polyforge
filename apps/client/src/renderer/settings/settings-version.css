@@ -1,0 +1,60 @@
+/* The version popover of Settings → 主机 (SettingsVersionPopover.tsx): a top-layer popover JS places under its
+   button, in the menus' radius and shadow (--desktop-menu-radius, --desktop-menu-shadow in style.css); tokens only, so both themes follow. */
+.pf-version {
+  position: fixed;
+  inset: auto;
+  /* 10% narrower than the former 272px (owner 2026-12-03); every text still keeps its one line. The one source of the
+     width: the left-aligned placement below clamps with it. */
+  --pf-version-width: min(245px, calc(100vw - 16px));
+  width: var(--pf-version-width);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--desktop-menu-radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--desktop-menu-shadow);
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+  line-height: 1.5;
+  overscroll-behavior: contain;
+}
+/* Under a custom trigger (the rail's brand): at the trigger's left edge (--pf-version-left, set as it opens), kept 8px
+   inside the window. Under 「检查 Bundle 更新」 the script sets `right` instead. */
+.pf-version[data-align='start'] { left: clamp(8px, var(--pf-version-left, 8px), calc(100vw - 8px - var(--pf-version-width))); }
+.pf-version-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 12px; border-bottom: 1px solid var(--line); }
+.pf-version-head h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
+.pf-version-body { display: grid; justify-items: center; gap: 4px; padding: 16px 12px 10px; text-align: center; }
+.pf-version-number { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
+.pf-version-number strong { min-width: 0; font-size: calc(24px * var(--pf-ui-scale, 1)); font-weight: 700; line-height: 1.25; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.pf-version-latest { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--green); color: var(--surface); }
+.pf-version-latest .pf-settings-icon { width: 12px; height: 12px; stroke-width: 2; }
+.pf-version-line { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-version-line[role='alert'] { color: var(--red); }
+.pf-version-blocked { margin: 0; color: var(--text); font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1.5; text-align: start; overflow-wrap: anywhere; user-select: text; }
+.pf-version-body > .desktop-button { min-width: 72px; margin-top: 6px; }
+/* :any-link outranks the settings' blue links (settings-view.css). */
+.pf-version .pf-version-releases:any-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 12px 10px;
+  color: var(--dim);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  text-decoration: none;
+}
+.pf-version .pf-version-releases:any-link:hover { color: var(--blue); }
+.pf-version-releases .pf-settings-icon { width: 14px; height: 14px; }
+.pf-version-rollback { border-top: 1px solid var(--line); }
+.pf-version-rollback > summary { display: flex; align-items: center; gap: 7px; min-height: 34px; padding: 4px 12px; color: var(--dim); font-size: calc(12px * var(--pf-ui-scale, 1)); list-style: none; }
+.pf-version-rollback > summary::-webkit-details-marker { display: none; }
+.pf-version-rollback > summary:hover { background: var(--hover); color: var(--text); }
+.pf-version-rollback > summary > span { flex: 1; }
+.pf-version-rollback > summary .pf-settings-icon { width: 14px; height: 14px; }
+.pf-version-rollback[open] > summary > .pf-settings-icon:last-child { transform: rotate(180deg); }
+.pf-version-rollback > p { padding: 0 12px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-version-rollback > p:last-child { padding-bottom: 10px; }
+/* Before an update closes running terminals: the count, then 取消 and 关闭终端并更新. */
+.pf-version-confirm { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 6px; }
+.pf-version-confirm > p { flex-basis: 100%; color: var(--text); font-size: calc(12px * var(--pf-ui-scale, 1)); }

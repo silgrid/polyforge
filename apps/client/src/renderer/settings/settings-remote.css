@@ -1,0 +1,31 @@
+/* 设置 › 主机 › 对外访问 (SettingsRemote.tsx): shared sections and rows (settings/ui.tsx); a flow in a panel. Colors are
+   the client's tokens, so light and dark follow the root's data-theme; a QR code alone stays black on white, as cameras
+   read it best. */
+.pf-settings-remote { min-width: 0; }
+.pf-settings-remote p { margin: 0; }
+.pf-settings-remote-address code { font-family: var(--pf-font-mono); font-size: calc(12px * var(--pf-ui-scale, 1)); user-select: all; }
+
+.pf-settings-remote-panel { display: grid; gap: 8px; margin-block: 6px; }
+.pf-settings-remote-scan { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; }
+.pf-settings-remote-scan-text { flex: 1 1 220px; display: grid; gap: 8px; min-width: 0; }
+.pf-settings-remote-link-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pf-settings-remote-url { min-width: 0; color: var(--muted); font-family: var(--pf-font-mono); font-size: calc(12px * var(--pf-ui-scale, 1));
+  overflow-wrap: anywhere; user-select: all; }
+.pf-settings-remote-qr { flex: none; display: block; width: 128px; height: 128px; border: 1px solid var(--line); border-radius: 6px; }
+.pf-settings-remote-figure .pf-settings-remote-qr { width: 116px; height: 116px; }
+
+.pf-settings-remote-connected { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 20px; }
+.pf-settings-remote-connected > div { flex: 1 1 300px; min-width: 0; }
+.pf-settings-remote-figure { display: grid; justify-items: center; gap: 4px; margin: 0; }
+.pf-settings-remote-figure figcaption { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); text-align: center; }
+/* The pointer from the address QR (opens in a browser) to 手机 → 添加手机 (the app's pairing code), across the card. */
+.pf-settings-remote-pointer { flex: 1 0 100%; margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+/* .pf-settings-remote: above settings-view.css's `.pf-settings :where(button)` color, which loads later. */
+.pf-settings-remote .pf-settings-remote-pointer-link { padding: 0; border: 0; background: none; color: var(--blue); }
+.pf-settings-remote .pf-settings-remote-pointer-link:hover { background: none; text-decoration: underline; }
+
+.pf-settings-remote-hostname .pf-inline-input { border-color: var(--line); background: var(--surface); }
+.pf-settings-remote-suffix { flex: none; white-space: nowrap; }
+
+.pf-settings-remote a.desktop-button { display: inline-flex; align-items: center; text-decoration: none; }
+.pf-settings-remote a.desktop-button[data-kind='primary'] { color: var(--surface); }

@@ -1,0 +1,619 @@
+#!/usr/bin/env node
+// Deterministic Claude stream-json CLI. It never invokes a tool or a provider.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+
+const args = process.argv.slice(2);
+if (args.length === 1 && args[0] === '--version') {
+  console.log('2.1.326 (Claude Code)');
+  process.exit(0);
+}
+const catalog = [
+  { value: 'opus', displayName: 'Claude Opus Fixture', resolvedModel: 'fixture-opus', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] },
+  { value: 'sonnet', displayName: 'Claude Sonnet Fixture', resolvedModel: 'fixture-sonnet', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] },
+  { value: 'haiku', displayName: 'Claude Haiku Fixture', resolvedModel: 'fixture-haiku', supportsEffort: false },
+];
+// What `initialize` reports as the commands (a description and a hint each) and each `init` as their names: a custom
+// command added since the report has a name only, and one the session no longer has is in the report only. `clear` is
+// one the host never offers (shared CLAUDE_COMMAND_EXCLUSIONS), `doctor` one only a terminal runs, as the init frame says.
+const commands = [
+  { name: 'compact', description: 'Clear conversation history but keep a summary in context', argumentHint: '<optional custom summarization instructions>' },
+  { name: 'review', description: 'Review a pull request', argumentHint: '' },
+  { name: 'deep-research', description: 'Deep research harness', argumentHint: '' },
+  { name: 'retired', description: 'Only the report names it', argumentHint: '' },
+  { name: 'clear', description: 'Start a new session with empty context', argumentHint: '[name]' },
+  { name: 'doctor', description: 'Health-check the Claude Code setup', argumentHint: '' },
+];
+const slashCommands = { slash_commands: ['compact', 'review', 'deep-research', 'release-notes', 'clear', 'doctor'], skills: ['deep-research'],
+  terminal_slash_commands: ['doctor'] };
+if (args.includes('--no-session-persistence')) {
+  assert.deepEqual(args, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+    '--no-session-persistence', '--permission-prompts', 'none']);
+  let reported = catalog;
+  if (process.env.PF_STATION_CLAUDE_FIXTURE_DYNAMIC_CATALOG) {
+    const { env } = JSON.parse(readFileSync(join(homedir(), '.claude', 'settings.json'), 'utf8'));
+    if (env?.ANTHROPIC_BASE_URL && env.ANTHROPIC_AUTH_TOKEN) reported = [
+      { value: 'gateway-reported', displayName: 'Gateway Fixture', resolvedModel: env.ANTHROPIC_AUTH_TOKEN, apiKey: env.ANTHROPIC_AUTH_TOKEN },
+    ];
+  }
+  for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+    const frame = JSON.parse(line);
+    assert.equal(frame.type, 'control_request');
+    assert.deepEqual(frame.request, { subtype: 'initialize' });
+    console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id, response: { models: reported, commands } } }));
+  }
+  process.exit(0);
+}
+const [mode, id] = args.slice(-2);
+const modelArg = args.indexOf('--model');
+const effortArg = args.indexOf('--effort');
+const permissionArg = args.indexOf('--permission-mode');
+// 设置 → Harness → 子代理 (claude-subagents.ts): `--settings <json>` with the subagent environment, or the tools turned off.
+const settingsArg = args.indexOf('--settings');
+const disallowArg = args.findIndex(arg => arg.startsWith('--disallowedTools'));
+// SA3: `--agents <file>` with the compiled custom types.
+const agentsArg = args.indexOf('--agents');
+// FILELINK2: the host's session rules (adapters/session-rules.ts), once.
+const rulesArg = args.indexOf('--append-system-prompt');
+assert.equal(args.lastIndexOf('--append-system-prompt'), rulesArg);
+if (disallowArg !== -1) assert.equal(args[disallowArg], '--disallowedTools=Agent,Workflow');
+const optionIndices = new Set([...[modelArg, effortArg, permissionArg, settingsArg, agentsArg, rulesArg].filter(index => index !== -1).flatMap(index => [index, index + 1]),
+  ...(disallowArg !== -1 ? [disallowArg] : [])]);
+// The workstation always names the mode its point compiles to (@polyforge/harness/access compileClaudeSession).
+assert.ok(['default', 'acceptEdits', 'bypassPermissions'].includes(args[permissionArg + 1]));
+const launchMode = args[permissionArg + 1];
+// Each init frame echoes the mode and the tools, less those a bare-name or `prefix*` deny in --settings removes, as
+// Claude does; PF_STATION_CLAUDE_FIXTURE_ECHO=tools keeps every tool, =mode echoes default whatever the launch said.
+const deniedTools = settingsArg === -1 ? [] : JSON.parse(args[settingsArg + 1]).permissions?.deny ?? [];
+const echoFault = process.env.PF_STATION_CLAUDE_FIXTURE_ECHO;
+const echo = {
+  permissionMode: echoFault === 'mode' ? 'default' : launchMode,
+  tools: ['Agent', 'Bash', 'Edit', 'Glob', 'Grep', 'NotebookEdit', 'Read', 'WebFetch', 'WebSearch', 'Write', 'mcp__fixture__lookup']
+    .filter(tool => echoFault === 'tools' || !deniedTools.some(rule => rule === tool || (rule.endsWith('*') && tool.startsWith(rule.slice(0, -1))))),
+};
+let selectedModel = catalog.find(model => model.value === args[modelArg + 1]);
+let activeModel = selectedModel?.resolvedModel ?? 'fixture-model';
+assert.deepEqual(args.slice(0, -2).filter((_, index) => !optionIndices.has(index)), [
+  '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+  '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio',
+]);
+assert.ok(mode === '--resume' || mode === '--session-id');
+if (effortArg !== -1) assert.ok(selectedModel?.supportedEffortLevels?.includes(args[effortArg + 1]));
+assert.ok(process.env.PF_STATION_CLAUDE_FIXTURE_LOG);
+// The workstation runs Claude with its default ~/.claude only.
+assert.equal(Object.hasOwn(process.env, 'CLAUDE_CONFIG_DIR'), false);
+assert.equal(Object.hasOwn(process.env, 'PI_CODING_AGENT_DIR'), false);
+assert.equal(Object.hasOwn(process.env, 'CLAUDECODE'), false);
+assert.equal(Object.hasOwn(process.env, 'PF_STATION_PASSWORD'), false);
+const project = join(homedir(), '.claude', 'projects', 'opaque-fixture-project-name');
+const transcript = join(project, `${id}.jsonl`);
+const existed = existsSync(transcript);
+assert.equal(mode === '--resume', existed);
+const history = existed ? readFileSync(transcript, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
+const log = entry => appendFileSync(process.env.PF_STATION_CLAUDE_FIXTURE_LOG, `${JSON.stringify({ ...entry, pid: process.pid })}\n`);
+log({ kind: 'launch', args, cwd: process.cwd(), resumedHistory: history, execPath: process.execPath, path: process.env.PATH,
+  miseData: process.env.MISE_DATA_DIR, miseTrusted: process.env.MISE_TRUSTED_CONFIG_PATHS, compileCache: process.env.NODE_COMPILE_CACHE });
+
+const emit = event => process.stdout.write(`${JSON.stringify({ session_id: id, ...event })}\r\n`);
+const stream = event => emit({ type: 'stream_event', event, parent_tool_use_id: null });
+const textFrame = text => ({ type: 'text', text });
+let turn = 0;
+let pending;
+let prompt;
+let promptUuid;
+let nativeReplay;
+let steerFixture;
+const lifecycle = (uuid, state) => emit({ type: 'command_lifecycle', command_uuid: uuid, state });
+
+function recording(name, promptFrame) {
+  // Only the IDs supplied by the current test run differ from the recording.
+  const root = join(process.env.PF_STATION_CLAUDE_FIXTURE_RECORDINGS, name);
+  const jsonl = file => readFileSync(join(root, file), 'utf8').trim().split('\n').map(JSON.parse);
+  const [first, second] = jsonl('stdin.jsonl');
+  assert.deepEqual(promptFrame, { ...first, uuid: promptFrame.uuid });
+  const frames = jsonl('stream.jsonl');
+  const split = frames.findIndex(frame => frame.type === 'command_lifecycle' && frame.command_uuid === second.uuid);
+  assert.ok(split > 0);
+  const ids = new Map([[first.uuid, promptFrame.uuid]]);
+  const replay = entries => {
+    for (const frame of entries) {
+      frame.session_id = id;
+      if (frame.command_uuid) frame.command_uuid = ids.get(frame.command_uuid) ?? frame.command_uuid;
+      if (frame.user_message_uuids) frame.user_message_uuids = frame.user_message_uuids.map(uuid => ids.get(uuid) ?? uuid);
+      emit(frame);
+    }
+  };
+  replay(frames.slice(0, split));
+  return frame => {
+    assert.notEqual(frame.uuid, promptFrame.uuid);
+    assert.deepEqual(frame, { ...second, uuid: frame.uuid });
+    ids.set(second.uuid, frame.uuid);
+    replay(frames.slice(split));
+  };
+}
+
+function steerResult(...ids) {
+  emit({ type: 'result', subtype: 'success', user_message_uuids: ids, queued_turn_count: 0 });
+}
+
+function permission(requestId) {
+  emit({ type: 'control_request', request_id: requestId, request: {
+    subtype: 'can_use_tool', tool_name: 'Read', tool_use_id: `${requestId}-tool`, input: { file_path: 'fixture.txt' },
+  } });
+}
+
+// Synthetic adversarial interleavings for UUID scoping, not CLI recordings.
+function receiveSteer(frame) {
+  const { base, steers, mode } = steerFixture;
+  steers.push(frame.uuid);
+  if (mode === 'browser-steer') {
+    lifecycle(frame.uuid, 'queued');
+    lifecycle(frame.uuid, 'started');
+    emit({ type: 'assistant', message: { content: [textFrame(`引导已处理：${frame.message.content}`)] } });
+    steerResult(base, frame.uuid);
+    lifecycle(base, 'completed');
+    lifecycle(frame.uuid, 'completed');
+    steerFixture = undefined;
+    return true;
+  }
+  if (mode === 'missing-steer-receipt') {
+    lifecycle(randomUUID(), 'queued');
+    emit({ type: 'control_response', response: { subtype: 'success', request_id: frame.uuid } });
+    process.stdin.destroy();
+    return false;
+  }
+  if (mode === 'missing-steer-attribution' || mode === 'missing-steer-completion') {
+    lifecycle(frame.uuid, 'queued');
+    lifecycle(frame.uuid, 'started');
+    if (mode === 'missing-steer-attribution') {
+      lifecycle(frame.uuid, 'completed');
+      emit({ type: 'result', subtype: 'success' });
+      return true;
+    }
+    steerResult(base, frame.uuid);
+    lifecycle(base, 'completed');
+    process.stdin.destroy();
+    return false;
+  }
+  if (mode === 'interrupt-with-steer') {
+    lifecycle(frame.uuid, 'queued');
+    return true;
+  }
+  if (steers.length === 1) return true;
+  lifecycle(steers[1], 'queued');
+  permission('second-receipt');
+  return true;
+}
+
+function splitDelta(text) {
+  const line = Buffer.from(`${JSON.stringify({ type: 'stream_event', event: {
+    type: 'content_block_delta', index: 2, delta: { type: 'text_delta', text },
+  }, session_id: id })}\r\n`);
+  const boundary = line.indexOf(Buffer.from('你')) + 1;
+  process.stdout.write(line.subarray(0, boundary));
+  process.stdout.write(line.subarray(boundary));
+}
+
+function finish(text, authoritative = true) {
+  stream({ type: 'message_start', message: { model: activeModel } });
+  stream({ type: 'content_block_start', index: 2, content_block: textFrame('') });
+  splitDelta('你好，');
+  stream({ type: 'content_block_delta', index: 2, delta: { type: 'text_delta', text } });
+  emit({ type: 'assistant', parent_tool_use_id: 'subagent', message: { content: [textFrame('hidden subagent')] } });
+  if (authoritative) emit({ type: 'assistant', message: { model: activeModel, content: [textFrame(`你好，${text}`)] } });
+  stream({ type: 'content_block_stop', index: 2 });
+  const replyUuid = randomUUID();
+  const native = { cwd: process.cwd(), sessionId: id };
+  const entries = [
+    { ...native, uuid: promptUuid, parentUuid: history.at(-1)?.uuid ?? null, type: 'user', message: { role: 'user', content: prompt } },
+    { ...native, uuid: replyUuid, parentUuid: promptUuid, type: 'assistant', message: { role: 'assistant', content: [textFrame(`你好，${text}`)] } },
+  ];
+  mkdirSync(project, { recursive: true });
+  appendFileSync(transcript, entries.map(row => `${JSON.stringify(row)}\n`).join(''));
+  history.push(...entries);
+  emit({ type: 'result', subtype: 'success' });
+}
+
+// Claude's local_bash tasks (pi-web claude-adapter shellTask): a background Bash that ends within the turn, a Monitor
+// that outlives it, and a foreground Bash, whose task is no background work.
+function backgroundShell() {
+  const assistant = content => emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content } });
+  const user = content => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
+  const bash = { type: 'tool_use', id: 'toolu_bg_bash', name: 'Bash', input: { command: 'npm run build', run_in_background: true } };
+  const monitor = { type: 'tool_use', id: 'toolu_monitor', name: 'Monitor', input: { command: 'tail -f build.log', description: '盯构建日志' } };
+  const foreground = { type: 'tool_use', id: 'toolu_fg_bash', name: 'Bash', input: { command: 'ls' } };
+  assistant([bash, monitor, foreground]);
+  emit({ type: 'system', subtype: 'task_started', task_id: 'shell-build', tool_use_id: bash.id, task_type: 'local_bash', description: 'npm run build' });
+  emit({ type: 'system', subtype: 'task_started', task_id: 'shell-monitor', tool_use_id: monitor.id, task_type: 'local_bash' });
+  emit({ type: 'system', subtype: 'task_started', task_id: 'shell-ls', tool_use_id: foreground.id, task_type: 'local_bash' });
+  user([{ type: 'tool_result', tool_use_id: bash.id, content: 'Command running in background with ID: shell-build' },
+    { type: 'tool_result', tool_use_id: monitor.id, content: 'Monitoring.' }, { type: 'tool_result', tool_use_id: foreground.id, content: 'a.md' }]);
+  emit({ type: 'system', subtype: 'task_notification', task_id: 'shell-ls', tool_use_id: foreground.id, status: 'completed' });
+  emit({ type: 'system', subtype: 'task_notification', task_id: 'shell-build', tool_use_id: bash.id, status: 'completed' });
+  finish('build started');
+}
+
+// Background work ends after the turn: claude follows it up with a turn of its own — task_notification frames, then an
+// `init` with no user line before it, the reply and its result (pi-web claude-2.1.312/subagent, claude-sessions.md
+// 「Follow-up turn」). A stopped task gets no follow-up of its own; a task ended before the next prompt is taken in by it.
+// `holdMs`: the follow-up turn runs that long before its reply, so a test can address it while it runs.
+function backgroundWake(holdMs = 0) {
+  const assistant = content => emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content } });
+  const user = content => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
+  const bash = { type: 'tool_use', id: 'toolu_wake_bash', name: 'Bash', input: { command: 'sleep 30 && echo done', run_in_background: true } };
+  const agent = { type: 'tool_use', id: 'toolu_wake_agent', name: 'Agent', input: { description: '复核日志', prompt: 'Read the log.', run_in_background: true } };
+  const stopped = { type: 'tool_use', id: 'toolu_wake_stopped', name: 'Bash', input: { command: 'tail -f x.log', run_in_background: true } };
+  assistant([bash, agent, stopped]);
+  emit({ type: 'system', subtype: 'task_started', task_id: 'wake-bash', tool_use_id: bash.id, task_type: 'local_bash', description: 'sleep then echo' });
+  emit({ type: 'system', subtype: 'task_started', task_id: 'wake-agent', tool_use_id: agent.id, task_type: 'local_agent', description: '复核日志', is_backgrounded: true });
+  emit({ type: 'system', subtype: 'task_started', task_id: 'wake-stopped', tool_use_id: stopped.id, task_type: 'local_bash' });
+  user([{ type: 'tool_result', tool_use_id: bash.id, content: 'Command running in background with ID: wake-bash' },
+    { type: 'tool_result', tool_use_id: agent.id, content: 'Async agent launched successfully.' },
+    { type: 'tool_result', tool_use_id: stopped.id, content: 'Command running in background with ID: wake-stopped' }]);
+  finish('后台任务已经启动');
+  setTimeout(() => {
+    emit({ type: 'system', subtype: 'task_updated', task_id: 'wake-stopped', patch: { status: 'killed' } });
+    emit({ type: 'system', subtype: 'task_notification', task_id: 'wake-stopped', tool_use_id: stopped.id, status: 'stopped' });
+    emit({ type: 'system', subtype: 'task_notification', task_id: 'wake-bash', tool_use_id: bash.id, status: 'completed', summary: 'sleep then echo' });
+    emit({ type: 'system', subtype: 'task_notification', task_id: 'wake-agent', tool_use_id: agent.id, status: 'completed', summary: 'Agent "复核日志" finished' });
+    emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
+    stream({ type: 'message_start', message: { model: activeModel } });
+    stream({ type: 'content_block_start', index: 0, content_block: textFrame('') });
+    stream({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: '后台任务跑完了' } });
+    setTimeout(() => {
+      assistant([textFrame('后台任务跑完了，输出是：done')]);
+      stream({ type: 'content_block_stop', index: 0 });
+      emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
+    }, holdMs);
+  }, 50);
+}
+
+/** Resolves once the file `name` is in the working directory: a test releases a held fixture by writing it. */
+async function released(name) {
+  while (!existsSync(join(process.cwd(), name))) {
+    // Never released: the workstation closed the session.
+    if (process.stdin.readableEnded || process.stdin.destroyed) process.exit(0);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
+// `stream held`: a reply (a thinking block, then its text at index 1) stops mid-stream until `.fixture-release` appears;
+// it ends, a Read call follows, and the turn holds again until `.fixture-release-2`. A test joins the session at each point.
+async function streamHeld() {
+  stream({ type: 'message_start', message: { model: activeModel } });
+  stream({ type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } });
+  stream({ type: 'content_block_stop', index: 0 });
+  stream({ type: 'content_block_start', index: 1, content_block: textFrame('') });
+  stream({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: '前半段，' } });
+  await released('.fixture-release');
+  stream({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: '后半段。' } });
+  emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content: [textFrame('前半段，后半段。')] } });
+  stream({ type: 'content_block_stop', index: 1 });
+  const read = { type: 'tool_use', id: 'toolu_held', name: 'Read', input: { file_path: 'held.txt' } };
+  emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content: [read] } });
+  await released('.fixture-release-2');
+  emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: read.id, content: 'held' }] }, parent_tool_use_id: null });
+  emit({ type: 'result', subtype: 'success' });
+}
+
+// Shapes follow pi-web/lib/__fixtures__/claude-2.1.312/subagent and claude-2.1.319 (usage, modelUsage).
+function subagentSequence() {
+  const usage = (input, cached, output) => ({ input_tokens: input, cache_creation_input_tokens: 0, cache_read_input_tokens: cached, output_tokens: output });
+  const assistant = (content, more = {}) => emit({ type: 'assistant', parent_tool_use_id: null, ...more,
+    message: { role: 'assistant', model: activeModel, content, usage: usage(10, 1000, 5), ...more.message } });
+  const user = (content, more = {}) => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...more });
+  const result = (id, content, flags) => ({ type: 'tool_result', tool_use_id: id, content, ...flags });
+  const child = parent => ({ parent_tool_use_id: parent, agent_id: `agent-${parent}` });
+  const foreground = { type: 'tool_use', id: 'toolu_agent', name: 'Agent', input: { description: '核对文案', prompt: 'Check the copy.', subagent_type: 'general-purpose' } };
+  const background = { type: 'tool_use', id: 'toolu_bg', name: 'Agent', input: { description: '后台复核', prompt: 'Run the tests.', run_in_background: true } };
+  const edit = { type: 'tool_use', id: 'toolu_edit', name: 'Edit', input: { file_path: 'notes.md', old_string: '# Notes\nold line\ntail', new_string: '# Notes\nnew line\ntail' } };
+  const write = { type: 'tool_use', id: 'toolu_write', name: 'Write', input: { file_path: 'new.md', content: 'first\nsecond\n' } };
+  const failed = { type: 'tool_use', id: 'toolu_failed', name: 'Edit', input: { file_path: 'missing.md', old_string: 'a', new_string: 'b' } };
+  assistant([foreground, background]);
+  emit({ type: 'system', subtype: 'task_started', task_id: 'bg-task', tool_use_id: background.id, task_type: 'local_agent', is_backgrounded: true });
+  user([result(background.id, 'Async agent launched successfully.')]);
+  assistant([{ type: 'tool_use', id: 'toolu_child_read', name: 'Read', input: { file_path: 'copy.md' } }], { ...child(foreground.id), message: { usage: usage(999, 99999, 9) } });
+  user([result('toolu_child_read', 'copy')], child(foreground.id));
+  assistant([{ type: 'text', text: 'Copy is consistent.' }], child(foreground.id));
+  assistant([{ type: 'tool_use', id: 'toolu_child_bash', name: 'Bash', input: { command: 'npm test', env: { TOKEN: 'never-projected' } } }], child(background.id));
+  user([result('toolu_child_bash', 'exit 1', { is_error: true })], child(background.id));
+  emit({ type: 'system', subtype: 'task_notification', task_id: 'bg-task', tool_use_id: background.id, status: 'failed', summary: 'Tests failed.', usage: { tool_uses: 1 } });
+  user([result(foreground.id, 'Report: copy is consistent.')]);
+  assistant([edit, write, failed], { message: { usage: usage(20, 1500, 30) } });
+  user([result(edit.id, 'The file notes.md has been updated.'), result(write.id, 'File created.'), result(failed.id, 'String not found', { is_error: true })]);
+  emit({ type: 'result', subtype: 'success', modelUsage: { [activeModel]: { contextWindow: 200000 }, 'fixture-other': { contextWindow: 1 } } });
+}
+
+// Shapes follow claude 2.1.326 and 2.1.329 stream-json: the assistant frame carries a placeholder output count and
+// message_delta the real one; modelUsage and total_cost_usd are the session's totals, so each turn reports them grown.
+let usageTurns = 0;
+function usageTurn() {
+  usageTurns += 1;
+  const messageId = `msg_fixture_${usageTurns}`;
+  const usage = { input_tokens: 100, cache_creation_input_tokens: 2000, cache_read_input_tokens: 3000 };
+  emit({ type: 'system', subtype: 'init', model: activeModel, claude_code_version: '2.1.326', ...echo });
+  stream({ type: 'message_start', message: { id: messageId, model: activeModel, usage: { ...usage, output_tokens: 1 } } });
+  emit({ type: 'assistant', parent_tool_use_id: null, message: {
+    id: messageId, model: activeModel, content: [textFrame('统计')], usage: { ...usage, output_tokens: 1 },
+  } });
+  stream({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 50 } });
+  emit({ type: 'result', subtype: 'success', total_cost_usd: 0.00945 * usageTurns, modelUsage: { [activeModel]: {
+    inputTokens: 100 * usageTurns, outputTokens: 50 * usageTurns, cacheReadInputTokens: 3000 * usageTurns,
+    cacheCreationInputTokens: 2000 * usageTurns, costUSD: 0.00945 * usageTurns, contextWindow: 200000,
+  } } });
+}
+
+// get_context_usage { detail: 'summary' } as 2.1.326 answers it (memoryFiles keeps its paths; the adapter drops them).
+function contextUsageReply(requestId) {
+  const mode = process.env.PF_STATION_CLAUDE_FIXTURE_USAGE;
+  if (mode === 'silent') return;
+  if (mode === 'error') {
+    emit({ type: 'control_response', response: { subtype: 'error', request_id: requestId, error: 'fixture usage refused' } });
+    return;
+  }
+  emit({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response: {
+    categories: [
+      { id: 'system_prompt', name: 'System prompt', tokens: 7105, color: 'promptBorder', kind: 'used' },
+      { id: 'system_tools', name: 'System tools', tokens: 11317, color: 'inactive', kind: 'used' },
+      { id: 'system_tools_deferred', name: 'System tools (deferred)', tokens: 11946, color: 'inactive', isDeferred: true, kind: 'deferred' },
+      { id: 'memory_files', name: 'Memory files', tokens: 1793, color: 'claude', kind: 'used' },
+      { id: 'free_space', name: 'Free space', tokens: 177823, color: 'promptBorder', kind: 'free' },
+    ],
+    totalTokens: 22177, maxTokens: 200000, percentage: 11, model: activeModel, autoCompactThreshold: 167000, isAutoCompactEnabled: true,
+    memoryFiles: [{ path: '/fixture-home/.claude/CLAUDE.md', type: 'User', tokens: 1793 }],
+    apiUsage: { input_tokens: 100, output_tokens: 50, cache_creation_input_tokens: 2000, cache_read_input_tokens: 3000 },
+  } } });
+}
+
+function toolSequence() {
+  const a = { type: 'tool_use', id: 'toolu_a', name: 'Read', input: { file_path: 'fixture.txt' } };
+  const b = { type: 'tool_use', id: 'toolu_b', name: 'Read', input: { file_path: 'missing.txt' } };
+  const task = { type: 'tool_use', id: 'toolu_task', name: 'Agent', input: {} };
+  const denied = { type: 'tool_use', id: 'toolu_denied', name: 'Read', input: {} };
+  const blocked = { type: 'tool_use', id: 'toolu_blocked', name: 'Read', input: {} };
+  const missing = { type: 'tool_use', id: 'toolu_incomplete', name: 'Read', input: {} };
+  const oversized = '工具🧰\n"'.repeat(3000);
+  const assistant = (...content) => emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', content } });
+  const user = (content, more = {}) => emit({ type: 'user', message: { role: 'user', content }, ...more });
+  const result = (call, content, flags) => ({ type: 'tool_result', tool_use_id: call.id, content, ...flags });
+  stream({ type: 'message_start', message: { model: 'fixture-model' } });
+  stream({ type: 'content_block_start', index: 0, content_block: { ...a, input: {} } });
+  stream({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"file_path":"fixture.txt"}' } });
+  assistant(a, b);
+  stream({ type: 'content_block_stop', index: 0 });
+  assistant(a, task, denied, blocked, missing);
+  emit({ type: 'tool_progress', tool_use_id: a.id, tool_name: a.name, elapsed_time_seconds: 2.5, parent_tool_use_id: null });
+  emit({ type: 'system', subtype: 'task_progress', tool_use_id: task.id, last_tool_name: 'Read', description: oversized });
+  user([result(a, 'child output')], { parent_tool_use_id: task.id });
+  user([result(a, 'replayed output')], { isReplay: true });
+  user([result(b, 'not found', { is_error: true }), result(a, [textFrame(oversized)])]);
+  const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'fixture' } };
+  user([result(a, 'duplicate output'), result(task, [textFrame('done'), image])]);
+  emit({ type: 'system', subtype: 'permission_denied', tool_use_id: blocked.id, tool_name: blocked.name, decision_reason_type: 'rule' });
+  user([result(blocked, 'permission denied', { is_error: true })]);
+  emit({ type: 'tool_progress', tool_use_id: a.id, tool_name: a.name, elapsed_time_seconds: 3, parent_tool_use_id: null });
+  emit({ type: 'result', subtype: 'success', permission_denials: [{ tool_name: denied.name, tool_use_id: denied.id }] });
+}
+
+for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+  const frame = JSON.parse(line);
+  log({ kind: 'stdin', frame });
+  if (frame.type === 'user') {
+    assert.equal(frame.message.role, 'user');
+    assert.match(frame.uuid, /^[\da-f-]{36}$/i);
+    if (nativeReplay) {
+      nativeReplay(frame);
+      nativeReplay = undefined;
+      continue;
+    }
+    if (steerFixture) {
+      if (!receiveSteer(frame)) break;
+      continue;
+    }
+    prompt = frame.message.content;
+    promptUuid = frame.uuid;
+    turn += 1;
+    if (turn === 1 && process.env.PF_STATION_CLAUDE_FIXTURE_REPLAY) {
+      nativeReplay = recording(process.env.PF_STATION_CLAUDE_FIXTURE_REPLAY, frame);
+      continue;
+    }
+    if (['browser-steer', 'parallel-steers', 'interrupt-with-steer', 'missing-steer-attribution', 'missing-steer-receipt', 'missing-steer-completion'].includes(prompt)) {
+      steerFixture = { mode: prompt, base: frame.uuid, steers: [] };
+      lifecycle(frame.uuid, 'queued');
+      lifecycle(frame.uuid, 'started');
+      emit({ type: 'system', subtype: 'init', ...echo });
+      if (prompt !== 'browser-steer') permission('before-steer');
+      continue;
+    }
+    if (turn === 1) emit({ type: 'system', subtype: 'init', model: activeModel, ...slashCommands, ...echo });
+    if (Array.isArray(prompt)) {
+      finish(`received ${prompt.filter(block => block.type === 'image').length} image(s)`);
+      continue;
+    }
+    assert.equal(typeof prompt, 'string');
+    if (prompt === 'exit') {
+      process.stderr.write('fixture stderr: invalid credential\n');
+      process.exitCode = 17;
+      process.stdin.destroy();
+      break;
+    }
+    if (prompt === 'tool sequence') {
+      toolSequence();
+      continue;
+    }
+    if (prompt === 'image tool') {
+      // A Read of a picture: Claude's tool_result carries it as a base64 image block (a URL one is no bytes of ours).
+      const read = { type: 'tool_use', id: 'toolu_image', name: 'Read', input: { file_path: 'shot.png' } };
+      emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', content: [read] } });
+      emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: read.id, content: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: process.env.PF_STATION_CLAUDE_FIXTURE_IMAGE } },
+        { type: 'image', source: { type: 'url', url: 'https://example.invalid/shot.png' } },
+      ] }] } });
+      finish('looked');
+      continue;
+    }
+    if (prompt === 'subagent sequence') {
+      subagentSequence();
+      continue;
+    }
+    if (prompt === 'background shell') {
+      backgroundShell();
+      continue;
+    }
+    if (prompt === 'stream held') {
+      void streamHeld();
+      continue;
+    }
+    if (prompt === 'background wake' || prompt === 'background wake held') {
+      backgroundWake(prompt === 'background wake held' ? 400 : 0);
+      continue;
+    }
+    if (prompt === 'background shell done') {
+      emit({ type: 'system', subtype: 'task_notification', task_id: 'shell-monitor', tool_use_id: 'toolu_monitor', status: 'killed' });
+      finish('monitor stopped');
+      continue;
+    }
+    if (prompt === 'usage stats') {
+      usageTurn();
+      continue;
+    }
+    if (prompt === 'after tool sequence') {
+      emit({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_incomplete', content: 'stale output' }] } });
+      finish('next turn');
+      continue;
+    }
+    if (prompt === 'error') {
+      emit({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['fixture result error'] });
+      continue;
+    }
+    if (['approve', 'suppress', 'withdraw', 'unsafe-suggestion', 'question'].includes(prompt)) {
+      pending = `native-${turn}`;
+      const isQuestion = prompt === 'question';
+      const request = {
+        subtype: 'can_use_tool', tool_name: isQuestion ? 'AskUserQuestion' : 'Read', tool_use_id: `tool-${turn}`,
+        input: isQuestion ? { questions: [
+          { question: 'Pick one?', header: 'Choice', options: [{ label: 'A', description: 'Alpha' }] },
+          { question: 'Pick several?', multiSelect: true, options: [{ label: 'X' }, { label: 'Y' }] },
+          { question: 'Custom choice?', options: [{ label: 'Z' }] },
+        ] } : { file_path: 'fixture.txt' },
+        suppress_always_allow_rule: prompt === 'suppress',
+        permission_suggestions: prompt === 'unsafe-suggestion'
+          ? [{ type: 'setMode', mode: 'bypassPermissions', destination: 'localSettings' }]
+          : [{ type: 'addRules', behavior: 'allow', rules: [{ toolName: 'Read', ruleContent: 'fixture.txt' }], destination: 'localSettings' }],
+      };
+      emit({ type: 'control_request', request_id: pending, request });
+      if (prompt === 'withdraw') {
+        emit({ type: 'control_cancel_request', request_id: pending });
+        pending = undefined;
+        finish('withdrawn');
+      }
+      continue;
+    }
+    if (prompt === 'synthetic') {
+      // What Claude writes when the API fails (a 529, say): a reply it made up itself, model <synthetic>, counting nothing.
+      emit({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_synthetic', model: '<synthetic>', role: 'assistant',
+        content: [textFrame('API Error: 529 overloaded')],
+        usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } });
+      emit({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 overloaded' });
+      continue;
+    }
+    if (prompt === 'linger') {
+      // A process that outlives its stdin and ignores SIGTERM: closing it ends with SIGKILL.
+      process.on('SIGTERM', () => {});
+      setInterval(() => {}, 1000);
+      finish('lingering');
+      continue;
+    }
+    if (prompt === 'permission-drift') emit({ type: 'system', subtype: 'status', permissionMode: 'plan' });
+    if (prompt === 'permission-background') emit({ type: 'system', subtype: 'task_started', task_id: 'background-1', is_backgrounded: true });
+    if (prompt === 'permission-background-done') emit({ type: 'system', subtype: 'task_notification', task_id: 'background-1', status: 'completed' });
+    if (prompt === 'recall') finish(`remembered ${history[0]?.message.content ?? 'nothing'}`, false);
+    else finish(`echo ${prompt}`);
+  } else if (frame.type === 'control_response') {
+    if (steerFixture) {
+      const { base, steers: [first, second] } = steerFixture;
+      const { request_id, response } = frame.response;
+      assert.equal(response.toolUseID, `${request_id}-tool`);
+      if (request_id === 'second-receipt') {
+        lifecycle(first, 'queued');
+        lifecycle(second, 'started');
+        lifecycle(second, 'completed');
+        steerResult(base, second);
+        lifecycle(base, 'completed');
+        lifecycle(first, 'started');
+        emit({ type: 'system', subtype: 'init', ...echo });
+        permission('after-first-result');
+      } else {
+        assert.equal(request_id, 'after-first-result');
+        steerResult(first);
+        lifecycle(first, 'completed');
+        steerFixture = undefined;
+      }
+      continue;
+    }
+    assert.equal(frame.response.request_id, pending);
+    assert.equal(frame.response.subtype, 'success');
+    assert.equal(frame.response.response.toolUseID, `tool-${turn}`);
+    pending = undefined;
+    finish(frame.response.response.behavior);
+  } else if (frame.type === 'control_request') {
+    if (frame.request.subtype === 'set_permission_mode') {
+      assert.deepEqual(frame.request, { subtype: 'set_permission_mode', mode: launchMode });
+      const behavior = process.env.PF_STATION_CLAUDE_FIXTURE_PERMISSION;
+      const reply = (request_id, response, session_id = id) => emit({ type: 'control_response', session_id, response: {
+        request_id, subtype: 'success', response,
+      } });
+      reply(randomUUID(), { mode: launchMode });
+      reply(frame.request_id, { mode: launchMode }, randomUUID());
+      if (behavior === 'missing') continue;
+      if (behavior === 'refuse') {
+        emit({ type: 'control_response', response: { request_id: frame.request_id, subtype: 'error', error: 'Mode refused' } });
+      } else {
+        reply(frame.request_id, behavior === 'mismatch' ? { mode: 'plan' } : behavior === 'no-echo' ? {} : { mode: launchMode });
+      }
+      continue;
+    }
+    if (frame.request.subtype === 'set_model') {
+      const selected = catalog.find(model => model.value === frame.request.model);
+      if (selected) {
+        selectedModel = selected;
+        activeModel = selected.resolvedModel;
+      }
+      emit({ type: 'control_response', response: { subtype: selected ? 'success' : 'error', request_id: frame.request_id,
+        ...(selected ? { response: { model: activeModel } } : { error: 'Model refused' }) } });
+      continue;
+    }
+    if (frame.request.subtype === 'get_context_usage') {
+      assert.deepEqual(frame.request, { subtype: 'get_context_usage', detail: 'summary' });
+      contextUsageReply(frame.request_id);
+      continue;
+    }
+    if (frame.request.subtype === 'apply_flag_settings') {
+      const allowed = selectedModel?.supportedEffortLevels?.includes(frame.request.settings?.effortLevel);
+      emit({ type: 'control_response', response: { subtype: allowed ? 'success' : 'error', request_id: frame.request_id } });
+      continue;
+    }
+    assert.deepEqual(frame.request, { subtype: 'interrupt', spare_background_tasks: true });
+    if (steerFixture?.mode === 'interrupt-with-steer') {
+      const { base, steers: [queued] } = steerFixture;
+      emit({ type: 'control_cancel_request', request_id: 'before-steer' });
+      emit({ type: 'control_response', response: { subtype: 'success', request_id: 'before-steer' } });
+      steerResult(base);
+      lifecycle(base, 'completed');
+      emit({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id, response: { still_queued: [] } } });
+      lifecycle(queued, 'started');
+      continue;
+    }
+    // Model a CLI that omits control_cancel_request on interrupt.
+    assert.ok(pending);
+    pending = undefined;
+    emit({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id } });
+    emit({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['interrupted'] });
+  } else {
+    assert.fail(`unexpected stdin frame ${frame.type}`);
+  }
+}

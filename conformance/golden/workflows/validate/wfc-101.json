@@ -1,0 +1,11 @@
+{
+  "argv": [
+    "--json",
+    "workflows",
+    "validate",
+    "internal/common/workflow/testdata/bad/wfc-101"
+  ],
+  "exit": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"contract\": 1,\n  \"lanes\": [\n    {\n      \"name\": \"wfc-101\",\n      \"dir\": \"internal/common/workflow/testdata/bad/wfc-101\",\n      \"ok\": false,\n      \"errors\": [\n        {\n          \"code\": \"WFC-101\",\n          \"file\": \"internal/common/workflow/testdata/bad/wfc-101/workflow.yaml\",\n          \"line\": 1,\n          \"path\": \"contract\",\n          \"message\": \"the lane targets contract 99, this daemon implements contract 1 (see docs/upgrade.md, section \\\"v0.2.0, the first public release: workflow contract 1\\\")\"\n        }\n      ]\n    }\n  ]\n}\n",
+  "stderr": "pf: workflows validate: lanes with contract errors — see the report above\n"
+}

@@ -1,0 +1,55 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/Conversation.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "created_at": {
+      "type": "string"
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "last_seq": {
+      "type": "integer"
+    },
+    "member_names": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "members": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "unread": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "created_at",
+    "id",
+    "kind",
+    "last_seq",
+    "member_names",
+    "members"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.Conversation",
+  "type": "object"
+}

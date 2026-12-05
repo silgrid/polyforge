@@ -170,6 +170,13 @@ type planAction struct {
 	// that arrives mid-turn (queued by the harness) is delivered at the
 	// turn's next boundary and answered by nothing (the turn goes on).
 	OnMessage *planAction `json:"on_message,omitempty"`
+
+	// AskOnRefusal is the question the agent asks the owner (`pf step
+	// ask`) when the daemon refuses its `pf step handoff` — a gate's fail
+	// once the rewind budget is spent, which the command refuses without
+	// the owner's word — before its turn ends with no hand-off: the way
+	// the step skills tell a real agent to go on after that refusal.
+	AskOnRefusal string `json:"ask_on_refusal,omitempty"`
 }
 
 // plan is the whole scripted behavior of one derivation.
@@ -217,6 +224,42 @@ type plan struct {
 	// accordingly (test/v1_s17_recovery_budget_test.go does, and asserts
 	// it).
 	FailSpawnFresh bool `json:"fail_spawn_fresh"`
+	// ByStep scripts the dispatches by step instead of by spawn ordinal
+	// (the simulate parity runs, test/pf286_simulate_parity_test.go): the
+	// Kth dispatch of step S runs ByStep[S][K-1], K counted from the
+	// capsule's spawn journal (its entries naming S, up to this one), so
+	// the script presumes nothing about the order the driver dispatches
+	// the steps in — the order is what such a run observes. Past a step's
+	// list (or for a step the map does not name) the dispatch runs
+	// StepDefaults[S], else a plain completed envelope. A plan carrying
+	// either map ignores Actions and ResumeActions.
+	ByStep       map[string][]planAction `json:"by_step,omitempty"`
+	StepDefaults map[string]planAction   `json:"step_defaults,omitempty"`
+}
+
+// byStep reports whether the plan scripts its dispatches by step (ByStep).
+func (pl *plan) byStep() bool {
+	return pl.ByStep != nil || pl.StepDefaults != nil
+}
+
+// stepAction answers the action of the stepN-th dispatch of step under a
+// by-step plan (plan.ByStep): the step's scripted entry, else its default,
+// else a plain completed envelope; the action's id is the step's.
+func (pl *plan) stepAction(step string, stepN int) planAction {
+	act := planAction{Do: "envelope", Outcome: "completed"}
+	if list := pl.ByStep[step]; stepN >= 1 && stepN <= len(list) {
+		act = list[stepN-1]
+	} else if def, ok := pl.StepDefaults[step]; ok {
+		act = def
+	}
+	act.Do = "envelope"
+	if act.ID == "" {
+		act.ID = step
+	}
+	if act.Outcome == "" {
+		act.Outcome = "completed"
+	}
+	return act
 }
 
 // driveEnv is the shared state of one fake agent process.
@@ -252,6 +295,9 @@ type driveEnv struct {
 	// the turn's result is followed by.
 	msgs     <-chan claudeUserMessage
 	absorbed []string
+	// stepAct is this dispatch's action under a by-step plan (plan.ByStep;
+	// nil otherwise), chosen once from the spawn journal at start.
+	stepAct *planAction
 }
 
 // newDriveEnv assembles the executor from the spawn identity (the capsule
@@ -281,7 +327,12 @@ func newDriveEnv() *driveEnv {
 		resumed:    hasSessionArg(),
 		transcript: transcriptPathOf(entry),
 	}
-	if d.resumed && len(pl.ResumeActions) > 0 {
+	if pl.byStep() {
+		n := stepDispatchN(wi, entry)
+		act := pl.stepAction(entry.Step, n)
+		d.stepAct = &act
+		d.journal("by_step", map[string]any{"step": entry.Step, "step_n": n, "spawn_n": spawnN, "outcome": act.Outcome})
+	} else if d.resumed && len(pl.ResumeActions) > 0 {
 		pl.Actions = pl.ResumeActions
 	}
 	d.mustFail = mustFailSpawn(pl, d.resumed, spawnN)
@@ -354,16 +405,10 @@ func runDriveLoop(d *driveEnv) {
 	// the next ordinal, so resume_actions script crash + continuation in
 	// one file, deterministically). No matching envelope action for this
 	// spawn: park.
-	envIdx := 0
-	for _, a := range d.plan.Actions {
-		if a.Do == "envelope" {
-			envIdx++
-			if envIdx == int(d.spawnNumber()) {
-				d.runEnvelopeAction(a)
-				parkForever()
-				return
-			}
-		}
+	// A by-step plan (plan.ByStep) picks the action by the step and its
+	// dispatch count instead (currentAction).
+	if a := d.currentAction(); a != nil {
+		d.runEnvelopeAction(*a)
 	}
 	parkForever()
 }
@@ -562,8 +607,12 @@ func (d *driveEnv) badModel() string {
 }
 
 // currentAction answers the envelope action this derivation executes
-// (the Nth envelope action fires for spawn N); nil when none.
+// (the Nth envelope action fires for spawn N; under a by-step plan, the
+// step's own — plan.ByStep); nil when none.
 func (d *driveEnv) currentAction() *planAction {
+	if d.stepAct != nil {
+		return d.stepAct
+	}
 	idx := 0
 	for i := range d.plan.Actions {
 		if d.plan.Actions[i].Do == "envelope" {
@@ -667,8 +716,8 @@ func (d *driveEnv) emitToolRun(name string, ms int, hang bool) {
 // appends to the capsule copy alone, and the store carries no file for
 // it. The capsule session copy stays the resume path's source
 // (unchanged); the store file is the FRESH dispatch's live transcript.
-// A claude step's env carries no PI_CODING_AGENT_SESSION_DIR (only the
-// claude-config dir), so the store write is a no-op there, exactly as
+// A claude step's env carries no PI_CODING_AGENT_SESSION_DIR, so the
+// store write is a no-op there, exactly as
 // for a real claude dispatch.
 func (d *driveEnv) appendTranscript(rec map[string]any) {
 	d.mu.Lock()
@@ -938,8 +987,11 @@ func (d *driveEnv) writeEnvelope(act planAction) {
 	// the moment it records the hand-off, so a temp file's cleanup could
 	// never run
 	args = append(args, "--body", "-")
-	d.pfStepIn("handoff", body, args...)
+	code := d.pfStepIn("handoff", body, args...)
 	d.journal("envelope", map[string]any{"step": stepID, "outcome": outcome, "args": args, "crash": act.Crash})
+	if code != 0 && act.AskOnRefusal != "" {
+		d.pfStep("ask_on_refusal", "ask", oneLineText(act.AskOnRefusal))
+	}
 }
 
 // writeProofs writes a passing pf-step-result/1 proof of every task
@@ -1012,8 +1064,9 @@ func (d *driveEnv) pfStep(what string, args ...string) {
 	d.pfStepIn(what, "", args...)
 }
 
-// pfStepIn is pfStep with stdin (a `-` argument's content).
-func (d *driveEnv) pfStepIn(what, stdin string, args ...string) {
+// pfStepIn is pfStep with stdin (a `-` argument's content); it answers the
+// command's exit code.
+func (d *driveEnv) pfStepIn(what, stdin string, args ...string) int {
 	cmd := exec.Command(harnessPf(), append([]string{"step"}, args...)...)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
@@ -1022,6 +1075,7 @@ func (d *driveEnv) pfStepIn(what, stdin string, args ...string) {
 	cmd.Env = harnessEnv() // a bare pf is the binary under test
 	out, err := cmd.CombinedOutput()
 	d.journal("step_"+what, map[string]any{"args": args, "exit_code": exitOf(err), "output": string(out)})
+	return exitOf(err)
 }
 
 // str answers m[k] as a string ("" when absent or not one).

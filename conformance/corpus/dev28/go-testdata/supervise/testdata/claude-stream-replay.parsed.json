@@ -1,0 +1,232 @@
+{
+ "stream": "claude-stream-replay.jsonl",
+ "translator": "claude",
+ "granularity": "token",
+ "lines": [
+  {
+   "line": 1,
+   "signals": [
+    "alive",
+    "waiting"
+   ]
+  },
+  {
+   "line": 2,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 3,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 4,
+   "signals": [
+    "output:thinking"
+   ]
+  },
+  {
+   "line": 5,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 6,
+   "signals": [
+    "output:text"
+   ]
+  },
+  {
+   "line": 7,
+   "signals": [
+    "output:toolcall"
+   ]
+  },
+  {
+   "line": 8,
+   "signals": [
+    "alive"
+   ]
+  },
+  {
+   "line": 9,
+   "signals": [
+    "alive",
+    "tool_start:Bash:{\"command\":\"go test ./...\"}"
+   ]
+  },
+  {
+   "line": 10,
+   "signals": [
+    "tool_end:",
+    "waiting"
+   ]
+  },
+  {
+   "line": 11,
+   "signals": [
+    "alive",
+    "tool_start:Bash:{\"command\":\"sleep 120 && gh pr checks 7\",\"description\":\"wait for CI\"}"
+   ]
+  },
+  {
+   "line": 12,
+   "signals": [
+    "tool_end:",
+    "waiting"
+   ]
+  },
+  {
+   "line": 13,
+   "signals": [
+    "alive",
+    "tool_start:Bash:{\"command\":\"for i in 1 2 3 4 5; do gh pr checks 7 && break; sleep 30; done\"}"
+   ]
+  },
+  {
+   "line": 14,
+   "signals": [
+    "tool_end:",
+    "waiting"
+   ]
+  },
+  {
+   "line": 15,
+   "signals": [
+    "alive",
+    "tool_start:Bash:{\"command\":\"sleep 2 && git fetch origin\"}"
+   ]
+  },
+  {
+   "line": 16,
+   "signals": [
+    "tool_end:",
+    "waiting"
+   ]
+  },
+  {
+   "line": 17,
+   "signals": [
+    "alive",
+    "tool_start:Bash:{\"command\":\"sleep 1m\"}"
+   ]
+  },
+  {
+   "line": 18,
+   "signals": [
+    "tool_end:",
+    "waiting"
+   ]
+  },
+  {
+   "line": 19,
+   "signals": [
+    "alive",
+    "tool_start:Agent:{\"description\":\"review\",\"prompt\":\"review the diff\"}"
+   ]
+  },
+  {
+   "line": 20,
+   "signals": [
+    "tool_active:toolu_2"
+   ]
+  },
+  {
+   "line": 21,
+   "signals": [
+    "tool_active:toolu_2"
+   ]
+  },
+  {
+   "line": 22,
+   "signals": [
+    "tool_active:toolu_2"
+   ]
+  },
+  {
+   "line": 23,
+   "signals": [
+    "tool_end:",
+    "waiting"
+   ]
+  },
+  {
+   "line": 24,
+   "signals": [
+    "alive",
+    "waiting",
+    "error:claude-code rate limit (429) (HTTP 429)"
+   ]
+  },
+  {
+   "line": 25,
+   "signals": [
+    "noise"
+   ]
+  },
+  {
+   "line": 26,
+   "signals": [
+    "noise"
+   ]
+  },
+  {
+   "line": 27,
+   "signals": [
+    "noise"
+   ]
+  },
+  {
+   "line": 28,
+   "signals": [
+    "turn_end:true:"
+   ]
+  }
+ ],
+ "exit_signals": [
+  "exit:0"
+ ],
+ "tracker": {
+  "work_signals": 39,
+  "noise_count": 3,
+  "waiting": false,
+  "model_calls_completed": 7,
+  "running_tools": null,
+  "tool_calls": 6,
+  "recent_files": null,
+  "wait_calls": 2,
+  "wait_seconds": 180,
+  "wait_call_list": [
+   {
+    "Form": "sleep",
+    "Seconds": 120,
+    "Argv": "sleep 120 && gh pr checks 7",
+    "ToolCallID": "toolu_w1",
+    "At": "1970-01-01T00:16:40Z",
+    "WaitCalls": 1,
+    "WaitSeconds": 120
+   },
+   {
+    "Form": "sleep",
+    "Seconds": 60,
+    "Argv": "sleep 1m",
+    "ToolCallID": "toolu_w4",
+    "At": "1970-01-01T00:16:40Z",
+    "WaitCalls": 2,
+    "WaitSeconds": 180
+   }
+  ],
+  "turn_ended": true,
+  "turn_error": false,
+  "turn_error_text": "",
+  "last_error": "claude-code rate limit (429) (HTTP 429)",
+  "exit": {
+   "code": 0
+  },
+  "context_windows": null
+ }
+}

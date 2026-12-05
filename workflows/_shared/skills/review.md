@@ -50,7 +50,7 @@ definition's judgment.
    `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/facts.py" analysis --json --out artifacts/facts/analysis.json`
    The replay runs on the host (`--isolation host`), under the step's command PATH. Exit 2 is not judged: read the
    result's `summary` (for `build`, each unit's `replay_error`) — docker, a worktree, the
-   deadline: wait one minute and run that line again, at most twice; still 2 — hand off
+   deadline: run that line again at once, at most twice more; still 2 — hand off
    `blocked`, the summary and the log's tail in the body.
 2. **Class the facts** (the judgment's items name each class):
 

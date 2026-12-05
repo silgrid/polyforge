@@ -76,8 +76,10 @@ func TestPF27PreSubmitAnalysisSkillContract(t *testing.T) {
 		"`pf task analysis-write`",
 		"`pf file analysis confirm`",
 		"分析待确认",
-		// the session-errand fallback and the waiver stay named
-		"`pf task spawn`",
+		// the session-errand fallback (the session's own sub-agent since
+		// polyforge#286 dev.29 deleted `pf task spawn`, cut-list D10) and the
+		// waiver stay named
+		"a read-only sub-agent of the session",
 		"`pf file edit`",
 		// the 7-item report format, defined here and here only
 		"7 items, defined here and here only",
@@ -201,7 +203,9 @@ func TestPF27PreSubmitAnalysisSkillContract(t *testing.T) {
 	// review r1#3: the guide's develop example and the bundles reference
 	// state the analysis check beside the acceptance check.
 	guide := pf27Flat(pf27Read(t, filepath.Join("docs", "user-guide.md")))
-	for _, want := range []string{"a `## 分析` section", "`pf task spawn`", "--allow-no-analysis", "免分析", "the daemon schedules"} {
+	// dev.29 removed `pf task spawn` (cut-list D10, polyforge#286): the
+	// session runs the analysis on its own sub-agents.
+	for _, want := range []string{"a `## 分析` section", "the session runs it instead with its own sub-agents", "--allow-no-analysis", "免分析", "the daemon schedules"} {
 		if !strings.Contains(guide, want) {
 			t.Errorf("docs/user-guide.md's develop example must carry %q — the worked example states the mechanism and survives the analysis check (review r1#3, AC8)", want)
 		}

@@ -85,8 +85,8 @@ func TestW78ParamsDocsContract(t *testing.T) {
 			"pf config set steps.<project>.<step-id>.params.<name> <value>",
 			"pf config unset steps.<project>.<step-id>.params.<name>",
 			"refused when no lane of the workspace's lane set declares the param on the step",
-			// the workspace read's entry shape and the key's class
-			"the entry also carries `params` (each declared name to its value)",
+			// the key's class (dev.29 dropped the raw workspace read,
+			// TS-SPLIT §9.1 K-2: `pf workflows --cwd` reads the params)
 			"every `steps.<project>.<step-id>.params.<name>` key is `live`",
 			// the value rule and the script face
 			"one line of at most 256 bytes",

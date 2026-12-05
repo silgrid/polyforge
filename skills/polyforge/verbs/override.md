@@ -151,16 +151,23 @@ the tail before that step starts, or let it run.
 the **name**, never the expanded chain, is stored, and the step's next
 dispatch expands it through the Host `[step_tiers]` catalog
 (`docs/reference/config.md`) to that tier's whole ordered candidate
-list — above `pf submit --models` and every yaml/bundle level, below an
+list — above `pf submit --models` and every yaml/catalog/bundle level, below an
 explicit `--models` chain on the same step. A Host reload takes effect at
 the next dispatch with no restart.
 
 - The name must be in **this** Host's catalog (`DAEMON-400` naming the
   catalog's tiers when it is not; an empty catalog says so) and follow the
   lane tier grammar; `--tier default` is no exemption — it must be in the
-  catalog, and it means **unset** (the yaml and lane layers govern; the
-  catalog's `default` candidates are never expanded). A clear needs no
-  catalog row.
+  catalog, and it means **unset**: the overlay expands nothing and the
+  step's usual chain governs (the yaml, the catalog's rows and the lane
+  layers — a step naming no tier reaches the catalog's `default` row
+  there when the workspace yaml names no list of its own). A clear needs
+  no catalog row.
+- Without an overlay the same catalog already governs (polyforge#286):
+  a step naming a tier runs on its row, a step naming neither a tier nor
+  a list of its own on the `default` row, wherever the workspace yaml
+  names no list for it.
+  Set `--tier` only to move one step of one ticket off its usual tier.
 - An explicit `--models` chain on the same step masks the tier; the view
   shows the tier as set and the chain as the effective source.
   `--clear-models` lets the tier govern; `--clear-tier` clears only the
@@ -177,8 +184,8 @@ the next dispatch with no restart.
   `step_tier_dropped` event names the work item, the lane, the step and
   the tier, and the claim goes on — so set it again on a step of the lane
   the ticket now runs.
-- Pi Web shows the daemon's source string; it has no tier editor yet
-  (a follow-up ticket).
+- The host page's work-item views show the daemon's source string; they
+  have no tier editor.
 
 ## Params
 
@@ -229,18 +236,18 @@ operator).
 | `DAEMON-400` | a candidate without a harness prefix, an unknown harness, an effort its harness refuses | Quote the daemon's text; the shape is `<pi\|claude>:<model>[:<effort>]`. |
 | `DAEMON-400` | a `--tier` name outside the lane tier grammar, or a name the Host `[step_tiers]` catalog does not declare (or the catalog is empty) | Clear the tier (`--clear-tier`) or set one the catalog names (`pf config list --host` shows its tiers); `default` is validated too. |
 | `DAEMON-400` | a param the lane snapshot does not declare on the step, or a value that is not one line of at most 256 bytes | Name the params the step declares (`pf workflows --cwd <dir>`); a value goes on one line. |
-| `DAEMON-400` | a pi model the Cell's step-agent `models.json` does not declare | Add the model there first (the operator agent dir's `models.json`), then retry; claude candidates are not file-checked. The `[step_tiers]` catalog (cli.toml's step tier list) validates a `--tier` NAME only — a catalog entry never admits a pi model the Cell's `models.json` lacks (doctor's `step tiers catalog` row warns when a user-written candidate sits outside the catalog; the admission stays this file's hard check). |
+| `DAEMON-400` | a pi model the Cell's step-agent `models.json` does not declare | Add the model there first (the operator agent dir's `models.json`), then retry; claude candidates are not file-checked. The `[step_tiers]` catalog (cli.toml's step tier list) validates a `--tier` NAME only — a catalog entry never admits a pi model the Cell's `models.json` lacks (doctor's `step tiers catalog` row warns when a user-written candidate sits outside the catalog; the admission stays this file's hard check, for a catalog row a step resolves to as well). |
 | `DAEMON-409` | the step will not be dispatched again (no rewind left, effectively skipped, a completed lane), a skip/param on a live or done step, the step is not declared skippable, or is skipped at the project level (`--unskip` refused naming it) | A models/tier overlay on a done or running step is accepted while the lane can still dispatch it; otherwise set it on a step that will run, or while the ticket is parked; for a gate that must pass, use the waive; a project-level skip is the project's switch, not this ticket's. |
+| `DAEMON-400` `the working directory … is a workspace of N Cells …` | `override <id>` or `params <id>` in a shared directory (one directory several Cells map, each with its own projects) with a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was changed. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 | `DAEMON-403` | a step or task agent's process tree called | The overlay is the owner's move; call it from a human session. |
 | `DAEMON-404` | this daemon holds neither a job nor a capsule of the ticket, and the ticket is not queued (an id aihub does not know, one running on another machine, a terminal one with no scene here) | Set the overlay on the machine that runs (or last ran) the ticket; a queued work item answers here — its params ride the `step_params` attrs key. |
 | `DAEMON-409` | a queued work item's lane does not load on this daemon (its params/tier are written against its lane), or its chain/skip write reached the queued posture | Write the params/tier on a machine whose lane set has the bundle; the chain and the skip switch wait until the ticket runs. |
 
-Pi Web's job detail reaches the same face through this verb's routes; the
-panel offers the single-candidate form (harness + model) on an unstarted
-step and on a done/live step whose view row says `can_override_models`
-(with the next-dispatch note; polyforge#270), the skip toggle of a
-skippable unstarted step and — per declared param — a set/clear row
-(a tier shows its source string and has no editor yet; polyforge#81)
-(queued work items get theirs in the 工单详情; a started step keeps its
-params read-only). `pf params <id>` is the composed read both surfaces
-display.
+The host page's Work items view and panel reach the same face through this
+verb's routes: a step's dispatch settings offer the single-candidate form
+(harness, model, effort) on a step whose view row says
+`can_override_models` (with the next-dispatch line and its source string;
+polyforge#270) and the skip toggle of a skippable unstarted step; a queued
+work item's settings wait until it runs, and a tier or a param has no
+editor there (polyforge#81) — set those with this verb and `pf params`.
+`pf params <id>` is the composed read.

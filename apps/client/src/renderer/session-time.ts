@@ -1,0 +1,67 @@
+// The sidebar's time line under each session title, after pi-web's formatRelativeTime (lib/i18n/format.ts): a
+// relative time in seconds, minutes, hours or days ("5分钟前", "45天前"; no weeks or months), the absolute time in its
+// tooltip. Under a minute, and a time slightly ahead of this clock (the host's clock may differ), read 「刚刚」.
+import { useSyncExternalStore } from 'react';
+
+const minute = 60_000;
+const hour = 60 * minute;
+const day = 24 * hour;
+const relative = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'always' });
+
+export function relativeTime(at: number, now: number): string {
+  const ago = now - at;
+  if (ago < minute) return '刚刚';
+  const [unit, size] = ago < hour ? ['minute', minute] as const : ago < day ? ['hour', hour] as const : ['day', day] as const;
+  return relative.format(-Math.round(ago / size), unit);
+}
+
+const pad = (value: number) => String(value).padStart(2, '0');
+
+/** The local date and time to the second, as the tooltip shows it: 2026-12-02 14:03:05. */
+export function absoluteTime(at: number): string {
+  const date = new Date(at);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+// One clock per cadence, shared by everything that reads it, ticking while anything does: the sidebar's relative times
+// move on every 30 s, a running task's elapsed time every second. Read while nothing ticks it, it is renewed once it is
+// a cadence old, so a reader that just started never shows an old time.
+type Clock = { now: number; timer?: ReturnType<typeof setInterval>; subscribe: (listener: () => void) => () => void; read: () => number };
+const clocks = new Map<number, Clock>();
+
+function clock(everyMs: number): Clock {
+  const known = clocks.get(everyMs);
+  if (known) return known;
+  const listeners = new Set<() => void>();
+  const made: Clock = {
+    now: Date.now(),
+    subscribe(listener) {
+      listeners.add(listener);
+      if (!made.timer) {
+        made.now = Date.now();
+        made.timer = setInterval(() => {
+          made.now = Date.now();
+          for (const notify of listeners) notify();
+        }, everyMs);
+      }
+      return () => {
+        listeners.delete(listener);
+        if (!listeners.size) { clearInterval(made.timer); made.timer = undefined; }
+      };
+    },
+    read() {
+      if (!made.timer && Date.now() - made.now >= everyMs) made.now = Date.now();
+      return made.now;
+    },
+  };
+  clocks.set(everyMs, made);
+  return made;
+}
+
+const still = () => () => undefined;
+
+/** The time on the shared clock of `everyMs` (30 s by default), at most that old; `ticking` false holds it still. */
+export function useNow(everyMs = 30_000, ticking = true): number {
+  const source = clock(everyMs);
+  return useSyncExternalStore(ticking ? source.subscribe : still, source.read);
+}

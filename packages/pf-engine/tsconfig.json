@@ -1,0 +1,17 @@
+{
+  // Extends the workspaces' shared options (../../tsconfig.base.json). "files": [] keeps tsc from failing with
+  // TS18003 while the package has no sources yet; "include" still picks up every .ts under src, test and scripts.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "types": ["node"]
+  },
+  "files": [],
+  "include": ["src", "test", "scripts"],
+  // the guard's suites exercise the step agent's resources (stepagentassets/), written against pi's runtime types,
+  // which this package does not depend on; node runs them by type stripping (test:unit)
+  "exclude": ["test/stepagentassets"]
+}
