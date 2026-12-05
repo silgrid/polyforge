@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FocusEvent, ReactNode } from 'react';
 import type { WorkspaceIndex } from '../../shared/workspaces.ts';
-import { ErrorDetail } from '../ui/index.ts';
+import { FailureReason } from '../ReadFailure.tsx';
 import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, InlineSelect, useInlineGroup } from './inline.tsx';
 import type {
   SettingsCell, SettingsCellTimeout, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsTarget, SettingsViewProps,
@@ -50,17 +50,25 @@ export function SettingsPolyforge({ props, tab, target, navigate }: {
 }
 
 /**
- * 连接's notices atop the page: the pf engine down (F2), the Cell list pf could not read (its reason once, pf's words
- * under 「详情」), and the Harness skill link's state.
+ * 连接's notices atop the page: the pf engine down (F2), the Cell list pf could not read (the page's sentence, then pf's
+ * cause with 「复制详情」, owner Q8 #14), and the Harness skill link's state.
  */
 export function cellsNotices(props: SettingsViewProps): (PageNotice | undefined)[] {
-  const failure = props.failures?.cells;
-  const cells = failure ?? (props.issues?.cells ? { reason: props.issues.cells } : undefined);
+  const { issues, failures } = props;
   return [
-    props.issues?.engine ? { id: 'engine', tone: 'error', content: props.issues.engine } : undefined,
-    cells ? { id: 'cells', tone: 'error', role: 'note', content: <ErrorDetail role="status" detail={failure?.detail}>{cells.reason}</ErrorDetail> } : undefined,
-    props.issues?.skill ? { id: 'skill', content: props.issues.skill } : undefined,
+    issues?.engine ? { id: 'engine', tone: 'error', content: issues.engine } : undefined,
+    issues?.cells || failures?.cells ? { id: 'cells', tone: 'error', role: 'note', content: <>
+      {issues?.cells && <p>{issues.cells}</p>}
+      <FailureReason failure={failures?.cells} />
+    </> } : undefined,
+    issues?.skill ? { id: 'skill', content: issues.skill } : undefined,
   ];
+}
+
+/** 连接's read atop the page: the settings read, a refusal of this account in the page's own words. */
+export function cellsRead(props: SettingsViewProps) {
+  const read = props.polyforgeSettingsRead;
+  return read?.status === 403 && read.error ? { ...read, error: '当前账号无权读取或添加 AIHub。' } : read;
 }
 
 const states: Record<string, string> = { serving: '运行中', degraded: '降级', invalid: '配置无效', removed: '已移除', pending: '待应用' };
@@ -105,8 +113,11 @@ function Cells({ props, id, select, aihub, navigate }: {
   const cellAdd = (open?: boolean) => <CellAdd blocked={blocked} onAdd={onAddCell} onRefresh={onRefreshSettings} open={open}
     onOpen={() => setAdded(undefined)} onClose={() => setAdding(false)}
     onAdded={profile => { setAdding(false); select(profile); setAdded(profile); }} />;
-  const head = <PageHead title="连接" description="此主机连接的 AIHub 及其配置。" actions={connected && onRefreshSettings &&
-    <Button icon={<Icon name="refresh" />} disabled={read?.loading} onClick={() => void onRefreshSettings()}>刷新</Button>} />;
+  const head = <>
+    <PageHead title="连接" description="此主机连接的 AIHub 及其配置。" actions={connected && onRefreshSettings &&
+      <Button icon={<Icon name="refresh" />} disabled={read?.loading} onClick={() => void onRefreshSettings()}>刷新</Button>} />
+    {!connected && <p className="pf-settings-muted" role="status">未连接主机</p>}
+  </>;
   if (empty) return <>
     {head}
     <AihubEmpty read={aihub} connected={connected} addBlocked={reason} onAdd={() => setAdding(true)} />

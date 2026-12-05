@@ -47,7 +47,7 @@ test('a new folder: the name is checked as it is typed, the host location follow
   await expect(addButton(page)).toBeDisabled();
   await expect(location(page)).toHaveText('主机位置：/srv/polyforge/workspace/');
   // Outside the Mac app's own workstation there is no Finder.
-  await expect(dialog(page).getByRole('button', { name: '在访达中查看（只读）' })).toHaveCount(0);
+  await expect(dialog(page).getByRole('button', { name: '在访达中显示' })).toHaveCount(0);
 
   // Names compare without case (APFS), against the listed folders and the registered workspaces.
   for (const [typed, problem] of [['Alpha', '已有同名文件夹。'], ['WORK', '已有同名文件夹。'], ['.cache', '名称不能以 . 开头。'],
@@ -289,7 +289,7 @@ test('an uninitialized first-level directory opens the dialog on it; a deeper on
   await expect(loose).toHaveCount(0);
 });
 
-test('on the Mac app\'s own workstation 「在访达中查看（只读）」 shows the folder and says when Finder cannot', async ({ page }) => {
+test('on the Mac app\'s own workstation 「在访达中显示」 shows the folder and says when Finder cannot', async ({ page }) => {
   await page.addInitScript(() => {
     const state = window as unknown as { revealed: (string | null)[]; revealAnswer: boolean };
     state.revealed = [];
@@ -299,7 +299,7 @@ test('on the Mac app\'s own workstation 「在访达中查看（只读）」 sho
     } });
   });
   await openAdd(page);
-  const reveal = dialog(page).getByRole('button', { name: '在访达中查看（只读）', exact: true });
+  const reveal = dialog(page).getByRole('button', { name: '在访达中显示', exact: true });
   // A new folder does not exist yet: Finder opens the workspace directory itself.
   await nameField(page).fill('fresh');
   await reveal.click();

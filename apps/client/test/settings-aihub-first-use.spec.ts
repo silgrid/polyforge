@@ -171,8 +171,7 @@ test('the one-click step says which half failed: a refused create binds nothing;
   // The create succeeds but pf refuses the binding: the project is listed (unticked) and the line says so.
   await open(page, firstUse({ extra: { bindRefusals: [{ error: 'config: refused by fixture', code: 'CORE-400' }] } }), '工作空间');
   await builtinBinding(page).getByRole('button', { name: '新建项目 work 并绑定', exact: true }).click();
-  await expect(builtinBinding(page).getByRole('alert')).toContainText('已新建项目 work，但未能绑定到 work：config: refused by fixture');
-  await expect(builtinBinding(page).getByRole('alert')).toContainText('勾选它可重试绑定');
+  await expect(builtinBinding(page).getByRole('alert')).toContainText('项目 work 已建，绑定失败：config: refused by fixture。勾选它即可重试。');
   await expect(builtinBinding(page).getByRole('checkbox', { name: 'work' })).not.toBeChecked();
   await shoot(page, testInfo, 'bind-refused');
   await builtinBinding(page).getByRole('checkbox', { name: 'work' }).check();

@@ -275,7 +275,7 @@ function CellBinding({ props, index, workspace, cell, builtin, aihub, readOnly }
     catch (failure) {
       await reloadCandidates();
       setTypedKey(key => key + 1);
-      throw new CreateBindError(`已新建项目 ${name}，但未能绑定到 ${workspace.name}：${errorText(failure).replace(/[。.]\s*$/, '')}。项目已列在上方，勾选它可重试绑定。`,
+      throw new CreateBindError(`项目 ${name} 已建，绑定失败：${errorText(failure).replace(/[。.]\s*$/, '')}。勾选它即可重试。`,
         failureDetail(failure));
     }
     await reloadCandidates();

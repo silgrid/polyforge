@@ -5,7 +5,7 @@ import { SettingsDevices } from './SettingsDevices.tsx';
 import { SettingsEnvironment } from './SettingsEnvironment.tsx';
 import { SettingsGitHub } from './SettingsGitHub.tsx';
 import { SettingsModels } from './SettingsModels.tsx';
-import { cellsNotices, SettingsPolyforge } from './SettingsPolyforge.tsx';
+import { cellsNotices, cellsRead, SettingsPolyforge } from './SettingsPolyforge.tsx';
 import { SettingsRemote } from './SettingsRemote.tsx';
 import { SettingsSubagentsPage } from './SettingsSubagents.tsx';
 import { SettingsTiers } from './SettingsTiers.tsx';
@@ -83,7 +83,7 @@ export const settingsNav: readonly SettingsNavGroup[] = [
       render: ({ props, navigate }) => <SettingsTiers props={props} onOpenHarness={() => navigate('models')} /> },
   ] },
   { id: 'aihub', title: 'AIHub', pages: [
-    { id: 'cells', label: '连接', icon: 'grid', mount: 'aihub', read: props => props.polyforgeSettingsRead, notices: cellsNotices,
+    { id: 'cells', label: '连接', icon: 'grid', mount: 'aihub', read: cellsRead, notices: cellsNotices,
       render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="cells" target={target} navigate={navigate} /> },
     { id: 'projects', label: '项目', icon: 'person', mount: 'aihub', notices: engine,
       render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="projects" target={target} navigate={navigate} /> },

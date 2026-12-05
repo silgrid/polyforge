@@ -48,7 +48,7 @@ export function hostLocation(index: Pick<WorkspaceIndex, 'root' | 'hostRoot'>, p
 }
 
 /**
- * 「在访达中查看（只读）」: the Mac app's own workstation shows a workspace folder (a first-level name, or the whole
+ * 「在访达中显示」: the Mac app's own workstation shows a workspace folder (a first-level name, or the whole
  * workspace directory for null) in Finder. Absent everywhere else, so nothing renders.
  */
 export function RevealInFinder({ name }: { name: string | null }) {
@@ -60,7 +60,7 @@ export function RevealInFinder({ name }: { name: string | null }) {
     bridge.revealWorkspace!(name).then(shown => shown, () => false).then(shown => {
       if (!shown) toast('访达里暂时看不到这个文件夹，请确认本机正在运行。', { tone: 'error' });
     }).finally(() => setPending(false));
-  }}>在访达中查看（只读）</Button>;
+  }}>在访达中显示</Button>;
 }
 
 function RetryButton({ retry }: { retry: () => Promise<void> }) {
