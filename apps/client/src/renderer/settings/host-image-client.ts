@@ -1,7 +1,7 @@
 // The image layer of the two-layer update (owner 2026-12-03) as the page reads it: GET /api/host/image (the facts, no
 // network) and GET /api/host/image/check (the channel's newest image and the verdict), workstation/service/host-image.ts.
 // Never with a query string: every host route refuses one (400) — dev.26's banner read was lost exactly so.
-import { fetchWithLogin } from '../host-login.ts';
+import { HostError, hostJson } from '../host-login.ts';
 
 export const hostImagePath = '/api/host/image';
 export const hostImageCheckPath = '/api/host/image/check';
@@ -73,11 +73,11 @@ export function hostImageCheckOf(value: unknown): HostImageCheck | undefined {
 
 /** One GET; a refusal throws the host's own sentence. Undefined for a host without the route (404: before dev.27). */
 async function read<T>(path: string, parse: (value: unknown) => T | undefined, signal?: AbortSignal): Promise<T | undefined> {
-  const response = await fetchWithLogin(path, { signal, credentials: 'same-origin', redirect: 'error', cache: 'no-store' });
-  if (response.status === 404) return undefined;
-  const body: unknown = await response.json().catch(() => undefined);
-  if (!response.ok) {
-    throw new Error(isRecord(body) && typeof body.error === 'string' ? body.error : `主机请求失败（HTTP ${response.status}）。`);
+  let body: Record<string, unknown>;
+  try { body = await hostJson(path, { signal }); }
+  catch (error) {
+    if (error instanceof HostError && error.status === 404) return undefined;
+    throw error;
   }
   const parsed = parse(body);
   if (!parsed) throw new Error('主机返回的镜像信息无效。');
