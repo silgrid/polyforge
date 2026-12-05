@@ -5,12 +5,10 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Server } from 'node:https';
 import { join, resolve } from 'node:path';
-import react from '@vitejs/plugin-react';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { build } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
-import { createFixture } from './fixture.mjs';
+import { createFixture, fixtureAssets } from './fixture.mjs';
 import { expectScopeWorkspace, pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
 
@@ -97,9 +95,7 @@ test.beforeAll(async ({}, testInfo) => {
   const cert = join(work, 'cert.pem');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
     '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-days', '1'], { stdio: 'ignore' });
-  const assets = join(work, 'assets');
-  await build({ configFile: false, root: resolve('src/renderer'), base: './', plugins: [react()],
-    build: { outDir: assets, emptyOutDir: true }, logLevel: 'warn' });
+  const assets = fixtureAssets();
   const https: Server = createFixture({ assets, tls: { key: readFileSync(key), cert: readFileSync(cert) } });
   server = https;
   const fallback = https.listeners('request')[0];
