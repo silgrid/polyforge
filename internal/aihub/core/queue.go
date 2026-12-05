@@ -78,7 +78,7 @@ func (m *WIManager) ReadyQueue(project string) (*ReadyQueue, error) {
 	// One read of every candidate: the WorkItem, its public session block
 	// (m4), the unfinished blockers flag (#161, #77: unfinishedBlockers'
 	// relation and predicate) and the frozen inventory (reference.md §2.1).
-	rows, err := m.db.Query(wiSelect+`, EXISTS(SELECT 1 FROM (`+waitEdgesSQL+`) e
+	rows, err := m.db.Query(m.db.wiSelect()+`, EXISTS(SELECT 1 FROM (`+waitEdgesSQL+`) e
 		JOIN work_items b ON b.id=e.blocker_id
 		WHERE e.blocked_id=w.id AND b.status <> 'wrapped')`+wiFrom+`
 		WHERE w.project_id=? AND w.status IN ('queued','running','paused') ORDER BY w.rowid`, projectID)
