@@ -61,7 +61,11 @@ unset ws_key
 
 `--data-dir` holds the host's state (keys included: back it up as a secret)
 and `--workspace-dir` is mounted as the host's `/workspace`, one workspace
-per first-level folder. The built-in AIHub of a Linux host stays off unless
+per first-level folder. `--host` takes a DNS name, an IPv4 address or an IPv6
+address (`2001:db8::1`, brackets optional). A host published on any address
+but loopback is served over HTTPS only, by a Caddy front in its own container
+with its internal CA; `--scheme http` is accepted only for a loopback bind
+(127.0.0.0/8 or `::1`). The built-in AIHub of a Linux host stays off unless
 the install passes `--aihub` or it is started later from the host's
 settings. Every parameter — resource limits, the HTTPS front, offline
 installs, reinstalling, moving a host — is documented in
@@ -85,6 +89,11 @@ the installer's reference.
 
   `--upgrade` keeps the scheme, host name, port, bind address and workspace
   directory of the last install in that data dir; the key is passed again.
+  An earlier HTTP install published on a non-loopback address moves to HTTPS
+  on the same host and port, its data kept; the Mac app's image upgrade
+  follows it on its own (it fetches the front's CA over SSH and updates the
+  saved address), and a host upgraded by hand is connected once over SSH from
+  the Mac app (no reinstall).
   When the new image does not come up healthy and a different previous image
   exists, the installer starts the previous image again and exits 10 (the
   host stays usable; the new image is kept for a retry).

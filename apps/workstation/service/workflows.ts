@@ -1281,8 +1281,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
         ...(pi.catalog && { catalog: (cwd: string) => pi.catalog!(cwd) }),
         async start(input) {
           const hosted = await authorLaunch(input.id);
-          const { permissionProfile: _profile, ...rest } = input;
-          return pi.start({ ...rest, hosted });
+          return pi.start({ ...input, access: undefined, hosted });
         },
       };
     },

@@ -391,6 +391,179 @@
         }
       ]
     },
+    "api/FleetLive.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.FleetLive",
+      "fields": [
+        {
+          "name": "as_of",
+          "go": "AsOf",
+          "type": "string"
+        },
+        {
+          "name": "mine",
+          "go": "Mine",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "stale_after_seconds",
+          "go": "StaleAfterSeconds",
+          "type": "int64"
+        },
+        {
+          "name": "drop_after_seconds",
+          "go": "DropAfterSeconds",
+          "type": "int64"
+        },
+        {
+          "name": "admin_view",
+          "go": "AdminView",
+          "type": "bool"
+        },
+        {
+          "name": "machines",
+          "go": "Machines",
+          "type": "[]api.FleetLiveMachine"
+        }
+      ]
+    },
+    "api/FleetLiveJob.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.FleetLiveJob",
+      "fields": [
+        {
+          "name": "wi",
+          "go": "MachineLiveJob.WI",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "go": "MachineLiveJob.State",
+          "type": "string"
+        },
+        {
+          "name": "step",
+          "go": "MachineLiveJob.Step",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "round",
+          "go": "MachineLiveJob.Round",
+          "type": "int",
+          "omitempty": true
+        },
+        {
+          "name": "spawn_n",
+          "go": "MachineLiveJob.SpawnN",
+          "type": "int",
+          "omitempty": true
+        },
+        {
+          "name": "harness",
+          "go": "MachineLiveJob.Harness",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "model",
+          "go": "MachineLiveJob.Model",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "effort",
+          "go": "MachineLiveJob.Effort",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "step_started_at",
+          "go": "MachineLiveJob.StepStartedAt",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "throttled",
+          "go": "MachineLiveJob.Throttled",
+          "type": "bool"
+        },
+        {
+          "name": "context_pct",
+          "go": "MachineLiveJob.ContextPct",
+          "type": "*float64",
+          "omitempty": true
+        },
+        {
+          "name": "question",
+          "go": "MachineLiveJob.Question",
+          "type": "*api.MachineLiveQuestion",
+          "omitempty": true
+        },
+        {
+          "name": "project",
+          "go": "Project",
+          "type": "string"
+        },
+        {
+          "name": "slug",
+          "go": "Slug",
+          "type": "string"
+        }
+      ]
+    },
+    "api/FleetLiveMachine.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.FleetLiveMachine",
+      "fields": [
+        {
+          "name": "machine_id",
+          "go": "MachineID",
+          "type": "string"
+        },
+        {
+          "name": "operator_id",
+          "go": "OperatorID",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "received_at",
+          "go": "ReceivedAt",
+          "type": "string"
+        },
+        {
+          "name": "as_of",
+          "go": "AsOf",
+          "type": "string"
+        },
+        {
+          "name": "age_seconds",
+          "go": "AgeSeconds",
+          "type": "int64"
+        },
+        {
+          "name": "stale",
+          "go": "Stale",
+          "type": "bool"
+        },
+        {
+          "name": "slots",
+          "go": "Slots",
+          "type": "*api.MachineLiveSlots",
+          "omitempty": true
+        },
+        {
+          "name": "drain",
+          "go": "Drain",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "jobs",
+          "go": "Jobs",
+          "type": "[]api.FleetLiveJob"
+        }
+      ]
+    },
     "api/ForceEndSessionRequest.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.ForceEndSessionRequest",
       "fields": [
@@ -747,6 +920,12 @@
           "go": "Capability",
           "type": "*api.CapabilityCard",
           "omitempty": true
+        },
+        {
+          "name": "live",
+          "go": "Live",
+          "type": "*api.MachineLive",
+          "omitempty": true
         }
       ]
     },
@@ -803,6 +982,12 @@
           "go": "InteractiveRefused",
           "type": "string",
           "omitempty": true
+        },
+        {
+          "name": "telemetry_version",
+          "go": "TelemetryVersion",
+          "type": "int",
+          "omitempty": true
         }
       ]
     },
@@ -818,6 +1003,155 @@
           "name": "messages",
           "go": "Messages",
           "type": "[]api.Message"
+        }
+      ]
+    },
+    "api/MachineLive.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.MachineLive",
+      "fields": [
+        {
+          "name": "as_of",
+          "go": "AsOf",
+          "type": "string"
+        },
+        {
+          "name": "slots",
+          "go": "Slots",
+          "type": "api.MachineLiveSlots"
+        },
+        {
+          "name": "drain",
+          "go": "Drain",
+          "type": "string"
+        },
+        {
+          "name": "jobs",
+          "go": "Jobs",
+          "type": "[]api.MachineLiveJob"
+        }
+      ]
+    },
+    "api/MachineLiveJob.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.MachineLiveJob",
+      "fields": [
+        {
+          "name": "wi",
+          "go": "WI",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "go": "State",
+          "type": "string"
+        },
+        {
+          "name": "step",
+          "go": "Step",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "round",
+          "go": "Round",
+          "type": "int",
+          "omitempty": true
+        },
+        {
+          "name": "spawn_n",
+          "go": "SpawnN",
+          "type": "int",
+          "omitempty": true
+        },
+        {
+          "name": "harness",
+          "go": "Harness",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "model",
+          "go": "Model",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "effort",
+          "go": "Effort",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "step_started_at",
+          "go": "StepStartedAt",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "throttled",
+          "go": "Throttled",
+          "type": "bool"
+        },
+        {
+          "name": "context_pct",
+          "go": "ContextPct",
+          "type": "*float64",
+          "omitempty": true
+        },
+        {
+          "name": "question",
+          "go": "Question",
+          "type": "*api.MachineLiveQuestion",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/MachineLiveQuestion.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.MachineLiveQuestion",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "since",
+          "go": "Since",
+          "type": "string"
+        },
+        {
+          "name": "summary",
+          "go": "Summary",
+          "type": "string"
+        }
+      ]
+    },
+    "api/MachineLiveSlots.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.MachineLiveSlots",
+      "fields": [
+        {
+          "name": "max",
+          "go": "Max",
+          "type": "int"
+        },
+        {
+          "name": "busy",
+          "go": "Busy",
+          "type": "int"
+        },
+        {
+          "name": "pending",
+          "go": "Pending",
+          "type": "int"
+        },
+        {
+          "name": "tasks_max",
+          "go": "TasksMax",
+          "type": "int"
+        },
+        {
+          "name": "tasks_busy",
+          "go": "TasksBusy",
+          "type": "int"
         }
       ]
     },
@@ -1937,6 +2271,16 @@
           "type": "*string"
         },
         {
+          "name": "reporter",
+          "go": "Reporter",
+          "type": "string"
+        },
+        {
+          "name": "assignee",
+          "go": "Assignee",
+          "type": "*string"
+        },
+        {
           "name": "bundle_name",
           "go": "BundleName",
           "type": "*string"
@@ -1959,6 +2303,18 @@
         {
           "name": "session_fingerprint",
           "go": "SessionFingerprint",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "session_machine",
+          "go": "SessionMachine",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "session_started_at",
+          "go": "SessionStartedAt",
           "type": "string",
           "omitempty": true
         },

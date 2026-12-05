@@ -1,6 +1,6 @@
 import type { Catalog, HarnessPicks, RuntimeOptions, SessionCommand } from '@polyforge/shared';
 import type { HistoryImage, RawImage } from '../history-images.ts';
-import type { PermissionProfile } from '../permissions.ts';
+import type { Access } from '@polyforge/harness/access';
 import type { PiExtensionStatus } from '@polyforge/harness/picompat';
 
 export interface RuntimeInput {
@@ -8,7 +8,11 @@ export interface RuntimeInput {
   cwd: string;
   stateDir: string;
   requested?: HarnessPicks;
-  permissionProfile?: PermissionProfile;
+  /**
+   * The session's authorization point (@polyforge/harness/access; the host's permissions.ts), taken at launch.
+   * undefined is 全部放行, as is the allow-all point itself: the adapter starts exactly as it did without a profile.
+   */
+  access: Access | undefined;
   /** Claude only: a truncating resume keeps the native conversation up to this entry (「从此处编辑」). */
   resumeAt?: string;
   authorizePermissionApplication?(): void;
@@ -65,7 +69,11 @@ export class DeliveryRefused extends Error {
 export interface Runtime {
   options?(): RuntimeOptions;
   configure?(picks: HarnessPicks): Promise<void>;
-  permissionProfile?(): PermissionProfile | undefined;
+  /**
+   * The point this runtime runs under, once it verified that (a restricted profile's tool list, Claude's mode echo) —
+   * the launch's `access`, allow-all for a launch without one; undefined before that and once it is closing or exited.
+   */
+  access?(): Access | undefined;
   permissionsBusy?(): boolean;
   /**
    * The commands this runtime takes as a message that starts with `/name`, as it reports them now (Pi's get_commands;
@@ -79,14 +87,19 @@ export interface Runtime {
   close(): void;
 }
 
-export type PermissionCapability = { profiles: readonly PermissionProfile[]; reason?: string };
+/**
+ * What this host can start for a session in `cwd` with `requested` (a new-session default has no `stateDir`):
+ * `refusal(access)` words why the point cannot start here (a restricted profile's prerequisites, a Harness version),
+ * undefined when it can. The host asks it for each preset and for the saved point (host.ts, session-defaults.ts).
+ */
+export type AccessCapability = { refusal(access: Access): string | undefined };
 
 /**
- * A runtime takes its permission profile at launch: a change applies when the session next starts. An adapter without
- * `permissionCapability` offers no profile.
+ * A runtime takes its authorization point at launch: a change applies when the session next starts. An adapter without
+ * `accessCapability` starts only 全部放行.
  */
 export interface Adapter {
-  permissionCapability?(cwd: string, requested?: HarnessPicks, stateDir?: string): Promise<PermissionCapability>;
+  accessCapability?(cwd: string, requested?: HarnessPicks, stateDir?: string): Promise<AccessCapability>;
   /** Pi only: whether its native sessions load the Bundle's extensions (Settings shows it); undefined without a Pi. */
   extensionStatus?(): Promise<PiExtensionStatus | undefined>;
   catalog?(cwd: string): Promise<Catalog | null>;

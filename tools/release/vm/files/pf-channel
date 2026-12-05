@@ -46,9 +46,11 @@ import time
 
 ROOT = os.environ.get('PF_CHANNEL_ROOT') or '/srv/polyforge'
 CHANNELS = ('dev', 'stable', 'test')
-SERIES = {'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', 'installer': 'installer',
-          'mac': 'mac-app', 'android': 'android-apk'}
-SERIES_ORDER = ['base/amd64', 'bundle/arm64', 'bundle/amd64', 'installer', 'mac', 'android']   # §4.4 rename order
+# base/arm64: the Mac's host image (MACSPLIT, dev.31): the Mac app no longer carries it and downloads it from here; kept
+# like base/amd64 (newest 5, live, previous live), without a latest alias (the app reads the signed pointer).
+SERIES = {'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', 'base/arm64': 'base',
+          'installer': 'installer', 'mac': 'mac-app', 'android': 'android-apk'}
+SERIES_ORDER = ['base/amd64', 'base/arm64', 'bundle/arm64', 'bundle/amd64', 'installer', 'mac', 'android']   # §4.4 rename order
 # Stable "latest" aliases: (alias, series, field): latest/<ch>/<alias> = the file the live pointer of SERIES names (its
 # `file`, or FIELD's `file`). Bundles name blob components: no single file, no alias. mac.dmg: the DMG of the mac release
 # (owner 2026-12-03), absent when the live mac pointer has no `dmg`.
@@ -63,7 +65,7 @@ NAME = r'[A-Za-z0-9][A-Za-z0-9._+-]{0,127}'
 VERSION = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?'
 VERSION_RE = re.compile('^' + VERSION + '$')
 SHA_RE = re.compile(r'^[0-9a-f]{64}$')
-SERIES_PAT = r'(bundle/(?:arm64|amd64)|base/amd64|installer|mac|android)'
+SERIES_PAT = r'(bundle/(?:arm64|amd64)|base/(?:amd64|arm64)|installer|mac|android)'
 PATH_RES = [
     ('blob', re.compile(r'^dl/channels/(dev|stable|test)/blobs/sha256/([0-9a-f]{64})$')),
     ('deps', re.compile(r'^dl/channels/(dev|stable|test)/deps/amd64/(' + NAME + ')$')),
