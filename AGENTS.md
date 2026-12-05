@@ -61,22 +61,24 @@ below as a blocking finding.
   grep for its name cannot find these; check this list before deciding:
   - a new `pf doctor` check needs its row in the doctor verb's enumeration,
     `skills/polyforge/verbs/doctor.md`.
-  - `docs/upgrade.md` is append-only: a change adds a section at its end and
-    rewrites no existing byte, and every append moves the file's sha256 pin in
-    `test/w254_docs_set_acceptance_test.go` in the same commit (a pin left on
-    the old bytes is a red full bar). Each upgrade.md append adds one line at
-    the end of the list in that pin's comment, between its
-    `upgrade-sections:begin` and `upgrade-sections:end` lines — one whole
-    line per section, never words spliced into an existing line (the
-    daemon's mechanical merge — develop's sync and merge steps — unions two
-    lines appended at once, and nothing else).
+  - `docs/upgrade.md` is append-only: a change adds whole sections at its
+    end, each opening with a `## v<version>, …` heading, and rewrites no
+    existing byte; the append is the whole obligation — no pin moves, no
+    list grows. `TestW254UpgradeAppendOnly`
+    (`test/w254_docs_set_acceptance_test.go`) pins the file's frozen
+    prefix, its byte length and sha256, and requires everything past it to
+    be such sections: a rewritten, inserted or deleted byte of the prefix
+    is a red full bar. Two changes appending at once merge mechanically
+    (the daemon's merge — develop's sync and merge steps — keeps the
+    default branch's sections first, then the branch's).
   - a section appended to `docs/upgrade.md` takes as its heading version
     the next patch of the latest tag (after `v0.2.2` that is `v0.2.3`),
     unless the ticket names the version, and every section appended after
     one tag shares that one version; a section the latest tag does not
     include may still be corrected in place — its heading version included
-    — with the sha256 pin and the pin's list line moved in the same
-    commit, while a released section's bytes are never rewritten.
+    — and when it lies in that frozen prefix, the same commit re-pins the
+    prefix's length and sha256 to the whole corrected file, while a
+    released section's bytes are never rewritten.
     `test/pf123_upgrade_section_version_test.go` pins the version rule.
   - what a change alters maps to the documents that describe it, checked
     one document at a time: a document the change affects is modified in

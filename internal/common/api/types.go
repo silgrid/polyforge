@@ -44,6 +44,10 @@ type WorkItem struct {
 	// epic 3/3): this ticket's own queue state only. Omitted when a reader
 	// or a hub that predates it has no evidence; never a hub main status.
 	LeaseProjection *LeaseProjection `json:"landing_lock,omitempty"`
+	// LanePin is the work item's pinned lane (polyforge#286 dev.31, the
+	// workflow registry, workflows.go): omitted when none was written, and
+	// by an AIHub or a store that predates it.
+	LanePin *LanePin `json:"lane_pin,omitempty"`
 }
 
 // WorkItemSummary is one row of the work-item summary list (GET
@@ -430,6 +434,11 @@ type SessionClaimRequest struct {
 	WorkItemID string `json:"work_item_id"`
 	SessionID  string `json:"session_id"`
 	MachineID  string `json:"machine_id"`
+	// LanePin (polyforge#286 dev.31) backfills the pin of a work item
+	// created without one: written inside the claim's own transaction
+	// only on its FIRST claim and only while the work item has no pin
+	// (validated as a create's pin); otherwise ignored.
+	LanePin *LanePin `json:"lane_pin,omitempty"`
 }
 
 // ForceEndSessionRequest is the admin/maintainer force-end body (reason
