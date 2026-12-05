@@ -309,6 +309,12 @@ export type ImageUpgradeJob = {
   finished?: number;
   /** Present once it ended: done, 'rolled-back' (exit 10) or why not, a failure with the installer's lines as `detail`. */
   result?: SshResult<{ version: string }>;
+  /**
+   * Set just before `result` when the installer moved the HTTP host to HTTPS on the same host and port (dev.31): its new
+   * origin, which the saved host now has (its CA read over SSH, its shown page opened there); with `error`, why the app
+   * could not follow (the host is to be connected over SSH once). A page before dev.31 ignores it.
+   */
+  moved?: { origin: string; error?: string };
 };
 export type DockerInstallPhase = 'config' | 'download' | 'install' | 'start' | 'verify';
 

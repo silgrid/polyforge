@@ -8,12 +8,14 @@
 // host added by hand, a browser) the page shows the command to run on the server. The upgrade is a job of the Mac main
 // process (RemoteInstall.startImageUpgrade, one per host, IMGUPD2): closing Settings or reloading leaves it running,
 // this page shows its progress or outcome whenever it opens (useImageJob), a second start attaches to it, and the
-// outcome stays until 「知道了」 dismisses it (quitting the app loses it).
+// outcome stays until 「知道了」 dismisses it (quitting the app loses it). A host reached over plain HTTP on a
+// non-loopback address moves to HTTPS on the same host and port (install-workstation.sh, dev.31): the job follows it
+// (ImageUpgradeJob.moved), the manual command says so beforehand.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Ref } from 'react';
 import type { ClientWorkstation, ImageUpgradeJob, SshFailure, SshTarget } from '../../shared/client-app-bridge.ts';
 import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
-import { imageUpgradeCommand, installerProgress } from '../../shared/workstation-install.ts';
+import { imageUpgradeCommand, installerProgress, loopbackHost, parseOrigin } from '../../shared/workstation-install.ts';
 import { remoteInstallBridge, settleRemote } from '../client-workstations.ts';
 import type { RemoteInstall } from '../../shared/client-app-bridge.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
@@ -196,12 +198,21 @@ function LinuxUpgrade({ row, version, installer, dataDir, job }: {
   }, [remote, row, job.supported]);
   if (target === undefined) return null;
   if (target) return <SshUpgrade version={version} job={job} />;
+  const moves = httpsAfterUpgrade(row?.origin ?? window.location.origin);
   return <div className="pf-settings-host-image-manual">
     <p>{copy.manualTitle}</p>
     <CommandBlock label={copy.manualTitle} text={imageUpgradeCommand({ installer, dataDir })} copyLabel={copy.copyCommand}
       copied={copy.commandCopied} />
     <small className="pf-settings-muted">{copy.manualHint}{dataDir === null ? ` ${copy.manualPlaceholder}` : ''}</small>
+    {moves && <p className="pf-settings-host-image-moves" role="note">{copy.manualMoves(moves)}</p>}
   </div>;
+}
+
+/** The HTTPS address an upgrade moves the HTTP host at `origin` to (the same host and port); undefined for another. */
+function httpsAfterUpgrade(origin: string): string | undefined {
+  const address = parseOrigin(origin);
+  if (!address.ok || address.scheme !== 'http' || loopbackHost(address.host)) return undefined;
+  return `https://${address.host}${address.port === 443 ? '' : `:${address.port}`}`;
 }
 
 /**
@@ -239,10 +250,13 @@ function ImageJob({ state }: { state: ImageJobState }) {
     </div>;
   }
   const dismiss = <Button size="small" onClick={() => void state.dismiss()}>{copy.dismiss}</Button>;
+  const moved = job.moved && <p className={job.moved.error ? 'pf-settings-error' : undefined}>
+    {job.moved.error ? copy.movedFailed(job.moved.origin, job.moved.error) : copy.moved(job.moved.origin)}</p>;
   if (result.ok) {
     // The reload is the step that matters now (BH15): it leads.
     return <div className="pf-settings-host-image-upgrade pf-settings-host-image-done" role="status">
       <p>{copy.done(result.version)}</p>
+      {moved}
       <div className="pf-settings-host-image-actions">
         <Button kind="primary" size="small" onClick={() => window.location.reload()}>{copy.reload}</Button>{dismiss}
       </div>
@@ -250,6 +264,7 @@ function ImageJob({ state }: { state: ImageJobState }) {
   }
   return <div className="pf-settings-host-image-upgrade">
     <ErrorDetail className="pf-settings-error" detail={result.detail}>{result.code === 'rolled-back' ? copy.rolledBack : result.message}</ErrorDetail>
+    {moved}
     <div className="pf-settings-host-image-actions">{dismiss}</div>
   </div>;
 }

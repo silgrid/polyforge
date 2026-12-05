@@ -1038,8 +1038,9 @@ async function movePage(id: WorkstationId): Promise<WorkstationResult> {
 
 /**
  * A saved remote host's new name, address, key or proxy mode (a page's WorkstationChange). `trusted.ca` (the SSH
- * install or connect giving a saved HTTPS host a new key, never a page): its internal CA, trusted from the key's
- * sign-in check on. A new proxy mode or CA applies to the host's partition at once: its page reconnects.
+ * install or connect giving a saved HTTPS host a new key, or moving a saved HTTP host to the HTTPS address the installer
+ * gave it; never a page): its internal CA for the address it will have, trusted from the sign-in check on. A new proxy
+ * mode or CA applies to the host's partition at once: its page reconnects; a new address opens the shown page there.
  */
 function updateHost(id: unknown, change: unknown, options: unknown, trusted?: { ca?: string }): Promise<WorkstationResult> {
   return withSwitch(async () => {
@@ -1052,13 +1053,13 @@ function updateHost(id: unknown, change: unknown, options: unknown, trusted?: { 
       ...(text(key) && { key: key as string }),
       ...(proxy !== undefined && { proxy: proxy as ProxyMode }),
     };
-    const ca = trusted?.ca === undefined ? undefined : hostCa(trusted.ca)?.pem;
-    if (trusted?.ca !== undefined && (!ca || !row.origin.startsWith('https://'))) return networkFailure();
     let origin = row.origin;
     if (address !== undefined) {
       try { origin = workstationOrigin(address); }
       catch (error) { return { ok: false, code: 'invalid', field: 'origin', message: (error as Error).message }; }
     }
+    const ca = trusted?.ca === undefined ? undefined : hostCa(trusted.ca)?.pem;
+    if (trusted?.ca !== undefined && (!ca || !origin.startsWith('https://'))) return networkFailure();
     const moved = origin !== row.origin;
     if (wanted.key) {
       const issue = keyIssue(wanted.key);
@@ -1195,8 +1196,9 @@ async function removeShown(host: HostView, id: unknown): Promise<WorkstationResu
   return { ok: true };
 }
 
-// The SSH install (remote-install.ts) adds and re-keys hosts through addHost and updateHost.
-const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, confirmQuit: confirmQuitDuringImageUpgrade, sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key }, options, { ca: change.ca }), trustCa });
+// The SSH install (remote-install.ts) adds and re-keys hosts through addHost and updateHost, and moves a saved HTTP host
+// to the HTTPS address the installer gave it (updateHost with its new origin and CA).
+const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, confirmQuit: confirmQuitDuringImageUpgrade, sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key, origin: change.origin }, options, { ca: change.ca }), trustCa });
 // The data migration panel (migration.ts): B's /api/migrations through each host's own partition and login, the saved hosts' keys, the kit and the local pump.
 registerMigration({ ipc: ipcMain, app, ready: remotesLoaded, quitting: () => quitting, sender: event => { const host = senderHost(event); return host && { id: host.id, shown: currentHost() === host }; }, net, partition: workstationSession, remote: id => remotes.get(id), readKey: id => remotes.readKey(id), signInRemote: (origin, name, key, reuse) => signInRemote(origin, name, key, reuse), tlsMessage: tlsFailureMessage, local: bundledLocal ? { running: () => local.running, signIn: profile => signInLocal(local, profile, () => !quitting) } : undefined, userData, home: app.getPath('home'), dialog, window: () => stage?.window });
 handlePage(CLIENT_WORKSTATIONS.list, false, host => {
