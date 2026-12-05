@@ -35,7 +35,7 @@ export function WorkflowDetail({ row, workspace, onBack, onCopy, onEdit, onDelet
   }, [key, revision]); // eslint-disable-line react-hooks/exhaustive-deps
   const lane = current.value?.lane;
   return <section className="wf-detail" aria-label="工作流详情">
-    <button type="button" className="shell-button wf-link wf-detail-back" onClick={onBack}>返回列表</button>
+    <button type="button" className="shell-button wf-link wf-detail-back" data-back-action onClick={onBack}>返回列表</button>
     <header className="wf-detail-head">
       <div>
         <h2 tabIndex={-1}>{row.name}</h2>
@@ -78,7 +78,7 @@ export function DeletedWorkflow({ row, workspace, drafts, onBack, onRestored }: 
   row: DeletedRow; workspace: string; drafts: number; onBack: () => void; onRestored?: (draftId: string) => void;
 }) {
   return <section className="wf-detail" aria-label="工作流详情">
-    <button type="button" className="shell-button wf-link wf-detail-back" onClick={onBack}>返回列表</button>
+    <button type="button" className="shell-button wf-link wf-detail-back" data-back-action onClick={onBack}>返回列表</button>
     <header className="wf-detail-head">
       <div>
         <h2 tabIndex={-1}>{row.name}</h2>

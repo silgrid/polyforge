@@ -108,7 +108,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
 
   if (!draft) {
     return <section className="wf-editor" aria-label="编辑工作流">
-      <button type="button" className="shell-button wf-link" onClick={onBack}>返回列表</button>
+      <button type="button" className="shell-button wf-link" data-back-action onClick={onBack}>返回列表</button>
       {error ? <EmptyState tone="alert" actions={<Button onClick={reload}>重试</Button>}>无法读取草稿：{error}</EmptyState>
         : <p className="wf-muted" role="status">正在读取草稿…</p>}
     </section>;
@@ -120,7 +120,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
   const errors = rev.findings.filter(item => item.severity === 'error').length;
   return <section className="wf-editor" data-read-only={readOnly || undefined} aria-label={`编辑工作流 ${draft.lane}`}>
     <header className="wf-editor-head">
-      <button type="button" className="shell-button wf-link" onClick={onBack}>返回列表</button>
+      <button type="button" className="shell-button wf-link" data-back-action onClick={onBack}>返回列表</button>
       <h2 tabIndex={-1}>{draft.lane}<small className="wf-badge">草稿 rev {draft.head}</small>
         {draft.editing && <small className="wf-badge">编辑已发布{draft.published?.version ? ` v${draft.published.version}` : ''}</small>}
         {draft.restoredFrom !== null && <small className="wf-badge" data-tone="blue">
