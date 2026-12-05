@@ -10,10 +10,12 @@ import { DiffView, LaneDocs } from './workflow-parts.tsx';
  * A custom lane's versions in the host's history (WFS §1.3), newest first: each publish of this page and the content a
  * delete removed. Any version can be read — its files, and the diff from it to the lane the workspace runs now. Rolling
  * back (`onRestored`, absent on a phone) is a draft of the lane from that version, published as usual into a new
- * version: no version is removed or rewritten.
+ * version: no version is removed or rewritten. A `deleted` lane is copied back the same way.
  */
-export function WorkflowHistory({ lane, workspace, current, drafts, onRestored }: {
+export function WorkflowHistory({ lane, workspace, current, drafts, deleted = false, onRestored }: {
   lane: string; workspace: string;
+  /** No lane of this name runs: its last version is its delete (WorkflowsView 已删除). */
+  deleted?: boolean;
   /** The version the workspace runs now, when it is one of these. */
   current: number | null;
   /** The lane already has drafts: a rollback leaves them as they are. */
@@ -52,20 +54,23 @@ export function WorkflowHistory({ lane, workspace, current, drafts, onRestored }
             <span className="wf-actions">
               <Button size="small" aria-pressed={shown === item.version} onClick={() => setShown(value => value === item.version ? undefined : item.version)}>
                 {shown === item.version ? '收起' : '查看'}</Button>
-              {onRestored && item.version !== current && !(running && item.contentHash === running) && <Button size="small" onClick={() => setRestoring(item)}>回滚到此版本…</Button>}
+              {onRestored && item.version !== current && !(running && item.contentHash === running) && <Button size="small"
+                onClick={() => setRestoring(item)}>{deleted ? '复制回来…' : '回滚到此版本…'}</Button>}
             </span>
           </div>
           {shown === item.version && <VersionView lane={lane} workspace={workspace} version={item.version} />}
         </li>)}</ol>}
-    {restoring && onRestored && <ConfirmAction title={`回滚到 v${restoring.version}？`} confirmLabel="新建回滚草稿"
+    {restoring && onRestored && <ConfirmAction title={deleted ? `把 v${restoring.version} 复制回来？` : `回滚到 v${restoring.version}？`}
+      confirmLabel={deleted ? '新建草稿' : '新建回滚草稿'}
       points={[
         `用 v${restoring.version} 的内容新建草稿，审阅发布后成为新版本 v${latest + 1}。`,
         // Content this page did not publish is in no version: publishing replaces it.
-        current ? `当前的 v${current} 仍留在历史里，历史不删不改。` : '现在的内容不是从这里发布的，发布后会被替换。',
-        '发布前，工作空间里的工作流不变。',
+        ...deleted ? ['这个工作流已删除：发布后重新回到工作空间。', '历史不删不改，发布前什么都不变。']
+          : [current ? `当前的 v${current} 仍留在历史里，历史不删不改。` : '现在的内容不是从这里发布的，发布后会被替换。',
+            '发布前，工作空间里的工作流不变。'],
       ]}
-      more={drafts > 0 ? <p className="wf-muted">这个工作流已有草稿：它不受影响，回滚另建一个草稿。</p> : undefined}
-      result={`已用 v${restoring.version} 新建草稿 ${lane}：审阅并发布后生成新版本。`}
+      more={drafts > 0 ? <p className="wf-muted">这个工作流已有草稿：它不受影响，这里另建一个草稿。</p> : undefined}
+      result={`已用 v${restoring.version} 新建草稿 ${lane}：审阅并发布后${deleted ? '复制回来' : '生成新版本'}。`}
       work={async () => { made.current = (await rollbackDraft(workspace, lane, restoring.version)).id; }}
       onClose={() => setRestoring(undefined)} done={() => { if (made.current) onRestored(made.current); }} />}
   </section>;

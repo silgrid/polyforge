@@ -2586,6 +2586,28 @@ YAML file in one of the three forms dev.30 reads and dev.29 refuses must be
 rewritten before the rollback, or dev.29 refuses it (a lane with WFC-110,
 `.polyforge.yaml` with its refusal).
 
+## v0.3.0, the host page's AIHub dashboard replaces the AIHub page (polyforge#286, dev.30)
+
+The host page's left rail gains 「AIHub」, a read-only dashboard of the
+AIHub this host is bound to: 运行态势, 执行, 执行池 and 项目. An
+administrator opens it on the operations view and anyone else on 只看我的;
+the choice is remembered. Nothing on it writes.
+
+- **Removed**: the 「aihub」 link at the bottom left and the separate page
+  `/app/aihub`. The old address is not redirected: the host answers every
+  `/app/*` path with the main page, so a bookmark of it opens the host page.
+- **`/app/?work-item=<id>`** no longer opens the 工单 panel at that work
+  item; the old page was the only thing that made such links.
+- **The host's `client-state.json`** gains four keys (`dashboardAihub`,
+  `dashboardTab`, `dashboardLens`, `dashboardPanel`) and no longer writes
+  `aihubTheme`; a value already there is left in the file.
+
+No route of the host service, no stream message and no SQL changed.
+
+Rolling back to dev.29 needs no step of its own: dev.29 takes only the
+client-state keys it knows, so it ignores the four new ones and still
+finds `aihubTheme` where an earlier version left it.
+
 ## v0.3.0, a repeat `pf pause` finishes a pause aihub did not take; a project delete takes its comments (polyforge#286, dev.30)
 
 A `pf pause` whose `session-end(paused)` failed stops the local run and

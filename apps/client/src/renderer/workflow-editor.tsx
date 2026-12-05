@@ -123,7 +123,8 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
       <button type="button" className="shell-button wf-link" onClick={onBack}>返回列表</button>
       <h2 tabIndex={-1}>{draft.lane}<small className="wf-badge">草稿 rev {draft.head}</small>
         {draft.editing && <small className="wf-badge">编辑已发布{draft.published?.version ? ` v${draft.published.version}` : ''}</small>}
-        {draft.restoredFrom !== null && <small className="wf-badge" data-tone="blue">回滚自 v{draft.restoredFrom}</small>}</h2>
+        {draft.restoredFrom !== null && <small className="wf-badge" data-tone="blue">
+          {draft.editing ? `回滚自 v${draft.restoredFrom}` : `复制自历史 v${draft.restoredFrom}`}</small>}</h2>
       <p className="wf-editor-status" role="status">
         {draft.rejected ? <span className="wf-error">✗ 最后一次{draft.rejected.author === 'ai' ? ' AI ' : '手动'}修改被拒（rev 仍为 {draft.head}）</span>
           : rev.ok ? <span className="wf-ok">✓ rev {rev.rev} 已校验</span>

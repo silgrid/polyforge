@@ -8,8 +8,9 @@ package aihub
 //     it (`pf supervise --with-aihub` relaunching a crash-looping hub, a
 //     user's own `pf aihub`) — never creates a store at D: it is refused
 //     aihub-restore-interrupted and the same restore command finishes;
-//   - an opener racing a live restore never lands between the renames:
-//     the restore completes and D is the snapshot's data;
+//   - an opener racing a live restore (one that already holds D's
+//     service.lock) never lands between the renames: the restore
+//     completes and D is the snapshot's data;
 //   - the swap lock on D's parent holds an opener back until the
 //     restore's renames are done.
 
@@ -54,6 +55,21 @@ func TestAihubRestoreWindow(t *testing.T) {
 	})
 
 	t.Run("an opener racing a live restore never lands between the renames", func(t *testing.T) {
+		// The opener starts once the restore is live — it holds D's
+		// service.lock, which it takes before it builds D.restore.partial.
+		// An opener that holds service.lock at the instant restore starts is
+		// a live server, and restore refuses it CORE-508 by design ("refused
+		// beside a live server's lock", snapshot_test.go); that is no window
+		// case, so the opener does not race restore's first lock.
+		live := func(w *restoreWorld) bool {
+			for _, p := range []string{w.dir + restoreSuffix + ".partial", w.dir + restoreSuffix} {
+				if ok, _ := exists(p); ok {
+					return true
+				}
+			}
+			return false
+		}
+		var raced atomic.Int64 // opener attempts made while a restore was live
 		for i := 0; i < 15; i++ {
 			w := newRestoreWorld(t)
 			var stop atomic.Bool
@@ -61,7 +77,10 @@ func TestAihubRestoreWindow(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
+				for !stop.Load() && !live(w) {
+				}
 				for !stop.Load() {
+					raced.Add(1)
 					if release, err := lockDataDir(w.dir); err == nil {
 						release()
 					}
@@ -74,6 +93,9 @@ func TestAihubRestoreWindow(t *testing.T) {
 				t.Fatalf("round %d: a restore beside a relaunching opener must complete: %v", i, err)
 			}
 			w.converged(t)
+		}
+		if raced.Load() == 0 {
+			t.Fatal("the opener never ran while a restore was live: the race was not exercised")
 		}
 	})
 

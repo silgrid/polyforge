@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { onPhone } from '../src/renderer/mobile-shell.ts';
-import { readHistory, readHistoryVersion, rollbackDraft } from '../src/renderer/workflow-client.ts';
+import { listWorkflows, readHistory, readHistoryVersion, rollbackDraft } from '../src/renderer/workflow-client.ts';
 import type { Lane, LaneStep } from '../src/renderer/workflow-client.ts';
 import { patchOutcome, patchSummary, patchSummaryText, reviewChecklist, rewindEdges, simulationTrace, timeline } from '../src/renderer/workflow-model.ts';
 import type { SimEvent, SimRun } from '../src/renderer/workflow-model.ts';
@@ -206,4 +206,16 @@ test('the history lists a lane\'s versions and reads one; a rollback asks for a 
   assert.deepEqual(JSON.parse(String(calls[2].init.body)), { workspace: '/w/a b', name: 'notes', from: { source: 'history', lane: 'notes', version: 1 } });
   assert.equal(draft.restoredFrom, 1);
   assert.equal(draft.editing, true);
+});
+
+test('the list carries the deleted custom lanes, each with the version its delete kept', async t => {
+  let reply = Response.json({});
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => reply) as typeof fetch;
+  t.after(() => { globalThis.fetch = original; });
+  reply = Response.json({ workspace: '/w', builtin: [], custom: [], drafts: [],
+    deleted: [{ name: 'notes', version: 3, at: 9 }, { name: '', version: 1, at: 1 }, { name: 'old', version: 0 }] });
+  assert.deepEqual((await listWorkflows('/w')).deleted, [{ name: 'notes', version: 3, at: 9 }]);
+  reply = Response.json({ workspace: '/w', builtin: [], custom: [], drafts: [] });
+  assert.deepEqual((await listWorkflows('/w')).deleted, []);
 });
