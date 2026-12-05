@@ -4009,3 +4009,17 @@ pages.
 Nothing to do on a host. Rolling back to dev.30 brings its layout back. The
 host's stored client state keeps the same page names; a 窗格最小宽度 over
 640 saved by dev.31 reads in dev.30 as its default, 640.
+
+## v0.3.0, the rollback window to dev.29 closes (polyforge#286, dev.31)
+
+From dev.31 the supported rollback moves up one release: every dev.31
+section above says what a rollback to dev.30 needs, and a rollback to
+dev.30 is the only one supported. Nothing dev.31 writes is checked
+against dev.29.
+
+A host that upgrades straight from dev.29 to dev.31 keeps dev.29 as its
+previous release, so the launcher's fallback after a failed start and
+`bundle.mjs revert` lead back to dev.29; that path is not tested.
+
+`pf config` no longer adds the note that pf v0.3.0-dev.29 reads the
+failure-classification patterns as RE2 regexes.
