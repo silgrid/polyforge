@@ -1,15 +1,15 @@
 #!/usr/bin/python3 -I
 """pf-channel: the only writer of the distribution channel on the VM (plan-distribution v2 §4; v1 §1.4–1.6, §4.2).
 
-Runs as pfpub (via the forced command pf-channel-ssh) on the VM, and unchanged on the dev machine against the mirror
+Runs as the publishing account (via the forced command pf-channel-ssh) on the VM, and unchanged on the dev machine against the mirror
 (R/../mirror/root) and the rehearsal copy (PF_CHANNEL_ROOT). Python 3 standard library only. It never signs and holds
 no key: it checks envelope structure and cross-references, the dev machine verifies signatures before upload and
 again over public HTTPS after promote.
 
 Root layout (PF_CHANNEL_ROOT, default /srv/polyforge):
-  dl/channels/<ch>/...     served by Caddy (dl.polyforge.silgrid.ai)
+  dl/channels/<ch>/...     served by Caddy (the download host, <dl-host>)
   dl/keys/<dev|stable>.pem public keys (manual verification), immutable
-  site/...                 served by Caddy (polyforge.silgrid.ai)
+  site/...                 served by Caddy (the home page host, <site-host>)
   incoming/<run>/          uploads (rrsync -wo): PROMOTE.json + files/<root-relative path>
   ledger.tsv               append-only (chattr +a on the VM): path sha256 kind version published pruned run
   pointers/<sha256>        every pointer / site file content ever served (for revert); never pruned
@@ -24,7 +24,7 @@ Root layout (PF_CHANNEL_ROOT, default /srv/polyforge):
 Verbs (exit 0 ok, 1 refused with nothing changed, 2 usage, 4 failed after changing something, 75 locked):
   status [--json] [--verify]
   ledger
-  promote RUN --dry-run | --confirm VERSION
+  promote RUN --dry-run | --confirm VERSION         (PROMOTE.json `remove`: site files to delete, pf-channel's only)
   prune CHANNEL --dry-run | --confirm SHA256          (SHA256 of the dry-run deletion list)
   revert CHANNEL --snapshot - --confirm SHA256        (stdin: a `status --json` snapshot; SHA256 of those bytes)
   revert CHANNEL SERIES --to-version VERSION --confirm VERSION
@@ -485,8 +485,9 @@ def status(as_json, verify):
     try:
         st = os.statvfs(ROOT)
         used = 100 - (st.f_bavail * 100 // st.f_blocks) if st.f_blocks else 0
+        free = st.f_bavail * st.f_frsize   # what this account may still write (publish-vm's room check)
     except OSError:
-        used = -1
+        used, free = -1, -1
     try:
         caddy = subprocess.run(['systemctl', 'is-active', 'caddy'], capture_output=True, text=True, timeout=10).stdout.strip() or 'unknown'
     except (OSError, subprocess.SubprocessError):
@@ -553,7 +554,7 @@ def status(as_json, verify):
         incoming = sorted(os.listdir(p('incoming')))
     except FileNotFoundError:
         incoming = []
-    out = {'schema': 1, 'time': utc(), 'disk_used_pct': used, 'caddy': caddy, 'lock': lock_state(), 'helpers': helpers,
+    out = {'schema': 1, 'time': utc(), 'disk_used_pct': used, 'disk_free_bytes': free, 'caddy': caddy, 'lock': lock_state(), 'helpers': helpers,
            'ledger': {'rows': len(ledger.rows), 'sha256': ledger_sha, 'append_only': ledger_append_only()},
            'channels': channels, 'site': site, 'keys': keys, 'incoming': incoming, 'aliases': aliases_now()}
     json.dump(out, sys.stdout, indent=1, sort_keys=True)
@@ -580,8 +581,16 @@ def load_run(run):
         raise Refused(f'PROMOTE.json: channel {channel!r} not allowed')
     if not isinstance(version, str) or not VERSION_RE.match(version):
         raise Refused('PROMOTE.json: version invalid')
-    if not isinstance(items, list) or not items or len(items) > 10000:
-        raise Refused('PROMOTE.json: items must be a non-empty list')
+    # remove (dev.31, b8): site files a page build no longer writes; plan_promote checks each is pf-channel's.
+    remove = plan.get('remove', [])
+    if not isinstance(remove, list) or len(remove) > 1000 or not all(isinstance(rel, str) for rel in remove) or len(set(remove)) != len(remove):
+        raise Refused('PROMOTE.json: remove must be a list of distinct paths')
+    for rel in remove:
+        c = try_classify(rel)
+        if c is None or c[0] != 'site':
+            raise Refused(f'PROMOTE.json: remove {rel!r} is not a site file')
+    if not isinstance(items, list) or not (items or remove) or len(items) > 10000:
+        raise Refused('PROMOTE.json: items must be a list, non-empty unless the run only removes site files')
     declared = {}
     for it in items:
         if not isinstance(it, dict) or sorted(it) != ['path', 'sha256', 'size']:
@@ -592,6 +601,8 @@ def load_run(run):
         if not isinstance(it['sha256'], str) or not SHA_RE.match(it['sha256']) or not isinstance(it['size'], int) or it['size'] < 0:
             raise Refused(f'PROMOTE.json: bad sha256/size for {rel}')
         declared[rel] = (it['sha256'], it['size'])
+    if set(remove) & set(declared):
+        raise Refused(f'PROMOTE.json: {sorted(set(remove) & set(declared))[:3]} both written and removed')
     # The uploaded tree must be exactly the declared files, regular files only, with the declared bytes.
     fbase = os.path.join(base, 'files')
     present = set()
@@ -612,7 +623,7 @@ def load_run(run):
         full = os.path.join(fbase, rel)
         if os.stat(full).st_size != size or sha256_file(full) != sha:
             raise Refused(f'upload {rel}: sha256/size differ from PROMOTE.json')
-    return base, channel, version, declared
+    return base, channel, version, declared, sorted(remove)
 
 
 def order_key(rel):
@@ -630,7 +641,7 @@ def order_key(rel):
 
 def plan_promote(run):
     """Checks a run completely and returns (channel, version, actions); changes nothing."""
-    base, channel, version, declared = load_run(run)
+    base, channel, version, declared, remove = load_run(run)
     ledger = Ledger()
     fbase = os.path.join(base, 'files')
     new_bytes = {}   # envelopes of this run, by path
@@ -695,6 +706,17 @@ def plan_promote(run):
                         raise Refused(f'{rel}: {ref} in this run has other sha256/size than the manifest says')
                 elif not os.path.isfile(p(ref)) or ledger.published_sha(ref) != rsha or os.stat(p(ref)).st_size != rsize:
                     raise Refused(f'{rel}: references {ref}, which is neither in this run nor published with that sha256/size')
+    # Removals last: only a site file pf-channel published and still serves (its last ledger row is a write of these
+    # bytes); the provisioned placeholder or a hand-placed file is never pf-channel's to delete.
+    for rel in remove:
+        dest = p(rel)
+        if os.path.islink(dest) or not os.path.isfile(dest):
+            raise Refused(f'{rel}: remove names no site file')
+        last = (ledger.history.get(rel) or [None])[-1]
+        sha = sha256_file(dest)
+        if last is None or last['pruned'] != '-' or last['sha256'] != sha:
+            raise Refused(f'{rel}: not a site file pf-channel published with these bytes: never removed')
+        actions.append(('remove', rel, sha, 'site'))
     return channel, version, actions
 
 
@@ -718,7 +740,11 @@ def promote(run, dry_run, confirm):
                 continue
             src = os.path.join(fbase, rel)
             kind = role_kind(role, series)
-            if action == 'place':
+            if action == 'remove':   # its content stays in pointers/ (revert --snapshot), as a replaced one's does
+                remove_mutable(rel)
+                changed = True
+                ledger.append([[rel, sha, kind, '-', '-', utc(), run]])
+            elif action == 'place':
                 place_immutable(src, rel)
                 changed = True
                 ledger.append([[rel, sha, kind, v or version, utc(), '-', run]])

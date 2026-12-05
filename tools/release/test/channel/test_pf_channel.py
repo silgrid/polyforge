@@ -49,8 +49,9 @@ class Root:
         pfc.ROOT = self.dir
         self.n = 0
 
-    def run(self, version, files, channel=CH):
-        """files: {root-relative path: bytes}. Writes incoming/<run>/ and returns the run name."""
+    def run(self, version, files, channel=CH, remove=None):
+        """files: {root-relative path: bytes}; remove: site paths the run deletes (PROMOTE.json remove). Writes
+        incoming/<run>/ and returns the run name."""
         self.n += 1
         run = f'20261202T00000{self.n % 10}Z-t{self.n}'
         base = os.path.join(self.dir, 'incoming', run)
@@ -61,8 +62,12 @@ class Root:
             with open(full, 'wb') as f:
                 f.write(data)
             items.append({'path': rel, 'sha256': sha(data), 'size': len(data)})
+        os.makedirs(base, exist_ok=True)
+        plan = {'schema': 1, 'run': run, 'channel': channel, 'version': version, 'items': items}
+        if remove is not None:
+            plan['remove'] = remove
         with open(os.path.join(base, 'PROMOTE.json'), 'w') as f:
-            json.dump({'schema': 1, 'run': run, 'channel': channel, 'version': version, 'items': items}, f)
+            json.dump(plan, f)
         return run
 
     def mac(self, version, zip_bytes=None, channel=CH, index=True, dmg_bytes=None):
@@ -512,6 +517,14 @@ class StatusAndPurge(unittest.TestCase):
         self.assertEqual(json.loads(call('prune', CH, '--dry-run')[1])['delete'], [], 'unknown leftovers are never pruned')
         self.assertEqual(call('status', '--bogus')[0], 2)
 
+    def test_status_reports_free_bytes(self):
+        """publish-vm's room check (dev.31): status --json gives the bytes left to the publishing account (f_bavail x
+        f_frsize) beside disk_used_pct."""
+        fake = os.statvfs_result((4096, 4096, 1000, 500, 250, 0, 0, 0, 0, 255))
+        with mock.patch.object(pfc.os, 'statvfs', return_value=fake):
+            st = json.loads(call('status', '--json')[1])
+        self.assertEqual((st['disk_free_bytes'], st['disk_used_pct']), (250 * 4096, 75))
+
     def test_purge_test_only_and_ledger_kept(self):
         r = self.r
         promote(r, r.run('0.0.1-dev.1', {**r.mac('0.0.1-dev.1'), **r.bundle('0.0.1-dev.1', {'pf': b'p'})}), '0.0.1-dev.1')
@@ -539,6 +552,69 @@ class StatusAndPurge(unittest.TestCase):
         self.assertEqual(call('drop-incoming', '../etc')[0], 1)
         self.assertEqual(call('drop-incoming', run)[0], 0)
         self.assertFalse(os.path.exists(r.path(f'incoming/{run}')))
+
+
+class SiteRemove(unittest.TestCase):
+    """A page build that no longer writes a site file removes it (b8, dev.31): PROMOTE.json `remove` names site paths;
+    promote deletes only files pf-channel published and still serves with those bytes, keeps their content in
+    pointers/ (revert --snapshot brings them back) and writes one ledger row each; anything else is refused."""
+    def setUp(self):
+        self.r = Root(self)
+        os.makedirs(self.r.path('site'))
+        with open(self.r.path('site/placeholder.html'), 'wb') as f:
+            f.write(b'provisioned')
+        promote(self.r, self.r.run('0.0.1-dev.1', {**self.r.mac('0.0.1-dev.1'), 'site/index.html': b'v1', 'site/old/gone.html': b'old'}), '0.0.1-dev.1')
+
+    def test_promote_removes_a_published_site_file_and_revert_restores_it(self):
+        r = self.r
+        snap = call('status', '--json')[1]
+        run = r.run('0.0.1-dev.2', {**r.mac('0.0.1-dev.2'), 'site/index.html': b'v2'}, remove=['site/old/gone.html'])
+        dry = json.loads(call('promote', run, '--dry-run')[1])
+        self.assertEqual(dry['actions'][-1], {'action': 'remove', 'path': 'site/old/gone.html', 'sha256': sha(b'old')}, 'last, after the site writes')
+        self.assertTrue(os.path.exists(r.path('site/old/gone.html')), 'a dry run deletes nothing')
+        promote(r, run, '0.0.1-dev.2')
+        self.assertFalse(os.path.exists(r.path('site/old/gone.html')))
+        self.assertEqual(r.read('site/index.html'), b'v2')
+        self.assertEqual(r.read('site/placeholder.html'), b'provisioned')
+        row = [l.split('\t') for l in r.ledger().decode().splitlines() if l.startswith('site/old/gone.html\t')][-1]
+        self.assertEqual((row[1], row[2], row[4], row[6]), (sha(b'old'), 'site', '-', run))
+        self.assertNotEqual(row[5], '-', 'the row says when it went')
+        self.assertTrue(os.path.exists(r.path(f'pointers/{sha(b"old")}')))
+        rc, _out, err = call('revert', CH, '--snapshot', '-', '--confirm', sha(snap.encode()), stdin=snap.encode())
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(r.read('site/old/gone.html'), b'old')
+
+    def test_a_site_only_run_may_only_remove(self):
+        r = self.r
+        run = r.run('0.0.1-dev.1', {}, remove=['site/old/gone.html'])
+        self.assertEqual(promote(r, run, '0.0.1-dev.1')['actions'], [{'action': 'remove', 'path': 'site/old/gone.html', 'sha256': sha(b'old')}])
+        self.assertFalse(os.path.exists(r.path('site/old/gone.html')))
+
+    def test_refusals_change_nothing(self):
+        r = self.r
+        before, ledger = {n: r.read(f'site/{n}') for n in ('index.html', 'old/gone.html', 'placeholder.html')}, r.ledger()
+        cases = {
+            'the provisioned placeholder (not in the ledger)': ['site/placeholder.html'],
+            'a file that is not there': ['site/nothing.html'],
+            'not a site path': ['dl/channels/test/mac/manifest.json'],
+            'a path out of site/': ['site/../ledger.tsv'],
+            'the same path twice': ['site/old/gone.html', 'site/old/gone.html'],
+            'a path the run also writes': ['site/index.html'],
+        }
+        for why, remove in cases.items():
+            run = r.run('0.0.1-dev.2', {**r.mac('0.0.1-dev.2'), 'site/index.html': b'v2'}, remove=remove)
+            self.assertEqual(call('promote', run, '--dry-run')[0], 1, why)
+            self.assertEqual(call('drop-incoming', run)[0], 0)
+        os.chmod(r.path('site/old/gone.html'), 0o644)
+        with open(r.path('site/old/gone.html'), 'wb') as f:
+            f.write(b'changed by hand')
+        run = r.run('0.0.1-dev.2', {}, remove=['site/old/gone.html'])
+        self.assertEqual(call('promote', run, '--dry-run')[0], 1, 'bytes that are not the ledger\'s last are not pf-channel\'s')
+        self.assertEqual({n: r.read(f'site/{n}') for n in ('index.html', 'placeholder.html')},
+                         {n: before[n] for n in ('index.html', 'placeholder.html')})
+        self.assertEqual(r.ledger(), ledger)
+        bad = r.run('0.0.1-dev.2', {})
+        self.assertEqual(call('promote', bad, '--dry-run')[0], 1, 'no item and nothing to remove')
 
 
 def single(channel, series, kind, version, data, name, **extra):
