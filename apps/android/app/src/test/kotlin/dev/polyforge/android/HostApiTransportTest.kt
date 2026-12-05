@@ -53,10 +53,12 @@ class HostApiTransportTest {
             "refused" to { it is HostApi.Failure.Unreachable },
             "too-large" to { it is HostApi.Failure.Unreachable },
         )) {
-            val f = FakeFetch { JSONObject().put("kind", kind).put("error", "x") }
+            val f = FakeFetch { JSONObject().put("kind", kind).put("error", "go says $kind") }
             val r = HostApi(origin, f.transport).probe()
             val fl = (r as HostApi.Result.Err).failure
             assertTrue("$kind → ${fl.javaClass.simpleName}", check(fl))
+            // ANDSTATUS: the node's own error stays with the failure for 「复制诊断」 (the shown sentence is unchanged).
+            if (fl is HostApi.Failure.Unreachable && kind != "too-large") assertTrue(fl.cause, fl.cause.contains("go says $kind"))
             val l = HostApi(origin, f.transport).login(DeviceCredential("0123456789abcdef", "x".repeat(43)))
             assertTrue("$kind: the credential is kept (no device-invalid)", (l as HostApi.Result.Err).failure !is HostApi.Failure.DeviceInvalid)
         }

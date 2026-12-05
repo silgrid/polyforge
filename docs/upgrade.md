@@ -3701,6 +3701,68 @@ Rollback: an older image has no compilers again; nothing on the state
 volume changes. A dev.30 Bundle runs on a level-4 image as on any other
 (its `requires.base` is 1); its 开发环境 page still says the compiler is
 missing.
+
+## v0.3.0, the Android app's host list no longer says a reachable host is offline; 「⋯」 gains 刷新状态 (polyforge#286, dev.31)
+
+The Android app's host list could show 「离线 · 连不上主机（网络错误）」 (or
+「（超时）」) beside 「内置 Tailscale · 已连接」 for a ts.net host that opened
+fine. The list probed each host once per trigger and kept the result; it
+probed the moment the built-in Tailscale turned 已连接 — also when it starts
+again after the app comes back from the background — when the path to the
+host still needs a few seconds, and an older probe that failed late could
+overwrite a newer success.
+
+- A probe that gets no answer is tried again for up to 20 seconds while the
+  row says 检查中…; only then does it say 离线 with the reason. An answer
+  (online, a refusal, a host reconnecting, a certificate refused) shows at
+  once, worded as before.
+- The list looks again when it is shown, when the app comes back to it, when
+  the built-in Tailscale's state changes, and 2 seconds after the phone's
+  network changes while it is shown. 「⋯ › 刷新状态」 on a host looks at it
+  now.
+- 设置 → 关于 →「复制诊断」 records each attempt without an answer with its
+  cause.
+
+The host is unchanged: nothing to do on it. The app ships in the same APK as
+this release's other Android changes. Rolling back to the dev.30 app brings
+the old list back; nothing stored changes.
+
+## v0.3.0, a phone terminal's 选择文字 copies any part of its text (polyforge#286, dev.31)
+
+On a phone a finger cannot drag a terminal's selection: until now only a
+double-tapped word (复制) or the rows on the screen (复制全部可见内容) could be
+copied. The terminal's long-press menu now has 「选择文字」:
+
+- It covers the terminal with its whole buffer as plain text — the
+  scrollback and the screen, a long line the terminal wrapped joined again —
+  in the terminal's font, size and colours, opened at its end.
+- The text is selected the phone's own way: a long press brings the system's
+  selection handles and its 复制 menu. 「复制所选」 copies the part selected,
+  「复制全部」 all of it; the status line says 「已复制 N 行」.
+- It is a snapshot (its bar says 「快照 · 不随终端更新」): what the terminal
+  prints after it opened is not in it. 「关闭」 or the back gesture closes it.
+  The soft keyboard goes down while it is open and comes back on closing
+  only if it was up before.
+
+The desktop is unchanged (a mouse drags a selection). Nothing to do on the
+host; rolling back to dev.30 removes the menu item, nothing stored changes.
+
+## v0.3.0, a terminal opened outside a session starts in the workspace root (polyforge#286, dev.31)
+
+The terminal panel's first terminal, 「+」 and 「在工作空间根目录新建终端」 (the
+item that said 「在主目录新建终端」) start a terminal in the host's workspace root
+(`PF_STATION_WORKSPACE`, `/workspace` in the image), where every workspace
+is, instead of HOME. `HOME` itself does not change: dotfiles, git and ssh
+settings and the harnesses' configuration stay in
+`/var/lib/polyforge/station/home`, and `cd` without an argument still goes
+there. 「在会话目录新建终端」 is unchanged; the tab's tooltip names
+「工作空间根目录」 for a terminal outside a session.
+
+If the workspace root is missing or replaced, the terminal does not start:
+the tab shows 「工作空间根目录不可用，终端未启动。」 with 「重新启动」, which tries
+again once the root is back. Nothing to do on the host; rolling back to
+dev.30 starts new terminals in HOME again.
+
 ## v0.3.0, the terminal takes a colour theme chosen in Settings (polyforge#286, dev.31)
 
 Settings › 界面 › 终端 › 终端面板 has a new last row, 主题: ten choices,

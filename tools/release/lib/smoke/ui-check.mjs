@@ -31,7 +31,8 @@ const { expectBooted } = await clientHelper('boot-marker.mjs');
 const { smokeEvidence } = await clientHelper('smoke-evidence.mjs');
 const evidence = smokeEvidence('ui-check', { root: shots });
 const password = readFileSync(0, 'utf8').trim();
-const HOME = '/var/lib/polyforge/station/home';
+// The image's workspace root (PF_STATION_WORKSPACE, kiri/base/Containerfile), where a terminal without a session starts.
+const WORKSPACE = '/workspace';
 // The route update's target: newer than any release, never served by the staging channel (the bootstrap refuses it).
 const hostUpdateTo = '0.3.0-dev.9999';
 
@@ -168,14 +169,14 @@ try {
   });
 
   await section('终端', async () => {
-    // Terminals: 「终端 1」 starts by itself in HOME; 「+」 adds 「终端 2」.
+    // Terminals: 「终端 1」 starts by itself in the workspace root; 「+」 adds 「终端 2」.
     const shellCommand = page.waitForRequest(r => r.method() === 'POST' && /^\/api\/stream\/[^/]+\/shell$/.test(new URL(r.url()).pathname));
     await tools.getByRole('button', { name: '终端', exact: true }).click();
     await shellCommand;
     await current.getByRole('status').filter({ hasText: '已连接' }).waitFor();
     assert.equal(await tab(1).getAttribute('aria-selected'), 'true');
     await type("printf 'PWD=%s\\n' \"$PWD\"");
-    await current.locator('.xterm-rows').filter({ hasText: `PWD=${HOME}` }).waitFor();
+    await current.locator('.xterm-rows').filter({ hasText: `PWD=${WORKSPACE}` }).waitFor();
     await shell.getByRole('button', { name: '新建终端', exact: true }).click();
     await tab(2).waitFor();
     assert.equal(await tab(2).getAttribute('aria-selected'), 'true');
@@ -184,7 +185,7 @@ try {
     await current.locator('.xterm-rows').filter({ hasText: 'SECOND_TAB' }).waitFor();
     await page.screenshot({ path: join(shots, 'terminals.png') });
     assert.equal(await shell.getByRole('tab').count(), 2);
-    console.log(`PASS 终端 panel: 终端 1 started by itself in ${HOME}; 终端 2 added with 「新建终端」, both 已连接`);
+    console.log(`PASS 终端 panel: 终端 1 started by itself in ${WORKSPACE}; 终端 2 added with 「新建终端」, both 已连接`);
   });
 
   await section('更新前确认运行中的终端', async () => {
