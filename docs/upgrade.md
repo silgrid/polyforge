@@ -2738,3 +2738,41 @@ heartbeat answer carries no `telemetry_version`, so the host sends no `live`;
 the older AIHub ignores `mine=` and answers no `mine`, and a client that
 asked for `mine` refuses such an answer rather than show the unfiltered list.
 Rolling back needs nothing: no data to migrate or undo.
+
+## v0.3.0, `pf queue --mine`; the dashboard's 只看我的 is filtered by the AIHub and counts the queue; a step past 60 minutes is marked (polyforge#286, dev.31)
+
+`pf queue --mine any|reported|assigned|ran` lists only the work items of
+the AIHub key's user: filed by them (`reported`), assigned to them
+(`assigned`; a claim assigns the claiming machine's operator), in a session
+on a machine they operate (`ran`), or any of these (`any`). It works with
+`--project`, `--readable`, the merged mapping, `--status`, `--bundle`,
+`--attr`, `--limit`, `--summary` and `--after`, and is refused with
+`--ready`; the value is required. The AIHub filters and echoes the value;
+against an AIHub before dev.31, which ignores the parameter and answers
+every work item, `pf queue --mine` fails with exit 1 (`queue --mine: this
+AIHub does not filter the list by owner …`) instead of showing that list.
+The shared AIHub is upgraded first, as in every release.
+
+The host page's AIHub dashboard reads 只看我的 through that filter
+(`--mine any`) instead of reading up to 200 whole work items per status
+and filtering them on the host. 我的排队 is a real count now, 执行 lists
+my queued work items too, and a work item running on a machine I operate
+counts as mine even when someone else filed it. On an AIHub before dev.31,
+只看我的 says 「此 AIHub 版本过旧，不支持「只看我的」……」 and lists
+nothing; 运维视角 is unchanged.
+
+In 执行, the 已运行 cell turns amber with 「本步已超过 60 分钟」 when the
+current step's start is known — a work item this host runs, or the
+heartbeat's live data — and the step has run more than 60 minutes. The
+threshold is fixed, not a setting.
+
+No file, socket message or table changed. The host's dashboard routes keep
+their parameters; `GET /api/dashboard/active` no longer answers `capped`,
+and its `lens=mine` cursor is the AIHub's now.
+
+Rolling back to dev.30 needs nothing: dev.30's host filters 只看我的 on the
+host again from up to 200 whole work items per status, and shows 「—」 with
+「dev.31 起提供 · 摘要行不带提单人」 for my queue. A 只看我的 page past the
+first that stays open across the rollback answers 「翻页位置无效，请刷新列表。」
+once; 刷新 starts again at the first page. dev.30's pf knows no `--mine`
+(`flag provided but not defined: -mine`).
