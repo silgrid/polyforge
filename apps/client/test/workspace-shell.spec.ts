@@ -596,6 +596,9 @@ test('设置 → 界面 → 终端 → 主题: a palette repaints the running te
     await expect(themes.getByRole('radio')).toHaveCount(10);
     await themes.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath('terminal-themes-settings.png') });
+    // The previews' text is 11px or more (ui-type.spec.ts) and every line fits its preview: nothing is cut off.
+    expect(await themes.locator('.pf-terminal-theme-preview > span').evaluateAll(lines =>
+      lines.filter(line => parseFloat(getComputedStyle(line).fontSize) < 11 || line.scrollWidth > line.clientWidth).length)).toBe(0);
     await themes.getByText('Dracula', { exact: true }).click();
     await expect(themes.getByRole('status', { name: '已保存' })).toBeVisible();
     await expect.poll(colors).toEqual({ screen: 'rgb(40, 42, 54)', text: 'rgb(248, 248, 242)', panel: 'rgb(40, 42, 54)', red: 'rgb(255, 85, 85)' });
