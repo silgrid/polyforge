@@ -10,7 +10,7 @@ let queue: Promise<unknown> = Promise.resolve();
 let sequence = 0;
 
 async function render(code: string, dark: boolean, width: number) {
-  if (code.length > maxMermaidChars) throw new Error(`源码超过 ${maxMermaidChars.toLocaleString()} 字符`);
+  if (code.length > maxMermaidChars) throw new Error(`源码超过 ${maxMermaidChars.toLocaleString('zh-CN')} 字符`);
   const font = getComputedStyle(document.documentElement).fontFamily || 'sans-serif';
   mermaid.initialize({
     startOnLoad: false,

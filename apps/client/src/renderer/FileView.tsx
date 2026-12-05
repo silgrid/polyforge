@@ -77,7 +77,7 @@ function CodeBlock({ code, language, target }: { code: string; language?: CodeLa
   useScrollToMark(mark, target?.serial);
   return <>
     {language && !highlight && <p className="file-view-note" role="status">
-      文件超过 {highlightLimits.maxLines.toLocaleString()} 行或 {highlightLimits.maxChars / 10_000} 万字符，未做语法高亮。</p>}
+      文件超过 {highlightLimits.maxLines.toLocaleString('zh-CN')} 行或 {highlightLimits.maxChars / 10_000} 万字符，未做语法高亮。</p>}
     <div className="file-code" tabIndex={0}>
       <pre className="file-code-gutter" aria-hidden="true">{target ? <>
         {target.line > 1 && `${numbers(1, target.line - 1)}\n`}<span data-current-line="">{target.line}</span>
