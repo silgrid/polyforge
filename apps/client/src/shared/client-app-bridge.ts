@@ -411,6 +411,12 @@ export type ClientAppBridge = {
    * through polyforgeLocalWorkstation instead.
    */
   onHostUpdateRequest(listener: () => void): () => void;
+  /**
+   * The app menu's 「设置…」 (⌘,, S5): calls `listener` each time it is chosen while this page is the one shown, and the
+   * page opens its 设置. Subscribing tells the app the page can (an older page has no listener: the menu shows the
+   * launcher's host list there); the returned function unsubscribes.
+   */
+  onSettingsRequest(listener: () => void): () => void;
   // ---- Phone apps: Android (plan-android §2.3) and iPhone (plan-ios §3, V/ios/PolyforgeCore/Sources/PolyforgeCore/
   // Bridge.swift); a Mac app and a browser have none of these. Neither phone app offers workstations, remoteInstall or
   // onHostUpdateRequest: each switches hosts in its own host list. ----
@@ -548,6 +554,15 @@ export const CLIENT_WORKSTATIONS = {
 export const CLIENT_HOST_UPDATE = {
   ready: 'client-host-update:ready',
   request: 'client-host-update:request',
+} as const;
+
+/**
+ * 「设置…」, for the host preload and the main process only. `ready` (page → main, a boolean): the page has a listener
+ * now, or none any more; `request` (main → page): the menu item was chosen.
+ */
+export const CLIENT_SETTINGS = {
+  ready: 'client-settings:ready',
+  request: 'client-settings:request',
 } as const;
 
 /**

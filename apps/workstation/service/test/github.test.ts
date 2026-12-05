@@ -263,7 +263,7 @@ test('logs out, and offers a local logout when GitHub cannot revoke the token', 
   await ctl('revoke-fails');
   await assert.rejects(github.act({ action: 'logout' }, verify), (error: HttpError) => {
     assert.equal(error.status, 502);
-    assert.equal(error.message, '退出登录失败：GitHub 没能吊销这个令牌（failed to revoke GitHub CLI OAuth token: HTTP 404 (Not Found)），本机登录已保留。');
+    assert.equal(error.message, '退出登录失败：GitHub 没能吊销这个令牌（failed to revoke GitHub CLI OAuth token: HTTP 404 (Not Found)），此主机上的登录已保留。');
     assert.equal(error.extra.localOnly, true);
     assert.match(String(error.extra.detail), /Local credentials were kept/);
     return true;

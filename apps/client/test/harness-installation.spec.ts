@@ -19,12 +19,13 @@ async function signIn(page: Page) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
-/** Settings → 主机's 「退出登录」 ends the browser login on the host; Settings closes with the connection. */
+/** 设置 › 主机 › 此主机's 「退出此浏览器」 (asked first) ends the browser login on the host; Settings closes with the connection. */
 async function signOut(page: Page) {
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
-  await settings.getByRole('button', { name: '退出登录', exact: true }).click();
+  await settings.getByRole('button', { name: '退出此浏览器', exact: true }).click();
+  await page.getByRole('dialog', { name: '退出此浏览器？' }).getByRole('button', { name: '退出', exact: true }).click();
   await expect(settings).toHaveCount(0);
   expect((await page.context().cookies()).filter(cookie => cookie.name === 'pi_web_session')).toEqual([]);
 }

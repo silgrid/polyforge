@@ -1,6 +1,5 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Ref } from 'react';
-import { errorText, harnessLabel } from '../../shared/contract.ts';
 import type { ListFailure } from '../../shared/contract.ts';
 import type {
   ClientWorkstation, ExistingHost, HostFacts, SshResult, SshTarget, WorkstationChange, WorkstationResult, WorkstationStatus,
@@ -14,120 +13,133 @@ import { bridgeFailure, clientApp, remoteInstallBridge, settle, settleRemote, us
 import type { ClientHosts } from '../client-workstations.ts';
 import { copyText } from '../clipboard.ts';
 import { localBridge } from '../LocalUpdateStatus.tsx';
-import { FailureReason } from '../ReadFailure.tsx';
 import { ConfirmDialog, toast } from '../ui/index.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
-import { installationLabels } from '../useHarnessSetup.ts';
+import { ConfirmActionDialog, useConfirmAction } from './confirm-action.tsx';
 import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from './inline.tsx';
-import { harnesses, installationState } from './SettingsModels.tsx';
-import { HostImageStatus, HostImageValue, useHostImage, useImageJob } from './SettingsHostImage.tsx';
+import { HostImageStatus, hostImageHelp, HostImageValue, useHostImage, useImageJob } from './SettingsHostImage.tsx';
 import { SettingsVersionPopover } from './SettingsVersionPopover.tsx';
-import type { SettingsTarget, SettingsViewProps } from './types.ts';
-import { Button, Empty, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
+import { Button, DangerZone, Empty, Help, Icon, PageHead, ReadState, Row, Section, StatusBadge, useSettingsAction } from './ui.tsx';
 import { WorkstationDialog } from './WorkstationDialog.tsx';
 
 const { settings: copy, dialog: dialogCopy, menu, export: exportCopy, resources: resourcesCopy, hostKey: keyCopy, err } = WORKSTATION_COPY;
 const statusTones = { online: 'green', offline: 'red', 'host-mismatch': 'amber', unchecked: undefined } as const satisfies
-  Record<WorkstationStatus, string | undefined>;
+  Record<WorkstationStatus, 'green' | 'red' | 'amber' | undefined>;
+type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
 /**
- * Settings › 主机 › 此主机 (plan §7): the shown host with its version, Harness and, in the Mac app, all saved hosts.
- * Without the Mac app's host list only the shown host is listed; an older Mac app says that an update adds the rest.
- * A remote host's name, address and key are edited in place; `target.host` opens on that host, with the caret in its
- * key field for `focus: 'key'` (a host that refused its saved key); `section: 'image'` at the 「镜像版本」 row.
+ * 设置 › 主机 › 此主机 (owner Q3): the host this window shows, top to bottom — this Mac's record of it (a remote host in
+ * the Mac app: its name, address and key in place), its two layers' versions with a pointer to Harness (S4), its
+ * limits, its network on this Mac, a new Docker host's install directories, this Mac's own host's data export and key,
+ * a browser's 「退出此浏览器」, and 「从这台 Mac 移除」 last. This Mac's other hosts are 这台 Mac 保存的主机
+ * (SettingsSavedHosts). `target` `{ host, focus: 'key' }` (the shown host refused its saved key) puts the caret in its
+ * key field; `{ section: 'image' }` (the rail's 「需要先更新镜像」) lands on the image row.
  */
-export function SettingsWorkstations({ props, target = {} }: { props: SettingsViewProps; target?: SettingsTarget }) {
+export function SettingsWorkstations({ props, target = {}, navigate }: { props: SettingsViewProps; target?: SettingsTarget; navigate?: Navigate }) {
   const hosts = useClientWorkstations();
-  const focusHost = target.focus === 'key' ? target.host : undefined;
-  const focusSection = target.section;
-  const [selected, setSelected] = useState(target.host);
-  const [askKey, setAskKey] = useState(focusHost);
-  const [adding, setAdding] = useState(false);
-  const currentCard = useRef<HTMLElement>(null);
   const currentEdit = useRef<HTMLDivElement>(null);
-  const action = useSettingsAction();
   const { workstation } = props;
-  const local = Boolean(hosts?.current?.local ?? workstation?.local ?? workstation?.address === LOCAL_ORIGIN);
-  const image = useHostImage(Boolean(workstation?.connected), local);
+  const connected = Boolean(workstation?.connected);
+  const shown = hosts?.current;
+  const local = Boolean(shown?.local ?? workstation?.local ?? workstation?.address === LOCAL_ORIGIN);
+  const image = useHostImage(connected);
+  const imageJob = useImageJob(shown);
   const imageButton = useRef<HTMLButtonElement>(null);
-  // 「需要先更新镜像」 on the rail's version popover opens this page at the image row.
+  const editable = shown && !shown.local ? shown : undefined;
+  const refreshing = useSettingsAction();
+  // 「需要先更新镜像」 on the rail's version popover opens this page at the image row, its check focused.
   useEffect(() => {
-    if (focusSection !== 'image') return;
-    const button = imageButton.current;
-    button?.closest('dd')?.scrollIntoView({ block: 'center' });
-    button?.focus({ preventScroll: true });
-  }, [focusSection, Boolean(workstation?.connected)]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Entering the page checks every remote host once.
+    if (target.section !== 'image') return;
+    imageButton.current?.focus({ preventScroll: true });
+  }, [target.section, connected]);
+  useEffect(() => {
+    if (editable && target.focus === 'key' && target.host === editable.id) focusKey(currentEdit.current);
+  }, [editable?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return <>
+    <PageHead title={copy.nav} badge={workstation ? { label: connected ? copy.connected : copy.disconnected, tone: connected ? 'green' : undefined }
+      : undefined} />
+    {!workstation && <Empty>{copy.notConnected}</Empty>}
+    {editable && hosts ? <Section title={copy.record} scope="device">
+      <HostConnection ref={currentEdit} row={editable} hosts={hosts} />
+    </Section> : workstation && <Section title={copy.record}>
+      <Row label={dialogCopy.name}>{shown?.name ?? workstation.name}</Row>
+      <Row label={copy.address}><code>{workstation.address}</code></Row>
+    </Section>}
+    {workstation && <Section id="image" title={copy.versions} scope="host" actions={connected && <Button size="small" icon={<Icon name="refresh" />}
+      disabled={refreshing.pending} onClick={() => void refreshing.run(async () => {
+        image.reload();
+        await props.onRefreshSettings?.();
+      })}>刷新</Button>}>
+      {/* Two layers (owner 2026-12-03): the image, with its own check; the Bundle, the rail's version. */}
+      <Row label={copy.version} help={hostImageHelp(image, local)}>
+        <span className="pf-settings-version" id="pf-settings-host-image">
+          {connected ? <HostImageValue state={image} local={local} buttonRef={imageButton} /> : <code>{WORKSTATION_COPY.image.unknown}</code>}
+        </span>
+      </Row>
+      {/* The image upgrade job stays visible while the host restarts (disconnected) and after it. */}
+      {(connected || imageJob.job) && <HostImageStatus state={image} row={shown} job={imageJob} />}
+      <Row label={copy.bundleVersion}>
+        <span className="pf-settings-version"><code>{props.bundleVersion ?? '未知'}</code>
+          {connected && <SettingsVersionPopover bundleVersion={props.bundleVersion} bundlePreviousVersion={props.bundlePreviousVersion}
+            loading={Boolean(props.settingsLoading)} onCheck={props.checkComponents} onOpenImage={() => {
+              imageButton.current?.closest('.pf-settings-row')?.scrollIntoView({ block: 'center' });
+              imageButton.current?.focus({ preventScroll: true });
+            }} />}</span>
+      </Row>
+      {navigate && <Row label={copy.harness} help={copy.harnessHelp}>
+        <Button size="small" icon={<Icon name="arrow" />} onClick={() => navigate('models')}>{copy.toHarness}</Button>
+      </Row>}
+      {refreshing.error && <ErrorDetail className="pf-settings-error" detail={refreshing.detail}>{refreshing.error}</ErrorDetail>}
+    </Section>}
+    {shown && !shown.local && <RemoteResourcesRow row={shown} />}
+    {local && workstation && <LocalResourcesRow hosts={hosts} />}
+    {editable && hosts && <HostNetwork row={editable} hosts={hosts} />}
+    {shown?.install && hosts && <InstallParameters row={shown} hosts={hosts} />}
+    {local && workstation && <><ExportData /><LocalHostKey /></>}
+    {/* A Mac app without the host bridge (0.3.0 dev builds). 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）. */}
+    {!hosts && clientApp() && <p className="pf-settings-muted pf-settings-host-old">{copy.oldApp}</p>}
+    {connected && props.onSignOut && <SignOut onSignOut={props.onSignOut} />}
+    {editable && hosts?.removeCurrent && <RemoveCurrent row={editable} remove={hosts.removeCurrent} />}
+  </>;
+}
+
+/**
+ * 设置 › 主机 › 这台 Mac 保存的主机 (owner Q3): the Mac app's host list, kept on this Mac, with 「＋ 添加远程主机」 at its
+ * head (K8). Entering checks every remote host once. A row opens that host's page here (HostDetail); the shown host's row
+ * goes to 此主机. `target` `{ host, focus: 'key' }` (a host that refused its saved key on opening) opens that host with
+ * the caret in its key field.
+ */
+export function SettingsSavedHosts({ target = {}, navigate }: { target?: SettingsTarget; navigate: Navigate }) {
+  const hosts = useClientWorkstations();
+  const [selected, setSelected] = useState(target.host);
+  const [askKey, setAskKey] = useState(target.focus === 'key' ? target.host : undefined);
+  const [adding, setAdding] = useState(false);
   const refresh = hosts?.refresh;
   useEffect(() => { refresh?.(); }, [Boolean(refresh)]); // eslint-disable-line react-hooks/exhaustive-deps
-  const detail = hosts?.rows?.find(row => row.id === selected && !row.current);
-  const shown = hosts?.current;
-  const imageJob = useImageJob(shown);
-  const editable = shown && !shown.local ? shown : undefined;
-  useEffect(() => {
-    if (editable && askKey === editable.id) focusKey(currentEdit.current);
-  }, [editable?.id, askKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (detail && hosts) return <HostDetail key={detail.id} row={detail} hosts={hosts} askKey={askKey === detail.id}
+  if (!hosts) return null;
+  const detail = hosts.rows?.find(row => row.id === selected && !row.current);
+  if (detail) return <HostDetail key={detail.id} row={detail} hosts={hosts} askKey={askKey === detail.id}
     onBack={() => { setSelected(undefined); setAskKey(undefined); }} />;
 
   return <>
-    <PageHead title={copy.nav} actions={<>
-      {workstation?.connected && props.onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={action.pending}
-        onClick={() => void action.run(() => props.onRefreshSettings?.())}>刷新配置</Button>}
-      {workstation?.connected && props.onSignOut && <Button disabled={action.pending}
-        onClick={() => void action.run(() => props.onSignOut?.())}>退出登录</Button>}
-      {hosts && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>{menu.add}</Button>}
-    </>} />
-    <section ref={currentCard} className="pf-settings-group pf-settings-host-current" aria-label={copy.current}>
-      <SectionHead title={copy.current} />
-      {editable && hosts && <HostConnection ref={currentEdit} row={editable} hosts={hosts} />}
-      {workstation ? <dl className="pf-settings-info">
-        {!editable && <>
-          <dt>{dialogCopy.name}</dt><dd>{shown?.name ?? workstation.name}</dd>
-          <dt>{copy.address}</dt><dd><code>{workstation.address}</code></dd>
-        </>}
-        <dt>{copy.connection}</dt><dd>{workstation.connected ? copy.connected : copy.disconnected}</dd>
-        {/* Two layers (owner 2026-12-03): the image here, with its own 「检查更新」; the Bundle is the rail's version. */}
-        <dt>{copy.version}</dt><dd className="pf-settings-version" id="pf-settings-host-image">
-          {workstation.connected ? <HostImageValue state={image} buttonRef={imageButton} /> : <code>{WORKSTATION_COPY.image.unknown}</code>}</dd>
-        {/* The Bundle row keeps the rail's popover (the same Bundle check and update), so both layers sit side by side. */}
-        <dt>{copy.bundleVersion}</dt><dd className="pf-settings-version"><code>{props.bundleVersion ?? '未知'}</code>
-          {workstation.connected && <SettingsVersionPopover bundleVersion={props.bundleVersion} bundlePreviousVersion={props.bundlePreviousVersion}
-            loading={Boolean(props.settingsLoading)} onCheck={props.checkComponents} onOpenImage={() => {
-              imageButton.current?.closest('dd')?.scrollIntoView({ block: 'center' });
-              imageButton.current?.focus({ preventScroll: true });
-            }} />}</dd>
-      </dl> : <Empty>{copy.notConnected}</Empty>}
-      {/* The image upgrade job stays visible while the host restarts (disconnected) and after it. */}
-      {(workstation?.connected || imageJob.job) && <HostImageStatus state={image} row={shown} job={imageJob} />}
-      {shown?.install && hosts && <InstallParameters row={shown} hosts={hosts} />}
-      {shown && !shown.local && <RemoteResourcesRow row={shown} />}
-      {editable && hosts && <HostNetwork row={editable} hosts={hosts} />}
-      {editable && hosts?.removeCurrent && <RemoveCurrent row={editable} remove={hosts.removeCurrent} />}
-      {(shown?.local ?? workstation?.address === LOCAL_ORIGIN) && <><LocalResourcesRow hosts={hosts} /><ExportData /><LocalHostKey /></>}
-    </section>
-    {workstation && <WorkstationHarnesses setup={props.harnessSetup} />}
-    {hosts ? <section className="pf-settings-group" aria-label={copy.all}>
-      <SectionHead title={copy.all} />
+    <PageHead title={copy.all} />
+    <Section title={copy.list} scope="device" actions={<Button size="small" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>{menu.add}</Button>}>
       {hosts.rows ? <div className="pf-settings-host-list">{hosts.rows.map(row => <button key={row.id} type="button"
-        className="pf-settings-list-row" aria-current={row.current || undefined} onClick={() => {
-          if (!row.current) return setSelected(row.id);
-          currentCard.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-        }}>
-        <Icon name="computer" /><span className="pf-settings-grow">{row.name}<small>{row.local ? menu.localHint : row.origin}</small></span>
+        className="pf-settings-list-row" aria-current={row.current || undefined}
+        onClick={() => row.current ? navigate('workstation') : setSelected(row.id)}>
+        <Icon name="computer" /><span className="pf-settings-grow">{row.name}
+          <small>{row.current ? copy.currentHint : row.local ? menu.localHint : row.origin}</small></span>
         <HostBadge row={row} /><Icon name="chevron" />
-      </button>)}</div> : <p className="pf-settings-muted" role="status">{dialogCopy.pending}</p>}
-    </section>
-      // A Mac app without the host bridge (0.3.0 dev builds). 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）.
-      : clientApp() && <p className="pf-settings-muted pf-settings-host-old">{copy.oldApp}</p>}
-    {action.error && <p className="pf-settings-error" role="alert">{action.error}</p>}
-    {adding && hosts && <WorkstationDialog hosts={hosts} onClose={() => setAdding(false)} />}
+      </button>)}</div> : <ReadState loading what="主机列表" />}
+    </Section>
+    {adding && <WorkstationDialog hosts={hosts} onClose={() => setAdding(false)} />}
   </>;
 }
 
 function HostBadge({ row }: { row: ClientWorkstation }) {
-  return row.current ? <span className="pf-settings-badge" data-tone="blue">{copy.currentBadge}</span>
-    : <span className="pf-settings-badge" data-tone={statusTones[row.status]}>{copy.status[row.status]}</span>;
+  return row.current ? <StatusBadge label={copy.currentBadge} tone="blue" /> : <StatusBadge label={copy.status[row.status]} tone={statusTones[row.status]} />;
 }
 
 /** Puts the caret in a host's key field (HostConnection inside `box`), after the host refused its saved key. */
@@ -185,11 +197,13 @@ function HttpWarning() {
   return /^\s*http:\/\//i.test(draft.origin) ? dialogCopy.httpHint : null;
 }
 
-/** Another saved host: its name, address and key in place, its state, 打开主机 and 移除 (design workstation.js:62-64). */
+/**
+ * Another saved host, on 这台 Mac 保存的主机: its name, address and key in place, its limits and network, 「打开主机」 at
+ * its title, and 「从这台 Mac 移除」 in the page's 危险操作 (K3), asked first (design workstation.js:62-64).
+ */
 function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; hosts: ClientHosts; askKey: boolean; onBack: () => void }) {
-  const [removing, setRemoving] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const removing = useConfirmAction();
   const heading = useRef<HTMLDivElement>(null);
   const edit = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -206,90 +220,87 @@ function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; ho
   }
 
   async function remove() {
-    setBusy(true);
     const result = await settle(() => hosts.bridge.remove(row.id));
-    setBusy(false);
-    setRemoving(false);
-    if (!result.ok) return setError(result.message);
+    if (!result.ok) throw new Error(result.message);
     toast(copy.removed(row.name));
     onBack();
   }
 
   return <section aria-label={row.name}>
     <Button kind="plain" size="small" icon={<Icon name="back" />} className="pf-settings-host-back" onClick={onBack}>{copy.back}</Button>
-    <div ref={heading}><PageHead title={row.name} description={row.local ? menu.localHint : undefined}
-      actions={<HostBadge row={row} />} /></div>
-    {!row.local && <HostConnection ref={edit} row={row} hosts={hosts} onSaved={() => setError('')} />}
-    <dl className="pf-settings-info">
-      {row.local && <><dt>{copy.address}</dt><dd><code>{row.origin}</code></dd></>}
-      <dt>{copy.connection}</dt><dd>{copy.status[row.status]}</dd>
-    </dl>
+    <div ref={heading}><PageHead title={row.name} badge={{ label: copy.status[row.status], tone: statusTones[row.status] }}
+      description={row.local ? menu.localHint : undefined}
+      actions={<Button kind="primary" icon={<Icon name="arrow" />} disabled={Boolean(hosts.opening) || removing.busy} onClick={() => void open()}>
+        {hosts.opening?.id === row.id ? menu.opening(row.name) : copy.open}</Button>} /></div>
+    {error && <p className="pf-settings-error" role="alert">{error}</p>}
+    {row.local ? <Section title={copy.record}><Row label={copy.address}><code>{row.origin}</code></Row></Section>
+      : <Section title={copy.record} scope="device"><HostConnection ref={edit} row={row} hosts={hosts} onSaved={() => setError('')} /></Section>}
     {!row.local && <RemoteResourcesRow row={row} />}
     {!row.local && <HostNetwork row={row} hosts={hosts} />}
-    <div className="pf-settings-actions">
-      <Button kind="primary" icon={<Icon name="arrow" />} disabled={Boolean(hosts.opening) || busy} onClick={() => void open()}>
-        {hosts.opening?.id === row.id ? menu.opening(row.name) : copy.open}</Button>
-      {!row.local && <Button kind="danger" disabled={busy} onClick={() => setRemoving(true)}>{copy.remove}</Button>}
-    </div>
-    {error && <p className="pf-settings-error" role="alert">{error}</p>}
-    {removing && <ConfirmDialog title={copy.removeTitle(row.name)} message={copy.removeBody} confirmLabel={copy.remove} danger busy={busy}
-      onConfirm={() => void remove()} onCancel={() => setRemoving(false)} />}
+    {!row.local && <DangerZone>
+      <Row label={copy.remove} help={copy.removeHelp}>
+        <Button size="small" disabled={removing.busy} onClick={() => removing.ask(true)}>{copy.remove}</Button>
+      </Row>
+    </DangerZone>}
+    <ConfirmActionDialog action={removing} title={copy.removeTitle(row.name)} points={copy.removeBody} confirmLabel={copy.removeConfirm}
+      onConfirm={remove} />
   </section>;
 }
 
 /**
- * 「移除」 on the shown remote host's own card (owner 2026-12-02): after a confirmation that says only this Mac's record
- * goes, the window switches to 本机 first and the app deletes the record then (ClientWorkstations.removeCurrent); the
- * page closes with it. A failed switch deletes nothing and says why here. Only where useClientWorkstations offers it: a
- * remote host shown in a Mac app that has removeCurrent and 本机. A browser saves no host record (it is the host's own
- * page; 「退出登录」 drops its login), so it has none.
+ * 「从这台 Mac 移除」 for the shown remote host, in 此主机's 危险操作 (owner 2026-12-02, K4): after a confirmation that
+ * says only this Mac's record goes, the window switches to 本机 first and the app deletes the record then
+ * (ClientWorkstations.removeCurrent); the page closes with it. A failed switch deletes nothing and says why in the
+ * dialog (CU8). Only where useClientWorkstations offers it: a remote host shown in a Mac app that has removeCurrent and
+ * 本机. A browser saves no host record (it is the host's own page; 「退出此浏览器」 drops its login), so it has none.
  */
 function RemoveCurrent({ row, remove }: { row: ClientWorkstation; remove: () => Promise<WorkstationResult | undefined> }) {
-  const [asking, setAsking] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const [error, setError] = useState('');
+  const asking = useConfirmAction();
 
   async function confirm() {
-    setAsking(false);
-    setRemoving(true);
-    setError('');
     const result = await remove();
-    setRemoving(false);
     // Done: the window shows 本机 and this page closes. Undefined: another switch from this page runs.
-    if (!result) setError(WORKSTATION_COPY.fail.switching);
-    else if (!result.ok) setError(result.message);
+    if (!result) throw new Error(WORKSTATION_COPY.fail.switching);
+    if (!result.ok) throw new Error(result.message);
   }
 
-  return <div className="pf-settings-host-remove">
-    <div className="pf-settings-host-remove-row">
-      <Button kind="danger" disabled={removing} aria-busy={removing || undefined} onClick={() => setAsking(true)}>{copy.remove}</Button>
-      {removing && <small className="pf-settings-muted" role="status">{copy.removingCurrent}</small>}
-    </div>
-    {error && <p className="pf-settings-error" role="alert">{error}</p>}
-    {asking && <ConfirmDialog title={copy.removeTitle(row.name)} confirmLabel={copy.remove} danger
-      message={<div className="pf-settings-host-remove-ask">{copy.removeCurrentBody.map(line => <p key={line}>{line}</p>)}</div>}
-      onConfirm={() => void confirm()} onCancel={() => setAsking(false)} />}
-  </div>;
+  return <DangerZone>
+    <Row label={copy.remove} help={asking.busy ? copy.removingCurrent : copy.removeHelp}>
+      <Button size="small" disabled={asking.busy} aria-busy={asking.busy || undefined} onClick={() => asking.ask(true)}>{copy.remove}</Button>
+    </Row>
+    <ConfirmActionDialog action={asking} title={copy.removeTitle(row.name)} points={copy.removeCurrentBody} confirmLabel={copy.removeConfirm}
+      onConfirm={confirm} />
+  </DangerZone>;
 }
 
-/** A new Docker host's install directories, and its install command again with the key asked for at the prompt. */
+/**
+ * A browser's 「退出此浏览器」 (K7, K10), in a section of its own at the page's end: it drops this browser's login to the
+ * host after a confirmation. App gives onSignOut to a browser only.
+ */
+function SignOut({ onSignOut }: { onSignOut: () => void | Promise<void> }) {
+  const asking = useConfirmAction();
+  return <Section title={copy.signIn} scope="device">
+    <Row label={copy.signOutLabel} help={copy.signOutHelp}>
+      <Button size="small" disabled={asking.busy} onClick={() => asking.ask(true)}>{copy.signOut}</Button>
+    </Row>
+    <ConfirmActionDialog action={asking} title={copy.signOutTitle} points={[copy.signOutBody]} confirmLabel={copy.signOutConfirm}
+      onConfirm={() => onSignOut()} />
+  </Section>;
+}
+
+/** A new Docker host's install directories on the server, and its install command again with the key asked for at the prompt. */
 function InstallParameters({ row, hosts }: { row: ClientWorkstation; hosts: ClientHosts }) {
   const [copied, setCopied] = useState('');
   const install = row.install!;
   const command = hosts.installer ? reinstallCommand({ ...install, installer: hosts.installer }) : undefined;
-  return <div className="pf-settings-host-install" role="group" aria-label={copy.installParams}>
-    <h4>{copy.installParams}</h4>
-    <dl className="pf-settings-info">
-      <dt>{dialogCopy.dataDir}</dt><dd><code>{install.dataDir}</code></dd>
-      <dt>{dialogCopy.workspaceDir}</dt><dd><code>{install.workspaceDir}</code></dd>
-    </dl>
-    {command?.ok && <div className="pf-settings-host-reinstall">
+  return <Section title={copy.installParams} scope="device">
+    <Row label={dialogCopy.dataDir}><code>{install.dataDir}</code></Row>
+    <Row label={dialogCopy.workspaceDir}><code>{install.workspaceDir}</code></Row>
+    {command?.ok && <Row label={dialogCopy.command} help={<span role="status">{copied || copy.reinstallHint}</span>}>
       <Button size="small" onClick={() => copyText(command.command)
         .then(() => setCopied(copy.reinstallCopied), () => setCopied(dialogCopy.copyFailed))}>{copy.reinstall}</Button>
-      <small>{copy.reinstallHint}</small>
-      <small role="status">{copied}</small>
-    </div>}
-  </div>;
+    </Row>}
+  </Section>;
 }
 
 /**
@@ -331,18 +342,13 @@ function HostNetwork({ row, hosts }: { row: ClientWorkstation; hosts: ClientHost
     else setError(result.message);
   }
 
-  return <div className="pf-settings-host-network" role="group" aria-label={copy.network}>
-    <h4>{copy.network}</h4>
+  return <Section title={copy.network} scope="device">
     <InlineSwitch label={copy.proxy} description={copy.proxyHint} checked={row.proxy === 'direct'} onChange={setDirect} />
-    {https && <dl className="pf-settings-info">
-      <dt>{copy.certificate}</dt><dd>{row.ca ? copy.caTrusted(row.ca.fingerprint) : copy.caMissing}</dd>
-    </dl>}
-    {https && target && <div className="pf-settings-host-network-ca">
-      <Button size="small" disabled={fetching} aria-busy={fetching || undefined} onClick={() => void refetch()}>{copy.caRefetch}</Button>
-      <small className="pf-settings-muted" role="status">{fetching ? copy.caRefetching : note}</small>
-    </div>}
-    {error && <p className="pf-settings-error" role="alert">{error}</p>}
-  </div>;
+    {https && <Row label={copy.certificate} error={error} help={<span role="status">{fetching ? copy.caRefetching : note}</span>}>
+      <span>{row.ca ? copy.caTrusted(row.ca.fingerprint) : copy.caMissing}</span>
+      {target && <Button size="small" disabled={fetching} aria-busy={fetching || undefined} onClick={() => void refetch()}>{copy.caRefetch}</Button>}
+    </Row>}
+  </Section>;
 }
 
 /** A remote host's limits as hosts() read them, with the server's totals (the fields' maximum). */
@@ -445,42 +451,41 @@ function RemoteResourcesRow({ row }: { row: ClientWorkstation }) {
 
   const { host, facts } = limits ?? {};
   const lower = asking && host && (host.memoryMiB === undefined || asking.wanted.memoryMiB < host.memoryMiB);
-  return <div className="pf-settings-host-resources" role="group" aria-label={resourcesCopy.title}>
-    <h4>{resourcesCopy.title}</h4>
-    {error ? <p className="pf-settings-muted">{error}</p> : !host || !facts ? <p role="status">{dialogCopy.pending}</p> : <>
-      <p>{host.cpus === undefined || host.memoryMiB === undefined ? resourcesCopy.unlimited
-        : resourcesCopy.remote(host.cpus, memoryText(host.memoryMiB), facts.cpus, memoryText(facts.memoryMiB))}</p>
+  return <Section title={resourcesCopy.title} scope="host">
+    {error || !host || !facts ? <ReadState loading={!error} error={error} what={resourcesCopy.title} /> : <>
+      <Row label={resourcesCopy.now}>{host.cpus === undefined || host.memoryMiB === undefined ? resourcesCopy.unlimited
+        : resourcesCopy.remote(host.cpus, memoryText(host.memoryMiB), facts.cpus, memoryText(facts.memoryMiB))}</Row>
       <InlineGroup<LimitDraft> key={round} label={resourcesCopy.limits} hint={resourcesCopy.applyHint} onSave={draft => apply(draft)}
         values={{ cpus: limitText(host.cpus), memoryMiB: limitText(host.memoryMiB) }}>
         <GroupField name="cpus" label={resourcesCopy.cpus} layout="row" inputMode="numeric" placeholder={resourcesCopy.placeholder}
           validate={value => resourceIssue({ cpus: parseLimit(value) }, facts)?.message} />
         <GroupField name="memoryMiB" label={resourcesCopy.memory} layout="row" inputMode="numeric" placeholder={resourcesCopy.placeholder}
           validate={value => resourceIssue({ memoryMiB: parseLimit(value) }, facts)?.message} />
-        {/* Inside the group: 「复制详情」 keeps the focus there, so the change stays for another Enter. */}
-        <FailureReason failure={failure} className="pf-settings-host-resources-failure" alert />
+        {/* Inside the group: 「详情」 keeps the focus there, so the change stays for another Enter. */}
+        {failure && <ErrorDetail className="pf-settings-error" detail={failure.detail}>{failure.reason}</ErrorDetail>}
       </InlineGroup>
     </>}
-    {applying && <p className="pf-settings-muted" role="status">{resourcesCopy.applying}</p>}
-    {applied && <small className="pf-settings-muted" role="status">{resourcesCopy.applied}</small>}
+    {applying && <Help><span role="status">{resourcesCopy.applying}</span></Help>}
+    {applied && <Help><span role="status">{resourcesCopy.applied}</span></Help>}
     {asking && <ConfirmDialog title={resourcesCopy.applyTitle} confirmLabel={resourcesCopy.apply} danger={lower}
       message={<div className="pf-settings-host-resources-ask">
         <p>{resourcesCopy.applyBody(asking.wanted.cpus, memoryText(asking.wanted.memoryMiB))}</p>
         <p>{lower ? resourcesCopy.applyLower(memoryText(asking.wanted.memoryMiB)) : resourcesCopy.applyLive}</p>
       </div>}
       onConfirm={() => asking.answer(true)} onCancel={() => asking.answer(false)} />}
-  </div>;
+  </Section>;
 }
 
 /**
- * This Mac's Kiri limits (plan-ssh §7.1): what the next start uses, edited in place, what the VM runs with when it
- * differs, and 「恢复默认」. A saved change asks before 「重启本机」 (sessions and terminals stop); 「稍后」 only saves
- * it. A restart that works reloads this page, so its promise may never settle here.
+ * This Mac's Kiri limits (plan-ssh §7.1): what the next start uses, edited in place (both fields blank: the defaults,
+ * as a remote host's blank fields are; BH18), and what the VM runs with when it differs. A saved change asks before
+ * 「重启本机」 (sessions and terminals stop: its confirm key is red, K5); 「稍后」 only saves it, and 「尚未生效」 says so.
+ * A restart that works reloads this page, so its promise may never settle here.
  */
 function LocalResourcesRow({ hosts }: { hosts?: ClientHosts }) {
   const bridge = localBridge();
   const [state, setState] = useState<LocalResources>();
   const [error, setError] = useState('');
-  const [resetting, setResetting] = useState(false);
   const [asking, setAsking] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [stopped, setStopped] = useState(false);
@@ -515,46 +520,36 @@ function LocalResourcesRow({ hosts }: { hosts?: ClientHosts }) {
     setAsking(true);
   }
 
-  async function reset() {
-    setResetting(true);
-    setError('');
-    await store(null).catch(failure => setError(errorText(failure)));
-    setResetting(false);
-  }
-
   const local = hosts?.rows?.find(row => row.local);
   const wanted = state && (state.saved ?? state.defaults);
   const adjustable = typeof bridge?.setResources === 'function';
-  // resources.local starts with 「资源上限：」, so no heading of its own.
-  return <div className="pf-settings-host-resources" role="group" aria-label={resourcesCopy.title}>
+  return <Section title={resourcesCopy.title} scope="device">
     {state && wanted && <>
-      <div className="pf-settings-host-resources-row">
-        <p>{resourcesCopy.local(wanted.cpus, memoryText(wanted.memoryMiB), state.machine.cpus, memoryText(state.machine.memoryMiB))}</p>
-        {!state.applied && !state.effective && <span className="pf-settings-badge" data-tone="amber">{resourcesCopy.notApplied}</span>}
-        {adjustable && <Button size="small" disabled={restarting || resetting} onClick={() => void reset()}>{resourcesCopy.reset}</Button>}
-      </div>
+      <Row label={resourcesCopy.now} help={state.engine === 'other' ? resourcesCopy.userKiri : !state.applied && state.effective
+        ? resourcesCopy.effective(state.effective.cpus, memoryText(state.effective.memoryMiB)) : undefined}>
+        {resourcesCopy.localNow(wanted.cpus, memoryText(wanted.memoryMiB), state.machine.cpus, memoryText(state.machine.memoryMiB))}
+        {!state.applied && !state.effective && <StatusBadge label={resourcesCopy.notApplied} tone="amber" />}
+      </Row>
       {adjustable && <LocalLimits state={state} wanted={wanted} onSave={restarting ? undefined : store} />}
-      {!state.applied && state.effective && <small className="pf-settings-muted">
-        {resourcesCopy.effective(state.effective.cpus, memoryText(state.effective.memoryMiB))}</small>}
-      {state.engine === 'other' && <small className="pf-settings-muted">{resourcesCopy.userKiri}</small>}
     </>}
-    {restarting && <p className="pf-settings-muted" role="status">{resourcesCopy.restarting}</p>}
+    {restarting && <Help><span role="status">{resourcesCopy.restarting}</span></Help>}
     {error && <p className="pf-settings-error" role="alert">{error}</p>}
     {stopped && local && <div><Button size="small" disabled={Boolean(hosts?.opening)}
       onClick={() => void hosts?.open(local).then(result => { if (result && !result.ok) setError(result.message); })}>{copy.open}</Button></div>}
-    {asking && <ConfirmDialog title={resourcesCopy.restartTitle} message={resourcesCopy.restartBody} confirmLabel={resourcesCopy.restart}
+    {asking && <ConfirmDialog title={resourcesCopy.restartTitle} message={resourcesCopy.restartBody} confirmLabel={resourcesCopy.restart} danger
       cancelLabel={resourcesCopy.later} onCancel={() => setAsking(false)} onConfirm={() => void restart()} />}
-  </div>;
+  </Section>;
 }
 
-/** This Mac's CPUs and memory, saved together within the bridge's range; a blank field is its default (70 %). */
+/** This Mac's CPUs and memory, saved together within the bridge's range; a blank field is its default (70 %), both blank the defaults. */
 function LocalLimits({ state, wanted, onSave }: {
-  state: LocalResources; wanted: LocalResourceLimits; onSave?: (limits: LocalResourceLimits) => Promise<void>;
+  state: LocalResources; wanted: LocalResourceLimits; onSave?: (limits: LocalResourceLimits | null) => Promise<void>;
 }) {
   const { defaults } = state;
   const max = { cpus: state.range.cpus.max, memoryMiB: state.range.memoryMiB.max };
   return <InlineGroup<{ cpus: string; memoryMiB: string }> label={resourcesCopy.limits} values={{ cpus: String(wanted.cpus), memoryMiB: String(wanted.memoryMiB) }}
-    onSave={onSave && (draft => onSave({ cpus: parseLimit(draft.cpus) ?? defaults.cpus, memoryMiB: parseLimit(draft.memoryMiB) ?? defaults.memoryMiB }))}>
+    onSave={onSave && (draft => onSave(!draft.cpus && !draft.memoryMiB ? null
+      : { cpus: parseLimit(draft.cpus) ?? defaults.cpus, memoryMiB: parseLimit(draft.memoryMiB) ?? defaults.memoryMiB }))}>
     <GroupField name="cpus" label={resourcesCopy.cpus} layout="row" inputMode="numeric" placeholder={String(defaults.cpus)}
       validate={value => resourceIssue({ cpus: parseLimit(value) ?? defaults.cpus }, max)?.message} />
     <GroupField name="memoryMiB" label={resourcesCopy.memory} layout="row" inputMode="numeric" placeholder={String(defaults.memoryMiB)}
@@ -609,19 +604,17 @@ function ExportData() {
     if (!shown) toast(exportCopy.revealFailed, { tone: 'error' });
   }
 
-  return <div className="pf-settings-host-export">
-    <div className="pf-settings-host-export-row">
-      <Button icon={<Icon name="download" />} disabled={Boolean(phase)} aria-busy={Boolean(phase) || undefined}
+  return <Section title={exportCopy.title} scope="device">
+    <Row label={exportCopy.action} help={exportCopy.note} error={error}>
+      <Button size="small" icon={<Icon name="download" />} disabled={Boolean(phase)} aria-busy={Boolean(phase) || undefined}
         onClick={() => void run()}>{exportCopy.action}</Button>
-      <small>{exportCopy.note}</small>
-    </div>
-    {phase && <p className="pf-settings-muted" role="status">{exportCopy.phase[phase]}</p>}
+    </Row>
+    {phase && <Help><span role="status">{exportCopy.phase[phase]}</span></Help>}
     {!phase && exported && <div className="pf-settings-host-export-row pf-settings-host-exported">
       <small>{exported}</small>
       {typeof bridge.revealExport === 'function' && <Button size="small" onClick={() => void reveal()}>{exportCopy.reveal}</Button>}
     </div>}
-    {error && <p className="pf-settings-error" role="alert">{error}</p>}
-  </div>;
+  </Section>;
 }
 
 /**
@@ -681,7 +674,7 @@ function LocalHostKey() {
     else if (action === 'copy') await copyKey();
   }
 
-  return <div className="pf-settings-host-key" role="group" aria-label={keyCopy.title}>
+  return <Section title={keyCopy.title} className="pf-settings-host-key">
     {key ? <div className="pf-settings-host-key-row">
       <input className="pf-inline-input pf-settings-host-key-value" type={unmasked ? 'text' : 'password'} readOnly value={key}
         aria-label={keyCopy.field} spellCheck={false} autoComplete="off" />
@@ -689,10 +682,10 @@ function LocalHostKey() {
       {canCopy && <Button size="small" onClick={() => void copyKey()}>{keyCopy.copyShort}</Button>}
       <Button size="small" onClick={hide}>{keyCopy.close}</Button>
     </div> : <div className="pf-settings-host-key-row">
-      <Button onClick={() => setAsking('show')}>{keyCopy.show}</Button>
-      {canCopy && <Button onClick={() => setAsking('copy')}>{keyCopy.copy}</Button>}
+      <Button size="small" onClick={() => setAsking('show')}>{keyCopy.show}</Button>
+      {canCopy && <Button size="small" onClick={() => setAsking('copy')}>{keyCopy.copy}</Button>}
     </div>}
-    <small className="pf-settings-muted">{key ? keyCopy.autoHide(seconds) : keyCopy.note}</small>
+    <Help>{key ? keyCopy.autoHide(seconds) : keyCopy.note}</Help>
     {copied > 0 && <small className="pf-settings-host-key-copied" role="status">{keyCopy.copied(copied)}</small>}
     {error && <p className="pf-settings-error" role="alert">{error}</p>}
     {asking && <ConfirmDialog title={asking === 'show' ? keyCopy.askShow : keyCopy.askCopy}
@@ -702,22 +695,5 @@ function LocalHostKey() {
         <p>{asking === 'show' ? keyCopy.showHint(seconds) : keyCopy.copyHint(seconds)}</p>
       </div>}
       onConfirm={() => void confirm()} onCancel={() => setAsking(undefined)} />}
-  </div>;
-}
-
-/** Each Harness's install state on the current host, as the Harness page reads it. */
-function WorkstationHarnesses({ setup }: { setup: SettingsViewProps['harnessSetup'] }) {
-  return <section className="pf-settings-group" aria-label="Harness">
-    <SectionHead title="Harness" />
-    <dl className="pf-settings-info">{harnesses.map(harness => {
-      const { state, updating, version } = installationState(setup, harness);
-      const tone = updating ? undefined : state === 'ready' ? 'green' : state === 'failed' ? 'red' : state === 'missing' ? 'amber' : undefined;
-      return <Fragment key={harness}>
-        <dt>{harnessLabel(harness)}</dt>
-        <dd><span className="pf-settings-badge" data-tone={tone}>{updating ? '更新中…' : state ? installationLabels[state] : setup?.loading ? '正在检查…' : '未知'}
-          {state === 'ready' && version ? ` · ${version}` : ''}</span></dd>
-      </Fragment>;
-    })}</dl>
-    {setup?.readError && <ErrorDetail className="pf-settings-error" detail={setup.readError}>无法检查 Harness 安装状态，请刷新配置。</ErrorDetail>}
-  </section>;
+  </Section>;
 }

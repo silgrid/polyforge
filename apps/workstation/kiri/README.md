@@ -191,7 +191,7 @@ IMG=$("$D" --context kiri container inspect polyforge-kiri-workstation --format 
 
 ## 资源上限
 
-Kiri VM 的 CPU 和内存上限由 Mac 应用（`client/src/main/local-resources.ts`）用环境变量交给自带的 Kiri：本机启动时 `kiri engine start` 带上 `KIRI_CPUS`、`KIRI_MEMORY_MIB`，它新起的守护进程继承这两个变量，优先于 Kiri 自己的设置（`~/.kiri/vm.json`，应用不改它）。默认取这台 Mac 的 70%（核数向下取整、至少 1；内存向下取整，单位 MiB）。在「设置 → 主机」里改过的值存在 `~/Library/Application Support/polyforge-client/local-resources.json`（0600）。允许范围：CPU 1 到核数；内存 2048 MiB 到总内存的 90%，因为 Kiri 对 `KIRI_MEMORY_MIB` 原样使用、不做夹取。
+Kiri VM 的 CPU 和内存上限由 Mac 应用（`client/src/main/local-resources.ts`）用环境变量交给自带的 Kiri：本机启动时 `kiri engine start` 带上 `KIRI_CPUS`、`KIRI_MEMORY_MIB`，它新起的守护进程继承这两个变量，优先于 Kiri 自己的设置（`~/.kiri/vm.json`，应用不改它）。默认取这台 Mac 的 70%（核数向下取整、至少 1；内存向下取整，单位 MiB）。在「设置 › 主机 › 此主机」里改过的值（两项都留空即默认）存在 `~/Library/Application Support/polyforge-client/local-resources.json`（0600）。允许范围：CPU 1 到核数；内存 2048 MiB 到总内存的 90%，因为 Kiri 对 `KIRI_MEMORY_MIB` 原样使用、不做夹取。
 
 - 守护进程只在启动时读这两个变量，`kiri engine restart` 只重启 VM、不重启守护进程。所以「重启本机」的顺序是：停本机容器；找出 `ps` 里正好以自带 kiri 运行 `daemon` 的进程（`…/kiri-runtime/Kiri.app/Contents/MacOS/kiri daemon`，按完整路径比对），发 SIGTERM，30 秒还没退出再发 SIGKILL；然后重新 `engine start`，再启动容器。
 - 本机启动时，如果守护进程是自带的、Kiri 报告的值（`docker info` 的 NCPU 和 MemTotal）和设定的不一致，并且 VM 里没有运行中的容器，就按上面的顺序顺带重启一次守护进程。VM 里有别的容器在跑时不重启，设置页显示「未生效」。MemTotal 会比上限低几个百分点：只要不高于上限、也不比上限低 6% 以上（最少放宽 256 MiB），就算一致。
