@@ -2,7 +2,7 @@
 // CellResolver. Gate G2 (multi-Cell): the user face's X-PF-Profile reaches the second Cell, a token's claims.cell
 // routes it. Gate G6: a step or task token never reaches a Host write row (or the /aihub proxy, or a Cell config
 // write) — DAEMON-403 before any handler runs. O-a: the cell op's Host sequence (verify-key, write, POST /profiles)
-// is callable in-process through Router.transport.
+// is callable in-process through Router.dispatch.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';

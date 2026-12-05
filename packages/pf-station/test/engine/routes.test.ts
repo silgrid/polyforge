@@ -23,8 +23,8 @@ const user = (profile = ''): Identity => ({ kind: 'user', profile });
 const agent = (kind: 'step' | 'task', cell: string): Identity => ({ kind, claims: { cell, wi: 'wi_1', step: kind === 'task' ? 'tsk_1' : 'build', round: 1, spawnN: 1, kind } });
 
 /**
- * dev.29's table (the dev.28 Go mux, conformance/tables/uds-routes.json, less its 17 cut rows and the Host's "/"
- * forward): 8 Host rows, 25 Cell rows, in that table's order.
+ * dev.29's table (the dev.28 Go mux as conformance/tables/uds-routes.json froze it — deleted in dev.30 — less its 17
+ * cut rows and the Host's "/" forward): 8 Host rows, 25 Cell rows, in that table's order.
  */
 const DEV29_ROWS = [
   'host GET /profiles',
