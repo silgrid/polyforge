@@ -112,7 +112,6 @@ import argparse  # noqa: E402
 import datetime  # noqa: E402
 import hashlib  # noqa: E402
 import json  # noqa: E402
-import re  # noqa: E402
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple  # noqa: E402
 
 from pfstep import atomic, git, gotext, jsonout, layout, result, stepenv  # noqa: E402
@@ -241,29 +240,13 @@ def is_ancestor(directory: str, a: str, b: str) -> bool:
     return git_ok(directory, "merge-base", "--is-ancestor", a, b)
 
 
-_GREEN_NAME = re.compile(r"green/([0-9]{8})-([0-9]+)", re.ASCII)
-
-
-def newest_green_of(names: Sequence[str]) -> str:
-    """The newest well-formed green tag of names: the date, then the number."""
-    best, bd, bn = "", "", -1
-    for t in names:
-        m = _GREEN_NAME.fullmatch(t)
-        if m is None:
-            continue
-        k = int(m.group(2))
-        if m.group(1) > bd or (m.group(1) == bd and k > bn):
-            best, bd, bn = t, m.group(1), k
-    return best
-
-
 def newest_green(directory: str, ref: str) -> str:
     """The newest green tag merged into ref ("" = none)."""
     try:
         out = git_run(directory, "tag", "--list", "green/*", "--merged", ref)
     except GitError:
         return ""
-    return newest_green_of(gotext.fields(out))
+    return rules.newest_green_of(gotext.fields(out))
 
 
 def green_containing(directory: str, c: str) -> str:
@@ -272,7 +255,7 @@ def green_containing(directory: str, c: str) -> str:
         out = git_run(directory, "tag", "--list", "green/*", "--contains", c)
     except GitError:
         return ""
-    return newest_green_of(gotext.fields(out))
+    return rules.newest_green_of(gotext.fields(out))
 
 
 # ---------------------------------------------------------------------------

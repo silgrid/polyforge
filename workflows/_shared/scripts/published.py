@@ -48,13 +48,13 @@ import argparse  # noqa: E402
 import traceback  # noqa: E402
 from typing import Any, Dict, List, Mapping, Optional  # noqa: E402
 
-from merge import MergeRepo, _field, read_json, remove_stale  # noqa: E402
+from merge import MergeRepo, parser_of, published_repos, read_inputs, remove_stale  # noqa: E402
 from pfstep import atomic, jsonout, runner  # noqa: E402
 from pfstep import gotext  # noqa: E402
 from pfstep.gitmerge.ctx import Ctx, GoError  # noqa: E402
 from pfstep.gitmerge.git import Git  # noqa: E402
 from pfstep.integration import PUBLISHED  # noqa: E402
-from pfstep.invoke import Invocation, duration_flag, go_list  # noqa: E402
+from pfstep.invoke import Invocation  # noqa: E402
 
 NAME = "published.py"
 
@@ -77,69 +77,22 @@ def record_of(d: Details) -> Dict[str, Any]:
 
 
 def parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog=NAME, description="Record the work item's published PRs at the verified heads (no merge).")
-    ap.add_argument("--publish", default="", help="the publish step's artifact: {repos: [{name, branch, pr_url, head, skipped_reason}]}")
-    ap.add_argument("--verified", default="", help="the verifying gate's result file (pf-step-result/1): its heads are the heads published must be")
-    ap.add_argument("--record-out", default="", help="on exit 0 write the published record there (pf step hub wrap-attrs integration)")
-    ap.add_argument("--capsule", default=".", help="the capsule root (its repos/<name> are the clones)")
-    ap.add_argument("--deadline", type=duration_flag, default=0,
-                    help="the whole run's deadline, a Go duration (default: derived from the step's tool window, two minutes under it)")
-    ap.add_argument("--json", action="store_true", help="print the result as one JSON object on stdout")
-    ap.add_argument("--out", default="", help="write the result file there (atomically)")
-    ap.add_argument("rest", nargs="*", help=argparse.SUPPRESS)
-    return ap
+    return parser_of(NAME, "Record the work item's published PRs at the verified heads (no merge).",
+                     "the verifying gate's result file (pf-step-result/1): its heads are the heads published must be",
+                     "--record-out", "on exit 0 write the published record there (pf step hub wrap-attrs integration)")
 
 
 def run(inv: Invocation, a: argparse.Namespace, held: List[Details]) -> int:
     """The check; held receives its details once the invocation is usable."""
-    inv.out, inv.json = a.out, a.json
-    if a.rest:
-        return inv.usage("unexpected arguments %s" % go_list(a.rest))
-    if a.publish == "" or a.verified == "":
-        return inv.usage("--publish <publish.json> and --verified <result.json> are both required")
-    capsule = os.path.abspath(a.capsule)
-    try:
-        pub = read_json(a.publish)
-        entries = _field(pub, "repos", list, a.publish) or []
-        for e in entries:
-            if not isinstance(e, dict):
-                raise GoError("%s is not the JSON expected: a repos entry is not an object" % a.publish)
-            for k in ("name", "skipped_reason", "branch", "pr_url", "head"):
-                _field(e, k, str, a.publish)
-    except GoError as err:
-        return inv.usage("--publish: %s" % err)
-    try:
-        ver = read_json(a.verified)
-        vheads = _field(ver, "heads", dict, a.verified) or {}
-        for v in vheads.values():
-            if not isinstance(v, str):
-                raise GoError("%s is not the JSON expected: a head is not a string" % a.verified)
-    except GoError as err:
-        return inv.usage("--verified: %s" % err)
+    got = read_inputs(inv, a)
+    if isinstance(got, int):
+        return got
+    entries, _, vheads = got
+    repos = published_repos(inv, a, entries, vheads, {}, "there is no verified head to record", "no published repo")
+    if isinstance(repos, int):
+        return repos
     details = Details(a.publish, a.verified)
-    for i, p in enumerate(entries):
-        name = gotext.trim_space(p.get("name") or "")
-        if name == "":
-            return inv.usage("--publish %s: repos[%d] has no name" % (a.publish, i))
-        if gotext.trim_space(p.get("skipped_reason") or "") != "":
-            continue
-        branch = gotext.trim_space(p.get("branch") or "")
-        if branch.startswith("refs/heads/"):
-            branch = branch[len("refs/heads/"):]
-        r = MergeRepo(name=name, pr_url=gotext.trim_space(p.get("pr_url") or ""), branch=branch,
-                      published=gotext.trim_space(p.get("head") or ""), head=vheads.get(name, ""),
-                      dir=os.path.join(capsule, "repos", name))
-        if r.pr_url == "" or r.branch == "" or r.published == "":
-            return inv.usage("--publish %s: repos[%d] (%s) needs pr_url, branch and head (or a skipped_reason)" % (a.publish, i, name))
-        if r.head == "":
-            return inv.usage("--verified %s names no head for the published repo %s: there is no verified head to record (the"
-                             " verification must have run over it)" % (a.verified, name))
-        if not os.path.isdir(r.dir):
-            return inv.usage("repos/%s is not a task repo of the capsule %s" % (name, capsule))
-        details.repos.append(r)
-    if not details.repos:
-        return inv.usage("--publish %s names no published repo (every entry is skipped, or none is listed)" % a.publish)
-    details.repos.sort(key=lambda r: r.name)
+    details.repos = repos
     inv.details = details.to_dict
     held.append(details)
     g = Git(Ctx(inv.deadline(a.deadline) / 1e9), inv.env)

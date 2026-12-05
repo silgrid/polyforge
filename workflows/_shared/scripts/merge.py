@@ -112,7 +112,7 @@ import argparse  # noqa: E402
 import json  # noqa: E402
 import traceback  # noqa: E402
 from dataclasses import dataclass, field  # noqa: E402
-from typing import Any, Dict, List, Mapping, Optional  # noqa: E402
+from typing import Any, Dict, List, Mapping, Optional, Tuple, Union  # noqa: E402
 
 from pfstep import atomic, children, jsonout, runner  # noqa: E402
 from pfstep import targetbranch  # noqa: E402
@@ -490,11 +490,13 @@ def _out(err: GoError) -> str:
     return out.decode("utf-8", "surrogateescape").strip() if isinstance(out, bytes) else ""
 
 
-def parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog=NAME, description="Merge the work item's published PRs at the verified heads.")
+def parser_of(prog: str, description: str, verified: str, record_flag: str, record: str) -> argparse.ArgumentParser:
+    """The flags of merge.py and published.py, each script's own words in
+    its description, its --verified help and its record flag."""
+    ap = argparse.ArgumentParser(prog=prog, description=description)
     ap.add_argument("--publish", default="", help="the publish step's artifact: {repos: [{name, branch, pr_url, head, skipped_reason}]}")
-    ap.add_argument("--verified", default="", help="the verifying gate's result file (pf-step-result/1): its heads are the heads the merge matches")
-    ap.add_argument("--landing-out", default="", help="on exit 0 write the landing record there (pf step hub wrap-attrs integration)")
+    ap.add_argument("--verified", default="", help=verified)
+    ap.add_argument(record_flag, default="", help=record)
     ap.add_argument("--capsule", default=".", help="the capsule root (its repos/<name> are the clones)")
     ap.add_argument("--deadline", type=duration_flag, default=0,
                     help="the whole run's deadline, a Go duration (default: derived from the step's tool window, two minutes under it)")
@@ -504,14 +506,24 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
-def run(inv: Invocation, a: argparse.Namespace, held: List[Details]) -> int:
-    """The merge; held receives its details once the invocation is usable."""
+def parser() -> argparse.ArgumentParser:
+    return parser_of(NAME, "Merge the work item's published PRs at the verified heads.",
+                     "the verifying gate's result file (pf-step-result/1): its heads are the heads the merge matches",
+                     "--landing-out", "on exit 0 write the landing record there (pf step hub wrap-attrs integration)")
+
+
+Inputs = Tuple[List[Dict[str, Any]], Any, Dict[str, str]]
+
+
+def read_inputs(inv: Invocation, a: argparse.Namespace) -> Union[int, Inputs]:
+    """The run's inputs, merge.py's and published.py's: --publish's repos
+    entries, the --verified result and its heads; else the usage exit code,
+    said."""
     inv.out, inv.json = a.out, a.json
     if a.rest:
         return inv.usage("unexpected arguments %s" % go_list(a.rest))
     if a.publish == "" or a.verified == "":
         return inv.usage("--publish <publish.json> and --verified <result.json> are both required")
-    capsule = os.path.abspath(a.capsule)
     try:
         pub = read_json(a.publish)
         entries = _field(pub, "repos", list, a.publish) or []
@@ -525,31 +537,22 @@ def run(inv: Invocation, a: argparse.Namespace, held: List[Details]) -> int:
     try:
         ver = read_json(a.verified)
         vheads = _field(ver, "heads", dict, a.verified) or {}
-        vdetails = _field(ver, "details", dict, a.verified) or {}
-        vrepos = _field(vdetails, "repos", list, a.verified) or []
-        vbases: Dict[str, str] = {}
-        for vrepo in vrepos:
-            if not isinstance(vrepo, dict):
-                raise GoError("%s is not the JSON expected: a details.repos entry is not an object" % a.verified)
-            name = vrepo.get("name")
-            base = vrepo.get("base")
-            if isinstance(name, str) and isinstance(base, str):
-                vbases[name] = base
         for v in vheads.values():
             if not isinstance(v, str):
                 raise GoError("%s is not the JSON expected: a head is not a string" % a.verified)
     except GoError as err:
         return inv.usage("--verified: %s" % err)
-    details = Details(a.publish, a.verified)
-    try:
-        details.target = targetbranch.read(capsule)
-        details.children = children.read(capsule)
-    except targetbranch.TargetBranchError as err:
-        inv.summary = "not judged: %s" % err
-        return 2
-    except children.ChildrenError as err:
-        inv.summary = "not judged: %s" % err
-        return 2
+    return entries, ver, vheads
+
+
+def published_repos(inv: Invocation, a: argparse.Namespace, entries: List[Dict[str, Any]], vheads: Dict[str, str],
+                    vbases: Dict[str, str], no_head: str, none_left: str) -> Union[int, List[MergeRepo]]:
+    """The repos --publish published (its skipped entries left out), by
+    name, each at its verified head; else the usage exit code, said —
+    no_head the end of the refusal of a repo with no verified head,
+    none_left what a run with none left names."""
+    capsule = os.path.abspath(a.capsule)
+    repos: List[MergeRepo] = []
     for i, p in enumerate(entries):
         name = gotext.trim_space(p.get("name") or "")
         if name == "":
@@ -563,18 +566,53 @@ def run(inv: Invocation, a: argparse.Namespace, held: List[Details]) -> int:
                       published=gotext.trim_space(p.get("head") or ""), head=vheads.get(name, ""),
                       verified_base=vbases.get(name, ""),
                       dir=os.path.join(capsule, "repos", name))
-
         if r.pr_url == "" or r.branch == "" or r.published == "":
             return inv.usage("--publish %s: repos[%d] (%s) needs pr_url, branch and head (or a skipped_reason)" % (a.publish, i, name))
         if r.head == "":
-            return inv.usage("--verified %s names no head for the published repo %s: the merge has nothing to match (the"
-                             " verification must have run over it)" % (a.verified, name))
+            return inv.usage("--verified %s names no head for the published repo %s: %s (the"
+                             " verification must have run over it)" % (a.verified, name, no_head))
         if not os.path.isdir(r.dir):
             return inv.usage("repos/%s is not a task repo of the capsule %s" % (name, capsule))
-        details.repos.append(r)
-    if not details.repos:
-        return inv.usage("--publish %s names no repo to merge (every entry is skipped, or none is listed)" % a.publish)
-    details.repos.sort(key=lambda r: r.name)
+        repos.append(r)
+    if not repos:
+        return inv.usage("--publish %s names %s (every entry is skipped, or none is listed)" % (a.publish, none_left))
+    return sorted(repos, key=lambda r: r.name)
+
+
+def run(inv: Invocation, a: argparse.Namespace, held: List[Details]) -> int:
+    """The merge; held receives its details once the invocation is usable."""
+    got = read_inputs(inv, a)
+    if isinstance(got, int):
+        return got
+    entries, ver, vheads = got
+    capsule = os.path.abspath(a.capsule)
+    try:
+        vdetails = _field(ver, "details", dict, a.verified) or {}
+        vrepos = _field(vdetails, "repos", list, a.verified) or []
+        vbases: Dict[str, str] = {}
+        for vrepo in vrepos:
+            if not isinstance(vrepo, dict):
+                raise GoError("%s is not the JSON expected: a details.repos entry is not an object" % a.verified)
+            name = vrepo.get("name")
+            base = vrepo.get("base")
+            if isinstance(name, str) and isinstance(base, str):
+                vbases[name] = base
+    except GoError as err:
+        return inv.usage("--verified: %s" % err)
+    details = Details(a.publish, a.verified)
+    try:
+        details.target = targetbranch.read(capsule)
+        details.children = children.read(capsule)
+    except targetbranch.TargetBranchError as err:
+        inv.summary = "not judged: %s" % err
+        return 2
+    except children.ChildrenError as err:
+        inv.summary = "not judged: %s" % err
+        return 2
+    repos = published_repos(inv, a, entries, vheads, vbases, "the merge has nothing to match", "no repo to merge")
+    if isinstance(repos, int):
+        return repos
+    details.repos = repos
     inv.details = details.to_dict
     held.append(details)
     ctx = Ctx(inv.deadline(a.deadline) / 1e9)

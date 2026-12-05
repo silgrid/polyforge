@@ -241,7 +241,6 @@ VERDICT_FLAKY = "flaky"
 VERDICT_PRE_EXISTING = "pre-existing"
 VERDICT_RED = "red"
 
-_GREEN_NAME = re.compile(r"green/([0-9]{8})-([0-9]+)\Z", re.ASCII)
 _GATE_ID = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
 _MEMORY = re.compile(r"([0-9]+)([bkmgBKMG]?)\Z", re.ASCII)
 
@@ -374,22 +373,9 @@ class Git:
         return gotext.fields(c.stdout.decode("utf-8", "replace"))
 
 
-def newest_green_of(names: Sequence[str]) -> str:
-    """The newest well-formed green tag of names: its date, then its number."""
-    best, bd, bn = "", "", -1
-    for t in names:
-        m = _GREEN_NAME.fullmatch(t)
-        if m is None:
-            continue
-        k = int(m.group(2))
-        if m.group(1) > bd or (m.group(1) == bd and k > bn):
-            best, bd, bn = t, m.group(1), k
-    return best
-
-
 def newest_green(g: Git, directory: str, ref: str) -> str:
     """The newest well-formed green tag merged into ref ("" = none)."""
-    return newest_green_of(g.tags(directory, "--merged", ref))
+    return rules.newest_green_of(g.tags(directory, "--merged", ref))
 
 
 # ---- the plan and the result ------------------------------------------------------
@@ -1230,7 +1216,7 @@ def next_green_number(refs: GreenRefs, day: str) -> int:
     remote, whatever its shape (a lightweight tag still holds its name)."""
     hi = 0
     for name in refs:
-        m = _GREEN_NAME.fullmatch(name)
+        m = rules.GREEN_NAME.fullmatch(name)
         if m is not None and m.group(1) == day:
             hi = max(hi, int(m.group(2)))
     return hi + 1
@@ -1247,7 +1233,7 @@ def same_green(g: Git, directory: str, remote: str, refs: GreenRefs, rec: Mappin
     run from borrowing an on tag)."""
     for name in sorted(refs):
         obj, peeled = refs[name]
-        if peeled != rec["commit"] or not _GREEN_NAME.fullmatch(name):
+        if peeled != rec["commit"] or not rules.GREEN_NAME.fullmatch(name):
             continue
         if not g.ok(directory, "cat-file", "-e", obj):
             if not g.ok(directory, "fetch", "--quiet", "--no-tags", remote, "refs/tags/" + name):
