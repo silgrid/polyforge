@@ -161,7 +161,7 @@ async function fakeHost(page: Page, options: Options = {}) {
     const state: DraftState = { id, lane, workspace, editing, publishedVersion: editing ? running(lane)?.version ?? null : null, rejected: null,
       sessionId: null, turns: 0, publishedRev: editing && !restored ? 1 : null, ...(restored ? { restoredFrom: restored.version } : {}), revs: [{
       rev: 1, author: 'import', note: '', files, review: [], simulate: null,
-      findings: blank || editing ? [] : [budgetError('build', 5), budgetError('review', 6)],
+      findings: blank || editing || restored ? [] : [budgetError('build', 5), budgetError('review', 6)],
       show: blank ? show(lane, 'workspace', [{ id: 'work', budget: { wall_minutes: 30, tool_minutes: 0 } }])
         : restored ? show(lane, 'workspace', (restored.files['workflow.yaml'].match(/id: [a-z-]+/g) ?? []).map(item => ({ id: item.slice(4) })))
           : editing ? lanes.notes : show(lane, 'workspace', flowSteps(false).map(item => ({ ...item, budget: { wall_minutes: 0, tool_minutes: 0 } }))),
@@ -234,10 +234,16 @@ async function fakeHost(page: Page, options: Options = {}) {
     const workspace = searchParams.get('workspace') ?? '';
     if (pathname === '/api/workflows' && method === 'GET') {
       return send({ workspace, workflowsDir: '/release/workflows', builtin: ['develop', 'epic', 'integrate', 'micro', 'release'].map(name => row(name, 'builtin')),
-        custom: (custom[workspace] ?? []).map(item => ({ ...item, drafts: [...drafts.values()].filter(draft => draft.workspace === workspace && draft.lane === item.name).map(draft => draft.id) })),
+        // By name, as the host lists them.
+        custom: [...custom[workspace] ?? []].sort((a, b) => a.name.localeCompare(b.name)).map(item => ({ ...item, drafts: [...drafts.values()].filter(draft => draft.workspace === workspace && draft.lane === item.name).map(draft => draft.id) })),
         drafts: [...drafts.values()].filter(draft => draft.workspace === workspace).map(draft => ({ id: draft.id, lane: draft.lane, head: head(draft).rev,
           ok: revOk(head(draft)), updatedAt: 2, base: draft.editing ? { source: 'workspace', lane: draft.lane, contentHash: 'c0' } : { source: 'builtin', lane: 'develop' },
-          rejected: Boolean(draft.rejected), sessionId: draft.sessionId, matchesPublished: draft.publishedRev === head(draft).rev })) });
+          rejected: Boolean(draft.rejected), sessionId: draft.sessionId, matchesPublished: draft.publishedRev === head(draft).rev })),
+        // A lane whose last history version is its delete, while none of its name runs (WFS §1.1 deleted).
+        deleted: workspace === home ? Object.entries(history).flatMap(([name, versions]) => {
+          const last = versions.at(-1);
+          return last?.deleted && !custom[workspace]?.some(item => item.name === name) ? [{ name, version: last.version, at: last.at }] : [];
+        }) : [] });
     }
     const historyMatch = pathname.match(/^\/api\/workflows\/([a-z0-9-]+)\/history(?:\/(\d+))?$/);
     if (historyMatch && method === 'GET') {
@@ -277,7 +283,11 @@ async function fakeHost(page: Page, options: Options = {}) {
       }
       if (searchParams.get('expect') !== 'e2' && searchParams.get('expect') !== 'e1') return send({ error: 'bad expect', code: 'bad-request' }, 400);
       custom[workspace] = custom[workspace].filter(item => item.name !== laneMatch[1]);
-      return send({ ok: true, lane: laneMatch[1], workspace, version: 3 });
+      // The host keeps what it deleted as a history version.
+      const kept = running(laneMatch[1]);
+      const version = (history[laneMatch[1]]?.at(-1)?.version ?? 0) + 1;
+      (history[laneMatch[1]] ??= []).push({ version, at: Date.UTC(2026, 11, 4, 9), files: kept?.files ?? { 'workflow.yaml': `name: ${laneMatch[1]}\n` }, deleted: true });
+      return send({ ok: true, lane: laneMatch[1], workspace, version });
     }
     if (pathname === '/api/workflow-drafts' && method === 'POST') {
       if (await held('create')) return;
@@ -855,6 +865,27 @@ test.describe('on a phone', () => {
   });
 });
 
+test.describe('on a phone, a deleted workflow', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
+
+  test('reads its history under 已删除 but cannot be copied back', async ({ page }) => {
+    const { history } = await fakeHost(page);
+    history.old = [{ version: 1, at: Date.UTC(2026, 10, 30, 9), files: { 'workflow.yaml': 'name: old\nsteps:\n  - id: work\n' }, draftId: 'd00000000000000c', rev: 1 },
+      { version: 2, at: Date.UTC(2026, 11, 1, 9), files: { 'workflow.yaml': 'name: old\nsteps:\n  - id: work\n' }, deleted: true }];
+    await page.goto(url);
+    const gone = list(page).getByRole('region', { name: '已删除', exact: true });
+    await gone.getByText('已删除（1）').click();
+    await gone.getByRole('button', { name: /^old/ }).click();
+    await expect(list(page)).toBeHidden();
+    const versions = detail(page).getByRole('region', { name: '历史版本' }).getByRole('listitem');
+    await expect(versions).toHaveCount(2);
+    await versions.first().getByRole('button', { name: '查看' }).click();
+    await expect(versions.first()).toContainText('工作空间里已没有这个工作流：下面是 v2 的全部内容。');
+    await expect(detail(page).getByRole('button', { name: /^(复制回来…|回滚到此版本…)$/ })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+});
+
 test.describe('in a phone app', () => {
   // The Android app at a tablet's width (phoneShell): still a phone, still read-only.
   test.use({ viewport: { width: 1024, height: 768 }, userAgent: `${phoneAgent} PolyforgeAndroid/0.3.0` });
@@ -962,6 +993,55 @@ test('a custom workflow\'s history: each version read and compared with the curr
   expect(history.notes.map(item => [item.version, item.files['workflow.yaml']])).toEqual([[1, 'name: notes\nsteps:\n  - id: draft\n'],
     [2, 'name: notes\nsteps:\n  - id: draft\n  - id: check\n'], [3, 'name: notes\nsteps:\n  - id: draft\n']]);
   await expect(versions.nth(1).getByRole('button', { name: '回滚到此版本…' })).toBeVisible();
+});
+
+test('a deleted custom workflow is listed under 已删除: its history reads, and a copy from its last version publishes it back as a new version', async ({ page }, info) => {
+  const { bodies, history } = await fakeHost(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(url);
+  const gone = list(page).getByRole('region', { name: '已删除', exact: true });
+  await expect(names(page, '自定义工作流')).toHaveText(['broken', 'notes', 'release']);
+  await expect(gone).toHaveCount(0);
+  await group(page, '自定义工作流').getByRole('button', { name: /^notes/ }).click();
+  await detail(page).getByRole('button', { name: '删除' }).click();
+  const confirm = page.getByRole('dialog', { name: '删除工作流 notes' });
+  await expect(confirm).toContainText('删除前的内容留在主机的历史里，可以在列表底部「已删除」里复制回来。');
+  await confirm.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await expect(names(page, '自定义工作流')).toHaveText(['broken', 'release']);
+  await gone.getByText('已删除（1）').click();
+  await gone.getByRole('button', { name: /^notes/ }).click();
+  await expect(detail(page).locator('.wf-detail-head')).toContainText('已删除 · 删除前是 v3');
+  const versions = detail(page).getByRole('region', { name: '历史版本' }).getByRole('list', { name: '版本列表' }).getByRole('listitem');
+  await expect(versions.locator('.wf-history-name strong')).toHaveText(['v3', 'v2', 'v1']);
+  await expect(versions.first()).toContainText('删除前的内容');
+  await expect(versions).not.toContainText(['当前']);
+  await versions.first().getByRole('button', { name: '查看' }).click();
+  await expect(versions.first()).toContainText('工作空间里已没有这个工作流：下面是 v3 的全部内容。');
+  await page.screenshot({ path: info.outputPath('wfedit-deleted-1280.png') });
+  await versions.first().getByRole('button', { name: '复制回来…' }).click();
+  const restore = page.getByRole('dialog', { name: '把 v3 复制回来？' });
+  await expect(restore).toContainText('用 v3 的内容新建草稿，审阅发布后成为新版本 v4。');
+  await expect(restore).toContainText('这个工作流已删除：发布后重新回到工作空间。');
+  await expect(restore).toContainText('历史不删不改，发布前什么都不变。');
+  await restore.getByRole('button', { name: '新建草稿' }).click();
+  await expect(restore).toBeHidden();
+  expect(bodies.filter(item => item.path === '/api/workflow-drafts').map(item => item.body)).toEqual([
+    { workspace: home, name: 'notes', from: { source: 'history', lane: 'notes', version: 3 } }]);
+  const heading = editor(page).getByRole('heading', { name: /^notes/ });
+  await expect(heading).toContainText('复制自历史 v3');
+  await expect(heading).not.toContainText('编辑已发布');
+  await editor(page).getByRole('button', { name: '发布…' }).click();
+  const review = page.getByRole('dialog', { name: '发布工作流 notes' });
+  await review.getByText('我已审阅以上全部改动', { exact: false }).click();
+  await review.getByRole('button', { name: '发布 rev 1' }).click();
+  await expect(page.getByText('已发布 notes v4')).toBeVisible();
+  await expect(title(page)).toHaveText('notes');
+  await expect(names(page, '自定义工作流')).toHaveText(['broken', 'notes', 'release']);
+  await expect(gone).toHaveCount(0);
+  // Nothing in the history was removed or rewritten: v4 is v2's content again, after the delete's v3.
+  expect(history.notes.map(item => [item.version, Boolean(item.deleted)])).toEqual([[1, false], [2, false], [3, true], [4, false]]);
+  expect(history.notes[3].files).toEqual(history.notes[1].files);
 });
 
 test('rolling back a lane whose content is in no version says that content will be replaced, not kept', async ({ page }) => {
