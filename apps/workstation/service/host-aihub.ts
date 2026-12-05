@@ -1,6 +1,7 @@
 import { constants, fstatSync, openSync, readFileSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AihubAdmin, AihubQuarantine, AihubRefusal, AihubSnapshot, AihubState, AihubUsage, DefaultCellIdentity, HostAihub } from '@polyforge/shared';
+import type { AihubAction, AihubAdmin, AihubQuarantine, AihubRefusal, AihubSnapshot, AihubState, AihubUsage, DefaultCellIdentity,
+  HostAihub } from '@polyforge/shared';
 import { count, readCellConfig } from './cells.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
@@ -11,9 +12,12 @@ import { askSupervisor, bundleBootstrap, bundleSupervised, hostRoute, stationLau
 // component, on 127.0.0.1:8420 inside the container, pf's `default` Cell (cli.toml's root table, server
 // http://localhost:8420). The supervisor (stage 1, workstation/launcher/hub.mjs) owns it: start, stop, snapshots, migrations,
 // its identity and <state>/aihub/state.json, the one file it writes; this station only reads that file and asks the
-// supervisor over its control socket (`{command:'aihub', action:'status'|'start'|'stop'}`). GET /api/host/aihub reports
-// it, POST {action:'start'|'stop'} changes it; both have /api/host/update's gates (a host login cookie — step agents
-// never hold one — an explicit workstation Origin for the POST, admitted as a write, only under the Bundle bootstrap).
+// supervisor over its control socket (`{command:'aihub', action:'status'|'start'|'stop'|'restore'|'delete'|'purge'}`).
+// GET /api/host/aihub reports it, POST {action:'start'|'stop'}, {action:'restore', snapshot}, {action:'delete'} and
+// {action:'purge', names} change it (polyforge#286 dev.31: 设置's restore from a snapshot, delete and purge, each action's
+// keys matched exactly); both have /api/host/update's gates (a host login cookie — step agents never hold one, so no
+// step agent reaches any of these actions — an explicit workstation Origin for the POST, admitted as a write, only under
+// the Bundle bootstrap). 「知道了」 on the quarantine line is the page's own state (client-state.json), not this route.
 //
 // The default Cell's identity (defaultCellIdentity) is shared by settings-service.ts, projects.ts and workspaces.ts:
 // `builtin` the built-in AIHub (state.json records its identity and the default Cell still names localhost:8420),
@@ -36,6 +40,9 @@ type AihubStatus = {
   quarantine?: AihubQuarantine[];
   /** The hub log's last lines, sent while it failed. */
   log?: string[];
+  checking?: true; notice?: string;
+  /** A restore's or delete's answer: the quarantine entry it made. */
+  aside?: string;
 };
 /** The default Cell as projects.ts and workspaces.ts see it: its identity and, for the built-in AIHub, its state. */
 export type DefaultCell = { identity?: DefaultCellIdentity; state: AihubState | 'unknown' | 'unsupported' };
@@ -53,8 +60,14 @@ const maxSnapshots = 20;
 const maxQuarantine = 20;
 /** How long a POST waits for the supervisor's answer before it answers 202 and the page polls (the socket call goes on). */
 const answerWaitMs = 20_000;
-/** The supervisor bounds a start at 120 s and a stop at 20 s; the socket gets a little more. */
-const actionTimeoutMs = { start: 150_000, stop: 40_000 } as const;
+/**
+ * The supervisor bounds a start at 120 s and a stop at 20 s; the socket gets a little more. A restore runs pf's restore
+ * (up to 900 s) and a start; a delete an init and a start; a purge only renames.
+ */
+const actionTimeoutMs: Record<AihubAction, number> = { start: 150_000, stop: 40_000, restore: 1_200_000, delete: 600_000, purge: 60_000 };
+/** A purge's names (20 of up to 200 characters) need more than a start's few bytes. */
+const maxBodyBytes = 4096;
+const maxPurgeNames = 20;
 const statusTimeoutMs = 5_000;
 const cacheMs = 1_000;
 
@@ -154,6 +167,7 @@ export function statusFrom(value: unknown): AihubStatus | undefined {
   const usage = usageDoc && {
     ...(count(usageDoc.dataBytes) !== undefined ? { dataBytes: count(usageDoc.dataBytes) } : {}),
     ...(count(usageDoc.snapshotBytes) !== undefined ? { snapshotBytes: count(usageDoc.snapshotBytes) } : {}),
+    ...(count(usageDoc.quarantineBytes) !== undefined ? { quarantineBytes: count(usageDoc.quarantineBytes) } : {}),
     ...(line(usageDoc.measuredAt, 64) ? { measuredAt: line(usageDoc.measuredAt, 64) } : {}),
   };
   const snapshots = Array.isArray(doc.snapshots) ? doc.snapshots.flatMap(item => snapshotOf(item) ?? []).slice(0, maxSnapshots) : [];
@@ -161,25 +175,48 @@ export function statusFrom(value: unknown): AihubStatus | undefined {
   // Printable text only: the log is the hub's own output.
   const log = Array.isArray(doc.log) ? doc.log.flatMap(item => typeof item === 'string'
     ? [item.replace(/[\x00-\x1f\x7f]/g, '').slice(0, 300)] : []).filter(Boolean).slice(-maxLogLines) : undefined;
+  const checking = doc.checking === true;
+  const notice = typeof doc.notice === 'string' && reasonPattern.test(doc.notice) ? doc.notice : undefined;
+  const aside = typeof doc.aside === 'string' && quarantinePattern.test(doc.aside) ? doc.aside : undefined;
   return { enabled: doc.enabled === true, state: state as AihubState, ...(reason ? { reason } : {}), ...(admin ? { admin } : {}),
     ...(address ? { address } : {}), ...(usage && Object.keys(usage).length ? { usage } : {}), snapshots,
-    ...(quarantine.length ? { quarantine } : {}), ...(log?.length ? { log } : {}) };
+    ...(quarantine.length ? { quarantine } : {}), ...(log?.length ? { log } : {}), ...(checking ? { checking: true as const } : {}),
+    ...(notice ? { notice } : {}), ...(aside ? { aside } : {}) };
 }
 
-const actionText = { start: '启动', stop: '停止' } as const;
+const actionText: Record<AihubAction, string> = { start: '启动', stop: '停止', restore: '从快照恢复', delete: '删除数据', purge: '清空隔离区' };
+/** What a busy refusal says the action would interrupt with. */
+const busyText: Partial<Record<AihubAction, string>> = { stop: '停止', restore: '恢复', delete: '删除数据' };
 
-/** The supervisor's refusal of a start or stop, in the owner's words; the code rides along for the page's own sentence. */
-function refusal(action: 'start' | 'stop', answer: Data): HttpError {
+/** The supervisor's refusal of an action, in the owner's words; the code rides along for the page's own sentence. */
+function refusal(action: AihubAction, answer: Data): HttpError {
   const code = typeof answer.error === 'string' && reasonPattern.test(answer.error) ? answer.error : 'operation-failed';
   const running = count(answer.running);
   const pending = count(answer.pending);
   const counts = { ...(running !== undefined ? { running } : {}), ...(pending !== undefined ? { pending } : {}) };
+  const verb = busyText[action] ?? actionText[action];
   const message = code === 'aihub-busy'
-    ? `内置 AIHub 还有 ${running ?? 0} 个运行中、${pending ?? 0} 个待办的工单，停止会打断它们。请等它们结束后再停止。`
+    ? `内置 AIHub 还有 ${running ?? 0} 个运行中、${pending ?? 0} 个待办的工单，${verb}会打断它们。请等它们结束后再${verb}。`
     : code === 'operation-in-progress' ? '主机正在进行另一项启停或更新，请稍后再试。'
     : code === 'launcher-outdated' ? '主机镜像太旧，不支持内置 AIHub。请先更新主机镜像。'
     : `内置 AIHub 未能${actionText[action]}（${code}）。`;
   return new HttpError(409, message, { code, ...counts });
+}
+
+/** A POST body as the supervisor's command: each action's keys exactly, else undefined (400). */
+function commandOf(input: Data): { action: AihubAction; extra: Record<string, unknown> } | undefined {
+  const { action } = input;
+  const keys = Object.keys(input).sort().join(',');
+  if ((action === 'start' || action === 'stop' || action === 'delete') && keys === 'action') return { action, extra: {} };
+  if (action === 'restore' && keys === 'action,snapshot' && typeof input.snapshot === 'string' && snapshotPattern.test(input.snapshot)) {
+    return { action, extra: { snapshot: input.snapshot } };
+  }
+  const names = input.names;
+  if (action === 'purge' && keys === 'action,names' && Array.isArray(names) && names.length >= 1 && names.length <= maxPurgeNames &&
+      names.every(name => typeof name === 'string' && quarantinePattern.test(name)) && new Set(names).size === names.length) {
+    return { action, extra: { names } };
+  }
+  return undefined;
 }
 
 export function createHostAihub({ state, pf, cwd, stateHost = null, bootstrap = bundleBootstrap, onChanged,
@@ -202,8 +239,8 @@ export function createHostAihub({ state, pf, cwd, stateHost = null, bootstrap = 
 }) {
   const socket = join(state, 'components', 'control.sock');
   const dataPath = stateHost ? `${stateHost.replace(/\/+$/, '')}/aihub/data` : null;
-  /** The start or stop under way; `detached` once its request answered 202 and nobody waits for the answer. */
-  let inflight: { action: 'start' | 'stop'; done: Promise<void>; detached: boolean } | undefined;
+  /** The action under way; `detached` once its request answered 202 and nobody waits for the answer. */
+  let inflight: { action: AihubAction; done: Promise<void>; detached: boolean } | undefined;
   let refused: AihubRefusal | undefined;
   let statusRead: { at: number; value: Promise<AihubStatus | { error: string }> } | undefined;
   let identityRead: { at: number; value: Promise<{ identity?: DefaultCellIdentity; server?: string }> } | undefined;
@@ -260,10 +297,10 @@ export function createHostAihub({ state, pf, cwd, stateHost = null, bootstrap = 
     return { identity: 'builtin', state: 'error' in current ? 'unknown' : current.state };
   }
 
-  /** Sends a start or stop: `call` the supervisor's answer, or the Error the socket call ended with. */
-  function act(action: 'start' | 'stop') {
+  /** Sends an action: `call` the supervisor's answer, or the Error the socket call ended with. */
+  function act(action: AihubAction, extra: Record<string, unknown>) {
     refused = undefined;
-    const call = askSupervisor(socket, { command: 'aihub', action }, actionTimeoutMs[action]).then(named, (error: Error) => error);
+    const call = askSupervisor(socket, { command: 'aihub', action, ...extra }, actionTimeoutMs[action]).then(named, (error: Error) => error);
     const current: NonNullable<typeof inflight> = { action, detached: false, done: Promise.resolve() };
     current.done = call.then(answer => {
       // An answer nobody waits for any more: a refusal stays for the page's next read. A start still running at the
@@ -283,12 +320,16 @@ export function createHostAihub({ state, pf, cwd, stateHost = null, bootstrap = 
     return { call, current };
   }
 
-  /** GET and POST `{action:'start'|'stop'}` of /api/host/aihub. POST is a write (station.ts admits it). */
-  const handle = hostRoute(hostAihubRoute, 'built-in AIHub route', 256, { get: () => view(), async post(input, verify) {
-    const { action } = input;
-    if (Object.keys(input).length !== 1 || (action !== 'start' && action !== 'stop')) {
-      throw new HttpError(400, 'Expected action start or stop.');
+  /**
+   * GET and POST of /api/host/aihub: `{action:'start'|'stop'|'delete'}`, `{action:'restore', snapshot}`,
+   * `{action:'purge', names}`. POST is a write (station.ts admits it).
+   */
+  const handle = hostRoute(hostAihubRoute, 'built-in AIHub route', maxBodyBytes, { get: () => view(), async post(input, verify) {
+    const command = commandOf(input);
+    if (!command) {
+      throw new HttpError(400, 'Expected action start, stop or delete; restore with a snapshot; or purge with 1–20 quarantine names.');
     }
+    const { action, extra } = command;
     verify();
     if (!supervised()) {
       throw new HttpError(409, '此主机不由 Bundle 引导程序运行，不能在应用内启停内置 AIHub。', { code: 'not-supervised' });
@@ -304,7 +345,7 @@ export function createHostAihub({ state, pf, cwd, stateHost = null, bootstrap = 
           { code: 'aihub-default-cell-taken', ...(cell.server ? { server: cell.server } : {}) });
       }
     }
-    const { call, current } = act(action);
+    const { call, current } = act(action, extra);
     let timer: NodeJS.Timeout | undefined;
     const answer = await Promise.race([call, new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), answerWait); })]);
     clearTimeout(timer);
@@ -317,8 +358,10 @@ export function createHostAihub({ state, pf, cwd, stateHost = null, bootstrap = 
       throw new HttpError(503, '无法连接主机的引导程序，请稍后刷新核对。', { code: answer.message });
     }
     if (typeof answer.error === 'string') throw refusal(action, answer);
-    // The answer is the status after the action; the view reads it again with the identity.
-    return [200, await view(true)];
+    // The answer is the status after the action; the view reads it again with the identity. A restore or delete says
+    // where the replaced store went (the page marks that entry read).
+    const aside = statusFrom(answer.value)?.aside;
+    return [200, { ...await view(true), ...(aside ? { aside } : {}) }];
   } });
 
   return { handle, view, defaultCell };

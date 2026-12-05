@@ -17,10 +17,12 @@ test('the built-in AIHub\'s reasons read as sentences; an unknown code is named,
   }
   assert.equal(aihubReason('aihub-something-new'), '内置 AIHub 操作未完成（aihub-something-new）。');
   // An update kept or restored the host for the built-in AIHub's sake.
-  assert.equal(updateRefusal('aihub-snapshot-space', '主机'), '主机未更新：磁盘剩余空间不够为内置 AIHub 拍升级前快照。请清理主机磁盘后重试。');
+  assert.equal(updateRefusal('aihub-snapshot-space', '主机'),
+    '主机未更新：磁盘剩余空间不够为内置 AIHub 拍升级前快照。请清理主机磁盘，或在 设置 › AIHub 清空内置 AIHub 的隔离区后重试。');
   assert.match(updateRefusal('aihub-snapshot-failed', '本机') ?? '', /^本机未更新：未能为内置 AIHub 拍升级前快照，数据未改动。/);
   assert.match(rollbackReason('aihub-integrity-failed') ?? '', /完整性检查/);
-  assert.match(rollbackReason('aihub-restore-required') ?? '', /手工恢复/);
+  // dev.31: the way back is 设置's own restore, no longer a manual one by the host's documentation.
+  assert.match(rollbackReason('aihub-restore-required') ?? '', /「危险操作」里从快照恢复/);
   assert.equal(rollbackReason('health-candidate'), undefined);
   assert.equal(rollbackReason(undefined), undefined);
 });
@@ -66,4 +68,18 @@ test('the workspace index carries the default Cell\'s built-in state or placehol
   assert.throws(() => workspaceIndex({ ...base, cells: [{ profile: 'default', state: 'serving', configHash: null, builtin: 'asleep' }] }));
   assert.throws(() => workspaceIndex({ ...base, cells: [{ profile: 'default', state: 'serving', configHash: null, placeholder: 'yes' }] }));
   assert.deepEqual(projectCandidates({ candidates: null, reason: 'stopped' }), { candidates: null, reason: 'stopped' });
+});
+
+// polyforge#286 dev.31: the check under way and its notice, the quarantine's size, every action as pending or refused, and
+// the aside a restore or delete answers with.
+test('the route\'s dev.31 fields: checking, notice, quarantineBytes, the five actions, the aside', () => {
+  const read = hostAihubOf({ supported: true, enabled: true, state: 'starting', dataPath: null, snapshots: [], checking: true,
+    notice: 'aihub-check-timeout', usage: { quarantineBytes: 4096 }, pending: 'purge', aside: '20261205T010203Z-deleted',
+    refused: { action: 'restore', code: 'aihub-snapshot-newer' } });
+  assert.deepEqual([read.checking, read.notice, read.usage, read.pending, read.aside, read.refused],
+    [true, 'aihub-check-timeout', { quarantineBytes: 4096 }, 'purge', '20261205T010203Z-deleted', { action: 'restore', code: 'aihub-snapshot-newer' }]);
+  const odd = hostAihubOf({ supported: true, enabled: true, state: 'running', dataPath: null, snapshots: [], checking: 'yes', pending: 'restart',
+    refused: { action: 'restart', code: 'x' } });
+  assert.deepEqual([odd.checking, odd.pending, odd.refused], [undefined, undefined, undefined]);
+  assert.equal(aihubReason('aihub-check-timeout'), '上次非正常停止后的数据库检查超过 10 分钟未完成，已照常启动。');
 });

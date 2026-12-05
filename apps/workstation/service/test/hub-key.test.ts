@@ -52,3 +52,33 @@ test('binds the default Cell: server and user_id written and reloaded, the key v
     detail: undefined, outcomes: [{ key: 'api_key', status: 'applied' }] });
   assert.equal(JSON.stringify(result).includes(key), false);
 });
+
+// polyforge#286 dev.31 (OD-AR D-9): the launcher's 401 probe — `pf whoami` of the default Cell through the station's
+// socket (the station's proxy adds the Cell's own key; the probe holds none). A typed *-401 is `rejected`, a 200 `ok`,
+// anything else (another refusal, no station) `unknown`; nothing it answers carries the key.
+test('probes the default Cell\'s key: ok, a typed *-401 rejected, anything else unknown', { timeout: 30_000 }, async (t) => {
+  const { probeHubKey } = await import('../hub-key.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'hub-key-probe-'));
+  const socket = join(dir, 'daemon.sock');
+  let answer: [number, unknown] = [200, { id: 'usr_fixture1', display_name: 'Alice', user_type: 'human', role: 'admin' }];
+  const seen: { method: string; url: string; profile: string | undefined; auth: string | undefined }[] = [];
+  const server = createServer((req, res) => {
+    seen.push({ method: req.method!, url: req.url!, profile: req.headers['x-pf-profile'] as string | undefined,
+      auth: req.headers.authorization });
+    res.writeHead(answer[0], { 'content-type': 'application/json' }).end(JSON.stringify(answer[1]));
+  });
+  await new Promise<void>((resolve) => server.listen(socket, resolve));
+  t.after(() => { server.close(); rmSync(dir, { recursive: true, force: true }); });
+
+  assert.equal(await probeHubKey({ socket }), 'ok');
+  assert.deepEqual(seen.map((r) => [r.method, r.url, r.profile, r.auth]), [['GET', '/aihub/api/v1/me', 'default', undefined]]);
+  answer = [401, { code: 'AUTH-401', detail: 'invalid api key' }];
+  assert.equal(await probeHubKey({ socket }), 'rejected');
+  answer = [401, { code: 'CORE-401', detail: 'revoked' }];
+  assert.equal(await probeHubKey({ socket }), 'rejected');
+  answer = [503, { code: 'DAEMON-503', detail: 'the Cell is degraded' }];
+  assert.equal(await probeHubKey({ socket }), 'unknown');
+  answer = [401, 'not json'];
+  assert.equal(await probeHubKey({ socket }), 'unknown');
+  assert.equal(await probeHubKey({ socket: join(dir, 'absent.sock') }), 'unknown');
+});

@@ -58,6 +58,11 @@ export type ClientState = ShellPreferences & {
   dataWorkspace?: string;
   /** The 设置 page shown last, where 设置 opens next (S17); App checks it against the pages it has. */
   settingsPage?: string;
+  /**
+   * 设置 › AIHub › 内置: the newest quarantine entry the owner has seen (「知道了」, or the one their own restore or delete
+   * made); the quarantine line shows only for a newer one (polyforge#286 dev.31). One host's state: every window agrees.
+   */
+  aihubQuarantineSeen?: string;
   /** Sidebar filter (see ./session-filter.ts): keywords hiding a session by name or first message, case-insensitive. */
   sessionHideRules: readonly string[];
   /** Lists the sessions the rules hide as well. */
@@ -102,6 +107,9 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   if (isDashboardTab(saved.dashboardTab)) result.dashboardTab = saved.dashboardTab;
   if (isDashboardLens(saved.dashboardLens)) result.dashboardLens = saved.dashboardLens;
   if (typeof saved.settingsPage === 'string' && /^[a-z]{1,32}$/.test(saved.settingsPage)) result.settingsPage = saved.settingsPage;
+  if (typeof saved.aihubQuarantineSeen === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,199}$/.test(saved.aihubQuarantineSeen)) {
+    result.aihubQuarantineSeen = saved.aihubQuarantineSeen;
+  }
   const rules = strings(saved.sessionHideRules);
   if (rules) result.sessionHideRules = hideRules(rules);
   if (typeof saved.showFilteredSessions === 'boolean') result.showFilteredSessions = saved.showFilteredSessions;

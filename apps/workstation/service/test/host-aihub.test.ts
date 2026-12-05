@@ -363,6 +363,86 @@ test('refuses a malformed action, a query, another method, a missing or foreign 
   assert.deepEqual(refused.body, { error: '此主机不由 Bundle 引导程序运行，不能在应用内启停内置 AIHub。', code: 'not-supervised' });
 });
 
+// polyforge#286 dev.31 (OD-AR §1.2): 设置 › AIHub's restore, delete and purge go to the supervisor as its own commands;
+// each action's keys are matched exactly, a purge names 1–20 quarantine entries (so the body bound is 4 KiB), the answer
+// is the status after it with the quarantine entry a restore or delete made, and a slow one answers 202 and is polled.
+test('POST restore, delete and purge ask the supervisor with exactly their keys; the answer carries the aside', linux, async t => {
+  const aside = '20261205T010203Z-before-20261201T000000Z-0.3.0-dev.24-to-0.3.0-dev.25';
+  const host = await bundleHost(t, { defaultConfig: config(true), record: { enabled: true, identity: admin }, answers: {
+    status: { value: running },
+    restore: async () => ({ value: { ...running, aside, quarantine: [{ name: aside }] } }),
+    delete: async () => ({ value: { ...running, snapshots: [], aside: '20261205T010204Z-deleted' } }),
+    purge: async () => ({ value: running }),
+  } });
+  const route = await serveAihub(t, host);
+  const restored = await route.post({ action: 'restore', snapshot: '20261201T000000Z-0.3.0-dev.24-to-0.3.0-dev.25' });
+  assert.equal(restored.status, 200);
+  // The view is read again after the action (the status the supervisor reports then); the aside rides along.
+  assert.deepEqual([restored.body.state, restored.body.aside], ['running', aside]);
+  const deleted = await route.post({ action: 'delete' });
+  assert.deepEqual([deleted.status, deleted.body.aside], [200, '20261205T010204Z-deleted']);
+  // Twenty names of 199 characters: past the old 256-byte bound, inside 4 KiB... and the names go as they were sent.
+  const names = Array.from({ length: 20 }, (_, i) => `20261205T0102${String(i).padStart(2, '0')}Z-${'x'.repeat(180)}`);
+  const purged = await route.post({ action: 'purge', names });
+  assert.equal(purged.status, 200, JSON.stringify(purged.body));
+  assert.equal(purged.body.aside, undefined);
+  assert.deepEqual(host.requests.filter(request => request.action !== 'status'), [
+    { command: 'aihub', action: 'restore', snapshot: '20261201T000000Z-0.3.0-dev.24-to-0.3.0-dev.25' },
+    { command: 'aihub', action: 'delete' }, { command: 'aihub', action: 'purge', names }]);
+
+  host.answers.delete = { error: 'aihub-busy', running: 1, pending: 0 };
+  assert.deepEqual(await route.post({ action: 'delete' }), { status: 409, body: {
+    error: '内置 AIHub 还有 1 个运行中、0 个待办的工单，删除数据会打断它们。请等它们结束后再删除数据。', code: 'aihub-busy', running: 1, pending: 0 } });
+  host.answers.restore = { error: 'aihub-snapshot-newer' };
+  assert.deepEqual(await route.post({ action: 'restore', snapshot: '20261201T000000Z-0.3.0-dev.24-to-0.3.0-dev.25' }),
+    { status: 409, body: { error: '内置 AIHub 未能从快照恢复（aihub-snapshot-newer）。', code: 'aihub-snapshot-newer' } });
+  host.answers.purge = { error: 'aihub-quarantine-invalid' };
+  assert.deepEqual(await route.post({ action: 'purge', names: names.slice(0, 1) }),
+    { status: 409, body: { error: '内置 AIHub 未能清空隔离区（aihub-quarantine-invalid）。', code: 'aihub-quarantine-invalid' } });
+});
+
+test('POST restore, delete and purge refuse any other key, a bad snapshot or name list, before the supervisor is asked', linux, async t => {
+  const host = await bundleHost(t, { defaultConfig: config(false), answers: { status: { value: running } } });
+  const route = await serveAihub(t, host);
+  const name = '20261201T000000Z-before-x';
+  for (const body of [{ action: 'restore' }, { action: 'restore', snapshot: '' }, { action: 'restore', snapshot: '../x' },
+    { action: 'restore', snapshot: 'x', names: [name] }, { action: 'delete', snapshot: 'x' }, { action: 'delete', confirm: true },
+    { action: 'purge' }, { action: 'purge', names: [] }, { action: 'purge', names: name }, { action: 'purge', names: [name, name] },
+    { action: 'purge', names: ['bad/name'] }, { action: 'purge', names: [7] }, { action: 'purge', names: [name], snapshot: 'x' },
+    { action: 'purge', names: Array.from({ length: 21 }, (_, i) => `${name}${i}`) }, { action: 'start', snapshot: 'x' }]) {
+    assert.equal((await route.post(body)).status, 400, JSON.stringify(body));
+  }
+  // Past 4 KiB the body itself is refused.
+  assert.equal((await route.post({ action: 'purge', names: Array.from({ length: 20 }, () => 'x'.repeat(250)) })).status, 413);
+  assert.ok(!host.requests.some(request => request.action !== 'status'));
+});
+
+test('a restore the supervisor answers late: 202 with pending restore, polled; its late refusal stays for the next read', linux, async t => {
+  let release: (value: Record<string, unknown>) => void = () => {};
+  const host = await bundleHost(t, { defaultConfig: config(false), answers: {
+    status: { value: { ...running, state: 'starting' } },
+    restore: () => new Promise(resolve => { release = resolve; }),
+  } });
+  const route = await serveAihub(t, host, { answerWait: 100 });
+  const accepted = await route.post({ action: 'restore', snapshot: '20261201T000000Z-0.3.0-dev.24-to-0.3.0-dev.25' });
+  assert.deepEqual([accepted.status, accepted.body.pending], [202, 'restore']);
+  assert.deepEqual(await route.post({ action: 'purge', names: ['20261201T000000Z-before-x'] }),
+    { status: 409, body: { error: '内置 AIHub 正在从快照恢复，请等它结束。', code: 'operation-in-progress' } });
+  release({ error: 'aihub-restore-required' });
+  await delay(50);
+  const after = await route.get();
+  assert.deepEqual([after.pending, after.refused], [undefined, { action: 'restore', code: 'aihub-restore-required' }]);
+});
+
+test('GET passes the check under way, its timeout notice and the quarantine\'s size', linux, async t => {
+  const host = await bundleHost(t, { defaultConfig: config(false), answers: { status: { value: { ...running, state: 'starting', checking: true,
+    notice: 'aihub-check-timeout', usage: { ...running.usage, quarantineBytes: 2048 } } } } });
+  const route = await serveAihub(t, host);
+  const view = await route.get();
+  assert.deepEqual([view.checking, view.notice, view.usage?.quarantineBytes], [true, 'aihub-check-timeout', 2048]);
+  assert.deepEqual(statusFrom({ ...running, checking: 'yes', notice: 'Not A Code' }), statusFrom(running));
+});
+
 test('the station serves the route behind its login and Origin, and admits a start as a write (409 during maintenance)', linux, async t => {
   const host = await bundleHost(t, { record: { enabled: true, identity: admin }, defaultConfig: config(true),
     answers: { status: { value: running }, stop: { value: { ...running, enabled: false, state: 'stopped' } } } });

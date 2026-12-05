@@ -25,13 +25,14 @@ const rolledBack = ['component-health-failed', 'upgrade-operation-failed', 'aihu
 const stage0RolledBack = ['trial-exit', 'trial-watchdog', 'trial-timeout', 'trial-interrupted', 'version-not-newer',
   'release-signature-invalid', 'release-manifest-invalid', 'release-tree-mismatch', 'release-layout-invalid', 'release-unsigned',
   'release-missing', 'base-too-old', 'state-write-failed'];
-// A refused `aihub start|stop|restore` (the control socket's {error}, the CLI's last stderr line) or a failed hub's
-// status reason.
+// A refused `aihub start|stop|restore|delete|purge` (the control socket's {error}, the CLI's last stderr line), a failed
+// hub's status reason, or its status notice (dev.31: aihub-check-timeout).
 const aihub = ['invalid-command', 'operation-in-progress', 'operation-failed', 'restart-required', 'daemon-idle-unconfirmed',
   'aihub-busy', 'aihub-snapshot-invalid', 'aihub-restore-required', 'aihub-snapshot-space', 'aihub-snapshot-failed',
   'aihub-integrity-failed', 'aihub-schema-newer', 'aihub-schema-pending', 'aihub-migrate-failed', 'aihub-identity-failed',
   'aihub-default-cell-taken', 'aihub-start-failed', 'aihub-not-ready', 'supervisor-stopping', 'supervisor-unavailable',
-  'supervisor-response-invalid', 'bundle-operation-unavailable'];
+  'supervisor-response-invalid', 'bundle-operation-unavailable', 'aihub-snapshot-newer', 'aihub-restore-failed',
+  'aihub-key-rejected', 'aihub-identity-mismatch', 'aihub-quarantine-invalid', 'aihub-check-timeout'];
 // With {status: 'recovery-required'}: the page shows its fixed recovery sentence, never the code (supervisor-unavailable
 // also declines an update, above).
 const recoveryOnly = ['restart-required', 'rollback-unavailable', 'selection-repair-required', 'supervisor-stopping',
@@ -80,6 +81,8 @@ function runtimeCodes() {
   }
   for (const pattern of [/result\('[a-z-]+', '([a-z0-9-]+)'\)/g, /\b(?:reason|error): '([a-z0-9]+(?:-[a-z0-9]+)+)'/g,
     /\b(?:reason|held) = '([a-z0-9]+(?:-[a-z0-9]+)+)'/g, /instanceof Failure \? error\.message : '([a-z0-9-]+)'/g,
+    // A status notice (dev.31: hub.mjs checkStore's events.notice).
+    /\bnotice\?\.\('([a-z0-9]+(?:-[a-z0-9]+)+)'\)/g,
     // Every tailscale code, wherever it is raised, logged or passed on (failTailscaled, diagnostic, a Set of them).
     /'(tailscale-[a-z0-9]+(?:-[a-z0-9]+)*)'/g]) {
     for (const [, code] of source.matchAll(pattern)) codes.add(code);
@@ -117,6 +120,12 @@ test('every code a page can meet reads as a sentence of its own', () => {
   assert.equal(updateRefusal('daemon-busy', '主机'), '主机未更新：pf 还有任务在运行。请等任务结束，或先暂停工单（pf pause）并等暂停完成，再重试。');
   assert.match(aihubReason('daemon-idle-unconfirmed'), /无法确认/);
   assert.match(aihubReason('aihub-snapshot-invalid'), /快照/);
+  // dev.31: a busy refusal names what it would interrupt; the restore entries point at the page's 危险操作.
+  assert.match(aihubReason('aihub-busy', { running: 1, pending: 0 }, 'restore'), /恢复会打断它们。请等它们结束后再恢复。$/);
+  assert.match(aihubReason('aihub-busy', { running: 1, pending: 0 }, 'delete'), /删除数据会打断它们/);
+  assert.match(aihubReason('aihub-busy', { running: 1, pending: 0 }), /停止会打断它们/);
+  for (const code of ['aihub-integrity-failed', 'aihub-restore-required']) assert.match(aihubReason(code), /危险操作/, code);
+  for (const code of ['aihub-integrity-failed', 'aihub-restore-required']) assert.match(rollbackReason(code) ?? '', /危险操作/, code);
   assert.match(rollbackReason('component-health-failed') ?? '', /健康检查/);
   assert.match(rollbackReason('aihub-migrate-failed') ?? '', /数据已恢复到更新前/);
   // A code no table knows keeps the callers' general sentence.

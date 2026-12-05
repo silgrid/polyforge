@@ -1,8 +1,9 @@
 // 设置 → Polyforge: the host's built-in AIHub through its route GET/POST /api/host/aihub (workstation/service/host-aihub.ts;
 // the shapes are @polyforge/shared's aihub.ts). One read is shared by the AIHub, 项目 and 工作空间 tabs (useHostAihub), and
-// polled while it starts.
+// polled while it starts or an action runs. dev.31: restore from a snapshot, delete and purge (设置 › AIHub › 内置's
+// 危险操作) go through the same POST.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AihubQuarantine, AihubSnapshot, HostAihub } from '@polyforge/shared';
+import type { AihubAction, AihubQuarantine, AihubSnapshot, HostAihub } from '@polyforge/shared';
 import { aihubReason } from '../../shared/bundle-update-reasons.ts';
 import { HostError, hostJson } from '../host-login.ts';
 import type { HostJsonInit } from '../host-login.ts';
@@ -11,6 +12,8 @@ import { object } from '../../shared/wire.ts';
 
 const hostAihubPath = '/api/host/aihub';
 const states = new Set(['running', 'starting', 'stopped', 'failed', 'disabled', 'unknown']);
+const actions = new Set<unknown>(['start', 'stop', 'restore', 'delete', 'purge']);
+const isAction = (value: unknown): value is AihubAction => actions.has(value);
 const pollMs = 1500;
 
 
@@ -50,25 +53,27 @@ export function hostAihubOf(value: unknown): HostAihub {
     dataPath: text(row.dataPath) ?? null,
     ...(usage ? { usage: { ...(size(usage.dataBytes) !== undefined ? { dataBytes: size(usage.dataBytes) } : {}),
       ...(size(usage.snapshotBytes) !== undefined ? { snapshotBytes: size(usage.snapshotBytes) } : {}),
+      ...(size(usage.quarantineBytes) !== undefined ? { quarantineBytes: size(usage.quarantineBytes) } : {}),
       ...(text(usage.measuredAt) ? { measuredAt: usage.measuredAt as string } : {}) } } : {}),
     snapshots: Array.isArray(row.snapshots) ? row.snapshots.flatMap(snapshotOf) : [],
     ...(quarantine.length ? { quarantine } : {}),
     ...(Array.isArray(row.log) ? { log: row.log.filter((line): line is string => typeof line === 'string') } : {}),
-    ...(row.pending === 'start' || row.pending === 'stop' ? { pending: row.pending } : {}),
-    ...(refused && (refused.action === 'start' || refused.action === 'stop') && typeof refused.code === 'string' ? { refused: {
+    ...(row.checking === true ? { checking: true as const } : {}), ...(text(row.notice) ? { notice: row.notice as string } : {}),
+    ...(isAction(row.pending) ? { pending: row.pending } : {}), ...(text(row.aside) ? { aside: row.aside as string } : {}),
+    ...(refused && isAction(refused.action) && typeof refused.code === 'string' ? { refused: {
       action: refused.action, code: refused.code, ...(size(refused.running) !== undefined ? { running: size(refused.running) } : {}),
       ...(size(refused.pending) !== undefined ? { pending: size(refused.pending) } : {}) } } : {}),
   };
 }
 
 /** A refusal with a code reads in the page's own sentence for it (shared/bundle-update-reasons.ts), the host's words as the detail. */
-async function request(init: HostJsonInit = {}): Promise<HostAihub> {
+async function request(init: HostJsonInit = {}, action?: AihubAction): Promise<HostAihub> {
   let body: Record<string, unknown>;
   try { body = await hostJson(hostAihubPath, init); }
   catch (error) {
     if (!(error instanceof HostError) || !error.code) throw error;
     const said = text(error.body.error);
-    const message = aihubReason(error.code, { running: size(error.body.running), pending: size(error.body.pending) });
+    const message = aihubReason(error.code, { running: size(error.body.running), pending: size(error.body.pending) }, action);
     throw error.reworded(message, said && said !== message ? said : undefined);
   }
   return hostAihubOf(body);
@@ -76,8 +81,15 @@ async function request(init: HostJsonInit = {}): Promise<HostAihub> {
 
 const readHostAihub = (signal?: AbortSignal) => request({ signal });
 
-/** Starts or stops the built-in AIHub; the answer is its status after (or `pending` while it goes on). */
-const changeHostAihub = (action: 'start' | 'stop') => request({ method: 'POST', body: { action } });
+/**
+ * What the page asks of the built-in AIHub: start, stop, delete; restore a snapshot; purge the quarantine entries the
+ * dialog listed when it opened (never one added since).
+ */
+export type HostAihubChange = { action: 'start' | 'stop' | 'delete' } | { action: 'restore'; snapshot: string }
+  | { action: 'purge'; names: readonly string[] };
+
+/** One action; the answer is the status after it (or `pending` while it goes on), with a restore's or delete's aside. */
+const changeHostAihub = (change: HostAihubChange) => request({ method: 'POST', body: change }, change.action);
 
 export type HostAihubRead = {
   /** undefined until the first read answers, and after a read that failed. */
@@ -88,6 +100,8 @@ export type HostAihubRead = {
   refresh: () => Promise<void>;
   /** Starts or stops it; rejects with the refusal in the page's words. */
   change: (action: 'start' | 'stop') => Promise<void>;
+  /** Any action (a restore, delete or purge with its keys); resolves with the status after it (a restore's or delete's aside). */
+  act: (change: HostAihubChange) => Promise<HostAihub>;
 };
 
 /** The built-in AIHub as the settings page shows it: read once connected, polled while it starts or an action runs. */
@@ -132,17 +146,20 @@ export function useHostAihub(connected: boolean, onChanged?: () => void): HostAi
   }, [busy]);
   usePoll(() => refresh(), busy && connected ? pollMs : undefined, [busy, connected, refresh], false);
 
-  const change = useCallback(async (action: 'start' | 'stop') => {
+  const act = useCallback(async (request: HostAihubChange) => {
     try {
-      const next = await changeHostAihub(action);
+      const next = await changeHostAihub(request);
       setData(next);
       setError(undefined);
       if (!next.pending && next.state !== 'starting') changed.current?.();
+      return next;
     } catch (failure) {
       void refresh();
       throw failure;
     }
   }, [refresh]);
 
-  return { data, loading, error, refresh, change };
+  const change = useCallback(async (action: 'start' | 'stop') => { await act({ action }); }, [act]);
+
+  return { data, loading, error, refresh, change, act };
 }

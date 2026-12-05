@@ -3225,3 +3225,60 @@ idle — its launcher has no `containers` command and never reads
 the volume; back on dev.31 with the switch still on, the engine starts
 again with it. A dev.31 Bundle on an image before dev.31 has no gate and
 shows the image message above.
+
+## v0.3.0, the built-in AIHub restores, deletes and purges from 设置, checks itself after an unclean stop and reissues a refused key (polyforge#286, dev.31)
+
+设置 › AIHub › 连接 › 内置 AIHub ends in 危险操作: 从快照恢复… (a snapshot
+to choose; the current data moves to `quarantine/<UTC>-before-<snapshot>`),
+删除数据… (data, snapshots and the switch journals move to
+`quarantine/<UTC>-deleted`; an empty store is initialized for the same
+administrator; a hub that ran starts again, a stopped one stays stopped)
+and 清空隔离区… (the entries listed when the dialog opened, deleted for
+good). Delete and purge work only once the host's name is typed. The
+launcher CLI gains `aihub delete` and `aihub purge <name>…`; `POST
+/api/host/aihub` takes `{action:'restore', snapshot}`, `{action:'delete'}`
+and `{action:'purge', names}` behind the host login (a step agent never
+reaches them; the control socket stays same-UID, as for `upgrade`). The
+quarantine line shows only for an entry newer than the one marked seen
+(「知道了」, or the owner's own restore or delete), stored in the host's
+`client-state.json` as `aihubQuarantineSeen`.
+
+A restore pf refuses before it moves anything — a snapshot whose manifest
+records a schema version this pf does not embed (`pf aihub restore` now
+refuses it `aihub-schema-newer` before the data dir is touched; the
+launcher says `aihub-snapshot-newer`), a broken snapshot, no room — leaves
+the hub as it was and drops its journal; only a restore stopped half way
+holds the hub (`aihub-restore-required`), as before. Two restores in the
+same second no longer collide: the second aside is `<UTC>-2-before-…`.
+
+The launcher writes `aihub/running.json` before it starts the hub and
+removes it when the hub exits 0. A start that finds it (a kill -9, a
+crash, a power loss) first runs the new `pf aihub check` (SQLite's
+quick_check under the store's lock, at most 10 minutes): a damaged store
+stays stopped with `aihub-integrity-failed` and the page offers the
+restore; past 10 minutes the hub starts with the notice
+`aihub-check-timeout`. Five seconds after each binding and every 10
+minutes the launcher asks the station for `GET /api/v1/me` of the default
+Cell; a typed 401 has `pf aihub init --user-id` reissue the same-named key
+for the same administrator (at most 3 times a day, 10 minutes apart, never
+while the Cell drains), after which the hub shows `aihub-key-rejected`.
+`pf aihub init --user-id` creates the user with that id, or refuses
+`aihub-identity-mismatch` with nothing written.
+
+No `deploy/sql` version and no configuration key. Rolling back to dev.30:
+dev.30 ignores `running.json`, `trash/` (its space stays taken until
+dev.31 runs again) and `aihubQuarantineSeen`, and lists the new quarantine
+entries as any other. A store a dev.31 delete created keeps the
+administrator's id, so dev.30 binds the key that delete left in
+`aihub/.issue/`; when its schema is newer than dev.30's (dev.31's
+`deploy/sql/v0.3.1`), dev.30 refuses to start the hub with
+`aihub-schema-newer`, and the snapshots went to quarantine with the
+deleted data, so a revert cannot restore one — move the data back by hand
+(`apps/workstation/README.md`, 内置 AIHub). A delete killed after its data
+moved and before the empty store was initialized must be finished by
+dev.31: dev.30 would create the administrator under a new id, which the
+default Cell refuses (`aihub-identity-failed`). A key dev.31 reissued
+(after a 401) is not in the snapshot a revert to dev.30 restores: dev.30
+then serves the built-in AIHub, but the hub refuses the default Cell's
+key (`AUTH-401`) and dev.30 has no reissue; going forward to dev.31 again
+reissues it at its first start.
