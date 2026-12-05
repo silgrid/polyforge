@@ -262,6 +262,14 @@ func (m *SessionManager) Claim(wiID string, req api.SessionClaimRequest, callerI
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, Fail(api.ErrCoreConflict, "RACE_LOST", "state changed concurrently")
 	}
+	// polyforge#286 dev.31: the first claim backfills the lane pin of a
+	// work item filed without one, inside this same transaction (before
+	// its session_claimed event marks the claim as not the first).
+	if req.LanePin != nil && m.db.RegistryPresent() {
+		if err := backfillLanePinTx(tx, wiID, req.LanePin, now); err != nil {
+			return nil, err
+		}
+	}
 	if err := appendEventTx(tx, wiID, now, callerIdentity, "session_claimed",
 		map[string]any{"session_fingerprint": fp, "machine_id": machine}); err != nil {
 		return nil, err
