@@ -158,6 +158,25 @@ for (const { reason, disabled = true, value, fix } of executionCases) {
   });
 }
 
+test('「模型凭据来源」 writes the AIHub\'s model source against the value read and says a restart applies it', async ({ page }) => {
+  await open(page, { settings: { cells: [builtinCell(), cell('team', { server: 'https://team.example.test/', executionDisabled: true,
+    executionDisabledReason: 'no-model-source', modelSource: null })], canAddCells: true, canWriteCells: true }, aihub: { view: running } });
+  const writes: unknown[] = [];
+  await page.route('**/api/settings/config', async route => {
+    const body = route.request().postDataJSON();
+    writes.push(body);
+    await route.fulfill({ json: { kind: 'cell-model-source', id: body.id, source: body.source } });
+  });
+  await list(page).getByRole('button').filter({ hasText: 'team' }).click();
+  const source = detail(page).getByRole('combobox', { name: '模型凭据来源' });
+  await expect(source).toHaveValue('');
+  await expect(detail(page).getByText('改后需重启主机才生效。')).toBeVisible();
+  await source.selectOption({ label: '与默认连接共用' });
+  await expect(detail(page).locator('.pf-settings-row').filter({ hasText: '模型凭据来源' }).getByRole('status', { name: '已保存' })).toBeVisible();
+  expect(writes).toEqual([{ kind: 'cell-model-source', id: 'team', source: 'shared-default', expected: null }]);
+  await expect(source).toHaveValue('shared-default');
+});
+
 test('工单执行 without a model source on a host that does not report it: the restart note, the command under 「了解更多」', async ({ page }) => {
   await open(page, { settings: { cells: [builtinCell(), cell('team', { server: 'https://team.example.test/', executionDisabled: true,
     executionDisabledReason: 'no-model-source' })], canAddCells: true, canWriteCells: true }, aihub: { view: running } });
@@ -189,7 +208,9 @@ test('one line names the newest store quarantine holds; the hub is otherwise as 
   await open(page, { settings: quarantineCells, aihub: { view: { ...running, quarantine: [
     { name: '20261130T080000Z-0.3.0-dev.24-to-0.3.0-dev.25', createdAt: '2026-11-30T08:00:00Z' },
     { name: newest, createdAt: '2026-12-03T01:02:03Z' }, { name: 'by-hand' }] } } });
-  await expect(quarantineNote(page)).toHaveText(`回退后较新的数据已移到隔离区（${newest}），未删除。`);
+  // One sentence for every way a snapshot came back (owner W:523): a revert, a failed upgrade, a restore by hand.
+  await expect(quarantineNote(page)).toHaveText(`恢复快照后（回退、升级失败或手动恢复），较新的工单、记忆已移到隔离区（${newest}），未删除。`);
+  for (const way of ['回退', '升级失败', '手动恢复']) await expect(quarantineNote(page)).toContainText(way);
   await expect(quarantineNote(page)).toHaveCount(1);
   // A notice, not a failure: the hub still runs and its start/stop is as before.
   await expect(detail(page).getByRole('alert')).toHaveCount(0);
