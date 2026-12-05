@@ -11,7 +11,8 @@ import { createClientState, maxClientStateRequestBytes } from './client-state.ts
 import { createDevices } from './devices.ts';
 import { authorizedCwd } from './config.ts';
 import type { Config } from './config.ts';
-import { readSessionFiles, searchSessionFiles, sessionFileDownload, sessionFileText } from './files.ts';
+import { readSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload, sessionFileText, workspacePlaceId } from './files.ts';
+import type { WorkspacePlace } from './files.ts';
 import { sessionImageRoute } from './history-images.ts';
 import { forkSession, rewindSession } from './fork.ts';
 import { createGitHub } from './github.ts';
@@ -193,9 +194,20 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // The sidebar workspace menu's 「导出」 (import-v02-upload.ts) and 数据迁移 (migrations.ts: /api/migrations, its jobs, the export kit).
   routes.push(createImportV02Upload({ state, station: config, workspaces, store, available, initialOptions: harness => sessionDefaults.initialOptions(harness), prompt: (session, text) => hostFor(session).prompt(text) }).handle);
   const migrations = createMigrations({ state, station: config, workspaces, store, available, initialOptions: harness => sessionDefaults.initialOptions(harness), prompt: (session, text) => hostFor(session).prompt(text), kit: config.skill && join(config.skill, '..', '..', 'migrate-v02') }); routes.push(migrations.handle);
-  routes.push(sessionFileDownload(workspace, id => store.sessions.get(id))); // 文件栏「下载」(files.ts)
+  // The registered workspaces by their place ids (FILELINK2): besides a session's directory, the files panel reads
+  // another workspace's folder, where a reply's file link was found (files.ts searchWorkspaces).
+  const workspacePlaces = (): WorkspacePlace[] =>
+    (workspaces.registered() ?? []).map(({ path, name }) => ({ id: workspacePlaceId(path), name, path }));
+  /** What the file routes' id names: a session's directory, or a registered workspace's folder. */
+  const filePlace = (id: string): { cwd: string } | undefined => {
+    const session = store.sessions.get(id);
+    if (session || !id.startsWith('workspace-')) return session;
+    const place = workspacePlaces().find(item => item.id === id);
+    return place && { cwd: place.path };
+  };
+  routes.push(sessionFileDownload(workspace, filePlace)); // 文件栏「下载」(files.ts)
   // 文件栏「保存」(files.ts): a deleted workspace's sessions are read-only history.
-  routes.push(sessionFileText(workspace, id => store.sessions.get(id), cwd => workspaces.deletedAt(cwd) ? readOnlySession : undefined));
+  routes.push(sessionFileText(workspace, filePlace, cwd => workspaces.deletedAt(cwd) ? readOnlySession : undefined));
   routes.push(sessionImageRoute((id, name) => store.imagePath(id, name))); // 历史里的图片 (history-images.ts)
   // An OOM kill in the host's cgroup tells every open page (host-memory.ts).
   const hostMemory = watchHostMemory(frame => events.broadcast(frame));
@@ -796,14 +808,18 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       authorizeRequest(token);
       return json(res, 200, result);
     }
-    const filesRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/(files|file-preview|file-image|file-search)$/.exec(path);
+    const filesRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/(files|file-preview|file-image|file-search|workspace-search)$/.exec(path);
     if (filesRoute) {
       if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-      const session = store.sessions.get(filesRoute[1]);
+      const route = filesRoute[2] as 'files' | 'file-preview' | 'file-image' | 'file-search' | 'workspace-search';
+      // workspace-search asks for a session: its link, its directory searched already, its own workspace first.
+      const session = route === 'workspace-search' ? store.sessions.get(filesRoute[1]) : filePlace(filesRoute[1]);
       if (!session) throw new HttpError(404, 'Session not found.');
-      const route = filesRoute[2] as 'files' | 'file-preview' | 'file-image' | 'file-search';
-      // file-search: a reply's file link not found where it says (files.ts searchSessionFiles).
+      const own = (place: WorkspacePlace) => Number(place.path === workspaces.workspaceOf(session.cwd));
+      // file-search: a reply's file link not found where it says (files.ts searchSessionFiles); workspace-search: nor
+      // anywhere in the session's directory (searchWorkspaces).
       const result = route === 'file-search' ? await searchSessionFiles(workspace, session.cwd, url.search)
+        : route === 'workspace-search' ? await searchWorkspaces(workspace, workspacePlaces().sort((a, b) => own(b) - own(a)), url.search, session.cwd)
         : await readSessionFiles(workspace, session.cwd, url.search, route, Boolean(workspaces.deletedAt(session.cwd)));
       authorizeRequest(token);
       return json(res, 200, result);
