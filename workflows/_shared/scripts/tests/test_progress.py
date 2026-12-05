@@ -1,8 +1,9 @@
 """pfstep.progress: the step's progress file — the same progress lines a
 script says on stderr are appended to
 ``<PF_CAPSULE>/runtime-state/progress/<PF_STEP>.log``, one line per say,
-where Pi Web's progress card reads them while a command has not ended
-(polyforge#2: step 长命令运行中在 Pi Web 看得到进度)."""
+where a reader follows them (`tail -f` in the host's terminal) while a
+command has not ended (polyforge#2: step 长命令运行中在 Pi Web 看得到进度,
+the ticket's title)."""
 
 import io
 import os

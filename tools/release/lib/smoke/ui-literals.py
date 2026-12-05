@@ -26,7 +26,7 @@ COMPOSED = {
     # shared/bundle-update-reasons.ts updateRefusal: `${subject}未更新：${refusals[reason]}`
     '主机未更新：更新频道的版本刚刚变化，请重新检查更新。': ['未更新：', '更新频道的版本刚刚变化，请重新检查更新。'],
     # renderer/settings/SettingsModels.tsx: `子代理、后台任务 · ${state}`, extensionStates.pending
-    '子代理、后台任务 · 尚未检测': ['子代理、后台任务 ·', '尚未检测'],
+    '子代理、后台任务 · 尚未检测（第一个 Pi 会话启动时检测）': ['子代理、后台任务 ·', '尚未检测（第一个 Pi 会话启动时检测）'],
 }
 VARIABLE = re.compile(r'\$\{[^}]*\}|\d+\.\d+\.\d+(?:-dev\.\d+)?|\d+')
 LITERAL = re.compile(r"""(?:\bname|\bhasText)\s*:\s*(?P<q>['`])(?P<s>(?:\\.|(?!(?P=q)).)*)(?P=q)"""

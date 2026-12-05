@@ -219,13 +219,15 @@ func TestW91SupportedPlatforms(t *testing.T) {
 // TestW91BuiltinAihubAndBinding: the local-host step says the built-in
 // AIHub is on by default on the Mac, where it is stopped and started, and
 // that a stop keeps the data; the workspace step teaches the one-click
-// create-and-bind that makes the reader the project's maintainer.
+// create-and-bind that makes the reader the project's maintainer. The
+// settings paths are the grouped navigation's (dev.30 SETFRAME): AIHub ›
+// Connections, and Workspaces on its own.
 func TestW91BuiltinAihubAndBinding(t *testing.T) {
 	body := w91Read(t, "docs/getting-started.md")
 	local := w91Norm(w91Section(t, body, "local host"))
 	for _, want := range []struct{ what, re string }{
 		{"the built-in AIHub on by default on the Mac", `(?i)\bon by default on the Mac\b`},
-		{"its settings page", `(?i)settings › polyforge › aihub`},
+		{"its settings page", `(?i)settings › aihub › connections`},
 		{"the stop", `(?i)\bstops?\b`},
 		{"a stop keeps the data", `(?i)\bkeeps the data\b`},
 		{"the first-use prompt", `(?i)\bfirst-use prompt\b`},
@@ -236,7 +238,7 @@ func TestW91BuiltinAihubAndBinding(t *testing.T) {
 	}
 	bind := w91Norm(w91Section(t, body, "workspace"))
 	for _, want := range []struct{ what, re string }{
-		{"the workspaces settings page", `(?i)settings › polyforge › workspaces`},
+		{"the workspaces settings page", `(?i)settings › workspaces`},
 		{"the one-click create-and-bind", `(?i)\bone-click\b.*\bcreate project\b.*\band bind\b`},
 		{"the reader becoming the maintainer", `(?i)\bmaintainer\b`},
 	} {

@@ -873,7 +873,8 @@ async function run() {
     assert.deepEqual(modelReceipt.request().postDataJSON(), {
       action: 'set-models', id: addedConnection.id, version: addedConnection.version, add: [{ id: 'fixture-third-party' }],
     });
-    await check(modelGroup.locator('summary')).toContainText('fixture-third-party');
+    // The model's own row (its <summary>); the picker stays open, its failed read keeps a 「详情」 summary of its own.
+    await check(modelGroup.locator('.pf-settings-model-row summary')).toContainText('fixture-third-party');
     console.log('PASS browser adds a Pi connection in place and its first model by hand without returning its API key');
 
     await claudeSettings.click();

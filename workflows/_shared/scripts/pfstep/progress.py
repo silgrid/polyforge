@@ -1,6 +1,7 @@
 """The step's progress file: the same progress lines a script says on its
 stderr, appended to one file of the step's capsule, where a reader watching
-the job (Pi Web's progress card) follows a command that has not ended.
+the job (`tail -f` in the host's terminal) follows a command that has not
+ended.
 
 The file is ``<PF_CAPSULE>/runtime-state/progress/<PF_STEP>.log``, one line
 per say, append-only across the step's rounds and dispatches. Outside a

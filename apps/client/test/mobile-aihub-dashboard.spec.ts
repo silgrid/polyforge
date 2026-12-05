@@ -1,9 +1,10 @@
-// carries: apps/client/src/renderer/dashboard/*, apps/client/src/renderer/App.tsx
-// The AIHub page in the Android app (design v2 §11, §15 B9; v1 §11 A8), once per phone width (playwright.config.ts
-// phone-*): the sub-pages are one row of tabs on top, the lens takes a whole row, tables become cards, a detail
-// replaces its list and the back button returns to it; a phone has no 设置, so a jump says where to go.
+// carries: apps/client/src/renderer/dashboard/*, apps/client/src/renderer/App.tsx, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/nav.tsx
+// The AIHub page on a phone (design v2 §11, §15 B9; v1 §11 A8), once per phone width (playwright.config.ts phone-*) and
+// once at 375×812: the drawer's 「AIHub」 opens it, in the phone app and in a phone's browser; the sub-pages are one row
+// of tabs on top, the lens takes a whole row, tables become cards, a detail replaces its list and the back button
+// returns to it; each 「去设置 ›」 opens 设置 on its page, as on a desktop.
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
 import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
 
 declare global {
@@ -12,6 +13,15 @@ declare global {
 
 const dash = (page: Page) => page.getByRole('main', { name: 'AIHub', exact: true });
 const tabs = (page: Page) => dash(page).getByRole('navigation', { name: 'AIHub 子页' });
+const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
+const settingsCell = (id: string) => ({ id, name: id, state: 'serving', server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8,
+  stepTimeout: null, stallWindow: null, workspaces: [] });
+const reset = { settings: { cells: [settingsCell('default')], canAddCells: true, canWriteCells: true },
+  workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] } };
+/* A card's row is named with its columns' names (the cards' labels): 「项目 web 运行 37 …」. */
+/** One press of the app's back button; true when the page handled it. */
+const back = (page: Page) => page.evaluate(() => window.__pfBack!());
 
 async function fakeBridge(page: Page) {
   await page.addInitScript(() => {
@@ -38,15 +48,42 @@ async function noOverflow(page: Page) {
   expect(widths.tabs).toBeLessThanOrEqual(0);
 }
 
-test('one row of four tabs, the lens a whole row, cards, a detail instead of its list, and no 设置 on a phone (B9, A8)', async ({ page }, info) => {
-  await fakeBridge(page);
-  expect((await page.request.post('/__fixture/reset', { data: { workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] } } })).ok()).toBe(true);
-  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+/** The drawer's 「AIHub」: the page shows, the drawer closes, and the entry is the current page as on the desktop's rail. */
+async function openFromDrawer(page: Page) {
   await routeDashboard(page, dashState());
   await page.goto('/');
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
-  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'AIHub', exact: true }).click();
+  const entry = rail(page).getByRole('button', { name: 'AIHub', exact: true });
+  await expect(entry).not.toHaveAttribute('aria-current', 'page');
+  await entry.click();
   await expect(dash(page).getByRole('region', { name: '运行中', exact: true })).toBeVisible();
+  // The drawer closed (it leaves the accessibility tree), its entry now the one current page, as on the desktop's rail.
+  const drawer = page.locator('#session-navigation');
+  await expect(drawer).not.toHaveClass(/is-open/);
+  await expect(drawer.locator('.shell-rail-links [aria-current="page"]')).toHaveText(['AIHub']);
+  // The page itself, in this window: not the old page's address, not a link out.
+  expect(new URL(page.url()).pathname).toBe('/');
+  await expect(rail(page).getByRole('link', { name: /aihub/i })).toHaveCount(0);
+}
+
+async function openInApp(page: Page) {
+  await fakeBridge(page);
+  expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  await openFromDrawer(page);
+}
+
+/** 设置 shows one page on the whole screen: its title, and the path it sits under. */
+async function settingsAt(page: Page, title: string, path: string) {
+  const head = settings(page).locator('.pf-settings-head');
+  await expect(head.getByRole('heading', { level: 2 })).toHaveText(title);
+  await expect(head.locator('small')).toHaveText(path);
+  const { width, height } = page.viewportSize()!;
+  expect(await settings(page).boundingBox()).toEqual({ x: 0, y: 0, width, height });
+}
+
+/** B9: four tabs on one row, the lens a row of its own in two halves, tables as cards, a detail instead of its list. */
+async function phoneLayout(page: Page, info: TestInfo) {
   const width = page.viewportSize()!.width;
   // The four tabs share one row.
   const tops = await tabs(page).getByRole('button').evaluateAll(buttons => buttons.map(button => Math.round(button.getBoundingClientRect().top)));
@@ -62,9 +99,10 @@ test('one row of four tabs, the lens a whole row, cards, a detail instead of its
     return element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   });
   expect(Math.abs((await lens.evaluate(element => element.getBoundingClientRect().width)) - bar)).toBeLessThanOrEqual(1);
-  // A phone has no 设置: the jump is a sentence.
-  await expect(dash(page).getByText('请在电脑上打开 设置 › 工作空间').first()).toBeVisible();
-  await expect(dash(page).getByRole('button', { name: /^去设置/ })).toHaveCount(0);
+  // A phone has 设置: each jump is the desktop's button, never a sentence sending the reader to a computer.
+  await expect(dash(page).getByRole('button', { name: '管理 AIHub 连接 ›', exact: true })).toBeVisible();
+  await expect(dash(page).getByRole('button', { name: '去设置 › 工作空间', exact: true }).first()).toBeVisible();
+  await expect(dash(page)).not.toContainText('请在电脑上打开');
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath(`aihub-phone-${width}.png`), fullPage: true });
   // 执行: cards, each value under its column's name.
@@ -81,16 +119,102 @@ test('one row of four tabs, the lens a whole row, cards, a detail instead of its
   await expect(table).toBeHidden();
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath(`aihub-phone-detail-${width}.png`), fullPage: true });
-  expect(await page.evaluate(() => window.__pfBack!())).toBe(true);
+  expect(await back(page)).toBe(true);
   await expect(table).toBeVisible();
   await expect(detail).toHaveCount(0);
   await tabs(page).getByRole('button', { name: '执行池', exact: true }).click();
   await expect(dash(page).getByRole('table', { name: '机器' })).toBeVisible();
+  await expect(dash(page).getByRole('button', { name: '去设置 › 用户', exact: true })).toBeVisible();
   await noOverflow(page);
   await tabs(page).getByRole('button', { name: '项目', exact: true }).click();
   await dash(page).getByRole('navigation', { name: '项目列表' }).getByRole('button', { name: /^polyforge/ }).click();
-  await expect(dash(page).getByRole('region', { name: '项目详情' })).toContainText('请在电脑上打开 设置 › AIHub › 项目');
+  await expect(dash(page).getByRole('region', { name: '项目详情' }).getByRole('button', { name: '去设置 › 项目', exact: true })).toBeVisible();
+  await expect(dash(page)).not.toContainText('请在电脑上打开');
   await noOverflow(page);
-  expect(await page.evaluate(() => window.__pfBack!())).toBe(true);
+  await page.screenshot({ path: info.outputPath(`aihub-phone-project-${width}.png`), fullPage: true });
+  expect(await back(page)).toBe(true);
   await expect(dash(page).getByRole('navigation', { name: '项目列表' })).toBeVisible();
+}
+
+test('the drawer\'s AIHub opens the page: one row of four tabs, the lens a whole row, cards, a detail instead of its list (B9, A8)', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await openInApp(page);
+  await phoneLayout(page, info);
+});
+
+test.describe('at 375×812', () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+  test('the same layout (B9)', async ({ page }, info) => {
+    test.setTimeout(60_000);
+    // One more width, not one more per project.
+    test.skip(info.project.name !== 'phone-390', 'runs once');
+    await openInApp(page);
+    expect(page.viewportSize()).toEqual({ width: 375, height: 812 });
+    await phoneLayout(page, info);
+  });
+});
+
+test('in the app each 「去设置 ›」 opens 设置 on its page, and the back button returns to the AIHub page', async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await openInApp(page);
+  /** Back from a page 设置 opened on: up to 设置's list, then out to the AIHub page as it was left. */
+  async function backToDash() {
+    expect(await back(page)).toBe(true);
+    expect(await back(page)).toBe(true);
+    await expect(settings(page)).toHaveCount(0);
+    await expect(dash(page)).toBeVisible();
+  }
+  await dash(page).getByRole('button', { name: '管理 AIHub 连接 ›', exact: true }).click();
+  await settingsAt(page, '连接', '设置 › AIHub');
+  await expect(settings(page).getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button', { name: /^default/ })).toHaveAttribute('aria-pressed', 'true');
+  await page.screenshot({ path: info.outputPath(`aihub-phone-settings-${page.viewportSize()!.width}.png`) });
+  await backToDash();
+  await dash(page).getByRole('region', { name: '项目分布' }).getByRole('row', { name: /^项目 web / }).getByRole('button', { name: '去设置 › 工作空间', exact: true }).click();
+  await settingsAt(page, '工作空间', '设置');
+  await backToDash();
+  await tabs(page).getByRole('button', { name: '项目', exact: true }).click();
+  await dash(page).getByRole('navigation', { name: '项目列表' }).getByRole('button', { name: /^polyforge/ }).click();
+  await dash(page).getByRole('region', { name: '项目详情' }).getByRole('button', { name: '去设置 › 项目', exact: true }).click();
+  await settingsAt(page, '项目', '设置 › AIHub');
+  await backToDash();
+  // The project shown before the jump is still the one shown.
+  await expect(dash(page).getByRole('region', { name: '项目详情' })).toBeVisible();
+  await tabs(page).getByRole('button', { name: '执行池', exact: true }).click();
+  await dash(page).getByRole('button', { name: '去设置 › 用户', exact: true }).click();
+  // 设置 › AIHub › 用户 is listed only while the key is an AIHub admin's; this fixture's key is not, so it opens on 连接.
+  await settingsAt(page, '连接', '设置 › AIHub');
+  await backToDash();
+  await expect(tabs(page).getByRole('button', { name: '执行池', exact: true })).toHaveAttribute('aria-current', 'page');
+});
+
+test('a refused key in the app: 「去设置 › AIHub（更换密钥）」 opens 连接 at the key', async ({ page }) => {
+  await fakeBridge(page);
+  expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  await routeDashboard(page, dashState({ issue: { reason: 'keyRejected', error: 'AIHub 拒绝了密钥', code: 'AUTH-401' } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await rail(page).getByRole('button', { name: 'AIHub', exact: true }).click();
+  await expect(dash(page).getByText('AIHub 拒绝了此主机保存的密钥。')).toBeVisible();
+  await dash(page).getByRole('button', { name: '去设置 › AIHub（更换密钥）', exact: true }).click();
+  await settingsAt(page, '连接', '设置 › AIHub');
+  await expect(settings(page).locator('[data-settings-target="key"] input')).toBeVisible();
+});
+
+// A phone's browser (a touch screen up to 700 px wide, no app around the page): the same drawer entry, the same jumps.
+test('in a phone\'s browser the drawer\'s AIHub opens the page, and 「去设置 ›」 opens 设置 on its page', async ({ page }) => {
+  test.setTimeout(60_000);
+  expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  await openFromDrawer(page);
+  expect(await page.evaluate(() => 'polyforgeClient' in window)).toBe(false);
+  await expect(dash(page)).not.toContainText('请在电脑上打开');
+  await noOverflow(page);
+  await dash(page).getByRole('region', { name: '项目分布' }).getByRole('row', { name: /^项目 web / }).getByRole('button', { name: '去设置 › 工作空间', exact: true }).click();
+  await settingsAt(page, '工作空间', '设置');
+  // ← goes up to 设置's list, then closes 设置: the AIHub page again.
+  await settings(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
+  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
+  await expect(settings(page)).toHaveCount(0);
+  await expect(dash(page).getByRole('region', { name: '运行中', exact: true })).toBeVisible();
 });

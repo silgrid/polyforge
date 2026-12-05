@@ -4,8 +4,8 @@
 // and the confirmation before an update (the Mac app's bridge); a page without that bridge updating its host through the
 // host's route (POST /api/host/update, to a version the channel does not serve: the host keeps its version and the
 // popover says why); the add-workspace dialog; one event stream; without an AIHub · 项目 linked the 工单 panel's neutral
-// empty state; Settings → Harness: Pi ready with 「子代理、后台任务 · 尚未检测」, the npm registry npmmirror in the install
-// line (its address in the tooltip), no 「检查安装状态」.
+// empty state; Settings → Harness: Pi ready with 「子代理、后台任务 · 尚未检测（第一个 Pi 会话启动时检测）」, the npm registry npmmirror in the
+// install line (its address in the tooltip).
 // Feature checks are dev.24's (the brand's names dev.27's, IMGUPD): update them here when a feature changes.
 // Keep-going (RELFLOW C): every check section runs through section() (keepgoing.mjs); with SMOKE_KEEP_GOING=1 a failed
 // section leaves failed-<N>.png (an INFO line names it) and the next sections still run; the run then fails once, naming them.
@@ -68,7 +68,8 @@ try {
   const brandButton = brand.getByRole('button', { name: `Bundle 版本 ${bundleVersion}`, exact: true });
   const panel = page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
   const tools = page.getByRole('group', { name: '工作区工具' });
-  const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+  // dev.30 (M-TERM): the Shell tool and panel are called 终端.
+  const shell = page.getByRole('complementary', { name: '终端', exact: true });
   const tab = n => shell.getByRole('tab', { name: new RegExp(`^终端 ${n}\\b`) });
   const current = shell.locator('.workspace-shell-run:not([hidden])');
   const type = async command => {
@@ -169,7 +170,7 @@ try {
   await section('终端', async () => {
     // Terminals: 「终端 1」 starts by itself in HOME; 「+」 adds 「终端 2」.
     const shellCommand = page.waitForRequest(r => r.method() === 'POST' && /^\/api\/stream\/[^/]+\/shell$/.test(new URL(r.url()).pathname));
-    await tools.getByRole('button', { name: 'Shell', exact: true }).click();
+    await tools.getByRole('button', { name: '终端', exact: true }).click();
     await shellCommand;
     await current.getByRole('status').filter({ hasText: '已连接' }).waitFor();
     assert.equal(await tab(1).getAttribute('aria-selected'), 'true');
@@ -183,7 +184,7 @@ try {
     await current.locator('.xterm-rows').filter({ hasText: 'SECOND_TAB' }).waitFor();
     await page.screenshot({ path: join(shots, 'terminals.png') });
     assert.equal(await shell.getByRole('tab').count(), 2);
-    console.log(`PASS Shell: 终端 1 started by itself in ${HOME}; 终端 2 added with 「新建终端」, both 已连接`);
+    console.log(`PASS 终端 panel: 终端 1 started by itself in ${HOME}; 终端 2 added with 「新建终端」, both 已连接`);
   });
 
   await section('更新前确认运行中的终端', async () => {
@@ -208,7 +209,7 @@ try {
     await current.getByRole('status').filter({ hasText: '主机更新前已关闭终端。' }).waitFor();
     await page.keyboard.press('Escape');
     await page.unroute(`${origin}/api/settings/components`);
-    await shell.getByRole('button', { name: '关闭 Shell 栏', exact: true }).click();
+    await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
     console.log(`PASS 更新 asked 「有 2 个终端在运行，更新会关闭它们。」; 取消 kept them; 「关闭终端并更新」 closed them (requests ${terminalRequests.join(',')}) before the bridge update began with 0 running`);
   });
 
@@ -234,7 +235,7 @@ try {
       const otherPanel = other.getByRole('dialog', { name: 'Bundle 版本', exact: true });
       await otherPanel.getByRole('status').filter({ hasText: `可更新到 ${hostUpdateTo}` }).waitFor();
       assert.equal(await otherPanel.getByRole('button', { name: '复制命令', exact: true }).count(), 0);
-      // This page may have started a terminal of its own (the saved layout reopens Shell): the host then asks first (409 with
+      // This page may have started a terminal of its own (the saved layout reopens 终端): the host then asks first (409 with
       // their count) and 「关闭终端并更新」 sends closeTerminals; without one the update starts at once. Either way: 202.
       const started = other.waitForResponse(r => new URL(r.url()).pathname === '/api/host/update' && r.request().method() === 'POST' &&
         r.status() === 202, { timeout: 120_000 });
@@ -268,25 +269,25 @@ try {
     await page.screenshot({ path: join(shots, 'jobs-unconfigured.png') });
     await jobs.getByRole('button', { name: '打开 设置 → AIHub', exact: true }).click();
     const settings = page.getByRole('dialog', { name: '设置', exact: true });
-    const aihubTab = settings.getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button', { name: 'AIHub', exact: true });
+    // dev.30 (SETFRAME): one grouped navigation; the button lands on AIHub › 连接, the page shown is aria-current.
+    const aihubTab = settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '连接', exact: true });
     await aihubTab.waitFor();
-    assert.equal(await aihubTab.getAttribute('aria-pressed'), 'true');
+    assert.equal(await aihubTab.getAttribute('aria-current'), 'page');
     // Settings → Harness: Pi installed on dev.22, its extensions not checked yet (no native Pi session ran), the npm
-    // registry npmmirror, no 「检查安装状态」 on a ready harness.
+    // registry npmmirror (dev.30 SETPAGE-HARNESS: the page has one 刷新 and no 「检查安装状态」 at all).
     await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
     const install = settings.getByRole('region', { name: '安装状态', exact: true });
     await install.getByRole('status').filter({ hasText: /^已安装 · 1\./ }).waitFor();
-    await install.locator('.pf-settings-pi-extensions').filter({ hasText: '子代理、后台任务 · 尚未检测' }).waitFor();
+    await install.locator('.pf-settings-pi-extensions').filter({ hasText: '子代理、后台任务 · 尚未检测（第一个 Pi 会话启动时检测）' }).waitFor();
     // dev.24 (D24-npm-row): the registry select sits in the install line, the address in use in its tooltip; no row of its own.
     const registry = install.locator('.pf-settings-harness-actions').getByRole('combobox', { name: 'npm 源', exact: true });
     assert.equal(await registry.inputValue(), 'npmmirror');
     assert.match(await registry.getAttribute('title'), /^当前：https:\/\/registry\.npmmirror\.com\/。两个 Harness 共用/);
     assert.equal(await install.getByText('当前：', { exact: false }).count(), 0);
-    assert.equal(await install.getByRole('button', { name: '检查安装状态', exact: true }).count(), 0);
     await page.screenshot({ path: join(shots, 'settings-harness.png') });
     await page.keyboard.press('Escape');
     await settings.waitFor({ state: 'detached' });
-    console.log('PASS 工单 panel: neutral 「尚未关联 AIHub 项目」 leading to Settings → AIHub; Harness: Pi 尚未检测, npm 源 npmmirror in the install line, no 检查安装状态');
+    console.log('PASS 工单 panel: neutral 「尚未关联 AIHub 项目」 leading to Settings → AIHub; Harness: Pi 尚未检测, npm 源 npmmirror in the install line');
   });
 
   await section('添加工作空间', async () => {

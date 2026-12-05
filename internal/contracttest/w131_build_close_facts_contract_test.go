@@ -10,8 +10,8 @@ package test
 // plan-conformance and build with the replay (the line review runs,
 // --isolation host included, so the close replays each unit's run red
 // on the tree of its test commit in the same environment review
-// judges in), a red fixed before the hand-off, an exit 2 retried
-// after one minute at most twice and, still 2, disclosed in the
+// judges in), a red fixed before the hand-off, an exit 2 re-run
+// at once at most twice more and, still 2, disclosed in the
 // hand-off for review to re-run — never judged blocked; a plan the
 // lane inherited (the epic fix build's) skips the plan-conformance
 // line and runs only the replay; the skill's units.json template takes
@@ -46,7 +46,7 @@ func TestW131BuildCloseFactsTexts(t *testing.T) {
 			// review's lines, replay included: a red never hands off
 			"is fixed before the hand-off, never handed off on",
 			// the close's own exit-2 rule: retry, then disclose, never blocked
-			"wait one minute and run that line again, at most twice",
+			"run that line again at once, at most twice more",
 			"never `blocked` for it",
 			"exit 2 is no pass either (fix the input it names; a real machine blocker is `blocked`)",
 			"no file here is review's evidence",
@@ -69,7 +69,7 @@ func TestW131BuildCloseFactsTexts(t *testing.T) {
 			// an inherited plan (a fix build that never re-plans) runs only the replay
 			"(a plan the lane inherited skips this line and runs only the replay)",
 			"is fixed before the hand-off, never handed off on",
-			"wait one minute and run that line again, at most twice",
+			"run that line again at once, at most twice more",
 			"never `blocked` for it",
 			"exit 2 on `carries` is no pass either",
 			// the units.json template's commit ids: rev-parse's own output
