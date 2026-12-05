@@ -96,8 +96,8 @@ call, and a pass is the command's, not yours.
      `pf-audit-param-invalid`: the `audit` parameter's value is neither `on` nor `off` —
      hand off `blocked` at once, no retry (the owner fixes
      `steps.<project>.verification.params.audit` or the override; the summary names the
-     value). Otherwise: wait one
-     minute and run 2 again, at most twice more; still 2: hand off `blocked`, the result's
+     value). Otherwise: run 2
+     again at once, at most twice more; still 2: hand off `blocked`, the result's
      `summary` and the last log's tail in the body, what the machine needs as `--reason`.
 
 ## 交接要写什么 — what your hand-off carries

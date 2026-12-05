@@ -239,6 +239,32 @@ class SharedPlanTest(unittest.TestCase):
                          ["the nested engine root tools/site fell back to the full tier:"+
                           " the analyzer cannot see this root: falling back to the full tier"])
 
+    def test_plan_light_marks_a_declared_nested_full(self) -> None:
+        """A nested root whose full answer is its declared bar (its own
+        `stack=none` pin, no fallback diagnostic) still names why the run
+        is full — verification's tier reasons are unchanged — and is marked
+        declared, so the build close takes it as complete; a nested
+        fallback diagnosed by the engine is not marked."""
+        clone = Repo(os.path.join(self.root, "app"))
+        write(clone.dir, {".polyforge/verify-scope.conf": "stack=go\n",
+                          "tools/site/.polyforge/verify-scope.conf": "stack=none\n",
+                          "tools/web/.polyforge/verify-scope.conf": "stack=none\n"})
+        clone.git("add", "-A")
+        clone.git("commit", "-q", "-m", "conf")
+        root = report("scoped", cmd_of("fast-1", "fast", "true"), stack="go",
+                      paths=["tools/site/page.ts", "tools/web/app.ts"])
+        site = report("full", cmd_of("s-fast", "fast", "true"), stack="none")
+        web = report("full", cmd_of("w-fast", "fast", "true"), stack="none",
+                     diagnostics=["a carries key is malformed: falling back to the full tier"])
+        plan = scoped_plan.plan_light(clone.dir, "repos/app", "b0",
+                                      ask_of({"app": root, "site": site, "web": web}, []))
+        self.assertEqual(plan.status, scoped_plan.PLAN_PLANNED, plan.reason)
+        self.assertEqual(len(plan.nested_full), 2, plan.nested_full)
+        self.assertEqual(plan.nested_declared, [r for r in plan.nested_full if "tools/site" in r])
+        self.assertTrue(scoped_plan.declared_full(decode_report(json.dumps(site).encode())))
+        self.assertFalse(scoped_plan.declared_full(decode_report(json.dumps(web).encode())))
+        self.assertFalse(scoped_plan.declared_full(decode_report(json.dumps(report("full", stack="go")).encode())))
+
     def test_plan_light_statuses(self) -> None:
         """An engine that answers nothing leaves the repo unplanned with
         its why; a report that plans no command is empty, its reason
@@ -533,6 +559,41 @@ class ExecutionTest(FastChecksCase):
         self.assertTrue(scoped["confirmed"], "the whole command was re-run once and exited 0")
         self.assertTrue(os.path.exists(os.path.join(clone, "app", "flaky-marker")))
         self.assertIn("flaky on their one re-run", res["summary"])
+
+    def test_a_stack_none_pin_is_its_complete_selection(self) -> None:
+        """G9 (polyforge#286 dev.30): a repo whose conf pins `stack=none`
+        declares no analyzer, so the real engine's light report is the full
+        tier with the conf's own commands — the repo's whole declared bar,
+        not a fallback. The close runs those commands as its selection and
+        records their verdict (green here) instead of an incomplete that
+        stops every build close at the owner."""
+        self.task_repo("app", {".polyforge/verify-scope.conf": "stack=none\nfast_gate=echo gate-one\nfast_gate=echo gate-two\n",
+                               "SKILL.md": "base\n"}, {"SKILL.md": "changed\n"})
+        code, res = run_close(self.capsule, "app", ENGINE, os.path.join(self.capsule, "close.json"))
+        self.assertEqual(code, 0, res.get("summary"))
+        sel = res["details"]["selected"]["app"]
+        self.assertEqual(sel["status"], "green", sel.get("reason", ""))
+        self.assertEqual(sel["mode"], "full")
+        self.assertEqual(sorted(c.get("exit_code") for c in sel["commands"]), [0, 0], sel["commands"])
+        # a red conf command is a red selection, judged like a light one
+        self.task_repo("red", {".polyforge/verify-scope.conf": "stack=none\nfast_gate=false\n", "a.txt": "base\n"},
+                       {"a.txt": "changed\n"})
+        code, res = run_close(self.capsule, "red", ENGINE, os.path.join(self.capsule, "close-red.json"))
+        self.assertEqual(code, 1, res.get("summary"))
+        self.assertEqual(res["details"]["selected"]["red"]["status"], "red")
+
+    def test_an_unpinned_no_analyzer_repo_stays_incomplete(self) -> None:
+        """No supported manifest and no `stack=` pin is a fallback the engine
+        diagnoses, not a declaration: the close stays incomplete, runs
+        nothing and keeps the engine's reason."""
+        self.task_repo("app", {".polyforge/verify-scope.conf": "fast_gate=echo gate-one\n", "a.txt": "base\n"},
+                       {"a.txt": "changed\n"})
+        code, res = run_close(self.capsule, "app", ENGINE, os.path.join(self.capsule, "close.json"))
+        self.assertEqual(code, 1, res.get("summary"))
+        sel = res["details"]["selected"]["app"]
+        self.assertEqual(sel["status"], "incomplete")
+        self.assertIn("no supported stack manifest", sel["reason"])
+        self.assertEqual(sel["commands"], [])
 
     def test_engine_failure_is_not_judged(self) -> None:
         self.task_repo("app", {"a.txt": "base\n"}, {"c.txt": "mine\n"})

@@ -158,7 +158,8 @@ integration_batch`). What a later step's command needs travels in files, never i
   rounds, or a pre-existing or unattributed red, goes to the owner: revert (a `rewind
   --to revert` citing the owner — the gate's own FAIL would go to the repair step; back
   to revert, charged to nothing), rerun, or close red. It writes
-  `artifacts/integrate/gate-decision.json` (`result`, `reverts`) before every hand-off.
+  `artifacts/integrate/gate-decision.json` (`result`, `reverts`) before every `done` or
+  `fail` hand-off; a `blocked` gate (exit 2 or 3) decided nothing and leaves it as it stands.
 - **close** (`integrate.py close`, cheap tier; hub `get list batch`, attrs `integration`; wrap attrs
   `integration_batch`) —
   reads the batch, the reverts, the rulings, the gate and its decision, decides the result
