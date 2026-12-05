@@ -78,7 +78,7 @@ one partition; `packages/pf-core/src/config/cellcfg.ts` owns it):
 | `max_concurrent_tasks` | `[daemon]` | Host-only | live | the task lane's one Host-wide bound (every Cell's one-off tasks share it; default 2) |
 | `max_concurrent_bars` | `[daemon]` | Host-only | live | the Host heavy-run admission's slots |
 | `bar_load_threshold` | `[daemon]` | Host-only | live | the Host heavy-run admission's load gate |
-| `transient_error_patterns` | `[daemon]` | Host-only | live | the additional failure-classification list whose matches classify a failure `upstream_transient` (each item an RE2 regex; judged after the allowance/auth row and before the other built-in rows) |
+| `transient_error_patterns` | `[daemon]` | Host-only | live | the additional failure-classification list whose matches classify a failure `upstream_transient` (each item plain text, matched as a case-insensitive substring; judged after the allowance/auth row and before the other built-in rows) |
 | `model_error_patterns` | `[daemon]` | Host-only | live | the additional failure-classification list whose matches classify a failure model-class (`exit_model_class`) |
 | `slow_model_median_latency` | `[daemon]` | Host-only | live | the slow-model judgement's single-call median bound (default `60s`) |
 | `slow_model_p90_latency` | `[daemon]` | Host-only | live | the slow-model judgement's single-call p90 bound (default `180s`) |
@@ -103,7 +103,6 @@ one partition; `packages/pf-core/src/config/cellcfg.ts` owns it):
 | `agent_language` | `[daemon]` | Cell | live | the language of that Cell's step agents; when unset in a named Cell, it follows the default Cell's value |
 | `source` | `[model]` | Cell | restart-only | pi model-credential declaration of a named Cell: `shared-default` or an absolute directory. Each named Cell has its own harness root (`cells/<profile>`, or `<harness_root>/cells/<profile>`) with its own `step-agent`, `step-agent-sessions` and `summarize-cwd`. `shared-default` syncs the pi minimal set (`auth.json`, `models.json`) from the default Cell's source; a directory must be absolute and carry a readable `auth.json`. Claude has no per-Cell credential: every Cell's claude steps run on the operator's default Claude config, `~/.claude` of the daemon's user (polyforge#292). No declaration, or an unusable one, keeps the Cell's execution plane disabled with the reason on `GET /status`/`GET /profiles` (its data plane still serves). The default Cell keeps syncing from the Host `operator_agent_dir`. |
 | `[workspace."<path>"]` | table | Cell | next-claim | the Cell's repo mapping |
-| `summarize.models` / `.language` / `.interval_sec` | `[summarize]` | Cell | live | summarize lane |
 | `[memory_policy."<path>"."<entry>"]` | table family | Cell | next-claim | wrap-summary policy |
 | `step_tiers.<tier>` | `[step_tiers]` | Host-only | live | the step tier catalog (polyforge#143): one row per tier, its ordered `<harness>:<model>[:<effort>]` candidates — a level of every step's model chain (polyforge#286: a step naming the tier runs on its row, a step naming none on the `default` row, wherever the workspace yaml names no list of its own — [the precedence](#steps--model-candidates-per-project-and-step)) and the machine-level list doctor checks a workspace's user-written candidates against; Pi Web shows it in the 步骤能力档 column and edits one model's tier through the right-side drawer (polyforge#258 T3): every step re-reads the catalog with its CAS hash, moves the identity add-before-remove and unsets a vacated tier; direct edits still go through `pf config set step_tiers.<tier> … --host` (85b2). Tier names follow the lane tier grammar and are not limited to a lane's `tiers`; the conventional `default` tier carries the mainline models. [Section](#step_tiers--the-step-tier-catalog) |
 
@@ -271,7 +270,7 @@ dev.28 left them.
 Every Cell, `default` included, writes under `cells/<profile>/`
 (`daemon-id`, `machine-key`, `runtime-state.json`, `claiming.json`,
 `submit-queue.json`, `manual-models.json`, `events/`, `git/`,
-`model-health.json`, `task-reports/`, `step-agent*/`,
+`task-reports/`, `step-agent*/`,
 `summarize-cwd/`); with `harness_root` set, a Cell's harness dirs live
 under `<harness_root>/cells/<profile>/`. A data dir with the pre-Cell
 layout and no `layout-version` is refused at start: dev.29 carries no
@@ -301,8 +300,8 @@ max_concurrent_jobs = 6             # --max-concurrent-jobs: unquoted integer >=
 max_concurrent_tasks = 2            # no flag: unquoted integer >= 1 (every Cell's tasks share it)
 max_concurrent_bars = 2             # no flag: unquoted integer >= 1
 bar_load_threshold = 12             # no flag: unquoted number > 0
-transient_error_patterns = ['\btemporarily down\b', "edge node restarting"]  # no flag: an array of quoted RE2 regexes
-model_error_patterns = ['weird model failure']                             # no flag: the same shape
+transient_error_patterns = ["temporarily down", "edge node restarting"]  # no flag: an array of quoted texts (case-insensitive substrings)
+model_error_patterns = ['weird model failure']                          # no flag: the same shape
 slow_model_median_latency = "60s"    # no flag: quoted Go duration > 0
 slow_model_p90_latency = "180s"      # no flag: quoted Go duration > 0
 command_path = "/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"  # no flag: absolute dirs, ':'-separated
@@ -327,7 +326,7 @@ defaults:
 | `max_concurrent_tasks` | — | `2` (`task.DefaultLimit`) | The task lane's one Host-wide concurrency bound: how many one-off tasks (the analysis tasks, polyforge#72) run at once over every Cell of the Host. A start beyond it waits on the analysis queue (a queued request survives a restart). Tasks take NO `max_concurrent_jobs` (or `cell_max_concurrent_jobs`) slot — those bound work-item jobs only — so a full job ceiling never refuses a task and running tasks never hold back a job start; the task lane answers to this key alone. Live (the default Cell's file): a reload applies a change at once — the next start is judged by the new value; a lowered bound holds back only new starts, nothing running is stopped. |
 | `max_concurrent_bars` | — | `2` | The heavy-run admission's global slots: how many dispatches of a step declaring `resources: { admission: heavy }` (the develop lane's verification) run at once across every repo, work item and Cell of the Host. A further run waits in the admission queue — ordered by the work item's priority, then by when it first queued — holding no process, no budget and no job slot (`max_concurrent_jobs` does not count it while it waits — the freed slot may start other work — and counts it again once it is admitted, so the running count can briefly exceed the cap: new starts wait, nothing is stopped). Live (the default Cell's file): the next dispatch tick honours a change. |
 | `bar_load_threshold` | — | cores − 4 (at least `1`) | The heavy-run admission's load gate: a further heavy run is admitted only while the 1-minute load average (`/proc/loadavg`) is below this value. It never holds the only run (with no admitted run running the next one starts whatever the load), and it is ignored where the load cannot be read. An unquoted number > 0; live like `max_concurrent_bars`. |
-| `transient_error_patterns` | — | none (no additional rules) | The additional failure-classification list (polyforge#51): every item is one RE2 regex, and a failure text that matches one is classified `upstream_transient` (the same model retried after the transient backoff, never counted; no separate retry-count bound — the step's cumulative T is the only limit, like the built-in transients'). Judged after the allowance/auth row and before every other built-in row, on the text of an exited dispatch and of a live error turn alike — never on the driver's own error. A pattern that would swallow an allowance or auth failure cannot: that row is judged first and covers the bare 402. Written through `pf config set` as a JSON list of strings; a pattern a double-quoted value cannot hold verbatim (a backslash, a `"`, a non-printable character such as a tab) is stored as a single-quoted literal so it reads back verbatim (such a pattern that also holds `'` is refused — write the quote as `\x27`, or the `"` as `\x22`), a pattern that does not compile refuses the whole write naming the item, and an empty pattern is refused. Host-only, live: the next text classification reads the reloaded rules, no restart. |
+| `transient_error_patterns` | — | none (no additional rules) | The additional failure-classification list (polyforge#51): every item is plain text, and a failure text that contains one — compared case-insensitively, a regular-expression character being an ordinary character — is classified `upstream_transient` (the same model retried after the transient backoff, never counted; the third in a row on one model switches to the next candidate, the last candidate retrying on — the step's cumulative T is the only limit, like the built-in transients'; a task's failures are classified the same way). Judged after the allowance/auth row and before every other built-in row, on the text of an exited dispatch and of a live error turn alike — never on the driver's own error. A pattern that would swallow an allowance or auth failure cannot: that row is judged first and covers the bare 402. Written through `pf config set` as a JSON list of strings; a pattern a double-quoted value cannot hold verbatim (a backslash, a `"`, a non-printable character such as a tab) is stored as a single-quoted literal so it reads back verbatim (such a pattern that also holds `'` is refused — match a shorter part of the message that leaves the quote out), a pattern holding a regular-expression character is written with a one-line note (pf v0.3.0-dev.29 and older read the lists as RE2 regexes and refuse the whole `[daemon]` table on one RE2 cannot compile, `docs/upgrade.md`), and an empty pattern is refused. Host-only, live: the next text classification reads the reloaded rules, no restart. |
 | `model_error_patterns` | — | none (no additional rules) | The same list for model-class texts (polyforge#51): a match classifies the failure `exit_model_class`, switching the candidate at once — on a live error turn too, like the allowance row. The same shape, the same quoting rules and the same live behavior as `transient_error_patterns`. |
 | `slow_model_median_latency` | — | `60s` | The slow-model judgement's single-call median bound (polyforge#51): a cumulative-T expiry is `step_timeout_slow_model` only when the dying dispatch itself ran at least half of T AND at least 5 of its completed model calls were individually slow — the median over this bound or the p90 over `slow_model_p90_latency`. The call in progress counts nowhere; a dispatch of many fast calls (median under the bound) stays `step_timeout_long_task` however long it waited (the polyforge#25 misjudgement). A quoted Go duration > 0; live: every tick replays the live bounds, so a reload reaches an in-flight dispatch. |
 | `slow_model_p90_latency` | — | `180s` | The slow-model judgement's single-call p90 bound (polyforge#51); the same rules as `slow_model_median_latency`. |
@@ -464,10 +463,9 @@ removed when the write ends, so nothing is left beside the file).
 
 ```
 pf config get <key>              # effective value + source (flag|env|file|default)
-pf config set <key> <value>      # set a flat key, a [daemon] key, a [summarize] key or a whole [workspace] section
+pf config set <key> <value>      # set a flat key, a [daemon] key or a whole [workspace] section
 pf config set step_tiers.<tier> '["pi:prov/model", …]' --host   # one step tier's candidates (the [step_tiers] catalog, a level of every step's chain)
 pf config set '[workspace."/path"]' projects=a,b,c
-pf config set summarize.language English
 pf config set memory_policy.<default|project>.record|skip '["a", "b"]' --workspace /path   # or --cwd <dir>
 pf config unset <key>            # remove the line (or the whole section)
 pf config list                   # every key with its effective value, source, reload class and schema
@@ -475,14 +473,13 @@ pf config validate               # validate without writing
 ```
 
 Keys are addressed by their flat name (`server`), their `[daemon]` key
-name (`max_concurrent_jobs`), their `[summarize]` key name
-(`summarize.models`, `summarize.language`, `summarize.interval_sec`), a
+name (`max_concurrent_jobs`), a
 step_tiers catalog tier (`step_tiers.<tier>` — flat, machine-level and
 Host-only: `--host` or the default Cell writes it, a named Cell's scope
 refuses it; the value is a JSON list of `<harness>:<model>[:<effort>]`
 candidates, normalized as written), a
 memory_policy list (`memory_policy.<default|project>.record|skip`) or as a
-whole `[workspace."<path>"]` section. The `summarize.*` and `step_tiers.*`
+whole `[workspace."<path>"]` section. The `step_tiers.*`
 keys are flat
 machine-level keys and refuse `--workspace`/`--cwd`; a memory_policy key
 needs exactly one of them (`--workspace` a mapped path, `--cwd` resolved
@@ -507,7 +504,7 @@ Reload classes (one class per key):
 
 | Class | Keys | What a reload does |
 | --- | --- | --- |
-| live | `max_concurrent_jobs`, `max_concurrent_tasks`, `max_concurrent_bars`, `bar_load_threshold`, `command_path`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`, `transient_error_patterns`, `model_error_patterns`, `slow_model_median_latency`, `slow_model_p90_latency`, `summarize.models`, `summarize.language`, `summarize.interval_sec`, the whole `[step_tiers]` catalog | applied in the running daemon (the summarize lane's next call uses the new table; the failure-classification lists reach the next text classification and the slow-model bounds reach the next tick's judgement; every dispatch's composition reads the catalog — its rows are levels of every step's chain and a per-ticket capability tier expands through it — so a Host reload swaps the live snapshot and the next dispatch uses the new tiers with no restart; a named Cell's reload never writes it, and the readers (`pf doctor`, `pf config list`, `pf workflows`) take the new value too) |
+| live | `max_concurrent_jobs`, `max_concurrent_tasks`, `max_concurrent_bars`, `bar_load_threshold`, `command_path`, `step_timeout`, `stall_window`, `agent_language`, `claude_bin`, `transient_error_patterns`, `model_error_patterns`, `slow_model_median_latency`, `slow_model_p90_latency`, the whole `[step_tiers]` catalog | applied in the running daemon (the failure-classification lists reach the next text classification and the slow-model bounds reach the next tick's judgement; every dispatch's composition reads the catalog — its rows are levels of every step's chain and a per-ticket capability tier expands through it — so a Host reload swaps the live snapshot and the next dispatch uses the new tiers with no restart; a named Cell's reload never writes it, and the readers (`pf doctor`, `pf config list`, `pf workflows`) take the new value too) |
 | next-claim | the `[workspace]` mapping; the whole `[memory_policy]` family | mapping additions usable at the next dispatch (a removal/re-route with an in-flight job is refused and the work items are listed; removing the Cell's last mapping closes its execution plane at once — refused while the Cell holds work — and the first mapping opens it again, the `[workspace]` outcome's `detail` saying which; a mapping that would conflict with another serving Cell's live mapping is refused `DAEMON-409`, nothing applied — [Host and Cells](#host-and-cells--clitoml-and-cli-profiletoml)); the claim that follows writes the new effective memory policy into its capsule, a running job keeps the one its claim wrote |
 | connection-change | `server`, `api_key` | identity-stable: a changed `server` is refused ("create a new profile"; nothing applied); a changed `api_key` is verified with one heartbeat first — a different Hub user is refused, an unverifiable key is not taken for the same user (refused, retry later); a verified same-identity rotation is reported `pending-drain`: the Cell refuses new submits and automatic claims (`DAEMON-409` naming the pending connection rotation; nothing is queued — an analysis request waits queued) until it is safe-idle (no job record of any state, nothing queued or in flight, no running one-off task), then switches by itself with no second reload. Each admission's pending check and its enqueue or slot reservation are one step against the switch's idle decision, so an admission is either refused or seen by the switch, which then waits. The effective and pending credential are persisted in the Cell's `effective-connection.json` (0600, never echoed); the record is written at the Cell's first start. Every assembly (Host start, a Cell added or repaired in the workstation's settings) checks the file's normalized `server` against the Cell's recorded identity (`identity.json`): another server refuses the Cell with the new-profile route (an invalid default Cell blocks the Host start). A Host restart starts on the effective key and treats a differing file `api_key` as a pending change through the same identity check — a newer file value never switches the Cell's user nor bypasses the idle gate; one that is not adopted is reported on `GET /profiles`. An `api_key` removed from the file (`pf config unset api_key`, or a hand edit) is never shadowed by the persisted copy: a reload reports it `pending-restart` and on `GET /profiles`, drops a pending rotation, and the running Cell keeps its effective key until the Host restarts; the next start deletes the record and the Cell holds no credential — a named Cell is invalid (`api_key is not set`), the default Cell reads degraded naming the missing key, claims nothing and the proxy refuses its business (`DAEMON-409`); a key of the same Hub user set later is taken at once on reload (`applied`: nothing on the Hub to drain). A heartbeat answered for another Hub user than the recorded one degrades the Cell (claims stop) and the data-plane proxy refuses business on it (`DAEMON-409`) |
 | restart-only | `daemon_socket`, `harness_root`, `operator_agent_dir`, `python`, `container_engine` | reported pending; the running station keeps its value and its next start applies it |
@@ -539,13 +536,8 @@ constraints the shared validator actually enforces — `max_concurrent_jobs`,
 `agent_language` `{kind:"enum",values:["en","zh-CN"]}`,
 `transient_error_patterns` / `model_error_patterns` `{kind:"regex-list"}`,
 `slow_model_median_latency` / `slow_model_p90_latency` `{kind:"duration",min_exclusive:0}`
-(the validator refuses a list item that is not a compilable RE2 regex, and the panel's form checks only that a list is an array of non-empty strings — the regex dialect is pf's to judge, so a JS-only syntax passes the form and pf refuses the write);
-`language` has no enum). The three `summarize.*` items carry their
-effective value — `summarize.models` a list (absent with no `[summarize]`
-table: the lane is off), `summarize.language` / `summarize.interval_sec` the
-declared value or the documented default (`中文` / `60`, `source:
-"default"`) — with schemas `{kind:"model-list"}`, `{kind:"string"}` and
-`{kind:"int",min:10,max:3600}`. Every `[step_tiers]` tier answers one item
+(the kind keeps its pre-dev.30 name: every item is plain text matched as a case-insensitive substring, and the validator requires only an array of non-empty strings);
+`language` has no enum). Every `[step_tiers]` tier answers one item
 `step_tiers.<tier>` too — its candidate list, `class: "live"`, schema
 `{kind:"model-list"}`, `source: "file"` (absent tiers are not listed; the
 `--host` scope and the default Cell's list carry them, a named Cell's does
@@ -628,66 +620,21 @@ After a successful write `pf config` (and the workstation's settings)
 asks the running station to apply it (`POST /config/reload`); there is no
 file watcher and no separate reload verb (cut-list M5), so a hand edit
 takes effect with the next write through either writer or at the next
-station start. A bad reload applies nothing, names the offending key, emits
-one redacted event (key names only) and never stops the station. The
+station start. A bad reload applies nothing, names the offending key in its
+answer and never stops the station (since dev.30 no reload writes an event). The
 reload entry point refuses step and task tokens
 (`docs/reference/uds-routes.md`).
 
-### `[summarize]` — the summarize lane
+### `[summarize]` — accepted, never read
 
-dev.29 removed the summarize lane (cut-list D4): no work-item snapshot
-carries a narration and nothing calls a model for one. The table stays a
-valid, validated part of `cli.toml` — `pf config set|unset summarize.*` and
-`pf config list` still write and show it — so a file written for dev.28
-keeps loading and a rollback to dev.28 finds its values; dev.29 reads it
-and uses none of it. Below is the table as dev.28 used it.
-
-The model candidates of the demand-gated summarize lane — the one-line
-narration of a running step's live transcript that a watched work
-item's snapshot carries (polyforge#224). One machine-level table:
-every mapped workspace's work items use it; there is no
-per-workspace or per-project summarize setting (a
-`steps.<project>.summarize` key in a `.polyforge.yaml` is an unknown step
-id and refuses):
-
-```toml
-[summarize]
-models = [
-  "pi:prov/flash-model",        # tried in order on failure
-  "claude:claude-sonnet-5-5",
-]
-language = "English"            # optional; absent = 中文
-interval_sec = 120              # optional; absent = 60
-```
-
-`models` is mandatory in the table and as strict as a step entry's list in
-`steps:`: a non-empty array of unique `<harness>:<model>[:<effort>]`
-candidates. A table without `models`, with an empty list or with an
-unprefixed candidate refuses the whole cli.toml load (every `pf` command
-and the daemon; the error names the file and the line) — a claim never
-meets a silently-off lane. Any key other than `models`, `language` and
-`interval_sec` refuses with an error listing the three.
-
-`language` (polyforge#243) is the narration language: the prompt asks
-the model to "Answer in <language>." with the value inserted verbatim,
-and to keep code identifiers, file paths and commands as written.
-Absent, the narration is in 中文. The value is free text — no allowlist,
-no language codes, no length cap — but must be a quoted string that is
-non-empty and single-line after trimming.
-
-`interval_sec` (polyforge#250) is the minimum number of seconds between
-two summarize call starts for one work item (the clock is per work item
-and does not reset on a new step dispatch). Absent, it is 60. The value
-must be an unquoted integer from 10 to 3600, inclusive; anything else — a
-quoted `"60"`, a float, a duration such as `1m`, `0`, a negative or an
-out-of-range number — refuses with an error naming the range `10-3600`.
-It is never clamped. The per-attempt cap stays fixed at 20 calls per step
-dispatch, and no call starts while the previous one is still running,
-whatever the interval.
-
-In dev.28 the daemon served the table from its loaded cli.toml snapshot
-(class `live`), and no table left the lane silently off — no call, no
-error, no doctor row.
+dev.29 removed the summarize lane (cut-list D4); since dev.30 its table is
+read as nothing. A `cli.toml` that still carries `[summarize]` loads (only
+the file grammar applies: one such table, line syntax), whatever its rows
+say; `pf config set|unset summarize.*` refuses the key as unknown and
+`pf config list` shows none. Nothing removes the table from your file.
+Before rolling back to dev.29 — which validates the table and refuses a
+file whose rows it rejects — make sure any `[summarize]` table you edited
+since is valid (or delete it).
 
 ### `[step_tiers]` — the step tier catalog
 
@@ -709,7 +656,7 @@ One table, at most once per file. Every row is one tier — the key is the
 tier name (`^[a-z][a-z0-9-]{0,39}$`, the lane tier grammar, so a catalog
 tier and a lane `defaults.tiers` tier of the same name are the same
 tier) — and the value a non-empty array of unique
-`<harness>:<model>[:<effort>]` candidates, as strict as a `[summarize]`
+`<harness>:<model>[:<effort>]` candidates, as strict as a step entry's
 `models` list. The tier names are NOT limited to a lane's `tiers`: a
 catalog tier no installed lane declares is fine (doctor reports it as
 information), and the conventional `default` tier is where the mainline
@@ -760,8 +707,8 @@ dispatch expands it to the tier's ordered candidates; a `--models` chain
 on the same step still outranks it (polyforge#81). The catalog validates
 the name, never a candidate's admissibility.
 `pf doctor`'s `step tiers catalog` row warns when a user-written
-candidate (a workspace yaml `steps.*.models` or `tiers.*.models` list, or
-the `[summarize]` models) is not in the catalog — such a list outranks
+candidate (a workspace yaml `steps.*.models` or `tiers.*.models` list) is
+not in the catalog — such a list outranks
 the catalog and still runs — and skips while the catalog is empty. A
 table with no rows is an empty catalog; no table at all is the same
 state: every step then resolves from the workspace yaml and the lanes
@@ -843,8 +790,8 @@ taken literally between its quotes. A pattern item holding a backslash, a
 (`'\b402\b'`, `'"code":"insufficient_quota"'`) — a literal, the only way
 a backslash survives, because a double-quoted value rejects backslashes
 (the grammar stays strict; `pf config set` renders the quotes itself and
-refuses an item that also holds `'`: write that quote as `\x27` in the
-regex). The rest of the grammar
+refuses an item that also holds `'`: a pattern is plain text, so match a
+shorter part of the message without the quote). The rest of the grammar
 stays strict: escape sequences, inline tables, duplicate keys or tables,
 unquoted section keys and any table outside `[workspace."<path>"]`,
 `[daemon]`, `[summarize]` and `[memory_policy."<path>".<entry>]` refuse
@@ -903,8 +850,8 @@ one and the rewrite, and `pf config set` refuses to write one. The retired top-l
 shape) refuses with a migration message; `projects:` /
 `workflow_defaults:` are unknown keys like any other (upgrading from
 the pre-#169 shape: [upgrade.md](../upgrade.md)). The retired root
-`summarize:` and `memory_policy:` sections (now the cli.toml
-[`[summarize]`](#summarize--the-summarize-lane) table and
+`summarize:` and `memory_policy:` sections (the cli.toml
+[`[summarize]`](#summarize--accepted-never-read) table and
 [`[memory_policy]`](#memory_policy--the-wrap-summary-policy) family) are
 unknown top-level keys like any other since dev.29 dropped their
 migration (cut-list D6): the whole file is refused naming the file and the

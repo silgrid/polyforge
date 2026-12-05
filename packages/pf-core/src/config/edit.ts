@@ -25,8 +25,7 @@ import { WrappedError } from '../errors/index.ts';
 import { decodeGoString, encodeGoString, fsPath, goQuote, trimSpace, containsAny } from './go/text.ts';
 import { isNotExist, readFileError } from './go/oserr.ts';
 import { parseSectionHeader, parseTableHeader, stripTOMLComment, arrayClosed, isBareName, StepTiersSection } from './toml.ts';
-import { normalizeSummarizeModels } from './tables.ts';
-import { parseModelList } from './yamledit.ts';
+import { normalizeCandidateList } from './tables.ts';
 import { parseConfigKey, type ConfigKey } from './keys.ts';
 import { DefaultKey, defaultMemoryPolicy, type PolicyEntry } from './memorypolicy.ts';
 import { mappingWriteConflict, parseConfigText, projectTakenError, validateConfigForDaemon, type Config } from './load.ts';
@@ -274,10 +273,6 @@ export class ConfigLines {
     this.remove(h, end);
   }
 
-  private findSummarizeHeader(): number {
-    return this.findTableHeader((kind) => kind === 'summarize');
-  }
-
   private findPolicyHeader(path: string, entry: string): number {
     return this.findTableHeader((kind, p, e) => kind === 'policy' && p === path && e === entry);
   }
@@ -306,14 +301,6 @@ export class ConfigLines {
     this.unsetTableKey(this.findStepTiersHeader(), tier);
   }
 
-  setSummarize(name: string, value: string): void {
-    this.setTableKey(this.findSummarizeHeader(), summarizeHeader, name, value);
-  }
-
-  unsetSummarize(name: string): void {
-    this.unsetTableKey(this.findSummarizeHeader(), name);
-  }
-
   setPolicyList(path: string, entry: string, list: string, items: readonly string[]): void {
     this.setTableKey(this.findPolicyHeader(path, entry), policyHeader(path, entry), list, '[' + quoteList(items) + ']');
   }
@@ -323,7 +310,6 @@ export class ConfigLines {
   }
 }
 
-const summarizeHeader = '[summarize]';
 const stepTiersHeader = '[' + StepTiersSection + ']';
 
 /** `["a", "b"]`'s inner body, every item strconv.Quote'd. */
@@ -338,8 +324,25 @@ export function policyHeader(path: string, entry: string): string {
 }
 
 /** A failure-classification pattern array's inner body (polyforge#51). */
-export function quoteRegexList(key: string, items: readonly string[]): string {
-  return quoteLiteralList(key, 'pattern', 'write the quote as \\x27 (or the " as \\x22) in the regex', items);
+export function quotePatternList(key: string, items: readonly string[]): string {
+  return quoteLiteralList(key, 'pattern', 'a pattern is plain text: match a shorter part of the message that leaves the quote out', items);
+}
+
+/** RE2's metacharacters (Go regexp.QuoteMeta's set). */
+const regexChars = /[\\.+*?()|[\]{}^$]/;
+
+/**
+ * patternListNote: the note a failure-classification list write says when items hold regular-expression characters.
+ * Since dev.30 a pattern is plain text matched case-insensitively (liveconfig.ts); pf v0.3.0-dev.29 and older still
+ * read the lists as RE2 and refuse the whole [daemon] table on one pattern RE2 cannot compile. Delete the note with
+ * the rollback window to dev.29.
+ */
+function patternListNote(key: string, items: readonly string[]): string | undefined {
+  const marked = items.filter((p) => regexChars.test(p));
+  if (marked.length === 0) return undefined;
+  return `note: ${key}: ${marked.map(goQuote).join(', ')} ${marked.length === 1 ? 'is' : 'are'} matched as plain text (case-insensitive), ` +
+    'not as a regular expression; pf v0.3.0-dev.29 and older read these lists as RE2 regexes and refuse the whole [daemon] table ' +
+    'if one is not valid RE2 — rewrite such a pattern before going back';
 }
 
 /** One [step_tiers] tier's candidate array inner body (polyforge#143). */
@@ -411,8 +414,11 @@ function goQuoteChar(c: string): string {
   return "'" + q.slice(1, -1) + "'";
 }
 
-/** configSetValue: the text the editor writes for a key (and a workspace section's / policy list's items). */
-export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: string): { value: string; items: string[] } {
+/**
+ * configSetValue: the text the editor writes for a key (and a workspace section's / policy list's items), and the note
+ * the write says when it holds one (a pattern list with regular-expression characters).
+ */
+export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: string): { value: string; items: string[]; note?: string } {
   if (k.kind === 'workspace') {
     if (args.length !== 1) throw new Error(`config set ${k.raw}: expected one value, projects=<a,b,c>`);
     return { value: '', items: parseProjectsValue(args[0]!) };
@@ -428,8 +434,6 @@ export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: s
   if (args.length !== 1) throw new Error(`config set ${k.raw}: expected exactly one value`);
   const val = args[0]!;
   switch (k.kind) {
-    case 'summarize':
-      return { value: summarizeTOMLValue(k.name, val), items: [] };
     case 'step_tiers': {
       const r0 = unmarshalStringList(val);
       if (!r0.ok) {
@@ -437,7 +441,7 @@ export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: s
       }
       const items = r0.items ?? [];
       if (items.length === 0) throw new Error(`config set ${k.raw}: name at least one candidate, or unset the tier`);
-      const r = normalizeSummarizeModels(items);
+      const r = normalizeCandidateList(items);
       if (!r.ok) throw new Error(`config set ${k.raw}: ${r.reason}`);
       return { value: '[' + quoteCandidateList(k.raw, r.value) + ']', items: [] };
     }
@@ -453,10 +457,10 @@ export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: s
         case 'transient_error_patterns':
         case 'model_error_patterns': {
           const r0 = unmarshalStringList(val);
-          if (!r0.ok) {
-            throw new Error(`config set ${k.raw}: the value is a JSON list of regex strings, e.g. '["\\\\b402\\\\b", "over quota"]': ${r0.err}`);
-          }
-          return { value: '[' + quoteRegexList(k.raw, r0.items ?? []) + ']', items: [] };
+          if (!r0.ok) throw new Error(`config set ${k.raw}: the value is a JSON list of texts, e.g. '["gateway timeout", "over quota"]': ${r0.err}`);
+          const pats = r0.items ?? [];
+          const note = patternListNote(k.raw, pats);
+          return { value: '[' + quotePatternList(k.raw, pats) + ']', items: [], ...(note === undefined ? {} : { note }) };
         }
         case 'max_concurrent_jobs':
         case 'max_concurrent_tasks':
@@ -470,20 +474,6 @@ export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: s
       }
   }
   return { value: val, items: [] };
-}
-
-/** summarizeTOMLValue: models a quoted array, language quoted (trimmed, one line), interval_sec bare. */
-export function summarizeTOMLValue(key: string, raw: string): string {
-  switch (key) {
-    case 'summarize.models':
-      return '[' + quoteList(parseModelList(raw)) + ']';
-    case 'summarize.language':
-      if (containsAny(raw, '\r\n')) throw new Error('summarize.language: must be a single line');
-      return goQuote(trimSpace(raw));
-    case 'summarize.interval_sec':
-      return trimSpace(raw);
-  }
-  throw new Error(`config: unknown key ${goQuote(key)}`);
 }
 
 /** One `pf config set|unset` of a cli.toml key, as a pure text edit. */
@@ -514,7 +504,6 @@ export function planConfigEdit(e: ConfigEdit): { key: ConfigKey; apply: (text: s
         switch (k.kind) {
           case 'workspace': c.unsetWorkspace(k.name); break;
           case 'daemon': c.unsetDaemon(k.name); break;
-          case 'summarize': c.unsetSummarize(k.name.slice('summarize.'.length)); break;
           case 'model': c.unsetModel(k.name.slice('model.'.length)); break;
           case 'step_tiers': c.unsetStepTiers(k.name); break;
           case 'policy': c.unsetPolicyList(ws, k.name, k.list); break;
@@ -533,7 +522,6 @@ export function planConfigEdit(e: ConfigEdit): { key: ConfigKey; apply: (text: s
       switch (k.kind) {
         case 'workspace': c.setWorkspace(k.name, items); break;
         case 'daemon': c.setDaemon(k.name, value); break;
-        case 'summarize': c.setSummarize(k.name.slice('summarize.'.length), value); break;
         case 'model': c.setModel(k.name.slice('model.'.length), value); break;
         case 'step_tiers': c.setStepTiers(k.name, value); break;
         case 'policy': c.setPolicyList(ws, k.name, k.list, items); break;
@@ -542,11 +530,6 @@ export function planConfigEdit(e: ConfigEdit): { key: ConfigKey; apply: (text: s
       return c.toString();
     },
   };
-}
-
-/** applyConfigEdit's text half: one edit applied to a file's text. */
-export function editConfigText(text: string, e: ConfigEdit): string {
-  return planConfigEdit(e).apply(text);
 }
 
 // ---------------------------------------------------------------------------

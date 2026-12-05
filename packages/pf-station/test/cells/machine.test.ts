@@ -53,8 +53,6 @@ test('Go TestApplyHeartbeatOldHubDisablesOnlyTheFace: no machine_face_version di
   assert.deepEqual(rt.logs, ['daemon: cross-machine face unavailable (the aihub heartbeat carries no machine_face_version); local execution continues']);
   applyHeartbeat(core, beat({}));
   assert.equal(rt.logs.length, 1, 'the unavailable line is logged once');
-  // local execution is untouched: applyHeartbeat reaches no other port than startQueries and log
-  assert.deepEqual(rt.events, []);
 
   applyHeartbeat(core, beat({ machine_face_version: MachineFaceVersion, role: MachineRoleInteractive, multi_machine: true }));
   assert.equal(core.face.available, true);

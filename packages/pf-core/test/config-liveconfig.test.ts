@@ -7,7 +7,7 @@ import { tempDir } from './config-helpers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DefaultKey, DefaultSummarizeIntervalSec, DefaultSummarizeLanguage, LiveState, Plan, defaultMemoryPolicy, memoryPolicyFor,
+  DefaultKey, LiveState, Plan, defaultMemoryPolicy, memoryPolicyFor,
   type PolicyEntry,
 } from '../src/config/index.ts';
 
@@ -30,16 +30,8 @@ test('TestStateDefaultsAndSwaps', () => {
   assert.ok(new LiveState(null, '', 0n, 0n).getMapping().isEmpty());
 });
 
-test('TestSummarizeAndPolicyCopies', () => {
+test('TestPolicyCopies', () => {
   const s = new LiveState(null, '', 0n, 0n);
-  assert.deepEqual(s.getSummarize(), { models: null, language: DefaultSummarizeLanguage, intervalSec: DefaultSummarizeIntervalSec });
-  const input = { models: ['pi:a'], language: 'English', intervalSec: 30 };
-  s.setSummarize(input);
-  input.models[0] = 'pi:mutated';
-  const got = s.getSummarize();
-  assert.deepEqual(got, { models: ['pi:a'], language: 'English', intervalSec: 30 });
-  got.models![0] = 'pi:mutated';
-  assert.equal(s.getSummarize().models![0], 'pi:a');
   s.setMemoryPolicy(new Map([['/ws', new Map([['default', { record: ['r'], skip: null }]])]]));
   const mp = s.memoryPolicyOf('/ws')!;
   mp.get('default')!.record![0] = 'mutated';
@@ -92,17 +84,21 @@ test('TestAgentLanguageUsesDefaultCellUntilNamedCellOverrides', () => {
   assert.equal(named.getAgentLanguage(), 'en');
 });
 
-test('failure-classification rules: RE2 patterns compile to matching RegExps; a bad one changes nothing', () => {
+test('failure-classification rules: each pattern is plain text, matched case-insensitively (dev.30: no RE2)', () => {
   const s = new LiveState(null, '', 0n, 0n);
   assert.equal(s.getTransientErrorRules(), null);
-  s.setTransientErrorPatterns(['\\b402\\b', '(?i)over quota']);
-  const rules = s.getTransientErrorRules()!;
-  assert.equal(rules.length, 2);
-  assert.ok(rules[0]!.test('HTTP 402 payment'));
-  assert.ok(!rules[0]!.test('HTTP 4021'));
-  assert.ok(rules[1]!.test('Over Quota'));
-  assert.throws(() => s.setTransientErrorPatterns(['(']), { message: 'transient_error_patterns: pattern "(": error parsing regexp: missing closing ): `(`' });
-  assert.equal(s.getTransientErrorRules()!.length, 2, 'a refused swap keeps the old rules');
+  s.setTransientErrorPatterns(['Over Quota', '\\b402\\b', '(a*)*b', '(']);
+  const [quota, word, nested, paren] = s.getTransientErrorRules()!;
+  assert.ok(quota!.test('upstream says OVER QUOTA, retry later') && quota!.test('over quota'), 'case-insensitive both ways');
+  assert.ok(!quota!.test('over the quota'), 'a substring, not a word set');
+  assert.ok(word!.test('HTTP \\b402\\b') && !word!.test('HTTP 402 payment'), 'a backslash is a backslash');
+  // dev.29 let (a*)*b through the parse and threw "re2ToRegExp: unsupported" here; now it is the text itself
+  assert.ok(nested!.test('saw (A*)*B here') && !nested!.test('aab'));
+  assert.ok(paren!.test('call( failed') && !paren!.test('call failed'));
+  s.setModelErrorPatterns(['(a+)+$']);
+  const t0 = performance.now();
+  assert.ok(!s.getModelErrorRules()![0]!.test('a'.repeat(40) + 'b'), 'a nested quantifier is literal text: no backtracking');
+  assert.ok(performance.now() - t0 < 1000);
   s.setModelErrorPatterns([]);
   assert.deepEqual(s.getModelErrorRules(), []);
   s.setModelErrorPatterns(null);

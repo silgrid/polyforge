@@ -1,7 +1,11 @@
-// Go↔TS cross-implementation test of the config layer (polyforge#286 dev.29
-// B2) against the Go pf's answers frozen in
+// Cross-implementation test of the config layer (polyforge#286 dev.29 B2)
+// over the inputs and the Go pf's answers frozen in
 // conformance/tables/b2-config-xval-vectors.json from conformance/go/b2configxval
-// at c8ca3826 (the tool is deleted with the Go pf): its exported API
+// at c8ca3826 (the tool is deleted with the Go pf). dev.30: the read corpus
+// and the write sequences are held to the TS config layer's own answers,
+// recorded in conformance/golden/config-xval-core.json (PF_RECORD_GOLDEN=1
+// records them instead of comparing; recorded where TS answered as Go did, so
+// a re-record's diff is a behaviour change); the rest still to Go's. Go's API
 // (cli.ParseConfigBytes / LoadFileConfig / LoadHostSet / cli.Run for
 // `pf config set|unset`, `pf cell add`, `pf init`; cellcfg; mapping;
 // workspace.LoadBytes) over the operations below, which the TS side answers here:
@@ -14,22 +18,28 @@
 //   - TS writes → Go reads: Go's answer reading the TS file (whose bytes the
 //            step comparison pins) is what TS reads from Go's.
 //
+// dev.30 RE2SUB rewrote the read answers of the [daemon] error-pattern texts
+// (the five Go refused as uncompilable RE2 are accepted as plain text; two
+// refusals name "quoted texts") — the rest is Go's.
+//
 // Every path lives under one realpath'd temp root, <root> in the table, laid
 // out as it was for Go (HOME, XDG_CONFIG_HOME and POLYFORGE_DATA_DIR inside
 // it); the TS side writes its own root as <root> before comparing.
 
-import { tempDir } from './config-helpers.ts';
+import { recordGolden, tempDir } from './config-helpers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoRoot } from '../scripts/gen-contract.ts';
 import {
   ApiError, AmbiguityError, AmbiguousCwdError, DaemonKeyError, DuplicateError, HostSet, KeyError, Plan, TableKeyError,
-  asError, conflicts, discover, editConfigFile, editConfigText, initMemoryPolicy, loadFileConfig, matchCwd,
+  asError, conflicts, discover, editConfigFile, initMemoryPolicy, loadFileConfig, matchCwd,
   memoryPolicyFor, normalizeServer, parseConfigText, renderCellFile, validateConfigForDaemon,
   type Config, type Entry, type IndexEntry, type Party,
 } from '../src/config/index.ts';
+import { editConfigText } from './config-edit-text.ts';
 import { decodeGoString, encodeGoString, goQuote } from '../src/config/go/text.ts';
 import { WorkspaceError, loadWorkspaceYAMLBytes, projectKeys, type WorkspaceConfig } from '../src/config/wsyaml.ts';
 
@@ -60,6 +70,33 @@ interface Table {
 }
 
 const table = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'b2-config-xval-vectors.json'), 'utf8')) as Table;
+
+/** One recorded write step: the editor's refusal ("" when it wrote) and the file after it (null: absent). */
+interface WriteAnswer { refusal: string; file: string | null }
+interface Golden { recording: string; commit: string; read: Answer[]; write: { base: string; runs: WriteAnswer[]; reads_go_final: Answer }[] }
+const GOLDEN = join(repoRoot, 'conformance', 'golden', 'config-xval-core.json');
+const RECORD = recordGolden;
+const golden: Golden = RECORD ? { recording: '', commit: '', read: [], write: [] } : (JSON.parse(readFileSync(GOLDEN, 'utf8')) as Golden);
+const recorded = { read: false, write: false };
+
+/** Under PF_RECORD_GOLDEN=1, once both tests recorded: the golden written, one answer a line. */
+function recordedPart(part: 'read' | 'write'): void {
+  recorded[part] = true;
+  if (!recorded.read || !recorded.write) return;
+  const J = (v: unknown) => JSON.stringify(v);
+  golden.recording = "the TS config layer's answers to conformance/tables/b2-config-xval-vectors.json's read corpus and write sequences (packages/pf-core/test/config-xval.test.ts under PF_RECORD_GOLDEN=1)";
+  golden.commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).stdout.trim();
+  const out = ['{', ` "recording": ${J(golden.recording)},`, ` "commit": ${J(golden.commit)},`, ' "read": ['];
+  golden.read.forEach((a, i) => out.push(`  ${J(a)}${i < golden.read.length - 1 ? ',' : ''}`));
+  out.push(' ],', ' "write": [');
+  golden.write.forEach((b, i) => {
+    out.push(`  {"base": ${J(b.base)}, "reads_go_final": ${J(b.reads_go_final)}, "runs": [`);
+    b.runs.forEach((r, j) => out.push(`   ${J(r)}${j < b.runs.length - 1 ? ',' : ''}`));
+    out.push(`  ]}${i < golden.write.length - 1 ? ',' : ''}`);
+  });
+  out.push(' ]', '}');
+  writeFileSync(GOLDEN, out.join('\n') + '\n');
+}
 const root = realpathSync(tempDir('b2-xv-'));
 /** A directory of the frozen layout under the root. */
 const sub = (name: string) => {
@@ -122,7 +159,6 @@ function dumpConfig(c: Config): Record<string, unknown> {
       transient_error_patterns: qs(d.transientErrorPatterns), model_error_patterns: qs(d.modelErrorPatterns),
       slow_model_median_latency: String(d.slowModelMedianLatency), slow_model_p90_latency: String(d.slowModelP90Latency),
     },
-    summarize: c.summarize === null ? null : { models: qs(c.summarize.models), language: q(c.summarize.language), interval_sec: String(c.summarize.intervalSec) },
     memory_policy: mp,
     step_tiers: c.stepTiers === null ? null : Object.fromEntries([...c.stepTiers].map(([t, l]) => [q(t), qs(l)])),
   };
@@ -147,6 +183,13 @@ function tsAnswer(fn: () => Answer): Answer {
   }
 }
 
+/** A Go answer without its config dumps' `summarize` members (always null here; the TS config carries no [summarize], dev.30 D4). */
+function noSummarize<V>(v: V): V {
+  if (Array.isArray(v)) return v.map(noSummarize) as V;
+  if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'summarize').map(([k, x]) => [k, noSummarize(x)])) as V;
+  return v;
+}
+
 /** The Host set at path as the tool's hostset op answered it. */
 function dumpHostSet(path: string): Answer {
   return tsAnswer(() => {
@@ -163,20 +206,26 @@ function dumpHostSet(path: string): Answer {
 // The read corpus (its texts are the files' bytes as Go strings, invalid UTF-8 as lone surrogates; the last
 // one is the Go tests' w286 cli.toml fixture with @ROOT@ = /tmp/w286).
 
-test('read: TS parses the corpus to the Go pf\'s results', T, () => {
+test('read: TS parses the corpus to the recorded results', T, () => {
   let failures = 0;
-  const ok = table.read.filter((it) => it.go.ok === true).length;
   table.read.forEach((it, i) => {
     const ts = norm(tsAnswer(() => ({ ok: true, config: dumpConfig(parseConfigText(it.path, it.text)) })));
+    if (RECORD) {
+      golden.read.push(ts);
+      return;
+    }
     try {
-      assert.deepEqual(ts, it.go);
+      assert.deepEqual(ts, golden.read[i]);
     } catch {
       failures++;
-      if (failures <= 8) console.log(`case ${i} ${it.path} ${JSON.stringify(it.text)}\n  go: ${JSON.stringify(it.go)}\n  ts: ${JSON.stringify(ts)}`);
+      if (failures <= 8) console.log(`case ${i} ${it.path} ${JSON.stringify(it.text)}\n  want: ${JSON.stringify(golden.read[i])}\n  ts: ${JSON.stringify(ts)}`);
     }
   });
+  const ok = golden.read.filter((a) => a.ok === true).length;
   console.log(`read corpus: ${table.read.length} cases (${ok} accepted, ${table.read.length - ok} refused), ${failures} differ`);
   assert.equal(failures, 0);
+  if (RECORD) recordedPart('read');
+  else assert.equal(golden.read.length, table.read.length, 'the golden answers every read case');
 });
 
 // ---------------------------------------------------------------------------
@@ -189,15 +238,18 @@ function pfArgs(path: string, s: Step): { args: string[]; stdin: string } {
   return { args, stdin: s.apiKey ?? '' };
 }
 
-test('write: the TS editor writes Go `pf config set|unset`\'s bytes and refuses where Go refused; each reads the other\'s file alike', T, async () => {
+test('write: the TS editor writes the recorded bytes and refuses with the recorded text, step by step; it reads Go\'s final file as recorded', T, async () => {
   const wsA = sub('b2-wsa-x');
   sub('b2-wsb-x');
   symlinkSync(wsA, join(sub('b2-wsl-x'), 'link'));
   const steps = expand(table.write.steps);
   let compared = 0;
   let refusals = 0;
-  for (const base of table.write.bases) {
+  for (const [bi, base] of table.write.bases.entries()) {
     const name = base.base;
+    const runs: WriteAnswer[] = [];
+    const want = RECORD ? undefined : golden.write[bi];
+    assert.equal(RECORD || want?.base === name, true, `${name}: the golden's base ${bi}`);
     const dir = sub(`b2-w-${name}-x`);
     const goPath = join(dir, 'go', 'cli.toml');
     const tsPath = join(dir, 'ts', 'cli.toml');
@@ -215,24 +267,22 @@ test('write: the TS editor writes Go `pf config set|unset`\'s bytes and refuses 
       } catch (err) {
         tsErr = new Error((err as Error).message.split(tsPath).join(goPath));
       }
-      if (tsErr === null) {
-        assert.equal(go.code, 0, `${label}: TS wrote, Go refused: ${go.stderr}`);
-      } else {
-        refusals++;
-        assert.notEqual(go.code, 0, `${label}: TS refused (${tsErr.message}), Go wrote`);
-        const first = norm(tsErr.message.split('\n')[0]!);
-        assert.ok(go.stderr.includes(first), `${label}: Go's refusal ${JSON.stringify(go.stderr)} lacks TS's ${JSON.stringify(first)}`);
-      }
-      assert.equal(norm(readText(tsPath)), go.file, `${label}: written bytes differ`);
+      const got: WriteAnswer = { refusal: tsErr === null ? '' : norm(tsErr.message), file: norm(readText(tsPath)) };
+      if (tsErr !== null) refusals++;
+      if (RECORD) runs.push(got);
+      else assert.deepEqual(got, want!.runs[i], `${label}: the recorded refusal and written bytes`);
       compared++;
     }
     // cross-read the final files: TS reads Go's, as Go read TS's
     const goFinal = base.runs[base.runs.length - 1]!.file;
     if (goFinal !== null) writeFileSync(goPath, encodeGoString(expand(goFinal)), { mode: 0o600 });
-    const tsReadsGo = tsAnswer(() => ({ ok: true, config: dumpConfig(loadFileConfig(goPath)) }));
-    assert.deepEqual(norm(tsReadsGo), base.go_reads_final, `${name}: cross-read`);
+    const tsReadsGo = norm(tsAnswer(() => ({ ok: true, config: dumpConfig(loadFileConfig(goPath)) })));
+    if (RECORD) golden.write.push({ base: name, runs, reads_go_final: tsReadsGo });
+    else assert.deepEqual(tsReadsGo, want!.reads_go_final, `${name}: reading Go's final file`);
   }
-  console.log(`write sequences: ${table.write.bases.length} bases × ${steps.length} steps = ${compared} byte comparisons (${refusals} refusals agreed)`);
+  console.log(`write sequences: ${table.write.bases.length} bases × ${steps.length} steps = ${compared} comparisons (${refusals} refusals)`);
+  if (RECORD) recordedPart('write');
+  else assert.equal(golden.write.length, table.write.bases.length, 'the golden answers every base');
 });
 
 test('write: `pf cell add` and `pf init`\'s memory_policy block are the TS renderers\' bytes; TS reads Go\'s Host set alike', T, async () => {
@@ -276,7 +326,7 @@ test('write: `pf cell add` and `pf init`\'s memory_policy block are the TS rende
     writeFileSync(join(cfgDir, name), encodeGoString(expand(f.text)));
     chmodSync(join(cfgDir, name), parseInt(f.mode, 8));
   }
-  assert.deepEqual(norm(dumpHostSet(join(cfgDir, 'cli.toml'))), table.cells.hostset);
+  assert.deepEqual(norm(dumpHostSet(join(cfgDir, 'cli.toml'))), noSummarize(table.cells.hostset));
 });
 
 test('host sets: named Cells isolated, conflicts and symlinked workspaces judged as Go judged them', T, () => {
@@ -287,7 +337,7 @@ test('host sets: named Cells isolated, conflicts and symlinked workspaces judged
   const hs = table.host_sets;
   for (const [n, body] of Object.entries(hs.files)) writeFileSync(join(dir, n), expand(body), { mode: 0o600 });
   mkdirSync(join(dir, 'cli-dir.toml'));
-  assert.deepEqual(norm(dumpHostSet(join(dir, 'cli.toml'))), hs.hostset);
+  assert.deepEqual(norm(dumpHostSet(join(dir, 'cli.toml'))), noSummarize(hs.hostset));
   assert.deepEqual(norm({ ok: true, files: discover(dir).map((f) => ({ profile: q(f.profile), path: q(f.path), name_err: q(f.nameErr) })) }), hs.discover);
   // validation of every file
   for (const v of hs.validate) {

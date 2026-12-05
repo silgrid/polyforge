@@ -55,6 +55,8 @@ p { margin: 0 0 0.9rem; }
 .eyebrow { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0.22rem 0.8rem; margin-bottom: 1.4rem; background: var(--card); }
 .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 h1 { font-size: clamp(2.1rem, 5.2vw, 3.6rem); letter-spacing: -0.03em; line-height: 1.12; margin-bottom: 1.3rem; }
+/* owner 12-05 headline 「一个人、一个团队，<br>或一支云端智能体军团」: the 10-character second line fits the hero column */
+.hero h1 { font-size: clamp(2rem, 4.4vw, 3.1rem); }
 .lead { font-size: 1.12rem; color: var(--muted); max-width: 38rem; margin-bottom: 1.8rem; }
 .lead strong { color: var(--fg); font-weight: 600; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1.2rem; }
@@ -139,6 +141,18 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .pill.ask { background: var(--human-soft); color: var(--human-text); }
 .pill.queue { background: var(--bg-alt); color: var(--muted); border: 1px solid var(--line); }
 .pill.done { background: var(--ok-soft); color: var(--ok-text); }
+
+/* three ways to use it (owner 12-05): icon and title in one row like the feature cards, one sentence, 「怎么开始」 links;
+   each card spans three rows of a subgrid so the titles, sentences and link blocks line up across a row of cards */
+.modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; }
+.mode { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; align-content: start; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.6rem; }
+.mode h3 { font-size: 1.12rem; margin: 0; }
+.mode > p { color: var(--muted); font-size: 0.95rem; margin: 0 0 1.2rem; }
+.mode-start { padding-top: 0.9rem; border-top: 1px solid var(--line); }
+.mode-start p { font-size: 0.82rem; font-weight: 700; color: var(--muted); margin: 0 0 0.3rem; }
+.mode-start ul { list-style: none; margin: 0; padding: 0; }
+.mode-start li { margin: 0.2rem 0; font-weight: 600; font-size: 0.95rem; }
+.mode-start a::after { content: " →"; content: " →" / ""; }
 
 /* pillars */
 .features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; }
@@ -250,9 +264,9 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
   .workflow { padding: 1rem 0.5rem; }
   .wf-wide { display: none; }
   .wf-tall { display: block; }
-  .how-points, .features, .platforms { grid-template-columns: minmax(0, 1fr); }
+  .how-points, .modes, .features, .platforms { grid-template-columns: minmax(0, 1fr); }
   .platform-mac { grid-template-columns: minmax(0, 1fr); }
-  .platform, .feature { padding: 1.25rem; }
+  .platform, .mode, .feature { padding: 1.25rem; }
   .b-list li { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0.15rem; }
   .b-list .b-who { grid-column: 1 / -1; grid-row: 2; }
   .b-list .pill { grid-column: 2; grid-row: 1; }

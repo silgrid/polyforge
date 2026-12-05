@@ -8,7 +8,9 @@
 // hand-off is one of five classes, and each class has one disposal:
 //   - ended without a hand-off: the same session resumes with the reminder; MaxEwrStreak in a row block;
 //   - model class: the next candidate; none left blocks (NoUsableModelBlockPrefix);
-//   - transient (rate_limited, upstream_transient): the same model after the transient backoff, never counted;
+//   - transient (rate_limited, upstream_transient): the same model after the transient backoff, never counted —
+//     until the TransientSwitchStreak-th in a row on that model, which switches to the next candidate in a fresh
+//     session; the last candidate keeps backing off (supervise/failover.ts, owner ruling 2026-12-05);
 //   - timeout (step_timeout_long_task, tool_hung): the bound doubled and the same session resumed once; the
 //     second timeout since the last reset blocks;
 //   - any other exit: the same session resumed once; MaxOtherStreak in a row block.
@@ -27,6 +29,12 @@ import {
   CauseToolHung,
   fillDefaults,
   type FilledDefaults,
+  CauseUpstreamTransient,
+  failover,
+  transientBackoff,
+  transientCause,
+  TransientBackoffBase,
+  TransientBackoffMax,
 } from '../../supervise/index.ts';
 import { beforeEra, candidatePointer, isModelClass, streakEra } from './candidates.ts';
 import { stepOf, type DriverCore } from './core.ts';
@@ -42,6 +50,7 @@ import {
   type TransitionRequest,
 } from './transition.ts';
 import { toolWindowMs, type StepSpec } from './workflow.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 // Failure causes recorded on attempts (Attempt.failure_cause): the supervisor verdict causes plus the driver's
 // own exit sub-classes.
@@ -52,12 +61,12 @@ export const FailModelHung = CauseModelHung;
 export const FailToolHung = CauseToolHung;
 export const FailStepTimeoutLongTask = CauseStepTimeoutLongTask;
 export const FailStepTimeoutSlowModel = CauseStepTimeoutSlowModel;
-/** the provider throttled the dispatch (D7) — not model-class: the SAME model is retried after the backoff */
+/** the provider throttled the dispatch (D7) — transient: the same model after the backoff, the third in a row switches */
 export const FailRateLimited = CauseRateLimited;
 /** the process exited without a result and its last signal or exit text names a model problem */
 export const FailExitModel = 'exit_model_class';
-/** the upstream's return was corrupted or the transport dropped mid-flight: the SAME model, never counted */
-export const FailUpstreamTransient = 'upstream_transient';
+/** the upstream's return was corrupted or the transport dropped mid-flight: transient, never counted */
+export const FailUpstreamTransient = CauseUpstreamTransient;
 /** the driver's own I/O failed or the harness reported a host error */
 export const FailExitHost = 'exit_host_class';
 /** any other exit without a result (crash, operator kill, envelope never written) */
@@ -78,12 +87,8 @@ export const MaxTimeouts = 2;
 export const DefaultMaxStepFailures = MaxEwrStreak;
 /** opens the blocked reason of a step whose model-class death found no candidate left (no message wakes it) */
 export const NoUsableModelBlockPrefix = 'no usable model: ';
-/** the transient backoff, ms: TransientBackoffBase doubling to TransientBackoffMax, no retry-count bound */
-export const TransientBackoffBase = 1_000;
-export const TransientBackoffMax = 3 * 60_000;
-/** the D7 names of the transient backoff */
-export const RateLimitBackoffBase = TransientBackoffBase;
-export const RateLimitBackoffMax = TransientBackoffMax;
+/** the transient backoff (supervise/failover.ts, the one ladder a step and a task wait by), ms */
+export { TransientBackoffBase, TransientBackoffMax, transientBackoff, transientCause };
 
 /** StepFailure is one failed dispatch handed to the step_failed transition (supervision.go:340). */
 export interface StepFailure {
@@ -123,11 +128,6 @@ export interface FailureDecision {
   backoffMs: number;
 }
 
-/** Go: transientCause — the transient class: the same model after the backoff, never counted. */
-export function transientCause(cause: string | undefined): boolean {
-  return cause === FailRateLimited || cause === FailUpstreamTransient;
-}
-
 /** Go: timeoutCause — the timeout class: the bound doubled, one resume. */
 export function timeoutCause(cause: string | undefined): boolean {
   return cause === FailStepTimeoutLongTask || cause === FailToolHung;
@@ -165,32 +165,31 @@ export function classStreak(attempts: readonly capsule.Attempt[] | null | undefi
   return n;
 }
 
-/** Go: transientBackoff — the wait (ms) before the (streak+1)-th consecutive transient re-dispatch. */
-export function transientBackoff(streak: number): number {
-  let d = TransientBackoffBase;
-  for (let i = 0; i < streak && d < TransientBackoffMax; i++) d *= 2;
-  return Math.min(d, TransientBackoffMax);
-}
-
-/** Go: transientStreak — the trailing consecutive transient deaths (audit-only entries skipped; no era). */
-export function transientStreak(attempts: readonly capsule.Attempt[] | null | undefined): number {
+/**
+ * Go: transientStreak — the trailing consecutive transient deaths on candidate (audit-only entries skipped; no
+ * era): a death on another candidate, or of another class, ends it (G9FIX: the streak, the switch and the backoff
+ * ladder are per candidate).
+ */
+export function transientStreak(attempts: readonly capsule.Attempt[] | null | undefined, candidate: string): number {
   const list = attempts ?? [];
   let n = 0;
   for (let i = list.length - 1; i >= 0; i--) {
     const a = list[i]!;
     if (auditOnly(a)) continue;
-    if (a.cause !== CauseInfraFailure || !transientCause(a.failure_cause)) break;
+    if (a.cause !== CauseInfraFailure || !transientCause(a.failure_cause) || (a.candidate ?? '') !== candidate) break;
     n++;
   }
   return n;
 }
 
 /**
- * Go: decidedBackoff — the wait (ms) a death of cause owes before the step's next dispatch, given the attempts
- * BEFORE that death: the transient backoff for a transient cause, none for anything else.
+ * Go: decidedBackoff — the wait (ms) a death of cause on candidate owes before the step's next dispatch, given the
+ * attempts BEFORE that death: the transient backoff of candidate's own streak for a transient cause, none for
+ * anything else (a transient death that switched owes none either: decideFailureLocked zeroes it, and retryOwed
+ * reads a switched candidate as owing nothing).
  */
-export function decidedBackoff(prior: readonly capsule.Attempt[] | null | undefined, cause: string | undefined): number {
-  return transientCause(cause) ? transientBackoff(transientStreak(prior)) : 0;
+export function decidedBackoff(prior: readonly capsule.Attempt[] | null | undefined, cause: string | undefined, candidate: string): number {
+  return transientCause(cause) ? transientBackoff(transientStreak(prior, candidate)) : 0;
 }
 
 /**
@@ -217,7 +216,7 @@ export function retryOwed(exec: capsule.Execution | null, now: Date): [waitMs: n
   ) {
     return [0, ''];
   }
-  const backoff = decidedBackoff(list.slice(0, j), a.failure_cause);
+  const backoff = decidedBackoff(list.slice(0, j), a.failure_cause, a.candidate ?? '');
   if (backoff <= 0) return [0, ''];
   const at = capsule.parseRFC3339Nano(a.interrupted_at ?? '');
   if (at === null) return [0, ''];
@@ -226,11 +225,6 @@ export function retryOwed(exec: capsule.Execution | null, now: Date): [waitMs: n
   if (waitNs <= 0n) return [0, ''];
   const owed = waitNs < backoffNs ? waitNs : backoffNs;
   return [Number(owed) / 1_000_000, a.failure_cause ?? ''];
-}
-
-/** Go: rateLimitBackoff — the transient backoff under its D7 name. */
-export function rateLimitBackoff(streak: number): number {
-  return transientBackoff(streak);
 }
 
 /**
@@ -315,7 +309,19 @@ export function decideFailureLocked(d: DriverCore, stepID: string, st: capsule.S
   const q = config.gotext.goQuote;
   if (transientCause(cause)) {
     dec.count = Number(sup.failure_count ?? 0);
-    dec.backoffMs = decidedBackoff(st.attempts, cause);
+    const cands = effectiveCandidates(d, stepID) ?? [];
+    const ptr = candidatePointer(st.candidate ?? '', st.attempts, cands);
+    // the candidate the dying dispatch ran: the pointer's (the anchor plus what a model-class death still owes)
+    const ran = cands.length > 0 ? cands[ptr]! : (st.candidate ?? '');
+    const f = failover('transient', transientStreak(st.attempts, ran), cands.length > 0 && ptr < cands.length - 1);
+    if (f.kind === 'next') {
+      dec.switch = true;
+      dec.fresh = true;
+      dec.from = cands[ptr]!;
+      dec.to = cands[ptr + 1]!;
+    } else {
+      dec.backoffMs = decidedBackoff(st.attempts, cause, ran);
+    }
   } else if (isModelClass(cause)) {
     const cands = effectiveCandidates(d, stepID) ?? [];
     // model selection reads no streak era: a switch a chain-end or no-chain death still owes survives the
@@ -431,6 +437,6 @@ export async function emit(d: DriverCore, kind: string, body: Record<string, unk
   try {
     await d.log.append(d.wi.id, kind, body);
   } catch (e) {
-    process.stderr.write(`driver: ${d.wi.id}: event ${kind} append failed (degraded, state unaffected): ${e instanceof Error ? e.message : String(e)}\n`);
+    process.stderr.write(`driver: ${d.wi.id}: event ${kind} append failed (degraded, state unaffected): ${errorText(e)}\n`);
   }
 }

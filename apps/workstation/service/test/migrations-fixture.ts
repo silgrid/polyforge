@@ -85,6 +85,7 @@ else
   if [ -z "$pub" ] || ! grep -qF "$pub" "$CTL/home/.ssh/authorized_keys" 2>/dev/null; then echo "user@$host: Permission denied (publickey)." >&2; exit 255; fi
 fi
 export HOME="$CTL/home" PATH="$CTL/bin:$PATH" CTL
+unset PI_CODING_AGENT_DIR
 case "$cmd" in
   *"tail -c"*) if [ -e "$CTL/throttle" ]; then sh -c "$cmd" | "$CTL/bin/throttle" --tie; exit $?; fi;;
 esac
@@ -125,7 +126,7 @@ case "$1" in
       *Config.Env*) cat "$CTL/containers/$id/env" 2>/dev/null;;
       *) echo "$id";;
     esac;;
-  exec) shift; c=$1; shift; [ -d "$CTL/containers/$c" ] || { echo "Error: No such container: $c" >&2; exit 1; }
+  exec) shift; [ "$1" = -i ] && shift; c=$1; shift; [ -d "$CTL/containers/$c" ] || { echo "Error: No such container: $c" >&2; exit 1; }
     running "$c" || { echo "Error response from daemon: container $c is not running" >&2; exit 1; }
     exec "$@";;
   cp) src=$2; dst=$3; path=\${src#*:}

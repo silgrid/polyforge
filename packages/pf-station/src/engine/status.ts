@@ -187,12 +187,8 @@ export async function hostStatus(h: HostView, withHarnesses: boolean): Promise<c
 export function hostStatusRoute(h: HostView) {
   return async (req: RouteRequest) => {
     if (req.identity.kind === 'user' && req.identity.profile !== '') return req.forward();
-    try {
-      const agg = await hostStatus(h, new URLSearchParams(req.rawQuery).get('harnesses') === '1');
-      return answerJSON(200, marshal(cli.StatusResponse, agg));
-    } catch (err) {
-      return answerErrorOf(err);
-    }
+    const agg = await hostStatus(h, new URLSearchParams(req.rawQuery).get('harnesses') === '1');
+    return answerJSON(200, marshal(cli.StatusResponse, agg));
   };
 }
 
@@ -221,12 +217,7 @@ export function cellOpsConfigRoute(h: Pick<HostView, 'cellOf'>) {
 export function hostOpsConfigRoute(h: HostView) {
   return async (req: RouteRequest) => {
     if (req.identity.kind === 'user' && req.identity.profile !== '') return req.forward();
-    let body: OpsConfigRequest;
-    try {
-      body = decodeBody(OpsConfigRequest, req.body);
-    } catch (err) {
-      return answerErrorOf(err);
-    }
+    const body: OpsConfigRequest = decodeBody(OpsConfigRequest, req.body);
     const max = body.max === null || body.max === undefined ? null : Number(body.max);
     if ((body.auto ?? null) === null && max === null) return answerError(ERROR_CODES.ErrDaemonBadInput, 'ops config requires auto and/or max');
     if (max !== null && max < 1) return answerError(ERROR_CODES.ErrDaemonBadInput, 'max must be >= 1 (DAEMON-400)');

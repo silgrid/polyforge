@@ -26,7 +26,7 @@ import { checkFileExpectation, parseConfigWriteArgs, type ConfigExpectation } fr
 import { emitJSON, orUnset, put, readAPIKey } from './common.ts';
 import { checkKeyScope, configDaemon, listedInScope, scopePath, selectConfigScope, type ConfigScope } from './scope.ts';
 import {
-  daemonDefault, daemonListValue, daemonValue, fileFact, flatValue, hasDaemonKey, loadConfigView, memoryPolicyList, summarizeValueOf,
+  daemonDefault, daemonListValue, daemonValue, fileFact, flatValue, hasDaemonKey, loadConfigView, memoryPolicyList,
 } from './view.ts';
 import { resolveWorkspaceTarget, runWorkspaceWrite } from './yaml.ts';
 
@@ -74,8 +74,8 @@ function namedCell(sc: ConfigScope): boolean {
 async function runConfigGet(cli: CliContext, sc: ConfigScope, args: readonly string[]): Promise<void> {
   if (args.length !== 1) throw new Error('config get: expected exactly one key');
   const k = parseConfigKey(args[0]!);
-  if (k.kind === 'summarize' || k.kind === 'policy' || k.kind === 'step_tiers') {
-    throw new Error(`config get ${k.raw}: read it via \`pf config list\` (the one read face of the [summarize] table, the memory_policy family and the [step_tiers] catalog)`);
+  if (k.kind === 'policy' || k.kind === 'step_tiers') {
+    throw new Error(`config get ${k.raw}: read it via \`pf config list\` (the one read face of the memory_policy family and the [step_tiers] catalog)`);
   }
   checkKeyScope(cli, sc, 'get', k);
   const v = loadConfigView(cli, sc);
@@ -183,11 +183,6 @@ async function runConfigList(cli: CliContext, sc: ConfigScope): Promise<void> {
     if (schema?.kind === 'int' && /^[+-]?\d+$/.test(val) && Number.isSafeInteger(Number(val))) value = Number(val); // a JSON number
     if (schema?.kind === 'regex-list') value = daemonListValue(v.eff.daemon, key) ?? typedNil; // a JSON array (null when unset)
     items.push({ key, value, source: src, class: mustClass(key), schema });
-  }
-  for (const key of namesOfKind('summarize')) {
-    if (!listedInScope(sc, 'summarize', key)) continue;
-    const { value, source } = summarizeValueOf(v.file.summarize, key);
-    items.push({ key, value: value ?? undefined, source, class: mustClass(key), schema: configSchema(key) });
   }
   // the [step_tiers] catalog: one item per tier (polyforge#143)
   for (const tier of [...(v.file.stepTiers?.keys() ?? [])].sort(gotext.compareGo)) {
@@ -312,17 +307,18 @@ async function runConfigWrite(cli: CliContext, sc: ConfigScope, set: boolean, ar
   checkKeyScope(cli, sc, verb, k);
   const ws = configWritePath(cli, sc, verb, k, wsFlag, cwdFlag);
   let apply: (text: string) => string;
+  let note: string | undefined;
   if (set) {
     const values = pos.slice(1);
     // api_key never comes from argv: stdin only
     const apiKey = k.kind === 'flat' && k.name === 'api_key' && values.length === 0 ? readAPIKey(cli.stdin, cli.stderr) : undefined;
-    const { value, items } = configSetValue(k, values, apiKey);
+    const { value, items, note: setNote } = configSetValue(k, values, apiKey);
+    note = setNote;
     apply = (text) => {
       const c = new ConfigLines(text);
       switch (k.kind) {
         case 'workspace': c.setWorkspace(k.name, items); break;
         case 'daemon': c.setDaemon(k.name, value); break;
-        case 'summarize': c.setSummarize(k.name.slice('summarize.'.length), value); break;
         case 'model': c.setModel(k.name.slice('model.'.length), value); break;
         case 'step_tiers': c.setStepTiers(k.name, value); break;
         case 'policy': c.setPolicyList(ws, k.name, k.list, items); break;
@@ -336,7 +332,6 @@ async function runConfigWrite(cli: CliContext, sc: ConfigScope, set: boolean, ar
       switch (k.kind) {
         case 'workspace': c.unsetWorkspace(k.name); break;
         case 'daemon': c.unsetDaemon(k.name); break;
-        case 'summarize': c.unsetSummarize(k.name.slice('summarize.'.length)); break;
         case 'model': c.unsetModel(k.name.slice('model.'.length)); break;
         case 'step_tiers': c.unsetStepTiers(k.name); break;
         case 'policy': c.unsetPolicyList(ws, k.name, k.list); break;
@@ -346,7 +341,7 @@ async function runConfigWrite(cli: CliContext, sc: ConfigScope, set: boolean, ar
     };
   }
   const res = await applyConfigEdit(cli, sc, k, apply, exp);
-  for (const note of res.notes) put(cli.stderr, note + '\n');
+  for (const n of note === undefined ? res.notes : [...res.notes, note]) put(cli.stderr, n + '\n');
   renderConfigWrite(cli, res);
 }
 

@@ -45,9 +45,10 @@ const TYPES: Record<string, GoType<any>> = {
 
 test('capsule: constants are Go’s', () => {
   const got: Record<string, unknown> = {};
-  for (const k of Object.keys(file.constants)) got[k] = (capsule as Record<string, unknown>)[k];
-  got.MaxGitRequestBodyBytes = String(capsule.MaxGitRequestBodyBytes);
-  assert.deepEqual(got, file.constants);
+  // MaxGitRequestBodyBytes is the AIHub git proxy's cap alone: nothing in TS reads it
+  const { MaxGitRequestBodyBytes: _hubOnly, ...want } = file.constants;
+  for (const k of Object.keys(want)) got[k] = (capsule as Record<string, unknown>)[k];
+  assert.deepEqual(got, want);
 });
 
 test('capsule: every record type decodes and re-encodes as Go does', () => {

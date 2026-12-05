@@ -2344,3 +2344,151 @@ engine's restart reconciliation then treats them like a crash. Rolling
 back to dev.28 needs no step of its own: no SQL changed, so the built-in
 AIHub keeps its data, and dev.28 reads the state dev.29 wrote; a token
 means nothing to dev.28 and none is on disk.
+
+## v0.3.0, Pi Web leaves the repository (polyforge#286, dev.30)
+
+dev.30 deletes `pi-web/`, the Pi Web package's tree. Nothing on a host or in
+the AIHub changes: no SQL, no on-disk state, no route.
+
+- **The formal release carries no Pi Web package.** `.polyforge/release.sh`
+  publishes `aihub-image.digest`, `SHA256SUMS` and `release-manifest.json`
+  (the manifest's ordering statement drops its Pi Web clause), no
+  `silgrid-pi-web-<tag>.tgz`; `release.sh --verify` checks that set, so a
+  release that still carries the tarball (every release before dev.30)
+  fails its asset-set check — audit such a release with the release.sh of
+  its own tag.
+- **`deploy.sh --component pi-web` is gone**: it is an unknown component
+  (exit 2); `aihub`, the default, is unchanged.
+- **A machine that runs Pi Web keeps it.** The installed package and its
+  service are not touched. A reinstall must name a release that still
+  carries the tarball (`PIWEB_INSTALL_VERSION=v0.2.4` for
+  `deploy-piweb.sh`): a release after dev.30 has none, so the script's
+  latest-release path fails.
+- **Gates.** CI, `make check` and the verification bar no longer run the
+  Pi Web package's install, lint, type check, unit tests or browser suites
+  (pf CI's `full-e2e` job is gone); the full gate's `go` group stays. The
+  verification image drops the second Chromium build, so its gate id and
+  caches start fresh.
+- **An older checkout** keeps its ignored `pi-web/node_modules` and
+  `.next` after it moves past dev.30; the root `.gitignore` ignores
+  `/pi-web/`, and `rm -rf pi-web` removes them.
+
+Rolling back to dev.29 needs no step of its own.
+
+## v0.3.0, the failure-classification lists match plain text, not RE2 (polyforge#286, dev.30)
+
+The `cli.toml` keys `[daemon] transient_error_patterns` and
+`model_error_patterns` keep their names and shape, but each item is now
+plain text: a failure text matches when it contains the item, compared
+case-insensitively. A regular-expression character is an ordinary
+character, so a value dev.29 read as an RE2 regex now matches only its
+literal text — `\b402\b` finds the seven characters `\b402\b`, and
+`(?i)over quota` needs the `(?i)` in the message. Rewrite such a value as
+the text it should find (`402`, `over quota`). A value dev.29 refused (a
+lone `(`, `[z-a]`) is accepted, and `(a*)*b` — which dev.29 let through
+but could not load — is no longer an error. `pf config set` of a list
+holding a regular-expression character writes it and prints one note.
+No other on-disk format, no route and no SQL changed.
+
+Rolling back to dev.29: dev.29 reads these lists as RE2 regexes again. A
+value that is not valid RE2 (a lone `(` or `[`, a leading `*`) makes it
+refuse the whole `[daemon]` table: `pf config get`, `pf config list` and
+`pf config set` of any other key fail naming the key and the line, and the
+station starts without its engine — its pages stay up and say why, but
+Settings cannot repair it (it does not edit these keys, and its other
+writes fail on the same table). Before going back, remove or rewrite such
+values (`pf config unset transient_error_patterns`). Already back,
+`pf config unset <key>` still works on dev.29, and the station starts its
+engine at its next retry (30 s, doubling to 5 min). A value that is valid
+RE2 loads on dev.29 and is matched as a regex again.
+
+## v0.3.0, AIHub upkeep: a weekly full gc of every work-item repo and the snapshot retention (polyforge#286, dev.30)
+
+An AIHub server now looks after its own disk ([the command
+reference](reference/commands.md), "`pf aihub` upkeep"):
+
+- **The bare repos.** The hourly janitor used to run `git gc --auto`,
+  which never packs a single work item's small repo (its loose-object
+  threshold is far above what one holds), so `git/` grew unpacked. Now
+  every repo gets a full `git gc` at least once a week: each pass takes
+  the repos whose last full gc is about a week old, or that never had
+  one, oldest first and one at a time, at most the share that brings
+  every repo round within the week (757 repos: five an hour). A gc past
+  10 minutes is killed, logged and retried by a later pass; each gc logs
+  the repo's size before and after. A repo's last full gc time is a new
+  `pf-last-full-gc` file inside it.
+- **The database snapshots.** After each `pf backup` has written its new
+  `backups/aihub-<time>.db`, the server removes the older snapshots of
+  that name shape beyond the newest three, the new one always kept. The
+  count is the new server flag `--backup-keep` (default 3). Nothing is
+  removed at start-up or after a failed snapshot, and no other file in
+  `backups/` is touched.
+
+What changes on an existing server:
+
+- **The first `pf backup` after the upgrade removes the surplus older
+  snapshots**: every `aihub-<time>.db` in `backups/` beyond the newest
+  three, counting the one it has just written. Before that first backup,
+  copy elsewhere any older snapshot that must be kept, or start the
+  server with a larger `--backup-keep`.
+- In the first week after the upgrade the janitor gives every repo its
+  first full gc, a few per hour; the log carries one size line per repo
+  and `git/` shrinks (a sample of 13 repos from a production server went
+  from 766 MB to 451 MB).
+- No SQL, no configuration change, no change to the HTTP face.
+
+A rollback to dev.29 needs nothing: the older server ignores the
+`pf-last-full-gc` files, its janitor goes back to `git gc --auto` and it
+keeps every new snapshot again; snapshots already removed do not come
+back.
+
+## v0.3.0, a model that keeps failing temporarily is switched; a `stack=none` close runs its commands (polyforge#286, dev.30)
+
+Two behaviour changes a running work item may meet after the upgrade
+(owner rulings of 2026-12-05). No SQL, no config key and no on-disk shape
+changes.
+
+- **Three temporary failures in a row switch the model.** A step whose
+  dispatch dies of a rate limit or an unavailable upstream still retries
+  the same model after 1 s, then 2 s; the third such death in a row on one
+  model now switches to the step's next candidate at once, in a new
+  conversation whose prompt names the switch (`switch_model`,
+  `candidate_switched` in the event log). The backoff starts over on the
+  new model, and the last candidate keeps retrying, its backoff doubling to
+  at most 3 min, as every transient did before. A one-shot task — the
+  pre-submit analysis — follows the same rule: it no longer moves on at the
+  first temporary failure, and on its last candidate it backs off until its
+  wall budget ends; an analysis capped that way is re-queued once.
+  Model-class failures and stuck verdicts still move on at once.
+- **A repository pinning `stack=none` closes its build without asking.**
+  Its conf declares no analyzer, so the conf's own commands are its whole
+  selection: the develop build close runs and judges them like a light
+  selection instead of recording `incomplete` and stopping at the owner.
+  An unpinned repository with no analyzer still stops.
+
+Rolling back to dev.29 needs no step of its own: dev.29 reads every state
+dev.30 wrote, and a step dev.30 switched continues on its new model under
+dev.29's rule (a transient failure retried on that model, never switched).
+
+## v0.3.0, a `[summarize]` table is read as nothing (polyforge#286, dev.30)
+
+The summarize lane went in dev.29; dev.30 also stops reading its
+`cli.toml` table. A file that still carries `[summarize]` loads as before
+— now whatever its rows say — and nothing uses it; `pf config set|unset
+summarize.*` refuses the key as unknown and `pf config list` no longer
+shows the three keys. Nothing rewrites your file.
+
+Rolling back to dev.29: dev.29 validates the table and refuses a file
+whose `[summarize]` rows it rejects (no `models`, an unprefixed candidate,
+an `interval_sec` outside 10–3600, an unknown key). A table written by
+dev.28 or dev.29 passes; if you edited one by hand since, fix or delete it
+before the rollback.
+
+## v0.3.0, `pf ops status` drops its model-health line (polyforge#286, dev.30)
+
+No station has sent a model-health summary since dev.29, so `pf ops
+status` printed `model health: no model-health summary from this daemon`
+every time; the line is gone, and with it the `model_health` member of
+the status contract and `model-health.json` from the Cell state items the
+pre-Cell layout check looks for. A script that matched the line must stop
+expecting it. Rolling back to dev.29 needs nothing.

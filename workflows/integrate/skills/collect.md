@@ -48,7 +48,7 @@ batch clears one.
      reply item by item (one reply may rule several holds; ask again while a hold is left
      undecided). No stuck hold, or a refused batch: nothing to ask.
    - **2** — not judged (the pool unreadable through the hub, a fetch failed, no clones):
-     wait one minute and run 2 again, at most twice more; still 2 → hand off `blocked`,
+     run 2 again at once, at most twice more; still 2 → hand off `blocked`,
      the command's `summary` and the log tail in the body.
    - any other code — treat as 2.
 4. **Write the rulings file, always** — `artifacts/integrate/rulings.json`, for the revert

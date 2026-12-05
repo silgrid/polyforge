@@ -28,7 +28,8 @@ the generic principles (the step notes the conflict in its artifact). Polyforge'
 `docs/agents/` in a task repo holds area notes: one short note per area of
 the code (what it owns, its invariants, its traps), named after the area.
 This is a CONVENTION, not a mechanism: spec and review work reads the
-notes for the areas whose files it touches (how pi-web works today). No
+notes for the areas whose files it touches (as pi-web's `docs/agents/`
+did while this repository carried it). No
 polyforge code reads or enforces `docs/agents/` yet, and no shipped step
 definition names it; a repo that wants its notes read says so in its
 `AGENTS.md` ([Per-repo rules](#per-repo-rules)).
@@ -58,17 +59,6 @@ Web's step-tier page edits, and the tier a work item's `pf override
 the catalog and the lane step table to recommend one tier per step (it
 never sets one): the config reference's
 [`[step_tiers]` section](reference/config.md#step_tiers--the-step-tier-catalog).
-
-### Summarize models
-
-The one machine-level `[summarize]` table of `cli.toml` (`summarize.models`,
-`summarize.language`, `summarize.interval_sec`; written with `pf config set`
-(Cell-scoped: the resolved Cell's file),
-read with `pf config list`) — the summarize lane's model candidates,
-narration language and interval: the config reference's
-[`[summarize]` section](reference/config.md#summarize--the-summarize-lane).
-dev.29 cut the summaries: the keys are still accepted and read, and
-nothing uses them.
 
 ### Memory policy
 

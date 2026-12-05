@@ -162,7 +162,10 @@ test('TestEndedWithoutHandoffResumesThenBlocksAtThree', { timeout: 20_000 }, asy
   }
 });
 
-test('TestTransientRetriesSameModelAfterBackoffUncounted', { timeout: 20_000 }, async () => {
+// G9FIX (owner ruling 2026-12-05) changes Go's TestTransientRetriesSameModelAfterBackoffUncounted ("a throttle never
+// switches"): the third transient death in a row on one model switches to the next candidate in a fresh session, and
+// the backoff ladder restarts on the new model; transient deaths stay uncounted.
+test('TestTransientRetriesSameModelThenSwitchesOnTheThird', { timeout: 20_000 }, async () => {
   const waits: number[] = [];
   const env = await chainEnv('s', waits, 'a', 'b', 'c');
   try {
@@ -173,22 +176,26 @@ test('TestTransientRetriesSameModelAfterBackoffUncounted', { timeout: 20_000 }, 
     await run(env.d, bg());
     const x = await execOf(env);
     assert.equal(x.workflow_status, StatusCompleted, x.blocked_reason);
-    assert.deepEqual(models(env), ['a', 'a', 'a', 'a', 'a', 'a'], 'a throttle never switches');
-    for (let i = 1; i < 6; i++) assert.ok(env.sp.spawns[i]!.resume && !env.sp.spawns[i]!.fresh, `retry ${i} resumes`);
+    assert.deepEqual(models(env), ['a', 'a', 'a', 'b', 'b', 'b'], 'the third throttle in a row on a switches to b');
+    assert.ok(env.sp.spawns[1]!.resume && !env.sp.spawns[1]!.fresh, 'retry 1 resumes');
+    assert.ok(env.sp.spawns[2]!.resume && !env.sp.spawns[2]!.fresh, 'retry 2 resumes');
+    assert.ok(env.sp.spawns[3]!.fresh && !env.sp.spawns[3]!.resume, 'the switch starts a fresh session');
+    assert.equal(env.sp.spawns[3]!.transientSwitchFrom, 'pi:a', 'the switched dispatch names the model it left');
+    for (const i of [4, 5]) assert.ok(env.sp.spawns[i]!.resume && !env.sp.spawns[i]!.fresh, `retry ${i} resumes on b`);
     const st = x.steps!.s!;
     const infra = (st.attempts ?? []).filter((a) => a.cause === CauseInfraFailure);
-    assert.deepEqual(
-      infra.map((a) => a.failure_cause),
-      Array(5).fill(FailRateLimited),
-    );
+    assert.deepEqual(infra.map((a) => a.failure_cause), Array(5).fill(FailRateLimited));
+    assert.deepEqual(infra.map((a) => a.candidate), ['pi:a', 'pi:a', 'pi:a', 'pi:b', 'pi:b']);
     assert.equal(Number(st.supervision?.failure_count ?? 0), 0);
     assert.equal(Number(st.supervision?.relaxed_wall_ms ?? 0), 0);
-    assert.deepEqual(waits, [1_000, 2_000, 4_000, 8_000, 16_000]);
-    assert.ok(Number(st.budget_consumed?.wall_ms ?? 0) >= 31_000, 'the backoff waits are booked into T');
+    assert.deepEqual(waits, [1_000, 2_000, 1_000, 2_000], 'no wait before the switch; b climbs its own ladder');
+    assert.ok(Number(st.budget_consumed?.wall_ms ?? 0) >= 6_000, 'the backoff waits are booked into T');
     const fails = failed(env);
     assert.equal(fails.length, 5);
     assert.deepEqual([fails[0]!.cause, fails[0]!.disposition, fails[0]!.backoff_ms], [FailRateLimited, 'retry_same_model', TransientBackoffBase]);
-    assert.ok(!('to_model' in fails[0]!), 'a throttle names no switch');
+    assert.ok(!('to_model' in fails[0]!), 'a retried throttle names no switch');
+    assert.deepEqual([fails[2]!.disposition, fails[2]!.from_model, fails[2]!.to_model, fails[2]!.next_dispatch], ['switch_model', 'pi:a', 'pi:b', 'fresh']);
+    assert.ok(!('backoff_ms' in fails[2]!), 'the switch owes no wait');
   } finally {
     await env.cleanup();
   }
@@ -366,7 +373,11 @@ test('TestDecidedBackoffSchedule', { timeout: 10_000 }, () => {
     ['a model-class exit owes nothing', null, FailExitModel, 0],
     ['exit_other owes nothing', null, FailExitOther, 0],
   ];
-  for (const [name, prior, cause, want] of cases) assert.equal(decidedBackoff(prior, cause), want, name);
+  for (const [name, prior, cause, want] of cases) assert.equal(decidedBackoff(prior, cause, ''), want, name);
+  // G9FIX: the ladder is the dying candidate's own streak
+  const on = (c: string, candidate: string): capsule.Attempt => ({ cause: CauseInfraFailure, failure_cause: c, candidate });
+  assert.equal(decidedBackoff([on(FailRateLimited, 'pi:a'), on(FailRateLimited, 'pi:a')], FailRateLimited, 'pi:b'), 1_000);
+  assert.equal(decidedBackoff([on(FailRateLimited, 'pi:a'), on(FailRateLimited, 'pi:b')], FailRateLimited, 'pi:b'), 2_000);
 });
 
 test('TestRetryOwedFromLedger', { timeout: 10_000 }, () => {

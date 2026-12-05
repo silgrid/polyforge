@@ -49,11 +49,6 @@ export function wrapError(prefix: string, err: Error): Error {
   return new WrappedError(prefix, err);
 }
 
-/** errText is Go's err.Error() for any thrown value. */
-export function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /** goDuration is time.Duration.String for a whole number of milliseconds. */
 export function goDuration(ms: number): string {
   if (ms === 0) return '0s';

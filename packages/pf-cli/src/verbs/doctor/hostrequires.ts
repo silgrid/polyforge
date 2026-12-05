@@ -19,6 +19,7 @@ import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
 import { runBounded } from './proc.ts';
 import { docChHostRequires, row, type DoctorCheck, type Row } from './report.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** one probe's and one engine call's bound (a test seam) */
 export const hostRequiresSeams = { timeoutMs: 30_000 };
@@ -132,7 +133,7 @@ async function hostRequiresOf(engine: string, clone: string, env: Readonly<Recor
 /** encoding/json's syntax error text for the common cases (empty input, trailing garbage). */
 function goJSONSyntax(text: string, e: unknown): string {
   if (text.trim() === '') return 'unexpected end of JSON input';
-  return e instanceof Error ? e.message : String(e);
+  return errorText(e);
 }
 
 /**

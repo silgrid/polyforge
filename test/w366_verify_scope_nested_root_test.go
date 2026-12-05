@@ -3,9 +3,10 @@
 package test
 
 // w366_verify_scope_nested_root_test.go: the scope engine at a
-// nested project root. The merged repository keeps the pi-web package under
-// pi-web/ with its own `.polyforge/verify-scope.conf`, which applies when the
-// engine runs with `cd pi-web`. git names a diff's paths from the work tree's
+// nested project root. A repository can keep an npm package in a
+// subdirectory with its own `.polyforge/verify-scope.conf` (the fixture's
+// pi-web/, after the package this repository carried until polyforge#286
+// dev.30), which applies when the engine runs with `cd pi-web`. git names a diff's paths from the work tree's
 // top (`pi-web/lib/...`) while the suites' `carries:` globs, the conf's globs
 // and the listed files are relative to the engine root (`lib/...`); the
 // engine now makes the diff relative to its root too. These scenarios pin
@@ -20,8 +21,6 @@ package test
 
 import (
 	"encoding/json"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -293,107 +292,21 @@ func TestW366NestedRootMicroReadsOwnConf(t *testing.T) {
 }
 
 // TestW366TopRootUnchanged: at the work tree's top the shipped root conf
-// still forces the full tier for a pi-web/ change, with top-relative paths,
-// the pi-web bar in the full tail and no outside-root diagnostic.
+// reads a change under the nested root with top-relative paths and no
+// outside-root diagnostic; the full tier runs the root conf's full tail,
+// with no e2e selection (the root declares no e2e runner).
 func TestW366TopRootUnchanged(t *testing.T) {
 	dir, base := w366Fixture(t, map[string]string{"pi-web/lib/panel.ts": "export const panel = 2;\n"})
 	for _, args := range [][]string{{"--base", base}, {"--full", "--base", base}} {
 		r := w366Run(t, dir, args...)
-		if r.Mode != "full" || !reflect.DeepEqual(r.Paths, []string{"pi-web/lib/panel.ts"}) {
-			t.Fatalf("%v at the top: mode %q paths %v, want full [pi-web/lib/panel.ts]", args, r.Mode, r.Paths)
-		}
-		if !slices.Contains(r.phase("full"), "cd pi-web && E2E_SERVER_MODE=start npm run test:e2e:all") || r.E2ESelection != nil {
-			t.Fatalf("%v at the top must run the pi-web bar in the full tail without a selection: %v %+v", args, r.phase("full"), r.E2ESelection)
+		if !reflect.DeepEqual(r.Paths, []string{"pi-web/lib/panel.ts"}) {
+			t.Fatalf("%v at the top: paths %v, want the top-relative [pi-web/lib/panel.ts]", args, r.Paths)
 		}
 		if r.diag("outside the engine root") {
 			t.Fatalf("%v at the top must not diagnose an outside path: %v", args, r.Diagnostics)
 		}
-	}
-}
-
-// TestW366ShippedPiWebSubtreeSelectsByCarries runs the engine at the
-// shipped pi-web/ subtree (its committed conf and suites, copied into a
-// throwaway work tree under pi-web/): a change to one lib file selects only
-// the suites whose carries: globs name it — a strict subset of the suites —
-// and the full tier runs exactly those plus the declared smoke suites; a new
-// path no suite carries still falls back to full.
-func TestW366ShippedPiWebSubtreeSelectsByCarries(t *testing.T) {
-	root := w25e2eRoot(t)
-	for _, bin := range []string{"git", "tar", "node", "python3"} {
-		if _, err := exec.LookPath(bin); err != nil {
-			t.Fatalf("%s is required to run the engine's npm analyzer at the shipped subtree: %v", bin, err)
+		if args[0] == "--full" && (r.Mode != "full" || len(r.phase("full")) == 0 || r.E2ESelection != nil) {
+			t.Fatalf("%v at the top must run the root conf's full tail without a selection: mode %q %v %+v", args, r.Mode, r.phase("full"), r.E2ESelection)
 		}
-	}
-	dir := t.TempDir()
-	w25e2eGit(t, dir, "init", "-q", "-b", "main")
-	arch := exec.Command("sh", "-c", `git -C "$1" archive --format=tar HEAD pi-web | tar -x -C "$2"`, "sh", root, dir)
-	if out, err := arch.CombinedOutput(); err != nil {
-		t.Fatalf("export the committed pi-web/ subtree: %v\n%s", err, out)
-	}
-	base := w25e2eCommit(t, dir, "w366 shipped subtree")
-	nested := filepath.Join(dir, "pi-web")
-	const changed = "lib/machine-load.ts"
-	raw, err := os.ReadFile(filepath.Join(nested, changed))
-	if err != nil {
-		t.Fatalf("the shipped subtree must hold %s: %v", changed, err)
-	}
-	w25e2eWrite(t, dir, "pi-web/"+changed, string(raw)+"\n// w366\n")
-	w25e2eCommit(t, dir, "w366 change "+changed)
-
-	s := w366Run(t, nested, "--base", base)
-	if s.Mode != "scoped" || !reflect.DeepEqual(s.Paths, []string{changed}) {
-		t.Fatalf("a covered pi-web change must stay scoped with the root-relative path; got %q %v (diagnostics %v)", s.Mode, s.Paths, s.Diagnostics)
-	}
-	scoped := s.phase("scoped")
-	if len(scoped) != 1 || !strings.HasPrefix(scoped[0], "npm run test:e2e:all -- ") {
-		t.Fatalf("the scoped tier must run the selected suites as one runner command, got %v", scoped)
-	}
-	carrying := strings.Fields(strings.TrimPrefix(scoped[0], "npm run test:e2e:all -- "))
-	if !slices.Contains(carrying, "e2e/machine-load.mjs") {
-		t.Fatalf("the suite declaring lib/machine-load* must be selected: %v", carrying)
-	}
-
-	f := w366Run(t, nested, "--full", "--base", base)
-	if f.E2ESelection == nil || f.E2ESelection.Mode != "carries" || len(f.E2ESelection.UncoveredPaths) != 0 {
-		t.Fatalf("the full tier must select by carries with no uncovered path: %+v (diagnostics %v)", f.E2ESelection, f.Diagnostics)
-	}
-	if len(f.SmokeSuite) == 0 {
-		t.Fatalf("the shipped pi-web conf must declare its smoke suites")
-	}
-	want := append(append([]string(nil), carrying...), f.SmokeSuite...)
-	slices.Sort(want)
-	want = slices.Compact(want)
-	if !reflect.DeepEqual(f.E2ESelection.Suites, want) {
-		t.Fatalf("e2e_selection.suites = %v, want the carrying suites %v plus the smoke suites %v", f.E2ESelection.Suites, carrying, f.SmokeSuite)
-	}
-	all := 0
-	for _, c := range f.E2ESelection.FullCommands {
-		if c == "E2E_SERVER_MODE=start npm run test:e2e:all" {
-			all++
-		}
-	}
-	if all != 1 {
-		t.Fatalf("the carried full tail must keep the full e2e command once: %v", f.E2ESelection.FullCommands)
-	}
-	entries, err := os.ReadDir(filepath.Join(nested, "e2e"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	mjs := 0
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".mjs") {
-			mjs++
-		}
-	}
-	if len(f.E2ESelection.Suites) >= mjs/2 {
-		t.Fatalf("the selection (%d suites) must be a narrow subset of the %d e2e modules: %v", len(f.E2ESelection.Suites), mjs, f.E2ESelection.Suites)
-	}
-
-	// A path no suite carries still falls back to full.
-	w25e2eWrite(t, dir, "pi-web/scripts/w366-uncovered.sh", "#!/bin/sh\n")
-	w25e2eCommit(t, dir, "w366 uncovered path")
-	u := w366Run(t, nested, "--base", base)
-	if u.Mode != "full" || !u.diag("changed path scripts/w366-uncovered.sh is covered by no carries: declaration") {
-		t.Fatalf("an uncovered pi-web path must fall back to full, named; got %q %v", u.Mode, u.Diagnostics)
 	}
 }

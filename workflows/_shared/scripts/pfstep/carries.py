@@ -16,7 +16,7 @@ import os
 import re
 from typing import List, Tuple
 
-from . import gostr
+from . import gotext
 
 _COMMENT_LEAD = re.compile(r"(//+|#+)!?[ \t]*", re.ASCII)
 _CARRIES_KEY = re.compile(r"carries[ \t]*:", re.ASCII)
@@ -34,14 +34,14 @@ def parse_header(src: str) -> Tuple[str, List[str]]:
     ``carries:`` value or a ``carries`` word without its colon)."""
     globs: List[str] = []
     for line in src.split("\n"):
-        t = gostr.trim_space(line)
+        t = gotext.trim_space(line)
         if t == "":
             continue
         if not t.startswith("//") and not t.startswith("#"):
             break
         c = _COMMENT_LEAD.sub("", t, count=1) if _COMMENT_LEAD.match(t) else t
         if _CARRIES_KEY.match(c):
-            v = gostr.trim_space(_CARRIES_KEY.sub("", c, count=1))
+            v = gotext.trim_space(_CARRIES_KEY.sub("", c, count=1))
             if v == "":
                 return "malformed", []
             globs.extend(g for g in _CARRIES_SPLIT.split(v) if g != "")
@@ -61,12 +61,12 @@ def parse_carries(src: str) -> List[str]:
 def engine_root_of(repo_dir: str, rel: str) -> str:
     """The repository-relative engine root of a file: the nearest directory
     above it carrying ``.polyforge/verify-scope.conf`` ("" = the root)."""
-    d = gostr.path_dir(rel)
+    d = gotext.path_dir(rel)
     while d not in (".", "/", ""):
         p = os.path.join(repo_dir, d, ".polyforge", "verify-scope.conf")
         if os.path.exists(p) and not os.path.isdir(p):
             return d
-        d = gostr.path_dir(d)
+        d = gotext.path_dir(d)
     return ""
 
 
@@ -110,7 +110,7 @@ def glob_match(pattern: str, s: str) -> bool:
             b.append("[" + cls + "]")
             i = j
         else:
-            b.append(gostr.quote_meta(c))
+            b.append(gotext.quote_meta(c))
         i += 1
     b.append(r"\Z")
     try:

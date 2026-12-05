@@ -13,7 +13,6 @@ internal/polyforge/gitmerge's merge half).
   list's rows interpreted, never run (POSIX leftmost-longest regexes);
 - ``landing``: when a merged PR counts as the change landed;
 - ``revert``: a source item's merges reverted on the default branch;
-- ``gostr``: the Go string helpers the messages and parsers keep.
 
 Its messages are the Go step commands' words, so a result file reads as
 it did.

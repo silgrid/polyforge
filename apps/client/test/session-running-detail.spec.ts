@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/SessionRunningDetail.tsx, apps/client/src/renderer/session-running-detail.css, apps/client/src/renderer/SessionRunningList.tsx, apps/client/src/renderer/session-running.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/types.ts, apps/client/src/renderer/settings-view.css, apps/client/src/shared/contract.ts, apps/client/src/shared/wire.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/renderer/markdown-list-continuation.ts
+// carries: apps/client/src/renderer/SessionRunningDetail.tsx, apps/client/src/renderer/session-running-detail.css, apps/client/src/renderer/SessionRunningList.tsx, apps/client/src/renderer/session-running.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/types.ts, apps/client/src/renderer/settings-view.css, apps/client/src/shared/contract.ts, apps/client/src/shared/wire.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/renderer/markdown-list-continuation.ts, apps/client/src/renderer/mobile-shell.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 
@@ -33,6 +33,8 @@ async function openRunning(page: Page, reload = false) {
     await settings.getByLabel('主机密码').fill('fixture-secret');
     await settings.getByRole('button', { name: '连接', exact: true }).click();
   }
+  // A phone keeps the session list behind 会话导航.
+  if (!reload && (page.viewportSize()?.width ?? 0) <= 700) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await page.getByLabel('消息', { exact: true }).fill('跑一下构建');
   await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -176,6 +178,40 @@ test('a task\'s drawer shows its command, status, time and log; scrolling back r
   await drawer.getByRole('button', { name: '定位到卡片' }).click();
   await expect(drawer).toHaveCount(0);
   await expect(thread(page).locator(`details[data-tool-key="${key(2)}"]`)).toHaveAttribute('open', '');
+});
+
+/** Plays the page going to the background (`hidden`) or coming back (`visible`), as the browser reports it. */
+async function setVisibility(page: Page, state: 'hidden' | 'visible') {
+  await page.evaluate(value => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value === 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+}
+
+// CU10 (owner 12-04): a hidden page polls nothing, a running task's log included; shown again, the reads resume at once.
+test('a running task\'s log is not read while the page is hidden; shown again, it is read again', async ({ page, request }) => {
+  await page.clock.install();
+  await openRunning(page);
+  await card(request, 2, 'bg_run', { command: 'npm run build' });
+  const task: Task = { taskId: 'build-1', kind: 'bash', label: 'npm run build', status: 'running', startedAt: Date.now(), toolKey: key(2),
+    detail: 'output' };
+  await seed(request, task, { log: 'line 1 开始\n' });
+  let reads = 0;
+  page.on('request', sent => { if (sent.url().includes('/background/build-1/output')) reads++; });
+  await runningList(page).getByRole('button').click();
+  const log = taskDrawer(page).getByRole('region', { name: '任务日志' });
+  await expect(log).toContainText('line 1 开始');
+  await setVisibility(page, 'hidden');
+  await page.waitForTimeout(300);
+  const before = reads;
+  await page.clock.fastForward(8_000);
+  await page.waitForTimeout(500);
+  expect(reads).toBe(before);
+  await seed(request, task, { log: 'line 2 回来\n' });
+  await setVisibility(page, 'visible');
+  await expect(log).toContainText('line 2 回来');
+  expect(reads).toBeGreaterThan(before);
 });
 
 test('a stop the host refuses says why and leaves the task running', async ({ page, request }) => {
@@ -511,4 +547,26 @@ test('the steer box continues a Markdown list on Shift+Enter and an empty item e
   await expect(input).toHaveValue('1. 先看 devDependencies\n2. ');
   await input.press('Shift+Enter');
   await expect(input).toHaveValue('1. 先看 devDependencies\n');
+});
+
+// On a phone Enter only breaks the line; 插话 sends (owner 2026-12-05).
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+
+  test('Enter in the steer box breaks the line and continues the list; only 插话 sends', async ({ page, request }) => {
+    const drawer = await openSteerDrawer(page, request);
+    const box = drawer.getByRole('form', { name: '插话' });
+    const input = box.getByLabel('插话内容');
+    const steers: unknown[] = [];
+    page.on('request', item => { if (/\/steer$/.test(item.url()) && item.method() === 'POST') steers.push(item.postDataJSON()); });
+    await input.pressSequentially('1. 先看 devDependencies');
+    await input.press('Enter');
+    await expect(input).toHaveValue('1. 先看 devDependencies\n2. ');
+    await input.press('Enter');
+    await expect(input).toHaveValue('1. 先看 devDependencies\n');
+    expect(steers).toEqual([]);
+    const posted = page.waitForRequest(item => /\/steer$/.test(item.url()) && item.method() === 'POST');
+    await box.getByRole('button', { name: '插话', exact: true }).click();
+    expect((await posted).postDataJSON()).toEqual({ message: '1. 先看 devDependencies' });
+  });
 });

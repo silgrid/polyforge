@@ -85,11 +85,6 @@ export function answerValue<T>(status: number, t: GoType<T>, v: T): EngineRespon
   return answerJSON(status, marshal(t, v));
 }
 
-/** A JSON value's bytes relayed as the answer (Go: Content-Type set, the raw message written as it is). */
-export function answerRaw(raw: Uint8Array | null): EngineResponse {
-  return { status: 200, headers: { 'content-type': 'application/json' }, body: raw ?? new Uint8Array(0) };
-}
-
 /** Go stepRound: step's round on the execution record (0 when none). */
 export function stepRound(ex: capsule.Execution | null, step: string): number {
   const st = ex?.steps?.[step];

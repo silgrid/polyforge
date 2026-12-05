@@ -30,18 +30,6 @@ memories and the git revision chain, and the **host** (the Mac app's local
 host or a Linux server it adds) whose station runs the execution engine
 and the `pf` CLI that drives it.
 
-## Web workbench
-
-Polyforge's recommended web UI is **Pi Web** (its own npm package
-`@silgrid/pi-web`, developed in this repository under [`pi-web/`](pi-web/)
-and released with the same tag as the AIHub image): a local browser UI for the pi
-coding agent with a Polyforge panel — work items, jobs and their step
-graphs, project memory and messages. It is optional; `pf` works from any
-harness without it. It ships only as part of the GitHub Release (the
-`silgrid-pi-web-<tag>.tgz` asset), not from npm, and runs as a long-lived
-service through its own `pi-web/deploy-piweb.sh` — see
-[install: the web workbench](docs/install.md#optional-the-web-workbench-pi-web).
-
 ## Core concepts
 
 - **Work item** — the unit of tracked work: a goal, a content body, a
@@ -110,12 +98,11 @@ The three pillars, in features:
 - **Cross-machine messaging** — `pf msg` carries permanent
   user-to-user conversations — 1:1 and named groups — with read
   cursors, so the people around the work stay in one place.
-- **One place for human decisions** — every question, gate and
-  failed or blocked run lands in the daemon's decision feed, shown and
-  handled in pi-web's Polyforge panel (`pf watch decisions` on the
-  CLI); `pf watch` shows each step's status, and a work item held on
-  another machine is watchable through a signed, relayed progress
-  query.
+- **One place for human decisions** — `pf ops status` lists every work
+  item the host runs with its status and the question it waits on;
+  `pf watch <id> --once` shows one work item's steps and its pending
+  question, and a work item held on another machine is watchable through
+  a signed, relayed progress query.
 - **One-shot task agents** — `pf task spawn` starts a single fresh
   harness agent from a free-text prompt, budget-capped and pollable,
   for small jobs that need no work item.
@@ -141,7 +128,7 @@ The three pillars, in features:
 - Extending without changing code: [extending](docs/extending.md)
 - Authoring a custom workflow bundle: [bundles](docs/bundles.md)
 - Contributing, filing work items, change coverage: [contributing](docs/contributing.md)
-- Daily use, including the recommended pi-web UI: [user guide](docs/user-guide.md)
+- Daily use: [user guide](docs/user-guide.md)
 - The workstation container (retired; published v0.2.x images only) — a whole machine with podman inside: [workstation](docs/workstation.md)
 
 ## Commercial licensing
@@ -151,10 +138,13 @@ Polyforge is licensed under the
 development/modification and distribution are allowed for noncommercial
 purposes.
 
-The license is mixed by path ([NOTICE](NOTICE)): `pi-web/` (the Pi Web
-package) is MIT licensed, Copyright (c) 2026 agegr
-([pi-web/LICENSE](pi-web/LICENSE)); the PolyForm Noncommercial license and
-the grant below cover the rest of the repository.
+The license is mixed by path ([NOTICE](NOTICE)): the code ported from the
+Pi Web package (which this repository carried under `pi-web/` until
+v0.3.0-dev.29) into `apps/workstation/service/pi-extensions/bg-tasks/` and
+the other `apps/` files that name a `pi-web/` file they follow stays MIT
+licensed, Copyright (c) 2026 agegr (the license text is in
+[NOTICE](NOTICE)); the PolyForm Noncommercial license and the grant below
+cover the rest of the repository.
 
 In addition to that license, silgrid grants: personal and team internal use
 is free, including within for-profit organizations for their own internal

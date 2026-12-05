@@ -10,7 +10,7 @@ from typing import List, Tuple
 
 from .ctx import GoError
 from .git import Git
-from .gostr import short
+from ..gotext import short
 
 
 @dataclass(frozen=True)

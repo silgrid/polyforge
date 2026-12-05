@@ -114,16 +114,17 @@ test('a relay recorded but not delivered answers 200 with disposition resume and
   assert.deepEqual(json(r), { ...recorded, disposition: 'resume', note: 'driver: the step process is gone; the next dispatch carries the message' });
 });
 
-test('X-PF-User answers for an empty answered_by; the automatic reply\'s author is reserved (400)', T, async () => {
+test('the answerer is the body\'s answered_by alone: an answer without X-PF-User applies, the header never names it (dev.30 D11); the automatic reply\'s author is reserved (400)', T, async () => {
   const { aa, b } = liveDriver('wi_by');
+  await b.call('POST', '/jobs/wi_by/answer', { answer_text: 'hi', answered_by: 'u_body' });
   await b.call('POST', '/jobs/wi_by/answer', { answer_text: 'hi' }, { headers: { 'X-PF-User': 'u_head' } });
-  assert.deepEqual(aa.messages, [{ text: 'hi', by: 'u_head' }]);
+  assert.deepEqual(aa.messages, [{ text: 'hi', by: 'u_body' }, { text: 'hi', by: '' }]);
   const r = await b.call('POST', '/jobs/wi_by/answer', { answer_text: 'hi', answered_by: 'daemon:auto-recommendation' });
   assert.deepEqual(json(r), {
     code: 'DAEMON-400',
     detail: "answered_by daemon:auto-recommendation is reserved for the daemon's automatic reply; pf answer may not impersonate it",
   });
-  assert.equal(aa.messages.length, 1);
+  assert.equal(aa.messages.length, 2);
   const empty = await b.call('POST', '/jobs/wi_by/answer', undefined, { raw: '' });
   assert.deepEqual(json(empty), { code: 'DAEMON-400', detail: 'decode: EOF' });
 });

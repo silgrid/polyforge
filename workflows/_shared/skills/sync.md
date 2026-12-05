@@ -72,8 +72,8 @@ still refuses `done`.
      off `done` (the result now lists the files under `resolved[]`); exits 1 again (a file
      still unresolved): resolve the rest and run the continue line once more.
    - **2** — not judged (no task repo, a fetch that failed, a branch or origin moved under
-     the run, a linked worktree, work committed on top of the sync's record). Wait one
-     minute and run the start line again, once; still 2: hand off `blocked` with the
+     the run, a linked worktree, work committed on top of the sync's record). Run the
+     start line again at once, at most twice more; still 2: hand off `blocked` with the
      script's stderr tail in the body and what the machine needs as `--reason`.
 
 ## Resolving a real conflict

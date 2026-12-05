@@ -915,34 +915,13 @@ func TestW3ConfigReloadBadFileInert(t *testing.T) {
 	if got := w3Status(t, d.sock).Queue.MaxConcurrent; got != beforeCap {
 		t.Fatalf("a bad reload half-applied (cap %d -> %d)", beforeCap, got)
 	}
-	// R14: exactly one config_reload_failed event, carrying the key names
-	// only (never a value).
+	// R14 (dev.30 D5): no reload writes an event any more — the refusal is
+	// the answer above; the daemon's events log carries no config_reload kind.
 	eventsPath := filepath.Join(d.dataDir, "cells", "default", "events", "daemon.jsonl")
-	rawEvents, err := os.ReadFile(eventsPath)
-	if err != nil {
+	if rawEvents, err := os.ReadFile(eventsPath); err == nil && strings.Contains(string(rawEvents), "config_reload") {
+		t.Fatalf("a bad reload wrote a config_reload event: %s", rawEvents)
+	} else if err != nil && !os.IsNotExist(err) {
 		t.Fatalf("the daemon events log is unreadable: %v", err)
-	}
-	failed := 0
-	for _, line := range strings.Split(strings.TrimSpace(string(rawEvents)), "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		var e struct {
-			Kind string `json:"kind"`
-			Body struct {
-				Keys []string `json:"keys"`
-			} `json:"body"`
-		}
-		if json.Unmarshal([]byte(line), &e) != nil || e.Kind != "config_reload_failed" {
-			continue
-		}
-		failed++
-		if len(e.Body.Keys) != 1 || e.Body.Keys[0] != "max_concurrent_jobs" {
-			t.Fatalf("config_reload_failed must carry the key names only; got %s", line)
-		}
-	}
-	if failed != 1 {
-		t.Fatalf("a bad reload must emit exactly one config_reload_failed event; got %d (%s)", failed, rawEvents)
 	}
 }
 

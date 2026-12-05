@@ -10,10 +10,11 @@ import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ConfigLines, ConfigLive, ConfigNextClaim, ConfigRestartOnly, ConfigCLIOnly, appendDefaultPolicyBlock, classOfKey,
-  configClassOf, configKeys, configSchema, configSetValue, defaultMemoryPolicy, editConfigText, parseConfigKey,
+  configClassOf, configKeys, configSchema, configSetValue, defaultMemoryPolicy, parseConfigKey,
   parseConfigText, parseDaemonTable, parseProjectsValue, policyHeader, renderCellFile, unmarshalStringList,
   withConfigWriter, writeConfigAtomic, readConfigText, initMemoryPolicy, editConfigFile,
 } from '../src/config/index.ts';
+import { editConfigText } from './config-edit-text.ts';
 
 test('TestConfigEditBytePreserving', () => {
   const orig = '# top comment\n\nserver = "http://old"\n# keep me\nuser_id = "u1"\n\n[workspace."/srv/ws"]\nprojects = ["a"]\n';
@@ -63,25 +64,6 @@ record = ["base"]
 skip = []
 `;
 
-test('TestConfigEditSummarizeTable', () => {
-  const c = new ConfigLines(tableEditBase);
-  c.setSummarize('language', '"Japanese"');
-  let got = c.toString();
-  assert.ok(got.includes('# summarize comment\nlanguage = "Japanese"\n\n[memory_policy'));
-  assert.ok(got.startsWith(tableEditBase.slice(0, tableEditBase.indexOf('# summarize comment'))));
-  c.setSummarize('models', '["pi:m-c"]');
-  got = c.toString();
-  assert.ok(!got.includes('claude:m-b') && got.includes('[summarize]\nmodels = ["pi:m-c"]\n# summarize comment'));
-  parseConfigText('/tmp/cli.toml', got);
-  c.unsetSummarize('language');
-  c.unsetSummarize('models');
-  got = c.toString();
-  assert.ok(!got.includes('[summarize]') && got.includes('[memory_policy."/ws/a".default]') && got.includes('# keep this comment'));
-  const fresh = new ConfigLines('server = "http://x"\n');
-  fresh.setSummarize('models', '["pi:a"]');
-  assert.equal(fresh.toString(), 'server = "http://x"\n\n[summarize]\nmodels = ["pi:a"]\n');
-});
-
 test('TestConfigEditPolicyEntry', () => {
   const c = new ConfigLines(tableEditBase);
   c.setPolicyList('/ws/a', 'alpha', 'record', ['alpha note, with comma']);
@@ -111,7 +93,6 @@ test('TestConfigKeyParsing', () => {
     ['memory_policy.alpha.skip', 'policy', 'alpha', ConfigNextClaim],
     ['step_tiers.cheap', 'step_tiers', 'cheap', ConfigLive],
     ['model.source', 'model', 'model.source', ConfigRestartOnly],
-    [' summarize.models ', 'summarize', 'summarize.models', ConfigLive],
   ];
   for (const [arg, kind, name, cls] of cases) {
     const k = parseConfigKey(arg);
@@ -125,7 +106,7 @@ test('TestConfigKeyParsing', () => {
   assert.equal(errorOf(() => parseConfigKey('[workspace.x]')).message, 'config: line 0: section key must be a quoted path: [workspace."<path>"]');
   assert.equal(errorOf(() => parseConfigKey('[workspace.xy]')).message, 'config: line 0: section key must be a QUOTED path: [workspace."<path>"]');
   assert.equal(errorOf(() => parseConfigKey('nope')).message,
-    'config: unknown key "nope" — the known keys are the flat keys (server, api_key, daemon_socket, user_id, claude_bin), the [daemon] keys (step_timeout, stall_window, ask_warm_window, ask_auto_reply_enabled, ask_auto_reply_timeout, harness_root, operator_agent_dir, python, container_engine, max_concurrent_jobs, max_concurrent_tasks, max_concurrent_bars, bar_load_threshold, command_path, cell_max_concurrent_jobs, machine_id, heartbeat_every, agent_language, transient_error_patterns, model_error_patterns, slow_model_median_latency, slow_model_p90_latency), the [summarize] keys (summarize.models, summarize.language, summarize.interval_sec), memory_policy.<default|project>.record|skip, step_tiers.<tier> and whole [workspace."<path>"] sections');
+    'config: unknown key "nope" — the known keys are the flat keys (server, api_key, daemon_socket, user_id, claude_bin), the [daemon] keys (step_timeout, stall_window, ask_warm_window, ask_auto_reply_enabled, ask_auto_reply_timeout, harness_root, operator_agent_dir, python, container_engine, max_concurrent_jobs, max_concurrent_tasks, max_concurrent_bars, bar_load_threshold, command_path, cell_max_concurrent_jobs, machine_id, heartbeat_every, agent_language, transient_error_patterns, model_error_patterns, slow_model_median_latency, slow_model_p90_latency), memory_policy.<default|project>.record|skip, step_tiers.<tier> and whole [workspace."<path>"] sections');
 });
 
 test('key model: classes and schemas (w74, w159, w51, w473, autoanswer)', () => {
@@ -139,12 +120,11 @@ test('key model: classes and schemas (w74, w159, w51, w473, autoanswer)', () => 
   assert.deepEqual(configSchema('step_tiers.any'), { kind: 'model-list' });
   for (const n of ['transient_error_patterns', 'model_error_patterns']) assert.deepEqual(configSchema(n), { kind: 'regex-list' });
   for (const n of ['slow_model_median_latency', 'slow_model_p90_latency']) assert.equal(configSchema(n)!.kind, 'duration');
-  assert.deepEqual(configSchema('summarize.interval_sec'), { kind: 'int', min: 10, max: 3600 });
   assert.equal(configSchema('nope'), null);
   const k = parseConfigKey('[daemon] container_engine');
   assert.deepEqual([k.kind, k.name, classOfKey(k)], ['daemon', 'container_engine', ConfigRestartOnly]);
   assert.ok(configKeys().includes('container_engine'));
-  assert.equal(configKeys().length, 31);
+  assert.equal(configKeys().length, 28); // 31 less the three summarize.* keys (dev.30 D4)
 });
 
 test('TestAutoAnswerConfigKeys (writer half)', () => {
@@ -172,12 +152,29 @@ test('TestW51ErrorPatternsRoundTrip', () => {
 test('TestW51ErrorPatternsWriteRefusals', () => {
   const key = parseConfigKey('model_error_patterns');
   let err = errorOf(() => configSetValue(key, ['["model \'x\' \\\\b"]']));
-  assert.equal(err.message, 'config set model_error_patterns: pattern "model \'x\' \\\\b" holds \' beside a backslash, a " or a non-printable character, which the cli.toml syntax cannot express — write the quote as \\x27 (or the " as \\x22) in the regex');
+  assert.equal(err.message, 'config set model_error_patterns: pattern "model \'x\' \\\\b" holds \' beside a backslash, a " or a non-printable character, which the cli.toml syntax cannot express — a pattern is plain text: match a shorter part of the message that leaves the quote out');
   err = errorOf(() => configSetValue(key, ['["a\\nb"]']));
   assert.equal(err.message, 'config set model_error_patterns: pattern "a\\nb" holds a line break — the cli.toml syntax is one line');
-  assert.throws(() => configSetValue(key, ['not json']));
+  assert.match(errorOf(() => configSetValue(key, ['not json'])).message,
+    /^config set model_error_patterns: the value is a JSON list of texts, e\.g\. '\["gateway timeout", "over quota"\]': /);
   assert.equal(configSetValue(key, ['[]']).value, '[]');
   assert.equal(configSetValue(key, ['null']).value, '[]');
+});
+
+test('error patterns: a write holding regular-expression characters says one note and is not refused (dev.30)', () => {
+  const key = parseConfigKey('transient_error_patterns');
+  assert.equal(configSetValue(key, ['["gateway timeout", "over quota"]']).note, undefined, 'plain text: no note');
+  assert.equal(configSetValue(key, ['[]']).note, undefined);
+  const one = configSetValue(key, ['["over quota", "\\\\b402\\\\b"]']);
+  assert.equal(one.value, "[\"over quota\", '\\b402\\b']");
+  assert.equal(one.note, 'note: transient_error_patterns: "\\\\b402\\\\b" is matched as plain text (case-insensitive), not as a regular expression; ' +
+    'pf v0.3.0-dev.29 and older read these lists as RE2 regexes and refuse the whole [daemon] table if one is not valid RE2 — rewrite such a pattern before going back');
+  for (const c of '\\.+*?()|[]{}^$') {
+    assert.ok(configSetValue(key, [JSON.stringify([`a${c}b`])]).note?.startsWith('note: transient_error_patterns: '), c);
+  }
+  const two = configSetValue(parseConfigKey('model_error_patterns'), ['["(", "ok", "(a*)*b"]']);
+  assert.equal(two.value, '["(", "ok", "(a*)*b"]');
+  assert.ok(two.note!.startsWith('note: model_error_patterns: "(", "(a*)*b" are matched as plain text'), two.note);
 });
 
 test('TestW51ErrorPatternsQuoteNeedingItems', () => {
@@ -215,10 +212,6 @@ test('configSetValue: argument shapes', () => {
   assert.equal(configSetValue(parseConfigKey('server'), ['http://x']).value, 'http://x');
   assert.deepEqual(configSetValue(parseConfigKey('memory_policy.default.record'), ['["a", "b"]']).items, ['a', 'b']);
   assert.deepEqual(configSetValue(parseConfigKey('memory_policy.default.record'), ['null']).items, []);
-  assert.equal(configSetValue(parseConfigKey('summarize.models'), ['pi:a, claude:b']).value, '["pi:a", "claude:b"]');
-  assert.equal(configSetValue(parseConfigKey('summarize.language'), ['  English ']).value, '"English"');
-  assert.equal(configSetValue(parseConfigKey('summarize.interval_sec'), [' 30 ']).value, '30');
-  assert.equal(errorOf(() => configSetValue(parseConfigKey('summarize.language'), ['a\nb'])).message, 'summarize.language: must be a single line');
 });
 
 test('unmarshalStringList: encoding/json\'s answers for an []string target', () => {
@@ -320,4 +313,10 @@ test('editConfigFile: validate before write; a refusal writes nothing', async ()
   const missing = join(tempDir(), 'nope');
   await assert.rejects(editConfigFile(path, (t) => editConfigText(t, { op: 'set', key: `[workspace."${missing}"]`, value: 'projects=b' }), { touchesMapping: true }), /no such file or directory/);
   assert.deepEqual(readFileSync(path), before);
+});
+
+test('summarize.* are unknown keys (the summarize lane is cut, dev.30 D4)', () => {
+  for (const k of ['summarize.models', 'summarize.language', 'summarize.interval_sec']) {
+    assert.match(errorOf(() => parseConfigKey(k)).message, new RegExp(`^config: unknown key "${k.replace('.', '\\.')}"`), k);
+  }
 });

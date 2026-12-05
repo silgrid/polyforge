@@ -47,7 +47,6 @@ export { type VerifyQueueOptions, type VerifyTicket, type VerifyWaiting, VerifyQ
 export {
   leaseKind,
   leaseJournalFile,
-  leaseTTLMs,
   leaseRenewEveryMs,
   leasePollEveryMs,
   coreStatusGranted,
