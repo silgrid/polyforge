@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 import { errorText, WriteRefused } from '../shared/contract.ts';
 import type { JobDetail, ListFailure } from '../shared/contract.ts';
 import { isoTime, jobDetail, jobDispatchResult, jobDispatchView, jobTranscript, listFailure, validProfile, validWorkItem, workflowSteps } from '../shared/jobs-wire.ts';
@@ -7,7 +6,8 @@ import { record } from '../shared/wire.ts';
 import { JobAnswerForm, JobAnswerHistory, useShellJobAnswers } from './JobAnswer.tsx';
 import { CheckboxSelect, ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { ListEnd, usePagedRead } from './PagedList.tsx';
-import { FailureReason } from './ReadFailure.tsx';
+import { FailureReason, ListNote } from './ReadFailure.tsx';
+import type { ListNoteProps } from './ReadFailure.tsx';
 import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
 import { BackIcon, NextIcon } from './ui/icons.tsx';
@@ -345,13 +345,7 @@ function Status({ value, label = statusLabel(value) }: { value: string; label?: 
   return <span className="work-status" data-status={value}>{label}</span>;
 }
 
-function Note({ children, retry, loading, failure }: { children: ReactNode; retry?: () => void; loading?: boolean; failure?: ListFailure }) {
-  return <div className="work-note">
-    <p role={retry ? 'alert' : loading ? 'status' : undefined}>{children}</p>
-    <FailureReason failure={failure} />
-    {retry && <Button onClick={retry}>重试</Button>}
-  </div>;
-}
+const Note = (props: Omit<ListNoteProps, 'className'>) => <ListNote className="work-note" {...props} />;
 
 /** The row's type tag beside its title: none for the default 普通. */
 function TypeTag({ row }: { row: Row }) {
@@ -443,8 +437,8 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
         </dd></>}
       </dl>
       {report && <p className="work-callout work-prose">{report}</p>}
-      {!read ? <Note loading>正在读取{task ? '任务' : '工单'}详情…</Note> : read.error
-        ? <Note retry={retry}>{read.error}</Note> : task && !report ? <p className="work-callout">
+      {!read ? <Note kind="loading">正在读取{task ? '任务' : '工单'}详情…</Note> : read.error
+        ? <Note kind="error" retry={retry}>{read.error}</Note> : task && !report ? <p className="work-callout">
           {activeTask(status) ? '任务仍在运行，完成后可查看报告。' : '暂无任务报告。'}
         </p> : null}
     </div>
@@ -460,9 +454,9 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
       </header>
       {!watchable ? <Note>暂无执行步骤</Note>
         : read?.error ? <Note>读取工单详情后才能查看执行步骤。</Note>
-          : !execution.read ? <Note loading>正在读取执行步骤…</Note>
-            : execution.read.error ? <Note retry={execution.retry}>{execution.read.error}</Note>
-              : executed?.failed ? <Note retry={execution.retry} failure={executed.failure}>{executed.failed}</Note>
+          : !execution.read ? <Note kind="loading">正在读取执行步骤…</Note>
+            : execution.read.error ? <Note kind="error" retry={execution.retry}>{execution.read.error}</Note>
+              : executed?.failed ? <Note kind="error" retry={execution.retry} failure={executed.failure}>{executed.failed}</Note>
               : executed?.note ? <Note>{executed.note}</Note>
               : progress && steps.length ? <div className="work-execution-body">
                 <StepProgress detail={progress} selected={step} onSelect={setSelectedStep} hiddenQuestionStep={hiddenQuestionStep}
@@ -746,7 +740,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
                 <small>{rowMeta(row, task).filter(Boolean).join(' · ')}</small></span>
               <Status value={rowStatus(row)} />
             </button>
-          </li>)}</ul> : read?.error ? <Note retry={retry}>{read.error}</Note> : !listing ? <Note loading>正在读取{label}…</Note>
+          </li>)}</ul> : read?.error ? <Note kind="error" retry={retry}>{read.error}</Note> : !listing ? <Note kind="loading">正在读取{label}…</Note>
             : <Note>{query || range.option || (!task && (!every || type)) ? `没有匹配的${label}` : `暂无${label}`}</Note>}
           {/* Rows filtered out by the search still page on: the end stays in view and reads on until a match or the end. */}
           {listing && (rows.length > 0 || paged.end !== 'done') &&
