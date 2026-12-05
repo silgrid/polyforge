@@ -132,6 +132,8 @@ export type PublicDetail = WorkflowDetail & { profile: string; version: number; 
 export type PublicVersionView = { version: PublicVersionRow; latest: number; status: string; files: FileText[]; diff: FileDiff[] };
 /** What installing (or upgrading to) a version would do; `queued`: at most this many queued work items get re-pinned. */
 export type InstallPlan = { profile: string; project: string; name: string; version: number; contentHash: string; status: string; latest: number;
+  /** The workflow's scope: a project workflow (`workflowProject`) installs into its own project only. */
+  scope: 'global' | 'project'; workflowProject: string | null;
   from: InstallRow | null; looser: Looser[]; review: ReviewItem[]; diff: FileDiff[]; blockers: string[]; queued: number | null };
 
 type Json = Record<string, unknown>;
@@ -400,7 +402,9 @@ function installPlan(value: unknown): InstallPlan {
   if (typeof row.name !== 'string' || !count(row.version)) throw garbled();
   return {
     profile: text(row.profile), project: text(row.project), name: row.name, version: count(row.version), contentHash: text(row.contentHash),
-    status: text(row.status), latest: count(row.latest), from: row.from && typeof row.from === 'object' ? installRow(row.from) : null,
+    status: text(row.status), latest: count(row.latest), scope: row.scope === 'project' && text(row.workflowProject) ? 'project' : 'global',
+    workflowProject: row.scope === 'project' && text(row.workflowProject) ? text(row.workflowProject) : null,
+    from: row.from && typeof row.from === 'object' ? installRow(row.from) : null,
     looser: loosers(row.looser), review: review(row.review), diff: fileDiffs(row.diff), blockers: strings(row.blockers), queued: maybeCount(row.queued),
   };
 }

@@ -72,6 +72,7 @@ export function InstallDialog({ profile, hub, name, version, projects, workspace
     {plan?.key === key && plan.error ? <ErrorDetail>{`无法预览安装：${plan.error}`}</ErrorDetail>
       : !current ? <p className="wf-muted" role="status">正在本机校验 v{version}…</p> : <>
         {same && <p className="wf-muted" role="status">项目 {project} 已安装 v{current.version}。</p>}
+        {current.workflowProject && <p className="wf-muted">项目工作流：只能安装到项目 {current.workflowProject}。</p>}
         {current.latest > current.version && <p className="wf-muted">已有更新的 v{current.latest}。</p>}
         {current.blockers.map(item => <p key={item} className="wf-error" role="alert">不能安装：{item}</p>)}
         <section className="wf-publish-section" aria-label="放宽项">

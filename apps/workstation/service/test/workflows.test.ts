@@ -495,6 +495,8 @@ test('a new workflow is published to one of the workspace\'s projects or globall
   f.registry.seed('lab', { 'workflow.yaml': yaml('lab'), 'steps/work.md': definition('work', 'Lab.') }, 'usr_owner', { project: 'app' });
   const row = (await f.served.raw(f.q('/api/workflows'))).body.hubs[0].catalog.find((item: Data) => item.name === 'lab');
   assert.deepEqual([row.scope, row.project, row.mine, row.canDelete], ['project', 'app', true, true]);
+  const plan = await f.served.raw('/api/workflow-installs/plan?profile=cell-a&project=app&name=lab&version=1');
+  assert.deepEqual([plan.body.scope, plan.body.workflowProject, plan.body.blockers], ['project', 'app', []]);
   const other = await f.served.raw('/api/workflow-installs', { method: 'PUT', headers: { origin }, body: { profile: 'cell-a', project: 'web', name: 'lab', version: 1 } });
   assert.equal(other.status, 409, JSON.stringify(other.body));
   const widen = (headers: Record<string, string> = { origin }) => f.served.raw('/api/public-workflows/lab/widen?profile=cell-a', { method: 'POST', body: {}, headers });

@@ -736,7 +736,8 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
   });
   function installView(plan: InstallPlan, profile: string, queued: number | null) {
     return { profile, project: plan.project, name: plan.name, version: plan.version, contentHash: plan.content_hash, status: plan.status,
-      latest: plan.latest, from: plan.from && installRow(plan.from), looser: plan.looser, review: reviewOf(plan.review), diff: plan.diff,
+      latest: plan.latest, scope: plan.workflow_scope === ScopeProject ? ScopeProject : ScopeGlobal,
+      workflowProject: plan.workflow_scope === ScopeProject ? plan.workflow_project || null : null, from: plan.from && installRow(plan.from), looser: plan.looser, review: reviewOf(plan.review), diff: plan.diff,
       blockers: plan.blockers, queued };
   }
   function installInput(input: Data) {
