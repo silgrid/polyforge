@@ -293,7 +293,7 @@ test('「去设置 ›」 opens 设置 where it says: the AIHub, a project, 工�
   await page.keyboard.press('Escape');
   await tab(page, '执行池').click();
   await dash(page).getByRole('button', { name: '去设置 › 用户' }).click();
-  // 用户 has no page of its own yet: it opens on AIHub › 连接 (SETFRAME's stand-in) with this AIHub selected.
+  // 设置 › AIHub › 用户 is listed only while the key is an AIHub admin's; this fixture's key is not, so it opens on 连接.
   await expect(settingsPage(page)).toHaveText('连接');
   await expect(pressed('default')).toBeVisible();
 });

@@ -967,31 +967,16 @@ test('a refused delete of the left session keeps the new one, leaves the old one
   expect((await trace(page)).filter(row => row.type === 'prompt').map(row => row.pathname)).toEqual(['/api/agent/fixture-3']);
 });
 
-/** The characters a paragraph shows on its last rendered line, measured one character at a time. */
-function lastLine(paragraph: Locator) {
-  return paragraph.evaluate(element => {
-    const chars: { text: string; middle: number }[] = [];
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-      for (let index = 0; index < node.length; index++) {
-        const range = document.createRange();
-        range.setStart(node, index);
-        range.setEnd(node, index + 1);
-        const rect = range.getBoundingClientRect();
-        if (rect.width) chars.push({ text: node.data[index], middle: rect.top + rect.height / 2 });
-      }
-    }
-    const last = Math.max(...chars.map(char => char.middle));
-    return chars.filter(char => last - char.middle < 6).map(char => char.text).join('').trim();
-  });
-}
-
-test('the workspace menu renames, initializes again, and disables a workspace (pf and the folder untouched)', async ({ page, request }) => {
+test('the workspace menu opens Settings at its rows (Q6): 重命名 at the name, 重新初始化 at 维护, 停用 at the 启用 switch; nothing is written', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [
     { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
     { path: '/fixture/alpha', name: 'alpha', bindings: [] },
   ] } } })).ok()).toBe(true);
   await signIn(page);
+  const writes: string[] = [];
+  page.on('request', item => { if (item.method() !== 'GET' && new URL(item.url()).pathname.startsWith('/api/workspaces')) writes.push(item.url()); });
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  const detail = settings.getByRole('region', { name: '工作空间详情' });
   const menu = async (name: string, item: string) => {
     // As a pointer user: the ⋯ takes the count's slot once the header is hovered.
     const summary = rail(page).locator(`summary[aria-label="${name} 工作空间菜单"]`);
@@ -999,37 +984,18 @@ test('the workspace menu renames, initializes again, and disables a workspace (p
     await summary.click();
     await rail(page).getByRole('menu', { name: `${name} 工作空间菜单` }).getByRole('menuitem', { name: item, exact: true }).click();
   };
-  await menu('work', '重命名');
-  const rename = page.getByRole('dialog', { name: '重命名工作空间' });
-  await rename.getByLabel('名称').fill('Polyforge 主仓');
-  await rename.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(rename).toHaveCount(0);
-  await expect(project(page, '/fixture/work')).toContainText('Polyforge 主仓');
-
-  await menu('Polyforge 主仓', '重新初始化');
-  const again = page.getByRole('dialog', { name: '重新初始化工作空间' });
-  await expect(again.getByRole('list', { name: '初始化结果' })).toHaveText(['AIHub default已初始化，并写入默认记忆策略。']);
-  await again.getByRole('button', { name: '完成', exact: true }).click();
-
-  await menu('Polyforge 主仓', '停用');
-  const disable = page.getByRole('dialog', { name: '停用工作空间' });
-  // The path takes its own line, and the kept phrase wraps as one piece: never a character or two alone on the
-  // sentence's last line, at the dialog's width or squeezed so a long name wraps.
-  await expect(disable.locator('.workspace-remove-path')).toHaveText('/fixture/work');
-  const sentence = disable.locator('.desktop-dialog-message > p').first();
-  expect(await lastLine(sentence)).toMatch(/^(停用 Polyforge 主仓？)?目录、文件和 AIHub 映射都保留。$/);
-  await disable.evaluate(dialog => { dialog.style.width = '200px'; });
-  expect(await lastLine(sentence)).toBe('目录、文件和 AIHub 映射都保留。');
-  await disable.evaluate(dialog => { dialog.style.width = ''; });
-  // pf keeps claiming work items into it while auto is on: the dialog says so, naming the mapped projects.
-  await expect(disable.getByRole('note')).toContainText('停用期间如果 pf 开着自动认领，仍可能往这个目录领取工单（AIHub default·polyforge）');
-  await disable.getByRole('button', { name: '取消', exact: true }).click();
-  await expect(disable).toHaveCount(0);
-
-  await menu('alpha', '停用');
-  await disable.getByRole('button', { name: '停用', exact: true }).click();
-  await expect(disable).toHaveCount(0);
-  await expect(rail(page).getByTitle('/fixture/alpha', { exact: true })).toHaveCount(0);
+  for (const [item, target] of [['重命名', detail.getByRole('textbox', { name: '名称', exact: true })],
+    ['停用', detail.getByRole('switch', { name: '启用' })]] as const) {
+    await menu('alpha', item);
+    await expect(detail.getByRole('heading', { name: 'alpha', exact: true })).toBeVisible();
+    await expect(target).toBeFocused();
+    await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+  }
+  await menu('work', '重新初始化');
+  await expect(detail.getByRole('heading', { name: 'work', exact: true })).toBeVisible();
+  await expect(detail.getByRole('region', { name: '维护', exact: true })).toBeInViewport();
+  await expect(page.getByRole('dialog', { name: /重命名工作空间|重新初始化工作空间|停用工作空间/ })).toHaveCount(0);
+  expect(writes).toEqual([]);
 });
 
 test('the sidebar filter hides sessions by rule and last activity, shows the hidden count, and lists them again on request', async ({ page, request }) => {
