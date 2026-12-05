@@ -4,7 +4,6 @@
 // first; the editor's one-row toolbar (保存, 撤销, 重做, 缩进, 减少缩进) keeps the keyboard up; 「⋯ → 下载」 saves
 // through the page's one save (save-file.ts): the app's saveFile where the app offers one (the app says where the file
 // went), else the browser's downloads. Once per phone width (playwright.config.ts phone-*).
-// The phone apps hide the files tool until M-NAV shows it: these specs show it with a stylesheet of their own.
 // Screenshots go to PF_MFILES_SHOTS when it is set.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -74,13 +73,9 @@ async function routeDownloads(page: Page, files: Record<string, HostFile>) {
   });
 }
 
-/** Signs in, opens the seeded Pi session and its files page (the phone app's hidden files tool shown first). */
+/** Signs in, opens the seeded Pi session and its files page. */
 async function openFiles(page: Page) {
-  // A stylesheet of this origin's (the page's CSP refuses inline styles).
-  await page.route('**/__test/show-files.css', route => route.fulfill({ contentType: 'text/css',
-    body: ":root[data-shell] .shell-side-tool[data-tool='files'] { display: flex !important; }" }));
   await page.goto('/');
-  await page.addStyleTag({ url: '/__test/show-files.css' });
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密码').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();

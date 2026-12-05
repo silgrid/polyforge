@@ -301,7 +301,8 @@ test.describe('phone app 390', () => {
     await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
     await fileLink(page, 'scheduling/selector/reference.rs 第 3 行').tap();
     await expect(explorer(page)).toBeVisible();
-    await expect(tab(page, 'reference.rs')).toHaveAttribute('aria-selected', 'true');
+    // The phone's files page (M-FILES): the file under its own header; back leaves it for the reply, not the tree.
+    await expect(explorer(page).getByRole('heading', { name: 'reference.rs', level: 2, exact: true })).toBeVisible();
     await expect(currentLine(page)).toHaveText('3');
     expect((await explorer(page).boundingBox())!.width).toBe(390);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -309,6 +310,13 @@ test.describe('phone app 390', () => {
     expect(await page.evaluate(() => (window as unknown as { __pfBack: () => boolean }).__pfBack())).toBe(true);
     await expect(explorer(page)).toBeHidden();
     await expect(fileLink(page, 'scheduling/selector/reference.rs 第 3 行')).toBeVisible();
+    // Opened again from the top bar, the file's 返回文件列表 goes to the tree, and back from a file then does too.
+    await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).tap();
+    await explorer(page).getByRole('button', { name: '返回文件列表', exact: true }).tap();
+    await expect(explorer(page).getByRole('navigation', { name: '项目文件树' })).toBeVisible();
+    await explorer(page).getByRole('navigation', { name: '项目文件树' }).getByRole('button', { name: 'reference.rs', exact: true }).tap();
+    expect(await page.evaluate(() => (window as unknown as { __pfBack: () => boolean }).__pfBack())).toBe(true);
+    await expect(explorer(page).getByRole('navigation', { name: '项目文件树' })).toBeVisible();
   });
 });
 

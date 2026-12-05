@@ -308,11 +308,16 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const revealRow = useRef<string>(undefined);
   const [, setRevealed] = useState(0);
   const applied = useRef<number>(undefined);
+  // A phone's file a link opened: back returns to where the link was (the panel closes), not to the tree, until the panel
+  // closes or the owner moves within it (返回文件列表, a file from the tree).
+  const [linked, setLinked] = useState<string>();
+  useEffect(() => { if (hidden) setLinked(undefined); }, [hidden]);
   useEffect(() => {
     if (!reveal || !session || applied.current === reveal.serial) return;
     applied.current = reveal.serial;
     const folders = foldersTo(reveal.path, reveal.kind).filter(path => !paths.includes(path));
     if (folders.length) onExpandedChange([...paths, ...folders]);
+    setLinked(reveal.kind === 'file' ? reveal.path : undefined);
     if (reveal.kind === 'file') {
       openFile(reveal.path);
       setTarget(reveal.line ? { path: reveal.path, line: reveal.line, serial: reveal.serial } : undefined);
@@ -390,13 +395,17 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     closeIcon={<Icon name="close" />} onSelect={id => onTabsChange({ paths: open.paths, active: id })} onClose={closeFile}
     actions={actions} collapseLabel="关闭文件栏" onCollapse={onClose} />;
   const treeNav = session && <nav aria-label="项目文件树"><Directory path="" sessionId={session.id} revision={revision} icon={Icon}
-    activePath={active !== tree ? active : lastOpen} onOpen={openFile} expanded={expanded} onToggle={toggle}
+    activePath={active !== tree ? active : lastOpen} onOpen={path => {
+      setLinked(undefined);
+      openFile(path);
+    }} expanded={expanded} onToggle={toggle}
     downloading={downloading} onDownload={path => void download(path)} reveal={revealRow} /></nav>;
   // Another workspace's file goes into the session's draft by its absolute path (the session rule for such files).
   const fileView = session && active !== tree && <FileView key={active} sessionId={session.id} path={active} revision={revision}
     onInsert={onInsert} referenceRoot={session.workspace !== undefined ? session.cwd : undefined}
     downloading={downloading.has(active)} onDownload={() => void download(active)}
-    target={target?.path === active ? target : undefined} phone={phone ? { active: !hidden, back: () => {
+    target={target?.path === active ? target : undefined} phone={phone ? { active: !hidden, linked: linked === active, back: () => {
+      setLinked(undefined);
       focusTab.current = true;
       onTabsChange({ paths: open.paths, active: tree });
     } } : undefined} />;

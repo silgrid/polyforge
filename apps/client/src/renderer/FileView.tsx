@@ -210,8 +210,11 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
   downloading?: boolean; onDownload: () => void;
   /** A line to scroll to and mark (「在文件浏览器里打开」, open-in-files.ts). */
   target?: LineTarget;
-  /** A phone's files page: `back` to the tree; `active` while the panel shows (a back press steps out of the file then). */
-  phone?: { back: () => void; active: boolean };
+  /**
+   * A phone's files page: `back` to the tree (返回文件列表); `active` while the panel shows, a back press then stepping out
+   * of the editor, then the file — but a file a link opened (`linked`) leaves the press to the panel, back to the link.
+   */
+  phone?: { back: () => void; active: boolean; linked?: boolean };
 }) {
   const kind = fileKind(path);
   const [loaded, setLoaded] = useState<Loaded>();
@@ -279,6 +282,7 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
   };
   useBackLayer('panel-level', Boolean(phone?.active), () => {
     if (phoneEditing) leaveEditor();
+    else if (phone?.linked) return false;
     else phone?.back();
   });
   const editState = edit?.saving ? '正在保存…' : dirty ? '有未保存的修改' : edit?.outcome?.kind === 'saved' ? '已保存' : '编辑中';
