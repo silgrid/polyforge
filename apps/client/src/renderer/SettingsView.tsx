@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { lazyView, loadCopy, LoadState } from './lazy-view.tsx';
-import { onPhone, usePhone } from './mobile-shell.ts';
+import { usePhone } from './mobile-shell.ts';
 // The navigation's pages are loaded with the dialog (LazySettings); their stylesheets stay here (scripts/vite-lazy-styles.mjs).
 import './lazy-styles.ts?of=./settings/nav.tsx';
 import type { SettingsNavPage } from './settings/nav.tsx';
@@ -218,25 +218,24 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
 
   /**
    * On a phone, out of the object to its page's list (back, or the object gone); the place opened at is left with it. A
-   * desktop shows the list beside the object already.
+   * desktop shows the list beside the object already: its pages get keptLevel below.
    */
   const leaveObject = useCallback(() => {
-    if (!onPhone()) return;
     navigated.current = true;
     setAt(previous => previous.detail ? { ...previous, target: {}, detail: false } : previous);
   }, []);
-  // A row of a page's list picked: on a phone its object a level deeper (a desktop shows it beside the list already).
+  // A row of a page's list picked: on a phone its object a level deeper, at the place 设置 opened at when one is left
+  // (Harness opened at a section of no Harness named shows that section of the one picked).
   const enterObject = useCallback(() => {
-    if (!onPhone()) return;
     navigated.current = true;
-    setAt(previous => previous.detail ? previous : { ...previous, target: {}, detail: true });
+    setAt(previous => previous.detail ? previous : { ...previous, detail: true });
   }, []);
+  // A page kept mounted while another shows (and any page on a desktop) names nothing and goes nowhere.
+  const keptLevel = useMemo<DetailFrame>(() => ({ list: false, detail: false, open: () => {}, close: () => {}, name: () => {} }), []);
   // Opened at an object a page has not named yet (its read pending), a phone shows its list and its object as a desktop
   // does, one under the other, until it does.
-  const level = useMemo<DetailFrame>(() => ({ list: phone && !listing && !at.detail, detail: deeper, open: enterObject,
-    close: leaveObject, name: setObject }), [phone, listing, at.detail, deeper, enterObject, leaveObject]);
-  // A page kept mounted while another shows names nothing and goes nowhere.
-  const keptLevel = useMemo<DetailFrame>(() => ({ list: false, detail: false, open: () => {}, close: () => {}, name: () => {} }), []);
+  const level = useMemo<DetailFrame>(() => phone ? { list: !listing && !at.detail, detail: deeper, open: enterObject,
+    close: leaveObject, name: setObject } : keptLevel, [phone, listing, at.detail, deeper, enterObject, leaveObject, keptLevel]);
 
   // The page shown, and those kept mounted while hidden; rows sharing a mount render as one. A phone's list shows none.
   const rows = groups.flatMap(group => group.pages);

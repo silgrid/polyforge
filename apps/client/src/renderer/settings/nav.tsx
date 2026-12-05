@@ -94,8 +94,8 @@ export const settingsNav: readonly SettingsNavGroup[] = [
     // Harness reads the host's settings, its session defaults and model connections (App's settingsLoading/Error).
     // Its sections open by openSettings('models', { harness, section }): 'install', 'auth', 'models', 'defaults'.
     { id: 'models', label: 'Harness', icon: 'spark', keep: true, summary: harnessSummary,
-      // A Harness, or one of its sections (openSettings('models', { section: 'auth' }) shows Pi's).
-      detail: target => Boolean(target.harness || target.section),
+      // A Harness named (M-DESIGN: Harness › Pi); a section alone opens the list, and the row picked shows it there.
+      detail: target => Boolean(target.harness),
       read: props => ({ loading: props.settingsLoading, error: props.settingsError }),
       // The station kept an operator's own entry where it links the polyforge skill for Harness sessions (inventory b10).
       notices: props => [props.issues?.skill ? { id: 'skill', content: props.issues.skill } : undefined],

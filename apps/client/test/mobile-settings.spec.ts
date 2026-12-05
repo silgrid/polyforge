@@ -359,13 +359,13 @@ test.describe('opened at a place, the phone app', () => {
 
   // The places the app's entries open (App.tsx openSettings, M-NAV batch 3; a workspace's 「⋯」 below, the drawer's 设置
   // above): 「设置 Polyforge」 and the work items' AIHub link, 「前往镜像设置」, 「管理连接」, 「+」 with no Harness. Each
-  // shows its page with its place in view, fits the width with 44px targets, and goes back up. A place in one Harness's
-  // sections shows that Harness a level deeper (dev.31 PHONESET): back goes to Harness's list first.
+  // shows its page with its place in view, fits the width with 44px targets, and goes back up. A place naming a Harness
+  // shows that Harness a level deeper (dev.31 PHONESET): back goes to Harness's list first; with none named, the list.
   for (const [entry, place, title, path, shown] of [
     ['「设置 Polyforge」、工单栏 AIHub', { page: 'cells' }, '连接', '设置 › AIHub', undefined],
     ['「前往镜像设置」', { page: 'workstation', section: 'image' }, '此主机', '设置 › 主机', '[data-settings-section="image"]'],
     ['「管理连接」', { page: 'models', harness: 'claude', section: 'auth' }, 'Claude Code', '设置 › Harness', '[data-settings-section="auth"]'],
-    ['无 Harness 时「+」', { page: 'models', section: 'install' }, 'Pi', '设置 › Harness', '[data-settings-section="install"]'],
+    ['无 Harness 时「+」', { page: 'models', section: 'install' }, 'Harness', '设置', '.pf-settings-harness-list'],
   ] as const) {
     test(`${entry} opens its page with its place in view; it fits, and back goes to the list`, async ({ page }) => {
       test.setTimeout(90_000);
@@ -396,10 +396,8 @@ test.describe('opened at a place, the phone app', () => {
     await level(page, '设置', undefined, '关闭设置');
     await go(page, '使用偏好');
     await level(page, '使用偏好', '设置 › 界面', '返回设置列表');
-    // 入门's second step goes to Harness, at Pi's 授权状态 a level deeper.
+    // 入门's second step goes to Harness.
     await settings(page).getByRole('button', { name: '管理连接', exact: true }).click();
-    await level(page, 'Pi', '设置 › Harness', '返回 Harness');
-    expect(await back(page)).toBe(true);
     await level(page, 'Harness', '设置', '返回设置列表');
     expect(await back(page)).toBe(true);
     await level(page, '设置', undefined, '关闭设置');

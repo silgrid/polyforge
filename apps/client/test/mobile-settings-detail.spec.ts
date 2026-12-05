@@ -274,17 +274,24 @@ test.describe('opened at an object, the phone app', () => {
     });
   }
 
-  test('opened at Harness with no object it shows the list; a page\'s link to an object goes in to it', async ({ page }) => {
+  test('opened at a section of Harness with no Harness named it shows the list; the row picked shows that section', async ({ page }) => {
     test.setTimeout(90_000);
     await openAt(page, { page: 'models' });
     await level(page, 'Harness', '设置', '返回设置列表');
     expect(await back(page)).toBe(true);
-    // 能力档's 「去配置连接 ›」-like links name a section of Harness: that section is an object's, so Pi's.
+    // 使用偏好's 「管理连接」 (as 能力档's link) names Harness's 授权状态 and no Harness: the list (M-DESIGN: only a Harness
+    // named goes a level deeper), then the one picked at that section.
     await go(page, '使用偏好');
     await settings(page).getByRole('button', { name: '管理连接', exact: true }).click();
-    await level(page, 'Pi', '设置 › Harness', '返回 Harness');
+    await level(page, 'Harness', '设置', '返回设置列表');
+    await settings(page).getByRole('navigation', { name: 'Harness 列表', exact: true }).getByRole('button', { name: 'Claude Code', exact: true }).click();
+    await level(page, 'Claude Code', '设置 › Harness', '返回 Harness');
     await expect(content(page).locator('[data-settings-section="auth"]').first()).toBeInViewport();
     expect(await back(page)).toBe(true);
     await level(page, 'Harness', '设置', '返回设置列表');
+    // Back on the list, the place is left: Pi picked now shows from its top.
+    await settings(page).getByRole('navigation', { name: 'Harness 列表', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
+    await level(page, 'Pi', '设置 › Harness', '返回 Harness');
+    expect(await content(page).evaluate(element => element.scrollTop)).toBe(0);
   });
 });

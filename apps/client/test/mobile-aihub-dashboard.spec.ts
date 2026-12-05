@@ -170,7 +170,7 @@ test('in the app each 「去设置 ›」 opens 设置 on its page, and the back
   }
   await dash(page).getByRole('button', { name: '管理 AIHub 连接 ›', exact: true }).click();
   await settingsAt(page, 'AIHub default', '设置 › AIHub › 连接');
-  await expect(settings(page).getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button', { name: /^default/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(settings(page).getByRole('region', { name: 'AIHub 详情', exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath(`aihub-phone-settings-${page.viewportSize()!.width}.png`) });
   await backToDash(true);
   await dash(page).getByRole('region', { name: '项目分布' }).getByRole('row', { name: /^项目 web / }).getByRole('button', { name: '去设置 › 工作空间', exact: true }).click();
