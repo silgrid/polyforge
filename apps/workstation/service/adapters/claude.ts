@@ -3,9 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { attachClaude } from '@polyforge/harness/frame';
 import { ClaudeContextUsage, claudeReportedModel } from '@polyforge/harness/parse';
+import { label, usageStats } from '@polyforge/shared';
+import type { UsageCategory, UsageStats } from '@polyforge/shared';
 import { DeliveryRefused } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
-import { label } from '../harness-options.ts';
 import type { PermissionProfile } from '../permissions.ts';
 import { claudeTranscript } from './claude-fork.ts';
 import { claudeOptionArgs, probeClaudeCatalog } from './claude-options.ts';
@@ -13,12 +14,11 @@ import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
 import { claudePermissionCapability, confirmsRestrictedClaude, prepareRestrictedClaude } from './claude-restricted.ts';
 import { workspaceAllowed, workspaceRequest, workspaceServer, workspaceToolNames } from './claude-workspace-mcp.mjs';
 import { harnessLaunch, withMiseShims } from '../mise-shims.ts';
+import { SESSION_RULES } from '../pi-extensions/session-rules/rules.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { RawImage } from '../history-images.ts';
-import { usageStats } from '../tool-projection.ts';
-import type { UsageCategory, UsageStats } from '../tool-projection.ts';
 
 type Frame = Record<string, unknown>;
 const object = (value: unknown): value is Frame => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -234,6 +234,9 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     ...claudeOptionArgs(input.requested),
     // 设置 → Harness → 子代理 (claude-subagents.ts), read at each start. A restricted profile has no Agent tool (`--tools ''`).
     ...(restricted ? [] : claudeSubagentArgs(readClaudeSubagents())),
+    // The host's session rules, the text Pi's session-rules extension adds (pi-extensions/session-rules/rules.ts). A
+    // restricted profile reaches no file outside its workspace and keeps its own fixed prompt.
+    ...(restricted ? [] : ['--append-system-prompt', SESSION_RULES]),
     '--permission-mode', profile ? 'default' : 'bypassPermissions',
     '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio',
     resume ? '--resume' : '--session-id', resume ?? input.id,

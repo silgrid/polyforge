@@ -27,9 +27,10 @@
 
 import * as fs from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { base, dir, join, mkdirAll } from '../atomicfile/goos.ts';
-import { decodeGoString, fsPath } from './go/text.ts';
-import { errnoCode, pathError } from './go/oserr.ts';
+import { base, dir, join } from '../gostd/filepath.ts';
+import { mkdirAll } from '../gostd/fs.ts';
+import { decodeGoString, fsPath } from '../gostd/text.ts';
+import { errnoCode, pathError } from '../gostd/oserr.ts';
 
 /** The suffix of a cli.toml / cli-<profile>.toml lock directory: `<file>.wlock`. */
 export const ConfigLockSuffix = '.wlock';

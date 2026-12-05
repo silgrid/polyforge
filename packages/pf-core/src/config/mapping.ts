@@ -7,8 +7,8 @@
 // Go's nil *Plan reads as an empty plan everywhere; the TS port always holds
 // a Plan (Plan.empty() where Go has nil): no method distinguishes the two.
 
-import { goQuote, trimSpace } from './go/text.ts';
-import { clean, isAbs, join } from './go/filepath.ts';
+import { goQuote, trimSpace } from '../gostd/text.ts';
+import { clean, isAbs, join } from '../gostd/filepath.ts';
 import { configEnv, type Env } from './env.ts';
 
 /** One `[workspace."<key>"]` section as written: the key as spelled and its projects. */

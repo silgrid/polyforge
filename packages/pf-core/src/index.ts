@@ -7,6 +7,7 @@
 
 export * as contract from './contract/index.ts';
 export * as config from './config/index.ts';
+export * as gostd from './gostd/index.ts';
 export * as layout from './layout/index.ts';
 export * as atomicfile from './atomicfile/index.ts';
 export * as workflow from './workflow/index.ts';

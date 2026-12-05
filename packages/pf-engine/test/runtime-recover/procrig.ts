@@ -11,7 +11,7 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { formatRFC3339NanoUTC } from '@polyforge/pf-core/capsule';
+import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
 import { procStat } from '@polyforge/pf-engine/runtime/proc';
 import { scanEnvMarker } from '@polyforge/pf-engine/runtime/proc';
 

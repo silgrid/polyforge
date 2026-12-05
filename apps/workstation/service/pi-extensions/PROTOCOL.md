@@ -1,13 +1,13 @@
 # Pi 扩展与主机之间的协议（protocol 2）
 
-两个扩展：`bg-tasks`（后台 shell 任务）和 `subagents`（`Agent` 子代理、`steer_subagent` 插话、
-`get_subagent_result` 取结果）。本文件是扩展一侧的约定，
+三个扩展：`bg-tasks`（后台 shell 任务）、`subagents`（`Agent` 子代理、`steer_subagent` 插话、
+`get_subagent_result` 取结果）和 `session-rules`（主机的会话规则，§12）。本文件是扩展一侧的约定，
 供主机（`adapters/pi.ts`、`pi-extensions.ts`、`host.ts`）和页面对接。来源与许可证见 `SOURCE.md`。
 
 ## 1. 加载
 
-- Bundle 里的位置：`station/pi-extensions/bg-tasks/index.ts`、`station/pi-extensions/subagents/index.ts`
-  （从源码运行时是 `workstation/service/pi-extensions/…`，同一相对路径）。
+- Bundle 里的位置：`station/pi-extensions/bg-tasks/index.ts`、`station/pi-extensions/subagents/index.ts`、
+  `station/pi-extensions/session-rules/index.ts`（从源码运行时是 `workstation/service/pi-extensions/…`，同一相对路径）。
 - 只由主机在**原生** Pi 会话上用 `-e <绝对路径>` 加载；不装进 `~/.pi/agent`。`-ne/--no-extensions`
   不影响显式的 `-e`。
 - `--tools` 白名单会挡掉扩展工具，所以原生会话的白名单必须加上这 7 个名字：
@@ -314,7 +314,7 @@ owner 在 设置 → Harness → 子代理 → Pi 设置三项。主机存在 `<
   `/api/settings/subagents`、每次在页面写能力档之后。终端里 `pf config set` 改的能力档在下一次上述时机生效。
 - 扩展**每次 `Agent` 调用**读这个文件（`subagents/settings.ts`）；缺失、坏、某字段越界 → 该字段缺省（`enabled` true、`limit` 20、`model` null）。
 - `enabled`（缺省开）：关时主机启动原生 Pi 会话**不带** `-e …/subagents/index.ts`，`--tools` 也不列它的 3 个工具（`pi-extensions.ts`
-  的 `launch()` 在自检结果上去掉；自检本身仍检查两个扩展，降级逻辑不变）。关之前已加载扩展的会话：`Agent` 调用出错
+  的 `launch()` 在自检结果上去掉；自检本身仍检查全部扩展，降级逻辑不变）。关之前已加载扩展的会话：`Agent` 调用出错
   `Subagents are turned off in Polyforge's Harness settings; …`；已在运行的子代理不受影响。
 - `limit`（1–32，缺省 20，owner 12-02 由 8 改为 20）：每个 Pi 会话**同时运行**的 agent 数（前台、后台、继续运行的都算）；第 n+1 个 `Agent` 调用出错：
   `This session already runs <n> subagents (limit <n>, set in Polyforge's Harness settings); …`。计数与启动之间不 await，并行调用不会越过。
@@ -458,3 +458,18 @@ isolation: worktree                 # 可选；Claude Code 在 git worktree 里�
   `repo` 在根目录内，且 `git worktree list` 里有这个路径；否则 404/409，什么都不动。主机不写记录。
 - 删除会话（`removePiBackground`）默认不动 worktree：保留的 worktree 里是用户的改动。删除确认框经 `GET /api/sessions/<id>/worktrees` 列出分支与路径，并给「同时移除这 N 个子代理工作树」勾选项（默认不勾）；勾选后页面发 `POST /api/sessions/<id>/delete?worktrees=remove`，主机先停会话、再逐个按上面的移除规则删 worktree，最后才删会话（任一移除被拒则 409、会话不删）。不勾时只能事后在终端里 `git worktree remove`。
 
+## 12. 会话规则 `session-rules/`（dev.30 FILELINK2，owner 2026-12-05）
+
+- 主机给它启动的每个有完整文件权限的会话一段「会话规则」，正文只在 `session-rules/rules.ts` 的 `SESSION_RULES`；
+  第一条：引用当前工作空间之外的文件，写绝对路径（不写相对别处的路径，也不写 `@工作空间`），页面的文件链接
+  （client `file-link.ts`）据此在本主机任一已登记工作空间里打开它。规则不放进 polyforge skill。
+- Pi：本扩展在每次 `before_agent_start` 把正文写进 `event.systemPromptOptions.sections.polyforge_session_rules`
+  （Pi 把它包成同名标签放进系统提示词）。Pi 每次运行都从会话的基础选项重建这些 section，压缩只总结对话、不动
+  系统提示词，所以首个提示、压缩之后、续开、重启后都带着同一段（`test/session-rules.test.ts` 用真 Pi 1.4.0 核过：
+  `compact` 之后下一次模型请求的 system 里仍有原文）。
+- 不注册工具、不注册命令、不发握手：自检条目 `{ id: 'session-rules', tools: [], handshake: false }`
+  （`pi-extensions.ts`），Pi 加载它并应答即算通过；自检失败时它和另外两个扩展一起不加载，那时 Pi 会话没有会话规则。
+- Claude Code：原生会话（含 `confirm` 档）启动参数加 `--append-system-prompt <SESSION_RULES>`（`adapters/claude.ts`）。
+- 不注入的会话：受限档案（Pi 与 Claude 的 `workspace`/`read-only`：只能经工作空间工具读写本工作空间，够不到
+  工作空间外的文件，启动提示词也是固定的）、工作流编写会话（`--no-extensions`，只有 `wf_*` 工具）、子代理
+  （`--no-extensions`，它的输出回到父会话）。

@@ -11,7 +11,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '@polyforge/pf-core/layout';
-import { goQuote } from '../../kernel/gostd.ts';
+import { goQuote } from '@polyforge/pf-core/gostd';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
 import { capRows, docChCommandPath, row, type DoctorCheck, type Row } from './report.ts';

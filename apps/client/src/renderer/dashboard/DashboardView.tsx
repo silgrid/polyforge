@@ -2,8 +2,8 @@
 // saved key for it may read, as 运行态势 / 执行 / 执行池 / 项目, seen 运维视角 or 只看我的. It only reads (GET
 // /api/dashboard*); every change is a jump — 「去设置 ›」, 「去答复 ›」, 「在「工单」中打开 ›」 (v2 §15 B2).
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CellRef } from '@polyforge/shared';
 import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '../../shared/dashboard.ts';
-import type { CellRef } from '../../shared/workspaces.ts';
 import { aihubName } from '../aihub-label.ts';
 import type { ClientState } from '../client-state.ts';
 import { phoneShell } from '../mobile-shell.ts';

@@ -5,7 +5,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { decode, go, type GoType } from '../contract/index.ts';
-import { goDecodeUTF8, goTrimSpace } from './gotext.ts';
+import { goDecodeUTF8, trimSpace } from '../gostd/text.ts';
 import { DirRuntimeState, type GoInt } from './layout.ts';
 
 /** The journal's file name under DirRuntimeState. */
@@ -62,7 +62,7 @@ export async function readSpawnJournal(capsuleDir: string): Promise<SpawnJournal
   }
   const out: SpawnJournalEntry[] = [];
   for (const part of goDecodeUTF8(raw).split('\n')) {
-    const line = goTrimSpace(part);
+    const line = trimSpace(part);
     if (line === '') continue;
     try {
       // json.Unmarshal of null into the struct succeeds with the zero entry

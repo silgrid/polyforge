@@ -44,8 +44,11 @@ const settingsArg = args.indexOf('--settings');
 const disallowArg = args.findIndex(arg => arg.startsWith('--disallowedTools'));
 // SA3: `--agents <file>` with the compiled custom types.
 const agentsArg = args.indexOf('--agents');
+// FILELINK2: the host's session rules (pi-extensions/session-rules/rules.ts), once.
+const rulesArg = args.indexOf('--append-system-prompt');
+assert.equal(args.lastIndexOf('--append-system-prompt'), rulesArg);
 if (disallowArg !== -1) assert.equal(args[disallowArg], '--disallowedTools=Agent,Workflow');
-const optionIndices = new Set([...[modelArg, effortArg, permissionArg, settingsArg, agentsArg].filter(index => index !== -1).flatMap(index => [index, index + 1]),
+const optionIndices = new Set([...[modelArg, effortArg, permissionArg, settingsArg, agentsArg, rulesArg].filter(index => index !== -1).flatMap(index => [index, index + 1]),
   ...(disallowArg !== -1 ? [disallowArg] : [])]);
 // The workstation always names the mode: bypassPermissions without a profile, default with one.
 assert.ok(['default', 'bypassPermissions'].includes(args[permissionArg + 1]));

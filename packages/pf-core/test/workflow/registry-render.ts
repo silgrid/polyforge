@@ -6,7 +6,7 @@
 import { encodeLine } from '../../src/contract/gojson.ts';
 import { go } from '../../src/contract/gotype.ts';
 import { Codes, ContractVersion } from '../../src/workflow/contract.ts';
-import { sortedStrings } from '../../src/workflow/gofs.ts';
+import { sortedGo } from '../../src/gostd/text.ts';
 import {
   budgetKeys, defaultsKeys, defKeys, fastCheckProofKeys, hubKeys, laneKeys, object, onFailKeys, Properties,
   removedKeys, resourcesKeys, skillKeys, stepKeys, type JSONSchema, type KeySpec,
@@ -46,29 +46,29 @@ export function registryDump(): string {
   let b = `contract ${ContractVersion}\n`;
   const section = (title: string, keys: ReadonlyMap<string, KeySpec>) => {
     b += `\n[${title}]\n`;
-    for (const k of sortedStrings(keys.keys())) b += `${k}: ${keys.get(k)!.type}\n`;
+    for (const k of sortedGo(keys.keys())) b += `${k}: ${keys.get(k)!.type}\n`;
   };
   for (const ks of keySets()) section(ks.name + ' keys', ks.keys);
   b += '\n[removed keys]\n';
-  for (const where of sortedStrings(removedKeys.keys())) {
+  for (const where of sortedGo(removedKeys.keys())) {
     const m = removedKeys.get(where)!;
-    for (const k of sortedStrings(m.keys())) b += `${where}.${k}: ${m.get(k)}\n`;
+    for (const k of sortedGo(m.keys())) b += `${where}.${k}: ${m.get(k)}\n`;
   }
   b += '\n[properties]\n';
-  for (const k of sortedStrings(Properties.keys())) b += `${k}: ${Properties.get(k)}\n`;
+  for (const k of sortedGo(Properties.keys())) b += `${k}: ${Properties.get(k)}\n`;
   b += '\n[placeholders]\n';
   b += '{{<var>}}: the step\'s vars (vars, vars_files)\n';
   b += '{{<param>}}: the step\'s params (params), at the dispatch\'s final value\n';
   b += '{{<fragment>}}: ' + SharedDir + '/<fragment>.md, inserted verbatim\n';
   b += '\n[error codes]\n';
-  for (const c of sortedStrings(Codes.keys())) b += `${c}: ${Codes.get(c)}\n`;
+  for (const c of sortedGo(Codes.keys())) b += `${c}: ${Codes.get(c)}\n`;
   b += '\n[required]\n';
   for (const ks of keySets()) {
-    for (const k of sortedStrings(ks.keys.keys())) if (ks.keys.get(k)!.required) b += `${ks.name}.${k}\n`;
+    for (const k of sortedGo(ks.keys.keys())) if (ks.keys.get(k)!.required) b += `${ks.name}.${k}\n`;
   }
   b += '\n[values]\n';
   for (const ks of keySets()) {
-    for (const k of sortedStrings(ks.keys.keys())) {
+    for (const k of sortedGo(ks.keys.keys())) {
       for (const v of enumValues(ks.keys.get(k)!.schema)) b += `${ks.name}.${k}: ${v}\n`;
     }
   }

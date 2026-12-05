@@ -3,7 +3,7 @@
 // charge: the gate is accepted on the waiver and the workflow continues with the next step — except the
 // workflow's last agent step (the delivery), which cannot be skipped and runs again in place.
 
-import { capsule } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import type { DriverCore } from './core.ts';
 import { stamp } from './driver.ts';
 import { closeGateRoundLocked, nextAttemptSeq, type AppliedInfo } from './transition.ts';
@@ -52,8 +52,8 @@ export function acceptWaivedGateLocked(d: DriverCore, st: capsule.Step): void {
  * trailing zeros are trimmed); an unparsable stamp falls back to the string order.
  */
 export function stampAfter(a: string, b: string): boolean {
-  const ta = capsule.parseRFC3339Nano(a);
-  const tb = capsule.parseRFC3339Nano(b);
+  const ta = gostd.parseRFC3339Nano(a);
+  const tb = gostd.parseRFC3339Nano(b);
   if (ta === null || tb === null) return compareBytes(a, b) > 0;
   return ta > tb;
 }

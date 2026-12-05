@@ -24,20 +24,21 @@
 // copy is byte-verbatim (a torn last line is preserved exactly).
 //
 // TS shape: a Record's raw is a lossless Go string (an invalid UTF-8 byte b
-// is the lone surrogate U+DC00+b; pf-core config gotext.encodeGoString gives
+// is the lone surrogate U+DC00+b; pf-core gostd.encodeGoString gives
 // the bytes back); an I/O failure rejects with Go's *PathError text and the
 // Node errno in `code` (ENOENT = os.ErrNotExist).
 
 import { readFile } from 'node:fs/promises';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
-import { GoPathError, goString, goTrimSpace, unmarshalAny } from './goio.ts';
+import { unmarshalAny } from './goio.ts';
+import { pathError, decodeGoString, trimSpace } from '@polyforge/pf-core/gostd';
 
 /** Reads a file whole as os.ReadFile does (a directory fails at its read). */
 async function readAll(path: string): Promise<Buffer> {
   try {
     return await readFile(path);
   } catch (e) {
-    throw new GoPathError((e as NodeJS.ErrnoException).code === 'EISDIR' ? 'read' : 'open', path, e);
+    throw pathError((e as NodeJS.ErrnoException).code === 'EISDIR' ? 'read' : 'open', path, e);
   }
 }
 
@@ -82,7 +83,7 @@ export async function tail(path: string, n: number): Promise<Record[]> {
 
 /** The file's records: one per line, the torn flag on a final unterminated line, each line classified. */
 function split(data: Uint8Array): Record[] {
-  const text = goString(data);
+  const text = decodeGoString(data);
   if (text === '') return [];
   const torn = !text.endsWith('\n');
   const lines = text.split('\n');
@@ -101,7 +102,7 @@ function isObject(v: unknown): v is { [k: string]: unknown } {
 
 /** Best-efforts one line; never fails. */
 function classify(raw: string): string {
-  if (goTrimSpace(raw) === '') return 'blank';
+  if (trimSpace(raw) === '') return 'blank';
   let v: unknown;
   try {
     v = unmarshalAny(raw);

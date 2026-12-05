@@ -4,6 +4,7 @@
 // (CLIENT_MIGRATION.relay, appendix A.3), which signs in to that host with its saved key and forwards
 // /api/migrations/* only. Both answer the same JSON, so the panel uses one MigrationApi over either.
 import { fetchWithLogin } from '../host-login.ts';
+import { saveFile } from '../save-file.ts';
 import { clientApp } from '../client-workstations.ts';
 import { MIGRATION_COPY } from '../../shared/migration-copy.ts';
 import { isRecord, record } from '../../shared/wire.ts';
@@ -242,17 +243,9 @@ export async function downloadKit(doc: Document = document): Promise<{ file: str
   if (!response.ok) answer(response.status, await response.json().catch(() => undefined));
   const blob = await response.blob();
   const file = kitName(response.headers.get('content-disposition'));
-  const url = URL.createObjectURL(blob);
-  const link = doc.createElement('a');
-  link.href = url;
-  link.download = file;
-  link.hidden = true;
-  doc.body.append(link);
-  try { link.click(); }
-  finally {
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  }
+  // The page's one save (save-file.ts): the browser's downloads, or a phone app's 「下载」 / share sheet.
+  const saved = await saveFile({ bytes: blob }, file, blob.type, { container: doc.body });
+  if (!saved.ok) throw new MigrationError(0, saved.message, saved.code);
   return { file, sha256: response.headers.get('x-kit-sha256') ?? '' };
 }
 

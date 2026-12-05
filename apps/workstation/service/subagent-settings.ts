@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { managedPiProvider, piEfforts } from '@polyforge/shared';
+import type { Catalog } from '@polyforge/shared';
 import { claudeFields, claudePublished, claudeRefusals, claudeSnapshot, claudeValues, needsClaudeCatalog, publishClaude,
   resolveClaudeModel } from './claude-subagent-settings.ts';
-import { managedPiProvider, piEfforts } from './harness-options.ts';
-import type { Catalog } from './harness-options.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
 import type { Pf } from './pf-run.ts';

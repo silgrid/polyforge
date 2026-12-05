@@ -5,8 +5,7 @@
 // own copies (cut-list: settings-service.ts, work-items.ts,
 // subagent-settings.ts).
 
-import { goQuote } from '../yaml/goquote.ts';
-import { trimSpace } from './gofs.ts';
+import { goQuote, trimSpace } from '../gostd/text.ts';
 
 /** The closed harness set. */
 export const Pi = 'pi';
