@@ -46,6 +46,11 @@ class ShellPolicyTest {
         assertEquals("""{"t":"reply","id":9,"value":[]}""", Bridge.reply(9, org.json.JSONArray()))
         assertEquals(Bridge.Message.Theme("dark"), Bridge.parse("""{"t":"theme","value":"dark"}"""))
         assertNull(Bridge.parse("""{"t":"theme","value":"pink"}"""))
+        // 雾青: light with the page's canvas; a canvas that is no #rrggbb goes as none.
+        assertEquals(Bridge.Message.Theme("light", 0xFFECF3F0.toInt()), Bridge.parse("""{"t":"theme","value":"light","canvas":"#ecf3f0"}"""))
+        for (bad in listOf("\"ecf3f0\"", "\"#ecf3f\"", "\"#ecf3f0aa\"", "\"#ecf3fg\"", "\"red\"", "7", "null", "{}"))
+            assertEquals(bad, Bridge.Message.Theme("light"), Bridge.parse("""{"t":"theme","value":"light","canvas":$bad}"""))
+        assertNull(Bridge.parse("""{"t":"theme","value":"mist","canvas":"#ecf3f0"}"""))
         assertNull(Bridge.parse("nope"))
         assertNull(Bridge.parse("x".repeat(5000)))
         assertEquals("""{"t":"reply","id":7,"value":true}""", Bridge.reply(7, true))
@@ -92,11 +97,21 @@ class ShellPolicyTest {
         assertEquals(false, c.down)
     }
 
+    /** dev.30 SHELLFIX: the system bars take the page's canvas; their icons are whichever of black and white reads better. */
+    @Test fun systemBarsFollowThePageCanvas() {
+        assertEquals(0xFFECF3F0.toInt(), SystemBars.canvas("#ecf3f0"))
+        assertEquals(0xFF1E1E20.toInt(), SystemBars.canvas("#1E1E20"))
+        for (bad in listOf("ecf3f0", "#ecf3f", "#ecf3f00", "#ecf3fg", "", null, 7)) assertNull("$bad", SystemBars.canvas(bad))
+        // 雾青, 浅色 and 深色's canvases (style.css --canvas), then the extremes and two mid colours.
+        for ((hex, dark) in listOf("#ecf3f0" to true, "#f7f7f8" to true, "#1e1e20" to false, "#ffffff" to true, "#000000" to false,
+            "#808080" to true, "#0000ff" to false)) assertEquals(hex, dark, SystemBars.darkIcons(SystemBars.canvas(hex)!!))
+    }
+
     @Test fun shimDeclaresTheContract() {
         val js = Bridge.shim("0.3.0-dev.26\"</script>")
         assertTrue(js.contains("platform: 'android'"))
         assertTrue("version is a JSON string", js.contains("\"0.3.0-dev.26\\\"<\\/script>\""))
-        for (member in listOf("onBack(listener)", "reauth()", "setThemeSource(theme)", "onConnection(listener)", "retryConnection()",
+        for (member in listOf("onBack(listener)", "reauth()", "setThemeSource(theme, canvas)", "onConnection(listener)", "retryConnection()",
             "m.t === 'connection'", "t: 'retry'", "window.top !== window", "saveFile(source, name, mime)", "share(input)",
             "readClipboard()", "listHosts()", "switchHost(host)", "openHostList()", "const binary = true", "'__polyforgeAndroidSave'", "u.pathname.startsWith('/api/')")) assertTrue(member, js.contains(member))
         assertTrue("the shim's JavaScript has no Kotlin template left", !Regex("""\$[A-Za-z{]""").containsMatchIn(js))

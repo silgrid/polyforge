@@ -46,7 +46,8 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
     interface Events {
         /** The page lost its login (R401): log the device in again; `reply` exactly once. */
         fun reauth(reply: (Boolean) -> Unit)
-        fun theme(value: String)
+        /** setThemeSource: `canvas` the page's canvas for a palette it picked (Bridge.Message.Theme), null when none. */
+        fun theme(value: String, canvas: Int?)
         /**
          * The main frame did not load: `httpStatus` > 0 for an HTTP error page (403 on a tailnet host = D2; 503 with
          * `retryAfter` = the host reconnecting), 0 for a network/TLS error (`tls` true for a certificate refusal).
@@ -186,7 +187,7 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
                 is Bridge.Message.End -> saves.end(m)
                 is Bridge.Message.Switch -> events.switchHost(m.host) { result -> replyProxy.postMessage(Bridge.reply(m.id, result)) }
                 Bridge.Message.HostList -> events.openHostList()
-                is Bridge.Message.Theme -> events.theme(m.value)
+                is Bridge.Message.Theme -> events.theme(m.value, m.canvas)
                 Bridge.Message.Retry -> events.retryConnection()
                 null -> Unit
             }

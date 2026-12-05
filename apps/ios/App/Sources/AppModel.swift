@@ -289,10 +289,6 @@ final class AppModel: ObservableObject, WebHostEvents {
         run(reconnect.handle(.pageLoaded, now: nowMs()))
     }
 
-    func pageReady(hostId: String, bridgeSeen: Bool) {
-        if hostId == webHostId, !bridgeSeen, webError == nil { webBanner = Bridge.pageTooOld }
-    }
-
     func backToList() { showHosts() }
 
     // MARK: the page's host switcher (owner 12-05 「乙」)

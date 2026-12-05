@@ -29,8 +29,16 @@ export function themeChoiceUpdate(choice: ThemeChoice): { theme: ThemeChoice; li
   return choice === 'light' || choice === 'mist' ? { theme: choice, lightTheme: choice } : { theme: choice };
 }
 
-/** What the client apps learn of a choice: they accept only system, light or dark, so a palette goes as its scheme. */
-export const appThemeSource = (choice: ThemeChoice): 'system' | Scheme => choice === 'system' ? 'system' : themeScheme(choice);
+/** Each palette's --canvas (style.css): what the client apps paint around the page, the Mac window and Android's system bars. */
+export const themeCanvas: Readonly<Record<Theme, string>> = { light: '#f7f7f8', mist: '#ecf3f0', dark: '#1e1e20' };
+
+/**
+ * What the client apps learn of a choice (setThemeSource's arguments): they accept only system, light or dark, so a
+ * palette goes as its scheme, with its canvas beside it (雾青: light and its own colour). 跟随系统 has no canvas: the apps
+ * follow the system with their own colours, the same as light's and dark's.
+ */
+export const appThemeSource = (choice: ThemeChoice): readonly ['system'] | readonly [Scheme, string] =>
+  choice === 'system' ? ['system'] : [themeScheme(choice), themeCanvas[choice]];
 
 const darkQuery = '(prefers-color-scheme: dark)';
 const systemTheme = (): Theme => matchMedia(darkQuery).matches ? 'dark' : 'light';

@@ -1,8 +1,9 @@
 // carries: apps/client/src/renderer/ui/theme.ts, apps/client/src/renderer/client-state.ts
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { decodeClientState } from '../src/renderer/client-state.ts';
-import { appThemeSource, isThemeChoice, themeChoiceUpdate, themeScheme, themeSwitch } from '../src/renderer/ui/theme.ts';
+import { appThemeSource, isThemeChoice, themeCanvas, themeChoiceUpdate, themeScheme, themeSwitch } from '../src/renderer/ui/theme.ts';
 
 test('雾青 (pi-web\'s mist) is a theme choice the page saves and reads back', { timeout: 10_000 }, () => {
   assert.deepEqual(decodeClientState({ theme: 'mist' }), { theme: 'mist' });
@@ -19,11 +20,23 @@ test('雾青 is a light scheme: color-scheme, diagrams and the client apps treat
   assert.equal(themeScheme('light'), 'light');
   assert.equal(themeScheme('dark'), 'dark');
   // The Mac, Android and iOS apps accept only system, light or dark (window-chrome.ts isThemeSource, ShellPolicy.kt,
-  // Bridge.swift) and throw on anything else: 雾青 reaches them as light.
-  assert.equal(appThemeSource('mist'), 'light');
-  assert.equal(appThemeSource('light'), 'light');
-  assert.equal(appThemeSource('dark'), 'dark');
-  assert.equal(appThemeSource('system'), 'system');
+  // Bridge.swift) and throw on anything else: 雾青 reaches them as light, with its own canvas beside it (the Mac window
+  // and Android's system bars take it; an app without it ignores the second argument).
+  assert.deepEqual(appThemeSource('mist'), ['light', '#ecf3f0']);
+  assert.deepEqual(appThemeSource('light'), ['light', '#f7f7f8']);
+  assert.deepEqual(appThemeSource('dark'), ['dark', '#1e1e20']);
+  // 跟随系统: the apps follow the system with their own colours, which are these.
+  assert.deepEqual(appThemeSource('system'), ['system']);
+});
+
+test('the canvas each palette hands the client apps is its --canvas in style.css', { timeout: 10_000 }, () => {
+  const css = readFileSync('src/renderer/style.css', 'utf8');
+  const canvas = (selector: string) => {
+    const block = css.slice(css.indexOf(`${selector} {`));
+    return /--canvas: (#[0-9a-f]{6});/.exec(block.slice(0, block.indexOf('\n}')))?.[1];
+  };
+  assert.deepEqual(themeCanvas, { light: canvas(':root'), mist: canvas("[data-theme='mist']"), dark: canvas("[data-theme='dark']") });
+  for (const value of Object.values(themeCanvas)) assert.match(value, /^#[0-9a-f]{6}$/);
 });
 
 test('the top bar\'s switch goes back to the light palette last shown or chosen: 雾青 stays 雾青', { timeout: 10_000 }, () => {

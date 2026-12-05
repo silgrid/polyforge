@@ -17,7 +17,6 @@ protocol WebHostEvents: AnyObject {
     func theme(_ value: String)
     func mainFrameFailed(hostId: String, status: Int?, message: String)
     func pageLoaded(hostId: String)
-    func pageReady(hostId: String, bridgeSeen: Bool)
     func backToList()
     func openExternal(_ url: URL)
     func renderGoneTooOften(hostId: String)
@@ -305,11 +304,6 @@ final class HostPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         nav.start()
         navLog.add("load /app/")
         webView.load(URLRequest(url: url))
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Bridge.pageReadyMs) * 1_000_000)
-            guard let self else { return }
-            self.events?.pageReady(hostId: self.host.id, bridgeSeen: self.bridgeSeen)
-        }
     }
 
     func reload() {
