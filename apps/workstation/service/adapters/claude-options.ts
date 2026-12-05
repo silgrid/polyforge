@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { claudeEfforts, label, modelRef } from '@polyforge/shared';
-import type { Catalog, CatalogModel, HarnessPicks } from '@polyforge/shared';
+import { claudeEfforts, label, modelRef, sessionCommands } from '@polyforge/shared';
+import type { Catalog, CatalogModel, HarnessPicks, SessionCommand } from '@polyforge/shared';
 import { record } from '../http.ts';
 
 export function claudeOptionArgs(requested: HarnessPicks | undefined): string[] {
@@ -26,8 +26,21 @@ export function claudeCatalog(value: unknown): Catalog | null {
   return { models };
 }
 
-// Standalone catalog discovery only writes initialize and uses no session persistence.
+/** The model catalog of a standalone initialize; null when Claude did not answer one. */
 export function probeClaudeCatalog(executable: string, cwd: string, env: NodeJS.ProcessEnv): Promise<Catalog | null> {
+  return probeClaude(executable, cwd, env, claudeCatalog);
+}
+
+/**
+ * The commands a Claude session in `cwd` takes after 「/」 (its own, custom ones and skills, each with its description),
+ * from a standalone initialize: Claude answers it before any message (measured on 2.1.329). [] when it did not answer.
+ */
+export async function probeClaudeCommands(executable: string, cwd: string, env: NodeJS.ProcessEnv): Promise<SessionCommand[]> {
+  return await probeClaude(executable, cwd, env, reply => sessionCommands(record(reply)?.commands)) ?? [];
+}
+
+// Standalone discovery only writes initialize and uses no session persistence.
+function probeClaude<T>(executable: string, cwd: string, env: NodeJS.ProcessEnv, read: (reply: unknown) => T | null): Promise<T | null> {
   return new Promise(resolve => {
     const child = spawn(executable, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
       '--no-session-persistence', '--permission-prompts', 'none'], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'] });
@@ -35,7 +48,7 @@ export function probeClaudeCatalog(executable: string, cwd: string, env: NodeJS.
     let bytes = 0;
     let done = false;
     const id = 'workstation-catalog';
-    const finish = (catalog: Catalog | null) => {
+    const finish = (catalog: T | null) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
@@ -60,7 +73,7 @@ export function probeClaudeCatalog(executable: string, cwd: string, env: NodeJS.
         try { frame = record(JSON.parse(line)); } catch { continue; }
         const reply = record(frame?.response);
         if (frame?.type === 'control_response' && reply?.request_id === id) {
-          return finish(reply.subtype === 'success' ? claudeCatalog(reply.response) : null);
+          return finish(reply.subtype === 'success' ? read(reply.response) : null);
         }
       }
     });

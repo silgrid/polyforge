@@ -17,6 +17,7 @@ import {
   MachineFaceVersion,
   applyHeartbeat,
   assembleCellIdentity,
+  faceHeartbeat,
   faceStatus,
   initialFace,
   loadOrCreateMachineKey,
@@ -37,6 +38,11 @@ function faceCell(t: Parameters<typeof tempDir>[0]) {
 }
 
 const beat = (r: Partial<api.MachineHeartbeatResult>): api.MachineHeartbeatResult => ({ registered: false, machine_id: 'm-face', operator_id: '', ...r });
+
+test('the heartbeat card advertises only the methods the station answers: no message.deliver (dev.30 D7)', T, (t) => {
+  const { core } = faceCell(t);
+  assert.deepEqual(faceHeartbeat(core).capability, { methods: ['progress.query', 'artifact.read'], version: MachineFaceVersion });
+});
 
 test('Go TestApplyHeartbeatOldHubDisablesOnlyTheFace: no machine_face_version disables the face only; a later new-shape beat enables it', T, (t) => {
   const { core, rt } = faceCell(t);

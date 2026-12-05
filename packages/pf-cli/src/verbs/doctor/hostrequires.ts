@@ -12,11 +12,12 @@
 
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
+import { environ } from '@polyforge/pf-core/exec';
 import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '@polyforge/pf-core/layout';
 import { formatDuration } from '@polyforge/pf-core/gostd';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
-import { environ, runBounded } from './proc.ts';
+import { runBounded } from './proc.ts';
 import { docChHostRequires, row, type DoctorCheck, type Row } from './report.ts';
 import { errorText } from '@polyforge/pf-core/errors';
 
