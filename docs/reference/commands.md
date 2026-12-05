@@ -2649,7 +2649,8 @@ the third in a row parks. `rate_limited` and `upstream_transient` retry
 the same model after a backoff of 1 s, doubling to at most 3 min, never
 counted. The classification is configurable on the Host (polyforge#51):
 the `[daemon] transient_error_patterns` and `model_error_patterns` lists
-hold additional RE2 regexes, judged after the allowance/auth row (which
+hold additional plain texts, each matched as a case-insensitive
+substring, judged after the allowance/auth row (which
 also covers the bare 402 and `payment required`) and before the other
 built-in rows, on an exited dispatch's text and on a live error turn
 alike — never on the driver's own error; no added pattern can pull an

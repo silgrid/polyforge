@@ -201,3 +201,29 @@ test('after 「稍后」, a connection that expires too shows the page\'s own lo
   await expect(notice(page)).toHaveCount(0);
   await expect(prompt(page)).toHaveCount(0);
 });
+
+/** The Mac app's host bridge, faked: it signs the page's host in by itself, and here refuses with `message` (login-renewal.spec.ts). */
+async function macAppRefusing(page: Page, message: string) {
+  await page.addInitScript(refusal => {
+    const row = { id: 'r-0123456789abcdef', local: false, name: '办公室 Linux', origin: location.origin, current: true, status: 'online' };
+    (window as unknown as Record<string, unknown>).polyforgeClient = { setThemeSource() {}, workstations: {
+      list: async () => [row], refresh: async () => [row], onChange: () => () => undefined, generateKey: async () => 'k',
+      test: async () => ({ ok: true }), add: async () => ({ ok: true, id: row.id }), open: async () => ({ ok: true }),
+      update: async () => ({ ok: true }), remove: async () => ({ ok: true }), installerSource: async () => null,
+      signInAgain: async () => ({ ok: false, message: refusal }),
+    } };
+  }, message);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+}
+
+test('work items: a lost login the Mac app could not renew shows the app\'s reason, not a fixed text', async ({ page }) => {
+  await macAppRefusing(page, '办公室 Linux 拒绝了保存的密钥。');
+  // Only the list read loses its login: the page's other requests stay signed in.
+  await page.route('**/api/polyforge/work-items?*', route => route.request().method() === 'GET'
+    ? route.fulfill({ status: 401, json: { error: '主机登录已失效，请重新登录。', accepted: false } }) : route.fallback());
+  await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
+  await expect(page.getByText('登录已过期，自动重新登录未成功：办公室 Linux 拒绝了保存的密钥。')).toBeVisible();
+  await expect(page.getByText('主机登录已失效，请重新登录。')).toHaveCount(0);
+});

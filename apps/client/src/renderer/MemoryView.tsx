@@ -8,7 +8,7 @@ import { ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
 import { Button, EmptyState, ErrorDetail } from './ui/index.ts';
-import { fetchWithLogin } from './host-login.ts';
+import { HostError, hostJson } from './host-login.ts';
 import './list-filters.css';
 import './memory-view.css';
 
@@ -69,17 +69,11 @@ function isMemoryItem(value: unknown): value is MemoryItem {
 }
 
 async function getMemory(path: string, signal: AbortSignal) {
-  let response: Response;
-  try {
-    response = await fetchWithLogin(path, { method: 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal });
-  } catch (error) {
-    if (signal.aborted) throw error;
-    throw new Error('无法连接主机，请稍后重试。', { cause: error });
+  try { return await hostJson(path, { signal }); }
+  catch (error) {
+    if (error instanceof HostError && error.status === 403) throw new Error('所选 AIHub · 项目不属于此工作空间，无法读取记忆。', { cause: error });
+    throw error;
   }
-  if (response.status === 401) throw new Error('无法读取记忆，请检查主机登录。');
-  if (response.status === 403) throw new Error('所选 AIHub · 项目不属于此工作空间，无法读取记忆。');
-  if (!response.ok) throw new Error(`记忆请求失败（HTTP ${response.status}）。`);
-  return record(await response.json().catch(() => undefined));
 }
 
 function listPath({ pair, q }: Filters) {
