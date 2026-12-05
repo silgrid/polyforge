@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # publish-vm: W/channel/upload onto the VM (plan-distribution v1 §4.2, v2 §4.4).
 #  1. VM `status --json --verify` → W/channel/vm-before.json (the verified restore point); the VM's helpers are the kit's
-#     (sha256), no lock, ledger append-only, disk below DIST_MAX_DISK_PCT (85 %); the VM's channel equals the mirror's (no out-of-band change).
+#     (sha256), no lock, ledger append-only, disk below DIST_MAX_DISK_PCT (85 %) and at least 2 × the upload + 1 GiB
+#     free (common.sh vm_room); the VM's channel equals the mirror's (no out-of-band change).
 #  2. rsync the upload into incoming/<run>/ (rrsync -wo).
 #  3. promote --dry-run must cover the paths and bytes the rehearsal did (a resume skips some); promote --confirm VERSION.
 #     exit 1 = refused, nothing changed → this step fails; any other failure → revert to vm-before.json, exit 10.
@@ -23,7 +24,7 @@ ch=$DIST_CHANNEL
 
 if dry; then
   run pub_ssh status --json --verify
-  note "核对 VM 的 pf-channel / pf-channel-ssh 与 $VM_KIT/files 的 sha256 相同、无锁、ledger 只追加、磁盘 < 85%、VM 与镜像目录的 $ch 一致"
+  note "核对 VM 的 pf-channel / pf-channel-ssh 与 $VM_KIT/files 的 sha256 相同、无锁、ledger 只追加、磁盘 < 85% 且剩余 ≥ 2×上传量＋1 GiB、VM 与镜像目录的 $ch 一致"
   run pub_rsync "$CW/upload" "$run_name"
   run pub_ssh promote "$run_name" --dry-run
   run pub_ssh promote "$run_name" --confirm "$VERSION"
@@ -60,13 +61,11 @@ revert_vm() {   # back to vm-before.json; exit 10 when the pointers are back, 1 
 # 1. before
 pub_ssh status --json --verify > "$CW/vm-before.json" || die '取不到 VM 状态'
 pfc_at "$MIRROR_ROOT" status --json --verify > "$CW/mirror-before.json"
-for h in pf-channel pf-channel-ssh; do
-  [[ $(jq -r --arg h "$h" '.helpers[$h]' "$CW/vm-before.json") == "$(sha256sum "$VM_KIT/files/$h" | cut -d ' ' -f1)" ]] ||
-    die "VM 上的 $h 与 kit 不同：先跑 vm/provision.sh"
-done
+helpers=$(vm_helpers_current "$CW/vm-before.json" 2>&1) || die "$helpers"
 [[ $(jq -r .lock "$CW/vm-before.json") == free ]] || die 'VM 上 pf-channel 锁被占用'
 [[ $(jq -r .ledger.append_only "$CW/vm-before.json") == true ]] || die 'VM 的 ledger.tsv 不是 append-only（chattr +a）'
 (( $(jq -r .disk_used_pct "$CW/vm-before.json") < DIST_MAX_DISK_PCT )) || die "VM 磁盘已用 ≥ $DIST_MAX_DISK_PCT%"
+room=$(vm_room "$CW/vm-before.json" "$CW/upload" 2>&1) || die "VM 容量不够：$room"
 [[ -z $(status_problems "$CW/vm-before.json" "$ch") ]] || die "VM 上有字节与 ledger 不符或未登记的文件：$(status_problems "$CW/vm-before.json" "$ch" | head -5)"
 if [[ $(channel_view_resume "$CW/vm-before.json" "$ch" "$CW/plan.json") != "$(channel_view_resume "$CW/mirror-before.json" "$ch" "$CW/plan.json")" ]]; then
   diff <(channel_view_resume "$CW/mirror-before.json" "$ch" "$CW/plan.json") <(channel_view_resume "$CW/vm-before.json" "$ch" "$CW/plan.json") | head -20 || true
