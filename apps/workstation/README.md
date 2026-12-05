@@ -88,7 +88,7 @@ printf '%s\n' "$ws_key" | ./install-workstation.sh --upgrade --data-dir ~/polyfo
 
 安装器把 CPU 和内存上限写进 `install.override.yaml` 的 station 段（`cpus`、`mem_limit`、`memswap_limit`）。服务器的核数和内存总量取自 `docker info`（`NCPU`、`MemTotal`，后者与 `/proc/meminfo` 的 MemTotal 相同）。`--cpus`、`--memory` 各自独立，没有传的那一项按顺序取：
 
-1. 本数据目录的主机容器已有上限（例如装好后用 `docker update` 调过）时，沿用现值，重装和升级都不会把它冲掉。CPU 按 0.01 核取整，超过服务器核数时按核数。
+1. 本数据目录的主机容器已有上限（例如装好后用 `docker update` 调过；Mac 应用里远程主机的「资源上限」设置也是这样改的，见 [client 说明](../client/README.md)）时，沿用现值，重装和升级都不会把它冲掉。CPU 按 0.01 核取整，超过服务器核数时按核数。
 2. 否则取服务器的 70%，向下取整：CPU 至少 1 核；内存先换算成整 MiB 再乘 0.7，至少 `2048` MiB（服务器内存不足 2048 MiB 时，这个上限实际不起作用）。
 
 内存是硬上限，swap 上限与它相同，容器不会额外使用 swap。容器内存用满时，内核会结束容器内占用内存最多的进程，通常是正在运行的会话（Harness 进程），这一轮随之中断。上限设得太低时会话会反复被结束，此时调高内存。
