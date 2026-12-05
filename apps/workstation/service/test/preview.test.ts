@@ -96,14 +96,14 @@ async function station(t: TestContext) {
 
 const pairs = (raw: string[]) => Array.from({ length: raw.length / 2 }, (_, i) => [raw[2 * i].toLowerCase(), raw[2 * i + 1]] as const);
 
-test('the session rules tell an interactive session to serve a preview under /preview/<port>/ and to give that path', () => {
+test('the session rules tell an interactive session to serve a preview under /preview/<port>/ and to give that path', T, () => {
   assert.match(SESSION_RULES, /\n2\. When you start a web server in this host/);
   assert.match(SESSION_RULES, /base\s+path \/preview\/<port>\//);
   assert.match(SESSION_RULES, /--base \/preview\/<port>\//);
   assert.match(SESSION_RULES, /link as that path, \/preview\/<port>\/, with no host name/);
 });
 
-test('the listening table: IPv4 and IPv6 sockets in LISTEN, their port, address, owner and inode', () => {
+test('the listening table: IPv4 and IPv6 sockets in LISTEN, their port, address, owner and inode', T, () => {
   const text = [
     '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
     '   0: 00000000:1435 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 901 1 0000000000000000 100 0 0 10 0',
@@ -153,9 +153,10 @@ test('the rules: a port nobody listens on, a privileged one, the host\'s own, an
   await symlink('/srv/elsewhere/a/very/long/path/that/goes/on/and/on/to/reach/the/limit/of/sixty/characters', join(proc, '456', 'cwd'));
 
   const preview = createPreview({ denied: [30141, 30142, 8420], workspace, home: join(root, 'home'), proc, uid: 1000 });
-  assert.deepEqual(await preview.check(5173), { ok: true, address: '127.0.0.1' });
-  assert.deepEqual(await preview.check(5176), { ok: true, address: '::1' });
-  assert.deepEqual(await preview.check(5177), { ok: true, address: '::1' });
+  assert.deepEqual(await preview.check(5173), { ok: true, addresses: ['127.0.0.1'] });
+  assert.deepEqual(await preview.check(5176), { ok: true, addresses: ['::1'] });
+  // A listener on `::` is tried at ::1 and then 127.0.0.1: a host without ::1 still reaches it (Linux's `::` takes IPv4).
+  assert.deepEqual(await preview.check(5177), { ok: true, addresses: ['::1', '127.0.0.1'] });
   assert.deepEqual(await preview.check(5174), { ok: false, status: 403, reason: 'user' });
   for (const port of [5175, 30141, 30142, 8420]) assert.deepEqual(await preview.check(port), { ok: false, status: 403, reason: 'host' }, String(port));
   assert.deepEqual(await preview.check(80), { ok: false, status: 403, reason: 'privileged' });
@@ -278,6 +279,14 @@ test('answers pass through: status text, every Set-Cookie but the host\'s, a loc
   assert.equal(headers.headers['service-worker-allowed'], undefined);
   assert.equal(headers.headers['clear-site-data'], undefined);
   assert.equal(headers.headers['x-kept'], 'yes');
+  // The station's own no-store and nosniff stay off a dev server's answer that does not set them.
+  const plain = await get(`/preview/${dev}/`);
+  assert.equal(plain.headers['cache-control'], undefined);
+  assert.equal(plain.headers['x-content-type-options'], undefined);
+  // The host's own refusal pages keep them.
+  const refusal = await get('/preview/80/');
+  assert.equal(refusal.headers['cache-control'], 'no-store');
+  assert.equal(refusal.headers['x-content-type-options'], 'nosniff');
   const redirect = await get(`/preview/${dev}/redirect`);
   assert.equal(redirect.status, 302);
   assert.equal(redirect.headers.location, `/preview/${dev}/target?x=1`);
@@ -309,9 +318,11 @@ test('a streamed answer arrives as it is written; a dev server that hangs up is 
   const gone = await get(`/preview/${dev}/hangup`);
   assert.equal(gone.status, 502);
   assert.match(gone.text, new RegExp(`连不上端口 ${dev} 上的服务`));
-  // With a body on its way too: the browser still gets the page, not a dropped connection.
-  const posted = await send(port, 'POST', `/preview/${dev}/hangup`, { host, cookie, origin: primary, 'content-type': 'text/plain' }, 'x'.repeat(64 * 1024));
+  // With a body on its way too (a 32 MB one: the next test but one).
+  const posted = await send(port, 'POST', `/preview/${dev}/hangup`, { host, cookie, origin: primary, 'content-type': 'application/octet-stream' },
+    Buffer.alloc(64 * 1024, 1));
   assert.equal(posted.status, 502);
+  assert.match(posted.text, new RegExp(`连不上端口 ${dev} 上的服务`));
 });
 
 test('a dev server listening on ::1 only is reached there', T, async t => {
@@ -322,6 +333,51 @@ test('a dev server listening on ::1 only is reached there', T, async t => {
   const reply = await get(`/preview/${dev}/`);
   assert.equal(reply.status, 200);
   assert.equal(reply.text, `<p>upstream GET /preview/${dev}/</p>`);
+});
+
+test('a listener on `::` that ::1 does not reach is reached at 127.0.0.1', T, async t => {
+  // A dev server bound to 127.0.0.1 only, which the table (a stand-in /proc) reports on `::`: ::1 refuses, 127.0.0.1 answers.
+  const dev = createServer((req, res) => res.end(`dev ${req.headers.host} ${req.url}`));
+  dev.listen(0, '127.0.0.1');
+  await once(dev, 'listening');
+  t.after(() => dev.close());
+  const { port } = dev.address() as AddressInfo;
+  const root = await mkdtemp(join(tmpdir(), 'pf-preview-v6-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'proc', 'net'), { recursive: true });
+  await mkdir(join(root, 'proc', 'self', 'fd'), { recursive: true });
+  await writeFile(join(root, 'proc', 'net', 'tcp'), 'header\n');
+  await writeFile(join(root, 'proc', 'net', 'tcp6'), `header\n   0: ${'0'.repeat(32)}:${port.toString(16).toUpperCase().padStart(4, '0')} ${'0'.repeat(32)}:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 777 1\n`);
+  const preview = createPreview({ denied: [], workspace: root, proc: join(root, 'proc'), uid: 1000 });
+  const front = createServer((req, res) => void preview.serve(req, res, new URL(req.url!, 'http://front.test'), new URL('http://front.test')));
+  front.listen(0, '127.0.0.1');
+  await once(front, 'listening');
+  t.after(() => front.close());
+  const reply = await send((front.address() as AddressInfo).port, 'GET', `/preview/${port}/x`, { host: 'front.test' });
+  assert.equal(reply.status, 200, reply.text);
+  assert.equal(reply.text, `dev localhost:${port} /preview/${port}/x`);
+});
+
+test('a dev server that hangs up while a 32 MB upload still arrives: the rest is read and dropped, the browser gets the 502 page', T, async t => {
+  const dev = createServer(req => void req.socket.destroy());
+  dev.listen(0, '127.0.0.1');
+  await once(dev, 'listening');
+  t.after(() => dev.close());
+  const { port } = dev.address() as AddressInfo;
+  const root = await mkdtemp(join(tmpdir(), 'pf-preview-hangup-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'proc', 'net'), { recursive: true });
+  await mkdir(join(root, 'proc', 'self', 'fd'), { recursive: true });
+  await writeFile(join(root, 'proc', 'net', 'tcp'), `header\n   0: 0100007F:${port.toString(16).toUpperCase().padStart(4, '0')} 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 778 1\n`);
+  const preview = createPreview({ denied: [], workspace: root, proc: join(root, 'proc'), uid: 1000 });
+  const front = createServer((req, res) => void preview.serve(req, res, new URL(req.url!, 'http://front.test'), new URL('http://front.test')));
+  front.listen(0, '127.0.0.1');
+  await once(front, 'listening');
+  t.after(() => front.close());
+  for (const size of [64 * 1024, 4 * 1024 * 1024, 32 * 1024 * 1024]) {
+    const reply = await send((front.address() as AddressInfo).port, 'POST', `/preview/${port}/up`, { host: 'front.test' }, Buffer.alloc(size, 1));
+    assert.equal(reply.status, 502, String(size));
+  }
 });
 
 test('WebSocket: the upgrade is forwarded under the same checks, a refusal passes through, other upgrades stay plain requests', T, async t => {
