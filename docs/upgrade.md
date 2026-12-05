@@ -3095,7 +3095,19 @@ before it drops root, only in a privileged container started as root with
 `/run/polyforge/engine.sock` is the host user's (`0600`); it runs nothing
 but `station/containers/bin/<version>/kiri daemon` with fixed arguments
 and environment, one engine at a time. The engine therefore needs the
-dev.31 host image and a privileged host container. On an older image the
+dev.31 host image and a privileged host container, and from this release
+both host starts give it: `compose.linux.yaml` runs the station
+`privileged: true` (entered as root with `PF_STATION_USER`, as before),
+and the Mac app's `start.mjs` runs the local host with `--privileged
+--user 0:0 --env PF_STATION_USER=1000:1000` — `node` itself, so
+`enter-station.sh` rewrites nothing and the volume keeps node's files.
+An installed Linux host becomes privileged when the installer recreates
+its container: a reinstall, or `--upgrade` (Settings' 「升级镜像」
+included); a Bundle update alone keeps the container as it was. A Mac
+starts its local host privileged once the app is updated. When the
+installer hands `station/` to another host user, `station/containers/home`
+and `station/containers/lib` keep their owners (image layers carry their
+own). On an older image the
 setting says 「主机镜像太旧，没有运行容器引擎所需的组件…」; in a container
 that is not privileged it says 「主机容器没有以特权方式启动…」; either way
 the switch cannot be turned on and nothing else changes.

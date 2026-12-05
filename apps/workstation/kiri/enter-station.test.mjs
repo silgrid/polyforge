@@ -8,15 +8,20 @@ import { fileURLToPath } from 'node:url';
 const script = fileURLToPath(new URL('./enter-station.sh', import.meta.url));
 const read = name => readFile(new URL(name, import.meta.url), 'utf8');
 
-// The Mac path: Kiri starts the image without --user or PF_STATION_USER, and the Mac app's update runs
-// `docker exec ID node bundle.mjs check|upgrade` (client/src/main/local-workstation.ts) without --user, so both
-// run as the image's user. Only the Linux installer's override starts the container as root.
-test('the image runs as node; the root start is the Linux installer\'s alone', async () => {
+// The image's own user is node. Its two long-running starts enter it as root with PF_STATION_USER (dev.31: the
+// engine gate needs that root moment): the Linux installer's override (`user: "0:0"`) and the Mac's start.mjs
+// (`--user 0:0`, PF_STATION_USER=1000:1000, node itself). The Mac app's `docker exec ID node bundle.mjs
+// check|upgrade` (client/src/main/local-workstation.ts) and start.mjs's one-shot stage 0 runs carry no --user, so
+// they run as node, the image's user.
+test('the image runs as node; the Linux installer and the Mac start enter it as root with PF_STATION_USER', async () => {
   const lines = (await read('./Containerfile')).split('\n').filter(line => /^(USER|ENTRYPOINT|CMD) /.test(line));
   assert.deepEqual(lines.slice(-3), ['USER node', 'ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]',
     'CMD ["/opt/polyforge/bootstrap/boot-station.sh"]']);
   assert.doesNotMatch(await read('../compose.linux.yaml'), /^\s*user:/m);
   assert.match(await read('../install-workstation.sh'), /printf '%s\\n' '    user: "0:0"'/);
+  const start = await read('./start.mjs');
+  assert.match(start, /'--privileged', '--user', '0:0'/);
+  assert.match(start, /const stationUser = '1000:1000';/);
 });
 
 // The entrypoint replaces itself with the command (tini's child stays the bootstrap). As root with PF_STATION_USER it
