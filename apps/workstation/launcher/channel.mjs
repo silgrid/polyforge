@@ -7,6 +7,7 @@ import { request as httpsRequest } from 'node:https';
 import { join } from 'node:path';
 import { bootstrapDir, Failure, maxArchive, maxExpanded, newer, versionParts } from './common.mjs';
 import { keyIdFor, MAX_ENVELOPE_BYTES, verifyEnvelope } from './envelope.mjs';
+import { requestAgent } from './segfetch.mjs';
 import { COMPONENT_ROOTS } from './tree.mjs';
 
 const hex64 = /^[0-9a-f]{64}$/;
@@ -82,12 +83,13 @@ export function effectiveOrigins(channel, releaseDir) {
   return [...new Set([...override, ...channel.origins])];
 }
 
-// One small GET (no redirects), at most `limit` bytes within `ms`.
+// One small GET (no redirects), at most `limit` bytes within `ms`, through the proxy the downloads use (segfetch's
+// requestAgent; a proxy variable Node cannot parse rejects, and manifest() answers channel-unavailable).
 function getSmall(url, limit, ms) {
   return new Promise((resolve, reject) => {
     const parsed = new URL(url);
     const request = parsed.protocol === 'https:' ? httpsRequest : httpRequest;
-    const req = request(parsed, { method: 'GET', agent: false, signal: AbortSignal.timeout(ms),
+    const req = request(parsed, { method: 'GET', agent: requestAgent(parsed.protocol), signal: AbortSignal.timeout(ms),
       headers: { 'accept-encoding': 'identity', 'user-agent': 'polyforge-launcher/1' } }, async response => {
       try {
         if (response.statusCode !== 200) {

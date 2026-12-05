@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, useRef, useState } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { errorText } from '../../shared/contract.ts';
 import { formatBytes } from '../format.ts';
@@ -83,6 +83,46 @@ export function StatusBadge({ label, tone }: { label: ReactNode; tone?: BadgeTon
 const frameTitle = createContext<string | undefined>(undefined);
 export const FrameTitle = ({ value, children }: { value?: string; children: ReactNode }) =>
   <frameTitle.Provider value={value}>{children}</frameTitle.Provider>;
+
+/**
+ * A page that lists objects beside the one it shows (Harness, AIHub › 连接 and 项目, 工作空间, 能力档) on a phone (SettingsView,
+ * dev.31 PHONESET): its list, or one object on the whole screen a level deeper, the object's name in the head over its
+ * path (设置 › Harness). A desktop shows the two side by side: both flags are false there and `open` does nothing.
+ */
+export type DetailLevel = {
+  /** A phone shows the page's list: the object's part hides. */
+  list: boolean;
+  /** A phone shows the object: the list, and the page's own head, hide. */
+  detail: boolean;
+  /** A row of the list was picked: a phone goes in to its object. */
+  open: () => void;
+  /** The object is gone (deleted, removed): a phone goes back to the list. */
+  close: () => void;
+};
+/** What the frame gives the page shown: its level, and where the page names the object it shows (undefined: none). */
+export type DetailFrame = DetailLevel & { name: (title: string | undefined) => void };
+const desktopLevel: DetailFrame = { list: false, detail: false, open: () => {}, close: () => {}, name: () => {} };
+const detailFrame = createContext<DetailFrame>(desktopLevel);
+export const DetailFrameProvider = ({ value, children }: { value: DetailFrame; children: ReactNode }) =>
+  <detailFrame.Provider value={value}>{children}</detailFrame.Provider>;
+
+/**
+ * The level a page that lists objects shows, `title` the name of the object it shows (the head's title a level deeper;
+ * undefined while it shows none: a phone then stays on the list). A part of the page that is neither list nor object
+ * reads the level with useSettingsLevel.
+ */
+export function useDetailLevel(title: string | undefined): DetailLevel {
+  const level = useContext(detailFrame);
+  const { name } = level;
+  useLayoutEffect(() => {
+    name(title);
+    return () => name(undefined);
+  }, [name, title]);
+  return level;
+}
+
+/** The level of the page around, for a part that names no object (useDetailLevel names it). */
+export const useSettingsLevel = (): DetailLevel => useContext(detailFrame);
 
 /**
  * A page's (or an object's) title: its name, its state badge, one line under it at most, and its page-wide actions. On
