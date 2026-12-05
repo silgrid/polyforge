@@ -22,6 +22,13 @@ const menu = (f: Station) => f.shell.getByRole('menu', { name: '终端菜单' })
 const item = (f: Station, name: string) => menu(f).getByRole('menuitem', { name, exact: true });
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 
+/** Runs `text` as a command and waits until the host has its Enter: what is sent after is the next key's. */
+async function typed(f: Station, text: string) {
+  const before = f.inputs().length;
+  await f.command(text);
+  await expect.poll(() => f.inputs().slice(before).at(-1)).toBe('\r');
+}
+
 async function connect(page: Page, f: Station) {
   await page.getByRole('button', { name: '连接' }).click();
   await expect(f.status).toHaveText('已连接');
@@ -89,7 +96,7 @@ test('a sticky Ctrl or Alt applies to the next key only: a keyboard\'s key, type
   const cdp = await page.context().newCDPSession(page);
   try {
     await connect(page, f);
-    await f.command('sleep 30');
+    await typed(f, 'sleep 30');
     await key(f, 'Ctrl').tap();
     await expect(key(f, 'Ctrl')).toHaveAttribute('aria-pressed', 'true');
     await expect(hint(f)).toHaveText('Ctrl 已按下，作用于下一个键');
@@ -111,7 +118,7 @@ test('a sticky Ctrl or Alt applies to the next key only: a keyboard\'s key, type
     await expect(key(f, 'Ctrl')).toHaveAttribute('aria-pressed', 'false');
 
     // A composed word (Gboard composes even one letter): Ctrl+C goes at the first letter, the committed word without it.
-    await f.command('sleep 30');
+    await typed(f, 'sleep 30');
     await key(f, 'Ctrl').tap();
     sent = f.inputs().length;
     await cdp.send('Input.imeSetComposition', { text: 'c', selectionStart: 1, selectionEnd: 1 });
