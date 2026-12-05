@@ -1,10 +1,13 @@
-// The sidebar's 「数据迁移」 page (design lanes/D29/MIGX-DESIGN/design.md §8, order D1): ① download the export tool
-// from the target host and export in the old environment, ② the target host and workspace, ③ the source machine, its
-// login, container (into which the export tool can go straight, dev.30) and package, ④ the transfer the target host
-// runs, ⑤ the import conversation. A job belongs to its target host, which keeps it going whatever this page does;
-// the page reads it again from every host it reaches (GET /api/migrations) when it shows, and every second while a
-// transfer moves and the page is visible.
+// The 「数据迁移」 page (design lanes/D29/MIGX-DESIGN/design.md §8; dev.30: opened from a workspace's 「⋯ → 导入」 or
+// 添加工作空间's 「从旧环境导入数据」, which fix where the package goes — this host and that workspace, shown above the
+// steps): ① download the export tool and follow the old environment's steps (export-guide.ts), ② the source machine, its
+// login, container (into which the export tool can go straight) and package, ③ the transfer the target host runs, ④ the
+// import conversation. A job belongs to its target host, which keeps it going whatever this page does; the page reads
+// it again from every host it reaches (GET /api/migrations) when it shows, and every second while a transfer moves and
+// the page is visible. In the Mac app the other hosts are reached through the main process: their jobs in the history,
+// opened and acted on there.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fillGuide } from '../../shared/export-guide.ts';
 import { MIGRATION_COPY as copy } from '../../shared/migration-copy.ts';
 import type { SshTarget } from '../../shared/client-app-bridge.ts';
 import { clientApp } from '../client-workstations.ts';
@@ -24,8 +27,8 @@ import {
 import type { FailureContext, HistoryRead } from './migration-model.ts';
 import './migration.css';
 
-/** A host the page can move a package to: its own (same origin), or in the Mac app another one through the relay. */
-type Target = { key: string; id?: string; name: string; label: string; current: boolean; local: boolean; online: boolean; api: MigrationApi };
+/** A host whose jobs the page shows: its own (same origin, the one new jobs go to), or in the Mac app another one through the relay. */
+type Target = { key: string; id?: string; name: string; current: boolean; local: boolean; online: boolean; api: MigrationApi };
 type HostRead = { jobs?: MigrationJob[]; kit?: MigrationKit | null; workspaces?: MigrationWorkspace[]; error?: string; loading: boolean };
 type Active = { key: string; job: MigrationJob };
 type Step = 'export' | 'target' | 'source' | 'transfer' | 'import';
@@ -72,7 +75,7 @@ export type MigrationPanelProps = {
   workspaces: readonly MigrationWorkspace[];
   /** Where this host's workspaces live on its machine; set on a Linux install only (「本主机所在的机器」). */
   hostRoot: string | null;
-  /** 「⋯ → 导入」 of a workspace: this host and that workspace; `serial` makes each choice count. */
+  /** The entry's workspace (「⋯ → 导入」, or a workspace just added to import into); `serial` makes each opening count. */
   preset?: { workspace: string; serial: number };
   /** The page is shown: it reads and polls only then. */
   visible: boolean;
@@ -87,18 +90,17 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
   const rows = bridge ? hosts?.rows : undefined;
   const ownId = hosts?.current?.id;
   const targets = useMemo<Target[]>(() => {
-    const own: Target = { key: 'self', id: ownId, name: station, label: copy.target.current, current: true, local: localStation,
-      online: true, api: migrationApi(sameOriginRequest) };
+    const own: Target = { key: 'self', id: ownId, name: station, current: true, local: localStation, online: true, api: migrationApi(sameOriginRequest) };
     if (!bridge || !rows) return [own];
     return [own, ...rows.filter(row => !row.current).map(row => ({
-      key: row.id, id: row.id, name: row.name, label: copy.target.option(row.name, row.status === 'online'), current: false, local: row.local,
+      key: row.id, id: row.id, name: row.name, current: false, local: row.local,
       online: row.status === 'online', api: migrationApi(relayRequest(bridge, row.id, row.name)),
     }))];
   }, [bridge, rows, ownId, station, localStation]);
   const byKey = (key: string | undefined) => targets.find(target => target.key === key);
 
-  const [targetKey, setTargetKey] = useState('self');
-  const target = byKey(targetKey) ?? targets[0];
+  /** New jobs go to this host: the entry fixed it (design §1.1's other targets are no longer chosen). */
+  const target = targets[0];
   const [workspace, setWorkspace] = useState<string>();
   const [reads, setReads] = useState<Record<string, HostRead>>({});
   const [free, setFree] = useState<{ key: string; path: string; bytes: number }>();
@@ -156,16 +158,20 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     }
   }, []);
 
-  /** Reads every host the page reaches (offline ones are not asked) and, the first time, picks up a job still under way. */
+  const entry = preset?.workspace;
+  /**
+   * Reads every host the page reaches (offline ones are not asked) and, the first time after an entry, picks up this
+   * host's job into the entry's workspace still under way; any other stays in the history.
+   */
   const readAll = useCallback(async () => {
-    const asked = targets.filter(one => one.online || one.key === targetKey);
+    const asked = targets.filter(one => one.online || one.current);
     const found = await Promise.all(asked.map(async one => ({ one, jobs: await readHost(one) })));
     if (resumed.current || !live.current) return;
     resumed.current = true;
-    const candidates = found.flatMap(({ one, jobs }) => (jobs ?? []).filter(resumable).map(row => ({ key: one.key, job: row })))
-      .sort((a, b) => b.job.createdAt - a.job.createdAt);
+    const candidates = found.flatMap(({ one, jobs }) => one.current ? (jobs ?? []).filter(row => resumable(row) && row.workspace.path === entry)
+      .map(row => ({ key: one.key, job: row })) : []).sort((a, b) => b.job.createdAt - a.job.createdAt);
     if (candidates[0]) setActive(current => current ?? candidates[0]);
-  }, [targets, targetKey, readHost]);
+  }, [targets, readHost, entry]);
 
   useEffect(() => {
     if (!visible || blocked) return;
@@ -183,23 +189,21 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     read().then(value => { if (live.current) setSaved(value ?? {}); }, () => undefined);
   }, [bridge]);
 
-  // 「⋯ → 导入」: this host and the workspace, a new migration.
+  // The entry's workspace: a new migration into it, unless one into it is still under way on this host.
   useEffect(() => {
     if (!preset) return;
-    setTargetKey('self');
     setWorkspace(preset.workspace);
     startOver();
+    resumed.current = false;
+    if (visible && !blocked) void readAll();
   }, [preset?.serial]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const targetRead = reads[target.key];
-  const workspaceRows: readonly MigrationWorkspace[] = targetRead?.workspaces ?? (target.current ? ownWorkspaces : []);
-  const workspaceSignature = workspaceRows.map(row => row.path).join('\n');
-  useEffect(() => {
-    if (workspaceRows.length) setWorkspace(current => workspaceRows.some(row => row.path === current) ? current : workspaceRows[0].path);
-  }, [workspaceSignature]); // eslint-disable-line react-hooks/exhaustive-deps
-  const chosenWorkspace = workspaceRows.find(row => row.path === workspace);
+  const workspaceRows: readonly MigrationWorkspace[] = targetRead?.workspaces ?? ownWorkspaces;
+  /** The entry's workspace while the host still takes packages into it; none: the page says where to open it from. */
+  const chosenWorkspace = workspaceRows.find(row => row.path === workspace) ?? ownWorkspaces.find(row => row.path === workspace);
 
-  // ② The chosen workspace's free bytes, as its host says (GET /api/migrations?workspace=).
+  // 迁到: the entry's workspace's free bytes, as its host says (GET /api/migrations?workspace=).
   useEffect(() => {
     if (!visible || blocked || !chosenWorkspace || job) return;
     let current = true;
@@ -257,7 +261,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
     setSourceChoice('');
   }
 
-  /** One action at a time; a refusal shows at its step (one about the workspace — no space, gone, disabled — at ②). */
+  /** One action at a time; a refusal shows at its step (one about the workspace — no space, gone, disabled — at 迁到). */
   async function run(name: string, step: Step, action: () => Promise<void>, at: Target = activeTarget ?? target) {
     if (busy) return;
     setBusy(name);
@@ -298,6 +302,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
 
   // ③ Connecting: an SSH source gets a job waiting for its login; a saved host logs in through the Mac app.
   function connect() {
+    const workspace = chosenWorkspace?.path;
     if (!workspace) return;
     const at = target;
     if (sourceChoice.startsWith('saved:')) {
@@ -512,6 +517,7 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
   function startLocal() {
     const found = packages.rows?.find(row => row.path === chosenPackage);
     // The host checks the bytes against the package's .sha256 (MIGX-SVC handoff U4): one without it cannot go.
+    const workspace = chosenWorkspace?.path;
     if (!bridge || !engine || container === undefined || !found?.sha256 || !workspace) return;
     const at = target;
     const source: LocalSourceKind = container ? engine : 'mac';
@@ -695,6 +701,15 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
       </li>)}</ul> : <p className="migration-muted">{Object.values(reads).some(read => read.loading) ? copy.history.reading : copy.history.empty}</p>}
     </section>}
 
+    <section className="migration-card migration-target" aria-labelledby="migration-step-target">
+      <h2 id="migration-step-target">{copy.steps.target}</h2>
+      {job ? <p>{copy.target.chosen(activeTarget?.current ? copy.target.current : activeTarget?.name ?? job.host, job.workspace.name)}</p>
+        : chosenWorkspace ? <p>{copy.target.chosen(copy.target.current, chosenWorkspace.name)}
+          {freeBytes !== undefined && <small className="migration-muted"> · {copy.target.free(bytes(freeBytes))}</small>}</p>
+        : <p className="migration-muted" role="status">{workspaceRows.length ? copy.target.pick : copy.target.noWorkspace}</p>}
+      {failureAt('target')}
+    </section>
+
     <section className="migration-card" aria-labelledby="migration-step-export" data-done={exported || undefined}>
       <h2 id="migration-step-export">{copy.steps.export}</h2>
       <div className="migration-row">
@@ -704,34 +719,11 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
       {targetKit === null && <p className="migration-error" role="alert">{copy.export.missing}</p>}
       {kit.file && <p className="migration-kit" role="status">{kit.saved ? copy.export.saved(kit.file) : copy.export.downloaded(kit.file)}</p>}
       {failureAt('export')}
-      <p>{copy.export.guide}</p>
-      <p className="migration-muted">{copy.export.containerHint}</p>
+      <ExportSteps kit={targetKit} placed={Boolean(kitInstall?.installed)} />
       {!exported && <Button kind="primary" onClick={() => {
         setExported(true);
-        document.getElementById('migration-step-target')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        document.getElementById('migration-step-source')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
       }}>{copy.export.done}</Button>}
-    </section>
-
-    <section className="migration-card" aria-labelledby="migration-step-target">
-      <h2 id="migration-step-target">{copy.steps.target}</h2>
-      {job ? <p>{copy.target.chosen(activeTarget?.current ? copy.target.current : activeTarget?.name ?? job.host, job.workspace.name)}</p> : <>
-        <div className="migration-grid">
-          <Field label={copy.target.host}>
-            <select aria-label={copy.target.host} value={target.key} onChange={event => { setTargetKey(event.target.value); setFailure(undefined); }}>
-              {targets.map(one => <option key={one.key} value={one.key}>{one.label}</option>)}
-            </select>
-          </Field>
-          <Field label={copy.target.workspace} hint={freeBytes !== undefined ? copy.target.free(bytes(freeBytes)) : undefined}>
-            <select aria-label={copy.target.workspace} value={workspace ?? ''} disabled={!workspaceRows.length} onChange={event => setWorkspace(event.target.value)}>
-              {workspaceRows.map(row => <option key={row.path} value={row.path}>{row.name}</option>)}
-            </select>
-          </Field>
-        </div>
-        {!bridge && <p className="migration-muted">{copy.target.webOnly}</p>}
-        {targetRead?.error && !target.current && <p className="migration-error" role="alert">{copy.target.hostUnreachable(target.name)}</p>}
-        {!workspaceRows.length && targetRead && !targetRead.loading && !targetRead.error && <p className="migration-muted">{copy.target.noWorkspace}</p>}
-      </>}
-      {failureAt('target')}
     </section>
 
     <section className="migration-card" aria-labelledby="migration-step-source">
@@ -750,12 +742,12 @@ export function MigrationPanel({ hosts, station, localStation, origin, workspace
           <Field label={copy.source.port}><input value={ssh.port} inputMode="numeric" onChange={event => setSsh({ ...ssh, port: event.target.value })} /></Field>
           <Field label={copy.source.user}><input value={ssh.user} autoComplete="off" spellCheck={false}
             onChange={event => setSsh({ ...ssh, user: event.target.value })} /></Field>
-          <Button type="submit" kind="primary" disabled={!sshReady || !workspace || Boolean(busy)}>
+          <Button type="submit" kind="primary" disabled={!sshReady || !chosenWorkspace || Boolean(busy)}>
             {busy === 'connect' ? copy.source.connecting : copy.source.connect}</Button>
         </form>}
         {sourceChoice.startsWith('saved:') && <div className="migration-row">
           <span className="migration-muted">{copy.source.login}：{copy.source.auto}</span>
-          <Button kind="primary" disabled={!workspace || Boolean(busy)} onClick={connect}>{busy === 'connect' ? copy.source.connecting : copy.source.connect}</Button>
+          <Button kind="primary" disabled={!chosenWorkspace || Boolean(busy)} onClick={connect}>{busy === 'connect' ? copy.source.connecting : copy.source.connect}</Button>
         </div>}
         {localMode && <>
           {engines.loading && <p className="migration-muted" role="status">{copy.source.searching}</p>}
@@ -874,6 +866,36 @@ function ContainerChoice({ listing, value, onChange, machine }: {
       onChange={() => onChange(row.id)} />{copy.source.containerOption(row.name, row.state === 'running', row.candidate)}</label>)}
     <label><input type="radio" name="migration-container" checked={value === ''} onChange={() => onChange('')} />{machine}</label>
   </fieldset>;
+}
+
+/**
+ * ① What to do in the old environment, by its kind (export-guide.ts, the kit's 使用说明 too): numbered steps, the text
+ * to paste or say with a copy button (the kit's sha256 in it), remarks. `placed`: the kit went into an old container
+ * (「把导出工具装进这个容器」), so its upload and unpack steps can be skipped.
+ */
+function ExportSteps({ kit, placed }: { kit?: MigrationKit | null; placed: boolean }) {
+  const environments = copy.guide.environments;
+  const [chosen, setChosen] = useState(environments[0].id);
+  const environment = environments.find(one => one.id === chosen) ?? environments[0];
+  const copyLine = (text: string) => void copyText(text).then(() => toast(copy.source.copied), () => toast(copy.source.copyFailed, { tone: 'error' }));
+  return <div className="migration-guide">
+    <p>{copy.guide.intro}</p>
+    <fieldset className="migration-options migration-environments">
+      <legend>{copy.export.environment}</legend>
+      {environments.map(one => <label key={one.id}><input type="radio" name="migration-environment" checked={one.id === environment.id}
+        onChange={() => setChosen(one.id)} />{one.label}</label>)}
+    </fieldset>
+    <ol aria-label={environment.label}>
+      {environment.steps.map((step, at) => <li key={at}>
+        <span>{fillGuide(step.text, kit)}{step.skippable && placed && <span className="migration-skip">{copy.guide.skippable}</span>}</span>
+        {step.code && <div className="migration-guide-code"><code>{fillGuide(step.code, kit)}</code>
+          <Button size="small" onClick={() => copyLine(fillGuide(step.code!, kit))}>{copy.source.copy}</Button></div>}
+        {step.hint && <small className="migration-muted">{fillGuide(step.hint, kit)}</small>}
+      </li>)}
+    </ol>
+    {environment.notes.map(note => <p key={note} className="migration-muted">· {fillGuide(note, kit)}</p>)}
+    {environment.id === 'v024' && <p className="migration-muted">{copy.export.containerHint}</p>}
+  </div>;
 }
 
 /**
