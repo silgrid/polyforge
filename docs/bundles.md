@@ -235,6 +235,8 @@ and YAML path, before a claim ever meets it. The keys:
   accepted on a step that already ran or is running too and governs its
   next dispatch (the finished round or live dispatch is unchanged); a step
   the lane will not dispatch again refuses it (polyforge#270).
+  `defaults.access` is the lane's layer under every step's own `access`
+  (below): a step takes each key it does not declare from it.
 - `steps:` — one entry per step, in order. Each entry:
   - `id` — the step id (the step definition file's name).
   - `gate: true` — the step can FAIL the run: it ends its dispatch with
@@ -293,6 +295,22 @@ and YAML path, before a claim ever meets it. The keys:
     keys it may write with `pf step hub attrs`: the aihub reads it makes
     and the writes it leaves pending for the daemon. A step with no `hub:`
     reaches aihub only for memories.
+  - `access:` — what the step's tools may touch, three optional keys:
+    `files` (`any`, the default; `workspace`: write inside the capsule
+    only; `read-only`: leave the task repositories under `repos/`
+    untouched, `artifacts/` stays writable), `network` (`off`, the default;
+    `open` offers the step its harness's web tools) and `deny` (actions
+    refused with a reason: a built-in class — `push`, `destructive`,
+    `install` — or `cmd:<glob>`). Each key comes from the step's own map,
+    else `defaults.access`; a `deny` list replaces the lane's whole. For
+    example a review step that only judges: `access: { files: read-only,
+    deny: [push] }`. `autonomy`, `confirm` and `enforce` are a session's
+    keys and `WFC-112` in a lane (a step runs unattended — list the action
+    in `deny` instead). Every value is soft: a shell command goes around
+    `files` and `network`, so the key keeps an honest step from an
+    accident, it does not enclose it; write generic action classes and
+    command globs, never a project's names
+    ([reference](reference/workflow-contract.md#access-keys)).
   - `resources:`, `budget.tool_minutes`, `model_tier` — the heavy-run
     admission and merge lock a dispatch takes, the step's own tool window
     and its tier: the [reference](reference/workflow-contract.md#step-keys).
@@ -381,13 +399,15 @@ steps:
     gate: true
     on_fail: { target: regen }
     model_candidates: [pi:prov/model-b, claude:claude-opus-5-5]
+    access: { files: read-only, deny: [push] }
     vars:
       checks_file: artifacts/verify-checks.md
 ```
 
 Its `README.md` tells the flow for a reader: scan writes
 artifacts/scan.md, which regen reads by that path; verify gates the build
-and rewinds to regen on FAIL; every step reads artifacts/handoff.md first
+and rewinds to regen on FAIL, its file tools leaving the task repositories
+as regen left them (`access`); every step reads artifacts/handoff.md first
 and ends with pf step handoff.
 
 The step definitions, one file per step id — `steps/scan.md`:

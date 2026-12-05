@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import type { Chain, FileDiff, Finding, Lane, LaneStep } from './workflow-client.ts';
 import type { FileText, SimRun, Timeline } from './workflow-model.ts';
-import { timeline } from './workflow-model.ts';
+import { accessSummary, accessText, timeline } from './workflow-model.ts';
 
 /** Where a step's model comes from on this host (`host_effective.from`): the host's tier, the lane's placeholder, or none. */
 export function chainSource(chain: Chain) {
@@ -37,7 +37,8 @@ export function StepTable({ steps }: { steps: readonly LaneStep[] }) {
         <td data-label="预算">{step.budget.wall_minutes ? `${step.budget.wall_minutes} 分钟` : <span className="wf-muted">未设</span>}</td>
         <td data-label="标记">{flags(step).length ? flags(step).join('、') : <span className="wf-muted">—</span>}</td>
         <td data-label="资源">{[step.resources.admission && `准入 ${step.resources.admission}`, step.resources.locks.length && `锁 ${step.resources.locks.join(', ')}`,
-          step.hub.verbs.length && `AIHub ${step.hub.verbs.join(', ')}`, step.wrap_attrs.length && `收尾属性 ${step.wrap_attrs.join(', ')}`]
+          step.hub.verbs.length && `AIHub ${step.hub.verbs.join(', ')}`, step.wrap_attrs.length && `收尾属性 ${step.wrap_attrs.join(', ')}`,
+          accessSummary(step.access)]
           .filter(Boolean).join(' · ') || <span className="wf-muted">—</span>}</td>
       </tr>)}</tbody>
     </table>
@@ -57,6 +58,7 @@ export function StepInspector({ step, onClose }: { step: LaneStep; onClose: () =
     ['定义', 'steps/*.md', source(step.definition.from)],
     ['资源', 'resources', [step.resources.admission, ...step.resources.locks].filter(Boolean).join(', ') || '—'],
     ['AIHub 授权', 'hub.verbs', step.hub.verbs.join(', ') || '—'],
+    ['工具权限', 'access', accessText(step.access)],
   ];
   return <section className="wf-inspector" aria-label={`步骤 ${step.id} 检查器`}>
     <header><h3><code>{step.id}</code></h3><button type="button" className="shell-button wf-link" onClick={onClose}>收起</button></header>

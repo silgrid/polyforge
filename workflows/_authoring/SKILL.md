@@ -77,7 +77,7 @@ when none) over the commands the step runs and the routes on each exit.
 | `acceptance` | `required` (default) or `none`: whether a work item must list acceptance criteria before it runs |
 | `exclusive` | one unfinished work item per project on the lane |
 | `landing_lock` | `{enter, exit}`: the step range run under the landing lease of the work item's repositories |
-| `defaults` | `{model_candidates, tiers}`: the fallback models and the tier table a step's `model_tier` names |
+| `defaults` | `{model_candidates, tiers, access}`: the fallback models, the tier table a step's `model_tier` names, and the `access` every step takes for a key it does not declare |
 | `epic` | an epic lane (children branches); not allowed in a custom lane |
 | `children_branch` | an epic lane's children branch template; not allowed in a custom lane |
 | `resume_reset` | an epic lane's reset step; not allowed in a custom lane |
@@ -106,6 +106,7 @@ when none) over the commands the step runs and the routes on each exit.
 | `wrap_attrs` | the wrap attrs the step registers before it may hand off done |
 | `fast_check_proof` | `{result, command}`: the proof file the step's done needs for each repository it changed |
 | `facts_proof` | `{result, command}`: the facts summary the step's done needs for each repository it changed |
+| `access` | `{files, network, deny}`: what the step's tools may touch — `files: any\|workspace\|read-only` (read-only leaves the task repositories untouched, `artifacts/` stays writable), `network: open\|off` (open adds the web tools; the default is off), `deny`: actions refused, a class `push`, `destructive`, `install` or `cmd:<glob>`. Each key from the step, else `defaults.access`; `autonomy`, `confirm`, `enforce` are refused (a step runs unattended) |
 
 The contract's own errors (`WFC-*`, with file:line and the YAML path) come
 back from the loader; the contract reference explains each.
@@ -127,8 +128,9 @@ These are stricter than the contract and hold for every lane you write:
 - These keys are high-risk and listed for the person's review:
   `hub.verbs`, `hub.attrs`, `resources.locks`, `exclusive`,
   `landing_lock`, `human_mergeable`, `waivable`,
-  `fast_check_proof.command`, `facts_proof.command`. Add one only when the
-  flow needs it, and say why.
+  `fast_check_proof.command`, `facts_proof.command`, and
+  `access.network` set to `open` (wider than the default `off`). Add one
+  only when the flow needs it, and say why.
 - Put a `protected_stop` step before every step that lands work (one
   holding the merge lock, a human-mergeable one, the landing interval's
   exit) when the owner must approve it.

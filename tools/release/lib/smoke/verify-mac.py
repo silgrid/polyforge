@@ -29,14 +29,16 @@ def client_build_checks(out_dir, package_json):
     main = open(f'{out_dir}/main/index.js', encoding='utf8').read()
     # The menu update's terminal confirmation with the host's refusal in words (dev.24: one table for 本机 and 主机,
     # shared/bundle-update-reasons.ts). M (MCL): 检查更新… reads the channel's signed mac envelope (dev key built in), the
-    # installer source is the channel's installer envelope, the local host boots base/base.json and records host-image.json,
-    # quitting stops it with a 90 s grace (「正在停止主机…」); the Squirrel feed is gone.
+    # installer source is the channel's installer envelope, the local host records host-image.json, quitting stops it with a
+    # 90 s grace (「正在停止主机…」); the Squirrel feed is gone. MACSPLIT (dev.31): no image in the app; the local host runs
+    # the channel's base/arm64 the app downloaded into userData/host-base, its release is kiri/release.json, and Settings
+    # →「升级镜像」 reaches the main process (local-workstation:upgrade-image).
     for needle in ('use-mock-keychain', 'hiddenInset', '关于 ', '检查更新…', '本机更新结果无法确认', '检查本机更新',
                    '关闭终端并更新', '/api/workstation/terminals', '未更新：', '主机正忙（有终端或会话在运行，或正在安装）',
-                   'mac/manifest.json', 'installer/manifest-', 'dev-1a312310322d2bf5', 'host-image.json', 'base/base.json',
-                   '正在停止主机…'):
+                   'mac/manifest.json', 'installer/manifest-', 'dev-1a312310322d2bf5', 'host-image.json', 'base/arm64',
+                   'host-base', 'release.json', 'local-workstation:upgrade-image', '正在停止主机…'):
         need(needle in main, f'main has {needle!r}')
-    for gone in ('autoUpdater', 'PF_CLIENT_UPDATE_FEED_URL', 'seed-manifest.json', 'seed.tar'):
+    for gone in ('autoUpdater', 'PF_CLIENT_UPDATE_FEED_URL', 'seed-manifest.json', 'seed.tar', 'base/base.json'):
         need(gone not in main, f'main has no {gone!r}')
     for gone in ('工作站', '客户端', '签名 Bundle'):
         need(gone not in main, f'main has no {gone!r}')
@@ -44,16 +46,54 @@ def client_build_checks(out_dir, package_json):
     # 「检查主机更新…」 (update-workstation) also for a remote host's page that subscribed (the preload's onHostUpdateRequest).
     for needle in ('BaseWindow(', 'WebContentsView(', '检查主机更新…', '"update-workstation"', 'CLIENT_HOST_UPDATE'):
         need(needle in main, f'main has {needle!r}')
-    # No app window is a BrowserWindow. The one BrowserWindow the app lets Electron make is dev.29 IMGZOOM's 「打开原图」:
-    # a page's blob image opened through window.open with overrideBrowserWindowOptions, scriptless (javascript: false)
-    # and locked by lockImageWindow on did-create-window — so the word may appear there and nowhere else.
-    need(main.count('BrowserWindow') == main.count('overrideBrowserWindowOptions') <= 1,
-         "main names BrowserWindow only in the image window's overrideBrowserWindowOptions")
+    # No app window is a BrowserWindow. Two windows of their own are: dev.29 IMGZOOM's 「打开原图」, a page's blob image
+    # opened through window.open with overrideBrowserWindowOptions, scriptless (javascript: false) and locked by
+    # lockImageWindow on did-create-window; and dev.31 PREVIEW's preview window (main/index.ts openPreview), a host's
+    # /preview/<port>/ pages in a BrowserWindow of the host page's session with the isolated preferences and no preload,
+    # opened only for a page isPreviewPage accepts (same origin, /preview/<port>/), whose navigations, redirects and new
+    # windows stay on such pages and which attaches no webview. The word may appear there and nowhere else.
+    preview = re.search(r'\nfunction openPreview\(.*?\n\}\n', main, re.S)
+    preview_text = preview.group(0) if preview else ''
+    created = re.findall(r'new (?:[\w$]+\.)?BrowserWindow\(', main)
+    in_preview = re.findall(r'new (?:[\w$]+\.)?BrowserWindow\(', preview_text)
+    need(main.count('BrowserWindow') == main.count('overrideBrowserWindowOptions') + len(in_preview) and
+         main.count('overrideBrowserWindowOptions') <= 1 and len(in_preview) <= 1 and len(created) == len(in_preview),
+         "main names BrowserWindow only in the image window's overrideBrowserWindowOptions and the preview window (openPreview)")
     if 'overrideBrowserWindowOptions' in main:
         for needle in ('javascript: false', 'lockImageWindow', 'did-create-window'):
             need(needle in main, f'image window: main has {needle!r}')
-    need('onHostUpdateRequest' in open(f'{out_dir}/preload/local-workstation.js', encoding='utf8').read(),
-         'preload/local-workstation.js has onHostUpdateRequest')
+    if in_preview:
+        is_preview = re.search(r'\nfunction isPreviewPage\(origin, address\) \{(.*?)\n\}\n', main, re.S)
+        rule = is_preview.group(1) if is_preview else ''
+        need('url.origin !== origin' in rule and r'/^\/preview\/' in rule,
+             'preview window: isPreviewPage accepts only the same origin\'s /preview/<port>/ pages')
+        prefs = re.search(r'\nconst isolatedPreferences = \{(.*?)\};', main, re.S)
+        prefs_text = prefs.group(1) if prefs else ''
+        need(all(flag in prefs_text for flag in ('sandbox: true', 'contextIsolation: true', 'nodeIntegration: false'))
+             and 'preload' not in prefs_text, 'preview window: isolatedPreferences sandboxed, context-isolated, no Node, no preload')
+        guards = {
+            'the host page\'s session, the isolated preferences, no preload':
+                'webPreferences: { ...isolatedPreferences, session: profile }' in preview_text and 'preload' not in preview_text,
+            'a new window only for another preview page, else denied': bool(re.search(
+                r'setWindowOpenHandler\(\(\{ url: (\w+) \}\) => \{\s*if \(isPreviewPage\(origin, \1\)\) openPreview\(origin, profile, \1\);'
+                r'\s*return \{ action: "deny" \};\s*\}\);', preview_text)),
+            'navigations stay on preview pages': bool(re.search(
+                r'on\("will-navigate", \(event\) => \{\s*if \(!isPreviewPage\(origin, event\.url\)\) event\.preventDefault\(\);\s*\}\);', preview_text)),
+            'redirects stay on preview pages': bool(re.search(
+                r'on\("will-redirect", \(event\) => \{\s*if \(event\.isMainFrame && !isPreviewPage\(origin, event\.url\)\) '
+                r'event\.preventDefault\(\);\s*\}\);', preview_text)),
+            'no webview': 'on("will-attach-webview", (event) => event.preventDefault());' in preview_text,
+        }
+        for what, held in guards.items():
+            need(held, f'preview window: {what}')
+        # Every other call opens it only for a page isPreviewPage accepted, with the same address.
+        callers = [line.strip() for line in main.splitlines() if 'openPreview(' in line and 'function openPreview(' not in line]
+        need(bool(callers) and all(re.fullmatch(r'if \(isPreviewPage\(origin, (\w+)\)\) openPreview\(origin, [\w.]+, \1\);', line)
+                                   for line in callers),
+             f'preview window: opened only after isPreviewPage: {callers}')
+    local_preload = open(f'{out_dir}/preload/local-workstation.js', encoding='utf8').read()
+    for needle in ('onHostUpdateRequest', 'upgradeImage'):
+        need(needle in local_preload, f'preload/local-workstation.js has {needle}')
     # dev.24 (D24-brand): the traffic lights centred in the 48px brand row: x 12, y (48 - 16) / 2 = 16.
     row = re.search(r'TRAFFIC_LIGHT_ROW_HEIGHT = (\d+);', main)
     button = re.search(r'const BUTTON = \{ width: (\d+), height: (\d+), gap: (\d+) \};', main)

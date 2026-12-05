@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
 import type { WorkstationId, WorkstationInstall } from '../shared/client-app-bridge.ts';
-import { installPathIssue, keyIssue, MAX_KEY_BYTES, nameIssue, parseOrigin } from '../shared/workstation-install.ts';
+import { httpsMove, installPathIssue, keyIssue, MAX_KEY_BYTES, nameIssue, parseOrigin } from '../shared/workstation-install.ts';
 import type { WorkstationIssue } from '../shared/workstation-install.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
@@ -229,7 +229,8 @@ export class RemoteWorkstations {
 
   /**
    * Changes a host's name, origin, key (an empty or missing key keeps the saved one), proxy mode or CA; the id stays. A
-   * new address drops the install parameters and the CA (they describe the host at the old one) unless `ca` comes with it.
+   * new address drops the install parameters and the CA (they describe the host at the old one) unless `ca` comes with it;
+   * the installer's move of an HTTP host to HTTPS on the same host and port (httpsMove) keeps them, as HTTPS.
    */
   update(id: WorkstationId, change: { name?: string; origin?: string; key?: string } & Network): Promise<StoreResult<{ record: RemoteRecord }>> {
     return this.serial(async () => {
@@ -243,8 +244,12 @@ export class RemoteWorkstations {
       if (!settings) return { ok: false, code: 'invalid', field: 'address', message: WORKSTATION_COPY.err.network } as const;
       const { proxy: _proxy, ca: _ca, ...rest } = current;
       const row: RemoteRecord = { ...rest, ...(change.name !== undefined && { name: change.name.trim() }), origin, ...settings };
-      // The install parameters describe the address the host was installed with; a new address drops them.
-      if (origin !== current.origin) delete row.install;
+      // The install parameters describe the address the host was installed with; a new address drops them, except the
+      // installer's own move to HTTPS, which changes only the scheme.
+      if (origin !== current.origin) {
+        if (row.install && httpsMove(current.origin, origin)) row.install = { ...row.install, scheme: 'https' };
+        else delete row.install;
+      }
       if (change.key) await this.writeKey(id, change.key);
       if (JSON.stringify(row) !== JSON.stringify(current)) await this.writeList(this.rows.map(other => other.id === id ? row : other));
       return { ok: true, record: { ...row } };

@@ -80,14 +80,14 @@ async function editedSnapshotCapsule(t: Cleanup, edit: (yaml: string) => string)
 }
 
 /** Two keys a newer pf may define: one on a step, one on the lane. */
-const newerKeys = (yaml: string): string => yaml.replace('  - id: fix\n', '  - id: fix\n    access: read-only\n').replace('max_rewinds:', 'policy: strict\nmax_rewinds:');
+const newerKeys = (yaml: string): string => yaml.replace('  - id: fix\n', '  - id: fix\n    newer_key: x\n').replace('max_rewinds:', 'policy: strict\nmax_rewinds:');
 
 // polyforge#286 dev.30 PARKKEY: a snapshot a newer pf wrote (keys this pf does not know, nothing else wrong) parks
 // like one of another contract version, instead of failing the start on the strict load.
 test('a snapshot whose only defects are unknown keys parks kind contract', { timeout: 20_000 }, async (t) => {
   const reason = await snapshotContractMismatch(await editedSnapshotCapsule(t, newerKeys));
   assert.ok(contractBlocked(reason), reason);
-  for (const want of ['steps[0](fix).access', 'policy', workflow.CodeUnknownKey, `workflow contract ${workflow.ContractVersion}`, 'upgrade pf', 'cancel the work item']) {
+  for (const want of ['steps[0](fix).newer_key', 'policy', workflow.CodeUnknownKey, `workflow contract ${workflow.ContractVersion}`, 'upgrade pf', 'cancel the work item']) {
     assert.ok(reason.includes(want), `the reason names ${want}: ${reason}`);
   }
   // an unknown key beside another defect is not a newer pf's lane: no park, the start fails on the load as before

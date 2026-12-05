@@ -73,14 +73,17 @@ test('fetchEnvelope reads <origin><root>/<path> once, null for a missing file, a
     'https://dl.example.test/channels/dev/mac/manifest-0.3.0-dev.1.json', 'https://dl.example.test/channels/dev/mac/broken.json']);
 });
 
-test('the app\'s release is the version in its bundled base.json; none without one or for an invalid one', async t => {
+test('the app\'s release is the version in its Resources/kiri/release.json; none without one or for an invalid one', async t => {
   const resources = await mkdtemp(join(tmpdir(), 'pf-app-release-'));
   t.after(() => rm(resources, { recursive: true, force: true }));
   assert.equal(appRelease(resources), undefined);
+  // The app carries no host image since MACSPLIT (dev.31): a base.json of an older package layout is no release.
   await mkdir(join(resources, 'kiri', 'base'), { recursive: true });
-  const file = join(resources, 'kiri', 'base', 'base.json');
-  await writeFile(file, JSON.stringify({ schema: 1, platform: 'linux/arm64', version: '0.3.0-dev.26', level: 1 }));
-  assert.equal(appRelease(resources), '0.3.0-dev.26');
+  await writeFile(join(resources, 'kiri', 'base', 'base.json'), JSON.stringify({ schema: 1, platform: 'linux/arm64', version: '0.3.0-dev.30', level: 1 }));
+  assert.equal(appRelease(resources), undefined);
+  const file = join(resources, 'kiri', 'release.json');
+  await writeFile(file, JSON.stringify({ version: '0.3.0-dev.31', minBaseLevel: 1 }));
+  assert.equal(appRelease(resources), '0.3.0-dev.31');
   for (const bad of ['{', JSON.stringify({ version: 'v0.3.0' }), JSON.stringify({ version: 26 }), JSON.stringify([]), 'x'.repeat(70000)]) {
     await writeFile(file, bad);
     assert.equal(appRelease(resources), undefined, bad.slice(0, 40));

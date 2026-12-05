@@ -5,11 +5,16 @@ two "phones" reach it through the tailnet name. No real Tailscale account, no ne
 Topology: one Docker network PREFIX-net; every container runs IMAGE (no other image is pulled):
   PREFIX-hs       Headscale (--headscale, sha256 pinned below) on TLS :443 with a test CA (the client's forceNoise443
                   re-dials :443 after a logout), its embedded DERP and no external DERP map; users `owner` and `other`;
-  PREFIX-host     the host as smokelib.Station runs it (docker run, PF_STATION_ORIGIN http://127.0.0.1:30141, published on a
-                  loopback port), plus the station's test-only switches: PF_STATION_TAILSCALE_PKGS (a copy of
+  PREFIX-host     the host as smokelib.Station runs it (docker run), but with an HTTPS primary origin as a Linux host has
+                  (PF_STATION_ORIGIN https://PREFIX-front: a host published beyond loopback is HTTPS only, dev.31), plus
+                  the station's test-only switches: PF_STATION_TAILSCALE_PKGS (a copy of
                   --mirror: real tarballs and signatures, checked against Tailscale's pinned roots as always),
                   PF_STATION_TAILSCALE_LOGIN_SERVER (the Headscale) and PF_STATION_TAILSCALE_SERVE=http (`serve --http=80`,
                   remote origin http://<name>); SSL_CERT_FILE trusts the test CA; channel.json names PREFIX-stage;
+  PREFIX-front    the host's HTTPS front, in the role of Caddyfile.linux's Caddy: node in IMAGE terminating TLS on :443
+                  (a certificate for PREFIX-front under the test CA) and passing every request to PREFIX-host:30141 with
+                  its Host and Origin unchanged, 502 while the station is down; published on a loopback port, where this
+                  script reaches the primary origin, trusting the test CA;
   PREFIX-stage    the local test channel of msmoke.py prepare (--testchan): NEXT = this release's Bundle as V.1, signed
                   with its throwaway key; IMAGE is that run's seedless test-key image: the channel serves V for its first
                   boot (downloaded and installed by stage 0) and V.1 from step 4 on (msmoke.serve), so the host's
@@ -23,17 +28,20 @@ Checks (PASS or FAIL per line; the first FAIL ends the run with exit code 1, all
     within 1 s, a same-origin write; cross-origin writes 403; phone-b (another Tailscale login) 403 (D2), with a forged
     Tailscale-User-Login header too;
   3 allowTailnet on: phone-b reaches the login page; off again: 403;
-  4 phone-a updates the host through the tailnet (POST /api/host/update NEXT): upgraded; tailscaled restarts with the
-    switch (M-design Q4: stage 1 owns it) and the phone keeps its login and gets its tailnet path back (no 401/403 while
-    the station is swapped: while tailscaled restarts the host answers its tailnet name 503 remote-reconnecting with
-    Retry-After, never the 403 a phone reads as D2; a new SSE stream within 1 s after);
+  4 the owner's page updates the host over HTTPS (POST /api/host/update NEXT on the primary origin, through the front):
+    upgraded; tailscaled restarts with the switch (M-design Q4: stage 1 owns it); neither the HTTPS page nor phone-a,
+    polling the run through the tailnet, sees a 401/403 while the station is swapped (the front answers 502, the
+    tailnet name 503 remote-reconnecting with Retry-After, never the 403 a phone reads as D2); after it both keep their
+    login and get a new SSE stream within 1 s; the tailnet origin still reaches the route past its gates (a POST without
+    a version: 400 from the route itself);
   5 kill -9 tailscaled: the launcher starts it again, phone-a reconnects; Headscale expires the key: needs-reauth,
     relogin with a new link, connected again;
   6 disable: the tailnet name is refused, login and address kept; enable: connected without a login; logout: address
     and login gone; enable: the full login again;
   7 serve's config never has AllowFunnel (read after every connect);
-  8 the Linux installer's root host (PREFIX-host-root, --user 0:0, PF_STATION_USER=0:0): enable, login, connected, a phone
-    through its own tailnet name; tailscaled runs as root and /var/lib/tailscale stays absent (TS_LOGS_DIR).
+  8 the Linux installer's root host (PREFIX-host-root, --user 0:0, PF_STATION_USER=0:0, its plain HTTP origin on loopback):
+    enable, login, connected, a phone through its own tailnet name; tailscaled runs as root and /var/lib/tailscale stays
+    absent (TS_LOGS_DIR).
 Secrets (the host key, the preauth keys, the TLS and signing keys) are 0600 files under WORK/secrets (0700), deleted at
 the end; none is printed or passed in argv, and diagnostics are redacted. Docker names start with PREFIX; all removed
 at the end, WORK too (unless --keep).
@@ -52,6 +60,7 @@ import re
 import secrets
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -67,7 +76,7 @@ STATE = '/var/lib/polyforge/station'
 TS_DIR = STATE + '/tailscale'
 BOOTSTRAP = '/opt/polyforge/bootstrap/bundle.mjs'
 PRIMARY_HOST = '127.0.0.1:30141'
-PRIMARY = 'http://' + PRIMARY_HOST
+PRIMARY = 'http://' + PRIMARY_HOST   # the root host's (step 8); the main host's primary origin is its HTTPS front's
 INGRESS = 'http://127.0.0.1:30141'
 DOMAIN = 'tse2e.test'
 HOSTNAME = 'pf-e2e-host'
@@ -389,6 +398,43 @@ def primary_origin(port):
     return Origin('primary', PRIMARY_HOST, PRIMARY, lambda t: socket.create_connection(('127.0.0.1', port), timeout=t))
 
 
+def tls_connect(port, server_name, ca_file, timeout):
+    """A TLS connection to the loopback `port`, verified for `server_name` against the test CA alone."""
+    context = ssl.create_default_context(cafile=ca_file)
+    sock = socket.create_connection(('127.0.0.1', port), timeout=timeout)
+    try:
+        return context.wrap_socket(sock, server_hostname=server_name)
+    except BaseException:
+        sock.close()
+        raise
+
+
+def front_origin(name, port, ca_file):
+    """The main host's primary origin, https://NAME, through its front published on the loopback `port`."""
+    return Origin('primary (HTTPS)', name, f'https://{name}', lambda t: tls_connect(port, name, ca_file, t))
+
+
+# The HTTPS front (PREFIX-front), as Caddyfile.linux's Caddy does it: TLS on :443, each request passed on with its Host and
+# Origin unchanged (plus X-Forwarded-For and -Proto, which the station never trusts), the answer streamed back (SSE
+# included); 502 when the station does not answer.
+FRONT_JS = r"""import { readFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { createServer } from 'node:https';
+const [upstream, listen] = process.argv.slice(2);
+const [host, port] = upstream.split(':');
+createServer({ key: readFileSync('/e2e/front/tls.key'), cert: readFileSync('/e2e/front/tls.crt') }, (req, res) => {
+  const headers = { ...req.headers, 'x-forwarded-proto': 'https', 'x-forwarded-for': req.socket.remoteAddress };
+  const out = request({ host, port: Number(port), method: req.method, path: req.url, headers }, answer => {
+    res.writeHead(answer.statusCode, answer.rawHeaders);
+    answer.pipe(res);
+  });
+  out.on('error', () => { if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain' }).end('front: no upstream\n'); else res.destroy(); });
+  res.on('close', () => out.destroy());
+  req.pipe(out);
+}).listen(Number(listen), '0.0.0.0');
+"""
+
+
 def phone_origin(name, socks_port, host=REMOTE_HOST):
     via = Origin(name, host, f'http://{host}', lambda t: socks_connect(socks_port, host, 80, t))
     via.port = socks_port
@@ -503,10 +549,11 @@ class Run:
         self.arch = args.platform.split('/', 1)[1]
         prefix = args.prefix
         self.net, self.hs, self.host, self.stage = f'{prefix}-net', f'{prefix}-hs', f'{prefix}-host', f'{prefix}-stage'
+        self.front = f'{prefix}-front'
         self.phones = {'phone-a': f'{prefix}-phone-a', 'phone-b': f'{prefix}-phone-b'}
         self.root = f'{prefix}-host-root'
         self.volumes = [f'{prefix}-host-state', f'{prefix}-host-workspace', f'{prefix}-root-state', f'{prefix}-root-workspace']
-        self.containers = [self.host, self.root, self.phones['phone-a'], self.phones['phone-b'], self.stage, self.hs]
+        self.containers = [self.front, self.host, self.root, self.phones['phone-a'], self.phones['phone-b'], self.stage, self.hs]
         self.work = os.path.abspath(args.work)
         self.secret = os.path.join(self.work, 'secrets')
         self.server = f'https://{self.hs}'
@@ -519,7 +566,7 @@ class Run:
             raise RuntimeError(f'{self.work} is not empty')
         os.makedirs(self.work, exist_ok=True)
         os.mkdir(self.secret, 0o700)
-        for sub in ('hs', 'phone-a', 'phone-b'):
+        for sub in ('hs', 'front', 'phone-a', 'phone-b'):
             os.mkdir(os.path.join(self.secret, sub), 0o700)
         # Headscale: linked or copied into the work directory and checked there. The docker daemon may not see deps/
         # (a daemon on the host with the release data outside the paths it shares with this machine: the dev.29 run),
@@ -587,6 +634,19 @@ class Run:
             handle.write(headscale_config(self.server, DOMAIN))
         for name in os.listdir(hs):
             os.chmod(os.path.join(hs, name), 0o600)
+        # The host's HTTPS front: its certificate under the same test CA, and its script (a file, never argv).
+        front = os.path.join(self.secret, 'front')
+        run(['openssl', 'req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout',
+             os.path.join(front, 'tls.key'), '-out', csr, '-subj', f'/CN={self.front}'])
+        with open(ext, 'w') as handle:
+            handle.write(f'subjectAltName=DNS:{self.front}\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n')
+        run(['openssl', 'x509', '-req', '-in', csr, '-CA', ca_crt, '-CAkey', ca_key, '-set_serial', '0x' + secrets.token_hex(8),
+             '-out', os.path.join(front, 'tls.crt'), '-days', '2', '-extfile', ext])
+        with open(os.path.join(front, 'front.mjs'), 'w') as handle:
+            handle.write(FRONT_JS)
+        for name in os.listdir(front):
+            os.chmod(os.path.join(front, name), 0o600)
+        self.ca_crt = ca_crt
         bundle_dir = os.path.join(self.work, 'ca')
         os.mkdir(bundle_dir)
         system = '/etc/ssl/certs/ca-certificates.crt'
@@ -645,18 +705,23 @@ class Run:
                    '--mount', f'type=bind,src={self.secret}/{phone},dst=/e2e/key,readonly',
                    '--entrypoint', '/e2e/ts/tailscaled', image, '--tun=userspace-networking', '--statedir=/state',
                    '--socket=/state/ts.sock', '--port=0', '--no-logs-no-support', '--socks5-server=0.0.0.0:1055')
-        self.primary = self.run_host(self.host, self.volumes[:2])
+        self.run_host(self.host, self.volumes[:2], origin=f'https://{self.front}')
+        docker('run', '--detach', '--name', self.front, '--network', self.net, '--user', '0:0', '-p', '127.0.0.1::443',
+               '--mount', f'type=bind,src={self.secret}/front,dst=/e2e/front,readonly', '--entrypoint', 'node', image,
+               '/e2e/front/front.mjs', f'{self.host}:30141', '443')
         port = lambda name, inner: int(docker('port', name, inner).splitlines()[0].rsplit(':', 1)[1])
+        self.primary = front_origin(self.front, port(self.front, '443/tcp'), self.ca_crt)
         self.spoof = Origin('spoofed Host', REMOTE_HOST, REMOTE, self.primary.connect)
         self.via = {phone: phone_origin(phone, port(name, '1055/tcp')) for phone, name in self.phones.items()}
-        say('INFO', f'started {self.hs}, {self.stage}, {", ".join(self.phones.values())}, {self.host} on {self.net}')
+        say('INFO', f'started {self.hs}, {self.stage}, {", ".join(self.phones.values())}, {self.host} behind {self.front} on {self.net}')
 
-    def run_host(self, name, volumes, user=()):
-        """A host container as smokelib.Station runs one, plus the station's test switches; its primary origin."""
+    def run_host(self, name, volumes, user=(), origin=PRIMARY):
+        """A host container as smokelib.Station runs one, with its primary `origin` and the station's test switches; its
+        primary origin through the published port (plain HTTP)."""
         work = self.work
         docker('run', '--detach', '--init', '--name', name, '--pull=never', '--platform', self.args.platform, *user,
                '-p', '127.0.0.1::30141', '--network', self.net, '--env-file', self.env_file,
-               '-e', f'PF_STATION_ORIGIN={PRIMARY}', '-e', 'PF_STATION_TAILSCALE_PKGS=/e2e/mirror',
+               '-e', f'PF_STATION_ORIGIN={origin}', '-e', 'PF_STATION_TAILSCALE_PKGS=/e2e/mirror',
                '-e', f'PF_STATION_TAILSCALE_LOGIN_SERVER={self.server}', '-e', 'PF_STATION_TAILSCALE_SERVE=http',
                '-e', 'SSL_CERT_FILE=/e2e/ca/ca-bundle.crt',
                '--mount', f'type=bind,src={self.channel},dst=/opt/polyforge/bootstrap/channel.json,readonly',
@@ -680,7 +745,7 @@ class Run:
         say('INFO', f'cleanup: {"nothing left" if not left else "LEFT " + " ".join(left)}; work removed: {not os.path.exists(self.work)}')
 
     def diagnostics(self):
-        for title, cmd in [(f'{self.host} log', ['logs', '--tail', '60', self.host]),
+        for title, cmd in [(f'{self.host} log', ['logs', '--tail', '60', self.host]), (f'{self.front} log', ['logs', '--tail', '20', self.front]),
                            ('tailscaled.log', ['exec', self.host, 'tail', '-n', '40', f'{TS_DIR}/tailscaled.log']),
                            (f'{self.hs} log', ['logs', '--tail', '30', self.hs]),
                            ('phone-a log', ['logs', '--tail', '15', self.phones['phone-a']]),
@@ -783,13 +848,16 @@ class Run:
         check('Headscale up; phone-a joined as owner, phone-b as other (preauth keys from 0600 files)',
               nodes.get('phone-a') == 'owner' and nodes.get('phone-b') == 'other', str(nodes))
 
-        # The host boots like the smoke's; 对外访问 starts off and never used.
-        self.cookie = login(self.primary, self.password).split(';', 1)[0]
+        # The host boots like the smoke's, its page over HTTPS through the front; 对外访问 starts off and never used.
+        primary_cookie = login(self.primary, self.password)
+        self.cookie = primary_cookie.split(';', 1)[0]
         settings = self.primary.request('GET', '/api/settings', cookie=self.cookie, origin=None, timeout=120).json or {}
         view = self.remote()
-        check(f'host {self.args.image} boots Bundle {settings.get("bundleVersion")}; GET /api/host/remote first use',
+        check(f'host {self.args.image} boots Bundle {settings.get("bundleVersion")}, its login over HTTPS ({self.primary.origin} '
+              'through the front, the cookie Secure); GET /api/host/remote first use',
               settings.get('bundleVersion') == self.seed and view['state'] == 'off' and view['enabled'] is False and
-              'login' not in view and 'address' not in view and 'installed' not in view,
+              'login' not in view and 'address' not in view and 'installed' not in view and
+              'Secure' in [part.strip() for part in primary_cookie.split(';')],
               f'{{state: {view["state"]}, hostname: {view["hostname"]}, minimum: {view["minimum"]}}}')
 
         # 1. enable: the tampered signature first (verification is on), then the real one.
@@ -861,9 +929,9 @@ class Run:
         finally:
             stream.close()
         write = phone_a.request('PATCH', '/api/client-state', {'chatFontSize': '17'}, cookie=cookie_a)
-        foreign = [phone_a.request('PATCH', '/api/client-state', {'chatFontSize': '19'}, cookie=cookie_a, origin=PRIMARY),
+        foreign = [phone_a.request('PATCH', '/api/client-state', {'chatFontSize': '19'}, cookie=cookie_a, origin=self.primary.origin),
                    phone_a.request('PATCH', '/api/client-state', {'chatFontSize': '19'}, cookie=cookie_a, origin='http://evil.invalid'),
-                   phone_a.request('POST', '/api/host/remote', {'action': 'access', 'allowTailnet': True}, cookie=cookie_a, origin=PRIMARY),
+                   phone_a.request('POST', '/api/host/remote', {'action': 'access', 'allowTailnet': True}, cookie=cookie_a, origin=self.primary.origin),
                    self.primary.request('PATCH', '/api/client-state', {'chatFontSize': '19'}, cookie=self.cookie, origin=REMOTE)]
         state = self.primary.request('GET', '/api/client-state', cookie=self.cookie, origin=None).json or {}
         check('same-origin write over the tailnet 200; cross-origin writes 403 (tailnet page → primary Origin, foreign Origin, '
@@ -891,53 +959,65 @@ class Run:
         again = phone_b.request('GET', '/api/web-auth', origin=None)
         check('allowTailnet off again: phone-b 403', narrowed['allowTailnet'] is False and again.status == 403, str(again.status))
 
-        # 4. The phone updates the host: a real Bundle upgrade (stage 0's trial); tailscaled restarts with it (Q4).
+        # 4. The owner's page updates the host over HTTPS (the primary origin through its front): a real Bundle upgrade
+        # (stage 0's trial); tailscaled restarts with it (Q4); the HTTPS page and phone-a on the tailnet both watch it.
         pids = self.tailscaled_pids()
         serve(f'{self.srv}/good', self.arch, self.next)
         discovered = json.loads(docker('exec', self.host, 'node', BOOTSTRAP, 'check', timeout=60))
-        started = phone_a.request('POST', '/api/host/update', {'version': self.next}, cookie=cookie_a, timeout=60)
+        started = self.primary.request('POST', '/api/host/update', {'version': self.next}, cookie=self.cookie, timeout=60)
         if started.status != 202:
-            raise Failed(f'POST /api/host/update over the tailnet: {describe(started)}')
+            raise Failed(f'POST /api/host/update over HTTPS ({self.primary.origin}): {describe(started)}')
         run_id = started.json['id']
-        outcomes, done, said = [], None, {}
+        outcomes, secure, done, said = [], [], None, {}
         began = time.monotonic()
         while time.monotonic() - began < 900:
-            try:
-                reply = phone_a.request('GET', '/api/host/update', cookie=cookie_a, origin=None, timeout=5)
-                outcomes.append(switch_answer(reply.status, reply.headers, reply.json))
-                if reply.status != 200:
-                    said.setdefault(outcomes[-1], f'{time.monotonic() - began:.1f} s: {reply.error() or reply.body[:120]!r}')
-                if reply.status == 200 and reply.json.get('id') == run_id and reply.json.get('phase') == 'done':
-                    done = reply.json
-                    break
-            except (OSError, http.client.HTTPException) as error:
-                outcomes.append(type(error).__name__)
+            for via, cookie, answers in ((phone_a, cookie_a, outcomes), (self.primary, self.cookie, secure)):
+                try:
+                    reply = via.request('GET', '/api/host/update', cookie=cookie, origin=None, timeout=5)
+                    answers.append(switch_answer(reply.status, reply.headers, reply.json))
+                    if reply.status != 200:
+                        said.setdefault(f'{via.name} {answers[-1]}', f'{time.monotonic() - began:.1f} s: {reply.error() or reply.body[:120]!r}')
+                    if reply.status == 200 and reply.json.get('id') == run_id and reply.json.get('phase') == 'done':
+                        done = reply.json
+                except (OSError, http.client.HTTPException) as error:
+                    answers.append(type(error).__name__)
+            if done is not None:
+                break
             time.sleep(0.05)
         took = time.monotonic() - began
         after = self.tailscaled_pids()
-        check(f'phone-a updates the host over the tailnet ({self.seed} → {self.next}, POST /api/host/update): upgraded, '
-              'one tailscaled before and after (restarted with the switch), no 401/403 while the station is swapped '
-              '(503 remote-reconnecting with Retry-After allowed)',
+        check(f'the owner\'s page updates the host over HTTPS ({self.seed} → {self.next}, POST /api/host/update on '
+              f'{self.primary.origin}): upgraded, one tailscaled before and after (restarted with the switch), no 401/403 '
+              'while the station is swapped, over HTTPS (the front\'s 502 allowed) or the tailnet (503 remote-reconnecting '
+              'with Retry-After allowed)',
               discovered.get('latest') == self.next and done is not None and
               done.get('result') == {'status': 'upgraded', 'version': self.next} and len(pids) == 1 and len(after) == 1 and
-              switch_answers_ok(outcomes),
-              f'{took:.1f} s; tailscaled pid {pids} → {after}; phone-a GET /api/host/update answers: {tally(outcomes)} '
-              f'(first of each: {said}); result {done and done.get("result")}')
+              switch_answers_ok(outcomes) and switch_answers_ok(secure),
+              f'{took:.1f} s; tailscaled pid {pids} → {after}; GET /api/host/update answers: HTTPS {tally(secure)}, '
+              f'phone-a {tally(outcomes)} (first of each: {said}); result {done and done.get("result")}')
         still = phone_a.request('GET', '/api/web-auth', cookie=cookie_a, origin=None)
+        owner = self.primary.request('GET', '/api/web-auth', cookie=self.cookie, origin=None)
         view = self.remote()
         settings = self.primary.request('GET', '/api/settings', cookie=self.cookie, origin=None, timeout=120).json or {}
-        stream = EventStream(phone_a, cookie_a)
-        try:
-            at, first = stream.until(lambda f: f.get('type') == 'stream', 5)
-            first_ms = (at - stream.opened) * 1000 if first else None
-        finally:
-            stream.close()
-        check('after the swap: phone-a still logged in over the tailnet and its new SSE stream\'s first frame within 1 s; '
-              'host connected on the new Bundle',
-              still.status == 200 and still.json.get('authenticated') is True and first_ms is not None and
-              first_ms < SSE_LIMIT_S * 1000 and view['state'] == 'connected' and settings.get('bundleVersion') == self.next,
-              f'Bundle {settings.get("bundleVersion")}, {view["state"]}, first frame '
-              f'{f"{first_ms:.0f} ms" if first_ms is not None else "none"}')
+        firsts = {}
+        for via, cookie in ((phone_a, cookie_a), (self.primary, self.cookie)):
+            stream = EventStream(via, cookie)
+            try:
+                at, first = stream.until(lambda f: f.get('type') == 'stream', 5)
+                firsts[via.name] = (at - stream.opened) * 1000 if first else None
+            finally:
+                stream.close()
+        # A write the route itself refuses (no version): past the station's origin and login gates on the tailnet origin.
+        again = phone_a.request('POST', '/api/host/update', {}, cookie=cookie_a, timeout=60)
+        check('after the swap: the HTTPS page and phone-a still logged in, each new SSE stream\'s first frame within 1 s; '
+              'host connected on the new Bundle; the tailnet origin still reaches the route past its gates (no version: 400)',
+              still.status == 200 and still.json.get('authenticated') is True and owner.status == 200 and
+              owner.json.get('authenticated') is True and all(ms is not None and ms < SSE_LIMIT_S * 1000 for ms in firsts.values())
+              and view['state'] == 'connected' and settings.get('bundleVersion') == self.next and again.status == 400 and
+              'Expected a version' in again.error(),
+              f'Bundle {settings.get("bundleVersion")}, {view["state"]}, first frames '
+              f'{ {name: (round(ms) if ms is not None else None) for name, ms in firsts.items()} }, a POST without a version: '
+              f'{describe(again)}')
         self.serve_ok('the Bundle upgrade')
 
         # 5. kill -9 tailscaled: the launcher brings it back; the phone reconnects (no page asks meanwhile).
