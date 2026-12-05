@@ -108,19 +108,24 @@ export function noteWorkstation(current: { debug(): WorkstationDebug | undefined
   try { workstation = new WeakRef(current); } catch { /* unrecorded */ }
 }
 
+// The page's document, when there is one (this module also runs under Node: the host service's tests import the transport).
+type VisibilityDocument = { visibilityState: string; addEventListener(type: 'visibilitychange', listener: () => void): void };
+const pageDocument = () => (globalThis as { document?: VisibilityDocument }).document;
+
 const visibility = { trackingSince: null as number | null, lastHiddenAt: null as number | null, hiddenCount: 0 };
 
 function recordVisibility() {
-  if (document.visibilityState !== 'hidden') return;
+  if (pageDocument()?.visibilityState !== 'hidden') return;
   visibility.lastHiddenAt = Date.now();
   visibility.hiddenCount++;
 }
 
 /** Starts counting the page's hidden spells, once per page (the panel's first opening): a passive listener. */
 export function startVisibilityTracking() {
-  if (visibility.trackingSince !== null || typeof document === 'undefined') return;
+  const page = pageDocument();
+  if (visibility.trackingSince !== null || !page) return;
   visibility.trackingSince = Date.now();
-  document.addEventListener('visibilitychange', recordVisibility);
+  page.addEventListener('visibilitychange', recordVisibility);
 }
 
 export type PageDebug = {
@@ -153,6 +158,6 @@ export function readPageDebug(): PageDebug {
     stream: attempt(() => stream?.deref()?.debug() ?? null, null),
     lastEnd: lastEnd ? { ...lastEnd } : null,
     workstation: attempt(() => workstation?.deref()?.debug() ?? null, null),
-    visibility: { hidden: typeof document !== 'undefined' && document.visibilityState === 'hidden', ...visibility },
+    visibility: { hidden: pageDocument()?.visibilityState === 'hidden', ...visibility },
   };
 }
