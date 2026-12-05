@@ -7,10 +7,12 @@ import { ConfirmDialog, ErrorDetail } from '../ui/index.ts';
 import { InlineRefusal, InlineStatus, InlineSwitch, useInstant } from './inline.tsx';
 import { QrCode } from './QrCode.tsx';
 import { HostError } from '../host-login.ts';
+import { usePhone } from '../mobile-shell.ts';
 import { hostnamePattern, hostnameRule, remoteMoving, remoteReason, useHostRemote } from './remote-client.ts';
 import type { HostRemote, HostRemoteRead, RemoteAction, RemoteJob, RemoteState } from './remote-client.ts';
 import { Button, Empty, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
+import { SETTINGS_TERMS } from './terms.ts';
 import './settings-remote.css';
 
 /*
@@ -105,6 +107,8 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
   const firstUse = !remote.login && (state === 'off' || state === 'error');
   const hostname = draft ?? remote.hostname;
   const tailnetPage = viaTailnet(remote.address);
+  // What the confirm dialogs say this page loses: on a phone, the phone itself (owner Q1).
+  const cutOff = usePhone() ? SETTINGS_TERMS.phoneCutOff : disconnects;
   const busy = Boolean(pending) || remoteMoving(remote);
 
   /** One action at a time; a refusal throws with what to say (the hostname's goes under its field). */
@@ -348,12 +352,12 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
       </Row>}
     </Section>
     {asking && <ConfirmDialog title="关闭对外访问？" danger confirmLabel="关闭对外访问"
-      message={<div className="pf-settings-confirm"><p>{disconnects}</p><p>Tailscale 登录保留，再打开时直接连接。</p></div>}
+      message={<div className="pf-settings-confirm"><p>{cutOff}</p><p>Tailscale 登录保留，再打开时直接连接。</p></div>}
       onCancel={() => asking.answer(false)} onConfirm={() => asking.answer(true)} />}
     {loggingOut && <ConfirmDialog title={`退出 Tailscale 账号${remote.login ? ` ${remote.login}` : ''}？`} danger
       busy={pending === 'logout'} confirmLabel="退出 Tailscale" onCancel={() => setLoggingOut(undefined)} onConfirm={() => void logout()}
       message={<div className="pf-settings-confirm">
-        {tailnetPage && <p>{disconnects}</p>}
+        {tailnetPage && <p>{cutOff}</p>}
         <p>此主机会离开 tailnet，再开启时需重新登录。</p>
         {loggingOut.failure && <ErrorDetail className="pf-settings-error" detail={loggingOut.failure.detail}>{loggingOut.failure.message}</ErrorDetail>}
       </div>} />}

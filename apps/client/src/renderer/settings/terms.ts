@@ -19,6 +19,11 @@ export const SETTINGS_TERMS = {
   sourceRun: '源码运行',
   /** The first entry of a settings path; a path names every level, 设置 › 主机 › GitHub. */
   settings: '设置',
+  /**
+   * On a phone, the point a confirm dialog adds when its action cuts this phone off the host (owner Q1, dev.30: 关闭对外
+   * 访问, 退出 Tailscale, 移除这台手机): the phone may do it, and is told so first.
+   */
+  phoneCutOff: '这台手机会断开。',
 } as const;
 
 /** A full settings path as copy writes it: settingsPath('AIHub', '项目') is 「设置 › AIHub › 项目」. */
