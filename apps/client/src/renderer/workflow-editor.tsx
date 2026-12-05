@@ -137,7 +137,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
     {readOnly && <p className="wf-notice" role="note">手机上只能查看草稿：编辑工作流请在电脑或平板上打开。</p>}
     <div className="wf-editor-body">
       {!readOnly && <div className="wf-chat" data-folded={chatFolded || undefined}>
-        <button type="button" className="shell-button wf-chat-toggle" aria-expanded={!chatFolded} onClick={() => setChatFolded(value => !value)}>
+        <button type="button" className="shell-button wf-link wf-chat-toggle" aria-expanded={!chatFolded} onClick={() => setChatFolded(value => !value)}>
           {chatFolded ? '展开 AI 对话' : '收起 AI 对话'}</button>
         {/* Folded, the conversation stays mounted: its stream and unsent text go on. */}
         <div className="wf-chat-body" hidden={chatFolded}>

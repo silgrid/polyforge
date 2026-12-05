@@ -58,7 +58,7 @@ export function WorkflowHistory({ lane, workspace, current, drafts, onRestored }
     {restoring && onRestored && <ConfirmAction title={`回滚到 v${restoring.version}？`} confirmLabel="新建回滚草稿"
       points={[
         `用 v${restoring.version} 的内容新建草稿，审阅发布后成为新版本 v${latest + 1}。`,
-        `${current ? `当前的 v${current}` : '当前版本'}仍留在历史里，历史不删不改。`,
+        `${current ? `当前的 v${current} ` : '当前版本'}仍留在历史里，历史不删不改。`,
         '发布前，工作空间里的工作流不变。',
       ]}
       more={drafts > 0 ? <p className="wf-muted">这个工作流已有草稿：它不受影响，回滚另建一个草稿。</p> : undefined}
