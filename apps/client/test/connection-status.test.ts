@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ConnectionStatus } from '../src/shared/connection-status.ts';
-import { barCopy, hiddenBar, nextBar, restoredMs, showAfterMs } from '../src/renderer/connection-bar-state.ts';
+import { barCopy, hiddenBar, nextBar, poolHint, protocolOf, restoredMs, showAfterMs } from '../src/renderer/connection-bar-state.ts';
 import type { BarState } from '../src/renderer/connection-bar-state.ts';
 
 // The page's one connection state (CONN-BAR interface.md): every link that talks to the host reports down / up, the
@@ -111,4 +111,22 @@ test('the bar copy: one sentence, the retry and the messages waiting to go', () 
   for (const word of ['工作站', '客户端', '宿主机', 'Cell']) {
     assert.ok(!JSON.stringify([barCopy('down', 1), barCopy('restored', 0)]).includes(word), word);
   }
+});
+
+test("the protocol: the navigation's, else HTTP/1.1 for a plain http page", { timeout: 5_000 }, () => {
+  assert.equal(protocolOf('h2', 'https:'), 'h2');
+  assert.equal(protocolOf('', 'http:'), 'http/1.1');
+  assert.equal(protocolOf(undefined, 'https:'), null);
+});
+
+test("the HTTP/1.1 hint: five of this login's streams or more, on HTTP/1.1 only; four stay quiet", { timeout: 5_000 }, () => {
+  assert.equal(poolHint('http/1.1', 5), '本浏览器已开 5 个主机页面，HTTP/1.1 下可能卡住，请关闭多余的标签页或窗口');
+  assert.equal(poolHint('http/1.1', 7), '本浏览器已开 7 个主机页面，HTTP/1.1 下可能卡住，请关闭多余的标签页或窗口');
+  assert.equal(poolHint('http/1.1', 4), null);
+  assert.equal(poolHint('h2', 9), null);
+  assert.equal(poolHint('h3', 9), null);
+  // The protocol unknown (an https page without a navigation entry), or no count (an older host, no stream now).
+  assert.equal(poolHint(null, 9), null);
+  assert.equal(poolHint('http/1.1', null), null);
+  for (const word of ['工作站', '客户端', '宿主机', 'Cell']) assert.ok(!poolHint('http/1.1', 5)!.includes(word), word);
 });
