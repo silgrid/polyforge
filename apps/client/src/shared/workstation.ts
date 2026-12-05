@@ -477,7 +477,7 @@ export class Workstation {
             projects.every(validProjectName) && new Set(projects).size === projects.length;
           if (ok) profiles.add(profile);
           return ok;
-        })) throw new Error('关联的 AIHub 项目无效或重复。');
+        })) throw new Error('关联的 AIHub · 项目无效或重复。');
         const valid = bindings.map(item => { const { profile, projects } = record(item); return { profile, projects } as { profile: string; projects: string[] }; });
         return api.addWorkspace({ name, create, bindings: valid });
       }

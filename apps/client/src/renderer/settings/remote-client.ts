@@ -5,6 +5,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HostError, hostJson } from '../host-login.ts';
 import type { HostJsonInit } from '../host-login.ts';
+import { usePoll } from '../poll.ts';
+import { object } from '../../shared/wire.ts';
 
 export type RemoteState = 'unsupported' | 'off' | 'installing' | 'starting' | 'waiting-login' | 'waiting-approval' | 'waiting-https'
   | 'connected' | 'needs-reauth' | 'error';
@@ -96,9 +98,6 @@ export function remoteReason(code: string): string {
   return reasons[code] ?? `对外访问操作未完成（${code}）。`;
 }
 
-function object(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-}
 const text = (value: unknown) => typeof value === 'string' && value ? value : undefined;
 const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
 const version = (value: unknown) => typeof value === 'string' && /^\d+(?:\.\d+){1,3}$/.test(value) ? value : undefined;
@@ -181,8 +180,6 @@ export function useHostRemote(connected: boolean): HostRemoteRead {
   const [loading, setLoading] = useState(connected);
   const [error, setError] = useState<HostError>();
   const [pollFailed, setPollFailed] = useState(false);
-  // Each read that answered or failed: the next poll is timed from it.
-  const [round, setRound] = useState(0);
   const abort = useRef<AbortController>(undefined);
 
   const read = useCallback(async (poll: boolean) => {
@@ -204,10 +201,7 @@ export function useHostRemote(connected: boolean): HostRemoteRead {
         setError(failure instanceof HostError ? failure : new HostError('无法读取对外访问状态。'));
       }
     } finally {
-      if (!controller.signal.aborted) {
-        setLoading(false);
-        setRound(count => count + 1);
-      }
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, []);
   const refresh = useCallback(() => read(false), [read]);
@@ -218,11 +212,7 @@ export function useHostRemote(connected: boolean): HostRemoteRead {
   }, [connected, refresh]);
 
   const busy = Boolean(data && remoteMoving(data));
-  useEffect(() => {
-    if (!busy || !connected) return;
-    const timer = setTimeout(() => void read(true), pollMs);
-    return () => clearTimeout(timer);
-  }, [busy, connected, round, read]);
+  usePoll(() => read(true), busy && connected ? pollMs : undefined, [busy, connected, read], false);
 
   const change = useCallback(async (action: RemoteAction) => {
     try {
@@ -233,7 +223,6 @@ export function useHostRemote(connected: boolean): HostRemoteRead {
       setError(undefined);
       setPollFailed(false);
       setLoading(false);
-      setRound(count => count + 1);
     } catch (failure) {
       void read(true);
       throw failure;

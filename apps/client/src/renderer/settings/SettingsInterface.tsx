@@ -105,7 +105,7 @@ const onboardingSteps = [
 function Onboarding({ props, navigate }: { props: SettingsViewProps; navigate: SettingsPageContext['navigate'] }) {
   const { onboarding: done, onNewSession } = props;
   const go: Record<SettingsOnboardingStep, (() => void) | undefined> = {
-    workstation: () => navigate('workstation'), connection: () => navigate('models'),
+    workstation: () => navigate('workstation'), connection: () => navigate('models', { section: 'auth' }),
     session: onNewSession && (() => void onNewSession()),
   };
   return <Section title="入门">

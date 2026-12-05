@@ -4,6 +4,7 @@ import type { SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsCom
   SettingsViewProps } from './types.ts';
 import { HostError, hostJson, hostText } from '../host-login.ts';
 import type { Method } from '../../shared/pi-web.ts';
+import { object } from '../../shared/wire.ts';
 
 /**
  * A refusal is a HostError; its body's `source` is 'pf' when the workstation passes a pf refusal on as is. A refusal worded
@@ -11,9 +12,6 @@ import type { Method } from '../../shared/pi-web.ts';
  */
 const request = (path: string, signal?: AbortSignal, method: Method = 'GET', body?: unknown) => hostJson(path, { signal, method, body });
 
-function object(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-}
 
 function nonempty(value: unknown): value is string {
   return typeof value === 'string' && Boolean(value.trim());

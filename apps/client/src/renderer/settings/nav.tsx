@@ -70,12 +70,12 @@ export const settingsNav: readonly SettingsNavGroup[] = [
     // The Mac app's saved hosts (owner Q3): a list kept on this Mac, so only where its host bridge is.
     { id: 'hosts', label: '这台 Mac 保存的主机', icon: 'grid', shown: () => Boolean(workstationsBridge()),
       render: ({ target, navigate }) => <SettingsSavedHosts target={target} navigate={navigate} /> },
-    { id: 'github', label: 'GitHub', icon: 'link', render: ({ props }) => <SettingsGitHub enabled={connected(props)} /> },
-    { id: 'git-identity', label: 'Git 身份', icon: 'person', render: ({ props }) => <SettingsGitIdentity enabled={connected(props)} /> },
-    { id: 'remote', label: '对外访问', icon: 'globe', render: ({ props, navigate }) => <SettingsRemote enabled={connected(props)}
+    { id: 'github', label: 'GitHub', icon: 'link', render: ({ props }) => <SettingsGitHub connected={connected(props)} /> },
+    { id: 'git-identity', label: 'Git 身份', icon: 'person', render: ({ props }) => <SettingsGitIdentity connected={connected(props)} /> },
+    { id: 'remote', label: '对外访问', icon: 'globe', render: ({ props, navigate }) => <SettingsRemote connected={connected(props)}
       onOpenPairing={() => navigate('devices', { focus: 'pair' })} /> },
-    { id: 'devices', label: '手机', icon: 'phone', render: ({ props }) => <SettingsDevices enabled={connected(props)} /> },
-    { id: 'environment', label: '开发环境', icon: 'code', render: ({ props }) => <SettingsEnvironment enabled={connected(props)} /> },
+    { id: 'devices', label: '手机', icon: 'phone', render: ({ props }) => <SettingsDevices connected={connected(props)} /> },
+    { id: 'environment', label: '开发环境', icon: 'code', render: ({ props }) => <SettingsEnvironment connected={connected(props)} /> },
   ] },
   { id: 'agents', pages: [
     // Harness reads the host's settings, its session defaults and model connections (App's settingsLoading/Error).
@@ -108,9 +108,6 @@ export const settingsNav: readonly SettingsNavGroup[] = [
   ] },
 ];
 
-/** A page no row lists yet, and the page an opening at it lands on until one does. */
-const unlisted: Partial<Record<SettingsPage, SettingsPage>> = {};
-
 /** The groups and pages listed for these props. */
 export function visibleNav(props: SettingsViewProps): SettingsNavGroup[] {
   return settingsNav.map(group => ({ ...group, pages: group.pages.filter(page => page.shown?.(props) ?? true) }))
@@ -119,13 +116,13 @@ export function visibleNav(props: SettingsViewProps): SettingsNavGroup[] {
 
 /** A remembered page's id, when the navigation knows it. */
 export function settingsPageOf(value: unknown): SettingsPage | undefined {
-  return typeof value === 'string' && (settingsNav.some(group => group.pages.some(page => page.id === value)) || value in unlisted)
+  return typeof value === 'string' && settingsNav.some(group => group.pages.some(page => page.id === value))
     ? value as SettingsPage : undefined;
 }
 
 /**
  * The row an opening at `page` lands on: that page when listed; one not listed for these props, the first listed page
- * of its group; one no row lists yet, the page standing in for it; nothing given, the first page.
+ * of its group; nothing given, the first page.
  */
 export function landingPage(page: SettingsPage | undefined, groups: readonly SettingsNavGroup[]): SettingsNavPage {
   const rows = groups.flatMap(group => group.pages);
@@ -133,6 +130,5 @@ export function landingPage(page: SettingsPage | undefined, groups: readonly Set
   if (listed) return listed;
   const group = settingsNav.find(item => item.pages.some(row => row.id === page));
   const sibling = group && groups.find(item => item.id === group.id)?.pages[0];
-  const standIn = page && unlisted[page];
-  return sibling ?? (standIn && rows.find(row => row.id === standIn)) ?? rows[0];
+  return sibling ?? rows[0];
 }

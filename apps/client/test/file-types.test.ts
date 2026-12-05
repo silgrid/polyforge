@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { codeLanguageForPath } from '../src/renderer/code-highlight.ts';
-import { fileIcon, fileKind, formatBytes, formatJson } from '../src/renderer/file-types.ts';
+import { fileIcon, fileKind, formatJson } from '../src/renderer/file-types.ts';
 
 test('a file is shown by its name', () => {
   assert.equal(fileKind('docs/README.md'), 'markdown');
@@ -20,11 +20,6 @@ test('a file is shown by its name', () => {
   assert.equal(codeLanguageForPath('notes.txt'), undefined);
   assert.deepEqual(['a.ts', 'b.md', 'c.json', 'd.webp', 'e.svg', 'f.toml', '.env', 'Makefile', 'g.txt'].map(fileIcon),
     ['code', 'markdown', 'json', 'image', 'image', 'config', 'config', 'config', 'file']);
-});
-
-test('sizes read in 1024-based units', () => {
-  assert.deepEqual([0, 1023, 1024, 3_481, 102_400, 400_000, 6 * 1024 * 1024].map(formatBytes),
-    ['0 B', '1023 B', '1 KB', '3.4 KB', '100 KB', '391 KB', '6 MB']);
 });
 
 test('JSON is re-indented token by token, keeping every literal as written', () => {

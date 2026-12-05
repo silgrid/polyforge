@@ -24,7 +24,7 @@ const who = (user: { name?: string; email?: string }) => user.email ? `${user.na
  * identity, the per-remote rules this page manages, and the includes written by hand in ~/.gitconfig, shown read-only.
  * Each group saves in place (its ✓); removing a rule asks first.
  */
-export function SettingsGitIdentity({ enabled }: { enabled: boolean }) {
+export function SettingsGitIdentity({ connected }: { connected: boolean }) {
   const [status, setStatus] = useState<GitIdentityStatus>();
   const [readError, setReadError] = useState('');
   const [reading, setReading] = useState(false);
@@ -48,11 +48,11 @@ export function SettingsGitIdentity({ enabled }: { enabled: boolean }) {
 
   useEffect(() => {
     alive.current = true;
-    if (!enabled) return () => { alive.current = false; };
+    if (!connected) return () => { alive.current = false; };
     const abort = new AbortController();
     void read(abort.signal);
     return () => { alive.current = false; abort.abort(); };
-  }, [enabled]);
+  }, [connected]);
 
   /** One change; a refusal is the group's own (InlineGroup shows it in place). */
   async function change(action: GitIdentityAction) {
@@ -71,8 +71,8 @@ export function SettingsGitIdentity({ enabled }: { enabled: boolean }) {
   }
 
   const head = <PageHead title="Git 身份" description="这台主机上的提交署谁的名字：工单里的提交、封存推送和终端里的 git 都用它。"
-    actions={enabled && <Button size="small" icon={<Icon name="refresh" />} disabled={reading} onClick={() => void read()}>刷新</Button>} />;
-  if (!enabled) return <div className="pf-settings-git-identity">{head}<Empty>连接主机后可设置 Git 身份。</Empty></div>;
+    actions={connected && <Button size="small" icon={<Icon name="refresh" />} disabled={reading} onClick={() => void read()}>刷新</Button>} />;
+  if (!connected) return <div className="pf-settings-git-identity">{head}<Empty>连接主机后可设置 Git 身份。</Empty></div>;
   if (!status) return <div className="pf-settings-git-identity">{head}
     <ReadState loading={reading && !readError} error={readError} what="Git 身份" onRetry={() => void read()} /></div>;
 

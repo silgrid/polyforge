@@ -1381,7 +1381,8 @@ test('recovers from a read failure and does not claim a conflicting write saved'
   await signIn(page);
   await openSettings(page);
   await category(page, '连接').click();
-  await expect(settings(page).getByRole('alert').first()).toContainText('设置读取暂不可用');
+  // One alert says it, not an alert inside an alert (PageNotices around ReadState).
+  await expect(settings(page).getByRole('alert').filter({ hasText: '设置读取暂不可用' })).toHaveCount(1);
   rejectReads = false;
   await settings(page).getByRole('button', { name: '重试' }).click();
   const cellConfig = settings(page).getByRole('region', { name: 'AIHub 配置' });

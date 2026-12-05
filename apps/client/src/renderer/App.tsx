@@ -56,7 +56,7 @@ import { installationLabels, useHarnessSetup } from './useHarnessSetup.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
 import { onPhone, phoneShell, useBackLayer } from './mobile-shell.ts';
-import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, setAppThemeSource, themeChoiceUpdate, themeScheme, themeSwitch, toast, useDocumentTheme } from './ui/index.ts';
+import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, setAppThemeSource, themeChoiceUpdate, themeScheme, themeSwitch, toast, useConfirmAction, useDocumentTheme } from './ui/index.ts';
 import { BackIcon } from './ui/icons.tsx';
 import './pull-refresh.css';
 import './app-shell.css';
@@ -214,8 +214,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // The workspace a sidebar dialog acts on, and the directory the add dialog starts from.
   // A session the owner chose to delete for good — from its 「⋯」 menu, or a deleted workspace's read-only one from its
   // 「×」 — (its confirmation), and the 已归档 list in the sidebar.
-  const [erasingSession, setErasingSession] = useState<Session>();
-  const [erasing, setErasing] = useState(false);
+  // 「删除会话」 asks first; a refusal stays in its dialog (ui/ConfirmAction.tsx).
+  const erasure = useConfirmAction<Session>();
+  const erasingSession = erasure.subject;
+  const erasing = erasure.busy;
   // The worktrees its Pi sub-agents kept, listed in the confirmation, and whether they go with it (owner 12-02: unchecked).
   const [erasingWorktrees, setErasingWorktrees] = useState<{ id: string; rows: readonly SubagentWorktreeState[] }>();
   const [removeWorktrees, setRemoveWorktrees] = useState(false);
@@ -316,8 +318,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setListError('');
     setRefreshing(false);
     setShowArchived(false);
-    setErasingSession(undefined);
-  }, [clientStore]);
+    erasure.cancel();
+  }, [clientStore]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const expireConnection = useCallback((key: string) => {
     if (currentConnectionKey.current !== key) return;
@@ -1092,23 +1094,20 @@ export function App({ transport }: { transport: BrowserTransport }) {
 
   /** Deletes a session for good after its confirmation: its tabs close and it leaves the lists. */
   async function eraseSession(row: Session) {
-    if (!connection || erasing) return;
+    if (!connection) return;
     const key = connection.key;
-    setErasing(true);
     try {
       await call(transport, 'deleteSessionWithHistory', { key, id: row.id, ...(removeWorktrees && keptWorktrees.length ? { removeWorktrees: true } : {}) });
-      if (currentConnectionKey.current !== key) return;
-      for (const pane of panes) if (pane.tabs.some(tab => tab.id === row.id)) dispatchPanes({ type: 'close-tab', pane: pane.id, id: row.id });
-      setCreated(current => current.filter(item => item.id !== row.id));
-      setConnection(current => current?.key === key
-        ? { ...current, list: { ...current.list, sessions: current.list.sessions.filter(item => item.id !== row.id) } } : current);
     } catch (error) {
-      if (currentConnectionKey.current === key) toast(`会话删除失败：${errorText(error)}`, { tone: 'error' });
-    } finally {
-      setErasing(false);
-      // Its confirmation may have closed meanwhile (owner 12-03): another session's, opened since, stays.
-      setErasingSession(current => current?.id === row.id ? undefined : current);
+      // Another host is shown by now: its page says nothing of this one's refusal.
+      if (currentConnectionKey.current !== key) return;
+      throw error;
     }
+    if (currentConnectionKey.current !== key) return;
+    for (const pane of panes) if (pane.tabs.some(tab => tab.id === row.id)) dispatchPanes({ type: 'close-tab', pane: pane.id, id: row.id });
+    setCreated(current => current.filter(item => item.id !== row.id));
+    setConnection(current => current?.key === key
+      ? { ...current, list: { ...current.list, sessions: current.list.sessions.filter(item => item.id !== row.id) } } : current);
   }
 
   // The session list refreshes by pulling past its top (wheel, trackpad or touch).
@@ -1279,7 +1278,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         onOpen={() => openSession(row)} actions={readOnly ? { kind: 'none' } : row.archived
           ? { kind: 'archived', onRestore: () => void archiveSession(row, false) }
           : { kind: 'listed', busy, onRename: name => renameSession(row, name), onArchive: () => void archiveSession(row, true),
-            onDelete: () => setErasingSession(row) }} />;
+            onDelete: () => erasure.ask(row) }} />;
     });
   }
 
@@ -1419,7 +1418,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               {expanded && <div className="shell-directory-rows">{rows.map(row => <div className="shell-deleted-row" key={row.id}>
                 {renderSessionRows([row], true)}
                 <button type="button" className="shell-button shell-icon-button" aria-label={`删除会话 ${row.title}`} title="删除会话"
-                  disabled={!connection} onClick={() => setErasingSession(row)}><Icon name="close" /></button>
+                  disabled={!connection} onClick={() => erasure.ask(row)}><Icon name="close" /></button>
               </div>)}</div>}
             </section>;
           })}
@@ -1738,9 +1737,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
         if (importData && !closed) setSettings(undefined);
         else if (!closed && settings) addedFromSettings.current = workspace.path;
       }} />}
-    {erasingSession && connection && <ConfirmDialog title="删除会话" danger confirmLabel="删除" busy={erasing}
-      onCancel={() => setErasingSession(undefined)} onConfirm={() => void eraseSession(erasingSession)}
-      message={<>
+    {erasingSession && connection && <ConfirmActionDialog action={erasure} title="删除会话？" confirmLabel="删除" onConfirm={eraseSession}
+      body={<>
         <p>删除会话「{erasingSession.title}」？</p>
         <p>将从主机删除它的全部消息记录，以及 {erasingSession.harness === 'claude'
           ? 'Claude Code 自己的会话文件（~/.claude/projects 下的会话 JSONL，之后不能再用 claude --resume 打开）'

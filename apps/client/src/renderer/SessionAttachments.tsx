@@ -1,5 +1,6 @@
 import { useId, useRef, type ReactNode } from 'react';
 import type { ImageAttachment } from '../shared/contract.ts';
+import { formatBytes } from './format.ts';
 import { ImageZoom } from './ImageZoom.tsx';
 import { SessionIcon } from './SessionIcon.tsx';
 import './session-attachments.css';
@@ -19,7 +20,7 @@ const maxImageTotalBytes = 4 * 1024 * 1024;
 const maxFileBytes = 10 * 1024 * 1024;
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const attachmentLimitText = '每条消息最多 8 个附件，合计不超过 20 MB。';
-const imageLimitText = '最多发送 4 张图片，单张不超过 2 MiB，合计不超过 4 MiB。';
+const imageLimitText = '最多发送 4 张图片，单张不超过 2 MB，合计不超过 4 MB。';
 const invalidImage = '图片无效，请选择 PNG、JPEG、GIF 或 WebP。';
 const readFailed = '无法读取图片，请重试。';
 
@@ -30,12 +31,6 @@ export function pastedFiles(clipboard: DataTransfer): File[] {
   const files = Array.from(clipboard.files);
   if (files.length) return files;
   return Array.from(clipboard.items, item => item.kind === 'file' ? item.getAsFile() : null).filter(file => file !== null);
-}
-
-function describeSize(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /** Throw the message to show when adding `files` to `current` would break a limit (uploads are checked only here). */
@@ -49,7 +44,7 @@ export function checkAttachmentLimits(current: readonly ComposerAttachment[], fi
   for (const file of files) {
     if (!file.size) throw new Error(`「${file.name || '粘贴的文件'}」是空文件。`);
     if (!isImage(file)) {
-      if (file.size > maxFileBytes) throw new Error(`「${file.name}」超过 10 MiB。`);
+      if (file.size > maxFileBytes) throw new Error(`「${file.name}」超过 10 MB。`);
       continue;
     }
     imageBytes += file.size;
@@ -106,7 +101,7 @@ function AttachmentList({ value, label, onRemove, disabled }: {
         <img src={`data:${item.image.mimeType};base64,${item.image.data}`} alt="" /></ImageZoom> : <SessionIcon name="file" />}
       <span className="session-attachment-info">
         <span className="session-attachment-name" title={item.name}>{item.name}</span>
-        <small>{describeSize(item.size)}</small>
+        <small>{formatBytes(item.size)}</small>
       </span>
       {onRemove && <button type="button" disabled={disabled} aria-label={`移除附件 ${item.name}`} title="移除附件"
         onClick={() => onRemove(index)}><SessionIcon name="close" /></button>}

@@ -2,6 +2,7 @@
 // those routes' answers as the page reads them (the service builds them from its own records), kept in step by the tests
 // on each side.
 import { HostError, hostJson } from '../host-login.ts';
+import { object } from '../../shared/wire.ts';
 
 export type PairedDevice = {
   id: string;
@@ -27,9 +28,6 @@ export type Pairing = {
 
 export const devicesPath = '/api/devices';
 
-function object(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-}
 const time = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
 
 /** GET /api/devices, field by field; a host before dev.26 answers 404. */

@@ -139,8 +139,13 @@ test('deleting a session lists its kept worktrees and removes them only when ask
   confirm = await openDelete();
   await confirm.getByRole('checkbox', { name: '同时移除这 2 个子代理工作树' }).check();
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
-  await expect(page.getByText(`会话删除失败：会话未删除：没有移除 worktree：${refusal}`)).toBeVisible();
+  // The refusal stays in the dialog (dev.30 CU8 (c)): its choice is still there to change, and the key works again.
+  await expect(confirm.getByRole('alert')).toContainText(`会话未删除：没有移除 worktree：${refusal}`);
+  await expect(confirm.getByRole('checkbox', { name: '同时移除这 2 个子代理工作树' })).toBeChecked();
+  await expect(confirm.getByRole('button', { name: '删除', exact: true })).toBeEnabled();
+  await expect(page.locator('.desktop-toast')).toHaveCount(0);
   expect(deletes).toEqual(['?worktrees=remove']);
+  await confirm.getByRole('button', { name: '取消', exact: true }).click();
   await expect(rail.getByRole('button', { name: 'Pi 历史 Pi', exact: true })).toBeVisible();
 
   // Checked: both go with the session.

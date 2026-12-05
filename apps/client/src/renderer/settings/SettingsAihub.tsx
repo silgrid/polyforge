@@ -6,9 +6,9 @@
 import type { ReactNode } from 'react';
 import type { HostAihub } from '@polyforge/shared';
 import { aihubReason } from '../../shared/bundle-update-reasons.ts';
-import { EmptyState, ErrorDetail } from '../ui/index.ts';
+import { dateMinute, formatBytes } from '../format.ts';
+import { ConfirmActionDialog, EmptyState, ErrorDetail, useConfirmAction } from '../ui/index.ts';
 import type { HostAihubRead } from './aihub-client.ts';
-import { ConfirmAction, useConfirm } from './confirm-action.tsx';
 import { Button, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, StatusBadge, useSettingsAction } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
 import './settings-aihub.css';
@@ -51,21 +51,9 @@ function dataLocation(hub: HostAihub | undefined, local: boolean): ReactNode {
   return local ? '本机数据卷 · aihub/data' : '主机数据目录 · station/aihub/data';
 }
 
-function bytes(value: number | undefined) {
-  if (value === undefined) return '未知';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let amount = value;
-  let unit = 0;
-  while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit++; }
-  return `${unit ? amount.toFixed(amount < 10 ? 1 : 0) : amount} ${units[unit]}`;
-}
+const bytes = (value: number | undefined) => value === undefined ? '未知' : formatBytes(value);
 
-function time(value: string | undefined) {
-  const at = value ? new Date(value) : undefined;
-  if (!at || Number.isNaN(at.getTime())) return value ?? '';
-  const pad = (number: number) => String(number).padStart(2, '0');
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}`;
-}
+const time = (value: string | undefined) => (value && dateMinute(value)) || (value ?? '');
 
 function snapshotText(hub: HostAihub) {
   const latest = [...hub.snapshots].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))[0];
@@ -101,7 +89,7 @@ export function BuiltinRow({ hub, current, projects, onSelect }: {
 /** 「运行」: 启动 or 停止 at the section head; a stop asks first (its confirm key is red: it pauses the hub's work, K5). */
 function StartStop({ hub, read, connected }: { hub: HostAihub; read: HostAihubRead; connected: boolean }) {
   const action = useSettingsAction();
-  const confirm = useConfirm();
+  const confirm = useConfirmAction();
   const stop = stoppable(hub);
   const busy = action.pending || Boolean(hub.pending);
   const outdated = hub.reason === 'launcher-outdated' && !hub.supported;
@@ -111,7 +99,7 @@ function StartStop({ hub, read, connected }: { hub: HostAihub; read: HostAihubRe
   const button = hub.pending
     // This page's own start or stop under way: one disabled button says which.
     ? <Button disabled>{hub.pending === 'start' ? '正在启动…' : '正在停止…'}</Button>
-    : stop ? <Button disabled={busy || Boolean(block)} onClick={confirm.open}>停止</Button>
+    : stop ? <Button disabled={busy || Boolean(block)} onClick={() => confirm.ask(true)}>停止</Button>
     : <Button kind="primary" disabled={busy || Boolean(block) || outdated} onClick={() => void action.run(() => read.change('start'))}>
       {action.pending ? '正在启动…' : '启动'}</Button>;
   return <Section title="运行" scope="host" actions={button}>
@@ -121,8 +109,8 @@ function StartStop({ hub, read, connected }: { hub: HostAihub; read: HostAihubRe
     {outdated && <OutdatedNote />}
     {block && <p className="pf-settings-note" role="note">{block}</p>}
     {action.error && <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>}
-    {confirm.shown && <ConfirmAction title="停止内置 AIHub？" confirmLabel="停止" onClose={confirm.close}
-      work={() => read.change('stop')} points={['项目和工单暂不可用，数据保留。', '绑定它的工作空间暂时读不到项目。', '有工单在跑时会被拒绝，不做更改。']} />}
+    <ConfirmActionDialog action={confirm} title="停止内置 AIHub？" confirmLabel="停止"
+      onConfirm={() => read.change('stop')} points={['项目和工单暂不可用，数据保留。', '绑定它的工作空间暂时读不到项目。', '有工单在跑时会被拒绝，不做更改。']} />
   </Section>;
 }
 

@@ -331,7 +331,7 @@ test.describe('desktop 1280', () => {
     await sourceStep(page).getByLabel(copy.source.path).fill('/root/pf-v02-export-20261201T000000Z-9f8e7d6c.tar.gz');
     await sourceStep(page).getByRole('button', { name: copy.source.check, exact: true }).click();
     await expect(packages.getByRole('radio', { name: /pf-v02-export-20261201T000000Z-9f8e7d6c\.tar\.gz/ })).toBeChecked();
-    await expect(packages).toContainText('50.0 MB');
+    await expect(packages).toContainText('50 MB');
     await expect(sourceStep(page).getByRole('button', { name: copy.source.start, exact: true })).toBeEnabled();
     await shoot(page, 'web-1280-02-errors');
     await plainWords(page);

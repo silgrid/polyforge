@@ -99,7 +99,7 @@ test('a tool result\'s picture shows in its card and zooms; an older row keeps i
   const prompt = thread(page).locator('article.session-message[data-role="user"]').filter({ hasText: '看这张图' });
   const list = prompt.getByRole('list', { name: '消息图片' });
   await expect(list.getByRole('listitem')).toHaveCount(2);
-  await expect(list.getByRole('listitem').nth(1)).toHaveText('图片未保存：超过单张 5 MiB');
+  await expect(list.getByRole('listitem').nth(1)).toHaveText('图片未保存：超过单张 5 MB');
   await expectLoaded(list.getByRole('button', { name: '放大查看：消息图片 1', exact: true }), 800);
 
   await thread(page).locator('.session-process-toggle').last().click();

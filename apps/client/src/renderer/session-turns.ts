@@ -1,4 +1,5 @@
 import type { ModelRef } from '@polyforge/shared';
+import { formatDuration } from './format.ts';
 /**
  * A transcript's turns, as pi-web lays them out (ChatWindow, message-display.ts): each user message anchors a turn,
  * and a finished turn folds its process — the replies and tool calls before its final answer — under one line.
@@ -123,21 +124,11 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
   });
 }
 
-/** A turn's length in whole seconds: 14 秒, then 3 分 5 秒, then 1 小时 2 分 5 秒 (pi-web formatTurnDuration). */
-export function formatTurnDuration(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  if (total < 60) return `${total} 秒`;
-  const minutes = Math.floor(total / 60);
-  const seconds = total % 60;
-  if (minutes < 60) return `${minutes} 分 ${seconds} 秒`;
-  return `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分 ${seconds} 秒`;
-}
-
 /** The fold's line: 「N 条消息 · M 次工具调用 · 耗时 X」, leaving out the parts that are zero or unknown. */
 export function processLabel({ messages, tools, durationMs }: { messages: number; tools: number; durationMs?: number }): string {
   return [
     messages ? `${messages} 条消息` : '',
     tools ? `${tools} 次工具调用` : '',
-    durationMs !== undefined ? `耗时 ${formatTurnDuration(durationMs)}` : '',
+    durationMs !== undefined ? `耗时 ${formatDuration(durationMs)}` : '',
   ].filter(Boolean).join(' · ');
 }

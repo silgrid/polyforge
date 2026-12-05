@@ -8,10 +8,14 @@ export type ErrorDetailProps = {
   children: ReactNode;
   /** The workstation's or pf's own wording, folded under 「详情」; omitted or equal to the sentence shows no fold. */
   detail?: string;
-  /** `alert` for a failure (default), `status` for a polite note. */
-  role?: 'alert' | 'status';
+  /** `alert` for a failure (default), `status` for a polite note, `note` for a reason beside a sentence that already announced it. */
+  role?: 'alert' | 'status' | 'note';
   className?: string;
 };
+
+/** pf's or the host's own words a refusal carries beside its sentence, shown under 「详情」; empty without. */
+export const failureDetail = (failure: unknown) =>
+  failure instanceof Error && 'detail' in failure && typeof failure.detail === 'string' ? failure.detail : '';
 
 /**
  * A failure shown in a page or dialog: a short sentence, the raw reason collapsed beneath it with 「复制」, which copies

@@ -3,6 +3,7 @@
 // directory, so these shapes are kept in step with git-identity.ts by hand and by client/test/git-identity.spec.ts,
 // which runs the page against the real route.
 import { fetchWithLogin } from '../host-login.ts';
+import { object } from '../../shared/wire.ts';
 
 export type GitIdentityGit = { state: 'ready'; version: string; hasconfig: boolean } | { state: 'missing'; error: string };
 export type GitIdentityRule = { id: string; remote: string; name?: string; email?: string; patterns: string[] };
@@ -23,7 +24,6 @@ export type GitIdentityAction =
   | { action: 'remove'; id: string };
 
 const route = '/api/settings/git-identity';
-const object = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string');
 const invalid = () => new Error('主机返回了无效的 Git 身份状态。');

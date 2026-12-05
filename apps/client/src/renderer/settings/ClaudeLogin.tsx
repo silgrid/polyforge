@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { usePoll } from '../poll.ts';
 import { errorText } from '../../shared/contract.ts';
 import { readClaudeAccount, readClaudeLogin, updateClaudeLogin } from '../claude-account-client.ts';
 import type { ClaudeAccountStatus, ClaudeLoginStatus } from '../claude-account-client.ts';
@@ -105,26 +106,17 @@ export function ClaudeLogin({ enabled, active, hidden, onAuthenticated, revision
   }, [session, onAuthenticated]);
 
   const runningId = session?.state === 'running' ? session.id : undefined;
-  useEffect(() => {
-    if (!enabled || !runningId || pending) return;
-    const controller = new AbortController();
-    let timeout: number;
-    async function poll(id: string) {
-      try {
-        const status = await readClaudeLogin(id, controller.signal);
-        if (controller.signal.aborted || busy.current) return;
-        setPollError(false);
-        accept(status);
-        if (status.state !== 'running') return;
-      } catch {
-        if (controller.signal.aborted || busy.current) return;
-        setPollError(true);
-      }
-      timeout = window.setTimeout(() => void poll(id), 900);
+  usePoll(async signal => {
+    if (!runningId) return;
+    try {
+      const status = await readClaudeLogin(runningId, signal);
+      if (signal.aborted || busy.current) return;
+      setPollError(false);
+      accept(status);
+    } catch {
+      if (!signal.aborted && !busy.current) setPollError(true);
     }
-    timeout = window.setTimeout(() => void poll(runningId), 400);
-    return () => { controller.abort(); window.clearTimeout(timeout); };
-  }, [enabled, runningId, pending]);
+  }, enabled && runningId && !pending ? 900 : undefined, [enabled, runningId, pending], false);
 
   async function command(action: Parameters<typeof updateClaudeLogin>[0]) {
     if (!enabled || busy.current) return;

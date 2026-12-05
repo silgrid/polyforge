@@ -5,6 +5,7 @@ export * from './aihub.ts';
 export * from './dashboard.ts';
 export * from './envelope.ts';
 export * from './harness-options.ts';
+export * from './migration.ts';
 export * from './projects.ts';
 export * from './session-tools.ts';
 export * from './versions.ts';

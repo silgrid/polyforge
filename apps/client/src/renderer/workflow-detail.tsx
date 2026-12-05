@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
+import { dateMinute } from './format.ts';
 import { Button, EmptyState } from './ui/index.ts';
 import { readWorkflow } from './workflow-client.ts';
 import type { WorkflowDetail as Detail, WorkflowRow } from './workflow-client.ts';
@@ -82,7 +83,7 @@ export function DeletedWorkflow({ row, workspace, drafts, onBack, onRestored }: 
     <header className="wf-detail-head">
       <div>
         <h2 tabIndex={-1}>{row.name}</h2>
-        <p>已删除 · 删除前是 v{row.version}{row.at ? ` · ${new Date(row.at).toLocaleString()}` : ''}</p>
+        <p>已删除 · 删除前是 v{row.version}{row.at ? ` · ${dateMinute(row.at)}` : ''}</p>
       </div>
     </header>
     <p className="wf-muted">工作空间里已没有这个工作流，删除前的内容和更早的版本都留在主机的历史里。{onRestored ? '选一个版本「复制回来」：用它新建草稿，审阅发布后它重新回到工作空间。' : ''}</p>

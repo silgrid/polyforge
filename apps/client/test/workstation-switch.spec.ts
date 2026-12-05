@@ -652,7 +652,7 @@ test('the shown remote host is removed from 此主机\'s 危险操作: a confirm
   await remove.click();
   await confirm.getByRole('button', { name: '移除', exact: true }).click();
   await expect.poll(() => named(page, 'removeCurrent')).toEqual([[office.id]]);
-  await expect(confirm.getByRole('button', { name: '移除', exact: true })).toBeDisabled();
+  await expect(confirm.getByRole('button', { name: '正在移除…', exact: true })).toBeDisabled();
   await expect(danger).toContainText('正在切换到本机…');
   await page.screenshot({ path: info.outputPath('settings-host-remove-switching-light.png') });
   // The switch failed: nothing was deleted, the reason shows in the dialog and 「移除」 works again.

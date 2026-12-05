@@ -12,11 +12,11 @@ import type { ResourceLimits } from '../../shared/workstation-install.ts';
 import { bridgeFailure, clientApp, remoteInstallBridge, settle, settleRemote, useClientWorkstations } from '../client-workstations.ts';
 import type { ClientHosts } from '../client-workstations.ts';
 import { copyText } from '../clipboard.ts';
+import { formatBytes } from '../format.ts';
 import { localBridge } from '../LocalUpdateStatus.tsx';
 import { phoneShell } from '../mobile-shell.ts';
-import { ConfirmDialog, toast } from '../ui/index.ts';
+import { ConfirmActionDialog, ConfirmDialog, toast, useConfirmAction } from '../ui/index.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
-import { ConfirmActionDialog, useConfirmAction } from './confirm-action.tsx';
 import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from './inline.tsx';
 import { HostImageStatus, hostImageHelp, HostImageValue, useHostImage, useImageJob } from './SettingsHostImage.tsx';
 import { SettingsVersionPopover } from './SettingsVersionPopover.tsx';
@@ -224,7 +224,6 @@ function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; ho
   async function remove() {
     const result = await settle(() => hosts.bridge.remove(row.id));
     if (!result.ok) throw new Error(result.message);
-    toast(copy.removed(row.name));
     onBack();
   }
 
@@ -245,7 +244,7 @@ function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; ho
       </Row>
     </DangerZone>}
     <ConfirmActionDialog action={removing} title={copy.removeTitle(row.name)} points={copy.removeBody} confirmLabel={copy.removeConfirm}
-      onConfirm={remove} />
+      onConfirm={remove} result={copy.removed(row.name)} />
   </section>;
 }
 
@@ -271,7 +270,7 @@ function RemoveCurrent({ row, remove }: { row: ClientWorkstation; remove: () => 
       <Button size="small" disabled={asking.busy} aria-busy={asking.busy || undefined} onClick={() => asking.ask(true)}>{copy.remove}</Button>
     </Row>
     <ConfirmActionDialog action={asking} title={copy.removeTitle(row.name)} points={copy.removeCurrentBody} confirmLabel={copy.removeConfirm}
-      onConfirm={confirm} />
+      onConfirm={confirm} result={copy.removed(row.name)} />
   </DangerZone>;
 }
 
@@ -559,9 +558,6 @@ function LocalLimits({ state, wanted, onSave }: {
   </InlineGroup>;
 }
 
-function size(bytes: number) {
-  return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(bytes / 1024 ** 2, .1).toFixed(1)} MB`;
-}
 
 /**
  * 「导出数据」 on this Mac's own host page: both volumes into one file the user picks. The host pauses meanwhile, so the
@@ -587,7 +583,7 @@ function ExportData() {
     try {
       const result = await bridge.exportData();
       if (result.ok) {
-        const done = exportCopy.done(result.file, size(result.bytes));
+        const done = exportCopy.done(result.file, formatBytes(result.bytes));
         setExported(done);
         setFile(result.file);
         toast(done, { durationMs: 8000 });

@@ -7,6 +7,8 @@ import type { SubagentWorktreeState, WorktreeChanges } from './contract.ts';
 /** A JSON object: not null, not an array. */
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
+/** `value` if it is a JSON object, else undefined. */
+export const object = (value: unknown): Record<string, unknown> | undefined => isRecord(value) ? value : undefined;
 /** `value` if it is a JSON object, else an empty one. */
 export const record = (value: unknown): Record<string, unknown> => isRecord(value) ? value : {};
 /** A non-negative safe integer: a count or a size. */

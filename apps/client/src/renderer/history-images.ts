@@ -18,5 +18,5 @@ export function historyImageName(image: Pick<KeptImage, 'sha256' | 'mimeType'>):
 
 /** Why the host left an image out, in the history's place for it. */
 export function historyImageLabel(omitted: Extract<HistoryImage, { omitted: string }>['omitted']): string {
-  return omitted === 'too-large' ? '图片未保存：超过单张 5 MiB' : '图片未保存：本会话的图片已满 100 MiB';
+  return omitted === 'too-large' ? '图片未保存：超过单张 5 MB' : '图片未保存：本会话的图片已满 100 MB';
 }

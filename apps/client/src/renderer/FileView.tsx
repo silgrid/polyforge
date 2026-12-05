@@ -8,7 +8,8 @@ import { editBase, fileEdits, isDirty, useFileEdit } from './file-edit.ts';
 import { FileEditor } from './FileEditor.tsx';
 import type { FileEditorHandle } from './FileEditor.tsx';
 import { scrollIntoContainer } from './file-ide-layout.ts';
-import { fileKind, formatBytes, formatJson } from './file-types.ts';
+import { fileKind, formatJson } from './file-types.ts';
+import { formatBytes } from './format.ts';
 import { ImageZoom } from './ImageZoom.tsx';
 import { PictureFailure, PictureView, useSvgPicture } from './MarkdownDiagram.tsx';
 import { useBackLayer } from './mobile-shell.ts';
@@ -76,7 +77,7 @@ function CodeBlock({ code, language, target }: { code: string; language?: CodeLa
   useScrollToMark(mark, target?.serial);
   return <>
     {language && !highlight && <p className="file-view-note" role="status">
-      文件超过 {highlightLimits.maxLines.toLocaleString()} 行或 {highlightLimits.maxChars / 10_000} 万字符，未做语法高亮。</p>}
+      文件超过 {highlightLimits.maxLines.toLocaleString('zh-CN')} 行或 {highlightLimits.maxChars / 10_000} 万字符，未做语法高亮。</p>}
     <div className="file-code" tabIndex={0}>
       <pre className="file-code-gutter" aria-hidden="true">{target ? <>
         {target.line > 1 && `${numbers(1, target.line - 1)}\n`}<span data-current-line="">{target.line}</span>

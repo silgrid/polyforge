@@ -111,6 +111,8 @@ test('使用偏好 draws 入门\'s steps in place: they go to 此主机 and Harn
   await go(page, '使用偏好');
   await section(page, '入门').getByRole('button', { name: '管理连接', exact: true }).click();
   await expect(nav(page).getByRole('button', { name: 'Harness', exact: true })).toHaveAttribute('aria-current', 'page');
+  // It lands on the connections' own section, as the composer's 「管理连接」 does.
+  await expect(settings(page).locator('[data-settings-section="auth"]')).toBeInViewport();
   await go(page, '使用偏好');
   await section(page, '入门').getByRole('button', { name: '新建会话', exact: true }).click();
   await expect(settings(page)).toHaveCount(0);

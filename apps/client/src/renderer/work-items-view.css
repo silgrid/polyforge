@@ -111,20 +111,6 @@
   white-space: nowrap;
 }
 .work-row-text small:empty { display: none; }
-.work-status {
-  flex: 0 0 auto;
-  max-width: 34%;
-  padding: 2px 7px;
-  border-radius: 5px;
-  color: var(--muted);
-  background: var(--hover);
-  font-size: calc(11px * var(--pf-ui-scale, 1));
-  overflow-wrap: anywhere;
-}
-.work-status:is([data-status='running'], [data-status='in_progress']) { color: var(--blue); background: var(--blue-bg); }
-.work-status:is([data-status='done'], [data-status='completed'], [data-status='wrapped']) { color: var(--green); background: var(--green-bg); }
-.work-status:is([data-status='awaiting_owner'], [data-status='needs_input'], [data-status='blocked']) { color: var(--amber); background: var(--amber-bg); }
-.work-status:is([data-status='failed'], [data-status='failed_gate']) { color: var(--red); background: var(--red-bg); }
 .work-detail { gap: 16px; }
 .work-detail-empty { display: grid; place-items: center; min-height: 230px; }
 .work-detail-summary { display: grid; justify-items: start; gap: 16px; padding: 15px 16px; overflow-wrap: anywhere; }

@@ -3,6 +3,7 @@
 // the bridge calls; these components only show it. Every sentence comes from shared/workstation-copy.ts.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
+import { useNow } from '../session-time.ts';
 import type {
   DockerInstallOffer, DockerInstallPhase, ExistingHost, HostCheck, HostFacts, HostInstallPhase, RemoteInstall,
   RemoteInstallEvent, RemoteInstallField, RemoteRunKind, SshFailure, SshHostKey, SshIdentity, SshTarget, WorkstationFailure,
@@ -410,14 +411,9 @@ export function RunView({ run, aihub = false }: { run: RunState; aihub?: boolean
   const labels: Record<string, string> = run.kind === 'docker' ? installerCopy.dockerPhase : installerCopy.phase;
   const phases = Object.keys(labels);
   const at = run.result?.ok ? phases.length : run.phase ? phases.indexOf(run.phase) : -1;
-  const [now, setNow] = useState(() => Date.now());
+  const now = useNow(1_000, !run.endedAt);
   const log = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
-  useEffect(() => {
-    if (run.endedAt) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [run.endedAt, run.id]);
   useLayoutEffect(() => {
     const element = log.current;
     if (element && follow.current) element.scrollTop = element.scrollHeight;

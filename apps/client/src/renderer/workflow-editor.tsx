@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
 import { HostError, writeRefused } from './host-login.ts';
 import { onHostNotice } from '../shared/page-stream.ts';
+import { dateMinute } from './format.ts';
 import { ToolCardContext } from './SessionTools.tsx';
 import { Button, ConfirmDialog, EmptyState, ErrorDetail, toast, useClosed } from './ui/index.ts';
 import { deleteDraft, draftDiff, findings as readFindings, patchDraft, readDraft, simulateDraft, validateDraft } from './workflow-client.ts';
@@ -182,7 +183,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
         <details className="wf-revs">
           <summary>版本记录（{draft.revs.length}）</summary>
           <ol>{[...draft.revs].reverse().map(item => <li key={item.rev}><code>rev {item.rev}</code> {authors[item.author]}
-            {item.note ? ` · ${item.note}` : ''}<small>{item.ok ? '✓' : `✗ ${item.errors} 个错误`}{item.at ? ` · ${new Date(item.at).toLocaleString()}` : ''}</small></li>)}</ol>
+            {item.note ? ` · ${item.note}` : ''}<small>{item.ok ? '✓' : `✗ ${item.errors} 个错误`}{item.at ? ` · ${dateMinute(item.at)}` : ''}</small></li>)}</ol>
         </details>
       </div>
     </div>
@@ -191,7 +192,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
       toast(`已发布 ${name} v${version}`);
       onPublished(name);
     }} />}
-    {discarding && <ConfirmDialog title="放弃草稿" danger confirmLabel="放弃" busy={discarding.busy}
+    {discarding && <ConfirmDialog title="放弃草稿？" danger confirmLabel="放弃" busy={discarding.busy}
       onCancel={() => setDiscarding(undefined)} onConfirm={() => void discard()}
       message={<>
         <p>放弃草稿「{draft.lane}」？它的全部版本和 AI 对话记录都会删除，无法恢复。{draft.editing ? '已发布的工作流不受影响。' : ''}</p>

@@ -50,25 +50,8 @@
 .jobs-row-icon .shell-icon { width: 18px; height: 18px; }
 .jobs-row-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .jobs-row-title small { display: block; margin-top: 4px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
-.jobs-status {
-  display: inline-block;
-  width: fit-content;
-  min-width: 0;
-  max-width: 100%;
-  padding: 2px 7px;
-  border-radius: 5px;
-  color: var(--muted);
-  background: var(--hover);
-  font-size: calc(11px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium, 500);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.jobs-row > .jobs-status { flex: 0 0 auto; max-width: 30%; }
-.jobs-status:is([data-status='running'], [data-status='in_progress']) { color: var(--blue); background: var(--blue-bg); }
-.jobs-status:is([data-status='done'], [data-status='completed']) { color: var(--green); background: var(--green-bg); }
-.jobs-status:is([data-status='failed'], [data-status='failed_gate']) { color: var(--red); background: var(--red-bg); }
-.jobs-status:is([data-status='awaiting_owner'], [data-status='needs_input'], [data-status='blocked']),
+.jobs-row > .work-status { max-width: 30%; }
+.jobs-detail-meta .work-status { max-width: 100%; }
 .jobs-row-icon:is([data-status='awaiting_owner'], [data-status='needs_input'], [data-question='true']) { color: var(--amber); background: var(--amber-bg); }
 
 .jobs-detail {

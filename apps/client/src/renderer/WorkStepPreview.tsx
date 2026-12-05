@@ -5,6 +5,7 @@ import { effortLabel } from '@polyforge/shared';
 import type { ContextUsage } from '@polyforge/shared';
 import type { JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '../shared/contract.ts';
 import { harnessEfforts, parseCandidate, validCandidate, workflowSteps } from '../shared/jobs-wire.ts';
+import { dateMinute } from './format.ts';
 import { writeRefused } from './host-login.ts';
 import { useWorkstationSettings } from './settings/workstation-settings-client.ts';
 import { StepTranscript } from './StepTranscript.tsx';
@@ -45,7 +46,6 @@ const eventLabels = new Map([
 
 const harnessLabels = { pi: 'Pi', claude: 'Claude Code' } as const;
 const tokens = new Intl.NumberFormat('zh-CN');
-export const dateTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' });
 export const clockTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
 const relative = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' });
 const day = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
@@ -75,18 +75,9 @@ export function relativeTime(at: string, now = Date.now()): string {
   return day.format(new Date(at));
 }
 
-export function durationLabel(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor(total % 3600 / 60);
-  const seconds = total % 60;
-  if (hours) return `${hours} 小时 ${String(minutes).padStart(2, '0')} 分`;
-  if (minutes) return `${minutes} 分 ${String(seconds).padStart(2, '0')} 秒`;
-  return `${seconds} 秒`;
-}
-
-function StepStatus({ value, label = statusLabel(value) }: { value: string; label?: string }) {
-  return <span className="step-status" data-status={value}>{label}</span>;
+/** A work item's, a step's or a task's status as its badge: one look and one set of colours on every page (dev.30 CU3). */
+export function WorkStatus({ value }: { value: string }) {
+  return <span className="work-status" data-status={value}>{statusLabel(value)}</span>;
 }
 
 export type DispatchClient = {
@@ -327,14 +318,14 @@ export function StepProgress({ detail, selected, onSelect, hiddenQuestionStep, d
       </div>
       {dispatch && <Dispatch client={dispatch} step={step.name} refresh={refresh} models={models} />}
       <div className="step-record">
-        <div className="step-record-header"><span>步骤记录</span><StepStatus value={step.status} /></div>
+        <div className="step-record-header"><span>步骤记录</span><WorkStatus value={step.status} /></div>
         {(model || usage) && <dl className="step-facts">
           {model && <div><dt>当前模型</dt><dd>{model}</dd></div>}
           {usage && <div><dt>上下文用量</dt><dd>{usage}</dd></div>}
         </dl>}
         {events.length ? <ol className="step-events" aria-label="步骤事件">
           {events.map(({ at, kind }, index) => <li key={`${at}:${kind}:${index}`}>
-            <time dateTime={at} title={dateTime.format(new Date(at))}>{clockTime.format(new Date(at))}</time>
+            <time dateTime={at} title={dateMinute(at)}>{clockTime.format(new Date(at))}</time>
             <span title={kind}>{eventLabels.get(kind) ?? kind}</span>
           </li>)}
         </ol> : <p className="step-empty">暂无步骤事件</p>}

@@ -1,6 +1,7 @@
 // The image layer of the two-layer update (owner 2026-12-03) as the page reads it: GET /api/host/image (the facts, no
 // network) and GET /api/host/image/check (the channel's newest image and the verdict), workstation/service/host-image.ts.
 // Never with a query string: every host route refuses one (400) — dev.26's banner read was lost exactly so.
+import { isRecord } from '../../shared/wire.ts';
 import { HostError, hostJson } from '../host-login.ts';
 
 export const hostImagePath = '/api/host/image';
@@ -23,7 +24,6 @@ export type HostImageCheck = HostImageView & {
 
 const version = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const positive = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1;
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const reasons = new Set<ImageUpdateReason>(['legacy', 'base-level', 'stage0', 'security']);
 
 function facts(value: unknown): HostImageFacts | undefined {

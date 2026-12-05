@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
-import type { JobDetail, ListFailure } from '../shared/contract.ts';
-import { isoTime, jobDetail, jobDispatchResult, jobDispatchView, jobTranscript, listFailure, validProfile, validWorkItem, workflowSteps } from '../shared/jobs-wire.ts';
-import { record } from '../shared/wire.ts';
+import {
+  jobDispatchResult, jobDispatchView, jobExecution, jobTranscript, runningTask, taskElapsed, validWorkItem, workflowSteps, workListing, workRow,
+} from '../shared/jobs-wire.ts';
+import type { JobExecution, WorkListing, WorkRow } from '../shared/jobs-wire.ts';
+import { dateMinute, formatDuration } from './format.ts';
 import { JobAnswerForm, JobAnswerHistory, useShellJobAnswers } from './JobAnswer.tsx';
 import { CheckboxSelect, ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { ListEnd, usePagedRead } from './PagedList.tsx';
@@ -13,7 +15,7 @@ import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from
 import { BackIcon, NextIcon } from './ui/icons.tsx';
 import type { DataScope, Scope, ScopeOption } from './ScopePicker.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
-import { candidateLabel, dateTime, durationLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
+import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
 import type { DispatchClient, DispatchModels } from './WorkStepPreview.tsx';
 import { HostError, hostJson, writeRefused } from './host-login.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
@@ -41,26 +43,6 @@ type Props = {
 };
 type Section = 'work-items' | 'tasks';
 export type WorkItemFocus = { wi: string } | { task: string; profile: string };
-type Row = {
-  id: string; project: string; goal: string; status: string; profile: string; slug?: string; bundle_name?: string; summary?: string;
-  content?: string; updatedAt?: string; currentStep?: string; model?: string; startedAt?: string; endedAt?: string; wallMs?: number;
-  /** A work item whose job on this host waits for the owner's answer. */
-  awaiting?: true;
-  /** How many work items name it their parent (the AIHub's summary row, polyforge#286); absent: none known. */
-  childCount?: number;
-};
-/**
- * One page of a list. `unavailable` names the pairs (or Cells) that could not be read, `failure` the host's reason; the
- * rows of the others are listed. `next`: the cursor of the page after it (work items only; none at the end).
- */
-type Listing = { rows: Row[]; next?: string; unavailable?: string; failure?: ListFailure };
-type Watch = JobDetail & { reportedSlug?: string };
-/**
- * A work item's execution as the host read it: its steps; `note`, why it has none to show here (not started, run on
- * another machine…); `failed`, why the host could not read it, with pf's cause for 「复制详情」.
- */
-type Execution = { watch: Watch; note?: never; failed?: never } | { note: string; watch?: never; failed?: never }
-  | { failed: string; failure?: ListFailure; watch?: never; note?: never };
 type Read<T> = { value: T; error?: never } | { error: string; value?: never };
 /** A page alert the owner acts on; receipts are toasts. */
 type Notice = { text: string; refresh?: true };
@@ -68,6 +50,9 @@ const api = '/api/polyforge';
 
 /** The statuses of running and of waiting work, by their label (statusLabel's). */
 const runningStatuses = ['running', 'in_progress'];
+type Row = WorkRow;
+type Listing = WorkListing;
+type Execution = JobExecution;
 const awaitingStatuses = ['needs_input', 'awaiting_owner'];
 /**
  * The status filter's choices, by the label a row shows (statusLabel of rowStatus), each with the AIHub statuses
@@ -100,9 +85,9 @@ const laneTypes = new Map([['develop', '普通'], ['integrate', '集成'], ['rel
 const plainType = '普通';
 const types = [plainType, 'Epic', '集成', '发布', '微改', '登记'];
 function workType(row: Row): string {
-  if (row.childCount || row.bundle_name === 'epic') return 'Epic';
-  if (!row.bundle_name) return '登记';
-  return laneTypes.get(row.bundle_name) ?? row.bundle_name;
+  if (row.childCount || row.bundle === 'epic') return 'Epic';
+  if (!row.bundle) return '登记';
+  return laneTypes.get(row.bundle) ?? row.bundle;
 }
 const activeStatus = (value: string) => runningStatuses.includes(value) || awaitingStatuses.includes(value);
 const allSelected = (labels: readonly string[]) => statusLabels.every(label => labels.includes(label));
@@ -173,31 +158,6 @@ function transcriptSource(wi: string, profile: string, workspace: string | undef
   };
 }
 
-const optionalText = (value: unknown) => typeof value === 'string' && value.trim() ? value : undefined;
-
-function parseRow(value: unknown, task: boolean): Row {
-  const { id, project, goal, status, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
-    awaiting, childCount } = record(value);
-  if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
-      !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
-      (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
-  return {
-    id, project, goal, status, profile,
-    slug: !task && typeof slug === 'string' ? slug : undefined,
-    bundle_name: !task && typeof bundle_name === 'string' ? bundle_name : undefined,
-    summary: task && typeof summary === 'string' ? summary : undefined,
-    content: typeof content === 'string' ? content : undefined,
-    updatedAt: isoTime(updatedAt) ? updatedAt : undefined,
-    currentStep: !task ? optionalText(currentStep) : undefined,
-    model: task ? optionalText(model) : undefined,
-    startedAt: task && isoTime(startedAt) ? startedAt : undefined,
-    endedAt: task && isoTime(endedAt) ? endedAt : undefined,
-    wallMs: task && typeof wallMs === 'number' && Number.isFinite(wallMs) && wallMs > 0 ? wallMs : undefined,
-    ...(!task && awaiting === true ? { awaiting: true as const } : {}),
-    ...(!task && typeof childCount === 'number' && Number.isSafeInteger(childCount) && childCount > 0 ? { childCount } : {}),
-  };
-}
-
 const sectionOf = (path: string) => new URL(path, location.origin).pathname.slice(api.length + 1);
 
 /**
@@ -207,19 +167,7 @@ const sectionOf = (path: string) => new URL(path, location.origin).pathname.slic
  */
 async function readListing(path: string, cursor: string | undefined, signal: AbortSignal): Promise<Listing> {
   const data = await request(cursor ? `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams({ cursor })}` : path, { signal });
-  const task = sectionOf(path) === 'tasks';
-  const { unavailable, nextCursor } = data;
-  const values = task ? data.tasks : data.items;
-  if (!Array.isArray(values) || (unavailable !== undefined && typeof unavailable !== 'string') ||
-      (nextCursor !== undefined && (typeof nextCursor !== 'string' || !nextCursor || nextCursor === cursor))) {
-    throw new Error('主机返回了无效的列表。');
-  }
-  const rows = values.map(value => parseRow(value, task));
-  if (new Set(rows.map(row => row.id)).size !== rows.length) throw new Error('主机返回了重复的记录标识。');
-  const failure = unavailable !== undefined ? listFailure(data) : undefined;
-  if (cursor && unavailable !== undefined && !rows.length) throw new Error(failure?.reason ?? (unavailable || '无法读取更多工单。'));
-  return { rows, ...(typeof nextCursor === 'string' ? { next: nextCursor } : {}), ...(unavailable !== undefined ? { unavailable } : {}),
-    ...(failure ? { failure } : {}) };
+  return workListing(data, sectionOf(path) === 'tasks', cursor);
 }
 const rowKey = (row: Row) => JSON.stringify([row.profile, row.id]);
 
@@ -227,7 +175,7 @@ async function readDetail(path: string, signal: AbortSignal): Promise<Row> {
   const data = await request(path, { signal });
   const task = sectionOf(path).startsWith('tasks/');
   if (data.error !== undefined) throw new Error(`无法读取${task ? '任务' : '工单'}详情。`);
-  const row = parseRow(task ? data.task : data.item, task);
+  const row = workRow(task ? data.task : data.item, task);
   const { pathname, searchParams } = new URL(path, location.origin);
   if (pathname !== `${api}/${task ? 'tasks' : 'work-items'}/${encodeURIComponent(row.id)}` || row.profile !== searchParams.get('profile')) {
     throw new Error('主机返回的详情与所选记录不符。');
@@ -253,7 +201,7 @@ async function lookupWork(ref: string, range: Scope, signal: AbortSignal): Promi
       if (error instanceof HostError && (error.status === 404 || error.status === 403)) continue;
       throw error;
     }
-    const row = parseRow(data.item, false);
+    const row = workRow(data.item, false);
     if ((row.id !== ref && row.slug !== ref) || row.profile !== profile) throw new Error('主机返回的详情与所选记录不符。');
     return row;
   }
@@ -264,23 +212,11 @@ async function lookupWork(ref: string, range: Scope, signal: AbortSignal): Promi
  * to show here, `{ status: null, error, reason, detail }` why the host could not read them.
  */
 async function readExecution(path: string, signal: AbortSignal): Promise<Execution> {
-  const data = await request(path, { signal });
-  if (data.status === null) {
-    if (typeof data.error === 'string' && data.error.trim()) {
-      const failure = listFailure(data);
-      return { failed: data.error.slice(0, 2000), ...(failure ? { failure } : {}) };
-    }
-    return { note: typeof data.note === 'string' && data.note.trim() ? data.note.slice(0, 2000) : '暂无执行步骤' };
-  }
   // The path names the work item and its Cell (cellQuery).
   const params = new URLSearchParams(path.slice(path.indexOf('?') + 1));
-  const status = record(data.status);
-  const wi = params.get('wi');
-  const profile = params.get('profile');
-  // The queue already provides the identity shown on this page. The watch only needs to prove the wi and execution state.
-  const detail = wi && profile && jobDetail({ status: { ...status, slug: status.slug ?? wi } }, wi, profile);
-  if (!detail) throw new Error('主机返回了无效的执行步骤。');
-  return { watch: { ...detail, reportedSlug: typeof status.slug === 'string' ? status.slug : undefined } };
+  const read = jobExecution(await request(path, { signal }), params.get('wi'), params.get('profile'));
+  if (!read) throw new Error('主机返回了无效的执行步骤。');
+  return read;
 }
 
 /** One read of `path`, again on retry and whenever `basis` (e.g. the scope's params) is a new object. */
@@ -318,10 +254,6 @@ function Icon({ name }: { name: 'search' | 'terminal' | 'plus' }) {
     strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
 }
 
-function Status({ value, label = statusLabel(value) }: { value: string; label?: string }) {
-  return <span className="work-status" data-status={value}>{label}</span>;
-}
-
 const Note = (props: Omit<ListNoteProps, 'className'>) => <ListNote className="work-note" {...props} />;
 
 /** The row's type tag beside its title: none for the default 普通. */
@@ -341,18 +273,11 @@ function WorkBody({ content }: { content: string }) {
   </details>;
 }
 
-function taskElapsed(row: Row, now = Date.now()) {
-  if (row.wallMs) return row.wallMs;
-  if (!row.startedAt) return;
-  const end = row.endedAt ? Date.parse(row.endedAt) : activeTask(row.status) ? now : undefined;
-  return end === undefined ? undefined : end - Date.parse(row.startedAt);
-}
-const activeTask = (status: string) => runningStatuses.includes(status);
 
 function rowMeta(row: Row, task: boolean) {
   if (task) {
     const elapsed = taskElapsed(row);
-    return [row.project, row.profile, elapsed !== undefined ? durationLabel(elapsed) : undefined];
+    return [row.project, row.profile, elapsed !== undefined ? formatDuration(elapsed) : undefined];
   }
   return [row.project, row.currentStep && stepLabel(row.currentStep), row.updatedAt && relativeTime(row.updatedAt)];
 }
@@ -399,24 +324,24 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
     <div className="work-card work-detail-summary">
       <button type="button" className="shell-button work-link work-detail-back" data-back-action onClick={onList}><BackIcon />返回列表</button>
       <div className="work-detail-title"><h2 tabIndex={-1}>{task || !item.goal ? titleOf(item) : `${displayRef(item)} ${item.goal}`}</h2>
-        <Status value={status} /></div>
+        <WorkStatus value={status} /></div>
       {!task && item.content?.trim() && <WorkBody content={item.content} />}
       <dl className="work-fields">
         <dt>项目</dt><dd>{item.project || '未指定'}</dd>
         {profile && <><dt>AIHub</dt><dd>{profile}</dd></>}
-        {!task && item.bundle_name && <><dt>工作流</dt><dd>{item.bundle_name}</dd></>}
+        {!task && item.bundle && <><dt>工作流</dt><dd>{item.bundle}</dd></>}
         {!task && progress?.currentStep && <><dt>当前步骤</dt><dd>{stepLabel(progress.currentStep)}</dd></>}
         {!task && progress?.context?.stats?.model && <><dt>当前模型</dt><dd>{progress.context.stats.model}</dd></>}
         {task && item.model && <><dt>模型</dt><dd>{candidateLabel(item.model)}</dd></>}
-        {task && elapsed !== undefined && <><dt>用时</dt><dd>{durationLabel(elapsed)}{activeTask(item.status) && '（运行中）'}</dd></>}
+        {task && elapsed !== undefined && <><dt>用时</dt><dd>{formatDuration(elapsed)}{runningTask(item.status) && '（运行中）'}</dd></>}
         {!task && updatedAt && <><dt>最近更新</dt><dd>
-          <time dateTime={updatedAt} title={dateTime.format(new Date(updatedAt))}>{relativeTime(updatedAt)}</time>
+          <time dateTime={updatedAt} title={dateMinute(updatedAt)}>{relativeTime(updatedAt)}</time>
         </dd></>}
       </dl>
       {report && <p className="work-callout work-prose">{report}</p>}
       {!read ? <Note kind="loading">正在读取{task ? '任务' : '工单'}详情…</Note> : read.error
         ? <Note kind="error" retry={retry}>{read.error}</Note> : task && !report ? <p className="work-callout">
-          {activeTask(status) ? '任务仍在运行，完成后可查看报告。' : '暂无任务报告。'}
+          {runningTask(status) ? '任务仍在运行，完成后可查看报告。' : '暂无任务报告。'}
         </p> : null}
     </div>
     {!task && <section className="work-card work-execution" aria-label="执行步骤">
@@ -504,7 +429,7 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
       return;
     }
     let item: Row;
-    try { item = parseRow(data.item, false); }
+    try { item = workRow(data.item, false); }
     catch {
       // pf answered with a record this page cannot read: the work item may exist all the same.
       if (!closed.current) setState({ error: '无法确认工单是否已创建，请刷新核对，勿重复提交。', unknown: true });
@@ -715,7 +640,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
                 : <span className="work-ref" title={row.slug}>{displayRef(row)}</span>}
               <span className="work-row-text"><strong className="work-row-title" title={titleOf(row)}>{!task && <TypeTag row={row} />}{titleOf(row)}</strong>
                 <small>{rowMeta(row, task).filter(Boolean).join(' · ')}</small></span>
-              <Status value={rowStatus(row)} />
+              <WorkStatus value={rowStatus(row)} />
             </button>
           </li>)}</ul> : read?.error ? <Note kind="error" retry={retry}>{read.error}</Note> : !listing ? <Note kind="loading">正在读取{label}…</Note>
             : <Note>{query || range.option || (!task && (!every || type)) ? `没有匹配的${label}` : `暂无${label}`}</Note>}

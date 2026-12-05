@@ -20,7 +20,8 @@ import { gzipSync } from 'node:zlib';
 import ssh2 from 'ssh2';
 import { CLIENT_MIGRATION } from '../src/shared/client-app-bridge.ts';
 import type { MigrationRelayResult, SshTarget } from '../src/shared/client-app-bridge.ts';
-import { INSTALL_KIT_SCRIPT, KIT_LIMIT, Migrations, registerMigration } from '../src/main/migration.ts';
+import { KIT_LIMIT, Migrations, registerMigration } from '../src/main/migration.ts';
+import { INSTALL_KIT_SCRIPT } from '@polyforge/shared';
 import type { MigrationHost, MigrationRegistration } from '../src/main/migration.ts';
 import {
   holdsManifest, LocalMigration, parseContainers, parsePackages, PS_FORMAT, pumpJob, tarFile,
@@ -29,7 +30,6 @@ import type { LocalMigrationDeps, PumpJobs } from '../src/main/migration-pump.ts
 import { REFUSED } from '../src/main/remote-install.ts';
 import { newEd25519Key, SshStore } from '../src/main/ssh-identity.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
-import { installKitScript } from '../../workstation/service/migration-scripts.ts';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-migration-main-')));
 test.after(() => rmSync(root, { recursive: true, force: true }));
@@ -845,10 +845,6 @@ test('installKit: this Mac\'s host\'s kit into a running container of this Mac\'
   assert.equal(!failed.ok && failed.code, 'install-failed');
   assert.match(!failed.ok && failed.detail || '', /mkdir/);
   assert.equal(readFileSync(join(home, '.pi/agent/skills/export-v02/SKILL.md'), 'utf8'), 'kept');
-});
-
-test('the install-kit script is the service\'s byte for byte (two copies until the shared package lands)', () => {
-  assert.equal(INSTALL_KIT_SCRIPT, installKitScript);
 });
 
 // ---- Against this machine's Docker (opt in) ----

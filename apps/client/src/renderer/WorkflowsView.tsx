@@ -255,7 +255,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
         }
         refresh();
       }} />}
-    {deleting && <ConfirmDialog title={`删除工作流 ${deleting.row.name}`} danger confirmLabel="删除"
+    {deleting && <ConfirmDialog title={`删除工作流 ${deleting.row.name}？`} danger confirmLabel="删除"
       busy={Boolean(deleting.busy) || !deleting.preview} onCancel={closeDelete} onConfirm={() => void confirmDelete()}
       message={<>
         <p>从工作空间删除自定义工作流「{deleting.row.name}」？删除前的内容留在主机的历史里，可以在列表底部「已删除」里复制回来。</p>

@@ -15,7 +15,7 @@ import { useHostAihub } from './aihub-client.ts';
 import type { HostAihubRead } from './aihub-client.ts';
 import { AihubEmpty, BuiltinDetails, BuiltinRow, builtinRowId } from './SettingsAihub.tsx';
 import { AihubIntro } from './AihubIntro.tsx';
-import { ConfirmAction, useConfirm } from './confirm-action.tsx';
+import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
 import { hostLocation } from '../WorkspaceAdd.tsx';
 
 /** The AIHub pages (连接, 项目, 用户) and 工作空间: one mounted part while any of them shows (nav.tsx `mount`). */
@@ -384,14 +384,14 @@ function ModelSource({ cell, onSave }: { cell: SettingsCell; onSave: SettingsVie
 
 /** pf cell remove, in 危险操作: the Host stops the Cell (refused while it holds work), pf deletes its file, and its state dir stays. */
 function RemoveCell({ cell, run, onRemoved }: { cell: SettingsCell; run: SettingsViewProps['onRemoveCell']; onRemoved: () => void }) {
-  const confirm = useConfirm();
+  const confirm = useConfirmAction();
   const result = `已移除 AIHub ${cell.id}，本机历史保留。`;
   return <DangerZone>
     <Row label="移除此连接" help="停止并删除此连接及映射，本机历史保留。">
-      <Button size="small" disabled={!run} onClick={confirm.open}>移除 AIHub</Button>
+      <Button size="small" disabled={!run} onClick={() => confirm.ask(true)}>移除 AIHub</Button>
     </Row>
-    {confirm.shown && run && <ConfirmAction title={`移除 AIHub ${cell.id}？`} confirmLabel="移除" onClose={confirm.close} result={result}
-      work={() => run({ id: cell.id })} done={onRemoved}
+    {run && <ConfirmActionDialog action={confirm} title={`移除 AIHub ${cell.id}？`} confirmLabel="移除" result={result}
+      onConfirm={() => run({ id: cell.id })} done={onRemoved}
       points={['停止此 AIHub，删除地址、密钥和映射。', '本机历史保留，可在终端彻底清除。', '有工单或任务时会被拒绝，不做更改。']}
       more={<LearnMore>彻底清除：<code>{`pf cell cleanup ${cell.id} --confirm ${cell.id}`}</code></LearnMore>} />}
   </DangerZone>;

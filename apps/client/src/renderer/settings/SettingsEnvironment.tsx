@@ -2,13 +2,17 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '../../shared/contract.ts';
 import { onHostNotice } from '../../shared/page-stream.ts';
+import { formatDuration } from '../format.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
-import { ConfirmActionDialog, useConfirmAction } from './confirm-action.tsx';
+import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
 import { InlineRadio } from './inline.tsx';
 import { Button, Empty, failureDetail, Icon, LearnMore, PageHead, ReadState, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
 import { hostJson } from '../host-login.ts';
+import { usePoll } from '../poll.ts';
+import { useNow } from '../session-time.ts';
 import './settings-environment.css';
+import { object } from '../../shared/wire.ts';
 
 // The page's side of /api/host/env (workstation/service/host-env.ts): the host's language toolchains through mise. These
 // shapes are the route's answers as the page reads them (host-env.ts builds them from its own job state), kept in step by
@@ -38,7 +42,6 @@ class EnvironmentError extends Error {
   }
 }
 
-const object = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
 const invalid = () => new EnvironmentError('主机返回了无效的开发环境状态。');
 const toolIds = new Set(['node', 'python', 'go', 'java', 'rust']);
@@ -89,10 +92,6 @@ async function call(body?: Request, signal?: AbortSignal): Promise<Status> {
   return readStatus(await hostJson('/api/host/env', body ? { method: 'POST', body, signal } : { signal }));
 }
 
-function duration(ms: number) {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  return total < 60 ? `${total} 秒` : `${Math.floor(total / 60)} 分 ${total % 60} 秒`;
-}
 const shortVersion = (version: string) => version.replace(/^temurin-/, '');
 const verb = (action: Action) => action === 'install' ? '安装' : action === 'remove' ? '删除' : '设为默认';
 const mirrorChoices = [{ value: 'china', label: '国内镜像' }, { value: 'official', label: '官方源' }];
@@ -103,7 +102,7 @@ const mirrorChoices = [{ value: 'china', label: '国内镜像' }, { value: 'offi
  * `host-env` frames on the page's event stream, and the status read every 1.5 s while it runs). A host without mise
  * (an image before base image B) shows 「需要更新主机镜像」 and nothing can be changed.
  */
-export function SettingsEnvironment({ enabled }: { enabled: boolean }) {
+export function SettingsEnvironment({ connected }: { connected: boolean }) {
   const [status, setStatus] = useState<Status>();
   const [at, setAt] = useState(0);
   const [readError, setReadError] = useState('');
@@ -112,7 +111,6 @@ export function SettingsEnvironment({ enabled }: { enabled: boolean }) {
   const [pending, setPending] = useState<string>();
   const removing = useConfirmAction<{ tool: Tool; version: string }>();
   const [log, setLog] = useState<{ id: string; from: number; lines: string[] }>();
-  const [, tick] = useState(0);
   const busy = useRef(false);
   const alive = useRef(true);
   const logRef = useRef<HTMLPreElement>(null);
@@ -145,33 +143,27 @@ export function SettingsEnvironment({ enabled }: { enabled: boolean }) {
   }, []);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!connected) return;
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
-  }, [enabled]);
+  }, [connected]);
 
   const job = status?.job;
   const runningId = job?.state === 'running' ? job.id : undefined;
-  useEffect(() => {
-    if (!enabled || !runningId) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        const next = await call(undefined, controller.signal);
-        if (!controller.signal.aborted && alive.current) accept(next);
-      } catch { /* the next poll retries */ }
-      if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 1500);
-    };
-    timer = setTimeout(() => void poll(), 1500);
-    const clock = setInterval(() => tick(count => count + 1), 1000);
-    return () => { controller.abort(); clearTimeout(timer); clearInterval(clock); };
-  }, [enabled, runningId]);
+  const following = connected && Boolean(runningId);
+  // The job's elapsed time moves on each second while it runs.
+  useNow(1_000, following);
+  usePoll(async signal => {
+    try {
+      const next = await call(undefined, signal);
+      if (!signal.aborted && alive.current) accept(next);
+    } catch { /* the next poll retries */ }
+  }, following ? 1500 : undefined, [connected, runningId], false);
 
   // The host's frames: new log lines in order are appended; a gap, another operation or an end reads the status again.
   useEffect(() => {
-    if (!enabled) return;
+    if (!connected) return;
     return onHostNotice(frame => {
       if (frame.type !== 'host-env') return;
       const frameJob = readJob(frame.job);
@@ -191,7 +183,7 @@ export function SettingsEnvironment({ enabled }: { enabled: boolean }) {
       setStatus(current => current?.job?.id === frameJob.id ? { ...current, job: { ...current.job, ...frameJob } } : current);
       if (gap || frameJob.state !== 'running') reload.current();
     });
-  }, [enabled]);
+  }, [connected]);
 
   useLayoutEffect(() => {
     const element = logRef.current;
@@ -254,7 +246,7 @@ export function SettingsEnvironment({ enabled }: { enabled: boolean }) {
   }
 
   const running = job?.state === 'running';
-  const locked = !enabled || !status?.available || running || Boolean(pending);
+  const locked = !connected || !status?.available || running || Boolean(pending);
   const since = performance.now() - at;
   const jobTool = job && status?.tools.find(tool => tool.id === job.tool);
   const jobTitle = job && `${verb(job.action)} ${jobTool?.label ?? job.tool} ${shortVersion(job.version)}`;
@@ -264,7 +256,7 @@ export function SettingsEnvironment({ enabled }: { enabled: boolean }) {
     <div className="pf-settings-env-job-head">
       <p role="status">{job.state === 'running' ? `正在${jobTitle}…` : job.state === 'done' ? `已${jobTitle}。`
         : job.state === 'cancelled' ? `已取消${jobTitle}。` : `${jobTitle} 失败。`}
-        <span className="pf-settings-muted"> · {job.mirror === 'china' ? '国内镜像' : '官方源'} · 用时 {duration(job.elapsedMs + (running ? since : 0))}</span></p>
+        <span className="pf-settings-muted"> · {job.mirror === 'china' ? '国内镜像' : '官方源'} · 用时 {formatDuration(job.elapsedMs + (running ? since : 0))}</span></p>
       {running && <Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' })}>取消</Button>}
     </div>
     {job.state === 'failed' && job.error && <ErrorDetail className="pf-settings-error" detail={job.detail}>{job.error}</ErrorDetail>}
@@ -278,21 +270,21 @@ export function SettingsEnvironment({ enabled }: { enabled: boolean }) {
   return <section className="pf-settings-env" aria-label="开发环境">
     <PageHead title="开发环境" description="用 mise 在此主机安装语言工具链，更新镜像后仍在。" />
     {status && <LearnMore>默认版本写在 <code>{status.config}</code>，终端和 agent 通过 <code>{status.shims}</code> 使用{status.mise ? `；mise ${status.mise}` : ''}。</LearnMore>}
-    {!enabled && <Empty>未连接主机</Empty>}
-    {enabled && !status && <ReadState loading={reading || !readError} error={readError} what="开发环境" onRetry={() => void load()} />}
+    {!connected && <Empty>未连接主机</Empty>}
+    {connected && !status && <ReadState loading={reading || !readError} error={readError} what="开发环境" onRetry={() => void load()} />}
     {status && readError && <ErrorDetail className="pf-settings-error">{readError}</ErrorDetail>}
     {status?.issue && <p className="pf-settings-env-issue" role="note">{status.issue}</p>}
     {status && <>
       {status.available && <Section title="下载源" scope="host">
         {/* Says only how the chosen source differs (§2.2 rule 5); each mirror under 「了解更多」. */}
         <InlineRadio label="下载源" className="pf-settings-row" value={status.mirror} options={mirrorChoices}
-          disabled={!enabled || Boolean(pending)}
+          disabled={!connected || Boolean(pending)}
           onChange={value => setMirror(value as Mirror)}
           description={status.mirror === 'china' ? '国内镜像加速 Node、Python、Go、Rust；Java 走官方源。' : '官方源：各语言官网与 GitHub。'} />
         <LearnMore>国内镜像：Node.js 用 npmmirror，Go 用中科大（USTC），Python 用 npmmirror 的 python-build-standalone，Rust 用 rsproxy.cn；Java 没有国内镜像。
           官方源：nodejs.org、dl.google.com、GitHub（Python、Java）、static.rust-lang.org。</LearnMore>
       </Section>}
-      <Section title="工具链" scope="host" actions={<Button size="small" icon={<Icon name="refresh" />} disabled={!enabled || reading || Boolean(pending)}
+      <Section title="工具链" scope="host" actions={<Button size="small" icon={<Icon name="refresh" />} disabled={!connected || reading || Boolean(pending)}
         onClick={() => { setFailure(undefined); void load(); }}>刷新</Button>}>
         {status.toolsError && <p className="pf-settings-error" role="alert">{status.toolsError}</p>}
         <ul className="pf-settings-env-tools">
