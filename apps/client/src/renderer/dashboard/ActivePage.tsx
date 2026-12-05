@@ -2,7 +2,7 @@
 // as is), filtered by project (the top bar) and workflow at the AIHub, grouped by project, workflow or machine within
 // the page, and a work item's read-only detail beside the list (on a phone, instead of it).
 import { useEffect } from 'react';
-import type { DashboardActive, DashboardLens, DashboardOverview, DashboardProject, DashboardStatus, Row } from '../../shared/dashboard.ts';
+import type { DashboardActive, DashboardLens, DashboardOverview, DashboardProject, DashboardStatus, Row } from '@polyforge/shared';
 import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
 import { Button } from '../ui/index.ts';
 import { ItemDetail } from './ItemDetail.tsx';

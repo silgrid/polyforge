@@ -8,8 +8,8 @@ import { protocol } from '@polyforge/pf-core/contract';
 import { cellRows, count, readRegistry } from './cells.ts';
 import type {
   AttentionReason, AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardItem, DashboardLens, DashboardMachine,
-  DashboardMachines, DashboardMe, DashboardOverview, DashboardProject, DashboardProjectCounts, DashboardProjectDetail, DashboardStatus, Row,
-} from './dashboard-types.ts';
+  DashboardMachines, DashboardOverview, DashboardProject, DashboardProjectCounts, DashboardProjectDetail, DashboardStatus, ProjectsMe, Row,
+} from '@polyforge/shared';
 import { isProfile, isProject, scopePairs } from './data-scope.ts';
 import type { DefaultCell } from './host-aihub.ts';
 import { HttpError, json, record } from './http.ts';
@@ -21,7 +21,7 @@ import { cappedText, jobState, line, moment, slugProject, watchElsewhere, watchN
 import type { Pair, RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 // The left rail's AIHub page (AIHub 大盘, polyforge#286 dev.30, design v2 §13; README「AIHub 大盘」; shapes in
-// dashboard-types.ts): one AIHub — a Cell of the host's registry — and every project the host's key for it may read,
+// @polyforge/shared dashboard.ts): one AIHub — a Cell of the host's registry — and every project the host's key for it may read,
 // read only through the station's pf in process, in the workstation root. AIHub filters by the key; the workspace
 // mapping only names a project's bound workspaces. Every route is a GET and changes nothing. Each pf read is shared
 // while it runs and its answer kept a while (10 s; whoami 5 min, the project list 2 min), so several open pages cost one
@@ -257,7 +257,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
   }
 
   /** Who the Cell's key is (`pf whoami`). */
-  const whoamiRead = (profile: string) => shared(['whoami', profile], whoamiKeptMs, async (): Promise<Read<DashboardMe>> => {
+  const whoamiRead = (profile: string) => shared(['whoami', profile], whoamiKeptMs, async (): Promise<Read<ProjectsMe>> => {
     const result = await readWhoami(pf, at(profile), readTimeoutMs);
     const who = whoamiOf(result);
     return 'me' in who ? { value: who.me } : { failure: readFailure('账号', '读取账号', 'whoami', at(profile), readTimeoutMs, result, '账号（id）') };
@@ -358,7 +358,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     return bound;
   }
 
-  function projectRow(value: unknown, me: DashboardMe | undefined, bound: Map<string, string[]>): DashboardProject | undefined {
+  function projectRow(value: unknown, me: ProjectsMe | undefined, bound: Map<string, string[]>): DashboardProject | undefined {
     const parsed = projectOf(value, me);
     if (!parsed) return;
     const { id, name, status, description, myRole, memberCount, canManage } = parsed.row;
@@ -372,7 +372,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     return job && (job.step || job.awaiting) ? { ...row, local: { ...(job.step ? { step: job.step } : {}), ...(job.awaiting ? { awaiting: true } : {}) } } : row;
   };
 
-  const mineOf = (me: DashboardMe) => (row: Row) => row.reporter === me.id || row.assignee === me.id;
+  const mineOf = (me: ProjectsMe) => (row: Row) => row.reporter === me.id || row.assignee === me.id;
 
   async function overview(target: Target, project: string, lens: DashboardLens, verify: Verify): Promise<DashboardOverview> {
     const { profile } = target;

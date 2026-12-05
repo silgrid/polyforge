@@ -5,7 +5,7 @@ import type { ShellPreferences } from './shell-preferences.ts';
 import { defaultRecentDays, hideRules, recentDays } from './session-filter.ts';
 import { isThemeChoice } from './ui/theme.ts';
 import type { LightTheme, ThemeChoice } from './ui/theme.ts';
-import type { DashboardLens } from '../shared/dashboard.ts';
+import type { DashboardLens } from '@polyforge/shared';
 import { isDashboardLens, isDashboardTab } from './dashboard/model.ts';
 import type { DashboardTab } from './dashboard/model.ts';
 

@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/dashboard.ts apps/workstation/service/dashboard-types.ts apps/workstation/service/station-pf.ts
+// carries: apps/workstation/service/dashboard.ts packages/shared/src/dashboard.ts apps/workstation/service/station-pf.ts
 // The AIHub 大盘's host routes (design v2 §13/§15) on the in-process station (test/station-fake.ts) and a fake AIHub
 // that pages its work items the way AIHub does: created_at DESC, id DESC, past `after`, at most `limit`, summary rows
 // without the full row's fields. The assertions read the AIHub requests the station's pf made.
@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { createDashboardRoute } from '../dashboard.ts';
-import type { AttentionRow, DashboardStatus, Row, RowLive } from '../dashboard-types.ts';
+import type { AttentionRow, DashboardStatus, Row, RowLive } from '@polyforge/shared';
 import { serveRoute, stubScope } from './data-routes.ts';
 import { builtinLanes, fakeStation, ok, refuse } from './station-fake.ts';
 import type { FakeReply } from './station-fake.ts';

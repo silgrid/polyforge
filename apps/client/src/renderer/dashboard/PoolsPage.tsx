@@ -1,6 +1,6 @@
 // 执行池 (design v2 §6, dev.30 column): no pools yet — an admin sees every machine the AIHub knows, flat; anyone else the
 // machines that run a work item they may read. 「N 张 ›」 shows 执行 narrowed to that machine.
-import type { DashboardMachine, DashboardMachines } from '../../shared/dashboard.ts';
+import type { DashboardMachine, DashboardMachines } from '@polyforge/shared';
 import { later, laterText, spanText } from './model.ts';
 import { GapNote, Loading, ReadError, SettingsJump } from './parts.tsx';
 import { DashboardReadError, dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
