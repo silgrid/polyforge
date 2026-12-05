@@ -512,6 +512,14 @@ class StatusAndPurge(unittest.TestCase):
         self.assertEqual(json.loads(call('prune', CH, '--dry-run')[1])['delete'], [], 'unknown leftovers are never pruned')
         self.assertEqual(call('status', '--bogus')[0], 2)
 
+    def test_status_reports_free_bytes(self):
+        """publish-vm's room check (dev.31): status --json gives the bytes left to the publishing account (f_bavail x
+        f_frsize) beside disk_used_pct."""
+        fake = os.statvfs_result((4096, 4096, 1000, 500, 250, 0, 0, 0, 0, 255))
+        with mock.patch.object(pfc.os, 'statvfs', return_value=fake):
+            st = json.loads(call('status', '--json')[1])
+        self.assertEqual((st['disk_free_bytes'], st['disk_used_pct']), (250 * 4096, 75))
+
     def test_purge_test_only_and_ledger_kept(self):
         r = self.r
         promote(r, r.run('0.0.1-dev.1', {**r.mac('0.0.1-dev.1'), **r.bundle('0.0.1-dev.1', {'pf': b'p'})}), '0.0.1-dev.1')
