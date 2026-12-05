@@ -166,7 +166,7 @@ function TerminalThemeOptions({ value, page, onChange }: {
         const { colors } = terminalTheme(choice, page);
         const style = { '--pf-tt-bg': colors.background, '--pf-tt-fg': colors.foreground, '--pf-tt-cursor': colors.cursor,
           '--pf-tt-blue': colors.blue, '--pf-tt-green': colors.green } as CSSProperties;
-        return <label key={choice} data-theme-choice={choice}>
+        return <label key={choice}>
           <input className="pf-settings-sr" type="radio" name={name} checked={instant.value === choice} onChange={() => instant.change(choice)} />
           <span className="pf-terminal-theme-preview" style={style} aria-hidden="true">
             <span><b>~/app</b> $ ls<i /></span>
