@@ -8,6 +8,7 @@ import { ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
 import { Button, EmptyState, ErrorDetail } from './ui/index.ts';
+import { BackIcon } from './ui/icons.tsx';
 import { fetchWithLogin } from './host-login.ts';
 import './list-filters.css';
 import './memory-view.css';
@@ -18,7 +19,7 @@ type Listing = { rows: MemoryItem[]; next?: string; unavailable?: string };
 /** The selected Pair as request parameters: profile and project, and the workspace outside the global view. */
 type Pair = Readonly<Record<string, string>>;
 type Filters = { pair: Pair; q: string };
-type Icon = ComponentType<{ name: 'arrow' | 'back' | 'folder' | 'link' | 'search' }>;
+type Icon = ComponentType<{ name: 'arrow' | 'folder' | 'link' | 'search' }>;
 /** What a reference carries into the session's draft (SessionView's toggleReference). */
 type ReferencedMemory = Pick<Memory, 'id' | 'title' | 'text'>;
 type Actions = {
@@ -278,7 +279,7 @@ function MemoryResults({ pair, q, type, workspace, icon: Icon, ...actions }: Act
     <section className="memory-detail" ref={detail} aria-label="记忆详情" data-picked={picked || undefined}>
       {/* One column (a phone): the detail replaces the list until 返回列表; a phone app's back (Android button, iPhone edge swipe) presses it. */}
       {picked && <button type="button" className="shell-button memory-detail-back" data-back-action
-        onClick={() => setSelected(undefined)}><Icon name="back" />返回列表</button>}
+        onClick={() => setSelected(undefined)}><BackIcon strokeWidth={1.25} />返回列表</button>}
       {active ? <MemoryDetail key={memoryKey(active)} item={active} pair={pair} workspace={workspace} icon={Icon} {...actions} />
         : <p className="memory-detail-empty">{firstPending || paged.end === 'loading' ? '正在加载列表…' : '暂无详情'}</p>}
     </section>

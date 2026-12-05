@@ -10,6 +10,7 @@ import { ListEnd, usePagedRead } from './PagedList.tsx';
 import { FailureReason } from './ReadFailure.tsx';
 import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
+import { BackIcon, NextIcon } from './ui/icons.tsx';
 import type { DataScope, Scope, ScopeOption } from './ScopePicker.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
 import { candidateLabel, dateTime, durationLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
@@ -330,11 +331,9 @@ function useRead<T>(path: string | undefined, load: (path: string, signal: Abort
   };
 }
 
-function Icon({ name }: { name: 'back' | 'arrow' | 'search' | 'terminal' | 'plus' }) {
+function Icon({ name }: { name: 'search' | 'terminal' | 'plus' }) {
   const paths = {
     plus: 'M8 3v10M3 8h10',
-    back: 'M13.5 8h-11m0 0 4.5-4.5M2.5 8 7 12.5',
-    arrow: 'M2.5 8h11m0 0L9 3.5M13.5 8 9 12.5',
     search: 'M11 11l3 3M12 7.4a4.6 4.6 0 1 1-9.2 0 4.6 4.6 0 0 1 9.2 0Z',
     terminal: 'M1.6 2.7h12.8v10.6H1.6zM4.3 5.7 6.6 8l-2.3 2.3M8.3 10.3h3.3',
   };
@@ -427,7 +426,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
   const elapsed = task ? taskElapsed(item) : undefined;
   return <>
     <div className="work-card work-detail-summary">
-      <button type="button" className="shell-button work-link work-detail-back" data-back-action onClick={onList}><Icon name="back" />返回列表</button>
+      <button type="button" className="shell-button work-link work-detail-back" data-back-action onClick={onList}><BackIcon />返回列表</button>
       <div className="work-detail-title"><h2 tabIndex={-1}>{task || !item.goal ? titleOf(item) : `${displayRef(item)} ${item.goal}`}</h2>
         <Status value={status} /></div>
       {!task && item.content?.trim() && <WorkBody content={item.content} />}
@@ -455,7 +454,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
           {watchable && read?.value && <button type="button" className="shell-button work-link" onClick={execution.retry}
             disabled={!execution.read}>刷新执行步骤</button>}
           {canOpen && <button type="button" className="shell-button work-link" onClick={() => onOpenRunning(item.id)}>
-            <Icon name="arrow" />打开运行工单
+            <NextIcon />打开运行工单
           </button>}
         </div>
       </header>

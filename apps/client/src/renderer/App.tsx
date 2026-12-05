@@ -55,6 +55,7 @@ import { invalidateSessionOptions } from './useSessionOptions.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
 import { phoneShell, useBackLayer } from './mobile-shell.ts';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, setAppThemeSource, themeChoiceUpdate, themeScheme, themeSwitch, toast, useDocumentTheme } from './ui/index.ts';
+import { BackIcon } from './ui/icons.tsx';
 import './pull-refresh.css';
 import './app-shell.css';
 // The app icon at 25 px: the small master (apps/brand, owner 2026-12-04: 32 px or less draws the stem and ring only),
@@ -110,7 +111,6 @@ const icons = {
   arrow: 'M2.5 8h10.8M9.5 4.5 13 8l-3.5 3.5',
   check: 'm3 8 3.5 3.5L13 5',
   search: 'M7 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8Zm3-1 3 3',
-  back: 'M13.5 8H2.7m3.8-3.5L3 8l3.5 3.5',
   link: 'm6.5 9.5 3-3M6 5.5l1.5-1.5a2.8 2.8 0 1 1 4 4L10 9.5m0 1L8.5 12a2.8 2.8 0 1 1-4-4L6 6.5',
   more: 'M3.6 8h.01M8 8h.01M12.4 8h.01',
   workspace: 'M1.8 4h4.4l1.3 1.5h6.7v6.9H1.8zM5 9h6',
@@ -1341,7 +1341,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         {/* 已归档 (pi-web's archive view): it takes the list's place, one group per place, each row with 恢复. */}
         {archiveOpen ? <section className="shell-archive" aria-label="已归档的会话">
           <div className="shell-archive-head">
-            <button type="button" className="shell-button" onClick={() => setShowArchived(false)}><Icon name="back" />返回</button>
+            <button type="button" className="shell-button" onClick={() => setShowArchived(false)}><BackIcon strokeWidth={1.25} />返回</button>
             <h2 className="shell-section-heading">已归档 {archivedCount}</h2>
           </div>
           {archivedGroups.map(({ key, label, rows }) => <section key={key} className="shell-archive-group" aria-label={label}>

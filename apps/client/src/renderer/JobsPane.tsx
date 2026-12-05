@@ -5,6 +5,7 @@ import type { JobDetail, JobRow, ListFailure, TaskRow, Transport } from '../shar
 import { workflowSteps } from '../shared/jobs-wire.ts';
 import { createJobAnswers, JobAnswerForm, JobAnswerHistory, mountJobAnswers } from './JobAnswer.tsx';
 import { FailureReason } from './ReadFailure.tsx';
+import { BackIcon, NextIcon } from './ui/icons.tsx';
 import { call } from './transport.ts';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
 import { candidateLabel, dateTime, durationLabel, statusLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
@@ -58,10 +59,8 @@ function Status({ status }: { status: string }) {
   return <span className="jobs-status" data-status={status}>{statusLabel(status)}</span>;
 }
 
-function PaneIcon({ name }: { name: 'back' | 'next' | 'refresh' | 'task' }) {
+function PaneIcon({ name }: { name: 'refresh' | 'task' }) {
   const paths = {
-    back: 'M13.5 8h-11m0 0 4.5-4.5M2.5 8 7 12.5',
-    next: 'M2.5 8h11m0 0L9 3.5M13.5 8 9 12.5',
     refresh: 'M13.5 6a5.7 5.7 0 1 0 .1 3.8M13.5 2.5V6H10',
     task: 'M1.5 3h13v10h-13zM4 5.5 6.5 8 4 10.5M8.5 10.5h3',
   };
@@ -112,12 +111,12 @@ function TaskList({ read, onOpenTask, onOpenSettings }: {
       <button type="button" ref={back} className="shell-button jobs-link jobs-back" onClick={() => {
         returnFocus.current = selected;
         setSelected(undefined);
-      }}><PaneIcon name="back" />返回列表</button>
+      }}><BackIcon />返回列表</button>
       <h3>{taskTitle(task)}</h3>
       <div className="jobs-detail-meta">
         <Status status={task.status} />
         {onOpenTask && <button type="button" className="shell-button jobs-link" onClick={() => onOpenTask(task)}>
-          <PaneIcon name="next" />在任务页查看
+          <NextIcon />在任务页查看
         </button>}
       </div>
       <dl className="jobs-fields">
@@ -325,13 +324,13 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
       <div className="jobs-body">
         <div className="jobs-detail">
           <button type="button" ref={backButton} className="shell-button jobs-link jobs-back" onClick={() => select(undefined)}>
-            <PaneIcon name="back" />返回列表
+            <BackIcon />返回列表
           </button>
           <h3>{titleOf({ slug: value?.slug ?? selected.slug, goal: row?.goal })}</h3>
           <div className="jobs-detail-meta">
             <Status status={detailStatus(row ?? selected)} />
             {onOpenWorkItem && <button type="button" className="shell-button jobs-link" onClick={() => onOpenWorkItem(selected.wi)}>
-              <PaneIcon name="next" />完整工单
+              <NextIcon />完整工单
             </button>}
           </div>
           {!detail ? <PaneNote kind="loading">正在读取工单详情…</PaneNote>
