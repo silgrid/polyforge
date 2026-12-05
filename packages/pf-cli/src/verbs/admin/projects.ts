@@ -4,7 +4,7 @@
 // management plus the hard delete. The Cell is resolved (GET /profiles)
 // right after the action check, as Go builds its client there.
 //
-// dev.30 addition (owner 12-04, an allowed difference for the T lane):
+// dev.30 addition (owner 12-04, for the T lane; Go has no such flag):
 // `projects patch --repos-json <json|@file|->` writes the whole repo list
 // with each repo's description; `--repos` keeps Go's spelling and drops
 // descriptions, as Go does.

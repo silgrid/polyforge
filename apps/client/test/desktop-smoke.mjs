@@ -359,7 +359,7 @@ try {
   }
   // What the host answers, mapped for the page; none of these saves anything or opens a window.
   for (const [origin, code, message] of [
-    [invalidTls, 'tls', '无法验证 坏证书 的 HTTPS 证书，请先在这台 Mac 的系统中信任它的证书。'],
+    [invalidTls, 'tls', '无法验证 坏证书 的 HTTPS 证书：用「添加远程主机 › 新建 Docker 主机」登录这台服务器，在已有主机里选「直接连接」，会经 SSH 取回证书（不重装）；或在这台 Mac 的系统中信任它的证书。'],
     [closed, 'unreachable', '坏证书 当前离线。'],
     [redirects, 'not-workstation', '这个地址不是 Polyforge 主机。'],
     [mismatched.origin, 'host-mismatch', '地址与主机安装时的地址不一致（主机名或端口不同）。'],
@@ -731,10 +731,11 @@ try {
   assert.equal(office.pages.some(request => request.url === '/outside'), false);
   assert.equal(office.pages.some(request => request.url === '/app/redirect'), true);
 
-  // 设置 → GitHub's device-code page, the version popover's release notes and 设置 → 对外访问's Tailscale login page, all
-  // target=_blank links, go to the system browser (shell.openExternal, recorded here instead); any other address, a near
-  // miss included, opens nowhere.
-  const external = ['https://github.com/login/device', 'https://github.com/silgrid/polyforge/releases', 'https://login.tailscale.com/a/1f2e3d4c5b6a'];
+  // 设置 → GitHub's device-code page, the version popover's release notes, 设置 → 对外访问's Tailscale login page and
+  // 「下载安卓 App」 (设置 › 主机 › 手机, the pairing page), all target=_blank links, go to the system browser
+  // (shell.openExternal, recorded here instead); any other address, a near miss included, opens nowhere.
+  const external = ['https://github.com/login/device', 'https://github.com/silgrid/polyforge/releases', 'https://login.tailscale.com/a/1f2e3d4c5b6a',
+    'https://polyforge.silgrid.ai/#android'];
   assert.equal(await app.evaluate(({ shell }) => {
     globalThis.desktopSmokeExternal = [];
     const record = async url => { globalThis.desktopSmokeExternal.push(url); };
@@ -755,13 +756,14 @@ try {
     'http://github.com/login/device', 'https://github.com.example.com/login/device', 'https://example.com/',
     'http://login.tailscale.com/a/1f2e3d4c5b6a', 'https://login.tailscale.com.example.com/a/1f2e3d4c5b6a',
     'https://evil.login.tailscale.com/a/1f2e3d4c5b6a', 'https://user@login.tailscale.com/a/1f2e3d4c5b6a',
-    'https://login.tailscale.com:8443/a/1f2e3d4c5b6a']]);
-  assert.deepEqual(linkResults, Array(13).fill(true));
+    'https://login.tailscale.com:8443/a/1f2e3d4c5b6a', 'https://polyforge.silgrid.ai/', 'https://polyforge.silgrid.ai/#android-old',
+    'http://polyforge.silgrid.ai/#android', 'https://polyforge.silgrid.ai/download#android']]);
+  assert.deepEqual(linkResults, Array(18).fill(true));
   // Each allowed address twice, the link's and window.open's, in whatever order they arrive; nothing else.
   await expect.poll(async () => (await app.evaluate(() => globalThis.desktopSmokeExternal)).sort())
     .toEqual([...external, ...external].sort());
   await delay(300);
-  assert.equal((await app.evaluate(() => globalThis.desktopSmokeExternal)).length, 6);
+  assert.equal((await app.evaluate(() => globalThis.desktopSmokeExternal)).length, 8);
   assert.equal((await windowState(app)).length, windowsBefore);
   assert.deepEqual(await visible(app), [officeApp]);
 
@@ -955,7 +957,9 @@ try {
     assert.equal(new X509Certificate(savedRows.find(row => row.id === joined.id).ca).fingerprint256, fingerprint);
     // Its partition only: the same certificate at another address, the CA saved for none, is refused; nothing saved.
     assert.equal((await client(vaultPage, `test(${JSON.stringify({ origin: copy.origin, key: copy.key })})`)).code, 'tls');
-    assert.equal((await client(vaultPage, `add(${JSON.stringify({ name: '副本', origin: copy.origin, key: copy.key })})`)).code, 'tls');
+    const copyAdded = await client(vaultPage, `add(${JSON.stringify({ name: '副本', origin: copy.origin, key: copy.key })})`);
+    assert.deepEqual([copyAdded.code, copyAdded.message], ['tls', '无法验证 副本 的 HTTPS 证书：用「添加远程主机 › 新建 Docker 主机」登录这台服务器，' +
+      '在已有主机里选「直接连接」，会经 SSH 取回证书（不重装）；或在这台 Mac 的系统中信任它的证书。']);
     assert.equal((await client(vaultPage, 'list()')).length, 2);
     // 重新取回证书: the CA read again replaces the saved one, and the host moves to a partition of that CA (Electron keeps
     // each partition's verdicts). Another CA than the one its certificate is under: the host is refused from then on,
@@ -966,7 +970,9 @@ try {
     caddy.state.ca = otherRoot;
     assert.deepEqual(await vaultInstall(`fetchHostCa(${JSON.stringify(joined.id)})`), { ok: true, fingerprint: otherFingerprint });
     assert.deepEqual((await client(vaultPage, 'list()')).find(row => row.id === joined.id).ca, { fingerprint: otherFingerprint });
-    assert.equal((await vaultTest()).code, 'tls');
+    // Its refusal names the way back: the host has a saved SSH target, so 「重新取回证书」 on its card.
+    const refused = await vaultTest();
+    assert.deepEqual([refused.code, refused.message], ['tls', '无法验证 保险库 的 HTTPS 证书：到 设置 › 主机 › 这台 Mac 保存的主机 › 保险库 › 网络，点「重新取回证书」。']);
     await delay(500);
     assert.deepEqual(await visible(app), [vaultApp]);
     assert.equal(await pageFetch(vaultPage), 200);
@@ -995,7 +1001,7 @@ try {
   }
   await quit(app);
   for (const end of tunnels) end.destroy();
-  console.log('PASS: SSH install bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a command over SSH, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, per-host system proxy or direct, an HTTPS host internal CA read over SSH and trusted in its partition only, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, external links (GitHub device page, release notes, Tailscale login site) only, host page clipboard granted and other permissions refused, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
+  console.log('PASS: SSH install bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a command over SSH, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, per-host system proxy or direct, an HTTPS host internal CA read over SSH and trusted in its partition only, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, external links (GitHub device page, release notes, Tailscale login site, Android app download) only, host page clipboard granted and other permissions refused, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
 } catch (error) {
   await evidence.fail(error);
   throw error;

@@ -69,7 +69,7 @@ function snapshotText(hub: HostAihub) {
  */
 function quarantineText(hub: HostAihub): string | undefined {
   const newest = [...hub.quarantine ?? []].sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '')).at(-1);
-  return newest && `回退后较新的数据已移到隔离区（${newest.name}），未删除。`;
+  return newest && `恢复快照后（回退、升级失败或手动恢复），较新的工单、记忆已移到隔离区（${newest.name}），未删除。`;
 }
 
 /** The row at the top of the AIHub list. */

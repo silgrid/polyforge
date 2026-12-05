@@ -1537,7 +1537,9 @@ export const REFUSED = '此页面无权管理主机。';
  * image upgrade job's run too: its outcome lives in memory only, so it is lost with the app anyway; that quit is asked
  * about first, imageUpgradeQuitGate).
  */
-export function registerRemoteInstall(host: RemoteInstallHost): { forget(id: WorkstationId): Promise<void>; quitHeld(): boolean } {
+export function registerRemoteInstall(host: RemoteInstallHost): {
+  targets(): Promise<Record<WorkstationId, SshTarget>>; forget(id: WorkstationId): Promise<void>; quitHeld(): boolean;
+} {
   const pages = new Map<number, WebContents>();
   const core = new RemoteInstaller({
     ...host,
@@ -1603,6 +1605,7 @@ export function registerRemoteInstall(host: RemoteInstallHost): { forget(id: Wor
     void core.cancelAll(5000).finally(() => host.app.quit());
   });
   return {
+    targets: () => core.targets(),
     forget: id => core.forget(id).catch(error => console.error('Cannot drop the SSH target:', (error as Error).message)),
     quitHeld: () => quitGate.holding(),
   };

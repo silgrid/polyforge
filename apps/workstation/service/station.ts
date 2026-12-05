@@ -41,6 +41,7 @@ import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscript
 import { steerMessage, steerPiSubagent } from './pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from './pi-worktree.ts';
 import { createProjectsRoute } from './projects.ts';
+import { createUsersRoute } from './users.ts';
 import { createRequestIds } from './request-ids.ts';
 import { createSettingsService } from './settings-service.ts';
 import { linkSessionSkills, skillIssue } from './session-skills.ts';
@@ -102,8 +103,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // The data routes read pf for the (workspace, Cell, project) pairs the workspace registry allows.
   const routes: RouteHandler[] = [workspaces.handle, createMemoryRoute(pf, workspaces.scope),
     createTeamMessagesRoute(pf, workspaces.scope), createWorkItemsRoute(pf, workspaces.scope),
-    // 设置 → 项目 reads and changes each Cell's AIHub projects, not a workspace's pairs.
-    createProjectsRoute({ pf, cwd: workspace, builtin: aihub.defaultCell }),
+    // 设置 → 项目 reads and changes each Cell's AIHub projects, not a workspace's pairs; 设置 → 用户 an admin's users.
+    createProjectsRoute({ pf, cwd: workspace, builtin: aihub.defaultCell }), createUsersRoute({ pf, cwd: workspace, builtin: aihub.defaultCell }),
     // The AIHub 大盘 reads one Cell's AIHub as its key may read it, not a workspace's pairs (dashboard.ts).
     createDashboardRoute({ pf, cwd: workspace, scope: workspaces.scope, builtin: aihub.defaultCell })];
   const claudeAccount = new ClaudeAccount(token => auth.active(token), undefined, () => executable('claude'));
