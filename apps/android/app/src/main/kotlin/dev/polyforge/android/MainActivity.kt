@@ -704,7 +704,12 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
                         show(o.host)
                     }
                     is DeviceAuth.Outcome.Revoked -> { refreshHosts(); reply(HostSwitch.failure("revoked", o.message)) }
-                    is DeviceAuth.Outcome.Failed -> reply(HostSwitch.failure(HostSwitch.code(o.failure), failureText(host.origin, o.failure)))
+                    is DeviceAuth.Outcome.Failed -> {
+                        val why = failureText(host.origin, o.failure)
+                        // What the login met is the host list's newest look at that host too.
+                        m.status = m.status + (host.id to if (o.failure is HostApi.Failure.Refused) HostStatus.Refused(why) else HostStatus.Offline(why))
+                        reply(HostSwitch.failure(HostSwitch.code(o.failure), why))
+                    }
                 }
             }
         }

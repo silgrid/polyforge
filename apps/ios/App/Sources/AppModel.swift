@@ -339,7 +339,10 @@ final class AppModel: ObservableObject, WebHostEvents {
                 refreshHosts()
                 return HostSwitch.failure("revoked", m)
             case .failed(let f):
-                return HostSwitch.failure(HostSwitch.code(f), failureText(host.origin, f))
+                let why = failureText(host.origin, f)
+                // What the login met is the host list's newest look at that host too.
+                if case .refused = f { status[host.id] = .refused(why) } else { status[host.id] = .offline(why) }
+                return HostSwitch.failure(HostSwitch.code(f), why)
             }
         }
     }
