@@ -10,14 +10,15 @@ import { connectionSnapshot } from '../../shared/connection-status.ts';
 import { readPageDebug, startVisibilityTracking } from '../../shared/page-debug.ts';
 import type { PageDebug, StreamEnd } from '../../shared/page-debug.ts';
 import { copyText } from '../clipboard.ts';
+import { http1Connections, protocolOf } from '../connection-bar-state.ts';
 import { formatBytes, formatDuration } from '../format.ts';
 import { phoneShell } from '../mobile-shell.ts';
 import { usePoll } from '../poll.ts';
 import { Button } from '../ui/index.ts';
 import {
-  copyJson, debugIssues, debugPollMs, debugPollTimeoutMs, debugTickMs, debugVerdict, emptyServerReading, hostNow, http1Connections,
-  loopbackHost, parseDebugSnapshot, pollAnswered, pollCancelled, pollFailed, pollStarted, poolCount, protocolOf, roundTrips, routeLabel,
-  sourceLabels, streamChannels, streamState,
+  copyJson, debugIssues, debugPollMs, debugPollTimeoutMs, debugTickMs, debugVerdict, emptyServerReading, hostNow, loopbackHost,
+  parseDebugSnapshot, pollAnswered, pollCancelled, pollFailed, pollStarted, poolCount, roundTrips, routeLabel, sourceLabels, streamChannels,
+  streamState,
 } from './debug-state.ts';
 import type { ConnectionView, DebugInput, PageEnv, ServerReading } from './debug-state.ts';
 import './debug-panel.css';

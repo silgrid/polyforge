@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readPageDebug, routeOf, trackedFetch } from '../src/shared/page-debug.ts';
-import { PageStream } from '../src/shared/page-stream.ts';
+import { loginStreams, onLoginStreams, PageStream } from '../src/shared/page-stream.ts';
 import type { ChannelListener } from '../src/shared/page-stream.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';
@@ -175,6 +175,41 @@ test("why the stream ended: the page closed it, it failed, or its time ran out",
   t.mock.timers.reset();
   assert.equal(silent.stream.debug().ended, true);
   assert.equal(readPageDebug().lastEnd?.reason, 'timeout');
+});
+
+test("the login's streams: the newest stream's first frame counts them, until that stream ends; a host without the count says nothing", { timeout: 10_000 }, async () => {
+  const heard: (number | null)[] = [];
+  const stop = onLoginStreams(() => { heard.push(loginStreams()); });
+  const first = pageStream();
+  assert.equal(loginStreams(), null, 'nothing before the first frame');
+  first.feed({ type: 'stream', id: streamId, mine: 5 });
+  await tick();
+  assert.equal(loginStreams(), 5);
+  // A later stream of the page (after a drop) counts again; the old one ending changes nothing then.
+  const second = pageStream();
+  second.feed({ type: 'stream', id: streamId, mine: 2 });
+  await tick();
+  assert.equal(loginStreams(), 2);
+  first.close();
+  await tick();
+  await tick();
+  assert.equal(loginStreams(), 2);
+  second.stream.end();
+  assert.equal(loginStreams(), null);
+  // A host without the count (dev.30), or a value that is no count: nothing.
+  for (const mine of [undefined, 0, -1, 2.5, '5']) {
+    const older = pageStream();
+    older.feed({ type: 'stream', id: streamId, ...(mine !== undefined && { mine }) });
+    await tick();
+    assert.equal(loginStreams(), null, String(mine));
+    older.stream.end();
+  }
+  stop();
+  const ended = pageStream();
+  ended.feed({ type: 'stream', id: streamId, mine: 6 });
+  await tick();
+  ended.stream.end();
+  assert.deepEqual(heard, [5, 2, null]);
 });
 
 test('a Workstation not connected says nothing; once made it is the one read', { timeout: 5_000 }, () => {

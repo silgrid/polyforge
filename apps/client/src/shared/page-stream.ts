@@ -31,6 +31,36 @@ function watchNetwork() {
   connection?.addEventListener?.('change', () => retryConnections());
 }
 
+// The page's newest stream and its first frame's `mine`, until that stream ends (loginStreams).
+let counted: { stream: PageStream; mine: number } | undefined;
+const loginStreamsListeners = new Set<() => void>();
+
+function countLoginStreams(next: { stream: PageStream; mine: number } | undefined) {
+  if (counted?.mine === next?.mine) {
+    counted = next;
+    return;
+  }
+  counted = next;
+  // A listener's failure never ends the stream.
+  for (const listener of loginStreamsListeners) try { listener(); } catch { /* not told */ }
+}
+
+/**
+ * This login's event streams on the host as the page's newest stream's first frame counted them, that stream included
+ * (`{type:'stream', id, mine}`, workstation/service/event-stream.ts); null before that frame, from a host that sends no
+ * count, and once that stream ended. The connection bar's HTTP/1.1 hint reads it (renderer/ConnectionBar.tsx): it is
+ * assigned as the stream goes, no request and no timer of its own.
+ */
+export function loginStreams(): number | null {
+  return counted?.mine ?? null;
+}
+
+/** Hears loginStreams change. Returns the unsubscribe. */
+export function onLoginStreams(listener: () => void): () => void {
+  loginStreamsListeners.add(listener);
+  return () => { loginStreamsListeners.delete(listener); };
+}
+
 type HostNoticeListener = (frame: Record<string, unknown>) => void;
 const hostNotices = new Set<HostNoticeListener>();
 
@@ -158,6 +188,7 @@ export class PageStream {
           if (!validId(frame.id)) throw new Error('主机未返回有效的事件流标识。');
           this.streamId = frame.id;
           this.openedAt = this.lastFrameAt;
+          countLoginStreams(Number.isSafeInteger(frame.mine) && (frame.mine as number) >= 1 ? { stream: this, mine: frame.mine as number } : undefined);
           this.id.resolve(frame.id);
           this.hooks.opened();
           continue;
@@ -194,6 +225,7 @@ export class PageStream {
     if (this.ended) return;
     this.ended = true;
     noteStreamEnd(reason);
+    if (counted?.stream === this) countLoginStreams(undefined);
     this.id.reject(new Error(text));
     this.controller.abort();
     this.hooks.ended(unexpected && this.channels.size ? text : undefined);
