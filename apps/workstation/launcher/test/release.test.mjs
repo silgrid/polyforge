@@ -3,23 +3,28 @@
 // from its four component ZIPs (ported from the dev.25 'checks signed raw manifest bytes…' and 'stages a signed product
 // tree…' cases). The file re-runs itself in a private network namespace: every case talks to a local HTTP server.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { check, manifest, readChannel } from '../channel.mjs';
 import { stage } from '../release.mjs';
+import { releaseTrees } from '../tree.mjs';
 import { channelKey, directory, publish, reexecInNamespace, releaseTree, fixturePf } from './fixtures.mjs';
 
 if (!await reexecInNamespace(import.meta.url, test)) suite();
 
-// A channel server: URL's last segment → bytes (`files`), with every request logged; `status(url)` may override.
+// A channel server: URL's last segment → bytes (`files`), with every request logged; `status(url)` may override
+// ('hang': the answer never comes).
 async function serve(t, files = new Map(), status = () => 0) {
   const requests = [];
   const server = createServer((req, res) => {
     requests.push(req.url);
     const code = status(req.url);
+    if (code === 'hang') return;
     if (code) return res.writeHead(code).end();
     const bytes = files.get(req.url.split('/').pop());
     res.writeHead(bytes ? 200 : 404).end(bytes);
@@ -125,6 +130,14 @@ function suite() {
     assert.deepEqual(await install(good), installed);
     assert.equal(server.requests.length, requests + 1);
 
+    // The unsafe ZIPs go to a volume with nothing installed: there every component is downloaded and extracted (a
+    // component whose signed tree an installed release already has is copied instead, see the A4 case below).
+    const fresh = location(await directory(t));
+    await mkdir(fresh.releases, { recursive: true });
+    const installFresh = async published => {
+      for (const [name, bytes] of published.files) server.files.set(name, bytes);
+      return stage(fresh, channel, await manifest(channel), channel.origins);
+    };
     for (const [component, entry] of [
       ['station', ['station/../../out', 'outside staging', 0o100644]],
       ['web', ['web/link', '/etc/passwd', 0o120777]],
@@ -134,9 +147,10 @@ function suite() {
       ['web', ['station/extra.mjs', 'smuggled', 0o100644]],
       ['pf', ['bin/tailscaled', 'extra binary', 0o100755]],
     ]) {
-      await assert.rejects(install(await publish(work, signer, '0.3.0-dev.3', files, { extra: { [component]: [entry] } })),
+      await assert.rejects(installFresh(await publish(work, signer, '0.3.0-dev.3', files, { extra: { [component]: [entry] } })),
         /archive-layout-invalid/, entry[0]);
     }
+    assert.deepEqual(await readdir(fresh.releases), []);
     // Signed trees that do not match the ZIPs.
     await assert.rejects(install(await publish(work, signer, '0.3.0-dev.3', files, { mutate: payload => { payload.components[1].tree = 'c'.repeat(64); } })),
       /release-tree-mismatch/);
@@ -162,5 +176,113 @@ function suite() {
     assert.equal((await readdir(paths.root)).some(name => name.startsWith('.stage-')), false);
     await assert.rejects(stat(join(root, 'out')), { code: 'ENOENT' });
     assert.equal(typeof randomUUID(), 'string');
+  });
+
+  // A4 (plan-v2 S8, owner O5): the ZIPs of the four components are fetched only for components whose signed tree no
+  // installed release has; the others are copied from the installed release directory.
+  test('A4: a component whose signed tree is installed is copied, not downloaded; a changed one is downloaded', async t => {
+    const work = await directory(t);
+    const paths = location(await directory(t));
+    await mkdir(paths.releases, { recursive: true });
+    const signer = channelKey();
+    const server = await serve(t);
+    const { channel } = await image(t, signer, [server.origin]);
+    const blobs = () => server.requests.filter(url => url.includes('/blobs/sha256/')).map(url => url.split('/').pop());
+    const install = async published => {
+      for (const [name, bytes] of published.files) server.files.set(name, bytes);
+      return stage(paths, channel, await manifest(channel), channel.origins, { exclude: new Set() });
+    };
+    const files = await releaseTree('new', fixturePf('v0.2.5'));
+    const first = await install(await publish(work, signer, '0.3.0-dev.3', files));
+    assert.equal(blobs().length, 4);
+
+    // The same four trees in a newer release: no ZIP is downloaded (count 0); the copies carry §I2.4's permissions.
+    let seen = blobs().length;
+    const same = await publish(work, signer, '0.3.0-dev.4', files);
+    const copied = await install(same);
+    assert.deepEqual(blobs().slice(seen), []);
+    assert.notEqual(copied.id, first.id);
+    const dir = join(paths.releases, copied.id);
+    assert.deepEqual(JSON.parse(await readFile(join(dir, '.release.json'), 'utf8')), { schema: 1, envelope: JSON.parse(same.envelope) });
+    assert.deepEqual(await releaseTrees(dir, { withRelease: true }), Object.fromEntries(same.components.map(item => [item.name, item.tree])));
+    assert.equal((await stat(join(dir, 'bin/pf'))).mode & 0o777, 0o700);
+    assert.equal((await stat(join(dir, 'station/src.ts'))).mode & 0o777, 0o600);
+    assert.equal((await stat(join(dir, 'station/launcher'))).mode & 0o777, 0o700);
+    await assert.rejects(stat(paths.downloads), { code: 'ENOENT' });
+
+    // Only pf changes: only pf's ZIP is downloaded.
+    seen = blobs().length;
+    const changed = await publish(work, signer, '0.3.0-dev.5', { ...files, 'bin/pf': [fixturePf('v0.2.6'), 0o100755] });
+    await install(changed);
+    assert.deepEqual(blobs().slice(seen), [changed.components[0].sha256]);
+
+    // An installed copy that no longer matches its signed tree is no source: web/ is edited in every release, so web
+    // is downloaded again; pf (v0.2.5, still intact in the first two releases), station and workflows are copied.
+    for (const id of await readdir(paths.releases)) await appendFile(join(paths.releases, id, 'web/index.html'), 'edited');
+    seen = blobs().length;
+    const again = await publish(work, signer, '0.3.0-dev.6', files);
+    const repaired = await install(again);
+    assert.deepEqual(blobs().slice(seen), [again.components[2].sha256]);
+    assert.deepEqual(await releaseTrees(join(paths.releases, repaired.id), { withRelease: true }),
+      Object.fromEntries(again.components.map(item => [item.name, item.tree])));
+    assert.equal((await readdir(paths.root)).some(name => name.startsWith('.stage-')), false);
+  });
+
+  test('A4: killed while downloading or while copying, the next attempt converges and still copies', { timeout: 120_000 }, async t => {
+    const work = await directory(t);
+    const root = await directory(t);
+    const paths = location(root);
+    await mkdir(paths.releases, { recursive: true });
+    const signer = channelKey();
+    let hang = '';
+    const server = await serve(t, new Map(), url => url.endsWith(`/${hang}`) ? 'hang' : 0);
+    const { dir: imageDir, channel } = await image(t, signer, [server.origin]);
+    const blobs = () => server.requests.filter(url => url.includes('/blobs/sha256/')).map(url => url.split('/').pop());
+    // A station with many files, so that copying it takes a while.
+    const many = Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`station/many/${i % 30}/${i}.txt`, [`file ${i}\n`.repeat(40), 0o100644]]));
+    const files = { ...await releaseTree('new', fixturePf('v0.2.5')), ...many };
+    const publishAll = published => { for (const [name, bytes] of published.files) server.files.set(name, bytes); };
+    const older = await publish(work, signer, '0.3.0-dev.3', files);
+    publishAll(older);
+    await stage(paths, channel, await manifest(channel), channel.origins);
+    const seen = blobs().length;
+    const newer = await publish(work, signer, '0.3.0-dev.4', { ...files, 'bin/pf': [fixturePf('v0.2.6'), 0o100755] });
+    publishAll(newer);
+    const pf = newer.components[0].sha256;
+    const child = () => {
+      const code = `const [release, channelModule, root, imageDir] = process.argv.slice(1);
+const { stage } = await import(release);
+const { manifest, readChannel } = await import(channelModule);
+const channel = readChannel(imageDir);
+const c = root + '/components';
+await stage({ root: c, releases: c + '/releases', downloads: c + '/downloads' }, channel, await manifest(channel), channel.origins);`;
+      const proc = spawn(process.execPath, ['--input-type=module', '-e', code, new URL('../release.mjs', import.meta.url).href,
+        new URL('../channel.mjs', import.meta.url).href, root, imageDir], { env: { PATH: process.env.PATH }, stdio: 'ignore' });
+      return { proc, exited: new Promise(resolve => proc.once('exit', (code, signal) => resolve(signal ?? code))) };
+    };
+    // 1. Killed while pf's ZIP is being downloaded (its answer never comes).
+    hang = pf;
+    const first = child();
+    for (let i = 0; i < 2000 && !blobs().includes(pf); i++) await delay(5);
+    first.proc.kill('SIGKILL');
+    assert.equal(await first.exited, 'SIGKILL');
+    assert.deepEqual(blobs().slice(seen), [pf], 'only pf was asked for');
+    // 2. Killed once the staging tree exists (while copying station, unless the copy already finished).
+    hang = '';
+    const second = child();
+    let staging = false;
+    for (let i = 0; i < 4000 && !staging; i++) {
+      staging = (await readdir(root + '/components')).some(name => name.startsWith('.stage-'));
+      if (!staging) await delay(2);
+    }
+    second.proc.kill('SIGKILL');
+    t.diagnostic(`second attempt: ${await second.exited} (staging tree seen: ${staging})`);
+    // 3. The next attempt converges: the newer release is installed, and no component but pf was ever downloaded.
+    const installed = await stage(paths, channel, await manifest(channel), channel.origins);
+    assert.equal(installed.version, '0.3.0-dev.4');
+    assert.deepEqual(await releaseTrees(join(paths.releases, installed.id), { withRelease: true }),
+      Object.fromEntries(newer.components.map(item => [item.name, item.tree])));
+    assert.ok(blobs().slice(seen).every(sha => sha === pf), JSON.stringify(blobs().slice(seen)));
+    assert.equal((await readdir(paths.releases)).length, 2);
   });
 }
