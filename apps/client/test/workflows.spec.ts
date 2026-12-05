@@ -362,7 +362,9 @@ async function fakeHost(page: Page, options: Options = {}) {
     }
     if (pathname === '/api/workflow-migrations') {
       const files = notesV2;
-      const migration = { lane: 'notes', workspace: home, profile: 'public', projects: ['polyforge'], name: 'notes', base: 0, version: 1, exists: false, status: '',
+      const project = searchParams.get('scope') === 'global' ? null : 'polyforge';
+      const migration = { lane: 'notes', workspace: home, profile: 'public', projects: ['polyforge'], scope: project ? 'project' : 'global', project,
+        name: 'notes', base: 0, version: 1, exists: false, status: '',
         publisher: '', latest: 0, contentHash: 'sha256:notes', reviewHash: 'review-notes', derivedFrom: null, looser: [], ok: true, blockers: [], findings: [],
         review: [], diff: diff({}, files) };
       if (method === 'GET') return send(migration);
@@ -1282,7 +1284,9 @@ test('the one-time migration offers a local lane the old editor published: revie
   await expect(notice).toContainText('这些本地工作流由旧版编辑器发布过，可以一次性发布到 AIHub 并安装到项目（不会自动搬，本地的不动）');
   await notice.getByRole('button', { name: '发布到 AIHub 并安装…' }).click();
   const dialog = page.getByRole('dialog', { name: '发布 notes 到 AIHub 并安装' });
-  await expect(dialog.getByRole('checkbox', { name: 'polyforge' })).toBeChecked();
+  // As a publish: the workspace's project by default, installed there with v1.
+  await expect(dialog.getByRole('radio', { name: /^项目 polyforge/ })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: 'polyforge' })).toHaveCount(0);
   const go = dialog.getByRole('button', { name: '发布并安装' });
   await expect(go).toBeDisabled();
   await dialog.getByText('我已审阅以上全部内容').click();
@@ -1291,7 +1295,7 @@ test('the one-time migration offers a local lane the old editor published: revie
   await expect(dialog).toBeHidden();
   await expect(toastText(page)).toHaveText('已发布 notes v1，安装到 polyforge');
   expect(bodies.filter(item => item.path === '/api/workflow-migrations').map(item => item.body)).toEqual([{ workspace: home, lane: 'notes', profile: 'public',
-    projects: ['polyforge'], contentHash: 'sha256:notes', reviewHash: 'review-notes', confirmRelaxations: false }]);
+    projects: ['polyforge'], contentHash: 'sha256:notes', reviewHash: 'review-notes', confirmRelaxations: false, scope: 'project', project: 'polyforge' }]);
   await expect(notice).toHaveCount(0);
   await expect(names(page, '本项目已安装')).toContainText(['notes']);
   // The local lane stays as it was.

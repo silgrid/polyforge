@@ -379,6 +379,8 @@ function MigrateLane({ workspace, lane, hubs, onClose, onDone }: {
 }) {
   const closed = useClosed();
   const [profile, setProfile] = useState(hubs[0]?.profile ?? '');
+  // Its scope, as for a publish: a project of the workspace's by default (installed there with v1), global only when chosen.
+  const [scope, setScope] = useState<{ scope: 'global' | 'project'; project?: string }>();
   const [preview, setPreview] = useState<{ key: string; value?: MigrationPreview; error?: string }>();
   const [projects, setProjects] = useState<ReadonlySet<string>>(new Set());
   const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(new Set());
@@ -388,15 +390,15 @@ function MigrateLane({ workspace, lane, hubs, onClose, onDone }: {
     if (!profile) return;
     const controller = new AbortController();
     setPreview({ key: profile });
-    readMigration(workspace, lane, profile, controller.signal).then(value => {
+    readMigration(workspace, lane, profile, scope ?? {}, controller.signal).then(value => {
       if (controller.signal.aborted) return;
       setPreview({ key: profile, value });
-      setProjects(new Set(value.projects));
+      setProjects(new Set(value.project ? [value.project] : value.projects));
       setConfirmed(new Set());
       setReviewed(false);
     }, error => { if (!controller.signal.aborted) setPreview({ key: profile, error: errorText(error) }); });
     return () => controller.abort();
-  }, [workspace, lane, profile]);
+  }, [workspace, lane, profile, scope?.scope, scope?.project]);
   const current = preview?.key === profile ? preview.value : undefined;
   const items = current ? reviewChecklist(current.review) : [];
   const ready = Boolean(current?.ok) && reviewed && items.every(item => confirmed.has(item.id)) && !state.sending;
@@ -404,8 +406,8 @@ function MigrateLane({ workspace, lane, hubs, onClose, onDone }: {
     if (!current) return;
     setState({ sending: true });
     try {
-      const done = await migrateLane({ workspace, lane, profile, projects: [...projects], contentHash: current.contentHash, reviewHash: current.reviewHash,
-        confirmRelaxations: current.looser.length > 0 });
+      const done = await migrateLane({ workspace, lane, profile, projects: current.project ? [current.project] : [...projects], contentHash: current.contentHash,
+        reviewHash: current.reviewHash, confirmRelaxations: current.looser.length > 0, scope: current.scope, ...current.project ? { project: current.project } : {} });
       toast(`已发布 ${lane} v${done.version}${done.installed.length ? `，安装到 ${done.installed.join('、')}` : ''}` +
         `${done.failed.length ? `；没装上：${done.failed.map(item => `${item.project}（${item.reason}）`).join('、')}` : ''}`, done.failed.length ? { tone: 'error' } : undefined);
       if (!closed.current) onDone();
@@ -428,21 +430,28 @@ function MigrateLane({ workspace, lane, hubs, onClose, onDone }: {
     <Button onClick={onClose}>取消</Button>
     <Button kind="primary" disabled={!ready} onClick={() => void migrate()}>{state.sending ? '正在发布…' : '发布并安装'}</Button>
   </>}>
-    <p className="wf-muted">本地工作流 <code>{lane}</code> 由旧版编辑器发布过。这里把它发布为 AIHub 上的公共工作流 v1，并安装到选中的项目；工作空间里的本地工作流不动。</p>
+    <p className="wf-muted">本地工作流 <code>{lane}</code> 由旧版编辑器发布过。这里把它发布为 AIHub 上的工作流 v1，并安装到项目；工作空间里的本地工作流不动。</p>
     {hubs.length > 1 && <Field label="发布到"><select aria-label="发布到" value={profile} disabled={Boolean(state.sending)}
       onChange={event => setProfile(event.target.value)}>{hubs.map(row => <option key={row.profile} value={row.profile}>{hubName(row)}</option>)}</select></Field>}
     {preview?.key === profile && preview.error ? <ErrorDetail>{`无法生成预览：${preview.error}`}</ErrorDetail>
       : !current ? <p className="wf-muted" role="status">正在校验 {lane}…</p> : <>
         {state.stale && <p className="wf-error" role="alert">本地工作流或 AIHub 在审阅期间变了，下面是新的预览，请重新审阅。</p>}
         {current.blockers.map(item => <p key={item} className="wf-error" role="alert">不能发布：{item}</p>)}
-        <fieldset className="wf-publish-section"><legend>安装到项目（{hub ? hubName(hub) : profile}）</legend>
+        <fieldset className="wf-publish-section wf-scope"><legend>范围</legend>
+          {current.projects.map(project => <label key={project} className="wf-review-all"><input type="radio" name="wf-migrate-scope"
+            checked={current.project === project} disabled={Boolean(state.sending)} onChange={() => setScope({ scope: 'project', project })} />
+            项目 {project}：只有项目成员看得到，发布即安装到这个项目</label>)}
+          <label className="wf-review-all"><input type="radio" name="wf-migrate-scope" checked={current.scope === 'global'} disabled={Boolean(state.sending)}
+            onChange={() => setScope({ scope: 'global' })} />全局：{hub ? hubName(hub) : profile} 上所有人看得到</label>
+        </fieldset>
+        {current.scope === 'global' && <fieldset className="wf-publish-section"><legend>安装到项目（{hub ? hubName(hub) : profile}）</legend>
           {current.projects.map(project => <label key={project} className="wf-review-all"><input type="checkbox" checked={projects.has(project)}
             disabled={Boolean(state.sending)} onChange={event => setProjects(previous => {
               const next = new Set(previous);
               if (event.target.checked) next.add(project); else next.delete(project);
               return next;
             })} />{project}</label>)}
-        </fieldset>
+        </fieldset>}
         {current.looser.length > 0 && <section className="wf-publish-section" aria-label="放宽项">
           <p className="wf-error">它有比默认宽松的步骤权限，发布并安装即确认：</p>
           <ul>{current.looser.map(item => <li key={`${item.step}:${item.key}`}>{looserText(item)}</li>)}</ul>

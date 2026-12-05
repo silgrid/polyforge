@@ -22,6 +22,8 @@ export function PublishReview({ draft, onClose, onPublished }: {
   draft: Draft; onClose: () => void; onPublished: (lane: string, version: number, profile: string, installed: string) => void;
 }) {
   const [profile, setProfile] = useState<string>();
+  // The AIHub the last review (or refusal) was for: the selector shows it.
+  const [chosen, setChosen] = useState<string>();
   // A new workflow's scope: a project of the workspace's (the host's default, the first) unless global is chosen.
   const [scope, setScope] = useState<{ scope: 'global' | 'project'; project?: string }>();
   const [preview, setPreview] = useState<PublishPreview>();
@@ -42,7 +44,16 @@ export function PublishReview({ draft, onClose, onPublished }: {
       if (controller.signal.aborted) return;
       setPreview(value);
       setProfiles(value.profiles);
-    }, error => { if (!controller.signal.aborted) setReadError({ text: errorText(error), absent: registryAbsent(error) }); });
+      setChosen(value.profile);
+    }, error => {
+      if (controller.signal.aborted) return;
+      setReadError({ text: errorText(error), absent: registryAbsent(error) });
+      // The host names the AIHubs on a refusal too: an old one chosen by default leaves the others choosable.
+      const choices = error instanceof HostError && Array.isArray(error.body.profiles) ? publishPreviewOf({ contentHash: '', reviewHash: '', profile: '',
+        profiles: error.body.profiles }).profiles : [];
+      if (choices.length) setProfiles(choices);
+      if (error instanceof HostError && typeof error.body.profile === 'string') setChosen(error.body.profile);
+    });
     return () => controller.abort();
   }, [draft.id, profile, scope?.scope, scope?.project, attempt]);
 
@@ -95,7 +106,7 @@ export function PublishReview({ draft, onClose, onPublished }: {
       <Button onClick={onClose}>取消</Button>
       <Button kind="primary" disabled={!ready} onClick={() => void publish()}>{state.sending ? '正在发布…' : preview ? `发布为 v${preview.version}` : '发布'}</Button>
     </>}>
-    {profiles.length > 1 && <Field label="发布到"><select aria-label="发布到" value={preview?.profile ?? profile ?? ''} disabled={Boolean(state.sending)}
+    {profiles.length > 1 && <Field label="发布到"><select aria-label="发布到" value={chosen ?? profile ?? ''} disabled={Boolean(state.sending)}
       onChange={event => setProfile(event.target.value)}>{profiles.map(row => <option key={row.profile} value={row.profile}>{hubName(row)}</option>)}</select></Field>}
     {readError ? <>
       <ErrorDetail>{readError.absent ? readError.text : `无法生成发布预览：${readError.text}`}</ErrorDetail>

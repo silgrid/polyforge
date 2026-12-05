@@ -481,14 +481,16 @@ export async function uninstallWorkflow(input: { profile: string; project: strin
 }
 
 /** The one-time migration's review of a local lane the old editor published. */
-export async function readMigration(workspace: string, laneName: string, profile: string, signal?: AbortSignal): Promise<MigrationPreview> {
-  const row = await request(`/api/workflow-migrations${scoped(workspace, { lane: laneName, profile })}`, { signal });
+export async function readMigration(workspace: string, laneName: string, profile: string, scope: { scope?: 'global' | 'project'; project?: string },
+  signal?: AbortSignal): Promise<MigrationPreview> {
+  const extra = Object.fromEntries(Object.entries(scope).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== ''));
+  const row = await request(`/api/workflow-migrations${scoped(workspace, { lane: laneName, profile, ...extra })}`, { signal });
   return { ...publishPreview({ ...row, profiles: [] }), lane: text(row.lane), projects: strings(row.projects) };
 }
 
 /** Publishes the reviewed local lane to AIHub and installs it into `projects`; `failed`: the installs AIHub refused. */
 export async function migrateLane(input: { workspace: string; lane: string; profile: string; projects: string[]; contentHash: string; reviewHash: string;
-  confirmRelaxations: boolean }): Promise<{ version: number; installed: string[]; failed: { project: string; reason: string }[] }> {
+  confirmRelaxations: boolean; scope: 'global' | 'project'; project?: string }): Promise<{ version: number; installed: string[]; failed: { project: string; reason: string }[] }> {
   const row = await request('/api/workflow-migrations', { method: 'POST', body: input });
   return { version: count(row.version), installed: strings(row.installed),
     failed: list(row.failed).map(record).map(item => ({ project: text(item.project), reason: text(item.reason) })) };

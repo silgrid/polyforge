@@ -3163,7 +3163,11 @@ newest version on that AIHub, the optimistic lock — and shows the whole
 diff against vN, the review list (every script in full, every high-risk
 key) and any step access looser than the default; a version published
 meanwhile sends the person back to a fresh review. When the workspace maps
-several AIHubs the review asks which one. An AIHub that predates the
+several AIHubs the review asks which one. A new workflow is published to one
+of the workspace's projects on that AIHub by default — only that project's
+members see it, and it is installed there in the same step — and globally
+only when the person chooses so; its publisher may later widen a project
+workflow to global (never back). An AIHub that predates the
 registry is named on the page ("这个 AIHub 不支持公共工作流（版本过旧）")
 and publishing and installing there are greyed out.
 
@@ -3176,10 +3180,11 @@ copies one into a draft, under its own name too; publishing that draft is
 how a local lane moves to AIHub. The page's other groups: 内置 (the host
 Bundle's lanes; 「克隆」 starts a draft that records where it came from),
 本项目已安装 (each mapped project's installs, with a newer version or its
-author's delete marked), 公共目录 per AIHub (a public workflow's detail
-clones it, lets its publisher edit its next version, installs it into a
-mapped project, and — for its publisher or an admin, the name typed —
-deletes it), and the deleted public workflows folded at the foot, every
+author's delete marked), 公共目录 per AIHub, by scope (global, and each
+project's; a public workflow's detail clones it, lets its publisher edit
+its next version or widen it, installs it into a mapped project — a project
+workflow into its own project only — and, for its publisher, an admin or a
+project workflow's maintainer, the name typed, deletes it), and the deleted public workflows folded at the foot, every
 version still readable and clonable. Cloning or installing a version
 whose step access is looser than the default asks for a confirmation
 first. Installing or upgrading shows the diff from the installed version

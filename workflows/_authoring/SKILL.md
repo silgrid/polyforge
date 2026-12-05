@@ -37,6 +37,10 @@ What happens to the draft after you, so you can explain it:
   version of a public workflow. Its name is unique on that AIHub (never a
   built-in lane's name), and a name taken once — a deleted workflow's
   too — is never reused.
+- A new workflow is published to one project — only that project's
+  members see it, and it is installed there at once — or, when the person
+  chooses so, globally. Its publisher may later widen a project workflow
+  to global; a scope never narrows.
 - A version never changes. The next one is reviewed against the newest
   version (the editor shows "based on vN" and the whole diff); if another
   version landed meanwhile, the person reviews again.
@@ -46,7 +50,8 @@ What happens to the draft after you, so you can explain it:
   publish creates the new name with that record. A deleted workflow can
   still be cloned.
 - Installing is per project: a project chooses one version of a public
-  workflow, and its new work items pin that version when they are filed.
+  workflow (a project workflow only in its own project), and its new work
+  items pin that version when they are filed.
   A work item runs the version it pinned, on whichever host claims it;
   upgrading the install moves only the unclaimed work items the person
   chooses.

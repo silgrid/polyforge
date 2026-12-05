@@ -44,7 +44,7 @@ const scenario = (name: string, final = 'completed') =>
  * `<profile>/<project>/<status>` → items) and its workflow registry (test/registry-fake.ts, `registry`). The Host's
  * [step_tiers] default row gives every step a model. `custom` is a local lane of ws written by hand.
  */
-async function fixture(t: TestContext, options: { queue?: Record<string, unknown[]>; extension?: string } = {}) {
+async function fixture(t: TestContext, options: { queue?: Record<string, unknown[]>; extension?: string; secondHub?: boolean } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-workflows-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const ws = join(root, 'ws');
@@ -53,7 +53,8 @@ async function fixture(t: TestContext, options: { queue?: Record<string, unknown
   const builtin = join(root, 'release', 'workflows');
   for (const dir of [ws, other, state]) await mkdir(dir);
   const station = fakeStation({ root: join(root, 'station'), cells: { default: { toml: '[step_tiers]\ndefault = ["pi:fixture/swift"]' },
-    'cell-a': { server: 'http://cell-a.hub.invalid:1', workspaces: { [ws]: ['app'] } } } });
+    'cell-a': { server: 'http://cell-a.hub.invalid:1', workspaces: { [ws]: ['app'] } },
+    ...options.secondHub ? { 'cell-b': { server: 'http://cell-b.hub.invalid:1', workspaces: { [ws]: ['web'] } } } : {} } });
   station.route('GET', '/status', ok({ version: 'dev', daemon_id: 'fake-station', workflows_dir: builtin, queue: {}, jobs: [] }));
   station.hub('GET', '/api/v1/work-items/summary', req => {
     const items = options.queue?.[`${req.profile}/${req.query.get('project')}/${req.query.get('status')}`] ?? [];
@@ -68,7 +69,8 @@ async function fixture(t: TestContext, options: { queue?: Record<string, unknown
   const registry = fakeRegistry(station);
   const frames: Data[] = [];
   const sessions = { list: new Map<string, string>(), busy: new Set<string>(), dropped: [] as string[] };
-  const { scope } = stubScope([{ workspace: ws, profile: 'cell-a', project: 'app' }], [ws]);
+  const { scope } = stubScope([{ workspace: ws, profile: 'cell-a', project: 'app' },
+    ...options.secondHub ? [{ workspace: ws, profile: 'cell-b', project: 'web' }] : []], [ws]);
   const workflows = createWorkflows({ state, pf: station.pf, extension: 'extension' in options ? options.extension : extension,
     registered: () => [{ path: ws, name: 'ws' }], scope,
     broadcast: frame => frames.push(frame),
@@ -309,7 +311,8 @@ async function publishDraft(f: Awaited<ReturnType<typeof fixture>>, id: string, 
   const preview = await f.served.raw(`/api/workflow-drafts/${id}/publish${rev ? `?rev=${rev}` : ''}`);
   assert.equal(preview.status, 200, JSON.stringify(preview.body));
   const done = await f.served.raw(`/api/workflow-drafts/${id}/publish`, { method: 'POST', headers: { origin }, body: { rev: preview.body.rev,
-    profile: preview.body.profile, base: preview.body.base, contentHash: preview.body.contentHash, reviewHash: preview.body.reviewHash, ...input } });
+    profile: preview.body.profile, base: preview.body.base, contentHash: preview.body.contentHash, reviewHash: preview.body.reviewHash,
+    scope: preview.body.scope, ...preview.body.project ? { project: preview.body.project } : {}, ...input } });
   return { preview: preview.body, done };
 }
 
@@ -350,6 +353,8 @@ test('publishing uploads the reviewed rev to AIHub: the script contents reviewed
   assert.equal(preview.status, 200, JSON.stringify(preview.body));
   assert.deepEqual([preview.body.ok, preview.body.blockers, preview.body.rev, preview.body.profile, preview.body.profiles],
     [true, [], 2, 'cell-a', [{ profile: 'cell-a', builtin: false }]]);
+  // A new workflow goes to the workspace's project unless global is asked (owner 12-05).
+  assert.deepEqual([preview.body.scope, preview.body.project, preview.body.projects], ['project', 'app', ['app']]);
   // A new workflow: based on nothing (v0), becoming v1, the whole lane its diff.
   assert.deepEqual([preview.body.name, preview.body.exists, preview.body.base, preview.body.version], ['notes', false, 0, 1]);
   assert.match(preview.body.contentHash, /^sha256:[0-9a-f]{64}$/);
@@ -358,7 +363,7 @@ test('publishing uploads the reviewed rev to AIHub: the script contents reviewed
   assert.deepEqual(preview.body.diff.map((file: Data) => [file.path, file.status]),
     [['README.md', 'added'], ['scripts/lint.py', 'added'], ['steps/work.md', 'added'], ['workflow.yaml', 'added']]);
   assert.deepEqual(preview.body.looser, []);
-  const body = { rev: 2, profile: 'cell-a', base: 0, contentHash: preview.body.contentHash, reviewHash: preview.body.reviewHash };
+  const body = { rev: 2, profile: 'cell-a', base: 0, contentHash: preview.body.contentHash, reviewHash: preview.body.reviewHash, scope: 'project', project: 'app' };
   const publish = (input: Record<string, unknown>, headers: Record<string, string> = { origin }) =>
     f.served.raw(`/api/workflow-drafts/${id}/publish`, { method: 'POST', body: input, headers });
 
@@ -369,13 +374,19 @@ test('publishing uploads the reviewed rev to AIHub: the script contents reviewed
   assert.equal(unreviewed.body.preview.reviewHash, preview.body.reviewHash);
   assert.equal((await publish({ ...body, contentHash: 'sha256:' + sha('x') })).body.code, 'stale-preview');
   assert.equal((await publish({ ...body, profile: 'other' })).status, 404);
+  // A scope that is not what the host reviews for it (global with a project) is a fresh review.
+  assert.equal((await publish({ ...body, scope: 'global' })).body.code, 'stale-preview');
   assert.equal(f.registry.workflows.size, 0);
 
   const done = await publish(body);
   assert.equal(done.status, 200, JSON.stringify(done.body));
-  assert.deepEqual([done.body.lane, done.body.profile, done.body.version, done.body.contentHash], ['notes', 'cell-a', 1, preview.body.contentHash]);
+  assert.deepEqual([done.body.lane, done.body.profile, done.body.version, done.body.contentHash, done.body.installed],
+    ['notes', 'cell-a', 1, preview.body.contentHash, ['app']]);
   const stored = f.registry.workflows.get('notes')!;
-  assert.deepEqual([stored.publisher_user_id, stored.derived_from, stored.versions.map(row => row.content_hash)], ['usr_owner', null, [preview.body.contentHash]]);
+  assert.deepEqual([stored.publisher_user_id, stored.derived_from, stored.versions.map(row => row.content_hash), stored.scope, stored.project],
+    ['usr_owner', null, [preview.body.contentHash], 'project', 'app']);
+  // Published to its project, AIHub installed v1 there in the same step.
+  assert.deepEqual([...f.registry.installs.values()].map(row => [row.project_id, row.name, row.version]), [['app', 'notes', 1]]);
   assert.deepEqual(stored.versions[0].files.map(file => file.path), ['README.md', 'scripts/lint.py', 'steps/work.md', 'workflow.yaml']);
   assert.deepEqual((await readdir(join(f.ws, '.polyforge', 'workflows'), { recursive: true })).sort(), workspaceBefore);
   assert.deepEqual(f.frames.slice(-2), [{ type: 'workflow-draft', draftId: id, workspace: f.ws, lane: 'notes', change: 'published', head: 2 },
@@ -389,11 +400,13 @@ test('publishing uploads the reviewed rev to AIHub: the script contents reviewed
   assert.deepEqual([second.body.exists, second.body.base, second.body.version, second.body.latest], [true, 1, 2, 1]);
   assert.deepEqual(second.body.diff.map((file: Data) => [file.path, file.status, file.patch]), [['README.md', 'modified', '@@ -1,3 +1,1 @@\n-# notes\n-\n-草稿。\n+# v2']]);
   f.registry.seed('notes', { 'workflow.yaml': yaml('notes'), 'steps/work.md': definition('work', 'Elsewhere.') });
-  const late = await publish({ rev: 3, profile: 'cell-a', base: 1, contentHash: second.body.contentHash, reviewHash: second.body.reviewHash });
+  assert.deepEqual([second.body.scope, second.body.project], ['project', 'app']);
+  const late = await publish({ rev: 3, profile: 'cell-a', base: 1, contentHash: second.body.contentHash, reviewHash: second.body.reviewHash, scope: 'project', project: 'app' });
   assert.equal(late.status, 409);
   assert.equal(late.body.code, 'stale-preview');
   assert.deepEqual([late.body.preview.base, late.body.preview.version], [2, 3]);
-  const v3 = await publish({ rev: 3, profile: 'cell-a', base: 2, contentHash: late.body.preview.contentHash, reviewHash: late.body.preview.reviewHash });
+  const v3 = await publish({ rev: 3, profile: 'cell-a', base: 2, contentHash: late.body.preview.contentHash, reviewHash: late.body.preview.reviewHash,
+    scope: 'project', project: 'app' });
   assert.equal(v3.status, 200, JSON.stringify(v3.body));
   assert.equal(v3.body.version, 3);
   // The editor's diff against the last publish compares with the rev it published.
@@ -450,6 +463,50 @@ test('a publish whose rev fails the checks is refused; an AIHub without the regi
   assert.deepEqual([old.status, old.body.code, old.body.error], [501, 'registry-absent', '这个 AIHub 不支持公共工作流（版本过旧）。']);
   const installs = await f.served.raw('/api/workflow-installs?profile=cell-a&project=app');
   assert.deepEqual([installs.status, installs.body.registry], [200, 'absent']);
+});
+
+test('with two AIHubs mapped, an old one chosen by default still names both, so the review can move to the other', async t => {
+  const f = await fixture(t, { secondHub: true });
+  f.registry.absentOn.add('cell-a');
+  const id = (await f.create({ name: 'notes', from: { source: 'blank' } })).body.draft.id;
+  const old = await f.served.raw(`/api/workflow-drafts/${id}/publish`);
+  assert.deepEqual([old.status, old.body.code, old.body.profile, old.body.profiles.map((row: Data) => row.profile)],
+    [501, 'registry-absent', 'cell-a', ['cell-a', 'cell-b']]);
+  const other = await f.served.raw(`/api/workflow-drafts/${id}/publish?profile=cell-b`);
+  assert.deepEqual([other.status, other.body.profile, other.body.ok], [200, 'cell-b', true]);
+  const list = await f.served.raw(f.q('/api/workflows'));
+  assert.deepEqual(list.body.hubs.map((hub: Data) => [hub.profile, hub.registry, (hub.projects as Data[]).map(row => row.project)]),
+    [['cell-a', 'absent', ['app']], ['cell-b', 'ok', ['web']]]);
+});
+
+test('a new workflow is published to one of the workspace\'s projects or globally; a project workflow installs into its project only and its publisher widens it', async t => {
+  const f = await fixture(t);
+  const id = (await f.create({ name: 'wide', from: { source: 'blank' } })).body.draft.id;
+  assert.equal((await f.served.raw(`/api/workflow-drafts/${id}/publish?scope=project&project=elsewhere`)).status, 400);
+  assert.equal((await f.served.raw(`/api/workflow-drafts/${id}/publish?scope=team`)).status, 400);
+  const global = await f.served.raw(`/api/workflow-drafts/${id}/publish?scope=global`);
+  assert.deepEqual([global.body.scope, global.body.project], ['global', null]);
+  const done = await f.served.raw(`/api/workflow-drafts/${id}/publish`, { method: 'POST', headers: { origin }, body: { rev: 1, profile: 'cell-a', base: 0,
+    contentHash: global.body.contentHash, reviewHash: global.body.reviewHash, scope: 'global' } });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.deepEqual([done.body.installed, f.registry.workflows.get('wide')!.scope, f.registry.installs.size], [[], 'global', 0]);
+
+  // A project workflow seen from the list: its scope; installed into another project, AIHub refuses.
+  f.registry.seed('lab', { 'workflow.yaml': yaml('lab'), 'steps/work.md': definition('work', 'Lab.') }, 'usr_owner', { project: 'app' });
+  const row = (await f.served.raw(f.q('/api/workflows'))).body.hubs[0].catalog.find((item: Data) => item.name === 'lab');
+  assert.deepEqual([row.scope, row.project, row.mine, row.canDelete], ['project', 'app', true, true]);
+  const other = await f.served.raw('/api/workflow-installs', { method: 'PUT', headers: { origin }, body: { profile: 'cell-a', project: 'web', name: 'lab', version: 1 } });
+  assert.equal(other.status, 409, JSON.stringify(other.body));
+  const widen = (headers: Record<string, string> = { origin }) => f.served.raw('/api/public-workflows/lab/widen?profile=cell-a', { method: 'POST', body: {}, headers });
+  assert.equal((await widen({})).status, 403);
+  const widened = await widen();
+  assert.equal(widened.status, 200, JSON.stringify(widened.body));
+  assert.deepEqual([widened.body.scope, f.registry.workflows.get('lab')!.scope], ['global', 'global']);
+  assert.deepEqual(f.frames.at(-1), { type: 'workflows', profile: 'cell-a', lane: 'lab', change: 'public-widened' });
+  // Someone else's: AIHub refuses the widen.
+  f.registry.seed('theirs', { 'workflow.yaml': yaml('theirs'), 'steps/work.md': definition('work', 'T.') }, 'usr_other', { project: 'app' });
+  const refused = await f.served.raw('/api/public-workflows/theirs/widen?profile=cell-a', { method: 'POST', body: {}, headers: { origin } });
+  assert.deepEqual([refused.status, refused.body.code], [403, 'AUTH-403']);
 });
 
 test('a public version reads its files and its diff to the newest; deleting needs the name typed and leaves a readable, clonable tombstone', async t => {
@@ -580,7 +637,8 @@ test('the migration offers the local lanes dev.30\'s editor published, reading i
   assert.deepEqual([preview.body.name, preview.body.base, preview.body.version, preview.body.projects, preview.body.ok], ['custom', 0, 1, ['app'], true]);
   assert.equal((await f.served.raw(f.q('/api/workflow-migrations?lane=gone&profile=cell-a'))).status, 404);
   const migrate = (body: Record<string, unknown>) => f.served.raw('/api/workflow-migrations', { method: 'POST', headers: { origin },
-    body: { workspace: f.ws, lane: 'custom', profile: 'cell-a', projects: ['app'], contentHash: preview.body.contentHash, reviewHash: preview.body.reviewHash, ...body } });
+    body: { workspace: f.ws, lane: 'custom', profile: 'cell-a', projects: ['app'], contentHash: preview.body.contentHash, reviewHash: preview.body.reviewHash,
+      scope: 'project', project: 'app', ...body } });
   assert.equal((await migrate({ projects: ['other'] })).status, 400);
   assert.equal((await migrate({ contentHash: 'sha256:' + sha('x') })).body.code, 'stale-preview');
   const done = await migrate({});
