@@ -26,3 +26,5 @@ export { type UsageTotals, claudeReportedModel, ClaudeContextUsage } from './cla
 export { supportsUsage, StreamParser, newStreamParser } from './usage.ts';
 
 export { type ContextFold, contextFoldHarness, contextEntry, ContextTracker, newContextTracker } from './context.ts';
+
+export { GranularityToken, GranularityMessage, OutputThinking, OutputText, OutputToolCall, PiSubagentTool } from './supervise.ts';

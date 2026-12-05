@@ -15,9 +15,10 @@
 // set is not loaded: a session starts without it, a step dispatch is refused with the verdict's class.
 
 import { spawn } from 'node:child_process';
-import { access, constants, mkdtemp, realpath, rm, stat } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { lookPath } from '@polyforge/pf-core/exec';
 import { attachPi } from '../frame/pi.ts';
 import { abortText, object } from '../frame/wait.ts';
 import type { Frame } from '../parse/index.ts';
@@ -203,24 +204,14 @@ export function piExtensionHandshake(event: Frame): { id: string; protocol: unkn
     ? { id: hello.polyforgeExtension, protocol: hello.protocol, tools: hello.tools } : undefined;
 }
 
-/** bin's path: a name with a slash as it is, a bare name looked up on PATH (Go exec.LookPath); undefined when not found. */
-async function lookPath(bin: string): Promise<string | undefined> {
-  if (bin.includes('/')) return bin;
-  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
-    const path = join(dir || '.', bin);
-    if (await access(path, constants.X_OK).then(() => true, () => false) && (await stat(path).catch(() => undefined))?.isFile()) return path;
-  }
-  return undefined;
-}
-
 /**
  * The installation identity of bin (V `installation`): its resolved path (a bare name looked up on PATH), inode and
  * modification and change times; bin itself when it cannot be resolved.
  */
 export async function piInstallation(bin: string): Promise<string> {
   try {
-    const found = await lookPath(bin);
-    if (found === undefined) return bin;
+    const found = await lookPath(bin, process.env.PATH ?? '');
+    if (found === null) return bin;
     const path = await realpath(found);
     const info = await stat(path, { bigint: true });
     return `${path}\0${info.ino}\0${info.mtimeNs}\0${info.ctimeNs}`;

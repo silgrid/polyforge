@@ -10,13 +10,13 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { auditToolsCheck, devNullCheck, pythonCheck, resolvePython, probePythonWith, type LookPath } from '../../src/verbs/doctor/host.ts';
+import { probePython } from '@polyforge/pf-core/config';
+import { auditToolsCheck, devNullCheck, pythonCheck, type LookPath } from '../../src/verbs/doctor/host.ts';
 import { capsuleBytes, diskCheck, diskSeams, statfsDisk, usedPct, type DiskFS } from '../../src/verbs/doctor/disk.ts';
 import { lightFallbackKind, lightFallbacksCheck } from '../../src/verbs/doctor/lightfallbacks.ts';
 import { hostRequiresRow } from '../../src/verbs/doctor/hostrequires.ts';
 import { commandPathCheck } from '../../src/verbs/doctor/commandpath.ts';
 import { doctorChecks, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
-import { environ } from '../../src/verbs/doctor/proc.ts';
 import { deadSocket, doctorJSON, find, machine, Temps } from './helpers.ts';
 
 const t = new Temps();
@@ -98,7 +98,7 @@ test('TestDoctorDiskRealStatfs', T, () => {
   assert.equal(capsuleBytes(join(t.dir(), 'nowhere')).unread, 0, 'a workspace without capsules/ is no unreadable entry');
 });
 
-const look = (...present: string[]): LookPath => (name) => (present.includes(name) ? '/bin/' + name : new Error('not found'));
+const look = (...present: string[]): LookPath => (name) => (present.includes(name) ? '/bin/' + name : null);
 
 test('TestDoctorAuditToolsCheck', T, () => {
   assert.deepEqual(auditToolsCheck(look('npm', 'govulncheck')), { name: 'audit tools', status: 'pass', detail: "the dependency-audit gate's tools are on PATH: npm, govulncheck" });
@@ -324,34 +324,12 @@ const lookIn = (dir: string): LookPath => (name) => {
     readFileSync(join(dir, name));
     return join(dir, name);
   } catch {
-    return new Error('not found');
+    return null;
   }
 };
-const probe = probePythonWith(environ(process.env), process.env.PATH ?? '');
+const probe = probePython(process.env);
 
-test('TestResolvePythonRule', T, async () => {
-  const dir = t.dir();
-  const onPath = fakePython(dir, 'python3', '3.12.3');
-  const conf = fakePython(t.dir(), 'py39', '3.9.6');
-  const old = fakePython(t.dir(), 'py38', '3.8.10');
-  const junk = fakePython(t.dir(), 'junk', 'Python?');
-  assert.deepEqual(await resolvePython('', lookIn(dir), probe), { path: onPath, version: '3.12.3', source: 'python3 on PATH' });
-  assert.deepEqual(await resolvePython(conf, lookIn(dir), probe), { path: conf, version: '3.9.6', source: '[daemon] python' });
-  for (const c of [
-    { name: 'configured too old', configured: old, path: dir, want: ['[daemon] python', old, 'Python 3.8.10', 'older than 3.9'] },
-    { name: 'configured missing (no fallback to PATH)', configured: join(dir, 'nope'), path: dir, want: ['[daemon] python', 'does not answer its version'] },
-    { name: 'configured answers junk', configured: junk, path: dir, want: ['not a Python version'] },
-    { name: 'PATH has no python3', configured: '', path: t.dir(), want: ['python3 is not on PATH'] },
-  ]) {
-    const r = await resolvePython(c.configured, lookIn(c.path), probe);
-    assert.ok(r instanceof Error, c.name);
-    for (const w of [...c.want, 'pf config set python']) assert.ok(r.message.includes(w), `${c.name}: ${r.message} lacks ${w}`);
-  }
-  for (const [v, ok] of Object.entries({ '3.9.0': true, '3.10.1': true, '4.0': true, '3.8.99': false, '2.7.18': false, '3': false, '3.x.1': false })) {
-    const r = await resolvePython(fakePython(t.dir(), 'p', v), () => new Error('unused'), probe);
-    assert.equal(!(r instanceof Error), ok, v);
-  }
-});
+// TestResolvePythonRule: the rule is pf-core's (config/python.ts), tested in pf-core/test/exec.test.ts.
 
 test('TestDoctorPythonRow', T, async () => {
   const dir = t.dir();
@@ -374,7 +352,7 @@ test('TestDoctorPythonRow', T, async () => {
         // next
       }
     }
-    return new Error('not found');
+    return null;
   };
   assert.equal((await pythonCheck('', hostLook, probe)).status, 'pass', "this host's python3");
 });

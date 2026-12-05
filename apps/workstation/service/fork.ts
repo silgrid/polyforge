@@ -1,26 +1,11 @@
 import { readFile, rm } from 'node:fs/promises';
 import { ClaudeForkError, claudeRewindPoint, forkClaudeSession, listClaudeForkEntries } from './adapters/claude-fork.ts';
-import { PiForkError, forkPiSession, listPiForkAnchors, rewindPiSession } from './adapters/pi-fork.ts';
+import { PiForkError, forkPiSession, forkPreview, listPiForkAnchors, rewindPiSession } from './adapters/pi-fork.ts';
 import { HttpError, record } from './http.ts';
 import { projectMessage } from './store.ts';
 import type { MessageProjection, Session, SessionStore } from './store.ts';
 
 type Anchor = { entryId: string; text: string; imageCount: number };
-
-function preview(content: MessageProjection['content']): Omit<Anchor, 'entryId'> {
-  const limit = 240;
-  let text = '';
-  let imageCount = 0;
-  for (const block of content) {
-    if (block.type === 'image') imageCount++;
-    else if (text.length <= limit) {
-      if (text) text += '\n';
-      text += block.text.slice(0, limit + 1 - text.length);
-    }
-  }
-  if (text.length > limit) text = `${text.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, '')}…`;
-  return { text, imageCount };
-}
 
 function anchorMissing(): HttpError {
   return new HttpError(404, 'Fork point was not found on the active branch.', { accepted: false });
@@ -44,7 +29,7 @@ async function listForkAnchors(store: SessionStore, session: Session): Promise<A
   const source = { ...session, stateDir: store.runtimeDir(session.id) };
   try {
     if (session.harness === 'pi') return listPiForkAnchors(source);
-    return (await listClaudeForkEntries(source)).map(({ entryId, content }) => ({ entryId, ...preview(content) }));
+    return (await listClaudeForkEntries(source)).map(({ entryId, content }) => ({ entryId, ...forkPreview(content) }));
   } catch (error) { throw nativeError(error); }
 }
 
@@ -59,7 +44,7 @@ async function nativePrompt(store: SessionStore, session: Session, rowId: string
   if (!prompts) throw anchorMissing();
   const anchors = await listForkAnchors(store, session);
   if (anchors.length < prompts.length || prompts.some((message, index) => {
-    const { text, imageCount } = preview(message.content);
+    const { text, imageCount } = forkPreview(message.content);
     return anchors[index].text !== text || anchors[index].imageCount !== imageCount;
   })) throw anchorMissing();
   return anchors[prompts.length - 1].entryId;
@@ -98,7 +83,7 @@ export async function forkSession(store: SessionStore, session: Session, rowId: 
     if (session.harness === 'pi') {
       const { history: prefix, anchor } = forkPiSession(source, child, entryId);
       history = store.forkHistory(session.id, prefix, message => {
-        const { text, imageCount } = preview(message.content);
+        const { text, imageCount } = forkPreview(message.content);
         return text === anchor.text && imageCount === anchor.imageCount;
       });
     } else {

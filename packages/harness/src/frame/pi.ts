@@ -9,7 +9,7 @@
 
 import type { Delivery } from '@polyforge/pf-engine/spawn';
 import { decodePi, type Frame, type PiRecord } from '../parse/index.ts';
-import { attachStdio, type HarnessProcess, type Stdio, type StdioOptions } from './process.ts';
+import { attachRecords, stderrLog, type HarnessProcess, type Stdio, type StdioOptions } from './process.ts';
 import { abortText, object } from './wait.ts';
 
 /** One stdin command: its type, an id (assigned when absent: "1", "2", …) and its own fields. */
@@ -72,14 +72,12 @@ interface Waiter {
 
 /** Attaches the pi RPC frames to proc; sink receives every non-blank stdout record. */
 export function attachPi(proc: HarnessProcess, sink: (record: PiRecord, line: string) => void, o: StdioOptions = {}): PiFrames {
-  const log = o.log ?? ((text: string) => void process.stderr.write(text + '\n'));
+  const log = o.log ?? stderrLog;
   const pending = new Map<string, Waiter | null>();
   let sequence = 0;
   let running = false;
 
-  const stdio = attachStdio(proc, line => {
-    const record = decodePi(line);
-    if (record === null) return;
+  const stdio = attachRecords(proc, decodePi, (record, line) => {
     sink(record, line);
     classify(record);
   }, { ...o, log });
