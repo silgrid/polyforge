@@ -201,56 +201,20 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-badge[data-tone='green'] { color: var(--green); background: var(--green-bg); }
 .pf-settings-badge[data-tone='amber'] { color: var(--amber); background: var(--amber-bg); }
 .pf-settings-badge[data-tone='red'] { color: var(--red); background: var(--red-bg); }
-.pf-settings-harness-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-block: 5px; }
-.pf-settings-harness-line > .pf-settings-grow { flex: 1 1 220px; }
-.pf-settings-harness-install-copy, .pf-settings-harness-connection-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
-/* Pi's extensions: one line, the whole reason in the tooltip. */
-.pf-settings-pi-extensions { margin-block: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A failed install or update (FailureReason, read-failure.css): the host's reason in red, flush with the lines around it. */
-.read-failure.pf-settings-failure { margin-top: 0; }
-.pf-settings-failure .read-failure-reason { color: var(--red); }
-/* The install line's actions, right-aligned: the host's npm registry left of 更新 or 初始化, the two on one line 8px apart,
-   the select as tall as the button. A narrow page wraps the actions under the status; the select narrows before the button. */
-.pf-settings-harness-actions { justify-content: end; margin-inline-start: auto; max-width: 100%; }
-.pf-settings-harness-download { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
-.pf-settings-harness-download > * { flex: none; }
-.pf-settings-harness-download > .pf-settings-npm-registry { flex: 0 1 auto; }
-.pf-settings .pf-settings-npm-registry select { min-width: 7em; max-width: min(100%, 240px); min-height: calc(30px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; }
-.pf-settings-models > .pf-settings-section-head { margin-bottom: 10px; }
-.pf-settings-model-group {
-  --pf-model-header: var(--sub);
-  --pf-model-accent: var(--line);
-  margin-top: 10px;
-  border: 1px solid var(--pf-model-accent);
-  border-radius: 10px;
-  background: var(--surface);
-}
-.pf-settings-model-group[data-managed] {
-  --pf-model-header: var(--blue-bg);
-  --pf-model-accent: color-mix(in srgb, var(--blue) 25%, var(--line));
-}
-.pf-settings-model-group-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  padding: 10px 12px;
-  border-radius: 9px 9px 0 0;
-  border-bottom: 1px solid var(--pf-model-accent);
-  background: var(--pf-model-header);
-}
-.pf-settings-model-group-head .pf-settings-tile { width: 30px; height: 30px; background: var(--surface); }
-.pf-settings-model-group-title { flex: 1 1 95px; min-width: 0; }
-.pf-settings-model-group-title p { font-size: calc(11px * var(--pf-ui-scale, 1)); color: var(--muted); }
-.pf-settings-model-group-title h4 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 650); }
-.pf-settings-model-count { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); white-space: nowrap; }
-.pf-settings-model-group-actions { display: flex; }
-.pf-settings-model-list { padding-inline: 12px; }
-.pf-settings-model-list > .pf-settings-empty { padding-block: 12px; }
+/* 模型列表管理 (dev.30 Q8): a configured connection is a card (its models in rows, no box inside); the native catalog
+   only reads and folds until asked for, a provider a run of rows under its name. */
+.pf-settings-model-group { margin-top: 10px; padding-block: 6px; }
+.pf-settings-model-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 32px; }
+.pf-settings-model-group-head small { white-space: nowrap; }
+.pf-settings-native-catalog { margin-top: 12px; }
+.pf-settings-native-catalog > summary { display: flex; align-items: center; gap: 6px; width: fit-content; min-height: 30px; color: var(--blue); cursor: pointer; }
+.pf-settings-native-catalog > summary::-webkit-details-marker { display: none; }
+.pf-settings-native-catalog:not([open]) > summary .pf-settings-icon { transform: rotate(-90deg); }
+.pf-settings-native-group { margin-top: 8px; }
+.pf-settings-native-group > .pf-settings-model-group-head { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-model-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: start; }
-.pf-settings-model-row + .pf-settings-model-row { border-top: 1px solid var(--line); }
-.pf-settings-model-row > button { margin-top: 8px; }
-.pf-settings-model-row summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 46px; padding: 8px 0; }
+.pf-settings-model-row > :nth-child(n + 3) { grid-column: 1 / -1; }
+.pf-settings-model-row summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 40px; padding: 6px 0; cursor: pointer; }
 .pf-settings-model-row summary::-webkit-details-marker { display: none; }
 .pf-settings-model-row summary .pf-settings-icon { color: var(--muted); }
 .pf-settings-model-row details:not([open]) summary .pf-settings-icon { transform: rotate(-90deg); }
@@ -263,41 +227,25 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pf-settings-model-metadata { display: grid; gap: 10px; margin-bottom: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; }
+/* An open model's parameters: indented under its name, no box of their own. */
+.pf-settings-model-metadata { display: grid; gap: 10px; margin: 0 0 10px; padding-inline-start: 23px; }
 .pf-settings-model-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
 .pf-settings-model-fields dt { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .pf-settings-model-fields dd { margin: 2px 0 0; }
 .pf-settings-efforts { grid-column: 1 / -1; }
 .pf-settings-efforts ul { display: flex; flex-wrap: wrap; gap: 4px; padding: 0; margin: 0; list-style: none; }
 .pf-settings-model-form { display: grid; gap: 10px; }
-.pf-settings-model-form .pf-settings-field input { width: 100%; }
-.pf-settings-effort-options { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
-.pf-settings-effort-options legend { padding: 0 4px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-effort-options { display: flex; flex-wrap: wrap; gap: 6px 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.pf-settings-effort-options legend { margin-bottom: 4px; padding: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-effort-options legend small, .pf-settings-effort-options > small { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .pf-settings-effort-options > small { flex-basis: 100%; }
 .pf-settings-effort-options label { display: inline-flex; align-items: center; gap: 4px; }
 .pf-settings-effort-options .pf-settings-effort-default { flex-basis: 100%; }
-.pf-settings-model-error { grid-column: 1 / -1; margin-bottom: 8px; }
 .pf-settings-model-row[data-enabled='false'] .pf-settings-model-name { color: var(--muted); }
-/* 添加连接's two ways (design desktop-surfaces.css #modal .choice): borderless rows with a tile, the label, its hint and an arrow. */
-.pf-settings-choices { display: grid; gap: 2px; }
-.pf-settings-choice { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 5px 7px; border: 0; border-radius: 5px;
-  background: transparent; color: var(--text); text-align: start; }
-.pf-settings-choice:not(:disabled):is(:hover, :focus-visible) { background: var(--hover); }
-.pf-settings-choice .pf-settings-tile { border-radius: 5px; }
-.pf-settings-choice > span:not(.pf-settings-tile) { display: grid; flex: 1 1 auto; min-width: 0; }
-.pf-settings-choice strong { font-weight: var(--pf-ui-medium, 600); }
-.pf-settings-choice small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-choice > .pf-settings-icon { color: var(--dim); }
-.pf-settings-connection-form-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
-.pf-settings-default-fields { border: 1px solid var(--line); border-radius: 9px; padding-inline: 12px; }
-.pf-settings-default-fields > * + * { border-top: 1px solid var(--line); }
-.pf-settings-default-fields > * { padding-block: 9px; }
-.pf-settings-default-fields select { width: 228px; text-overflow: ellipsis; }
-.pf-settings-default-readonly span { margin-inline-start: 8px; color: var(--blue); }
+.pf-settings-default-readonly .pf-settings-row-control > span { color: var(--blue); }
 .pf-settings-claude-form { display: grid; gap: 6px; margin-top: 10px; }
 .pf-settings-claude-form input { flex: 1 1 130px; }
-.pf-settings-terminal { max-height: 220px; overflow: auto; padding: 10px; margin: 8px 0; white-space: pre-wrap; border: 1px solid var(--line); border-radius: 6px; background: var(--sub); }
+.pf-settings-terminal { max-height: 220px; overflow: auto; margin: 8px 0; white-space: pre-wrap; }
 .pf-settings :is(a, .pf-settings-config summary) { color: var(--blue); }
 .pf-settings-segments { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--sub); }
 .pf-settings-segments button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 3px 9px; min-height: 26px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -322,18 +270,11 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-candidates[data-dragging] .pf-settings-handle { cursor: grabbing; }
 .pf-settings-grip { width: 12px; height: 18px; background: radial-gradient(circle, currentColor 1.3px, transparent 1.6px) 0 0 / 6px 6px; forced-color-adjust: none; }
 @media (any-pointer: coarse) { .pf-settings-handle { width: 44px; height: 44px; } }
-/* A candidate's connection beside its model name; 「请先在 Harness 里配置模型连接」 beside its link. */
+/* A candidate's connection beside its model name; 「请先在 Harness 里配置模型连接」 and its 「去 Harness ›」. */
 .pf-settings-tier-model > .pf-settings-muted { margin-inline-start: 8px; }
-.pf-settings-tier-hint { margin-top: 8px; }
-.pf-settings-tier-hint > p { margin: 0; }
-/* A page's bottom band (design .fallback-page-footer): an explainer sits under the page, at the bottom of the view. */
-.pf-settings-content:has(> section > .pf-settings-page-footer) { display: flex; flex-direction: column; }
-.pf-settings-content > section:has(> .pf-settings-page-footer) { display: flex; flex: 1 0 auto; flex-direction: column; }
-.pf-settings-content > section:has(> .pf-settings-page-footer) > .pf-settings-split { flex: 1 0 auto; }
-.pf-settings-page-footer { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
-.pf-settings-help { padding: 8px 12px; background: var(--sub); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-help summary { color: var(--dim); }
-.pf-settings-help p { margin-top: 5px; color: var(--muted); }
+.pf-settings-tier-hint { margin: 8px 0 0; }
+.pf-settings-candidates + .pf-settings-learn-more, .pf-settings-detail .pf-settings-learn-more { margin-top: 12px; }
+.pf-settings-learn-more p + p { margin-top: 4px; }
 .pf-settings-cell-url { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 
 .pf-settings-field { display: grid; min-width: 0; gap: 4px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -346,11 +287,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-onboarding-steps :is(h3, p) { margin: 0; }
 .pf-settings-onboarding-steps h3 { display: flex; align-items: center; gap: 6px; font-size: inherit; font-weight: var(--pf-ui-medium, 500); }
 
-@media (max-width: 850px) {
-  .pf-settings-harness-split { gap: 6px; }
-  .pf-settings-harness-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-  .pf-settings-harness-list .pf-settings-list-row + .pf-settings-list-row { margin-top: 0; }
-}
 @media (min-width: 851px) {
   .pf-settings-split { grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 0; }
   .pf-settings-split > :first-child { padding-inline-end: 16px; }
@@ -372,10 +308,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 @media (max-width: 440px) {
   .pf-settings-default-fields .pf-settings-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .pf-settings-default-fields select { width: 100%; max-width: none; }
-  .pf-settings-model-group-head, .pf-settings-model-list { padding-inline: 9px; }
-  .pf-settings-model-group-actions { flex-basis: 100%; justify-content: end; }
   .pf-settings-onboarding-steps li { flex-wrap: wrap; }
-  .pf-settings-models :is(button, select) { min-height: 36px; }
+  .pf-settings-harness-detail [data-settings-section="models"] :is(button, select) { min-height: 36px; }
 }
 /* Cells (design cell-connection.js): folder tiles, a check on the selected Cell, its projects per directory. */
 .pf-settings-cell-projects { margin: 0; padding-inline-start: 1.2em; }

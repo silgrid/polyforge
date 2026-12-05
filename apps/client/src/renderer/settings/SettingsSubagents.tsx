@@ -1,15 +1,13 @@
-import { useEffect, useId, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { harnessLabel } from '../../shared/contract.ts';
 import type { Harness } from '../../shared/contract.ts';
 import { fetchWithLogin } from '../host-login.ts';
-import { ErrorDetail } from '../ui/index.ts';
 import { InlineField, InlineSelect, InlineSwitch } from './inline.tsx';
 import { SubagentTypesSection, TypeRefusal, readSubagentTypes } from './SettingsSubagentTypes.tsx';
 import type { SubagentTypes } from './SettingsSubagentTypes.tsx';
-import { harnesses, installationState } from './SettingsModels.tsx';
+import { installationState } from './SettingsModels.tsx';
 import type { SettingsChoice, SettingsViewProps } from './types.ts';
-import { Empty, PageHead } from './ui.tsx';
+import { Empty, Help, LearnMore, PageHead, ReadState, Section } from './ui.tsx';
 
 /*
  * 设置 › 子代理: the owner's subagent settings, one section per harness, read from and saved to the host's
@@ -17,10 +15,10 @@ import { Empty, PageHead } from './ui.tsx';
  * are kept in step by hand and by client/test/settings-subagents.spec.ts and the service's subagent-settings.test.ts).
  *
  * GET → { issue?, harnesses: { pi?: PiSubagents, claude?: … } }; POST { harness, field, value: string } → the same
- * snapshot plus `saved`. A host from before dev.26 answers 404: the block is not shown.
+ * snapshot plus `saved`. A host from before dev.26 answers 404: the page says it has none.
  *
  * Pi: 启用子代理 (enabled), 子代理数量 (limit), 子代理模型 (model: 'parent' or 'tier:<id>', with what it resolves to).
- * 自定义类型 (SA3, SettingsSubagentTypes.tsx): `types` in the same snapshot, shared by both harnesses, shown in the Pi section.
+ * 自定义类型 (SA3, SettingsSubagentTypes.tsx): `types` in the same snapshot, shared by both harnesses, a section of its own.
  * Claude Code (claude-subagent-settings.ts, CSA handoff §4): 启用子代理, 子代理数量 (empty: Claude's own 20), 子代理模型 ('native',
  * 'parent' or 'tier:<id>'; the last two are strict: Claude ignores the call's and the definition's model). A Claude subagent
  * never starts subagents (the host always passes CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1).
@@ -147,28 +145,16 @@ export async function saveSubagentType(input: Record<string, unknown>): Promise<
   return readSubagentSnapshot(await call('POST', input, undefined, typesPath));
 }
 
-/** 设置 › 子代理 (owner Q7, its own page): a section per Harness; not installed, a section says so. */
-export function SettingsSubagentsPage({ props, active }: { props: SettingsViewProps; active: boolean }) {
-  const disabled = !props.workstation?.connected;
-  return <>
-    <PageHead title="子代理" />
-    {harnesses.map(harness => {
-      const { state } = installationState(props.harnessSetup, harness);
-      const blocked = !state && props.harnessSetup?.loading ? '正在检查安装状态…'
-        : state && state !== 'ready' ? `安装 ${harnessLabel(harness)} 后可设置子代理` : undefined;
-      return <SettingsSubagents key={harness} harness={harness} active={active} disabled={disabled} blocked={blocked} />;
-    })}
-  </>;
-}
-
 /**
- * The 子代理 section of `harness`: read when the page is shown (`active`), nothing for a host that does not know the
- * route. `disabled`: the page is disconnected or the harness is not installed (`blocked` says why).
+ * 设置 › 子代理 (owner Q7, its own page): one read of the host's settings, then a section per Harness and the custom types
+ * both share (S8). A host from before dev.26 has none: the page says so. Not installed, a Harness's section says so.
+ * `onOpenTiers`: 设置 › 能力档 (「去能力档 ›」 under a 子代理模型 that is a tier).
  */
-export function SettingsSubagents({ harness, active, disabled, blocked }: {
-  harness: Harness; active: boolean; disabled: boolean; blocked?: string;
-}) {
+export function SettingsSubagentsPage({ props, active, onOpenTiers }: { props: SettingsViewProps; active: boolean; onOpenTiers?: () => void }) {
+  const disabled = !props.workstation?.connected;
   const [load, setLoad] = useState<{ snapshot?: SubagentSnapshot; error?: string; unsupported?: boolean }>();
+  // Counts 「重试」 after a failed read.
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
@@ -178,70 +164,75 @@ export function SettingsSubagents({ harness, active, disabled, blocked }: {
         : { snapshot: previous?.snapshot, error: error instanceof Error ? error.message : '无法读取子代理设置。' });
     });
     return () => controller.abort();
-  }, [active]);
-  if (!load || load.unsupported) return null;
-  const save = async (field: Field, value: string) => {
-    const snapshot = await saveSubagentSetting(harness, field, value);
-    setLoad({ snapshot });
+  }, [active, revision]);
+  const snapshot = load?.snapshot;
+  // Read only: disconnected, or the host says why (an outdated app or image), once atop the page.
+  const readOnly = disabled || Boolean(snapshot?.issue);
+  const blockedOf = (harness: Harness) => {
+    const { state } = installationState(props.harnessSetup, harness);
+    return !state && props.harnessSetup?.loading ? '正在检查安装状态…'
+      : state && state !== 'ready' ? `安装 ${harnessLabel(harness)} 后可设置子代理` : undefined;
   };
-  const saveType = async (input: Record<string, unknown>) => {
-    const snapshot = await saveSubagentType(input);
-    setLoad({ snapshot });
+  const save = (harness: Harness) => readOnly ? undefined : async (field: Field, value: string) => {
+    setLoad({ snapshot: await saveSubagentSetting(harness, field, value) });
   };
-  if (harness !== 'pi') {
-    const claude = load.snapshot?.harnesses.claude;
-    if (!claude && !load.error) return null;
-    const claudeTypes = load.snapshot?.types?.items.filter(item => item.harnesses?.claude).map(item => item.name) ?? [];
-    return <SubagentsSection harness={harness}>{blocked ? <Empty>{blocked}</Empty> : <>
-      {load.error && <ErrorDetail className="pf-settings-error" detail={load.error}>无法读取子代理设置，返回此页时会重试。</ErrorDetail>}
-      {load.snapshot?.issue && <p className="pf-settings-muted" role="note">{load.snapshot.issue}</p>}
-      {claude && <ClaudeSubagentsSection values={claude} save={disabled || load.snapshot?.issue ? undefined : save} />}
-      {load.snapshot?.types && <p className="pf-settings-muted" data-testid="claude-subagent-types">
-        自定义类型与 Pi 共用，在本页「Pi」节中管理；给 Claude Code 用的类型：{claudeTypes.length ? claudeTypes.join('、') : '无'}。
-      </p>}
-    </>}</SubagentsSection>;
-  }
-  const pi = load.snapshot?.harnesses.pi;
-  if (!pi && !load.error) return null;
-  return <SubagentsSection harness={harness}>{blocked ? <Empty>{blocked}</Empty> : <>
-    {load.error && <ErrorDetail className="pf-settings-error" detail={load.error}>无法读取子代理设置，返回此页时会重试。</ErrorDetail>}
-    {load.snapshot?.issue && <p className="pf-settings-muted" role="note">{load.snapshot.issue}</p>}
-    {pi && <PiSubagentsSection values={pi} save={disabled || load.snapshot?.issue ? undefined : save} />}
-    {load.snapshot?.types && <SubagentTypesSection types={load.snapshot.types} tierOptions={pi?.model.options ?? []}
-      save={disabled || load.snapshot.issue ? undefined : saveType} />}
-  </>}</SubagentsSection>;
+  const saveType = readOnly ? undefined : async (input: Record<string, unknown>) => {
+    setLoad({ snapshot: await saveSubagentType(input) });
+  };
+  const pi = snapshot?.harnesses.pi;
+  const claude = snapshot?.harnesses.claude;
+  const claudeTypes = snapshot?.types?.items.filter(item => item.harnesses?.claude).map(item => item.name) ?? [];
+  return <>
+    <PageHead title="子代理" description="会话派出的子代理；自定义类型两个 Harness 共用。" />
+    {!load ? <ReadState loading what="子代理设置" />
+      : load.unsupported ? <Empty>此主机版本没有子代理设置，请先升级主机。</Empty> : <>
+        <ReadState error={load.error && '无法读取子代理设置。'} detail={load.error} onRetry={() => setRevision(value => value + 1)} />
+        {snapshot?.issue && <p className="pf-settings-muted" role="note">{snapshot.issue}</p>}
+        {pi && <Section title="Pi" scope="host" className="pf-settings-subagents">
+          {blockedOf('pi') ? <Empty>{blockedOf('pi')}</Empty>
+            : <PiSubagentsSection values={pi} save={save('pi')} onOpenTiers={onOpenTiers} />}
+        </Section>}
+        {claude && <Section title="Claude Code" scope="host" className="pf-settings-subagents">
+          {blockedOf('claude') ? <Empty>{blockedOf('claude')}</Empty> : <>
+            <ClaudeSubagentsSection values={claude} save={save('claude')} onOpenTiers={onOpenTiers} />
+            {snapshot?.types && <Help><span data-testid="claude-subagent-types">
+              Claude Code 可用类型：{claudeTypes.length ? claudeTypes.join('、') : '无'}。</span></Help>}
+          </>}
+        </Section>}
+        {snapshot?.types && <Section id="types" title="自定义类型" scope="host">
+          <SubagentTypesSection types={snapshot.types} tierOptions={pi?.model.options ?? []} save={saveType} />
+        </Section>}
+      </>}
+  </>;
 }
 
-/** A Harness's section of the page, named after it. */
-function SubagentsSection({ harness, children }: { harness: Harness; children: ReactNode }) {
-  const titleId = useId();
-  return <section className="pf-settings-group pf-settings-harness-subagents" aria-labelledby={titleId} data-harness={harness}>
-    <div className="pf-settings-section-head"><h3 id={titleId}>{harnessLabel(harness)}</h3></div>
-    {children}
-  </section>;
+/** 「去能力档 ›」 under a 子代理模型 that names a tier: where that tier's models are set. */
+function TierLink({ kind, onOpenTiers }: { kind: string; onOpenTiers?: () => void }) {
+  return onOpenTiers && (kind === 'tier' || kind === 'fallback')
+    ? <p className="pf-settings-jumps"><button type="button" className="pf-settings-jump" onClick={onOpenTiers}>去能力档 ›</button></p> : null;
 }
 
 function modelDescription({ effective, tiersIssue }: PiSubagents['model']): string {
   const issue = tiersIssue ? ` ${tiersIssue}` : '';
-  if (effective.kind === 'parent') return `子代理使用父会话当前的模型和思考档位（继续运行的子代理也一样）。${issue}`;
+  if (effective.kind === 'parent') return `子代理用父会话当前的模型和思考档位。${issue}`;
   if (effective.kind === 'fallback') return `${effective.reason}${issue}`;
   const thinking = effective.thinking ? `，思考 ${thinkingLabels[effective.thinking] ?? effective.thinking}` : '';
-  return `能力档 ${effective.tier} → ${effective.label}${thinking}。按能力档的第一个 Pi 模型；能力档在「设置 → 能力档」中修改。`;
+  return `实际：${effective.label}${thinking}（能力档 ${effective.tier} 首个 Pi 模型）。`;
 }
 
-function PiSubagentsSection({ values, save }: { values: PiSubagents; save?: (field: Field, value: string) => Promise<void> }) {
+function PiSubagentsSection({ values, save, onOpenTiers }: {
+  values: PiSubagents; save?: (field: Field, value: string) => Promise<void>; onOpenTiers?: () => void;
+}) {
   const saved = (field: Field) => save && ((value: string) => save(field, value));
   const { value: limit, min, max, default: fallback } = values.limit;
   const saveLimit = saved('limit');
   const saveEnabled = saved('enabled');
   const saveModel = saved('model');
   return <>
-    <InlineSwitch label="启用子代理" checked={values.enabled}
-      description="关闭后，新开的 Pi 会话不加载子代理扩展（没有 Agent 工具）；已在运行的会话不再启动新的子代理。"
+    <InlineSwitch label="启用子代理" checked={values.enabled} description="关闭后新会话没有 Agent 工具，运行中的会话不再派新子代理。"
       onChange={saveEnabled && (checked => saveEnabled(String(checked)))} />
     <InlineField label="子代理数量" value={String(limit)} inputMode="numeric" maxLength={3}
-      description={`每个 Pi 会话同时运行的子代理上限（前台、后台、继续运行的都算），${min}–${max}，默认 ${fallback}。` +
-        '对之后启动的子代理生效，已在运行的不受影响；每个子代理约占 110 MB 内存。'}
+      description={`每个会话同时运行的上限，${min}–${max}，默认 ${fallback}；每个约 110 MB。`}
       validate={next => /^\d+$/.test(next) && Number(next) >= min && Number(next) <= max ? undefined : `子代理数量须为 ${min}–${max} 之间的整数。`}
       onSave={saveLimit && (async next => {
         if (Number(next) === limit) return;
@@ -250,19 +241,22 @@ function PiSubagentsSection({ values, save }: { values: PiSubagents; save?: (fie
     <InlineSelect label="子代理模型" value={values.model.value} options={values.model.options}
       description={<span data-effective={values.model.effective.kind}>{modelDescription(values.model)}</span>}
       onChange={saveModel} />
+    <TierLink kind={values.model.effective.kind} onOpenTiers={onOpenTiers} />
   </>;
 }
 
 function claudeModelDescription({ effective, tiersIssue }: ClaudeSubagents['model']): string {
   const issue = tiersIssue ? ` ${tiersIssue}` : '';
-  if (effective.kind === 'native') return `按 Claude 自己的规则：Agent 调用指定的模型，否则代理定义里的模型，否则跟随父会话。${issue}`;
-  if (effective.kind === 'parent') return `所有子代理（含工作流）使用父会话当前的模型，忽略调用和代理定义（含自定义类型）里指定的模型。${issue}`;
+  if (effective.kind === 'native') return `按 Claude 规则：调用指定 > 类型定义 > 父会话。${issue}`;
+  if (effective.kind === 'parent') return `所有子代理用父会话的模型，忽略调用和类型里的指定。${issue}`;
   if (effective.kind === 'fallback') return `${effective.reason}${issue}`;
-  const effort = effective.effort ? `，Effort ${thinkingLabels[effective.effort] ?? effective.effort}` : '';
-  return `能力档 ${effective.tier} → ${effective.label}${effort}。所有子代理使用这个模型，忽略调用和代理定义（含自定义类型）里指定的模型；能力档在「设置 → 能力档」中修改。`;
+  const effort = effective.effort ? `，思考档位 ${thinkingLabels[effective.effort] ?? effective.effort}` : '';
+  return `实际：${effective.label}${effort}；忽略调用和类型里的指定。`;
 }
 
-function ClaudeSubagentsSection({ values, save }: { values: ClaudeSubagents; save?: (field: Field, value: string) => Promise<void> }) {
+function ClaudeSubagentsSection({ values, save, onOpenTiers }: {
+  values: ClaudeSubagents; save?: (field: Field, value: string) => Promise<void>; onOpenTiers?: () => void;
+}) {
   const saved = (field: Field) => save && ((value: string) => save(field, value));
   const { value: limit, min, max, native } = values.limit;
   const saveLimit = saved('limit');
@@ -270,13 +264,11 @@ function ClaudeSubagentsSection({ values, save }: { values: ClaudeSubagents; sav
   const saveModel = saved('model');
   const refusal = `子代理数量须为 ${min}–${max} 之间的整数，或留空沿用 Claude 默认值。`;
   return <>
-    <InlineSwitch label="启用子代理" checked={values.enabled}
-      description="关闭后，新启动的 Claude Code 会话没有 Agent 和 Workflow 工具，不能派子代理；正在运行的会话要重新打开后才生效。子代理不能再派子代理；项目内授权和只读两档始终没有子代理。"
+    <InlineSwitch label="启用子代理" checked={values.enabled} description="关闭后新会话不能派子代理；运行中的会话重开后生效。"
       onChange={saveEnabled && (checked => saveEnabled(String(checked)))} />
-    {!values.enabled && <p className="pf-settings-muted" role="note">子代理已关闭，以下设置在重新启用后生效。</p>}
+    {!values.enabled && <p className="pf-settings-muted" role="note">子代理已关闭；数量和模型在重新启用后生效。</p>}
     <InlineField label="子代理数量" value={limit === null ? '' : String(limit)} inputMode="numeric" maxLength={3} placeholder={`默认（${native}）`}
-      description={`每个 Claude Code 会话同时运行的子代理上限（前台、后台都算），${min}–${max}；留空沿用 Claude 默认值 ${native}。` +
-        '超出时 Claude 会拒绝新的子代理。对之后启动的会话生效。'}
+      description={`每个会话同时运行的上限，${min}–${max}；留空用默认 ${native}。`}
       validate={next => next.trim() === '' || (/^\d+$/.test(next.trim()) && Number(next) >= min && Number(next) <= max) ? undefined : refusal}
       onSave={saveLimit && (async next => {
         const value = next.trim() === '' ? '' : String(Number(next));
@@ -286,5 +278,7 @@ function ClaudeSubagentsSection({ values, save }: { values: ClaudeSubagents; sav
     <InlineSelect label="子代理模型" value={values.model.value} options={values.model.options}
       description={<span data-effective={values.model.effective.kind}>{claudeModelDescription(values.model)}</span>}
       onChange={saveModel} />
+    <TierLink kind={values.model.effective.kind} onOpenTiers={onOpenTiers} />
+    <LearnMore>子代理不能再派子代理；项目内授权和只读两档始终没有子代理。超出数量上限时，Claude 拒绝新的子代理；改动对之后启动的会话生效。</LearnMore>
   </>;
 }

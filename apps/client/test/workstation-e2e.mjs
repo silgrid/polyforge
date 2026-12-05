@@ -834,13 +834,13 @@ async function run() {
     const claudeSettings = harnessList.getByRole('button', { name: 'Claude Code', exact: true });
     const detail = harnessSettings.getByRole('region', { name: 'Harness 详情', exact: true });
     const authorization = detail.getByRole('region', { name: '授权状态（登录）', exact: true });
-    const nativeLogin = authorization.getByRole('region', { name: 'Claude Code 本机登录', exact: true });
+    const nativeLogin = authorization.getByRole('region', { name: 'Claude Code 登录', exact: true });
     await check(piSettings).toHaveAttribute('aria-pressed', 'true');
     await check(nativeLogin).toHaveCount(0);
-    // 添加连接 opens a blank form in place, its first tab the third-party API; Enter adds it.
+    // 添加连接 opens a blank third-party form in place (a preset provider's key is 「添加 API Key」); Enter adds it.
     await authorization.getByRole('button', { name: '添加连接', exact: true }).click();
     const connectionEditor = authorization.getByRole('group', { name: '添加连接', exact: true });
-    await check(connectionEditor.getByRole('tab', { name: '第三方 API', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await check(connectionEditor.getByRole('tab')).toHaveCount(0);
     const fixtureModelKey = 'demo-model-e2e-only-credential';
     await connectionEditor.getByLabel('显示名称', { exact: true }).fill('测试第三方连接');
     await connectionEditor.getByLabel('接口地址', { exact: true }).fill('https://model.fixture.invalid/v1');
@@ -860,9 +860,9 @@ async function run() {
     assert.deepEqual(addedConnection.models, []);
     const savedPiConnection = authorization.getByRole('region', { name: '连接 测试第三方连接', exact: true });
     await check(savedPiConnection).toBeVisible();
-    // 添加模型: the host cannot reach this gateway's list, so the model ID is typed by hand and added at once.
+    // 选择模型: the host cannot reach this gateway's list, so the model ID is typed by hand and added at once.
     const modelGroup = detail.getByRole('region', { name: '已配置连接 · 测试第三方连接', exact: true });
-    await modelGroup.getByRole('button', { name: '添加模型', exact: true }).click();
+    await modelGroup.getByRole('button', { name: '选择模型', exact: true }).click();
     const picker = modelGroup.getByRole('group', { name: '测试第三方连接 · 选择模型', exact: true });
     await check(picker.getByRole('alert')).toContainText('无法读取模型列表');
     const modelSaved = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/settings/connections');
@@ -895,7 +895,7 @@ async function run() {
     await check(savedPiConnection).toBeVisible();
     const defaults = detail.getByRole('region', { name: '默认值', exact: true });
     const defaultModel = defaults.getByRole('combobox', { name: /新会话默认模型/ });
-    const defaultEffort = defaults.getByRole('combobox', { name: /新会话默认 Effort/ });
+    const defaultEffort = defaults.getByRole('combobox', { name: /新会话默认思考档位/ });
     const piDefault = JSON.stringify(['fixture', 'pi-standard']);
     // Each default saves on change, one after the other, while the select already shows it: a new session reads what the
     // host saved, so wait for both saves (a quick model-then-Effort change keeps both).
