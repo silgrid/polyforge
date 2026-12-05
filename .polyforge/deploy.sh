@@ -665,11 +665,20 @@ dk() { rssh docker "$@"; }
 step() { STEP="$1"; printf '\n== step %s: %s ==\n' "$1" "$2"; }
 note() { printf '   %s\n' "$*"; }
 
-# release_lock: closing the fifo ends the remote `cat`; the kill is the belt
-# to that pair of braces. Idempotent.
+# release_lock: closing the fifo ends the remote `cat`, flock exits and drops
+# the lock, and the ssh session ends with it. Waiting (at most 5s) for that
+# session to end by itself means the lock is free when this returns, so a
+# deploy started right after this one exits does not find it held; killing
+# the session at once instead dropped the lock only some time after this
+# script was gone. The kill is the belt for a session that does not end (a
+# partition). Idempotent.
 release_lock() {
   if [ -n "$LOCK_PID" ]; then
     exec 7>&-
+    rw=0
+    while kill -0 "$LOCK_PID" 2>/dev/null && [ "$rw" -lt 50 ]; do
+      sleep 0.1; rw=$((rw + 1))
+    done
     kill "$LOCK_PID" 2>/dev/null || true
     wait "$LOCK_PID" 2>/dev/null || true
     LOCK_PID=""
