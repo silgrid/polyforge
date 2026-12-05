@@ -6,7 +6,6 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { allowAll, presets, sameAccess } from '@polyforge/harness/access';
 import { claudeEfforts, modelRef } from '@polyforge/shared';
 import type { HarnessPicks } from '@polyforge/shared';
 import { contains } from '../config.ts';
@@ -46,7 +45,6 @@ const refusalReasons = {
 } as const;
 
 const startRefusalHint = '可在会话的权限设置里改用「按需确认」后继续。';
-const unsupportedPoint = '此主机的 Claude 会话尚不支持这组权限。';
 
 class ClaudeReadinessError extends Error {
   readonly reason: keyof typeof refusalReasons;
@@ -191,8 +189,9 @@ async function restrictedPrerequisites(input: Pick<RuntimeInput, 'id' | 'cwd' | 
 }
 
 /**
- * What a Claude session can start here: 全部放行 and 按需确认 always, 项目内隔离 and 只读隔离 once the restricted profile's
- * prerequisites hold for the session (never for a new-session default: no session to resume yet).
+ * What a Claude session can start here: every soft point (Claude's own modes and rules; files workspace needs Claude
+ * Code ≥ 2.1.314, below the supported minimum harnesses.ts minimumHarnessVersions.claude), and a hard point once the
+ * restricted profile's prerequisites hold for the session (never for a new-session default: no session to resume yet).
  */
 export async function claudeAccessCapability(cwd: string, requested: HarnessPicks | undefined, stateDir: string | undefined,
   selected: string): Promise<AccessCapability> {
@@ -205,10 +204,7 @@ export async function claudeAccessCapability(cwd: string, requested: HarnessPick
       restricted = refusalReasons[error instanceof ClaudeReadinessError ? error.reason : 'unknown'];
     }
   }
-  return {
-    refusal: access => sameAccess(access, allowAll) || sameAccess(access, presets.ask) ? undefined
-      : sameAccess(access, presets.workspace) || sameAccess(access, presets['read-only']) ? restricted : unsupportedPoint,
-  };
+  return { refusal: access => access.enforce === 'hard' ? restricted : undefined };
 }
 
 export async function prepareRestrictedClaude(input: RuntimeInput, profile: RestrictedClaudeProfile, selected: string) {
