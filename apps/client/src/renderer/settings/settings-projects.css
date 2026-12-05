@@ -15,7 +15,6 @@
 .pf-projects-member-actions { display: flex; align-items: center; gap: 8px; }
 .pf-projects-member-actions .pf-inline-control { flex: 0 0 auto; }
 .pf-projects-member-note { margin: -2px 0 0; padding-bottom: 6px; }
-.pf-projects-confirm { margin: 0; padding-inline-start: 18px; }
 .pf-projects-picker { display: grid; gap: 6px; min-width: 0; }
 .pf-projects-results { display: grid; gap: 2px; max-height: 220px; overflow-y: auto; margin: 0; padding: 0; border: 0; min-width: 0; }
 .pf-projects-results legend { margin-bottom: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }

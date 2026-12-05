@@ -113,7 +113,7 @@ function StartStop({ hub, read, connected }: { hub: HostAihub; read: HostAihubRe
     : stop ? <Button disabled={busy || Boolean(block)} onClick={confirm.open}>停止</Button>
     : <Button kind="primary" disabled={busy || Boolean(block) || outdated} onClick={() => void action.run(() => read.change('start'))}>
       {action.pending ? '正在启动…' : '启动'}</Button>;
-  return <Section title="运行" scope="host" className="pf-aihub-switch" actions={button}>
+  return <Section title="运行" scope="host" actions={button}>
     <Help>{stop ? '停止后项目和工单暂不可用，数据保留。'
       : hub.state === 'stopped' ? '已停止，数据保留；启动后恢复项目和工单。'
       : '启动只属于你的 AIHub：你是管理员，数据只存此主机。'}</Help>
