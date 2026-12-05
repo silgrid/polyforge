@@ -629,8 +629,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         if (row?.id === request.sessionId) return { pane: pane.id, row };
       }
     };
-    // The phone apps offer no files panel (mobile-shell.ts).
-    if (phoneShell()) return { ok: false, reason: 'unavailable', message: `手机应用不提供文件栏，未能打开 ${request.path}。` };
     const found = find();
     const result = await resolveOpenInFiles(request, found && { id: found.row.id, cwd: found.row.cwd }, probeSessionPath);
     if (!result.ok) return result;

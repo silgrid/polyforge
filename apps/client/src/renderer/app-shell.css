@@ -402,6 +402,3 @@
   .shell-rail .shell-button, .shell-station-popover .shell-button { min-height: 44px; }
   .app-shell { --shell-toolbar-height: 41px; --shell-tabs-height: 36px; }
 }
-/* The phone apps offer sessions, approvals, answers, work items and memory (plan-android §4; the iPhone app the same):
-   no files, terminal, settings or AIHub on the phone. Only a phone app sets data-shell. */
-:root[data-shell] :is(.shell-side-tool[data-tool='files'], .shell-side-tool[data-tool='shell'], .shell-rail-footer) { display: none; }

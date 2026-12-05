@@ -59,8 +59,8 @@ test('in the Android app the history\'s pictures open on a tap across the width 
     const fit = await imageBox(dialog);
     expect(fit.width).toBeCloseTo(viewport.width - 32, 0);
     expect(fit.height).toBeCloseTo((viewport.width - 32) * 500 / 800, 0);
-    // The app offers no downloads.
-    await expect(dialog.getByRole('button', { name: '下载', exact: true })).toHaveCount(0);
+    // This app has no saveFile (before dev.30): no 「保存」, nor the browser's 「下载」.
+    for (const name of ['保存', '下载']) await expect(dialog.getByRole('button', { name, exact: true })).toHaveCount(0);
     await shoot(page, 'mobile-sent-zoom');
     expect(await page.evaluate(() => window.__pfBack!())).toBe(true);
     await expect(dialog).toBeHidden();

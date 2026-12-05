@@ -2,7 +2,8 @@
 // file — opens it over the page, whole in the window. The wheel (a trackpad pinch too) and two fingers zoom around the
 // pointer, a double click or tap switches between the fit and a closer look, a drag pans the zoomed image without
 // losing it, and Esc, × or a click beside the image closes it, focus back on the image. 「打开原图」 shows the image in a
-// window of its own and 「下载」 saves it under its name; the phone apps leave both out (they offer no downloads).
+// window of its own and 「下载」 saves it under its name. The phone apps have no such window, and save through their own
+// saveFile (dev.30): there the one action is 「保存」, shown only where the app offers saveFile.
 // After pi-web's ImagePreview (pi-web/components/ImagePreview.tsx): a <dialog> shown modal, the close button focused.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
@@ -16,7 +17,8 @@ import './image-zoom.css';
 
 const copy = {
   open: '放大查看', openPlain: '放大查看图片', hint: '点击放大', dialog: '图片预览', actions: '图片操作',
-  original: '打开原图', originalHint: '在新窗口打开原图', download: '下载', downloadHint: '下载图片', close: '关闭', closeHint: '关闭（Esc）',
+  original: '打开原图', originalHint: '在新窗口打开原图', download: '下载', downloadHint: '下载图片', save: '保存', saveHint: '保存图片',
+  close: '关闭', closeHint: '关闭（Esc）',
   failed: '图片无法显示。', originalFailed: '无法打开原图', downloadFailed: '无法下载图片',
   offline: '无法连接主机。', notImage: '主机返回的不是图片。', refused: (status: number) => `主机未返回图片（HTTP ${status}）。`,
 };
@@ -50,6 +52,9 @@ async function imageBlob(image: ZoomImage): Promise<Blob> {
   return new Blob([await response.arrayBuffer()], { type });
 }
 
+/** Whether this page's phone app saves files itself: its bridge's saveFile (dev.30 M-BRIDGE). */
+const appSaves = () => typeof (window as Window & { polyforgeClient?: { saveFile?: unknown } }).polyforgeClient?.saveFile === 'function';
+
 function Icon({ path }: { path: string }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
     aria-hidden="true"><path d={path} /></svg>;
@@ -82,7 +87,8 @@ function ZoomDialog({ image, label, trigger, onClose }: {
   const lastTap = useRef<{ time: number; point: Point }>(undefined);
   const blob = useRef<Promise<Blob>>(undefined);
   const readBlob = () => blob.current ??= imageBlob(image);
-  const actions = phoneShell() === undefined;
+  const inApp = phoneShell() !== undefined;
+  const actions = { original: !inApp, save: !inApp || appSaves() };
 
   useLayoutEffect(() => {
     const element = dialog.current!;
@@ -140,7 +146,7 @@ function ZoomDialog({ image, label, trigger, onClose }: {
 
   // The host's image is read while the zoom is open, so 「打开原图」 opens it within the click's user activation.
   useEffect(() => {
-    if (!dataImage(image.src) && actions) readBlob().catch(() => undefined);
+    if (!dataImage(image.src) && actions.original) readBlob().catch(() => undefined);
   }, []);
 
   const point = (event: { clientX: number; clientY: number }): Point => {
@@ -265,12 +271,10 @@ function ZoomDialog({ image, label, trigger, onClose }: {
           onError={() => setFailed(true)} />}
     </div>
     <div className="image-zoom-bar" role="toolbar" aria-label={copy.actions}>
-      {actions && <>
-        <button type="button" className="image-zoom-action" title={copy.originalHint} onClick={() => void openOriginal()}>
-          <Icon path="M14 4h6v6m0-6-9 9m7 1v6H4V6h6" />{copy.original}</button>
-        <button type="button" className="image-zoom-action" title={copy.downloadHint} onClick={() => void download()}>
-          <Icon path="M12 4v11m-5-5 5 5 5-5M5 20h14" />{copy.download}</button>
-      </>}
+      {actions.original && <button type="button" className="image-zoom-action" title={copy.originalHint} onClick={() => void openOriginal()}>
+        <Icon path="M14 4h6v6m0-6-9 9m7 1v6H4V6h6" />{copy.original}</button>}
+      {actions.save && <button type="button" className="image-zoom-action" title={inApp ? copy.saveHint : copy.downloadHint}
+        onClick={() => void download()}><Icon path="M12 4v11m-5-5 5 5 5-5M5 20h14" />{inApp ? copy.save : copy.download}</button>}
       <button ref={closeButton} type="button" className="image-zoom-action image-zoom-close" aria-label={copy.close} title={copy.closeHint}
         onClick={onClose}><Icon path="m6 6 12 12M18 6 6 18" /></button>
     </div>
