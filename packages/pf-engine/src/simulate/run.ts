@@ -5,8 +5,7 @@
 import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
-import { durationString } from '@polyforge/pf-core/aihub';
+import { capsule, gostd } from '@polyforge/pf-core';
 import { decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { SharedDir, type Lane } from '@polyforge/pf-core/workflow';
 import type { driver } from '../seams/index.ts';
@@ -20,6 +19,7 @@ import {
   FinalAwaitingOwner, FinalBlocked, FinalCancelled, FinalCompleted, FinalFailedGate, FinalLimit, OutcomeAsk, OutcomeBlocked,
   OutcomeDone, OutcomeFail, OwnerCancel, OwnerWaive, validate, type Expect, type Outcome, type Scenario,
 } from './scenario.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 // The bounds of one run (Options' zero values).
 export const DefaultMaxDispatches = 200;
@@ -130,11 +130,6 @@ export const KindSkipped = 'skipped';
 export const KindWrap = 'wrap';
 export const KindStop = 'stop';
 
-/** The Error() text of a rejection. */
-function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
 /**
  * Go: Run — runs the scenario sc on the loaded lane (one the loader accepted, read over its shared tree
  * lane.shared): it validates the scenario, then stages the lane into a temporary directory removed when it returns.
@@ -156,7 +151,7 @@ export async function run(signal: AbortSignal, lane: Lane, sc: Scenario, opt: Op
   try {
     tmp = await mkdtemp(join(tmpdir(), 'pf-simulate-'));
   } catch (e) {
-    res.error = 'the temporary capsule cannot be made: ' + errText(e);
+    res.error = 'the temporary capsule cannot be made: ' + errorText(e);
     return res;
   }
   try {
@@ -164,7 +159,7 @@ export async function run(signal: AbortSignal, lane: Lane, sc: Scenario, opt: Op
     try {
       r = await stage(tmp, lane, sc);
     } catch (e) {
-      res.error = 'the lane cannot be staged: ' + errText(e);
+      res.error = 'the lane cannot be staged: ' + errorText(e);
       return res;
     }
     r.max = maxDispatches;
@@ -331,7 +326,7 @@ class SimRun {
         params: async () => params,
       });
     } catch (e) {
-      this.err = 'the driver cannot start: ' + errText(e);
+      this.err = 'the driver cannot start: ' + errorText(e);
       return;
     }
     this.d = d;
@@ -344,7 +339,7 @@ class SimRun {
     if (this.err !== '') return; // the run could not go on (its own record failed)
     if (this.final === '' && deadlineExceeded()) {
       this.final = FinalLimit;
-      this.finalReason = `the run did not stop within ${durationString(BigInt(timeoutMs) * 1_000_000n)}`;
+      this.finalReason = `the run did not stop within ${gostd.formatDuration(BigInt(timeoutMs) * 1_000_000n)}`;
     }
     if (this.final !== '') {
       this.events.push({ seq: 0, kind: KindStop, step: this.finalStep, status: this.final, reason: this.finalReason });
@@ -365,7 +360,7 @@ class SimRun {
       this.final = FinalBlocked;
       this.events.push({ seq: 0, kind: KindStop, step: ex.current_step ?? '', status: FinalBlocked, reason: ex.blocked_reason ?? '' });
     } else {
-      this.err = `the driver stopped with the workflow ${status} at step ${ex.current_step ?? ''}: ${runErr === null ? '<nil>' : errText(runErr)}`;
+      this.err = `the driver stopped with the workflow ${status} at step ${ex.current_step ?? ''}: ${runErr === null ? '<nil>' : errorText(runErr)}`;
     }
   }
 
@@ -400,7 +395,7 @@ class SimRun {
     if (p.word !== '') this.owner.set(p.line.step ?? '', { word: p.word, replyAt: p.line.at });
     this.appends.push(
       capsule.appendAsk(this.capsule, p.line).catch((e: unknown) => {
-        this.err = "the owner's reply cannot be recorded: " + errText(e);
+        this.err = "the owner's reply cannot be recorded: " + errorText(e);
         this.ac?.abort();
       }),
     );
@@ -411,7 +406,7 @@ class SimRun {
     let ns = BigInt(Date.now()) * 1_000_000n;
     if (ns <= this.lastStampNs) ns = this.lastStampNs + 1_000n;
     this.lastStampNs = ns;
-    return capsule.formatRFC3339NanoUTC(ns);
+    return gostd.formatRFC3339NanoUTC(ns);
   }
 
   /**

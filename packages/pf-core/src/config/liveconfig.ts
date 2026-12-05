@@ -10,7 +10,7 @@
 
 import { Plan } from './mapping.ts';
 import { DefaultLanguage } from './daemon.ts';
-import { summarizeLane, type PolicyEntry, type SummarizeSettings } from './memorypolicy.ts';
+import type { PolicyEntry } from './memorypolicy.ts';
 
 const cloneList = (l: readonly string[] | null): string[] | null => (l === null ? null : [...l]);
 
@@ -28,7 +28,6 @@ export class LiveState {
   private claudeBin: string;
   private stepTimeout: bigint;
   private stallWindow: bigint;
-  private summarize: SummarizeSettings | null = null;
   private memoryPolicy: Map<string, Map<string, PolicyEntry>> | null = null;
   private agentLanguage = '';
   private agentLanguageFallback: (() => string) | null = null;
@@ -62,15 +61,6 @@ export class LiveState {
   /** N (0 = the documented default; negative disables the check). */
   getStallWindow(): bigint { return this.stallWindow; }
   setStallWindow(v: bigint): void { this.stallWindow = v; }
-
-  /** The summarize lane's configuration (null models = the table is absent). */
-  getSummarize(): { models: string[] | null; language: string; intervalSec: number } {
-    return summarizeLane(this.summarize);
-  }
-
-  setSummarize(v: SummarizeSettings | null): void {
-    this.summarize = v === null ? null : { ...v, models: [...v.models] };
-  }
 
   /** One workspace path's declared memory_policy entries (a copy; null = none declared). */
   memoryPolicyOf(workspacePath: string): Map<string, PolicyEntry> | null {

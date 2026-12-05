@@ -81,3 +81,39 @@
 }
 .file-image img { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; }
 .file-image figcaption { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); text-align: center; font-variant-numeric: tabular-nums; }
+
+/* A phone's files page (FileExplorer.tsx, FileView.tsx; design client-phone-files, -file-view, -file-edit): each level under
+   a header of the side panels' height (app-shell.css --shell-tabs-height) — the tree's folder, or a file's name over its
+   path — with finger-wide buttons; the editor adds one row of 44px tools that never wraps (at a large text size it
+   scrolls sideways instead). */
+.shell-files-panel .file-phone-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  height: var(--shell-tabs-height);
+  padding-inline: 2px 4px;
+  border-bottom: 1px solid var(--line);
+  background: var(--sub);
+}
+.file-phone-head > .file-phone-title:first-child { padding-inline-start: 10px; }
+.file-phone-title { display: grid; flex: 1; min-width: 0; line-height: 1.25; }
+.file-phone-title > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-phone-title h2 { margin: 0; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
+.file-phone-title span { color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); }
+.shell-files-panel .file-phone-head .shell-icon-button { flex: none; width: 44px; height: 100%; min-height: 0; }
+.file-phone-head .shell-icon { width: 16px; height: 16px; }
+.file-phone-action { flex: none; height: calc(100% - 6px); padding: 0 14px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--surface); color: var(--text); font-size: calc(14px * var(--pf-ui-scale, 1)); }
+.file-phone-head .shell-group-menu { height: 100%; }
+.file-phone-head .shell-group-popover { min-width: 168px; }
+.file-phone-head .shell-group-popover .shell-button { min-height: 44px; padding-inline: 12px; font-size: calc(14px * var(--pf-ui-scale, 1)); }
+.file-phone-tools { display: flex; flex: none; gap: 6px; padding: 4px 8px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
+.file-phone-tools::-webkit-scrollbar { display: none; }
+.file-phone-tools button { flex: none; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
+  color: var(--text); font-size: calc(14px * var(--pf-ui-scale, 1)); white-space: nowrap; }
+.file-phone-tools .file-phone-save { border-color: var(--blue); background: var(--blue); color: var(--surface); font-weight: var(--pf-ui-medium, 600); }
+.file-phone-tools button:disabled { opacity: .5; }
+/* 放弃未保存的修改？ at the phone's bottom edge (above a keyboard that covers the page, desktop-surfaces.css). */
+.shell-files-panel[data-phone] .desktop-dialog.file-discard-dialog[open] { margin-block: auto max(12px, env(safe-area-inset-bottom, 0px)); }

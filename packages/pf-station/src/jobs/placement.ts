@@ -5,8 +5,8 @@
 
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { compareKeys, type api } from '@polyforge/pf-core/contract';
-import { pathEscape } from '@polyforge/pf-core/aihub';
+import type { api } from '@polyforge/pf-core/contract';
+import { compareGo, pathEscape } from '@polyforge/pf-core/gostd';
 import { CapsulesDir, repoCloneDir } from '@polyforge/pf-core/layout';
 import type { JobsCell, JobsEngine } from './deps.ts';
 
@@ -37,7 +37,7 @@ export async function placementFor(cell: JobsCell, probe: api.WorkItem, engine: 
   for (const name of (await claimRepoNames(cell, probe.id, probe.project)) ?? []) {
     if (!(await isRepoClone(repoCloneDir(ws, name)))) (p.missingRepos ??= []).push(name);
   }
-  p.missingRepos?.sort(compareKeys);
+  p.missingRepos?.sort(compareGo);
   return p;
 }
 

@@ -13,7 +13,7 @@
 // No route here hands an agent an AIHub credential: every hub call runs on the Cell's own client.
 
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import type { RouteRequest, Router } from '../routes/index.ts';
+import type { Route, RouteRequest, Router } from '../routes/index.ts';
 import { analysisEnqueueRoute } from './analysis_queue.ts';
 import { analysisRedoRoute } from './analysis_redo.ts';
 import { taskAnalysisWriteRoute } from './analysis_write.ts';
@@ -32,7 +32,6 @@ export {
   analysisNeeds,
   analysisPrompt,
   analysisRetryable,
-  shuttingDownDetail,
 } from './analysis_queue.ts';
 export { analysisRedoRefusal, redoEntryNeeds, newAnalysisRedoRequestID } from './analysis_redo.ts';
 export { writeAnalysisSection, analysisWriteAttempts } from './analysis_write.ts';
@@ -40,39 +39,35 @@ export { analysisComponentsSection, analysisComponentsTimeoutMs, runAnalysisTool
 export { analysisStepTiersSection } from './analysis_step_tiers.ts';
 export { AnalysisPrompt } from './analysis_prompt.ts';
 
-/** The face's eight Cell rows (uds-routes.json; Go routes.go:189-213 — POST /task/spawn is cut, D10). */
-export const ANALYSIS_ROUTES = Object.freeze([
-  { method: 'GET', path: '/task/list' },
-  { method: 'GET', path: '/task/show/{id}' },
-  { method: 'POST', path: '/task/cancel/{id}' },
-  { method: 'GET', path: '/task/memories/search' },
-  { method: 'GET', path: '/task/memories/{id}' },
-  { method: 'POST', path: '/analysis/enqueue' },
-  { method: 'POST', path: '/analysis/redo' },
-  { method: 'POST', path: '/task/analysis-write' },
-] as const);
-
 type Handler = (face: AnalysisFace, req: RouteRequest) => Promise<EngineResponse>;
 
-const HANDLERS: Readonly<Record<string, Handler>> = {
-  'GET /task/list': (face) => taskListRoute(face),
-  'GET /task/show/{id}': taskShowRoute,
-  'POST /task/cancel/{id}': taskCancelRoute,
-  'GET /task/memories/search': taskSearchRoute,
-  'GET /task/memories/{id}': taskMemoryRoute,
-  // the two routes that write the queue run through the face's shutdown gate (W72)
-  'POST /analysis/enqueue': (face, req) => face.serve('/analysis/enqueue', () => analysisEnqueueRoute(face, req)),
-  'POST /analysis/redo': (face, req) => face.serve('/analysis/redo', () => analysisRedoRoute(face, req)),
-  'POST /task/analysis-write': taskAnalysisWriteRoute,
-};
-
-/** Attaches the eight rows (ANALYSIS_ROUTES) at the Cell layer. */
-export function registerAnalysis(router: Pick<Router, 'registerRoute'>, deps: AnalysisDeps): void {
-  for (const { method, path } of ANALYSIS_ROUTES) {
-    const h = HANDLERS[`${method} ${path}`]!;
-    router.registerRoute(method, path, 'cell', (req) => {
+/** A Cell row served by the routed Cell's face. */
+function faceRoute(method: string, path: string, h: Handler): Route<AnalysisDeps> {
+  return {
+    scope: 'cell',
+    method,
+    path,
+    handler: (deps) => (req) => {
       if (req.cell === null) throw new Error(`${method} ${path}: a Cell route reached without its Cell`);
       return h(deps.face(req.cell), req);
-    });
-  }
+    },
+  };
+}
+
+/** The face's eight Cell rows (Go routes.go:189-213 — POST /task/spawn is cut, D10). */
+export const ANALYSIS_ROUTES: readonly Route<AnalysisDeps>[] = Object.freeze([
+  faceRoute('GET', '/task/list', (face) => taskListRoute(face)),
+  faceRoute('GET', '/task/show/{id}', taskShowRoute),
+  faceRoute('POST', '/task/cancel/{id}', taskCancelRoute),
+  faceRoute('GET', '/task/memories/search', taskSearchRoute),
+  faceRoute('GET', '/task/memories/{id}', taskMemoryRoute),
+  // the two routes that write the queue run through the face's shutdown gate (W72)
+  faceRoute('POST', '/analysis/enqueue', (face, req) => face.serve('/analysis/enqueue', () => analysisEnqueueRoute(face, req))),
+  faceRoute('POST', '/analysis/redo', (face, req) => face.serve('/analysis/redo', () => analysisRedoRoute(face, req))),
+  faceRoute('POST', '/task/analysis-write', taskAnalysisWriteRoute),
+]);
+
+/** Attaches the eight rows (ANALYSIS_ROUTES). */
+export function registerAnalysis(router: Pick<Router, 'registerRoute'>, deps: AnalysisDeps): void {
+  for (const r of ANALYSIS_ROUTES) router.registerRoute(r.method, r.path, r.scope, r.handler(deps));
 }

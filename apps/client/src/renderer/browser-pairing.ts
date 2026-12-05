@@ -3,8 +3,6 @@
 // the page opens — so the page keeps nothing; the device shows up in 设置 → 对外访问 → 手机 under its browser's name.
 import { cleartextOrigin, loopbackOrigin } from './settings/devices-client.ts';
 
-export const ticketPattern = /^[A-Za-z0-9_-]{43}$/;
-
 /** The ticket of a pairing link of this page's own host: `<origin>/app/pair#v1.<ticket>` (the QR code's text). */
 export function pairingLinkTicket(text: string, origin: string): { ticket: string } | { error: string } {
   let url: URL;

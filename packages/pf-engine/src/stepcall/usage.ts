@@ -5,9 +5,10 @@
 // and pi's `message` records), summed, with the context peak.
 
 import { open } from 'node:fs/promises';
-import { compareKeys, decode, go, type GoType } from '@polyforge/pf-core/contract';
-import { parseRFC3339Nano, type GoInt } from '@polyforge/pf-core/capsule';
-import { fixDecoded, goInt, goString, int64, scanLines } from '../sessionjsonl/goio.ts';
+import { decode, go, type GoType } from '@polyforge/pf-core/contract';
+import { type GoInt } from '@polyforge/pf-core/capsule';
+import { compareGo, decodeGoString, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
+import { fixDecoded, goInt, int64, scanLines } from '../sessionjsonl/goio.ts';
 
 /** The usage of one dispatch's transcripts. Counts are int64 (number when safe, else bigint). */
 export interface UsageSummary {
@@ -72,7 +73,7 @@ function zero(includesSubagents: boolean): UsageSummary {
 /** Whether timestamp is before since: as instants when both parse as RFC 3339, else as strings (timestamp unparsable). */
 function usageBefore(timestamp: string, since: string): boolean {
   const t = parseRFC3339Nano(timestamp);
-  if (t === null) return compareKeys(timestamp, since) < 0;
+  if (t === null) return compareGo(timestamp, since) < 0;
   const s = parseRFC3339Nano(since);
   return s !== null && t < s;
 }
@@ -99,7 +100,7 @@ export async function readUsage(paths: readonly string[] | null | undefined, inc
       await scanLines(fh, path, MaxUsageLineBytes, (line) => {
         let rec: UsageRec | undefined;
         try {
-          rec = decode(recT, goString(line));
+          rec = decode(recT, decodeGoString(line));
         } catch {
           return;
         }

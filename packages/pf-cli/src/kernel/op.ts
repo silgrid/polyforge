@@ -19,13 +19,13 @@ import type { AihubClient } from '@polyforge/pf-core/aihub';
  */
 export type RawJSON = Buffer;
 
-/** One request to the station's pf face (Go: the daemon's UDS HTTP routes, conformance/tables/uds-routes.json). */
+/** One request to the station's pf face (its routes: STATION_ROUTES in packages/pf-station/src/engine/station.ts). */
 export interface EngineRequest {
   /** GET | POST | PATCH | DELETE … */
   method: string;
   /** the request target: the route path plus "?" and the encoded query when there is one */
   path: string;
-  /** extra request headers (e.g. X-PF-User); the carrier adds its own (Host, Content-Length, Authorization, X-PF-Profile) */
+  /** extra request headers; the carrier adds its own (Host, Content-Length, Authorization, X-PF-Profile) */
   headers?: Readonly<Record<string, string>>;
   /** the body bytes (JSON); null/undefined = none */
   body?: Uint8Array | null;

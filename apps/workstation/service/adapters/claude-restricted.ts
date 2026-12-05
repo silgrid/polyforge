@@ -6,10 +6,10 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { claudeEfforts, modelRef } from '@polyforge/shared';
+import type { HarnessPicks } from '@polyforge/shared';
 import { contains } from '../config.ts';
-import { claudeEfforts, modelRef } from '../harness-options.ts';
 import { HttpError, record } from '../http.ts';
-import type { Picks } from '../harness-options.ts';
 import { locateClaudeResumeTranscript } from './claude-fork.ts';
 import type { PermissionCapability, RuntimeInput } from './types.ts';
 import { workspaceServer, workspaceToolNames } from './claude-workspace-mcp.mjs';
@@ -188,7 +188,7 @@ async function restrictedPrerequisites(input: Pick<RuntimeInput, 'id' | 'cwd' | 
   return { root, state, bin, node, credentials, transcript };
 }
 
-export async function claudePermissionCapability(cwd: string, requested: Picks | undefined, stateDir: string | undefined,
+export async function claudePermissionCapability(cwd: string, requested: HarnessPicks | undefined, stateDir: string | undefined,
   selected: string): Promise<PermissionCapability> {
   if (stateDir === undefined) return { profiles: ['confirm'], reason: refusalReasons.noSession };
   try {

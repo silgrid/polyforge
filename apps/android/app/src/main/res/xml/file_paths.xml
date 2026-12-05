@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M-BRIDGE: what the FileProvider (AndroidManifest.xml) may hand out: files being shared (Saves, cache/shared/) and,
+     on Android 8–9 only, files saved into the public Download directory. -->
+<paths>
+    <cache-path name="shared" path="shared/" />
+    <external-path name="downloads" path="Download/" />
+</paths>

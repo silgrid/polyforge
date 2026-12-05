@@ -11,9 +11,8 @@ import { AihubClient, decodeAnswer, type HubTransport } from '@polyforge/pf-core
 import { api, decode, go, GoRawJSON, marshal } from '@polyforge/pf-core/contract';
 import { asPfError, PfError } from '@polyforge/pf-core/errors';
 import type { EngineTransport, RawJSON } from '../kernel/op.ts';
-import { goQuote, goTrimSpace } from '../kernel/gostd.ts';
+import { goQuote, trimSpace } from '@polyforge/pf-core/gostd';
 
-export { goTrimSpace } from '../kernel/gostd.ts';
 import { DialError, udsExchange } from './uds.ts';
 
 export { DialError, ExchangeAbortedError, errnoText, udsExchange, type UdsAnswer, type UdsExchange } from './uds.ts';
@@ -154,7 +153,7 @@ export function parseWireError(status: number, body: Uint8Array): PfError {
     ae = undefined;
   }
   if (ae && ae.code) return new PfError(ae.code, ae.detail ?? '', ae.extra instanceof GoRawJSON ? ae.extra : undefined);
-  return new PfError(`HTTP-${status}`, goTrimSpace(text));
+  return new PfError(`HTTP-${status}`, trimSpace(text));
 }
 
 /**

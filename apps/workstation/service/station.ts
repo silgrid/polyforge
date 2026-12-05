@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { matchWorkspace, nameProviders } from '@polyforge/shared';
 import { claudeTranscript } from './adapters/claude-fork.ts';
 import type { Adapter } from './adapters/types.ts';
 import { Auth, sameOrigin } from './auth.ts';
@@ -12,12 +13,13 @@ import { createDashboardRoute } from './dashboard.ts';
 import { createDevices } from './devices.ts';
 import { authorizedCwd } from './config.ts';
 import type { Config } from './config.ts';
-import { readSessionFiles, searchSessionFiles, sessionFileDownload, sessionFileText } from './files.ts';
+import { readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload, sessionFileText, workspacePlaceId } from './files.ts';
+import type { WorkspacePlace } from './files.ts';
 import { sessionImageRoute } from './history-images.ts';
 import { forkSession, rewindSession } from './fork.ts';
 import { createGitHub } from './github.ts';
+import { createGitIdentity } from './git-identity.ts';
 import { createHarnesses } from './harnesses.ts';
-import { nameProviders } from './harness-options.ts';
 import { SessionHost } from './host.ts';
 import { createHostAihub } from './host-aihub.ts';
 import { createHostEnv } from './host-env.ts';
@@ -55,7 +57,6 @@ import { createTeamMessagesRoute } from './team-messages.ts';
 import { maxUploadBytes, storeUpload } from './uploads.ts';
 import { createWorkItemsRoute } from './work-items.ts';
 import { createWorkflows } from './workflows.ts';
-import { matchWorkspace } from './workspace-index.ts';
 import type { RouteHandler } from './workspace-index.ts';
 import { createWorkspaces } from './workspaces.ts';
 import { offlinePf } from './station-pf.ts';
@@ -117,6 +118,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // 设置 → 常规 → GitHub (github.ts): this host's gh and its github.com login, shared with the terminal and the steps.
   const github = createGitHub({ state, workspace, stationIssue: config.stationIssue });
   routes.push(github.handle);
+  // 设置 → 主机 → Git 身份 (git-identity.ts): the default identity and per-remote rules in this host's ~/.gitconfig.
+  routes.push(createGitIdentity({ stationIssue: config.stationIssue }).handle);
   const workspaceShell = new WorkspaceShell(workspace, token => auth.active(token));
   // The page's update of its own host (host-update.ts): the Bundle bootstrap's upgrade, run detached; it closes the
   // terminals once the page confirmed, and reports `switching` while the update holds the maintenance lease.
@@ -196,9 +199,20 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // The sidebar workspace menu's 「导出」 (import-v02-upload.ts) and 数据迁移 (migrations.ts: /api/migrations, its jobs, the export kit).
   routes.push(createImportV02Upload({ state, station: config, workspaces, store, available, initialOptions: harness => sessionDefaults.initialOptions(harness), prompt: (session, text) => hostFor(session).prompt(text) }).handle);
   const migrations = createMigrations({ state, station: config, workspaces, store, available, initialOptions: harness => sessionDefaults.initialOptions(harness), prompt: (session, text) => hostFor(session).prompt(text), kit: config.skill && join(config.skill, '..', '..', 'migrate-v02') }); routes.push(migrations.handle);
-  routes.push(sessionFileDownload(workspace, id => store.sessions.get(id))); // 文件栏「下载」(files.ts)
+  // The registered workspaces by their place ids (FILELINK2): besides a session's directory, the files panel reads
+  // another workspace's folder, where a reply's file link was found (files.ts searchWorkspaces).
+  const workspacePlaces = (): WorkspacePlace[] =>
+    (workspaces.registered() ?? []).map(({ path, name }) => ({ id: workspacePlaceId(path), name, path }));
+  /** What the file routes' id names: a session's directory, or a registered workspace's folder. */
+  const filePlace = (id: string): { cwd: string } | undefined => {
+    const session = store.sessions.get(id);
+    if (session || !id.startsWith('workspace-')) return session;
+    const place = workspacePlaces().find(item => item.id === id);
+    return place && { cwd: place.path };
+  };
+  routes.push(sessionFileDownload(workspace, filePlace)); // 文件栏「下载」(files.ts)
   // 文件栏「保存」(files.ts): a deleted workspace's sessions are read-only history.
-  routes.push(sessionFileText(workspace, id => store.sessions.get(id), cwd => workspaces.deletedAt(cwd) ? readOnlySession : undefined));
+  routes.push(sessionFileText(workspace, filePlace, cwd => workspaces.deletedAt(cwd) ? readOnlySession : undefined));
   routes.push(sessionImageRoute((id, name) => store.imagePath(id, name))); // 历史里的图片 (history-images.ts)
   // An OOM kill in the host's cgroup tells every open page (host-memory.ts).
   const hostMemory = watchHostMemory(frame => events.broadcast(frame));
@@ -796,14 +810,19 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       authorizeRequest(token);
       return json(res, 200, result);
     }
-    const filesRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/(files|file-preview|file-image|file-search)$/.exec(path);
+    const filesRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/(files|file-preview|file-image|file-search|file-index|workspace-search)$/.exec(path);
     if (filesRoute) {
       if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-      const session = store.sessions.get(filesRoute[1]);
+      const route = filesRoute[2] as 'files' | 'file-preview' | 'file-image' | 'file-search' | 'file-index' | 'workspace-search';
+      // workspace-search asks for a session: its link, its directory searched already, its own workspace first.
+      const session = route === 'workspace-search' ? store.sessions.get(filesRoute[1]) : filePlace(filesRoute[1]);
       if (!session) throw new HttpError(404, 'Session not found.');
-      const route = filesRoute[2] as 'files' | 'file-preview' | 'file-image' | 'file-search';
-      // file-search: a reply's file link not found where it says (files.ts searchSessionFiles).
+      const own = (place: WorkspacePlace) => Number(place.path === workspaces.workspaceOf(session.cwd));
+      // file-search: a reply's file link not found where it says (files.ts searchSessionFiles); workspace-search: nor
+      // anywhere in the session's directory (searchWorkspaces); file-index: the files the composer's 「@」 menu filters.
       const result = route === 'file-search' ? await searchSessionFiles(workspace, session.cwd, url.search)
+        : route === 'file-index' ? await indexSessionFiles(workspace, session.cwd, url.search)
+        : route === 'workspace-search' ? await searchWorkspaces(workspace, workspacePlaces().sort((a, b) => own(b) - own(a)), url.search, session.cwd)
         : await readSessionFiles(workspace, session.cwd, url.search, route, Boolean(workspaces.deletedAt(session.cwd)));
       authorizeRequest(token);
       return json(res, 200, result);
@@ -882,6 +901,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       if (workspaces.deletedAt(session.cwd)) throw new HttpError(409, readOnlySession, { accepted: false });
       admitWrite();
       switch (input.type) {
+        // The composer's 「/」 palette; a Pi session's own Pi answers, so it may start here as 恢复 starts it.
+        case 'get_commands':
+          if (Object.keys(input).length !== 1) throw new HttpError(400, 'get_commands takes no other field.', { accepted: false });
+          return json(res, 200, { ...await host.commands(() => authorizeRequest(token)) });
         case 'set_harness_options':
           return json(res, 200, await host.configureHarness(input.change, () => authorizeRequest(token)));
         case 'fork': {

@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
-  "description": "The TS pf's shared library: the Go pf's outside contract (wire types, error codes, crash points, UDS routes, PF_* env), the Go-style JSON encoder, the yaml.v3 parsing port and the workflow lane loader (polyforge#286 dev.29)",
+  "description": "The TS pf's shared library: wire types and error codes, crash points, station routes and PF_* env, the Go-behaviour helpers (gostd), the YAML loader and the workflow lane loader (polyforge#286)",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -25,5 +25,8 @@
     "test:unit": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
     "check:mutants": "node scripts/check-mutants.ts"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
   }
 }

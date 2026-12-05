@@ -1,7 +1,8 @@
-import type { HarnessOptions, HarnessPicks } from './harness-options.ts';
 import type {
-  BindingConflict, BindingError, InitResult, Workspace, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex,
-} from './workspaces.ts';
+  BackgroundTask, BindingConflict, BindingError, ContextUsage, HarnessOptions, HarnessPicks, InitResult, SessionCommands, SubagentRun,
+  SubagentWorktree,
+  ToolArgs, ToolDiff, Workspace, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex,
+} from '@polyforge/shared';
 
 export type Harness = 'pi' | 'claude';
 type HarnessUpdateStatus = 'updating' | 'updated' | 'up-to-date' | 'failed';
@@ -86,28 +87,6 @@ export type Message = {
  * notice in place.
  */
 export type HistoryNotice = { entryId: string; source: 'background_task' | 'subagent'; text: string; timestamp?: number };
-/**
- * Background work outside a call's own frames: Claude's background Bash and Monitor, the Pi extensions' background
- * commands (`bash`) and sub-agents (`agent`). `toolKey` names its card; `detail` the detail it can show.
- */
-export type BackgroundTask = {
-  taskId: string;
-  kind: 'bash' | 'monitor' | 'agent';
-  label: string;
-  status: 'running' | 'completed' | 'failed' | 'stopped';
-  startedAt?: number;
-  toolKey?: string;
-  detail?: 'output' | 'transcript';
-  /** A running Pi sub-agent that takes steers (`steerBackground`); absent from hosts that cannot steer. */
-  steerable?: true;
-  /** An isolated Pi sub-agent's git worktree (`subagentWorktree`); absent from hosts without isolation. */
-  worktree?: SubagentWorktree;
-};
-/**
- * The git worktree of a Pi sub-agent started with `isolation: "worktree"`: its path and branch, `state` as last reported
- * (`active` while it runs in it, `kept` with changes, `removed`). `agentId` names the agent on a tool row.
- */
-export type SubagentWorktree = { agentId?: string; path: string; branch: string; state: 'active' | 'kept' | 'removed' };
 /** What an isolated sub-agent's worktree holds against the commit it started from (the host's live reading). */
 export type WorktreeChanges = { commits: number; dirty: number; untracked: number; files: number; insertions: number; deletions: number; stat: string };
 /**
@@ -126,22 +105,6 @@ export type TranscriptRow =
   | { kind: 'tool'; name: string; args?: ToolArgs; status: 'running' | 'success' | 'error' | 'unknown' };
 /** The latest rows of a background sub-agent's session, read only; `hasMore` when earlier rows were left out. */
 export type BackgroundTranscript = { subagentType?: string; rows: TranscriptRow[]; hasMore: boolean };
-/** Bounded call arguments: long strings and lists are clipped, credential-like keys removed. */
-export type ToolArgs = { readonly [key: string]: unknown };
-/**
- * A unified patch of an applied edit, clipped for display; the counts cover the whole change.
- * A whole-file write has no `removed`: the content it replaced, if any, is unknown.
- */
-export type ToolDiff = { patch: string; added: number; removed?: number };
-export type SubagentTool = { name: string; args?: ToolArgs; status: 'running' | 'success' | 'error' };
-/**
- * A sub-agent started by a tool call: its latest tools and its result or latest text; `startedAt` when its call started,
- * `background` when it runs on after the call ended.
- */
-export type SubagentRun = {
-  status: 'running' | 'completed' | 'failed' | 'stopped'; toolCount: number; tools: SubagentTool[]; result?: string;
-  startedAt?: number; background?: true;
-};
 /** `images`: the pictures of the call's result the host kept. */
 export type ToolDetail = { args?: ToolArgs; diff?: ToolDiff; agent?: SubagentRun; worktree?: SubagentWorktree; images?: HistoryImage[] };
 export type HistoryTool = {
@@ -152,20 +115,6 @@ export type HistoryTool = {
   ended?: true;
   result?: string;
 } & ToolDetail;
-/** Context window use after the latest model reply; either side can be unknown. */
-export type ContextUsage = { usedTokens?: number; contextWindow?: number; stats?: UsageStats };
-/** One row of Claude's estimated context breakdown (`/context`); `kind` decides how it is shown, `name` is Claude's. */
-export type UsageCategory = { id: string; name: string; tokens: number; kind: 'used' | 'free' | 'buffer' | 'deferred' };
-/**
- * The session statistics of a usage report: the model, the auto-compaction threshold (false: off), Claude's breakdown,
- * and the session's running totals (sub-agents included) with a list-price cost estimate. Absent parts are unknown.
- */
-export type UsageStats = {
-  model?: string;
-  autoCompact?: number | false;
-  categories?: UsageCategory[];
-  totals?: { input: number; output: number; cacheRead: number; cacheWrite: number; cost?: number };
-};
 export type History = { messages: Message[]; tools: HistoryTool[]; notices?: HistoryNotice[]; entryIds: string[]; hasMore: boolean; before?: string };
 /** `contextUsage` is the workstation's last report, also for an idle session. */
 export type Lease = { running: boolean; awaiting: boolean; contextUsage?: ContextUsage };
@@ -179,15 +128,14 @@ export type Answer = { confirmed: boolean } | { value: string } | { cancelled: t
 export type Availability = 'available' | 'unavailable' | 'unknown';
 /** `claude`: whether Claude Code can run, by the harness snapshot read on connecting (`unknown` when that read failed). */
 export type Connection = { key: string; address: string; claude: Availability; list: SessionList };
-/** A running step session's context window: counts and a model id only. */
-export type JobContext = { tokens?: number; window?: number; percent?: number; model?: string };
 export type JobRow = {
   wi: string; slug: string; profile: string; status: string; project?: string; goal?: string; currentStep?: string;
   /** The first line of the open question. */
   question?: string;
   /** The in-flight dispatch's `<harness>:<model>[:<effort>]`. */
   model?: string;
-  context?: JobContext;
+  /** The running step session's context use: counts and a model id only. */
+  context?: ContextUsage;
 };
 /** One task of `GET /api/polyforge/tasks` (a one-off `pf task`); `goal` is the prompt summary, `summary` its report tail. */
 export type TaskRow = {
@@ -214,7 +162,8 @@ export type JobDetail = {
   declaredSteps?: { id: string; skippable: boolean }[];
   events?: JobEvent[];
   replyReceipts?: JobReplyReceipt[];
-  context?: JobContext;
+  /** The running step session's context use: counts and a model id only. */
+  context?: ContextUsage;
   updatedAt?: string;
 };
 export type JobCandidate = { harness: 'pi' | 'claude'; model: string; effort?: string };
@@ -322,6 +271,12 @@ type Operations = {
   status: [{ key: string; id: string }, Lease];
   harnessOptions: [{ key: string; id: string; catalog?: boolean }, HarnessOptions];
   configureHarness: [{ key: string; id: string; change: HarnessPicks }, HarnessOptions];
+  /**
+   * What the composer's 「/」 palette lists besides the page's own commands: the Harness's commands and skills for this
+   * session; `unavailable` says why it offers none (a restricted permission profile). A Pi session's own Pi answers,
+   * so the host starts it for the question.
+   */
+  sessionCommands: [{ key: string; id: string }, SessionCommands];
   /** `editOf`: 「从此处编辑」, the history row id of the user message the session continues from before. */
   /**
    * `requestId`: the send's request ID (the host runs one request ID once); `retry`: the send went before and its outcome
@@ -400,7 +355,8 @@ export class WriteRefused extends Error {}
  */
 export class HostUnavailable extends Error {}
 export interface Transport {
-  call<A extends Action>(action: A, input: Input<A>): Promise<Reply<Output<A>>>;
+  /** `signal` stops a read that takes one (the workspace index, folders and projects: their dialog closed). */
+  call<A extends Action>(action: A, input: Input<A>, signal?: AbortSignal): Promise<Reply<Output<A>>>;
   onEvent(listener: (packet: EventPacket) => void): () => void;
   harnessInstallations(key: string, signal: AbortSignal, harness?: Harness, action?: 'update'): Promise<HarnessInstallations>;
   /** Chooses the host's npm registry (`npmmirror`, `npmjs` or an https address); rejects with the host's reason. */

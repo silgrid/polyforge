@@ -1,8 +1,9 @@
 // @polyforge/pf-station/server — the station's pf socket face (polyforge#286 dev.29 E0; C0 interface §2 F6, A1 S1/S4).
 // Go: internal/polyforge/daemon/cells.go listenHostUDS and Host.Run's http.Server.
 //
-// AF_UNIX, HTTP/1.1. One station per socket: a live listener refuses the start, a dead one (ECONNREFUSED: the
-// predecessor was killed -9) is unlinked. The socket is born 0600 — umask(0o177) on the main thread around the
+// AF_UNIX, HTTP/1.1, origin-form request targets; every answer is framed by Content-Length (the clients — pf's
+// udsExchange and the launcher's node:http — read it). One station per socket: a live listener refuses the start, a
+// dead one (ECONNREFUSED: the predecessor was killed -9) is unlinked. The socket is born 0600 — umask(0o177) on the main thread around the
 // bind — so only the station's uid reaches the user face. A client that half-closes after its request still gets a
 // slow answer (S1). Each request: the token guard (guard.identify), then Router.dispatch.
 
@@ -108,7 +109,7 @@ async function serve(router: Router, tokens: TokenResolver, req: IncomingMessage
     if (!res.writableFinished) ac.abort(new Error('the caller is gone'));
   });
   const method = req.method ?? 'GET';
-  const target = originForm(req.url ?? '/');
+  const target = req.url ?? '/';
   const body = await readBody(req);
   let answer: EngineResponse;
   try {
@@ -120,11 +121,6 @@ async function serve(router: Router, tokens: TokenResolver, req: IncomingMessage
     answer = answerErrorOf(e);
   }
   writeAnswer(req, res, answer);
-}
-
-/** An absolute-form target's path and query (Go accepts both forms). */
-function originForm(url: string): string {
-  return url.replace(/^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*/, '') || '/';
 }
 
 /** The request's headers, one value each (Go r.Header.Get: the first). */
@@ -145,15 +141,10 @@ async function readBody(req: IncomingMessage): Promise<Uint8Array> {
   return Buffer.concat(chunks);
 }
 
-/** Go net/http's bufferBeforeChunkingSize: an answer that fits is sent with Content-Length. */
-const GO_CHUNKING_BUFFER = 2048;
 /** Framing is the server's: a handler's hop-by-hop headers are not passed on. */
 const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'content-length', 'te', 'trailer', 'upgrade', 'proxy-connection']);
 
-/**
- * Writes an answer as Go's server frames it: a body that fits 2 KiB with Content-Length, a larger one chunked on
- * HTTP/1.1 and delimited by the close on HTTP/1.0; HEAD, 1xx, 204 and 304 carry none.
- */
+/** Writes an answer, its body (the router's, whole) framed by Content-Length; HEAD, 1xx, 204 and 304 carry none. */
 function writeAnswer(req: IncomingMessage, res: ServerResponse, a: EngineResponse): void {
   res.statusCode = a.status;
   for (const [k, v] of Object.entries(a.headers)) if (!HOP_BY_HOP.has(k.toLowerCase())) res.setHeader(k, v);
@@ -162,11 +153,6 @@ function writeAnswer(req: IncomingMessage, res: ServerResponse, a: EngineRespons
     res.end();
     return;
   }
-  if (a.body.length <= GO_CHUNKING_BUFFER) {
-    res.setHeader('content-length', a.body.length);
-    res.end(a.body);
-    return;
-  }
-  res.write(a.body);
-  res.end();
+  res.setHeader('content-length', a.body.length);
+  res.end(a.body);
 }

@@ -37,14 +37,14 @@ import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/pf-core/errors';
 import { ERROR_CODES, decode } from '@polyforge/pf-core/contract';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { CapsuleJSON, DirRepos, GitignoreContent, Identity } from '@polyforge/pf-core/capsule';
-import { byteCompare } from '../taskrepo/taskrepo.ts';
-import { cEnv, ctxError, environ, errText, exitCode, isDeadline, runGitCtx, wrapError, type GitResult } from './exec.ts';
+import { cEnv, ctxError, environ, exitCode, isDeadline, runGitCtx, wrapError, type GitResult } from './exec.ts';
 import { seams } from './seams.ts';
 import { diagnoseOversize, guardStagedTree, leaveOutOversize, announceOversize, infoExcludePath } from './oversize.ts';
+import { compareGo, fields, isNotExist } from '@polyforge/pf-core/gostd';
 
 export { cEnv };
 
@@ -359,11 +359,6 @@ export function uncheckedOutPath(msg: string): string {
   return p;
 }
 
-/** fields is Go's strings.Fields (split around runs of white space). */
-export function fields(s: string): string[] {
-  return s.split(/[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/).filter((x) => x !== '');
-}
-
 // ---------------------------------------------------------------------------
 // The chain lane
 
@@ -501,7 +496,7 @@ async function pushLocked(signal: AbortSignal | null, o: Opts): Promise<{ pushed
     try {
       env = await hubEnv(o, true, cred.additions);
     } catch (err) {
-      return { pushed: false, pushMs: 0, err: new PfError(ERROR_CODES.ErrGitInternal, errText(err)) };
+      return { pushed: false, pushMs: 0, err: new PfError(ERROR_CODES.ErrGitInternal, errorText(err)) };
     }
     const pushStart = Date.now();
     const r = await seams.gitTimedCtx(signal, seams.chainRemoteTimeoutMs, env, o.capsuleDir, 'push', o.remoteURL, 'HEAD:refs/heads/main');
@@ -549,7 +544,7 @@ export interface CarrierSrc {
 /** readDirSorted answers a directory's entries in Go's os.ReadDir order (by name, bytewise). */
 async function readDirSorted(dir: string): Promise<import('node:fs').Dirent[]> {
   const ents = await fsp.readdir(dir, { withFileTypes: true });
-  return ents.sort((a, b) => byteCompare(a.name, b.name));
+  return ents.sort((a, b) => compareGo(a.name, b.name));
 }
 
 /**
@@ -576,7 +571,7 @@ export async function pushTaskRefsLocked(o: Opts, chainOK: boolean): Promise<{ r
   try {
     reposDir = await fsp.realpath(reposDir);
   } catch (err) {
-    return { reposDir: '', srcs: [], failed: ['repos/ (' + errText(err) + ')'] };
+    return { reposDir: '', srcs: [], failed: ['repos/ (' + errorText(err) + ')'] };
   }
   const srcs: CarrierSrc[] = [];
   const failed: string[] = [];
@@ -605,7 +600,7 @@ export async function pushTaskRefsLocked(o: Opts, chainOK: boolean): Promise<{ r
   try {
     cred = await credentialEnv(o);
   } catch (cerr) {
-    process.stderr.write(`gitops: ${o.workItemID}: task-ref push skipped (credential prep failed): ${errText(cerr)}\n`);
+    process.stderr.write(`gitops: ${o.workItemID}: task-ref push skipped (credential prep failed): ${errorText(cerr)}\n`);
     for (const s of srcs) failed.push(s.name);
     return { reposDir, srcs, failed };
   }
@@ -676,7 +671,7 @@ export async function carrierSourceT(o: Opts, reposDir: string, name: string): P
   try {
     env = await carrierEnv(o, reposDir);
   } catch (err) {
-    return { objects: '', sha: '', reason: 'repos/' + name + ': ' + errText(err) };
+    return { objects: '', sha: '', reason: 'repos/' + name + ': ' + errorText(err) };
   }
   // safe.directory: the repo may be owned by another uid (#135).
   const flags = [...carrierFlags, '-c', 'safe.directory=' + dir];
@@ -708,10 +703,6 @@ async function lstatOrNull(p: string): Promise<import('node:fs').Stats | null> {
   } catch {
     return null;
   }
-}
-
-function isNotExist(err: unknown): boolean {
-  return (err as NodeJS.ErrnoException)?.code === 'ENOENT';
 }
 
 /**
@@ -756,14 +747,14 @@ async function carrierSelfContainBorrowedStore(o: Opts, dir: string, gitDir: str
     try {
       await fsp.rename(aside, altPath);
     } catch (rerr) {
-      process.stderr.write(`gitops: ${o.workItemID}: cannot restore the borrowed store of ${dir}: ${errText(rerr)}\n`);
+      process.stderr.write(`gitops: ${o.workItemID}: cannot restore the borrowed store of ${dir}: ${errorText(rerr)}\n`);
     }
     return carrierAlternatesRefusal;
   }
   try {
     await fsp.rm(aside);
   } catch (err) {
-    process.stderr.write(`gitops: ${o.workItemID}: cannot drop the borrowed-store record of ${dir}: ${errText(err)}\n`);
+    process.stderr.write(`gitops: ${o.workItemID}: cannot drop the borrowed-store record of ${dir}: ${errorText(err)}\n`);
     return carrierAlternatesRefusal;
   }
   return '';
@@ -1387,7 +1378,7 @@ export async function clearIndexLocks(workItemID: string, gitDir: string, capsul
       const reposDir = path.join(capsuleDir, DirRepos);
       let names: string[] = [];
       try {
-        names = (await fsp.readdir(reposDir)).sort(byteCompare);
+        names = (await fsp.readdir(reposDir)).sort(compareGo);
       } catch {
         // no repos/
       }
@@ -1472,7 +1463,7 @@ function firstDiverged(a: CarrierAlerts | null | undefined, ref: string): boolea
  */
 export function isPermanentPushRejection(err: unknown): boolean {
   if (err === null || err === undefined) return false;
-  const msg = errText(err);
+  const msg = errorText(err);
   if (refCasRejected(msg)) return false;
   return msg.includes('[remote rejected]') || msg.includes('pre-receive hook declined') || isNonFastForward(err, '');
 }
@@ -1485,7 +1476,7 @@ export function isPermanentPushRejection(err: unknown): boolean {
 export function isTransientRemoteFailure(err: unknown): boolean {
   let text = '';
   for (let e: unknown = err; e !== null && e !== undefined; e = e instanceof Error ? e.cause : undefined) {
-    text += ' ' + errText(e).toLowerCase();
+    text += ' ' + errorText(e).toLowerCase();
   }
   for (const m of [
     'timed out', 'could not resolve host', 'connection refused', 'connection reset',
@@ -1500,13 +1491,13 @@ export function isTransientRemoteFailure(err: unknown): boolean {
 /** Reports a remote git call the git face refused for its credential (HTTP 401/403). */
 export function isCredentialRefused(err: unknown): boolean {
   if (err === null || err === undefined) return false;
-  const msg = errText(err);
+  const msg = errorText(err);
   return msg.includes('Authentication failed') || msg.includes('returned error: 401') || msg.includes('returned error: 403');
 }
 
 /** Reports a push refused non-fast-forward; err may be null, out is the push output. */
 export function isNonFastForward(err: unknown, out: string): boolean {
   let msg = out;
-  if (err !== null && err !== undefined) msg += ' ' + errText(err);
+  if (err !== null && err !== undefined) msg += ' ' + errorText(err);
   return msg.includes('non-fast-forward') || msg.includes('(fetch first)');
 }

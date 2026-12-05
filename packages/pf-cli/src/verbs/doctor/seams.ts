@@ -4,21 +4,23 @@
 // Production code reads them through this one object; a test overrides a
 // member and restores it.
 
-import { dataDir } from '@polyforge/pf-core/config';
+import { dataDir, probePython, type PythonProbe } from '@polyforge/pf-core/config';
+import { lookPathSync } from '@polyforge/pf-core/exec';
 import { cellDir } from '@polyforge/pf-core/layout';
-import { lookPath, environ } from './proc.ts';
-import { probePythonWith, type LookPath, type ProbePython } from './host.ts';
+import type { LookPath } from './host.ts';
 import type { Env } from './ladder.ts';
 
 export const seams = {
   /** time.Now */
   now: (): Date => new Date(),
   /** exec.LookPath over the invocation's PATH */
-  lookPath: (env: Env): LookPath => (name) => lookPath(name, env.PATH ?? '') ?? new Error(`exec: "${name}": executable file not found in $PATH`),
+  lookPath: (env: Env): LookPath => (name) => lookPathSync(name, env.PATH ?? ''),
   /** ProbePython */
-  probePython: (env: Env): ProbePython => probePythonWith(environ(env), env.PATH ?? ''),
+  probePython: (env: Env): PythonProbe => probePython(env),
   /** os.DevNull */
   devNull: '/dev/null',
+  /** extra KEY=VALUE pairs of the git identity probes (tests: GIT_CONFIG_NOSYSTEM=1) */
+  identityEnv: [] as string[],
   /** cellcfg.CellDir(DataDir(home), cell) */
   cellDataDir: (home: string, cell: string): string => cellDir(dataDir(home), cell),
 };

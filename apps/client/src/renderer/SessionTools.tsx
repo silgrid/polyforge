@@ -1,15 +1,15 @@
-import { Fragment, memo, useId, useLayoutEffect, useState } from 'react';
+import { createContext, Fragment, memo, useContext, useId, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { History, HistoryImage, HistoryNotice, Message, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, ToolEvent } from '../shared/contract.ts';
+import type { ModelRef, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff } from '@polyforge/shared';
+import type { History, HistoryImage, HistoryNotice, Message, ToolEvent } from '../shared/contract.ts';
 import { HistoryImages } from './HistoryImages.tsx';
-import type { ModelRef } from '../shared/harness-options.ts';
 import { isRecord } from '../shared/wire.ts';
 import { SessionIcon } from './SessionIcon.tsx';
 import { CardWorktree } from './SubagentWorktree.tsx';
 import { isAnchor, layoutTurns, processLabel } from './session-turns.ts';
 import './session-tools.css';
 
-type ToolRun = {
+export type ToolRun = {
   key: string;
   name: string;
   status: 'running' | 'success' | 'error' | 'unknown';
@@ -37,6 +37,13 @@ type ToolRuns = {
   previous: ToolRun[];
   current: ReadonlyMap<string, ToolRun>;
 };
+
+/**
+ * A page's own card for some calls (the workflow editor's patch cards, workflow-patch.tsx): a node replaces the regular
+ * card, undefined keeps it. Without a provider — every other page — each call keeps the regular card.
+ */
+export type ToolCardRender = (run: ToolRun) => ReactNode | undefined;
+export const ToolCardContext = createContext<ToolCardRender | undefined>(undefined);
 
 export const emptyToolRuns: ToolRuns = { turn: 0, finished: false, live: false, previous: [], current: new Map() };
 
@@ -298,6 +305,8 @@ function EditCard({ run }: { run: ToolRun }) {
 }
 
 const ToolCard = memo(function ToolCard({ run, inline, settled, open }: { run: ToolRun; inline: boolean; settled: boolean; open: boolean }) {
+  const own = useContext(ToolCardContext)?.(run);
+  if (own) return own;
   const plan = planItems(run);
   if (plan) return <PlanCard run={run} items={plan} open={open} />;
   if (run.agent) return <AgentCard run={run} settled={settled} />;

@@ -1,11 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isAbsolute } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import { claudeEfforts, contextUsage as readContextUsage, piEfforts } from '@polyforge/shared';
+import type { ContextUsage } from '@polyforge/shared';
 import { count } from './cells.ts';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
   workspaceParam } from './data-scope.ts';
 import type { Cell } from './data-scope.ts';
-import { claudeEfforts, piEfforts } from './harness-options.ts';
 import { HttpError, json, readJson, record, refused, requestAborted, writeError } from './http.ts';
 import type { Data } from './http.ts';
 import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from './station-pf.ts';
@@ -143,19 +144,14 @@ export function moment(value: unknown): string | undefined {
   return at && !at.startsWith('0001-') ? at : undefined;
 }
 
-/** protocol.ContextUsage: numbers, a model id and a timestamp. An unknown value stays absent. */
-function contextUsage(value: unknown) {
+/**
+ * pf's protocol.ContextUsage ({tokens, window, percent, model, as_of}) in the page's one shape of context use
+ * (@polyforge/shared ContextUsage): the count, the window and the model. The percent follows from the two; the
+ * timestamp is not shown. An unknown value stays absent.
+ */
+function contextUsage(value: unknown): ContextUsage | undefined {
   const raw = record(value);
-  if (!raw) return;
-  const tokens = count(raw.tokens);
-  const window = count(raw.window) || undefined;
-  const percent = typeof raw.percent === 'number' && Number.isFinite(raw.percent) && raw.percent >= 0 && raw.percent <= 10_000
-    ? raw.percent : undefined;
-  const model = line(raw.model, 256);
-  const asOf = timestamp(raw.as_of);
-  if (tokens === undefined && window === undefined && model === undefined) return;
-  return { ...(tokens !== undefined ? { tokens } : {}), ...(window !== undefined ? { window } : {}),
-    ...(percent !== undefined ? { percent } : {}), ...(model ? { model } : {}), ...(asOf ? { asOf } : {}) };
+  return raw && readContextUsage({ usedTokens: raw.tokens, contextWindow: raw.window, stats: { model: raw.model } });
 }
 
 /** A write pf refused before anything was written (a typed 4xx refusal or the op's own check), as the route answers it. */

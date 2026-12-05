@@ -58,9 +58,13 @@ export function initialFace(chosenRole: string, launcher: string): MachineFaceSt
 /** Go api.MachineFaceVersion. */
 export const MachineFaceVersion = 1;
 
-/** Go api.FullCapability(). */
+/**
+ * The capability card the heartbeat carries: the machine-face methods this station answers (Go api.FullCapability
+ * less message.deliver — the message face is not ported, dev.30 D7). AIHub checks progress.query and artifact.read
+ * before it relays a query (internal/aihub/server/progress.go) and stores the card otherwise unread.
+ */
 export function fullCapability(): api.CapabilityCard {
-  return { methods: ['progress.query', 'artifact.read', 'message.deliver'], version: MachineFaceVersion };
+  return { methods: ['progress.query', 'artifact.read'], version: MachineFaceVersion };
 }
 
 /** Go faceHeartbeat: the role, capability and one-shot force the heartbeat carries. */
@@ -115,12 +119,3 @@ export function faceStatus(core: CellCore): Record<string, unknown> {
   };
 }
 
-/** Go faceAvailable (E3 WatchCell.faceAvailable). */
-export function faceAvailable(core: CellCore): boolean {
-  return core.face.available;
-}
-
-/** Go faceRole. */
-export function faceRole(core: CellCore): string {
-  return core.face.role;
-}

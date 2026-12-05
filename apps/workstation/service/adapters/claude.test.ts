@@ -13,6 +13,7 @@ import { DeliveryRefused } from './types.ts';
 import type { Runtime, RuntimeInput } from './types.ts';
 import type { PermissionProfile } from '../permissions.ts';
 import { projectNotice } from '../store.ts';
+import { SESSION_RULES } from './session-rules.ts';
 
 type Frame = Record<string, any>;
 const fixture = new URL('./fixtures/claude.mjs', import.meta.url);
@@ -171,6 +172,23 @@ test('native default launches with bypassPermissions; confirm uses the native de
     ]);
     assert.ok(launch.resumedHistory.length > 0);
     assert.deepEqual(turns(records.filter(row => row.pid === launch.pid))[0].request, { subtype: 'set_permission_mode', mode: 'default' });
+  }
+});
+
+test('every native start, confirm too, appends the host\'s session rules to Claude\'s system prompt: the text Pi\'s native start appends', testOptions, async t => {
+  const h = await environment(t);
+  for (const profile of [undefined, 'confirm'] as const) {
+    const live = await h.launch(profile);
+    await live.runtime.prompt('hello');
+    await live.event('agent_settled');
+    await live.close();
+  }
+  const launches = (await h.records()).filter(row => row.kind === 'launch');
+  assert.equal(launches.length, 2);
+  for (const { args } of launches) {
+    const at = args.indexOf('--append-system-prompt');
+    assert.deepEqual(args.slice(at, at + 2), ['--append-system-prompt', SESSION_RULES]);
+    assert.equal(args.lastIndexOf('--append-system-prompt'), at);
   }
 });
 
@@ -874,4 +892,27 @@ test('reports native result and process errors, rejects a missing binary', testO
   await s.event('agent_settled');
   await s.runtime.prompt('exit');
   assert.equal((await s.exit)?.message, 'Claude exited (17)');
+});
+
+// The composer's 「/」 palette (polyforge#286 dev.30 SLASHCMD).
+test('Claude\'s commands come from initialize before a session runs, and from the names each init frame lists once it does', testOptions, async t => {
+  const h = await environment(t);
+  // No session yet: a standalone initialize, as the model catalog's (descriptions cut to one line, no session started).
+  const described = await claude.commands!(h.cwd);
+  assert.deepEqual(described, [
+    { name: 'compact', description: 'Clear conversation history but keep a summary in context', source: 'command' },
+    { name: 'review', description: 'Review a pull request', source: 'command' },
+    { name: 'deep-research', description: 'Deep research harness', source: 'command' },
+    { name: 'retired', description: 'Only the report names it', source: 'command' },
+  ]);
+  const session = await h.launch();
+  // Before its first turn the runtime has seen no init frame.
+  assert.equal(await session.runtime.commands!(), undefined);
+  await session.runtime.prompt('hello');
+  await session.event('agent_settled');
+  assert.deepEqual(await session.runtime.commands!(), [
+    { name: 'compact', source: 'command' }, { name: 'review', source: 'command' },
+    { name: 'deep-research', source: 'skill' }, { name: 'release-notes', source: 'command' },
+  ]);
+  await session.close();
 });

@@ -3,6 +3,7 @@ import { createServer as httpServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/shared';
 import { LiveReply } from '../../workstation/service/live-reply.ts';
 
 const password = 'fixture-secret';
@@ -73,19 +74,6 @@ const projectText = {
   manageRepos: '只有项目维护者或管理员能管理仓库。',
   repoUnwritable: '此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。',
 };
-// The host's input rules for a repo (projects.ts): a name that is one safe directory and git ref segment, an address on
-// one line that holds no credentials, a description of one line.
-const repoName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const repoNameProblem = name => typeof name === 'string' && repoName.test(name) && !name.includes('..') && !name.endsWith('.lock') ? undefined
-  : '仓库名只能用字母、数字、.、- 和 _，以字母或数字开头，最多 64 个字符，不能含「..」或以 .lock 结尾。';
-const repoUrlProblem = url => {
-  if (typeof url !== 'string' || !url.trim()) return '请填写仓库地址。';
-  const text = url.trim();
-  if (text.length > 2048 || /[\s\x00-\x1f\x7f-\x9f]/.test(text) || text.startsWith('-')) return '仓库地址不能含空白或控制字符，不能以 - 开头，最多 2048 个字符。';
-  if (/^https?:\/\/[^/]*@/i.test(text) || /^[a-z][a-z0-9+.-]*:\/\/[^/@]*:[^/@]*@/i.test(text)) return '地址里不要写账号、密码或令牌：认领工单的主机用自己的 git 凭据克隆。';
-};
-const repoDescriptionProblem = text => typeof text === 'string' && text.trim().length <= 500 && !/[\x00-\x1f\x7f-\x9f]/.test(text) ? undefined
-  : '仓库说明最多 500 个字符，不能换行或含控制字符。';
 // pf trims a name and an address and refuses a blank one: such a list is shown read-only (reposBlock).
 const reposUnwritable = repos => repos.some(({ name, url }) => !name.trim() || !url.trim() || name !== name.trim() || url !== url.trim());
 
@@ -307,7 +295,7 @@ function createProjectsHub(options = {}, aihub, created) {
       if (cell.old || !cell.me || meOf(cell).kind === 'machine' || cell.scope) {
         return refuse(response, 403, '此 AIHub 账号不能新建项目（机器账号或只限一个项目的密钥）。', { code: 'AUTH-403' });
       }
-      if (!/^[a-z0-9][a-z0-9-_]{0,39}$/.test(input.name ?? '')) return refuse(response, 400, '项目名只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。');
+      if (!newProjectName.test(input.name ?? '')) return refuse(response, 400, '项目名只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。');
       if (cell.projects.some(project => project.name === input.name)) {
         return refuse(response, 409, '项目名已被占用，请换一个名称。', { code: 'CORE-409', detail: `CORE-409: project ${input.name} already exists` });
       }
@@ -380,6 +368,56 @@ function createProjectsHub(options = {}, aihub, created) {
   }
 
   /**
+   * 设置 › AIHub › 用户 (workstation/service/users.ts): who each Cell's key is (`pf whoami`), an admin's list of the
+   * AIHub's users (`pf users list`), a new user (`pf users create`) and a key issued to one (`pf api-keys create`).
+   * The users are this hub's, shared by every Cell; a key is counted on its user and its plaintext answered once.
+   */
+  let keySerial = 0;
+  function usersRoute(request, response, method, pathname, searchParams, input) {
+    const userRow = row => ({ id: row.id, displayName: row.name, ...(row.email ? { email: row.email } : {}), kind: row.type,
+      role: row.admin ? 'admin' : 'writer', keys: row.keys ?? 0 });
+    if (pathname === '/api/settings/users' && method === 'GET') {
+      return send(response, { cells: cells.filter(cell => cell.state === 'serving' || cell.state === 'degraded').map(cell => ({
+        profile: cell.profile, ...(cell.server ? { server: cell.server } : {}), ...(cell.builtin ? { builtin: true } : {}),
+        ...(cell.old ? { issue: unsupported } : { me: meOf(cell) }) })) });
+    }
+    const cell = cells.find(item => item.profile === (method === 'POST' ? input?.profile : searchParams.get('profile')));
+    const admin = cell && !cell.old && meOf(cell).admin;
+    const notAdmin = { error: '只有 AIHub 管理员能管理用户。', code: 'AUTH-403', detail: 'AUTH-403: admin role required' };
+    if (pathname === '/api/settings/users/list' && method === 'GET') {
+      if (!cell) return send(response, { error: '请指定有效的 AIHub。' }, 400);
+      if (!admin) return send(response, notAdmin, 403);
+      return send(response, { users: users.map(userRow), total: users.length });
+    }
+    if (pathname !== '/api/settings/users' || method !== 'POST') return send(response, { error: 'Unsupported fixture users endpoint' }, 404);
+    const own = `${request.socket.encrypted ? 'https' : 'http'}://${request.headers.host}`;
+    if (request.headers.origin !== own) return refuse(response, 403, '请求须来自本主机页面。');
+    if (!cell) return refuse(response, 400, '请指定有效的 AIHub。');
+    if (!admin) return refuse(response, 403, notAdmin.error, notAdmin);
+    if (failure) {
+      const { status, ...body } = failure;
+      failure = undefined;
+      return refuse(response, status, body.error, body);
+    }
+    if (input.action === 'create') {
+      const name = typeof input.displayName === 'string' ? input.displayName.trim() : '';
+      if (!name || (input.kind === 'human' && !input.email)) return refuse(response, 400, '人类用户须填写显示名和邮箱。', { code: 'CORE-400' });
+      const row = { id: `usr_new${users.length}`, name, type: input.kind === 'machine' ? 'machine' : 'human', admin: input.role === 'admin',
+        ...(input.email ? { email: input.email } : {}), keys: 0 };
+      users.push(row);
+      return send(response, { ok: true, user: userRow(row) });
+    }
+    if (input.action === 'key') {
+      const row = user(input.user);
+      if (!row) return refuse(response, 404, '用户不存在，请刷新后重试。', { code: 'CORE-404' });
+      row.keys = (row.keys ?? 0) + 1;
+      keySerial += 1;
+      return send(response, { ok: true, key: { id: `key_${keySerial}`, name: '', plain: `pf_fixture_secret_${keySerial}` } });
+    }
+    return refuse(response, 400, '不支持的用户操作。');
+  }
+
+  /**
    * Changes AIHub behind the page's back: `{ profile, project, members }` replaces a project's members, `{ profile, project,
    * repos }` its repos; `{ fail }` refuses the next write.
    */
@@ -389,22 +427,24 @@ function createProjectsHub(options = {}, aihub, created) {
     if (project && input.members) project.members = input.members.map(([id, role]) => ({ id, role }));
     if (project && input.repos) project.repos = structuredClone(input.repos);
   }
-  return { route, mutate };
+  return { route, usersRoute, mutate };
 }
 
 // 数据迁移 (workstation/service/migrations.ts, lanes/D29/MIGX-SVC/interface.md): each host's jobs.
 // 'self' is the page's own host (GET/POST/DELETE /api/migrations…, behind the login); any other key is a host the faked
 // Mac bridge relays to (/__fixture/relay/<key>/api/migrations…: the main process signed in there itself). `reset({
-// migrations })` takes `{ hosts?: { <key>: { name, workspaces? ({ path, name, free }), kit? } }, source?, refuse?, advance?,
+// migrations })` takes `{ hosts?: { <key>: { name, workspaces? ({ path, name, free }), kit?, kitRoute? } }, source?, refuse?, advance?,
 // noHarness?, placed? }`:
 // `source` the old machine (its password, whether the one-line command ran, host key, docker access, containers,
 // packages, the transport a start picks); `refuse` `{ <action>: { status, code, error?, ...fields } }` each answered once
-// (create, login, containers, packages, start, import, cancel, retry) — a 409 `auth-failed` after the login moves the job
+// (create, login, containers, packages, start, import, cancel, retry, kit) — a 409 `auth-failed` after the login moves the job
 // to needs-auth, as the service does when the source refuses its key; `advance` the bytes a transfer gains per read of its
 // job (default a third of the package; 0 holds it), after which it is verified at the next read and becomes importable;
-// `placed` the package is already in place (a start or a mac-local job is importable at once). POST /__fixture/migrations
-// `{ host?, id?, patch?, refuse?, advance? }` merges `patch` into a job (the newest without `id`), as the host's own
-// progress would; GET answers every host's jobs and the requests the routes took. Like the service (MIGX-SVC handoff §3):
+// `placed` the package is already in place (a start or a mac-local job is importable at once); `kitRoute: false` a host of
+// dev.29 without POST <id>/kit. POST /__fixture/migrations
+// `{ host?, id?, patch?, refuse?, advance?, source? }` merges `patch` into a job (the newest without `id`), as the host's own
+// progress would, and `source` into the old machine (an export that ran there); GET answers every host's jobs and the
+// requests the routes took. Like the service (MIGX-SVC handoff §3):
 // GET /api/migrations names the host's workspaces, times are epoch ms, its sentences are the service's own.
 const migrationPackage = '/workspace/pf-v02-export-20261204T010203Z-1a2b3c4d.tar.gz';
 const migrationSha = '1a2b3c4d'.repeat(8);
@@ -417,6 +457,7 @@ const migrationCopy = {
   dockerAbsent: '那台机器上没有 docker。数据包如果就在机器的目录里，请选「机器本身的目录」。',
   stopped: '这个容器没有运行，列不出数据包。可以先在旧环境启动它，或直接输入数据包路径。',
   notPackage: '这个文件不是导出的数据包（读不到 manifest.json）。',
+  kitStopped: '这个容器没有运行，装不进去。请先在旧环境启动它。',
 };
 function migrationSource(options = {}) {
   return {
@@ -445,6 +486,7 @@ function createMigrations(options = {}, startSession) {
     name: host.name ?? key,
     workspaces: structuredClone(host.workspaces ?? [{ path: '/fixture/work', name: 'work', free: 871_878_361_088 }]),
     kit: host.kit === null ? null : { file: 'export-v02-kit.tar.gz', size: 20, sha256: '3e43dcb3'.repeat(8), ...(host.kit ?? {}) },
+    kitRoute: host.kitRoute !== false,
     jobs: new Map(),
   }]));
   const source = migrationSource(options.source);
@@ -637,6 +679,17 @@ function createMigrations(options = {}, startSession) {
       job.status = 'verifying';
       return send(response, { job: view(host, job) });
     }
+    if (action === 'kit' && method === 'POST') {
+      // 「把导出工具装进这个容器」 (dev.30): a host of dev.29 (`kitRoute: false`) has no such route, its station's bare 404.
+      if (!host.kitRoute) return send(response, { error: 'Not found.' }, 404);
+      if (refusal(response, 'kit', job)) return true;
+      if (job.status !== 'ready') return send(response, { ok: false, error: '请先登录那台机器。', code: 'state' }, 409);
+      if (!host.kit) return send(response, { ok: false, error: '目标主机没有导出工具，请先升级它。', code: 'kit-missing' }, 404);
+      const container = source.containers.find(item => item.id === input?.container);
+      if (!container) return send(response, { ok: false, error: '那台机器上没有这个容器。', code: 'container-missing' }, 404);
+      if (container.state !== 'running') return send(response, { ok: false, error: migrationCopy.kitStopped, code: 'container-stopped' }, 409);
+      return send(response, { installed: ['/root/.pi/agent/skills/export-v02', '/root/.claude/skills/export-v02'] });
+    }
     if (action === 'import' && method === 'POST') {
       if (refusal(response, 'import')) return true;
       if (job.status !== 'importable' && job.status !== 'imported') return send(response, { ok: false, error: 'Not importable.', code: 'state' }, 409);
@@ -658,6 +711,8 @@ function createMigrations(options = {}, startSession) {
     const host = hosts.get(input?.host ?? 'self');
     if (input?.refuse) Object.assign(refuse, structuredClone(input.refuse));
     if (input && 'advance' in input) advance = input.advance;
+    // The old machine changed meanwhile (an export ran there: its new packages).
+    if (input?.source) Object.assign(source, structuredClone(input.source));
     if (!host || !input?.patch) return;
     const job = input.id ? host.jobs.get(input.id) : [...host.jobs.values()].at(-1);
     if (!job) return;
@@ -668,6 +723,16 @@ function createMigrations(options = {}, startSession) {
   }
   const read = () => ({ requests, hosts: Object.fromEntries([...hosts].map(([key, host]) => [key, [...host.jobs.values()].map(job => view(host, job))])) });
   return { route, control, read };
+}
+
+/**
+ * The renderer as the Playwright web server built it (playwright.config.ts CLIENT_FIXTURE_ASSETS), for a spec's own
+ * fixture server: built once per run, before any spec, so no spec's hook builds it again.
+ */
+export function fixtureAssets() {
+  const assets = process.env.CLIENT_FIXTURE_ASSETS;
+  if (!assets) throw new Error('CLIENT_FIXTURE_ASSETS is not set: run the spec through playwright.config.ts, whose web server builds the renderer');
+  return assets;
 }
 
 export function createFixture({ tls, assets } = {}) {
@@ -1269,6 +1334,9 @@ export function createFixture({ tls, assets } = {}) {
         if (pathname === '/api/settings/projects' || pathname.startsWith('/api/settings/projects/')) {
           return projectsHub.route(request, response, method, pathname, searchParams, input);
         }
+        if (pathname === '/api/settings/users' || pathname.startsWith('/api/settings/users/')) {
+          return projectsHub.usersRoute(request, response, method, pathname, searchParams, input);
+        }
         if (pathname === '/api/workspaces' || pathname.startsWith('/api/workspaces/')) {
           return workspaceRoute(response, method, pathname, searchParams, input);
         }
@@ -1406,6 +1474,12 @@ export function createFixture({ tls, assets } = {}) {
         // A session's sub-agent worktrees still on disk (pi-worktree.ts piSessionWorktrees), for the delete confirmation.
         const keptWorktrees = () => [...background].filter(([slot, item]) => slot.startsWith(`${id}:`) && item.worktree &&
           item.worktree.state !== 'removed');
+        if (family === 'sessions' && resource === 'file-index' && method === 'GET') {
+          if (!row) return json(response, { error: 'Session not found.' }, 404);
+          // The composer's 「@」 menu (workstation/service/files.ts indexSessionFiles).
+          return json(response, { files: ['README.md', 'docs/plan.md', 'docs/my notes/todo.md', 'src/app.ts', 'src/lib/chat.ts',
+            'src/components/ChatInput.tsx'], truncated: false });
+        }
         if (family === 'sessions' && resource === 'worktrees' && method === 'GET') {
           if (!row) return json(response, { error: 'Session not found.' }, 404);
           return json(response, { worktrees: row.harness === 'pi' ? keptWorktrees().map(([, item]) => item.worktree) : [] });
@@ -1482,6 +1556,19 @@ export function createFixture({ tls, assets } = {}) {
         }
         if (input?.type === 'abort') { end(row, true); return json(response, { success: true, data: null }); }
         if (input?.type === 'resume') return json(response, { success: true });
+        // The 「/」 palette's list (workstation/service/host.ts commands): Pi's extension commands and skills, Claude's own
+        // commands and skills, the page's /compact among them as Claude Code lists it.
+        if (input?.type === 'get_commands') {
+          return json(response, { commands: row.harness === 'claude' ? [
+            { name: 'compact', description: 'Clear conversation history but keep a summary in context', source: 'command' },
+            { name: 'review', description: 'Review a pull request', source: 'command' },
+            { name: 'deep-research', description: 'Deep research harness', source: 'skill' },
+          ] : [
+            { name: 'review', description: 'Review the working tree', source: 'extension' },
+            { name: 'skill:polyforge', description: '把自然语言路由到 pf 动词', source: 'skill' },
+            { name: 'skill:dataviz', description: 'Charts that read as one system', source: 'skill' },
+          ] });
+        }
         if (input?.type === 'extension_ui_response') {
           if (loseAnswer) {
             loseAnswer = false;

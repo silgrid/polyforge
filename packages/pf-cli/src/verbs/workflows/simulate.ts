@@ -11,10 +11,12 @@
 
 import { statSync } from 'node:fs';
 import { go, type GoType } from '@polyforge/pf-core/contract';
-import { asLoadError, ContractVersion, GoPathError } from '@polyforge/pf-core/workflow';
+import { fsError } from '@polyforge/pf-core/gostd';
+import { asLoadError, ContractVersion } from '@polyforge/pf-core/workflow';
 import * as simulate from '@polyforge/pf-engine/simulate';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
-import { emitJSON, errText, goAbs, loadLaneDir, onlyFlags, stringFlag, Wrapped } from './common.ts';
+import { emitJSON, goAbs, loadLaneDir, onlyFlags, stringFlag, Wrapped } from './common.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** simulateDoc is `pf workflows simulate`'s document. */
 export interface SimulateDoc {
@@ -39,9 +41,7 @@ function goStat(p: string): { isDir: boolean } {
   try {
     return { isDir: statSync(p).isDirectory() };
   } catch (e) {
-    const err = e as NodeJS.ErrnoException;
-    if (typeof err?.code !== 'string') throw e;
-    throw new GoPathError('stat', p, err.code, err.errno);
+    throw fsError('stat', p, e);
   }
 }
 
@@ -75,7 +75,7 @@ export async function workflowsSimulateFor(cli: CliContext, laneDir: string, opt
   try {
     sl = await loadLaneDir(cli, dir);
   } catch (e) {
-    throw new Wrapped(`workflows simulate: ${errText(e)}`, e);
+    throw new Wrapped(`workflows simulate: ${errorText(e)}`, e);
   }
   const lerr = asLoadError(sl.dir, sl.errors);
   if (lerr !== null || sl.lane === null) {
@@ -91,13 +91,13 @@ export async function workflowsSimulateFor(cli: CliContext, laneDir: string, opt
     try {
       st = goStat(scenarioArg);
     } catch (e) {
-      throw new Wrapped(`workflows simulate: --scenario ${scenarioArg}: ${errText(e)}`, e);
+      throw new Wrapped(`workflows simulate: --scenario ${scenarioArg}: ${errorText(e)}`, e);
     }
     if (st.isDir) {
       try {
         files = simulate.loadDir(scenarioArg);
       } catch (e) {
-        throw new Wrapped(`workflows simulate: --scenario ${scenarioArg}: ${errText(e)}`, e);
+        throw new Wrapped(`workflows simulate: --scenario ${scenarioArg}: ${errorText(e)}`, e);
       }
     }
     for (const f of files) {
@@ -106,7 +106,7 @@ export async function workflowsSimulateFor(cli: CliContext, laneDir: string, opt
         sc = simulate.load(f);
       } catch (e) {
         runs.push({
-          name: simulate.scenarioName(f), file: f, auto: '', ok: false, error: 'the scenario does not load: ' + errText(e), final: '', steps: [],
+          name: simulate.scenarioName(f), file: f, auto: '', ok: false, error: 'the scenario does not load: ' + errorText(e), final: '', steps: [],
           asks: 0, rewinds: 0, timeline: [], expect: null, mismatches: [],
         });
         continue;

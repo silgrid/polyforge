@@ -14,7 +14,7 @@
 // mangled.
 //
 // Expanding a flow entry renders each value with yaml.Marshal of a
-// flow-styled yaml.Node; lane B1's yaml port has no emitter, so the slice
+// flow-styled yaml.Node; src/yaml has no emitter, so the slice
 // of gopkg.in/yaml.v3 v3.0.1 encode.go (encoder.node) and emitterc.go that
 // such a Marshal reaches is ported below (the flow states, scalar analysis
 // and writers, tags, anchors, comments). The block-collection states are
@@ -30,7 +30,7 @@ import {
   AliasNode, DocumentNode, DoubleQuotedStyle, FlowStyle, FoldedStyle, LiteralStyle, MappingNode, ScalarNode,
   SequenceNode, SingleQuotedStyle, TaggedStyle, YAMLError, isZeroNode, unmarshal, unmarshalNode, y, type Node,
 } from '../yaml/index.ts';
-import { binaryTag, longTag, mapTag, resolve, seqTag, shortTag, strTag } from '../yaml/resolve.ts';
+import { longTag, mapTag, resolve, seqTag, shortTag, strTag } from '../yaml/resolve.ts';
 import { YAMLPanic } from '../yaml/errors.ts';
 import {
   at, is_alpha, is_blank, is_blankz, is_bom, is_break, is_space, width,
@@ -41,7 +41,7 @@ import {
   yaml_SINGLE_QUOTED_SCALAR_STYLE, yaml_STREAM_END_EVENT, yaml_STREAM_START_EVENT, yaml_ANY_SCALAR_STYLE,
   eventString,
 } from '../yaml/yamlh.ts';
-import { decodeGoString, encodeGoString, goQuote, trimSpace } from './go/text.ts';
+import { decodeGoString, encodeGoString, goQuote, trimSpace } from '../gostd/text.ts';
 import { ByHuman } from './wsyaml.ts';
 
 // ---------------------------------------------------------------------------
@@ -119,8 +119,7 @@ export function stepLeafValue(key: string, leaf: string, raw: string): string {
 
 /**
  * stepValue renders the yaml text of one step-key value: a models list
- * (the summarize.models parser: a JSON/flow list or a comma list) as a
- * quoted flow list.
+ * (a JSON/flow list or a comma list) as a quoted flow list.
  */
 export function stepValue(raw: string): string {
   return quotedList(parseModelList(raw));

@@ -10,10 +10,9 @@
 //
 // cut-list D2: msg analyze and msg prompt are not ported.
 
-import { GoValues, pathEscape } from '@polyforge/pf-core/aihub';
+import { GoValues, pathEscape, trimSpace } from '@polyforge/pf-core/gostd';
 import { api, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import type { Op, OpContext, RawJSON } from '../../kernel/index.ts';
-import { goTrimSpace } from '../../transport/index.ts';
 
 /** A server body as answered (null: an empty body). */
 export type Raw = RawJSON | null;
@@ -62,7 +61,7 @@ export const projectsPatch: Op<{ project: string; repos?: readonly api.ProjectRe
   const req: api.ProjectPatchRequest = {};
   if (i.repos !== undefined) {
     req.repos = i.repos.map((r, n) => {
-      if (typeof r.name !== 'string' || typeof r.url !== 'string' || goTrimSpace(r.name) === '' || goTrimSpace(r.url) === '') {
+      if (typeof r.name !== 'string' || typeof r.url !== 'string' || trimSpace(r.name) === '' || trimSpace(r.url) === '') {
         throw new Error(`projects patch: repo ${n + 1}: name and url are required`);
       }
       if (r.description !== undefined && typeof r.description !== 'string') throw new Error(`projects patch: repo ${n + 1}: description must be a string`);

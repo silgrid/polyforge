@@ -1,7 +1,8 @@
 // wsyaml.ts — the workspace-level per-project settings file `.polyforge.yaml`
 // as ONE strict-schema loader (Go: internal/polyforge/workspace/workspace.go,
-// polyforge#286 dev.29 B2), over lane B1's yaml.v3 port (src/yaml) so every
-// refusal — the yaml.v3 parse errors included — reads byte for byte as Go's.
+// polyforge#286 dev.29 B2), over src/yaml's yaml.v3 node trees so every
+// refusal reads as Go's — but a YAML syntax error, in npm yaml's words
+// since dev.30 COMPAT.
 //
 // The grammar is closed:
 //
@@ -33,9 +34,9 @@ import { Decoder, YAMLError, decodeBool, decodeString, MappingNode, SequenceNode
 import { ParamName, ParamNameSrc, RetiredHarnessHint, UpgradeSection, paramValueProblem, type Lane, type LaneSet } from '../workflow/index.ts';
 import { normalizeCandidate } from './candidate.ts';
 import { DefaultKey } from './memorypolicy.ts';
-import { compareGo, encodeGoString, fsPath, goQuote } from './go/text.ts';
-import { join } from './go/filepath.ts';
-import { isNotExist, readFileError } from './go/oserr.ts';
+import { compareGo, encodeGoString, fsPath, goQuote } from '../gostd/text.ts';
+import { join } from '../gostd/filepath.ts';
+import { isNotExist, readFileError } from '../gostd/oserr.ts';
 
 /** The workspace-level defaults file every consumer reads. */
 export const FileName = '.polyforge.yaml';

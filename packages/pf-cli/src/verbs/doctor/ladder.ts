@@ -6,7 +6,7 @@
 // Every health dimension is one rung: the config and the workspace mapping
 // (dirs, layout, scratch, the capsules, disk, the .repo clones, memory
 // policy, the .polyforge.yaml a claim would load), the Host probes (build,
-// python3, null device, audit tools), connectivity (server reach, daemon
+// python3, null device, audit tools), the station HOME's git identity, connectivity (server reach, daemon
 // socket, auth, aihub projects) and the station's own facts (config reload,
 // command path, host prerequisites, workflow lanes). A rung whose
 // prerequisite is missing — an unloadable config, an absent mapping, an
@@ -26,15 +26,16 @@ import { AihubClient } from '@polyforge/pf-core/aihub';
 import { DefaultProfile, defaultConfigPath, HostSet, loadConfig, resolvePath, validateMappingForDaemon, type Config, type Plan } from '@polyforge/pf-core/config';
 import { dirProjects } from '../../shared/mapping.ts';
 import { cli, decode, ERROR_CODES, type GoType } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import { extensionsPointer } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { stationToken } from '../../kernel/stepctx.ts';
-import { goQuote } from '../../kernel/gostd.ts';
+import { goQuote } from '@polyforge/pf-core/gostd';
 import { callEngine, proxyBase, udsHubTransport, udsTransport } from '../../transport/index.ts';
 import { capsuleRetentionCheck } from './gitdirs.ts';
 import { commandPathCheck } from './commandpath.ts';
 import { diskCheck } from './disk.ts';
+import { gitIdentityCheck } from './gitident.ts';
 import { auditToolsCheck, buildCheck, devNullCheck, pythonCheck } from './host.ts';
 import { hostRequiresCheck } from './hostrequires.ts';
 import { workflowLanesCheck } from './lanes.ts';
@@ -42,7 +43,7 @@ import { lightFallbacksCheck } from './lightfallbacks.ts';
 import { rebuildablesCheck } from './rebuildables.ts';
 import { repoClonesCheck } from './repos.ts';
 import {
-  docChAuditTools, docChAuth, docChBuild, docChCapsuleRetention, docChCommandPath, docChConfig, docChDevNull, docChDirs, docChDisk, docChHostRequires,
+  docChAuditTools, docChAuth, docChBuild, docChCapsuleRetention, docChCommandPath, docChConfig, docChDevNull, docChDirs, docChDisk, docChGitIdentity, docChHostRequires,
   docChLanes, docChLayout, docChLightFallbacks, docChMapping, docChMemPolicy, docChProjects, docChPython, docChRebuildables, docChReload,
   docChRepoClones, docChScratch, docChServer, docChSocket, docChStepTiers, docChYaml, passOrFail, row, startStation,
   type DoctorCellHarnesses, type DoctorCheck, type DoctorSection, type Row,
@@ -199,6 +200,7 @@ export const doctorChecks: readonly CheckSpec[] = [
   { name: docChDevNull, scope: 'host', need: needConfig, run: () => row(devNullCheck(seams.devNull)) },
   { name: docChAuditTools, scope: 'host', need: needConfig, run: (r) => row(auditToolsCheck(seams.lookPath(r.env))) },
   { name: docChHostRequires, scope: 'cell', need: needMapping, run: onceRow(hostRequiresCheck) },
+  { name: docChGitIdentity, scope: 'host', need: needConfig, run: gitIdentityCheck },
   {
     name: docChServer,
     scope: 'cell',
@@ -262,8 +264,6 @@ export function proxyClient(r: DoctorRun, timeoutMs = 120_000): AihubClient {
   });
 }
 
-const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
 /**
  * Go projectsCheck: every mapped project's ready queue from aihub (the
  * member-readable project read), judging auth from the same reads into
@@ -291,7 +291,7 @@ export async function projectsCheck(r: DoctorRun): Promise<Row> {
           continue;
         }
       }
-      fails.push(`project ${goQuote(project)} (workspace ${ws}): ${errText(err)}`);
+      fails.push(`project ${goQuote(project)} (workspace ${ws}): ${errorText(err)}`);
     }
   }
   if (denied) {
@@ -321,7 +321,7 @@ export async function probeServerReach(r: DoctorRun): Promise<[boolean, string]>
     if (ae !== null && ae.code !== ERROR_CODES.ErrDaemonHubUnavailable && ae.code !== ERROR_CODES.ErrDaemonGone) {
       return [true, `the ${name} Cell's aihub answered through the daemon (${ae.code})`];
     }
-    return [false, `the ${name} Cell's aihub is unreachable through the daemon: ${errText(err)}`];
+    return [false, `the ${name} Cell's aihub is unreachable through the daemon: ${errorText(err)}`];
   }
 }
 
@@ -371,7 +371,7 @@ export async function probeDaemonSocket(sock: string, token: string): Promise<[b
     const st = await stationStatus(sock, '', token, 5_000, false);
     return [true, `daemon socket ${sock} answers (daemon ${st.machine_id})`, st];
   } catch (err) {
-    return [false, `daemon socket ${sock} does not answer GET /status: ${errText(err)} — the daemon is not running: ${startStation}`, zeroStatus()];
+    return [false, `daemon socket ${sock} does not answer GET /status: ${errorText(err)} — the daemon is not running: ${startStation}`, zeroStatus()];
   }
 }
 
@@ -381,7 +381,7 @@ export async function probeCellStatus(sock: string, profile: string, token: stri
     const st = await stationStatus(sock, profile, token, 5_000, false);
     return [true, `the daemon answers for the Cell ${profile} (daemon ${st.machine_id})`, st];
   } catch (err) {
-    return [false, `the daemon does not answer for the Cell ${profile} (its file exists but the Host has not loaded it, or the daemon is down): ${errText(err)}`, zeroStatus()];
+    return [false, `the daemon does not answer for the Cell ${profile} (its file exists but the Host has not loaded it, or the daemon is down): ${errorText(err)}`, zeroStatus()];
   }
 }
 
@@ -394,7 +394,7 @@ export async function cellHarnessFacts(sock: string, profile: string, token: str
     if (st.execution_disabled !== '') out.execution_disabled = st.execution_disabled;
     return out;
   } catch (err) {
-    return { probe_error: errText(err) };
+    return { probe_error: errorText(err) };
   }
 }
 
@@ -437,7 +437,7 @@ export async function runDoctorChecks(cliCtx: CliContext, prune: PruneFlags): Pr
   const env = cliCtx.env;
   const token = stationToken(env);
   const configFail = (err: unknown) => {
-    const checks: DoctorCheck[] = [{ name: docChConfig, status: 'fail', detail: errText(err) + ' — see the install docs for the migration steps' }];
+    const checks: DoctorCheck[] = [{ name: docChConfig, status: 'fail', detail: errorText(err) + ' — see the install docs for the migration steps' }];
     for (const d of doctorChecks) checks.push({ name: d.name, status: 'skip', detail: 'config-dependent check not run: the config could not be loaded' });
     return { checks, sections: [], cells: null };
   };

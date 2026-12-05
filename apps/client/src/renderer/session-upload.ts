@@ -50,7 +50,7 @@ export function fileKind(name: string) {
 }
 
 /** One GET of a session's file route (`path` relative to its working directory): its status and JSON body, {} without one. */
-export async function readSessionRoute(sessionId: string, route: 'files' | 'file-preview' | 'file-image' | 'file-search', path: string,
+export async function readSessionRoute(sessionId: string, route: 'files' | 'file-preview' | 'file-image' | 'file-search' | 'workspace-search', path: string,
   signal: AbortSignal) {
   const response = await fetchWithLogin(`/api/sessions/${encodeURIComponent(sessionId)}/${route}?${new URLSearchParams({ path })}`, {
     credentials: 'same-origin', redirect: 'error', signal,
@@ -79,4 +79,19 @@ export async function previewSessionFile(sessionId: string, path: string, signal
     throw new Error(typeof body.error === 'string' ? body.error : '主机未返回附件预览。');
   }
   return { text: body.text, truncated: body.truncated };
+}
+
+/**
+ * The files below the session's working directory, relative to it, for the composer's 「@」 menu (the host's file-index
+ * route, files.ts indexSessionFiles); `truncated`: the host's cap cut the list short.
+ */
+export async function readSessionFileIndex(sessionId: string, signal: AbortSignal): Promise<{ files: string[]; truncated: boolean }> {
+  const response = await fetchWithLogin(`/api/sessions/${encodeURIComponent(sessionId)}/file-index`, {
+    credentials: 'same-origin', redirect: 'error', signal,
+  });
+  const body: Record<string, unknown> = await response.json().then(value => value && typeof value === 'object' ? value : {}, () => ({}));
+  if (!response.ok) throw new Error(sessionRouteFailure(response.status, '目录'));
+  const { files, truncated } = body;
+  if (!Array.isArray(files) || !files.every(file => typeof file === 'string')) throw new Error('主机返回了无效的文件列表。');
+  return { files, truncated: truncated === true };
 }

@@ -5,9 +5,10 @@
 // PATCH/DELETE /profiles (TS-SPLIT §9.1 R-1/R-3) and cleanup (Y4); a removal stays reachable as a reload of a profile
 // whose file is gone.
 
-import { DefaultProfile, HostSet, gotext, validName } from '@polyforge/pf-core/config';
+import { DefaultProfile, HostSet, validName } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type cli } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/pf-core/errors';
 import type { Cell } from '../routes/index.ts';
 import { setConnNotice, verifyCandidateKey } from './drain.ts';
 import { identityMismatch } from './files.ts';
@@ -17,12 +18,7 @@ import { cellPlan, heldWork, reloadConfig } from './reload.ts';
 
 /** Go machineIDConflict: why a Cell sharing its machine id is invalid. */
 export function machineIDConflict(profile: string, id: string, holders: readonly string[]): string {
-  return `machine id ${gotext.goQuote(id)} is shared by the Cells ${holders.join(', ')} — every Cell needs its own (its step and task processes are told apart by it): set a distinct [daemon] machine_id in Cell ${gotext.goQuote(profile)}'s file and delete that Cell's daemon-id file (${['cells', profile, 'daemon-id'].join('/')}; it already holds the shared id), then repair the Cell`;
-}
-
-/** Go err.Error(). */
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return `machine id ${gostd.goQuote(id)} is shared by the Cells ${holders.join(', ')} — every Cell needs its own (its step and task processes are told apart by it): set a distinct [daemon] machine_id in Cell ${gostd.goQuote(profile)}'s file and delete that Cell's daemon-id file (${['cells', profile, 'daemon-id'].join('/')}; it already holds the shared id), then repair the Cell`;
 }
 
 const conflict = (detail: string) => new PfError(ERROR_CODES.ErrDaemonConflict, detail);
@@ -39,13 +35,13 @@ export async function applyProfile(reg: CellRegistry, profile: string): Promise<
 }
 
 async function applyLocked(reg: CellRegistry, profile: string): Promise<cli.ConfigReloadResponse> {
-  const q = gotext.goQuote(profile);
+  const q = gostd.goQuote(profile);
   if (profile === DefaultProfile) return reloadConfig(reg.coreOf(reg.resolve(DefaultProfile)));
   let set: HostSet;
   try {
     set = HostSet.load(reg.hostPath);
   } catch (err) {
-    throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'the Host file is invalid; nothing was applied: ' + errText(err));
+    throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'the Host file is invalid; nothing was applied: ' + errorText(err));
   }
   const c = set.cells.findLast((x) => x.profile === profile);
   const e = reg.entry(profile);
@@ -84,7 +80,7 @@ async function applyLocked(reg: CellRegistry, profile: string): Promise<cli.Conf
   try {
     ne.cell = await reg.lifecycle.assemble(c);
   } catch (err) {
-    ne.invalid = 'load failure: ' + errText(err);
+    ne.invalid = 'load failure: ' + errorText(err);
   }
   if (ne.cell !== null) {
     const id = reg.coreOf(ne.cell).machineID;
@@ -109,7 +105,7 @@ async function applyLocked(reg: CellRegistry, profile: string): Promise<cli.Conf
       await reg.lifecycle.start(ne.cell);
     } catch (err) {
       ne.cell = null;
-      ne.invalid = 'load failure: ' + errText(err);
+      ne.invalid = 'load failure: ' + errorText(err);
     }
   }
   reg.install(ne);
@@ -124,11 +120,11 @@ export async function removeLocked(reg: CellRegistry, profile: string): Promise<
     throw new PfError(ERROR_CODES.ErrDaemonBadInput, "the default Cell cannot be removed (it is the Host file's own Cell)");
   }
   const e = reg.entry(profile);
-  if (e === undefined) throw new PfError(ERROR_CODES.ErrDaemonNotFound, `unknown profile ${gotext.goQuote(profile)}: no such Cell`);
+  if (e === undefined) throw new PfError(ERROR_CODES.ErrDaemonNotFound, `unknown profile ${gostd.goQuote(profile)}: no such Cell`);
   if (e.cell !== null) {
     const held = heldWork(reg.coreOf(e.cell));
     if (held.length > 0) {
-      throw conflict(`Cell ${gotext.goQuote(profile)} still holds work (${held.join(', ')}) — finish, wrap or cancel it first; nothing was removed`);
+      throw conflict(`Cell ${gostd.goQuote(profile)} still holds work (${held.join(', ')}) — finish, wrap or cancel it first; nothing was removed`);
     }
     await reg.lifecycle.stop(e.cell, 'Cell removed');
   }

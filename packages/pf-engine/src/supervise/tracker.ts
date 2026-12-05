@@ -14,7 +14,8 @@
 // can never mutate the tracker's state through a snapshot. JS runs one
 // handler at a time, so Go's mutex has no counterpart.
 
-import { gotext } from '@polyforge/pf-core/config';
+import { PiSubagentTool } from '@polyforge/harness/parse';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { WakeUp, type StepStarted, type Thresholds } from './contract.ts';
 import type { ExitInfo, OutputKind, Sink } from './translator.ts';
 import {
@@ -27,12 +28,8 @@ import {
   type WaitCall,
 } from './wait.ts';
 
-/**
- * pi's subagent extension tool name (Go: pi.go piSubagentTool). It lives here
- * because the tracker's sub-agent set needs it and the harness package depends
- * on supervise, not the other way round; the pi translator imports it.
- */
-export const PiSubagentTool = 'subagent';
+// pi's subagent extension tool name (Go: pi.go piSubagentTool): spelled in harness, whose pi translator emits it.
+export { PiSubagentTool };
 
 /** One tool execution in flight. */
 export interface ToolRun {
@@ -295,9 +292,9 @@ export class Tracker implements Sink {
     if (id === '') id = name;
     const { summary, path } = summarizeTool(name, args);
     let evidence = args;
-    const raw = gotext.encodeGoString(args);
+    const raw = gostd.encodeGoString(args);
     if (raw.length > maxArgsEvidenceBytes) {
-      evidence = gotext.decodeGoString(raw.subarray(0, maxArgsEvidenceBytes)) + '...';
+      evidence = gostd.decodeGoString(raw.subarray(0, maxArgsEvidenceBytes)) + '...';
     }
     const run: Run = { id, name, args: evidence, summary, since: now, lastActive: undefined, waitCall: null };
     this.#tools.delete(id); // a restarted id is the newest start
@@ -544,7 +541,7 @@ export function summarizeTool(name: string, args: string): { summary: string; pa
   const str = (...keys: string[]): string => {
     for (const k of keys) {
       const v = get(k);
-      if (typeof v === 'string' && gotext.trimSpace(v) !== '') return gotext.trimSpace(v);
+      if (typeof v === 'string' && gostd.trimSpace(v) !== '') return gostd.trimSpace(v);
     }
     return '';
   };
@@ -576,5 +573,5 @@ const fileWriteTools = new Set([
 
 /** Go: isFileWriteTool — whether a tool changes the file it names. */
 export function isFileWriteTool(name: string): boolean {
-  return fileWriteTools.has(gotext.goToLower(name));
+  return fileWriteTools.has(gostd.goToLower(name));
 }

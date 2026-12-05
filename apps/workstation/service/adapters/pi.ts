@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { attachPi, PiCommandError, type PiFrames } from '@polyforge/harness/frame';
 import type { PiRecord } from '@polyforge/harness/parse';
 import { piExtensionHandshake, type PiExtensionLaunch } from '@polyforge/harness/picompat';
+import { label, modelRef, piEfforts, sameModel, sessionCommands } from '@polyforge/shared';
+import type { HarnessPicks, RuntimeOptions, SessionCommand } from '@polyforge/shared';
 import type { Adapter, HostToolsLaunch, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
-import { label, modelRef, piEfforts, sameModel } from '../harness-options.ts';
-import type { Picks, RuntimeOptions } from '../harness-options.ts';
 import { readPi } from '../settings-service.ts';
 import { createPiExtensions, piAgentWorktree, piBackgroundTask, piForegroundAgent } from '../pi-extensions.ts';
 import type { PiExtensions } from '../pi-extensions.ts';
@@ -18,13 +18,14 @@ import type { RestrictedPi } from './pi-restricted.ts';
 import { record } from '../http.ts';
 import { harnessLaunch, withMiseShims } from '../mise-shims.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
+import { SESSION_RULES } from './session-rules.ts';
 import { argumentDiff, boundToolResult } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { HistoryImage, RawImage } from '../history-images.ts';
 
 type RecordValue = Record<string, unknown>;
 type Command = 'get_state' | 'set_model' | 'set_thinking_level' | 'get_available_thinking_levels' |
-  'prompt' | 'steer' | 'follow_up' | 'clear_queue' | 'abort' | 'get_commands' | 'get_session_stats';
+  'prompt' | 'steer' | 'follow_up' | 'clear_queue' | 'abort' | 'get_commands' | 'get_session_stats' | 'compact';
 type Turn = { admission?: Promise<void>; accepted: boolean; settled?: { aborted: boolean }; cancelRequested: boolean };
 type Dialog = { method: string; options: unknown; expiresAt?: number; timer?: NodeJS.Timeout };
 
@@ -48,8 +49,10 @@ const nativeTools = ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', 'ask
 // In a Bundle the station runs from <release>/station, whose pi-extensions/ holds the extensions; from source the same
 // relative path holds them.
 const bundledExtensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
-const nativeArgs = (extensions?: PiExtensionLaunch) =>
-  ['--tools', [...nativeTools, ...(extensions?.tools ?? [])].join(','), ...(extensions?.args ?? [])];
+// It also gets the host's session rules (session-rules.ts), with or without the extensions: Pi rebuilds its system
+// prompt for every run, so a compaction never drops them. A restricted or hosted session keeps its own fixed prompt.
+const nativeArgs = (extensions?: PiExtensionLaunch) => ['--tools', [...nativeTools, ...(extensions?.tools ?? [])].join(','),
+  '--append-system-prompt', SESSION_RULES, ...(extensions?.args ?? [])];
 // A hosted-tools session (HostToolsLaunch, the workflow-author session) keeps the operator's models and credentials
 // only: none of their skills, extensions, context files, prompt templates or themes, no built-in tool, and exactly
 // the one extension's tools under the launch's system prompt.
@@ -227,6 +230,11 @@ class PiRuntime implements Runtime {
 
   permissionProfile() { return this.ready && !this.closing && this.restrictedReady ? this.restricted?.profile : undefined; }
 
+  /** The extension commands and skills this Pi loaded (its prompt templates are off: --no-prompt-templates). */
+  async commands(): Promise<SessionCommand[]> {
+    return sessionCommands(record((await this.request('get_commands')).data)?.commands, 'extension');
+  }
+
   /** Retiring this runtime (a rewind, a permission change) would end its background work: the host refuses those meanwhile. */
   permissionsBusy() { return this.background.size > 0; }
 
@@ -246,7 +254,7 @@ class PiRuntime implements Runtime {
     return permitted !== undefined && native?.api === 'openai-completions' && native.baseUrl === permitted.baseUrl;
   }
 
-  async configure(picks: Picks): Promise<void> {
+  async configure(picks: HarnessPicks): Promise<void> {
     if (this.restricted && picks.model && !this.restricted.models.some(model => sameModel(model, picks.model))) {
       throw new Error('Model is outside the restricted Pi configuration.');
     }
@@ -287,6 +295,17 @@ class PiRuntime implements Runtime {
     const turn: Turn = { accepted: false, cancelRequested: false };
     this.turn = turn;
     this.assistantError = undefined;
+    const compact = images?.length ? null : /^\/compact(?:\s+([\s\S]*))?$/.exec(text.trim());
+    if (compact) {
+      // Pi's RPC reads no `/compact` prompt (the command is its TUI's): its manual compaction, answered when it ends,
+      // with the rest of the line as the instructions. A stop cancels it (abort); Pi's refusal is the turn's error.
+      const instructions = compact[1]?.trim();
+      this.input.onEvent({ type: 'agent_start' });
+      turn.admission = this.request('compact', instructions ? { customInstructions: instructions } : {}).then(() => undefined, (error: Error) => {
+        if (!this.closing && !turn.cancelRequested) this.input.onEvent({ type: 'prompt_error', errorMessage: error.message });
+      }).then(() => { if (!this.closing) this.finishPrompt(turn, turn.cancelRequested); });
+      return;
+    }
     turn.admission = this.request('prompt', { message: text, ...(images?.length ? { images } : {}) }, response => {
       turn.accepted = true;
       // Apply the response in wire order, including when a later event is in the same chunk.

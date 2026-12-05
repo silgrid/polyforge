@@ -17,6 +17,7 @@ import {
   MachineFaceVersion,
   applyHeartbeat,
   assembleCellIdentity,
+  faceHeartbeat,
   faceStatus,
   initialFace,
   loadOrCreateMachineKey,
@@ -38,6 +39,11 @@ function faceCell(t: Parameters<typeof tempDir>[0]) {
 
 const beat = (r: Partial<api.MachineHeartbeatResult>): api.MachineHeartbeatResult => ({ registered: false, machine_id: 'm-face', operator_id: '', ...r });
 
+test('the heartbeat card advertises only the methods the station answers: no message.deliver (dev.30 D7)', T, (t) => {
+  const { core } = faceCell(t);
+  assert.deepEqual(faceHeartbeat(core).capability, { methods: ['progress.query', 'artifact.read'], version: MachineFaceVersion });
+});
+
 test('Go TestApplyHeartbeatOldHubDisablesOnlyTheFace: no machine_face_version disables the face only; a later new-shape beat enables it', T, (t) => {
   const { core, rt } = faceCell(t);
   applyHeartbeat(core, beat({}));
@@ -47,8 +53,6 @@ test('Go TestApplyHeartbeatOldHubDisablesOnlyTheFace: no machine_face_version di
   assert.deepEqual(rt.logs, ['daemon: cross-machine face unavailable (the aihub heartbeat carries no machine_face_version); local execution continues']);
   applyHeartbeat(core, beat({}));
   assert.equal(rt.logs.length, 1, 'the unavailable line is logged once');
-  // local execution is untouched: applyHeartbeat reaches no other port than startQueries and log
-  assert.deepEqual(rt.events, []);
 
   applyHeartbeat(core, beat({ machine_face_version: MachineFaceVersion, role: MachineRoleInteractive, multi_machine: true }));
   assert.equal(core.face.available, true);

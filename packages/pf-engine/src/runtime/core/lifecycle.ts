@@ -74,6 +74,11 @@ export interface Lifecycle {
   parkRefused(j: JobCore, kind: string, state: JobState, cause: Error): void;
   /** Runtime.ResumePaused (restart.go:861): the live-holder half of `pf resume` (RuntimeFacade.resumePaused). */
   resumePaused(signal: AbortSignal, wi: string): Promise<string>;
+  /**
+   * Runtime.repeatPause (dev.30 S3): a repeat operator pause of j's PAUSED record (Stop's turn) — settles a pause
+   * whose SessionEnd(paused) never landed (verify, then the reconcile's replay); a no-op for a pause that holds.
+   */
+  repeatPause(j: JobCore): Promise<void>;
 
   // pitranscript.go (D1c's; D1e binds it — its commitDirty calls it too)
   /** Runtime.syncLiveTranscript (pitranscript.go:251): the live transcript tail into the capsule; best-effort, never rejects. */

@@ -9,6 +9,7 @@ import { engineDownText, engineRetryMs, engineRetrySoonMs } from './engine-state
 import { createStationPf, pfEnv } from './station-pf.ts';
 import { createStation } from './station.ts';
 import { stationPreflight } from './station-preflight.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /**
  * The station's engine in this process (polyforge#286 dev.29 F1, plan-arch §1): the launcher's flags (--config,
@@ -30,7 +31,7 @@ async function startEngine(launch: EngineLaunch, harnesses: ReturnType<typeof cr
     void engine.done.then(onStopped);
     return { engine };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorText(error);
     process.stderr.write(`${error instanceof EngineRefusal ? 'pf daemon: refusing to start: ' : 'pf daemon: '}${message}\n`);
     return { down: message };
   }
@@ -47,7 +48,7 @@ async function main(): Promise<void> {
       process.exitCode = 2;
       return;
     }
-    launchIssue = error instanceof Error ? error.message : String(error);
+    launchIssue = errorText(error);
   }
   try {
     // In a Bundle the station runs from <release>/station, whose skills/polyforge is pf's routing skill (session-skills.ts);

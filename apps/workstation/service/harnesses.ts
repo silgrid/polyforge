@@ -3,15 +3,18 @@ import { createHash } from 'node:crypto';
 import { accessSync, constants, lstatSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { ModelSourceShared } from '@polyforge/pf-core/config';
+import { lookPathSync } from '@polyforge/pf-core/exec';
 import type { cli } from '@polyforge/pf-core/contract';
+import { errorText } from '@polyforge/pf-core/errors';
 import { claudeConfigDir, claudeStepEnv, readClaudeSettingsEnv } from '@polyforge/pf-engine/runtime/spawn';
+import { compareVersions } from '@polyforge/shared';
 import { contains } from './config.ts';
 import { record } from './http.ts';
 import type { Harness } from './store.ts';
-import { compareVersions, messageOf, readCapped, redactedTail as redact, StepFailure, urlCredentials } from './tool-install.ts';
+import { messageOf, readCapped, redactedTail as redact, StepFailure, urlCredentials } from './tool-install.ts';
 
 // Pi and Claude Code are ordinary user installs under the user prefix `$HOME/.local`: npm puts the package in
 // `~/.local/lib/node_modules/<package>` and the command is `~/.local/bin/<pi|claude>` (the image's PATH includes
@@ -257,11 +260,8 @@ function overrideOf(id: Harness): string | undefined {
 }
 
 function overrideExecutable(override: string): string | undefined {
-  if (override.includes('/')) return executableFile(resolve(override));
-  for (const dir of (process.env.PATH ?? fixedPath).split(delimiter).filter(path => isAbsolute(path))) {
-    const bin = executableFile(join(dir, override));
-    if (bin) return bin;
-  }
+  const found = lookPathSync(override.includes('/') ? resolve(override) : override, process.env.PATH ?? fixedPath);
+  return found === null ? undefined : executableFile(found);
 }
 
 function toolPath(): string {
@@ -386,8 +386,8 @@ type ClaudeVersion = { version: string; error: string };
 
 /**
  * Go: claudeVersionAtLeast — whether the dotted numeric version `v` is at least `min`, the shorter padded with
- * zeros; an unparsable one is false. Unlike compareVersions (tool-install.ts: the three parts of a release), any
- * number of parts counts, and it alone judges a claude fact's `verified`.
+ * zeros; an unparsable one is false (compareVersions, @polyforge/shared, reads a pre-release instead). It alone judges
+ * a claude fact's `verified`.
  */
 export function claudeVersionAtLeast(v: string, min: string): boolean {
   const a = parseDotted(v);
@@ -427,28 +427,6 @@ function dirFact(path: string): cli.HarnessDir {
   let exists = false;
   try { exists = path !== '' && statSync(path).isDirectory(); } catch { /* missing */ }
   return path ? { path, exists } : { exists };
-}
-
-/** An executable file at `path` (followed through links), as Go's findExecutable checks it. */
-function executableAt(path: string): boolean {
-  try {
-    if (!statSync(path).isFile()) return false;
-    accessSync(path, constants.X_OK);
-    return true;
-  } catch { return false; }
-}
-
-/**
- * Go: exec.LookPath — a name with a slash is checked as it is; a bare name is searched in PATH's absolute
- * directories (Go refuses a hit in a relative one, ErrDot), the first executable file wins. Undefined when none.
- */
-function lookPath(file: string): string | undefined {
-  if (file.includes('/')) return executableAt(file) ? file : undefined;
-  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
-    if (!isAbsolute(dir)) continue;
-    const path = join(dir, file);
-    if (executableAt(path)) return path;
-  }
 }
 
 /**
@@ -505,7 +483,7 @@ async function claudeConfigFacts(root: string, ccDir: string, cl: cli.HarnessSta
   try {
     read = await readClaudeSettingsEnv(ccDir);
   } catch (error) {
-    cl.settings_warning = `${error instanceof Error ? error.message : String(error)} — claude steps are refused until it is fixed`;
+    cl.settings_warning = `${errorText(error)} — claude steps are refused until it is fixed`;
     return;
   }
   if (!read) return;
@@ -857,8 +835,8 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
    */
   async function statuses(cell: HarnessCell): Promise<{ pi: cli.HarnessStatus; claude: cli.HarnessStatus }> {
     const pi: cli.HarnessStatus = { bin: cell.piBin || 'pi', found: false };
-    const piPath = lookPath(pi.bin);
-    if (piPath !== undefined) Object.assign(pi, { found: true, path: piPath });
+    const piPath = lookPathSync(pi.bin, process.env.PATH ?? '');
+    if (piPath !== null) Object.assign(pi, { found: true, path: piPath });
     pi.config_root = join(cell.harnessRoot, 'step-agent');
     pi.credential = filePresence(join(cell.harnessRoot, 'step-agent', 'auth.json')) === 'present' ? 'set' : 'unset';
     [pi.source, pi.source_kind] = modelSourceFacts(cell);
@@ -875,8 +853,8 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     cl.credentials_file = ccDir === '' ? 'absent' : filePresence(join(ccDir, '.credentials.json')); // never a cwd-relative stat
     cl.source = ccDir;
     cl.source_kind = 'operator';
-    const claudePath = lookPath(cl.bin);
-    if (claudePath !== undefined) {
+    const claudePath = lookPathSync(cl.bin, process.env.PATH ?? '');
+    if (claudePath !== null) {
       const { version, error } = await claudeVersion(claudePath);
       const minimum = minimumHarnessVersions.claude;
       Object.assign(cl, { found: true, path: claudePath, version, version_error: error, min_version: minimum,

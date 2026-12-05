@@ -263,10 +263,9 @@ test('the copy names hosts only through TERM and never says 工作站, 客户端
   };
   walk(WORKSTATION_COPY);
   assert.ok(texts.length > 80);
-  // The owner's one exception: the two install directories are labelled as the server's (宿主机) directories.
-  const hostDirs: readonly string[] = [WORKSTATION_COPY.dialog.dataDir, WORKSTATION_COPY.dialog.workspaceDir];
-  assert.deepEqual(hostDirs, ['数据目录（宿主机目录）', '工作空间目录（宿主机目录）']);
-  for (const text of texts) assert.doesNotMatch(hostDirs.includes(text) ? '' : text, /工作站|客户端|Cell|宿主机/, text);
+  // No exception any more (owner Q13, dev.30): the two install directories are the server's (「服务器上」).
+  assert.deepEqual([WORKSTATION_COPY.dialog.dataDir, WORKSTATION_COPY.dialog.workspaceDir], ['数据目录（服务器上）', '工作空间目录（服务器上）']);
+  for (const text of texts) assert.doesNotMatch(text, /工作站|客户端|Cell|宿主机/, text);
   assert.equal(WORKSTATION_COPY.dialog.httpHint, 'HTTP 会明文传输密钥，只适合内网或 VPN。');
   assert.equal(WORKSTATION_COPY.dialog.installIntro, '在 Linux amd64 机器上运行，需要 Docker 与 Compose v2。');
   assert.equal('http' in WORKSTATION_COPY.err, false);
@@ -800,12 +799,12 @@ test('the installer\'s progress lines (install-workstation.sh, from dev.26) beco
 test('installer failures map to the page\'s sentence; every mapped English fragment is still in install-workstation.sh', () => {
   const copy = WORKSTATION_COPY.installer.errors;
   assert.deepEqual(installerError(['Downloading …', 'install-workstation: downloading the host image failed (http-403); rerun the same command to resume']),
-    { message: '下载镜像失败，请检查服务器能否访问 dl.polyforge.silgrid.ai（需要代理时设置 https_proxy）。重试会接着已下载的部分继续。' });
+    { message: '镜像下载失败：检查服务器能否访问 dl.polyforge.silgrid.ai（代理设 https_proxy）；重试会续传。' });
   assert.equal(installerError(['install-workstation: the new host image abc did not start (x); the host runs the previous image def again.'])?.message,
-    '新的主机镜像没能启动，主机已回到上一镜像继续运行，数据未受影响。可以直接连接这台主机；请把这个情况反馈给我们。');
-  assert.equal(WORKSTATION_COPY.installer.rolledBack, '新的主机镜像没能启动，主机已回到上一镜像继续运行，数据未受影响。可以直接连接这台主机；请把这个情况反馈给我们。');
+    '新镜像没起来，已回到上一镜像，数据无损，可直接连接。');
+  assert.equal(WORKSTATION_COPY.installer.rolledBack, '新镜像没起来，已回到上一镜像，数据无损，可直接连接。');
   assert.equal(installerError(['install-workstation: the new host image did not start (x), nor did the previous image def in project p; both directories were retained'])?.message,
-    '新的主机镜像没能启动，回到上一镜像也失败了，两个目录已保留。可在服务器上查看容器日志后重试。');
+    '新镜像和回退都失败，目录已保留；查看容器日志后重试。');
   assert.deepEqual(installerError(['install-workstation: cannot reach the local Docker engine']),
     { message: '连不上服务器上的 Docker 服务。', fix: 'systemctl enable --now docker' });
   assert.deepEqual(installerError(['install-workstation: downloading the host image failed', 'install-workstation: something new ']),

@@ -270,6 +270,36 @@ test('a refusal naming a group field shows under that field, and a name the grou
   expect(await events(page)).toEqual(['refused host origin,key', 'refused host origin,key', 'refused host origin,key', 'host origin']);
 });
 
+test('a slider writes once it comes to rest: quick steps send only the last value, and only that write shows the check', async ({ page }) => {
+  test.setTimeout(30_000);
+  await load(page);
+  const slider = dialog(page).getByRole('slider', { name: '界面字号', exact: true });
+  // `has` is matched inside the row, so it starts from the page.
+  const row = dialog(page).locator('.pf-settings-row', { has: page.getByRole('slider', { name: '界面字号', exact: true }) });
+  const checks: number[] = [];
+  await page.exposeFunction('sawCheck', () => checks.push(Date.now()));
+  // Counts each check that appears in the row (a new one per write that shows one).
+  await row.evaluate(node => new MutationObserver(records => {
+    for (const record of records) for (const added of record.addedNodes) {
+      if (added instanceof Element && added.matches('[aria-label="已保存"]')) (window as Window & { sawCheck?: () => void }).sawCheck?.();
+    }
+  }).observe(node, { childList: true, subtree: true }));
+  await slider.focus();
+  for (let step = 0; step < 4; step++) await slider.press('ArrowRight');
+  // The slider and its value follow every step at once.
+  await expect(slider).toHaveValue('18');
+  await expect(row.locator('output')).toHaveText('18 px');
+  await expect(row.getByRole('status', { name: '已保存' })).toBeVisible();
+  await page.waitForTimeout(700);
+  expect((await events(page)).filter(event => event.startsWith('scale='))).toEqual(['scale=18']);
+  expect(checks).toHaveLength(1);
+
+  // ↺ writes its default at once.
+  await row.getByRole('button', { name: '重置界面字号', exact: true }).click();
+  await expect(slider).toHaveValue('13');
+  await expect.poll(async () => (await events(page)).filter(event => event.startsWith('scale='))).toEqual(['scale=18', 'scale=13']);
+});
+
 test('a group of row fields lines up with the single-field rows around it', async ({ page }) => {
   await load(page);
   const host = dialog(page).getByRole('region', { name: '主机' });
@@ -282,9 +312,9 @@ test('a group of row fields lines up with the single-field rows around it', asyn
       inner: box.height - parseFloat(style.borderTopWidth), inputLeft: input?.left, inputRight: input?.right };
   }));
   expect(rows).toHaveLength(4);
-  // No gap or padding between them, and the separating line above every row but the first.
+  // No gap or padding between them, and no line between rows (dev.30: sections are parted by rules, rows by space).
   for (let index = 1; index < rows.length; index++) expect(Math.abs(rows[index].top - rows[index - 1].bottom)).toBeLessThan(0.5);
-  expect(rows.map(row => row.line)).toEqual(['0px', '1px', '1px', '1px']);
+  expect(rows.map(row => row.line)).toEqual(['0px', '0px', '0px', '0px']);
   expect(new Set(rows.map(row => `${row.left}:${row.right}`)).size).toBe(1);
   // The name row and the group's key row (the same control; the address is monospace) are as tall as each other, and
   // the three inputs stand in one column.

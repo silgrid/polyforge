@@ -11,6 +11,18 @@
   color: var(--text);
 }
 
+/* The picture is the button that zooms it (ImageZoom.tsx): the box's whole width, laid out as before; the box scrolls,
+   the button does not, and its focus ring stays inside the box. */
+.svg-picture > .svg-picture-zoom {
+  display: block;
+  width: 100%;
+  max-width: none;
+  overflow: visible;
+  line-height: inherit;
+  text-align: inherit;
+}
+.svg-picture > .svg-picture-zoom:focus-visible { outline-offset: -2px; }
+
 .session-diagram {
   max-inline-size: 100%;
 }

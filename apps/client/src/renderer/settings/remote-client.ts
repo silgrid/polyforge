@@ -1,6 +1,7 @@
 // 设置 → 常规 → 对外访问: the host's Tailscale private mode through its route GET/POST /api/host/remote (the station's
-// host-remote route). The shapes are that route's; the Bundle ships the service alone, so the two are kept in step by hand
-// and by the tests on each side. Read once connected, polled while a state is on its way to another.
+// host-remote route). The shapes are that route's answers as the page reads them (the service builds them from its own
+// job and launcher state), kept in step by the tests on each side. Read once connected, polled while a state is on its way
+// to another.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HostError, hostJson } from '../host-login.ts';
 import type { HostJsonInit } from '../host-login.ts';
@@ -62,20 +63,20 @@ const reasons: Record<string, string> = {
   'launcher-outdated': outdated,
   'invalid-command': outdated,
   // needs-reauth
-  'key-expired': '这台主机的 Tailscale 登录已过期。重新登录后地址不变；也可以在 Tailscale 管理台关闭这台设备的 key 过期。',
-  'logged-out': '这台主机已退出 Tailscale 登录，或已在管理台被移除。重新登录即可恢复。',
+  'key-expired': 'Tailscale 登录已过期，重新登录后地址不变。',
+  'logged-out': '此主机已退出 Tailscale 或被管理台移除，重新登录即可恢复。',
   // error
-  'download-failed': '无法从 pkgs.tailscale.com 下载 Tailscale。请检查主机网络后重试。',
+  'download-failed': '无法下载 Tailscale，请检查主机网络后重试。',
   'verify-failed': '下载的 Tailscale 未通过签名或校验和核对，已丢弃。请稍后重试。',
-  'install-failed': '未能在主机上安装 Tailscale。请重试；仍失败时复制详情反馈。',
-  'daemon-failed': 'Tailscale 未能运行或登录（后台进程退出，或 tailscale up 失败）。请重试；仍失败时复制详情反馈。',
+  'install-failed': '未能在主机上安装 Tailscale，请重试；仍失败请反馈详情。',
+  'daemon-failed': 'Tailscale 未能运行或登录，请重试；仍失败请反馈详情。',
   'login-timeout': '等待 Tailscale 登录超时。请重试，并在链接打开后尽快完成登录。',
-  'serve-failed': '未能把此主机发布到 tailnet。请重试；仍失败时复制详情反馈。',
+  'serve-failed': '未能把此主机发布到 tailnet，请重试；仍失败请反馈详情。',
   'update-failed': '新版本没有及时就绪，已退回之前的版本，仍在运行。',
   // the Bundle launcher's own
   'tailscale-not-installed': 'Tailscale 还没有安装，打开对外访问时会先安装。',
   'tailscale-hostname-invalid': `主机名无效：${hostnameRule}`,
-  'tailscale-start-failed': 'Tailscale 后台进程未能启动。请重试；仍失败时复制详情反馈。',
+  'tailscale-start-failed': 'Tailscale 后台进程未能启动，请重试；仍失败请反馈详情。',
   'tailscale-not-ready': 'Tailscale 后台进程没有及时就绪。请稍后重试。',
   'tailscale-update-failed': '新版本没有及时就绪，已退回之前的版本，仍在运行。',
   'operation-in-progress': '主机正在进行另一项操作，请稍后再试。',
@@ -93,17 +94,6 @@ const reasons: Record<string, string> = {
 /** The page's sentence for a code; an unknown one is named. */
 export function remoteReason(code: string): string {
   return reasons[code] ?? `对外访问操作未完成（${code}）。`;
-}
-
-/** Numeric dotted versions (1.104.7): negative when a is older than b. */
-export function compareVersions(a: string, b: string): number {
-  const left = a.split('.').map(Number);
-  const right = b.split('.').map(Number);
-  for (let index = 0; index < Math.max(left.length, right.length); index++) {
-    const difference = (left[index] || 0) - (right[index] || 0);
-    if (difference) return difference;
-  }
-  return 0;
 }
 
 function object(value: unknown): Record<string, unknown> | undefined {

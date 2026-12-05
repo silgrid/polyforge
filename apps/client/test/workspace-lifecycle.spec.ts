@@ -1,5 +1,5 @@
-// carries: apps/client/src/renderer/settings/SettingsWorkspaces.tsx, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/shared/workspace-wire.ts, apps/client/src/shared/workspaces.ts
-// A workspace's life after it is added: 停用 from the sidebar (pf and the folder untouched) and 启用 in Settings, a
+// carries: apps/client/src/renderer/settings/SettingsWorkspaces.tsx, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/shared/workspace-wire.ts, packages/shared/src/workspaces.ts
+// A workspace's life after it is added: 停用 and 启用 in Settings (the sidebar's menu opens it there; pf and the folder untouched), a
 // project the AIHub maps elsewhere refused by name with a one-step 「从 A 解绑后绑到这里」, and deleting for good from
 // Settings behind the typed name, its sessions kept as read-only history under 「已删除的工作空间」.
 import { expect, test } from '@playwright/test';
@@ -33,13 +33,12 @@ async function workspaceMenu(page: Page, name: string, item: string) {
 
 async function openWorkspaceSettings(page: Page) {
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Polyforge', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button', { name: '工作空间', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '工作空间', exact: true }).click();
 }
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
-test('停用 hides a workspace and its sessions from the sidebar and the pickers; Settings → 工作空间 lists it under 已停用 and 启用 brings it back', async ({ page }) => {
+test('停用 hides a workspace and its sessions from the sidebar and the pickers; the sidebar\'s 停用 opens Settings at its 启用 switch, 已停用 lists it and the switch brings it back', async ({ page }) => {
   await start(page, { list: [
     { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
     { path: '/fixture/alpha', name: 'alpha', bindings: [{ profile: 'default', projects: ['sandbox'] }] },
@@ -50,14 +49,23 @@ test('停用 hides a workspace and its sessions from the sidebar and the pickers
   page.on('request', request => {
     if (new URL(request.url()).pathname === '/api/workspaces' && request.method() === 'PATCH') patches.push(request.postDataJSON());
   });
+  // Q6: the sidebar's 停用 is Settings › 工作空间's row: the switch of that workspace, focused; nothing is written yet.
   await workspaceMenu(page, 'work', '停用');
-  const confirm = page.getByRole('dialog', { name: '停用工作空间' });
-  await expect(confirm).toContainText('目录、文件和 AIHub 映射都保留。');
-  await expect(confirm.getByRole('note')).toHaveText(
-    '停用期间如果 pf 开着自动认领，仍可能往这个目录领取工单（AIHub default·polyforge）。要停止认领，请在「设置 → 工作空间」解除绑定，或删除这个工作空间。');
-  await confirm.getByRole('button', { name: '停用', exact: true }).click();
-  await expect(confirm).toHaveCount(0);
-  expect(patches).toEqual([{ path: '/fixture/work', disabled: true }]);
+  await expect(page.getByRole('dialog', { name: '停用工作空间' })).toHaveCount(0);
+  await expect(detail(page).getByRole('heading', { name: 'work', exact: true })).toBeVisible();
+  const enabled = detail(page).getByRole('switch', { name: '启用' });
+  await expect(enabled).toBeFocused();
+  expect(patches).toEqual([]);
+  await enabled.uncheck();
+  await expect.poll(() => patches).toEqual([{ path: '/fixture/work', disabled: true }]);
+  // Its page keeps the auto-claim warning in view.
+  await expect(detail(page).getByRole('note')).toHaveText('停用不会停止自动认领（AIHub default·polyforge）；要停止，请解除下方的项目绑定。');
+  const disabled = workspaceList(page).getByRole('region', { name: '已停用' });
+  await expect(workspaceList(page).locator(':scope > .pf-settings-list-row')).toHaveText([/^alpha/, /^beta/]);
+  await expect(disabled.getByRole('button', { name: /^work/ })).toBeVisible();
+  // One place turns it on again (K19): the switch, not a button in the list.
+  await expect(disabled.getByRole('button', { name: '启用 work', exact: true })).toHaveCount(0);
+  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
   // The group and its sessions leave the sidebar; they do not fall back to a directory group either.
   await expect(group(page, '/fixture/work')).toHaveCount(0);
   await expect(rail(page).getByRole('button', { name: /Pi 历史/ })).toHaveCount(0);
@@ -68,19 +76,16 @@ test('停用 hides a workspace and its sessions from the sidebar and the pickers
   expect(Object.keys(await scopeChoices(page))).toEqual(['alpha', 'beta']);
 
   await openWorkspaceSettings(page);
-  const disabled = workspaceList(page).getByRole('region', { name: '已停用' });
-  await expect(workspaceList(page).locator(':scope > .pf-settings-list-row')).toHaveText([/^alpha/, /^beta/]);
-  await expect(disabled.getByRole('button', { name: /^work/ })).toBeVisible();
-  // Its page keeps the auto-claim warning in view.
-  await disabled.getByRole('button', { name: /^work/ }).click();
-  await expect(detail(page).getByRole('switch', { name: '启用' })).not.toBeChecked();
-  await expect(detail(page).getByRole('note')).toContainText('停用期间如果 pf 开着自动认领，仍可能往这个目录领取工单（AIHub default·polyforge）');
-  await disabled.getByRole('button', { name: '启用 work', exact: true }).click();
-  await expect(disabled).toHaveCount(0);
+  await workspaceList(page).getByRole('region', { name: '已停用' }).getByRole('button', { name: /^work/ }).click();
+  await detail(page).getByRole('switch', { name: '启用' }).check();
+  await expect(workspaceList(page).getByRole('region', { name: '已停用' })).toHaveCount(0);
   expect(patches).toEqual([{ path: '/fixture/work', disabled: true }, { path: '/fixture/work', disabled: false }]);
-  await expect(detail(page).getByRole('switch', { name: '启用' })).toBeChecked();
-  // The name is edited in place: Enter saves (the registry only).
+  // The sidebar's 重命名 opens the name field, focused; Enter saves it (the registry only).
+  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
+  await workspaceMenu(page, 'work', '重命名');
+  await expect(page.getByRole('dialog', { name: '重命名工作空间' })).toHaveCount(0);
   const name = detail(page).getByRole('textbox', { name: '名称', exact: true });
+  await expect(name).toBeFocused();
   await name.fill('Work 主仓');
   await name.press('Enter');
   await expect(workspaceList(page).getByRole('button', { name: /^Work 主仓/ })).toBeVisible();
@@ -139,9 +144,13 @@ test('deleting a workspace needs its typed name and no blocker; its sessions sta
   await page.route(plan, route => route.fulfill({ json: { path: '/fixture/work', name: 'work',
     bindings: [{ profile: 'default', projects: ['polyforge'] }], expect: { default: 'sha-1' }, sessions: 3, capsules: 0,
     blockers: ['AIHub default 有在途工单 polyforge#9，请先处理或取消。'] } }));
-  await detail(page).getByRole('button', { name: '删除…', exact: true }).click();
+  // The entry is a small secondary button in 危险操作 (K2); red is only the dialog's confirm key.
+  const entry = detail(page).getByRole('region', { name: '危险操作' }).getByRole('button', { name: '删除工作空间', exact: true });
+  await expect(entry).toHaveAttribute('data-kind', 'secondary');
+  await expect(entry).toHaveAttribute('data-size', 'small');
+  await entry.click();
   const remove = page.getByRole('dialog', { name: '删除工作空间' });
-  await expect(remove).toContainText('删除后无法恢复（Mac 上没有废纸篓）');
+  await expect(remove).toContainText('无法恢复。要留文件，请先在侧栏「⋯ → 导出」。');
   await expect(remove.getByRole('alert')).toContainText('AIHub default 有在途工单 polyforge#9，请先处理或取消。');
   const name = remove.getByRole('textbox', { name: '输入工作空间名称「work」以确认' });
   await expect(name).toBeDisabled();
@@ -194,7 +203,7 @@ test('deleting a workspace needs its typed name and no blocker; its sessions sta
   await expect(gone.getByRole('button', { name: /^Pi 历史/ })).toBeVisible();
 });
 
-test('删除工作空间 and 停用 close on ×, 取消 or Esc while they write: the write finishes behind them and a toast says how it ended', async ({ page }, info) => {
+test('删除工作空间 closes on ×, 取消 or Esc while it writes: the write finishes behind it and a toast says how it ended', async ({ page }, info) => {
   await start(page, { list: [
     { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
     { path: '/fixture/alpha', name: 'alpha', bindings: [] },
@@ -219,7 +228,7 @@ test('删除工作空间 and 停用 close on ×, 取消 or Esc while they write:
   // The delete goes on after ×: the workspace leaves the list, and a toast says so.
   await openWorkspaceSettings(page);
   await workspaceList(page).getByRole('button', { name: /^work/ }).click();
-  await detail(page).getByRole('button', { name: '删除…', exact: true }).click();
+  await detail(page).getByRole('button', { name: '删除工作空间', exact: true }).click();
   const remove = page.getByRole('dialog', { name: '删除工作空间' });
   await remove.getByRole('textbox', { name: '输入工作空间名称「work」以确认' }).fill('work');
   const deleting = await hold((url, method) => url.pathname === '/api/workspaces/delete' && method === 'POST');
@@ -241,7 +250,7 @@ test('删除工作空间 and 停用 close on ×, 取消 or Esc while they write:
 
   // A delete the host refuses, closed with 取消 meanwhile: the reason comes as a toast.
   await workspaceList(page).getByRole('button', { name: /^alpha/ }).click();
-  await detail(page).getByRole('button', { name: '删除…', exact: true }).click();
+  await detail(page).getByRole('button', { name: '删除工作空间', exact: true }).click();
   await remove.getByRole('textbox', { name: '输入工作空间名称「alpha」以确认' }).fill('alpha');
   const refused = await hold((url, method) => url.pathname === '/api/workspaces/delete' && method === 'POST',
     { status: 409, json: { error: '工作空间 alpha 有运行中的会话。' } });
@@ -252,24 +261,9 @@ test('删除工作空间 and 停用 close on ×, 取消 or Esc while they write:
   refused.release();
   await expect(page.getByRole('alert').filter({ hasText: '删除工作空间 alpha 出错' })).toContainText('工作空间 alpha 有运行中的会话。');
   await expect(workspaceList(page).getByRole('button', { name: /^alpha/ })).toBeVisible();
-  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
-
-  // 停用 refused, closed with Esc meanwhile: a toast, and the workspace stays in the sidebar.
-  const disabling = await hold((url, method) => url.pathname === '/api/workspaces' && method === 'PATCH',
-    { status: 409, json: { error: '工作空间 beta 正在初始化。' } });
-  await workspaceMenu(page, 'beta', '停用');
-  const confirm = page.getByRole('dialog', { name: '停用工作空间' });
-  await confirm.getByRole('button', { name: '停用', exact: true }).click();
-  await disabling.seen;
-  await expect(confirm.getByRole('button', { name: '正在停用…' })).toBeDisabled();
-  await page.keyboard.press('Escape');
-  await expect(confirm).toHaveCount(0);
-  disabling.release();
-  await expect(page.getByRole('alert').filter({ hasText: '停用工作空间 beta 出错' })).toContainText('工作空间 beta 正在初始化。');
-  await expect(group(page, '/fixture/beta')).toBeVisible();
 });
 
-test('closing 删除工作空间 while its plan is read aborts the read; a 停用 that finishes after its confirmation closed leaves a dialog opened since alone', async ({ page }) => {
+test('closing 删除工作空间 while its plan is read aborts the read', async ({ page }) => {
   await start(page, { list: [
     { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
     { path: '/fixture/beta', name: 'beta', bindings: [] },
@@ -281,108 +275,13 @@ test('closing 删除工作空间 while its plan is read aborts the read; a 停�
   await workspaceList(page).getByRole('button', { name: /^work/ }).click();
   const planDropped = page.waitForEvent('requestfailed', request => request.method() === 'GET'
     && new URL(request.url()).pathname === '/api/workspaces/delete' && request.failure()?.errorText === 'net::ERR_ABORTED');
-  await detail(page).getByRole('button', { name: '删除…', exact: true }).click();
+  await detail(page).getByRole('button', { name: '删除工作空间', exact: true }).click();
   const remove = page.getByRole('dialog', { name: '删除工作空间' });
   await expect(remove.getByRole('status')).toHaveText('正在检查能否删除…');
   await page.keyboard.press('Escape');
   await expect(remove).toHaveCount(0);
   await planDropped;
   await page.unroute(planUrl);
-  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
-
-  // 停用 goes on after Esc; the rename dialog opened meanwhile stays open when it finishes.
-  const gate = Promise.withResolvers<void>();
-  let held = false;
-  await page.route(url => url.pathname === '/api/workspaces', async route => {
-    if (held || route.request().method() !== 'PATCH') return route.fallback();
-    held = true;
-    await gate.promise;
-    await route.fallback();
-  });
-  await workspaceMenu(page, 'beta', '停用');
-  const confirm = page.getByRole('dialog', { name: '停用工作空间' });
-  await confirm.getByRole('button', { name: '停用', exact: true }).click();
-  await expect(confirm.getByRole('button', { name: '正在停用…' })).toBeDisabled();
-  await page.keyboard.press('Escape');
-  await expect(confirm).toHaveCount(0);
-  await workspaceMenu(page, 'work', '重命名');
-  const rename = page.getByRole('dialog', { name: '重命名工作空间' });
-  await expect(rename).toBeVisible();
-  gate.resolve();
-  await expect(page.locator('.desktop-toast')).toHaveText('已停用工作空间 beta');
-  await expect(group(page, '/fixture/beta')).toHaveCount(0);
-  await expect(rename).toBeVisible();
-});
-
-test('重命名工作空间 closes on 取消, × or Esc while it saves (owner 12-03): the rename goes on, a toast says how it ended, and a dialog opened since stays', async ({ page }) => {
-  await start(page, { list: [
-    { path: '/fixture/work', name: 'work', bindings: [] },
-    { path: '/fixture/beta', name: 'beta', bindings: [] },
-  ] });
-  /** Holds the next rename at the browser until `release`; with `refusal` it then answers 409 with that text. */
-  const holdRename = async (refusal?: string) => {
-    const gate = Promise.withResolvers<void>();
-    const seen = Promise.withResolvers<void>();
-    let used = false;
-    await page.route(url => url.pathname === '/api/workspaces', async route => {
-      if (used || route.request().method() !== 'PATCH') return route.fallback();
-      used = true;
-      seen.resolve();
-      await gate.promise;
-      await (refusal ? route.fulfill({ status: 409, json: { error: refusal } }) : route.fallback());
-    });
-    return { seen: seen.promise, release: () => gate.resolve() };
-  };
-  const rename = page.getByRole('dialog', { name: '重命名工作空间' });
-  const cancel = rename.getByRole('button', { name: '取消', exact: true });
-  const saving = rename.getByRole('button', { name: '正在保存…', exact: true });
-  const toastBox = page.locator('.desktop-toast');
-  const label = group(page, '/fixture/work').locator('.shell-workspace-label > span');
-
-  // 取消 while it saves: the dialog closes at once; the 停用 confirmation opened meanwhile outlives the rename's answer.
-  await workspaceMenu(page, 'work', '重命名');
-  await rename.getByLabel('名称').fill('Polyforge 主仓');
-  let held = await holdRename();
-  await rename.getByRole('button', { name: '保存', exact: true }).click();
-  await held.seen;
-  await expect(saving).toBeDisabled();
-  await expect(cancel).toBeEnabled();
-  await cancel.click();
-  await expect(rename).toHaveCount(0);
-  await workspaceMenu(page, 'beta', '停用');
-  const disable = page.getByRole('dialog', { name: '停用工作空间' });
-  await expect(disable).toBeVisible();
-  held.release();
-  await expect(toastBox).toHaveText('已将工作空间 work 重命名为 Polyforge 主仓');
-  await expect(label).toHaveText('Polyforge 主仓');
-  await expect(disable).toBeVisible();
-  await disable.getByRole('button', { name: '取消', exact: true }).click();
-
-  // × while it saves: the host's refusal comes as a toast; the name stays.
-  await workspaceMenu(page, 'Polyforge 主仓', '重命名');
-  await rename.getByLabel('名称').fill('主仓');
-  held = await holdRename('已有一项工作空间操作正在进行。');
-  await rename.getByRole('button', { name: '保存', exact: true }).click();
-  await held.seen;
-  await expect(cancel).toBeEnabled();
-  await rename.getByRole('button', { name: '关闭', exact: true }).click();
-  await expect(rename).toHaveCount(0);
-  held.release();
-  await expect(toastBox).toHaveText('重命名工作空间 Polyforge 主仓 出错：已有一项工作空间操作正在进行。');
-  await expect(label).toHaveText('Polyforge 主仓');
-
-  // Esc while it saves: the rename finishes, the sidebar follows.
-  await workspaceMenu(page, 'Polyforge 主仓', '重命名');
-  await rename.getByLabel('名称').fill('主仓');
-  held = await holdRename();
-  await rename.getByRole('button', { name: '保存', exact: true }).click();
-  await held.seen;
-  await expect(cancel).toBeEnabled();
-  await page.keyboard.press('Escape');
-  await expect(rename).toHaveCount(0);
-  held.release();
-  await expect(toastBox).toHaveText('已将工作空间 Polyforge 主仓 重命名为 主仓');
-  await expect(label).toHaveText('主仓');
 });
 
 test('a failed 「从 A 解绑后绑到这里」 says why and keeps its button, so it can be retried', async ({ page }) => {
@@ -412,24 +311,39 @@ test('a failed 「从 A 解绑后绑到这里」 says why and keeps its button, 
   await expect(offer).toHaveCount(0);
 });
 
-test('the sidebar\'s 重命名, 停用 and 重新初始化 dialogs name the workspace by its host location, not the container path', async ({ page }) => {
-  await start(page, { hostRoot: '/srv/polyforge/workspace', list: [
-    { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
-  ] });
-  await workspaceMenu(page, 'work', '重命名');
-  const rename = page.getByRole('dialog', { name: '重命名工作空间' });
-  await expect(rename).toContainText('/srv/polyforge/workspace/work');
-  await expect(rename).not.toContainText('/fixture/work');
-  await rename.getByRole('button', { name: '取消', exact: true }).click();
-  await workspaceMenu(page, 'work', '停用');
-  const disable = page.getByRole('dialog', { name: '停用工作空间' });
-  await expect(disable).toContainText('/srv/polyforge/workspace/work');
-  await expect(disable).not.toContainText('/fixture/work');
-  await disable.getByRole('button', { name: '取消', exact: true }).click();
+test('the sidebar\'s 重新初始化 opens Settings at the workspace\'s 维护: pf init once per mapped AIHub, its button off until each answered; the page names the host location', async ({ page }) => {
+  await start(page, { hostRoot: '/srv/polyforge/workspace', cells: [
+    { profile: 'default', state: 'serving', configHash: 'sha-1' }, { profile: 'team', state: 'serving', configHash: 'sha-2' }], list: [
+    { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }, { profile: 'team', projects: ['docs'] }] },
+  ], initFailures: 1 });
+  const inits: unknown[] = [];
+  const gate = Promise.withResolvers<void>();
+  await page.route(url => url.pathname === '/api/workspaces/init', async route => {
+    inits.push(route.request().postDataJSON());
+    if (inits.length === 1) await gate.promise;
+    await route.fallback();
+  });
   await workspaceMenu(page, 'work', '重新初始化');
-  const init = page.getByRole('dialog', { name: '重新初始化工作空间' });
-  await expect(init).toContainText('/srv/polyforge/workspace/work');
-  await expect(init).not.toContainText('/fixture/work');
+  await expect(page.getByRole('dialog', { name: '重新初始化工作空间' })).toHaveCount(0);
+  await expect(detail(page).getByRole('heading', { name: 'work', exact: true })).toBeVisible();
+  await expect(detail(page)).toContainText('主机位置：/srv/polyforge/workspace/work');
+  await expect(detail(page)).not.toContainText('/fixture/work');
+  const maintenance = detail(page).getByRole('region', { name: '维护', exact: true });
+  await expect(maintenance).toBeInViewport();
+  expect(inits).toEqual([]);
+  await maintenance.getByRole('button', { name: '重新初始化', exact: true }).click();
+  await expect(maintenance.getByRole('button', { name: '正在初始化（1/2）…' })).toBeDisabled();
+  gate.resolve();
+  const results = maintenance.getByRole('list', { name: '初始化结果' }).getByRole('listitem');
+  await expect(results).toHaveCount(2);
+  await expect(maintenance.getByRole('button', { name: '重新初始化', exact: true })).toBeEnabled();
+  expect(inits).toEqual([{ path: '/fixture/work', profile: 'default' }, { path: '/fixture/work', profile: 'team' }]);
+  // The first run failed (the fixture's one failure): its own retry runs it again.
+  await expect(results.first()).toContainText('初始化失败。');
+  await expect(results.nth(1)).toContainText('已初始化，并写入默认记忆策略。');
+  await results.first().getByRole('button', { name: '重试初始化', exact: true }).click();
+  await expect(results.first()).toContainText('已初始化，并写入默认记忆策略。');
+  expect(inits).toHaveLength(3);
 });
 
 test('a proxy\'s 502 on the sidebar\'s workspace read (the host restarting, the network) is read again by itself; one that lasts says it is the connection, and 重试 reads again', async ({ page }) => {

@@ -5,7 +5,7 @@
   /* The message column: the transcript's inline padding inside the chat width (pi-web's 16px); the dock below uses the
      same column. The chat width is the whole session by default (owner 2026-12-03: no narrower reading width). */
   --session-gutter: 16px;
-  /* The turn rail at the right edge, 70% of its former 13 px (16 px on a phone, below) (owner 2026-12-04). */
+  /* The turn rail at the right edge with its line, 70% of its former 13 px (owner 2026-12-04); 7 px on a phone, below. */
   --session-rail-width: 9.1px;
   /* The session reads as pi-web (owner 2026-12-03): its prompt block in the mist theme's light teal (pine's in dark),
      and its tool card tones (pi-web ToolCallCard.tsx toolCallCardTone). */
@@ -929,6 +929,12 @@
   overflow-wrap: anywhere;
 }
 
+/* The other workspace a match lies in, before its path (FILELINK2). */
+.session-file-choice-workspace {
+  margin-inline-end: 2px;
+  color: var(--muted);
+}
+
 .session-file-choices > .session-link {
   justify-self: start;
 }
@@ -1691,12 +1697,24 @@
 }
 
 @media (max-width: 700px) {
+  /* The turn rail as wide as the current turn's dot, 6 px beside its line, and the dots one size smaller (owner
+     2026-12-05): 3 px, the current turn's 6 px across the rail. */
   .session-view {
-    --session-rail-width: 11.2px;
+    --session-rail-width: 7px;
   }
 
   .session-turn-rail button {
     min-height: 34px;
+  }
+
+  .session-turn-rail button::after {
+    width: 3px;
+    height: 3px;
+  }
+
+  .session-turn-rail button[aria-current]::after {
+    width: 6px;
+    height: 6px;
   }
 
   .session-dialog-content .session-actions button {
@@ -1719,6 +1737,35 @@
    smaller at 37 px (owner 2026-12-03); long diff and code lines scroll inside their block instead of widening the
    conversation. */
 @media (max-width: 700px) and (pointer: coarse) {
+  /* A finger misses the 7 px rail: a marker also takes taps over its line and the transcript's right gutter (23 px in
+     all), where no text runs, so the messages stay theirs to tap and select. The list scrolls in place of the rail and
+     spans that strip; it takes no tap itself, so below the markers the strip still scrolls the history. */
+  .session-turn-rail {
+    overflow: visible;
+  }
+
+  .session-turn-rail ol {
+    height: 100%;
+    margin-inline-start: calc(-1px - var(--session-gutter));
+    padding-inline-start: calc(1px + var(--session-gutter));
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    pointer-events: none;
+  }
+
+  .session-turn-rail button {
+    position: relative;
+    pointer-events: auto;
+  }
+
+  .session-turn-rail button::before {
+    position: absolute;
+    inset-block: 0;
+    inset-inline: calc(-1px - var(--session-gutter)) 0;
+    content: '';
+  }
+
   .session-view .session-actions > button,
   .session-view .session-actions > .session-turn,
   .session-dialog-content .session-actions button {

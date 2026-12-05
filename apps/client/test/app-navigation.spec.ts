@@ -105,8 +105,8 @@ test('work-item navigation opens a full-width central page and the toolbar contr
 test('Shell toolbar opens and closes the terminal panel for the active workstation transport', async ({ page }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
-  const tool = page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: 'Shell', exact: true });
-  const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+  const tool = page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '终端', exact: true });
+  const shell = page.getByRole('complementary', { name: '终端', exact: true });
   await tool.click();
   await expect(tool).toHaveAttribute('aria-expanded', 'true');
   await expect(shell).toBeVisible();
@@ -114,7 +114,7 @@ test('Shell toolbar opens and closes the terminal panel for the active workstati
   await expect(shell.getByRole('tab', { name: /^终端 1/ })).toHaveAttribute('title', / · 主目录 · 运行中$/);
   await shell.locator('summary[aria-label="新建终端的位置"]').click();
   await expect(shell.getByRole('menuitem', { name: '在会话目录新建终端', exact: true })).toHaveAttribute('title', '/fixture/work');
-  await shell.getByRole('button', { name: '关闭 Shell 栏', exact: true }).click();
+  await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
   await expect(tool).toHaveAttribute('aria-expanded', 'false');
   await expect(shell).toBeHidden();
 });
@@ -124,8 +124,8 @@ test('Shell toolbar opens and closes the terminal panel for the active workstati
 test('the host, pane, rail and terminal menus close on Esc (focus back on the button) and when the focus leaves', async ({ page }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
-  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: 'Shell', exact: true }).click();
-  const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '终端', exact: true }).click();
+  const shell = page.getByRole('complementary', { name: '终端', exact: true });
   await expect(shell.getByRole('tab', { name: /^终端 1/ })).toBeVisible();
   const menus = {
     host: page.locator('details.shell-station-menu'),
@@ -295,15 +295,17 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
 
     await rail(page).getByRole('button', { name: '设置', exact: true }).click();
     const settings = page.getByRole('dialog', { name: '设置', exact: true });
+    // 外观 holds the sizes and the layout (S3); a choice of a few short options is segments (C10).
     await settings.getByRole('slider', { name: '对话字号' }).fill('18');
-    await settings.getByLabel('会话宽度').selectOption('narrow');
-    await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
-    await settings.getByLabel('发送快捷键').selectOption('modifier');
+    await settings.getByRole('group', { name: /^会话宽度/ }).getByRole('radio', { name: '窄', exact: true }).check();
     await settings.getByRole('slider', { name: '窗格最小宽度' }).press('Home');
     await settings.getByRole('switch', { name: '紧凑列表' }).check();
+    await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+    await settings.getByRole('group', { name: /^发送快捷键/ }).getByRole('radio', { name: 'Ctrl / ⌘ + Enter', exact: true }).check();
     // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
     await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
-    await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['常规', 'Harness', '能力档', 'Polyforge']);
+    await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['外观', '使用偏好', '终端', '此主机',
+      'GitHub', 'Git 身份', '对外访问', '手机', '开发环境', 'Harness', '子代理', '能力档', '连接', '项目', '工作空间']);
     await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
     const expectApplied = async () => {
@@ -324,7 +326,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   });
 });
 
-// 设置 → 外观 → 对话字号 is pi-web's slider (12–24 px, step 1, ↺ back to 14); 窗格最小宽度 carries the same ↺ (back to 640).
+// 设置 › 外观 › 对话字号 is pi-web's slider (12–24 px, step 1, ↺ back to 14); 窗格最小宽度 (外观 › 布局) carries the same ↺ (back to 640).
 test('the chat font size slider steps by keyboard, sizes the conversation as it moves, persists, and resets to 14', async ({ page }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
@@ -381,13 +383,15 @@ test('the chat font size slider steps by keyboard, sizes the conversation as it 
   await expect.poll(bodySize).toBe('14px');
   await expect.poll(async () => (await savedState(page)).chatFontSize).toBe('14');
 
-  await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+  // 窗格最小宽度 is on 外观 › 布局 as well, beside the font sizes.
   const width = settings.getByRole('slider', { name: '窗格最小宽度' });
   const resetWidth = settings.getByRole('button', { name: '重置窗格最小宽度', exact: true });
   await expect(width).toHaveValue('640');
   await expect(resetWidth).toBeDisabled();
   await width.press('Home');
   await expect(width).toHaveValue('280');
+  // A slider writes once it comes to rest; ↺ then writes the default at once.
+  await expect.poll(async () => (await savedState(page)).paneMinWidth).toBe('280');
   await resetWidth.click();
   await expect(width).toHaveValue('640');
   await expect(resetWidth).toBeDisabled();
@@ -478,7 +482,6 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('slider', { name: '对话字号' }).fill('18');
-  await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
   await settings.getByRole('switch', { name: '紧凑列表' }).check();
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
   await page.getByRole('separator', { name: '调整会话导航宽度', exact: true }).press('End');
@@ -893,7 +896,7 @@ test('before its first message a new tab switches Harness in the composer, delet
   await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
   await expect(chip).toHaveText('Claude Code');
   await expect(composer(page)).toHaveValue('先写好的草稿');
-  await expect(composer(page)).toHaveAttribute('placeholder', '给 Claude Code 发消息…');
+  await expect(composer(page)).toHaveAttribute('placeholder', '消息…输入 / 使用命令，输入 @ 查找文件');
   await expect(rail(page).getByRole('button', { name: '新会话 Pi', exact: true })).toHaveCount(0);
   await expect(rail(page).getByRole('button', { name: / Claude Code$/ }).and(page.locator('[aria-current="true"]'))).toHaveCount(1);
   const deletes = async () => (await trace(page)).filter(row => row.method === 'DELETE').map(row => row.pathname);
@@ -964,31 +967,16 @@ test('a refused delete of the left session keeps the new one, leaves the old one
   expect((await trace(page)).filter(row => row.type === 'prompt').map(row => row.pathname)).toEqual(['/api/agent/fixture-3']);
 });
 
-/** The characters a paragraph shows on its last rendered line, measured one character at a time. */
-function lastLine(paragraph: Locator) {
-  return paragraph.evaluate(element => {
-    const chars: { text: string; middle: number }[] = [];
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-      for (let index = 0; index < node.length; index++) {
-        const range = document.createRange();
-        range.setStart(node, index);
-        range.setEnd(node, index + 1);
-        const rect = range.getBoundingClientRect();
-        if (rect.width) chars.push({ text: node.data[index], middle: rect.top + rect.height / 2 });
-      }
-    }
-    const last = Math.max(...chars.map(char => char.middle));
-    return chars.filter(char => last - char.middle < 6).map(char => char.text).join('').trim();
-  });
-}
-
-test('the workspace menu renames, initializes again, and disables a workspace (pf and the folder untouched)', async ({ page, request }) => {
+test('the workspace menu opens Settings at its rows (Q6): 重命名 at the name, 重新初始化 at 维护, 停用 at the 启用 switch; nothing is written', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [
     { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
     { path: '/fixture/alpha', name: 'alpha', bindings: [] },
   ] } } })).ok()).toBe(true);
   await signIn(page);
+  const writes: string[] = [];
+  page.on('request', item => { if (item.method() !== 'GET' && new URL(item.url()).pathname.startsWith('/api/workspaces')) writes.push(item.url()); });
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  const detail = settings.getByRole('region', { name: '工作空间详情' });
   const menu = async (name: string, item: string) => {
     // As a pointer user: the ⋯ takes the count's slot once the header is hovered.
     const summary = rail(page).locator(`summary[aria-label="${name} 工作空间菜单"]`);
@@ -996,37 +984,18 @@ test('the workspace menu renames, initializes again, and disables a workspace (p
     await summary.click();
     await rail(page).getByRole('menu', { name: `${name} 工作空间菜单` }).getByRole('menuitem', { name: item, exact: true }).click();
   };
-  await menu('work', '重命名');
-  const rename = page.getByRole('dialog', { name: '重命名工作空间' });
-  await rename.getByLabel('名称').fill('Polyforge 主仓');
-  await rename.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(rename).toHaveCount(0);
-  await expect(project(page, '/fixture/work')).toContainText('Polyforge 主仓');
-
-  await menu('Polyforge 主仓', '重新初始化');
-  const again = page.getByRole('dialog', { name: '重新初始化工作空间' });
-  await expect(again.getByRole('list', { name: '初始化结果' })).toHaveText(['AIHub default已初始化，并写入默认记忆策略。']);
-  await again.getByRole('button', { name: '完成', exact: true }).click();
-
-  await menu('Polyforge 主仓', '停用');
-  const disable = page.getByRole('dialog', { name: '停用工作空间' });
-  // The path takes its own line, and the kept phrase wraps as one piece: never a character or two alone on the
-  // sentence's last line, at the dialog's width or squeezed so a long name wraps.
-  await expect(disable.locator('.workspace-remove-path')).toHaveText('/fixture/work');
-  const sentence = disable.locator('.desktop-dialog-message > p').first();
-  expect(await lastLine(sentence)).toMatch(/^(停用 Polyforge 主仓？)?目录、文件和 AIHub 映射都保留。$/);
-  await disable.evaluate(dialog => { dialog.style.width = '200px'; });
-  expect(await lastLine(sentence)).toBe('目录、文件和 AIHub 映射都保留。');
-  await disable.evaluate(dialog => { dialog.style.width = ''; });
-  // pf keeps claiming work items into it while auto is on: the dialog says so, naming the mapped projects.
-  await expect(disable.getByRole('note')).toContainText('停用期间如果 pf 开着自动认领，仍可能往这个目录领取工单（AIHub default·polyforge）');
-  await disable.getByRole('button', { name: '取消', exact: true }).click();
-  await expect(disable).toHaveCount(0);
-
-  await menu('alpha', '停用');
-  await disable.getByRole('button', { name: '停用', exact: true }).click();
-  await expect(disable).toHaveCount(0);
-  await expect(rail(page).getByTitle('/fixture/alpha', { exact: true })).toHaveCount(0);
+  for (const [item, target] of [['重命名', detail.getByRole('textbox', { name: '名称', exact: true })],
+    ['停用', detail.getByRole('switch', { name: '启用' })]] as const) {
+    await menu('alpha', item);
+    await expect(detail.getByRole('heading', { name: 'alpha', exact: true })).toBeVisible();
+    await expect(target).toBeFocused();
+    await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+  }
+  await menu('work', '重新初始化');
+  await expect(detail.getByRole('heading', { name: 'work', exact: true })).toBeVisible();
+  await expect(detail.getByRole('region', { name: '维护', exact: true })).toBeInViewport();
+  await expect(page.getByRole('dialog', { name: /重命名工作空间|重新初始化工作空间|停用工作空间/ })).toHaveCount(0);
+  expect(writes).toEqual([]);
 });
 
 test('the sidebar filter hides sessions by rule and last activity, shows the hidden count, and lists them again on request', async ({ page, request }) => {

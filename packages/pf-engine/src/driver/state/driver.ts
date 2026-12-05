@@ -4,7 +4,7 @@
 // pass and the dispatch are D2c's (driver/loop).
 
 import { readFile } from 'node:fs/promises';
-import { capsule, config } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import { decode, go, type GoRawJSON } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import type { driver } from '../../seams/index.ts';
@@ -20,7 +20,7 @@ export function now(d: DriverCore): Date {
 
 /** Go: (*Driver).stamp — now as time.RFC3339Nano in UTC. */
 export function stamp(d: DriverCore): string {
-  return capsule.formatRFC3339NanoUTC(BigInt(now(d).getTime()) * 1_000_000n);
+  return gostd.formatRFC3339NanoUTC(BigInt(now(d).getTime()) * 1_000_000n);
 }
 
 /** Go: wakeLoopLocked — nudges a parked Run loop; coalescing by design. */
@@ -116,12 +116,12 @@ export async function loadExecution(path: string, wi: driver.WIInfo, wf: Workflo
   exec.steps ??= {};
   const removed: string[] = [];
   for (const id of Object.keys(exec.steps)) {
-    if (wf.indexOf(id) === null) removed.push(config.gotext.goQuote(id));
+    if (wf.indexOf(id) === null) removed.push(gostd.goQuote(id));
   }
   if (removed.length > 0) {
-    removed.sort(config.gotext.compareGo);
+    removed.sort(gostd.compareGo);
     throw new Error(
-      `driver: execution.json records step(s) ${removed.join(', ')} that workflow bundle ${config.gotext.goQuote(wi.bundleName ?? '')} no longer has — the bundle changed under this in-flight work item (a step was removed or renamed); it cannot continue on the current bundle: cancel it and re-file`,
+      `driver: execution.json records step(s) ${removed.join(', ')} that workflow bundle ${gostd.goQuote(wi.bundleName ?? '')} no longer has — the bundle changed under this in-flight work item (a step was removed or renamed); it cannot continue on the current bundle: cancel it and re-file`,
     );
   }
   for (const spec of wf.steps) {

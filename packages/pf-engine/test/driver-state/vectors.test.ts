@@ -2,6 +2,10 @@
 // conformance/tables/d2a-transitions.json (written by the Go driver, internal/polyforge/driver/d2a_vectors_test.go)
 // replayed through the TS port — the same workflow, starting file, clock and operations — and, after every
 // operation, the same execution.json bytes, events, error and spawn counter.
+//
+// dev.30 D2a rewrote two scenarios' outputs for the Go behaviours fixed as bugs: "epic" (an epic_resume that moves
+// the position now emits owner_rewind and epic_resume) and "intents" (the refused intent write of op 6 no longer
+// leaves its 700 ms wall for the next write to persist).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

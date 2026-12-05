@@ -1,6 +1,8 @@
-// body.ts — the job routes' request-body decoding (polyforge#286 dev.29 E2). Go: routes.go decodeBody (:219, an
-// 8 MiB json.Unmarshal; an empty body is no error) and the json.NewDecoder + DisallowUnknownFields decode of the
-// answer and overrides routes. A refusal is a PfError DAEMON-400 with Go's prefix ("body: ", "decode: ").
+// body.ts — the station routes' request-body decoding (polyforge#286 dev.29 E2; dev.30 M6: the one copy the job,
+// analysis, Cell and /ops/config routes share). Go: routes.go decodeBody (:219, an 8 MiB json.Unmarshal; an empty
+// body is no error) and the json.NewDecoder + DisallowUnknownFields decode of the answer and overrides routes. A
+// refusal is a PfError DAEMON-400 with Go's prefix ("body: ", "decode: "); a route handler lets it propagate (the
+// Router answers it).
 //
 // A value of the wrong JSON kind is refused with Go's UnmarshalTypeError text (`json: cannot unmarshal <kind> into
 // Go struct field <Struct>.<path> of type <T>`), an unknown key (strict decode only) with `json: unknown field
@@ -8,7 +10,7 @@
 // pf-core parser's, not Go's scanner's (registered as an allowed difference: no CLI sends one).
 
 import { ERROR_CODES, OrderedObject, decode, parseOrdered, type GoType } from '@polyforge/pf-core/contract';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { PfError } from '@polyforge/pf-core/errors';
 
 /** Go decodeBody's io.LimitReader bound. */
@@ -17,7 +19,7 @@ export const maxBodyBytes = 8 << 20;
 /** Go decodeBody: the body (at most 8 MiB read) into t; empty (only whitespace) decodes to {}; refusal "body: …". */
 export function decodeBody<T>(t: GoType<T>, body: Uint8Array): T {
   const text = Buffer.from(body.subarray(0, maxBodyBytes)).toString('utf8');
-  if (gotext.trimSpace(text) === '') return {} as T;
+  if (gostd.trimSpace(text) === '') return {} as T;
   return decodeChecked(t, text, false, 'body: ');
 }
 
@@ -27,7 +29,7 @@ export function decodeBody<T>(t: GoType<T>, body: Uint8Array): T {
  */
 export function decodeStrict<T>(t: GoType<T>, body: Uint8Array): T {
   const text = Buffer.from(body).toString('utf8');
-  if (gotext.trimSpace(text) === '') throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'decode: EOF');
+  if (gostd.trimSpace(text) === '') throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'decode: EOF');
   return decodeChecked(t, text, true, 'decode: ');
 }
 
@@ -63,7 +65,7 @@ interface Ctx {
 function typeName(t: GoType): string {
   switch (t.kind) {
     case 'float':
-      return t.bits === 32 ? 'float32' : 'float64';
+      return 'float64';
     case 'slice':
       return '[]' + typeName(t.elem!);
     case 'map':
@@ -147,7 +149,7 @@ function check(t: GoType, v: unknown, ctx: Ctx, strict: boolean): string | null 
       for (const [k, x] of v.entries) {
         const f = fields.find((g) => g.name === k) ?? fields.find((g) => fold(g.name) === fold(k));
         if (f === undefined) {
-          if (strict) return `json: unknown field ${gotext.goQuote(k)}`;
+          if (strict) return `json: unknown field ${gostd.goQuote(k)}`;
           continue;
         }
         const e = check(f.type, x, { struct: t, fields: [...ctx.fields, f.name] }, strict);

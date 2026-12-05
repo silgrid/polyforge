@@ -80,7 +80,11 @@ export interface FakeStation {
   readonly unanswered: string[];
   /** the AIHub's answer for METHOD and a path (`/api/v1/…`; `{x}` matches one segment, `{x...}` the rest) — the latest registration wins */
   hub(method: string, path: string, answer: FakeHandler | FakeReply): void;
-  /** a station row's answer (its scope's pattern, as pf-station declares it) — the latest registration wins */
+  /**
+   * a station row's answer (its pattern, as pf-station declares it) — the latest registration wins. `scope` narrows it to
+   * one face of the row: 'host' a request without a Cell, 'cell' one a Cell is named on (the Host rows GET /status and
+   * POST /config/reload serve both faces, as the station's one row does)
+   */
   route(method: string, path: string, answer: FakeHandler | FakeReply, scope?: Scope): void;
   /** writes cli.toml (`default`) or cli-<profile>.toml */
   cell(profile: string, cell: FakeCell): void;
@@ -96,7 +100,7 @@ export interface FakeStation {
 
 const engineRows: [string, string, Scope][] = [
   ['GET', '/profiles', 'host'], ['POST', '/profiles', 'host'], ['POST', '/profiles/{profile}/verify-key', 'host'],
-  ['GET', '/status', 'host'], ['GET', '/status', 'cell'], ['POST', '/config/reload', 'host'], ['POST', '/config/reload', 'cell'],
+  ['GET', '/status', 'host'], ['POST', '/config/reload', 'host'],
   ['POST', '/config/check', 'cell'], ['GET', '/jobs/{wi}/watch', 'cell'], ['GET', '/jobs/{wi}/transcript', 'cell'],
   ['GET', '/jobs/{wi}/overrides', 'cell'], ['POST', '/jobs/{wi}/overrides', 'cell'], ['POST', '/jobs/{wi}/answer', 'cell'],
   ['GET', '/task/list', 'cell'], ['GET', '/task/show/{id}', 'cell'], ['POST', '/analysis/enqueue', 'cell'],
@@ -185,15 +189,14 @@ export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: 
   }
 
   const router = new Router({ cells: { resolve: profile => ({ profile }) } });
-  // A Host row that a Cell row shadows hands a Cell-stamped request to the Cell's own row, as the station does.
-  const shadowed = new Set(engineRows.filter(([, , scope]) => scope === 'cell').map(([method, path]) => `${method} ${path}`));
   for (const [method, path, scope] of engineRows) {
     router.registerRoute(method, path, scope, async req => {
-      if (scope === 'host' && shadowed.has(`${method} ${path}`) && req.identity.kind === 'user' && req.identity.profile !== '') return req.forward();
       const at = `${req.method} ${path}`;
+      // the face a request reaches the row on: a Cell named on it, or none (pf-station's Host rows resolve the Cell themselves)
+      const face = req.identity.kind === 'user' && req.identity.profile !== '' ? 'cell' : 'host';
       seen.push(`${req.identity.kind === 'user' ? req.identity.profile : '?'}|${req.method} ${req.path}${req.rawQuery ? `?${req.rawQuery}` : ''}` +
         `${req.body.length ? ` ${Buffer.from(req.body).toString('utf8')}` : ''}`);
-      return serve(req, rowAnswers.get(`${scope} ${at}`) ?? rowAnswers.get(at) ?? defaults[at],
+      return serve(req, rowAnswers.get(`${face} ${at}`) ?? rowAnswers.get(at) ?? defaults[at],
         () => refuse('DAEMON-404', `fake station: no answer for ${at}`));
     });
   }

@@ -1,16 +1,16 @@
+import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '@polyforge/shared';
+import type { InitResult, SessionCommands, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex } from '@polyforge/shared';
 import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, WriteRefused } from './contract.ts';
 import { connectionLink } from './connection-status.ts';
 import type { ConnectionLink } from './connection-status.ts';
 import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobAnswerResult, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from './contract.ts';
 import { jobAck, jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from './jobs-wire.ts';
-import { harnessChange, parseHarnessOptions } from './harness-options.ts';
-import { backgroundOutput, backgroundTranscript, contextUsage, epochMs, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from './wire.ts';
+import { backgroundOutput, backgroundTranscript, epochMs, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from './wire.ts';
 import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from './contract.ts';
 import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted } from './contract.ts';
 import {
   bindingResult, initResult, projectCandidates, workspaceAdded, workspaceDeleted, workspaceDeletePlan, workspaceFolders, workspaceIndex,
 } from './workspace-wire.ts';
-import type { InitResult, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex } from './workspaces.ts';
 
 export const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const string = (value: unknown) => typeof value === 'string' ? value : '';
@@ -350,12 +350,12 @@ export class PiWeb {
     }
   }
 
-  async workspaces(): Promise<WorkspaceIndex> {
-    return workspaceIndex(await this.workspaceJson('/api/workspaces'));
+  async workspaces(signal?: AbortSignal): Promise<WorkspaceIndex> {
+    return workspaceIndex(await this.workspaceJson('/api/workspaces', 'GET', undefined, 25_000, signal));
   }
 
-  async workspaceFolders(): Promise<WorkspaceFolders> {
-    return workspaceFolders(await this.workspaceJson('/api/workspaces/folders'));
+  async workspaceFolders(signal?: AbortSignal): Promise<WorkspaceFolders> {
+    return workspaceFolders(await this.workspaceJson('/api/workspaces/folders', 'GET', undefined, 25_000, signal));
   }
 
   /**
@@ -403,8 +403,8 @@ export class PiWeb {
     return initResult(record(await this.workspaceJson('/api/workspaces/init', 'POST', { path, profile }, 125_000)).init);
   }
 
-  async workspaceProjects(profile: string): Promise<ProjectCandidates> {
-    return projectCandidates(await this.workspaceJson(`/api/workspaces/projects?${new URLSearchParams({ profile })}`, 'GET', undefined, 65_000));
+  async workspaceProjects(profile: string, signal?: AbortSignal): Promise<ProjectCandidates> {
+    return projectCandidates(await this.workspaceJson(`/api/workspaces/projects?${new URLSearchParams({ profile })}`, 'GET', undefined, 65_000, signal));
   }
 
   async bindWorkspace(input: WorkspaceBinding): Promise<BindingResult> {
@@ -692,6 +692,14 @@ export class PiWeb {
   async harnessOptions(id: string, catalog: boolean) {
     const response = await this.json(`/api/agent/${id}`, 'POST', { type: 'get_harness_options', catalog });
     return parseHarnessOptions(response);
+  }
+
+  /** The session's commands for the 「/」 palette (host.ts commands); a host before dev.30 has no such command. */
+  async sessionCommands(id: string): Promise<SessionCommands> {
+    const response = await this.json(`/api/agent/${id}`, 'POST', { type: 'get_commands' });
+    if (!Array.isArray(response.commands)) throw new Error('主机未返回命令列表。');
+    return { commands: sessionCommands(response.commands), ...(typeof response.unavailable === 'string' && response.unavailable
+      ? { unavailable: response.unavailable.slice(0, 200) } : {}) };
   }
 
   async configureHarness(id: string, input: unknown) {

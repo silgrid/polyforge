@@ -72,6 +72,30 @@
 .file-explorer-item:is(:hover, :focus-within) > .file-explorer-download, .file-explorer-download[aria-busy='true'] { opacity: 1; }
 @media (any-pointer: coarse) { .shell-button.file-explorer-download { opacity: 1; } }
 .file-explorer-download .shell-icon { width: 14px; height: 14px; }
+/* Another workspace's folder shown for the session's file link (FILELINK2): which one, and the way back. */
+.file-explorer-origin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  flex: none;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 18px;
+}
+.file-explorer-origin > span { min-width: 0; overflow-wrap: anywhere; }
+.file-explorer-origin > button {
+  min-height: 24px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--blue);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
 /* A refused download: why, at the panel's foot, until closed or the next download. */
 .file-explorer-download-failure {
   display: flex;
@@ -90,3 +114,7 @@
   .shell-button.file-explorer-row, .app-shell[data-compact] .shell-button.file-explorer-row { height: 36px; line-height: 36px; }
   .shell-button.file-explorer-download { width: 36px; height: 36px; opacity: 1; }
 }
+/* A phone's tree (FileExplorer.tsx data-phone; design client-phone-files): 44px rows at 14px, each file's 下载 a finger wide. */
+.shell-files-panel[data-phone] .shell-button.file-explorer-row { height: 44px; line-height: 44px; font-size: calc(14px * var(--pf-ui-scale, 1)); }
+.shell-files-panel[data-phone] .shell-button.file-explorer-download { width: 44px; height: 44px; opacity: 1; }
+.shell-files-panel[data-phone] .file-explorer-download-failure > .shell-icon-button { width: 44px; min-height: 44px; margin-block: -10px; }

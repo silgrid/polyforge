@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/image-zoom.ts
-// The image zoom's arithmetic (ImageZoom.tsx): the fit, zoom around a point, the pan clamp, the double-click toggle,
-// pinch, wheel, the double tap, the download name and which Markdown image sources the page shows.
+// The image zoom's arithmetic (ImageZoom.tsx): the fit (a vector picture's too), zoom around a point, the pan clamp,
+// the double-click toggle, pinch, wheel, the double tap, the download name and which Markdown image sources the page
+// shows.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -31,6 +32,20 @@ test('the open image fits the frame whole, keeps its proportions, sits centred, 
   // A frame of nothing (a hidden stage) leaves the image at its own size rather than dividing by zero.
   assert.equal(fitView(photo, { left: 0, top: 0, width: 0, height: 0 }).scale, 1);
   assert.equal(fitView({ width: 0, height: 0 }, frame).scale, 1);
+});
+
+test('a vector picture (a diagram, an SVG file) fits the frame whole however small it is: it stays sharp when larger', () => {
+  const diagram = { ...icon, vector: true };
+  const fit = fitView(diagram, frame);
+  // 120 × 80 in 1200 × 700: blown up until the height meets the frame's, 700 / 80.
+  near(fit.scale, 700 / 80, 'scale');
+  near(fit.y, frame.top, 'top');
+  near(fit.x, frame.left + (frame.width - 120 * fit.scale) / 2, 'left');
+  assert.equal(isZoomed(fit, diagram, frame), false);
+  // A large one fits as an image does; the zoom goes from the fit to eight times it, a double click to twice it.
+  near(fitView({ ...photo, vector: true }, frame).scale, 700 / 1600);
+  near(zoomLimits(diagram, frame).max, fit.scale * 8);
+  near(toggleView(fit, { x: 600, y: 400 }, diagram, frame).scale, fit.scale * 2);
 });
 
 test('zooming keeps the image point under the pointer in place, within the fit and the limit', () => {

@@ -1,6 +1,33 @@
-import { useRef, useState } from 'react';
+import { createContext, useContext, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '../../shared/contract.ts';
+import { Button } from '../ui/Button.tsx';
+import { ErrorDetail } from '../ui/ErrorDetail.tsx';
+import { settingsScopeText } from './terms.ts';
+import type { SettingsScope } from './terms.ts';
+
+/*
+ * 设置's shared parts (dev.30 SETFRAME; layout rules: dev30 settings-inventory §1.3, its interface.md in the lane).
+ *
+ * A page: PageHead (19/500, the object's name and its status badge), then Sections (15/600, 24px above and a rule), each
+ * a run of Rows: 「label | control」, the controls' left edges on one line, no lines between rows; a row's help sits under
+ * it across the whole row (12px, grey, one line), anything longer folds into LearnMore. A page's own read shows once,
+ * atop it (ReadState); its destructive actions sit in the DangerZone at its end. Boxes are of two kinds only: a card
+ * (.pf-settings-card: one object of a list) and a panel (.pf-settings-panel: a flow in progress). Errors are the one
+ * class .pf-settings-error, under the row that caused them.
+ *
+ * Buttons (inventory §3.2):
+ * 1. At most one primary a screen, for the one step this page is for; closing 设置 is ×/Esc, never a primary.
+ * 2. A destructive action's entry is a small secondary button (or in a row's 「⋯」), in the DangerZone or at its block's
+ *    end on a line of its own, never beside an everyday button; red is only the confirm dialog's confirm key. Every
+ *    删除 / 移除 asks first; a switch or a check applies at once.
+ * 3. A button sits by what it acts on: a row's at the row's right, a section's at its head's right, a page's at the
+ *    page head's right. A global action (sign this browser out, refresh everything) is in no section.
+ * 4. A button says verb + object; two buttons of one name doing different things get different names.
+ * 5. Peers show which one leads. Refreshing is always 「刷新」 at its section head's right and reads that section again.
+ * Feedback: a saved value shows its row's ✓ (inline.tsx); an action's result is one sentence under its button. There
+ * is no footer line and no 「完成」.
+ */
 
 const icons = {
   settings: 'M2 4h12M2 8h12m-12 4h12M6 2.5v3m4 1v3m-5 1v3',
@@ -26,9 +53,13 @@ const icons = {
   clock: 'M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2Zm0 2.8V8l2.2 1.5',
   person: 'M8 2.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2ZM2.8 13.6c.5-2.6 2.6-4.2 5.2-4.2s4.7 1.6 5.2 4.2',
   phone: 'M4.8 1.8h6.4c.4 0 .7.3.7.7v11c0 .4-.3.7-.7.7H4.8c-.4 0-.7-.3-.7-.7v-11c0-.4.3-.7.7-.7Zm2.4 10.4h1.6',
+  globe: 'M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8ZM1.8 8h12.4M8 1.8c1.7 1.7 2.5 3.8 2.5 6.2s-.8 4.5-2.5 6.2C6.3 12.5 5.5 10.4 5.5 8s.8-4.5 2.5-6.2Z',
+  code: 'M5.5 4.5 2 8l3.5 3.5m5-7L14 8l-3.5 3.5M9.2 3 6.8 13',
+  // Two figures: 子代理 (agents a session starts).
+  agents: 'M5.6 3.2a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm5.4 1.2a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2ZM1.8 12.8c.4-2.2 1.9-3.6 3.8-3.6s3.4 1.4 3.8 3.6m.9-3.4c1.9-.4 3.6.8 4 3.4',
 } as const;
 
-type IconName = keyof typeof icons;
+export type IconName = keyof typeof icons;
 
 export function Icon({ name }: { name: IconName }) {
   return <svg className="pf-settings-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor"
@@ -36,17 +67,134 @@ export function Icon({ name }: { name: IconName }) {
 }
 
 /** Settings uses the client's one button; pass an icon as <Icon name=…/>. */
-export { Button } from '../ui/Button.tsx';
+export { Button };
 
-export function PageHead({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
+export type BadgeTone = 'blue' | 'green' | 'amber' | 'red';
+/** A short state beside a title or a row: 运行中, 已停止 … `tone` omitted reads neutral. */
+export function StatusBadge({ label, tone }: { label: ReactNode; tone?: BadgeTone }) {
+  return <span className="pf-settings-badge" data-tone={tone}>{label}</span>;
+}
+
+/**
+ * The title a phone's 设置 shows in its head for the page around (SettingsView): a PageHead of that title leaves its
+ * title out rather than say it twice. Undefined on a desktop.
+ */
+const frameTitle = createContext<string | undefined>(undefined);
+export const FrameTitle = ({ value, children }: { value?: string; children: ReactNode }) =>
+  <frameTitle.Provider value={value}>{children}</frameTitle.Provider>;
+
+/**
+ * A page's (or an object's) title: its name, its state badge, one line under it at most, and its page-wide actions. On
+ * a phone, a title its head already shows is left out (its badge, line and actions stay).
+ */
+export function PageHead({ title, badge, description, actions }: {
+  title: string; badge?: { label: ReactNode; tone?: BadgeTone }; description?: string; actions?: ReactNode;
+}) {
+  const shown = useContext(frameTitle) !== title;
+  if (!shown && !badge && !description && !actions) return null;
   return <header className="pf-settings-page-head">
-    <div><h2 tabIndex={-1}>{title}</h2>{description && <p>{description}</p>}</div>
+    <div>{shown ? <h2 tabIndex={-1}>{title}{badge && <StatusBadge {...badge} />}</h2> : badge && <StatusBadge {...badge} />}
+      {description && <p>{description}</p>}</div>
     {actions && <div className="pf-settings-actions">{actions}</div>}
   </header>;
 }
 
-export function SectionHead({ title, actions }: { title: string; actions?: ReactNode }) {
-  return <div className="pf-settings-section-head"><h3>{title}</h3>{actions}</div>;
+/** Where a section's values are written, once beside its title (owner Q5): one of the four of terms.ts. */
+export function ScopeTag({ scope }: { scope: SettingsScope }) {
+  return <small className="pf-settings-scope-tag">{settingsScopeText(scope)}</small>;
+}
+
+/** A section's head without a section around it; prefer Section. */
+export function SectionHead({ title, scope, actions, id }: { title: string; scope?: SettingsScope; actions?: ReactNode; id?: string }) {
+  return <div className="pf-settings-section-head">
+    <h3 id={id}>{title}</h3>{scope && <ScopeTag scope={scope} />}
+    {actions && <div className="pf-settings-actions">{actions}</div>}
+  </div>;
+}
+
+/**
+ * A titled part of a page: its title (15/600, with a rule and 24px above unless it opens the page), where it writes
+ * (`scope`), and its own actions at the head's right (「刷新」 reads this section again). `id` names it for
+ * openSettings(page, { section }): the dialog scrolls it into view once it shows.
+ */
+export function Section({ title, scope, actions, id, className, children }: {
+  title: string; scope?: SettingsScope; actions?: ReactNode; id?: string; className?: string; children: ReactNode;
+}) {
+  const titleId = useId();
+  return <section className={className ? `pf-settings-group ${className}` : 'pf-settings-group'} aria-labelledby={titleId}
+    data-settings-section={id}>
+    <SectionHead id={titleId} title={title} scope={scope} actions={actions} />
+    {children}
+  </section>;
+}
+
+/**
+ * The one kind of row: its label on the left (one column wide on every row), its control on the right, the controls'
+ * left edges in line; `help` under the row across its width. `htmlFor` ties the label to a control that has no label
+ * of its own. A row's write error goes under its control (the control's own, or `error`).
+ */
+export function Row({ label, help, htmlFor, error, children, className }: {
+  label: ReactNode; help?: ReactNode; htmlFor?: string; error?: string; children?: ReactNode; className?: string;
+}) {
+  return <div className={className ? `pf-settings-row ${className}` : 'pf-settings-row'}>
+    {htmlFor ? <label className="pf-settings-row-label" htmlFor={htmlFor}>{label}</label> : <span className="pf-settings-row-label">{label}</span>}
+    <span className="pf-settings-row-control">{children}{error && <span className="pf-settings-error" role="alert">{error}</span>}</span>
+    {help && <Help>{help}</Help>}
+  </div>;
+}
+
+/** A row's or a section's help: 12px grey, one line (≤40 字); longer goes into LearnMore. */
+export function Help({ children }: { children: ReactNode }) {
+  return <small className="pf-settings-help">{children}</small>;
+}
+
+/** 「了解更多」: commands, paths, versions and internal names a help line leaves out, folded until asked for. */
+export function LearnMore({ children, summary = '了解更多' }: { children: ReactNode; summary?: string }) {
+  return <details className="pf-settings-learn-more"><summary>{summary}</summary><div>{children}</div></details>;
+}
+
+/**
+ * A read's state, the one way every page shows it (CU5): 「正在读取…」 while it runs; a failure in one sentence, the
+ * host's words under 「详情」, and 「重试」 when it can be read again. Nothing once read.
+ */
+export function ReadState({ loading, error, detail, onRetry, what = '' }: {
+  loading?: boolean; error?: string; detail?: string; onRetry?: () => void; what?: string;
+}) {
+  if (loading) return <p className="pf-settings-read-state pf-settings-muted" role="status">正在读取{what}…</p>;
+  if (!error) return null;
+  return <div className="pf-settings-read-state">
+    <ErrorDetail className="pf-settings-error" detail={detail}>{error}</ErrorDetail>
+    {onRetry && <Button size="small" onClick={onRetry}>重试</Button>}
+  </div>;
+}
+
+/** One notice atop a page; `tone` error reads red and is announced (`role`, alert for an error, else note). */
+export type PageNotice = { id: string; tone?: 'error' | 'note'; role?: 'alert' | 'note' | 'status'; content: ReactNode };
+
+/**
+ * The page's one notice place (rule 7): the first notice shows, the rest fold into 「另有 N 条」. Notices that are
+ * undefined are left out, so a page lists every notice it may have.
+ */
+export function PageNotices({ notices }: { notices: readonly (PageNotice | false | undefined | null)[] }) {
+  const shown = notices.filter((notice): notice is PageNotice => Boolean(notice));
+  const [open, setOpen] = useState(false);
+  if (!shown.length) return null;
+  const [first, ...rest] = shown;
+  const notice = (item: PageNotice) => <div key={item.id} className="pf-settings-notice" data-tone={item.tone}
+    role={item.role ?? (item.tone === 'error' ? 'alert' : 'note')}>{item.content}</div>;
+  return <div className="pf-settings-notices">
+    {notice(first)}
+    {rest.length > 0 && (open ? rest.map(notice) : <button type="button" className="pf-settings-more" onClick={() => setOpen(true)}>
+      另有 {rest.length} 条</button>)}
+  </div>;
+}
+
+/**
+ * 「危险操作」 at a page's end: each row a small secondary button with one line on what it loses. The confirm dialog
+ * (ui ConfirmDialog with `danger`) carries the red key, at most 3 points of ≤25 字.
+ */
+export function DangerZone({ children, title = '危险操作' }: { children: ReactNode; title?: string }) {
+  return <Section title={title} className="pf-settings-danger-zone">{children}</Section>;
 }
 
 export function Empty({ children }: { children: ReactNode }) {
@@ -59,25 +207,52 @@ export const choices = (entries: readonly (readonly [string, string])[]) => entr
 export const failureDetail = (failure: unknown) =>
   failure instanceof Error && 'detail' in failure && typeof failure.detail === 'string' ? failure.detail : '';
 
-export function useSettingsAction() {
+/**
+ * A page's one-off actions (CM10): one runs at a time (a second is ignored while one runs), `current` names the one in
+ * progress, a failure keeps its sentence, the host's detail and which action failed; `done` is the result sentence the
+ * last finished action left (shown under its button, C2-A). run(work) is the unnamed action.
+ */
+export function useSettingsAction<A extends string = string>() {
   const running = useRef(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-  const [detail, setDetail] = useState('');
+  const [current, setCurrent] = useState<A | ''>();
+  const [failure, setFailure] = useState<{ action: A | ''; error: string; detail: string }>();
+  const [done, setDone] = useState<{ action: A | ''; text: string }>();
 
-  async function run(action: () => void | Promise<void>) {
-    if (running.current) return;
+  async function run(...args: [work: () => void | Promise<void>] | [action: A, work: () => void | Promise<void>, done?: string]) {
+    const [action, work, text] = args.length === 1 ? ['' as const, args[0], undefined] : args;
+    if (running.current) return false;
     running.current = true;
-    setPending(true);
-    setError('');
-    setDetail('');
-    try { await action(); }
-    catch (failure) { setError(errorText(failure)); setDetail(failureDetail(failure)); }
-    finally {
+    setCurrent(action);
+    setFailure(undefined);
+    setDone(undefined);
+    try {
+      await work();
+      if (text) setDone({ action, text });
+      return true;
+    } catch (caught) {
+      setFailure({ action, error: errorText(caught), detail: failureDetail(caught) });
+      return false;
+    } finally {
       running.current = false;
-      setPending(false);
+      setCurrent(undefined);
     }
   }
 
-  return { pending, error, detail, run, clearError: () => { setError(''); setDetail(''); } };
+  return {
+    /** Any action is running. */
+    pending: current !== undefined,
+    /** The running action ('' for an unnamed one). */
+    current,
+    /** Whether `action` is the one running. */
+    busy: (action: A) => current === action,
+    error: failure?.error ?? '',
+    detail: failure?.detail ?? '',
+    /** The action whose failure `error` is. */
+    failed: failure?.action,
+    /** The result sentence of the action that finished last, and which one. */
+    done: done?.text ?? '',
+    doneAction: done?.action,
+    run,
+    clearError: () => setFailure(undefined),
+  };
 }

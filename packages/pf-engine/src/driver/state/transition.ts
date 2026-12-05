@@ -14,7 +14,7 @@
 // is refused and Run returns the error — and the restart reloads execution.json, the one authority. Nothing is
 // rolled back in memory. Event emission is best effort: once the rename lands the transition is committed.
 
-import { capsule, secretpat, config } from '@polyforge/pf-core';
+import { capsule, gostd, secretpat } from '@polyforge/pf-core';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { decode, go, GoRawJSON, marshal, marshalIndent } from '@polyforge/pf-core/contract';
 import { asError, WrappedError } from '@polyforge/pf-core/errors';
@@ -180,8 +180,10 @@ export function newAppliedInfo(): AppliedInfo {
 
 /**
  * Go: (*Driver).transition — the SINGLE entry point for all execution.json mutations: the fence check runs before
- * anything else; apply validates before it mutates the live copy; a persist failure fails the driver (d.failed)
- * instead of restoring memory; the spawn counter advances only WITH the durable step_start write.
+ * anything else; a refused apply leaves the live copy as it was (dev.30 D2a: Go kept what an apply had changed
+ * before it refused — an intent write's cleared dispatch and booked wall — and the next write persisted it); a
+ * persist failure fails the driver (d.failed) instead of restoring memory; the spawn counter advances only WITH the
+ * durable step_start write.
  */
 export async function transition(d: DriverCore, req: TransitionRequest): Promise<void> {
   await d.mu.run(async () => {
@@ -194,7 +196,13 @@ export async function transition(d: DriverCore, req: TransitionRequest): Promise
     if (d.failed !== null) throw d.failed;
 
     const info = newAppliedInfo();
-    applyLocked(d, req, info);
+    const before = cloneExec(d.exec);
+    try {
+      applyLocked(d, req, info);
+    } catch (e) {
+      d.exec = before;
+      throw e;
+    }
     d.exec.version = Number(d.exec.version ?? 0) + 1;
     d.exec.updated_at = stamp(d);
 
@@ -262,7 +270,7 @@ export function applyLocked(d: DriverCore, req: TransitionRequest, info: Applied
       if ((req.stepID ?? '') !== '') d.exec.current_step = req.stepID;
       return;
     default:
-      throw new Error(`driver: unknown transition kind ${config.gotext.goQuote(req.kind)}`);
+      throw new Error(`driver: unknown transition kind ${gostd.goQuote(req.kind)}`);
   }
 }
 
@@ -273,7 +281,7 @@ export function applyLocked(d: DriverCore, req: TransitionRequest, info: Applied
 function applyStepSkippedLocked(d: DriverCore, req: TransitionRequest): void {
   const id = req.stepID ?? '';
   if (!d.workflow.skipped(id) && !rewindOnlySkipLocked(d, id)) {
-    throw new Error(`driver: step ${config.gotext.goQuote(id)} is not skipped by the workflow`);
+    throw new Error(`driver: step ${gostd.goQuote(id)} is not skipped by the workflow`);
   }
   if (d.exec.workflow_status !== StatusRunning) {
     throw new Error(`driver: a step is skipped under a running workflow, not ${d.exec.workflow_status ?? ''}`);
@@ -284,7 +292,7 @@ function applyStepSkippedLocked(d: DriverCore, req: TransitionRequest): void {
     setStep(d.exec, id, st);
   }
   if (st.status !== capsule.StepPending && (st.status ?? '') !== '') {
-    throw new Error(`driver: step ${config.gotext.goQuote(id)} is ${st.status}; only a pending step is skipped`);
+    throw new Error(`driver: step ${gostd.goQuote(id)} is ${st.status}; only a pending step is skipped`);
   }
   st.status = capsule.StepSkipped;
 }
@@ -311,13 +319,13 @@ function applyInitLocked(d: DriverCore): void {
  */
 function applyStepStartLocked(d: DriverCore, req: TransitionRequest, info: AppliedInfo): void {
   const id = req.stepID ?? '';
-  if (d.workflow.indexOf(id) === null) throw new Error(`driver: step ${config.gotext.goQuote(id)} is not in the workflow`);
+  if (d.workflow.indexOf(id) === null) throw new Error(`driver: step ${gostd.goQuote(id)} is not in the workflow`);
   if (isTerminalStatus(d.exec.workflow_status)) {
     throw new Error(`driver: workflow is terminal (${d.exec.workflow_status ?? ''}); step starts are frozen`);
   }
   if (d.exec.workflow_status === StatusBlocked && id !== (d.exec.current_step ?? '')) {
     throw new Error(
-      `driver: workflow is blocked; only the current step ${config.gotext.goQuote(d.exec.current_step ?? '')} may resume (rewind or terminate otherwise)`,
+      `driver: workflow is blocked; only the current step ${gostd.goQuote(d.exec.current_step ?? '')} may resume (rewind or terminate otherwise)`,
     );
   }
   let st = stepOf(d.exec, id);
@@ -333,7 +341,7 @@ function applyStepStartLocked(d: DriverCore, req: TransitionRequest, info: Appli
   } else if (st.status === capsule.StepInProgress) {
     info.resume = true;
   } else {
-    throw new Error(`driver: step ${config.gotext.goQuote(id)} is ${st.status}; only pending or in_progress steps start`);
+    throw new Error(`driver: step ${gostd.goQuote(id)} is ${st.status}; only pending or in_progress steps start`);
   }
   if (st.supervision) st.supervision.next_dispatch = '';
   const candidate = req.candidate ?? '';
@@ -360,7 +368,7 @@ function applyStepStartLocked(d: DriverCore, req: TransitionRequest, info: Appli
 function applyUnblockLocked(d: DriverCore): void {
   if (d.exec.workflow_status !== StatusBlocked) {
     throw new Error(
-      `driver: resume is the owner's blocked-step verdict; workflow is ${config.gotext.goQuote(d.exec.workflow_status ?? '')}`,
+      `driver: resume is the owner's blocked-step verdict; workflow is ${gostd.goQuote(d.exec.workflow_status ?? '')}`,
     );
   }
   d.exec.workflow_status = StatusRunning;
@@ -390,13 +398,13 @@ function applyStepResultLocked(d: DriverCore, req: TransitionRequest, info: Appl
   const id = (req.stepID ?? '') === '' ? res.stepID : req.stepID!;
   if (id === '') throw new Error('driver: step_result without a step id');
   if (res.stepID !== '' && res.stepID !== id) {
-    throw new Error(`driver: result names step ${config.gotext.goQuote(res.stepID)}, request says ${config.gotext.goQuote(id)}`);
+    throw new Error(`driver: result names step ${gostd.goQuote(res.stepID)}, request says ${gostd.goQuote(id)}`);
   }
   if (res.spawnN !== (req.spawnN ?? 0)) {
     throw new StaleFenceError(`result spawn ${res.spawnN}, request spawn ${req.spawnN ?? 0}`);
   }
   if (res.wiID !== '' && res.wiID !== d.wi.id) {
-    throw new Error(`driver: result names work item ${config.gotext.goQuote(res.wiID)}, this driver drives ${config.gotext.goQuote(d.wi.id)}`);
+    throw new Error(`driver: result names work item ${gostd.goQuote(res.wiID)}, this driver drives ${gostd.goQuote(d.wi.id)}`);
   }
   switch (res.outcome) {
     case OutcomeCompleted:
@@ -405,7 +413,7 @@ function applyStepResultLocked(d: DriverCore, req: TransitionRequest, info: Appl
     case OutcomeIntent:
       break;
     default:
-      throw new Error(`driver: unknown outcome ${config.gotext.goQuote(res.outcome)}`);
+      throw new Error(`driver: unknown outcome ${gostd.goQuote(res.outcome)}`);
   }
   if (isTerminalStatus(d.exec.workflow_status)) {
     throw new Error(`driver: workflow is terminal (${d.exec.workflow_status ?? ''}); results are frozen`);
@@ -415,13 +423,13 @@ function applyStepResultLocked(d: DriverCore, req: TransitionRequest, info: Appl
   }
   if (id !== (d.exec.current_step ?? '')) {
     throw new Error(
-      `driver: result for step ${config.gotext.goQuote(id)} but the current step is ${config.gotext.goQuote(d.exec.current_step ?? '')}`,
+      `driver: result for step ${gostd.goQuote(id)} but the current step is ${gostd.goQuote(d.exec.current_step ?? '')}`,
     );
   }
   const st = stepOf(d.exec, id);
-  if (st === null) throw new Error(`driver: result for unknown step ${config.gotext.goQuote(id)}`);
+  if (st === null) throw new Error(`driver: result for unknown step ${gostd.goQuote(id)}`);
   if (st.status !== capsule.StepInProgress) {
-    throw new Error(`driver: step ${config.gotext.goQuote(id)} is ${st.status ?? ''}; only an in_progress step accepts results`);
+    throw new Error(`driver: step ${gostd.goQuote(id)} is ${st.status ?? ''}; only an in_progress step accepts results`);
   }
   // Everything that can refuse the result is judged before the first mutation.
   let out: Record<string, unknown> = {};
@@ -598,7 +606,7 @@ function applyLeaseReentryLocked(d: DriverCore, req: TransitionRequest, info: Ap
   const [enter, exit] = iv;
   const cur = d.workflow.indexOf(req.stepID ?? '');
   if (cur === null || cur < enter || cur > exit) {
-    throw new Error(`driver: step ${config.gotext.goQuote(req.stepID ?? '')} is outside the landing-lock interval`);
+    throw new Error(`driver: step ${gostd.goQuote(req.stepID ?? '')} is outside the landing-lock interval`);
   }
   applyRewindRangeLocked(d, enter, cur + 1, d.workflow.steps[enter]!.id, 'lock_interval', CauseGateFailRewind, capsule.RewindLockCycle, info);
   d.exec.lease_reentry = '';
@@ -611,7 +619,7 @@ function applyLeaseReentryLocked(d: DriverCore, req: TransitionRequest, info: Ap
 function applyTerminalLocked(d: DriverCore, req: TransitionRequest): void {
   const status = req.status ?? '';
   if (status !== StatusCompleted && status !== StatusFailedGate) {
-    throw new Error(`driver: ${config.gotext.goQuote(status)} is not a terminal workflow_status`);
+    throw new Error(`driver: ${gostd.goQuote(status)} is not a terminal workflow_status`);
   }
   if (isTerminalStatus(d.exec.workflow_status)) {
     throw new Error(`driver: workflow is already terminal (${d.exec.workflow_status ?? ''})`);
@@ -621,7 +629,7 @@ function applyTerminalLocked(d: DriverCore, req: TransitionRequest): void {
       const st = stepOf(d.exec, spec.id);
       if (st === null || (st.status !== capsule.StepDone && st.status !== capsule.StepSkipped)) {
         throw new Error(
-          `driver: completed requires every step done or skipped; ${config.gotext.goQuote(spec.id)} is ${stepStatusOf(st)}`,
+          `driver: completed requires every step done or skipped; ${gostd.goQuote(spec.id)} is ${stepStatusOf(st)}`,
         );
       }
     }
@@ -686,7 +694,7 @@ export function unsettledStepLocked(d: DriverCore): capsule.Step | null {
  * already archived for that same dispatch, to now; 0 when the start stamp does not parse.
  */
 export function interruptedWallMs(st: capsule.Step, now: string): number {
-  let from = capsule.parseRFC3339Nano(st.step_started_at ?? '');
+  let from = gostd.parseRFC3339Nano(st.step_started_at ?? '');
   if (from === null) return 0;
   for (const a of st.attempts ?? []) {
     if (
@@ -696,29 +704,29 @@ export function interruptedWallMs(st: capsule.Step, now: string): number {
     ) {
       continue;
     }
-    const at = capsule.parseRFC3339Nano(a.interrupted_at ?? '');
+    const at = gostd.parseRFC3339Nano(a.interrupted_at ?? '');
     if (at !== null && at > from) from = at;
   }
-  const to = capsule.parseRFC3339Nano(now);
+  const to = gostd.parseRFC3339Nano(now);
   if (to === null) return 0;
   return Number((to - from) / 1_000_000n); // Duration.Milliseconds truncates toward zero
 }
 
 /** Go: requireRunningStep — the step_failed precondition: a known, current, in_progress step of a running workflow. */
 export function requireRunningStep(d: DriverCore, stepID: string): void {
-  if (d.workflow.indexOf(stepID) === null) throw new Error(`driver: step ${config.gotext.goQuote(stepID)} is not in the workflow`);
+  if (d.workflow.indexOf(stepID) === null) throw new Error(`driver: step ${gostd.goQuote(stepID)} is not in the workflow`);
   if (isTerminalStatus(d.exec.workflow_status)) throw new Error(`driver: workflow is terminal (${d.exec.workflow_status ?? ''})`);
   if (d.exec.workflow_status === StatusBlocked) {
     throw new Error('driver: workflow is blocked; a dispatch verdict needs a running workflow');
   }
   if (stepID !== (d.exec.current_step ?? '')) {
     throw new Error(
-      `driver: step ${config.gotext.goQuote(stepID)} is not the current step (${config.gotext.goQuote(d.exec.current_step ?? '')})`,
+      `driver: step ${gostd.goQuote(stepID)} is not the current step (${gostd.goQuote(d.exec.current_step ?? '')})`,
     );
   }
   const st = stepOf(d.exec, stepID);
   if (st === null || st.status !== capsule.StepInProgress) {
-    throw new Error(`driver: step ${config.gotext.goQuote(stepID)} is not in_progress`);
+    throw new Error(`driver: step ${gostd.goQuote(stepID)} is not in_progress`);
   }
 }
 
@@ -805,7 +813,10 @@ export async function emitLocked(d: DriverCore, req: TransitionRequest, info: Ap
       failureEventsLocked(req, info, body);
       break;
     case TransEpicResume:
-      return; // the owner_rewind event (applyEpicResumeLocked) is the move's own record
+      // the move's own records (applyEpicResumeLocked): owner_rewind, then epic_resume; a stale marker has none.
+      // dev.30 D2a: Go returned here and dropped both.
+      for (const x of info.extra) await emit(d, x.kind, x.body);
+      return;
     case TransStepSkipped:
       kind = 'step_skipped';
       body['step'] = req.stepID ?? '';
@@ -904,9 +915,9 @@ export function nextAttemptSeq(st: capsule.Step): number {
  */
 export function eventReason(h: driver.StepcallHandoff | null): string {
   if (h === null) return '';
-  let line = secretpat.mask(config.gotext.trimSpace(h.reason ?? ''));
+  let line = secretpat.mask(gostd.trimSpace(h.reason ?? ''));
   const i = line.indexOf('\n');
-  if (i >= 0) line = config.gotext.trimSpace(line.slice(0, i));
+  if (i >= 0) line = gostd.trimSpace(line.slice(0, i));
   const r = [...line];
   if (r.length > 200) line = r.slice(0, 200).join('');
   return line;

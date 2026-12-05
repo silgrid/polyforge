@@ -8,7 +8,7 @@ import {
   cellFileName, defaultConfigPath, DefaultKey, DefaultProfile, HostFileName, hostOnly, hostOnlyKeyNames, parseConfigKey,
   parseStepKey, StepTiersSection, type ConfigKey,
 } from '@polyforge/pf-core/config';
-import { goQuote } from '../../kernel/flag.ts';
+import { goQuote } from '@polyforge/pf-core/gostd';
 import type { CliContext } from '../../kernel/context.ts';
 import type { EngineTransport } from '../../kernel/op.ts';
 import { parseConfigWriteArgs } from './cas.ts';
@@ -124,8 +124,6 @@ export function keySection(k: ConfigKey): [string, string] {
       return ['daemon', k.name];
     case 'workspace':
       return ['workspace', k.name];
-    case 'summarize':
-      return ['summarize', k.name.replace(/^summarize\./, '')];
     case 'policy':
       return ['memory_policy', k.name];
     case 'model':

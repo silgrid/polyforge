@@ -1,24 +1,26 @@
 import { randomUUID } from 'node:crypto';
+import { catalogModel, contextUsage, readPicks, sameModel, subagentWorktree } from '@polyforge/shared';
+import type { BackgroundTask, Catalog, HarnessPicks, SessionCommand, SessionCommands } from '@polyforge/shared';
 import { DeliveryRefused } from './adapters/types.ts';
 import type { Adapter, ImageAttachment, PermissionCapability, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from './config.ts';
-import { catalogModel, sameModel, selection } from './harness-options.ts';
-import type { Catalog, Picks } from './harness-options.ts';
 import { toolImages } from './history-images.ts';
 import { HttpError, record, refused } from './http.ts';
 import type { Data } from './http.ts';
 import { LiveReply } from './live-reply.ts';
+import { needsAttestation } from './permissions.ts';
 import type { PermissionProfile } from './permissions.ts';
 import { toolResultText } from './store.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
-import { backgroundTask, contextUsage, subagentProjection, subagentWorktree, toolArgs, toolDiff, usageStats } from './tool-projection.ts';
-import type { BackgroundTask } from './tool-projection.ts';
+import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
 
 // `resumeAt` and `cut` belong to a Claude 「从此处编辑」: the runtime starts with a truncating resume, and the history
 // projection is cut before row `cut` once Claude's own output shows it took the new turn; until then the prompt it echoed
 // is held (`echo`). `exited` is told when the runtime has exited.
 type RuntimeSlot = {
   starting?: Promise<Runtime>; runtime?: Runtime; retiring?: boolean;
+  /** The start in progress is the 「/」 palette's (commands): a prompt sent meanwhile waits for it instead of being refused. */
+  listing?: boolean;
   resumeAt?: string; cut?: string; echo?: Data; exited?: () => void;
 };
 // Events a runtime emits by itself around a prompt, before the native harness has answered anything.
@@ -46,7 +48,17 @@ const queuePreviewText = 200;
 // was killed, is what the kernel's OOM killer leaves (host-memory.ts tells the pages when it was).
 const killedExit = /\bexited \((?:SIGKILL|137)\)/;
 const killedMessage = '会话运行时被系统强制结束（SIGKILL），本轮未完成。可能因为内存不足。';
+const restrictedCommands = '受限权限档的会话不提供扩展命令与技能。';
 const startFailure = () => new HttpError(502, 'Could not start the session runtime.', { accepted: false });
+
+/** A session's model or Effort change: exactly one of the two, valid for the harness (readPicks). */
+function selection(value: unknown, pi: boolean): HarnessPicks {
+  const picks = readPicks(value, pi);
+  if (!picks || Boolean(picks.model) === Boolean(picks.effort)) {
+    throw new HttpError(400, '请选择一个有效的模型或 Effort。', { accepted: false });
+  }
+  return picks;
+}
 
 export class SessionHost {
   private slot?: RuntimeSlot;
@@ -55,6 +67,7 @@ export class SessionHost {
   private delivering = false;
   private controlling = false;
   private catalogRead?: { result: Promise<Catalog | null>; expiresAt: number };
+  private commandRead?: { result: Promise<SessionCommand[]>; expiresAt: number };
   private forkLock?: { changed: boolean };
   private closed = false;
   private readonly listeners = new Set<Listener>();
@@ -124,7 +137,47 @@ export class SessionHost {
 
   /** Settings that shape the catalog (connections, models, defaults, Harness installs, logins) changed: read it again. */
   forgetCatalog(): void {
-    this.catalogRead = undefined;
+    this.catalogRead = this.commandRead = undefined;
+  }
+
+  /**
+   * What the composer's 「/」 palette lists besides the page's own commands (POST /api/agent/<id> {type: 'get_commands'}).
+   * An adapter that reads them without a session (Claude) describes them, and a live runtime's own list then says which
+   * of them the session has; otherwise the session's runtime is asked (Pi's get_commands), started as 恢复 starts it,
+   * and a message sent during that start waits for it (prompt). A restricted permission profile and the workflow-author
+   * session run none of the Harness's commands: nothing is started or read, and `unavailable` says why.
+   */
+  async commands(verify: () => void): Promise<SessionCommands> {
+    this.authorizeCommand();
+    if (this.session.kind || needsAttestation(this.session.harness, this.session.permissionProfile)) {
+      return { commands: [], unavailable: restrictedCommands };
+    }
+    let commands: SessionCommand[];
+    if (this.adapter.commands) {
+      const read = this.adapter.commands.bind(this.adapter);
+      const cached = this.commandRead && this.commandRead.expiresAt > Date.now() ? this.commandRead
+        : this.commandRead = { result: read(this.session.cwd).catch(() => []), expiresAt: Date.now() + 30_000 };
+      const [described, live] = await Promise.all([cached.result, this.slot?.runtime?.commands?.().catch(() => undefined)]);
+      const descriptions = new Map(described.map(command => [command.name, command.description]));
+      commands = live?.map(({ name, source }) => {
+        const description = descriptions.get(name);
+        return { name, ...(description ? { description } : {}), source };
+      }) ?? described;
+    } else {
+      const slot = this.slot ?? {};
+      if (this.forkLock || this.controlling || slot.retiring) throw this.busy();
+      let starting = slot.starting;
+      if (!slot.runtime && !starting) {
+        slot.listing = true;
+        starting = this.start(slot, this.store.runtimeDir(this.session.id)).finally(() => { slot.listing = false; });
+      }
+      const runtime = slot.runtime ?? await starting!;
+      try { commands = await runtime.commands?.() ?? []; }
+      catch { throw new HttpError(502, '运行时没有报告命令列表。', { accepted: false }); }
+    }
+    verify();
+    this.authorizeCommand();
+    return { commands };
   }
 
   private optionsSnapshot() {
@@ -229,7 +282,7 @@ export class SessionHost {
       if (change.effort && !efforts?.includes(change.effort)) {
         throw new HttpError(409, '主机未报告当前模型支持此 Effort。', { accepted: false });
       }
-      const requested: Picks = { ...old, ...change };
+      const requested: HarnessPicks = { ...old, ...change };
       if (selected && old.effort && !selected.efforts?.includes(old.effort)) delete requested.effort;
       const profile = this.session.permissionProfile;
       if (selected && profile && this.adapter.permissionCapability) {
@@ -306,7 +359,8 @@ export class SessionHost {
     this.authorizeCommand();
     this.rejectDuringFork();
     const slot = this.slot ?? {};
-    if (this.turn || this.dispatching || this.delivering || this.controlling || slot.retiring || slot.starting) {
+    // A runtime the 「/」 palette's command list is starting is the one this prompt waits for (dispatch).
+    if (this.turn || this.dispatching || this.delivering || this.controlling || slot.retiring || (slot.starting && (rewound || !slot.listing))) {
       throw new HttpError(409, 'Session is busy.', { accepted: false });
     }
     if (rewound) Object.assign(slot, rewound);
@@ -453,7 +507,7 @@ export class SessionHost {
 
   private async dispatch(slot: RuntimeSlot, turn: Turn, text: string, images: readonly ImageAttachment[], stateDir: string, wasInterrupted: boolean): Promise<void> {
     try {
-      const runtime = slot.runtime ?? await this.start(slot, stateDir);
+      const runtime = slot.runtime ?? await (slot.starting ?? this.start(slot, stateDir));
       if (this.slot !== slot || this.turn !== turn) return;
       if (turn.abortRequested) {
         this.finish(wasInterrupted);
@@ -581,9 +635,10 @@ export class SessionHost {
           return;
         }
         case 'context_usage': {
-          // Each report replaces the last one whole: usage and statistics are one snapshot.
-          const usage = contextUsage(event);
-          const stats = usageStats(event.stats);
+          // Each report replaces the last one whole: usage and statistics are one snapshot, which meta.json keeps under
+          // two keys (store.ts Session.usageStats).
+          const { stats, ...counts } = contextUsage(event) ?? {};
+          const usage = Object.keys(counts).length ? counts : undefined;
           if (!usage && !stats) return;
           if (JSON.stringify([usage, stats]) !== JSON.stringify([this.session.contextUsage, this.session.usageStats])) {
             this.store.update(this.session, { contextUsage: usage, usageStats: stats });

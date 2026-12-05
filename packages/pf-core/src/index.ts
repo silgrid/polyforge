@@ -1,12 +1,13 @@
 // @polyforge/pf-core — the TS pf's shared library (polyforge#286 dev.29).
 // The contract lives at the "./contract" subpath, the lane loader at
-// "./workflow", the yaml.v3 port at "./yaml", the config/layout layer at
+// "./workflow", yaml.v3's node trees and decoding at "./yaml", the config/layout layer at
 // "./config", "./layout" and "./atomicfile", plus aihub, capsule,
 // machinesign, secretpat, errors (PfError), crashpoint and stepmem; this
 // root grows with the library.
 
 export * as contract from './contract/index.ts';
 export * as config from './config/index.ts';
+export * as gostd from './gostd/index.ts';
 export * as layout from './layout/index.ts';
 export * as atomicfile from './atomicfile/index.ts';
 export * as workflow from './workflow/index.ts';

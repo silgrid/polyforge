@@ -4,9 +4,12 @@ import { defaultPreferences, mergePreferences } from './shell-preferences.ts';
 import type { ShellPreferences } from './shell-preferences.ts';
 import { defaultRecentDays, hideRules, recentDays } from './session-filter.ts';
 import { isThemeChoice } from './ui/theme.ts';
-import type { LightTheme, Scheme, ThemeChoice } from './ui/theme.ts';
+import type { LightTheme, ThemeChoice } from './ui/theme.ts';
+import type { DashboardLens } from '../shared/dashboard.ts';
+import { isDashboardLens, isDashboardTab } from './dashboard/model.ts';
+import type { DashboardTab } from './dashboard/model.ts';
 
-export type { Scheme, ThemeChoice };
+export type { ThemeChoice };
 
 // The page's UI state lives on the workstation that serves it (`/api/client-state`), not in
 // browser storage: the desktop app opens workstations in memory-only profiles, so anything
@@ -31,8 +34,6 @@ export type ClientState = ShellPreferences & {
   theme: ThemeChoice;
   /** The light palette the top bar's switch goes back to from 深色 (ui/theme.ts themeSwitch); unset is 浅色. */
   lightTheme?: LightTheme;
-  /** The AIHub page's own light or dark (AIHubView.tsx); it does not follow `theme`. */
-  aihubTheme: Scheme;
   leftSidebarWidth?: number;
   rightSidebarWidth?: number;
   contactsWidth?: number;
@@ -45,10 +46,18 @@ export type ClientState = ShellPreferences & {
   workItemsPanel?: SidePanelChoice;
   workflowsPanel?: SidePanelChoice;
   migrationPanel?: SidePanelChoice;
+  dashboardPanel?: SidePanelChoice;
+  /** The left rail's AIHub page (dashboard/): the AIHub it shows (a Cell's profile), its sub-page, and the lens the owner
+   * picked last (unset: 运维视角 for an AIHub admin, 只看我的 for anyone else). */
+  dashboardAihub?: string;
+  dashboardTab?: DashboardTab;
+  dashboardLens?: DashboardLens;
   /** The last panes and tabs (see `savePaneLayout`); `restorePaneLayout` checks it against the session list. */
   paneLayout?: unknown;
   /** The workspace the data views' ScopePicker last picked; it falls back to it when the current session has none. */
   dataWorkspace?: string;
+  /** The 设置 page shown last, where 设置 opens next (S17); App checks it against the pages it has. */
+  settingsPage?: string;
   /** Sidebar filter (see ./session-filter.ts): keywords hiding a session by name or first message, case-insensitive. */
   sessionHideRules: readonly string[];
   /** Lists the sessions the rules hide as well. */
@@ -62,7 +71,7 @@ export type ClientState = ShellPreferences & {
 };
 
 export const defaultClientState: ClientState = {
-  ...defaultPreferences, theme: 'system', aihubTheme: 'light', fileTrees: {}, fileTabs: {},
+  ...defaultPreferences, theme: 'system', fileTrees: {}, fileTabs: {},
   sessionHideRules: [], showFilteredSessions: false, sessionRecentDays: defaultRecentDays,
 };
 
@@ -80,16 +89,19 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   }
   if (isThemeChoice(saved.theme)) result.theme = saved.theme;
   if (saved.lightTheme === 'light' || saved.lightTheme === 'mist') result.lightTheme = saved.lightTheme;
-  if (saved.aihubTheme === 'light' || saved.aihubTheme === 'dark') result.aihubTheme = saved.aihubTheme;
   for (const key of ['leftSidebarWidth', 'rightSidebarWidth', 'contactsWidth', 'fileTreeWidth'] as const) {
     const value = saved[key];
     if (typeof value === 'number' && Number.isFinite(value) && value > 0) result[key] = value;
   }
-  for (const key of ['conversationPanel', 'memoryPanel', 'workItemsPanel', 'workflowsPanel', 'migrationPanel'] as const) {
+  for (const key of ['conversationPanel', 'memoryPanel', 'workItemsPanel', 'workflowsPanel', 'migrationPanel', 'dashboardPanel'] as const) {
     if (panelChoices.has(saved[key])) result[key] = saved[key] as SidePanelChoice;
   }
   if (isRecord(saved.paneLayout)) result.paneLayout = saved.paneLayout;
   if (typeof saved.dataWorkspace === 'string' && saved.dataWorkspace.startsWith('/')) result.dataWorkspace = saved.dataWorkspace;
+  if (typeof saved.dashboardAihub === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(saved.dashboardAihub)) result.dashboardAihub = saved.dashboardAihub;
+  if (isDashboardTab(saved.dashboardTab)) result.dashboardTab = saved.dashboardTab;
+  if (isDashboardLens(saved.dashboardLens)) result.dashboardLens = saved.dashboardLens;
+  if (typeof saved.settingsPage === 'string' && /^[a-z]{1,32}$/.test(saved.settingsPage)) result.settingsPage = saved.settingsPage;
   const rules = strings(saved.sessionHideRules);
   if (rules) result.sessionHideRules = hideRules(rules);
   if (typeof saved.showFilteredSessions === 'boolean') result.showFilteredSessions = saved.showFilteredSessions;

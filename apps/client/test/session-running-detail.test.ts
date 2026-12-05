@@ -1,7 +1,7 @@
 // carries: apps/client/src/renderer/session-running.ts, apps/client/src/shared/wire.ts, apps/workstation/service/pi-background.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { BackgroundTask } from '../src/shared/contract.ts';
+import type { BackgroundTask } from '@polyforge/shared';
 import { mergeLog, runningWork } from '../src/renderer/session-running.ts';
 import { backgroundOutput, backgroundTask, backgroundTranscript } from '../src/shared/wire.ts';
 

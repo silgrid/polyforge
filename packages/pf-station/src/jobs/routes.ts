@@ -8,15 +8,16 @@
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { ERROR_CODES, cli, go, marshal, type GoType, type api } from '@polyforge/pf-core/contract';
 import { normalizeModels } from '@polyforge/pf-core/config';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import { ErrClaimClosed, FinishFailed, FinishPaused, FinishWrapped } from '@polyforge/pf-engine/runtime/core';
 import { ResumeAttached } from '@polyforge/pf-engine/runtime/recover';
 import { AdoptNotQueued, adoptRefusal } from '@polyforge/pf-engine/runtime/scene';
 import { StatePaused } from '@polyforge/pf-engine/runtime/state';
+import { shuttingDownText } from '../resources/index.ts';
 import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { decodeBody } from './body.ts';
-import { StatusBlocked, StatusQueued, canonWI, errText, isError, mapCloseErr, resolveWI, terminalStatus } from './daemon.ts';
-import { ctxOf, shuttingDownText, type JobsCtx, type JobsDeps, type SubmitWait } from './deps.ts';
+import { StatusBlocked, StatusQueued, canonWI, isError, mapCloseErr, resolveWI, terminalStatus } from './daemon.ts';
+import { ctxOf, type JobsCtx, type JobsDeps, type SubmitWait } from './deps.ts';
 import { ReqOrigin, originOf } from './identity.ts';
 import { placementFor, type SubmitPlacement } from './placement.ts';
 
@@ -116,7 +117,7 @@ export function claimRoute(deps: JobsDeps): RouteHandler {
       try {
         models = normalizeModels(body.models);
       } catch (e) {
-        return answerError(ERROR_CODES.ErrDaemonBadInput, 'models: ' + errText(e));
+        return answerError(ERROR_CODES.ErrDaemonBadInput, 'models: ' + errorText(e));
       }
     }
     if (cell.shuttingDown()) return admissionRefusal();
@@ -147,18 +148,10 @@ export function claimRoute(deps: JobsDeps): RouteHandler {
       }
     }
     if (probe !== null && probe.project !== '') {
-      try {
-        await rt.loadWorkspace(probe.project);
-      } catch (e) {
-        return answerErrorOf(e);
-      }
+      await rt.loadWorkspace(probe.project);
       // polyforge#175: the installed bundle must load, refused here so `pf submit` sees it directly
       if (probe.bundle_name !== null && probe.bundle_name !== undefined) {
-        try {
-          await rt.checkBundle(canonical, probe.project, probe.bundle_name);
-        } catch (e) {
-          return answerErrorOf(e);
-        }
+        await rt.checkBundle(canonical, probe.project, probe.bundle_name);
       }
     }
     const placement = probe !== null ? await placementFor(cell, probe, engine) : null;
@@ -172,10 +165,10 @@ export function claimRoute(deps: JobsDeps): RouteHandler {
         const ae = asPfError(err);
         if (ae === null || ae.code !== ERROR_CODES.ErrDaemonHubUnavailable) {
           // a pf wrap/pause landed while this claim was materializing
-          if (isError(err, ErrClaimClosed)) return answerError(ERROR_CODES.ErrDaemonConflict, errText(err));
+          if (isError(err, ErrClaimClosed)) return answerError(ERROR_CODES.ErrDaemonConflict, errorText(err));
           return answerErrorOf(err);
         }
-        process.stderr.write(`daemon: resume ${canonical} deferred, queued for the claim: ${errText(err)}\n`);
+        process.stderr.write(`daemon: resume ${canonical} deferred, queued for the claim: ${errorText(err)}\n`);
       }
     }
     // `accepted` (or a deferred resume) is answered only once the entry is on disk; the submit's waiter is armed
@@ -195,7 +188,7 @@ export function claimRoute(deps: JobsDeps): RouteHandler {
       await queue.enqueue({ workItemID: canonical, priority: body.priority ?? '', models, origin });
     } catch (err) {
       if (sw !== null) queue.dropSubmitWait(canonical, sw);
-      return answerError(ERROR_CODES.ErrDaemonInternal, 'submit queue could not be persisted: ' + errText(err));
+      return answerError(ERROR_CODES.ErrDaemonInternal, 'submit queue could not be persisted: ' + errorText(err));
     } finally {
       admitted();
     }
@@ -223,7 +216,7 @@ export function claimRoute(deps: JobsDeps): RouteHandler {
       return queuedSubmit(canonical, placement, 'aihub could not be reached; the claim is retried with backoff');
     }
     if (engine.isClaimDeferred(outcome)) return queuedSubmit(canonical, placement, 'the daemon is shutting down; the claim replays at its next start');
-    if (isError(outcome, ErrClaimClosed)) return answerError(ERROR_CODES.ErrDaemonConflict, errText(outcome));
+    if (isError(outcome, ErrClaimClosed)) return answerError(ERROR_CODES.ErrDaemonConflict, errorText(outcome));
     return answerErrorOf(outcome);
   };
 }
@@ -249,7 +242,7 @@ export function adoptRoute(deps: JobsDeps): RouteHandler {
       if (ae !== null && ae.httpStatus < 500) return answerErrorOf(err);
       return answerError(
         ERROR_CODES.ErrDaemonHubUnavailable,
-        `adopt: the work item ${wi} could not be read at aihub (nothing staged; retry later): ${errText(err)}`,
+        `adopt: the work item ${wi} could not be read at aihub (nothing staged; retry later): ${errorText(err)}`,
       );
     }
     if (!item || item.id === '' || item.project === '') {
@@ -268,11 +261,7 @@ export function adoptRoute(deps: JobsDeps): RouteHandler {
         ),
       );
     }
-    try {
-      await rt.loadWorkspace(item.project);
-    } catch (err) {
-      return answerErrorOf(err);
-    }
+    await rt.loadWorkspace(item.project);
     const info = await rt.stageAdopt(req.signal, item, body.bundle!);
     return answerTyped(200, cli.AdoptResponse, info);
   };
@@ -339,10 +328,12 @@ async function closeJob(ctx: JobsCtx, signal: AbortSignal, spelled: string, reas
   const wi = await canonWI(ctx.cell, spelled); // a slug spelling closes the canonical job (F2)
   const ji = rt.info(wi);
   if (ji === null && !rt.busy(wi)) return noJobClose(ctx, wi);
-  // a repeat pause of a RETAINED paused job is the graceful idempotency answer
-  if (reason === reasonPaused && ji !== null && ji.state === StatePaused) {
-    return answerTyped(200, CloseResponse, { work_item_id: wi, slug: ji.slug, outcome: 'already_paused', status: ji.state });
-  }
+  // a repeat pause of a RETAINED paused job is the graceful idempotency answer; one whose pause has not settled
+  // (its SessionEnd(paused) never landed) goes through the runtime's stop first, which settles it (S3)
+  const repeatPause = reason === reasonPaused && ji !== null && ji.state === StatePaused;
+  const alreadyPaused = (): EngineResponse =>
+    answerTyped(200, CloseResponse, { work_item_id: wi, slug: ji!.slug, outcome: 'already_paused', status: StatePaused });
+  if (repeatPause && ji.pauseSettled) return alreadyPaused();
   // the agent's death in this close is expected: the monitor's suppression is armed before the teardown starts
   ctx.cell.obs?.markClosing(wi);
   try {
@@ -354,6 +345,7 @@ async function closeJob(ctx: JobsCtx, signal: AbortSignal, spelled: string, reas
     if (graceful) return answerTyped(200, CloseResponse, { work_item_id: wi, slug: ji!.slug, outcome: 'already_terminal' });
     return answerErrorOf(ae);
   }
+  if (repeatPause) return alreadyPaused();
   return answerTyped(200, CloseResponse, { work_item_id: wi, slug: ji?.slug ?? '', outcome: 'sealed', reason });
 }
 

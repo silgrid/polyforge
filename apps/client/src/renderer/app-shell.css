@@ -168,13 +168,12 @@
 /* The status slot (pi-web's RunningSessionIndicator / UnreadSessionIndicator): the icon, a spinner, amber, a green dot. */
 .shell-session-status { display: grid; place-items: center; flex: none; width: 12px; height: 12px; margin-top: 2px; }
 .shell-session-status .shell-icon { width: 12px; height: 12px; }
-.shell-session-spinner { color: var(--blue); animation: shell-session-spin .9s linear infinite; }
+.shell-session-spinner { color: var(--blue); animation: pf-spin .9s linear infinite; }
 .shell-session-status[data-activity='awaiting'] { color: var(--amber); }
 .shell-session-unread { position: relative; }
 .shell-session-unread::before, .shell-session-unread::after { content: ''; grid-area: 1 / 1; width: 6px; height: 6px; border-radius: 50%; }
 .shell-session-unread::before { background: var(--green); }
 .shell-session-unread::after { box-sizing: border-box; border: 1.4px solid var(--green); animation: shell-session-pulse 1.6s ease-out infinite; }
-@keyframes shell-session-spin { to { transform: rotate(1turn); } }
 @keyframes shell-session-pulse { 0% { transform: scale(1); opacity: .55; } 70%, 100% { transform: scale(2.2); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .shell-session-spinner { animation-duration: 2.4s; }
@@ -248,8 +247,7 @@
 .shell-archive-head { display: flex; align-items: center; gap: 4px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
 .shell-archive-head .shell-section-heading { margin-inline-start: auto; }
 .shell-archive-group { margin-top: 6px; }
-.shell-rail-footer { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
-.shell-footer-destination { display: flex; align-items: center; gap: 7px; padding-inline: 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); color: inherit; text-decoration: none; }
+.shell-rail-footer { display: grid; gap: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
 
 .shell-topbar {
   grid-column: 3;
@@ -396,13 +394,17 @@
 @media (hover: none) { .shell-filter-toggle:not(:focus-visible):not([aria-expanded='true']) { opacity: 1; } }
 /* A finger's targets (44 px, plan-android §2.4) on a phone's touch screen. The top bar and the tab headers are 85% of
    their old height there (owner 2026-12-03): the bar 48 → 41 px, its buttons 44 → 37, the session tab bar and every
-   side panel's header 42 → 36 (session-panes.css shrinks the tab bar's buttons); the safe areas stay outside them. */
+   side panel's header 42 → 36 (session-panes.css shrinks the tab bar's buttons); the safe areas stay outside them.
+   owner 2026-12-05: the drawer's rows 44 → 36 — a two-line row (a workspace, a session) as tall as its content with half
+   its padding, the blank around a group's dividing line halved; the type keeps its size, a row its whole width. */
 @media (max-width: 700px) and (pointer: coarse) {
   .shell-top-tools .shell-icon-button, .shell-mobile-nav { width: 44px; height: 37px; }
   .shell-station-menu summary { min-height: 37px; }
-  .shell-rail .shell-button, .shell-station-popover .shell-button { min-height: 44px; }
+  .shell-station-popover .shell-button { min-height: 44px; }
+  .shell-rail .shell-button { min-height: 36px; }
+  .shell-rail :is(.shell-session-row, .shell-workspace .shell-directory-toggle) { padding-block: 2px; }
+  .shell-rail-links { padding-bottom: 4px; margin-bottom: 3px; }
+  .shell-rail :is(.shell-general-group, .shell-directory-section) { margin-top: 4px; padding-top: 1px; }
+  .shell-rail-footer { padding-top: 3px; }
   .app-shell { --shell-toolbar-height: 41px; --shell-tabs-height: 36px; }
 }
-/* The phone apps offer sessions, approvals, answers, work items and memory (plan-android §4; the iPhone app the same):
-   no files, terminal, settings or AIHub on the phone. Only a phone app sets data-shell. */
-:root[data-shell] :is(.shell-side-tool[data-tool='files'], .shell-side-tool[data-tool='shell'], .shell-rail-footer) { display: none; }

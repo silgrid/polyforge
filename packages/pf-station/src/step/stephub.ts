@@ -19,11 +19,10 @@
 // Security note (soft policy, one line): the proxy gives a step indirect AIHub write capability, bounded by the
 // per-step whitelist.
 
-import { capsule } from '@polyforge/pf-core';
-import { pathEscape, GoValues, type AihubClient } from '@polyforge/pf-core/aihub';
-import { gotext } from '@polyforge/pf-core/config';
+import { capsule, gostd } from '@polyforge/pf-core';
+import { type AihubClient } from '@polyforge/pf-core/aihub';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { PfError, WrappedError, asPfError } from '@polyforge/pf-core/errors';
+import { WrappedError, asPfError } from '@polyforge/pf-core/errors';
 import type { Sink } from '@polyforge/pf-engine/pendingwrites';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
@@ -32,7 +31,7 @@ import { decodeArgs } from './args.ts';
 import { fileKeyed } from './keyedfile.ts';
 import { hubOf } from './stepmem.ts';
 import type { StepCall } from './stepcall.ts';
-import type { DriverReadings, StepCell, StepHub, StepJob } from './types.ts';
+import type { DriverReadings, StepHub, StepJob } from './types.ts';
 
 /** Go laneHubAllow: the production whitelist — the calling step's hub verbs in the capsule's lane snapshot. */
 export async function laneHubAllow(driver: Pick<DriverReadings, 'laneGraph'>, j: StepJob): Promise<string[] | null> {
@@ -88,7 +87,7 @@ const ProjectOf: GoType<{ project?: string }> = go.struct('', () => [go.field('p
 export async function hubVerb(sc: StepCall, verb: string, raw: GoRawJSON | undefined): Promise<EngineResponse> {
   const allowed = await stepHubVerbs(sc);
   if (!stepcall.HubVerbs.includes(verb)) {
-    return answerError(ERROR_CODES.ErrDaemonBadInput, `no hub verb ${gotext.goQuote(verb)} (the verbs: ${stepcall.HubVerbs.join(', ')})`);
+    return answerError(ERROR_CODES.ErrDaemonBadInput, `no hub verb ${gostd.goQuote(verb)} (the verbs: ${stepcall.HubVerbs.join(', ')})`);
   }
   if (!allowed.has(verb)) {
     return answerError(
@@ -122,13 +121,13 @@ async function hubGet(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineR
   if (wi === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'get: the work item is required');
   let item: Buffer | null;
   try {
-    item = await hubOf(sc.cell).doRaw('GET', '/api/v1/work-items/' + pathEscape(wi));
+    item = await hubOf(sc.cell).doRaw('GET', '/api/v1/work-items/' + gostd.pathEscape(wi));
   } catch (e) {
     return answerHubErr(e);
   }
   let project: string | null = null;
   try {
-    project = item === null ? null : (decode(ProjectOf, gotext.decodeGoString(item))?.project ?? '');
+    project = item === null ? null : (decode(ProjectOf, gostd.decodeGoString(item))?.project ?? '');
   } catch {
     project = null;
   }
@@ -148,16 +147,16 @@ async function hubList(sc: StepCall, raw: GoRawJSON | undefined): Promise<Engine
   if (project !== '' && project !== sc.j.project) {
     return answerError(
       ERROR_CODES.ErrDaemonForbidden,
-      `list: a step of ${sc.j.wi} lists project ${gotext.goQuote(sc.j.project)} only (asked for ${gotext.goQuote(project)})`,
+      `list: a step of ${sc.j.wi} lists project ${gostd.goQuote(sc.j.project)} only (asked for ${gostd.goQuote(project)})`,
     );
   }
-  const q = new GoValues().set('project', sc.j.project);
+  const q = new gostd.GoValues().set('project', sc.j.project);
   if (a.status) q.set('status', a.status);
   if (a.bundle) q.set('bundle', a.bundle);
   for (const f of a.attrs ?? []) {
     const i = f.indexOf('=');
     const path = i < 0 ? '' : f.slice(0, i);
-    if (i < 0 || path === '') return answerError(ERROR_CODES.ErrDaemonBadInput, `list: --attr ${gotext.goQuote(f)} is not <path>=<value>`);
+    if (i < 0 || path === '') return answerError(ERROR_CODES.ErrDaemonBadInput, `list: --attr ${gostd.goQuote(f)} is not <path>=<value>`);
     q.add('attr', path + ':' + f.slice(i + 1));
   }
   if (BigInt(a.limit ?? 0) > 0n) q.set('limit', String(a.limit));
@@ -219,7 +218,7 @@ async function recordWrites(sc: StepCall, ops: stepcall.Op[], allowed: ReadonlyS
       if (!keys.has(op.name ?? '')) {
         return answerError(
           ERROR_CODES.ErrDaemonForbidden,
-          `hub: ${at}attrs refused: step ${j.step} may not write attrs key ${gotext.goQuote(op.name ?? '')} (the step's hub.attrs: ${keyList(keys)})`,
+          `hub: ${at}attrs refused: step ${j.step} may not write attrs key ${gostd.goQuote(op.name ?? '')} (the step's hub.attrs: ${keyList(keys)})`,
         );
       }
       if (op.per_owner) {

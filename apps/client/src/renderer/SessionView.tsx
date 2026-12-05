@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
+import type { BackgroundTask, ContextUsage, ModelRef } from '@polyforge/shared';
 import { connectionSnapshot, subscribeConnection } from '../shared/connection-status.ts';
 import { AnswerLost, CommandOutcomeUnknown, errorText, harnessLabel, HostUnavailable, runtimeCapability } from '../shared/contract.ts';
-import type { Answer, BackgroundTask, Connection, ContextUsage, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, ReplyStamp, Session, Transport } from '../shared/contract.ts';
+import type {
+  Answer, Connection, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, ReplyStamp, Session, Transport,
+} from '../shared/contract.ts';
 import { connectionLink } from '../shared/connection-status.ts';
 import type { ConnectionLink } from '../shared/connection-status.ts';
 import { randomUuid } from '../shared/wire.ts';
@@ -28,10 +31,12 @@ import { modelDisplay } from './model-label.ts';
 import { SessionIcon } from './SessionIcon.tsx';
 import { SessionModelControls } from './SessionModelControls.tsx';
 import type { HarnessChoice } from './SessionModelControls.tsx';
-import type { ModelRef } from '../shared/harness-options.ts';
 import { useSessionOptions } from './useSessionOptions.ts';
 import { sentAttachments, uploadSessionFile } from './session-upload.ts';
 import { sessionPlace } from './session-place.ts';
+import { useComposerMenus } from './ComposerMenus.tsx';
+import { builtinDraft, paletteCommands } from './slash-commands.ts';
+import type { BuiltinCommand } from './slash-commands.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import { usePhone } from './mobile-shell.ts';
 import { sendQueue } from './send-queue.ts';
@@ -192,6 +197,8 @@ export type SessionPanelProps = {
   /** Offered in the composer until the session has its first message. */
   harnessChoice?: HarnessChoice;
   onManageConnections?: () => void;
+  /** The composer's /new: opens a new session as the sidebar's 「+」 does. Without it the palette offers none. */
+  onNewSession?: () => void;
   /**
    * A deleted workspace's session (pass it archived): read-only history. `onContinue` starts a new session with a draft
    * that carries this one's gist (「另起新会话继续」).
@@ -232,7 +239,7 @@ function OwnComposer(props: Omit<PanelProps, 'composer' | 'updateComposer'>) {
 }
 
 function SessionBody({ transport, session, connection, onSettled, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
-  sendKey = 'enter', location, harnessChoice, onManageConnections, readOnly, landmark = 'region', label = '当前会话',
+  sendKey = 'enter', location, harnessChoice, onManageConnections, onNewSession, readOnly, landmark = 'region', label = '当前会话',
   showLocation = true }: PanelProps) {
   const { id } = session;
   const { key } = connection;
@@ -851,10 +858,30 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
     const entry = sendQueue().get(id);
     if (entry) composerUpdate.current(current => current.draft.trim() || current.attachments.length ? current : { ...current, draft: entry.text });
   }, [id]);
-  async function submit(delivery?: DeliveryMode) {
-    if (!(delivery ? canDeliver : canSend && !noModels && !switching) || !hasDraft || !api.current || sessionOptions.savingRef.current) return;
+  // The page's own commands (slash-commands.ts): /new and /model act here, /compact goes as the message it is — the host
+  // compacts a Pi session on it (adapters/pi.ts) and Claude Code reads it itself.
+  const ownCommands = paletteCommands([], { canCreate: Boolean(onNewSession) });
+  const clearDraft = () => updateComposer(current => ({ ...current, draft: '' }));
+  function runCommand(name: BuiltinCommand['name']) {
+    if (name === 'compact') { void submit(undefined, '/compact'); return; }
+    clearDraft();
+    if (name === 'new') { onNewSession?.(); return; }
+    const picker = composerForm.current?.querySelector<HTMLButtonElement>('[data-picker="model"]');
+    if (!picker || picker.disabled) toast('现在不能切换模型，请等会话空闲后再试。');
+    else picker.click();
+  }
+  /** `command`: a message the palette sends in place of the draft (/compact chosen before it was typed out). */
+  async function submit(delivery?: DeliveryMode, command?: string) {
+    const body = command ?? draft;
+    const own = attachments.length || references.length ? undefined : builtinDraft(body, ownCommands);
+    if (own && own.name !== 'compact') { runCommand(own.name); return; }
+    if (own && (delivery || status.running)) {
+      setError('当前回复结束后才能压缩上下文。');
+      return;
+    }
+    if (!(delivery ? canDeliver : canSend && !noModels && !switching) || (command === undefined && !hasDraft) || !api.current || sessionOptions.savingRef.current) return;
     const sent = { draft, attachments, references, editing: delivery ? undefined : editing };
-    const text = composeMessage(draft, attachments, references);
+    const text = composeMessage(body, attachments, references);
     if (text.length > messageLimit) {
       setError('消息超过 100,000 字符，请缩短草稿或移除记忆引用。');
       return;
@@ -1077,17 +1104,23 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
 
   const actionsLocked = !canFork || forkPhase === 'submitting';
   const composerOpen = !unavailable && (!session.archived || status.running);
+  const composerForm = useRef<HTMLFormElement>(null);
+  const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived && !waiting,
+    canCreate: Boolean(onNewSession), phone, run: runCommand });
   // The box holds only the textarea and 发送/停止 (with 引导 / 后续消息 while a turn runs); 添加附件, the pickers and the
   // context use sit in the row under it, the place and the state above it.
   const textarea = <textarea ref={inputRef} aria-label="消息" rows={1} value={draft} readOnly={Boolean(waiting)} onChange={event => {
     const text = event.target.value;
     updateComposer(current => ({ ...current, draft: text }));
-  }} onPaste={event => {
+    menus.onCaret(event.target);
+  }} onSelect={event => menus.onCaret(event.currentTarget)} onPaste={event => {
     const files = pastedFiles(event.clipboardData);
     if (!files.length) return;
     if (!event.clipboardData.getData('text/plain')) event.preventDefault();
     void addAttachments(files);
   }} onKeyDown={event => {
+    // An open 「/」 or 「@」 menu takes its keys first (ComposerMenus.tsx).
+    if (menus.onKeyDown(event)) return;
     // Never send while an input method is still composing text, nor from a phone's keyboard.
     if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     const modifier = event.ctrlKey || event.metaKey;
@@ -1099,7 +1132,8 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
   }} placeholder={status.running && !status.awaiting
     // Short enough for one line beside 引导, 后续消息 and 停止 on a 360 px phone (owner 2026-12-03).
     ? session.harness === 'pi' ? '引导或排队消息…' : '输入以引导…'
-    : `给 ${harness} 发消息…`} maxLength={messageLimit} />;
+    // pi-web's words (owner 2026-12-05): both menus are there whenever the box is idle.
+    : '消息…输入 / 使用命令，输入 @ 查找文件'} maxLength={messageLimit} />;
 
   // The rows' actions stay the same functions across renders, so a finished row renders again only when it changes.
   const latestActions = useRef({ editFrom, cancelEdit, onFork });
@@ -1282,7 +1316,7 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
           onClick={() => setSummaryOpen(open => !open)}>{summaryOpen ? '收起总结' : '总结'}</button>
       </div>
       <SessionSummary id={summaryId} open={summaryOpen} messages={messages} history={history} cwd={session.cwd} location={location} />
-      {composerOpen && <form className="session-composer" data-running={status.running && !needsConfirmation || undefined}
+      {composerOpen && <form ref={composerForm} className="session-composer" data-running={status.running && !needsConfirmation || undefined}
         data-harness={session.harness}
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
@@ -1295,6 +1329,7 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
           }
         }}>
         {session.archived ? <div className="session-composer-box"><div className="session-input-row">{actions}</div></div> : <>
+          {menus.menu}
           <SessionAttachments value={attachments} disabled={sending || attaching} busy={attaching}
             onAdd={files => void addAttachments(files)}
             onRemove={index => updateComposer(current => ({ ...current, attachments: current.attachments.filter((_, position) => position !== index) }))}

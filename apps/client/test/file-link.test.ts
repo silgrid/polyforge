@@ -1,11 +1,12 @@
 // carries: apps/client/src/renderer/file-link.ts
 // A reply's file paths (file-link.ts): which Markdown links and inline code name a file, with their `:line[:col]` or
 // `#L` line, and how a click finds the file — the session directory, then the workspace root, then the host's search by
-// path suffix (one match opens, several are offered, none is said) — before the files panel opens it (open-in-files.ts).
+// path suffix there and at last in the host's other registered workspaces (one match opens, several are offered, none
+// is said; an absolute path opens in the workspace holding it, FILELINK2) — before the files panel opens it (open-in-files.ts).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileLinkFromCode, fileLinkFromHref, fileLinkFromWebUrl, fileLinkName, resolveFileLink, searchSuffix } from '../src/renderer/file-link.ts';
-import type { FileLinkPlace, FileSearchResult } from '../src/renderer/file-link.ts';
+import type { FileLinkPlace, FileSearchResult, WorkspaceSearchResult } from '../src/renderer/file-link.ts';
 import type { OpenInFilesRequest, OpenInFilesResult } from '../src/renderer/open-in-files.ts';
 
 test('a Markdown link to a file is a relative or absolute path or a file: URL, with an optional line', () => {
@@ -109,11 +110,23 @@ test('the search looks for the path without its leading ./ and ../ names', () =>
   assert.equal(searchSuffix('..'), undefined);
 });
 
-/** A host with these files below the session directory, and what each call asked. */
-function host(files: string[], { search, failure }: { search?: FileSearchResult; failure?: OpenInFilesResult } = {}) {
+type Workspace = { id: string; name: string; path: string; files: string[] };
+const gmi: Workspace = { id: 'workspace-gmi', name: 'gmi-ws', path: '/w/gmi-ws', files: ['.repo/ieops-datachain/kv-indexer/Cargo.toml'] };
+const osp: Workspace = { id: 'workspace-osp', name: 'osp-wx', path: '/w/osp-wx', files: [] };
+const at = ({ id, name, path }: Workspace) => ({ id, name, path });
+
+/**
+ * A host with these files below the session directory and these other registered workspaces (FILELINK2), and what each
+ * call asked. Its workspace-search answers an absolute path's workspace without reading files, as the host's does.
+ */
+function host(files: string[], { search, failure, workspaces = [], others }: {
+  search?: FileSearchResult; failure?: OpenInFilesResult; workspaces?: Workspace[]; others?: WorkspaceSearchResult;
+} = {}) {
   const opened: OpenInFilesRequest[] = [];
   const searched: string[] = [];
+  const across: string[] = [];
   let busy = 0;
+  const ends = (path: string) => (file: string) => file === path || file.endsWith(`/${path}`);
   const deps = {
     open: async (request: OpenInFilesRequest): Promise<OpenInFilesResult> => {
       opened.push(request);
@@ -121,25 +134,36 @@ function host(files: string[], { search, failure }: { search?: FileSearchResult;
       if (request.path.startsWith('/') || request.path.split('/').includes('..')) {
         return { ok: false, reason: 'outside', message: `${request.path} 不在会话目录内。` };
       }
-      return files.includes(request.path) ? { ok: true, kind: 'file', path: request.path }
+      const list = request.workspace ? workspaces.find(item => item.id === request.workspace!.id)?.files ?? [] : files;
+      return list.includes(request.path) ? { ok: true, kind: 'file', path: request.path }
         : { ok: false, reason: 'missing', message: `会话目录里找不到 ${request.path}。` };
     },
     search: async (_sessionId: string, path: string): Promise<FileSearchResult> => {
       searched.push(path);
-      return search ?? { matches: files.filter(file => file === path || file.endsWith(`/${path}`)), truncated: false };
+      return search ?? { matches: files.filter(ends(path)), truncated: false };
+    },
+    searchWorkspaces: async (_sessionId: string, path: string): Promise<WorkspaceSearchResult> => {
+      across.push(path);
+      if (others) return others;
+      if (path.startsWith('/')) {
+        const holder = workspaces.find(item => path.startsWith(`${item.path}/`));
+        return { matches: holder ? [{ path: path.slice(holder.path.length + 1), workspace: at(holder) }] : [], truncated: false };
+      }
+      return { matches: workspaces.flatMap(item => item.files.filter(ends(path)).map(file => ({ path: file, workspace: at(item) }))), truncated: false };
     },
     searching: () => { busy += 1; },
   };
-  return { deps, opened, searched, busy: () => busy };
+  return { deps, opened, searched, across, busy: () => busy };
 }
 
 const place: FileLinkPlace = { sessionId: 's1', cwd: '/w', root: '/w' };
 
 test('a relative path opens from the session directory first, with its line', async () => {
-  const { deps, opened, searched } = host(['src/a.ts']);
+  const { deps, opened, searched, across } = host(['src/a.ts']);
   assert.deepEqual(await resolveFileLink(place, { path: './src/a.ts', line: 12, column: 2 }, deps), { kind: 'opened', path: 'src/a.ts' });
   assert.deepEqual(opened, [{ sessionId: 's1', path: 'src/a.ts', line: 12, column: 2 }]);
   assert.deepEqual(searched, []);
+  assert.deepEqual(across, []);
 });
 
 test('a relative path the session directory lacks is tried from the workspace root, then searched by suffix', async () => {
@@ -152,15 +176,20 @@ test('a relative path the session directory lacks is tried from the workspace ro
   assert.deepEqual(await resolveFileLink(place, { path: 'indexer/traits.rs', line: 40 }, unique.deps),
     { kind: 'opened', path: 'lib/kv_router/indexer/traits.rs' });
   assert.deepEqual(unique.searched, ['indexer/traits.rs']);
+  assert.deepEqual(unique.across, []);
   assert.equal(unique.busy(), 1);
   assert.deepEqual(unique.opened.at(-1), { sessionId: 's1', path: 'lib/kv_router/indexer/traits.rs', line: 40 });
 
-  // From the workspace root the path lies outside the session directory, which the files panel cannot open: said so.
-  const above = host([]);
-  assert.deepEqual(await resolveFileLink(nested, { path: 'docs/plan.md' }, above.deps), { kind: 'message',
-    text: '会话目录里找不到 docs/plan.md；工作空间根下的 /w/docs/plan.md 在会话目录之外，文件栏只能打开会话目录里的文件。' });
-  assert.deepEqual(above.opened.map(request => request.path), ['docs/plan.md']);
-  assert.deepEqual(above.searched, ['docs/plan.md']);
+  // From the workspace root the path lies outside the session directory: it opens in the workspace, the files panel
+  // switching to it (it read the session directory only before FILELINK2).
+  const own: Workspace = { id: 'workspace-w', name: 'w', path: '/w', files: ['docs/plan.md'] };
+  const above = host([], { workspaces: [own] });
+  assert.deepEqual(await resolveFileLink(nested, { path: 'docs/plan.md', line: 2 }, above.deps),
+    { kind: 'opened', path: 'docs/plan.md', workspace: at(own) });
+  assert.deepEqual(above.opened, [{ sessionId: 's1', path: 'docs/plan.md', line: 2 },
+    { sessionId: 's1', path: 'docs/plan.md', workspace: at(own), line: 2 }]);
+  assert.deepEqual(above.across, ['/w/docs/plan.md']);
+  assert.deepEqual(above.searched, []);
 
   // A path that climbs out of the session directory is searched by what follows its ../ names.
   const climbing = host(['lib/indexer/traits.rs']);
@@ -169,40 +198,75 @@ test('a relative path the session directory lacks is tried from the workspace ro
   assert.deepEqual(climbing.searched, ['indexer/traits.rs']);
 });
 
-test('several matches are offered, none is said, and a cut-short search says so', async () => {
-  const several = host(['a/traits.rs', 'b/traits.rs']);
+test('a path the session\'s workspace lacks is looked up in the host\'s other workspaces: one opens there, marked', async () => {
+  const { deps, opened, searched, across } = host(['ieops-datachain/README.md'], { workspaces: [osp, gmi] });
+  assert.deepEqual(await resolveFileLink(place, { path: 'ieops-datachain/kv-indexer/Cargo.toml', line: 3 }, deps),
+    { kind: 'opened', path: '.repo/ieops-datachain/kv-indexer/Cargo.toml', workspace: at(gmi) });
+  assert.deepEqual(searched, ['ieops-datachain/kv-indexer/Cargo.toml']);
+  assert.deepEqual(across, ['ieops-datachain/kv-indexer/Cargo.toml']);
+  assert.deepEqual(opened.at(-1), { sessionId: 's1', path: '.repo/ieops-datachain/kv-indexer/Cargo.toml', workspace: at(gmi), line: 3 });
+});
+
+test('several matches are offered with their workspaces, none anywhere is said, and a cut-short search says so', async () => {
+  const several = host(['a/traits.rs', 'b/traits.rs'], { workspaces: [gmi] });
   assert.deepEqual(await resolveFileLink(place, { path: 'traits.rs' }, several.deps),
-    { kind: 'choose', matches: ['a/traits.rs', 'b/traits.rs'], truncated: false });
-  const none = host([]);
+    { kind: 'choose', matches: [{ path: 'a/traits.rs' }, { path: 'b/traits.rs' }], truncated: false });
+  assert.deepEqual(several.across, []);
+  const two = { ...osp, files: ['tools/Cargo.toml'] };
+  const elsewhere = host([], { workspaces: [two, gmi] });
+  assert.deepEqual(await resolveFileLink(place, { path: 'Cargo.toml' }, elsewhere.deps), { kind: 'choose', truncated: false, matches: [
+    { path: 'tools/Cargo.toml', workspace: at(two) }, { path: '.repo/ieops-datachain/kv-indexer/Cargo.toml', workspace: at(gmi) },
+  ] });
+  const none = host([], { workspaces: [osp, gmi] });
   assert.deepEqual(await resolveFileLink(place, { path: 'routing_host.rs' }, none.deps),
-    { kind: 'message', text: '工作空间里找不到 routing_host.rs。' });
+    { kind: 'message', text: '本主机的工作空间里都找不到 routing_host.rs。' });
+  assert.deepEqual(none.across, ['routing_host.rs']);
   const cut = host([], { search: { matches: [], truncated: true } });
   assert.deepEqual(await resolveFileLink(place, { path: 'routing_host.rs' }, cut.deps),
-    { kind: 'message', text: '工作空间里找不到 routing_host.rs（文件太多，只查找了一部分）。' });
+    { kind: 'message', text: '本主机的工作空间里都找不到 routing_host.rs（文件太多，只查找了一部分）。' });
+  const cutElsewhere = host([], { others: { matches: [], truncated: true } });
+  assert.deepEqual(await resolveFileLink(place, { path: 'routing_host.rs' }, cutElsewhere.deps),
+    { kind: 'message', text: '本主机的工作空间里都找不到 routing_host.rs（文件太多，只查找了一部分）。' });
   const failed = host([], { search: { error: '主机暂时无法读取目录（HTTP 503），请稍后重试。' } });
   assert.deepEqual(await resolveFileLink(place, { path: 'routing_host.rs' }, failed.deps),
-    { kind: 'message', text: '无法在工作空间里查找 routing_host.rs：主机暂时无法读取目录（HTTP 503），请稍后重试。' });
+    { kind: 'message', text: '无法在本主机的工作空间里查找 routing_host.rs：主机暂时无法读取目录（HTTP 503），请稍后重试。' });
+  assert.deepEqual(failed.across, []);
+  const failedElsewhere = host([], { others: { error: '此主机不支持跨工作空间查找。' } });
+  assert.deepEqual(await resolveFileLink(place, { path: 'routing_host.rs' }, failedElsewhere.deps),
+    { kind: 'message', text: '无法在本主机的工作空间里查找 routing_host.rs：此主机不支持跨工作空间查找。' });
   // A directory link that is not there is not searched.
   const folder = host([]);
   assert.deepEqual(await resolveFileLink(place, { path: 'apps/client/' }, folder.deps),
     { kind: 'message', text: '工作空间里找不到 apps/client/。' });
-  assert.deepEqual(folder.searched, []);
+  assert.deepEqual([...folder.searched, ...folder.across], []);
 });
 
-test('an absolute path opens only inside the session directory and is never searched', async () => {
+test('an absolute path opens in the session directory or in the registered workspace holding it, never outside them', async () => {
   const nested: FileLinkPlace = { sessionId: 's1', cwd: '/w/repo', root: '/w' };
   const inside = host(['src/a.ts']);
   assert.deepEqual(await resolveFileLink(nested, { path: '/w/repo/src/a.ts', line: 3 }, inside.deps), { kind: 'opened', path: 'src/a.ts' });
   assert.deepEqual(inside.opened, [{ sessionId: 's1', path: 'src/a.ts', line: 3 }]);
-  const outside = host(['src/a.ts']);
+  assert.deepEqual(inside.across, []);
+  // In another workspace (the owner's case: a session of osp-wx names gmi-ws's file by its absolute path).
+  const other = host([], { workspaces: [osp, gmi] });
+  assert.deepEqual(await resolveFileLink(nested, { path: '/w/gmi-ws/.repo/ieops-datachain/kv-indexer/Cargo.toml', line: 9 }, other.deps),
+    { kind: 'opened', path: '.repo/ieops-datachain/kv-indexer/Cargo.toml', workspace: at(gmi) });
+  assert.deepEqual(other.opened, [{ sessionId: 's1', path: '.repo/ieops-datachain/kv-indexer/Cargo.toml', workspace: at(gmi), line: 9 }]);
+  assert.deepEqual(other.searched, []);
+  // Outside every registered workspace: refused, the files panel opens only theirs.
+  const outside = host(['src/a.ts'], { workspaces: [gmi] });
   assert.deepEqual(await resolveFileLink(nested, { path: '/etc/passwd' }, outside.deps),
-    { kind: 'message', text: '/etc/passwd 不在工作空间内，未打开。' });
-  assert.deepEqual(await resolveFileLink(nested, { path: '/w/other/b.ts' }, outside.deps),
-    { kind: 'message', text: '/w/other/b.ts 不在会话目录内，文件栏只能打开会话目录里的文件。' });
+    { kind: 'message', text: '/etc/passwd 不在本主机的工作空间里，文件栏只打开工作空间里的文件。' });
+  assert.deepEqual(await resolveFileLink(nested, { path: '/w/gmi-ws/missing.ts' }, outside.deps),
+    { kind: 'message', text: '本主机的工作空间里都找不到 /w/gmi-ws/missing.ts。' });
   assert.deepEqual(await resolveFileLink(nested, { path: '/w/repo/missing.ts' }, outside.deps),
-    { kind: 'message', text: '工作空间里找不到 /w/repo/missing.ts。' });
-  assert.deepEqual(outside.opened.map(request => request.path), ['missing.ts']);
+    { kind: 'message', text: '本主机的工作空间里都找不到 /w/repo/missing.ts。' });
+  assert.deepEqual(outside.opened.map(request => request.path), ['missing.ts', 'missing.ts']);
+  assert.deepEqual(outside.across, ['/etc/passwd', '/w/gmi-ws/missing.ts']);
   assert.deepEqual(outside.searched, []);
+  const failed = host([], { others: { error: '主机上已没有这个会话。' } });
+  assert.deepEqual(await resolveFileLink(nested, { path: '/w/gmi-ws/x.ts' }, failed.deps),
+    { kind: 'message', text: '无法在本主机的工作空间里查找 /w/gmi-ws/x.ts：主机上已没有这个会话。' });
 });
 
 test('a host failure while opening is said as the files panel words it, without searching', async () => {

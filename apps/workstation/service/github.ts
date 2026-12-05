@@ -5,11 +5,12 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
+import { compareVersions } from '@polyforge/shared';
 import { contains } from './config.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import {
-  compareVersions, download, fetchBytes, linuxArch, messageOf, networkReason, passEnv, proxyKeys, reapRecorded, redactedTail, runFile, runLong, seconds, StepFailure,
-  urlCredentials,
+  download, fetchBytes, linuxArch, messageOf, networkReason, passEnv, proxyKeys, reapRecorded, redactedTail, runFile, runLong, seconds,
+  StepFailure, urlCredentials,
 } from './tool-install.ts';
 import type { Long, Origin, Ran } from './tool-install.ts';
 import type { RouteHandler } from './workspace-index.ts';
@@ -481,7 +482,7 @@ export function createGitHub({ state, workspace, stationIssue, home = homedir(),
           // line is the cause (its last one is the hint).
           const keptLocal = input.revoke !== false && /--no-revoke/.test(`${ran.stdout}${ran.stderr}`);
           const cause = cleanOutput(`${ran.stdout}\n${ran.stderr}`, home).split('\n')[0]?.slice(0, 240).replace(/[.。]+$/, '');
-          throw new HttpError(502, keptLocal ? `退出登录失败：GitHub 没能吊销这个令牌${cause ? `（${cause}）` : ''}，本机登录已保留。`
+          throw new HttpError(502, keptLocal ? `退出登录失败：GitHub 没能吊销这个令牌${cause ? `（${cause}）` : ''}，此主机上的登录已保留。`
             : `退出登录失败：${reason}。`, { detail, ...(keptLocal && { localOnly: true }) });
         }
       });

@@ -1,6 +1,5 @@
-// memorypolicy.ts — the memory policy types and merge rule, and the
-// [summarize] settings type (Go: internal/polyforge/workspace/memorypolicy.go
-// and compose.go's SummarizeSettings). The declared entries are cli.toml's
+// memorypolicy.ts — the memory policy types and merge rule (Go:
+// internal/polyforge/workspace/memorypolicy.go). The declared entries are cli.toml's
 // [memory_policy."<path>".<default|project>] family; a path without a block
 // is the built-in default. Merge: a list `default` declares replaces the
 // built-in one; a project's lists are appended (duplicates dropped); a
@@ -59,32 +58,4 @@ export function memoryPolicyFor(entries: ReadonlyMap<string, PolicyEntry> | null
 function appendNew(base: string[], more: readonly string[]): string[] {
   for (const s of more) if (!base.includes(s)) base.push(s);
   return base;
-}
-
-/** The summarize lane's narration language when [summarize] declares none (polyforge#243). */
-export const DefaultSummarizeLanguage = '中文';
-export const MinSummarizeIntervalSec = 10;
-export const MaxSummarizeIntervalSec = 3600;
-export const DefaultSummarizeIntervalSec = 60;
-
-/**
- * cli.toml's [summarize] table: models mandatory in a declared table; an
- * empty language or a zero intervalSec is an absent optional key. dev.29
- * keeps reading (and validating) the table although the lane is cut
- * (cut-list D4: a file carrying it must still load).
- */
-export interface SummarizeSettings {
-  models: string[];
-  language: string;
-  intervalSec: number;
-}
-
-/** SummarizeSettings.Lane: null models when the table is absent, else the declared values with defaults. */
-export function summarizeLane(s: SummarizeSettings | null): { models: string[] | null; language: string; intervalSec: number } {
-  if (s === null) return { models: null, language: DefaultSummarizeLanguage, intervalSec: DefaultSummarizeIntervalSec };
-  return {
-    models: [...s.models],
-    language: s.language === '' ? DefaultSummarizeLanguage : s.language,
-    intervalSec: s.intervalSec === 0 ? DefaultSummarizeIntervalSec : s.intervalSec,
-  };
 }

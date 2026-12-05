@@ -7,11 +7,11 @@
 
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { config } from '@polyforge/pf-core';
+import { gostd } from '@polyforge/pf-core';
 import { ERROR_CODES, GoRawJSON, marshal, protocol, type api } from '@polyforge/pf-core/contract';
-import { asPfError, PfError } from '@polyforge/pf-core/errors';
+import { asPfError, PfError, errorText } from '@polyforge/pf-core/errors';
 import { watchFunctions, type WatchCell, type WatchCtx, type WatchDeps } from './deps.ts';
-import { goClean, holdsWI } from './util.ts';
+import { holdsWI } from './util.ts';
 import { watchSnapshot } from './watchsnap.ts';
 
 /** Go artifactMaxBytes: the artifact read bound (4 MiB). */
@@ -21,7 +21,7 @@ export const artifactMaxBytes = 4 << 20;
 export const inboxWaitMs = 25_000;
 
 /** Go strconv.Quote (fmt %q). */
-const goQuote = config.gotext.goQuote;
+const goQuote = gostd.goQuote;
 
 /**
  * Go queryLoop: long-polls the Cell's "queries" inbox (25 s) and answers each query, until signal aborts. A Cell
@@ -42,7 +42,7 @@ export async function queryLoop(cell: WatchCell, signal: AbortSignal, deps: Pick
       inbox = got;
     } catch (err) {
       failStreak++;
-      if (failStreak === 1) process.stderr.write(`daemon: machine query inbox: ${errText(err)} (retrying)\n`);
+      if (failStreak === 1) process.stderr.write(`daemon: machine query inbox: ${errorText(err)} (retrying)\n`);
       if (!(await faceSleep(signal, 1000))) return;
       continue;
     }
@@ -52,7 +52,7 @@ export async function queryLoop(cell: WatchCell, signal: AbortSignal, deps: Pick
       try {
         await client.answerQuery(q.id, body);
       } catch (err) {
-        process.stderr.write(`daemon: answer query ${q.id}: ${errText(err)}\n`);
+        process.stderr.write(`daemon: answer query ${q.id}: ${errorText(err)}\n`);
       }
     }
   }
@@ -99,10 +99,6 @@ function faceSleep(signal: AbortSignal, ms: number): Promise<boolean> {
     };
     signal.addEventListener('abort', onAbort, { once: true });
   });
-}
-
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 /** Go answerQuery: one query's answer body — the artifact, or the progress snapshot as raw JSON; a failure as its envelope. */
@@ -187,12 +183,12 @@ function blank(s: string): boolean {
 export async function safeArtifactPath(capsuleDir: string, rel: string): Promise<string> {
   if (blank(rel)) throw new PfError(ERROR_CODES.ErrCoreBadInput, 'artifact path is required');
   if (isAbsolute(rel)) throw new PfError(ERROR_CODES.ErrCoreBadInput, 'artifact path must be capsule-relative');
-  const clean = goClean(rel);
+  const clean = gostd.clean(rel);
   if (clean === '.' || clean === '..' || clean.startsWith('../')) {
     throw new PfError(ERROR_CODES.ErrCoreBadInput, 'artifact path must stay under artifacts/ (no .. components)');
   }
-  const root = goClean(join(capsuleDir, 'artifacts'));
-  const target = goClean(join(root, clean));
+  const root = gostd.clean(join(capsuleDir, 'artifacts'));
+  const target = gostd.clean(join(root, clean));
   if (!target.startsWith(root + '/')) throw new PfError(ERROR_CODES.ErrCoreBadInput, 'artifact path escapes artifacts/');
   let rootEval: string;
   try {
@@ -234,5 +230,5 @@ export function capsuleDirOf(ctx: WatchCtx, wi: string, item: api.WorkItem | nul
 export function asAPIError(err: unknown): api.Error {
   const pe = asPfError(err);
   if (pe !== null) return pe.toAPIError();
-  return { code: ERROR_CODES.ErrDaemonInternal, detail: errText(err) };
+  return { code: ERROR_CODES.ErrDaemonInternal, detail: errorText(err) };
 }

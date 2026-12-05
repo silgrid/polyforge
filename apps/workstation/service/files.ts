@@ -8,6 +8,7 @@ import type { ImageAttachment } from './adapters/types.ts';
 import { authorizedCwd } from './config.ts';
 import { HttpError, json } from './http.ts';
 import { matchesMime } from './images.ts';
+import { matchWorkspace } from '@polyforge/shared';
 import type { RouteHandler } from './workspace-index.ts';
 
 const maxEntries = 200;
@@ -35,10 +36,10 @@ function validName(name: string): boolean {
     !/^[A-Za-z]:|[/\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(name);
 }
 
-function requestPath(query: string, file: boolean): string {
+/** The query's one `path` value, decoded once; malformed escapes and UTF-8 and a second `path` are refused. */
+function queryPath(query: string): string {
   let value: string | undefined;
   try {
-    // Decode form values once and reject malformed escapes and UTF-8.
     for (const field of query.slice(1).split('&')) {
       const [key, ...parts] = field.replaceAll('+', ' ').split('=');
       if (decodeURIComponent(key) !== 'path') continue;
@@ -48,12 +49,19 @@ function requestPath(query: string, file: boolean): string {
   } catch {
     throw new HttpError(400, 'Expected one valid file path.');
   }
-  const path = value ?? '';
-  if (!file && !path) return '';
+  return value ?? '';
+}
+
+/** Whether `path` is a relative path the file routes take: within their lengths and depth, no empty, `.` or `..` name. */
+function relativeNames(path: string): boolean {
   const segments = path.split('/');
-  if (Buffer.byteLength(path) > maxPathBytes || segments.length > maxPathDepth || !segments.every(validName)) {
-    throw new HttpError(400, 'Expected a path relative to the session directory.');
-  }
+  return Buffer.byteLength(path) <= maxPathBytes && segments.length <= maxPathDepth && segments.every(validName);
+}
+
+function requestPath(query: string, file: boolean): string {
+  const path = queryPath(query);
+  if (!file && !path) return '';
+  if (!relativeNames(path)) throw new HttpError(400, 'Expected a path relative to the session directory.');
   return path;
 }
 
@@ -229,7 +237,8 @@ export async function readSessionFiles(workspace: string, cwd: string, query: st
   });
 }
 
-export type SearchLimits = { matches: number; scanned: number };
+/** The search's caps: matches listed, entries read, and (a workspace search's) the time it ends by (`Date.now()`). */
+export type SearchLimits = { matches: number; scanned: number; deadline?: number };
 const searchLimits: SearchLimits = { matches: 20, scanned: 200_000 };
 /** Folders the search does not enter: a repository's object store and installed packages. */
 const unsearched = new Set(['.git', 'node_modules']);
@@ -242,6 +251,76 @@ async function regularFile(directory: FileHandle, name: string): Promise<boolean
   } catch {
     return false;
   }
+}
+
+/** A failure that leaves one folder or file out of a walk (it went away, or cannot be opened); any other is thrown. */
+function skipped(error: unknown): void {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code !== 'EACCES' && code !== 'EPERM' && code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'ELOOP') throw error;
+}
+
+/**
+ * The files and folders of folder `segments` below the held `root`, by name: opened as the file routes open one (held,
+ * never through a symlink), every entry read counted with `count` (false ends the read). Undefined when it cannot be
+ * opened.
+ */
+async function folderEntries(root: FileHandle, segments: string[], count: () => boolean) {
+  const entries: { name: string; directory: boolean }[] = [];
+  try {
+    await using nested = segments.length ? await openDirectory(`${fdPath(root)}/.`, segments) : undefined;
+    // Node accepts raw directory names even though @types/node omits this option for opendir.
+    await using reader = await opendir(fdPath(nested ?? root), { encoding: 'buffer' as BufferEncoding });
+    for (let entry; (entry = await reader.read());) {
+      if (!count()) break;
+      if (!entry.isDirectory() && !entry.isFile() || !Buffer.isBuffer(entry.name)) continue;
+      let name: string;
+      try { name = utf8.decode(entry.name); }
+      catch { continue; }
+      if (validName(name)) entries.push({ name, directory: entry.isDirectory() });
+    }
+  } catch (error) {
+    skipped(error);
+    return;
+  }
+  return entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+}
+
+/** The index's caps: files listed and entries read. */
+export type IndexLimits = { files: number; scanned: number };
+const indexLimits: IndexLimits = { files: 5000, scanned: 200_000 };
+
+/**
+ * GET /api/sessions/<id>/file-index: the regular files below the session's working directory, as paths relative to it,
+ * for the composer's 「@」 menu (the page filters them). The same walk as the search's: breadth-first, each folder's
+ * names in order, so shallower files come first; folders held and never entered through a symlink, .git and
+ * node_modules left out. At most `limits.files` paths and `limits.scanned` entries read; `truncated` says a cap cut
+ * the list short.
+ */
+export async function indexSessionFiles(workspace: string, cwd: string, query: string, limits = indexLimits) {
+  if (query) throw new HttpError(400, 'The file index does not accept query parameters.');
+  return inSessionDirectory(workspace, cwd, [], async (root, _location, recheck) => {
+    const files: string[] = [];
+    let scanned = 0;
+    let truncated = false;
+    const count = () => {
+      truncated ||= ++scanned > limits.scanned;
+      return !truncated;
+    };
+    const queue: string[][] = [[]];
+    for (let next = 0; next < queue.length && !truncated; next += 1) {
+      const segments = queue[next];
+      for (const { name, directory } of await folderEntries(root, segments, count) ?? []) {
+        if (directory) {
+          if (!unsearched.has(name) && segments.length + 2 <= maxPathDepth) queue.push([...segments, name]);
+        } else if (files.length === limits.files) {
+          truncated = true;
+          break;
+        } else files.push([...segments, name].join('/'));
+      }
+    }
+    await recheck();
+    return { files, truncated };
+  });
 }
 
 /**
@@ -262,7 +341,7 @@ export async function searchSessionFiles(workspace: string, cwd: string, query: 
     let scanned = 0;
     let truncated = false;
     const count = () => {
-      truncated ||= ++scanned > limits.scanned;
+      truncated ||= ++scanned > limits.scanned || (limits.deadline !== undefined && Date.now() > limits.deadline);
       return !truncated;
     };
     const found = (match: string) => {
@@ -270,31 +349,11 @@ export async function searchSessionFiles(workspace: string, cwd: string, query: 
       else matches.push(match);
     };
     const held = (segments: string[]) => segments.length ? openDirectory(`${fdPath(root)}/.`, segments) : undefined;
-    const skipped = (error: unknown) => {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== 'EACCES' && code !== 'EPERM' && code !== 'ENOENT' && code !== 'ENOTDIR' && code !== 'ELOOP') throw error;
-    };
     const queue: string[][] = [[]];
     for (let next = 0; next < queue.length && !truncated; next += 1) {
       const segments = queue[next];
-      const entries: { name: string; directory: boolean }[] = [];
-      try {
-        await using nested = await held(segments);
-        // Node accepts raw directory names even though @types/node omits this option for opendir.
-        await using reader = await opendir(fdPath(nested ?? root), { encoding: 'buffer' as BufferEncoding });
-        for (let entry; (entry = await reader.read());) {
-          if (!count()) break;
-          if (!entry.isDirectory() && !entry.isFile() || !Buffer.isBuffer(entry.name)) continue;
-          let name: string;
-          try { name = utf8.decode(entry.name); }
-          catch { continue; }
-          if (validName(name)) entries.push({ name, directory: entry.isDirectory() });
-        }
-      } catch (error) {
-        skipped(error);
-        continue;
-      }
-      entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+      const entries = await folderEntries(root, segments, count);
+      if (!entries) continue;
       for (const { name, directory } of entries) {
         if (truncated) break;
         if (!directory) {
@@ -315,6 +374,73 @@ export async function searchSessionFiles(workspace: string, cwd: string, query: 
     await recheck();
     return { path, matches, truncated };
   });
+}
+
+/** A registered workspace as the file routes read it: its place id (workspacePlaceId), name and folder. */
+export type WorkspacePlace = { id: string; name: string; path: string };
+/** A file found in a registered workspace: the workspace's place id, name and folder, and the path below that folder. */
+export type WorkspaceMatch = { workspace: string; name: string; root: string; path: string };
+
+/**
+ * The file routes' id for a registered workspace's folder (FILELINK2): the files panel reads another workspace than
+ * the session's directory through /api/sessions/<place id>/… (station.ts filePlace). Stable for the folder, and never
+ * a session's id (those are UUIDs).
+ */
+export function workspacePlaceId(path: string): string {
+  return `workspace-${createHash('sha256').update(path).digest('hex').slice(0, 32)}`;
+}
+
+/** The whole workspace search's time (searchWorkspaces); each workspace keeps the session search's caps. */
+const workspaceSearchMs = 5_000;
+
+/**
+ * GET /api/sessions/<id>/workspace-search?path=: where a reply's file link lies among the host's registered workspaces
+ * once the session's own places missed it (FILELINK2, client file-link.ts resolveFileLink). An absolute `path` names
+ * the workspace whose folder holds it, the innermost one, without reading the disk: the files panel's open checks the
+ * file as the file routes do. A relative one is looked up by suffix as searchSessionFiles does, in each workspace in
+ * turn but `skip` (the session's directory, searched already): the workspaces share the match cap and the time
+ * (`ms`), each has the scan cap, and `truncated` says a cap cut the list short. A workspace the file routes cannot
+ * read (gone, replaced by a symlink, outside the host root) is left out.
+ */
+export async function searchWorkspaces(workspace: string, places: readonly WorkspacePlace[], query: string, skip?: string,
+  limits: SearchLimits = searchLimits, ms = workspaceSearchMs) {
+  const path = queryPath(query);
+  const match = (place: WorkspacePlace, below: string): WorkspaceMatch => ({ workspace: place.id, name: place.name, root: place.path, path: below });
+  if (path.startsWith('/')) {
+    // As POSIX: `.` goes, `..` climbs one name and stays at the root.
+    const names: string[] = [];
+    for (const name of path.split('/')) {
+      if (name === '..') names.pop();
+      else if (name && name !== '.') names.push(name);
+    }
+    const absolute = `/${names.join('/')}`;
+    const holder = places.find(place => place.path === matchWorkspace(places, absolute));
+    if (!holder) return { path, matches: [], truncated: false };
+    const below = absolute.slice(holder.path.length).replace(/^\//, '');
+    if (below && !relativeNames(below)) throw new HttpError(400, 'Expected a file path.');
+    return { path, matches: [match(holder, below)], truncated: false };
+  }
+  requestPath(query, true);
+  const deadline = Date.now() + ms;
+  const matches: WorkspaceMatch[] = [];
+  let truncated = false;
+  for (const place of places) {
+    if (place.path === skip) continue;
+    if (matches.length === limits.matches || Date.now() > deadline) {
+      truncated = true;
+      break;
+    }
+    let found: Awaited<ReturnType<typeof searchSessionFiles>>;
+    try {
+      found = await searchSessionFiles(workspace, place.path, query, { ...limits, matches: limits.matches - matches.length, deadline });
+    } catch (error) {
+      if (error instanceof HttpError && error.status !== 500) continue;
+      throw error;
+    }
+    matches.push(...found.matches.map(below => match(place, below)));
+    truncated ||= found.truncated;
+  }
+  return { path, matches, truncated };
 }
 
 const downloadChunkBytes = 256 * 1024;

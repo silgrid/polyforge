@@ -1,16 +1,21 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, RefObject } from 'react';
+import type { CSSProperties, Ref, RefObject } from 'react';
 import { errorText } from '../shared/contract.ts';
+import { copyText } from './clipboard.ts';
 import { codeLanguageForPath, highlightLimits, lineCount, useHighlightedCode, withinHighlightLimits } from './code-highlight.ts';
 import type { CodeLanguage } from './code-highlight.ts';
 import { editBase, fileEdits, isDirty, useFileEdit } from './file-edit.ts';
 import { FileEditor } from './FileEditor.tsx';
+import type { FileEditorHandle } from './FileEditor.tsx';
 import { scrollIntoContainer } from './file-ide-layout.ts';
 import { fileKind, formatBytes, formatJson } from './file-types.ts';
 import { ImageZoom } from './ImageZoom.tsx';
 import { PictureFailure, PictureView, useSvgPicture } from './MarkdownDiagram.tsx';
+import { useBackLayer } from './mobile-shell.ts';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
+import { RailMenu } from './SessionRows.tsx';
 import { readSessionRoute, sessionRouteFailure } from './session-upload.ts';
+import { Button, Dialog, toast } from './ui/index.ts';
 import './code-highlight.css';
 import './file-view.css';
 
@@ -136,9 +141,28 @@ function SvgFile({ name, text, size, language }: { name: string; text: string; s
 
 type Mode = 'preview' | 'source';
 
-/** `onEdit`: the text is editable — its source shows in FileEditor, a rendered preview follows the edit. */
-function TextView({ path, text, truncated, size, mode, target, onEdit }: {
+/** A phone's files page header (design client-phone-file-view): back to the tree or out of the editor, and ⋯. */
+function BackIcon() {
+  return <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
+    strokeLinejoin="round" aria-hidden="true"><path d="M13.5 8H2.7M6.5 4.5 3 8l3.5 3.5" /></svg>;
+}
+
+function MoreIcon() {
+  return <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"
+    aria-hidden="true"><path d="M3.6 8h.01M8 8h.01M12.4 8h.01" /></svg>;
+}
+
+/** A tool that keeps the soft keyboard up: pressing it leaves the focus in the text (its click still comes). */
+const keepFocus = { onPointerDown: (event: { preventDefault(): void }) => event.preventDefault(),
+  onMouseDown: (event: { preventDefault(): void }) => event.preventDefault() };
+
+/**
+ * `onEdit`: the text is editable — its source shows in FileEditor (`editor`: a phone toolbar's way in), a rendered
+ * preview follows the edit.
+ */
+function TextView({ path, text, truncated, size, mode, target, onEdit, editor }: {
   path: string; text: string; truncated: boolean; size: number; mode: Mode; target?: LineTarget; onEdit?: (text: string) => void;
+  editor?: Ref<FileEditorHandle>;
 }) {
   const kind = fileKind(path);
   const name = path.split('/').pop() ?? path;
@@ -161,7 +185,7 @@ function TextView({ path, text, truncated, size, mode, target, onEdit }: {
   const shown = target && target.line <= lines ? target : undefined;
   const note = target && !shown && <p className="file-view-note" role="status">{truncated
     ? `第 ${target.line} 行不在已显示的前 ${previewCap} 内。` : `第 ${target.line} 行超出文件范围（共 ${lines} 行）。`}</p>;
-  if (onEdit) return <>{note}<FileEditor path={path} value={text} onChange={onEdit} target={shown} /></>;
+  if (onEdit) return <>{note}<FileEditor path={path} value={text} onChange={onEdit} target={shown} handle={editor} /></>;
   if (language) return <>{note}<CodeBlock code={text} language={language} target={shown} /></>;
   return <>{note}<PlainText text={text} target={shown} /></>;
 }
@@ -172,13 +196,25 @@ function TextView({ path, text, truncated, size, mode, target, onEdit }: {
  * file's row. A whole text file the host may replace is edited in place (file-edit.ts keeps the edit while the tab is
  * away; Ctrl/⌘+S or 「保存」 saves it; a file changed elsewhere offers 重新载入 or 仍然覆盖); any other says why it is
  * read-only.
+ *
+ * On a phone's files page (`phone`, FileExplorer.tsx; design client-phone-file-view, -file-edit) the file is read first,
+ * under its own header: 返回 to the tree, its name over its path, 编辑 when it is editable, and ⋯ (the other view, 下载,
+ * 插入到草稿, 复制路径). 编辑 opens the editor under one row of tools — 保存, 撤销, 重做, 缩进, 减少缩进 — that keep the
+ * soft keyboard up; 完成 or back leaves it, asking first while the edit is unsaved (继续编辑 or 放弃修改).
  */
-export function FileView({ sessionId, path, revision, onInsert, downloading = false, onDownload, target }: {
+export function FileView({ sessionId, path, revision, onInsert, referenceRoot, downloading = false, onDownload, target, phone }: {
   sessionId: string; path: string; revision: number; onInsert: (reference: string) => void;
+  /** 「插入草稿」 writes the absolute path below this folder (another workspace's file, FILELINK2), not `path`. */
+  referenceRoot?: string;
   /** The file's download is being prepared. */
   downloading?: boolean; onDownload: () => void;
   /** A line to scroll to and mark (「在文件浏览器里打开」, open-in-files.ts). */
   target?: LineTarget;
+  /**
+   * A phone's files page: `back` to the tree (返回文件列表); `active` while the panel shows, a back press then stepping out
+   * of the editor, then the file — but a file a link opened (`linked`) leaves the press to the panel, back to the link.
+   */
+  phone?: { back: () => void; active: boolean; linked?: boolean };
 }) {
   const kind = fileKind(path);
   const [loaded, setLoaded] = useState<Loaded>();
@@ -212,6 +248,69 @@ export function FileView({ sessionId, path, revision, onInsert, downloading = fa
     (edit !== undefined || (loaded?.kind === 'text' && !loaded.truncated && loaded.text !== ''));
   const labels = kind === 'json' ? ['格式化', '原文'] : ['预览', '源码'];
   const save = (overwrite = false) => void fileEdits.save(sessionId, path, { overwrite });
+  const name = path.split('/').pop() ?? path;
+  // Another workspace's file is its absolute path (FILELINK2's session rule), for 插入草稿 and a phone's 复制路径.
+  const reference = referenceRoot === undefined ? path : `${referenceRoot.replace(/\/$/, '')}/${path}`;
+  const insert = () => {
+    onInsert(`@${/[\s"\\]/.test(reference) ? JSON.stringify(reference) : reference}`);
+    // A phone's draft is behind the files page: the insert shows.
+    if (phone) toast('已插入草稿。');
+    else setInserted(count => count + 1);
+  };
+
+  // A phone: the file is read until 编辑; 完成 or back leaves the editor, asking first while the edit is unsaved. The
+  // focus follows: into the text on 编辑, back to 编辑 after.
+  const [editing, setEditing] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const phoneEditing = Boolean(phone && editing && edit);
+  const editor = useRef<FileEditorHandle>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const moveFocus = useRef(false);
+  const toggleEditor = (on: boolean) => {
+    moveFocus.current = true;
+    setEditing(on);
+  };
+  useLayoutEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    if (phoneEditing) editor.current?.focus();
+    else editButton.current?.focus({ preventScroll: true });
+  }, [phoneEditing]);
+  const leaveEditor = () => {
+    if (dirty) setDiscarding(true);
+    else toggleEditor(false);
+  };
+  useBackLayer('panel-level', Boolean(phone?.active), () => {
+    if (phoneEditing) leaveEditor();
+    else if (phone?.linked) return false;
+    else phone?.back();
+  });
+  const editState = edit?.saving ? '正在保存…' : dirty ? '有未保存的修改' : edit?.outcome?.kind === 'saved' ? '已保存' : '编辑中';
+  const otherMode = mode === 'preview' ? 'source' : 'preview';
+  const phoneBar = phone && <>
+    <header className="file-phone-head">
+      <button type="button" className="shell-button shell-icon-button" aria-label={phoneEditing ? '返回查看' : '返回文件列表'}
+        title={phoneEditing ? '返回查看' : '返回文件列表'} onClick={phoneEditing ? leaveEditor : phone.back}><BackIcon /></button>
+      {dirty && !phoneEditing && <span className="file-view-dirty" role="img" aria-label="未保存" title="有未保存的改动">●</span>}
+      <div className="file-phone-title"><h2>{name}</h2><span title={path}>{phoneEditing ? editState : path}</span></div>
+      {phoneEditing ? <button type="button" className="file-phone-action" onClick={leaveEditor}>完成</button> : <>
+        {edit && <button ref={editButton} type="button" className="file-phone-action" onClick={() => toggleEditor(true)}>编辑</button>}
+        <RailMenu label="更多操作" icon={MoreIcon} items={[
+          ...switchable ? [{ label: `显示${labels[otherMode === 'preview' ? 0 : 1]}`, run: () => setMode(otherMode) }] : [],
+          { label: '下载', run: onDownload, disabled: downloading },
+          { label: '插入到草稿', run: insert },
+          { label: '复制路径', run: () => void copyText(reference).then(() => toast('已复制路径。'), () => toast('无法复制路径。', { tone: 'error' })) },
+        ]} />
+      </>}
+    </header>
+    {phoneEditing && <div className="file-phone-tools" role="toolbar" aria-label="编辑工具">
+      <button type="button" className="file-phone-save" disabled={!dirty || edit?.saving} aria-busy={edit?.saving || undefined}
+        {...keepFocus} onClick={() => save()}>{edit?.saving ? '正在保存…' : '保存'}</button>
+      {([['撤销', () => editor.current?.undo()], ['重做', () => editor.current?.redo()], ['缩进', () => editor.current?.indent(false)],
+        ['减少缩进', () => editor.current?.indent(true)]] as const).map(([label, run]) =>
+        <button key={label} type="button" {...keepFocus} onClick={run}>{label}</button>)}
+    </div>}
+  </>;
   return <div className="file-view" onKeyDown={event => {
     // Ctrl/⌘+S anywhere in the file's tab saves it (and never opens the browser's 「保存网页」).
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
@@ -219,7 +318,7 @@ export function FileView({ sessionId, path, revision, onInsert, downloading = fa
       if (dirty) save();
     }
   }}>
-    <div className="file-view-bar">
+    {phoneBar || <div className="file-view-bar">
       {dirty && <span className="file-view-dirty" role="img" aria-label="未保存" title="有未保存的改动">●</span>}
       <span className="file-view-path" title={path}>{path}</span>
       {switchable && <div className="file-view-modes" role="group" aria-label="显示方式">
@@ -231,11 +330,8 @@ export function FileView({ sessionId, path, revision, onInsert, downloading = fa
         onClick={() => save()} title="保存（Ctrl+S / ⌘S）">{edit.saving ? '正在保存…' : '保存'}</button>}
       <button type="button" className="file-view-download" disabled={downloading} aria-busy={downloading || undefined}
         onClick={onDownload}>下载</button>
-      <button type="button" className="file-view-insert" onClick={() => {
-        onInsert(`@${/[\s"\\]/.test(path) ? JSON.stringify(path) : path}`);
-        setInserted(count => count + 1);
-      }}>插入草稿</button>
-    </div>
+      <button type="button" className="file-view-insert" onClick={insert}>插入草稿</button>
+    </div>}
     {edit?.outcome?.kind === 'changed' && <div className="file-view-conflict" role="alert">
       <span>文件已在别处改动：重新载入会丢掉这里的改动，仍然覆盖会替换别处的改动。</span>
       <span className="file-view-conflict-actions">
@@ -251,8 +347,11 @@ export function FileView({ sessionId, path, revision, onInsert, downloading = fa
     <div className="file-view-body">
       {edit ? <>
         {loaded?.kind === 'error' && <p className="file-view-note" role="alert">{loaded.message}</p>}
-        {edit.text === '' && mode === 'preview' && switchable ? <p className="file-view-note">此文件为空，切到「{labels[1]}」编辑。</p>
-          : <TextView path={path} text={edit.text} truncated={false} mode={mode} target={target} onEdit={text => fileEdits.edit(sessionId, path, text)}
+        {edit.text === '' && (phone ? !phoneEditing : mode === 'preview' && switchable)
+          ? <p className="file-view-note">{phone ? '此文件为空。' : `此文件为空，切到「${labels[1]}」编辑。`}</p>
+          // A phone reads the file until 编辑; then it is the editor's source.
+          : <TextView path={path} text={edit.text} truncated={false} mode={phoneEditing ? 'source' : mode} target={target}
+            onEdit={!phone || phoneEditing ? text => fileEdits.edit(sessionId, path, text) : undefined} editor={editor}
             size={kind === 'svg' ? new TextEncoder().encode(edit.text).length : loaded?.kind === 'text' ? loaded.size : 0} />}
       </>
         : !loaded ? <p className="file-view-note" role="status">正在读取文件…</p>
@@ -271,5 +370,16 @@ export function FileView({ sessionId, path, revision, onInsert, downloading = fa
     </div>
     <span className="shell-visually-hidden" role="status">{inserted > 0 && <span key={inserted}>已插入草稿。</span>}
       {edit?.outcome?.kind === 'saved' && !dirty && <span>已保存。</span>}</span>
+    {discarding && edit && <Dialog size="small" className="file-discard-dialog" title="放弃未保存的修改？" onClose={() => setDiscarding(false)}
+      footer={<>
+        <Button autoFocus onClick={() => setDiscarding(false)}>继续编辑</Button>
+        <Button kind="danger" disabled={edit.saving} onClick={() => {
+          fileEdits.edit(sessionId, path, edit.base.text);
+          setDiscarding(false);
+          toggleEditor(false);
+        }}>放弃修改</Button>
+      </>}>
+      <p className="desktop-dialog-message">{name} 的修改还没有保存，放弃后这些修改会丢失。</p>
+    </Dialog>}
   </div>;
 }

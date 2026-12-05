@@ -9,9 +9,10 @@
 // never fails and is skipped while the station does not answer.
 
 import { readFileSync, statSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
+import { lookPathSync } from '@polyforge/pf-core/exec';
 import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '@polyforge/pf-core/layout';
-import { goQuote } from '../../kernel/gostd.ts';
+import { goQuote } from '@polyforge/pf-core/gostd';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
 import { capRows, docChCommandPath, row, type DoctorCheck, type Row } from './report.ts';
@@ -65,8 +66,8 @@ export function daemonCommandPathCheck(daemonUp: boolean, path: string, goRepos:
   const found: string[] = [];
   const missing: string[] = [];
   for (const tool of tools) {
-    const p = lookPathIn(tool, path);
-    if (p !== '') found.push(`\`${tool}\` → ${p}`);
+    const p = lookPathSync(tool, path);
+    if (p !== null) found.push(`\`${tool}\` → ${p}`);
     else missing.push(`\`${tool}\` does not resolve (needed by ${why[tool]})`);
   }
   let head = `the PATH a step runs under (its scripts, the verification's scope engine and its \`pf step …\`; the harness binary's directory goes in front) is ${goQuote(path)}`;
@@ -91,21 +92,6 @@ export function carriesVerifyDockerfile(clone: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** Go lookPathIn: where tool resolves on the PATH value path ("" = nowhere). */
-export function lookPathIn(tool: string, path: string): string {
-  for (const dir of path.split(delimiter)) {
-    if (dir === '') continue;
-    const p = join(dir, tool);
-    try {
-      const st = statSync(p);
-      if (st.isFile() && (st.mode & 0o111) !== 0) return p;
-    } catch {
-      // not here
-    }
-  }
-  return '';
 }
 
 /** Go confStackPin: a verify-scope.conf's first valid `stack=` pin; a missing or unreadable file pins nothing. */

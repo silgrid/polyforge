@@ -14,10 +14,10 @@
 //
 // Not ported: the read-only tool profile (ReadOnlyClaudeTools/ReadOnlyPiTools, RunSpec.ReadOnlyTools — §9.1 E-4).
 
-import { access, constants, realpath, stat } from 'node:fs/promises';
-import { delimiter, join } from 'node:path';
+import { realpath } from 'node:fs/promises';
 import type { protocol } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
+import { lookPath, startErrorText } from '@polyforge/pf-core/exec';
 import { candidateString, effortArgs, of as harnessOf, type Candidate } from '@polyforge/pf-core/harness';
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/pf-core/layout';
 import { attachOnce, type Stdio } from '@polyforge/harness/frame';
@@ -135,25 +135,8 @@ export const TaskPiTools = 'read,grep,find,ls,bash';
 export async function resolveBin(bin: string, path: string = process.env.PATH ?? ''): Promise<string> {
   if (bin === '') return bin;
   const found = await lookPath(bin, path);
-  if (found !== '') bin = found;
+  if (found !== null) bin = found;
   return realpath(bin).catch(() => bin);
-}
-
-/** Go exec.LookPath on Unix: a name with a slash is tried as is; else each PATH entry in order (a relative hit is refused, ErrDot). */
-async function lookPath(file: string, path: string): Promise<string> {
-  if (file.includes('/')) return (await isExecutable(file)) ? file : '';
-  for (const entry of path.split(delimiter)) {
-    const dir = entry === '' ? '.' : entry;
-    const p = join(dir, file);
-    if (await isExecutable(p)) return dir.startsWith('/') ? p : '';
-  }
-  return '';
-}
-
-async function isExecutable(p: string): Promise<boolean> {
-  const st = await stat(p).catch(() => null);
-  if (st === null || st.isDirectory() || (st.mode & 0o111) === 0) return false;
-  return access(p, constants.X_OK).then(() => true, () => false);
 }
 
 /** Go ExecRunner's fields: what the station wires (E6) — the binaries, the step agent dir, its identity and the token issuer. */
@@ -189,10 +172,6 @@ export interface ExecRunnerOptions {
 
 const noResult = (): RunResult => ({ report: '', tokens: 0, tokenCapped: false });
 
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
 /**
  * Go's `start <bin>: <err>` of a harness that could not be started, its cause in os/exec's words: a missing path is
  * fork/exec's ENOENT, a bare name off PATH exec's not-found (resolveBin left it unresolved), a denied one EACCES.
@@ -200,14 +179,7 @@ function errText(err: unknown): string {
 function startError(bin: string, err: unknown): PfError {
   let cause: unknown = err;
   while (cause instanceof Error && cause.cause !== undefined && (cause as NodeJS.ErrnoException).code === undefined) cause = cause.cause;
-  const code = (cause as NodeJS.ErrnoException | null)?.code;
-  let text = errText(cause);
-  if (code === 'ENOENT') {
-    text = bin.includes('/') ? `fork/exec ${bin}: no such file or directory` : `exec: ${JSON.stringify(bin)}: executable file not found in $PATH`;
-  } else if (code === 'EACCES') {
-    text = `fork/exec ${bin}: permission denied`;
-  }
-  return new PfError('', `start ${bin}: ${text}`, undefined, { cause: err });
+  return new PfError('', `start ${bin}: ${startErrorText(bin, cause)}`, undefined, { cause: err });
 }
 
 /** Go's cmd.Wait error text of an exit (exit status / signal), "" for a clean exit. */

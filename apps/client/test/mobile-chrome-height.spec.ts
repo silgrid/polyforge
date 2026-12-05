@@ -3,9 +3,10 @@
 // tall: on a phone's touch screen the top bar, the session tab bar, every side panel's tab header and the work page's
 // 工单/任务 tabs keep 85% of their old height, in whole pixels, and their controls shrink with them yet stay 32 px
 // targets at least. The safe areas of the iPhone app and an installed PWA stay outside the bar. A desktop keeps its sizes
-// (side-panel.spec.ts, desktop-chrome.spec.ts).
+// (side-panel.spec.ts, desktop-chrome.spec.ts). A session tab is at most 140 px there (owner 2026-12-05, session-tabs.ts).
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { checkTabs, longTitles, setScale, tabSessions } from './session-tabs.ts';
 
 /** The heights before (dev.27 at 390×844, touch), and 85% of each. */
 const before = { topbar: 48, topControl: 44, tabbar: 42, tabControl: 38, workTabs: 48, workTab: 44 } as const;
@@ -99,6 +100,37 @@ test('the work page\'s 工单/任务 tabs are 15% shorter', async ({ page }) => 
   await controlsInside(tabs, tabs.getByRole('button'), shorter(before.workTab));
 });
 
+// The drawer tighter (owner 2026-12-05, after the Android app's screenshots): its one-line rows 44 → 36 px, a two-line row
+// (a workspace's name over its AIHub·project, a session's title over its time) as tall as its content needs, the blank
+// around a group's dividing line halved; the type keeps its size and every row stays clickable across its whole width.
+test('the drawer\'s rows are compact: one-line rows 36 px apart, two-line rows by their content, dividers closer', async ({ page }, info) => {
+  await signIn(page);
+  await navButton(page).click();
+  const drawer = rail(page);
+  await expect(drawer).toBeVisible();
+  const top = async (locator: Locator) => (await box(locator)).top;
+  const links = ['工单入口', '记忆', '工作流', 'AIHub'].map(name => drawer.getByRole('button', { name, exact: true }));
+  for (let at = 1; at < links.length; at++) {
+    const step = await top(links[at]) - await top(links[at - 1]);
+    expect(step, `${at}`).toBeLessThanOrEqual(38);
+    expect((await box(links[at])).height).toBeGreaterThanOrEqual(target);
+  }
+  const workspace = drawer.locator('.shell-workspace .shell-directory-toggle').first();
+  expect((await box(workspace)).height).toBeLessThanOrEqual(46);
+  const sessions = drawer.locator('.shell-session-row');
+  expect(await sessions.count()).toBeGreaterThanOrEqual(2);
+  expect(await top(sessions.nth(1)) - await top(sessions.nth(0))).toBeLessThanOrEqual(46);
+  // From the last page link (AIHub) to the 工作空间 heading below the dividing line: the halved blank.
+  const heading = drawer.getByRole('button', { name: '工作空间', exact: true });
+  expect(await top(heading) - await top(links.at(-1)!)).toBeLessThanOrEqual(46);
+  // The type keeps its size; a row is as wide as the drawer's column.
+  expect(await links[0].evaluate(element => getComputedStyle(element).fontSize)).toBe('12px');
+  const width = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().width);
+  expect(Math.abs(await width(links[0]) - await width(drawer.locator('.shell-rail-links')))).toBeLessThanOrEqual(1);
+  expect((await box(sessions.first())).height).toBeGreaterThanOrEqual(target);
+  await page.screenshot({ path: info.outputPath(`drawer-${page.viewportSize()!.width}.png`), animations: 'disabled' });
+});
+
 test('the phone apps keep their safe areas: the bar sits below the status bar at its shorter height', async ({ page }) => {
   // The Android app pads its WebView itself (no inset); the iPhone app and an installed PWA leave the status bar and the
   // home indicator to env(safe-area-inset-*): Chromium's override stands in for an iPhone with a Dynamic Island.
@@ -114,4 +146,23 @@ test('the phone apps keep their safe areas: the bar sits below the status bar at
   expect((await box(page.locator('.pane-tabbar'))).top).toBe(topbar.bottom);
   await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 0, left: 0, right: 0 } });
   expect((await box(page.locator('.shell-topbar'))).top).toBe(0);
+});
+
+// A phone's tabs: at most 140 px at scale 1 (desktop 180, session-panes.spec.ts), so a 390 px bar shows two and a bit.
+test('a session tab is at most 140 px wide on a phone and grows with the interface font, with no icon', async ({ page, request }, info) => {
+  const titles = [...longTitles, '你好，查天气'];
+  expect((await request.post('/__fixture/reset', { data: { clientState: { uiFontSizeHighDpi: '12' }, sessions: tabSessions(titles) } })).ok()).toBe(true);
+  await signIn(page);
+  for (const title of titles) {
+    await navButton(page).click();
+    await rail(page).getByTitle(title, { exact: true }).click();
+    await expect(rail(page)).toBeHidden();
+  }
+  const pane = page.locator('.conversation-pane');
+  await expect(pane.getByRole('tab')).toHaveCount(3);
+  const width = page.viewportSize()!.width;
+  await page.screenshot({ path: info.outputPath(`session-tabs-${width}.png`), clip: { x: 0, y: 0, width, height: 120 } });
+  const natural = await checkTabs(pane, titles, 140, 'scale 1');
+  await setScale(page, 1.5);
+  expect(await checkTabs(pane, titles, 210, 'scale 1.5')).toBeGreaterThan(natural);
 });

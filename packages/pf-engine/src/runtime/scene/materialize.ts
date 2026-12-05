@@ -21,13 +21,14 @@ import * as path from 'node:path';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { DirWorkflows } from '@polyforge/pf-core/capsule';
 import { ERROR_CODES, decode, go, marshalIndent, type GoType } from '@polyforge/pf-core/contract';
-import { PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import {
   CodeContractMissing, CodeContractVersion, ContractVersion, SharedDir, asLoadError, contentHash, lanePresent, load,
   loadLane, renderDefinition, type Step,
 } from '@polyforge/pf-core/workflow';
 import { nowStamp, type JobCore, type RuntimeCore, type laneStage } from '../state/index.ts';
-import { byteCompare, errText, logf, mkdirAll, readFile, removeAll, SkipDir, walk } from './goutil.ts';
+import { logf, removeAll, SkipDir, walk } from './goutil.ts';
+import { compareGo, mkdirAllAsync, readFileAsync } from '@polyforge/pf-core/gostd';
 import type { SceneHost } from './host.ts';
 import { dirExists } from './scene.ts';
 
@@ -131,7 +132,7 @@ export async function materializeBundle(r: RuntimeCore, host: SceneHost, j: JobC
  * params' lane defaults), read-only to dir/<step>.md; a dispatch rewrites it at its final param values.
  */
 async function writeRenderedDefinitions(laneDir: string, dir: string, steps: readonly Step[]): Promise<void> {
-  await mkdirAll(dir, 0o755);
+  await mkdirAllAsync(dir, 0o755);
   for (const s of steps) {
     let raw: Uint8Array;
     try {
@@ -170,7 +171,7 @@ async function writeMaterializeMarker(j: JobCore, contract: number, source: stri
     if (!(await dirExists(live))) continue;
     targets.push(...(await regularFiles(j.capsuleDir, live)));
   }
-  targets.sort(byteCompare);
+  targets.sort(compareGo);
   const hash = contentHash(j.capsuleDir, targets);
   const blob = marshalIndent(materializeMarkerRecord, {
     bundle_name: j.bundleName,
@@ -211,7 +212,7 @@ export async function stageLane(host: SceneHost, project: string, bundle: string
       const rel = path.relative(base, p);
       if (info!.isDirectory() && tree === SharedDir && rel === sharedTestsDir) return SkipDir;
       if (!info!.isFile()) return;
-      st.files.set(tree + '/' + rel, await readFile(p));
+      st.files.set(tree + '/' + rel, await readFileAsync(p));
     });
   }
   return st;
@@ -221,7 +222,7 @@ export async function stageLane(host: SceneHost, project: string, bundle: string
 export async function writeTo(st: laneStage, workflowsDir: string): Promise<void> {
   for (const [rel, raw] of st.files) {
     const p = path.join(workflowsDir, rel);
-    await mkdirAll(path.dirname(p), 0o755);
+    await mkdirAllAsync(path.dirname(p), 0o755);
     await writeAsync(p, raw, 0o444);
   }
 }
@@ -235,7 +236,7 @@ export async function stageCheckedLane(r: RuntimeCore, host: SceneHost, wi: stri
   await host.checkBundle(wi, project, bundle);
   if (bundle === '' || (r.cfg.workflowsDir ?? '') === '') return null;
   const refuse = (err: unknown): PfError => new PfError(ERROR_CODES.ErrDaemonWorkspaceYaml,
-    `the workflow bundle of ${wi} refused the claim before it was made (the work item stays queued): ${errText(err)}`, undefined, { cause: err });
+    `the workflow bundle of ${wi} refused the claim before it was made (the work item stays queued): ${errorText(err)}`, undefined, { cause: err });
   let st: laneStage;
   try {
     st = await stageLane(host, project, bundle);

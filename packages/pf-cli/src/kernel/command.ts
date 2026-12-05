@@ -10,7 +10,8 @@
 // `verbs: Record<string, Verb>` keyed by verb name.
 
 import type { CliContext } from './context.ts';
-import { goQuote, type FlagSet, type Writer } from './flag.ts';
+import { type FlagSet, type Writer } from './flag.ts';
+import { goQuote } from '@polyforge/pf-core/gostd';
 import { verbModules } from './verbs-index.ts';
 
 /** Help groups (Go: Command.Group), in print order; '' = dispatchable but not listed. */
@@ -192,7 +193,6 @@ const extensionPoints: readonly [string, string][] = [
   ['docs/agents/ area notes', 'Area notes'],
   ['.polyforge.yaml steps.<project>.<step|default>.models, steps.<project>.<step>.skip', 'Model candidates'],
   ['cli.toml [step_tiers] step_tiers.<tier>', 'Step tier catalog'],
-  ['cli.toml [summarize] models, language, interval_sec', 'Summarize models'],
   ['cli.toml [memory_policy."<path>".<entry>]', 'Memory policy'],
   ['cli.toml [workspace."<path>"]', 'Workspace mapping'],
   ['cli.toml [daemon]', 'Daemon knobs'],

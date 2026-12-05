@@ -9,10 +9,11 @@
 import { join } from 'node:path';
 import { RecalledMemoriesJSON } from '@polyforge/pf-core/capsule';
 import { go, marshalIndent, type GoType, type api } from '@polyforge/pf-core/contract';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { RecalledMemory, type JobCore, type RuntimeCore } from './core.ts';
 import { nowStamp } from './state.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** the snapshot's default hit count (Config.recallTopK) */
 export const defaultRecallTopK = 10;
@@ -40,7 +41,7 @@ export const recalledSnapshot: GoType<recalledSnapshot> = go.struct('runtime.rec
 
 /** recallQuery: the goal and the labels (never the content), space-joined and trimmed. */
 export function recallQuery(goal: string, labels: readonly string[] | null): string {
-  return gotext.trimSpace([goal, ...(labels ?? [])].join(' '));
+  return gostd.trimSpace([goal, ...(labels ?? [])].join(' '));
 }
 
 /** Runtime.recallTopK: the effective K (configured, defaulted, bounded). */
@@ -69,7 +70,7 @@ export async function writeRecalledMemories(r: RuntimeCore, j: JobCore, now?: ()
     }
   }
   if (item) snap.query = recallQuery(item.goal, item.labels);
-  if (gotext.trimSpace(snap.query) === '') {
+  if (gostd.trimSpace(snap.query) === '') {
     snap.notice = 'no task definition to recall against';
   } else {
     const project = item ? item.project_id : '';
@@ -78,7 +79,7 @@ export async function writeRecalledMemories(r: RuntimeCore, j: JobCore, now?: ()
       for (const h of hits ?? []) snap.items.push({ id: h.id, type: h.type, title: h.title, excerpt: h.excerpt });
       if (snap.items.length === 0) snap.notice = 'no memories matched the claim query';
     } catch (err) {
-      snap.notice = 'memory search failed: ' + (err instanceof Error ? err.message : String(err));
+      snap.notice = 'memory search failed: ' + errorText(err);
     }
   }
   try {

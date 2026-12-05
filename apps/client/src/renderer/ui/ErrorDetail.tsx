@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { copyText } from '../clipboard.ts';
 import '../desktop-surfaces.css';
 
 export type ErrorDetailProps = {
@@ -11,13 +13,24 @@ export type ErrorDetailProps = {
   className?: string;
 };
 
-/** A failure shown in a page or dialog: a short sentence, the raw reason collapsed beneath it. */
+/**
+ * A failure shown in a page or dialog: a short sentence, the raw reason collapsed beneath it with 「复制」, which copies
+ * the sentence and the reason (what the owner sends when asking why; dev.30 C5, the one way a failure's detail shows).
+ */
 export function ErrorDetail({ children, detail, role = 'alert', className }: ErrorDetailProps) {
   const extra = detail?.trim();
+  const [copied, setCopied] = useState<{ text: string; done: boolean }>();
+  const text = typeof children === 'string' ? `${children}\n${extra ?? ''}` : extra ?? '';
+  const result = copied?.text === text ? copied : undefined;
   return <div className={className ? `desktop-error ${className}` : 'desktop-error'} role={role}>
     <p>{children}</p>
     {extra && extra !== children && <details className="desktop-error-detail">
       <summary>详情</summary><pre>{extra}</pre>
+      <span className="desktop-error-copy">
+        <button type="button" onClick={() => void copyText(text).then(() => setCopied({ text, done: true }), () => setCopied({ text, done: false }))}>
+          复制</button>
+        <span aria-live="polite">{!result ? '' : result.done ? '已复制' : '无法复制，请手动选择文字。'}</span>
+      </span>
     </details>}
   </div>;
 }

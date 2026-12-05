@@ -7,7 +7,7 @@ import { record } from './http.ts';
 import type { Data } from './http.ts';
 import { jsonOf, wireDoc } from './station-pf.ts';
 import type { Pf, PfCallOptions } from './station-pf.ts';
-import type { CellState } from './workspace-index.ts';
+import type { CellState } from '@polyforge/shared';
 
 // The Host and Cell files as the settings, projects, workspaces and built-in AIHub faces read and write them through
 // the station's pf: the Cell registry (`cell list`: GET /profiles), one Cell's or the Host's configuration (`config

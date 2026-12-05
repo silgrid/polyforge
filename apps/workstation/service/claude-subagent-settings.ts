@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { claudeEfforts, piEfforts } from '@polyforge/shared';
+import type { Catalog } from '@polyforge/shared';
 import { CLAUDE_SUBAGENT_LIMIT, claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit } from './adapters/claude-subagents.ts';
 import type { ClaudeSubagentSettings } from './adapters/claude-subagents.ts';
-import { claudeEfforts, piEfforts } from './harness-options.ts';
-import type { Catalog } from './harness-options.ts';
 import type { Data } from './http.ts';
 import { writeFileAtomic } from './state-file.ts';
 
@@ -86,7 +86,7 @@ export function resolveClaudeModel(choice: ClaudeModelChoice, tiers: ReadonlyMap
       return { kind: 'tier', tier, model: candidate.model, label: row?.name || candidate.model, ...(candidate.effort ? { effort: candidate.effort } : {}) };
     }
   }
-  return { kind: 'fallback', tier, reason: `能力档 ${tier} 的 Claude Code 模型都不在 Claude Code 的模型目录里，子代理沿用父会话的模型。` };
+  return { kind: 'fallback', tier, reason: `能力档 ${tier} 没有可用的 Claude Code 模型，子代理沿用父会话的模型。` };
 }
 
 /** The `claude` section of the route's snapshot. */

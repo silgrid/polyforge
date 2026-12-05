@@ -13,20 +13,20 @@ import { cli as wire, decode, go, GoTyped } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import {
   ConfigCLIOnly, ConfigLines, configKeyDefs, configSchema, ConfigSectionClass, classOfKey, configClassOf, configSetValue, DefaultKey,
-  DefaultLanguage, DefaultProfile, editConfigFile, gotext, HostSet, isWorkspaceKey, MemoryPolicyClass, MemoryPolicyLabel, parseConfigKey,
+  DefaultLanguage, DefaultProfile, editConfigFile, HostSet, isWorkspaceKey, MemoryPolicyClass, MemoryPolicyLabel, parseConfigKey,
   parseConfigText, projectTakenError, quoteList, readConfigText, StepTiersClass, StepTiersLabel, StepTiersSection, validateConfigForDaemon,
   type Config, type ConfigClass, type ConfigKey, type Plan,
 } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import type { EngineTransport } from '../../kernel/op.ts';
-import { goQuote } from '../../kernel/flag.ts';
 import { callEngine, noStationAnswer } from '../../transport/index.ts';
 import { checkFileExpectation, parseConfigWriteArgs, type ConfigExpectation } from './cas.ts';
 import { emitJSON, orUnset, put, readAPIKey } from './common.ts';
 import { checkKeyScope, configDaemon, listedInScope, scopePath, selectConfigScope, type ConfigScope } from './scope.ts';
 import {
-  daemonDefault, daemonListValue, daemonValue, fileFact, flatValue, hasDaemonKey, loadConfigView, memoryPolicyList, summarizeValueOf,
+  daemonDefault, daemonListValue, daemonValue, fileFact, flatValue, hasDaemonKey, loadConfigView, memoryPolicyList,
 } from './view.ts';
 import { resolveWorkspaceTarget, runWorkspaceWrite } from './yaml.ts';
 
@@ -54,7 +54,7 @@ export const configVerb: Verb = {
       case 'validate':
         return runConfigValidate(cli, scope);
     }
-    throw new Error(`config: unknown subcommand ${goQuote(rest[0]!)} (${SUBCOMMANDS})`);
+    throw new Error(`config: unknown subcommand ${gostd.goQuote(rest[0]!)} (${SUBCOMMANDS})`);
   },
 };
 
@@ -74,8 +74,8 @@ function namedCell(sc: ConfigScope): boolean {
 async function runConfigGet(cli: CliContext, sc: ConfigScope, args: readonly string[]): Promise<void> {
   if (args.length !== 1) throw new Error('config get: expected exactly one key');
   const k = parseConfigKey(args[0]!);
-  if (k.kind === 'summarize' || k.kind === 'policy' || k.kind === 'step_tiers') {
-    throw new Error(`config get ${k.raw}: read it via \`pf config list\` (the one read face of the [summarize] table, the memory_policy family and the [step_tiers] catalog)`);
+  if (k.kind === 'policy' || k.kind === 'step_tiers') {
+    throw new Error(`config get ${k.raw}: read it via \`pf config list\` (the one read face of the memory_policy family and the [step_tiers] catalog)`);
   }
   checkKeyScope(cli, sc, 'get', k);
   const v = loadConfigView(cli, sc);
@@ -185,13 +185,8 @@ function listParts(cli: CliContext, sc: ConfigScope) {
     if (schema?.kind === 'regex-list') value = daemonListValue(v.eff.daemon, key) ?? typedNil; // a JSON array (null when unset)
     items.push({ key, value, source: src, class: mustClass(key), schema });
   }
-  for (const key of namesOfKind('summarize')) {
-    if (!listedInScope(sc, 'summarize', key)) continue;
-    const { value, source } = summarizeValueOf(v.file.summarize, key);
-    items.push({ key, value: value ?? undefined, source, class: mustClass(key), schema: configSchema(key) });
-  }
   // the [step_tiers] catalog: one item per tier (polyforge#143)
-  for (const tier of [...(v.file.stepTiers?.keys() ?? [])].sort(gotext.compareGo)) {
+  for (const tier of [...(v.file.stepTiers?.keys() ?? [])].sort(gostd.compareGo)) {
     if (!listedInScope(sc, StepTiersSection, tier)) continue;
     const name = StepTiersSection + '.' + tier;
     items.push({ key: name, value: v.file.stepTiers!.get(tier), source: 'file', class: StepTiersClass, schema: configSchema(name) });
@@ -246,7 +241,7 @@ async function runConfigList(cli: CliContext, sc: ConfigScope): Promise<void> {
     for (const name of [DefaultKey, ...(v.eff.mapping.projectsOf(ws) ?? [])]) {
       const e = entries?.get(name);
       const src = e?.declared ? 'file' : 'default';
-      w(`[memory_policy.${goQuote(ws)}.${name}] record = [${quoteList(e?.record ?? [])}] skip = [${quoteList(e?.skip ?? [])}] (source: ${src}, class: ${MemoryPolicyClass})`);
+      w(`[memory_policy.${gostd.goQuote(ws)}.${name}] record = [${quoteList(e?.record ?? [])}] skip = [${quoteList(e?.skip ?? [])}] (source: ${src}, class: ${MemoryPolicyClass})`);
     }
   }
 }
@@ -290,7 +285,7 @@ async function runConfigValidateSet(cli: CliContext): Promise<void> {
   }
   let hostReason = '';
   try {
-    statSync(gotext.fsPath(set.hostPath));
+    statSync(gostd.fsPath(set.hostPath));
     try {
       validateConfigForDaemon(set.host);
     } catch (err) {
@@ -369,7 +364,6 @@ async function writeConfig(cli: CliContext, sc: ConfigScope, set: boolean, pos: 
       switch (k.kind) {
         case 'workspace': c.setWorkspace(k.name, items); break;
         case 'daemon': c.setDaemon(k.name, value); break;
-        case 'summarize': c.setSummarize(k.name.slice('summarize.'.length), value); break;
         case 'model': c.setModel(k.name.slice('model.'.length), value); break;
         case 'step_tiers': c.setStepTiers(k.name, value); break;
         case 'policy': c.setPolicyList(ws, k.name, k.list, items); break;
@@ -383,7 +377,6 @@ async function writeConfig(cli: CliContext, sc: ConfigScope, set: boolean, pos: 
       switch (k.kind) {
         case 'workspace': c.unsetWorkspace(k.name); break;
         case 'daemon': c.unsetDaemon(k.name); break;
-        case 'summarize': c.unsetSummarize(k.name.slice('summarize.'.length)); break;
         case 'model': c.unsetModel(k.name.slice('model.'.length)); break;
         case 'step_tiers': c.unsetStepTiers(k.name); break;
         case 'policy': c.unsetPolicyList(ws, k.name, k.list); break;

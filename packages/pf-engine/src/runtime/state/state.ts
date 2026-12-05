@@ -18,6 +18,7 @@ import {
   jobRecord, stateFile, stateFilePerm,
   type JobCore, type JobState, type RuntimeCore,
 } from './core.ts';
+import { isNotExist } from '@polyforge/pf-core/gostd';
 
 const legalEdges: ReadonlyMap<JobState, readonly JobState[]> = new Map([
   [StateRunning, [StateSealing, StateRecovering, StatePaused]],
@@ -142,11 +143,6 @@ export function jobFromRecord(rec: jobRecord): JobCore {
     closePark: null,
     verified: false,
   };
-}
-
-/** Whether err is a missing file (os.IsNotExist). */
-export function isNotExist(err: unknown): boolean {
-  return (err as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 }
 
 /**

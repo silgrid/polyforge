@@ -678,7 +678,8 @@ test('cards and watch carry the in-flight model and context usage, never the tra
         declared_steps: [{ id: 'build', on_fail: null }, { id: 'review', on_fail: 'build' }, { id: 'merge', on_fail: null, skippable: true }] },
       events: [] } },
   });
-  const projected = { tokens: 68_600, window: 272_000, percent: 25.2, model: 'gpt-6.1-sol', asOf: '2026-11-29T16:27:41Z' };
+  // The page's one shape of context use (@polyforge/shared ContextUsage): the percent follows from the counts.
+  const projected = { usedTokens: 68_600, contextWindow: 272_000, stats: { model: 'gpt-6.1-sol' } };
   assert.deepEqual((await f.raw(`${prefix}/cards`)).body.cards[0], {
     job: { wi, slug: row.slug, profile: 'fixture-cell', project: 'polyforge', status: 'running' }, goal: row.goal,
     currentStep: 'review', model: 'pi:gpt-6.1-sol:high', context: projected,
@@ -928,10 +929,10 @@ test('a list pf cannot read carries why: pf\'s code and words, its time limit or
 
   // pf printed broken JSON, or JSON without the list.
   await f.replies({ queue: { stdout: '{"items": [' }, 'task list': { json: { error: 'x' } }, 'ops status': { json: { jobs: [] } } });
-  // a body that is no JSON: the AIHub client refuses to read it, and its words are the cause
+  // a body that is no JSON: the AIHub client refuses to read it, and its words (COMPAT: JSON.parse's) are the cause
   const broken = (await f.raw(`${prefix}/work-items`)).body;
-  assert.equal(broken.reason, 'fixture-cell·polyforge：json: invalid character at offset 11。');
-  assert.match(broken.detail, /\n信息：json: invalid character at offset 11(?:\n|$)/);
+  assert.equal(broken.reason, 'fixture-cell·polyforge：json: Unexpected end of JSON input。');
+  assert.match(broken.detail, /\n信息：json: Unexpected end of JSON input(?:\n|$)/);
   const shapeless = (await f.raw(`${prefix}/tasks`)).body;
   assert.equal(shapeless.reason, 'fixture-cell：pf 的输出缺少任务列表（tasks）。');
   assert.match(shapeless.detail, /\n内容：顶层字段 error$/);

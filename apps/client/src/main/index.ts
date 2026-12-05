@@ -12,7 +12,7 @@ import {
   WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { ConnectResult, LauncherWorkstation, LocalStartStep } from '../launcher/bridge.ts';
-import { CLIENT_HOST_UPDATE, CLIENT_WORKSTATIONS, githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
+import { CLIENT_HOST_UPDATE, CLIENT_SETTINGS, CLIENT_WORKSTATIONS, githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
 import type {
   ClientWorkstation, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult, WorkstationStatus,
 } from '../shared/client-app-bridge.ts';
@@ -146,6 +146,8 @@ type HostView = {
   dropping?: boolean;
   /** The page can run its host's update itself (it has an onHostUpdateRequest listener): 「检查主机更新…」 for a remote host. */
   updates?: boolean;
+  /** The page opens its own 设置 on the menu's 「设置…」 (it has an onSettingsRequest listener). */
+  settings?: boolean;
   /** Its partition (partitionName): a remote host whose CA changed has another one now. */
   partition: string;
 };
@@ -772,7 +774,7 @@ function showSettings(message = '', url = launcherPage?.url ?? startupLauncherUr
   }).catch(error => console.error('Cannot load the launcher:', error));
 }
 
-/** The launcher's host list (menu 「连接设置」, a remote page that failed): host pages stay, the local host keeps running. */
+/** The launcher's host list (menu 「主机列表」, a remote page that failed): host pages stay, the local host keeps running. */
 function showLauncher(message = '') {
   settleLocalSwitch(switchFailure(message));
   if (quitting) return;
@@ -1260,6 +1262,11 @@ ipcMain.on(CLIENT_HOST_UPDATE.ready, (event, ready: unknown) => {
   host.updates = ready === true;
   refreshUpdateMenu();
 });
+// A host page has a 「设置…」 listener now, or none any more.
+ipcMain.on(CLIENT_SETTINGS.ready, (event, ready: unknown) => {
+  const host = senderHost(event);
+  if (host) host.settings = ready === true;
+});
 // Read-only and synchronous (the launcher preload reads it once per page); applyWindowBackground sends each change.
 ipcMain.on(THEME, event => { event.returnValue = nativeTheme.shouldUseDarkColors; });
 // Read-only and synchronous (the Mac preload reads it once per page): a host page learns its window's state.
@@ -1353,6 +1360,13 @@ void app.whenReady().then(() => {
   if (process.platform === 'darwin') app.setAboutPanelOptions({ applicationName: APP_NAME });
   Menu.setApplicationMenu(Menu.buildFromTemplate(applicationMenu(process.platform, {
     ...(appUpdate.available && { checkClientUpdate: () => { if (!quitting) void appUpdate.check(); } }),
+    // ⌘,: the shown page's 设置; the launcher's host list where no page shows or the page cannot (an older one).
+    openSettings: () => {
+      const shown = currentHost();
+      if (quitting) return;
+      if (shown?.settings && !shown.contents.isDestroyed() && stage?.window.isVisible()) shown.contents.send(CLIENT_SETTINGS.request);
+      else showLauncher();
+    },
     // Back to the host list: the host pages stay and the local host keeps running.
     connectionSettings: () => showLauncher(),
     reloadWorkstation: () => {

@@ -18,19 +18,20 @@
 
 import { readFile, rename } from 'node:fs/promises';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, decode, formatTime, go, marshal, marshalIndent, type GoType, type api } from '@polyforge/pf-core/contract';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import { conciseRule, taskProhibitedActions } from '@polyforge/pf-core/harness';
 import { analysisItemCount, analysisUnconfirmed, hasAnalysis, requiresAcceptance } from '@polyforge/pf-core/workflow';
 import { ErrClosed, ErrLimit, ErrorCancelled, ErrorTransientCapped, StateCapped, StateFailed, StateInterrupted, type Task } from '@polyforge/pf-engine/task';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
+import { shuttingDownText } from '../resources/index.ts';
 import { answerError, answerJSON, type RouteRequest } from '../routes/index.ts';
 import { analysisComponentsSection } from './analysis_components.ts';
 import { AnalysisPrompt } from './analysis_prompt.ts';
 import { redoEntryNeeds, runningAnalysisTask } from './analysis_redo.ts';
 import { analysisStepTiersSection } from './analysis_step_tiers.ts';
-import { decodeBody } from './body.ts';
+import { decodeBody } from '../jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
 import { taskWorkDir } from './tasks.ts';
 
@@ -103,7 +104,7 @@ export class AnalysisQueue {
     }
     let st: { entries?: AnalysisEntry[] | null };
     try {
-      st = decode(QueueRead, gotext.decodeGoString(raw));
+      st = decode(QueueRead, gostd.decodeGoString(raw));
     } catch (e) {
       await rename(this.path, this.path + '.corrupt').catch(() => {});
       this.#log(`daemon: ${analysisQueueFile} unparsable (set aside as .corrupt): ${(e as Error).message}`);
@@ -245,13 +246,10 @@ export function answerState(fields: Record<string, string>): EngineResponse {
   return answerJSON(200, marshal(go.any, fields));
 }
 
-/** Go errShuttingDown's words (modes.go:32), the refusal of a request the stopped face can no longer take. */
-export const shuttingDownDetail = 'daemon is shutting down (DAEMON-410)';
-
 /** A spawn the stopping station refuses (W72): retryable — the entry stays queued and the restart replays it. */
 export class ErrStopping extends PfError {
   constructor() {
-    super(ERROR_CODES.ErrDaemonGone, shuttingDownDetail);
+    super(ERROR_CODES.ErrDaemonGone, shuttingDownText);
     this.name = 'ErrStopping';
   }
 }
@@ -291,7 +289,7 @@ export function contentOf(item: api.WorkItem): string {
  */
 export function analysisNeeds(face: AnalysisFace, item: api.WorkItem, retries: number): boolean {
   const bundle = item.bundle_name ?? '';
-  if (gotext.trimSpace(bundle) === '') return false;
+  if (gostd.trimSpace(bundle) === '') return false;
   if (item.status === StatusWrapped || item.status === StatusCanceled || item.status === StatusFailed) return false;
   const content = contentOf(item);
   const needs = !hasAnalysis(content) || (retries > 0 && analysisUnconfirmed(content));
@@ -530,11 +528,10 @@ const EnqueueRequest: GoType<{ work_item_id?: string; project?: string }> = go.s
  * while the station stops: persisted, never spawned. Any other failure answers state failed with the reason.
  */
 export async function analysisEnqueueRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
-  const decoded = decodeBody(EnqueueRequest, req.body);
-  if ('answer' in decoded) return decoded.answer;
-  const wi = decoded.v.work_item_id ?? '';
-  const project = decoded.v.project ?? '';
-  if (gotext.trimSpace(wi) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'work_item_id is required');
+  const body = decodeBody(EnqueueRequest, req.body);
+  const wi = body.work_item_id ?? '';
+  const project = body.project ?? '';
+  if (gostd.trimSpace(wi) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'work_item_id is required');
   let item: api.WorkItem;
   try {
     item = await face.ports.hub.getWorkItem(wi);
@@ -565,6 +562,6 @@ export async function analysisEnqueueRoute(face: AnalysisFace, req: RouteRequest
 
 /** The answer of an analysis route the closed face no longer takes (W72; Go writeAdmissionErr's DAEMON-410). */
 export function closedAnswer(path: string): EngineResponse {
-  if (path === '/analysis/enqueue') return answerState({ state: 'failed', detail: shuttingDownDetail });
-  return answerError(ERROR_CODES.ErrDaemonGone, shuttingDownDetail);
+  if (path === '/analysis/enqueue') return answerState({ state: 'failed', detail: shuttingDownText });
+  return answerError(ERROR_CODES.ErrDaemonGone, shuttingDownText);
 }

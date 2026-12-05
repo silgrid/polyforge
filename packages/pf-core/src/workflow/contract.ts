@@ -7,7 +7,8 @@
 // dev.28: the codes, their meanings and every message are the Go pf's.
 
 import { go, type GoType } from '../contract/gotype.ts';
-import { base, compareGo } from './gofs.ts';
+import { base } from '../gostd/filepath.ts';
+import { compareGo } from '../gostd/text.ts';
 
 /** ContractVersion: the one workflow contract version this build implements. */
 export const ContractVersion = 1;
@@ -98,11 +99,6 @@ export class LoadError extends Error {
     this.name = 'LoadError';
     this.dir = dir;
     this.errors = errors;
-  }
-
-  /** HasCode: whether one of the defects carries code. */
-  hasCode(code: string): boolean {
-    return this.errors.some((c) => c.code === code);
   }
 }
 

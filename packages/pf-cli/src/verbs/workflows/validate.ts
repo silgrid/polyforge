@@ -12,7 +12,8 @@
 import { go, type GoType } from '@polyforge/pf-core/contract';
 import { ContractErrorType, contractErrorText, ContractVersion, LaneSet, SourceWorkspace, type ContractError, type SetLane } from '@polyforge/pf-core/workflow';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
-import { emitJSON, errText, goAbs, isDir, laneSetRoot, loadLaneDir, onlyFlags, S, stringFlag, strs, Wrapped, type JudgedLane } from './common.ts';
+import { emitJSON, goAbs, isDir, laneSetRoot, loadLaneDir, onlyFlags, S, stringFlag, strs, Wrapped, type JudgedLane } from './common.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** laneReport: one lane's verdict. */
 export interface LaneReport {
@@ -78,7 +79,7 @@ export async function workflowsValidate(input: WorkflowsValidateInput): Promise<
     try {
       lanes = set.lanes();
     } catch (e) {
-      throw new Wrapped(`the lane set ${root} is unreadable: ${errText(e)}`, e);
+      throw new Wrapped(`the lane set ${root} is unreadable: ${errorText(e)}`, e);
     }
     if (lanes.length === 0) throw new Error(`the lane set ${root} holds no lane`);
     rep.lanes = lanes.map(reportLane);
@@ -132,20 +133,20 @@ export async function workflowsValidateFor(cli: CliContext, input: { lanes: stri
     try {
       rep = await workflowsValidate({ dirs: pos, loadLaneDir: (d) => loadLaneDir(cli, d) });
     } catch (e) {
-      throw new Wrapped(`workflows validate: ${errText(e)}`, e);
+      throw new Wrapped(`workflows validate: ${errorText(e)}`, e);
     }
   } else {
     let r;
     try {
       r = await laneSetRoot(cli);
     } catch (e) {
-      throw new Wrapped(`workflows validate: ${errText(e)}; pass lane directories`, e);
+      throw new Wrapped(`workflows validate: ${errorText(e)}; pass lane directories`, e);
     }
     if (ws === '') ws = r.mapping.matchWorkspace(cli.cwd);
     try {
       rep = await workflowsValidate({ set: { root: r.root, workspace: ws, cells: r.cells } });
     } catch (e) {
-      throw new Wrapped(`workflows validate: ${errText(e)}`, e);
+      throw new Wrapped(`workflows validate: ${errorText(e)}`, e);
     }
   }
   return rep;

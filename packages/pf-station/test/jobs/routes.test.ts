@@ -11,7 +11,6 @@ import { PfError } from '@polyforge/pf-core/errors';
 import { AihubError, AihubTransportError } from '@polyforge/pf-core/aihub';
 import { ErrClaimClosed } from '@polyforge/pf-engine/runtime/core';
 import type { runtime } from '@polyforge/pf-engine/seams';
-import { STATION_ROUTES } from '../../src/routes/index.ts';
 import { JOBS_ROUTES, recordSubmitRejected, announceRestart, warnMissingClones } from '../../src/jobs/index.ts';
 import { T, bench, benchCell, fakeEngine, jobInfo, json, tempDir } from './fakes.ts';
 
@@ -37,14 +36,12 @@ function claimingBench(outcome: unknown = null) {
 
 // --- the route table (owner_routes_test.go TestNoOwnerWaiveOrRewindRoute)
 
-test('TestNoOwnerWaiveOrRewindRoute: the eight job rows are the table\'s, no waive or rewind row exists', T, async () => {
-  for (const r of JOBS_ROUTES) {
-    assert.ok(STATION_ROUTES.some((s) => s.scope === 'cell' && s.method === r.method && s.path === r.path), `${r.method} ${r.path}`);
-  }
+test('TestNoOwnerWaiveOrRewindRoute: the eight job rows are served, no waive or rewind row exists', T, async () => {
   const { b } = claimingBench();
   for (const p of ['/jobs/wi_x/waive', '/jobs/wi_x/rewind']) assert.equal((await b.call('POST', p, {})).status, 404, p);
-  const unregistered = b.router.unregistered().filter((r) => r.path.startsWith('/jobs/') && JOBS_ROUTES.some((j) => j.path === r.path && j.method === r.method));
-  assert.deepEqual(unregistered, []);
+  const served = b.router.routes().map((r) => `${r.scope} ${r.method} ${r.path}`);
+  for (const r of JOBS_ROUTES) assert.ok(served.includes(`cell ${r.method} ${r.path}`), `${r.method} ${r.path}`);
+  assert.equal(JOBS_ROUTES.length, 8);
 });
 
 // --- claim (submit)
@@ -350,10 +347,28 @@ test('pause and wrap seal through the runtime\'s stop, the monitor\'s suppressio
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_c/pause')), { work_item_id: 'wi_c', slug: 'proj#4', outcome: 'sealed', reason: 'paused' });
   assert.deepEqual(order, ['mark wi_c', 'stop wi_c wrapped', 'mark wi_c', 'stop wi_c failed', 'mark wi_c', 'stop wi_c paused']);
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_c/wrap', { reason: 'later' })), { code: 'DAEMON-400', detail: 'unknown wrap reason: later' });
-  // a repeat pause of a retained paused job is the graceful idempotency answer
-  cell.rt.jobs.set('wi_c', jobInfo({ workItem: 'wi_c', slug: 'proj#4', state: 'paused' }));
+  // a repeat pause of a retained, settled paused job is the graceful idempotency answer
+  cell.rt.jobs.set('wi_c', jobInfo({ workItem: 'wi_c', slug: 'proj#4', state: 'paused', stopReason: 'paused', pauseSettled: true }));
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_c/pause')), { work_item_id: 'wi_c', slug: 'proj#4', outcome: 'already_paused', status: 'paused' });
   assert.equal(order.length, 6);
+});
+
+test('a repeat pause of a paused job whose pause has not settled goes through the runtime\'s stop (S3)', T, async () => {
+  const cell = benchCell();
+  cell.rt.jobs.set('wi_u', jobInfo({ workItem: 'wi_u', slug: 'proj#5', state: 'paused', stopReason: 'paused' }));
+  const b = bench(cell);
+  // the stop settles it (replays the SessionEnd(paused) that never landed): still the idempotency answer
+  assert.deepEqual(json(await b.call('POST', '/jobs/wi_u/pause')), { work_item_id: 'wi_u', slug: 'proj#5', outcome: 'already_paused', status: 'paused' });
+  assert.deepEqual(cell.rt.called('stop'), [['wi_u', 'paused']]);
+  // a replay the hub does not answer is the stop's own error, the record left as it was
+  cell.rt.stopImpl = async () => {
+    throw new PfError('DAEMON-503', 'wi_u: pending pause replay failed (the record stays paused, its pause still pending): boom');
+  };
+  assert.deepEqual(json(await b.call('POST', '/jobs/wi_u/pause')), {
+    code: 'DAEMON-503',
+    detail: 'wi_u: pending pause replay failed (the record stays paused, its pause still pending): boom',
+  });
+  assert.equal(cell.rt.called('stop').length, 2);
 });
 
 test('a close without a local job: parked blocked 409, terminal at the hub already_terminal, else 404', T, async () => {

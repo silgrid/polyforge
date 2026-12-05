@@ -110,7 +110,7 @@ export function loginRenewal({ app, signIn, now }: Deps): LoginRenewal {
   }
   const macReason = (result: unknown) => {
     const { message } = record(result);
-    return renewalText.macFailed(typeof message === 'string' && message.trim() ? message.trim() : '请在 设置 → 主机 检查这台主机的密钥。');
+    return renewalText.macFailed(typeof message === 'string' && message.trim() ? message.trim() : '请在 设置 › 主机 › 此主机 检查这台主机的密钥。');
   };
 
   return {

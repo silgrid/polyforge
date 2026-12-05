@@ -9,6 +9,7 @@ import { fileIdeLayout, scrollIntoContainer } from './file-ide-layout.ts';
 import { fileIcon } from './file-types.ts';
 import type { FileIconName } from './file-types.ts';
 import { FileView } from './FileView.tsx';
+import { usePhone } from './mobile-shell.ts';
 import type { FileReveal } from './open-in-files.ts';
 import { readSessionRoute, sessionRouteFailure } from './session-upload.ts';
 import { SidebarResize } from './SidebarResize.tsx';
@@ -21,7 +22,11 @@ type Entry = { name: string; path: string; kind: 'directory' | 'file' };
 type Listing = { path: string; entries: Entry[]; truncated: boolean };
 type Resource<T> = { value: T } | { error: string };
 type Icon = ComponentType<{ name: 'chevron' | 'close' | 'refresh' }>;
-type Session = { id: string; cwd: string; label: string };
+/**
+ * What the panel reads: a session's directory, or (FILELINK2) another registered workspace's folder where the session's
+ * file link was found — `id` its place id, `workspace` its name, the panel marked 「来自工作空间 <名>」.
+ */
+type Session = { id: string; cwd: string; label: string; workspace?: string };
 
 /** The tree's tab id in FileTabs.active. */
 const tree = '';
@@ -176,12 +181,16 @@ function foldersTo(path: string, kind: FileReveal['kind']) {
 // is collapsed, so the open tab survives a reopen.
 //
 // Two layouts (file-ide-layout.ts), picked by the panel's measured width: wide, the tree on the left (its own header, a
-// draggable divider, hidable) and the file tabs with the open file on the right, as an IDE; narrow and on a phone, one
-// column where the tree is the pinned first tab. Both share the open tabs, the expanded folders and the marked row.
+// draggable divider, hidable) and the file tabs with the open file on the right, as an IDE; narrow, one column where the
+// tree is the pinned first tab. Both share the open tabs, the expanded folders and the marked row. A phone (usePhone:
+// the phone apps, a phone's browser) has no tabs: a whole-screen page of one level at a time — the tree under its folder's
+// header, then a file under its own (FileView.tsx), then its editor — that 返回 and the back gesture step out of.
 export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, expanded: paths = [], onExpandedChange,
   tabs = noTabs, onTabsChange, viewport, width: expectedWidth, treeWidth, onTreeWidthChange, treeHidden = false, onTreeHiddenChange, reveal,
-  onRevealDone }: {
+  onRevealDone, onLeaveWorkspace }: {
   session?: Session; hidden: boolean; icon: Icon; onClose: () => void; onInsert: (reference: string) => void;
+  /** 「回到会话目录」 from another workspace's folder. */
+  onLeaveWorkspace?: () => void;
   expanded?: readonly string[]; onExpandedChange: (paths: string[]) => void;
   /** The session's open file tabs (client state); undefined is none. */
   tabs?: FileTabs; onTabsChange: (tabs: FileTabs) => void;
@@ -228,7 +237,8 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  const layout = session ? fileIdeLayout(panelWidth, viewport, treeWidth) : { split: false } as const;
+  const phone = usePhone();
+  const layout = session && !phone ? fileIdeLayout(panelWidth, viewport, treeWidth) : { split: false } as const;
 
   // The tree marks the file shown last, also while the tree itself is shown.
   const [lastFile, setLastFile] = useState<string>();
@@ -243,7 +253,10 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   useLayoutEffect(() => {
     if (!focusTab.current) return;
     focusTab.current = false;
-    aside.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    // A phone has no tabs: a file's 返回, or back on the tree the row of the file left.
+    const target = !phone ? '[role="tab"][aria-selected="true"]' : active === tree ? '.file-explorer-row[aria-current="true"]'
+      : '.file-phone-head button';
+    aside.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
   }, [active]);
 
   const expanded = new Set(paths);
@@ -295,11 +308,16 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const revealRow = useRef<string>(undefined);
   const [, setRevealed] = useState(0);
   const applied = useRef<number>(undefined);
+  // A phone's file a link opened: back returns to where the link was (the panel closes), not to the tree, until the panel
+  // closes or the owner moves within it (返回文件列表, a file from the tree).
+  const [linked, setLinked] = useState<string>();
+  useEffect(() => { if (hidden) setLinked(undefined); }, [hidden]);
   useEffect(() => {
     if (!reveal || !session || applied.current === reveal.serial) return;
     applied.current = reveal.serial;
     const folders = foldersTo(reveal.path, reveal.kind).filter(path => !paths.includes(path));
     if (folders.length) onExpandedChange([...paths, ...folders]);
+    setLinked(reveal.kind === 'file' ? reveal.path : undefined);
     if (reveal.kind === 'file') {
       openFile(reveal.path);
       setTarget(reveal.line ? { path: reveal.path, line: reveal.line, serial: reveal.serial } : undefined);
@@ -318,8 +336,9 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     setDownloading(paths => new Set(paths).add(path));
     setDownloadNote(undefined);
     try {
-      await downloadSessionFile(session.id, path);
-      note(`已开始下载 ${name}。`, false);
+      // A phone app says where the file went itself (Android's 「已存到「下载」」, the iPhone's share sheet).
+      const saved = await downloadSessionFile(session.id, path);
+      if (saved.ok && saved.via === 'browser') note(`已开始下载 ${name}。`, false);
     } catch (error) {
       note(`无法下载 ${name}：${errorText(error)}`, true);
     } finally {
@@ -376,18 +395,31 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     closeIcon={<Icon name="close" />} onSelect={id => onTabsChange({ paths: open.paths, active: id })} onClose={closeFile}
     actions={actions} collapseLabel="关闭文件栏" onCollapse={onClose} />;
   const treeNav = session && <nav aria-label="项目文件树"><Directory path="" sessionId={session.id} revision={revision} icon={Icon}
-    activePath={active !== tree ? active : lastOpen} onOpen={openFile} expanded={expanded} onToggle={toggle}
+    activePath={active !== tree ? active : lastOpen} onOpen={path => {
+      setLinked(undefined);
+      openFile(path);
+    }} expanded={expanded} onToggle={toggle}
     downloading={downloading} onDownload={path => void download(path)} reveal={revealRow} /></nav>;
+  // Another workspace's file goes into the session's draft by its absolute path (the session rule for such files).
   const fileView = session && active !== tree && <FileView key={active} sessionId={session.id} path={active} revision={revision}
-    onInsert={onInsert} downloading={downloading.has(active)} onDownload={() => void download(active)}
-    target={target?.path === active ? target : undefined} />;
+    onInsert={onInsert} referenceRoot={session.workspace !== undefined ? session.cwd : undefined}
+    downloading={downloading.has(active)} onDownload={() => void download(active)}
+    target={target?.path === active ? target : undefined} phone={phone ? { active: !hidden, linked: linked === active, back: () => {
+      setLinked(undefined);
+      focusTab.current = true;
+      onTabsChange({ paths: open.paths, active: tree });
+    } } : undefined} />;
+  const origin = session?.workspace !== undefined && <div className="file-explorer-origin" role="note">
+    <span title={session.cwd}>来自工作空间 {session.workspace}</span>
+    {onLeaveWorkspace && <button type="button" onClick={onLeaveWorkspace}>回到会话目录</button>}
+  </div>;
   const panel = (content: ReactNode) => <div id={panelId} className="file-explorer-panel"
     role={activeIndex >= 0 ? 'tabpanel' : undefined} aria-labelledby={activeIndex >= 0 ? sidePanelTabId(panelId, activeIndex) : undefined}>
     {content}
   </div>;
 
   return <aside ref={aside} className="shell-sidepanel shell-files-panel" aria-label="文件" hidden={hidden}
-    data-layout={layout.split ? 'split' : undefined} onKeyDown={event => {
+    data-layout={layout.split ? 'split' : undefined} data-phone={phone || undefined} onKeyDown={event => {
       // Ctrl/⌘+S anywhere in the panel (its tabs, the tree) saves the shown file; the file view handles its own first.
       if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
       event.preventDefault();
@@ -410,11 +442,28 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
             onClick={() => onTreeHiddenChange(false)}><TreeToggleIcon /></button>}
           {refresh}
         </>)}
+        {origin}
         {panel(fileView || <div className="shell-panel-empty"><FileTypeIcon name="file" />
           <p>{treeHidden ? '未打开文件。' : '在左侧文件树中选择文件。'}</p></div>)}
       </div>
-    </div> : <>
+    </div> : phone ? <>
+      {/* The tree's header: its folder over the folder's path, 刷新文件, 关闭文件栏. A file has its own (FileView). */}
+      {active === tree && <header className="file-phone-head">
+        <div className="file-phone-title"><h2>{session?.label ?? '文件'}</h2>{session?.cwd && <span title={session.cwd}>{session.cwd}</span>}</div>
+        {refresh}
+        <button type="button" className="shell-button shell-icon-button" aria-label="关闭文件栏" title="关闭文件栏" onClick={onClose}>
+          <Icon name="close" /></button>
+      </header>}
+      {origin}
+      <div id={panelId} className="file-explorer-panel">
+        <div className="file-explorer-body" hidden={active !== tree}>
+          {treeNav || <div className="shell-panel-empty"><FileTypeIcon name="folder" /><p>未打开会话</p></div>}
+        </div>
+        {fileView}
+      </div>
+    </> : <>
       {header(refresh)}
+      {origin}
       {panel(<>
         <div className="file-explorer-body" hidden={active !== tree}>
           {treeNav || <div className="shell-panel-empty"><FileTypeIcon name="folder" /><p>未打开会话</p></div>}
