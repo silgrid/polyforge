@@ -217,7 +217,8 @@ CREATE INDEX IF NOT EXISTS idx_events_wi ON wi_events(work_item_id, id);
 -- append-only work-item comments. seq is the insertion
 -- order (the thread reads in seq order); reply_to may only name a
 -- comment on the same work item (validated in the append path). Nothing
--- UPDATEs or DELETEs this table: there is no edit and no delete.
+-- UPDATEs a row and there is no delete of a comment; only a project hard
+-- delete (DeleteProject) removes its work items' threads with them.
 CREATE TABLE IF NOT EXISTS wi_comments (
   seq          INTEGER PRIMARY KEY AUTOINCREMENT,
   id           TEXT NOT NULL UNIQUE,

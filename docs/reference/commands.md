@@ -141,8 +141,8 @@ an explicit `--profile NAME` targets one Cell. `pf ops drain --upgrade
 upgrade drain — new work is refused on every Cell until the station
 restarts — and takes no `--profile`; a settled `pf pause` (`pause_settled`
 on its `pf ops status --json` row) does not keep the Host busy
-(polyforge#286); a pause whose `session-end(paused)` failed settles only
-after a station restart, else drain with `--force`.
+(polyforge#286); a pause whose `session-end(paused)` failed settles when
+`pf pause` is run again or at the next station restart, else drain with `--force`.
 
 ## The verb index
 
@@ -544,7 +544,7 @@ copy one off the server to keep it longer.
 
 `pf projects delete <id-or-name> [--yes]` (`DELETE /api/v1/projects/{id}`,
 admin only) hard-deletes a project and everything it owns — work items, events,
-dependency edges, memories, memberships, revoked project-scoped api keys and
+comments, dependency edges, memories, memberships, revoked project-scoped api keys and
 the per-WI bare git repos on the server — in one transaction. It is refused
 (CORE-409) while any work item is not terminal (wrapped|failed|canceled) or any
 unrevoked api key is scoped to the project; an admin key scoped to another
