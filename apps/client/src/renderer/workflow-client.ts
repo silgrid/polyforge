@@ -500,6 +500,27 @@ export async function migrateLane(input: { workspace: string; lane: string; prof
     failed: list(row.failed).map(record).map(item => ({ project: text(item.project), reason: text(item.reason) })) };
 }
 
+/**
+ * A work item pinned to a public version whose steps loosen access keys this host has not confirmed (OD-AM15): the
+ * version (`pin`), its looser keys and those still unconfirmed here (`<step>.<key>=<value>`). A claim of it here ends
+ * blocked until they are confirmed.
+ */
+export type LaneConfirmation = { pin: { name: string; version: number; hash: string } | null; looser: string[]; unconfirmed: string[] };
+
+export async function readLaneConfirmation(input: { profile: string; wi: string; workspace?: string }, signal?: AbortSignal): Promise<LaneConfirmation> {
+  const row = await request(`/api/workflow-confirmations?${new URLSearchParams({ profile: input.profile, wi: input.wi,
+    ...(input.workspace ? { workspace: input.workspace } : {}) })}`, { signal });
+  const pin = row.pin && typeof row.pin === 'object' ? record(row.pin) : undefined;
+  return { pin: pin && text(pin.name) ? { name: text(pin.name), version: count(pin.version), hash: text(pin.hash) } : null,
+    looser: strings(row.looser), unconfirmed: strings(row.unconfirmed) };
+}
+
+/** Confirms the keys on this host (they are recorded here, never in AIHub), then resumes the blocked work item. */
+export async function confirmLane(input: { profile: string; wi: string; workspace?: string; hash: string; keys: string[] }): Promise<{ resumed: boolean; resumeError?: string }> {
+  const row = await request('/api/workflow-confirmations', { method: 'POST', body: input });
+  return { resumed: row.resumed === true, ...(text(row.resumeError) ? { resumeError: text(row.resumeError) } : {}) };
+}
+
 /** A refusal's fresh review (`stale-preview` carries it), when it is one. */
 export const stalePreview = (error: unknown) => error instanceof HostError && error.code === 'stale-preview' ? error.body.preview : undefined;
 /** An AIHub too old for public workflows refused (`registry-absent`). */

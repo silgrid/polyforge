@@ -19,8 +19,8 @@ import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, Step
 import type { DispatchClient, DispatchModels } from './WorkStepPreview.tsx';
 import { HostError, hostJson, writeRefused } from './host-login.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
-import { listWorkflows } from './workflow-client.ts';
-import type { WorkflowList } from './workflow-client.ts';
+import { confirmLane, listWorkflows, readLaneConfirmation } from './workflow-client.ts';
+import type { LaneConfirmation, WorkflowList } from './workflow-client.ts';
 import './list-filters.css';
 import './work-items-view.css';
 
@@ -339,6 +339,8 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
         </dd></>}
       </dl>
       {report && <p className="work-callout work-prose">{report}</p>}
+      {!task && item.status === 'blocked' && item.bundle && watchable && read?.value &&
+        <LaneConfirm wi={item.id} profile={profile} workspace={workspace} onResumed={() => { retry(); execution.retry(); }} />}
       {!read ? <Note kind="loading">正在读取{task ? '任务' : '工单'}详情…</Note> : read.error
         ? <Note kind="error" retry={retry}>{read.error}</Note> : task && !report ? <p className="work-callout">
           {runningTask(status) ? '任务仍在运行，完成后可查看报告。' : '暂无任务报告。'}
@@ -374,6 +376,43 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
           <small>无法确认答复目标，请刷新执行步骤。</small></div>)}
     </footer>}
   </>;
+}
+
+/**
+ * 确认并继续 (OD-AM15): a blocked work item pinned to a public workflow version whose steps loosen access keys this host
+ * has not confirmed — a claim here ends blocked before anything runs. It names the version and the keys; confirming
+ * records them on this host (never in AIHub) and resumes the work item. Nothing shows for any other blocked work item.
+ */
+function LaneConfirm({ wi, profile, workspace, onResumed }: { wi: string; profile: string; workspace?: string; onResumed: () => void }) {
+  const [read, setRead] = useState<{ value?: LaneConfirmation; error?: string }>();
+  const [state, setState] = useState<{ sending?: true; error?: string; detail?: string }>({});
+  useEffect(() => {
+    const controller = new AbortController();
+    readLaneConfirmation({ profile, wi, workspace }, controller.signal).then(value => { if (!controller.signal.aborted) setRead({ value }); },
+      error => { if (!controller.signal.aborted) setRead({ error: errorText(error) }); });
+    return () => controller.abort();
+  }, [wi, profile, workspace]);
+  const value = read?.value;
+  if (!value?.pin || !value.unconfirmed.length) return null;
+  const pin = value.pin;
+  async function confirm() {
+    setState({ sending: true });
+    try {
+      const done = await confirmLane({ profile, wi, workspace, hash: pin.hash, keys: value!.unconfirmed });
+      toast(done.resumed ? `已确认放宽项，${pin.name}@v${pin.version} 的工单已恢复` : `已确认放宽项；恢复工单未成功：${done.resumeError ?? ''}`,
+        done.resumed ? undefined : { tone: 'error' });
+      setRead({ value: { ...value!, unconfirmed: [] } });
+      onResumed();
+    } catch (error) {
+      setState(writeRefused(error) ? { error: '主机拒绝确认，什么都没有改。', detail: error.message } : { error: `无法确认是否已记下：${errorText(error)}` });
+    }
+  }
+  return <div className="work-callout work-lane-confirm" role="note">
+    <strong>钉住的公共工作流 {pin.name}@v{pin.version} 有本机未确认的放宽项</strong>
+    <p>它的步骤权限比默认宽松：{value.unconfirmed.map(key => <code key={key}>{key}</code>)}。在本机确认之前，这台主机认领它就停在阻塞，什么都不运行。确认只记在本机，不进 AIHub。</p>
+    <Button kind="primary" size="small" disabled={Boolean(state.sending)} onClick={() => void confirm()}>{state.sending ? '正在确认…' : '确认并继续'}</Button>
+    {state.error && <ErrorDetail detail={state.detail}>{state.error}</ErrorDetail>}
+  </div>;
 }
 
 /**
