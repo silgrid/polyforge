@@ -26,10 +26,11 @@ import { join } from 'node:path';
 import { repoRoot } from '../scripts/gen-contract.ts';
 import {
   ApiError, AmbiguityError, AmbiguousCwdError, DaemonKeyError, DuplicateError, HostSet, KeyError, Plan, TableKeyError,
-  asError, conflicts, discover, editConfigFile, editConfigText, initMemoryPolicy, loadFileConfig, matchCwd,
+  asError, conflicts, discover, editConfigFile, initMemoryPolicy, loadFileConfig, matchCwd,
   memoryPolicyFor, normalizeServer, parseConfigText, renderCellFile, validateConfigForDaemon,
   type Config, type Entry, type IndexEntry, type Party,
 } from '../src/config/index.ts';
+import { editConfigText } from './config-edit-text.ts';
 import { decodeGoString, encodeGoString, goQuote } from '../src/config/go/text.ts';
 import { WorkspaceError, loadWorkspaceYAMLBytes, projectKeys, type WorkspaceConfig } from '../src/config/wsyaml.ts';
 

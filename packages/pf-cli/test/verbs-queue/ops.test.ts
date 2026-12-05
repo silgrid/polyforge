@@ -9,7 +9,13 @@ import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/pf-cor
 import { Plan } from '@polyforge/pf-core/config';
 import { asPfError } from '@polyforge/pf-core/errors';
 import type { EngineRequest, EngineResponse, OpContext } from '../../src/kernel/op.ts';
-import { memoryJSONWithContent, memoryShow, queue, queueItems, recall } from '../../src/verbs/queue/index.ts';
+import { decodeMemoryMeta, memoryJSONWithContent, queue, queueItems, readMemory, recall } from '../../src/verbs/queue/index.ts';
+
+/** memory show's read: the metadata (verbatim), the body and the header's decode (pf-direct and the verb compose it). */
+async function memoryShow(ctx: OpContext, input: { id: string }) {
+  const { meta, body } = await readMemory(ctx, input.id);
+  return { meta, body, view: decodeMemoryMeta(meta) };
+}
 
 type Answer = { status?: number; body: string; type?: string };
 

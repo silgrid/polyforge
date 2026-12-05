@@ -68,8 +68,6 @@ export const RewindLockCycle = 'landing';
 export const MaxBlobBytes = 16 << 20;
 /** The pre-receive blob size limit of the task-repo carrier refs (100 MiB). */
 export const MaxTaskBlobBytes = 100 << 20;
-/** The git smart-HTTP proxy's request body cap: exactly 1 GiB. */
-export const MaxGitRequestBodyBytes = 2 ** 30;
 
 /** An int / int64 field's value (a bigint only outside the safe range). */
 export type GoInt = number | bigint;

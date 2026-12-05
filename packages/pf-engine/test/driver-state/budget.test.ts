@@ -17,9 +17,9 @@ import {
   FailExitOther,
   FailRateLimited,
   FailUpstreamTransient,
-  RateLimitBackoffMax,
-  rateLimitBackoff,
   stepOf,
+  TransientBackoffMax,
+  transientBackoff,
   transientStreak,
   transition,
   type StepSpec,
@@ -119,9 +119,9 @@ test('TestD6RelaunchBeforeTheNextDispatchBooksOnce', T, async () => {
 
 test('TestD7BackoffDoublesAndCaps', T, () => {
   const want = [1, 2, 4, 8, 16, 32, 64, 128, 180, 180].map((s) => s * 1000);
-  want.forEach((w, i) => assert.equal(rateLimitBackoff(i), w, `backoff after ${i} throttles`));
-  assert.equal(rateLimitBackoff(40), RateLimitBackoffMax);
-  assert.equal(RateLimitBackoffMax, 3 * 60_000);
+  want.forEach((w, i) => assert.equal(transientBackoff(i), w, `backoff after ${i} throttles`));
+  assert.equal(transientBackoff(40), TransientBackoffMax);
+  assert.equal(TransientBackoffMax, 3 * 60_000);
 });
 
 test('TestD7RateLimitStreakResetsOnAnotherCause', T, () => {

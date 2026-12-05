@@ -111,11 +111,6 @@ export function resourcesHolds(r: Resources | null, lock: string): boolean {
   return r !== null && r.holds(lock);
 }
 
-/** (*Resources).Heavy on a possibly nil receiver. */
-export function resourcesHeavy(r: Resources | null): boolean {
-  return r !== null && r.heavy();
-}
-
 /** Step: one loaded step entry. */
 export class Step {
   id = '';

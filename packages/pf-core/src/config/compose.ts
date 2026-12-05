@@ -85,16 +85,6 @@ function projectDefault(pm: Lists, catalog: Catalog, project: string): Sourced {
 }
 
 /**
- * ComposeCandidates: the per-step effective candidate lists of one claim of
- * project with no overlay and no catalog; an entry for every step whose
- * composed list is non-null (present-empty included); null when none.
- * manual is the work item's `pf submit --models` list (null/empty = none).
- */
-export function composeCandidates(fm: Lane | null, cfg: WorkspaceConfig | null, project: string, manual: readonly string[] | null): Map<string, string[]> | null {
-  return composeCandidatesWithTier(fm, cfg, project, manual, {}, null).lists;
-}
-
-/**
  * DefaultTierName: the catalog's mainline tier (the row a step without a
  * tier and the task lane fall to); in the overlay it means "unset".
  */

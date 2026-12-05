@@ -81,8 +81,6 @@ export const NoUsableModelBlockPrefix = 'no usable model: ';
 /** the transient backoff, ms: TransientBackoffBase doubling to TransientBackoffMax, no retry-count bound */
 export const TransientBackoffBase = 1_000;
 export const TransientBackoffMax = 3 * 60_000;
-/** the D7 name of the transient backoff's cap */
-export const RateLimitBackoffMax = TransientBackoffMax;
 
 /** StepFailure is one failed dispatch handed to the step_failed transition (supervision.go:340). */
 export interface StepFailure {
@@ -225,11 +223,6 @@ export function retryOwed(exec: capsule.Execution | null, now: Date): [waitMs: n
   if (waitNs <= 0n) return [0, ''];
   const owed = waitNs < backoffNs ? waitNs : backoffNs;
   return [Number(owed) / 1_000_000, a.failure_cause ?? ''];
-}
-
-/** Go: rateLimitBackoff — the transient backoff under its D7 name. */
-export function rateLimitBackoff(streak: number): number {
-  return transientBackoff(streak);
 }
 
 /**

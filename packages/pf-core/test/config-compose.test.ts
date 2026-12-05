@@ -24,7 +24,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { repoRoot } from '../scripts/gen-contract.ts';
 import {
-  composeCandidates, composeCandidatesWithTier, composeStepParams, composeStepParamsWithOverlay, DefaultTierName,
+  composeCandidatesWithTier, composeStepParams, composeStepParamsWithOverlay, DefaultTierName,
   isPlaceholder, missingTaskModelsError, normalizeModels, PlaceholderPrefix, resolveSteps, bundles,
   stepModelSourcesWithTier, stepParamSources, stepResolutionHarnesses, taskModels,
   type Catalog, type StepResolution,
@@ -98,7 +98,7 @@ const cat = (o: Obj<string[]>): Map<string, string[]> => mapOf(o);
 const testBundle = () =>
   bundleWith(['prov/weak-a'], [step('grill'), step('fix', { modelCandidates: ['prov/flash'] }), step('release'), step('verification')]);
 
-const compose = (fm: Lane | null, cfg: WorkspaceConfig | null, project: string, manual: string[] | null) => composeCandidates(fm, cfg, project, manual);
+const compose = (fm: Lane | null, cfg: WorkspaceConfig | null, project: string, manual: string[] | null) => composeCandidatesWithTier(fm, cfg, project, manual, {}, null).lists;
 
 function writeYaml(content: string): string {
   const ws = tempDir('b2-compose-ws-');

@@ -544,11 +544,6 @@ export function planConfigEdit(e: ConfigEdit): { key: ConfigKey; apply: (text: s
   };
 }
 
-/** applyConfigEdit's text half: one edit applied to a file's text. */
-export function editConfigText(text: string, e: ConfigEdit): string {
-  return planConfigEdit(e).apply(text);
-}
-
 // ---------------------------------------------------------------------------
 // Texts pf writes whole.
 
