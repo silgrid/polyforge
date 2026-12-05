@@ -1787,10 +1787,13 @@ test('shows disconnected, denied and unavailable settings with a usable read ret
   await expect(dialog.getByText('尚未接入。', { exact: true })).toHaveCount(0);
   await expect(add).toBeDisabled();
   await expect(dialog.getByText(/无法连接 Polyforge 服务/)).toBeVisible();
-  // The station did not replace the operator's own skill entry; 连接 says so, after the list it could not read (one
-  // notice place: 「另有 1 条」 shows the rest).
-  await dialog.getByRole('button', { name: '另有 1 条', exact: true }).click();
+  // The station did not replace the operator's own skill entry: a link for Harness sessions, so Harness says so, not 连接
+  // (inventory b10).
+  await expect(dialog.getByRole('button', { name: /^另有/ })).toHaveCount(0);
+  await expect(dialog.getByRole('note').filter({ hasText: 'skills' })).toHaveCount(0);
+  await category(page, 'Harness').click();
   await expect(dialog.getByRole('note').filter({ hasText: 'skills' })).toHaveText('~/.claude/skills/polyforge 已存在且不是主机建立的链接，主机未替换。');
+  await category(page, '连接').click();
   rmSync(info.outputPath('station', 'no-daemon'));
   await page.unroute(`${origin}/api/settings`);
   await dialog.getByRole('button', { name: '刷新', exact: true }).click();

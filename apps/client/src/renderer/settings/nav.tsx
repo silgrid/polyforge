@@ -78,6 +78,8 @@ export const settingsNav: readonly SettingsNavGroup[] = [
     // Its sections open by openSettings('models', { harness, section }): 'install', 'auth', 'models', 'defaults'.
     { id: 'models', label: 'Harness', icon: 'spark', keep: true,
       read: props => ({ loading: props.settingsLoading, error: props.settingsError }),
+      // The station kept an operator's own entry where it links the polyforge skill for Harness sessions (inventory b10).
+      notices: props => [props.issues?.skill ? { id: 'skill', content: props.issues.skill } : undefined],
       render: ({ props, active, target, navigate }) => <SettingsModels key={`${props.workstation?.id ?? ''}-${Boolean(props.claudeLoginEnabled)}`}
         props={props} active={active} harness={target.harness} onOpenTiers={() => navigate('tiers')}
         claudePanel={(onAuthenticated, shown, revision) => <ClaudeLogin active={active && shown} hidden={!shown} revision={revision}
