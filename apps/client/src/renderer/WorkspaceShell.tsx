@@ -35,12 +35,12 @@ const tooLargeText = '一次输入超过终端的输入上限（64 KB），未�
 const connectionTimeoutMs = 20_000;
 /**
  * How long the page tries to attach a terminal again after its stream dropped: the host keeps a detached terminal for
- * 5 minutes (workspace-shell.ts detachedGraceMs) and answers `gone` after; the page stops trying a little later.
+ * 30 minutes (workspace-shell.ts detachedGraceMs) and answers `gone` after; the page stops trying a little later.
  */
-const reconnectMs = 5 * 60_000 + 15_000;
+const reconnectMs = 30 * 60_000 + 15_000;
 const retryDelaysMs = [250, 1_000, 2_000, 4_000, 8_000];
 const retryMaxMs = 10_000;
-const goneText = '终端已结束：主机已重启，或断开超过 5 分钟。';
+const goneText = '终端已结束：主机已重启，或断开超过 30 分钟。';
 const encoder = new TextEncoder();
 const statusLabel: Record<Status, string> = { connecting: '正在连接', reconnecting: '正在重新连接', ready: '运行中', exited: '已退出', error: '出错' };
 const mac = /Mac|iP(hone|ad|od)/.test(navigator.platform);

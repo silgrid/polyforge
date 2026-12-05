@@ -214,12 +214,12 @@ test('a dropped stream: the terminal shows it is reconnecting, comes back with i
     await expect.poll(() => f.requests.filter(([action]) => action === 'close').at(-1)?.[1]).toMatchObject({ terminal: host });
     await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/workstation/terminals')).json()).running)).toBe(0);
 
-    // A terminal the host no longer runs (a restarted host, or one detached more than 5 minutes) says so after a reload.
+    // A terminal the host no longer runs (a restarted host, or one detached more than 30 minutes) says so after a reload.
     await page.evaluate(() => sessionStorage.setItem('polyforge.workspace-shell.Fixture',
       JSON.stringify([{ n: 3, host: '00000000-0000-4000-8000-000000000000' }])));
     await page.reload();
     await page.getByRole('button', { name: '连接' }).click();
-    await expect(f.status).toHaveText('终端已结束：主机已重启，或断开超过 5 分钟。');
+    await expect(f.status).toHaveText('终端已结束：主机已重启，或断开超过 30 分钟。');
     await expect(f.tab(3).locator('.workspace-shell-dot')).toHaveAttribute('data-status', 'exited');
     await f.shell.getByRole('button', { name: '重新启动' }).click();
     await expect(f.status).toHaveText('已连接');
