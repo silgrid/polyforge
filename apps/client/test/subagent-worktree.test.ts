@@ -3,7 +3,8 @@
 // history), the host's live state — and the words the panel uses.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agentEvent, backgroundTask, historyTool, subagentWorktree, subagentWorktreeState } from '../src/shared/wire.ts';
+import { subagentWorktree } from '@polyforge/shared';
+import { agentEvent, backgroundTask, historyTool, subagentWorktreeState } from '../src/shared/wire.ts';
 import { changesText, removedText } from '../src/renderer/subagent-worktree.ts';
 
 const path = '/workspace/.polyforge-worktrees/app-7a1b2c3d';

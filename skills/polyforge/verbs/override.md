@@ -184,8 +184,8 @@ the next dispatch with no restart.
   `step_tier_dropped` event names the work item, the lane, the step and
   the tier, and the claim goes on — so set it again on a step of the lane
   the ticket now runs.
-- Pi Web shows the daemon's source string; it has no tier editor yet
-  (a follow-up ticket).
+- The host page's work-item views show the daemon's source string; they
+  have no tier editor.
 
 ## Params
 
@@ -243,12 +243,11 @@ operator).
 | `DAEMON-404` | this daemon holds neither a job nor a capsule of the ticket, and the ticket is not queued (an id aihub does not know, one running on another machine, a terminal one with no scene here) | Set the overlay on the machine that runs (or last ran) the ticket; a queued work item answers here — its params ride the `step_params` attrs key. |
 | `DAEMON-409` | a queued work item's lane does not load on this daemon (its params/tier are written against its lane), or its chain/skip write reached the queued posture | Write the params/tier on a machine whose lane set has the bundle; the chain and the skip switch wait until the ticket runs. |
 
-Pi Web's job detail reaches the same face through this verb's routes; the
-panel offers the single-candidate form (harness + model) on an unstarted
-step and on a done/live step whose view row says `can_override_models`
-(with the next-dispatch note; polyforge#270), the skip toggle of a
-skippable unstarted step and — per declared param — a set/clear row
-(a tier shows its source string and has no editor yet; polyforge#81)
-(queued work items get theirs in the 工单详情; a started step keeps its
-params read-only). `pf params <id>` is the composed read both surfaces
-display.
+The host page's Work items view and panel reach the same face through this
+verb's routes: a step's dispatch settings offer the single-candidate form
+(harness, model, effort) on a step whose view row says
+`can_override_models` (with the next-dispatch line and its source string;
+polyforge#270) and the skip toggle of a skippable unstarted step; a queued
+work item's settings wait until it runs, and a tier or a param has no
+editor there (polyforge#81) — set those with this verb and `pf params`.
+`pf params <id>` is the composed read.

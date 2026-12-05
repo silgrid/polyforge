@@ -5,17 +5,17 @@ import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { releaseVersion, nameProviders, piEfforts } from '@polyforge/shared';
+import type { Catalog } from '@polyforge/shared';
 import { piCatalog } from './adapters/pi-options.ts';
 import { cellRows, count, fileHash, readCellConfig, readRegistry, registryTimeoutMs, serverUrl } from './cells.ts';
 import { profileName as profilePattern } from './data-scope.ts';
-import { nameProviders, piEfforts } from './harness-options.ts';
 import { defaultCellFacts, defaultCellIdentity, readBuiltinRecord } from './host-aihub.ts';
-import type { Catalog } from './harness-options.ts';
 import { HttpError, record } from './http.ts';
 import { failureReport, readFailure } from './pf-failure.ts';
 import { pfEnv } from './pf-run.ts';
 import type { Pf, PfCall, PfResult } from './pf-run.ts';
-import { bundleBootstrap, bundleVersionPattern } from './supervisor.ts';
+import { bundleBootstrap } from './supervisor.ts';
 
 const maxBytes = 4 * 1024 * 1024;
 const tierPattern = /^step_tiers\.([a-z][a-z0-9-]{0,39})$/;
@@ -366,7 +366,7 @@ async function readPiAuthorizations(): Promise<PiAuthorization[] | undefined> {
 }
 
 function bundleVersion(value: unknown): value is string {
-  return text(value, 80) && bundleVersionPattern.test(value);
+  return text(value, 80) && releaseVersion.test(value);
 }
 
 async function installedBundle(state: string | undefined, bin: string) {

@@ -1,6 +1,7 @@
 // 设置 → 常规 → 对外访问: the host's Tailscale private mode through its route GET/POST /api/host/remote (the station's
-// host-remote route). The shapes are that route's; the Bundle ships the service alone, so the two are kept in step by hand
-// and by the tests on each side. Read once connected, polled while a state is on its way to another.
+// host-remote route). The shapes are that route's answers as the page reads them (the service builds them from its own
+// job and launcher state), kept in step by the tests on each side. Read once connected, polled while a state is on its way
+// to another.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HostError, hostJson } from '../host-login.ts';
 import type { HostJsonInit } from '../host-login.ts';
@@ -93,17 +94,6 @@ const reasons: Record<string, string> = {
 /** The page's sentence for a code; an unknown one is named. */
 export function remoteReason(code: string): string {
   return reasons[code] ?? `对外访问操作未完成（${code}）。`;
-}
-
-/** Numeric dotted versions (1.104.7): negative when a is older than b. */
-export function compareVersions(a: string, b: string): number {
-  const left = a.split('.').map(Number);
-  const right = b.split('.').map(Number);
-  for (let index = 0; index < Math.max(left.length, right.length); index++) {
-    const difference = (left[index] || 0) - (right[index] || 0);
-    if (difference) return difference;
-  }
-  return 0;
 }
 
 function object(value: unknown): Record<string, unknown> | undefined {

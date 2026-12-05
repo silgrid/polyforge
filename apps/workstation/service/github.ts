@@ -5,11 +5,12 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
+import { compareVersions } from '@polyforge/shared';
 import { contains } from './config.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import {
-  compareVersions, download, fetchBytes, linuxArch, messageOf, networkReason, passEnv, proxyKeys, reapRecorded, redactedTail, runFile, runLong, seconds, StepFailure,
-  urlCredentials,
+  download, fetchBytes, linuxArch, messageOf, networkReason, passEnv, proxyKeys, reapRecorded, redactedTail, runFile, runLong, seconds,
+  StepFailure, urlCredentials,
 } from './tool-install.ts';
 import type { Long, Origin, Ran } from './tool-install.ts';
 import type { RouteHandler } from './workspace-index.ts';

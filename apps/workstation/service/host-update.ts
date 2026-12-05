@@ -2,9 +2,10 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
+import { releaseVersion as versionPattern } from '@polyforge/shared';
 import { HttpError, record } from './http.ts';
 import { pfEnv } from './pf-run.ts';
-import { bundleBootstrap, bundleSupervised, bundleVersionPattern as versionPattern, hostRoute } from './supervisor.ts';
+import { bundleBootstrap, bundleSupervised, hostRoute } from './supervisor.ts';
 import { processStat } from './tool-install.ts';
 
 // The page's update of its own host, for a host the app reaches over HTTP(S) only (a remote Linux host, a browser):

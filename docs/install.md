@@ -39,9 +39,14 @@ local host with its built-in AIHub.
 **A Linux remote host.** The Mac app's **Add remote host** wizard installs
 it over SSH ([getting started](getting-started.md), step 3). Without the
 wizard, the host installer package does the same by hand on the target Linux
-amd64 server: the home page, <https://polyforge.silgrid.ai>, gives the
-command that downloads the package, checks its sha256 and unpacks it into
-`polyforge-host-installer/`. It needs Bash, GNU Coreutils, `flock`, `curl`,
+amd64 server. The home page offers only the apps, no host install command:
+download the package from the download site's installer directory
+(`https://dl.polyforge.silgrid.ai/channels/dev/installer/polyforge-host-installer-<version>.tar.gz`),
+check it against the sha256 the channel's signed installer manifest beside
+it names (`installer/manifest.json`: its base64 `payload` is JSON with
+`file` and `sha256`), and unpack it into
+`polyforge-host-installer/` — the installer's reference below shows the
+command. It needs Bash, GNU Coreutils, `flock`, `curl`,
 a Docker CLI that reaches the local Docker Engine (23 or newer) and Docker
 Compose v2 — no sudo. From that directory, with the host key read with echo
 off (so it never lands in your shell history):

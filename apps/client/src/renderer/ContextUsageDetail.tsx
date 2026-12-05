@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
+import type { ContextUsage, UsageCategory } from '@polyforge/shared';
 import { harnessLabel } from '../shared/contract.ts';
-import type { ContextUsage, Session, UsageCategory } from '../shared/contract.ts';
+import type { Session } from '../shared/contract.ts';
 
 const tokenCount = new Intl.NumberFormat('zh-CN');
 const share = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 });

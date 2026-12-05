@@ -1,7 +1,7 @@
 import { join } from 'node:path';
+import { claudeEfforts, piEfforts, providerLabel, readPicks, sameModel } from '@polyforge/shared';
+import type { Catalog, HarnessPicks, ModelRef } from '@polyforge/shared';
 import type { Adapter } from './adapters/types.ts';
-import { claudeEfforts, piEfforts, providerLabel, readPicks, sameModel } from './harness-options.ts';
-import type { Catalog, ModelRef, Picks } from './harness-options.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
 import { isPermissionProfile } from './permissions.ts';
@@ -19,7 +19,7 @@ const effortLabels: Readonly<Record<string, string>> = {
   off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高',
 };
 const permissionLabels: Record<PermissionProfile, string> = { confirm: '按需确认', workspace: '项目内授权', 'read-only': '只读' };
-type Defaults = { requested?: Picks; permissionProfile?: PermissionProfile };
+type Defaults = { requested?: HarnessPicks; permissionProfile?: PermissionProfile };
 type SavedDefaults = Partial<Record<Harness, Defaults>>;
 type Stored = { saved: SavedDefaults; damaged: boolean };
 type Field = 'model' | 'effort' | 'permission';
@@ -183,7 +183,7 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
 }) {
   const path = join(state, fileName);
   let writing = Promise.resolve();
-  async function permissionFor(harness: Harness, requested?: Picks) {
+  async function permissionFor(harness: Harness, requested?: HarnessPicks) {
     const adapter = adapters[harness];
     try {
       return await adapter.permissionCapability?.(cwd, requested) ?? { profiles: [], reason: undefined };

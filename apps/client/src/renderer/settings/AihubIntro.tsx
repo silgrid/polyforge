@@ -5,9 +5,8 @@
 // saved UI state (/api/client-state, workstation/service/client-state.ts: opaque values per key; the page's own store
 // in client-state.ts leaves this key alone), so every browser and the Mac app see it dismissed.
 import { useEffect, useState } from 'react';
+import type { HostAihub, WorkspaceIndex } from '@polyforge/shared';
 import type { ProjectCandidates } from '../../shared/contract.ts';
-import type { WorkspaceIndex } from '../../shared/workspaces.ts';
-import type { HostAihub } from './aihub-client.ts';
 import { firstUseProfile } from './aihub-first-use.ts';
 import { Button, Icon } from './ui.tsx';
 import { hostJson } from '../host-login.ts';

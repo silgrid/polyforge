@@ -2,17 +2,15 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
   truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { contextUsage, readPicks, usageStats } from '@polyforge/shared';
+import type { ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '@polyforge/shared';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
-import { readPicks } from './harness-options.ts';
 import { historyImage, imageFile, imageFileName, imageSize, isImageMime, maxHistoryImageBytes, maxSessionImageBytes } from './history-images.ts';
 import type { HistoryImage, OmittedImage, StoredImage } from './history-images.ts';
 import { matchesMime } from './images.ts';
-import type { Picks } from './harness-options.ts';
 import { isPermissionProfile } from './permissions.ts';
 import type { PermissionProfile } from './permissions.ts';
-import { contextUsage, usageStats } from './tool-projection.ts';
-import type { ContextUsage, SubagentProjection, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from './tool-projection.ts';
 
 export type Harness = 'pi' | 'claude';
 export type Session = {
@@ -22,10 +20,10 @@ export type Session = {
   createdAt: number;
   firstMessage?: string;
   inFlight: boolean;
-  requested?: Picks;
+  requested?: HarnessPicks;
   permissionProfile?: PermissionProfile;
-  /** The runtime's last report, kept so an idle session still shows it. */
-  contextUsage?: ContextUsage;
+  /** The runtime's last report, kept so an idle session still shows it; its statistics are `usageStats`. */
+  contextUsage?: Omit<ContextUsage, 'stats'>;
   /**
    * The statistics of that report. A key of its own: an older service reads `contextUsage` strictly and would refuse
    * to start on extra fields there, while it carries an unknown key along.
@@ -54,7 +52,7 @@ export const validTitle = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value === value.trim() && Array.from(value).length <= maxSessionTitle &&
   !/[\u0000-\u001f\u007f]/.test(value);
 export type SessionInitialOptions = Pick<Session, 'requested' | 'permissionProfile'>;
-export type ToolProjection = { type: 'tool'; toolKey: string; toolName: string; args?: ToolArgs; agent?: SubagentProjection } & (
+export type ToolProjection = { type: 'tool'; toolKey: string; toolName: string; args?: ToolArgs; agent?: SubagentRun } & (
   | { ended?: undefined }
   | { ended: true; isError?: boolean; output?: string; diff?: ToolDiff; worktree?: SubagentWorktree; images?: (StoredImage | OmittedImage)[] }
 );
@@ -196,7 +194,8 @@ export class SessionStore {
           (value.firstMessage !== undefined && typeof value.firstMessage !== 'string') ||
           (value.requested !== undefined && !readPicks(value.requested, value.harness === 'pi')) ||
           (value.permissionProfile !== undefined && !isPermissionProfile(value.permissionProfile)) ||
-          (value.contextUsage !== undefined && JSON.stringify(contextUsage(value.contextUsage)) !== JSON.stringify(value.contextUsage)) ||
+          (value.contextUsage !== undefined && (JSON.stringify(contextUsage(value.contextUsage)) !== JSON.stringify(value.contextUsage) ||
+            record(value.contextUsage)?.stats !== undefined)) ||
           (value.kind === undefined ? value.draftId !== undefined
             : value.kind !== 'workflow-author' || value.harness !== 'pi' || typeof value.draftId !== 'string' || !draftIdPattern.test(value.draftId))) {
         skipped.push(entry.name);
