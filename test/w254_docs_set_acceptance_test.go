@@ -538,13 +538,14 @@ func TestW254QuickstartsMovedIntact(t *testing.T) {
 // - the v0.3.0 section appended with the host page's AIHub dashboard replacing the AIHub page (polyforge#286, dev.30 DASH-UI: left-rail 「AIHub」 with four read-only pages and a remembered lens; the bottom-left aihub link and /app/aihub gone, not redirected, /app/* answers the main page; ?work-item= no longer opens the 工单 panel; client-state.json gains dashboardAihub/dashboardTab/dashboardLens/dashboardPanel and stops writing aihubTheme; no route, stream message or SQL; rollback: dev.29 ignores the unknown keys)
 // - the v0.3.0 section appended with a repeat pf pause finishing a pause aihub did not take and a project delete taking its comments (polyforge#286, dev.30 SMALL2: Stop's turn calls repeatPause for a paused record — verify, then the reconcile's replayPause while aihub says running, settle as is when it says paused with clean_pause, 503 nothing changed when unanswered; a parked pause or a pending close of a paused record now answers its 409; DeleteProject's cascade deletes wi_comments of the project's work items; no state.json field, no SQL, rollback needs nothing)
 // - the v0.3.0 section appended with the dev.28 rollback window closing (polyforge#286, dev.30: from dev.30 only a rollback to dev.29 is supported, every dev.30 section naming what it needs; a host upgrading straight from dev.28 keeps dev.28 as previous and its fallback or revert to dev.28 is untested; the page split needs nothing; no SQL)
+// - the v0.3.0 section appended with the shared AIHub deploying from the dev channel and a deploy deleting a backup only by name (polyforge#286, dev.30 DEPLOYFIX: release.sh --channel dev --version --commit with --dry-run or --confirm publishes a GitHub pre-release, the formal path ignoring dev tags; deploy.sh --running-image for the tagless hand-deployed dev.25, a dev target probing its core deploy/sql dir, BACKUP_KEEP (default 3, all) and --confirm-prune before any prune, the plan naming the AIHub snapshots the next pf backup removes; no stored shape or SQL, rollback needs nothing)
 // upgrade-sections:end
 // The file is only routed to, from the install ops page and the README
 // landing page.
 func TestW254UpgradeByteIdentical(t *testing.T) {
 	raw := []byte(w254Read(t, "docs/upgrade.md"))
 	sum := sha256.Sum256(raw)
-	if got := hex.EncodeToString(sum[:]); got != "ba3a619ec9814e1fd08b691e5f8f056c61fd439bc69e9b3af0d5271518422af9" {
+	if got := hex.EncodeToString(sum[:]); got != "3d3c39a3ab1898628e4c74d43a7e69bf35ce73e8bb78c7235f5b4c9e17cafc7a" {
 		t.Fatalf("docs/upgrade.md must stay byte-identical (only routed to, never rewritten): sha256 %s != the pinned pre-move sha256", got)
 	}
 	// the list beside the pin: one whole `// - ` line per appended section

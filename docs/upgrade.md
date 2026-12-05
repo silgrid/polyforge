@@ -2647,3 +2647,33 @@ that must keep a supported rollback upgrades to dev.29 first.
 
 The page split of dev.30 (the main script loaded in parts) changes no route,
 stored shape or SQL; rolling back needs nothing for it.
+
+## v0.3.0, the shared AIHub deploys from the dev channel; a deploy deletes a backup only by name (polyforge#286, dev.30)
+
+`.polyforge/release.sh --channel dev --version vX.Y.Z-dev.N --commit <sha>`
+releases a development version of the shared AIHub: the same image, tag and
+three assets as a formal release, the GitHub release marked a pre-release.
+It runs from a clean release worktree detached at that commit, and the commit
+must already be pushed. `--dry-run` runs every check and the build and
+publishes nothing; a real run needs `--confirm <version>`. A formal release is
+unchanged and never reads a dev tag.
+
+`.polyforge/deploy.sh` deploys such a version like any release. A server still
+running the hand-deployed v0.3.0-dev.25, which has no tag, is refused unless
+`--running-image <image ID>` names the image it runs. A dev target also probes
+the deploy/sql directory of its core release (`deploy/sql/v0.3.0` for
+v0.3.0-dev.N): it is skipped when already applied.
+
+A deploy keeps `BACKUP_KEEP` verified `aihub-backup-*` directories on each side
+(default 3; `all` keeps every one). Pruning now needs your say: when a deploy
+would delete any, the dry-run lists them with the exact `--confirm-prune`
+flag, and a real deploy refuses before changing anything until that flag
+names each one. An unattended deploy (the release workflow's deploy step)
+needs `BACKUP_KEEP=all` in its deploy configuration, or it stops whenever a
+prune is due. For a target from v0.3.0-dev.30 on, the plan also lists the
+AIHub snapshots under `<data>/backups` that the next `pf backup` would
+remove (the AIHub keeps its `--backup-keep`, default 3); the deploy itself
+removes none.
+
+Rolling back to dev.29 needs nothing: no stored shape or SQL changed. dev.29's
+deploy.sh prunes without asking and knows neither new flag.
