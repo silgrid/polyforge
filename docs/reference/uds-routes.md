@@ -82,11 +82,14 @@ polyforge#160); `POST /profiles` and `POST /profiles/{profile}/verify-key`;
 | GET | `/task/memories/{id}` | A task agent's `pf memory show`: read one memory of the calling task's own project. | task |
 
 Authoritative source for this table is the code itself — the station's
-route table, `STATION_ROUTES` in `packages/pf-station/src/routes`: dev.28's
-mount list as frozen in `conformance/tables/uds-routes.json`, less the 17 rows
-dev.29 removed with the verbs and features that called them (`CUT_ROUTES`
-in the same module, each row with its reason; the Cell-level copy of
-`GET /profiles` among them, which the Host answers). The design docs' reference
+route set, `STATION_ROUTES` in `packages/pf-station/src/engine/station.ts`,
+which gathers each station module's own route table (cells, jobs, watch,
+step, analysis and the engine's); `packages/pf-station/test/engine/routes.test.ts`
+pins it. Against dev.28's mount list, dev.29 removed 17 rows with the verbs
+and features that called them (each answers 404, as any unknown route; the
+Cell-level copy of `GET /profiles` among them, which the Host answers), and
+dev.30 serves `GET /status`, `POST /ops/config` and `POST /config/reload` as
+one Host row each where dev.28 had a Host row and a Cell row behind it. The design docs' reference
 (`docs/design/polyforge-vnext/reference.md` §6.1 — the [architecture
 page](../architecture.md) lists the design docs' reading order) keeps the
 dev.28 table with its process-tree guard as a design record.

@@ -19,7 +19,7 @@ import type { AihubClient } from '@polyforge/pf-core/aihub';
  */
 export type RawJSON = Buffer;
 
-/** One request to the station's pf face (Go: the daemon's UDS HTTP routes, conformance/tables/uds-routes.json). */
+/** One request to the station's pf face (its routes: STATION_ROUTES in packages/pf-station/src/engine/station.ts). */
 export interface EngineRequest {
   /** GET | POST | PATCH | DELETE … */
   method: string;

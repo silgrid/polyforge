@@ -9,8 +9,8 @@
 //     escaping, numbers, null/[]/{} and MarshalIndent layout on real output;
 //   typed — every object node of ≥ 2 keys whose key set fits a schema type
 //     (all keys are its fields, all its required fields present) is decoded
-//     into that type and re-encoded from the type: field order from
-//     go-layout.json, omitempty/zero values, nested types. A node counts as
+//     into that type and re-encoded from the type: field order from its
+//     descriptor, omitempty/zero values, nested types. A node counts as
 //     verified when one fitting type reproduces it exactly.
 //
 // The recordings were normalized after the fact (internal/polyforge/cli/
