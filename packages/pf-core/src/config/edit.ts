@@ -328,23 +328,6 @@ export function quotePatternList(key: string, items: readonly string[]): string 
   return quoteLiteralList(key, 'pattern', 'a pattern is plain text: match a shorter part of the message that leaves the quote out', items);
 }
 
-/** RE2's metacharacters (Go regexp.QuoteMeta's set). */
-const regexChars = /[\\.+*?()|[\]{}^$]/;
-
-/**
- * patternListNote: the note a failure-classification list write says when items hold regular-expression characters.
- * Since dev.30 a pattern is plain text matched case-insensitively (liveconfig.ts); pf v0.3.0-dev.29 and older still
- * read the lists as RE2 and refuse the whole [daemon] table on one pattern RE2 cannot compile. Delete the note with
- * the rollback window to dev.29.
- */
-function patternListNote(key: string, items: readonly string[]): string | undefined {
-  const marked = items.filter((p) => regexChars.test(p));
-  if (marked.length === 0) return undefined;
-  return `note: ${key}: ${marked.map(goQuote).join(', ')} ${marked.length === 1 ? 'is' : 'are'} matched as plain text (case-insensitive), ` +
-    'not as a regular expression; pf v0.3.0-dev.29 and older read these lists as RE2 regexes and refuse the whole [daemon] table ' +
-    'if one is not valid RE2 — rewrite such a pattern before going back';
-}
-
 /** One [step_tiers] tier's candidate array inner body (polyforge#143). */
 export function quoteCandidateList(key: string, items: readonly string[]): string {
   return quoteLiteralList(key, 'candidate', 'a model id cannot hold \' beside a backslash or a " — rewrite the id', items);
@@ -414,11 +397,8 @@ function goQuoteChar(c: string): string {
   return "'" + q.slice(1, -1) + "'";
 }
 
-/**
- * configSetValue: the text the editor writes for a key (and a workspace section's / policy list's items), and the note
- * the write says when it holds one (a pattern list with regular-expression characters).
- */
-export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: string): { value: string; items: string[]; note?: string } {
+/** configSetValue: the text the editor writes for a key (and a workspace section's / policy list's items). */
+export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: string): { value: string; items: string[] } {
   if (k.kind === 'workspace') {
     if (args.length !== 1) throw new Error(`config set ${k.raw}: expected one value, projects=<a,b,c>`);
     return { value: '', items: parseProjectsValue(args[0]!) };
@@ -458,9 +438,7 @@ export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: s
         case 'model_error_patterns': {
           const r0 = unmarshalStringList(val);
           if (!r0.ok) throw new Error(`config set ${k.raw}: the value is a JSON list of texts, e.g. '["gateway timeout", "over quota"]': ${r0.err}`);
-          const pats = r0.items ?? [];
-          const note = patternListNote(k.raw, pats);
-          return { value: '[' + quotePatternList(k.raw, pats) + ']', items: [], ...(note === undefined ? {} : { note }) };
+          return { value: '[' + quotePatternList(k.raw, r0.items ?? []) + ']', items: [] };
         }
         case 'max_concurrent_jobs':
         case 'max_concurrent_tasks':
