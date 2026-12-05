@@ -3,6 +3,7 @@ import type { ComponentType, RefObject } from 'react';
 import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { ClientHosts } from './client-workstations.ts';
+import { closeMenu, menuClosing } from './details-menu.ts';
 import { toast } from './ui/index.ts';
 import './workstations.css';
 
@@ -36,10 +37,7 @@ export function WorkstationMenu({ ref, hosts, own, disabled, icon: Icon, onAdd, 
 
   /** Closes the menu and puts focus on its summary, where a dialog opened next returns it. */
   function close() {
-    const element = details.current;
-    if (!element) return;
-    element.open = false;
-    element.querySelector('summary')?.focus();
+    if (details.current) closeMenu(details.current);
   }
 
   async function choose(row: ClientWorkstation) {
@@ -59,14 +57,7 @@ export function WorkstationMenu({ ref, hosts, own, disabled, icon: Icon, onAdd, 
 
   return <details ref={details} className="shell-station-menu" onToggle={event => {
     if (event.currentTarget.open) hosts?.refresh();
-  }} onBlur={event => {
-    if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-  }} onKeyDown={event => {
-    if (event.key === 'Escape' && event.currentTarget.open) {
-      event.preventDefault();
-      close();
-    }
-  }}>
+  }} {...menuClosing}>
     <summary className="shell-button" aria-label={menu.summary(name)} title={current?.origin ?? own.origin}>
       <Icon name="station" /><span>{name}</span><Icon name="chevron" />
     </summary>
