@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -735,6 +736,9 @@ test('Pi CLI RPC: a native session carries the host\'s session rules in its syst
 test('Pi CLI RPC: a soft point runs under the access policy extension: 按需确认 asks over the host dialog, deny blocks bash and bg_run, a subagent inherits it, a policy that fails to load stops the start', {
   skip: process.env.PF_STATION_PI_TEST_REAL !== '1', timeout: 120_000,
 }, async t => {
+  // The Pi this ran on (PF_STATION_PI, as the adapter picks it), for the log.
+  const binary = process.env.PF_STATION_PI?.trim() || 'pi';
+  t.diagnostic(`Pi ${execFileSync(binary, ['--version'], { encoding: 'utf8', env: { ...process.env, PI_OFFLINE: '1' } }).trim()} (${binary})`);
   // The parent (offered Agent) follows the prompt; a child runs the command its prompt names and echoes the result.
   const { root } = await extensionHome(t, (n, chunk, body) => {
     const last = (body.messages as Wire[]).at(-1);

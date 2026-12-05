@@ -38,7 +38,6 @@ export const later = {
   stuck: { since: 'v0.4 M1', why: '要各步骤的历史耗时' },
   failed: { since: 'v0.4 M1', why: '要派发记录' },
   throttled: { since: 'dev.31', why: '要心跳 live' },
-  mineQueued: { since: 'dev.31', why: '摘要行不带提单人' },
 } as const satisfies Record<string, Later>;
 export const laterText = ({ since, why }: Later) => `${since} 起提供 · ${why}`;
 
@@ -67,6 +66,18 @@ export const timeText = (at: number | string) => clock.format(new Date(at));
 export function sinceText(at: string | undefined, now: number) {
   const time = at ? Date.parse(at) : NaN;
   return Number.isFinite(time) ? spanText((now - time) / 1000) : undefined;
+}
+
+/** 执行 marks a current step that has run longer than this many minutes (v2 §18-Q4: fixed until v0.4 M1's per-step baseline). */
+export const stepOverdueMinutes = 60;
+
+/** Since when a row's current step runs, when known: the heartbeat's (`live`) or this host's own job's (`local`). */
+export const stepStartOf = (row: Pick<Row, 'live' | 'local'>) => row.live?.stepStartedAt ?? row.local?.stepStartedAt;
+
+/** Whether the current step has run longer than stepOverdueMinutes at `now`; exactly that long is not yet. */
+export function stepOverdue(row: Pick<Row, 'live' | 'local'>, now: number): boolean {
+  const start = Date.parse(stepStartOf(row) ?? '');
+  return Number.isFinite(start) && now - start > stepOverdueMinutes * 60_000;
 }
 
 /** 需要关注's reasons, as tags (the host already ordered them: 本机待答 > 持有机器失联 > 受阻 > 暂停). */

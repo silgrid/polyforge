@@ -34,9 +34,9 @@ const startsAll = { confirm: undefined, workspace: undefined, 'read-only': undef
 
 test('Claude capability returns only confirm in defaults and on unsupported architectures', async t => {
   const cwd = '/private/pf-capability-test/project';
-  assert.deepEqual(await refusals(cwd), refused('项目内授权和只读需要可续接的 Claude 会话。'));
+  assert.deepEqual(await refusals(cwd), refused('项目内隔离和只读隔离需要可续接的 Claude 会话。'));
   t.mock.property(process, 'arch', 'arm64');
-  assert.deepEqual(await refusals(cwd, undefined, '/private/pf-capability-test/runtime'), refused('项目内授权和只读仅支持 Linux x64。'));
+  assert.deepEqual(await refusals(cwd, undefined, '/private/pf-capability-test/runtime'), refused('项目内隔离和只读隔离仅支持 Linux x64。'));
 });
 
 test('Claude capability maps filesystem and unexpected failures to fixed messages', {
@@ -46,7 +46,7 @@ test('Claude capability maps filesystem and unexpected failures to fixed message
   t.after(() => rm(privatePath, { recursive: true, force: true }));
   const cwd = join(privatePath, 'project');
   const stateDir = join(privatePath, 'runtime');
-  assert.deepEqual(await refusals(cwd, undefined, stateDir), refused('项目内授权和只读需要工作区外的运行目录和可执行文件。'));
+  assert.deepEqual(await refusals(cwd, undefined, stateDir), refused('项目内隔离和只读隔离需要工作区外的运行目录和可执行文件。'));
   const requested = { get model(): never { throw new Error(`unlisted diagnostic ${privatePath}`); } };
   assert.deepEqual(await refusals(cwd, requested, stateDir), refused('无法核验 Claude 运行环境。'));
 });
@@ -296,14 +296,14 @@ test('real 2.1.326 restricted adapter starts, confirms exact MCP tools and media
   const oldOAuth = process.env.CLAUDE_CODE_OAUTH_TOKEN;
   process.env.CLAUDE_CODE_OAUTH_TOKEN = 'synthetic-oauth';
   try {
-    assert.deepEqual(await refusals(cwd, undefined, stateDir), refused('项目内授权和只读只支持主机保存的网关，不支持环境变量或 OAuth 鉴权。'));
+    assert.deepEqual(await refusals(cwd, undefined, stateDir), refused('项目内隔离和只读隔离只支持主机保存的网关，不支持环境变量或 OAuth 鉴权。'));
     await assert.rejects(claude.start({ id, cwd, stateDir, access: presets.workspace, onEvent() {}, onExit() {} }), /OAuth/);
   } finally {
     if (oldOAuth === undefined) delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
     else process.env.CLAUDE_CODE_OAUTH_TOKEN = oldOAuth;
   }
   await writeFile(settingsPath, JSON.stringify({ ...settings, hooks: {} }));
-  assert.deepEqual(await refusals(cwd, undefined, stateDir), refused('项目内授权和只读要求 Claude 的 settings.json 只含网关地址和 Token。'));
+  assert.deepEqual(await refusals(cwd, undefined, stateDir), refused('项目内隔离和只读隔离要求 Claude 的 settings.json 只含网关地址和 Token。'));
   await assert.rejects(claude.start({ id, cwd, stateDir, access: presets.workspace, onEvent() {}, onExit() {} }), /settings\.json/);
 });
 

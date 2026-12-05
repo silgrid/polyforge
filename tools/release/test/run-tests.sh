@@ -1493,6 +1493,68 @@ sed -i 's/检查更新…//; $ a autoUpdater' "$VMS/out/main/index.js"
 VMS_OUT=$(python3 -I "$LIB/smoke/verify-mac.py" --static "$VMS/out" "$VMS/package.json" 2>&1)
 VMS_RC=$?
 ok 'verify-mac.py --static：缺一个标记、多一个已删的标记 → 失败，两处一次列出' bash -c '[[ $1 != 0 && $2 == *"检查更新…"* && $2 == *autoUpdater* ]]' _ "$VMS_RC" "$VMS_OUT"
+# dev.31 PREVIEW: a host's /preview/<port>/ in a BrowserWindow of its own (main/index.ts openPreview, the build's text
+# here): the host page's session, no preload, every navigation, redirect and new window kept to that origin's /preview/.
+# verify-mac lets that one window be a BrowserWindow, locked so, and no other.
+VMP=$T/vmp
+cp -a "$VMS" "$VMP"
+# VMS's build with the marker the case above took out back in and the one it added gone: it passes as it is.
+sed -i '/^autoUpdater$/d' "$VMP/out/main/index.js"
+printf '检查更新…\n' >> "$VMP/out/main/index.js"
+cat >> "$VMP/out/main/index.js" <<'JS'
+function isPreviewPage(origin, address) {
+  const url = URL.parse(address);
+  if (!url || url.origin !== origin || url.username || url.password) return false;
+  if (url.protocol !== "https:" && url.protocol !== "http:") return false;
+  return /^\/preview\/[1-9][0-9]{0,4}\//.test(url.pathname) && Number(url.pathname.split("/")[2]) <= 65535 && !/%(?:2f|5c)/i.test(url.pathname);
+}
+const isolatedPreferences = {
+  sandbox: true,
+  contextIsolation: true,
+  nodeIntegration: false,
+  nodeIntegrationInSubFrames: false,
+  nodeIntegrationInWorker: false,
+  webviewTag: false,
+  webSecurity: true,
+  navigateOnDragDrop: false
+};
+function openPreview(origin, profile, url) {
+  const window = new electron.BrowserWindow({
+    width: 1200,
+    height: 800,
+    title: "预览",
+    autoHideMenuBar: true,
+    webPreferences: { ...isolatedPreferences, session: profile }
+  });
+  const contents = window.webContents;
+  contents.setWindowOpenHandler(({ url: next }) => {
+    if (isPreviewPage(origin, next)) openPreview(origin, profile, next);
+    return { action: "deny" };
+  });
+  contents.on("will-navigate", (event) => {
+    if (!isPreviewPage(origin, event.url)) event.preventDefault();
+  });
+  contents.on("will-redirect", (event) => {
+    if (event.isMainFrame && !isPreviewPage(origin, event.url)) event.preventDefault();
+  });
+  contents.on("will-attach-webview", (event) => event.preventDefault());
+  void window.loadURL(url);
+}
+    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url);
+JS
+ok 'verify-mac.py --static：预览窗口（openPreview：主机页的会话、无 preload、只留在同源 /preview/）是唯一另一个 BrowserWindow → 0' \
+  python3 -I "$LIB/smoke/verify-mac.py" --static "$VMP/out" "$VMS/package.json"
+vmp_variant() {   # vmp_variant NAME SED: a copy of VMP's build with one edit; verify-mac --static's exit code and output
+  rm -rf "$T/vmp-$1" && cp -a "$VMP" "$T/vmp-$1" && sed -i "$2" "$T/vmp-$1/out/main/index.js"
+  python3 -I "$LIB/smoke/verify-mac.py" --static "$T/vmp-$1/out" "$VMS/package.json"
+}
+no 'verify-mac.py --static：预览窗口带 preload → 失败' vmp_variant preload 's|webPreferences: { ...isolatedPreferences, session: profile }|webPreferences: { ...isolatedPreferences, session: profile, preload: "/x.js" }|'
+no 'verify-mac.py --static：预览窗口的导航不再限于同源 /preview/ → 失败' vmp_variant navigate 's|    if (!isPreviewPage(origin, event.url)) event.preventDefault();|    void event;|'
+no 'verify-mac.py --static：预览窗口放行任意新窗口 → 失败' vmp_variant open 's|    return { action: "deny" };|    return { action: "allow" };|'
+no 'verify-mac.py --static：isPreviewPage 不再要求同源 → 失败' vmp_variant origin 's/url.origin !== origin || //'
+no 'verify-mac.py --static：主机页不经 isPreviewPage 就开预览 → 失败' vmp_variant caller 's|    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url);|    openPreview(origin, contents.session, url);|'
+no 'verify-mac.py --static：openPreview 之外还有 BrowserWindow → 失败' vmp_variant other '$ a const extra = new electron.BrowserWindow({});'
+no 'verify-mac.py --static：隔离选项不再 sandbox → 失败' vmp_variant sandbox 's|  sandbox: true,|  sandbox: false,|'
 # verify-mac.py --kiri: the package's Resources/kiri alone (MACSPLIT: no host image in the app; start.mjs, the Kiri
 # runtime and release.json with this release and the app's lowest base level, which the paired arm64 base meets)
 VK=$T/vmk

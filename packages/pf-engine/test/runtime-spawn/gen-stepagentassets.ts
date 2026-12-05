@@ -22,10 +22,12 @@ export const generatedModule = join(repoRoot, 'packages', 'pf-engine', 'src', 'r
 
 /**
  * The embed set's patterns over assetsDir (the Go embed's `//go:embed` line, file for file): the subagent extension
- * whole, the guard's two sources (its node test files are deliberately left out: the step agent directory carries
- * only index.ts and rules.ts) and the worker agent.
+ * whole, the guard's sources (its node test files are deliberately left out: the step agent directory carries only
+ * index.ts and rules.ts, and since polyforge#286 dev.31 access.ts and match.ts — the step's access and the station's
+ * command matcher, a byte copy of harness/src/access/match.ts) and the worker agent.
  */
-export const embedPatterns: readonly string[] = ['extensions/subagent/*', 'extensions/guard/index.ts', 'extensions/guard/rules.ts', 'agents/worker.md'];
+export const embedPatterns: readonly string[] = ['extensions/subagent/*', 'extensions/guard/index.ts', 'extensions/guard/rules.ts',
+  'extensions/guard/access.ts', 'extensions/guard/match.ts', 'agents/worker.md'];
 
 /** path.Match for one path element: `*` and `?` (a character class is refused rather than half-implemented). */
 function segmentRegExp(seg: string): RegExp {

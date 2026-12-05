@@ -4,11 +4,16 @@
 // stepsWritable; verbs_workflow.go laneMissing, projectLaneSets,
 // laneResolver, laneOf, missingLanes, missingLanesText). The station names
 // its built-in lanes root (GET /status workflows_dir); a project's lane set
-// is those lanes plus the user lanes of the workspace the mapping maps it to.
+// is those lanes, the public workflows the project installed (dev.31
+// REG-HOST: read through the station's /aihub proxy only when a lane is not
+// found among the other two, each version from this host's lane cache under
+// the CLI environment's data dir) and the user lanes of the workspace the
+// mapping maps it to.
 
-import type { Plan } from '@polyforge/pf-core/config';
+import type { AihubClient } from '@polyforge/pf-core/aihub';
+import { dataDir, userHomeDir, type Plan } from '@polyforge/pf-core/config';
 import { decode, go, type cli as wire, type GoType } from '@polyforge/pf-core/contract';
-import { CodeLaneMissing, LaneSet, type Lane } from '@polyforge/pf-core/workflow';
+import { CodeLaneMissing, LaneSet, installedLanes, laneCacheRoot, type InstalledLane, type Lane } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../kernel/context.ts';
 import type { EngineTransport } from '../kernel/op.ts';
 import { callEngine } from '../transport/index.ts';
@@ -59,8 +64,8 @@ export function stepsWritable(f: DaemonFacts): { ok: boolean; reason: string } {
   return { ok: true, reason: '' };
 }
 
-/** projectLaneSets: a project's lane set — the built-in lanes under root plus its mapped workspace's user lanes ("" when unmapped). */
-export function projectLaneSets(root: string, m: Plan): (project: string) => LaneSet {
+/** projectLaneSets: a project's lane set — the built-in lanes under root, its installs when given, and its mapped workspace's user lanes ("" when unmapped). */
+export function projectLaneSets(root: string, m: Plan, installed: ReadonlyMap<string, readonly InstalledLane[]> | null = null): (project: string) => LaneSet {
   return (project) => {
     let ws = '';
     try {
@@ -68,8 +73,48 @@ export function projectLaneSets(root: string, m: Plan): (project: string) => Lan
     } catch {
       ws = '';
     }
-    return LaneSet.forWorkspace(root, ws);
+    return LaneSet.forWorkspace(root, ws, installed?.get(project) ?? []);
   };
+}
+
+/** The installs a project reads (AihubClient.projectWorkflows through the station's /aihub proxy). */
+export type InstallsHub = Pick<AihubClient, 'projectWorkflows'>;
+
+/** A reader of a project's installed public workflows. */
+export type InstallsOf = (project: string) => Promise<InstalledLane[]>;
+
+/** hostLaneCache: this host's lane cache as the CLI environment names it (<data-dir>/lanes; the station fills it). */
+export function hostLaneCache(env: Readonly<Record<string, string | undefined>>): string {
+  return laneCacheRoot(dataDir(userHomeDir(env), env));
+}
+
+/**
+ * installsReader: a project's installed public workflows, read once per project and reader; none on an AIHub
+ * without the registry (registryAbsent) or after any failed read — the lane then reads as missing, as before.
+ */
+export function installsReader(hub: () => Promise<InstallsHub>, cacheRoot: string): InstallsOf {
+  const seen = new Map<string, Promise<InstalledLane[]>>();
+  return (project) => {
+    let p = seen.get(project);
+    if (p === undefined) {
+      p = (async () => {
+        try {
+          return installedLanes((await (await hub()).projectWorkflows(project)).installs, cacheRoot);
+        } catch {
+          return [];
+        }
+      })();
+      seen.set(project, p);
+    }
+    return p;
+  };
+}
+
+/** withInstalls: set, or — when it lacks bundle — the same set over project's installs (read only then). */
+export async function withInstalls(set: LaneSet, bundle: string, installs: InstallsOf | null, project: string): Promise<LaneSet> {
+  if (installs === null || set.builtin === '' || set.resolve(bundle).ok) return set;
+  const inst = await installs(project);
+  return inst.length === 0 ? set : new LaneSet(set.builtin, set.user, inst);
 }
 
 /** laneResolver: the lane a project's work item bound to bundle runs on; null when it cannot be read (read as requiring acceptance). */
@@ -96,7 +141,15 @@ export async function laneOf(cli: CliContext, project: string, bundle: string): 
   } catch {
     return null;
   }
-  return laneResolver(await readHostFacts(cli), plan)(project, bundle);
+  const f = await readHostFacts(cli);
+  if (!f.reachable || f.workflowsDir === '') return null;
+  try {
+    // a lane neither built-in nor the workspace's is looked up among the project's installs
+    const set = await withInstalls(projectLaneSets(f.workflowsDir, plan)(project), bundle, installsReader(() => cli.aihub(), hostLaneCache(cli.env)), project);
+    return set.load(bundle).lane;
+  } catch {
+    return null;
+  }
 }
 
 /** laneMissing: one work item a claim refuses because its lane is not in its workspace's lane set (WFC-123). */
@@ -113,13 +166,17 @@ export const LaneMissing: GoType<LaneMissing> = go.struct<LaneMissing>('cli.lane
   go.field('code', go.string),
 ]);
 
-/** missingLanes: the queued items bound to a lane their project's set (setOf) does not carry, in id order; null when none. */
-export function missingLanes(setOf: (project: string) => LaneSet, items: readonly Partial<wire.WIView>[]): LaneMissing[] | null {
+/**
+ * missingLanes: the queued items bound to a lane their project's set (setOf) does not carry — nor, when installs is
+ * given, the project's installed public workflows (read only for such an item) — in id order; null when none.
+ */
+export async function missingLanes(setOf: (project: string) => LaneSet, items: readonly Partial<wire.WIView>[], installs: InstallsOf | null = null): Promise<LaneMissing[] | null> {
   const out: LaneMissing[] = [];
   for (const it of items) {
     const bundle = it.bundle_name;
     if (it.status !== 'queued' || bundle === null || bundle === undefined || bundle === '') continue;
-    if (!setOf(it.project ?? '').resolve(bundle).ok) out.push({ id: it.id ?? '', slug: it.slug ?? '', bundle, code: CodeLaneMissing });
+    const set = await withInstalls(setOf(it.project ?? ''), bundle, installs, it.project ?? '');
+    if (!set.resolve(bundle).ok) out.push({ id: it.id ?? '', slug: it.slug ?? '', bundle, code: CodeLaneMissing });
   }
   if (out.length === 0) return null;
   out.sort((a, b) => Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));

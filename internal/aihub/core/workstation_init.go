@@ -19,10 +19,17 @@ package core
 // workstation's) are a writer and the `workstation` project, the host's
 // built-in hub passes an admin and no project at all. The name keeps the
 // retired workstation's history; v0.3.0 removed `pf first-boot`.
+//
+// polyforge#286 dev.31: UserID pins the user's id (the built-in hub's
+// delete builds a new empty store for the same administrator, whom the
+// daemon's Cell is bound to): a created user gets it, a user found by the
+// email with another id — or the id held by another email — is refused
+// aihub-identity-mismatch before anything is written.
 
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/silgrid/polyforge/internal/common/api"
@@ -45,6 +52,9 @@ type WorkstationInitRequest struct {
 	ProjectName string
 	// KeyName is the API key's fixed name: the revoke-and-reissue target.
 	KeyName string
+	// UserID, when set, is the id the user must have (created with it,
+	// or found with it); empty creates a fresh usr_ id.
+	UserID string
 }
 
 // WorkstationInitResult is what one transaction established.
@@ -109,15 +119,26 @@ func (m *AdminManager) WorkstationInit(req WorkstationInitRequest) (*Workstation
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
-		id, err := NewID("usr_")
-		if err != nil {
-			return nil, err
+		id := req.UserID
+		if id == "" {
+			if id, err = NewID("usr_"); err != nil {
+				return nil, err
+			}
+		} else {
+			var email string
+			if err := tx.QueryRow(`SELECT email FROM users WHERE id=?1`, id).Scan(&email); err == nil {
+				return nil, fmt.Errorf("aihub-identity-mismatch: the user id %s belongs to %s, not %s — nothing was written", id, email, req.Email)
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
 		}
 		if _, err := tx.Exec(`INSERT INTO users(id, display_name, email, kind, role, created_at)
 			VALUES (?1,?2,?3,'human',?4,?5)`, id, req.DisplayName, req.Email, req.Role, Now()); err != nil {
 			return nil, err
 		}
 		res.UserID, res.UserCreated = id, true
+	} else if req.UserID != "" && res.UserID != req.UserID {
+		return nil, fmt.Errorf("aihub-identity-mismatch: %s is the user %s, not %s — nothing was written", req.Email, res.UserID, req.UserID)
 	}
 
 	// the local project, when one is named: found by name, created when

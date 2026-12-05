@@ -5,6 +5,7 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 - 下载更新：`segfetch.mjs` 分段并行下载，加 `requires.base` 门；
 - 内置 AIHub：监管进程，以及快照 / 迁移 / 恢复事务；
 - tailscaled；
+- 容器引擎 Kiri（经镜像里的 root 启动门运行，dev.31）；
 - 工作站服务（station，执行引擎在它里面，CONTRACT 附录 D4）；
 - 控制套接字；
 - 回退后由旧 release 清理现场。
@@ -27,11 +28,12 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 | `tree.mjs` | stage 1 自己的 `pf-tree-v1` 实现（异步，不阻塞心跳），用 CONTRACT 向量测试 |
 | `release.mjs` | 安装下载的 release（§I2.4）：已装 release 里有同一签名树的组件直接复制（见「下载」的组件去重），其余组件 ZIP → `downloads/` → 每个组件只解压到自己的根目录 → `unzip -tq` → 写 `.release.json` → 重算树摘要并核对 → fsync → rename |
 | `segfetch.mjs` | 分段并行下载器（原 `bundle/segfetch.mjs` 移到这里，见下文「下载」） |
-| `hub.mjs` | 内置 AIHub（照搬 dev.25），新增 `revertHub`（先用目标 pf 的 `storeVerdict` 判定）、隔离区列表 `listQuarantine`、恢复日志 `restore.json` |
+| `hub.mjs` | 内置 AIHub（照搬 dev.25），新增 `revertHub`（先用目标 pf 的 `storeVerdict` 判定）、隔离区列表 `listQuarantine`、恢复日志 `restore.json`；dev.31 加唯一的 aside 名 `asideName`、删除 `deleteHub`、清空 `purgeQuarantine`/`sweepTrash`、启动前续做 `settleQuarantine`、非正常停止后的检查 `checkStore`、401 重发策略 `keyVerdict` |
 | `tailscale.mjs` | tailscaled 的辅助函数（照搬 dev.25） |
+| `container-engine.mjs` | 容器引擎 Kiri（dev.31）：开关 `engine.json`、经 `/run/polyforge/engine.sock` 请镜像的 `engine-gate.mjs` 以 root 运行已安装版本、就绪探测、退避重启、`containers` 控制命令；`supervise.mjs` 只有挂钩行（见下文「运行时：容器引擎」） |
 | `components.mjs` | station（含引擎）、ingress、本机请求、空闲检查（照搬 dev.25） |
 | `legacy.mjs` | 过渡代码（附录 B3）：代管 dev.22–25 的 legacy release 时，按 dev.28 的做法起它的组件——Go pf 的 `pf supervise`（daemon 环境加 mise shims）和 `station/src.ts`，两个进程对 launcher 算一个任务。删除条件：没有 dev.22–25 的卷还要接管 |
-| `control.mjs` | 控制套接字的服务端和客户端 |
+| `control.mjs` | 控制套接字的服务端和客户端（一行请求最多 8 KiB：`aihub purge` 最多 20 个名字） |
 | `legacy-home.mjs` | 过渡代码：Harness 配置迁移，原在 `kiri/boot-station.sh`。删除条件：第一个正式 v0.3.0 tag 发布之后 |
 
 打包规则（MPK，`bundle/README.md`「组件内容」）：
@@ -55,13 +57,13 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 3. 有 `PF_BOOT_SEED_RELEASE`（mode 为 normal）时判断种子，什么组件都还没启动：
    - **拒绝**：种子不比自己新、目录缺失（`seed-not-newer` / `seed-missing`）；`upgrade.json` 还在（`aihub-restore-required`）；空间不够快照（`aihub-snapshot-space`）；快照 integrity 失败。拒绝时照常启动，stderr 写 `launcher seed-declined-<码>`。stage 0 下次启动会再提供。
    - **接受**：快照 → 写 kind=`seed` 的 `requested` transition（`payload {hubRan, snapshot}`）→ `exit 75`。
-4. tailscaled、ingress，然后 hub、station，全部健康后 `READY`，最后才开始监听控制套接字（与 dev.25 相同）。候选启动失败时先停掉自己启动的组件，再 `FAIL <码>` 并 exit 1。已提交的 release 启动失败时按 1 s 起翻倍、最多 60 s 的间隔重试（见「运行时：工作站服务」），一直重试，直到 stage 0 的 READY 上限。
+4. tailscaled 与容器引擎（开关打开时，不挡 station）、ingress，然后 hub、station，全部健康后 `READY`，最后才开始监听控制套接字（与 dev.25 相同）。候选启动失败时先停掉自己启动的组件，再 `FAIL <码>` 并 exit 1。已提交的 release 启动失败时按 1 s 起翻倍、最多 60 s 的间隔重试（见「运行时：工作站服务」），一直重试，直到 stage 0 的 READY 上限。
 
 ## 切换（在线 upgrade / revert）
 
 1. upgrade 依次执行（与 dev.25 相同）：`check`、`requires.base` 门、下载安装、引擎空闲、上次恢复已完成、快照空间、维护租约、drain、续租。引擎在 station 的 pf 套接字（`<data>/daemon.sock`）上答 `/status`、`/ops/drain`，路由、键名和原因码（`daemon-busy` 等）都与 dev.28 的 daemon 相同。
    「引擎空闲」：计数（queue、tasks、后台模型调用、每个 Cell 的 running/pending）全为 0，且 `jobs` 为空或全是**已落定的暂停**（`status: paused` 且 `pause_settled: true`：`pf pause` 已经完成收尾，即 SessionEnd(paused) 已送达 AIHub，没有挂起或 park 的 close，也没有正在进行的 resume）。这样的工单保留记录，但不占 agent 和槽位，所以不挡升级。暂停还没收尾完的工单，以及其余状态（running、needs_input、claiming 等），仍回答 `daemon-busy`。随后的 drain 由引擎按同一条件再判一次（pf `upgradeIdle`）。
-2. 之后**停掉全部三个组件**（hub、station、tailscaled），用当前 pf 拍快照（`aihub/upgrade.json`，格式不变）。
+2. 之后**停掉全部组件**（hub、station、tailscaled、容器引擎），用当前 pf 拍快照（`aihub/upgrade.json`，格式不变）。
 3. 写 `transition.json`（`requested`，`payload {hubRan, snapshot}`），回答 `{status:'switching', transition, to}`，然后 **exit 75**。这一步不写 `selection.json`：指针只有 stage 0 写。
 4. 第 2–3 步之间失败（例如快照 integrity 失败、transition 写入失败）时什么都没切换：丢掉为这次切换拍的快照，重新启动自己的组件，回答 `rolled-back / <码>`。
 5. 已经装好、但这次被拒绝的 release 不删除（只有 stage 0 在启动时修剪）。下次升级同一版本时，如果某个目录的已签名信封和树摘要完全相同，就直接复用它。
@@ -97,6 +99,7 @@ owner Q4：tailscaled 不跨切换保持。旧 release 停掉它，接下来运�
 | `upgrade <版本>` | **格式与 dev.25 相同**：`{status, version, reason?}`，`status` 仍只有 `upgraded`、`rolled-back`、`unchanged`、`recovery-required` 四种（没有新的 status）。切换期间 CLI 一直等待，从 `boot-state.json` 的 `lastOutcome` 读结果；回退时还要等旧 release 再次 READY，再把 `lastOutcome.notes` 里的 `aihub-restore-required` 作为 reason | 0；请求发出后连接出错：输出 `recovery-required`，exit 1 |
 | `revert --expect-current <uuid> --to <uuid>` | §I1.18.3：`{status:'reverted'\|'refused'\|'failed', mode:'online', reason, current}` | 0 / 3 / 5；参数错误 2 |
 | `aihub status\|start\|stop`、`aihub restore <快照>` | 与 dev.25 相同（见下文） | 0 / 1 |
+| `aihub delete`、`aihub purge <名字>…`（dev.31） | 状态对象；`delete` 与 `restore` 的回答另带 `aside`（数据挪进的隔离区条目）。`purge` 收 1–20 个名字（见下文「删除与清空」） | 0 / 1 |
 | `tailscale status\|start [hostname]\|stop\|restart` | 与 dev.25 相同（见下文） | 0 / 1 |
 | `launcher-status` | `{abi:1, release:{version,id}, mode, foster, transition:{id,kind,phase}\|null, switching?, station}`；`station` 为 `{state: starting\|running}`、`{state: degraded, reason: 'station-engine-down'}` 或 `{state: failed, reason, failures, retryMs}`（见「运行时：工作站服务」） | 0 / 1 |
 
@@ -112,7 +115,7 @@ upgrade 的 reason 比 dev.25 多出的固定码（客户端文案表应补上�
 | `version-not-newer`、`release-*`、`base-too-old`、`state-write-failed` 等 | `rolled-back` | stage 0 拒绝了候选（`rejected`，候选从未启动） |
 | `switch-outcome-unknown` | `recovery-required` | 等待 2100 s 仍没有 `lastOutcome` |
 
-控制套接字 `components/control.sock`（一行 JSON 请求，回答 `{value}` 或 `{error}`）：`upgrade`、`revert {expectCurrent, to}`、`launcher {action:'status'}`、`aihub …`、`tailscale …`。`check` 不再走套接字。切换已记录之后，任何请求都回答 `{error:'switching'}`。
+控制套接字 `components/control.sock`（一行 JSON 请求，回答 `{value}` 或 `{error}`）：`upgrade`、`revert {expectCurrent, to}`、`launcher {action:'status'}`、`aihub …`、`tailscale …`、`containers …`（只走套接字，没有 CLI 子命令）。`check` 不再走套接字。切换已记录之后，任何请求都回答 `{error:'switching'}`。
 
 ## 接口 I6 的消费
 
@@ -144,7 +147,7 @@ stage 1 除了工作站服务，还监管主机自己的 AIHub，在 pf 里就�
 
 - **进程**：本 release 的 `bin/pf aihub --data-dir <state>/aihub/data --listen 127.0.0.1:8420`；TS 的 `bin/pf` 用 execve 把它交给 Go 的 `station/aihub/aihub`（同一 pid，CONTRACT 附录 D2），所以 hub.mjs 的调用都不变。环境与 station 相同，但不含 `PF_STATION_PASSWORD`。输出写入 `aihub/aihub.log`（0600），每次启动时如果超过 10 MiB 就轮转为 `aihub.log.1`。
 - **就绪**：进程活着，并且不带凭据的 `GET /api/v1/me` 返回 typed 401（`AUTH-401`），30 秒为限。
-- **启动顺序**：先续完被打断的恢复（见下文「恢复日志」），然后 hub（`migrate --check` → 需要时先快照再迁移 → 身份 → 启动 → 就绪）→ 工作站服务。
+- **启动顺序**：stage 1 每次启动先续完被杀的删除（`quarantine/*.partial`）并在后台清掉 `trash/`（见下文「删除与清空」）；每次 hub 启动先续完被打断的恢复（见下文「恢复日志」），上次没有正常停止就先检查库（见下文「非正常停止后的检查」），然后 hub（`migrate --check` → 需要时先快照再迁移 → 身份 → 写 `running.json` → 启动 → 就绪 → 绑定密钥 → 5 s 后探测密钥）→ 工作站服务。
 - **重启**：hub 退出后退避重启，从 5 s 起每次翻倍、封顶 60 s，连续运行满 60 s 后清零。hub 退出不会让工作站服务重启。
 - **严格与宽松**：候选只有在切换前 hub 正在运行（`payload.hubRan`）时，才把 hub 算进自己的启动健康（失败就 `FAIL`，由 stage 0 回滚）。种子事务把启用的 hub 算进去。已提交 release 的普通启动里，hub 失败不挡另外的组件，只把状态记为 `failed`。
 - **第一次启动**：与 `upgrade`、start、stop、restore 一样持有 operation 锁。这期间收到 SIGTERM 时，等它结束后照常停掉已启动的组件。
@@ -159,18 +162,25 @@ stage 1 除了工作站服务，还监管主机自己的 AIHub，在 pf 里就�
 | `{command:'aihub', action:'status'}` | 立即回答，不等 operation 锁 |
 | `{command:'aihub', action:'start'}` | hub 运行或失败时回答；超过 120 s 回答 `aihub-not-ready`，启动在后台继续 |
 | `{command:'aihub', action:'stop'}` | 停下后回答 |
-| `{command:'aihub', action:'restore', snapshot}` | 恢复完成（hub 启用时还要启动完成）后回答 |
+| `{command:'aihub', action:'restore', snapshot}` | 恢复完成（hub 启用时还要启动完成）后回答，带 `aside` |
+| `{command:'aihub', action:'delete'}`（dev.31） | 删除完成（hub 启用时还要在空库上启动完成）后回答，带 `aside`；没有数据可挪时直接回答当前状态 |
+| `{command:'aihub', action:'purge', names}`（dev.31） | 改名进 `trash/` 后立即回答，删除在后台进行 |
 
 - **失败格式**：`{error: <原因码>}`。`aihub-busy` 另在顶层带 `running`、`pending`。
-- **锁**：start、stop、restore 与 `upgrade` / `revert` 共用 operation 锁，被占时回答 `operation-in-progress`。
+- **锁**：start、stop、restore、delete、purge 与 `upgrade` / `revert` 共用 operation 锁，被占时回答 `operation-in-progress`；`recovering` 时一律回答 `restart-required`。
+- **step agent 能否访问**：控制套接字与 stage 1 同 UID，同 UID 的进程都能连上，与现有的 upgrade、stop、restore 同级。delete 有忙碌检查（`default` Cell 有工作就拒绝），数据只挪进隔离区、还能找回；purge 不可逆。按 owner 11-10 裁定只记这一条风险，不加硬隔离。
 
 状态对象如下（`aihub status` 的 stdout 也是它）：
 
 ```text
-{enabled, state: running|starting|stopped|failed|disabled, reason?, admin?: {userId, displayName, login?},
- address: '127.0.0.1:8420', usage?: {dataBytes, snapshotBytes, measuredAt}, snapshots: [{name, createdAt,
- kind: upgrade|enable, from?, to?}], quarantine?: [{name, createdAt?}], log?: [最近 50 行，只在 failed 时]}
+{enabled, state: running|starting|stopped|failed|disabled, reason?, checking?: true, notice?: 'aihub-check-timeout',
+ admin?: {userId, displayName, login?}, address: '127.0.0.1:8420', usage?: {dataBytes, snapshotBytes, quarantineBytes,
+ measuredAt}, snapshots: [{name, createdAt, kind: upgrade|enable, from?, to?}], quarantine?: [{name, createdAt?}],
+ log?: [最近 50 行，只在 failed 时]}
 ```
+
+- `usage` 由一次 `du` 依次数 `data`、`snapshots`、`quarantine`，硬链接只算在第一个目录里，所以 `quarantineBytes` 就是清空隔离区能腾出的空间；恢复、删除、清空之后立即重算。
+- `checking` 只在 `starting` 时出现：检查正在进行。`notice` 是上次启动的提示，不是故障。
 
 CLI 失败时 exit 1，stderr 最后一行是原因码；`aihub-busy` 之前还有一行 `{"running":n,"pending":m}`。
 
@@ -179,7 +189,7 @@ CLI 失败时 exit 1，stderr 最后一行是原因码；`aihub-busy` 之前还�
 
 ### 第一次启动的身份
 
-1. hub 启动前，在 0700 的 `aihub/.issue/` 下运行 `pf aihub init --email=owner@builtin.polyforge.local --display-name=<PF_STATION_OWNER_NAME，取不到用登录名> --role=admin --project= --key-name=builtin-owner --key-out aihub/.issue/key`，然后把身份写进 `state.json`。
+1. hub 启动前，在 0700 的 `aihub/.issue/` 下运行 `pf aihub init --email=owner@builtin.polyforge.local --display-name=<PF_STATION_OWNER_NAME，取不到用登录名> --role=admin --project= --key-name=builtin-owner --key-out aihub/.issue/key`，然后把身份写进 `state.json`。`state.json` 已记着身份时（删除之后的空库、丢了 key 的重发）加 `--user-id=<userId>`：用户沿用同一个 id，库里同 email 的用户 id 不同就拒绝 `aihub-identity-mismatch`（Cell 不能原地换用户）。
 2. 启动 hub。
 3. station 就绪后，stage 1 在自己的进程里 import 自己所在 release 的 `station/hub-key.mjs`（launcher 目录旁边；代管 legacy release 时就是候选的）（`service/hub-key.ts`，由 `bundle/build-station.mjs` 打成单文件），调用 `bindHubKey`：先像 `pf config set` 那样写 `server`、`user_id`（加锁写 cli.toml，再请 station 重载），再调 C4 的 `cellRotateKey`（station 用 hub 核对 key，然后写入并应用）。`pf cell` 不再有 CLI 动词（O-a）。最后删除 `.issue/`；`aihub.log` 记一行结果（`hub-key: bound <usr> (api_key <状态>)` 或失败原因，不含 key）。
 
@@ -220,6 +230,32 @@ restore 在两次 rename 之间被杀时，`data/` 不存在而 `data.restore/` 
 - 已经完成（库在、aside 在、没有 `data.restore`）：只删日志；
 - 没有可用日志，却遇到上述状态：hub 停在 `aihub-restore-required`，绝不新建空库，也不会报成 `aihub-identity-failed`。pf 回答里的 `aihub-restore-interrupted` 一律映射为 `aihub-restore-required`。
 
+### 从快照恢复（dev.31 起的规则）
+
+- 忙碌检查之后先看空间：快照要复制的文件（不算硬链接的 git 对象）加 64 MiB，不够就拒绝 `aihub-snapshot-space`，什么都不动。
+- aside 用唯一名：`<UTC>-before-<快照>`，同一秒已有同名（或 `restore.json` 正引用它）时依次试 `<UTC>-2-before-<快照>` … `<UTC>-99-…`。名字只用 `[0-9A-Za-z.+-]`、以 UTC 时间开头、不超过 200 字符，dev.30 的校验照样接受。回滚和迁移失败的恢复用快照名本身，冲突时同样插序号。
+- pf 失败后按文件系统判断：`data/` 在、`data.restore/` 不在、`quarantine/<aside>` 不在，就是 pf 在动数据之前拒绝了。这时删掉 `restore.json`，hub 回到原来的状态，按 pf 的话拒绝：`aihub-snapshot-newer`（快照记录了本 pf 不认识的 schema 版本，pf 报 `aihub-schema-newer`）、`aihub-snapshot-invalid`、`aihub-integrity-failed`，其他失败 `aihub-restore-failed`。只有确实换到一半才报 `aihub-restore-required`，保留日志。启动时续做的恢复（`resumeRestore`）遇到同样的事前拒绝，也删掉日志、在原库上照常启动（`launcher aihub-restore-dropped`），不再挂起。恢复成功后删掉 `running.json`（被换走的库才是它说的那个）。
+- 回滚、revert 里的恢复失败仍一律是 `aihub-restore-required`（切换的日志拦着 hub）。
+
+### 删除与清空（dev.31，OD-AR D-1–D-4）
+
+- **删除**（`aihub delete`）：拒绝 `recovering`、忙碌（`aihub-busy`）。停 hub → 建 `quarantine/<UTC>-deleted.partial/`（唯一名同上）→ 把 `data/`、`data.restore/`、`snapshots/`、`upgrade.json`、`restore.json` 逐个改名进去，删掉 `.issue/`（旧库的明文 key 不带进隔离区）和 `running.json` → fsync → 改名为 `<UTC>-deleted`。`state.json` 有身份就 `pf aihub init --user-id`，新 key 写进 `.issue/key`。hub 原来启用就在空库上启动并绑定，原来停着就继续停（key 等下次启动再绑）。挪走 `upgrade.json` 等于替代未完成的切换，与手工恢复同理。
+- **清空**（`aihub purge <名字>…`）：每个名字必须是隔离区里的目录、不以 `.partial` 结尾，1–20 个、不重复，否则拒绝 `aihub-quarantine-invalid`，什么都不动。逐个改名为 `trash/<名字>-<8 位随机>`，fsync，回答，再在后台 `rm -rf`。`trash/` 不叫 `.tmp-*`：dev.30 的 `repairHub` 用不带递归的 `rm` 删 `aihub/.tmp-*`，碰到目录会出错。
+- **被杀之后**：stage 1 每次启动先处理 `quarantine/*.partial`：把剩下的挪进去再改名（`launcher aihub-delete-resumed`；之后的 hub 启动发现没有库，按身份 `init --user-id`），并在后台清 `trash/`。状态的 `quarantine` 不列 `.partial`。
+
+### 非正常停止后的检查（dev.31，OD-AR D-5、D-6）
+
+- spawn hub 之前写 `aihub/running.json` `{release, startedAt}` 并 fsync；hub 以退出码 0 退出（SIGTERM 的正常关停）时同步删掉。SIGKILL、崩溃、断电都会留下它。
+- 每次 hub 启动在续完恢复之后、迁移之前，看到标记（且有库）就用本 release 的 pf 跑 `pf aihub check`（quick_check，持有库的锁），上限 10 分钟：0 照常（`launcher aihub-check-ok`）；4 损坏，不迁移、不启动，原因 `aihub-integrity-failed`，标记保留，下次启动还查，不自动恢复快照，也不提供「仍然启动」；超时照常启动，状态带 `notice: 'aihub-check-timeout'`。代管 dev.22–25 的 legacy release 时跳过（它的 pf 不认识 `check`，会在默认目录起服务；`launcher aihub-check-unsupported`）。
+- 检查期间状态带 `checking: true`；start 命令照旧在 120 s 后答 `aihub-not-ready`，检查继续。
+
+### 401 自动重发（dev.31，OD-AR D-9）
+
+- 每次绑定之后 5 s、之后每 10 分钟，经主机的 pf 套接字以 `default` Cell 查一次 `GET /api/v1/me`（本 release 的 `station/hub-key.mjs` 的 `probeHubKey`，station 的代理加 Cell 自己的 key，启动器不持有 key）。答 `ok`、`rejected`（带类型的 `*-401`，不认光秃的 HTTP 401）或 `unknown`。
+- 跳过：有 operation 在进行、hub 或引擎不在服务、`.issue/key` 还等着绑定、hub 因别的原因故障、`default` Cell 正在 drain（`/status` 的 `draining: true`：刚重发的 key 在等切换，旧 key 吃 401 是预期内的）。
+- `rejected`：在 operation 锁里停 hub（不做忙碌检查）→ `init --user-id` 撤销并重发同名 `builtin-owner` key → 启动 → 绑定 → 30 s 后再探测。每次 supervisor 运行期间 24 小时内最多 3 次，第一次立即，之后两次至少隔 10 分钟；3 次都没恢复就停手，状态 `failed`、原因 `aihub-key-rejected`（hub 进程照常运行），之后一次探测 `ok` 就清掉。owner 手动 start 或主机重启重新计数。
+- `aihub.log` 只记 `hub-key: rejected (AUTH-401), reissue n/3` 和绑定结果，不含 key。rotation 要等 Cell 没有任何 job 记录才切换；有停着的 job 时新 key 会一直 pending（OD-AR D-10 的观察项，见 handoff）。
+
 ### 原因码
 
 - `aihub-schema-newer`、`aihub-schema-pending`
@@ -237,10 +273,12 @@ restore 在两次 rename 之间被杀时，`data/` 不存在而 `data.restore/` 
 - `operation-in-progress`
 - `restart-required`
 - `daemon-idle-unconfirmed`
+- dev.31：`aihub-snapshot-newer`、`aihub-restore-failed`、`aihub-identity-mismatch`、`aihub-quarantine-invalid`、`aihub-key-rejected`；提示（`notice`，不是故障）`aihub-check-timeout`
 
 只出现在诊断行（`launcher <code>`）里的码：
 
 - `aihub-restored`、`aihub-reverted`、`aihub-kept`、`aihub-restore-resumed`
+- dev.31：`aihub-restore-dropped`、`aihub-deleted`、`aihub-delete-resumed`、`aihub-delete-unfinished`、`aihub-purged`、`aihub-check-ok`、`aihub-check-unsupported`、`aihub-key-reissue`
 - `aihub-snapshot-discarded`
 - `aihub-upgrade-committed`
 - `switch-requested-<kind>`、`switch-committed`
@@ -268,6 +306,25 @@ restore 在两次 rename 之间被杀时，`data/` 不存在而 `data.restore/` 
 - **状态对象**：`{enabled, state: running|starting|stopped|failed|disabled|not-installed, hostname?, version?, reason?, log?}`。
 - **原因码**：`tailscale-not-installed`、`tailscale-hostname-invalid`、`tailscale-start-failed`、`tailscale-not-ready`、`tailscale-update-failed`、`operation-in-progress`、`invalid-command`、`operation-failed`、`supervisor-unavailable`。只出现在诊断行里的码：`tailscale-exited`、`tailscale-update-rolled-back`、`tailscale-remote-invalid`。
 
+## 运行时：容器引擎（Kiri）
+
+第五个组件是容器引擎 Kiri（dev.31），规则与 tailscaled 相同：开关打开时随 release 启动，崩溃后按 5 s 起翻倍、最多 60 s 退避重启（运行满 60 s 后清零），每次 Bundle 切换随旧 release 停下、由接下来运行的 release 再起；stage 1 退出时它也停。
+
+- **以 root 运行**：stage 1 是主机用户，不能自己起 `kiri daemon`。它连镜像里的启动门 `/run/polyforge/engine.sock`（`kiri/engine-gate.mjs`，`enter-station.sh` 在特权容器里降权前以 root 起，套接字属主机用户、`0600`），发 `{"run":"<版本>"}`；门运行 `<state>/containers/bin/<版本>/kiri daemon`，参数与环境写死。这条连接就是进程：stage 1 半关连接即停引擎（门先 SIGTERM，140 s 后 SIGKILL 进程组），引擎退出时门回答 `{"exit":…}` 并关连接。stage 1 等引擎退出最多 30 s，之后照常继续；门还在停旧引擎时，新的启动得到 `engine-busy`，按退避重试。
+- **就绪**：`/run/kiri/docker.sock` 的 `GET /_ping` 回答 `OK`（以主机用户身份连，套接字的组是主机用户的组），60 s 内不就绪为 `engine-not-ready`。
+- **文件**：`<state>/containers/`（0700）里 `engine.json`（`{enabled}`，只有 stage 1 写）、`engine.log`（门转来的引擎输出和 stage 1 的起停行，超过 10 MiB 轮转）；`bin/<版本>/` 与 `current` 由 station 的安装写（`service/container-engine-install.ts`），`home/` 与 `lib/` 由门建（root）。
+- **不能运行时**：镜像里没有 `engine-gate.mjs`（dev.31 之前的镜像）为 `image-outdated`；有门程序但门没在监听（容器不是特权启动，或没以 root 进入）为 `not-privileged`。这两种情况开关保持原样，什么都不起。
+
+| 控制命令 | 行为 |
+|---|---|
+| `{command:'containers', action:'status'}` | 立即回答 `{enabled, state, support?, version?, reason?, log?}`；`state`：`unsupported`、`not-installed`、`disabled`、`starting`、`running`、`failed` |
+| `{command:'containers', action:'start'}` | 写 `enabled: true`，再经门启动并等就绪 |
+| `{command:'containers', action:'stop'}` | 写 `enabled: false`，再停引擎；数据保留 |
+| `{command:'containers', action:'restart'}` | station 换了 `current` 之后用新版本重启；关闭时什么都不做 |
+
+- **锁**：容器引擎有自己的锁，与 operation 锁、tailscale 锁都分开；`status` 不等锁。
+- **原因码**：`engine-image-outdated`、`engine-not-privileged`、`engine-not-installed`、`engine-start-failed`、`engine-not-ready`、`engine-exited`、`engine-busy`、`engine-gate-unavailable`、`engine-data-invalid`、`operation-in-progress`、`invalid-command`。只出现在诊断行里的码：`engine-stop-slow`、`engine-switch-invalid`。
+
 ## 测试
 
 在 `V/` 下逐个运行（Node 24 的 `node --test` 不会展开目录）：
@@ -279,6 +336,7 @@ node --test workstation/launcher/test/release.test.mjs     # 自己在 unshare -
 node --test workstation/launcher/test/segfetch.test.mjs    # 同上
 node --test workstation/launcher/test/supervise.test.mjs   # 每个用例在 unshare --net --mount 里
 node --test workstation/launcher/test/two-stage.test.mjs   # 真 bootloader
+node --test workstation/launcher/test/container-engine.test.mjs   # 真启动门 + 假 kiri，每个用例在 unshare --net --mount 里
 ```
 
 | 文件 | 覆盖 |
@@ -289,5 +347,6 @@ node --test workstation/launcher/test/two-stage.test.mjs   # 真 bootloader
 | `segfetch.test.mjs` | 原 D 路 21 例，加 4xx 不重试（408/429 重试；404、403、410 只请求一次，单流和分段两条路径都测）；代理（`test/proxy.mjs`：netns 里的最小代理，`channel.invalid` 只有它能解析）：http 源经 `HTTP_PROXY` 分段下载、代理后面停滞仍超时，https 源经 `HTTPS_PROXY` 的 CONNECT（仍只 `http/1.1`，user:pass 只给代理，407 按网络失败重试），`NO_PROXY` 命中直连、小写优先、解析不了的代理地址报 `download-proxy-invalid` 且不出现地址原文（含 CLI） |
 | `supervise.test.mjs` | `test/stage0.mjs`（stage 0 的测试替身）加 dev.29 形态的假件（`bin/pf` 把 `aihub` execve 给假 `station/aihub/aihub`；假 `station/station.mjs` 带引擎的 pf 套接字；假 `station/hub-key.mjs`）和假 tailscaled。包括：dev.25 的 AIHub、升级、租约、种子、停止、tailscaled 各例；fd 3 时序与子进程环境；base 门；候选 stage 1 无法加载；在线 revert（恢复快照并在 status 列出隔离区；没有快照时停组件后用目标 pf 预检：接受则保留数据、不接受则重启组件并拒绝 `revert-no-snapshot`）；恢复被打断后续完与没有日志时停住；station 的启动参数与环境；station 只收到一次 SIGTERM；引擎拒绝启动时已提交的 release 降级（页面照开、READY、不重启、`launcher-status` 写明、引擎起来后转 running），候选因此试运行失败，以及重试间隔 |
 | `two-stage.test.mjs` | 真 `boot/bootloader.mjs` 加真 launcher：首启、提交、坏候选、健康失败回滚、试运行中断电、在线和离线 revert（恢复快照；pf 接受时保留数据）、fallback 保留数据、revert 中断电矩阵（判定中、restore 两次 rename 之前/之间/之后，在线 5 例 + 离线 1 例）、dev.25 卷上 foster 采用种子、root 下 run-pf 切换用户、经代理（`../boot/CONTRACT.md` 附录 E：频道只有代理能到时，首启、`check`、`upgrade` 都经 `HTTP_PROXY`，升级只下载树变了的组件）；G5（dev.28 → dev.29）：`fixtures-dev28.mjs` 的 dev.28 release（Go 时代的假 pf 与 daemon、`station/src.ts`、逐字节冻结的 dev.28 stage 1，`test/fixtures/dev28-launcher/`）升级到本 launcher 的 release——落定的暂停放行、TS station 接手同一数据目录并续跑；试运行失败回滚到 dev.28；在线与离线 revert 到 dev.28 保留或恢复 hub 数据 |
+| `container-engine.test.mjs` | 第五个组件：镜像的真启动门（`test/driver.mjs` 在命名空间里以 root 起它，绑到 `/run`）加假 kiri。开关与持久、经门起停、kill -9 后退避重启、launcher 停止时引擎随之停、Bundle 升级（提交与回滚）时停下并由下一个 release 再起、旧镜像与非特权容器的原因、未安装、启动即崩溃 |
 
 需要 `unshare --map-root-user --net --mount` 和 `ip`，否则相关用例跳过。真 tailscaled 用例要设 `PF_TEST_TAILSCALE_DIR`。

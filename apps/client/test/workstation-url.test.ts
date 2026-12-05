@@ -123,7 +123,7 @@ test('a page blob is a blob: URL its host\'s own page made: same scheme, host an
   ]) assert.equal(isPageBlob(origin, address), false, address);
 });
 
-test('a preview the Mac app opens in a window of its own: the host\'s own /preview/<port>/ pages only (dev.31 PREVIEW)', () => {
+test('a preview the Mac app opens in a window of its own: the host\'s own /preview/<port>/ pages only (dev.31 PREVIEW)', { timeout: 10_000 }, () => {
   const origin = 'https://office.example.com:8443';
   for (const address of [`${origin}/preview/5173/`, `${origin}/preview/5173/src/main.ts?t=1#x`, 'http://127.0.0.1:30141/preview/65535/']) {
     assert.equal(isPreviewPage(address.startsWith('http://') ? 'http://127.0.0.1:30141' : origin, address), true, address);

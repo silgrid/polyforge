@@ -1,9 +1,9 @@
 // hubRun: one plan of driver steps against a temporary image and state volume inside a private network and mount
 // namespace (shared by supervise.test.mjs with the stage 0 stand-in and two-stage.test.mjs with the real bootloader).
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { copyFile, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { channelKey, committedVolume, directory, fixturePf, here, inNamespace, installTailscale, jsonl, makeImage, publish,
-  readSelection, releaseTree, writeChannel } from './fixtures.mjs';
+import { channelKey, committedVolume, dev30LauncherDir, directory, fixturePf, here, inNamespace, installEngine, installTailscale, jsonl,
+  makeImage, publish, readSelection, releaseTree, writeChannel } from './fixtures.mjs';
 import { fixturePf28, releaseTree28 } from './fixtures-dev28.mjs';
 
 /**
@@ -17,15 +17,21 @@ import { fixturePf28, releaseTree28 } from './fixtures-dev28.mjs';
  * fake tailscaled's events, the requests the fake station and daemon saw, and the state directory.
  */
 export async function hubRun(t, { plan, env = {}, nextHealthy = true, nextSchema = ['v0.3.0', 'v0.3.1'], tailscale, seed, volume,
-  nextLauncher, stage0File, nextMutate, from28 = false } = {}) {
+  nextLauncher, stage0File, nextMutate, from28 = false, from30 = false, engine } = {}) {
   const root = await directory(t);
-  const seedFiles = seed?.files ?? (from28 ? await releaseTree28('old', fixturePf28('v0.2.4')) : await releaseTree('old', fixturePf('v0.2.4')));
+  // from30: 0.3.0-dev.2 carries the dev.30 stage 1 (fixtures/dev30-launcher), the release a dev.31 one reverts to.
+  const seedFiles = seed?.files ?? (from28 ? await releaseTree28('old', fixturePf28('v0.2.4'))
+    : await releaseTree('old', fixturePf('v0.2.4'), true, from30 ? { dir: dev30LauncherDir } : {}));
   const seedVersion = seed?.version ?? '0.3.0-dev.2';
   const image = await makeImage(root, { seedFiles, seedVersion, ...(stage0File && { stage0File }) });
   const { bootstrap, state } = image;
   const signer = channelKey();
   const first = stage0File && await publish(root, signer, seedVersion, seedFiles);
   if (tailscale) await installTailscale(state, tailscale);
+  // Kiri (container-engine.mjs): its versions and switch; the image's gate unless `gate: 'absent'` (an image before
+  // dev.31), the driver starting it unless `gate: 'stopped'` (a container that is not privileged).
+  if (engine) await installEngine(state, engine);
+  if (engine && engine.gate !== 'absent') await copyFile(join(here, '..', '..', 'kiri', 'engine-gate.mjs'), join(bootstrap, 'engine-gate.mjs'));
   const before = volume ? await committedVolume(state, volume.version, volume.files) : undefined;
   const files = join(root, 'channel');
   const next = await publish(root, signer, '0.3.0-dev.3',
@@ -40,20 +46,25 @@ export async function hubRun(t, { plan, env = {}, nextHealthy = true, nextSchema
     publicKeyPem: signer.publicKeyPem }));
   const log = join(root, 'requests.jsonl');
   const output = await inNamespace(join(here, 'driver.mjs'), [bootstrap, files, state, JSON.stringify(plan)],
-    { FIXTURE_LOG: log, ...(stage0File && { DRIVER_LOCK: '1', PF_BOOT_TEST_SCALE: '0.2' }), ...env }, { mount: true });
+    { FIXTURE_LOG: log, ...(stage0File && { DRIVER_LOCK: '1', PF_BOOT_TEST_SCALE: '0.2' }),
+      ...(engine && !engine.gate && { DRIVER_GATE: join(root, 'gate') }), ...env }, { mount: true });
   const entries = await jsonl(log);
   // Stage 0 stops the whole process group (CONTRACT §I1.20): a station signalled once more ends its engine's shutdown.
   const twice = entries.filter(entry => entry.event === 'second-sigterm');
   if (twice.length) throw new Error(`a station got a second SIGTERM: ${JSON.stringify(twice)}\n${output.diagnostics}`);
   const ts = join(state, 'tailscale');
+  const containers = join(state, 'containers');
   return { ...output, root, state, before, hub: join(state, 'aihub'), entries, ts, tsEvents: await jsonl(join(ts, 'events.jsonl')),
+    containers, engineEvents: await jsonl(join(containers, 'events.jsonl')),
     pf: entries.filter(entry => entry.from === 'pf').map(({ from, ...entry }) => entry),
     selection: await readSelection(state).catch(() => null),
     bootState: JSON.parse(await readFile(join(state, 'components/boot-state.json'), 'utf8').catch(() => 'null')) };
 }
 
-// The hub commands in order, one word each: init, serve, check, migrate, snapshot, restore, config, rotate (by version;
-// a dev.28 release's pf and a dev.29 release's AIHub and hub-key log alike).
-export const commands = run => run.pf.map(entry => `${Object.keys(entry).find(key => key !== 'version' && key !== 'aside')
-  .replace('migrate', entry.migrate === 'check' ? 'check' : 'migrate')}@${entry.version}`);
+// The hub commands in order, one word each: init, serve, check, migrate, snapshot, restore, quickcheck (`pf aihub check`,
+// dev.31), config, rotate (by version; a dev.28 release's pf and a dev.29 release's AIHub and hub-key log alike). The
+// 401 probe (dev.31: a hub-key library call 5 s after a start's binding, then every 10 minutes) is left out: whether a
+// run lasts long enough for one is timing; recovery.test.mjs reads run.pf for it.
+export const commands = run => run.pf.filter(entry => !entry.probe).map(entry => `${Object.keys(entry)
+  .find(key => key !== 'version' && key !== 'aside').replace('migrate', entry.migrate === 'check' ? 'check' : 'migrate')}@${entry.version}`);
 

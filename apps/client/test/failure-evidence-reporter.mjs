@@ -1,12 +1,13 @@
 // Playwright reporter: the evidence of a failed test in one place (README「失败证据」). Next to Playwright's own trace.zip,
 // test-failed-*.png, video.webm and error-context.md in the test's output directory it writes
 //   console.log          every browser console message and page error of the test, from trace.zip (all its contexts)
-//   fixture-server.log   the fixture server's requests while the test ran (test/serve-fixture.mjs, CLIENT_FIXTURE_LOG)
+//   fixture-server.log   the requests its fixture server got while the test ran (test/serve-fixture.mjs, CLIENT_FIXTURE_LOG)
 // and, at the end of the run, <outputDir>/failure-index.json: one row per failed test with its directory and files.
-// The fixture log is CLIENT_FIXTURE_LOG (set by playwright.config.ts; a reporter option { fixtureLog } wins), sliced by
-// test start and end: exact with workers: 1 (the config's).
+// Each parallel slot has a fixture server of its own (playwright.config.ts): CLIENT_FIXTURE_LOGS lists their logs, slot i at
+// entry i, path.delimiter between (a reporter option { fixtureLogs } wins). A test's slice is its slot's log
+// (result.parallelIndex) from the test's start to its end: exact, one test at a time runs on a slot.
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { delimiter, dirname, join, relative } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 
 /** The files of a zip whose names pass `keep`, inflated (stored and deflate only, as Playwright writes them). */
@@ -64,8 +65,8 @@ const size = file => { try { return statSync(file).size; } catch { return 0; } }
 const slug = text => text.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 80) || 'test';
 
 export default class FailureEvidence {
-  constructor({ fixtureLog = process.env.CLIENT_FIXTURE_LOG } = {}) {
-    this.fixtureLog = fixtureLog;
+  constructor({ fixtureLogs = process.env.CLIENT_FIXTURE_LOGS?.split(delimiter).filter(Boolean) ?? [] } = {}) {
+    this.fixtureLogs = fixtureLogs;
     this.starts = new Map();
     this.failures = [];
   }
@@ -74,8 +75,14 @@ export default class FailureEvidence {
     this.outputDir = config.projects[0]?.outputDir ?? join(config.rootDir, 'test-results');
   }
 
-  onTestBegin(test) {
-    if (this.fixtureLog) this.starts.set(test.id, size(this.fixtureLog));
+  /** The fixture log of the slot a test runs on (a result without parallelIndex: slot 0). */
+  fixtureLog(result) {
+    return this.fixtureLogs[result?.parallelIndex ?? 0];
+  }
+
+  onTestBegin(test, result) {
+    const log = this.fixtureLog(result);
+    if (log) this.starts.set(test.id, size(log));
   }
 
   onTestEnd(test, result) {
@@ -93,8 +100,9 @@ export default class FailureEvidence {
         writeFileSync(join(dir, 'console.log'), lines.length ? `${lines.join('\n')}\n` : '(no console messages or page errors)\n');
       } catch (error) { notes.push(`console.log: ${error.message}`); }
     }
-    if (this.fixtureLog && existsSync(this.fixtureLog)) {
-      const log = readFileSync(this.fixtureLog);
+    const fixtureLog = this.fixtureLog(result);
+    if (fixtureLog && existsSync(fixtureLog)) {
+      const log = readFileSync(fixtureLog);
       writeFileSync(join(dir, 'fixture-server.log'), log.subarray(Math.min(this.starts.get(test.id) ?? 0, log.length)));
     }
     if (notes.length) writeFileSync(join(dir, 'evidence-notes.txt'), `${notes.join('\n')}\n`);

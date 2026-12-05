@@ -342,6 +342,38 @@ test('closing Settings keeps the upgrade: reopening shows its live progress, the
   await expect(steps(page)).toHaveCount(0);
 });
 
+test('an HTTP host the installer moved to HTTPS (dev.31): the outcome says the app followed it, or how to follow it by hand @host30', async ({ page }, info) => {
+  await fakeApp(page, { rows: [office], targets: { [office.id]: target } });
+  await imageRoutes(page, { image: mImage, host: linux },
+    [{ image: mImage, host: linux, latest: latest({ level: 2 }), update: { available: true, reasons: ['base-level'] }, bundle: null }]);
+  await openHost(page);
+  await imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true }).click();
+  const run = async () => {
+    await imageGroup(page).getByRole('button', { name: '升级镜像', exact: true }).click();
+    await page.getByRole('button', { name: '升级镜像', exact: true }).last().click();
+    await jobChange(page, { phase: 'install', version: '0.3.0-dev.27' });
+  };
+  await run();
+  await jobChange(page, { moved: { origin: 'https://office.example.com:8080' } });
+  await jobChange(page, { result: { ok: true, version: '0.3.0-dev.27' }, finished: Date.now() });
+  await expect(imageGroup(page).getByRole('status').last()).toContainText(copy.done('0.3.0-dev.27'));
+  await expect(imageGroup(page).getByRole('status').last()).toContainText(copy.moved('https://office.example.com:8080'));
+  await expect(imageGroup(page).getByRole('alert')).toHaveCount(0);
+  await shoot(page, info, 'image-upgrade-moved');
+  // Gone back to the previous image, still moved, and the app could not follow: why, and the way that does.
+  await page.evaluate(() => sessionStorage.removeItem('fake-image-jobs'));
+  await page.reload();
+  await reopenHost(page);
+  await imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true }).click();
+  await run();
+  const reason = '没取回主机的 HTTPS 证书，未添加；确认 Caddy 在运行后重试。';
+  await jobChange(page, { moved: { origin: 'https://office.example.com:8080', error: reason } });
+  await jobChange(page, { result: { ok: false, code: 'rolled-back', message: '…' }, finished: Date.now() });
+  await expect(imageGroup(page).getByRole('alert').locator('p').first()).toHaveText(copy.rolledBack);
+  await expect(imageGroup(page)).toContainText(copy.movedFailed('https://office.example.com:8080', reason));
+  await shoot(page, info, 'image-upgrade-moved-failed');
+});
+
 test('a second 「升级镜像」 while the host\'s job runs (started from another window) attaches to it instead of starting another', async ({ page }) => {
   await fakeApp(page, { rows: [office], targets: { [office.id]: target } });
   await imageRoutes(page, { image: mImage, host: linux },
@@ -418,8 +450,18 @@ test('without an SSH target (a host added by hand), an app without image upgrade
     await expect(imageGroup(page).getByLabel(copy.manualTitle)).toHaveText(command);
     await imageGroup(page).getByRole('button', { name: '复制命令', exact: true }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+    // An HTTPS host, or this browser's loopback page: nothing moves.
+    await expect(imageGroup(page).getByRole('note')).toHaveCount(0);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   }
+  // A host reached over plain HTTP on another address: the upgrade moves it to HTTPS (dev.31), said before it runs.
+  await fakeApp(page, { rows: [{ ...office, origin: 'http://office.example.com:8080' }] });
+  await imageRoutes(page, { image: mImage, host: linux }, [result]);
+  await openHost(page);
+  await imageValue(page).getByRole('button', { name: '检查镜像更新', exact: true }).click();
+  await expect(imageGroup(page).getByLabel(copy.manualTitle)).toHaveText(command);
+  await expect(imageGroup(page).getByRole('note')).toHaveText(copy.manualMoves('https://office.example.com:8080'));
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
   // The host did not say where its data is: a placeholder, and the hint says to replace it.
   await imageRoutes(page, { image: mImage, host: { platform: 'linux', dataDir: null } }, [{ ...result, host: { platform: 'linux', dataDir: null } }]);
   await openHost(page);

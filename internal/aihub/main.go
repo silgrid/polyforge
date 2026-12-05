@@ -8,9 +8,9 @@
 // human operator (or the deployed container's entrypoint). It holds no
 // aihub client credential and adds no path by which a step agent reaches
 // aihub; a step agent still reaches memory only through its station. Its
-// local store subcommands — init, migrate, snapshot, restore — refuse a
-// step or task environment, hold service.lock and open no listener
-// (init.go, migrate.go, snapshot.go).
+// local store subcommands — init, migrate, snapshot, restore, check — refuse
+// a step or task environment, hold service.lock and open no listener
+// (init.go, migrate.go, snapshot.go, check.go).
 //
 // Architecture: docs/design/polyforge-vnext/reference.md §4.
 // Modules: internal/aihub/{core,memory,git,server}.
@@ -159,7 +159,7 @@ func DefineFlags(fs *flag.FlagSet) *Flags {
 }
 
 // SubcommandFlagSets answers each `pf aihub <subcommand>`'s own flag set
-// (init, migrate, snapshot, restore), registered by the same functions
+// (init, migrate, snapshot, restore, check), registered by the same functions
 // the subcommands parse with — the CLI's help text and its
 // documentation-drift check read them, never a prose scan.
 func SubcommandFlagSets() []*flag.FlagSet {
@@ -171,14 +171,16 @@ func SubcommandFlagSets() []*flag.FlagSet {
 	defineSnapshotFlags(sn)
 	re := flag.NewFlagSet("pf aihub restore", flag.ContinueOnError)
 	defineRestoreFlags(re)
-	return []*flag.FlagSet{in, mi, sn, re}
+	ch := flag.NewFlagSet("pf aihub check", flag.ContinueOnError)
+	defineCheckFlags(ch)
+	return []*flag.FlagSet{in, mi, sn, re, ch}
 }
 
 // Main executes `pf aihub <flags>` and returns the process exit code.
 // Fatal start-up errors exit through log.Fatalf as before.
 func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// The local store subcommands — `pf aihub init` (polyforge#176), and
-	// migrate, snapshot and restore (polyforge#286) — each with its own
+	// migrate, snapshot, restore and check (polyforge#286) — each with its own
 	// flag set, dispatched before the server's own flags so DefineFlags
 	// stays exactly the server's knobs (main_test.go pins that set).
 	if len(argv) > 0 {
@@ -191,6 +193,8 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return snapshotMain(argv[1:], stdout, stderr)
 		case "restore":
 			return restoreMain(argv[1:], stdout, stderr)
+		case "check":
+			return checkMain(argv[1:], stdout, stderr)
 		}
 	}
 	fs := flag.NewFlagSet("pf aihub", flag.ContinueOnError)

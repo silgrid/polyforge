@@ -2,7 +2,9 @@
 // a bash command that leaves a background job unwaited or sleeps more
 // than 3 s in one go; tool_result appends a syntax-check note for a file
 // just written or edited. Every verdict lives in ./rules.ts — this file
-// only wires the handlers, resolves paths and runs the checkers.
+// only wires the handlers, resolves paths and runs the checkers. Before
+// those rules, tool_call enforces the step's access when the engine set
+// PF_STEP_ACCESS (polyforge#286 dev.31): its verdicts live in ./access.ts.
 //
 // pi is imported as a TYPE only, so the test suite runs under plain node.
 
@@ -11,6 +13,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { ENV_STEP_ACCESS, judgeCommand, judgeWrite, readAccessPolicy } from "./access.ts";
 import {
 	checkBashCommand,
 	checkJsonText,
@@ -29,7 +32,7 @@ import {
 } from "./rules.ts";
 
 const GUARD_DESCRIPTION =
-	"Step guard: blocks unwaited background jobs, sleeps over 3 s and (in build) whole-suite test commands; appends syntax errors after edit/write";
+	"Step guard: enforces the step's access (PF_STEP_ACCESS); blocks unwaited background jobs, sleeps over 3 s and (in build) whole-suite test commands; appends syntax errors after edit/write";
 
 export interface StepGuardOptions {
 	env?: NodeJS.ProcessEnv;
@@ -229,11 +232,19 @@ export async function runSyntaxCheck(
 export function createStepGuard(opts: StepGuardOptions = {}) {
 	const env = opts.env ?? process.env;
 	const timeoutMs = opts.timeoutMs ?? 5000;
+	// the step's access, read once: the engine sets it per dispatch
+	const access = readAccessPolicy(env[ENV_STEP_ACCESS]);
 	return (pi: ExtensionAPI): void => {
 		pi.on("tool_call", async (event, ctx) => {
 			try {
+				if (event.toolName === "edit" || event.toolName === "write") {
+					const p = String((event.input as { path?: unknown })?.path ?? "");
+					return judgeWrite(access, resolveTarget(ctx.cwd, p));
+				}
 				if (event.toolName !== "bash") return undefined;
 				const command = String((event.input as { command?: unknown })?.command ?? "");
+				const denied = judgeCommand(access, command);
+				if (denied) return denied;
 				const verdict = checkBashCommand(command);
 				if (verdict.block) return { block: true, reason: verdict.reason };
 				const whole = await checkBuildWholeSuite(command, ctx.cwd, env, timeoutMs);

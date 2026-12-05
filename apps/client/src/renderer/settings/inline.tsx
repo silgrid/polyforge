@@ -493,7 +493,7 @@ export function InlineSelect({ value, options, onChange, placeholder = '未配�
     <select className="pf-inline-select" aria-label={row.label} value={known ? instant.value : ''}
       disabled={row.disabled || !instant.enabled || !options.length} onChange={event => instant.change(event.target.value)}>
       {!known && <option value="" disabled>{instant.value || placeholder}</option>}
-      {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      {options.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
     </select>
   </InstantShell>;
 }

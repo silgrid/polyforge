@@ -249,9 +249,10 @@ func (s *Server) routes() {
 	m.HandleFunc("DELETE /api/v1/projects/{id}", s.authAdmin(s.hDeleteProject))
 	m.HandleFunc("POST /api/v1/admin/backup", s.authAdmin(s.hBackup))
 
-	// The workflow registry (polyforge#286 dev.31, workflows.go): global
-	// public workflows, their immutable versions, the project installs and
-	// the explicit repin of a blocked work item's lane. Registered only on
+	// The workflow registry (polyforge#286 dev.31, workflows.go): workflows
+	// scoped global or to one project (a project's visible to its readers
+	// only), their immutable versions, the scope's widening, the project
+	// installs and the explicit repin of a blocked work item's lane. Registered only on
 	// a store that carries deploy/sql/v0.3.1 — elsewhere these paths answer
 	// the router's plain-text 404, as an AIHub before the registry does
 	// (transition code: the condition goes with core.DB.RegistryPresent,
@@ -266,6 +267,7 @@ func (s *Server) routes() {
 		m.HandleFunc("GET /api/v1/workflow-archives/{hash}", s.auth(s.hWorkflowArchive))
 		m.HandleFunc("POST /api/v1/workflows/{name}/versions", s.auth(s.hPublishWorkflow))
 		m.HandleFunc("DELETE /api/v1/workflows/{name}", s.auth(s.hDeleteWorkflow))
+		m.HandleFunc("POST /api/v1/workflows/{name}/widen", s.auth(s.hWidenWorkflow))
 		m.HandleFunc("GET /api/v1/projects/{id}/workflows", s.auth(s.hProjectWorkflows))
 		m.HandleFunc("PUT /api/v1/projects/{id}/workflows/{name}", s.auth(s.hInstallWorkflow))
 		m.HandleFunc("DELETE /api/v1/projects/{id}/workflows/{name}", s.auth(s.hUninstallWorkflow))

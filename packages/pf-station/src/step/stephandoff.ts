@@ -361,8 +361,8 @@ function insideCapsule(capsuleDir: string, path: string): boolean {
  * Go stamp: the header's facts from the station's own records — the execution record (round, step start,
  * candidate, the round's attempts, the HEADs its round started from), the spawn journal (the dispatch's start and
  * harness when the record has none), the owner messages of the round, the task repos (each from its round start
- * commit to its HEAD now; a repo with no recorded start is "start unknown") and the language the dispatch was told —
- * and the ledger's record of the hand-off.
+ * commit to its HEAD now; a repo with no recorded start is "start unknown"), the language the dispatch was told and
+ * the access it ran under (polyforge#286 dev.31) — and the ledger's record of the hand-off.
  */
 async function stamp(
   sc: StepCall,
@@ -390,6 +390,7 @@ async function stamp(
     perOwner,
     evidence,
     language: await capsule.dispatchLanguage(j.capsuleDir, j.step, j.attempt),
+    access: await capsule.dispatchAccess(j.capsuleDir, j.step, j.attempt),
   };
   h.usage = await handoffUsage(sc.cell.locateTranscript, j.capsuleDir, j.step, j.attempt);
   const l = stepcall.labelsOf(h.language ?? '');

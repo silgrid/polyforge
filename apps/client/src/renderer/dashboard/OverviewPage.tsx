@@ -57,7 +57,6 @@ function Attention({ overview, onItem, onAnswer, onMore }: Pick<Props, 'overview
 
 /** 项目分布: each readable project's running, queued and blocked work items, and whether this host maps it. */
 function Projects({ overview, aihub }: { overview: DashboardOverview; aihub: string }) {
-  const mine = overview.lens === 'mine';
   const names = overview.projects?.map(project => project.name) ?? Object.keys(overview.byProject);
   const project = (name: string) => overview.projects?.find(row => row.name === name);
   return <section className="dash-card" aria-labelledby="dash-by-project">
@@ -70,7 +69,7 @@ function Projects({ overview, aihub }: { overview: DashboardOverview; aihub: str
         return <tr key={name}>
           <th scope="row" data-label="项目">{name}{row?.status === 'deactivated' && <Tag>已停用</Tag>}</th>
           <td data-label="运行">{countText(counts?.running ?? 0)}</td>
-          <td data-label="排队">{mine ? '—' : countText(counts?.queued ?? 0)}</td>
+          <td data-label="排队">{countText(counts?.queued ?? 0)}</td>
           <td data-label="受阻">{countText(counts?.blocked ?? 0)}</td>
           <td data-label="本机绑定">{!row || row.status === 'deactivated' ? '—' : row.bound.length
             ? <span className="dash-good" title={row.bound.join('\n')}>已绑定</span>
@@ -105,7 +104,7 @@ export function OverviewPage({ overview, aihub, now, onActive, onItem, onAnswer 
       <div className="dash-metrics" data-count="6">
         <Metric label="我的运行中" value={countText(counts.running, capped('running'))} caption="我提的、指派给我的、我的机器跑的"
           to={() => onActive('running')} />
-        <Metric label="我的排队" later={later.mineQueued} />
+        <Metric label="我的排队" value={countText(counts.queued, capped('queued'))} caption="可执行、等待认领" to={() => onActive('queued')} />
         <Metric label="待我答复" value={countText(counts.awaitingLocal)} caption="本机待答" later={later.fleetAwaiting} laterWhat="他机待答"
           tone={counts.awaitingLocal ? 'amber' : undefined} />
         <Metric label="我的受阻 · 暂停" value={`${countText(counts.blocked, capped('blocked'))} · ${countText(counts.paused, capped('paused'))}`}
