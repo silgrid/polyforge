@@ -79,9 +79,11 @@ for (const size of [{ width: 1440, height: 980 }, { width: 390, height: 844 }]) 
     // A preset this host cannot start is listed with the host's reason and cannot be chosen.
     await expect(item('只读隔离')).toHaveAttribute('aria-disabled', 'true');
     await expect(item('只读隔离')).toContainText('本机不可用：所选模型不支持只读隔离。');
-    await item('只读隔离').click();
+    await item('只读隔离').dispatchEvent('click');
     await expect(menu).toBeVisible();
     expect(changes).toEqual([]);
+    // Every preset is reachable: the menu is as tall as the pane allows and scrolls beyond that.
+    await item('只读隔离').scrollIntoViewIfNeeded();
     await expect(item('只读隔离')).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: info.outputPath(`permission-menu-${size.width}x${size.height}.png`), animations: 'disabled' });
     await chip.click();

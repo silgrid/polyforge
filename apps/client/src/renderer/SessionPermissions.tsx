@@ -136,7 +136,8 @@ export function SessionPermissionPicker({ permissions, harness, running, blocked
     const anchor = chip.current;
     const pane = anchor?.closest('.session-view');
     if (!expanded || !popup || !anchor || !pane) return;
-    // As wide as its rows, up to 320px and the pane (desktop-surfaces.css .composer-choice-menu).
+    // As wide as its rows, up to 320px and the pane (desktop-surfaces.css .composer-choice-menu); as tall as the five
+    // presets with their lines where the pane has the room, else it scrolls.
     const place = () => {
       const bounds = pane.getBoundingClientRect();
       const button = anchor.getBoundingClientRect();
@@ -144,7 +145,7 @@ export function SessionPermissionPicker({ permissions, harness, running, blocked
       const right = Math.min(window.innerWidth, bounds.right) - 8;
       popup.style.maxWidth = `${Math.max(0, Math.min(320, right - left))}px`;
       popup.style.bottom = `${window.innerHeight - button.top + 7}px`;
-      popup.style.maxHeight = `${Math.max(0, Math.min(260, button.top - Math.max(0, bounds.top) - 14))}px`;
+      popup.style.maxHeight = `${Math.max(0, Math.min(440, button.top - Math.max(0, bounds.top) - 14))}px`;
       popup.style.left = `${Math.max(left, Math.min(button.left, right - popup.offsetWidth))}px`;
     };
     popup.showPopover();

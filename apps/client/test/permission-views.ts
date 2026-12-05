@@ -49,3 +49,9 @@ export function postedId(body: { access?: unknown }): Id | undefined {
   if (body.access === null) return 'allow-all';
   return (Object.keys(points) as Id[]).find(id => JSON.stringify(points[id]) === JSON.stringify(body.access));
 }
+
+/** A harness's new-session point as /api/settings/session-defaults rows carry it (session-defaults.ts project). */
+export function defaultPermission(harness: 'pi' | 'claude', requested: Id = 'allow-all', unavailable: Partial<Record<Id, string>> = {}) {
+  const { requested: point, presets } = permissionView({ harness, requested, unavailable });
+  return { requested: point, presets, description: '仅作为新会话的请求，以运行时实际生效为准。' };
+}
