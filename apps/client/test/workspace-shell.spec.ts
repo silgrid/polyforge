@@ -1,10 +1,10 @@
-// carries: apps/client/src/renderer/WorkspaceShell.tsx apps/client/src/renderer/workspace-shell.css apps/workstation/service/workspace-shell.ts apps/workstation/service/event-stream.ts apps/client/src/shared/page-stream.ts apps/client/src/renderer/settings/SettingsVersionPopover.tsx apps/client/src/renderer/settings/SettingsInterface.tsx apps/client/src/renderer/shell-preferences.ts apps/client/src/renderer/clipboard.ts apps/workstation/service/client-state.ts
+// carries: apps/client/src/renderer/WorkspaceShell.tsx apps/client/src/renderer/workspace-shell.css apps/workstation/service/workspace-shell.ts apps/workstation/service/event-stream.ts apps/client/src/shared/page-stream.ts apps/client/src/renderer/settings/SettingsVersionPopover.tsx apps/client/src/renderer/settings/SettingsInterface.tsx apps/client/src/renderer/shell-preferences.ts apps/client/src/renderer/clipboard.ts apps/workstation/service/client-state.ts apps/client/src/renderer/terminal-themes.ts apps/client/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { selectWord, station, supported } from './workspace-shell-station.ts';
 import type { Station } from './workspace-shell-station.ts';
 
-test('the terminal panel starts a terminal in HOME when shown; tabs run side by side and keep running while hidden or another session is selected', async ({ page }, info) => {
+test('the terminal panel starts a terminal in the workspace root when shown; tabs run side by side and keep running while hidden or another session is selected', async ({ page }, info) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   const f = await station(page);
   try {
@@ -12,22 +12,25 @@ test('the terminal panel starts a terminal in HOME when shown; tabs run side by 
     await expect(f.shell.getByText('连接主机后可使用终端。')).toBeVisible();
     expect(f.requests).toEqual([]);
     await page.getByRole('button', { name: '连接' }).click();
-    // Shown and connected: 「终端 1」 starts by itself, in HOME (the open names no session).
+    // Shown and connected: 「终端 1」 starts by itself, in the workspace root (the open names no session); HOME is the
+    // host's own.
     await expect(f.tab(1)).toHaveAttribute('aria-selected', 'true');
     await expect(f.status).toHaveText('已连接');
     expect(f.opened().map(body => Object.keys(body).sort())).toEqual([['channel', 'cols', 'rows', 'type']]);
-    await expect(f.tab(1)).toHaveAttribute('title', 'Fixture · 主目录 · 运行中');
-    await f.command('pwd');
-    await expect(f.screen).toContainText(f.home);
+    await expect(f.tab(1)).toHaveAttribute('title', 'Fixture · 工作空间根目录 · 运行中');
+    const where = `PWD=${f.root}| HOME=${f.home}|`;
+    await f.command('printf \'PWD=%s| HOME=%s|\\n\' "$PWD" "$HOME"');
+    await expect(f.screen).toContainText(where);
 
-    // 「+」 starts another in HOME; each tab has its own terminal.
+    // 「+」 starts another in the workspace root; each tab has its own terminal.
+    await expect(f.shell.getByRole('button', { name: '新建终端', exact: true })).toHaveAttribute('title', '新建终端（工作空间根目录）');
     await f.shell.getByRole('button', { name: '新建终端', exact: true }).click();
     await expect(f.tab(2)).toHaveAttribute('aria-selected', 'true');
     await expect(f.status).toHaveText('已连接');
     await f.command("printf 'SECOND_%s\\n' TAB");
     await expect(f.screen).toContainText('SECOND_TAB');
     await f.tab(1).click();
-    await expect(f.screen).toContainText(f.home);
+    await expect(f.screen).toContainText(where);
     await expect(f.screen).not.toContainText('SECOND_TAB');
 
     // Collapsing the panel or selecting another session leaves them running: nothing closes, nothing reopens.
@@ -36,12 +39,13 @@ test('the terminal panel starts a terminal in HOME when shown; tabs run side by 
     await page.getByRole('button', { name: '会话二' }).click();
     await page.getByRole('button', { name: '打开终端' }).click();
     await expect(f.tab(1)).toHaveAttribute('aria-selected', 'true');
-    await expect(f.screen).toContainText(f.home);
+    await expect(f.screen).toContainText(where);
     expect(f.closes()).toEqual([]);
     expect(f.opened()).toHaveLength(2);
 
-    // 「+」's menu starts one in the selected session's directory.
+    // 「+」's menu starts one in the workspace root or in the selected session's directory.
     await f.shell.locator('summary[aria-label="新建终端的位置"]').click();
+    await expect(f.shell.getByRole('menuitem')).toHaveText(['在工作空间根目录新建终端', '在会话目录新建终端']);
     await f.shell.getByRole('menuitem', { name: '在会话目录新建终端' }).click();
     await expect(f.tab(3)).toHaveAttribute('aria-selected', 'true');
     await expect(f.status).toHaveText('已连接');
@@ -557,6 +561,79 @@ test('设置 → 界面 → 终端: history, cursor and font apply to the runnin
     await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '终端', exact: true }).click();
     await expect(settings.getByRole('textbox', { name: '历史行数' })).toHaveValue('1000');
     await expect(settings.getByRole('textbox', { name: '自定义字体' })).toHaveValue('"DejaVu Sans Mono", Menlo');
+  } finally {
+    await f.close();
+  }
+});
+
+test('设置 → 界面 → 终端 → 主题: a palette repaints the running terminal and its panel at once, is kept for the next page, and 跟随界面 follows the page\'s theme', async ({ page }, info) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  test.setTimeout(90_000);
+  const f = await station(page);
+  // The terminal's screen and text, the panel around it, and a word printed in ANSI red.
+  const red = f.rows.locator('span', { hasText: 'RED_WORD' }).last();
+  const colors = async () => ({
+    screen: await f.shell.locator('.workspace-shell-run:not([hidden]) .xterm-scrollable-element').evaluate(node => getComputedStyle(node).backgroundColor),
+    text: await f.rows.evaluate(rows => getComputedStyle(rows).color),
+    panel: await f.shell.evaluate(node => getComputedStyle(node).backgroundColor),
+    red: await red.evaluate(word => getComputedStyle(word).color),
+  });
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  const go = (name: string) => settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name, exact: true }).click();
+  const themes = settings.getByRole('group', { name: /^主题/ });
+  try {
+    await page.getByRole('button', { name: '连接' }).click();
+    await expect(f.status).toHaveText('已连接');
+    await f.command("printf '\\033[31m%s\\033[0m\\n' RED_WORD");
+    await expect(f.screen).toContainText('RED_WORD');
+    // 默认: the colours the terminal always had, xterm's own red.
+    await expect.poll(colors).toEqual({ screen: 'rgb(23, 28, 36)', text: 'rgb(220, 224, 230)', panel: 'rgb(23, 28, 36)', red: 'rgb(204, 0, 0)' });
+
+    await page.getByRole('button', { name: '设置', exact: true }).click();
+    await go('终端');
+    await expect(themes.getByRole('radio', { name: '默认', exact: true })).toBeChecked();
+    await expect(themes.getByRole('radio')).toHaveCount(10);
+    await themes.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath('terminal-themes-settings.png') });
+    await themes.getByText('Dracula', { exact: true }).click();
+    await expect(themes.getByRole('status', { name: '已保存' })).toBeVisible();
+    await expect.poll(colors).toEqual({ screen: 'rgb(40, 42, 54)', text: 'rgb(248, 248, 242)', panel: 'rgb(40, 42, 54)', red: 'rgb(255, 85, 85)' });
+    await page.keyboard.press('Escape');
+    await expect(settings).toBeHidden();
+    await page.screenshot({ path: info.outputPath('terminal-dracula.png') });
+    await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/client-state')).json()).state.terminalTheme)).toBe('dracula');
+
+    // Saved on the host: the next page's terminal starts in it.
+    await page.reload();
+    await page.getByRole('button', { name: '连接' }).click();
+    await expect(f.status).toHaveText('已连接');
+    await f.command("printf '\\033[31m%s\\033[0m\\n' RED_WORD");
+    await expect(f.screen).toContainText('RED_WORD');
+    await expect.poll(colors).toEqual({ screen: 'rgb(40, 42, 54)', text: 'rgb(248, 248, 242)', panel: 'rgb(40, 42, 54)', red: 'rgb(255, 85, 85)' });
+
+    // 跟随界面: GitHub Light while the page is light (跟随系统 on a light system), 默认 once 外观 turns it dark.
+    await page.getByRole('button', { name: '设置', exact: true }).click();
+    await go('终端');
+    await expect(themes.getByRole('radio', { name: 'Dracula', exact: true })).toBeChecked();
+    await themes.getByText('跟随界面', { exact: true }).click();
+    await expect.poll(colors).toEqual({ screen: 'rgb(255, 255, 255)', text: 'rgb(31, 35, 40)', panel: 'rgb(255, 255, 255)', red: 'rgb(207, 34, 46)' });
+    await page.keyboard.press('Escape');
+    await page.screenshot({ path: info.outputPath('terminal-follow-light.png') });
+    // The panel's own colours follow: an ended terminal's note and 重新启动 are drawn from the palette.
+    await f.command('exit');
+    const restart = f.shell.getByRole('button', { name: '重新启动' });
+    await expect(restart).toBeVisible();
+    expect(await restart.evaluate(button => getComputedStyle(button).color)).toBe('rgb(31, 35, 40)');
+    await page.screenshot({ path: info.outputPath('terminal-follow-light-exited.png') });
+    await page.getByRole('button', { name: '设置', exact: true }).click();
+    await go('外观');
+    await settings.getByText('深色', { exact: true }).click();
+    await expect.poll(colors).toEqual({ screen: 'rgb(23, 28, 36)', text: 'rgb(220, 224, 230)', panel: 'rgb(23, 28, 36)', red: 'rgb(204, 0, 0)' });
+    expect(await restart.evaluate(button => getComputedStyle(button).color)).toBe('rgb(226, 234, 247)');
+    await go('终端');
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/client-state')).json()).state))
+      .toMatchObject({ terminalTheme: 'follow', theme: 'dark' });
   } finally {
     await f.close();
   }

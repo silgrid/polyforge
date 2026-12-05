@@ -1,10 +1,13 @@
-// carries: apps/client/src/renderer/WorkspaceShell.tsx, apps/client/src/renderer/workspace-shell.css, apps/client/src/renderer/terminal-keys.ts, apps/client/src/renderer/SidePanelTabs.tsx, apps/client/src/renderer/side-panel-tabs.css
+// carries: apps/client/src/renderer/WorkspaceShell.tsx, apps/client/src/renderer/workspace-shell.css, apps/client/src/renderer/terminal-keys.ts, apps/client/src/renderer/SidePanelTabs.tsx, apps/client/src/renderer/side-panel-tabs.css, apps/client/src/renderer/terminal-themes.ts, apps/client/src/renderer/settings-view.css
 // The Shell panel on a phone, once per phone width (playwright.config.ts phone-*), mounted by itself
 // (workspace-shell-fixture.tsx) while the phone apps still hide its entry: the key bar and its sticky Ctrl and Alt,
-// none of whose buttons takes the keyboard from the terminal; the long-press menu; 粘贴 through the app's
-// readClipboard; A−/A+ in the 44 px tab bar; the 30-minute banner; a double-tapped word that no longer eats the next
-// composed word (M-SPIKE defect A) and a selection that outlives the keyboard opening and closing (defect B).
+// none of whose buttons takes the keyboard from the terminal; the long-press menu and its 「选择文字」 (the buffer as text
+// a finger selects); 粘贴 through the app's readClipboard; A−/A+ in the 44 px tab bar; the 30-minute banner; a
+// double-tapped word that no longer eats the next composed word (M-SPIKE defect A) and a selection that outlives the
+// keyboard opening and closing (defect B); 设置 › 终端 › 主题's previews and a tap on one.
 // workspace-shell.spec.ts: the desktop, unchanged.
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { CDPSession, Locator, Page } from '@playwright/test';
 import { selectWord, station, supported } from './workspace-shell-station.ts';
@@ -21,6 +24,11 @@ const hint = (f: Station) => run(f).locator('.workspace-shell-hint');
 const menu = (f: Station) => f.shell.getByRole('menu', { name: '终端菜单' });
 const item = (f: Station, name: string) => menu(f).getByRole('menuitem', { name, exact: true });
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
+/** 「选择文字」's view over the run, and its text. */
+const snapshot = (f: Station) => run(f).getByRole('region', { name: '选择文字' });
+const snapshotText = (f: Station) => snapshot(f).locator('pre');
+/** A phone app's back button or gesture (workspace-shell-fixture.tsx hands it to mobile-shell.ts handleBack). */
+const back = (page: Page) => page.evaluate(() => (window as unknown as { shellFixtureBack: () => boolean }).shellFixtureBack());
 
 /** Runs `text` as a command and waits until the host has its Enter: what is sent after is the next key's. */
 async function typed(f: Station, text: string) {
@@ -158,7 +166,7 @@ test('a long press opens the terminal menu at the finger: copy, paste, select al
     await f.command("printf 'MENU_%s\\n' ROW");
     await expect(f.screen).toContainText('MENU_ROW');
     await longPress(page, f.area, { x: 60, y: 60 });
-    await expect(menu(f).getByRole('menuitem')).toHaveText(['复制', '粘贴', '全选', '复制全部可见内容', '清屏']);
+    await expect(menu(f).getByRole('menuitem')).toHaveText(['复制', '粘贴', '全选', '复制全部可见内容', '选择文字', '清屏']);
     await expect(item(f, '复制')).toBeDisabled();
     await expect(input(f)).toBeFocused();
     await page.screenshot({ path: info.outputPath(`terminal-${page.viewportSize()!.width}-menu.png`), animations: 'disabled' });
@@ -189,6 +197,88 @@ test('a long press opens the terminal menu at the finger: copy, paste, select al
     await expect(menu(f)).toBeVisible();
     await page.getByRole('button', { name: '会话二' }).tap();
     await expect(menu(f)).toBeHidden();
+  } finally {
+    await f.close();
+  }
+});
+
+test('「选择文字」 shows the whole buffer as a snapshot of plain text the system selects: 复制所选, 复制全部; back and 关闭 close it', async ({ page, context }, info) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const f = await station(page);
+  const long = `LONG_${'x'.repeat(150)}_END`;
+  try {
+    await connect(page, f);
+    // More rows than the screen holds (the first ones go to the scrollback), and a line wider than the terminal: xterm
+    // wraps it over several rows.
+    await f.command("seq -f 'ROW_%02g' 1 60");
+    await expect(f.screen).toContainText('ROW_60');
+    await f.command("printf 'LONG_%s_END\\n' $(printf 'x%.0s' $(seq 1 150))");
+    await expect(f.screen).toContainText('x_END');
+    // A job that prints once the view is open (the trigger file appears): the view is a snapshot, without it.
+    const trigger = join(f.root, 'snapshot-trigger');
+    await f.command(`(while [ ! -e ${trigger} ]; do sleep 0.1; done; printf 'LATER_%s\\n' OUT) &`);
+
+    await longPress(page, f.area, { x: 60, y: 60 });
+    await item(f, '选择文字').tap();
+    await expect(snapshot(f)).toBeVisible();
+    await expect(menu(f)).toBeHidden();
+    await expect(snapshot(f)).toContainText('快照');
+    // The scrollback and the screen, the wrapped line whole; plain text the system selects (its handles, its 复制).
+    await expect(snapshotText(f)).toContainText('ROW_01');
+    await expect(snapshotText(f)).toContainText(long);
+    expect(await snapshotText(f).evaluate(element => getComputedStyle(element).userSelect)).toBe('text');
+    // It opens at the bottom, and the keyboard went: what is typed cannot reach the terminal under it.
+    expect(await snapshotText(f).evaluate(element => element.scrollHeight > element.clientHeight
+      && element.scrollTop + element.clientHeight >= element.scrollHeight - 2)).toBe(true);
+    await expect(input(f)).not.toBeFocused();
+    await writeFile(trigger, '');
+    await expect(f.screen).toContainText('LATER_OUT');
+    await expect(snapshotText(f)).not.toContainText('LATER_OUT');
+    await page.screenshot({ path: info.outputPath(`terminal-${page.viewportSize()!.width}-select-text.png`), animations: 'disabled' });
+
+    // 复制所选: what the finger selected, ROW_02 to ROW_04.
+    await snapshotText(f).evaluate(element => {
+      const node = element.firstChild!;
+      const text = node.textContent!;
+      getSelection()!.setBaseAndExtent(node, text.indexOf('ROW_02'), node, text.indexOf('ROW_04') + 'ROW_04'.length);
+    });
+    await snapshot(f).getByRole('button', { name: '复制所选', exact: true }).tap();
+    await expect.poll(() => clipboard(page)).toBe('ROW_02\nROW_03\nROW_04');
+    await expect(snapshot(f).locator('.workspace-shell-hint')).toHaveText('已复制 3 行');
+
+    // 复制全部: the whole snapshot.
+    await page.evaluate(() => navigator.clipboard.writeText('stale'));
+    await snapshot(f).getByRole('button', { name: '复制全部', exact: true }).tap();
+    await expect.poll(() => clipboard(page)).toContain('ROW_01');
+    const all = await clipboard(page);
+    expect(all).toBe(await snapshotText(f).textContent());
+    expect(all).toContain(long);
+    expect(all).not.toMatch(/\n\s*$/);
+    await expect(snapshot(f).locator('.workspace-shell-hint')).toHaveText(`已复制 ${all.split('\n').length} 行`);
+
+    // The back gesture closes it; the keyboard comes back, as the terminal had it when the view opened, and what is
+    // typed goes to the terminal again.
+    expect(await back(page)).toBe(true);
+    await expect(snapshot(f)).toBeHidden();
+    await expect(input(f)).toBeFocused();
+    await page.keyboard.type("printf 'TYPED_%s\\n' AFTER");
+    await page.keyboard.press('Enter');
+    await expect(f.rows.locator(':scope > div').filter({ hasText: /^TYPED_AFTER\s*$/ })).toHaveCount(1);
+
+    // With the keyboard down: a new snapshot (what came since is in it), 复制所选 with nothing selected says so, and
+    // 关闭 leaves the keyboard down.
+    await key(f, '收起键盘').tap();
+    await expect(input(f)).not.toBeFocused();
+    await longPress(page, f.area, { x: 60, y: 60 });
+    await item(f, '选择文字').tap();
+    await expect(snapshotText(f)).toContainText('LATER_OUT');
+    await snapshot(f).getByRole('button', { name: '复制所选', exact: true }).tap();
+    await expect(snapshot(f).locator('.workspace-shell-hint')).toHaveText('没有选中文字：先长按文字选中一段。');
+    await snapshot(f).getByRole('button', { name: '关闭', exact: true }).tap();
+    await expect(snapshot(f)).toBeHidden();
+    await expect(input(f)).not.toBeFocused();
+    await expect(f.screen).toContainText('LATER_OUT');
   } finally {
     await f.close();
   }
@@ -327,6 +417,38 @@ test('a dropped stream shows 「已断开 · 30 分钟内重新连上可接着�
     await expect(f.status).toHaveText('已连接', { timeout: 3_000 });
     await f.command("printf 'AFTER_%s\\n' DROP");
     await expect(f.screen).toContainText('AFTER_DROP');
+  } finally {
+    await f.close();
+  }
+});
+
+test('设置 › 终端 › 主题 on a phone: the previews run under the label, two or more to a row, and a tap repaints the terminal', async ({ page }, info) => {
+  test.skip(!supported, 'Requires the Linux PTY runtime.');
+  const f = await station(page);
+  try {
+    await connect(page, f);
+    await page.getByRole('button', { name: '设置', exact: true }).tap();
+    const settings = page.getByRole('dialog', { name: '设置', exact: true });
+    const themes = settings.getByRole('group', { name: /^主题/ });
+    await themes.scrollIntoViewIfNeeded();
+    // Across the row under its label, with room for at least two previews side by side, each a finger's height.
+    const row = (await themes.boundingBox())!;
+    const options = themes.locator('.pf-terminal-theme-options');
+    const grid = (await options.boundingBox())!;
+    const legend = (await themes.locator('legend').boundingBox())!;
+    expect(grid.y).toBeGreaterThanOrEqual(legend.y + legend.height - 1);
+    expect(grid.width).toBeGreaterThan(row.width * 0.9);
+    const previews = await options.locator('.pf-terminal-theme-preview').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect())
+      .map(({ top, height, width }) => ({ top: Math.round(top), height, width })));
+    expect(previews).toHaveLength(10);
+    expect(previews[1].top).toBe(previews[0].top);
+    for (const preview of previews) expect(preview.height).toBeGreaterThanOrEqual(44);
+    await page.screenshot({ path: info.outputPath('phone-terminal-themes.png') });
+    await themes.getByText('Nord', { exact: true }).tap();
+    await expect(themes.getByRole('radio', { name: 'Nord', exact: true })).toBeChecked();
+    await expect.poll(() => f.rows.evaluate(rows => getComputedStyle(rows).color)).toBe('rgb(216, 222, 233)');
+    await expect.poll(() => f.shell.evaluate(node => getComputedStyle(node).backgroundColor)).toBe('rgb(46, 52, 64)');
+    await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/client-state')).json()).state.terminalTheme)).toBe('nord');
   } finally {
     await f.close();
   }

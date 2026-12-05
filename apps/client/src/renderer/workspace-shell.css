@@ -25,9 +25,9 @@
   gap: 10px;
   min-height: 42px;
   padding: 5px 10px;
-  border-bottom: 1px solid #323b49;
+  border-bottom: 1px solid var(--pf-term-line);
   font-size: calc(12px * var(--pf-ui-scale, 1));
-  color: #bbc6d6;
+  color: var(--pf-term-muted);
 }
 
 .workspace-shell-controls button,
@@ -35,27 +35,27 @@
   flex: none;
   min-height: 29px;
   padding: 2px 9px;
-  border: 1px solid #4e5c71;
+  border: 1px solid var(--pf-term-button-line);
   border-radius: 5px;
-  background: #232c39;
-  color: #e2eaf7;
+  background: var(--pf-term-button);
+  color: var(--pf-term-button-text);
 }
 
 /* Beats style.css's neutral button hover (same specificity, later sheet), which left light text on a light tint. */
 .workspace-shell-controls button:hover:not(:disabled),
-.workspace-shell-empty button:hover:not(:disabled) { background: #303e52; }
+.workspace-shell-empty button:hover:not(:disabled) { background: var(--pf-term-button-hover); }
 .workspace-shell-controls button:focus-visible,
-.workspace-shell-empty button:focus-visible { outline: 2px solid #8bbaff; outline-offset: 2px; }
+.workspace-shell-empty button:focus-visible { outline: 2px solid var(--pf-term-focus); outline-offset: 2px; }
 .workspace-shell-controls [role='status'] { flex: 1; overflow-wrap: anywhere; }
 
-.workspace-shell-empty { display: grid; justify-items: start; gap: 8px; padding: 10px; color: #bbc6d6; font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1.5; }
+.workspace-shell-empty { display: grid; justify-items: start; gap: 8px; padding: 10px; color: var(--pf-term-muted); font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1.5; }
 .workspace-shell-empty p { margin: 0; }
 
 .workspace-shell-info {
   flex: none;
   margin: 0;
   padding: 10px;
-  color: #bbc6d6;
+  color: var(--pf-term-muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.5;
 }
@@ -69,8 +69,8 @@
 }
 
 .workspace-shell-terminal .xterm { height: 100%; }
-/* Below the last whole row xterm shows its viewport, black by default: it takes the theme's background (WorkspaceShell.tsx). */
-.workspace-shell-terminal .xterm .xterm-viewport { background-color: #171c24; }
+/* Below the last whole row xterm shows its viewport, black by default: it takes the palette's background (WorkspaceShell.tsx). */
+.workspace-shell-terminal .xterm .xterm-viewport { background-color: var(--pf-term-bg); }
 
 /* The terminal's right-click menu, placed at the pointer (WorkspaceShell.tsx keeps it inside the run). */
 .shell-group-popover.workspace-shell-context { position: absolute; inset: auto; z-index: 20; min-width: 168px; color: var(--text); }
@@ -85,7 +85,7 @@
 .workspace-shell[data-phone] .side-tabs-actions .shell-icon-button { width: 44px; min-height: 44px; }
 .workspace-shell[data-phone] .side-tabs-actions .workspace-shell-menu summary { width: 28px; }
 .workspace-shell-font { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
-/* A long press is the terminal's: no callout, no page selection (the terminal has its own). */
+/* A long press is the terminal's: no callout, no page selection (the terminal has its own; 「选择文字」 shows its text). */
 .workspace-shell[data-phone] .workspace-shell-terminal { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 /* The menu's items are a finger's height; it names no keys. */
 .workspace-shell[data-phone] .workspace-shell-context .shell-button { min-height: 44px; font-size: calc(14px * var(--pf-ui-scale, 1)); }
@@ -130,3 +130,35 @@
 .workspace-shell-key:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .workspace-shell-keyboard { display: grid; place-items: center; }
 .workspace-shell-keyboard .shell-icon { width: 18px; height: 18px; }
+
+/* 「选择文字」 (WorkspaceShell.tsx TextSnapshot): the buffer as text over the whole run, under a bar with its buttons and
+   over the status line. The text takes the terminal's colours, line height and font from script; a finger selects it
+   the system's way (its handles, its own 复制), and it wraps at the view's width. */
+.workspace-shell-snapshot { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--surface); }
+.workspace-shell-snapshot-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-bottom: 1px solid var(--line);
+  background: var(--sub);
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  user-select: none;
+}
+.workspace-shell-snapshot-head span { flex: 1; min-width: 0; padding-inline-start: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.workspace-shell-snapshot pre {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-touch-callout: default;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.workspace-shell-snapshot pre::selection { background: var(--snapshot-selection, Highlight); }

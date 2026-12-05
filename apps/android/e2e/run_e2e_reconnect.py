@@ -6,7 +6,7 @@ how many recovery flows ran (old builds: 「重连中」 overlay, `reconnect (�
 was reloaded (a marker set in the page through DevTools survives only if not), and whether the page still works after.
 
     python3 -I e2e/run_e2e_reconnect.py --work <dir> --s0-work <AND S0 work dir> [--apk <redroid apk>] [--skip-web-build]
-        [--scenarios second,lp,flap,eth,idle:20,bg:2,bg:15,outage,restart,unavailable,keepalive] [--expect new|baseline]
+        [--scenarios second,lp,flap,eth,idle:20,bg:2,bg:15,outage,restart,unavailable,keepalive,hostlist] [--expect new|baseline]
 
 Network lab (e2e/netlab, test only): a second Ethernet network eth1 on its own Docker network with a DHCP server, kept
 up by NetHold (app_process, like a phone keeps cellular up beside Wi-Fi); validation probes pointed at valsrv.py, which
@@ -34,7 +34,7 @@ ap.add_argument("--work", required=True)
 ap.add_argument("--s0-work", required=True)
 ap.add_argument("--apk", default=os.path.join(ROOT, "app/build/outputs/apk/redroid/app-redroid.apk"))
 ap.add_argument("--skip-web-build", action="store_true")
-ap.add_argument("--scenarios", default="second,lp,flap,eth,idle:20,bg:2,bg:15,outage,restart,unavailable,keepalive")
+ap.add_argument("--scenarios", default="second,lp,flap,eth,idle:20,bg:2,bg:15,outage,restart,unavailable,keepalive,hostlist")
 ap.add_argument("--expect", default="new", choices=["new", "baseline"])
 args = ap.parse_args()
 
@@ -506,6 +506,105 @@ def sc_keepalive(origin, minutes=12):
     shot("keepalive-b-settings-off")
 
 
+STATUS_PREFIXES = ("在线", "离线 · ", "被拒绝 · ", "检查中…")
+
+
+def row_lines(seconds, until=None):
+    """The host row's status line on the host list (one host), each change in order, for `seconds` or until `until`
+    (a line) has stood for 3 s."""
+    seen, end, since = [], time.time() + seconds, None
+    while time.time() < end:
+        t = next((n.get("text") for n in E.nodes() if (n.get("text") or "").startswith(STATUS_PREFIXES)), None)
+        if t and (not seen or seen[-1] != t):
+            seen.append(t)
+            since = time.time()
+        if until is not None and seen and seen[-1] == until and time.time() - since >= 3:
+            break
+        time.sleep(0.3)
+    return seen
+
+
+def back_from_background(bg_s, late_s=None):
+    """HOME for `bg_s` seconds (the node closes after pf.bgCloseSec), then the app again (the list in front). With
+    `late_s`: the host's tailnet path (its forwarder) is paused meanwhile and comes back `late_s` seconds after the node
+    is Running again — the path to the host not ready yet when the node turns Running."""
+    t0 = now_dev()
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    if late_s is not None:
+        sh(["docker", "pause", T.FWD])
+    time.sleep(bg_s)
+    adb("shell", "am", "start", "-n", f"{PKG}/.MainActivity")
+    if late_s is not None:
+        end = time.time() + 30
+        while time.time() < end and not any("PF-S0" in ln and "state Running" in ln for ln in lines_since(t0)):
+            time.sleep(0.3)
+        time.sleep(late_s)
+        sh(["docker", "unpause", T.FWD])
+    lines = row_lines(40, until="在线")
+    closed = any("closing node" in ln for ln in lines_since(t0))
+    return lines, closed
+
+
+def sc_hostlist(origin, bg_s=25):
+    """ANDSTATUS (owner 12-05): the host list's status of a tailnet host the embedded node carries. On the list after a
+    background close (pf.bgCloseSec 5) and the node's restart on return, the row must end 在线 and never say 连不上主机,
+    also when the host's path comes back only 5.5 s after the node is Running (the old list probed once, the moment
+    the node turned Running, and kept that failure); 「⋯ › 刷新状态」 looks again (检查中… then 在线); a network change
+    while the list is shown looks again by itself. `--expect baseline` records what an old build's row shows."""
+    E.cdp("window.polyforgeClient.openHostList(); 1")
+    listed = E.wait_for(15, text="扫码添加") is not None
+    first = row_lines(15, until="在线")
+    shot("hostlist-a-list")
+    E.hook("--ei", "pf.bgCloseSec", "5")
+    after_bg, closed = back_from_background(bg_s)
+    shot("hostlist-b-after-background")
+    late, closed_late = back_from_background(bg_s, late_s=5.5)
+    shot("hostlist-c-after-background-late-path")
+    t0 = now_dev()
+    row = {"scenario": "hostlist", "listed": listed, "first": first, "afterBackground": after_bg, "nodeClosed": closed,
+           "afterBackgroundLatePath": late, "nodeClosedLate": closed_late}
+    if NEW:
+        check("hostlist: the list shows the tailnet host 在线", listed and bool(first) and first[-1] == "在线", json.dumps(first, ensure_ascii=False))
+        for what, lines, cl in (("", after_bg, closed), (", the host's path back 5.5 s after Running", late, closed_late)):
+            check(f"hostlist: back from a background close (node closed and restarted){what}: the row ends 在线, never 连不上主机",
+                  cl and bool(lines) and lines[-1] == "在线" and not any("连不上主机" in x for x in lines),
+                  json.dumps(lines, ensure_ascii=False))
+        # 刷新状态 while the host's path is paused: the look shows 检查中… (a probe without an answer is tried again)
+        # and ends 在线 once the path is back.
+        more = E.find(contains="更多：")
+        refreshed = []
+        if more is not None:
+            sh(["docker", "pause", T.FWD])
+            E.tap(more)
+            E.tap_text("刷新状态")
+            refreshed = row_lines(7)
+            shot("hostlist-d-refreshing")
+            sh(["docker", "unpause", T.FWD])
+            refreshed += row_lines(25, until="在线")
+        shot("hostlist-e-refreshed")
+        noted = any("host list: 刷新状态" in ln for ln in lines_since(t0))
+        row["refresh"] = refreshed
+        check("hostlist: ⋯ › 刷新状态 looks again: 检查中… while the host does not answer, then 在线",
+              noted and "检查中…" in refreshed and refreshed[-1] == "在线", json.dumps(refreshed, ensure_ascii=False))
+        t1 = now_dev()
+        root("ip -6 addr add 2001:db8:5::31/64 dev eth0")
+        net = row_lines(15, until="在线")
+        root("ip -6 addr del 2001:db8:5::31/64 dev eth0")
+        relooked = any("host list: network changed" in ln for ln in lines_since(t1))
+        row["network"] = net
+        check("hostlist: a network change while the list is shown looks at the host again (ends 在线)",
+              relooked and bool(net) and net[-1] == "在线", json.dumps(net, ensure_ascii=False))
+    else:
+        log("BASELINE hostlist: " + json.dumps(row, ensure_ascii=False))
+    E.hook("--ei", "pf.bgCloseSec", "0")
+    summary.append(row)
+    with open(os.path.join(E.OUT, "scenario-hostlist.json"), "w") as f:
+        json.dump(row, f, indent=1, ensure_ascii=False)
+    E.tap(E.wait_for(10, desc=f"host-{origin}"))
+    page_ok(origin, 60)
+    return row
+
+
 # ---------------------------------------------------------------- setup and run
 
 def setup():
@@ -554,7 +653,8 @@ def main():
         for s in args.scenarios.split(","):
             name, _, n = s.partition(":")
             log(f"scenario {s}")
-            simple = {"second": sc_second, "lp": sc_lp, "flap": sc_flap, "outage": sc_outage, "unavailable": sc_unavailable}
+            simple = {"second": sc_second, "lp": sc_lp, "flap": sc_flap, "outage": sc_outage, "unavailable": sc_unavailable,
+                      "hostlist": sc_hostlist}
             try:
                 if name in simple:
                     simple[name](a.origin)

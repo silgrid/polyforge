@@ -245,7 +245,7 @@ class OutputBuffer {
 
 type Shell = {
   token: string;
-  /** The session directory it started in; undefined for HOME. */
+  /** The session directory it started in; undefined for the workspace root (openIn counts session directories only). */
   cwd?: string;
   child: ChildProcessByStdio<Writable, Readable, null>;
   /** The channel that holds it; undefined while detached. */
@@ -277,8 +277,8 @@ function deliver(sink: ShellSink, data: Buffer): boolean {
 }
 
 /** Call only after the station's Host, Origin and owner-cookie checks. A
- * terminal starts in HOME, or in a stored session's directory when the page
- * names one. A login may run several, even for one session; the station caps
+ * terminal starts in the workspace root (PF_STATION_WORKSPACE, where every
+ * workspace is), or in a stored session's directory when the page names one. A login may run several, even for one session; the station caps
  * them per page stream (event-stream.ts) and here for the whole workstation.
  * One channel holds a terminal at a time. When its stream drops the terminal
  * is detached: it keeps running and buffering its newest output for
@@ -405,8 +405,9 @@ export class WorkspaceShell {
   }
 
   /**
-   * Starts a terminal in HOME, or in `sessionCwd` (a stored session's directory) when given; its events go to `sink`.
-   * Returns the terminal's id.
+   * Starts a terminal in the workspace root, or in `sessionCwd` (a stored session's directory) when given; its events go
+   * to `sink`. Returns the terminal's id. A root that is gone (or replaced) refuses it with 503, and the page's 「重新启动」
+   * tries again; HOME stays the service's own either way.
    */
   open(sink: ShellSink, token: string, sessionCwd: string | undefined, dimensions: ReturnType<typeof shellSize>): string {
     this.authorize(token);
@@ -420,9 +421,9 @@ export class WorkspaceShell {
         (detached ? `其中 ${detached} 个已断开连接，${this.detachedMs / 60_000} 分钟内没有页面接回会自动结束。` : ''));
     }
     const home = homedir();
-    const homeUnavailable = new HttpError(503, 'The workstation HOME is unavailable.');
-    if (!isAbsolute(home)) throw homeUnavailable;
-    const cwd = sessionCwd === undefined ? pin(home, homeUnavailable) : pinCwd(this.workspace, sessionCwd);
+    if (!isAbsolute(home)) throw new HttpError(503, 'The workstation HOME is unavailable.');
+    const cwd = sessionCwd === undefined ? pin(this.workspace, new HttpError(503, '工作空间根目录不可用，终端未启动。'))
+      : pinCwd(this.workspace, sessionCwd);
     const id = randomUUID();
     let child: Shell['child'];
     try {

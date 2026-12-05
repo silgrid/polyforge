@@ -74,7 +74,7 @@ async function fixture(t: TestContext) {
     const shell = (data: Record<string, unknown>, as = cookie) => post(`/api/stream/${id}/shell`, { channel: 'terminal', ...data }, as);
     return { id, next, shell, abort: () => controller.abort() };
   }
-  /** An open request in the stored session's directory, or in HOME for null. */
+  /** An open request in the stored session's directory, or in the workspace root for null. */
   const opening = (session: string | null = 's1') => ({ type: 'open', ...(session !== null && { session: sessionId(session) }), ...start });
   async function open(cookie: string, session: string | null = 's1', waitForSlot = false) {
     const stream = await page(cookie);
@@ -165,18 +165,18 @@ test('owner and Origin checks, stored cwd, and login and stream isolation', opti
   assert.ok((await sibling.until(/\r\n(\/[^\r\n]*\/two)\r\n/))[1] === f.second);
 });
 
-test('a terminal starts in HOME unless the page names a session; deleting the session leaves it running', options, async t => {
+test('a terminal starts in the workspace root unless the page names a session, HOME the service\'s; deleting the session leaves it running', options, async t => {
   const f = await fixture(t);
   const owner = await f.login();
   const stream = await f.page(owner);
   for (const session of [7, null, '']) {
     assert.equal((await stream.shell({ ...f.opening(null), session })).status, typeof session === 'string' ? 404 : 400);
   }
-  const home = await f.open(owner, null);
+  const root = await f.open(owner, null);
   const session = await f.open(owner, 's2');
-  await home.input('pwd\r');
+  await root.input('printf \'PWD=%s HOME=%s\\n\' "$PWD" "$HOME"\r');
   await session.input('pwd\r');
-  assert.equal((await home.until(/\r\n(\/[^\r\n]*)\r\n/))[1], f.home);
+  assert.deepEqual((await root.until(/\r\nPWD=(\/[^\r\n ]*) HOME=([^\r\n]*)\r\n/)).slice(1), [f.workspace, f.home]);
   assert.equal((await session.until(/\r\n(\/[^\r\n]*\/two)\r\n/))[1], f.second);
   // Deleting the unused sessions leaves both terminals running, also the one in a deleted session's directory.
   for (const label of ['s1', 's2']) {
@@ -184,10 +184,44 @@ test('a terminal starts in HOME unless the page names a session; deleting the se
       method: 'DELETE', headers: { cookie: owner, origin: f.origin } });
     assert.equal(removed.status, 200, await removed.text());
   }
-  await home.input("printf 'HOME_%s\\n' ALIVE\r");
+  await root.input("printf 'ROOT_%s\\n' ALIVE\r");
   await session.input("printf 'SESSION_%s\\n' ALIVE\r");
-  await home.until(/\r\nHOME_ALIVE\r\n/);
+  await root.until(/\r\nROOT_ALIVE\r\n/);
   await session.until(/\r\nSESSION_ALIVE\r\n/);
+});
+
+test('without its workspace root a terminal outside a session is refused (503) and none runs; with the root back one starts there', options, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'workspace-shell-root-'));
+  const workspace = join(root, 'workspace');
+  await mkdir(workspace);
+  const previousHome = process.env.HOME;
+  process.env.HOME = root;
+  const shells = new WorkspaceShell(workspace, token => token === 'owner');
+  t.after(async () => {
+    await shells.close();
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+    await rm(root, { recursive: true, force: true });
+  });
+  let output = '';
+  const sink = { send(event: Record<string, unknown>) {
+    if (event.type === 'output') output += Buffer.from(event.data as string, 'base64').toString('utf8');
+    return true;
+  }, throttle() {}, end() {} };
+  await rm(workspace, { recursive: true });
+  assert.throws(() => shells.open(sink, 'owner', undefined, start),
+    (error: Error & { status?: number }) => error.status === 503 && error.message === '工作空间根目录不可用，终端未启动。');
+  // A symlink in its place is no root either.
+  await mkdir(join(root, 'elsewhere'));
+  await symlink(join(root, 'elsewhere'), workspace);
+  assert.throws(() => shells.open(sink, 'owner', undefined, start), (error: Error & { status?: number }) => error.status === 503);
+  assert.equal(shells.running, 0);
+  await rm(workspace);
+  await mkdir(workspace);
+  const id = shells.open(sink, 'owner', undefined, start);
+  shells.write(id, 'owner', { type: 'input', data: "printf 'PWD=%s\\n' \"$PWD\"\r" });
+  for (let i = 0; i < 200 && !output.includes(`PWD=${workspace}\r\n`); i++) await new Promise(resolve => setTimeout(resolve, 25));
+  assert.ok(output.includes(`PWD=${workspace}\r\n`), JSON.stringify(output.slice(-300)));
 });
 
 test(`one stream runs at most ${maxStreamTerminals} terminals, several for one session; a closed one frees its place`, options, async t => {

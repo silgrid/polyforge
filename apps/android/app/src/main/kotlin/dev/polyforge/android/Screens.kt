@@ -159,6 +159,8 @@ interface Actions {
     fun settings()
     fun hosts()
     fun askRemove(host: Host)
+    /** 「⋯ › 刷新状态」: look at that host again now (ANDSTATUS). */
+    fun refreshStatus(host: Host)
     fun remove(host: Host)
     fun askForgetTrust(host: Host)
     fun forgetTrust(host: Host)
@@ -278,6 +280,8 @@ private fun HostCard(h: Host, m: UiModel, a: Actions) {
             }
             Box(Modifier.align(Alignment.TopEnd)) {
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = p.surface) {
+                    if (!h.revoked) DropdownMenuItem(text = { Text("刷新状态", color = p.text) }, leadingIcon = { PfIcon(Symbols.Refresh, p.muted) },
+                        onClick = { menu = false; a.refreshStatus(h) })
                     DropdownMenuItem(text = { Text("移除此主机", color = p.red) }, leadingIcon = { PfIcon(Symbols.Delete, p.red) },
                         onClick = { menu = false; a.askRemove(h) })
                 }

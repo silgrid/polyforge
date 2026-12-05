@@ -125,7 +125,7 @@ CLI 方式从调用方环境读这三项；`startLocal` 接收 `owner: { login, 
 - label `ai.silgrid.polyforge.config` 是容器的「配置指纹」：`docker run` 全部参数加上 station 环境变量的值（密码、owner、内置 AIHub 默认值）的 SHA-256。label 里只有摘要，不含原文；密码是应用存在 `userData` 里的 32 字节随机数，每次启动相同（`client/src/main/local-auth.ts`），所以指纹稳定。
 - 启动时先按名字查容器（`container inspect … polyforge-kiri-workstation`）：指纹相同时，停着的就 `container start`（起不来就按下一条换掉），在跑的直接接管；两种都要过同一道健康门。指纹不同（换镜像，也就是试运行与回到上一镜像；改了参数、用户、密码或 owner），或不是这个启动器建的，就先 `container stop --time 90` 再 `container rm`，然后交接卷（只在新建前做，见下节），再 `docker run`。
 - 映射或健康检查失败时，启动器以 `container stop --time 90`（stage 0 的停止宽限）停下这次起来的容器并 `container rm`，下次启动重新建。
-- 「重启本机」（改 Kiri 资源上限，只动虚拟机，不改容器参数）、更新应用（参数没变时）都是 `container start`；「升级镜像」换了镜像，所以重建并按试运行处理；Bundle 更新在容器里做，不碰容器。镜像回收不带 `--force`：容器（停着的也算）正在用的镜像删不掉，换镜像时先删了旧容器，旧镜像在下次回收时删掉。
+- 「重启本机」（改 Kiri 资源上限，只动虚拟机，不改容器参数）、更新应用（参数没变时）都是 `container start`；「升级镜像」换了镜像，所以重建并按试运行处理；Bundle 更新在容器里做，不碰容器。镜像回收不带 `--force`：容器（停着的也算）正在用的镜像删不掉，换镜像时先删了旧容器，旧镜像在下次回收时删掉。用 apt 装进容器的系统软件包（设置 › 主机 › 开发环境 › 系统软件包）因此在退出、重开后都还在，只在重建后由主机重装。
 
 Kiri 0.3.0 的这些行为在特权容器里用真 Kiri 核过（`--restart unless-stopped` 与 label 可用、`--rm` 与 `--restart` 同用被拒、手动 stop 的容器在守护进程重启后仍停着、没停过的被拉起、主进程退出后被重启、`image rm` 被停着的容器挡住、`run --rm --name` 撞上停着的同名容器报冲突、`rm -f` 不存在的容器退出 0）；Mac 上的 Kiri 以真机为准。
 

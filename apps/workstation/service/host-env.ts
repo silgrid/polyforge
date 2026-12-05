@@ -90,6 +90,16 @@ export function validToolVersion(value: unknown): value is string {
 }
 
 export type MirrorChoice = 'china' | 'official';
+/**
+ * 下载源 as <state>/host-env.json keeps it (国内镜像 when none or unreadable): mise's mirrors here, and the Ubuntu sources
+ * of 系统软件包 (system-packages.ts), one switch for both.
+ */
+export function readMirrorChoice(state: string): MirrorChoice {
+  try {
+    const saved = record(JSON.parse(readFileSync(join(state, settingsFile), 'utf8')))?.mirror;
+    return saved === 'official' ? 'official' : 'china';
+  } catch { return 'china'; }
+}
 type Action = 'install' | 'remove' | 'default';
 type JobState = 'running' | 'done' | 'failed' | 'cancelled';
 type Job = {
@@ -190,7 +200,7 @@ export function createHostEnv({ state, stationIssue, home = homedir(), env: base
   const globalConfig = join(dirs.config, 'config.toml');
   const shown = (path: string) => path === home ? '~' : path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
   const closing = new AbortController();
-  let mirror = savedMirror();
+  let mirror = readMirrorChoice(state);
   let job: Job | undefined;
   let tools: { at: number; value: ToolStatus[]; error?: string } | undefined;
   let reading: Promise<void> | undefined;
@@ -198,13 +208,6 @@ export function createHostEnv({ state, stationIssue, home = homedir(), env: base
   let pendingLines: string[] = [];
   let pendingFrom = 0;
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
-
-  function savedMirror(): MirrorChoice {
-    try {
-      const saved = record(JSON.parse(readFileSync(join(state, settingsFile), 'utf8')))?.mirror;
-      return saved === 'official' ? 'official' : 'china';
-    } catch { return 'china'; }
-  }
 
   async function saveMirror(choice: MirrorChoice) {
     const path = join(state, settingsFile);

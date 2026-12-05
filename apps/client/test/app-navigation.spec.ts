@@ -110,8 +110,9 @@ test('Shell toolbar opens and closes the terminal panel for the active workstati
   await tool.click();
   await expect(tool).toHaveAttribute('aria-expanded', 'true');
   await expect(shell).toBeVisible();
-  // On the host's own page opening Shell starts a terminal in HOME; its 「+」 menu offers the open session's directory.
-  await expect(shell.getByRole('tab', { name: /^终端 1/ })).toHaveAttribute('title', / · 主目录 · 运行中$/);
+  // On the host's own page opening Shell starts a terminal in the workspace root; its 「+」 menu offers the open
+  // session's directory.
+  await expect(shell.getByRole('tab', { name: /^终端 1/ })).toHaveAttribute('title', / · 工作空间根目录 · 运行中$/);
   await shell.locator('summary[aria-label="新建终端的位置"]').click();
   await expect(shell.getByRole('menuitem', { name: '在会话目录新建终端', exact: true })).toHaveAttribute('title', '/fixture/work');
   await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
@@ -307,7 +308,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     await settings.getByRole('group', { name: /^发送快捷键/ }).getByRole('radio', { name: 'Ctrl / ⌘ + Enter', exact: true }).check();
     // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
     await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
-    await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['外观', '使用偏好', '终端', '此主机',
+    await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['外观', '使用偏好', '终端', '此主机', '健康检查',
       'GitHub', 'Git 身份', '对外访问', '手机', '开发环境', 'Harness', '子代理', '能力档', '连接', '项目', '工作空间']);
     await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 

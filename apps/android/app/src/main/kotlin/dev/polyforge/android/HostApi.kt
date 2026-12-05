@@ -31,8 +31,11 @@ class HostApi(
 
     /** Why a call did not succeed; `message` is a sentence the shell can show as is (Chinese, no secret). */
     sealed class Failure(val message: String) {
-        /** No answer: DNS, refused, timeout, network off. Credentials are kept. */
-        class Unreachable(detail: String) : Failure("连不上主机（$detail）。请检查网络，或确认主机正在运行。")
+        /**
+         * No answer: DNS, refused, timeout, network off. Credentials are kept. `cause`: the exception behind it, for the
+         * logs and 「复制诊断」 only (never shown; no secret: URLs and error texts, ANDSTATUS).
+         */
+        class Unreachable(detail: String, val cause: String = "") : Failure("连不上主机（$detail）。请检查网络，或确认主机正在运行。")
         /**
          * Not verified against the system's roots. Outside the tailnet that is mostly a host signing its HTTPS itself
          * (Caddy's internal CA, dev.31): only its QR code, which carries the CA's hash, makes the phone trust it.
@@ -102,17 +105,20 @@ class HostApi(
     } catch (e: SSLException) {
         Result.Err(Failure.Tls(origin))
     } catch (e: UnknownHostException) {
-        Result.Err(Failure.Unreachable("找不到主机名"))
+        Result.Err(Failure.Unreachable("找不到主机名", cause(e)))
     } catch (e: SocketTimeoutException) {
-        Result.Err(Failure.Unreachable("超时"))
+        Result.Err(Failure.Unreachable("超时", cause(e)))
     } catch (e: IOException) {
         Result.Err(Failure.Unreachable(when (e) {
             is java.net.ConnectException -> "连接被拒绝"
             is java.net.NoRouteToHostException -> "无法到达"
             is java.net.SocketException -> "连接中断"
             else -> "网络错误"
-        }))
+        }, cause(e)))
     }
+
+    /** Failure.Unreachable's `cause`: the exception's class and message (TsTransport: the node's own error). */
+    private fun cause(e: IOException) = "${e.javaClass.simpleName}: ${e.message.orEmpty()}".take(200)
 
     /** The reply's error sentence: shown only for refusals the host words itself (403 D2, 5xx). */
     private fun hostSays(r: Reply) = r.body?.optString("error").orEmpty().take(200)
@@ -326,13 +332,14 @@ class HttpUrlTransport(private val tls: Tls = Tls.System) : Transport {
 class TsTransport(private val fetch: (method: String, url: String, headersJson: String, body: ByteArray?, timeoutMs: Long) -> String) : Transport {
     override fun exchange(method: String, url: String, headers: Map<String, String>, body: ByteArray?, timeoutMs: Int): RawReply {
         val r = JSONObject(fetch(method, url, JSONObject(headers as Map<*, *>).toString(), body, timeoutMs.toLong()))
+        val err = r.optString("error") // fetch.go's error text (no secret): kept for the logs and 「复制诊断」
         when (r.optString("kind")) {
             "" -> Unit
-            "tls" -> throw SSLException("tailnet TLS")
-            "timeout" -> throw SocketTimeoutException("tailnet timeout")
+            "tls" -> throw SSLException("tailnet TLS: $err")
+            "timeout" -> throw SocketTimeoutException("tailnet timeout: $err")
             "too-large" -> throw IOException("reply too large")
-            "refused" -> throw IOException("not allowed through the embedded node")
-            else -> throw IOException("tailnet unreachable")
+            "refused" -> throw IOException("not allowed through the embedded node: $err")
+            else -> throw IOException("tailnet unreachable: $err")
         }
         val h = mutableMapOf<String, List<String>>()
         r.optJSONObject("headers")?.let { o -> for (k in o.keys()) { val a = o.getJSONArray(k); h[k.lowercase()] = (0 until a.length()).map { a.getString(it) } } }
