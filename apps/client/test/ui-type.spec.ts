@@ -100,7 +100,7 @@ test('on a 普通屏 small interface text takes the regular weight, its bold tit
     await categories.getByRole('button', { name, exact: true }).click();
     await check(`设置 ${name}`);
   }
-  expect(views).toHaveLength(25);
+  expect(views).toHaveLength(26);
   expect(problems).toEqual([]);
 });
 
