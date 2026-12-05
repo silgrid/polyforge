@@ -235,23 +235,20 @@ fi
 service_tests='test/workspace-shell.test.ts test/workspace-worker.test.ts test/harnesses.test.ts'
 ((full)) && service_tests='test/*.test.ts adapters/*.test.ts pi-extensions/test/*.test.ts'
 step "tests in $image ($platform)"
-# Five service tests replay recordings from the sibling pi-web checkout (../../../../pi-web from service/test).
-fixtures=()
-if [[ -d $v/../pi-web/lib/__fixtures__ ]]; then fixtures=(-v "$(cd "$v/../pi-web/lib/__fixtures__" && pwd):/pi-web-fixtures:ro"); fi
 # /tmp/v is apps/, so /tmp stands for the repository's root: packages/ (the TS workspace packages), node_modules/ (npm
 # ci's links to them: node_modules/@polyforge/<name> -> ../../packages/<name>, real paths outside node_modules, where
-# Node would not strip types) and workflows/ (the lanes the --full suite's pf and station tests load) go there.
+# Node would not strip types), workflows/ (the lanes the --full suite's pf and station tests load) and
+# test/fixtures/transcripts/ (the recordings the adapters' tests replay) go there.
 # --mount, unlike -v, refuses a missing source (no npm ci at the root) instead of creating it.
 root=$(cd "$v/.." && pwd)
 workspace=()
-for dir in packages node_modules workflows; do workspace+=(--mount "type=bind,src=$root/$dir,dst=/tmp/$dir,readonly"); done
+for dir in packages node_modules workflows test/fixtures/transcripts; do workspace+=(--mount "type=bind,src=$root/$dir,dst=/tmp/$dir,readonly"); done
 # shellcheck disable=SC2016 # expanded inside the container
-if ! run -v "$v:/v:ro" "${workspace[@]}" "${fixtures[@]}" -e "SERVICE_TESTS=$service_tests" -e "BOOT_TESTS=$boot_tests" \
+if ! run -v "$v:/v:ro" "${workspace[@]}" -e "SERVICE_TESTS=$service_tests" -e "BOOT_TESTS=$boot_tests" \
   --entrypoint bash "$image" -c '
   set -euo pipefail
   mkdir -p /tmp/v/client/src && cp -a /v/workstation /tmp/v/ && cp -a /v/client/src/shared /tmp/v/client/src/
   rm -rf /tmp/v/workstation/service/node_modules
-  if [[ -d /pi-web-fixtures ]]; then mkdir -p /tmp/pi-web/lib && cp -a /pi-web-fixtures /tmp/pi-web/lib/__fixtures__; fi
   node=$(command -v node); test -x /opt/polyforge/node/bin/node && node=/opt/polyforge/node/bin/node
   echo "node $node $("$node" --version), python3 $(/usr/bin/python3 --version), user $(id -un) $(id -u):$(id -g)"
   cd /tmp/v/workstation/service

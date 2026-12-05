@@ -1,4 +1,4 @@
-// carries: docs/reference/config.md, docs/reference/uds-routes.md, docs/reference/commands.md, skills/polyforge/verbs/override.md, pi-web/docs/agents/polyforge-panel.md, pi-web/AGENTS.md, internal/contracttest/w79_queued_params_texts_contract_test.go
+// carries: docs/reference/config.md, docs/reference/uds-routes.md, docs/reference/commands.md, skills/polyforge/verbs/override.md, internal/contracttest/w79_queued_params_texts_contract_test.go
 package test
 
 // w79_queued_params_texts_contract_test.go (polyforge#79): a text
@@ -8,14 +8,14 @@ package test
 // that claims the ticket sees them, and the claim merges the declared,
 // legal entries into the capsule's overlay record and clears the key once
 // that publish succeeded. The composed final values and their sources
-// read back through `pf params` and Pi Web shows them in the job panel
-// and the 工单详情 (the queued ticket's write face). The acceptance (AC4)
+// read back through `pf params`. The acceptance (AC4)
 // is the documentation itself, so the shipped text is the behaviour
 // pinned here: the config reference's queued-params section, the override
 // skill fragment's queued posture and its failure-table row, the UDS
-// route table's params face and the queued write, the command reference's
-// verb descriptions, and Pi Web's panel note and component lines. Every
-// marker is lane-neutral: no lane, step or param name is required text.
+// route table's params face and the queued write and the command
+// reference's verb descriptions (Pi Web's panel note and component lines
+// went with pi-web/ in polyforge#286 dev.30). Every marker is lane-neutral:
+// no lane, step or param name is required text.
 //
 // Red on the base tree: none of these texts names the queued params yet —
 // the first must-contain marker (the config reference's queued-params
@@ -88,37 +88,6 @@ func TestW79QueuedParamsDocsContract(t *testing.T) {
 			"`params` (a work item's composed params read:",
 			// the queued reach of the override verb
 			"a queued work item's params included, riding the reserved `step_params` attrs key until its claim",
-		)
-	})
-
-	t.Run("pi-web panel note", func(t *testing.T) {
-		const rel = "pi-web/docs/agents/polyforge-panel.md"
-		text := w68Flat(t, rel)
-		w79Has(t, rel, text,
-			// the watch response shape
-			"paramsView?:{wi,posture,steps:[{id,status,params:[{name,value,source?}]}]}",
-			// the controls' params section and the started step's read-only
-			"the params section is the only part a started step sees",
-			"read-only",
-			// the 工单详情's section and its one write
-			"the 工单详情's params section",
-			"a QUEUED work item's rows carry",
-			// the files
-			"`app/api/polyforge/params/route.ts`",
-			"`components/PolyforgeWorkItemParams.tsx`",
-		)
-	})
-
-	t.Run("pi-web component lines", func(t *testing.T) {
-		const rel = "pi-web/AGENTS.md"
-		text := w68Flat(t, rel)
-		w79Has(t, rel, text,
-			// the new component's line
-			"PolyforgeWorkItemParams.tsx polyforge#79: the 工单详情's params section",
-			// the controls' line names the params display
-			"polyforge#79's params display for every step",
-			// the work items' line: the read-only surface's one write
-			"the detail mounts the params section above (polyforge#79)",
 		)
 	})
 }

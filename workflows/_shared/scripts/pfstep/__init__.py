@@ -27,6 +27,8 @@ every script needs the same way:
 - ``proc``: a command in its own process group, killed whole;
 - ``git``: one hardened git call;
 - ``tmpdir``: a private TMPDIR and the sweep of a killed run's leftovers;
+- ``layout``: the capsule's local log directories (numbered runs, kept out
+  of the chain), a log's tail, and its task repos;
 - ``secretpat``: the secret shapes a text is scanned for and masked by;
 - ``runner``: one command in a task repo — on the host or in the repo's
   verification container — with its log, deadline and record;

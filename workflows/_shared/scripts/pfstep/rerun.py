@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass, field
 from typing import FrozenSet, List, Tuple
 
-from . import duration, git, gostr
+from . import duration, git, gotext
 from .shellwords import (
     command_word,
     has_flag,
@@ -77,7 +77,7 @@ UNITTEST_SWITCHES = frozenset((
 _ATTACHED_OPT = re.compile(r"(--[A-Za-z][\w-]*=.*|-r\w+|-W[^\t\n\f\r ]+|-p[^\t\n\f\r ]+)\Z", re.ASCII)
 
 # A command that first changes into a repository directory: `cd <dir> && …`.
-_LEADING_CD = re.compile(gostr.SPACE + r"*cd" + gostr.SPACE + r"+([A-Za-z0-9._/-]+)" + gostr.SPACE + r"*&&", re.ASCII)
+_LEADING_CD = re.compile(gotext.RE2_SPACE + r"*cd" + gotext.RE2_SPACE + r"+([A-Za-z0-9._/-]+)" + gotext.RE2_SPACE + r"*&&", re.ASCII)
 
 
 @dataclass
@@ -277,7 +277,7 @@ def command_dir(cs: CommandSpec) -> str:
         return cs.dir
     m = _LEADING_CD.match(cs.cmd)
     if m:
-        d = gostr.clean_rel(m.group(1))
+        d = gotext.clean_rel(m.group(1))
         if d not in ("", "."):
             return d
     return ""
@@ -286,14 +286,14 @@ def command_dir(cs: CommandSpec) -> str:
 def go_test_file(repo_dir: str, name: str, pkg: str) -> str:
     """The _test.go file declaring a top-level test, disambiguated by its
     package when several do ("" = not located)."""
-    c = git.run(repo_dir, "grep", "-l", "-E", "^func " + gostr.quote_meta(name) + r"\(", "--", "*_test.go",
+    c = git.run(repo_dir, "grep", "-l", "-E", "^func " + gotext.quote_meta(name) + r"\(", "--", "*_test.go",
                 timeout=GIT_TIMEOUT, literal_pathspecs=False)
     if c.exit_code != 0:
         return ""
-    files = gostr.fields(c.stdout.decode("utf-8", "replace"))
+    files = gotext.fields(c.stdout.decode("utf-8", "replace"))
     if len(files) == 1:
         return files[0]
-    found = [f for f in files if pkg != "" and (pkg.endswith("/" + gostr.path_dir(f)) or pkg == gostr.path_dir(f))]
+    found = [f for f in files if pkg != "" and (pkg.endswith("/" + gotext.path_dir(f)) or pkg == gotext.path_dir(f))]
     return found[0] if len(found) == 1 else ""
 
 
@@ -308,11 +308,11 @@ def derive(repo_dir: str, cs: CommandSpec, u: UnitState, race: bool) -> None:
         target, run = "", ""
         if k.kind == KIND_GO:
             u.file = go_test_file(repo_dir, k.name, k.pkg)
-            run = "^" + gostr.quote_meta(k.name) + "$"
-            if u.file != "" and gostr.path_dir(u.file) == ".":
+            run = "^" + gotext.quote_meta(k.name) + "$"
+            if u.file != "" and gotext.path_dir(u.file) == ".":
                 target = "."
             elif u.file != "":
-                target = "./" + gostr.path_dir(u.file) + "/"
+                target = "./" + gotext.path_dir(u.file) + "/"
             elif "/" in k.pkg or "." in k.pkg:
                 target = k.pkg
         elif not k.build_failed and ("/" in k.name or "." in k.name):
@@ -342,9 +342,9 @@ def derive(repo_dir: str, cs: CommandSpec, u: UnitState, race: bool) -> None:
         if simple and w == "node":
             files = [x for x in words if x.endswith(".mjs")]
             if len(files) == 1:
-                u.file = gostr.clean_rel(files[0])
+                u.file = gotext.clean_rel(files[0])
                 u.rerun = cmd
-    u.file = gostr.clean_rel(u.file)
+    u.file = gotext.clean_rel(u.file)
     if u.rerun == "" and why != "":
         u.note = why
 
@@ -357,8 +357,8 @@ def locate(repo_dir: str, cs: CommandSpec, u: UnitState, race: bool) -> None:
     when it exists there."""
     derive(repo_dir, cs, u, race)
     d = command_dir(cs)
-    if d != "" and u.file != "" and not file_exists(repo_dir, u.file) and file_exists(repo_dir, gostr.path_join(d, u.file)):
-        u.file = gostr.path_join(d, u.file)
+    if d != "" and u.file != "" and not file_exists(repo_dir, u.file) and file_exists(repo_dir, gotext.path_join(d, u.file)):
+        u.file = gotext.path_join(d, u.file)
     if cs.rerun_tmpl != "" and u.kind != KIND_COMMAND and not u.unit.build_failed:
         # the race guard holds over the template too
         tr = template_rerun(cs.rerun_tmpl, u.name)
