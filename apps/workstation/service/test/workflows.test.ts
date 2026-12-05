@@ -380,6 +380,60 @@ test('publishing needs the reviewed script contents and lands the rev atomically
   assert.equal(back.status, 201, JSON.stringify(back.body));
   assert.equal(back.body.draft.editing, true);
   assert.equal(back.body.rev.contentHash, done.body.contentHash);
+  // Its publish is a new version; the versions before it stay as they were.
+  const restored = await f.served.raw(`/api/workflow-drafts/${back.body.draft.id}/publish`);
+  const rolled = await f.served.raw(`/api/workflow-drafts/${back.body.draft.id}/publish`, { method: 'POST', headers: { origin },
+    body: { rev: 1, contentHash: restored.body.contentHash, reviewHash: restored.body.reviewHash, target: v2.body.contentHash } });
+  assert.equal(rolled.status, 200, JSON.stringify(rolled.body));
+  assert.equal(rolled.body.version, 3);
+  const after = await f.served.raw(f.q('/api/workflows/notes/history'));
+  assert.deepEqual(after.body.versions.map((row: Data) => [row.version, row.contentHash]),
+    [[3, done.body.contentHash], [2, v2.body.contentHash], [1, done.body.contentHash]]);
+  assert.equal(await readFile(join(published, 'README.md'), 'utf8'), '# notes\n\n草稿。\n');
+});
+
+test('a history version reads its files and its diff to the lane the workspace runs now, without writing anything', async t => {
+  const f = await fixture(t);
+  const id = (await f.create({ name: 'notes', from: { source: 'blank' } })).body.draft.id;
+  const publish = async (rev: number) => {
+    const preview = await f.served.raw(`/api/workflow-drafts/${id}/publish?rev=${rev}`);
+    return f.served.raw(`/api/workflow-drafts/${id}/publish`, { method: 'POST', headers: { origin },
+      body: { rev, contentHash: preview.body.contentHash, reviewHash: preview.body.reviewHash, target: preview.body.target.contentHash } });
+  };
+  assert.equal((await publish(1)).body.version, 1);
+  await f.served.raw(`/api/workflow-drafts/${id}/patch`, { method: 'POST', body: { baseRev: 1, files: [{ path: 'README.md', op: 'replace', text: '# v2\n' }] } });
+  assert.equal((await publish(2)).body.version, 2);
+  const tree = async () => (await readdir(join(f.state, 'workflows'), { recursive: true })).sort();
+  const before = await tree();
+
+  const v1 = await f.served.raw(f.q('/api/workflows/notes/history/1'));
+  assert.equal(v1.status, 200, JSON.stringify(v1.body));
+  assert.equal(v1.body.lane, 'notes');
+  assert.deepEqual([v1.body.version.version, v1.body.version.draftId, v1.body.version.rev], [1, id, 1]);
+  assert.equal(v1.body.files['README.md'], '# notes\n\n草稿。\n');
+  assert.deepEqual(Object.keys(v1.body.files).sort(), ['README.md', 'steps/work.md', 'workflow.yaml']);
+  assert.equal(v1.body.current.version, 2);
+  // From the version to what runs now; only the changed files, without their whole texts.
+  assert.deepEqual(v1.body.diff, [{ path: 'README.md', status: 'modified', patch: '@@ -1,3 +1,1 @@\n-# notes\n-\n-草稿。\n+# v2', added: 1, removed: 3 }]);
+  const v2 = await f.served.raw(f.q('/api/workflows/notes/history/2'));
+  assert.deepEqual(v2.body.diff, []);
+  assert.deepEqual(await tree(), before);
+
+  // Once the lane is deleted, a version compares with nothing.
+  const preview = await f.served.raw(f.q('/api/workflows/notes/delete'));
+  await f.served.raw(f.q(`/api/workflows/notes?expect=${preview.body.expect}`), { method: 'DELETE', headers: { origin } });
+  const gone = await f.served.raw(f.q('/api/workflows/notes/history/1'));
+  assert.equal(gone.body.current, null);
+  assert.deepEqual(gone.body.diff.map((file: Data) => [file.path, file.status]),
+    [['README.md', 'removed'], ['steps/work.md', 'removed'], ['workflow.yaml', 'removed']]);
+  assert.equal((await f.served.raw(f.q('/api/workflows/notes/history/3'))).body.version.deleted, true);
+
+  for (const path of ['/api/workflows/notes/history/9', '/api/workflows/notes/history/0', '/api/workflows/notes/history/x',
+    '/api/workflows/NOTES/history/1']) {
+    assert.equal((await f.served.raw(f.q(path))).status, 404, path);
+  }
+  assert.equal((await f.served.raw(f.q('/api/workflows/notes/history/1'), { method: 'POST', body: {} })).status, 405);
+  assert.equal((await f.served.raw(`/api/workflows/notes/history/1?workspace=${encodeURIComponent(f.other)}`)).status, 404);
 });
 
 test('a publish whose rev fails the checks now, or that would take another lane, is refused', async t => {
@@ -454,6 +508,41 @@ test('deleting a custom lane lists its unfinished work items, needs the confirma
 
   assert.equal((await f.served.raw(f.q('/api/workflows/develop/delete'))).body.code, 'builtin');
   assert.equal((await f.served.raw(f.q('/api/workflows/gone/delete'))).status, 404);
+});
+
+test('a deleted custom lane is listed with its last version until it is published again from its history', async t => {
+  const f = await fixture(t);
+  assert.deepEqual((await f.served.raw(f.q('/api/workflows'))).body.deleted, []);
+  const preview = await f.served.raw(f.q('/api/workflows/custom/delete'));
+  const removed = await f.served.raw(f.q(`/api/workflows/custom?expect=${preview.body.expect}`), { method: 'DELETE', headers: { origin } });
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  const listed = await f.served.raw(f.q('/api/workflows'));
+  assert.deepEqual(listed.body.custom.map((row: Data) => row.name), []);
+  assert.deepEqual(listed.body.deleted.map((row: Data) => [row.name, row.version, typeof row.at]), [['custom', 1, 'number']]);
+  // Its history reads as any lane's; a draft from the deleted version is a new lane, not an edit.
+  const v1 = await f.served.raw(f.q('/api/workflows/custom/history/1'));
+  assert.equal(v1.body.current, null);
+  const back = await f.create({ name: 'custom', from: { source: 'history', lane: 'custom', version: 1 } });
+  assert.equal(back.status, 201, JSON.stringify(back.body));
+  assert.equal(back.body.draft.editing, false);
+  assert.deepEqual((await f.served.raw(f.q('/api/workflows'))).body.deleted.map((row: Data) => row.name), ['custom']);
+  const id = back.body.draft.id;
+  const again = await f.served.raw(`/api/workflow-drafts/${id}/publish`);
+  const done = await f.served.raw(`/api/workflow-drafts/${id}/publish`, { method: 'POST', headers: { origin },
+    body: { rev: 1, contentHash: again.body.contentHash, reviewHash: again.body.reviewHash, target: null } });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(done.body.version, 2);
+  const after = await f.served.raw(f.q('/api/workflows'));
+  assert.deepEqual(after.body.deleted, []);
+  assert.deepEqual(after.body.custom.map((row: Data) => [row.name, row.version]), [['custom', 2]]);
+  assert.deepEqual((await f.served.raw(f.q('/api/workflows/custom/history'))).body.versions.map((row: Data) => [row.version, row.deleted ?? false]),
+    [[2, false], [1, true]]);
+  // A lane deleted once but written again by hand runs: it is no deleted lane.
+  const gone = await f.served.raw(f.q('/api/workflows/custom/delete'));
+  await f.served.raw(f.q(`/api/workflows/custom?expect=${gone.body.expect}`), { method: 'DELETE', headers: { origin } });
+  assert.deepEqual((await f.served.raw(f.q('/api/workflows'))).body.deleted.map((row: Data) => [row.name, row.version]), [['custom', 3]]);
+  await lane(join(f.ws, '.polyforge', 'workflows', 'custom'), { 'workflow.yaml': yaml('custom') });
+  assert.deepEqual((await f.served.raw(f.q('/api/workflows'))).body.deleted, []);
 });
 
 test('deleting a draft removes its workflow-author session unless that session runs', async t => {

@@ -602,6 +602,17 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       return { version, dir: join(dir, String(version)) };
     } finally { await rm(stage, { recursive: true, force: true }); }
   }
+  /** A history version's files and its diff to the lane the workspace runs now (to nothing once deleted); reads only. */
+  async function historyVersion(ws: string, lane: string, version: number) {
+    const value = (await versions(ws, lane)).find(row => row.version === version);
+    if (!value) throw notFound('历史版本不存在。');
+    const { files } = await readLane(join(historyRoot, wsKey(ws), lane, String(version), 'lane'));
+    const current = await published(ws, lane);
+    const now = current ? (await readLane(current.dir)).files : new Map<string, string>();
+    return { lane, workspace: ws, version: value, files: Object.fromEntries(files),
+      current: current && { contentHash: current.contentHash, version: current.version },
+      diff: diffFiles(files, now).map(({ path, status, patch, added, removed }) => ({ path, status, patch, added, removed })) };
+  }
   async function published(ws: string, lane: string) {
     const dir = join(lanesRoot(ws), lane);
     if (!await exists(dir)) return null;
@@ -683,7 +694,23 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       .map(name => row(name, source, (source === 'builtin' ? set.builtin : set.user)?.get(name))));
     const [builtin, custom] = await Promise.all([lanes('builtin'), lanes('workspace')]);
     const workflowsDir = typeof listing.doc?.workflows_dir === 'string' && listing.doc.workflows_dir ? listing.doc.workflows_dir : set.laneSetDir ?? null;
-    return { workspace: ws, workflowsDir, builtin, custom, drafts: draftRows, ...(issues.length ? { issue: issues.join(' ') } : {}) };
+    const deleted = await deletedLanes(ws, new Set(custom.map(item => item.name)));
+    return { workspace: ws, workflowsDir, builtin, custom, drafts: draftRows, deleted, ...(issues.length ? { issue: issues.join(' ') } : {}) };
+  }
+
+  /**
+   * The custom lanes this page deleted: those whose last history version is the delete while no lane of the name runs
+   * (`live`), each with that version (it holds what the delete removed). Reads the history only.
+   */
+  async function deletedLanes(ws: string, live: ReadonlySet<string>) {
+    let names: string[];
+    try { names = await readdir(join(historyRoot, wsKey(ws))); } catch (error) { if (missing(error)) return []; throw error; }
+    const rows: { name: string; version: number; at: number }[] = [];
+    for (const name of names.filter(entry => lanePattern.test(entry) && !live.has(entry)).sort()) {
+      const last = (await versions(ws, name))[0];
+      if (last?.deleted) rows.push({ name, version: last.version, at: last.at });
+    }
+    return rows;
   }
 
   async function draftsOf(ws: string) {
@@ -1128,6 +1155,14 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     if (path === '/api/workflows') {
       if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
       return reply(200, await list(workspaceOf(url)));
+    }
+    const versionRoute = /^\/api\/workflows\/([^/]{1,200})\/history\/([^/]{1,12})$/.exec(path);
+    if (versionRoute) {
+      if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+      const [, lane, number] = versionRoute;
+      const version = intParam(number);
+      if (!lanePattern.test(lane) || !version) throw notFound('历史版本不存在。');
+      return reply(200, await historyVersion(workspaceOf(url), lane, version));
     }
     const laneRoute = /^\/api\/workflows\/([^/]{1,200})(?:\/(history|delete))?$/.exec(path);
     if (laneRoute) {

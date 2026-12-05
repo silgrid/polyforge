@@ -7,15 +7,13 @@ import type { Server } from 'node:https';
 import { dirname, join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import react from '@vitejs/plugin-react';
-import { build } from 'vite';
 import type { SettingsHarnessDefaults } from '../src/renderer/settings/types.ts';
 import { HttpError, readJson } from '../../workstation/service/http.ts';
 import { createHostImage } from '../../workstation/service/host-image.ts';
 import { createSettingsService } from '../../workstation/service/settings-service.ts';
 import { fixturePf } from '../../workstation/service/test/pf-fixture.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
-import { createFixture } from './fixture.mjs';
+import { createFixture, fixtureAssets } from './fixture.mjs';
 import { scopeButton, scopeChoices } from './scope-picker.ts';
 import { fontSize, fontWeight, screens } from './screens.ts';
 
@@ -107,9 +105,7 @@ test.beforeAll(async ({}, info) => {
   const cert = join(root, 'cert.pem');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
     '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-days', '1'], { stdio: 'ignore' });
-  const assets = join(root, 'assets');
-  await build({ configFile: false, root: resolve('src/renderer'), base: './', plugins: [react()],
-    build: { outDir: assets, emptyOutDir: true }, logLevel: 'warn' });
+  const assets = fixtureAssets();
   server = createFixture({ assets, tls: { key: readFileSync(key), cert: readFileSync(cert) } });
   // The real image route (workstation/service/host-image.ts) on an M image's base.json: GET /api/host/image end to end.
   writeFileSync(join(root, 'base.json'), JSON.stringify({ level: 1, version: '0.3.0-dev.26', platform: 'linux/amd64', node: '24.22.2', mise: '2026.12.0' }));

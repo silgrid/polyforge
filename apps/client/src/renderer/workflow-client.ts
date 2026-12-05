@@ -50,7 +50,9 @@ export type WorkflowRow = {
 export type DraftRow = { id: string; lane: string; head: number; ok: boolean; updatedAt: number; rejected: boolean;
   /** Its head is exactly the workspace's lane of that name: nothing in it is unpublished. */
   matchesPublished: boolean };
-export type WorkflowList = { workspace: string; builtin: WorkflowRow[]; custom: WorkflowRow[]; drafts: DraftRow[]; issue?: string };
+/** A custom lane this page deleted, no lane of its name running: `version` is its delete's history version (what it removed). */
+export type DeletedRow = { name: string; version: number; at: number };
+export type WorkflowList = { workspace: string; builtin: WorkflowRow[]; custom: WorkflowRow[]; drafts: DraftRow[]; deleted: DeletedRow[]; issue?: string };
 /** A published lane with its files' text, each step's definition and skill (WFS §1.2). */
 export type WorkflowDetail = {
   lane: Lane; texts: FileText[]; version: number | null;
@@ -71,6 +73,14 @@ export type Draft = {
   rejected: { author: 'owner' | 'ai'; baseRev: number; note: string; findings: Finding[] } | null;
   published: { version: number | null } | null;
   sessionId: string | null;
+  /** The history version a rollback draft copies (its source is `{source: 'history'}`); null for any other draft. */
+  restoredFrom: number | null;
+};
+/** A version of a custom lane in the host's history (WFS §1.3): a publish (its draft and rev) or the content a delete removed. */
+export type HistoryVersion = { version: number; at: number; contentHash: string | null; draftId: string | null; rev: number | null; deleted: boolean };
+/** A history version's files and the diff from it to the lane the workspace runs now (`current`; null once deleted). */
+export type HistoryVersionView = {
+  version: HistoryVersion; files: FileText[]; current: { contentHash: string; version: number | null } | null; diff: FileDiff[];
 };
 /** The publish preview (WFS §2.7): checked again at once; a script item carries its whole text. */
 export type PublishPreview = {
@@ -225,6 +235,7 @@ function draft(value: unknown): Draft {
   if (typeof head.id !== 'string' || !head.id || typeof head.lane !== 'string' || !Array.isArray(rev.files)) throw garbled();
   const rejected = row.rejected && typeof row.rejected === 'object' ? record(row.rejected) : undefined;
   const published = row.published && typeof row.published === 'object' ? record(row.published) : undefined;
+  const base = record(head.base);
   return {
     id: head.id, lane: head.lane, workspace: text(head.workspace), head: count(head.head), editing: head.editing === true,
     rev: {
@@ -239,7 +250,15 @@ function draft(value: unknown): Draft {
       findings: findings(rejected.findings) } : null,
     published: published ? { version: maybeCount(published.version) } : null,
     sessionId: text(row.sessionId) || null,
+    restoredFrom: base.source === 'history' ? maybeCount(base.version) : null,
   };
+}
+
+function historyVersion(value: unknown): HistoryVersion {
+  const row = record(value);
+  if (!count(row.version)) throw garbled();
+  return { version: count(row.version), at: count(row.at), contentHash: text(row.contentHash) || null, draftId: text(row.draftId) || null,
+    rev: maybeCount(row.rev), deleted: row.deleted === true };
 }
 
 const workItems = (value: unknown): WorkItemRef[] => list(value).map(item => {
@@ -278,6 +297,8 @@ export async function listWorkflows(workspace: string, signal?: AbortSignal): Pr
   return {
     workspace: text(row.workspace) || workspace, builtin: row.builtin.map(item => workflowRow(item, 'builtin')),
     custom: row.custom.map(item => workflowRow(item, 'workspace')), drafts: list(row.drafts).map(draftRow),
+    deleted: list(row.deleted).map(record).flatMap(item => typeof item.name === 'string' && item.name && count(item.version)
+      ? [{ name: item.name, version: count(item.version), at: count(item.at) }] : []),
     ...(text(row.issue) ? { issue: text(row.issue) } : {}),
   };
 }
@@ -312,15 +333,44 @@ export const deletePreviewOf = (value: unknown): DeletePreview => {
   return { lane: text(row.lane), workItems: workItems(row.workItems), queueIssues: strings(row.queueIssues), expect: text(row.expect) };
 };
 
-export type DraftSource = { source: 'blank' } | { source: 'builtin' | 'workspace'; lane: string };
+export type DraftSource = { source: 'blank' } | { source: 'builtin' | 'workspace'; lane: string } | { source: 'history'; lane: string; version: number };
 
 /** A new draft named `name`: blank, or a copy of a lane; editing a workspace lane is a draft of it under its own name. */
 export async function createDraft(input: { workspace: string; name: string; from: DraftSource }): Promise<Draft> {
   return draft(await request(drafts, { method: 'POST', body: input }));
 }
 
-export async function readDraft(id: string, signal?: AbortSignal): Promise<Draft> {
-  return draft(await request(at(id), { signal }));
+/** The draft at its head, or at `rev` (a rev never changes once made). */
+export async function readDraft(id: string, signal?: AbortSignal, rev?: number): Promise<Draft> {
+  return draft(await request(rev === undefined ? at(id) : `${at(id)}?${new URLSearchParams({ rev: String(rev) })}`, { signal }));
+}
+
+/** The versions of a custom lane this page published or deleted, newest first (WFS §1.3). */
+export async function readHistory(name: string, workspace: string, signal?: AbortSignal): Promise<HistoryVersion[]> {
+  const row = await request(`${base}/${encodeURIComponent(name)}/history${scoped(workspace)}`, { signal });
+  if (!Array.isArray(row.versions)) throw garbled();
+  return row.versions.map(historyVersion);
+}
+
+/** One history version: its files and the diff from it to the lane the workspace runs now; the host writes nothing. */
+export async function readHistoryVersion(name: string, workspace: string, version: number, signal?: AbortSignal): Promise<HistoryVersionView> {
+  const row = await request(`${base}/${encodeURIComponent(name)}/history/${version}${scoped(workspace)}`, { signal });
+  const current = row.current && typeof row.current === 'object' ? record(row.current) : undefined;
+  return {
+    version: historyVersion(row.version),
+    files: Object.entries(record(row.files)).flatMap(([path, value]) => typeof value === 'string' ? [{ path, text: value }] : [])
+      .sort((a, b) => a.path.localeCompare(b.path)),
+    current: current ? { contentHash: text(current.contentHash), version: maybeCount(current.version) } : null,
+    diff: fileDiffs(row.diff),
+  };
+}
+
+/**
+ * Rolling back is a draft of the lane under its own name from a history version (WFS §1.3); publishing it makes a new
+ * version, and no version is removed or rewritten.
+ */
+export function rollbackDraft(workspace: string, lane: string, version: number): Promise<Draft> {
+  return createDraft({ workspace, name: lane, from: { source: 'history', lane, version } });
 }
 
 export async function deleteDraft(id: string): Promise<void> {
@@ -339,9 +389,9 @@ export async function simulateDraft(id: string): Promise<{ simulate: Simulation 
   return { simulate: simulation(row.simulate), error: text(row.error) || null };
 }
 
-/** The head against the published lane (or empty), or against the rev before it. */
-export async function draftDiff(id: string, from: 'published' | number): Promise<FileDiff[]> {
-  const row = await request(`${at(id)}/diff?${new URLSearchParams({ from: String(from) })}`);
+/** The head (or rev `to`) against the published lane (or empty), or against an earlier rev. */
+export async function draftDiff(id: string, from: 'published' | number, to?: number): Promise<FileDiff[]> {
+  const row = await request(`${at(id)}/diff?${new URLSearchParams({ from: String(from), ...(to === undefined ? {} : { to: String(to) }) })}`);
   return fileDiffs(row.files);
 }
 
