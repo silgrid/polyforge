@@ -29,8 +29,10 @@ import { EvSubmitDropped } from '@polyforge/pf-engine/observe';
 import { StateClaiming } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';
 
+/** Go errShuttingDown's text: every refusal of a request the stopping station can no longer take, answered DAEMON-410. */
+export const shuttingDownText = 'daemon is shutting down (DAEMON-410)';
 /** Go errShuttingDown: the admission refusal once shutting_down is latched; routes map it to DAEMON-410. */
-export const ErrShuttingDown: Error = new Error('daemon is shutting down (DAEMON-410)');
+export const ErrShuttingDown: Error = new Error(shuttingDownText);
 
 /** Go runtime.OriginAuto: an auto-pulled claim (pf ops auto on). */
 export const OriginAuto = 'auto';

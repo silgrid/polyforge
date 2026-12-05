@@ -32,7 +32,6 @@ export {
   analysisNeeds,
   analysisPrompt,
   analysisRetryable,
-  shuttingDownDetail,
 } from './analysis_queue.ts';
 export { analysisRedoRefusal, redoEntryNeeds, newAnalysisRedoRequestID } from './analysis_redo.ts';
 export { writeAnalysisSection, analysisWriteAttempts } from './analysis_write.ts';

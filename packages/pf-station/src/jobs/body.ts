@@ -1,6 +1,8 @@
-// body.ts — the job routes' request-body decoding (polyforge#286 dev.29 E2). Go: routes.go decodeBody (:219, an
-// 8 MiB json.Unmarshal; an empty body is no error) and the json.NewDecoder + DisallowUnknownFields decode of the
-// answer and overrides routes. A refusal is a PfError DAEMON-400 with Go's prefix ("body: ", "decode: ").
+// body.ts — the station routes' request-body decoding (polyforge#286 dev.29 E2; dev.30 M6: the one copy the job,
+// analysis, Cell and /ops/config routes share). Go: routes.go decodeBody (:219, an 8 MiB json.Unmarshal; an empty
+// body is no error) and the json.NewDecoder + DisallowUnknownFields decode of the answer and overrides routes. A
+// refusal is a PfError DAEMON-400 with Go's prefix ("body: ", "decode: "); a route handler lets it propagate (the
+// Router answers it).
 //
 // A value of the wrong JSON kind is refused with Go's UnmarshalTypeError text (`json: cannot unmarshal <kind> into
 // Go struct field <Struct>.<path> of type <T>`), an unknown key (strict decode only) with `json: unknown field

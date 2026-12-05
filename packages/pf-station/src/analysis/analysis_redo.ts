@@ -25,7 +25,7 @@ import { terminal } from '@polyforge/pf-engine/task';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerErrorOf, type RouteRequest } from '../routes/index.ts';
 import { answerState, contentOf } from './analysis_queue.ts';
-import { decodeBody } from './body.ts';
+import { decodeBody } from '../jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
 
 const StatusQueued = 'queued';
@@ -126,9 +126,7 @@ function rfc3339(d: Date): string {
  * ticket CAS and persisted before it too: a persist failure changes nothing, a CAS failure drops the request again.
  */
 export async function analysisRedoRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
-  const decoded = decodeBody(RedoRequest, req.body);
-  if ('answer' in decoded) return decoded.answer;
-  const wi = decoded.v.work_item_id ?? '';
+  const wi = decodeBody(RedoRequest, req.body).work_item_id ?? '';
   if (gotext.trimSpace(wi) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'analysis redo: work_item_id is required');
   let item: api.WorkItem;
   try {

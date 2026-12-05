@@ -13,10 +13,11 @@ import { ErrClaimClosed, FinishFailed, FinishPaused, FinishWrapped } from '@poly
 import { ResumeAttached } from '@polyforge/pf-engine/runtime/recover';
 import { AdoptNotQueued, adoptRefusal } from '@polyforge/pf-engine/runtime/scene';
 import { StatePaused } from '@polyforge/pf-engine/runtime/state';
+import { shuttingDownText } from '../resources/index.ts';
 import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { decodeBody } from './body.ts';
 import { StatusBlocked, StatusQueued, canonWI, errText, isError, mapCloseErr, resolveWI, terminalStatus } from './daemon.ts';
-import { ctxOf, shuttingDownText, type JobsCtx, type JobsDeps, type SubmitWait } from './deps.ts';
+import { ctxOf, type JobsCtx, type JobsDeps, type SubmitWait } from './deps.ts';
 import { ReqOrigin, originOf } from './identity.ts';
 import { placementFor, type SubmitPlacement } from './placement.ts';
 

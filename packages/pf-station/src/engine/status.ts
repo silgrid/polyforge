@@ -19,7 +19,7 @@ import { DefaultDriverStall } from '@polyforge/pf-engine/observe';
 import { envNames } from '@polyforge/pf-engine/runtime/proc';
 import { fillDefaults } from '@polyforge/pf-engine/supervise';
 import { faceStatus, reloadStatusSnapshot, type CellRegistry } from '../cells/index.ts';
-import { decodeBody, decodeChecked } from '../jobs/body.ts';
+import { decodeBody } from '../jobs/body.ts';
 import { ErrShuttingDown, autoOffPurge, persistModeQuietly } from '../resources/index.ts';
 import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '../routes/index.ts';
 import { commandPathNow, stepPathNow } from '../step/index.ts';
@@ -205,14 +205,12 @@ export function cellStatusRoute(h: Pick<HostView, 'cellOf' | 'harnesses'>) {
   };
 }
 
-/** Cell POST /ops/config (Go opsConfigRoute: the body ≤ 1 MiB, json.Unmarshal). */
+/** Cell POST /ops/config (Go opsConfigRoute; the body read as the Host route reads it, decodeBody). */
 export function cellOpsConfigRoute(h: Pick<HostView, 'cellOf'>) {
   return async (req: RouteRequest) => {
     const c = h.cellOf(req.cell);
     try {
-      const text = Buffer.from(req.body.subarray(0, 1 << 20)).toString('utf8');
-      const body = decodeChecked(OpsConfigRequest, text, false, 'decode: ');
-      return answerJSON(200, marshal(OpsConfigResponse, await applyOpsConfig(c, body)));
+      return answerJSON(200, marshal(OpsConfigResponse, await applyOpsConfig(c, decodeBody(OpsConfigRequest, req.body))));
     } catch (err) {
       return opsErr(err);
     }

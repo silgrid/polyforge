@@ -17,10 +17,11 @@ import { ErrClaimClosed } from '@polyforge/pf-engine/runtime/core';
 import { ResumeAttached } from '@polyforge/pf-engine/runtime/recover';
 import { StatePaused } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';
+import { shuttingDownText } from '../resources/index.ts';
 import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { decodeStrict } from './body.ts';
 import { StatusBlocked, StatusPaused, errText, isError, resolveWI, tapRuntimeEvent } from './daemon.ts';
-import { ctxOf, shuttingDownText, type JobsCtx, type JobsDeps } from './deps.ts';
+import { ctxOf, type JobsCtx, type JobsDeps } from './deps.ts';
 import { ReqOrigin, originOf } from './identity.ts';
 import { loadExecution, readExecutionFile } from './watchsnap.ts';
 

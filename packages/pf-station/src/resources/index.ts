@@ -11,6 +11,7 @@
 
 export {
   ErrShuttingDown,
+  shuttingDownText,
   OriginAuto,
   HeartbeatModeAuto,
   HeartbeatModeManual,

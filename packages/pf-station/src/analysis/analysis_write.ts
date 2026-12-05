@@ -22,7 +22,7 @@ import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { TASK_ANALYSIS_WRITE_PATH } from '../guard/index.ts';
 import { answerError, answerErrorOf, type RouteRequest } from '../routes/index.ts';
 import { answerState, contentOf } from './analysis_queue.ts';
-import { decodeBody } from './body.ts';
+import { decodeBody } from '../jobs/body.ts';
 import type { AnalysisFace } from './face.ts';
 
 /** Go taskAnalysisWritePath. */
@@ -51,9 +51,7 @@ export async function taskAnalysisWriteRoute(face: AnalysisFace, req: RouteReque
   const wi = tk.spec.analysis_of ?? '';
   if (tk.state !== StateRunning || wi === '') return refused();
   if (id.claims.wi !== '' && id.claims.wi !== wi) return refused();
-  const decoded = decodeBody(WriteRequest, req.body);
-  if ('answer' in decoded) return decoded.answer;
-  const content = decoded.v.content ?? '';
+  const content = decodeBody(WriteRequest, req.body).content ?? '';
   if (gotext.trimSpace(content) === '') {
     return answerError(ERROR_CODES.ErrDaemonBadInput, "analysis-write: the draft content is required (the CLI's --content takes text, @file or -)");
   }
