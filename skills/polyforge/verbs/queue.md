@@ -6,14 +6,17 @@ involved.
 ## Triggers
 
 - EN: what's ready today / what can I claim / show the queue / what's in the
-  backlog / list work items / filter by status, lane or attr
-- 中文: 今天有什么活 / 就绪队列 / 有什么可干的 / 列一下所有票 / 按状态、车道或 attr 筛
+  backlog / list work items / filter by status, lane or attr / every
+  project I can read (not just this workspace's)
+- 中文: 今天有什么活 / 就绪队列 / 有什么可干的 / 列一下所有票 / 按状态、车道或 attr 筛 /
+  我能看到的所有项目的票（不限本工作空间映射）
 
 ## Command
 
 ```
 pf queue [--project P] [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N] [--summary]
 pf queue --project P [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N] [--summary] --after <cursor>
+pf queue --readable [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N] [--summary] [--after <cursor>]
 pf queue --ready [--project P]
 ```
 
@@ -36,6 +39,17 @@ plain form is the list filter (`status`:
 queued|running|paused|blocked|wrapped|failed|canceled); `--ready`
 switches to the ready queue — the claimable-now projection, ordered
 priority-first.
+
+`--readable` (polyforge#286 dev.30) reads every project the routed Cell's
+AIHub key may read, in ONE query that names no project: AIHub narrows the
+list to the key (an admin key every project, a member's key its projects,
+a project-scoped key that one project; deactivated projects included). The
+`[workspace]` mapping does not choose the rows — use it when the asker
+wants everything they can see, not just this workspace's projects. It is
+refused beside `--project` or `--ready`; it takes `--status`, `--bundle`,
+`--attr`, `--limit`, `--summary` and `--after`; its output is the
+`--project` form's (`--json`: the server's page, with `next_cursor`). In a
+shared directory it does not span Cells: it needs `--profile`.
 
 `--bundle L` and `--attr <path>=<value>` (repeatable) are aihub's own list
 filters passed straight through: `--bundle L` is sent as `?bundle=L` (the
@@ -72,7 +86,8 @@ read a ticket's body with `pf file show`.
 500), with `next_cursor` — the value the next page's `--after` takes, `""`
 on the last page. `--after <cursor>` continues that walk; it needs
 `--project` (a cursor continues one project's list — the merged form runs
-one query per project and does not page) and is refused with `--ready`; it
+one query per project and does not page) or `--readable` (one query, one
+list) and is refused with `--ready`; it
 combines with `--status`, `--bundle`, `--attr`, `--limit` and `--summary`
 (keep them the same on every page). Without `--status`, `--bundle` or
 `--attr`, every work item that existed when the walk began is listed
@@ -88,14 +103,14 @@ then fails instead of showing the first page again.
 
 ## Success
 
-`--json`: with `--project P`, the server body raw — `{items, total,
-next_cursor}`, `total` the page's row count, `next_cursor` `""` on the last
-page (no `next_cursor` from an AIHub that predates paging); without it, one
-merged document (`items`, `total`). With `--summary` the items are summary
-rows — `--project P` the server's raw page; the merged document's rows
-carry the marks below beside `content_facts`. The human table ends with
-`more work items: --after <cursor>` when a next page exists (`--project`
-only). Human mode: `N work item(s)` + a table
+`--json`: with `--project P` or `--readable`, the server body raw —
+`{items, total, next_cursor}`, `total` the page's row count, `next_cursor`
+`""` on the last page (no `next_cursor` from an AIHub that predates
+paging); without either, one merged document (`items`, `total`). With
+`--summary` the items are summary rows — `--project P` / `--readable` the
+server's raw page; the merged document's rows carry the marks below beside
+`content_facts`. The human table ends with `more work items: --after
+<cursor>` when a next page exists (`--project` / `--readable` only). Human mode: `N work item(s)` + a table
 (SLUG, PROJECT, STATUS, SESSION, PRIORITY, BUNDLE, GOAL). When a queued row waits for an
 unfinished blocker, a WAITING-FOR column (before GOAL) names it (`polyforge#164
 (running)`; a failed or canceled blocker keeps it waiting until the edge
@@ -228,11 +243,12 @@ fixed, not a judgment call.
 | (no code) `queue: --bundle/--attr cannot be combined with --ready` | A filter with `--ready` | They filter the list mode only — drop `--ready` or the filter. |
 | (no code) `queue: --summary cannot be combined with --ready` | `--summary` with `--ready` | Nothing was sent — `--summary` summarizes the list mode only; drop one of them. |
 | `CORE-404` `queue --summary: this AIHub has no work-item summary list …` | `--summary` against an AIHub that predates it (it reads `summary` as a work-item reference) | The AIHub needs upgrading; until then run the verb without `--summary`. Nothing fell back to the full list. |
-| (no code) `queue: --after needs --project` / `queue: --after cannot be combined with --ready` | `--after` without `--project`, or with `--ready` | Nothing was sent — a cursor continues one project's list; add `--project` or drop `--ready`. |
+| (no code) `queue: --after needs --project` / `queue: --after cannot be combined with --ready` | `--after` without `--project` or `--readable`, or with `--ready` | Nothing was sent — a cursor continues one project's list or the `--readable` list; add the flag of the page it came from, or drop `--ready`. |
+| (no code) `queue: --readable cannot be combined with --project` / `… with --ready` | `--readable` beside `--project` or `--ready` | Nothing was sent — `--readable` is every readable project in one list; drop one of the two. |
 | `CORE-400` `invalid cursor: pass the next_cursor of a previous page` | An `--after` value the AIHub did not issue | Pass a previous page's `next_cursor` verbatim, or drop `--after` to start from the newest. |
 | (no code) `queue --after: this AIHub does not page the work-item list …` | `--after` against an AIHub that predates paging | The AIHub needs upgrading; the first page was not shown as the next one. |
 | (no code) `queue: project P: ...` | A per-project fetch failed in merged mode | The verb fails naming the failing project — fake coverage is worse than none; retry or scope with `--project`. |
-| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), `--project P` names a project none of those Cells maps (`project "P" picks none of them`) — local refusal, exit 1, nothing sent | Nothing was sent. Name a project the message lists, or drop `--project` to list every Cell there; if the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |
+| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), `--project P` names a project none of those Cells maps (`project "P" picks none of them`), or `--readable` names no Cell — local refusal, exit 1, nothing sent | Nothing was sent. Name a project the message lists, or drop `--project` to list every Cell there; `--readable` needs `--profile NAME`. If the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |
 | `CORE-403` `PROJECT_DEACTIVATED` (merged mode only) | A mapped project is deactivated | The default merged view skips deactivated projects entirely (polyforge#30); an explicit `--project P` still reads one (its reads keep answering). This code in merged mode means the skip's status read raced a deactivation — re-run the verb. |
 
 `DAEMON-503` naming the Cell means that Cell's AIHub is not reachable (the

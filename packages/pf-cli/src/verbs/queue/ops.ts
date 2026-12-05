@@ -29,6 +29,11 @@ const bytes = (raw: Uint8Array | null): string => (raw ? Buffer.from(raw.buffer,
 export interface QueueInput {
   /** the project ("" = every project of the routed Cell's mapping, merged — the CLI's mode) */
   project?: string;
+  /**
+   * every project the Cell's AIHub key may read, in one query naming no
+   * project (AIHub narrows it to the key); exclusive with project and ready
+   */
+  readable?: boolean;
   /** the ready queue instead of the list */
   ready?: boolean;
   /** the summary rows (no content, attrs, labels or comments) */
@@ -40,13 +45,17 @@ export interface QueueInput {
   attrs?: readonly string[];
   /** the page size, 1..200; undefined = not given (the server's default cap) */
   limit?: number;
-  /** continue after this cursor (a previous page's next_cursor; needs a project) */
+  /** continue after this cursor (a previous page's next_cursor; needs a project or readable) */
   after?: string;
 }
 
 /** queueFilter: queue's local checks, in Go's order (nothing is sent on a refusal), and the aihub list filter they leave. */
 export function queueFilter(input: QueueInput): WorkItemFilter {
   const ready = input.ready === true;
+  const readable = input.readable === true;
+  // the mode comes first: --readable names no project and lists, so --project and --ready contradict it
+  if (readable && (input.project ?? '') !== '') throw new Error('queue: --readable cannot be combined with --project (it reads every project the key may read)');
+  if (readable && ready) throw new Error('queue: --readable cannot be combined with --ready (the ready queue is one project\'s)');
   if (input.limit !== undefined) {
     // the combination restriction is structural, so it is reported ahead of the value range
     if (ready) throw new Error('queue: --limit cannot be combined with --ready (it caps the default list mode only)');
@@ -65,7 +74,8 @@ export function queueFilter(input: QueueInput): WorkItemFilter {
   filter.after = input.after ?? '';
   if (filter.after !== '') {
     if (ready) throw new Error('queue: --after cannot be combined with --ready (the ready queue does not page)');
-    if ((input.project ?? '') === '') throw new Error('queue: --after needs --project (a cursor continues one project\'s list)');
+    // the --readable list is one query, so its cursor continues it
+    if ((input.project ?? '') === '' && !readable) throw new Error('queue: --after needs --project (a cursor continues one project\'s list)');
   }
   return filter;
 }
@@ -90,7 +100,7 @@ async function queueSummaries(hub: AihubClient, filter: WorkItemFilter): Promise
   }
 }
 
-/** One project's read: its ready queue, summary page or list page. */
+/** One project's read — or, with project "", the read of every project the key may read: its ready queue, summary page or list page. */
 function readProject(hub: AihubClient, project: string, ready: boolean, summary: boolean, filter: WorkItemFilter): Promise<RawJSON | null> {
   const f = { ...filter, project };
   if (ready) return hub.readyQueueRaw(project);
@@ -110,7 +120,9 @@ export function pageCursor(raw: Uint8Array | null): string | undefined {
 }
 
 /**
- * queue: one project's list page, ready queue or summary page, the
+ * queue: one project's list page, ready queue or summary page — or, with
+ * readable, the list or summary page of every project the key may read,
+ * one query naming no project (AIHub narrows it to the key) — the
  * server's body as is (the --json face; marks and the merged modes are the
  * CLI's). With after the answer must carry next_cursor — an AIHub that
  * predates paging answers the first page again, which is refused, never
@@ -120,7 +132,9 @@ export function pageCursor(raw: Uint8Array | null): string | undefined {
 export const queue: Op<QueueInput, RawJSON | null> = async (ctx, input) => {
   const filter = queueFilter(input);
   const project = input.project ?? '';
-  if (project === '') throw new Error('queue: the op reads one project (--project); the merged list over a Cell\'s mapping is the CLI\'s');
+  if (project === '' && input.readable !== true) {
+    throw new Error('queue: the op reads one project (--project) or every readable one (--readable); the merged list over a Cell\'s mapping is the CLI\'s');
+  }
   const raw = await readProject(ctx.hub, project, input.ready === true, input.summary === true, filter);
   if (filter.after !== '' && pageCursor(raw) === undefined) {
     throw new Error('queue --after: this AIHub does not page the work-item list (its answer carries no next_cursor: it predates paging) — upgrade the AIHub, or list without --after');
