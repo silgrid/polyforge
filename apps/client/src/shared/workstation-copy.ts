@@ -26,6 +26,11 @@ export const WORKSTATION_COPY = {
     add: `添加${TERM.remote}`,
     summary: (name: string) => `切换${TERM.host}，当前为 ${name}`,
     opening: (name: string) => `正在打开 ${name}…`,
+    /** A phone app's host switcher (owner 12-05 「乙」): adding happens in the app's own host list. */
+    phoneAdd: `添加${TERM.host}…`,
+    refused: '已拒绝',
+    revoked: '已移除',
+    revokedHint: `在「添加${TERM.host}…」里重新配对`,
   },
   dialog: {
     addTitle: `添加${TERM.remote}`,
