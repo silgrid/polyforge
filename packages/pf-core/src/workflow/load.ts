@@ -261,11 +261,6 @@ export function requiresAcceptance(l: Lane | null | undefined): boolean {
   return l === null || l === undefined || l.requiresAcceptance();
 }
 
-/** (*Lane).KeyLine on a possibly nil lane. */
-export function laneKeyLine(l: Lane | null | undefined, key: string): number {
-  return l ? l.keyLine(key) : 0;
-}
-
 function nodeLine(n: Node | undefined): number {
   return n === undefined ? 0 : n.line;
 }

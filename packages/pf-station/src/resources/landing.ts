@@ -25,8 +25,7 @@ import { command } from '@polyforge/pf-engine/taskrepo';
 export const leaseKind = 'landing';
 export const leaseJournalFile = 'landing-leases.json';
 
-/** Go leaseTTL / leaseRenewEvery / leasePollEvery: the decided Q1 timings (the server's and the protocol's). */
-export const leaseTTLMs = 300_000;
+/** Go leaseRenewEvery / leasePollEvery: the decided Q1 timings (the lease TTL is the server's). */
 export const leaseRenewEveryMs = 30_000;
 export const leasePollEveryMs = 5_000;
 

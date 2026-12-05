@@ -70,9 +70,6 @@ export interface AgentType {
   isolation?: 'worktree';
 }
 
-/** The keys this version reads, in the order a saved file writes them. */
-export const KNOWN_KEYS = ['name', 'description', 'model', 'pi-tools', 'pi-model', 'pi-thinking', 'claude-tools', 'claude-model', 'isolation'] as const;
-
 export interface AgentFile {
   /** The file name (`<name>.md`). */
   file: string;

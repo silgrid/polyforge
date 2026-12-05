@@ -19,14 +19,10 @@ import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import { analysisUnconfirmed, autoAnalysisMarker, hasAnalysis, replaceAnalysisSection, sectionEndingLine } from '@polyforge/pf-core/workflow';
 import { StateRunning, type Task } from '@polyforge/pf-engine/task';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { TASK_ANALYSIS_WRITE_PATH } from '../guard/index.ts';
 import { answerError, answerErrorOf, type RouteRequest } from '../routes/index.ts';
 import { answerState, contentOf } from './analysis_queue.ts';
 import { decodeBody } from './body.ts';
 import type { AnalysisFace } from './face.ts';
-
-/** Go taskAnalysisWritePath. */
-export const taskAnalysisWritePath = TASK_ANALYSIS_WRITE_PATH;
 
 /** Go analysisWriteAttempts: the CAS retry bound (a third refusal is answered; the task retries on its next draft). */
 export const analysisWriteAttempts = 3;

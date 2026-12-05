@@ -370,13 +370,6 @@ def locate(repo_dir: str, cs: CommandSpec, u: UnitState, race: bool) -> None:
         u.rerun = "cd " + shell_quote(cs.dir) + " && " + u.rerun
 
 
-def locate_unit(repo_dir: str, cs: CommandSpec, unit: Unit, race: bool) -> UnitState:
-    """A parsed unit located (``locate``) as a fresh UnitState."""
-    u = UnitState(unit=unit)
-    locate(repo_dir, cs, u, race)
-    return u
-
-
 def whole_command(check: str, exit_code: int, rerun: str = "") -> UnitState:
     """The one unit of a failed command whose output locates none: the
     whole command."""

@@ -9,7 +9,7 @@
 
 import type { Plan } from '@polyforge/pf-core/config';
 import { pathEscape, GoValues, type AihubClient, type WorkItemFilter } from '@polyforge/pf-core/aihub';
-import { api, cli, decode, ERROR_CODES, go, type GoType } from '@polyforge/pf-core/contract';
+import { cli, decode, ERROR_CODES, go, type GoType } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
 import { goQuote, goTrimSpace } from '../../kernel/gostd.ts';
 import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';
@@ -399,7 +399,3 @@ export const memoryRedact: Op<{ id: string }, RawJSON | null> = async (ctx, inpu
   if (ctx.identity.task !== '') throw redactRefusal(ctx.env.PF_TASK_ID ?? '');
   return ctx.hub.doRaw('POST', '/api/v1/memories/' + pathEscape(input.id) + '/redact');
 };
-
-/** api.WorkItem / api.Memory: the human renderers' decodes of cancel and remember. */
-export const CancelAnswer = api.WorkItem;
-export const RememberAnswer = api.Memory;

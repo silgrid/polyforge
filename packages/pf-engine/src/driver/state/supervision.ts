@@ -81,8 +81,7 @@ export const NoUsableModelBlockPrefix = 'no usable model: ';
 /** the transient backoff, ms: TransientBackoffBase doubling to TransientBackoffMax, no retry-count bound */
 export const TransientBackoffBase = 1_000;
 export const TransientBackoffMax = 3 * 60_000;
-/** the D7 names of the transient backoff */
-export const RateLimitBackoffBase = TransientBackoffBase;
+/** the D7 name of the transient backoff's cap */
 export const RateLimitBackoffMax = TransientBackoffMax;
 
 /** StepFailure is one failed dispatch handed to the step_failed transition (supervision.go:340). */

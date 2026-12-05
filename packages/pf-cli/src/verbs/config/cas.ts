@@ -22,8 +22,6 @@ export interface ConfigExpectation {
   hashSet: boolean;
 }
 
-export const noExpectation: ConfigExpectation = { hash: '', hashSet: false };
-
 /**
  * Go parseConfigWriteArgs: a set/unset tail's options apart from its
  * positionals. The verb stays flag-less so a value such as `-1m` remains a

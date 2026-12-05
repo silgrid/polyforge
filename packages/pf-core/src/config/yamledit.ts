@@ -30,7 +30,7 @@ import {
   AliasNode, DocumentNode, DoubleQuotedStyle, FlowStyle, FoldedStyle, LiteralStyle, MappingNode, ScalarNode,
   SequenceNode, SingleQuotedStyle, TaggedStyle, YAMLError, isZeroNode, unmarshal, unmarshalNode, y, type Node,
 } from '../yaml/index.ts';
-import { binaryTag, longTag, mapTag, resolve, seqTag, shortTag, strTag } from '../yaml/resolve.ts';
+import { longTag, mapTag, resolve, seqTag, shortTag, strTag } from '../yaml/resolve.ts';
 import { YAMLPanic } from '../yaml/errors.ts';
 import {
   at, is_alpha, is_blank, is_blankz, is_bom, is_break, is_space, width,

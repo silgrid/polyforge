@@ -340,5 +340,3 @@ export function createSubagentSettings({ state, dataRoot, pf, cwd, catalog, clau
     },
   };
 }
-
-export type SubagentSettings = ReturnType<typeof createSubagentSettings>;

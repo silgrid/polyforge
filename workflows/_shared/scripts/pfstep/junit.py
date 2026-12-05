@@ -267,8 +267,3 @@ def merge_reported(out: List[UnitState], reported: List[UnitState]) -> List[Unit
         if not any(o.failed and o.kind != KIND_JUNIT and covers(o, j) for o in merged):
             merged.append(j)
     return merged
-
-
-def note_of(rd: Optional[ReportRead]) -> str:
-    """A report read's note ("" for none)."""
-    return rd.note if rd is not None else ""

@@ -34,9 +34,6 @@ import { KeyAppliedOutcome, KeyRemovedOutcome, checkConnectionChange } from './d
 /** Go execDisabledNoWorkspace. */
 export const ExecDisabledNoWorkspace =
   'no workspace configured — add a [workspace."<path>"] mapping to this Cell\'s file and reload';
-/** Go execDisabledNoModelSource. */
-export const ExecDisabledNoModelSource =
-  'no model-credential source declared — set [model] source ("shared-default" or an absolute directory) in this Cell\'s file and restart the Host';
 
 /** Go d.profile(). */
 function profileOf(core: CellCore): string {

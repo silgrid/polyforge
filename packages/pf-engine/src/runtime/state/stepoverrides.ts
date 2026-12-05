@@ -22,7 +22,7 @@
 
 import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { decode, go, marshalIndent, type protocol } from '@polyforge/pf-core/contract';
+import { decode, go, marshalIndent } from '@polyforge/pf-core/contract';
 import {
   Execution, ExecutionJSON, StepInProgress, DirWorkflows, StepOverride, parseRFC3339Nano, readStepOverrides, writeStepOverrides,
   type ParamOverride, type StepOverrides,
@@ -450,11 +450,6 @@ export function tapOverride(r: RuntimeCore, wi: string, ch: OverrideChange, post
   if (param !== '') body['param'] = param;
   if (ch.tier) body['tier'] = ch.tier;
   r.cfg.eventTap?.(wi, kind, body);
-}
-
-/** equalCandidates: two chains naming the same candidates in order (nil equals empty). */
-export function equalCandidates(a: readonly string[] | null | undefined, b: readonly string[] | null | undefined): boolean {
-  return sameChain(a, b ?? []);
 }
 
 // ---------------------------------------------------------------------------

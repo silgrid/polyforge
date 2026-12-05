@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { constants, realpathSync } from 'node:fs';
-import { lstat, mkdir, open, readFile, rename, rm, stat, statfs } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
+import { lstat, mkdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join, relative } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -143,13 +143,6 @@ export async function checkSpace(dir: string, size: number, received: number,
   if (free < needed) {
     throw refuse(507, `磁盘空间不足：传输并导入这个包约需 ${gib(needed)}，这个工作空间只剩 ${gib(free)}。`, 'no-space', { needed, free });
   }
-}
-
-export async function sha256Of(path: string): Promise<string> {
-  const hash = createHash('sha256');
-  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  for await (const chunk of handle.createReadStream({ highWaterMark: 1024 * 1024 })) hash.update(chunk as Buffer);
-  return hash.digest('hex');
 }
 
 /** A JSON record such as import.json; none when the file is absent, refused as a conflict when it cannot be read. */

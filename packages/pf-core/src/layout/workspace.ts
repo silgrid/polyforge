@@ -34,7 +34,7 @@ import { decodeGoString, encodeGoString, goToLower } from '../config/go/text.ts'
 import { GoOSError, errnoCode, isNotExist, pathError, pathErrorText } from '../config/go/oserr.ts';
 import { go, type GoType } from '../contract/gotype.ts';
 import { ErrDirSync, write as atomicWrite } from '../atomicfile/index.ts';
-import { evalSymlinks, ext, fsPath, join, lstat, mkdir, mkdirAsync, readDir, readFile, sameFile, stat, type DirEntry } from '../atomicfile/goos.ts';
+import { evalSymlinks, ext, fsPath, join, mkdir, mkdirAsync, readDir, readFile, sameFile, stat, type DirEntry } from '../atomicfile/goos.ts';
 
 // The local layout's names.
 export const ScratchDir = 'scratch';

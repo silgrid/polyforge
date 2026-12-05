@@ -104,15 +104,6 @@ export async function readFile(p: string): Promise<Buffer> {
   }
 }
 
-/** os.Stat; null on any error (the callers only test err == nil). */
-export async function statOrNull(p: string): Promise<Stats | null> {
-  try {
-    return await fsp.stat(p);
-  } catch {
-    return null;
-  }
-}
-
 /** sort.Strings' order: the strings' UTF-8 bytes. */
 export function byteCompare(a: string, b: string): number {
   return Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
