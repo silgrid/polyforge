@@ -29,6 +29,11 @@ const bytes = (raw: Uint8Array | null): string => (raw ? Buffer.from(raw.buffer,
 export interface QueueInput {
   /** the project ("" = every project of the routed Cell's mapping, merged — the CLI's mode) */
   project?: string;
+  /**
+   * every project the Cell's AIHub key may read, in one query naming no
+   * project (AIHub narrows it to the key); exclusive with project and ready
+   */
+  readable?: boolean;
   /** the ready queue instead of the list */
   ready?: boolean;
   /** the summary rows (no content, attrs, labels or comments) */
@@ -40,7 +45,7 @@ export interface QueueInput {
   attrs?: readonly string[];
   /** the page size, 1..200; undefined = not given (the server's default cap) */
   limit?: number;
-  /** continue after this cursor (a previous page's next_cursor; needs a project) */
+  /** continue after this cursor (a previous page's next_cursor; needs a project or readable) */
   after?: string;
 }
 
