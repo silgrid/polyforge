@@ -33,6 +33,8 @@ export function WorkflowHistory({ lane, workspace, current, drafts, onRestored }
   }, [lane, workspace, attempt]);
   const versions = read.versions;
   const latest = versions?.[0]?.version ?? 0;
+  // A version with the content that runs now (the current one, or one it was rolled back to) is no rollback.
+  const running = versions?.find(item => item.version === current)?.contentHash;
   return <section className="wf-history" aria-label="历史版本">
     <h3>历史版本</h3>
     {read.error ? <div className="wf-history-error">
@@ -50,7 +52,7 @@ export function WorkflowHistory({ lane, workspace, current, drafts, onRestored }
             <span className="wf-actions">
               <Button size="small" aria-pressed={shown === item.version} onClick={() => setShown(value => value === item.version ? undefined : item.version)}>
                 {shown === item.version ? '收起' : '查看'}</Button>
-              {onRestored && item.version !== current && <Button size="small" onClick={() => setRestoring(item)}>回滚到此版本…</Button>}
+              {onRestored && item.version !== current && !(running && item.contentHash === running) && <Button size="small" onClick={() => setRestoring(item)}>回滚到此版本…</Button>}
             </span>
           </div>
           {shown === item.version && <VersionView lane={lane} workspace={workspace} version={item.version} />}
@@ -58,7 +60,8 @@ export function WorkflowHistory({ lane, workspace, current, drafts, onRestored }
     {restoring && onRestored && <ConfirmAction title={`回滚到 v${restoring.version}？`} confirmLabel="新建回滚草稿"
       points={[
         `用 v${restoring.version} 的内容新建草稿，审阅发布后成为新版本 v${latest + 1}。`,
-        `${current ? `当前的 v${current} ` : '当前版本'}仍留在历史里，历史不删不改。`,
+        // Content this page did not publish is in no version: publishing replaces it.
+        current ? `当前的 v${current} 仍留在历史里，历史不删不改。` : '现在的内容不是从这里发布的，发布后会被替换。',
         '发布前，工作空间里的工作流不变。',
       ]}
       more={drafts > 0 ? <p className="wf-muted">这个工作流已有草稿：它不受影响，回滚另建一个草稿。</p> : undefined}

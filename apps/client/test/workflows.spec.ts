@@ -964,6 +964,21 @@ test('a custom workflow\'s history: each version read and compared with the curr
   await expect(versions.nth(1).getByRole('button', { name: '回滚到此版本…' })).toBeVisible();
 });
 
+test('rolling back a lane whose content is in no version says that content will be replaced, not kept', async ({ page }) => {
+  const { history } = await fakeHost(page);
+  // broken was written by hand after this page published it once: what runs is no version of its history.
+  history.broken = [{ version: 1, at: Date.UTC(2026, 11, 1, 9), files: { 'workflow.yaml': 'name: broken\n' }, draftId: 'd00000000000000b', rev: 1 }];
+  await page.goto(url);
+  await group(page, '自定义工作流').getByRole('button', { name: /^broken/ }).click();
+  const versions = detail(page).getByRole('region', { name: '历史版本' }).getByRole('listitem');
+  await expect(versions).toHaveCount(1);
+  await expect(versions.first()).not.toContainText('当前');
+  await versions.first().getByRole('button', { name: '回滚到此版本…' }).click();
+  const confirm = page.getByRole('dialog', { name: '回滚到 v1？' });
+  await expect(confirm).toContainText('现在的内容不是从这里发布的，发布后会被替换。');
+  await expect(confirm).not.toContainText('仍留在历史里');
+});
+
 test('without a signed-in host or a workspace the page says what is needed', async ({ page }) => {
   await fakeHost(page);
   await page.goto(`${url}?blocked=${encodeURIComponent('请先登录主机。')}`);
