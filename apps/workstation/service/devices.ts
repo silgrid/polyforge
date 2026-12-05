@@ -296,7 +296,7 @@ export function createDevices({ state, password, auth, origins, revoked, hostCa 
     }
     auth.retainDevices(known => devices.has(known));
     revoked();
-    if (current === id) auth.clearCookie(res, ctx.origin);
+    if (current === id) auth.clearCookie(req, res, ctx.origin, ctx.token);
     json(res, 200, { ok: true });
     return true;
   };
@@ -312,10 +312,10 @@ export function createDevices({ state, password, auth, origins, revoked, hostCa 
    * GET /api/web-auth of a browser device's session renews it (webLifetime, sliding; Auth.extend rewrites at most
    * daily), and that renewal is the device's 最近登录 (a browser never makes a device login).
    */
-  function refresh(token: string | undefined, res: ServerResponse, origin: URL): void {
+  function refresh(req: IncomingMessage, token: string | undefined, res: ServerResponse, origin: URL): void {
     const id = token === undefined ? undefined : auth.device(token);
     const device = id === undefined ? undefined : devices.get(id);
-    if (device?.platform !== 'web' || !auth.extend(token!, res, origin, webLifetime)) return;
+    if (device?.platform !== 'web' || !auth.extend(req, token!, res, origin, webLifetime)) return;
     device.lastSeenAt = Date.now();
     try { save(); } catch { /* the time seen is a hint */ }
   }

@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { engineDownText, engineRetryMs } from '../engine-state.ts';
+import { later, stop } from './fixtures/teardown.ts';
 
 const T = { timeout: 120_000 };
 const service = fileURLToPath(new URL('..', import.meta.url));
@@ -54,7 +55,8 @@ test('the engine retries after 30 s, doubling to 5 min; the page sentence names 
 
 test('an engine refused by a gone workspace: pages up, Settings says why and unbinds it, the engine starts a second later', T, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'station-engine-down-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  // last, once the station is gone: it writes under the data dir until then
+  later(t, () => rm(dir, { recursive: true, force: true }));
   const home = join(dir, 'home');
   const configDir = join(home, '.config', 'polyforge');
   const root = join(dir, 'workspace');
@@ -81,7 +83,7 @@ test('an engine refused by a gone workspace: pages up, Settings says why and unb
   child.stdout.on('data', (chunk: Buffer) => (said += chunk.toString()));
   child.stderr.on('data', (chunk: Buffer) => (said += chunk.toString()));
   const exited = new Promise<number | null>(resolve => child.on('exit', code => resolve(code)));
-  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
+  later(t, () => stop(child));
 
   // The engine refuses; the pages serve.
   for (const until = Date.now() + 60_000; !said.includes('refusing to start') || !said.includes('Workstation listening');) {

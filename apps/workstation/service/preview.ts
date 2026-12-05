@@ -7,6 +7,7 @@ import type { Duplex } from 'node:stream';
 import { pipeline } from 'node:stream';
 import { homedir } from 'node:os';
 import { basename, relative, sep } from 'node:path';
+import { sessionCookie } from './auth.ts';
 import { contains } from './config.ts';
 import { HttpError, json } from './http.ts';
 import type { RouteHandler } from './workspace-index.ts';
@@ -33,7 +34,6 @@ import type { RouteHandler } from './workspace-index.ts';
  */
 export const hostPorts = [30141, 8420, 80, 443, 47391] as const;
 
-const cookieName = 'pi_web_session';
 const previewPath = /^\/preview\/([1-9][0-9]{0,4})(\/.*)?$/;
 const tableMs = 1_000;
 const maxCommand = 80;
@@ -350,7 +350,7 @@ function forwardHeaders(req: IncomingMessage, origin: URL, port: number, upgradi
     if (name === 'origin' && value === origin.origin) value = local;
     else if (name === 'referer' && (value === origin.origin || value.startsWith(`${origin.origin}/`))) value = local + value.slice(origin.origin.length);
     else if (name === 'cookie') {
-      value = value.split(';').map(part => part.trim()).filter(part => part && !part.startsWith(`${cookieName}=`)).join('; ');
+      value = value.split(';').map(part => part.trim()).filter(part => part && !sessionCookie.test(part)).join('; ');
       if (!value) continue;
     }
     out.push(raw[i], value);
@@ -371,7 +371,7 @@ function answerHeaders(answer: IncomingMessage, port: number, upgraded = false):
     if (!(upgraded && (name === 'connection' || name === 'upgrade')) && (hopByHop.has(name) || named.has(name))) continue;
     // A page under /preview/ never reaches the host page's login or its service worker (/app/sw.js).
     if (name === 'service-worker-allowed' || name === 'clear-site-data') continue;
-    if (name === 'set-cookie' && value.trimStart().startsWith(`${cookieName}=`)) continue;
+    if (name === 'set-cookie' && sessionCookie.test(value.trimStart())) continue;
     if (name === 'location') value = localLocation(value, port);
     out.push(raw[i], value);
   }

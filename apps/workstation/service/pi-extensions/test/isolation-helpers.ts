@@ -4,6 +4,7 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { later } from '../../test/fixtures/teardown.ts';
 
 type Context = { after(fn: () => unknown): void };
 
@@ -14,7 +15,7 @@ export const gitIn = (cwd: string, ...args: string[]) =>
 /** A workstation root with a workspace `ws` holding a committed repository `ws/repo` (README.md, src/a.txt). */
 export async function workstation(t: Context) {
   const root = realpathSync(await mkdtemp(join(tmpdir(), 'pf-isolation-')));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const repo = join(root, 'ws', 'repo');
   mkdirSync(join(repo, 'src'), { recursive: true });
   gitIn(repo, 'init', '-q');

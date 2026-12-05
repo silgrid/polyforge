@@ -16,8 +16,6 @@ export type WorkstationScheme = WorkstationInstall['scheme'];
 
 /** The directory the installer bundle unpacks to; the bundle script (install packaging) uses the same name. */
 export const INSTALLER_DIR = 'polyforge-host-installer';
-export const DEFAULT_DATA_DIR = '~/polyforge/data';
-export const DEFAULT_WORKSPACE_DIR = '~/polyforge/workspace';
 /** Host directories neither install directory may overlap. */
 export const PROTECTED_DIRS = ['/run', '/proc', '/sys', '/dev'] as const;
 /** The key file holds at most this many UTF-8 bytes; the host accepts at most 4096 characters. */
@@ -224,8 +222,22 @@ export function installPathIssue(dataDir: unknown, workspaceDir: unknown): Works
 }
 
 /**
+ * The data directory a new Docker host's name gives until the user edits it (owner 12-05: one server holds several
+ * hosts, told apart by the name they are added under): `~/polyforge/<name>/data`, so another name is another host
+ * (another Compose project, install-workstation.sh) and the same name the same one. The name is the directory as it is,
+ * '/' and ':' (which the installer refuses in a path) made '-', and a name of '.' or '..' all dashes. Undefined for a
+ * blank name or one nameIssue refuses for its characters.
+ */
+export function defaultDataDir(name: string): string | undefined {
+  const text = name.trim();
+  if (!text || /\p{Cc}/u.test(text)) return undefined;
+  const segment = text.replace(/[/:]/g, '-');
+  return `~/polyforge/${segment === '.' || segment === '..' ? segment.replaceAll('.', '-') : segment}/data`;
+}
+
+/**
  * The workspace directory that follows `dataDir` until the user edits it: a sibling named 'workspace'
- * ('~/polyforge/data' → '~/polyforge/workspace'). Undefined while `dataDir` is not a valid directory.
+ * ('~/polyforge/office/data' → '~/polyforge/office/workspace'). Undefined while `dataDir` is not a valid directory.
  */
 export function linkedWorkspaceDir(dataDir: string): string | undefined {
   if (!installPath(dataDir)) return undefined;

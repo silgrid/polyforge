@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { later } from '../../test/fixtures/teardown.ts';
 import { gitIn, workstation } from './isolation-helpers.ts';
 
 type Wire = Record<string, any>;
@@ -177,7 +178,7 @@ for (const bin of bins) {
     const script: { agent?: string } = {};
     const server = fixtureServer(requests, script);
     let rpc: Rpc | undefined;
-    t.after(async () => {
+    later(t, async () => {
       await rpc?.close();
       server.closeAllConnections();
       await new Promise<void>(done => server.close(() => done()));

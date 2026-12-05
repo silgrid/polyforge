@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { later, stop } from './fixtures/teardown.ts';
 import { openWebSocket } from './preview-ws.ts';
 
 const T = { timeout: 120_000 };
@@ -34,11 +35,12 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** Starts `args` in `cwd` and waits until its output matches `ready`; killed when the test ends. */
+/** Starts `args` in `cwd` and waits until its output matches `ready`; killed, and waited for, when the test ends. */
 async function start(t: TestContext, args: string[], cwd: string, env: Record<string, string>, ready: RegExp): Promise<{ child: ChildProcess; said: () => string; match: RegExpExecArray }> {
   const child = spawn(process.execPath, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
+  later(t, () => stop(child), { timeout: 30_000 });
   let said = '';
+  let timer: NodeJS.Timeout | undefined;
   const match = await new Promise<RegExpExecArray>((resolve, reject) => {
     const take = (chunk: Buffer) => {
       said += chunk.toString();
@@ -48,14 +50,16 @@ async function start(t: TestContext, args: string[], cwd: string, env: Record<st
     child.stdout!.on('data', take);
     child.stderr!.on('data', take);
     child.once('exit', code => reject(new Error(`${args.join(' ')} exited ${code}: ${said}`)));
-    setTimeout(() => reject(new Error(`${args.join(' ')} never got ready: ${said}`)), 60_000).unref();
-  });
+    timer = setTimeout(() => reject(new Error(`${args.join(' ')} never got ready: ${said}`)), 60_000);
+  }).finally(() => clearTimeout(timer));
   return { child, said: () => said, match };
 }
 
 test('a WebSocket server and Vite in the host open through the real station\'s /preview/<port>/, hot reload included', T, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'pf-preview-station-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  // last of all, after every process is gone (Vite's dependency optimizer writes under .vite/ until then); the retries
+  // outlast a file a dying process's helper still writes
+  later(t, () => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const home = join(dir, 'home');
   const configDir = join(home, '.config', 'polyforge');
   const workspace = join(dir, 'workspace');
@@ -86,7 +90,7 @@ test('a WebSocket server and Vite in the host open through the real station\'s /
   assert.equal(await page.text(), `<p>upstream GET /preview/${wsPort}/</p>`);
   const socket = await openWebSocket(port, `/preview/${wsPort}/live`, { host, cookie, origin });
   assert.ok(socket.upgraded, JSON.stringify(socket));
-  t.after(() => socket.socket.destroy());
+  later(t, () => socket.socket.destroy());
   assert.deepEqual(JSON.parse(await socket.next()), { host: `localhost:${wsPort}`, origin: `http://localhost:${wsPort}`, cookie: null });
   socket.send('ping from the page');
   assert.equal(await socket.next(), 'echo:ping from the page');
@@ -110,7 +114,7 @@ test('a WebSocket server and Vite in the host open through the real station\'s /
   assert.match(await module.text(), /loaded/);
   const hot = await openWebSocket(port, `/preview/${vitePort}/?token=${token}`, { host, cookie, origin, 'sec-websocket-protocol': 'vite-hmr' });
   assert.ok(hot.upgraded, JSON.stringify(hot));
-  t.after(() => hot.socket.destroy());
+  later(t, () => hot.socket.destroy());
   assert.equal(hot.headers['sec-websocket-protocol'], 'vite-hmr');
   assert.deepEqual(JSON.parse(await hot.next()), { type: 'connected' });
   // Without its token Vite refuses a browser's socket; the refusal reaches the page as Vite answered it.

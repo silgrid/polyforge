@@ -291,7 +291,31 @@ real_scenario() {
     grep -Fxq "PF_STATION_ORIGIN=https://office.example.com:$mv_port" || real_fail 'S7 the station origin'
   [[ $(< "$mv/data/station/kept") == 'station content' && $(< "$mv/ws/kept") == 'workspace content' ]] || real_fail 'S7 data kept'
   grep -q "\"current\":{[^}]*\"id\":\"$(< "$dir/release2")\"" "$mv/data/station/components/selection.json" || real_fail 'S7 release 2'
-  printf 'PASS: real Docker %s (%s): download/offline package, zstd load, IDs in the override, rerun, --upgrade, offline revert and exit 10, two images kept, IPv6 host, HTTP moved to HTTPS\n' \
+  # S8 several hosts on one server (README: 同一台服务器上的多台主机): a second host on the first one's port is refused
+  # before anything changes; on its own port it runs beside the first; a stopped host's port is refused too.
+  local first second two=$dir/two three=$dir/three two_port=$((port + 3))
+  first=${lnx}pf-station-$(printf '%s' "$data" | sha256sum | cut -c1-24)
+  second=${lnx}pf-station-$(printf '%s' "$two/data" | sha256sum | cut -c1-24)
+  # nothing_of PROJECT: Docker has no container, network or volume of it.
+  nothing_of() {
+    [[ -z $(docker ps -aq --filter "label=com.docker.compose.project=$1")$(docker network ls -q --filter "label=com.docker.compose.project=$1")$(docker volume ls -q --filter "label=com.docker.compose.project=$1") ]]
+  }
+  run_real 1 2 --scheme https --host localhost --port "$port" --bind 127.0.0.1 --data-dir "$two/data" --workspace-dir "$two/ws"
+  has "端口 $port 已被 Compose 项目 $first 的容器"
+  if [[ -e $two ]] || ! nothing_of "$second"; then real_fail 'S8 a refused port changed something'; fi
+  run_real 0 2 --scheme https --host localhost --port "$two_port" --bind 127.0.0.1 --data-dir "$two/data" --workspace-dir "$two/ws"
+  project=$second
+  [[ $(docker port "$(service caddy)" 443/tcp) == "127.0.0.1:$two_port" ]] || real_fail 'S8 the second host publishes its own port'
+  project=$first
+  [[ -n $(service station) && $(docker port "$(service caddy)" 443/tcp) == "127.0.0.1:$port" ]] || real_fail 'S8 the first host runs on'
+  # shellcheck disable=SC2046 # container IDs
+  docker stop --time 5 $(docker ps -q --filter "label=com.docker.compose.project=$first") > /dev/null
+  run_real 1 2 --scheme https --host localhost --port "$port" --bind 127.0.0.1 --data-dir "$three/data" --workspace-dir "$three/ws"
+  has "端口 $port 已被 Compose 项目 $first 的容器"
+  if [[ -e $three ]] || ! nothing_of "${lnx}pf-station-$(printf '%s' "$three/data" | sha256sum | cut -c1-24)"; then
+    real_fail 'S8 a stopped host'"'"'s refused port changed something'
+  fi
+  printf 'PASS: real Docker %s (%s): download/offline package, zstd load, IDs in the override, rerun, --upgrade, offline revert and exit 10, two images kept, IPv6 host, HTTP moved to HTTPS, two hosts on one server and a taken port refused\n' \
     "$(docker version --format '{{.Server.Version}}')" "$mode"
 }
 # real_cleanup DIR: every Docker object of the test (DinD engines included), then DIR.
@@ -487,7 +511,8 @@ case $1 in
     esac
     ;;
   ps)
-    fail ps
+    # ps-all: the unfiltered listing (the port check, the image clean-up); ps: a filtered one.
+    if (($# == 2)); then fail ps-all; else fail ps; fi
     # -aq lists every container, -q the running ones (`running=yes`).
     [[ $2 == -aq || $2 == -q ]]
     all=0
@@ -557,6 +582,15 @@ case $1 in
         printf '%s' "$(field project "$MOCK_WORLD/containers/$5")"
         while IFS= read -r source; do printf '\n%s' "$source"; done < <(sed -n 's/^bind=//p' "$MOCK_WORLD/containers/$5")
         printf '\n'
+        ;;
+      *'.HostConfig.PortBindings'*)
+        # The port check: each container's project, name and published host ports (`ports=`, stopped ones too).
+        shift 4
+        for id; do
+          printf '%s|/%s|' "$(field project "$MOCK_WORLD/containers/$id")" "$id"
+          for published in $(field ports "$MOCK_WORLD/containers/$id"); do printf ' %s' "$published"; done
+          printf ' \n'
+        done
         ;;
       *) exit 99 ;;
     esac
@@ -789,6 +823,14 @@ if [[ \$* == -n ]]; then printf '%s\n' "\${MOCK_UNAME_N-Office_Box.example.com}"
 exec '$real_uname' "\$@"
 UNAME
 chmod 700 "$work/bin/uname"
+# ss for the port check: a listener on each port of MOCK_LISTEN (none by default), never this machine's own.
+cat > "$work/bin/ss" <<'SS'
+#!/usr/bin/env bash
+[[ $1 == -tln && $2 =~ ^sport\ =\ :([0-9]+)$ ]] || exit 99
+printf 'State Recv-Q Send-Q Local Address:Port Peer Address:Port\n'
+if [[ " ${MOCK_LISTEN:-} " == *" ${BASH_REMATCH[1]} "* ]]; then printf 'LISTEN 0 4096 0.0.0.0:%s 0.0.0.0:*\n' "${BASH_REMATCH[1]}"; fi
+SS
+chmod 700 "$work/bin/ss"
 
 # The installer package: the installer and its two Compose files from this directory, segfetch.sh replaced by a
 # recording stand-in that copies artifacts/<file>, and the pins of two fixture images as package-installer.sh
@@ -2096,3 +2138,39 @@ for case in 1001:1001:1001:1001 0:0::; do
 done
 unset SUDO_UID SUDO_GID
 printf 'PASS: volume migration: bind checks, conflicts, free space, copy, verification, resume, idempotent rerun, volumes kept, host users 1001 and root\n'
+
+# The published port (README: 同一台服务器上的多台主机): before anything changes, a --port another container publishes is refused — a
+# Polyforge host's, running or stopped, or any container's — and one ss reports a listener on. This project's own
+# container (a rerun) and a pre-v0.3.0 pf-ws-* one (retired with its data directory) are not.
+pdata=$work/port-data
+pws=$work/port-ws
+pproject=pf-station-$(hash_of "$pdata")
+other=pf-station-0123456789abcdef01234567
+world containers c-other-caddy project=$other service=caddy running=yes 'ports=8443 9443'
+world containers c-other-stopped project=$other service=station 'ports=9444'
+world containers c-plain 'ports=9445'
+world containers c-old-ws project=pf-ws-0123456789abcdef01234567 service=ws running=yes 'ports=9446'
+port_run() { local port=$1; shift; printf '%s\n' --scheme https --host office.example.com --port "$port" --data-dir "$pdata" --workspace-dir "$pws" --offline "$@"; }
+: > "$MOCK_TRACE"
+readarray -t args < <(port_run 9443)
+run_bad "install-workstation: 端口 9443 已被 Compose 项目 $other 的容器 c-other-caddy 占用（不论它是否在运行），请换一个 --port。这次没有改动任何东西。" "${args[@]}"
+readarray -t args < <(port_run 9444)
+run_bad "端口 9444 已被 Compose 项目 $other 的容器 c-other-stopped 占用（不论它是否在运行）" "${args[@]}"
+readarray -t args < <(port_run 9445)
+run_bad '端口 9445 已被容器 c-plain 占用（不论它是否在运行），请换一个 --port。这次没有改动任何东西。' "${args[@]}"
+readarray -t args < <(port_run 9448)
+MOCK_LISTEN='9448' run_bad "install-workstation: 端口 9448 已有程序在监听（用 ss -tlnp 'sport = :9448' 查看），请换一个 --port。这次没有改动任何东西。" "${args[@]}"
+MOCK_FAIL=ps-all run_bad 'install-workstation: 无法列出现有的容器，检查不了端口是否被占用。' "${args[@]}"
+[[ ! -e $pdata && ! -e $pws ]] || fail 'a refused port created a directory'
+if grep -Eq 'compose --project-name|image (load|tag)|^run ' "$MOCK_TRACE"; then fail 'a refused port reached Compose, the images or a helper'; fi
+readarray -t args < <(port_run 9446)
+run_ok "${args[@]}"
+refute_line '端口' "$work/output"
+# A rerun on this project's own port, even with its front listening.
+readarray -t args < <(port_run 9447)
+run_ok "${args[@]}"
+printf 'ports=9447\n' >> "$MOCK_WORLD/containers/caddy-$pproject"
+MOCK_LISTEN='9447' run_ok "${args[@]}"
+assert_line 'Workstation available at https://office.example.com:9447/app/' "$work/output"
+rm -f -- "$MOCK_WORLD/containers"/c-other-caddy "$MOCK_WORLD/containers"/c-other-stopped "$MOCK_WORLD/containers"/c-plain "$MOCK_WORLD/containers"/c-old-ws
+printf 'PASS: published port: another project'"'"'s container (running or stopped) or any listener refused before anything changes; this project'"'"'s own port and a pre-v0.3.0 project'"'"'s are not\n'

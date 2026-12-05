@@ -38,8 +38,8 @@ export async function readLocalSecret(userData: string): Promise<string | undefi
       // Transition code; delete it after the first formal v0.3.0 tag. Earlier v0.3.0 builds wrote format 1, the
       // keychain-encrypted (safeStorage) password. It is not decrypted, which would ask the keychain again: it reads as
       // none, and localSecret replaces it by a new password. The client reads this file only in LocalWorkstation.start(), right before
-      // start.mjs runs a new container (`docker run --rm --name …`, which never adopts a running one), so no running
-      // container still needs the old password.
+      // start.mjs starts the container; start.mjs keeps a container only while its configuration label matches, and the
+      // label covers the password, so a new password always gets a new container and none still needs the old one.
       if (format !== 1) {
         const secret = format === 0 ? Buffer.from(data).toString('utf8') : '';
         if (!secretPattern.test(secret)) throw new Error('Invalid workstation credential.');

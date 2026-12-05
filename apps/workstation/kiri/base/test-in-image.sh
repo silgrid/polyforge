@@ -13,8 +13,9 @@
 #     a throwaway key passes its own); no PF_BOOT_* in the image's environment;
 #   - no seed: no regular file named pf anywhere, no bootstrap/seed; the image's `pf` is the link to boot-station.sh;
 #   - `bundle.mjs self-check` as node: exit 0, status ok, abi 1, stage0 2, seed null, image version = base.json's;
-#   - `bundle.mjs status` offline (`docker run --rm --network none --init`, a fresh state volume), as the Mac starts
-#     it (node, kiri/start.mjs offlineArgs) and as the Linux installer does (root + PF_STATION_USER): exit 0,
+#   - `bundle.mjs status` offline (`docker run --rm --network none --init`, a fresh state volume), as the image's own
+#     user (node), as the Mac starts it (root + PF_STATION_USER=0:0, kiri/start.mjs offlineArgs) and as the Linux
+#     installer does for another host user (root + PF_STATION_USER=1000:1000): exit 0,
 #     live false, state stopped, no selection, stage0 2, image.seed null;
 #   - offline first boot (no network, no channel): stage 0 stays in backoff with install.reason download-network and
 #     selects nothing (the first start needs the network, owner D2);
@@ -113,7 +114,7 @@ if ((host)); then
   chandir=$(mktemp -d "${TMPDIR:-/tmp}/pf286-tii-XXXXXX")
   cleanup() {
     docker rm -f "$tag-boot" "$tag-chan" "$tag-off" > /dev/null 2>&1 || true
-    docker volume rm "$tag-v1" "$tag-v2" "$tag-v3" "$tag-v4" > /dev/null 2>&1 || true
+    docker volume rm "$tag-v1" "$tag-v2" "$tag-v3" "$tag-v4" "$tag-v5" > /dev/null 2>&1 || true
     rm -rf "$chandir"
   }
   trap cleanup EXIT
@@ -166,9 +167,12 @@ if ((host)); then
   g_status_offline() {
     local got version
     version=$(cat_file "$b/base.json" | node -p 'JSON.parse(require("node:fs").readFileSync(0)).version')
-    for who in node root; do
-      if [[ $who == node ]]; then got=$(offline_status "$tag-v1") || return 1
-      else got=$(offline_status "$tag-v2" --user 0 -e PF_STATION_USER=1000:1000) || return 1; fi
+    for who in node mac linux; do
+      case $who in
+        node) got=$(offline_status "$tag-v1") || return 1 ;;
+        mac) got=$(offline_status "$tag-v5" --user 0 -e PF_STATION_USER=0:0) || return 1 ;;
+        *) got=$(offline_status "$tag-v2" --user 0 -e PF_STATION_USER=1000:1000) || return 1 ;;
+      esac
       printf '%s: %s\n' "$who" "$got"
       json 'j.abi === 1 && j.stage0 === 2 && j.live === false && j.state === "stopped" && j.running === null && j.selection === null
         && j.error === null && j.image.version === a[0] && j.image.seed === null' "$version" <<< "$got" || return 1
@@ -227,7 +231,7 @@ if ((host)); then
   gate "channel.json keyId=$key_id, no PF_BOOT_*" g_channel
   gate 'no seed (no pf file, no bootstrap/seed)' g_no_seed
   gate 'bundle.mjs self-check' g_self_check
-  gate 'status offline (node; root + PF_STATION_USER)' g_status_offline
+  gate 'status offline (node; Mac root 0:0; root + PF_STATION_USER)' g_status_offline
   gate 'offline first boot: backoff download-network, nothing selected' g_offline_first_boot
   gate 'first boot from a local test channel: downloaded, READY, stop exits 0' g_first_boot
 fi

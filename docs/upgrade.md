@@ -3827,6 +3827,153 @@ Rolling back to a dev.30 Bundle: `station/system-packages.json` is left on the
 volume and not read; packages already installed stay until the container is
 rebuilt; the two pages and routes go with the Bundle.
 
+## v0.3.0, the Mac's local host runs as root, its volumes from before are handed to root once, and its container is kept when it stops (polyforge#286, dev.31)
+
+The Mac app's `start.mjs` now starts the local host with
+`--privileged --user 0:0 --env PF_STATION_USER=0:0 --env IS_SANDBOX=1`:
+the Mac's host user is root, as on a Linux host installed over SSH. Its
+two volumes are Kiri's named volumes inside Kiri's VM, so nothing on
+macOS becomes root's. In the host, a terminal's `id` says
+`uid=0(root)` (the home directory is still `HOME` on the state volume),
+`apt` installs system packages, and Claude Code sessions skip their
+permission prompts as before (`IS_SANDBOX=1`, inherited by the service,
+Pi Web and terminals). New files are root's. Stage 0's one-shot runs
+(the offline `status` and `revert`) and the v0.2 migration's writes
+(`docker exec -i --user 0:0`) are root too.
+
+Before dev.31 the Mac's host user was the image's `node` (1000:1000), so
+an existing volume holds node's files; root reads and writes them, but
+root's git refuses a repository another user owns (`detected dubious
+ownership`) and root's ssh refuses another user's `~/.ssh/config`. So
+before it runs a new container, `start.mjs` checks the volumes in a
+one-shot root container of the same image and, until the state volume's
+own directory belongs to `0:0`, hands every file of uid 1000 in both
+volumes to root: the workspace volume first, then the state volume's
+content, that directory last — its owner is the mark, so a handover cut
+short (the app quit, the Mac lost power) is redone whole on the next
+start. The container engine's data (`station/containers/home` and
+`lib`) and other users' files keep their owners; a host running on the
+volumes holds stage 0's supervisor lock, and the handover then changes
+nothing. While it runs, the start page's step 3 says
+「正在把本机数据交给新的主机用户 root（只做一次，数据多时要几分钟）…」.
+It takes time with the number of files: measured on an amd64 server,
+about 0.7 s for 100,000 files and 5.8 s for 1,000,000; Kiri's VM disk on
+a Mac is slower. It has its own 30-minute limit; a handover that does not
+finish starts no container and the page says
+「本机数据没能全部交给新的主机用户 root，本机没有启动。点「重试」会接着做完（已交接的不再重做）；仍失败时请退出 Polyforge 后重新打开再试。」.
+Every new container costs one more short one-shot container (the check);
+starting the kept container (below) checks nothing.
+Turning the Mac's host user back into `node` some day would need the
+same handover the other way; nothing does that now.
+
+The host container is kept, as Compose keeps a Linux host's: no `--rm`
+any more, and `--restart unless-stopped`. Quitting the app stops it
+(`docker stop --time 90`, as before) and it stays there, stopped; the
+next start of the same configuration only starts it again. Its label
+`ai.silgrid.polyforge.config` is the SHA-256 of its `docker run`
+arguments and the station environment's values (the password and the
+owner included; the label holds only the digest). A start whose
+configuration differs — another image (an image upgrade, a trial, a
+return to the previous image), another argument, user, password or
+owner — stops and removes the old container, hands the volumes over if
+needed and runs a new one; 重启本机 (Kiri's limits) and an app update that
+changes no argument start the kept one. A kept container that cannot
+start, or one that fails the health gate, is stopped and removed, and the
+next start makes a new one. Image collection still never forces: the
+image of a kept container stays until the container is replaced. System
+packages installed into the Mac's host container (设置 → 主机 → 开发环境 →
+系统软件包) therefore stay across quits and restarts; only a rebuild loses
+them, and the host reinstalls them then (the section above).
+
+A behaviour change comes with the restart policy: a container the app
+left running — after an app crash or a power loss — is started again by
+Kiri when its engine starts (the app's next start), and the app then
+takes it over through the same health gate instead of failing on its
+name as before. A container stopped by the app's quit stays stopped.
+
+Rolling back to dev.30 within the dev.31 app — the Bundle's 「版本回退」
+or an image that fails its health gate and goes back to the previous
+one — keeps root: the dev.31 `start.mjs` starts whatever image runs, and
+a dev.30 Bundle runs as root as it does on an SSH-installed Linux host.
+Starting the local host from the dev.30 Mac app instead fails, and
+nothing on the volumes changes: its `docker run --rm --name
+polyforge-kiri-workstation` meets the stopped container of that name
+(a name conflict), and without it the dev.30 host runs as `node` with no
+root at all and cannot enter the state volume's root-owned directory
+(`0700`); the page says 「无法启动本机…」. To recover:
+
+1. The simplest: install the dev.31 (or a later) Polyforge again. Nothing
+   else is needed; the data is as it was.
+2. To use the dev.30 app anyway: open it once (it starts Kiri, then says
+   it cannot start the host) and quit it; paste these three commands into
+   the Mac's Terminal — the app's own docker, the stopped container
+   removed, root's files in both volumes handed back to `node`
+   (1000:1000) except the container engine's data, which may take a few
+   minutes — then open the dev.30 app again:
+
+   ```sh
+   D="$HOME/Library/Application Support/polyforge-client/kiri-runtime/Kiri.app/Contents/Resources/bin/docker"
+   "$D" --context kiri rm -f polyforge-kiri-workstation
+   "$D" --context kiri run --rm --network none --user 0:0 --entrypoint /bin/sh \
+     --mount type=volume,src=polyforge-kiri-state,dst=/s --mount type=volume,src=polyforge-kiri-workspace,dst=/w \
+     "$("$D" --context kiri image ls --no-trunc --filter label=ai.silgrid.polyforge.base=1 --format '{{.ID}}' | head -n 1)" \
+     -c 'find /w /s -xdev \( -path /s/containers/home -o -path /s/containers/lib \) -prune -o -uid 0 -exec chown -h 1000:1000 {} +'
+   ```
+
+   Back on dev.31 later, its first start hands the volumes to root again.
+
+## v0.3.0, one server holds several hosts, told apart by the name they are added under (polyforge#286, dev.31)
+
+A Linux server can carry several hosts, each its own Compose project with its
+own data directory, workspace directory and published port. The Mac app's
+「添加远程主机 › 新建 Docker 主机」 now makes the name the thing that tells them
+apart:
+
+- The data directory follows the name until it is edited:
+  `~/polyforge/<name>/data`, and the workspace directory beside it
+  (`~/polyforge/<name>/workspace`). Another name is another host; the same
+  name is the same host. The name is used as it is (`/` and `:` become `-`).
+  The dialog used to default every host to `~/polyforge/data`, so a second
+  host added under another name landed on the first one's project and
+  silently took it over: its port moved and its key changed.
+- The precheck counts the port of every host found on the server, stopped
+  ones too, and when the port is taken offers 「改用 N」, the first free port
+  above it, which checks again with it. A data or workspace directory inside
+  another host's (or holding one) fails.
+- When the data directory is already a host's own, ③ shows 「这个数据目录里已有
+  主机」 and connects to it by default (直接连接 or 启动并连接, no reinstall).
+  重装 says 「重装会换密钥，其他设备要重新登录或配对」 and 开始安装 waits for
+  「我确认重装这台主机」. The Mac app checks this again before the installer runs
+  and refuses an install over an existing host that is neither confirmed nor
+  an upgrade keeping its key — a page of an older host included.
+- The Linux installer itself, before it changes anything, refuses a `--port`
+  another container publishes (any project, running or stopped) or, where
+  `ss` exists, something else listens on: exit 1 with
+  `install-workstation: 端口 N 已被 … 占用（不论它是否在运行），请换一个 --port。这次没有改动任何东西。`
+  Before, a second host on the first one's port started its station, failed
+  its front (`front-start-failed`) and left the station running.
+- Two hosts at one address on two ports no longer sign each other out in a
+  browser: a browser keeps cookies by host name, not port, so the host now
+  also sets its login as `pi_web_session_<port>` for a browser at an origin
+  with an explicit port, read before `pi_web_session`. Logins made before
+  this release stay valid — a phone browser's 30-day pairing included —
+  and are set again under the new name the next time their page opens. The
+  phone apps and the Mac app get `pi_web_session` alone, as before.
+- Turning on remote access on several hosts of one server: Tailscale adds a
+  number to the tailnet name of each later device with the same name (per
+  Tailscale's documentation; not tested here); rename it in the host's
+  settings before its first login.
+
+Hosts installed before keep their data directory, project and port; nothing
+to do. To add a second host to a server whose first host uses
+`~/polyforge/data`, give it a new name (and a free port) in the dialog, or by
+hand its own `--data-dir`, `--workspace-dir` and `--port`.
+
+Rolling back to dev.30: nothing on disk changes. A dev.30 host reads only
+`pi_web_session` (still set for every login), so logins survive, but two hosts
+at one address sign each other out in a browser again; the dev.30 dialog
+defaults to `~/polyforge/data` again and its installer has no port check.
+
 ## v0.3.0, Settings goes back to dev.29's layout, with the owner's eight settings improvements (polyforge#286, dev.31)
 
 The desktop's Settings dialog looks as it did in dev.29 again; what dev.30

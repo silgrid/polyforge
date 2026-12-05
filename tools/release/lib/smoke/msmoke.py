@@ -295,8 +295,8 @@ class Smoke:
                '--listen', ':8080')
 
     def station(self, label, image, state, workspace, channel=None, legacy=False):
-        """A host of IMAGE on the two volumes; this release's image starts as dev.31's apps start a host (privileged,
-        root entering, smokelib.HOST_START), an older one (legacy) as its own app started it."""
+        """A host of IMAGE on the two volumes; this release's image starts as dev.31's Mac app starts a host
+        (privileged, root, smokelib.HOST_START), an older one (legacy) as its own app started it."""
         name = f'{self.prefix}-{label}'
         self.names.append(name)
         st = Station(name, image, state, workspace, self.net, channel_json=channel, platform=self.a.platform,
