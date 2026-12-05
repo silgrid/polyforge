@@ -2,7 +2,8 @@
 // file — opens it over the page, whole in the window. The wheel (a trackpad pinch too) and two fingers zoom around the
 // pointer, a double click or tap switches between the fit and a closer look, a drag pans the zoomed image without
 // losing it, and Esc, × or a click beside the image closes it, focus back on the image. 「打开原图」 shows the image in a
-// window of its own and 「下载」 saves it under its name; the phone apps leave both out (they offer no downloads).
+// window of its own and 「下载」 saves it under its name. The phone apps have no such window, and save through their own
+// saveFile (save-file.ts, dev.30): there the one action is 「保存」, shown only where the app offers saveFile.
 // A ```svg or ```mermaid picture and an .svg file (MarkdownDiagram.tsx, owner 2026-12-05) zoom the same way as the
 // sanitised SVG itself, never a bitmap of it: as wide as the window, sharp at any zoom; their card's 「SVG」 saves them.
 // After pi-web's ImagePreview (pi-web/components/ImagePreview.tsx): a <dialog> shown modal, the close button focused.
@@ -14,12 +15,13 @@ import { fetchWithLogin } from './host-login.ts';
 import { clampView, dataImage, fitView, imageFileName, isDoubleTap, isZoomed, pinchView, toggleView, wheelView } from './image-zoom.ts';
 import type { Frame, ImageMime, ImageSize, Point, View } from './image-zoom.ts';
 import { phoneShell } from './mobile-shell.ts';
-import { blobLifetimeMs, saveFile } from './save-file.ts';
+import { appSavesFiles, blobLifetimeMs, saveFile } from './save-file.ts';
 import './image-zoom.css';
 
 const copy = {
   open: '放大查看', openPlain: '放大查看图片', hint: '点击放大', dialog: '图片预览', actions: '图片操作',
-  original: '打开原图', originalHint: '在新窗口打开原图', download: '下载', downloadHint: '下载图片', close: '关闭', closeHint: '关闭（Esc）',
+  original: '打开原图', originalHint: '在新窗口打开原图', download: '下载', downloadHint: '下载图片', save: '保存', saveHint: '保存图片',
+  close: '关闭', closeHint: '关闭（Esc）',
   failed: '图片无法显示。', originalFailed: '无法打开原图', downloadFailed: '无法下载图片',
   offline: '无法连接主机。', notImage: '主机返回的不是图片。', refused: (status: number) => `主机未返回图片（HTTP ${status}）。`,
 };
@@ -89,9 +91,10 @@ function ZoomDialog({ shown, label, trigger, onClose }: {
   const press = useRef<{ blank: boolean; moved: boolean }>(undefined);
   const lastTap = useRef<{ time: number; point: Point }>(undefined);
   const blob = useRef<Promise<Blob>>(undefined);
-  // An image's only: 「打开原图」 and 「下载」 show for an image, never for a picture.
+  // An image's only: 「打开原图」 and 「下载」 (a phone app's 「保存」) show for an image, never for a picture.
   const readBlob = () => blob.current ??= imageBlob(image!);
-  const actions = image !== undefined && phoneShell() === undefined;
+  const inApp = phoneShell() !== undefined;
+  const actions = { original: image !== undefined && !inApp, save: image !== undefined && (!inApp || appSavesFiles()) };
 
   useLayoutEffect(() => {
     const element = dialog.current!;
@@ -160,7 +163,7 @@ function ZoomDialog({ shown, label, trigger, onClose }: {
 
   // The host's image is read while the zoom is open, so 「打开原图」 opens it within the click's user activation.
   useEffect(() => {
-    if (image && !dataImage(image.src) && actions) readBlob().catch(() => undefined);
+    if (image && !dataImage(image.src) && actions.original) readBlob().catch(() => undefined);
   }, []);
 
   const point = (event: { clientX: number; clientY: number }): Point => {
@@ -282,12 +285,10 @@ function ZoomDialog({ shown, label, trigger, onClose }: {
           data-loading={!view || undefined} style={placed} />}
     </div>
     <div className="image-zoom-bar" role="toolbar" aria-label={copy.actions}>
-      {image && actions && <>
-        <button type="button" className="image-zoom-action" title={copy.originalHint} onClick={() => void openOriginal()}>
-          <Icon path="M14 4h6v6m0-6-9 9m7 1v6H4V6h6" />{copy.original}</button>
-        <button type="button" className="image-zoom-action" title={copy.downloadHint} onClick={() => void download(image)}>
-          <Icon path="M12 4v11m-5-5 5 5 5-5M5 20h14" />{copy.download}</button>
-      </>}
+      {image && actions.original && <button type="button" className="image-zoom-action" title={copy.originalHint}
+        onClick={() => void openOriginal()}><Icon path="M14 4h6v6m0-6-9 9m7 1v6H4V6h6" />{copy.original}</button>}
+      {image && actions.save && <button type="button" className="image-zoom-action" title={inApp ? copy.saveHint : copy.downloadHint}
+        onClick={() => void download(image)}><Icon path="M12 4v11m-5-5 5 5 5-5M5 20h14" />{inApp ? copy.save : copy.download}</button>}
       <button ref={closeButton} type="button" className="image-zoom-action image-zoom-close" aria-label={copy.close} title={copy.closeHint}
         onClick={onClose}><Icon path="m6 6 12 12M18 6 6 18" /></button>
     </div>

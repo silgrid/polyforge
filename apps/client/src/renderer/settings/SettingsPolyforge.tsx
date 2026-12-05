@@ -50,8 +50,8 @@ export function SettingsPolyforge({ props, tab, target, navigate }: {
 }
 
 /**
- * 连接's notices atop the page: the pf engine down (F2), the Cell list pf could not read (the page's sentence, then pf's
- * cause with 「复制详情」, owner Q8 #14), and the Harness skill link's state.
+ * 连接's notices atop the page: the pf engine down (F2), and the Cell list pf could not read (the page's sentence, then
+ * pf's cause with 「复制详情」, owner Q8 #14). The Harness sessions' skill link is Harness's notice (nav.tsx, inventory b10).
  */
 export function cellsNotices(props: SettingsViewProps): (PageNotice | undefined)[] {
   const { issues, failures } = props;
@@ -61,7 +61,6 @@ export function cellsNotices(props: SettingsViewProps): (PageNotice | undefined)
       {issues?.cells && <p>{issues.cells}</p>}
       <FailureReason failure={failures?.cells} />
     </> } : undefined,
-    issues?.skill ? { id: 'skill', content: issues.skill } : undefined,
   ];
 }
 

@@ -281,7 +281,7 @@ try {
     // dev.24 (D24-npm-row): the registry select sits in the install line, the address in use in its tooltip; no row of its own.
     const registry = install.locator('.pf-settings-harness-actions').getByRole('combobox', { name: 'npm 源', exact: true });
     assert.equal(await registry.inputValue(), 'npmmirror');
-    assert.match(await registry.getAttribute('title'), /^当前：https:\/\/registry\.npmmirror\.com\/（主机共用/);
+    assert.match(await registry.getAttribute('title'), /^当前：https:\/\/registry\.npmmirror\.com\/。两个 Harness 共用/);
     assert.equal(await install.getByText('当前：', { exact: false }).count(), 0);
     assert.equal(await install.getByRole('button', { name: '检查安装状态', exact: true }).count(), 0);
     await page.screenshot({ path: join(shots, 'settings-harness.png') });
