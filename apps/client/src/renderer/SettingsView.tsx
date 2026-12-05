@@ -4,10 +4,10 @@ import { lazyView, loadCopy, LoadState } from './lazy-view.tsx';
 import { usePhone } from './mobile-shell.ts';
 // The navigation's pages are loaded with the dialog (LazySettings); their stylesheets stay here (scripts/vite-lazy-styles.mjs).
 import './lazy-styles.ts?of=./settings/nav.tsx';
-import type { SettingsNavPage } from './settings/nav.tsx';
+import type { SettingsNavPage, SettingsNavRow } from './settings/nav.tsx';
 import { settingsPath } from './settings/terms.ts';
 import type { SettingsPage, SettingsPlace, SettingsTarget, SettingsViewProps } from './settings/types.ts';
-import { Button, DetailFrameProvider, FrameTitle, Icon, PageNotices, ReadState } from './settings/ui.tsx';
+import { Button, DetailFrameProvider, FrameTitle, Icon, PageHead, PageNotices, ReadState } from './settings/ui.tsx';
 import type { DetailFrame } from './settings/ui.tsx';
 import { useResolvedTheme } from './ui/theme.ts';
 import './settings-view.css';
@@ -83,9 +83,10 @@ function SettingsFrame({ props, failed }: { props: SettingsViewProps; failed: bo
 type At = { page: SettingsPage; target: SettingsTarget; visits: Readonly<Record<string, number>>; list: boolean; detail: boolean };
 
 /**
- * The dialog: its title and ×, the grouped navigation on the left (settings/nav.tsx), the page on the right with one
- * notice place atop it. Every change saves where it is made (its row's ✓), so there is no footer and no 「完成」:
- * × and Esc close it (owner Q10).
+ * The dialog: its title and ×, the categories on the left (settings/nav.tsx desktopRows, dev.29's layout: 界面 and 主机
+ * list their pages in a second column beside the page), the page on the right with one notice place atop it; each column
+ * scrolls on its own. Every change saves where it is made (its row's ✓), so there is no footer and no 「完成」: × and
+ * Esc close it (owner Q10).
  *
  * On a phone (mobile-shell.ts usePhone) the same navigation is two levels on the whole screen (dev.30 M-SETTINGS):
  * the first lists the groups' pages, each row with its value (nav.tsx summary), the second is one page under ← and its
@@ -119,6 +120,8 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
   // Back from an object: its row on the page's list takes the focus.
   const left = useRef(false);
   const closing = useRef(false);
+  // Per desktop category, the page shown last in it (dev.29 kept 常规's section while 设置 stayed open).
+  const shownIn = useRef<Record<string, SettingsPage>>({});
   const row = landingPage(at.page, groups);
   const listing = phone && at.list;
   const deeper = phone && !at.list && at.detail && object !== undefined;
@@ -149,6 +152,8 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
       return;
     }
     scroll.current?.scrollTo(0, 0);
+    // A list category's page column scrolls on its own (its list keeps its place).
+    scroll.current?.querySelector('.pf-settings-general .pf-settings-detail')?.scrollTo(0, 0);
     // Back on a page's list from its object: the object's row.
     if (phone && left.current) {
       left.current = false;
@@ -243,6 +248,27 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
   const mounted = listing ? kept : [row, ...kept];
   const read = row.read?.(props);
   const group = groups.find(item => item.pages.includes(row));
+  // A desktop's first level (nav.tsx desktopRows): the row of the page shown; a row picked again opens its page shown last.
+  const desktop = phone ? undefined : nav.desktopRows(groups);
+  const category = desktop?.find(item => item.pages.includes(row));
+  if (category) shownIn.current[category.id] = row.id;
+  const lastIn = (item: SettingsNavRow) => {
+    const last = shownIn.current[item.id];
+    return item.pages.some(page => page.id === last) ? last! : item.pages[0].id;
+  };
+  function pageSection(page: SettingsNavPage) {
+    const active = !listing && page === row;
+    const mount = mountOf(page);
+    return <section key={`${mount}:${workstation?.id ?? ''}:${at.visits[mount] ?? 0}`} className="pf-settings-page"
+      aria-label={pageLabel(active ? row.label : page.label)} hidden={!active}>
+      <FrameTitle value={phone && active ? deeper ? object : row.label : undefined}>
+        <DetailFrameProvider value={active ? level : keptLevel}>
+          {page.render({ props, page: active ? row.id : page.id, active,
+            target: mountOf(row) === mount ? at.target : {}, navigate })}
+        </DetailFrameProvider>
+      </FrameTitle>
+    </section>;
+  }
   return <dialog className="pf-settings" data-view={row.id} data-theme={shownTheme} data-phone={phone || undefined}
     ref={dialog} aria-labelledby={phone ? undefined : titleId} aria-label={phone ? '设置' : undefined}
     onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
@@ -262,7 +288,11 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
     </header>}
     <div className="pf-settings-layout">
       <nav className="pf-settings-categories" aria-label="设置分类" ref={categories} hidden={phone && !listing}>
-        {groups.map(group => <NavGroup key={group.id} title={group.title}>
+        {/* A desktop's first level (owner 12-05: dev.29's layout): one row a category, its pages beside the page or its tabs. */}
+        {desktop && desktop.map(item => <button key={item.id} type="button" data-settings-page={item.id}
+          aria-current={item === category ? 'page' : undefined} onClick={() => navigate(lastIn(item))}>
+          <Icon name={item.icon} />{item.label}</button>)}
+        {!desktop && groups.map(group => <NavGroup key={group.id} title={group.title}>
           {group.pages.map(page => {
             const summary = phone ? page.summary?.(props) : undefined;
             return <button key={page.id} type="button" data-settings-page={page.id} aria-label={phone ? page.label : undefined}
@@ -283,19 +313,21 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
             content: <ReadState loading={read.loading} error={read.error} what="主机设置"
               onRetry={props.onRefreshSettings && (() => void props.onRefreshSettings?.())} /> } : undefined,
         ]} />
-        {mounted.map(page => {
-          const active = !listing && page === row;
-          const mount = mountOf(page);
-          return <section key={`${mount}:${workstation?.id ?? ''}:${at.visits[mount] ?? 0}`} className="pf-settings-page"
-            aria-label={pageLabel(active ? row.label : page.label)} hidden={!active}>
-            <FrameTitle value={phone && active ? deeper ? object : row.label : undefined}>
-              <DetailFrameProvider value={active ? level : keptLevel}>
-                {page.render({ props, page: active ? row.id : page.id, active,
-                  target: mountOf(row) === mount ? at.target : {}, navigate })}
-              </DetailFrameProvider>
-            </FrameTitle>
-          </section>;
-        })}
+        {category?.kind === 'list' ? <>
+          {/* 界面 or 主机 (dev.29's layout): its title, its pages listed on the left, the page shown on the right; each
+              scrolls alone. */}
+          <div className="pf-settings-general">
+            <PageHead title={category.label} />
+            <div className="pf-settings-split">
+              <nav aria-label={`${category.label}分类`}>
+                {category.pages.map(page => <button key={page.id} type="button" className="pf-settings-list-row" data-settings-page={page.id}
+                  aria-pressed={page === row} onClick={() => navigate(page.id)}><Icon name={page.icon} />{page.label}</button>)}
+              </nav>
+              <div className="pf-settings-detail">{pageSection(row)}</div>
+            </div>
+          </div>
+          {kept.map(pageSection)}
+        </> : mounted.map(pageSection)}
       </div>
     </div>
   </dialog>;

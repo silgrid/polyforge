@@ -312,9 +312,9 @@ test('a group of row fields lines up with the single-field rows around it', asyn
       inner: box.height - parseFloat(style.borderTopWidth), inputLeft: input?.left, inputRight: input?.right };
   }));
   expect(rows).toHaveLength(4);
-  // No gap or padding between them, and no line between rows (dev.30: sections are parted by rules, rows by space).
+  // No gap or padding between them, and a line between two rows, a group's rows too (dev.29's rows again, dev.31).
   for (let index = 1; index < rows.length; index++) expect(Math.abs(rows[index].top - rows[index - 1].bottom)).toBeLessThan(0.5);
-  expect(rows.map(row => row.line)).toEqual(['0px', '0px', '0px', '0px']);
+  expect(rows.map(row => row.line)).toEqual(['0px', '1px', '1px', '1px']);
   expect(new Set(rows.map(row => `${row.left}:${row.right}`)).size).toBe(1);
   // The name row and the group's key row (the same control; the address is monospace) are as tall as each other, and
   // the three inputs stand in one column.

@@ -53,7 +53,7 @@ async function applyLocked(reg: CellRegistry, profile: string): Promise<cli.Conf
     }
     throw new PfError(
       ERROR_CODES.ErrDaemonNotFound,
-      `unknown profile ${q}: no Cell file ${reg.cellPath(profile)} exists — write it (or add the Cell in the host page's 设置 › AIHub › 连接) first`, // E5-1
+      `unknown profile ${q}: no Cell file ${reg.cellPath(profile)} exists — write it (or add the Cell in the host page's 设置 › AIHub) first`, // E5-1
     );
   }
   const why = await identityMismatch(profile, reg.cellDataDir(profile), c.cfg?.server ?? '');

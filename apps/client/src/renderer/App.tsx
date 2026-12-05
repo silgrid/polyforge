@@ -847,8 +847,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setDialog('workspace-add');
   }
 
+  // Its projects: the workspace's 项目绑定 (its tab on a desktop, dev.31 SETLAYOUT).
   function configureWorkspace(path: string) {
-    openSettings('workspaces', { workspace: path });
+    openSettings('workspaces', { workspace: path, section: 'bindings' });
   }
 
   /** `closed`: added after its dialog closed, so the sidebar lists it without opening its group (owner 12-03). */

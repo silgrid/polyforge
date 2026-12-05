@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/settings/SettingsInterface.tsx, apps/client/src/renderer/settings/nav.tsx, apps/client/src/renderer/settings/types.ts, apps/client/src/renderer/App.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 
 // 设置 › 界面 (dev.30 SETPAGE-UI): 外观 holds the theme, the font sizes and the layout (S3); a choice of a few short options
 // is segments and every font size a slider (C10); 使用偏好 draws 入门's three steps in place, with no guide dialog (S2);
@@ -9,7 +10,7 @@ import type { Page } from '@playwright/test';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const nav = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true });
-const go = (page: Page, name: string) => nav(page).getByRole('button', { name, exact: true }).click();
+const go = goToSettings;
 const shown = (page: Page) => settings(page).locator('.pf-settings-page:not([hidden])');
 const section = (page: Page, name: string) => shown(page).getByRole('region', { name, exact: true });
 const banned = ['工作站', '客户端', '宿主机', 'Cell'];
@@ -30,7 +31,11 @@ async function open(page: Page) {
 
 const saved = async (page: Page) => (await (await page.request.get('/api/client-state')).json()).state as Record<string, unknown>;
 
-/** The shown page's sections, each title with where it writes (or nothing); its help lines, words and controls' left edges. */
+/**
+ * The shown page's sections, each title with where it writes (or nothing); its help lines, words and controls' right
+ * edges. dev.29's rows (dev.31 SETLAYOUT): a help line sits under its label, left of the control, so it may take a few
+ * lines there; every control ends at the rows' right edge.
+ */
 async function expectTidy(page: Page, sections: readonly (readonly [string, string])[]) {
   for (const [title, scope] of sections) {
     const tag = section(page, title).locator(':scope > .pf-settings-section-head .pf-settings-scope-tag');
@@ -46,15 +51,15 @@ async function expectTidy(page: Page, sections: readonly (readonly [string, stri
   }));
   expect(help.length).toBeGreaterThan(0);
   for (const line of help) {
-    expect(line.lines, line.text).toBe(1);
+    expect(line.lines, line.text).toBeLessThanOrEqual(3);
     expect(line.chars, line.text).toBeLessThanOrEqual(40);
   }
   const text = await shown(page).innerText();
   expect(banned.filter(word => text.includes(word))).toEqual([]);
-  // Every control of the page starts on one line.
-  const starts = await shown(page).locator('.pf-settings-row > :nth-child(2)').evaluateAll(cells =>
-    [...new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().left)))]);
-  expect(starts).toHaveLength(1);
+  // Every control of the page ends on one line: the rows' right edge.
+  const ends = await shown(page).locator('.pf-settings-row > :nth-child(2)').evaluateAll(cells =>
+    [...new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().right)))]);
+  expect(ends).toHaveLength(1);
 }
 
 test.use({ viewport: { width: 1280, height: 980 } });
@@ -63,7 +68,7 @@ test('外观 has 主题, 字号 and 布局: the layout choices sit together, the
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
-  await expect(nav(page).getByRole('button', { name: '外观', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expectSettingsPage(page, '外观');
   await expectTidy(page, [['主题', '此主机'], ['字号', '此主机'], ['布局', '此主机']]);
   await expect(section(page, '字号').getByRole('slider')).toHaveCount(2);
   const layout = section(page, '布局');
@@ -107,7 +112,7 @@ test('使用偏好 draws 入门\'s steps in place: they go to 此主机 and Harn
   await expect(steps.locator('.pf-settings-row-label').first()).toContainText('已完成');
   await expect(settings(page).getByRole('button', { name: '打开引导', exact: true })).toHaveCount(0);
   await steps.getByRole('button', { name: '添加或切换主机', exact: true }).click();
-  await expect(nav(page).getByRole('button', { name: '此主机', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expectSettingsPage(page, '此主机');
   await go(page, '使用偏好');
   await section(page, '入门').getByRole('button', { name: '管理连接', exact: true }).click();
   await expect(nav(page).getByRole('button', { name: 'Harness', exact: true })).toHaveAttribute('aria-current', 'page');

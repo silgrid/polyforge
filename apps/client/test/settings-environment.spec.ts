@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 import { createHostEnv } from '../../workstation/service/host-env.ts';
 import type { HostEnvOptions } from '../../workstation/service/host-env.ts';
 import { HttpError } from '../../workstation/service/http.ts';
@@ -80,7 +81,7 @@ async function openEnvironment(page: Page) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '开发环境', exact: true }).click();
+  await goToSettings(page, '开发环境');
   await expect(region(page)).toBeVisible();
 }
 
@@ -314,7 +315,7 @@ test('the log streams in on the page\'s event stream (host-env frames) without r
   await page.getByRole('button', { name: '终端', exact: true }).click();
   await expect(page.getByRole('complementary', { name: '终端', exact: true }).getByRole('status')).toHaveText('已连接');
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '开发环境', exact: true }).click();
+  await goToSettings(page, '开发环境');
   await expect(badge(page, 'Go')).toHaveText('未安装');
   // From here on the page cannot read the status: what it shows comes from the frames.
   await page.route('**/api/host/env', route => route.request().method() === 'GET' ? route.abort('connectionrefused') : route.fallback());

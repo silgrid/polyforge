@@ -34,7 +34,7 @@ on your Mac, or a Linux remote host the app adds — the
 host-installed `pf` any more (dev.29): no install one-liner, no native
 `pf` on macOS. A host runs the host Bundle; its launcher keeps three
 components alive — the **station**, the built-in AIHub and tailscaled.
-The built-in AIHub's Settings › AIHub › Connections page ends in its
+The built-in AIHub's Settings › AIHub page (its 详情 tab) ends in its
 danger zone (危险操作, dev.31): restore it from a snapshot (the current data moves to
 quarantine), delete its data (data and snapshots move to quarantine; an
 empty AIHub for the same administrator; type the host's name to confirm)
@@ -50,7 +50,7 @@ name survives in `daemon.sock`, the `PF_DAEMON_*` variables and the
 in the host's terminal.
 
 A host joining an existing team connects to the team's AIHub from the
-host's settings (Settings › AIHub › Connections › Add AIHub, with your
+host's settings (Settings › AIHub › Add AIHub, with your
 personal key; an AIHub admin adds users and issues their keys on Settings ›
 AIHub › Users, or with `pf users create` and `pf api-keys create --user`).
 A new machine registers itself: when the key's user is a
@@ -67,7 +67,7 @@ unbound: the station still serves the reads (`pf recall --project P`,
 `pf queue --project P`, `pf msg`) and executes no work item
 (polyforge#286); a mapping added later applies without a restart. One
 host serves several AIHubs, one Cell per AIHub: Cells and their keys
-live in the host page's Settings › AIHub › Connections, and `pf --profile <name> …`
+live in the host page's Settings › AIHub, and `pf --profile <name> …`
 addresses one. Two Cells may
 map the same workspace directory when their projects there are disjoint;
 a command run there names its project (`--project`, a `<project>#<seq>`

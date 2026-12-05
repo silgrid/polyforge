@@ -10,6 +10,8 @@ const rail = (page: Page) => page.getByRole('complementary', { name: '会话导�
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const workspaceList = (page: Page) => settings(page).getByRole('navigation', { name: '工作空间列表' });
 const detail = (page: Page) => settings(page).getByRole('region', { name: '工作空间详情' });
+/** A workspace's tab on a desktop (dev.31 SETLAYOUT): 基本信息, 项目绑定, 维护; each workspace picked opens on 基本信息. */
+const workspaceTab = (page: Page, name: '基本信息' | '项目绑定' | '维护') => detail(page).getByRole('tab', { name, exact: true });
 const group = (page: Page, path: string) => rail(page).getByTitle(path, { exact: true });
 
 async function start(page: Page, workspaces: Record<string, unknown>) {
@@ -59,7 +61,7 @@ test('停用 hides a workspace and its sessions from the sidebar and the pickers
   await enabled.uncheck();
   await expect.poll(() => patches).toEqual([{ path: '/fixture/work', disabled: true }]);
   // Its page keeps the auto-claim warning in view.
-  await expect(detail(page).getByRole('note')).toHaveText('停用不会停止自动认领（AIHub default·polyforge）；要停止，请解除下方的项目绑定。');
+  await expect(detail(page).getByRole('note')).toHaveText('停用不会停止自动认领（AIHub default·polyforge）；要停止，请解除「项目绑定」里的项目绑定。');
   const disabled = workspaceList(page).getByRole('region', { name: '已停用' });
   await expect(workspaceList(page).locator(':scope > .pf-settings-list-row')).toHaveText([/^alpha/, /^beta/]);
   await expect(disabled.getByRole('button', { name: /^work/ })).toBeVisible();
@@ -102,6 +104,7 @@ test('a project the AIHub maps to another workspace is named on binding, and 「
   ] });
   await openWorkspaceSettings(page);
   await workspaceList(page).getByRole('button', { name: /^alpha/ }).click();
+  await workspaceTab(page, '项目绑定').click();
   const cell = detail(page).getByRole('region', { name: 'AIHub default' });
   await expect(cell.locator('label', { hasText: 'polyforge' })).toContainText('已绑定到工作空间 work');
   const refused = page.waitForResponse(response => new URL(response.url()).pathname === '/api/workspaces/binding');
@@ -144,7 +147,8 @@ test('deleting a workspace needs its typed name and no blocker; its sessions sta
   await page.route(plan, route => route.fulfill({ json: { path: '/fixture/work', name: 'work',
     bindings: [{ profile: 'default', projects: ['polyforge'] }], expect: { default: 'sha-1' }, sessions: 3, capsules: 0,
     blockers: ['AIHub default 有在途工单 polyforge#9，请先处理或取消。'] } }));
-  // The entry is a small secondary button in 危险操作 (K2); red is only the dialog's confirm key.
+  // The entry is a small secondary button in 危险操作 (K2), on 维护; red is only the dialog's confirm key.
+  await workspaceTab(page, '维护').click();
   const entry = detail(page).getByRole('region', { name: '危险操作' }).getByRole('button', { name: '删除工作空间', exact: true });
   await expect(entry).toHaveAttribute('data-kind', 'secondary');
   await expect(entry).toHaveAttribute('data-size', 'small');
@@ -228,6 +232,7 @@ test('删除工作空间 closes on ×, 取消 or Esc while it writes: the write 
   // The delete goes on after ×: the workspace leaves the list, and a toast says so.
   await openWorkspaceSettings(page);
   await workspaceList(page).getByRole('button', { name: /^work/ }).click();
+  await workspaceTab(page, '维护').click();
   await detail(page).getByRole('button', { name: '删除工作空间', exact: true }).click();
   const remove = page.getByRole('dialog', { name: '删除工作空间' });
   await remove.getByRole('textbox', { name: '输入工作空间名称「work」以确认' }).fill('work');
@@ -250,6 +255,7 @@ test('删除工作空间 closes on ×, 取消 or Esc while it writes: the write 
 
   // A delete the host refuses, closed with 取消 meanwhile: the reason comes as a toast.
   await workspaceList(page).getByRole('button', { name: /^alpha/ }).click();
+  await workspaceTab(page, '维护').click();
   await detail(page).getByRole('button', { name: '删除工作空间', exact: true }).click();
   await remove.getByRole('textbox', { name: '输入工作空间名称「alpha」以确认' }).fill('alpha');
   const refused = await hold((url, method) => url.pathname === '/api/workspaces/delete' && method === 'POST',
@@ -275,6 +281,7 @@ test('closing 删除工作空间 while its plan is read aborts the read', async 
   await workspaceList(page).getByRole('button', { name: /^work/ }).click();
   const planDropped = page.waitForEvent('requestfailed', request => request.method() === 'GET'
     && new URL(request.url()).pathname === '/api/workspaces/delete' && request.failure()?.errorText === 'net::ERR_ABORTED');
+  await workspaceTab(page, '维护').click();
   await detail(page).getByRole('button', { name: '删除工作空间', exact: true }).click();
   const remove = page.getByRole('dialog', { name: '删除工作空间' });
   await expect(remove.getByRole('status')).toHaveText('正在检查能否删除…');
@@ -291,6 +298,7 @@ test('a failed 「从 A 解绑后绑到这里」 says why and keeps its button, 
   ] });
   await openWorkspaceSettings(page);
   await workspaceList(page).getByRole('button', { name: /^alpha/ }).click();
+  await workspaceTab(page, '项目绑定').click();
   const cell = detail(page).getByRole('region', { name: 'AIHub default' });
   await cell.getByRole('checkbox', { name: /^polyforge/ }).check();
   await expect(cell.getByRole('alert')).toHaveText('项目 polyforge 已绑定到工作空间 work（AIHub default）。');

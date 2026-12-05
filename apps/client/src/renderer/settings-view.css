@@ -1,11 +1,12 @@
 /* Scoped to SettingsView so the workspace and its other dialogs keep their own styles. Colors, radius, shadow and
    scrim are the client's tokens (style.css, desktop-surfaces.css); light and dark follow the root's data-theme. */
 .pf-settings {
-  /* 80% of the earlier size (owner, dev.18), then 10% taller (owner, dev.19): of the window less 40px a side, at most
-     1056 wide and 774.4 (704 × 1.1) high, 88% (.8 × 1.1) of the height; in a short window never lower than at the app's
-     minimum window (460px high, 12px margins). The content scrolls. */
-  width: min(1056px, calc((100% - 80px) * .8));
-  height: clamp(min(436px, calc(100dvh - 24px)), calc((100dvh - 80px) * .88), 774.4px);
+  /* 80% of the earlier size (owner, dev.18), then 10% taller (owner, dev.19), then 10% larger both ways with the type
+     kept (owner 12-05): of the window less 40px a side, at most 1161.6 (1056 × 1.1) wide and 851.84 (774.4 × 1.1) high,
+     88% (.8 × 1.1) of the width and 96.8% (.88 × 1.1) of the height; in a short window never lower than at the app's
+     minimum window (460px high, 12px margins). Its columns scroll each on its own. */
+  width: min(1161.6px, calc((100% - 80px) * .88));
+  height: clamp(min(436px, calc(100dvh - 24px)), calc((100dvh - 80px) * .968), 851.84px);
   max-width: none;
   max-height: none;
   margin: auto;
@@ -50,8 +51,9 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 42px;
-  padding: 6px 14px;
+  /* 42 → 38: every dialog's title bar 10% lower (owner 12-05; desktop-surfaces.css .desktop-dialog-head). */
+  min-height: 38px;
+  padding: 4px 14px;
   background: var(--sub);
 }
 .pf-settings-head { border-bottom: 1px solid var(--line); }
@@ -94,14 +96,15 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-settings-empty { padding: 6px 0; }
 .pf-settings-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-error, .pf-settings-claude > p:not(:empty) { margin-block: 4px; }
-/* Three levels of type only (dev.30 settings-inventory §1.3): a page's or an object's title 19/500, a section's 15/600,
-   a row's label the body's 13/400. Headings over 13px keep their weight on a 普通屏 too (style.css --pf-ui-medium). */
+/* A page's title 19/500, an object's beside its list 16/500, a section's the body's size at the UI's medium weight
+   (dev.29, owner 12-05). Headings over 13px keep their weight on a 普通屏 too (style.css --pf-ui-medium). */
 .pf-settings-page-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 6px 12px; margin-bottom: 12px; }
 .pf-settings-page-head h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
   font-size: calc(19px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 1.45; }
 /* The title's state badge (ui.tsx StatusBadge in PageHead) is small text: not the title's 500 on a 普通屏 (ui-type). */
 .pf-settings-page-head h2 > .pf-settings-badge { font-weight: var(--pf-ui-medium, 500); }
 .pf-settings-page-head p { margin-top: 2px; }
+.pf-settings-detail .pf-settings-page-head h2 { font-size: calc(16px * var(--pf-ui-scale, 1)); }
 /* The page's one notice place: the first notice, then 「另有 N 条」. */
 .pf-settings-notices { display: grid; gap: 4px; margin-bottom: 10px; }
 .pf-settings-notice { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -112,12 +115,12 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-split { display: grid; gap: 16px; max-width: 1120px; }
 .pf-settings-split > * { min-width: 0; }
 .pf-settings-section-head { min-height: 32px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 6px 0; }
-.pf-settings-section-head h3 { font-size: calc(15px * var(--pf-ui-scale, 1)); font-weight: 600; line-height: 1.4; }
+.pf-settings-section-head h3 { font-weight: var(--pf-ui-medium, 500); line-height: 1.4; }
 /* Where the section writes, once beside its title (ui.tsx ScopeTag); its actions at the head's right. */
 .pf-settings-section-head > .pf-settings-scope-tag { margin-inline-end: auto; }
 .pf-settings-section-head > .pf-settings-actions { margin-inline-start: auto; }
-/* Read-only facts line up with the rows' controls: the same label column. */
-.pf-settings-info { display: grid; grid-template-columns: minmax(0, var(--pf-settings-label, 200px)) minmax(0, 1fr); gap: 8px 16px; padding: 4px 0 10px; }
+/* Read-only facts (dev.29): a grey label column and the values beside it, compact. */
+.pf-settings-info { display: grid; grid-template-columns: minmax(0, var(--pf-settings-label)) minmax(0, 1fr); gap: 8px 16px; padding: 4px 0 10px; }
 .pf-settings-info dt { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-info dd { margin: 0; }
 /* 主机版本 and its 「检查更新」 on the right; the 28px button reaches into the row gaps instead of heightening the row. */
@@ -126,24 +129,39 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-list-row + .pf-settings-list-row { margin-top: 4px; }
 .pf-settings-grow { flex: 1; min-width: 0; }
 .pf-settings-grow > small { display: block; margin-top: 1px; }
-/* The one row (ui.tsx Row, inline.tsx's row layout): the label in a column as wide on every row, the control's left edge
-   on one line, no line between rows; what follows the two (help, an error) runs under them across the row. */
-.pf-settings { --pf-settings-label: calc(200px * var(--pf-ui-scale, 1)); }
-.pf-settings-row { display: grid; grid-template-columns: minmax(0, var(--pf-settings-label, 200px)) minmax(0, 1fr); align-items: center;
-  gap: 2px 16px; min-height: 38px; padding: 7px 0; }
+/* The one row (ui.tsx Row, inline.tsx's row layout) as dev.29 drew it (owner 12-05): the label on the left with its help
+   under it, the control at the row's right end, a line between two such rows; an error runs under them across the row.
+   A text field takes min(360px, 60%) of the row. A row of facts only (no control) is a compact line: a grey label in a
+   column as wide on every such row, the value beside it, no line (dev.29's .pf-settings-info). */
+.pf-settings { --pf-settings-label: calc(140px * var(--pf-ui-scale, 1)); }
+.pf-settings-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); align-items: center;
+  gap: 1px 16px; min-height: 38px; padding: 7px 0; }
 .pf-settings-row > * { min-width: 0; }
-.pf-settings-row > :nth-child(n + 3) { grid-column: 1 / -1; }
-.pf-settings-row-control { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; justify-self: start; max-width: 100%; }
+.pf-settings-row > :first-child { grid-area: 1 / 1; }
+.pf-settings-row > :nth-child(2) { grid-area: 1 / 2 / 3 / 3; justify-self: end; }
+.pf-settings-row > :is(.pf-settings-help, .pf-inline-description) { grid-area: 2 / 1; }
+.pf-settings-row > :nth-child(n + 3):not(.pf-settings-help, .pf-inline-description) { grid-column: 1 / -1; }
+.pf-settings-row:has(> .pf-inline-cell) { grid-template-columns: minmax(0, 1fr) min(360px, 60%); }
+.pf-settings-row:has(input, select, textarea, button) + .pf-settings-row:has(input, select, textarea, button) { border-top: 1px solid var(--line); }
+.pf-settings-row:not(:has(input, select, textarea, button)) {
+  grid-template-columns: minmax(0, var(--pf-settings-label)) minmax(0, 1fr); min-height: 0; padding: 4px 0;
+}
+.pf-settings-row:not(:has(input, select, textarea, button)) > .pf-settings-row-label { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-row:not(:has(input, select, textarea, button)) > .pf-settings-row-control { grid-area: 1 / 2; justify-self: start; justify-content: start; text-align: start; }
+.pf-settings-row:not(:has(input, select, textarea, button)) > :is(.pf-settings-help, .pf-inline-description) { grid-area: 2 / 1 / 3 / 3; }
+.pf-settings-row-control { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 4px 8px; max-width: 100%; text-align: end; }
 .pf-settings-row-control > .pf-settings-error { flex-basis: 100%; margin: 0; }
 .pf-settings-row select { max-width: 100%; }
 .pf-settings-help { display: block; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-learn-more { font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-learn-more summary { width: fit-content; color: var(--blue); cursor: pointer; }
 .pf-settings-learn-more > div { margin-top: 4px; color: var(--muted); }
-/* A page's sections: 24px under the content before it, a rule, 12px above the section's head; the first section and
-   one right under a page's title have none. */
-.pf-settings-group { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--line); }
-.pf-settings-group:first-child, .pf-settings-page-head + .pf-settings-group { margin-top: 0; padding-top: 0; border-top: 0; }
+/* A page's sections (dev.29): 16px under the content before it, a rule, 12px above the section's head; the first
+   section and one right under a page's title have none. */
+.pf-settings-group { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.pf-settings-group:first-child, .pf-settings-page-head + .pf-settings-group, .pf-settings-tabs + .pf-settings-group {
+  margin-top: 0; padding-top: 0; border-top: 0;
+}
 .pf-settings-group > .pf-settings-section-head { margin-bottom: 4px; }
 /* The two boxes (rule 6): a card holds one object of a list; a panel a flow in progress (progress, a QR code, a log). */
 .pf-settings-card { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
@@ -174,6 +192,11 @@ html:has(.pf-settings[open]) { overflow: hidden; }
    its name under it, as many to a row as fit; the chosen one framed in blue as 主题's swatches. */
 .pf-terminal-themes.pf-settings-row { align-items: start; }
 .pf-terminal-themes.pf-settings-row > legend { padding-top: 6px; }
+/* On a desktop's dev.29 row the label stays on the left and the ten previews fill the rest of the row at its right, the
+   line about 跟随界面 under them. */
+.pf-settings:not([data-phone]) .pf-terminal-themes.pf-settings-row { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); }
+.pf-settings:not([data-phone]) .pf-terminal-themes.pf-settings-row > .pf-terminal-theme-options { grid-area: 1 / 2; justify-self: stretch; }
+.pf-settings:not([data-phone]) .pf-terminal-themes.pf-settings-row > .pf-inline-description { grid-area: 2 / 2; }
 .pf-terminal-theme-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px 12px; padding: 2px 0; }
 .pf-terminal-theme-options label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; }
 .pf-terminal-theme-options input:checked ~ span:last-child { color: var(--blue); }
@@ -293,6 +316,29 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-learn-more p + p { margin-top: 4px; }
 .pf-settings-cell-url { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 
+/* A page's tabs (ui.tsx PageTabs, owner 12-05): dev.29's segmented choice (its Polyforge tabs), above the details. */
+.pf-settings-tabs { display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; margin: 0 0 12px; padding: 2px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--sub); }
+.pf-settings-tabs [role='tab'] { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 3px 10px; border: 1px solid transparent;
+  border-radius: 4px; background: transparent; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; }
+.pf-settings-tabs [role='tab']:not([aria-selected='true']):hover { color: var(--text); }
+.pf-settings-tabs [aria-selected='true'] { border-color: var(--line); background: var(--surface); color: var(--text); }
+.pf-settings-tabs [role='tab']:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+/* 界面 and 主机 (SettingsView, dev.29's layout): their pages listed on the left, the icons grey. */
+.pf-settings-general > .pf-settings-split > nav { user-select: none; }
+.pf-settings-general > .pf-settings-split > nav .pf-settings-icon { color: var(--muted); }
+/* Each column scrolls on its own (owner 12-05, as 工单 and 记忆): on a page that lists objects beside one (界面, 主机,
+   Harness, AIHub, 工作空间 …) the title stays, the list and the details each scroll; the navigation scrolls alone too. */
+.pf-settings:not([data-phone]) .pf-settings-content:has(> .pf-settings-general, > .pf-settings-page:not([hidden]) > .pf-settings-split) {
+  display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0;
+}
+.pf-settings:not([data-phone]) .pf-settings-content > :is(.pf-settings-notices, .pf-settings-page-head) { flex: none; }
+.pf-settings:not([data-phone]) .pf-settings-content:has(> .pf-settings-general, > .pf-settings-page:not([hidden]) > .pf-settings-split) >
+  :is(.pf-settings-general, .pf-settings-page:not([hidden])) { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
+.pf-settings:not([data-phone]) :is(.pf-settings-general, .pf-settings-page) > .pf-settings-split { flex: 1 1 auto; min-height: 0; }
+.pf-settings:not([data-phone]) :is(.pf-settings-general, .pf-settings-page) > .pf-settings-split > * {
+  min-height: 0; overflow: auto; overscroll-behavior: contain; padding-bottom: 18px; scrollbar-gutter: stable;
+}
 @media (min-width: 851px) {
   .pf-settings-split { grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 0; }
   .pf-settings-split > :first-child { padding-inline-end: 16px; }
@@ -310,6 +356,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   .pf-settings-content { padding: 10px 12px 14px; }
   .pf-settings { --pf-settings-label: 40%; }
   .pf-settings-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .pf-settings-general > .pf-settings-split > nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .pf-settings-general > .pf-settings-split > nav .pf-settings-list-row + .pf-settings-list-row { margin-top: 0; }
 }
 @media (max-width: 440px) {
   .pf-settings-default-fields .pf-settings-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
@@ -392,6 +440,17 @@ html:has(.pf-settings[open]) { overflow: hidden; }
    label's line at its right; a wide one — a text field, a drop-down, a slider, segments — under the label across the
    row; the help under the label across the row, above a wide control. Read-only facts as the narrow rows. */
 .pf-settings[data-phone] .pf-settings-row { grid-template-columns: minmax(0, auto) minmax(0, auto); gap: 4px 12px; min-height: 48px; padding: 6px 0; }
+/* A desktop's row places its parts (dev.29's layout); a phone's flow in order, the third on under both, no line between. */
+.pf-settings[data-phone] .pf-settings-row > * { grid-row: auto; grid-column: auto; }
+.pf-settings[data-phone] .pf-settings-row > :nth-child(n + 3) { grid-column: 1 / -1; }
+.pf-settings[data-phone] .pf-settings-row + .pf-settings-row { border-top: 0; }
+.pf-settings[data-phone] .pf-settings-row-label { color: inherit; font-size: inherit; }
+/* A phone's type (dev.30 M-SETTINGS): an object's title and a section's as the phone design has them. */
+.pf-settings[data-phone] .pf-settings-detail .pf-settings-page-head h2 { font-size: calc(19px * var(--pf-ui-scale, 1)); }
+.pf-settings[data-phone] .pf-settings-section-head h3 { font-size: calc(15px * var(--pf-ui-scale, 1)); font-weight: 600; }
+.pf-settings[data-phone] .pf-settings-group:not(:first-child, .pf-settings-page-head + .pf-settings-group, .pf-settings-tabs + .pf-settings-group) {
+  margin-top: 24px;
+}
 .pf-settings[data-phone] .pf-settings-row > :nth-child(2) { justify-self: end; justify-content: end; text-align: end; }
 .pf-settings[data-phone] .pf-settings-row > :is(.pf-settings-help, .pf-inline-description) { order: 1; }
 .pf-settings[data-phone] .pf-settings-row > :nth-child(n + 3):not(.pf-settings-help, .pf-inline-description) { order: 2; }

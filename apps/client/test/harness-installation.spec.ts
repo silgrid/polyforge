@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/useHarnessSetup.ts, apps/client/src/renderer/transport.ts, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/ClaudeLogin.tsx, apps/client/src/shared/contract.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 import { screens } from './screens.ts';
 
 const harnessChip = (page: Page) => page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '选择 Harness', exact: true });
@@ -23,7 +24,7 @@ async function signIn(page: Page) {
 async function signOut(page: Page) {
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
+  await goToSettings(page, '此主机');
   await settings.getByRole('button', { name: '退出此浏览器', exact: true }).click();
   await page.getByRole('dialog', { name: '退出此浏览器？' }).getByRole('button', { name: '退出', exact: true }).click();
   await expect(settings).toHaveCount(0);
