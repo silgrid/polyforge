@@ -3,8 +3,8 @@
 // ParseBool, ParseFloat(s, 64) and FormatFloat(f, 'g', -1, 64), ported from
 // Go's src/internal/strconv (atoi.go, atof.go, ftoa.go); Copyright The Go
 // Authors, BSD-style license. Pinned by conformance/tables/
-// b2-gocompat-vectors.json, c0-flag-vectors.json and yaml-vectors.json
-// (test/gostd-vectors.test.ts, test/yaml-leaf.test.ts).
+// b2-gocompat-vectors.json and c0-flag-vectors.json
+// (test/gostd-vectors.test.ts) and test/yaml-leaf.test.ts.
 //
 // Go parses bytes; a JS string here is read one UTF-16 code unit at a time
 // and any unit above 0x7F stands for "some non-ASCII byte(s)": every parser

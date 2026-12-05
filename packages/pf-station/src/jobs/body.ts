@@ -65,7 +65,7 @@ interface Ctx {
 function typeName(t: GoType): string {
   switch (t.kind) {
     case 'float':
-      return t.bits === 32 ? 'float32' : 'float64';
+      return 'float64';
     case 'slice':
       return '[]' + typeName(t.elem!);
     case 'map':
