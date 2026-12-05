@@ -33,7 +33,7 @@ work=$(mktemp -d -- "$(cd -- "${TMPDIR:-/tmp}" && pwd -P)/smoke-root-harness.XXX
 out=${SMOKE_OUT:-$work/out}
 cleanup() {
   "${engine[@]}" rm -f "$name" >/dev/null 2>&1 || true
-  if [[ -n ${SMOKE_OUT:-} ]]; then rm -rf -- "$work/state" "$work/workspace" "$work/fixture"; else rm -rf -- "$work"; fi
+  if [[ -n ${SMOKE_OUT:-} ]]; then rm -rf -- "$work/state" "$work/workspace" "$work/fixture"; rmdir -- "$work" 2>/dev/null || true; else rm -rf -- "$work"; fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -62,6 +62,7 @@ rc=0
   exec /opt/polyforge/node/bin/node --disable-warning=ExperimentalWarning --conditions=source \
     /tmp/v/workstation/kiri/smoke-root-harness.mjs --apps /tmp/v --fixture /fixture --out /out' || rc=$?
 if [[ -f $out/checks.json ]]; then
+  # shellcheck disable=SC2016 # a JavaScript template literal
   node -e 'const c = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); for (const x of c) console.log(`${x.ok ? "PASS" : "FAIL"} ${x.name}`)' "$out/checks.json"
 fi
 if ((rc)); then printf 'smoke-root-harness: FAILED (exit %d)\n' "$rc" >&2; exit 1; fi

@@ -28,7 +28,8 @@ afterEach(async () => {
 const T = { timeout: 60_000 };
 const repoRoot = join(import.meta.dirname, '..', '..', '..', '..');
 const GiB = 1n << 30n;
-const run = (over: Partial<DoctorRun>): DoctorRun => ({ present: [], sockOK: true, status: zeroStatus(), dirs: null, firstCell: null, cell: 'default', ...over }) as DoctorRun;
+const run = (over: Partial<DoctorRun>): DoctorRun => ({ present: [], sockOK: true, status: zeroStatus(), dirs: null, firstCell: null, cell: 'default',
+  env: {}, cfg: { daemon: { commandPath: '' } }, ...over }) as DoctorRun;
 
 test('TestDoctorNullDeviceRow', T, () => {
   const broken = join(t.dir(), 'null');
@@ -311,6 +312,40 @@ test('TestW386DoctorCommandPath', T, () => {
   assert.equal(st, 'warn');
   assert.ok(detail.includes('`pf` does not resolve') && !detail.includes('`git` does not'), detail);
   assert.deepEqual(check([goRepo], '', false), ['skip', 'not run: the daemon is unreachable, so the PATH its steps run under is unknown (start the station — the workstation launcher runs it — then re-run the doctor)']);
+});
+
+test('the command path row names mise when mise holds a tool the step PATH misses, and never asks for a version directory', T, () => {
+  const goRepo = goWorkspace({ 'go.mod': 'module x.test/app\n' });
+  const stepPath = toolDir('pf', 'git');
+  const mise = t.dir();
+  const shims = join(mise, 'shims');
+  mkdirSync(join(mise, 'installs', 'go', '1.26.11', 'bin'), { recursive: true });
+  const check = (env: Record<string, string>, commandPath: string) => {
+    const st = zeroStatus();
+    st.step_path = commandPath === '' ? stepPath : `/station/pf/bin:${commandPath}`;
+    return commandPathCheck(run({ present: [goRepo], status: st, env, cfg: { daemon: { commandPath } } as DoctorRun['cfg'] }));
+  };
+  // unset: the station's engine PATH lacks the shims (a station the workstation does not start)
+  let [st, detail] = check({ HOME: t.dir(), MISE_DATA_DIR: mise }, '');
+  assert.equal(st, 'warn');
+  assert.ok(detail.includes(`mise has \`go\` installed (${join(mise, 'installs', 'go')}) but its shims directory ${shims} is not on that PATH`), detail);
+  assert.ok(detail.includes(`put mise's shims directory first in \`[daemon] command_path\`: \`pf config set command_path '${shims}:${stepPath}'\``), detail);
+  assert.ok(detail.includes('never a tool\'s own version directory'), detail);
+  assert.ok(!detail.includes('to a PATH that holds them'), `the generic advice invites a version directory: ${detail}`);
+  // set: the shims go first in the key, or the key goes and the engine's PATH (shims first) applies
+  [st, detail] = check({ HOME: t.dir(), MISE_DATA_DIR: mise }, '/usr/local/go/bin:/usr/bin:/bin');
+  assert.equal(st, 'warn');
+  assert.ok(detail.includes(`\`pf config set command_path '${shims}:/usr/local/go/bin:/usr/bin:/bin'\``), detail);
+  assert.ok(detail.includes('or remove the key (`pf config unset command_path`)'), detail);
+  // a shim alone is mise's too; mise's place defaults to HOME's
+  const home = t.dir();
+  mkdirSync(join(home, '.local', 'share', 'mise', 'shims'), { recursive: true });
+  writeFileSync(join(home, '.local', 'share', 'mise', 'shims', 'go'), '#!/bin/sh\n', { mode: 0o755 });
+  [st, detail] = check({ HOME: home }, '');
+  assert.ok(detail.includes(`mise has \`go\` installed (${join(home, '.local', 'share', 'mise', 'shims', 'go')})`), detail);
+  // no mise: the advice is as before
+  [st, detail] = check({ HOME: t.dir() }, '');
+  assert.ok(detail.includes('to a PATH that holds them') && !detail.includes('mise'), detail);
 });
 
 /** Go fakePython / lookIn. */

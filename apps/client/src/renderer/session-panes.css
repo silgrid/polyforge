@@ -42,6 +42,7 @@
 .pane-tab-select {
   display: flex;
   align-items: center;
+  gap: 5px;
   min-width: 0;
   padding: 4px 7px;
   border: 0;
@@ -50,7 +51,10 @@
   color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));
 }
-.pane-tab-select span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The sidebar row's status mark (app-shell.css .shell-session-status) before the title, centred on its line; a tab with
+   none starts with its title (owner 2026-12-05). */
+.pane-tab-select > .shell-session-status { margin-top: 0; }
 .pane-tab-close .shell-icon { width: 12px; height: 12px; }
 .pane-tab-select[aria-selected='true'] { color: inherit; }
 .pane-tab-select:focus-visible, .pane-tabbar .shell-icon-button:focus-visible { outline-offset: -2px; }

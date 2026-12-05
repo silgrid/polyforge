@@ -3,13 +3,15 @@ import type { ComponentType } from 'react';
 import { harnessLabel } from '../shared/contract.ts';
 import type { Session } from '../shared/contract.ts';
 import { menuClosing } from './details-menu.ts';
+import { activityText } from './session-activity.ts';
+import type { SessionActivity } from './session-activity.ts';
 import { InlineField } from './settings/inline.tsx';
 import { absoluteTime, relativeTime, useNow } from './session-time.ts';
 
 // The sidebar's session rows, after pi-web's session list (components/SessionSidebar.tsx SessionItem): the title over
 // the time of its latest message, a status before the title — a spinner while it runs, amber while it waits for an
-// answer, a green dot for messages the owner has not seen — and, on hover, a 「⋯」 menu to rename it in place, archive
-// it or delete it. An archived row (the 已归档 list) offers 恢复 instead.
+// answer, a green dot for messages the owner has not seen (ActivityMark, the session's tab shows the same) — and, on
+// hover, a 「⋯」 menu to rename it in place, archive it or delete it. An archived row (the 已归档 list) offers 恢复 instead.
 
 /** The shell's icon (App.tsx): a plain session's mark and the 「⋯」 menu. */
 type RailIcon = ComponentType<{ name: 'session' | 'more' }>;
@@ -35,11 +37,11 @@ export function RailMenu({ label, items, note, icon: Icon }: { label: string; it
   </details>;
 }
 
-export type SessionActivity = 'running' | 'awaiting' | 'unread';
-const activityText = { running: '运行中', awaiting: '等待答复', unread: '有新消息' } as const;
-
-/** The status slot before the title (pi-web's order: waiting, running, unread); a plain session shows its icon. */
-function SessionStatus({ activity, icon: Icon }: { activity?: SessionActivity; icon: RailIcon }) {
+/**
+ * A session's status mark (session-activity.ts): a spinner while it runs, amber while it waits for an answer, a green
+ * dot for messages not seen yet. Hidden from a screen reader: the row or tab it sits in describes it (activityText).
+ */
+export function ActivityMark({ activity }: { activity: SessionActivity }) {
   if (activity === 'running') {
     return <svg className="shell-session-status shell-session-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth="2.8" strokeLinecap="round" data-activity="running" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3.8-7.4" /></svg>;
@@ -49,8 +51,12 @@ function SessionStatus({ activity, icon: Icon }: { activity?: SessionActivity; i
       strokeLinecap="round" data-activity="awaiting" aria-hidden="true">
       <path d="M8 1.8a6.2 6.2 0 1 0 0 12.4A6.2 6.2 0 0 0 8 1.8ZM6.3 6.2a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1v.4M8 11.4h.01" /></svg>;
   }
-  if (activity === 'unread') return <span className="shell-session-status shell-session-unread" data-activity="unread" aria-hidden="true" />;
-  return <span className="shell-session-status"><Icon name="session" /></span>;
+  return <span className="shell-session-status shell-session-unread" data-activity="unread" aria-hidden="true" />;
+}
+
+/** The row's status slot before the title: its mark, or for a plain session its icon. */
+function SessionStatus({ activity, icon: Icon }: { activity?: SessionActivity; icon: RailIcon }) {
+  return activity ? <ActivityMark activity={activity} /> : <span className="shell-session-status"><Icon name="session" /></span>;
 }
 
 /** The time of a session's latest message: relative, the absolute time in its tooltip. */
