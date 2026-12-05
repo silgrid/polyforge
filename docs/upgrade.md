@@ -2895,4 +2895,8 @@ deleted data, so a revert cannot restore one — move the data back by hand
 (`apps/workstation/README.md`, 内置 AIHub). A delete killed after its data
 moved and before the empty store was initialized must be finished by
 dev.31: dev.30 would create the administrator under a new id, which the
-default Cell refuses (`aihub-identity-failed`).
+default Cell refuses (`aihub-identity-failed`). A key dev.31 reissued
+(after a 401) is not in the snapshot a revert to dev.30 restores: dev.30
+then serves the built-in AIHub, but the hub refuses the default Cell's
+key (`AUTH-401`) and dev.30 has no reissue; going forward to dev.31 again
+reissues it at its first start.

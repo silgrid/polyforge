@@ -154,7 +154,7 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
 ```
 
 - 只在内置 AIHub 停着时换目录；`start` 会照常检查 schema（数据比当前 pf 旧就先迁移，比当前 pf 新就拒绝 `aihub-schema-newer`）。管理员要和 `state.json` 记的是同一个用户 id（同一台主机删除出来的条目都是），否则启动报 `aihub-identity-mismatch`。
-- 回退到 dev.30 时的窄缝：删除在挪完数据之后、建空库之前被打断，又在回到 dev.31 之前回退到 dev.30 并启动内置 AIHub——dev.30 建空库时不带原来的用户 id，绑定会被拒（`aihub-identity-failed`）。数据都在隔离区，不会丢，但这时不要在 dev.30 上启动内置 AIHub，先回到 dev.31 让它续完删除。删除之后数据库的 schema 比 dev.30 新时（dev.31 有新的 `deploy/sql` 版本），dev.30 启动内置 AIHub 会拒绝 `aihub-schema-newer`，快照也随删除进了隔离区，回退不能替你恢复；要回到删除前的数据，按上面的步骤从隔离区换回。
+- 回退到 dev.30 时的窄缝：删除在挪完数据之后、建空库之前被打断，又在回到 dev.31 之前回退到 dev.30 并启动内置 AIHub——dev.30 建空库时不带原来的用户 id，绑定会被拒（`aihub-identity-failed`）。数据都在隔离区，不会丢，但这时不要在 dev.30 上启动内置 AIHub，先回到 dev.31 让它续完删除。删除之后数据库的 schema 比 dev.30 新时（dev.31 有新的 `deploy/sql` 版本），dev.30 启动内置 AIHub 会拒绝 `aihub-schema-newer`，快照也随删除进了隔离区，回退不能替你恢复；要回到删除前的数据，按上面的步骤从隔离区换回。dev.31 因 401 重发过 key 之后再回退 dev.30、且回退恢复了升级前的快照时，快照里没有这把新 key：dev.30 上内置 AIHub 照常运行，但拒绝 `default` Cell 的 key（`AUTH-401`），dev.30 不会自动重发；再升到 dev.31 后第一次启动就会重发恢复。
 
 ### 对外访问
 
