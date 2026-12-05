@@ -52,7 +52,9 @@ import {
   maybeSwitchConnection,
   pendingChange,
   readChosenRole,
+  rotationTick,
   setMachineKey,
+  startRotation,
   type CellHub,
   type CellPorts,
 } from '../cells/index.ts';
@@ -299,6 +301,7 @@ export class CellEngine implements Cell {
     // a step starts from the environment the station handed its engine (mise's shims on its PATH), as a task does
     rtCfg.baseEnv = () => host.env;
     rtCfg.executionDisabled = () => d.executionDisabled();
+    rtCfg.rotationReverify = () => d.core.reverifyHeld; // ROTDRAIN: a forced key rotation's check is due
     rtCfg.cancelRequested = (wi, intent) => void d.#cancelAnsweredWorkItem(wi, intent);
     rtCfg.releaseMonitor = async (wi) => {
       await d.obs?.release(wi);
@@ -508,7 +511,7 @@ export class CellEngine implements Cell {
     const host = this.host;
     return {
       hub: this.hub as unknown as CellHub,
-      newHub: (server, apiKey) => new AihubClient(server, apiKey) as unknown as CellHub,
+      newHub: (server, apiKey, timeoutMs) => new AihubClient(server, apiKey, timeoutMs === undefined ? {} : { timeoutMs }) as unknown as CellHub,
       live: this.live,
       jobs: () => (this.facade ? this.facade.list().map((j) => ({ workItem: j.workItem, project: j.project, state: j.state })) : []),
       queue: {
@@ -536,6 +539,7 @@ export class CellEngine implements Cell {
         if (this.#queryLoop === null && !this.runCtl.signal.aborted) this.#queryLoop = queryLoop(this.jobsCell, this.runCtl.signal).catch(() => {});
       },
       log: (line) => host.log(line),
+      reverifyHeld: () => this.facade.reverifyHeld(this.runCtl.signal),
     };
   }
 
@@ -621,6 +625,8 @@ export class CellEngine implements Cell {
       throw new NeedsOperatorError((err as Error).message, { cause: err });
     }
     setMachineKey(this.core, mk);
+    // ROTDRAIN: a rotation whose old key the AIHub refuses switches before any record is reconciled with that key
+    await startRotation(this.core);
     this.reportUserLanes();
     const gitRoot = join(this.cfg.dataDir, 'git');
     await sweepAskpass(gitRoot).catch((err) => log(`daemon: askpass sweep: ${(err as Error).message}`));
@@ -664,6 +670,7 @@ export class CellEngine implements Cell {
     this.#dispatching = true;
     void (async () => {
       try {
+        void rotationTick(this.core); // ROTDRAIN: off the tick (a probe or a check at most every 10 s)
         await maybeSwitchConnection(this.core);
         this.dispatch();
         this.verifyQ.tick();
