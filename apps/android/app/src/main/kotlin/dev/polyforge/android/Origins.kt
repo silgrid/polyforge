@@ -9,7 +9,7 @@ import java.net.URI
 object Origins {
     private val ipv4 = Regex("""^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$""")
     private val label = Regex("""^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$""")
-    private val ticketRe = Regex("""^v1\.([A-Za-z0-9_-]{43})$""")
+    private val ticketRe = Regex("""^v1\.([A-Za-z0-9_-]{43})(?:\.([A-Za-z0-9_-]{43}))?$""")
 
     /** A host name the shell accepts: an FQDN or single label (letters, digits, hyphens), IPv4, or a bracketed IPv6. */
     fun validHost(host: String): Boolean {
@@ -59,13 +59,15 @@ object Origins {
         return origin(s)
     }
 
-    data class PairingLink(val origin: String, val ticket: String) {
-        override fun toString() = "PairingLink($origin, ticket=…)" // the ticket never reaches a log
+    /** `pin`: the SHA-256 of the host's own CA (base64url) when the host signs its HTTPS itself (PinnedCa), else null. */
+    data class PairingLink(val origin: String, val ticket: String, val pin: String? = null) {
+        override fun toString() = "PairingLink($origin, ticket=…, pin=$pin)" // the ticket never reaches a log
     }
 
     /**
      * The host's QR code (AH §3.1, plan §3.1 step 5), strictly: `http(s)://host[:port]/app/pair#v1.<43 base64url>`, no
-     * user info, no query, nothing else in the path. Anything else is not a pairing code.
+     * user info, no query, nothing else in the path; a host serving HTTPS under its own CA (dev.31) appends
+     * `.<43 base64url>`, the CA's SHA-256 (PinnedCa). Anything else is not a pairing code.
      */
     fun pairingLink(text: String?): PairingLink? {
         if (text == null) return null
@@ -79,7 +81,7 @@ object Origins {
         val m = ticketRe.matchEntire(u.rawFragment ?: return null) ?: return null
         val o = origin("$scheme://${u.rawAuthority}") ?: return null
         if (u.host == null || u.host != u.host.lowercase()) return null
-        return PairingLink(o, m.groupValues[1])
+        return PairingLink(o, m.groupValues[1], m.groupValues[2].ifEmpty { null })
     }
 
     /**

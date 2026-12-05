@@ -209,7 +209,7 @@ async function laneOfCreate(cli: CliContext, project: string, bundle: string): P
   const lane = laneFor(dir, routed.plan, project, bundle);
   if (lane !== null) return lane;
   // a lane neither built-in nor the workspace's: the project's installed public workflows (dev.31 REG-HOST)
-  const installed = await installsReader(() => cli.aihub(), hostLaneCache(cli.env))(project);
+  const installed = await installsReader(() => cli.aihub(), hostLaneCache(cli.env), { fetch: true })(project);
   return installed.length === 0 ? null : laneFor(dir, routed.plan, project, bundle, installed);
 }
 

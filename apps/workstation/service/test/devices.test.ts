@@ -1,10 +1,11 @@
-// carries: apps/workstation/service/devices.ts apps/workstation/service/auth.ts apps/workstation/service/station.ts apps/workstation/service/origins.ts
+// carries: apps/workstation/service/devices.ts apps/workstation/service/auth.ts apps/workstation/service/station.ts apps/workstation/service/origins.ts apps/workstation/service/host-ca.ts apps/workstation/service/config.ts
 import assert from 'node:assert/strict';
-import { createHash, randomBytes, scryptSync } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes, scryptSync, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,9 +35,9 @@ async function stateDir(t: TestContext) {
   return root;
 }
 
-async function station(t: TestContext, root: string, { origin = primary, key = password } = {}) {
+async function station(t: TestContext, root: string, { origin = primary, key = password, env = {} as Record<string, string> } = {}) {
   const config = readConfig({ PF_STATION_PASSWORD: key, PF_STATION_ORIGIN: origin, PF_STATION_STATE: join(root, 'state'),
-    PF_STATION_WORKSPACE: join(root, 'work'), PF_STATION_PF: join(root, 'absent-pf') });
+    PF_STATION_WORKSPACE: join(root, 'work'), PF_STATION_PF: join(root, 'absent-pf'), ...env });
   config.bootstrap = join(root, 'absent-bundle.mjs');
   const served = createStation(config, { pi: adapter, claude: adapter });
   served.server.listen(0, '127.0.0.1');
@@ -450,4 +451,106 @@ test('session file v2: a version 1 file is dropped once (every login ends), then
   const doc = JSON.parse(await readFile(join(state, 'auth-sessions.json'), 'utf8'));
   assert.equal(doc.version, 2);
   assert.deepEqual(doc.sessions, []);
+});
+
+// ---- A host signing its HTTPS itself (dev.31 HTTPS-PHONE): Caddy's internal CA, which no phone trusts. The station reads
+// Caddy's root certificate from PF_STATION_HTTPS_CA_URL (Caddy's in-network listener, Caddyfile.linux); the pairing QR
+// code carries its SHA-256, and GET /api/devices/ca hands it to the phone app before the ticket leaves the phone.
+
+/** A CA certificate as Caddy's root is (EC P-256, CA:TRUE), and a server certificate (no CA), made with openssl. */
+async function certificates(t: TestContext) {
+  const dir = await mkdtemp(join(tmpdir(), 'pf-devices-ca-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const openssl = (...args: string[]) => execFileSync('openssl', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+  const make = async (name: string, ext: string) => {
+    await writeFile(join(dir, `${name}.ext`), ext);
+    openssl('ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', join(dir, `${name}.key`));
+    openssl('req', '-new', '-x509', '-key', join(dir, `${name}.key`), '-subj', `/CN=${name}`, '-days', '30', '-extensions', 'v3',
+      '-config', join(dir, `${name}.ext`), '-out', join(dir, `${name}.crt`));
+    return readFile(join(dir, `${name}.crt`), 'utf8');
+  };
+  const ca = await make('ca', '[req]\ndistinguished_name=dn\n[dn]\n[v3]\nbasicConstraints=critical,CA:TRUE,pathlen:1\nkeyUsage=critical,keyCertSign,cRLSign\n');
+  const server = await make('server', '[req]\ndistinguished_name=dn\n[dn]\n[v3]\nbasicConstraints=critical,CA:FALSE\nsubjectAltName=IP:203.0.113.10\n');
+  return { ca, server };
+}
+
+/** Caddy's in-network listener: answers `body` to every path. */
+async function caddy(t: TestContext, body: () => string) {
+  const server = createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/x-pem-file' }).end(body()); });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise<void>(done => server.close(() => done())));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+}
+
+const direct = 'https://203.0.113.10:8443';
+const pinOf = (pem: string) => createHash('sha256').update(new X509Certificate(pem).raw).digest('base64url');
+
+test('a host signing its HTTPS itself: the QR code carries its CA\'s SHA-256, GET /api/devices/ca hands the CA out without a login', async t => {
+  const { ca, server } = await certificates(t);
+  let served = ca;
+  const root = await stateDir(t);
+  const { send, origins } = await station(t, root, { origin: direct, env: { PF_STATION_HTTPS_CA_URL: await caddy(t, () => served) } });
+  const host = await hostLogin(send, direct, { host: '203.0.113.10:8443' });
+  const reply = await pair(send, host, direct, { host: '203.0.113.10:8443' });
+  const match = /^https:\/\/203\.0\.113\.10:8443\/app\/pair#v1\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/.exec(reply.body.url);
+  assert.ok(match, reply.body.url);
+  assert.equal(match[2], pinOf(ca));
+  assert.equal(reply.body.caFingerprint, new X509Certificate(ca).fingerprint256);
+  assert.equal(reply.body.caMissing, undefined);
+
+  // The phone: no Origin, no cookie, before it has paired.
+  const phone = await send('GET', '/api/devices/ca', { host: '203.0.113.10:8443' });
+  assert.equal(phone.status, 200, JSON.stringify(phone.body));
+  assert.equal(phone.headers['cache-control'], 'no-store');
+  assert.equal(phone.body.ca, ca);
+  assert.equal(phone.body.fingerprint, new X509Certificate(ca).fingerprint256);
+  // The ticket is claimed as before (the phone sends only the ticket).
+  const claimed = await claim(send, match[1], { host: '203.0.113.10:8443' });
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
+  assert.equal((await send('POST', '/api/devices/ca', { host: '203.0.113.10:8443' })).status, 405);
+
+  // Caddy hands out something that is no CA: nothing pinned, the page says why; the route says so too.
+  served = server;
+  const broken = await pair(send, host, direct, { host: '203.0.113.10:8443' });
+  assert.match(broken.body.url, /#v1\.[A-Za-z0-9_-]{43}$/);
+  assert.equal(broken.body.caMissing, true);
+  const unavailable = await send('GET', '/api/devices/ca', { host: '203.0.113.10:8443' });
+  assert.equal(unavailable.status, 502);
+  assert.equal(unavailable.body.code, 'host-ca-unavailable');
+
+  // While 对外访问 is connected the QR code names the ts.net address: a public certificate, no pin, nothing missing.
+  served = ca;
+  origins.setRemote({ origin: origins.remoteOrigin(tailnet), login: owner });
+  const remoteTicket = await pair(send, host, direct, { host: '203.0.113.10:8443' });
+  assert.match(remoteTicket.body.url, /^https:\/\/polyforge\.tail1234\.ts\.net\/app\/pair#v1\.[A-Za-z0-9_-]{43}$/);
+  assert.equal(remoteTicket.body.caFingerprint, undefined);
+  assert.equal(remoteTicket.body.caMissing, undefined);
+});
+
+test('no CA of its own: an https host without PF_STATION_HTTPS_CA_URL says so; a plain HTTP host pins nothing and misses nothing', async t => {
+  const root = await stateDir(t);
+  const https = await station(t, root, { origin: direct });
+  const host = await hostLogin(https.send, direct, { host: '203.0.113.10:8443' });
+  const reply = await pair(https.send, host, direct, { host: '203.0.113.10:8443' });
+  assert.match(reply.body.url, /#v1\.[A-Za-z0-9_-]{43}$/);
+  assert.equal(reply.body.caMissing, true);
+  const none = await https.send('GET', '/api/devices/ca', { host: '203.0.113.10:8443' });
+  assert.equal(none.status, 404);
+  assert.equal(none.body.code, 'no-host-ca');
+  await https.close();
+
+  const plain = await station(t, await stateDir(t), { env: { PF_STATION_HTTPS_CA_URL: 'http://127.0.0.1:9/' } });
+  const local = await pair(plain.send, await hostLogin(plain.send));
+  assert.match(local.body.url, /#v1\.[A-Za-z0-9_-]{43}$/);
+  assert.equal(local.body.caFingerprint, undefined);
+  assert.equal(local.body.caMissing, undefined);
+});
+
+test('PF_STATION_HTTPS_CA_URL must be an http(s) URL', async t => {
+  const root = await stateDir(t);
+  const base = { PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: direct, PF_STATION_WORKSPACE: join(root, 'work'), PF_STATION_STATE: join(root, 'state') };
+  assert.throws(() => readConfig({ ...base, PF_STATION_HTTPS_CA_URL: 'file:///data/caddy/pki/authorities/local/root.crt' }), /PF_STATION_HTTPS_CA_URL/);
+  assert.equal(readConfig({ ...base, PF_STATION_HTTPS_CA_URL: 'http://caddy:8079/' }).httpsCa?.href, 'http://caddy:8079/');
+  assert.equal(readConfig(base).httpsCa, undefined);
 });

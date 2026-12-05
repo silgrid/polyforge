@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encodeWorkflowArchive, workflowArchiveHash, type WorkflowArchiveFile } from '../src/aihub/index.ts';
 import {
-  CodeShadowsBuiltin, LaneCache, LaneHashMismatch, LaneSet, SourceBuiltin, SourcePublic, SourceWorkspace,
+  CodeShadowsBuiltin, LaneCache, bindingFor, pinnedLane, LaneHashMismatch, LaneSet, SourceBuiltin, SourcePublic, SourceWorkspace,
   confirmLaneRelaxations, installedLanes, laneCacheDir, laneDirHash, pinFor, pinText, readLaneConfirmations,
   relaxationKey, samePin, unconfirmedRelaxations, UserLanesDir, type InstalledLane,
 } from '../src/workflow/index.ts';
@@ -194,4 +194,41 @@ test('installedLanes: a malformed hash is skipped', T, () => {
   const rows = [{ name: 'a', version: 1, content_hash: 'md5:1', status: 'active' }];
   assert.deepEqual(installedLanes(rows, '/c') as InstalledLane[], []);
   assert.deepEqual(installedLanes(null, '/c'), []);
+});
+
+test('bindingFor: an installed public lane declaring exclusive: true binds exclusive with its pin (review R3)', T, async () => {
+  const root = tmp();
+  const cache = new LaneCache(join(root, 'lanes'));
+  const ex = encodeWorkflowArchive(laneFiles('ex-lane').map((f) => f.path === 'workflow.yaml'
+    ? { path: f.path, bytes: Buffer.from(Buffer.from(f.bytes).toString('utf8').replace(/^max_rewinds:/m, 'exclusive: true\nmax_rewinds:')) } : f));
+  const plain = encodeWorkflowArchive(laneFiles('plain-lane'));
+  const hub = fakeHub([ex, plain]);
+  await cache.ensure(workflowArchiveHash(ex), 'ex-lane', hub.fetch);
+  await cache.ensure(workflowArchiveHash(plain), 'plain-lane', hub.fetch);
+  const set = LaneSet.forWorkspace(repoWorkflows, '', installedLanes([
+    { name: 'ex-lane', version: 1, content_hash: workflowArchiveHash(ex), status: 'active' },
+    { name: 'plain-lane', version: 1, content_hash: workflowArchiveHash(plain), status: 'active' },
+  ], cache.root));
+  assert.deepEqual(bindingFor(set, 'ex-lane'), { pin: { source: 'public', name: 'ex-lane', version: 1, hash: workflowArchiveHash(ex) }, exclusive: true });
+  assert.equal(bindingFor(set, 'plain-lane').exclusive, false);
+  assert.deepEqual(bindingFor(set, 'integrate'), { pin: { source: 'builtin', name: 'integrate' }, exclusive: true }, 'the shipped integrate lane');
+  assert.deepEqual(bindingFor(set, 'nope'), { pin: null, exclusive: false });
+});
+
+test('pinnedLane: a pin reads the version it names — v1 while the project installs v2; a pin a host cannot carry reads nothing (review S2)', T, async () => {
+  const root = tmp();
+  const cache = new LaneCache(join(root, 'lanes'));
+  const v1 = encodeWorkflowArchive(laneFiles('pub', 'acceptance: none\n'));
+  const v2 = encodeWorkflowArchive(laneFiles('pub'));
+  const hub = fakeHub([v1, v2]);
+  for (const a of [v1, v2]) await cache.ensure(workflowArchiveHash(a), 'pub', hub.fetch);
+  const set = LaneSet.forWorkspace(repoWorkflows, '', installedLanes([{ name: 'pub', version: 2, content_hash: workflowArchiveHash(v2), status: 'active' }], cache.root));
+  const dirOf = (n: string, h: string) => cache.dir(h, n);
+  assert.equal(set.load('pub').lane?.requiresAcceptance(), true, 'by name: the installed v2');
+  const l1 = pinnedLane(set, 'pub', { source: 'public', name: 'pub', version: 1, hash: workflowArchiveHash(v1) }, dirOf);
+  assert.equal(l1?.requiresAcceptance(), false, 'by pin: v1');
+  assert.equal(pinnedLane(set, 'pub', { source: 'public', name: 'pub', version: 1, hash: workflowArchiveHash(v1) }, () => null), null, 'not cached: unknown');
+  assert.equal(pinnedLane(set, 'develop', { source: 'public', name: 'develop', version: 1, hash: workflowArchiveHash(v1) }, dirOf), null, 'a built-in name: not selectable');
+  assert.equal(pinnedLane(set, 'develop', { source: 'builtin', name: 'develop' }, dirOf)?.name, 'develop');
+  assert.equal(pinnedLane(set, 'pub', { source: 'builtin', name: 'pub' }, dirOf), null, 'a built-in pin this release lacks');
 });

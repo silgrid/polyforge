@@ -4,9 +4,11 @@ import type { HostJsonInit } from './host-login.ts';
 import type { FileText, ReviewItem, SimRun } from './workflow-model.ts';
 
 /**
- * The host's 工作流 routes (workstation/service/workflows.ts; lanes/D26-dist/WFS/interface.md, cited below as WFS §n).
- * A lane's detail is `pf workflows show` as is, a simulation `pf workflows simulate` (lanes/D26-dist/WFG/interface.md);
- * the host keeps the drafts, their revs, the diffs and the publish preview.
+ * The host's 工作流 routes (workstation/service/workflows.ts; lanes/D26-dist/WFS/interface.md, cited below as WFS §n;
+ * since dev.31 the AIHub workflow registry). A lane's detail is `pf workflows show` as is, a simulation `pf workflows
+ * simulate` (lanes/D26-dist/WFG/interface.md); the host keeps the drafts, their revs and diffs, and publishes a rev to an
+ * AIHub as a public workflow's next version. Public workflows, their versions, a project's installs and the one-time
+ * migration of a lane the old editor published are AIHub's, read and written through the host.
  */
 
 export type Severity = 'error' | 'warning' | 'info';
@@ -46,55 +48,93 @@ export type WorkflowRow = {
   /** pf validate's verdict; null when it could not be read. */
   ok: boolean | null;
   errors: number;
-  /** A workspace lane named like a built-in one: the built-in wins and this one never runs (WFC-122). */
+  /** A local lane named like a built-in one: the built-in wins and this one never runs (WFC-122). */
   shadowed: boolean;
-  /** The published version this page wrote last; null for a built-in or hand-written lane. */
-  version: number | null;
-  /** The drafts aimed at this lane. */
+  /** The drafts named like this lane. */
   drafts: string[];
 };
-export type DraftRow = { id: string; lane: string; head: number; ok: boolean; updatedAt: number; rejected: boolean;
-  /** Its head is exactly the workspace's lane of that name: nothing in it is unpublished. */
+export type DraftRow = { id: string; lane: string; head: number; ok: boolean; updatedAt: number; rejected: boolean; editing: boolean;
+  /** Its last publish (the AIHub and the version), if any. */
+  published: { profile: string; version: number } | null;
+  /** Its head is exactly what it published last: nothing in it is unpublished. */
   matchesPublished: boolean };
-/** A custom lane this page deleted, no lane of its name running: `version` is its delete's history version (what it removed). */
-export type DeletedRow = { name: string; version: number; at: number };
-export type WorkflowList = { workspace: string; builtin: WorkflowRow[]; custom: WorkflowRow[]; drafts: DraftRow[]; deleted: DeletedRow[]; issue?: string };
-/** A published lane with its files' text, each step's definition and skill (WFS §1.2). */
+/**
+ * A public workflow of an AIHub (its newest version). `scope`: global (every team member sees it) or one project's
+ * (`project`: only that project's readers see it, only that project installs it). `canDelete`: the page's key is its
+ * publisher's, an admin's, or for a project workflow that project's maintainer's.
+ */
+export type PublicRow = { name: string; status: 'active' | 'deleted'; latest: number; publisher: string; publisherId: string; derivedFrom: string | null;
+  publishedAt: string; deletedAt: string | null; mine: boolean; canDelete: boolean; drafts: string[]; scope: 'global' | 'project'; project: string | null };
+/** A project's install: the version its new work items pin; `latest` > `version` is a newer version, status deleted its author's delete. */
+export type InstallRow = { name: string; version: number; latest: number; status: 'active' | 'deleted'; contentHash: string; installedBy: string; installedAt: string };
+export type ProjectInstalls = { project: string; installs: InstallRow[]; issue?: string };
+/**
+ * One AIHub the workspace maps (`builtin`: the host's own): `registry` absent for an AIHub too old for public workflows
+ * (publishing and installing there are greyed out), unavailable when it could not be read (`issue` says why).
+ */
+export type HubView = { profile: string; builtin: boolean; registry: 'ok' | 'absent' | 'unavailable'; issue?: string;
+  me: { id: string; admin: boolean } | null; catalog: PublicRow[]; deleted: PublicRow[]; projects: ProjectInstalls[] };
+/** A local lane the old editor published (its history has it): offered once to publish to AIHub and install. */
+export type MigrationRow = { lane: string; published: string[] };
+export type WorkflowList = { workspace: string; builtin: WorkflowRow[]; local: WorkflowRow[]; drafts: DraftRow[]; hubs: HubView[];
+  migration: MigrationRow[]; issue?: string };
+/** A built-in or local lane with its files' text, each step's definition and skill (WFS §1.2). */
 export type WorkflowDetail = {
-  lane: Lane; texts: FileText[]; version: number | null;
+  lane: Lane; texts: FileText[];
   definitions: Record<string, { from: Resolved; text: string | null }>;
   skills: Record<string, { name: string; from: Resolved; text: string | null }>;
 };
-export type WorkItemRef = { id: string; slug?: string; project: string; profile: string; status: string; goal: string };
 export type FileDiff = { path: string; status: 'added' | 'removed' | 'modified'; patch: string; added: number; removed: number };
 export type Simulation = { ok: boolean; scenarios: SimRun[] };
 export type RevSummary = { rev: number; author: 'import' | 'owner' | 'ai'; note: string; at: number; ok: boolean; errors: number; warnings: number };
+export type DraftBase = { source: 'blank' | 'builtin' | 'workspace' | 'draft' | 'public' | ''; lane?: string; name?: string; profile?: string; version?: number };
 /** A draft at one rev (WFS §2.2). `show` is that rev's `pf workflows show`, for its DAG (requested of WFS; absent: no DAG). */
 export type Draft = {
-  id: string; lane: string; workspace: string; head: number; editing: boolean;
+  id: string; lane: string; workspace: string; head: number;
+  /** It continues the public workflow of its name (a draft of one of its versions). */
+  editing: boolean;
+  base: DraftBase;
+  /** A clone's derivation record, carried by its first publish. */
+  derivedFrom: string | null;
   rev: RevSummary & { files: FileText[]; findings: Finding[]; review: ReviewItem[]; simulate: Simulation | null; simulateError?: string;
     show: Lane | null };
   revs: RevSummary[];
   /** The last patch the host refused, while no patch has passed since. */
   rejected: { author: 'owner' | 'ai'; baseRev: number; note: string; findings: Finding[] } | null;
-  published: { version: number | null } | null;
+  /** Its last publish: the AIHub, the version, the rev. */
+  published: { profile: string; version: number; rev: number } | null;
   sessionId: string | null;
-  /** The history version a rollback draft copies (its source is `{source: 'history'}`); null for any other draft. */
-  restoredFrom: number | null;
 };
-/** A version of a custom lane in the host's history (WFS §1.3): a publish (its draft and rev) or the content a delete removed. */
-export type HistoryVersion = { version: number; at: number; contentHash: string | null; draftId: string | null; rev: number | null; deleted: boolean };
-/** A history version's files and the diff from it to the lane the workspace runs now (`current`; null once deleted). */
-export type HistoryVersionView = {
-  version: HistoryVersion; files: FileText[]; current: { contentHash: string; version: number | null } | null; diff: FileDiff[];
-};
-/** The publish preview (WFS §2.7): checked again at once; a script item carries its whole text. */
+/** A step's access looser than the default (OD-AM15): confirmed before a clone or an install is written. */
+export type Looser = { step: string; key: string; value: string };
+/**
+ * A publish review (to the AIHub `profile`): the rev judged again; `base` the newest version there (0 for a new
+ * workflow) — the optimistic lock; the whole diff against it; a script item carries its whole text; `blockers` why it
+ * cannot be published.
+ */
 export type PublishPreview = {
-  rev: number; contentHash: string; reviewHash: string; ok: boolean; refusal: string | null; findings: Finding[];
-  review: ReviewItem[]; target: { exists: boolean; contentHash: string | null; version: number | null }; diff: FileDiff[];
-  workItems: WorkItemRef[]; queueIssues: string[];
+  rev: number; profile: string; profiles: { profile: string; builtin: boolean }[]; name: string; base: number; version: number; exists: boolean;
+  /**
+   * Who sees it: one project's (`project`; published there and installed into it in the same step) or global. A new
+   * workflow's scope is chosen (`projects`: the workspace's projects on that AIHub, the first the default); a new
+   * version keeps its workflow's.
+   */
+  scope: 'global' | 'project'; project: string | null; projects: string[];
+  status: string; publisher: string; latest: number; contentHash: string; reviewHash: string; derivedFrom: string | null; looser: Looser[];
+  ok: boolean; blockers: string[]; findings: Finding[]; review: ReviewItem[]; diff: FileDiff[];
 };
-export type DeletePreview = { lane: string; workItems: WorkItemRef[]; queueIssues: string[]; expect: string };
+/** The migration's review: as a publish of the local lane (base 0), with the projects it can be installed into. */
+export type MigrationPreview = PublishPreview & { lane: string; projects: string[] };
+export type PublicVersionRow = { version: number; contentHash: string; publishedAt: string; builtAgainst: string; size: number; contract: number };
+/** A public version as this host reads it: pf's show, its texts and step documents, the workflow with every version. */
+export type PublicDetail = WorkflowDetail & { profile: string; version: number; workflow: PublicRow & { versions: PublicVersionRow[] }; policySummary: unknown };
+/** A public version's files and the diff from it to the newest version. */
+export type PublicVersionView = { version: PublicVersionRow; latest: number; status: string; files: FileText[]; diff: FileDiff[] };
+/** What installing (or upgrading to) a version would do; `queued`: at most this many queued work items get re-pinned. */
+export type InstallPlan = { profile: string; project: string; name: string; version: number; contentHash: string; status: string; latest: number;
+  /** The workflow's scope: a project workflow (`workflowProject`) installs into its own project only. */
+  scope: 'global' | 'project'; workflowProject: string | null;
+  from: InstallRow | null; looser: Looser[]; review: ReviewItem[]; diff: FileDiff[]; blockers: string[]; queued: number | null };
 
 type Json = Record<string, unknown>;
 
@@ -230,16 +270,54 @@ function workflowRow(value: unknown, source: WorkflowRow['source']): WorkflowRow
   const row = record(value);
   if (typeof row.name !== 'string' || !row.name) throw garbled();
   return { name: row.name, source, description: text(row.description), steps: maybeCount(row.steps), stepIds: strings(row.stepIds),
-    ok: typeof row.ok === 'boolean' ? row.ok : null, errors: count(row.errors), shadowed: row.shadowed === true,
-    version: maybeCount(row.version), drafts: strings(row.drafts) };
+    ok: typeof row.ok === 'boolean' ? row.ok : null, errors: count(row.errors), shadowed: row.shadowed === true, drafts: strings(row.drafts) };
+}
+
+/** A publish's AIHub and version, or null. */
+function publishedAt(value: unknown): { profile: string; version: number } | null {
+  if (!value || typeof value !== 'object') return null;
+  const row = record(value);
+  return text(row.profile) && count(row.version) ? { profile: text(row.profile), version: count(row.version) } : null;
 }
 
 function draftRow(value: unknown): DraftRow {
   const row = record(value);
   if (typeof row.id !== 'string' || !row.id || typeof row.lane !== 'string') throw garbled();
   return { id: row.id, lane: row.lane, head: count(row.head), ok: row.ok === true, updatedAt: count(row.updatedAt), rejected: row.rejected === true,
-    matchesPublished: row.matchesPublished === true };
+    editing: row.editing === true, published: publishedAt(row.published), matchesPublished: row.matchesPublished === true };
 }
+
+function publicRow(value: unknown): PublicRow {
+  const row = record(value);
+  if (typeof row.name !== 'string' || !row.name) throw garbled();
+  return { name: row.name, status: row.status === 'deleted' ? 'deleted' : 'active', latest: count(row.latest), publisher: text(row.publisher),
+    publisherId: text(row.publisherId), derivedFrom: text(row.derivedFrom) || null, publishedAt: text(row.publishedAt),
+    deletedAt: text(row.deletedAt) || null, mine: row.mine === true, canDelete: row.canDelete === true, drafts: strings(row.drafts),
+    scope: row.scope === 'project' && text(row.project) ? 'project' : 'global', project: row.scope === 'project' && text(row.project) ? text(row.project) : null };
+}
+
+function installRow(value: unknown): InstallRow {
+  const row = record(value);
+  if (typeof row.name !== 'string' || !row.name) throw garbled();
+  return { name: row.name, version: count(row.version), latest: count(row.latest), status: row.status === 'deleted' ? 'deleted' : 'active',
+    contentHash: text(row.contentHash), installedBy: text(row.installedBy), installedAt: text(row.installedAt) };
+}
+
+function hubView(value: unknown): HubView {
+  const row = record(value);
+  if (typeof row.profile !== 'string' || !row.profile) throw garbled();
+  const me = row.me && typeof row.me === 'object' ? record(row.me) : undefined;
+  return {
+    profile: row.profile, builtin: row.builtin === true, registry: row.registry === 'ok' || row.registry === 'absent' ? row.registry : 'unavailable',
+    ...(text(row.issue) ? { issue: text(row.issue) } : {}), me: me && text(me.id) ? { id: text(me.id), admin: me.admin === true } : null,
+    catalog: list(row.catalog).map(publicRow), deleted: list(row.deleted).map(publicRow),
+    projects: list(row.projects).map(record).flatMap(item => text(item.project) ? [{ project: text(item.project), installs: list(item.installs).map(installRow),
+      ...(text(item.issue) ? { issue: text(item.issue) } : {}) }] : []),
+  };
+}
+
+/** An AIHub as every page names it (aihub-label.ts aihubName). */
+export const hubName = (hub: { profile: string; builtin: boolean }) => hub.builtin ? '内置 AIHub' : `AIHub ${hub.profile}`;
 
 function revSummary(value: unknown): RevSummary {
   const row = record(value);
@@ -257,6 +335,10 @@ function draft(value: unknown): Draft {
   const base = record(head.base);
   return {
     id: head.id, lane: head.lane, workspace: text(head.workspace), head: count(head.head), editing: head.editing === true,
+    base: { source: (['blank', 'builtin', 'workspace', 'draft', 'public'].includes(base.source as string) ? base.source : '') as DraftBase['source'],
+      ...(text(base.lane) ? { lane: text(base.lane) } : {}), ...(text(base.name) ? { name: text(base.name) } : {}),
+      ...(text(base.profile) ? { profile: text(base.profile) } : {}), ...(count(base.version) ? { version: count(base.version) } : {}) },
+    derivedFrom: text(head.derivedFrom) || null,
     rev: {
       ...revSummary(rev),
       files: rev.files.flatMap(item => typeof record(item).path === 'string' && typeof record(item).text === 'string'
@@ -267,24 +349,11 @@ function draft(value: unknown): Draft {
     revs: list(row.revs).map(revSummary),
     rejected: rejected ? { author: rejected.author === 'owner' ? 'owner' : 'ai', baseRev: count(rejected.baseRev), note: text(rejected.note),
       findings: findings(rejected.findings) } : null,
-    published: published ? { version: maybeCount(published.version) } : null,
+    published: published && text(published.profile) && count(published.version) ? { profile: text(published.profile), version: count(published.version),
+      rev: count(published.rev) } : null,
     sessionId: text(row.sessionId) || null,
-    restoredFrom: base.source === 'history' ? maybeCount(base.version) : null,
   };
 }
-
-function historyVersion(value: unknown): HistoryVersion {
-  const row = record(value);
-  if (!count(row.version)) throw garbled();
-  return { version: count(row.version), at: count(row.at), contentHash: text(row.contentHash) || null, draftId: text(row.draftId) || null,
-    rev: maybeCount(row.rev), deleted: row.deleted === true };
-}
-
-const workItems = (value: unknown): WorkItemRef[] => list(value).map(item => {
-  const row = record(item);
-  return { id: text(row.id), project: text(row.project), profile: text(row.profile), status: text(row.status), goal: text(row.goal),
-    ...(text(row.slug) ? { slug: text(row.slug) } : {}) };
-});
 
 function fileDiffs(value: unknown): FileDiff[] {
   return list(value).map(item => {
@@ -294,102 +363,182 @@ function fileDiffs(value: unknown): FileDiff[] {
   });
 }
 
+const loosers = (value: unknown): Looser[] => list(value).map(record).flatMap(item => text(item.step) && text(item.key)
+  ? [{ step: text(item.step), key: text(item.key), value: text(item.value) }] : []);
+
 function publishPreview(value: unknown): PublishPreview {
   const row = record(value);
-  if (typeof row.contentHash !== 'string' || typeof row.reviewHash !== 'string') throw garbled();
-  const target = record(row.target);
+  if (typeof row.contentHash !== 'string' || typeof row.reviewHash !== 'string' || typeof row.profile !== 'string') throw garbled();
   return {
-    rev: count(row.rev), contentHash: row.contentHash, reviewHash: row.reviewHash, ok: row.ok === true,
-    refusal: text(row.refusal) || null, findings: findings(row.findings), review: review(row.review),
-    target: { exists: target.exists === true, contentHash: text(target.contentHash) || null, version: maybeCount(target.version) },
-    diff: fileDiffs(row.diff), workItems: workItems(row.workItems), queueIssues: strings(row.queueIssues),
+    rev: count(row.rev), profile: row.profile, profiles: list(row.profiles).map(record).flatMap(item => text(item.profile)
+      ? [{ profile: text(item.profile), builtin: item.builtin === true }] : []),
+    name: text(row.name), base: count(row.base), version: count(row.version), exists: row.exists === true, status: text(row.status),
+    scope: row.scope === 'project' && text(row.project) ? 'project' : 'global', project: row.scope === 'project' && text(row.project) ? text(row.project) : null,
+    projects: strings(row.projects),
+    publisher: text(row.publisher), latest: count(row.latest), contentHash: row.contentHash, reviewHash: row.reviewHash,
+    derivedFrom: text(row.derivedFrom) || null, looser: loosers(row.looser), ok: row.ok === true, blockers: strings(row.blockers),
+    findings: findings(row.findings), review: review(row.review), diff: fileDiffs(row.diff),
+  };
+}
+
+function versionRow(value: unknown): PublicVersionRow {
+  const row = record(value);
+  return { version: count(row.version), contentHash: text(row.contentHash), publishedAt: text(row.publishedAt), builtAgainst: text(row.builtAgainst),
+    size: count(row.size), contract: count(row.contract) };
+}
+
+const textFiles = (value: unknown): FileText[] => Object.entries(record(value)).flatMap(([path, item]) => typeof item === 'string' ? [{ path, text: item }] : [])
+  .sort((a, b) => a.path.localeCompare(b.path));
+const stepDocs = (row: Json) => {
+  const entries = <T,>(value: unknown, map: (item: Json) => T) => Object.fromEntries(Object.entries(record(value)).map(([key, item]) => [key, map(record(item))]));
+  return {
+    definitions: entries(row.definitions, item => ({ from: resolved(item.from), text: typeof item.text === 'string' ? item.text : null })),
+    skills: entries(row.skills, item => ({ name: text(item.name), from: resolved(item.from), text: typeof item.text === 'string' ? item.text : null })),
+  };
+};
+
+function installPlan(value: unknown): InstallPlan {
+  const row = record(value);
+  if (typeof row.name !== 'string' || !count(row.version)) throw garbled();
+  return {
+    profile: text(row.profile), project: text(row.project), name: row.name, version: count(row.version), contentHash: text(row.contentHash),
+    status: text(row.status), latest: count(row.latest), scope: row.scope === 'project' && text(row.workflowProject) ? 'project' : 'global',
+    workflowProject: row.scope === 'project' && text(row.workflowProject) ? text(row.workflowProject) : null,
+    from: row.from && typeof row.from === 'object' ? installRow(row.from) : null,
+    looser: loosers(row.looser), review: review(row.review), diff: fileDiffs(row.diff), blockers: strings(row.blockers), queued: maybeCount(row.queued),
   };
 }
 
 const scoped = (workspace: string, extra: Record<string, string> = {}) => `?${new URLSearchParams({ workspace, ...extra })}`;
 const at = (id: string) => `${drafts}/${encodeURIComponent(id)}`;
 
-/** Built-in lanes, the workspace's own lanes and the drafts for it (WFS §1.1). */
+/** Built-in lanes, the workspace's local lanes, its drafts, and each AIHub it maps: public workflows and project installs. */
 export async function listWorkflows(workspace: string, signal?: AbortSignal): Promise<WorkflowList> {
   const row = await request(`${base}${scoped(workspace)}`, { signal });
-  if (!Array.isArray(row.builtin) || !Array.isArray(row.custom)) throw garbled();
+  if (!Array.isArray(row.builtin) || !Array.isArray(row.local)) throw garbled();
   return {
     workspace: text(row.workspace) || workspace, builtin: row.builtin.map(item => workflowRow(item, 'builtin')),
-    custom: row.custom.map(item => workflowRow(item, 'workspace')), drafts: list(row.drafts).map(draftRow),
-    deleted: list(row.deleted).map(record).flatMap(item => typeof item.name === 'string' && item.name && count(item.version)
-      ? [{ name: item.name, version: count(item.version), at: count(item.at) }] : []),
+    local: row.local.map(item => workflowRow(item, 'workspace')), drafts: list(row.drafts).map(draftRow), hubs: list(row.hubs).map(hubView),
+    migration: list(row.migration).map(record).flatMap(item => text(item.lane) ? [{ lane: text(item.lane), published: strings(item.published) }] : []),
     ...(text(row.issue) ? { issue: text(row.issue) } : {}),
   };
 }
 
-/** A lane of the workspace's lane set, built-in or its own (WFS §1.2). */
+/** A lane of the workspace's lane set, built-in or local (WFS §1.2). */
 export async function readWorkflow(name: string, workspace: string, signal?: AbortSignal): Promise<WorkflowDetail> {
   const row = await request(`${base}/${encodeURIComponent(name)}${scoped(workspace)}`, { signal });
-  const texts = Object.entries(record(row.texts)).flatMap(([path, value]) => typeof value === 'string' ? [{ path, text: value }] : []);
-  const entries = <T,>(value: unknown, map: (item: Json) => T) => Object.fromEntries(Object.entries(record(value)).map(([key, item]) => [key, map(record(item))]));
-  return {
-    lane: lane(row.show), texts, version: maybeCount(row.version),
-    definitions: entries(row.definitions, item => ({ from: resolved(item.from), text: typeof item.text === 'string' ? item.text : null })),
-    skills: entries(row.skills, item => ({ name: text(item.name), from: resolved(item.from), text: typeof item.text === 'string' ? item.text : null })),
-  };
+  return { lane: lane(row.show), texts: textFiles(row.texts), ...stepDocs(row) };
 }
 
-/** What deleting a workspace lane would strand (WFS §1.4): its unfinished work items; `expect` confirms this preview. */
-export async function deletePreview(name: string, workspace: string, signal?: AbortSignal): Promise<DeletePreview> {
-  const row = await request(`${base}/${encodeURIComponent(name)}/delete${scoped(workspace)}`, { signal });
-  if (typeof row.expect !== 'string') throw garbled();
-  return { lane: text(row.lane) || name, workItems: workItems(row.workItems), queueIssues: strings(row.queueIssues), expect: row.expect };
+const publicAt = (profile: string, name: string, extra: Record<string, string> = {}) =>
+  `/api/public-workflows/${encodeURIComponent(name)}?${new URLSearchParams({ profile, ...extra })}`;
+
+/** A public version (the newest without `version`) as this host reads it; a deleted workflow's too. */
+export async function readPublicWorkflow(profile: string, name: string, options: { version?: number; workspace?: string; signal?: AbortSignal } = {}): Promise<PublicDetail> {
+  const row = await request(publicAt(profile, name, { ...(options.version ? { version: String(options.version) } : {}),
+    ...(options.workspace ? { workspace: options.workspace } : {}) }), { signal: options.signal });
+  const workflow = record(row.workflow);
+  return { lane: lane(row.show), texts: textFiles(row.texts), ...stepDocs(row), profile: text(row.profile) || profile, version: count(row.version),
+    workflow: { ...publicRow(workflow), versions: list(workflow.versions).map(versionRow) }, policySummary: row.policySummary ?? null };
 }
 
-/** Deletes a workspace lane against its preview; a changed lane or queue answers `stale-preview` with the new one. */
-export async function deleteWorkflow(name: string, workspace: string, expect: string): Promise<void> {
-  await request(`${base}/${encodeURIComponent(name)}${scoped(workspace, { expect })}`, { method: 'DELETE' });
+/** One public version's files and the diff from it to the newest version; nothing is written. */
+export async function readPublicVersion(profile: string, name: string, version: number, signal?: AbortSignal): Promise<PublicVersionView> {
+  const row = await request(`/api/public-workflows/${encodeURIComponent(name)}/versions/${version}?${new URLSearchParams({ profile })}`, { signal });
+  return { version: versionRow(row.version), latest: count(row.latest), status: text(row.status), files: textFiles(row.files), diff: fileDiffs(row.diff) };
 }
 
+/** Widens a project workflow to global (its publisher only; there is no narrowing back). */
+export async function widenPublicWorkflow(profile: string, name: string): Promise<void> {
+  await request(`/api/public-workflows/${encodeURIComponent(name)}/widen?${new URLSearchParams({ profile })}`, { method: 'POST', body: {} });
+}
+
+/** Deletes (tombstones) a public workflow: its publisher or an admin, its name typed as the confirmation. */
+export async function deletePublicWorkflow(profile: string, name: string, confirm: string): Promise<void> {
+  await request(publicAt(profile, name, { confirm }), { method: 'DELETE' });
+}
+
+const installsAt = (query: Record<string, string>, plan = false) => `/api/workflow-installs${plan ? '/plan' : ''}?${new URLSearchParams(query)}`;
+
+/** One project's installs on an AIHub (`registry` absent: an AIHub too old for public workflows). */
+export async function readInstalls(profile: string, project: string, signal?: AbortSignal): Promise<{ registry: 'ok' | 'absent' | 'unavailable'; issue?: string; installs: InstallRow[] }> {
+  const row = await request(installsAt({ profile, project }), { signal });
+  return { registry: row.registry === 'ok' || row.registry === 'absent' ? row.registry : 'unavailable', ...(text(row.issue) ? { issue: text(row.issue) } : {}),
+    installs: list(row.installs).map(installRow) };
+}
+
+/** What installing (upgrading to) `version` would do; the host judges the version here and writes nothing. */
+export async function readInstallPlan(input: { profile: string; project: string; name: string; version: number; workspace?: string }, signal?: AbortSignal): Promise<InstallPlan> {
+  const { profile, project, name, version, workspace } = input;
+  return installPlan(await request(installsAt({ profile, project, name, version: String(version), ...(workspace ? { workspace } : {}) }, true), { signal }));
+}
+
+/** Installs exactly the reviewed version; `repinned`: the work items the host says it re-pinned. */
+export async function installWorkflow(input: { profile: string; project: string; name: string; version: number; repinUnclaimed: boolean;
+  confirmRelaxations: boolean }): Promise<{ install: InstallRow; repinned: string[] }> {
+  const row = await request('/api/workflow-installs', { method: 'PUT', body: input });
+  return { install: installRow(row.install), repinned: strings(row.repinned) };
+}
+
+export async function uninstallWorkflow(input: { profile: string; project: string; name: string }): Promise<void> {
+  await request(installsAt(input), { method: 'DELETE' });
+}
+
+/** The one-time migration's review of a local lane the old editor published. */
+export async function readMigration(workspace: string, laneName: string, profile: string, scope: { scope?: 'global' | 'project'; project?: string },
+  signal?: AbortSignal): Promise<MigrationPreview> {
+  const extra = Object.fromEntries(Object.entries(scope).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== ''));
+  const row = await request(`/api/workflow-migrations${scoped(workspace, { lane: laneName, profile, ...extra })}`, { signal });
+  return { ...publishPreview({ ...row, profiles: [] }), lane: text(row.lane), projects: strings(row.projects) };
+}
+
+/** Publishes the reviewed local lane to AIHub and installs it into `projects`; `failed`: the installs AIHub refused. */
+export async function migrateLane(input: { workspace: string; lane: string; profile: string; projects: string[]; contentHash: string; reviewHash: string;
+  confirmRelaxations: boolean; scope: 'global' | 'project'; project?: string }): Promise<{ version: number; installed: string[]; failed: { project: string; reason: string }[] }> {
+  const row = await request('/api/workflow-migrations', { method: 'POST', body: input });
+  return { version: count(row.version), installed: strings(row.installed),
+    failed: list(row.failed).map(record).map(item => ({ project: text(item.project), reason: text(item.reason) })) };
+}
+
+/**
+ * A work item pinned to a public version whose steps loosen access keys this host has not confirmed (OD-AM15): the
+ * version (`pin`), its looser keys and those still unconfirmed here (`<step>.<key>=<value>`). A claim of it here ends
+ * blocked until they are confirmed.
+ */
+export type LaneConfirmation = { pin: { name: string; version: number; hash: string } | null; looser: string[]; unconfirmed: string[] };
+
+export async function readLaneConfirmation(input: { profile: string; wi: string; workspace?: string }, signal?: AbortSignal): Promise<LaneConfirmation> {
+  const row = await request(`/api/workflow-confirmations?${new URLSearchParams({ profile: input.profile, wi: input.wi,
+    ...(input.workspace ? { workspace: input.workspace } : {}) })}`, { signal });
+  const pin = row.pin && typeof row.pin === 'object' ? record(row.pin) : undefined;
+  return { pin: pin && text(pin.name) ? { name: text(pin.name), version: count(pin.version), hash: text(pin.hash) } : null,
+    looser: strings(row.looser), unconfirmed: strings(row.unconfirmed) };
+}
+
+/** Confirms the keys on this host (they are recorded here, never in AIHub), then resumes the blocked work item. */
+export async function confirmLane(input: { profile: string; wi: string; workspace?: string; hash: string; keys: string[] }): Promise<{ resumed: boolean; resumeError?: string }> {
+  const row = await request('/api/workflow-confirmations', { method: 'POST', body: input });
+  return { resumed: row.resumed === true, ...(text(row.resumeError) ? { resumeError: text(row.resumeError) } : {}) };
+}
+
+/** A refusal's fresh review (`stale-preview` carries it), when it is one. */
 export const stalePreview = (error: unknown) => error instanceof HostError && error.code === 'stale-preview' ? error.body.preview : undefined;
-export const deletePreviewOf = (value: unknown): DeletePreview => {
-  const row = record(value);
-  return { lane: text(row.lane), workItems: workItems(row.workItems), queueIssues: strings(row.queueIssues), expect: text(row.expect) };
-};
+/** An AIHub too old for public workflows refused (`registry-absent`). */
+export const registryAbsent = (error: unknown) => error instanceof HostError && error.code === 'registry-absent';
 
-export type DraftSource = { source: 'blank' } | { source: 'builtin' | 'workspace'; lane: string } | { source: 'history'; lane: string; version: number };
+export type DraftSource = { source: 'blank' } | { source: 'builtin' | 'workspace'; lane: string } | { source: 'public'; profile: string; name: string; version?: number };
 
-/** A new draft named `name`: blank, or a copy of a lane; editing a workspace lane is a draft of it under its own name. */
-export async function createDraft(input: { workspace: string; name: string; from: DraftSource }): Promise<Draft> {
+/**
+ * A new draft named `name`: blank, or a copy of a lane; a public version under its own name continues that workflow.
+ * A clone looser than the default access is refused `relaxations` (with `looser`) until `confirmRelaxations`.
+ */
+export async function createDraft(input: { workspace: string; name: string; from: DraftSource; confirmRelaxations?: boolean }): Promise<Draft> {
   return draft(await request(drafts, { method: 'POST', body: input }));
 }
 
 /** The draft at its head, or at `rev` (a rev never changes once made). */
 export async function readDraft(id: string, signal?: AbortSignal, rev?: number): Promise<Draft> {
   return draft(await request(rev === undefined ? at(id) : `${at(id)}?${new URLSearchParams({ rev: String(rev) })}`, { signal }));
-}
-
-/** The versions of a custom lane this page published or deleted, newest first (WFS §1.3). */
-export async function readHistory(name: string, workspace: string, signal?: AbortSignal): Promise<HistoryVersion[]> {
-  const row = await request(`${base}/${encodeURIComponent(name)}/history${scoped(workspace)}`, { signal });
-  if (!Array.isArray(row.versions)) throw garbled();
-  return row.versions.map(historyVersion);
-}
-
-/** One history version: its files and the diff from it to the lane the workspace runs now; the host writes nothing. */
-export async function readHistoryVersion(name: string, workspace: string, version: number, signal?: AbortSignal): Promise<HistoryVersionView> {
-  const row = await request(`${base}/${encodeURIComponent(name)}/history/${version}${scoped(workspace)}`, { signal });
-  const current = row.current && typeof row.current === 'object' ? record(row.current) : undefined;
-  return {
-    version: historyVersion(row.version),
-    files: Object.entries(record(row.files)).flatMap(([path, value]) => typeof value === 'string' ? [{ path, text: value }] : [])
-      .sort((a, b) => a.path.localeCompare(b.path)),
-    current: current ? { contentHash: text(current.contentHash), version: maybeCount(current.version) } : null,
-    diff: fileDiffs(row.diff),
-  };
-}
-
-/**
- * Rolling back is a draft of the lane under its own name from a history version (WFS §1.3); publishing it makes a new
- * version, and no version is removed or rewritten.
- */
-export function rollbackDraft(workspace: string, lane: string, version: number): Promise<Draft> {
-  return createDraft({ workspace, name: lane, from: { source: 'history', lane, version } });
 }
 
 export async function deleteDraft(id: string): Promise<void> {
@@ -421,17 +570,27 @@ export async function patchDraft(id: string, input: { baseRev: number; path: str
   } });
 }
 
-export async function readPublishPreview(id: string, signal?: AbortSignal): Promise<PublishPreview> {
-  return publishPreview(await request(`${at(id)}/publish`, { signal }));
+/**
+ * The publish review of the head for the AIHub `profile` (the draft's own, else the workspace's first, by default) and,
+ * for a new workflow, the scope chosen (a project of the workspace's by default; global only when chosen).
+ */
+export async function readPublishPreview(id: string, target: { profile?: string; scope?: 'global' | 'project'; project?: string }, signal?: AbortSignal): Promise<PublishPreview> {
+  const query = new URLSearchParams(Object.entries(target).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== ''));
+  return publishPreview(await request(`${at(id)}/publish${query.size ? `?${query}` : ''}`, { signal }));
 }
 
 export const publishPreviewOf = publishPreview;
+export const migrationPreviewOf = (value: unknown): MigrationPreview => {
+  const row = record(value);
+  return { ...publishPreview({ ...row, profiles: [] }), lane: text(row.lane), projects: strings(row.projects) };
+};
 
 /** Publishes what the preview showed; the host answers `stale-preview` (with the new one) when anything changed since. */
-export async function publishDraft(id: string, preview: PublishPreview): Promise<{ lane: string; version: number }> {
+export async function publishDraft(id: string, preview: PublishPreview): Promise<{ lane: string; profile: string; version: number }> {
   const row = await request(`${at(id)}/publish`, { method: 'POST', body: {
-    rev: preview.rev, contentHash: preview.contentHash, reviewHash: preview.reviewHash, target: preview.target.contentHash,
+    rev: preview.rev, profile: preview.profile, base: preview.base, contentHash: preview.contentHash, reviewHash: preview.reviewHash,
+    scope: preview.scope, ...(preview.project ? { project: preview.project } : {}),
   } });
   if (typeof row.lane !== 'string') throw garbled();
-  return { lane: row.lane, version: count(row.version) };
+  return { lane: row.lane, profile: text(row.profile), version: count(row.version) };
 }

@@ -5,7 +5,9 @@ two "phones" reach it through the tailnet name. No real Tailscale account, no ne
 Topology: one Docker network PREFIX-net; every container runs IMAGE (no other image is pulled):
   PREFIX-hs       Headscale (--headscale, sha256 pinned below) on TLS :443 with a test CA (the client's forceNoise443
                   re-dials :443 after a logout), its embedded DERP and no external DERP map; users `owner` and `other`;
-  PREFIX-host     the host as smokelib.Station runs it (docker run), but with an HTTPS primary origin as a Linux host has
+  PREFIX-host     the host as the Linux installer starts it (docker run --privileged --user 0:0, PF_STATION_USER=1000:1000:
+                  the image's entrypoint starts the engine gate, then becomes node; KIRI, dev.31), with an HTTPS primary
+                  origin as a Linux host has
                   (PF_STATION_ORIGIN https://PREFIX-front: a host published beyond loopback is HTTPS only, dev.31), plus
                   the station's test-only switches: PF_STATION_TAILSCALE_PKGS (a copy of
                   --mirror: real tarballs and signatures, checked against Tailscale's pinned roots as always),
@@ -39,7 +41,8 @@ Checks (PASS or FAIL per line; the first FAIL ends the run with exit code 1, all
   6 disable: the tailnet name is refused, login and address kept; enable: connected without a login; logout: address
     and login gone; enable: the full login again;
   7 serve's config never has AllowFunnel (read after every connect);
-  8 the Linux installer's root host (PREFIX-host-root, --user 0:0, PF_STATION_USER=0:0, its plain HTTP origin on loopback):
+  8 the Linux installer's root host (PREFIX-host-root, --privileged --user 0:0, PF_STATION_USER=0:0, its plain HTTP origin
+    on loopback):
     enable, login, connected, a phone through its own tailnet name; tailscaled runs as root and /var/lib/tailscale stays
     absent (TS_LOGS_DIR).
 Secrets (the host key, the preauth keys, the TLS and signing keys) are 0600 files under WORK/secrets (0700), deleted at
@@ -77,6 +80,9 @@ TS_DIR = STATE + '/tailscale'
 BOOTSTRAP = '/opt/polyforge/bootstrap/bundle.mjs'
 PRIMARY_HOST = '127.0.0.1:30141'
 PRIMARY = 'http://' + PRIMARY_HOST   # the root host's (step 8); the main host's primary origin is its HTTPS front's
+# How the Linux installer starts a host (KIRI, dev.31: compose privileged, user 0:0, PF_STATION_USER the installing
+# user's): the image's entrypoint starts the container engine's gate as root, then becomes PF_STATION_USER.
+PF_LINUX_HOST = ('--privileged', '--user', '0:0', '-e', 'PF_STATION_USER=1000:1000')
 INGRESS = 'http://127.0.0.1:30141'
 DOMAIN = 'tse2e.test'
 HOSTNAME = 'pf-e2e-host'
@@ -715,9 +721,10 @@ class Run:
         self.via = {phone: phone_origin(phone, port(name, '1055/tcp')) for phone, name in self.phones.items()}
         say('INFO', f'started {self.hs}, {self.stage}, {", ".join(self.phones.values())}, {self.host} behind {self.front} on {self.net}')
 
-    def run_host(self, name, volumes, user=(), origin=PRIMARY):
-        """A host container as smokelib.Station runs one, with its primary `origin` and the station's test switches; its
-        primary origin through the published port (plain HTTP)."""
+    def run_host(self, name, volumes, user=PF_LINUX_HOST, origin=PRIMARY):
+        """A host container as the Linux installer starts one (privileged, entered as root, `user`'s PF_STATION_USER),
+        with its primary `origin` and the station's test switches; its primary origin through the published port
+        (plain HTTP)."""
         work = self.work
         docker('run', '--detach', '--init', '--name', name, '--pull=never', '--platform', self.args.platform, *user,
                '-p', '127.0.0.1::30141', '--network', self.net, '--env-file', self.env_file,
@@ -1105,7 +1112,7 @@ class Run:
 
         # The Linux installer's root host (PF_STATION_USER=0:0): the launcher's tailscaled runs as root, TS_LOGS_DIR keeps
         # it out of /var/lib/tailscale; enable, the login and a phone through its own tailnet name.
-        root = self.run_host(self.root, self.volumes[2:], user=('--user', '0:0', '-e', 'PF_STATION_USER=0:0'))
+        root = self.run_host(self.root, self.volumes[2:], user=('--privileged', '--user', '0:0', '-e', 'PF_STATION_USER=0:0'))
         root_cookie = login(root, self.password).split(';', 1)[0]
         began = time.monotonic()
         self.act({'action': 'enable', 'hostname': 'pf-e2e-root'}, via=root, cookie=root_cookie)

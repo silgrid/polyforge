@@ -10,6 +10,10 @@
 .pf-projects-create-block { margin-top: 4px; }
 .pf-settings .pf-projects-issue { margin-block: 4px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--muted); }
 .pf-projects-members { margin: 0; padding: 0; list-style: none; }
+.pf-projects-workflows { margin: 0; padding: 0; list-style: none; }
+.pf-projects-workflows li { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.pf-projects-workflows li + li { border-top: 1px solid var(--line); }
+.pf-projects-workflows .pf-settings-badge { margin-inline-start: 6px; }
 .pf-projects-member + .pf-projects-member { border-top: 1px solid var(--line); }
 .pf-projects-member .pf-settings-grow small { overflow-wrap: anywhere; }
 .pf-projects-member-actions { display: flex; align-items: center; gap: 8px; }

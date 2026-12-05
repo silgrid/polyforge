@@ -91,7 +91,7 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 | caddy | full | `artifacts/caddy/` 里的 zstd docker save（只做一次，之后逐字节复用）与 `caddy.json`；每次核对 sha、大小、镜像 ID、平台。 | `W/caddy/` |
 | installer | full | `package-installer.sh --base --caddy --caddy-source --channel`；核对 image.json 的 base/caddy 与 channel.json。 | `W/installer/` |
 | mac | app、image、full | 应用不带主机镜像（MACSPLIT，dev.31）：`Resources/kiri` = start.mjs、Kiri 运行时、`release.json`（`PF_APP_RELEASE`=本版本，`minBaseLevel`=`kiri-pin.mjs` 的 `MIN_BASE_LEVEL`）。`W/mac-base.json` 是应用配对的 arm64 base（image/full：本次 images 的 arm64 导出；app：频道上线的 base/arm64，验签），其 level 必须不低于 `MIN_BASE_LEVEL`，它的 version/level/imageId/stage0 进 mac-app 信封（dev.30 的主机页与主页照旧读）。verify-mac.py（`kiri_checks`：没有 base/、release.json 对、配对的 base 够 level），对打包产物跑 test:desktop；交付目录 `Polyforge-<v>-arm64.zip`、UPGRADE.md、SHA256SUMS（不再有 rollback-to-previous.sh）。 | `W/delivery/` |
-| smoke-local | image、full | 先 `msmoke.py prepare` 建本地测试频道（一次性密钥，V 的四个组件 ZIP 与本版本逐字节相同）。安装包解开后从包里跑 V 的 `smoke-local.sh`：http、https、http-remote、aihub（必须 `AIHub: running`），镜像是 amd64 镜像加一份指向本地频道的 `channel.json`（`msmoke.py local-channel`：宿主网络的 Caddy 绑在 `LOCAL_CHANNEL_SUBNET` 网络的网关上，任何容器都能到），无种子镜像首启从它装 V，每个模式都核对 Bundle status 的 `running.version` = 本版本（不接受首启拿线上频道的版本，INTEG2）；`lib/smoke/msmoke.py`：同一测试频道上的 upgrade（空卷首启装 V 再升 V.1）、rollback-broken、legacy-adopt（起点 `LEGACY_*` dev.25，经频道候选接管）、revert；对外访问 Headscale e2e（测试频道、测试镜像）。 | `L/smoke-local-*.log`、`smoke-local-exit-codes.tsv` |
+| smoke-local | image、full | 先 `msmoke.py prepare` 建本地测试频道（一次性密钥，V 的四个组件 ZIP 与本版本逐字节相同）。安装包解开后从包里跑 V 的 `smoke-local.sh`：http、https、http-remote、aihub（必须 `AIHub: running`），镜像是 amd64 镜像加一份指向本地频道的 `channel.json`（`msmoke.py local-channel`：宿主网络的 Caddy 绑在 `LOCAL_CHANNEL_SUBNET` 网络的网关上，任何容器都能到），无种子镜像首启从它装 V，每个模式都核对 Bundle status 的 `running.version` = 本版本（不接受首启拿线上频道的版本，INTEG2）；`lib/smoke/msmoke.py`（主机容器按 dev.31 的方式起：`--privileged --user 0:0`、`PF_STATION_USER=1000:1000`，与 Mac 的 `kiri/start.mjs` 相同，`smokelib.HOST_START`；dev.25 卷、回退后的老镜像与 M 镜像照它们当年的方式起）：同一测试频道上的 upgrade（空卷首启装 V 再升 V.1）、rollback-broken、legacy-adopt（起点 `LEGACY_*` dev.25，经频道候选接管）、revert；对外访问 Headscale e2e（测试频道、测试镜像）。 | `L/smoke-local-*.log`、`smoke-local-exit-codes.tsv` |
 | ssh-e2e | image、full | DinD 真装主机（镜像按 ID 预载，安装包经 HTTPS + sha256 提供）与自动安装 Docker。镜像同 smoke-local 用本地频道（`PFXsshchan:test`，DinD 里的容器经宿主地址取 V），安装包是同一 `package-installer.sh` 对这个镜像打的测试包（与发布安装包只差 `image.json` 的 base，步骤里核对）；`real.ts` 核对装好的主机跑的 Bundle = 本版本（`EXPECT_BUNDLE`）；主机一律以 HTTPS 安装（添加对话框的默认；dev.31 HTTPS-HOST 起非回环地址只能用 HTTPS，Caddy 镜像在第一次安装前由 `W/caddy` 的存档预载）：经同一 SSH 取回 Caddy 内部 CA，登录只信任这张 CA、按 IP 不发 SNI，直接连接时再取一次。两个冒烟用 Node 24 自带的去类型运行（不再带 `--experimental-transform-types`）。需要先跑过 smoke-local（`W/testchan`）。 | `L/ssh-e2e-*.log` |
 | drill | image、full | arm64（QEMU）：msmoke prepare、legacy-adopt（`LEGACY_*` dev.25 卷经本地测试频道被接管）、revert（在线与离线，之后 dev.25 镜像照常启动）。 | `L/drill-*.log` |
 | migrate-e2e | bundle、image、full | 快照的 `workstation/migrate-v02/e2e/run.sh`：本次 pf 制品与页面打一份临时签名的 Bundle 经 stage 1 起主机（网络/挂载/pid 命名空间），v0.2.4 工作站镜像（tag v0.2.4 构建，`PFXmige-v024:local`）内置与外部 AIHub 两种模式各一遍：「数据迁移」① 下载导出工具 → Pi Web 上传 → 导出 → Pi Web 下载核对 sha256 → 本版本主机「数据迁移」经 SSH（命名空间里的本机 sshd 当旧机器，执行一行命令装临时钥匙）从运行中的 v0.2.4 容器取包 → 导入 → 续聊（真实 Pi/Claude + 本机模型替身）、文件、recall、续跑（fake harness）→ 撤销 → 重导（包已就位，不再传输）；再 v0.3 → v0.3（手动输入包路径）。然后快照的 `migrate-v02/e2e/migx/run.sh`：两台容器「机器」之间的传输，对快照的 station（kill -9 与断网 15 s 后续传、取消、登录后拒钥、IPv6、DinD 同机直写与命名卷退回；镜像、容器、网络、卷都以 `PFXmigx-` 开头），最后 `migx/browser.sh`：本次的页面（`W/web`）在 Chromium 里对快照的 station 走完「数据迁移」五步（网络/挂载/pid 命名空间）。FAIL 停发布，KNOWN（迁移之外的已知缺陷）写进 handoff | `W/migrate-e2e/report.txt`、`L/migrate-e2e.log`、`L/migx-e2e.log`、`L/migx-browser.log`、`W/migx-browser/` |
@@ -128,11 +128,11 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 
 - **拓扑**：一个 Docker 网络 `PFX tse2e-net`，所有容器都用本版本 amd64 镜像派生的测试镜像（`PFXtchan-testkey`），不拉别的镜像。
   - `-hs`：Headscale，TLS :443（测试 CA），内嵌 DERP，不用外部 DERP 表；用户 owner 和 other。
-  - `-host`：按 smokelib 的方式起主机，但主 origin 是 HTTPS（`PF_STATION_ORIGIN=https://PFX tse2e-front`，与 Linux 主机一样：dev.31 起发布在回环以外的主机只走 HTTPS），再加站点的测试开关 `PF_STATION_TAILSCALE_PKGS`（镜像副本，签名照常用钉住的根公钥校验）、`PF_STATION_TAILSCALE_LOGIN_SERVER`、`PF_STATION_TAILSCALE_SERVE=http`。
+  - `-host`：按 Linux 安装器的方式起主机（dev.31 KIRI：`--privileged --user 0:0`、`PF_STATION_USER=1000:1000`，入口先以 root 起容器引擎闸门再降为 node），主 origin 是 HTTPS（`PF_STATION_ORIGIN=https://PFX tse2e-front`，与 Linux 主机一样：dev.31 起发布在回环以外的主机只走 HTTPS），再加站点的测试开关 `PF_STATION_TAILSCALE_PKGS`（镜像副本，签名照常用钉住的根公钥校验）、`PF_STATION_TAILSCALE_LOGIN_SERVER`、`PF_STATION_TAILSCALE_SERVE=http`。
   - `-front`：主机的 HTTPS 前端，扮演 `Caddyfile.linux` 里 Caddy 的角色：同一测试镜像里的 node 在 :443 终结 TLS（测试 CA 签的 `-front` 证书），原样转发 Host 和 Origin 到 `-host:30141`，主机服务不在时回 502；发布到本机回环，脚本信任测试 CA 经它访问主 origin。
   - `-stage`：`msmoke.py prepare` 的本地测试频道（新格式，`/good/channels/test`）：本版本 Bundle 作为 V.1，一次性密钥签名；主机用同一密钥重签种子的测试镜像，所以 Bundle 升级是 stage 0 真实的试运行。
   - `-phone-a`、`-phone-b`：用户态 tailscaled，分别以 owner、other 用 preauth key 入网，SOCKS5 发布到本机回环。
-  - `-host-root`：Linux 安装器的 root 主机（`--user 0:0`、`PF_STATION_USER=0:0`），主 origin 仍是回环上的普通 HTTP。
+  - `-host-root`：Linux 安装器的 root 主机（`--privileged --user 0:0`、`PF_STATION_USER=0:0`），主 origin 仍是回环上的普通 HTTP。
 - **断言**（每项一行 PASS/FAIL，第一个 FAIL 即停）：
   1. enable：先放一个改坏的 tarball 签名，必须 verify-failed；换回真签名后安装、waiting-login、Headscale 批准登录链接、connected 且有地址；
   2. phone-a 经 tailnet 名：用主机密钥登录（Cookie 属性）、SSE 首帧与终端输出事件都 < 1 s、同源写 200、四种跨源写 403；phone-b（另一个 Tailscale 登录，含伪造 `Tailscale-User-Login`）403；
@@ -150,7 +150,7 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 
 自建分发频道的发布步骤（分发方案 v2 §4；v1 §4.1–§4.2）。迁移版 M 起它们在 bundle/full 计划里（`smoke-*` 之后、`docker-restore` 之前），频道由 `--channel` 给出。VM kit 在 `vm/`（`vm/PROVISION.md`）。
 
-系列：`bundle/{arm64,amd64}`、`base/amd64`（Linux 主机镜像，安装包钉住）、`base/arm64`（dev.31 MACSPLIT 起：Mac 主机镜像，Mac 应用不再自带、首次启动与「升级镜像」从这里下载并验签；没有 latest 固定地址）、`installer`、`mac`、`android`。**dev.31 起 pf-channel 认识 base/arm64**：VM 上的 pf-channel 是旧的就拒收这个系列，所以第一次发 dev.31 前先用 `vm/provision.sh` 重装 VM 上的 pf-channel 与 pf-channel-ssh（preflight 与 publish-vm 的 sha256 比对会在重装前停下）。
+系列：`bundle/{arm64,amd64}`、`base/amd64`（Linux 主机镜像，安装包钉住）、`base/arm64`（dev.31 MACSPLIT 起：Mac 主机镜像，Mac 应用不再自带、首次启动与「升级镜像」从这里下载并验签；没有 latest 固定地址）、`installer`、`mac`、`android`。**dev.31 起 pf-channel 认识 base/arm64**：VM 上的 pf-channel 是旧的就拒收这个系列，所以第一次发 dev.31 前先用 `vm/provision.sh` 重装 VM 上的 pf-channel、pf-channel-ssh，并装上每日自检 pf-vm-selfcheck 与它的 timer（preflight 与 publish-vm 的 sha256 比对在重装前会停下，提示语写明先跑 provision；`common.sh` 的 `vm_helpers_current`）。publish-vm 另要求 VM 剩余 ≥ 2×上传量＋1 GiB（status 的 `disk_free_bytes`）。
 
 | 步骤 | 做什么 | 产物 |
 |---|---|---|
@@ -221,7 +221,7 @@ INTEG 在集成 worktree 里跑 `tools/release/precheck.sh --gates`：工作树�
 
 1. A 的工具链指纹与本次相同（本次 = 冻结快照装好依赖后的，precheck 是归档装好后的）；
 2. 该项在 A 的退出码是 0（失败过的项一律重跑）；
-3. `git diff --name-only A 本次` 里的每个文件都不是该项的输入。
+3. `git diff --no-renames --name-only A 本次` 里的每个文件都不是该项的输入（挪动的文件两个路径都算）。
 
 **输入**写在 `lib/verify-items.sh` 里紧挨每项命令的 `inputs` 上（glob，`*` 跨目录）：产品路径＋它自己的测试文件＋它调用的 kit 文件；`--not` 后面是只属于别的项的测试文件（那一项的命令跑它，没有别的文件 import 它）。每项都另带 `verify-items.sh`、`common.sh`（命令与 runner）、根 `package.json` 与锁文件。依据（grep 核对，dev.31 RELTOOLS）：
 
@@ -237,7 +237,7 @@ INTEG 在集成 worktree 里跑 `tools/release/precheck.sh --gates`：工作树�
 
 ### 两路并行（owner 12-05）
 
-要跑的项里有 test-browser 且还有别的项时，`verify_items_run` 让 test-browser 单独一路、其余各项另一路依次跑，**一次**拿重任务锁（`HEAVY_LOCK`），各项不再各自 flock。两路不共享东西：浏览器那路在自己的网络命名空间里（fixture 端口 4490、各 spec 自己的服务器），写 `L/verify/test-results` 与客户端的 `.cache/browser-fixture-4490*`；test-desktop、test-local 在 `W/desktop`、`W/local` 里构建客户端副本；e2e 的 build:web 写它自己的目录；Xvfb（desktop、local）自选空闲显示；launcher-test 的 `--test-concurrency=1` 不变。1 分钟负载超过 `VERIFY_PARALLEL_MAX_LOAD`（默认 CPU 数的 3/4）、`VERIFY_PARALLEL=0` 或只有一路有项时串行。浏览器那路的 Playwright worker 数：`VERIFY_BROWSER_WORKERS`（默认 2，经 `CLIENT_BROWSER_WORKERS` 交给客户端的 playwright.config.ts），与门禁的多 worker 设置错开，免得两路叠加压垮 CPU。
+要跑的项里有 test-browser 且还有别的项时，`verify_items_run` 让 test-browser 单独一路、其余各项另一路依次跑，**一次**拿重任务锁（`HEAVY_LOCK`），各项不再各自 flock。两路不共享东西：浏览器那路在自己的网络命名空间里（fixture 端口 4490、各 spec 自己的服务器），写 `L/verify/test-results` 与客户端的 `.cache/browser-fixture-4490*`；test-desktop、test-local 在 `W/desktop`、`W/local` 里构建客户端副本；e2e 的 build:web 写它自己的目录；Xvfb（desktop、local）自选空闲显示；launcher-test 的 `--test-concurrency=1` 不变。1 分钟负载超过 `VERIFY_PARALLEL_MAX_LOAD`（默认 CPU 数的 3/4）、`VERIFY_PARALLEL=0` 或只有一路有项时串行。浏览器那路的 Playwright worker 数：`VERIFY_BROWSER_WORKERS`（默认 2，经 `CLIENT_BROWSER_WORKERS` 交给客户端的 playwright.config.ts：每个 worker 一路 fixture 服务器，端口 4490＋20·i，即 4490、4510，都在浏览器那路自己的网络命名空间里，另一路碰不到），与门禁的多 worker 设置错开，免得两路叠加压垮 CPU。
 
 ## verify 只重跑失败项
 
@@ -309,7 +309,7 @@ seed-state.sh 只读文件。它要求 `$D22` 里有 `release/dev2/<arch>/`、`i
 - `lib/seed-state.sh`：登记手工发布的版本。
 - `lib/templates/UPGRADE.md`：Mac 包的升级说明模板；`UPGRADE-<版本>.md`：该版本自己的说明（有就用它）。
 - `test/run-tests.sh`：纯逻辑的单元测试，用临时目录和一次性密钥模拟频道，PATH 里放了假 docker；也跑 `test/channel/` 和 `envelope.test.mjs`。
-- `vm/`：分发 VM 的 kit（provision.sh、vm-check.sh、files/ 里的 pf-channel 与 pf-channel-ssh、channel-e2e.sh、lib/stage.mjs：`build` 常规上传、`site` 只发主页、`retain`、`verify-tree`），见 `vm/PROVISION.md`。
+- `vm/`：分发 VM 的 kit（provision.sh、vm-check.sh、restore-from-mirror.sh（dev.31：从镜像目录重建新 VM 的频道）、files/ 里的 pf-channel、pf-channel-ssh、pf-vm-selfcheck 与 pf-vm-check.{service.tmpl,timer}（dev.31：VM 每日自检）、remote-restore.sh、channel-e2e.sh、lib/stage.mjs：`build` 常规上传、`site` 只发主页、`retain`、`verify-tree`，lib/root-ssh.sh：root 的 ssh 只信钉住的主机公钥），见 `vm/PROVISION.md`。
 - `examples/`：`dry-run bundle` 和 `dry-run full` 的输出示例（0.3.0-dev.26 / 0.3.0-dev.27，上次 full 为 dev.25）。
 - 制品存档不在本目录，在频道任务目录的 `artifacts/`：`base/L<level>/<arch>/`（B）、`caddy/`（钉住的 Caddy）、`android/<版本>/`（该版本要发的 APK 与 `android.json`）。
 - 某个版本要随发布带上 Android APK（只有 app 与 full 计划会发）：发布前执行 `lib/android-pin.sh <APK> <版本> <交付方给的 sha256> <构建它的 V/android 目录>`。**第 4 个参数必须给**：app/full 的 preflight 要求 `android.json` 有 `sourceSha256` 且 `android-src.tar.gz` 在（android-smoke 用它重建核对并构建 x86_64 冒烟包）。它从 APK 本身读 versionCode、versionName、minSdk、native-code（只收 arm64-v8a）和签名证书，并从第 4 个参数的 `app/build.gradle.kts` 读唯一一行 `val minHost = "<版本>"`（APK 配对所需的最低主机 Bundle，写成 `android.json` 与 android 信封的 `minHost`，主页据此显示「主机需 … 或更新」；读不出就拒绝），把 APK 复制成 `artifacts/android/<版本>/polyforge-android-<版本>+<versionCode>-arm64.apk` 并写 `android.json`。stage 每次都核对 sha256 和大小，再作为 dev 频道的 android 条目发布（频道版本 = 发布版本）。存档按版本分目录，下一个版本不会重复发同一个 APK。

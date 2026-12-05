@@ -4,7 +4,7 @@
 
 import { ERROR_CODES, type api } from '@polyforge/pf-core/contract';
 import type { workflow } from '@polyforge/pf-core';
-import { LaneSet } from '@polyforge/pf-core/workflow';
+import { LaneSet, pinnedLane } from '@polyforge/pf-core/workflow';
 import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import type { JobsCell } from './deps.ts';
 
@@ -58,11 +58,13 @@ export function mapCloseErr(err: unknown): { graceful: boolean; ae: PfError | nu
 }
 
 /**
- * Go laneOf: the lane bundle of project's lane set (the built-in lanes, the project's installed public workflows as
- * last read and the user lanes of the workspace the project maps to); null when there is no workflows dir or the
- * lane does not load.
+ * Go laneOf: the lane of project's work item on bundle — by its pin when it has one (dev.31 REG-HOST review S2: a work
+ * item keeps the version it was bound to; a public version from the host's lane cache, fetched in the background when
+ * absent, so the lane reads as unknown until then), else project's lane set (the built-in lanes, the project's
+ * installed public workflows as last read and the user lanes of the workspace the project maps to); null when there
+ * is no workflows dir or the lane does not load.
  */
-export function laneOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan' | 'installedLanes'>, project: string, bundle: string): workflow.Lane | null {
+export function laneOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan' | 'installedLanes' | 'publicLaneDir'>, project: string, bundle: string, pin: api.LanePin | null = null): workflow.Lane | null {
   if (cell.workflowsDir === '') return null;
   let ws = '';
   try {
@@ -70,6 +72,7 @@ export function laneOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan' | 'installed
   } catch {
     ws = '';
   }
+  if (pin !== null) return pinnedLane(LaneSet.forWorkspace(cell.workflowsDir, ws), bundle, pin, (name, hash) => cell.publicLaneDir?.(name, hash) ?? null);
   const { lane, error } = LaneSet.forWorkspace(cell.workflowsDir, ws, cell.installedLanes?.(project) ?? []).load(bundle);
   if (error !== null) return null;
   return lane;

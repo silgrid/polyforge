@@ -95,8 +95,8 @@ export class PiSpawner implements Spawner {
 
   /**
    * Go: buildCmd — one derivation's argv/env/cwd, not started: `--mode rpc`, the isolation flags, `--session <path>`
-   * on a resume, `--model` when pinned, the effort argv; cwd = the capsule; env = stepEnv over the station's
-   * process.env with PF_WI_ID, PF_DAEMON_ID, PF_TOOL_WINDOW_MS, the step env additions, PF_DAEMON_SOCKET,
+   * on a resume, `--model` when pinned, the effort argv; cwd = the capsule; env = stepEnv over cfg.baseEnv (else
+   * process.env) with PF_WI_ID, PF_DAEMON_ID, PF_TOOL_WINDOW_MS, the step env additions, PF_DAEMON_SOCKET,
    * PI_CODING_AGENT_DIR / PI_CODING_AGENT_SESSION_DIR and NODE_COMPILE_CACHE (a real runtime: cfg.dataDir set),
    * PF_STEP_ACCESS (the step's compiled access, when it has something to enforce) and PF_STEP_TOKEN = dispatchSecret.
    * Rejects an access the capsule path cannot carry.
@@ -106,6 +106,8 @@ export class PiSpawner implements Spawner {
     // the step guard's input (undeclared, or nothing pi can enforce: no variable)
     const access = compileStep(p.access, 'pi', { capsuleDir: p.capsuleDir ?? '' }).env;
     const bin = this.bin();
+    // the environment the station hands the runtime (mise's shims on its PATH), else this process's
+    const base = cfg.baseEnv?.() ?? process.env;
     const args = ['--mode', 'rpc', ...piIsolationFlags];
     if (p.resume) args.push('--session', p.transcriptPath ?? '');
     // the candidate ids are provider-qualified "<provider>/<model>", the form the harness's --model accepts
@@ -118,7 +120,7 @@ export class PiSpawner implements Spawner {
       PF_DAEMON_ID: cfg.machineID ?? '',
       // the station's tool rule — the step's own window when its lane declares one
       ...toolWindowEnv(stepToolWindowMs(cfg, stepEnvParams(p))),
-      ...await stepEnvAdditions(cfg, stepEnvParams(p), bin),
+      ...await stepEnvAdditions(cfg, stepEnvParams(p), bin, base.PATH),
     };
     if (cfg.daemonSocket) additions.PF_DAEMON_SOCKET = cfg.daemonSocket;
     // addendum 2 (owner ruling A): the dedicated step agent directory and the capsule's own session store; only a
@@ -134,7 +136,7 @@ export class PiSpawner implements Spawner {
       bin,
       args,
       cwd: p.capsuleDir ?? '',
-      env: stepEnv({ base: process.env, additions, secrets: cfg.envSecrets ?? [] }),
+      env: stepEnv({ base, additions, secrets: cfg.envSecrets ?? [] }),
     };
   }
 

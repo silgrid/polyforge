@@ -127,10 +127,35 @@ function hubAnswer(hubs, cell, method, path, query, body) {
   const project = name => projects.find(row => row.name === decodeURIComponent(name));
   const missing = what => [404, { code: 'CORE-404', detail: `${what} not found` }];
   let match;
-  // The engine's heartbeat (the station's machine row; no machine_face_version: no cross-machine face).
+  // The engine's heartbeat (the station's machine row; no machine_face_version: no cross-machine face). This AIHub keeps
+  // live summaries (dev.31: telemetry_version 1), so the station's next beats carry its jobs; it keeps the last one.
   if (method === 'POST' && path === '/api/v1/machines/heartbeat') {
-    hubs.beats[cell] = JSON.parse(body);
-    return [200, { registered: true, machine_id: hubs.beats[cell].machine_id, operator_id: owner }];
+    const beat = hubs.beats[cell] = JSON.parse(body);
+    if (beat.live) hubs.live[cell] = { machine: beat.machine_id, receivedAt: Date.now(), summary: beat.live };
+    return [200, { registered: true, machine_id: beat.machine_id, operator_id: owner, telemetry_version: 1 }];
+  }
+  // The fleet's live view (dev.31): the machines whose summary this AIHub keeps — the beats of this Cell's station; the
+  // other machines of the work items never beat here, as hosts of a version that sends none —, each job on one of this
+  // AIHub's work items, narrowed by project (name or id) and mine (the station's operator is the key's user). The
+  // default Cell's key is an admin's unscoped one: every kept machine, with its operator, slots and drain.
+  if (method === 'GET' && path === '/api/v1/fleet/live') {
+    const admin = cell === 'default';
+    const mine = query.get('mine') ?? '';
+    const kept = hubs.live[cell];
+    const machines = !kept || (query.get('machine') && query.get('machine') !== kept.machine) ? [] : [kept].flatMap(({ machine, receivedAt, summary }) => {
+      const jobs = (summary.jobs ?? []).flatMap(job => {
+        const row = cell === 'default' ? hubs.items.find(item => item.id === job.wi) : undefined;
+        const id = projects.find(item => item.name === row?.project)?.id;
+        const wanted = !query.get('project') || [row?.project, id].includes(query.get('project'));
+        const ran = !mine || mine === 'ran' || mine === 'any' || (mine === 'reported' && row?.reporter === owner) || (mine === 'assigned' && row?.assignee === owner);
+        return row && wanted && ran ? [{ ...job, project: row.project, slug: row.slug }] : [];
+      });
+      if (!jobs.length && (!admin || query.get('project') || mine)) return [];
+      const age = Math.floor((Date.now() - receivedAt) / 1000);
+      return [{ machine_id: machine, received_at: new Date(receivedAt).toISOString(), as_of: summary.as_of, age_seconds: age, stale: age > 120, jobs,
+        ...(admin ? { operator_id: owner, slots: summary.slots, drain: summary.drain } : {}) }];
+    });
+    return [200, { as_of: new Date().toISOString(), ...(mine ? { mine } : {}), stale_after_seconds: 120, drop_after_seconds: 300, admin_view: admin, machines }];
   }
   if (method === 'GET' && path === '/api/v1/me') {
     return [200, { id: owner, display_name: 'E2E', user_type: 'human', role: cell === 'default' ? 'admin' : 'member' }];
@@ -142,6 +167,13 @@ function hubAnswer(hubs, cell, method, path, query, body) {
     const row = project(match[1]);
     return row ? [200, { contacts: row.members.filter(member => member.user_id !== owner).map(member => ({ id: member.user_id, display_name: displayNames[member.user_id] })) }]
       : missing(`project ${match[1]}`);
+  }
+  // The workflow registry (dev.31): the station reads a project's installs when it claims a work item filed with no
+  // lane pin and for the lane reads of its drain, the 工作流 page each mapped AIHub's catalog (the tombstones too) and
+  // each mapped project's installs — this AIHub has the registry, no public workflow, and no project installs anything.
+  if (method === 'GET' && path === '/api/v1/workflows') return [200, { workflows: [] }];
+  if (method === 'GET' && (match = /^\/api\/v1\/projects\/([^/]+)\/workflows$/.exec(path))) {
+    return project(match[1]) ? [200, { installs: [] }] : missing(`project ${match[1]}`);
   }
   if (method === 'GET' && (match = /^\/api\/v1\/projects\/([^/]+)$/.exec(path))) {
     const row = project(match[1]);
@@ -224,10 +256,11 @@ function hubAnswer(hubs, cell, method, path, query, body) {
 /**
  * One fake AIHub per Cell on its own loopback port. `requests` logs every request (`<cell> <METHOD> <path>?<query>
  * <body>`) for the assertions on what the engine sent, `keys` each Cell's Authorization headers, `unexpected` the
- * requests no fixture answers, `items` the default Cell's work items and `beats` each Cell's last heartbeat.
+ * requests no fixture answers, `items` the default Cell's work items, `beats` each Cell's last heartbeat and `live` the
+ * last live summary each Cell's station sent.
  */
 async function startHubs() {
-  const hubs = { urls: {}, servers: [], requests: [], keys: new Set(), sent: [], unexpected: [], items: [workRow], beats: {} };
+  const hubs = { urls: {}, servers: [], requests: [], keys: new Set(), sent: [], unexpected: [], items: [workRow], beats: {}, live: {} };
   for (const cell of Object.keys(hubProjects)) {
     const server = httpServer((req, res) => {
       let body = '';
@@ -709,27 +742,41 @@ async function run() {
       // Before the runtime reports, the model title names only the requested model.
       await check(model).not.toHaveAttribute('title', /运行时/);
       const permission = page.getByRole('button', { name: /^会话权限，/ });
-      if (pi) {
-        const piPermissions = await page.request.get(`${origin}/api/sessions/${id}/permissions`);
-        assert.equal(piPermissions.status(), 200);
-        const { presets } = await piPermissions.json();
-        await permission.click();
-        const piMenu = page.getByRole('menu', { name: /Pi.*会话权限/i });
-        // The five presets are listed whether or not this host can start them; the host says why one cannot.
-        await check(piMenu.getByRole('menuitemradio', { name: /^只读隔离 · 隔离/ })).toBeVisible();
-        await check(piMenu.getByRole('menuitemradio', { name: /^项目内隔离 · 隔离/ })).toBeVisible();
-        assert.equal(presets.length, 5);
-        await page.keyboard.press('Escape');
-      } else {
-        await permission.click();
-        const permissionMenu = page.getByRole('menu', { name: 'Claude Code · 会话权限', exact: true });
-        await check(permissionMenu.getByRole('menuitemradio')).toHaveCount(1);
-        await permissionMenu.getByRole('menuitemradio', { name: /按需确认/ }).click();
-        await check(permission).toHaveAccessibleName(/^会话权限，已请求 按需确认，/);
+      // The menu is the host's preset table for this harness (GET …/permissions): the five presets by name and
+      // strength tag, the soft ones startable here (Pi's under the policy extension), a preset this host cannot start
+      // listed, not choosable, with the host's own reason.
+      const permissionsRead = await page.request.get(`${origin}/api/sessions/${id}/permissions`);
+      assert.equal(permissionsRead.status(), 200);
+      const table = await permissionsRead.json();
+      const caption = preset => preset.tag ? `${preset.label} · ${preset.tag}` : preset.label;
+      assert.deepEqual(table.presets.map(preset => [preset.id, caption(preset)]), [['allow-all', '全部放行'], ['ask', '按需确认 · 软约束'],
+        ['guard', '防误操作 · 软约束'], ['workspace', '项目内隔离 · 隔离'], ['read-only', '只读隔离 · 隔离']]);
+      assert.deepEqual(table.presets.filter(preset => preset.available).map(preset => preset.id).slice(0, 3), ['allow-all', 'ask', 'guard']);
+      assert.equal(table.requested.id, 'allow-all');
+      assert.equal(table.active, null);
+      await permission.click();
+      const permissionMenu = page.getByRole('menu', { name: `${pi ? 'pi' : 'Claude Code'} · 会话权限`, exact: true });
+      await check(permissionMenu.getByRole('menuitemradio')).toHaveCount(5);
+      for (const preset of table.presets) {
+        const item = permissionMenu.getByRole('menuitemradio', { name: caption(preset), exact: true });
+        await check(item).toHaveAttribute('aria-checked', String(preset.id === 'allow-all'));
+        if (preset.available) {
+          await check(item).not.toHaveAttribute('aria-disabled', 'true');
+          await check(item).toHaveAttribute('aria-description', preset.description);
+        } else {
+          assert.ok(preset.reason, `${exchange.harness} ${preset.id} is refused with a reason`);
+          await check(item).toHaveAttribute('aria-disabled', 'true');
+          await check(item).toHaveAttribute('aria-description', `${preset.description}本机不可用：${preset.reason}`);
+        }
+      }
+      if (pi) await page.keyboard.press('Escape');
+      else {
+        await permissionMenu.getByRole('menuitemradio', { name: '按需确认 · 软约束', exact: true }).click();
+        await check(permission).toHaveAccessibleName(/^会话权限，已请求 按需确认 · 软约束，/);
       }
       await sendOpeningStream(page, id, exchange.prompt);
       await verifyExchange(page, exchange);
-      if (!pi) await check(permission).toHaveAccessibleName('会话权限，已请求 按需确认，当前生效 按需确认');
+      if (!pi) await check(permission).toHaveAccessibleName('会话权限，已请求 按需确认 · 软约束，当前生效 按需确认 · 软约束');
       await check(model).toHaveAttribute('title', pi ? /；运行时 fixture \/ pi-standard · Effort 高$/ : /；运行时 fixture-opus · Effort 未报告$/);
       await effort.click();
       await page.getByRole('option', { name: '低', exact: true }).click();
@@ -1250,6 +1297,9 @@ async function run() {
     assert.deepEqual([claimed.status, claimed.json.state], [200, 'claimed'], JSON.stringify(claimed.json));
     const engineJobs = async () => (await engineCall(socket, 'GET', '/status')).json.jobs.map(job => [job.work_item_id, job.status]);
     await expect.poll(engineJobs, { timeout: 60_000 }).toEqual([[localItem.id, 'needs_input']]);
+    // Its next heartbeat — early, on the job's change — carries the job and its question: the AIHub's live view has them.
+    await expect.poll(() => hubs.live.default?.summary.jobs?.find(job => job.wi === localItem.id)?.question?.summary, { timeout: 30_000 })
+      .toBe(stepQuestion);
     const stationMachine = (await engineCall(socket, 'GET', '/status')).json.machine_id;
 
     const dashReads = [];
@@ -1305,25 +1355,27 @@ async function run() {
     await check(byProject.getByRole('cell')).toHaveText(['28', '2', '1', '已绑定']);
     await expectReadOnly();
 
-    // 执行: 25 work items a page; the second page is read with the AIHub's own cursor of the first.
+    // 执行 at 运行中 (dev.31): every running work item at once — one read at the AIHub, no cursor —, the longest-running
+    // first and 25 a page here, each with what its host's live summary says: the other machine sends none (its version
+    // says so), this station's says the step its job waits in.
     await dashTab('执行').click();
     await check(dashStatus(/^运行中/)).toHaveText('运行中 28');
     await check(dashRows).toHaveCount(25);
     await check(pager.locator('span')).toHaveText('第 1–25 条，共 28 条');
-    const localRow = dashList.getByRole('row', { name: /#301/ });
-    await check(localRow.locator('td[data-label="机器"]')).toHaveText('本机');
-    await check(localRow.locator('td[data-label="步骤"]')).not.toHaveText('—');
-    await check(localRow.locator('.dash-tag')).toHaveText(['本机待答']);
-    await check(dashList.locator('td[data-label="机器"]').filter({ hasText: remoteMachine })).toHaveCount(24);
+    await check(dashList.locator('td[data-label="机器"]').filter({ hasText: remoteMachine })).toHaveCount(25);
+    await check(dashRows.first().locator('td[data-label="步骤"]')).toHaveText('—该机器版本不上报（dev）');
     await pager.getByRole('button', { name: '下一页', exact: true }).click();
     await check(pager.locator('span')).toHaveText('第 26–28 条，共 28 条');
     await check(dashRows).toHaveCount(3);
+    const localRow = dashList.getByRole('row', { name: /#301/ });
+    await check(localRow.locator('td[data-label="机器"]')).toHaveText('本机');
+    await check(localRow.locator('td[data-label="步骤"]')).toHaveText(/^修复/);
+    await check(localRow.locator('.dash-tag')).toHaveText(['本机待答']);
     await check(dashList.getByRole('row', { name: /#286/ })).toBeVisible();
-    const runningIds = hubs.items.filter(item => item.status === 'running').sort((a, b) => a.created_at < b.created_at ? 1 : -1).map(item => item.id);
-    const pageReads = hubs.requests.slice(dashMark).filter(line => line.startsWith('default GET /api/v1/work-items?'))
-      .map(line => new URL(line.split(' ')[2], 'http://hub.invalid').searchParams);
-    assert.deepEqual(pageReads.filter(query => query.get('limit') === '25' && query.get('status') === 'running').map(query => query.get('after')),
-      [null, hubCursor(runningIds[24])]);
+    const runningReads = hubs.requests.slice(dashMark).filter(line => line.startsWith('default GET /api/v1/work-items?'))
+      .map(line => new URL(line.split(' ')[2], 'http://hub.invalid').searchParams).filter(query => query.get('status') === 'running');
+    assert.deepEqual([...new Set(runningReads.map(query => `limit=${query.get('limit')} after=${query.get('after')}`))], ['limit=200 after=null']);
+    assert.ok(hubs.requests.slice(dashMark).some(line => line.startsWith('default GET /api/v1/fleet/live')), 'the page read the live view');
     await pager.getByRole('button', { name: '上一页', exact: true }).click();
     await check(dashRows).toHaveCount(25);
     await expectReadOnly();
@@ -1382,9 +1434,10 @@ async function run() {
     await lens.getByRole('button', { name: '运维视角', exact: true }).click();
     await check(metric('运行中')).toHaveText('28');
 
-    // A10: 执行 › 运行中 → the work item's read-only detail → 「去答复 ›」.
+    // A10: 执行 › 运行中 → the work item's read-only detail (its question from the live summary) → 「去答复 ›」.
     await dashTab('执行').click();
     await dashStatus(/^运行中/).click();
+    await pager.getByRole('button', { name: '下一页', exact: true }).click();
     await localRow.getByRole('button').click();
     const dashDetail = dash.getByRole('region', { name: '工单详情', exact: true });
     await check(dashDetail.getByRole('heading', { level: 3 })).toHaveText('#301 本机认领后等待答复');
@@ -1398,7 +1451,7 @@ async function run() {
     assert.deepEqual([...new Set(dashReads)].sort(), ['GET /api/dashboard', 'GET /api/dashboard/active', 'GET /api/dashboard/item',
       'GET /api/dashboard/machines', 'GET /api/dashboard/progress', 'GET /api/dashboard/project']);
     assert.deepEqual(hubWrites(), []);
-    console.log('PASS the AIHub page reads this station\'s AIHub: 运行态势, 执行 with the AIHub\'s cursor, 执行池, 项目, both lenses and 去设置, GET only');
+    console.log('PASS the AIHub page reads this station\'s AIHub: 运行态势, 执行 with the live view, 执行池, 项目, both lenses and 去设置, GET only');
 
     // The answer is given where every answer is: the side panel's 工单, opened at this work item; the engine hands it to
     // the step's live process, which shows it took it.

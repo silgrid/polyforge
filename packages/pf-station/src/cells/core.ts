@@ -13,6 +13,7 @@ import type { KeyObject } from 'node:crypto';
 import type { CallOptions, Forwarded } from '@polyforge/pf-core/aihub';
 import type { Config, LiveState, Plan } from '@polyforge/pf-core/config';
 import type { api, cli } from '@polyforge/pf-core/contract';
+import type { workflow } from '@polyforge/pf-core';
 import type { MachineKey } from './files.ts';
 import type { MachineFaceState } from './machineface.ts';
 import { AsyncLock } from './lock.ts';
@@ -28,6 +29,8 @@ export interface CellJob {
 /** The Cell's AIHub client as the Cell face uses it (pf-core AihubClient satisfies it). The key never leaves it. */
 export interface CellHub {
   heartbeat(req: api.MachineHeartbeat): Promise<api.MachineHeartbeatResult>;
+  /** GET /api/v1/me with this client's key (dev.31 ROTDRAIN's probe: does the AIHub take the key?) */
+  me(): Promise<unknown>;
   forward(method: string, pathQuery: string, body: Uint8Array | null, contentType: string, opts?: CallOptions): Promise<Forwarded>;
   setAPIKey(key: string): void;
   setMachineIdentity(machineID: string, key: KeyObject): void;
@@ -58,8 +61,11 @@ export interface CellHostSlots {
 export interface CellPorts {
   /** Go d.hub: the Cell's own client (its effective key, its machine identity) */
   hub: CellHub;
-  /** Go aihubclient.New(server, key): a one-off client for a candidate key's heartbeat (verifyKeyUser) */
-  newHub(server: string, apiKey: string): CellHub;
+  /**
+   * Go aihubclient.New(server, key): a one-off client for a candidate key's heartbeat (verifyKeyUser) or a key's
+   * probe (ROTDRAIN; timeoutMs bounds it, else the client's default)
+   */
+  newHub(server: string, apiKey: string, timeoutMs?: number): CellHub;
   /** Go d.live */
   live: LiveState;
   /** Go d.rt.List() */
@@ -87,10 +93,11 @@ export interface CellPorts {
   /** Go d.reportUserLanes */
   reportUserLanes(): void;
   /**
-   * The pin a bind of project's work item to lane writes (dev.31 REG-HOST: the lane set over the project's installs
-   * read fresh); null when this host cannot resolve the lane — the bind goes on with no pin.
+   * What a bind of project's work item to lane carries (dev.31 REG-HOST: the lane set over the project's installs read
+   * fresh): its pin (null when this host cannot resolve the lane — the bind goes on with no pin) and whether the lane
+   * declares `exclusive: true`, an installed public lane's included.
    */
-  lanePin(project: string, lane: string): Promise<api.LanePin | null>;
+  laneBinding(project: string, lane: string): Promise<workflow.LaneBinding>;
   /** the heartbeat's live jobs (FLEET, dev.31): this Cell's GET /status rows projected (engine/live.ts) */
   liveJobs(): Promise<api.MachineLiveJob[]>;
   /** the heartbeat's live slots: this Cell's job ceiling, held and pending slots, its task limit and running tasks */
@@ -99,6 +106,19 @@ export interface CellPorts {
   startQueries(): void;
   /** the daemon log (Go fmt.Fprintf(os.Stderr, …)); one line, no newline */
   log(line: string): void;
+  /**
+   * the runtime's check of every held record after a rotation the AIHub forced (dev.31 ROTDRAIN,
+   * RuntimeFacade.reverifyHeld): the number released as gone (CORE-404); rejects when the runtime stopped first
+   */
+  reverifyHeld(): Promise<number>;
+}
+
+/** The forced rotation's timing (drain.ts switchIfRejected / rotationTick; tests shorten it). */
+export interface RotationTiming {
+  /** while a rotation waits on held work, how often the tick asks the AIHub whether it still takes the old key */
+  probeEveryMs: number;
+  /** how long one probe waits for the AIHub */
+  timeoutMs: number;
 }
 
 /** Go keyCheckMemo: one successful identity check (the digest of server and key, never the key). */
@@ -204,6 +224,14 @@ export class CellCore {
   readonly hb: HeartbeatState = { last: '', operator: '', degraded: '', identity: '', telemetry: 0, liveKey: null };
   /** the live summary's early-beat timing (ARCH-TELEMETRY §2.2: 5 s; the key read every 2 s) */
   liveTiming: LiveTiming = { debounceMs: 5_000, watchEveryMs: 2_000 };
+  /** dev.31 ROTDRAIN: the persisted mark (effective-connection.json reverify_held) — a forced switch's check is due */
+  reverifyHeld = false;
+  /** the forced rotation's timing: a probe or a check at most every 10 s, each probe bounded by 10 s */
+  rotationTiming: RotationTiming = { probeEveryMs: 10_000, timeoutMs: 10_000 };
+  /** the earliest time (ms) the tick runs its next probe or check */
+  rotationNextAt = 0;
+  /** a probe or a check is under way (the tick never starts a second one) */
+  rotationBusy = false;
   /** Go d.face */
   face: MachineFaceState;
   /** Go d.execDisabled */

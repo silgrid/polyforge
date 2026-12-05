@@ -7,7 +7,8 @@ import java.security.SecureRandom
 
 /**
  * A host this phone was paired with. `revoked`: the host refused the device credential (device removed, host key
- * rotated, AH §3.3 `device-invalid`); the credential is deleted and only a new scan brings the host back.
+ * rotated, AH §3.3 `device-invalid`); the credential is deleted and only a new scan brings the host back. `ca`: the
+ * host's own CA (PEM) pinned at pairing (PinnedCa, dev.31), trusted for this host only; null = the system's roots.
  */
 data class Host(
     val id: String,
@@ -18,8 +19,11 @@ data class Host(
     val addedAt: Long,
     val lastOpenedAt: Long = 0,
     val revoked: Boolean = false,
+    val ca: String? = null,
 ) {
     val cleartext get() = Origins.isCleartext(origin)
+    /** The pinned CA; null without one, or when the stored PEM is unreadable (then nothing beyond the system's is trusted). */
+    val pinnedCa get() = ca?.let(PinnedCa::parse)
 }
 
 /**
@@ -72,7 +76,8 @@ class HostStore(private val file: File) {
         val arr = JSONArray()
         list.forEach { h ->
             arr.put(JSONObject().put("id", h.id).put("name", h.name).put("origin", h.origin).put("deviceId", h.deviceId)
-                .put("deviceName", h.deviceName).put("addedAt", h.addedAt).put("lastOpenedAt", h.lastOpenedAt).put("revoked", h.revoked))
+                .put("deviceName", h.deviceName).put("addedAt", h.addedAt).put("lastOpenedAt", h.lastOpenedAt).put("revoked", h.revoked)
+                .apply { if (h.ca != null) put("ca", h.ca) })
         }
         Files.writeAtomic(file, JSONObject().put("version", 1).put("hosts", arr).toString(2).toByteArray())
         cache = list
@@ -88,7 +93,7 @@ class HostStore(private val file: File) {
                 val o = arr.getJSONObject(i)
                 val origin = Origins.origin(o.getString("origin")) ?: return@mapNotNull null
                 Host(o.getString("id"), o.getString("name"), origin, o.getString("deviceId"), o.optString("deviceName"),
-                    o.optLong("addedAt"), o.optLong("lastOpenedAt"), o.optBoolean("revoked"))
+                    o.optLong("addedAt"), o.optLong("lastOpenedAt"), o.optBoolean("revoked"), o.optString("ca").ifEmpty { null })
             }
         } catch (_: Exception) {
             emptyList()

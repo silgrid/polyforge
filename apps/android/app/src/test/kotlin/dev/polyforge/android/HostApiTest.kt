@@ -84,6 +84,22 @@ class HostApiTest {
         assertTrue(h.devices.isEmpty())
     }
 
+    @Test fun hostCaIsKeptOnlyWhenItsHashIsThePin() = FakeHost().use { h ->
+        val api = HostApi(h.origin)
+        assertTrue("a host without a CA of its own", err(api.hostCa(PinnedCa.pin(TestPki.caA))) is HostApi.Failure.NoHostCa)
+        h.caPem = TestPki.caPemA
+        assertEquals(TestPki.caA, ok(api.hostCa(PinnedCa.pin(TestPki.caA))))
+        assertTrue("another CA than the QR code's", err(api.hostCa(PinnedCa.pin(TestPki.caB))) is HostApi.Failure.CaMismatch)
+        h.caPem = "not a certificate"
+        assertTrue(err(api.hostCa(PinnedCa.pin(TestPki.caA))) is HostApi.Failure.Invalid)
+        val asked = h.seen.filter { it.path == "/api/devices/ca" }
+        assertTrue(asked.all { it.method == "GET" && !it.headers.containsKey("cookie") })
+    }
+
+    @Test fun olderHostHasNoCaRoute() = FakeHost(legacy = true).use { h ->
+        assertTrue(err(HostApi(h.origin).hostCa(PinnedCa.pin(TestPki.caA))) is HostApi.Failure.NoHostCa)
+    }
+
     @Test fun unreachableAndNotPolyforge() {
         val port = ServerSocket(0).use { it.localPort }
         assertTrue(err(HostApi("http://127.0.0.1:$port").probe()) is HostApi.Failure.Unreachable)

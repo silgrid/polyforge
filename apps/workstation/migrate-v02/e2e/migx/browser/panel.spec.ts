@@ -1,9 +1,10 @@
 // carries: client/src/renderer/migration/*, client/src/shared/migration-copy.ts, workstation/service/migrations.ts
 // The 「数据迁移」 page in a browser against a real host (host.mjs: the station from source, Pi on the model stand-in,
-// this machine's sshd as the machine the host runs on, without docker): the five steps on the main path — ① a host
-// without the kit says so, ② this host and its workspace, ③ 「本主机所在的机器」 with its host key confirmed and the
-// one-line command typed on the machine, its own directory and the package found there, ④ the transfer over SSH
-// checked against the .sha256, ⑤ 导入 and 「打开对话」 on the import conversation the stand-in answered.
+// this machine's sshd as the machine the host runs on, without docker), opened from the workspace's 「⋯ → 导入」: 迁到
+// (this host and that workspace, shown, not chosen) and the four steps on the main path — ① a host without the kit
+// says so, ② 「本主机所在的机器」 with its host key confirmed and the one-line command typed on the machine, its own
+// directory and the package found there, ③ the transfer over SSH checked against the .sha256, ④ 导入 and 「打开对话」 on
+// the import conversation the stand-in answered.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
@@ -27,19 +28,23 @@ test('a browser on a real host walks the five steps: this machine over SSH with 
   await page.getByLabel('主机密码').fill(process.env.PF_MIGX_PASSWORD ?? '');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-  await rail(page).getByRole('button', { name: copy.title, exact: true }).click();
+  // The page's one entry (dev.30 MIGXBTN): the workspace's 「⋯ → 导入」.
+  const menu = 'w1 工作空间菜单';
+  await rail(page).locator('.shell-directory-head').filter({ has: page.locator(`summary[aria-label="${menu}"]`) }).hover();
+  await rail(page).locator(`summary[aria-label="${menu}"]`).click();
+  await rail(page).getByRole('menu', { name: menu }).getByRole('menuitem', { name: '导入', exact: true }).click();
   await expect(panel(page).getByRole('heading', { name: copy.title, level: 1 })).toBeVisible();
+
+  // 迁到: shown, not chosen — this host and the entry's workspace, with the free space the host measured.
+  const target = step(page, copy.steps.target);
+  await expect(target).toContainText(copy.target.chosen(copy.target.current, 'w1'));
+  await expect(target).toContainText(/可用空间 \d/);
+  await expect(target.getByRole('combobox')).toHaveCount(0);
 
   // ① A host run from source carries no export kit, and says so.
   await expect(step(page, copy.steps.export).getByRole('alert')).toHaveText(copy.export.missing);
 
-  // ② A browser's target is this host only; its one workspace and the free space the host measured.
-  const target = step(page, copy.steps.target);
-  await expect(target.getByLabel(copy.target.host, { exact: true }).locator('option')).toHaveText([copy.target.current]);
-  await expect(target.getByLabel(copy.target.workspace).locator('option')).toHaveText(['w1']);
-  await expect(target).toContainText(/可用空间 \d/);
-
-  // ③ The machine this host runs on: its host key confirmed, the one-line command typed there, then 「已执行，继续」.
+  // ② The machine this host runs on: its host key confirmed, the one-line command typed there, then 「已执行，继续」.
   const source = step(page, copy.steps.source);
   await source.getByLabel(copy.source.label).selectOption({ label: copy.source.thisMachine });
   await expect(source.getByLabel(copy.source.address)).toHaveValue('127.0.0.1');
@@ -61,14 +66,14 @@ test('a browser on a real host walks the five steps: this machine over SSH with 
   await expect(source.getByRole('radio', { name: new RegExp(pkg.name.replaceAll('.', '\\.')) })).toBeChecked({ timeout: 30_000 });
   await source.getByRole('button', { name: copy.source.start, exact: true }).click();
 
-  // ④ Same machine, but this host is no container: the network transfer, then the sha256 check.
+  // ③ Same machine, but this host is no container: the network transfer, then the sha256 check.
   const transfer = step(page, copy.steps.transfer);
   await expect(transfer).toContainText(copy.transfer.fallback('目标主机不在 Docker 容器里'));
   await expect(transfer).toContainText(copy.transfer.done, { timeout: 60_000 });
   await expect(transfer).toContainText('100%');
   await expect.poll(keys, { message: 'the temporary key is gone from the machine' }).not.toMatch(/pf-migx:/);
 
-  // ⑤ 导入: the host opens the import conversation; 「打开对话」 shows it, answered by the harness.
+  // ④ 导入: the host opens the import conversation; 「打开对话」 shows it, answered by the harness.
   const imported = step(page, copy.steps.import);
   await imported.getByRole('button', { name: copy.import.run, exact: true }).click();
   const title = `导入 v0.2 数据 · ${pkg.digest.slice(0, 8)}`;

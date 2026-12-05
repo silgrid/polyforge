@@ -237,7 +237,8 @@ button.dash-metric-value:hover { color: var(--blue); }
   .dash-refresh { margin-inline-start: 0; }
   .dash-body { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .dash-tabs { display: flex; gap: 0; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
-  .dash-tabs button { flex: none; min-height: 40px; padding: 6px 12px; border-radius: 0; border-bottom: 2px solid transparent; background: transparent; }
+  /* five tabs (dev.31's 模型与 harness) fit one row down to 360 px; more would scroll sideways (v2 §11) */
+  .dash-tabs button { flex: none; min-height: 40px; padding: 6px 9px; border-radius: 0; border-bottom: 2px solid transparent; background: transparent; }
   .dash-tabs button[aria-current='page'] { border-bottom-color: var(--blue); background: transparent; color: var(--blue); }
   .dash-table thead { display: none; }
   .dash-table, .dash-table tbody, .dash-table tr, .dash-table th, .dash-table td { display: block; width: 100%; }

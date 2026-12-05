@@ -17,8 +17,12 @@ export class DashboardReadError extends Error {
   }
 }
 
-/** Every page of the dashboard reads refreshes this often (v2 §12 dev.30). */
-export const refreshMs = { overview: 30_000, active: 30_000, machines: 60_000, project: 120_000, progress: 30_000 } as const;
+/**
+ * Every page of the dashboard reads refreshes this often (v2 §12 dev.31): what comes from the live view — 运行态势's
+ * 需要关注 and live numbers, 执行 at running, 模型与 harness — every 10 s (the host keeps one read 10 s); the other lists
+ * 30 s, 执行池 30 s, a project 2 minutes.
+ */
+export const refreshMs = { overview: 10_000, running: 10_000, live: 10_000, active: 30_000, machines: 30_000, project: 120_000, progress: 30_000 } as const;
 
 const query = (values: Record<string, string | undefined>) =>
   new URLSearchParams(Object.entries(values).filter((entry): entry is [string, string] => Boolean(entry[1]))).toString();
@@ -31,6 +35,7 @@ export const dashboardPaths = {
   progress: (profile: string, wi: string) => `/api/dashboard/progress?${query({ profile, wi })}`,
   project: (profile: string, project: string) => `/api/dashboard/project?${query({ profile, project })}`,
   machines: (profile: string) => `/api/dashboard/machines?${query({ profile })}`,
+  live: (profile: string, lens: DashboardLens, project?: string) => `/api/dashboard/live?${query({ profile, project, lens })}`,
 };
 
 /** One GET of a dashboard route: its JSON object, or a DashboardReadError in the page's words. */

@@ -49,6 +49,9 @@
 | A4 | Android | 主机页打开时把 App 放到后台超过 60 秒再切回；在 Wi-Fi 和蜂窝之间切换 | 先显示「重连中…」，几秒内自动重新加载，登录状态保持 | 大约用时；不通过时附「复制诊断」 |
 | A5 | Android | 强行停止 App 后重新打开；退出 Tailscale 登录后回到主机 | 直接进入上次打开的主机；退出登录后被「需要登录 Tailscale」挡住，登录后自动继续 | 同上 |
 | A6 | Android | 电脑上更新主机时，手机一直开着主机页 | 切换期间可能提示主机正在重连，但不会出现「账号不一致」；之后自动恢复，或手动重新加载后恢复 | 提示原文截图和持续时长 |
+| A7 | Android | 直连 IP 的 HTTPS 主机（0.3.0-dev.31 或更新的安装包装的，或用它 `--upgrade` 过）：电脑上用 `https://<IP>:<端口>` 打开主机页，「设置 › 主机 › 手机 → 添加手机」，App 扫码 | 码下方「主机证书」显示指纹；App 确认页写「这台主机用它自己签发的 HTTPS 证书……（指纹前 8 组）」，与电脑上的前 8 组相同；添加后主机页正常打开，会话实时更新，文件能下载保存 | 两边指纹的截图；不通过时附「复制诊断」 |
+| A8 | Android | 同一主机：App 设置 → 主机证书 →「移除信任」，再打开这台主机；然后重新扫码 | 列表里有这台主机和指纹；移除后打开被拒绝，提示重新扫码配对或改用 ts.net 地址；重新扫码后恢复 | 提示原文截图 |
+| A9 | Android | 只在一次性测试主机上（会换掉主机的 CA）：删掉 Caddy 的 CA 卷并重启 Caddy，再在 App 里打开这台主机 | 被拒绝，提示「主机的 HTTPS 证书换了，和配对时的不一样……」；在主机上重新生成二维码扫码后恢复 | 提示原文截图 |
 | I1 | iPhone | 按第 3 节添加到主屏幕后打开，查看会话列表并打开一个会话 | 页面正常，状态栏和底部安全区域不遮挡内容，输入框不会被键盘挡住 | 截图 |
 | P1 | 所有设备 | 打开主机页时留意有没有出现「Polyforge 页面无法启动」 | 不出现 | 出现时拍下整页（含错误代码），并说明是在哪台设备、哪个地址上 |
 | S1 | Apple 芯片 Mac（需要时） | `test-in-image.sh <arm64 镜像> --host` | 门禁全部通过 | 完整输出（或 `failing tests:` 那一段）和退出码 |
@@ -60,6 +63,7 @@ lane 的专项检查单（例如 `AND3/phone-checklist.md`）只需要在表后�
 | 来源 | 怎么取 |
 |---|---|
 | Android App | 设置 → 关于 →「复制诊断」，主机页打不开时错误页上也有这个入口。内容包括连接记录、网络状态、内置 Tailscale 的计数和最近的节点日志，不含凭据、Cookie 和登录链接。复制后直接粘贴到消息里。调试版另有「S0 自检」→ Copy JSON，只在说明要求时才做 |
+| 主机页「调试」 | 桌面顶栏「调试」图标，或手机「设置 › 主机 › 调试」→「复制 JSON」，直接粘贴到消息里；不含会话内容、路径、地址和凭据。顺带记下「本页面 › 协议」一栏（iPhone 应用、Android 应用、经 tailnet 打开的手机浏览器各一次），用来确认是 http/1.1（每个源 6 个连接）还是 h2 |
 | 主机页「页面无法启动」 | 页面上的信息和「错误代码」（`asset-load`、`boot-error`、`render`）。代码含义见 client/README「页面启动标记」 |
 | Mac 应用 | 在终端里启动应用，让它的输出写进文件：`/Applications/Polyforge.app/Contents/MacOS/Polyforge > ~/polyforge-app.log 2>&1`（复现问题后退出应用）。崩溃报告在 `~/Library/Logs/DiagnosticReports/` 里以 `Polyforge` 开头的文件。安装问题发 `install-mac.sh` 的终端完整输出 |
 | Mac 本机主机 | `D="$HOME/Library/Application Support/polyforge-client/kiri-runtime/Kiri.app/Contents/Resources/bin/docker"`，然后执行 `"$D" --context kiri logs --tail 500 polyforge-kiri-workstation > ~/polyforge-host.log 2>&1`；需要 Bundle 状态时再执行 `"$D" --context kiri exec polyforge-kiri-workstation node /opt/polyforge/bootstrap/bundle.mjs check` |

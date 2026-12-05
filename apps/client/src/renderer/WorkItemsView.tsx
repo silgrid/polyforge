@@ -19,8 +19,8 @@ import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, Step
 import type { DispatchClient, DispatchModels } from './WorkStepPreview.tsx';
 import { HostError, hostJson, writeRefused } from './host-login.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
-import { listWorkflows } from './workflow-client.ts';
-import type { WorkflowList } from './workflow-client.ts';
+import { confirmLane, listWorkflows, readLaneConfirmation } from './workflow-client.ts';
+import type { LaneConfirmation, WorkflowList } from './workflow-client.ts';
 import './list-filters.css';
 import './work-items-view.css';
 
@@ -339,6 +339,8 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
         </dd></>}
       </dl>
       {report && <p className="work-callout work-prose">{report}</p>}
+      {!task && item.status === 'blocked' && item.bundle && watchable && read?.value &&
+        <LaneConfirm wi={item.id} profile={profile} workspace={workspace} onResumed={() => { retry(); execution.retry(); }} />}
       {!read ? <Note kind="loading">正在读取{task ? '任务' : '工单'}详情…</Note> : read.error
         ? <Note kind="error" retry={retry}>{read.error}</Note> : task && !report ? <p className="work-callout">
           {runningTask(status) ? '任务仍在运行，完成后可查看报告。' : '暂无任务报告。'}
@@ -377,10 +379,49 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
 }
 
 /**
+ * 确认并继续 (OD-AM15): a blocked work item pinned to a public workflow version whose steps loosen access keys this host
+ * has not confirmed — a claim here ends blocked before anything runs. It names the version and the keys; confirming
+ * records them on this host (never in AIHub) and resumes the work item. Nothing shows for any other blocked work item.
+ */
+function LaneConfirm({ wi, profile, workspace, onResumed }: { wi: string; profile: string; workspace?: string; onResumed: () => void }) {
+  const [read, setRead] = useState<{ value?: LaneConfirmation; error?: string }>();
+  const [state, setState] = useState<{ sending?: true; error?: string; detail?: string }>({});
+  useEffect(() => {
+    const controller = new AbortController();
+    readLaneConfirmation({ profile, wi, workspace }, controller.signal).then(value => { if (!controller.signal.aborted) setRead({ value }); },
+      error => { if (!controller.signal.aborted) setRead({ error: errorText(error) }); });
+    return () => controller.abort();
+  }, [wi, profile, workspace]);
+  const value = read?.value;
+  if (!value?.pin || !value.unconfirmed.length) return null;
+  const pin = value.pin;
+  async function confirm() {
+    setState({ sending: true });
+    try {
+      const done = await confirmLane({ profile, wi, workspace, hash: pin.hash, keys: value!.unconfirmed });
+      toast(done.resumed ? `已确认放宽项，${pin.name}@v${pin.version} 的工单已恢复` : `已确认放宽项；恢复工单未成功：${done.resumeError ?? ''}`,
+        done.resumed ? undefined : { tone: 'error' });
+      setRead({ value: { ...value!, unconfirmed: [] } });
+      onResumed();
+    } catch (error) {
+      setState(writeRefused(error) ? { error: '主机拒绝确认，什么都没有改。', detail: error.message } : { error: `无法确认是否已记下：${errorText(error)}` });
+    }
+  }
+  return <div className="work-callout work-lane-confirm" role="note">
+    <strong>钉住的公共工作流 {pin.name}@v{pin.version} 有本机未确认的放宽项</strong>
+    <p>它的步骤权限比默认宽松：{value.unconfirmed.map(key => <code key={key}>{key}</code>)}。在本机确认之前，这台主机认领它就停在阻塞，什么都不运行。确认只记在本机，不进 AIHub。</p>
+    <Button kind="primary" size="small" disabled={Boolean(state.sending)} onClick={() => void confirm()}>{state.sending ? '正在确认…' : '确认并继续'}</Button>
+    {state.error && <ErrorDetail detail={state.detail}>{state.error}</ErrorDetail>}
+  </div>;
+}
+
+/**
  * The design's 建工单: the Cell·项目 of the workspace, title and goal, both required. The title is pf's one-line --goal
  * and the goal text the ticket body (what to deliver and how to accept it). The 工作流 (the lane) starts empty: pf then
  * files a registration ticket the daemon never claims (「登记」); a lane queues it to run (「加入队列」). The lanes offered
- * are the workspace's lane set (GET /api/workflows): the built-in ones, then its own, which only this host can run.
+ * (GET /api/workflows): the built-in ones, the public workflows the chosen project installed (the host pins the installed
+ * version when it files the work item; one whose author deleted it is not offered), then the workspace's local lanes —
+ * only a host mapping this workspace runs those, which the field's hint says.
  * ×, Esc and 取消 close it at any time (owner 12-03); a create under way goes on, and a toast says how it ended
  * (`closed` in onCreated; onUnknown when it may have made the work item).
  */
@@ -404,7 +445,13 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
       error => { if (!controller.signal.aborted) setLanes({ error: errorText(error) }); });
     return () => controller.abort();
   }, [workspace, lanesRead]);
-  const custom = lanes.value?.custom.some(row => row.name === lane) ?? false;
+  const builtinNames = new Set(lanes.value?.builtin.map(row => row.name) ?? []);
+  // The chosen project's installs on its AIHub; a public name equal to a built-in one never runs here (WFC-122).
+  const installs = lanes.value?.hubs.find(hub => hub.profile === pair?.profile)?.projects.find(row => row.project === pair?.project)?.installs
+    .filter(row => row.status === 'active' && !builtinNames.has(row.name)) ?? [];
+  // A local lane named like an installed one is shadowed by the install.
+  const locals = lanes.value?.local.filter(row => !installs.some(item => item.name === row.name)) ?? [];
+  const local = locals.some(row => row.name === lane);
   const valid = pair?.project !== undefined && goal.trim() !== '' && !/[\r\n]/.test(goal) && [...goal.trim()].length <= 500 && content.trim() !== '';
   const locked = Boolean(state.sending || state.unknown);
   const close = () => onClose(Boolean(state.unknown));
@@ -453,13 +500,15 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
       placeholder="例如 检查发布说明" onChange={event => setGoal(event.target.value.replace(/[\r\n]+/g, ' '))} /></Field>
     <Field label="目标"><textarea ref={continueMarkdownLists} aria-label="目标" required rows={5} value={content} readOnly={locked}
       placeholder="要交付什么？如何验收？" onChange={event => setContent(event.target.value)} /></Field>
-    <Field label="工作流" hint={custom ? '自定义工作流仅本主机可执行：工单被别的主机认领时找不到它，会卡在队列里。' : undefined}>
+    <Field label="工作流" hint={local ? '本地工作流仅本主机可执行：工单被别的主机认领时找不到它，会卡在队列里。' : undefined}>
       <select aria-label="工作流" value={lane} disabled={locked} onChange={event => setLane(event.target.value)}>
         <option value="">不执行，只登记</option>
         {lanes.value && lanes.value.builtin.length > 0 && <optgroup label="内置">
           {lanes.value.builtin.map(row => <option key={row.name} value={row.name}>{row.name}</option>)}</optgroup>}
-        {lanes.value && lanes.value.custom.length > 0 && <optgroup label="自定义">
-          {lanes.value.custom.map(row => <option key={row.name} value={row.name}>{`${row.name} · 自定义`}</option>)}</optgroup>}
+        {installs.length > 0 && <optgroup label="本项目已安装">
+          {installs.map(row => <option key={row.name} value={row.name}>{`${row.name} · v${row.version}${row.latest > row.version ? `（有新版本 v${row.latest}）` : ''}`}</option>)}</optgroup>}
+        {locals.length > 0 && <optgroup label="本地">
+          {locals.map(row => <option key={row.name} value={row.name}>{`${row.name} · 本地`}</option>)}</optgroup>}
       </select></Field>
     {!lanes.value && !lanes.error && <p className="desktop-field-hint" role="status">正在读取工作流…</p>}
     {lanes.error && <ErrorDetail detail={lanes.error}>无法读取工作流，现在只能登记。</ErrorDetail>}

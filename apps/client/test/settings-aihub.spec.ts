@@ -539,3 +539,13 @@ test('a check that outran its bound is a note, not a failure', async ({ page }) 
   await expect(detail(page).getByRole('note').filter({ hasText: '数据库检查超过 10 分钟未完成，已照常启动' })).toBeVisible();
   await expect(detail(page).getByRole('alert')).toHaveCount(0);
 });
+
+// Review J3: a restore or delete that outlived its request (202) — the host keeps its aside for the next reads, and the
+// page marks it seen: the owner's own action raises no quarantine line.
+test('the aside of an own restore that answered late is marked seen: no quarantine line for it', async ({ page }) => {
+  const aside = '20261205T010203Z-before-20261201T080000Z-0.3.0-dev.24-to-0.3.0-dev.25';
+  await open(page, { settings: quarantineCells, aihub: { view: { ...running, quarantine: [{ name: aside, createdAt: '2026-12-05T01:02:03Z' }], aside } } });
+  await expect(fact(page, '最近快照')).toBeVisible();
+  await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.aihubQuarantineSeen).toBe(aside);
+  await expect(quarantineNote(page)).toHaveCount(0);
+});

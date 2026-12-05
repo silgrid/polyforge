@@ -5,11 +5,12 @@
 # port), then check that the image's user, the bootstrap and the station are
 # node 1000:1000 under tini, that enter-station.sh rewrote no line of
 # /etc/passwd (1000:1000 is node itself), that the image's engine gate listens
-# for node (its socket node's, 0600), that a plain `docker exec` is node too
-# (the Mac app's update runs `docker exec ID node bundle.mjs check|upgrade`,
-# client/src/main/local-workstation.ts), and that bundle.mjs check, and
-# upgrade VERSION with SMOKE_UPGRADE=VERSION, leave only node's files in the
-# state volume. Every resource is named SMOKE_NAME-* (default
+# for node (its socket node's, 0600), that a plain `docker exec` is root (the
+# container is entered as root) while `docker exec --user node` is node, and
+# that the Mac app's update — a plain `docker exec ID node bundle.mjs
+# check|upgrade` (client/src/main/local-workstation.ts), which becomes
+# PF_STATION_USER first — with SMOKE_UPGRADE=VERSION also the upgrade, leaves
+# only node's files in the state volume. Every resource is named SMOKE_NAME-* (default
 # polyforge-kiri-smoke-<pid>) and removed at the end.
 set -euo pipefail
 umask 077
@@ -48,18 +49,23 @@ for ((attempt = 0; attempt < 90; attempt++)); do
 done
 ((attempt < 90)) || fail "the station did not answer at $origin"
 
+[[ $("${engine[@]}" exec "$name" id -u) == 0 ]] || fail 'a plain docker exec is not root'
 # shellcheck disable=SC2016 # Expanded by the container shell.
-"${engine[@]}" exec "$name" bash -ec '
-  test "$(id -u):$(id -g)" = 1000:1000
-  test "$(node -p "process.getuid()")" = 1000
+"${engine[@]}" exec --user node "$name" bash -ec '
+  test "$(id -u):$(id -g)" = 1000:1000 || { echo "docker exec --user node runs as $(id -u):$(id -g)" >&2; exit 1; }
+  test "$(node -p "process.getuid()")" = 1000 || { echo "node runs as another user" >&2; exit 1; }
+  # Stage 0 (boot-station.sh execs bundle.mjs boot in place of the entrypoint) under tini, and stage 1 (supervise.mjs).
+  stage0= stage1=
   for p in /proc/[0-9]*; do
-    if [[ $(tr "\0" " " < "$p/cmdline" 2>/dev/null) == "node /opt/polyforge/bootstrap/bundle.mjs supervise " ]]; then
-      test "$(awk "/^Uid:/ { print \$2 } /^PPid:/ { ppid = \$2 } END { print ppid }" "$p/status" | paste -sd:)" = 1000:1
-      exit 0
+    cmd=$(tr "\0" " " < "$p/cmdline" 2>/dev/null) || continue
+    if [[ $cmd == *" /opt/polyforge/bootstrap/bundle.mjs boot " ]]; then
+      stage0=$(awk "/^Uid:/ { print \$2 } /^PPid:/ { ppid = \$2 } END { print ppid }" "$p/status" | paste -sd:)
+    elif [[ $cmd == *"/station/launcher/supervise.mjs"* ]]; then
+      stage1=$(awk "/^Uid:/ { print \$2 }" "$p/status")
     fi
   done
-  exit 1
-' || fail 'docker exec, node or the bootstrap does not run as node 1000 under tini'
+  [[ $stage0 == 1000:1 && $stage1 == 1000 ]] || { echo "stage 0 uid:ppid ${stage0:-none}, stage 1 uid ${stage1:-none}" >&2; exit 1; }
+' || fail 'docker exec, node, stage 0 or stage 1 does not run as node 1000 under tini'
 [[ $("${engine[@]}" exec "$name" cat /etc/passwd) == "$image_passwd" ]] || fail 'enter-station.sh rewrote /etc/passwd'
 # shellcheck disable=SC2016 # Expanded by the container shell.
 "${engine[@]}" exec "$name" bash -ec '
@@ -83,5 +89,5 @@ stray=$("${engine[@]}" run --rm --pull never --network none --user 0:0 --name "$
   --mount "type=volume,src=$name-state,dst=/state,readonly" "$image" /state \( ! -user 1000 -o ! -group 1000 \) -print -quit) ||
   fail 'cannot list the state volume'
 [[ -z $stray ]] || fail "not node's after docker exec: $stray"
-printf 'PASS: Mac path (privileged, entered as root): image, bootstrap and docker exec run as node, passwd untouched, the engine gate listens for node; the state volume is node'"'"'s after bundle.mjs %s\n' \
+printf 'PASS: Mac path (privileged, entered as root): stage 0, stage 1 and docker exec --user node run as node, a plain exec is root, passwd untouched, the engine gate listens for node; the state volume is node'"'"'s after bundle.mjs %s\n' \
   "${SMOKE_UPGRADE:+check and upgrade }${SMOKE_UPGRADE:-check}"

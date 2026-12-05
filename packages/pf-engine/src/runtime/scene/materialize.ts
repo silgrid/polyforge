@@ -104,11 +104,11 @@ export async function materializeBundle(r: RuntimeCore, host: SceneHost, j: JobC
   }
   let stage = j.lane;
   if (stage === null || stage.bundle !== j.bundleName) {
-    // a journal replay: the claim answer's pin (the capsule chain's snapshot serves a public one that hashes to it)
+    // a journal replay: the claim answer's pin
     const pin = j.item?.lane_pin ?? null;
     try {
       if (pin === null) await host.refreshInstalls(j.project);
-      stage = await stageLane(host, j.project, j.bundleName, pin, j.capsuleDir);
+      stage = await stageLane(host, j.project, j.bundleName, pin);
     } catch (err) {
       throw new WrappedError(`runtime: ${j.wi}: `, err);
     }
@@ -128,7 +128,11 @@ export async function materializeBundle(r: RuntimeCore, host: SceneHost, j: JobC
   for (const tree of [j.bundleName, SharedDir, renderedDir]) await removeAll(path.join(workflowsDir, tree));
   await writeTo(stage, workflowsDir);
   const after = snapshotHash(laneDir);
-  if (before !== '' && after !== '' && before !== after) await host.laneChanged(j, stage.source, before, after);
+  if (before !== '' && after !== '' && before !== after) await host.laneChanged(j, stage.source, before, after, "the capsule's snapshot");
+  else if (before === '' && stage.boundHash && after !== '' && stage.boundHash !== after) {
+    // a first claim of a workspace pin whose lane was edited since the bind (owner ruling ①): runs as it stands, recorded
+    await host.laneChanged(j, stage.source, stage.boundHash, after, 'the content the work item was bound to');
+  }
   const { lane, errors } = loadLane(laneDir, stage.source, path.join(workflowsDir, SharedDir));
   const lerr = asLoadError(laneDir, errors);
   if (lerr !== null) throw new WrappedError(`runtime: ${j.wi}: the lane snapshot does not load: `, lerr);
@@ -217,11 +221,11 @@ async function regularFiles(base: string, dir: string): Promise<string[]> {
  * and the set's built-in shared tree, less the shared tree's sharedTestsDir; a lane this host cannot carry is the
  * WFC-123 refusal (host.bundleNotInstalled, the text Go's LaneMissingDetail answers over the same set).
  */
-export async function stageLane(host: SceneHost, project: string, bundle: string, pin: api.LanePin | null = null, capsuleDir = ''): Promise<laneStage> {
-  const res = await host.resolveLane(project, bundle, pin, capsuleDir);
+export async function stageLane(host: SceneHost, project: string, bundle: string, pin: api.LanePin | null = null): Promise<laneStage> {
+  const res = await host.resolveLane(project, bundle, pin);
   if (res === null) throw host.bundleNotInstalled(project, bundle, pin) ?? new Error(`lane ${bundle} is not in the lane set`);
   const set = host.laneSet(project);
-  const st: laneStage = { bundle, source: res.source, files: new Map(), pin: res.pin, backfill: res.backfill };
+  const st: laneStage = { bundle, source: res.source, files: new Map(), pin: res.pin, backfill: res.backfill, ...(res.boundHash ? { boundHash: res.boundHash } : {}) };
   for (const [tree, base] of [[bundle, res.dir], [SharedDir, path.join(set.builtin, SharedDir)]] as const) {
     if (!(await dirExists(base))) continue;
     await walk(base, async (p, info, werr) => {

@@ -12,8 +12,10 @@
 
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import { dataDir, userHomeDir, type Plan } from '@polyforge/pf-core/config';
-import { decode, go, type cli as wire, type GoType } from '@polyforge/pf-core/contract';
-import { CodeLaneMissing, LaneSet, installedLanes, laneCacheRoot, type InstalledLane, type Lane } from '@polyforge/pf-core/workflow';
+import { decode, go, type api, type cli as wire, type GoType } from '@polyforge/pf-core/contract';
+import {
+  CodeLaneMissing, LaneCache, LaneSet, SourcePublic, installedLanes, laneCacheRoot, pinnedLane, type InstalledLane, type Lane,
+} from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../kernel/context.ts';
 import type { EngineTransport } from '../kernel/op.ts';
 import { callEngine } from '../transport/index.ts';
@@ -78,7 +80,7 @@ export function projectLaneSets(root: string, m: Plan, installed: ReadonlyMap<st
 }
 
 /** The installs a project reads (AihubClient.projectWorkflows through the station's /aihub proxy). */
-export type InstallsHub = Pick<AihubClient, 'projectWorkflows'>;
+export type InstallsHub = Pick<AihubClient, 'projectWorkflows' | 'workflowArchive'>;
 
 /** A reader of a project's installed public workflows. */
 export type InstallsOf = (project: string) => Promise<InstalledLane[]>;
@@ -89,20 +91,38 @@ export function hostLaneCache(env: Readonly<Record<string, string | undefined>>)
 }
 
 /**
- * installsReader: a project's installed public workflows, read once per project and reader; none on an AIHub
- * without the registry (registryAbsent) or after any failed read — the lane then reads as missing, as before.
+ * fillCache: the lane directory of a public version in this host's lane cache, fetched through the station's /aihub
+ * proxy and checked when absent (an unbounded fill: pf never sweeps or evicts the station's cache); null when it
+ * cannot be had (the lane then reads as unknown: a requirement it might declare is assumed).
  */
-export function installsReader(hub: () => Promise<InstallsHub>, cacheRoot: string): InstallsOf {
+export async function fillCache(hub: () => Promise<InstallsHub>, cacheRoot: string, name: string, hash: string): Promise<string | null> {
+  try {
+    const cache = new LaneCache(cacheRoot);
+    return await cache.ensure(hash, name, async (h) => (await hub()).workflowArchive(h), [], { bound: false });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * installsReader: a project's installed public workflows, read once per project and reader; none on an AIHub
+ * without the registry (registryAbsent) or after any failed read — the lane then reads as missing, as before. With
+ * fetch, each installed version a read needs the content of is filled into this host's lane cache (fillCache).
+ */
+export function installsReader(hub: () => Promise<InstallsHub>, cacheRoot: string, opts: { fetch?: boolean } = {}): InstallsOf {
   const seen = new Map<string, Promise<InstalledLane[]>>();
   return (project) => {
     let p = seen.get(project);
     if (p === undefined) {
       p = (async () => {
+        let lanes: InstalledLane[];
         try {
-          return installedLanes((await (await hub()).projectWorkflows(project)).installs, cacheRoot);
+          lanes = installedLanes((await (await hub()).projectWorkflows(project)).installs, cacheRoot);
         } catch {
           return [];
         }
+        if (opts.fetch) for (const l of lanes) await fillCache(hub, cacheRoot, l.name, l.hash);
+        return lanes;
       })();
       seen.set(project, p);
     }
@@ -130,11 +150,13 @@ export function laneResolver(f: DaemonFacts, m: Plan): (project: string, bundle:
 }
 
 /**
- * laneOf: laneResolver over one fresh read of the station's facts, judged
- * through the mapping of the Cell the invocation routes to; a mapping that
- * cannot be read answers null (read as a lane requiring acceptance).
+ * laneOf: the lane a project's work item runs, over one fresh read of the station's facts, judged through the mapping
+ * of the Cell the invocation routes to — by its pin when it has one (a public version from this host's lane cache,
+ * filled through the station's /aihub proxy when absent), else by name, a lane neither built-in nor the workspace's
+ * looked up among the project's installs; null (read as a lane requiring acceptance) when a mapping or the lane
+ * cannot be read.
  */
-export async function laneOf(cli: CliContext, project: string, bundle: string): Promise<Lane | null> {
+export async function laneOf(cli: CliContext, project: string, bundle: string, pin: api.LanePin | null = null): Promise<Lane | null> {
   let plan: Plan;
   try {
     ({ plan } = await cli.routedCellMapping());
@@ -143,9 +165,16 @@ export async function laneOf(cli: CliContext, project: string, bundle: string): 
   }
   const f = await readHostFacts(cli);
   if (!f.reachable || f.workflowsDir === '') return null;
+  const hub = () => cli.aihub();
+  const cacheRoot = hostLaneCache(cli.env);
   try {
-    // a lane neither built-in nor the workspace's is looked up among the project's installs
-    const set = await withInstalls(projectLaneSets(f.workflowsDir, plan)(project), bundle, installsReader(() => cli.aihub(), hostLaneCache(cli.env)), project);
+    const base = projectLaneSets(f.workflowsDir, plan)(project);
+    if (pin !== null) {
+      // a work item keeps the version it was bound to, whatever the project installs now (review S2)
+      const dir = pin.source === SourcePublic ? await fillCache(hub, cacheRoot, pin.name, pin.hash ?? '') : null;
+      return pinnedLane(base, bundle, pin, () => dir);
+    }
+    const set = await withInstalls(base, bundle, installsReader(hub, cacheRoot, { fetch: true }), project);
     return set.load(bundle).lane;
   } catch {
     return null;

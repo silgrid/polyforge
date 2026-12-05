@@ -51,7 +51,7 @@ import {
 import { seams } from './seams.ts';
 import { stepTiersCatalogCheck } from './steptiers.ts';
 import { memoryPolicyCheck, scratchCheck, workspaceLayoutCheck } from './workspace.ts';
-import { workspaceYamlCheck } from './yaml.ts';
+import { staleInstalls, workspaceYamlCheck } from './yaml.ts';
 
 /** The env a run reads (the invocation's). */
 export type Env = Readonly<Record<string, string | undefined>>;
@@ -213,7 +213,11 @@ export const doctorChecks: readonly CheckSpec[] = [
   { name: docChSocket, scope: 'host', need: needConfig, run: (r) => [passOrFail(r.sockOK), r.sockMsg] },
   { name: docChReload, scope: 'cell', need: needConfig, run: reloadCheck },
   { name: docChCommandPath, scope: 'cell', need: needConfig, run: commandPathCheck },
-  { name: docChYaml, scope: 'cell', need: needMapping, run: (r) => workspaceYamlCheck(r.cfg.mapping, yamlKeyDirs(r), r.cfg.stepTiers, r.status.workflows_dir, r.sockOK) },
+  {
+    name: docChYaml, scope: 'cell', need: needMapping,
+    run: async (r) => workspaceYamlCheck(r.cfg.mapping, yamlKeyDirs(r), r.cfg.stepTiers, r.status.workflows_dir, r.sockOK,
+      await staleInstalls(r.cfg.mapping, r.status.workflows_dir, r.sockOK && r.reachOK, async () => proxyClient(r), r.env)),
+  },
   { name: docChStepTiers, scope: 'cell', need: needMapping, run: stepTiersCatalogCheck },
   { name: docChLanes, scope: 'cell', need: needMapping, run: workflowLanesCheck },
   { name: docChProjects, scope: 'cell', need: needAihub, run: projectsCheck },

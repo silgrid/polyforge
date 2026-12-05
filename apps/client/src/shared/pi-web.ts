@@ -4,6 +4,7 @@ import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, WriteRefused } from
 import { connectionLink } from './connection-status.ts';
 import type { ConnectionLink } from './connection-status.ts';
 import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobAnswerResult, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from './contract.ts';
+import { trackedFetch } from './page-debug.ts';
 import { jobAck, jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from './jobs-wire.ts';
 import { backgroundOutput, backgroundTranscript, epochMs, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from './wire.ts';
 import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from './contract.ts';
@@ -139,7 +140,8 @@ export class PiWeb {
   constructor(origin: string, mode: boolean | 'browser' = false, fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis), relogin?: Relogin) {
     this.origin = origin;
     this.mode = mode;
-    this.fetchImpl = fetchImpl;
+    // Each attempt is in the 调试 panel's count of the page's requests (page-debug.ts), up to its answer's headers.
+    this.fetchImpl = trackedFetch(fetchImpl);
     this.relogin = relogin;
   }
 

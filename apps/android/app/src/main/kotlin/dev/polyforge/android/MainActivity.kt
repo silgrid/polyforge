@@ -263,7 +263,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
             }
             m.status = m.status + (h.id to HostStatus.Checking)
             lifecycleScope.launch {
-                val r = withContext(Dispatchers.IO) { app.api(h.origin).probe() }
+                val r = withContext(Dispatchers.IO) { app.api(h.origin, h.pinnedCa).probe() }
                 val st = when (r) {
                     is HostApi.Result.Ok -> HostStatus.Online
                     is HostApi.Result.Err -> when (r.failure) {
@@ -869,6 +869,21 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     }
 
     override fun askRemove(host: Host) { m.dialog = Dialog.Remove(host) }
+
+    override fun askForgetTrust(host: Host) { m.dialog = Dialog.ForgetTrust(host) }
+
+    /**
+     * 设置 → 主机证书: the pinned CA goes (hosts.json), WebView forgets the chains it accepted, and that host's page, if
+     * loaded, goes too (its open connections would outlive the trust); the host stays and opens with a new login.
+     */
+    override fun forgetTrust(host: Host) {
+        app.hosts.update(host.id) { it.copy(ca = null) }
+        if (shell?.hostId == host.id) shell?.unload()
+        if (cookieHost == host.id) cookieHost = null
+        shell?.forgetTrust(host.id)
+        refreshHosts()
+        m.notice = "已移除对 ${Origins.displayName(host.origin)} 证书的信任。要再连这台主机，请在主机上重新生成二维码扫码配对。"
+    }
 
     override fun remove(host: Host) {
         lifecycleScope.launch {

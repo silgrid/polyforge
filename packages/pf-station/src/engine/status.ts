@@ -94,7 +94,6 @@ export type HarnessProvider = ((cell: HarnessCell) => Promise<Record<string, cli
 /** Go statusSnapshot: this Cell's GET /status answer (the Host aggregate starts from the default Cell's). */
 export async function statusSnapshot(c: CellEngine, withHarnesses: boolean, harnesses: HarnessProvider): Promise<cliTypes.StatusResponse> {
   const [jobs, running] = await c.statusJobs();
-  const src = { commandPath: () => c.core.commandPath };
   const s: cliTypes.StatusResponse = {
     machine_id: c.cfg.machineID,
     version,
@@ -105,7 +104,7 @@ export async function statusSnapshot(c: CellEngine, withHarnesses: boolean, harn
     shutting_down: c.modes.shuttingDown(),
     env_warnings: c.cfg.envWarnings,
     env_names: envNames(environ(c.host.env)),
-    command_path: commandPathNow(src),
+    command_path: commandPathNow(c.envSource()),
     step_path: await stepPathNow(c.envSource()),
     jobs,
     queue: { pending: c.q.lenPending(), running, max_concurrent: c.q.maxConcurrent(), max_configured: c.core.maxConfigured },

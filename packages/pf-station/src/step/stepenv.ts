@@ -2,7 +2,9 @@
 // commands (polyforge#286 dev.29 E1; Go: internal/polyforge/daemon/stepenv.go). With [daemon] command_path set,
 // every step process starts with that PATH behind the directories of the station's own pf and of the step's
 // harness binary (D1b stepPath), and the git and gh the station runs in-process run under the key's value; unset,
-// both keep the station process's own PATH. All facts are read live at every derivation, so a reload moves them.
+// both run under the PATH of the environment the station hands its engine (`env`: the workstation service puts
+// mise's shims first on it), never this process's own. All facts are read live at every derivation, so a reload
+// moves them.
 //
 // Reachability: station code only — no route serves it and no step agent reaches it (GET /status reports the step
 // PATH, step_path, through stepPathNow).
@@ -31,6 +33,8 @@ export interface CellEnvSource {
   containerEngine: string;
   /** the Cell's AIHub key (a secret the station's command environment never carries) */
   apiKey(): string;
+  /** the environment the station hands its engine (HostServices.env): with command_path unset, its PATH is the PATH */
+  env: Readonly<Record<string, string | undefined>>;
 }
 
 /** Go Daemon.stepEnv: the Cell-owned step environment (runtime Config.stepEnv binds it). */
@@ -63,21 +67,21 @@ export function deployEnvPath(src: Pick<CellEnvSource, 'configPath' | 'profile'>
 /** Go Daemon.stepPathNow: the PATH a step process starts with, before its harness binary's directory. */
 export async function stepPathNow(src: CellEnvSource): Promise<string> {
   const p = await stepPath(cellStepEnv(src), '');
-  return p !== '' ? p : (process.env.PATH ?? '');
+  return p !== '' ? p : (src.env.PATH ?? '');
 }
 
 /** Go Daemon.commandPathNow: the PATH the station's in-process commands run under. */
-export function commandPathNow(src: Pick<CellEnvSource, 'commandPath'>): string {
+export function commandPathNow(src: Pick<CellEnvSource, 'commandPath' | 'env'>): string {
   const p = src.commandPath();
-  return p === '' ? (process.env.PATH ?? '') : p;
+  return p === '' ? (src.env.PATH ?? '') : p;
 }
 
 /**
- * Go Daemon.commandEnv: the environment the station's in-process commands start from — the sanitized step
- * environment (no PF_*, no secret value) with PATH set to the effective command PATH.
+ * Go Daemon.commandEnv: the environment the station's in-process commands start from — the engine's environment
+ * sanitized as a step's (no PF_*, no secret value) with PATH set to the effective command PATH.
  */
-export function commandEnv(src: Pick<CellEnvSource, 'commandPath' | 'apiKey'>, base: Readonly<Record<string, string | undefined>> = process.env): Record<string, string> {
-  const env = stepEnv({ base, additions: {}, secrets: [src.apiKey()] });
+export function commandEnv(src: Pick<CellEnvSource, 'commandPath' | 'apiKey' | 'env'>): Record<string, string> {
+  const env = stepEnv({ base: src.env, additions: {}, secrets: [src.apiKey()] });
   const p = commandPathNow(src);
   if (p === '') return env;
   delete env.PATH;

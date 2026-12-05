@@ -48,6 +48,20 @@ class OriginsTest {
         )) assertNull(bad, Origins.pairingLink(bad))
     }
 
+    @Test fun pairingLinkMayCarryTheHostsCaPin() {
+        val pin = "Ab_-" + "x".repeat(39)
+        val l = Origins.pairingLink("https://203.0.113.10:8443/app/pair#v1.$t.$pin")!!
+        assertEquals("https://203.0.113.10:8443", l.origin)
+        assertEquals(t, l.ticket)
+        assertEquals(pin, l.pin)
+        assertFalse("the ticket never reaches toString", l.toString().contains(t))
+        assertNull("no pin: a ts.net or http host", Origins.pairingLink("https://pf.tail1.ts.net/app/pair#v1.$t")!!.pin)
+        for (bad in listOf(
+            "https://h/app/pair#v1.$t.", "https://h/app/pair#v1.$t.${pin.dropLast(1)}", "https://h/app/pair#v1.$t.$pin.$pin",
+            "https://h/app/pair#v1.$t.$pin=", "https://h/app/pair#v1.$t.${pin}x", "https://h/app/pair#v1.$t:$pin",
+        )) assertNull(bad, Origins.pairingLink(bad))
+    }
+
     @Test fun cleartextBadge() {
         assertTrue(Origins.isCleartext("http://203.0.113.10:30080"))
         assertTrue(Origins.isCleartext("http://192.168.1.5:30141"))
