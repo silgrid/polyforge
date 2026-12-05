@@ -14,6 +14,7 @@ import { check, manifest, readChannel } from '../channel.mjs';
 import { stage } from '../release.mjs';
 import { releaseTrees } from '../tree.mjs';
 import { channelKey, directory, publish, reexecInNamespace, releaseTree, fixturePf } from './fixtures.mjs';
+import { proxyVariables, startProxy } from './proxy.mjs';
 
 if (!await reexecInNamespace(import.meta.url, test)) suite();
 
@@ -284,5 +285,41 @@ await stage({ root: c, releases: c + '/releases', downloads: c + '/downloads' },
       Object.fromEntries(newer.components.map(item => [item.name, item.tree])));
     assert.ok(blobs().slice(seen).every(sha => sha === pf), JSON.stringify(blobs().slice(seen)));
     assert.equal((await readdir(paths.releases)).length, 2);
+  });
+
+  // b5: check (and upgrade, which runs manifest and stage) read the proxy variables of the process, like segfetch.
+  // channel.invalid resolves only in the proxy, so reaching it means going through the proxy.
+  test('b5: a channel only the proxy reaches: check and stage go through HTTP_PROXY; NO_PROXY connects directly', async t => {
+    const saved = Object.fromEntries(proxyVariables.map(name => [name, process.env[name]]));
+    t.after(() => { for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value; });
+    const work = await directory(t);
+    const paths = location(await directory(t));
+    await mkdir(paths.releases, { recursive: true });
+    const signer = channelKey();
+    const server = await serve(t);
+    const proxy = await startProxy(t, { hosts: { 'channel.invalid': '127.0.0.1' } });
+    const { dir, channel } = await image(t, signer, [server.origin.replace('127.0.0.1', 'channel.invalid')]);
+    const published = await publish(work, signer, '0.3.0-dev.3', await releaseTree('new', fixturePf('v0.2.5')));
+    for (const [name, bytes] of published.files) server.files.set(name, bytes);
+    const self = { version: '0.3.0-dev.2', dir: join(work, 'no-release'), baseLevel: 1 };
+    await assert.rejects(check(self, { dir }), /channel-unavailable/);
+    assert.deepEqual(server.requests, [], 'without the variables the channel is out of reach');
+    process.env.HTTP_PROXY = proxy.url;
+    assert.equal((await check(self, { dir })).latest, '0.3.0-dev.3');
+    const installed = await stage(paths, channel, await manifest(channel), channel.origins);
+    assert.equal(installed.version, '0.3.0-dev.3');
+    assert.deepEqual(proxy.log.map(entry => `${entry.method} ${entry.target.split('/').pop()}`),
+      ['GET manifest.json', 'GET manifest.json', ...published.components.map(item => `GET ${item.sha256}`)]);
+    assert.equal(server.requests.length, 6);
+    // NO_PROXY names the origin: asked directly (the proxy variable points at a closed port).
+    process.env.HTTP_PROXY = 'http://127.0.0.1:1';
+    process.env.NO_PROXY = '127.0.0.1';
+    const direct = await image(t, signer, [server.origin]);
+    assert.equal((await check(self, { dir: direct.dir })).latest, '0.3.0-dev.3');
+    assert.equal(proxy.log.length, 6);
+    // A proxy URL Node cannot parse: channel-unavailable, the code alone.
+    delete process.env.NO_PROXY;
+    process.env.HTTP_PROXY = 'http://user:s3cret@[bad';
+    await assert.rejects(check(self, { dir: direct.dir }), error => error.message === 'channel-unavailable');
   });
 }
