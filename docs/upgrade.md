@@ -2388,3 +2388,12 @@ whose `[summarize]` rows it rejects (no `models`, an unprefixed candidate,
 an `interval_sec` outside 10–3600, an unknown key). A table written by
 dev.28 or dev.29 passes; if you edited one by hand since, fix or delete it
 before the rollback.
+
+## v0.3.0, `pf ops status` drops its model-health line (polyforge#286, dev.30)
+
+No station has sent a model-health summary since dev.29, so `pf ops
+status` printed `model health: no model-health summary from this daemon`
+every time; the line is gone, and with it the `model_health` member of
+the status contract and `model-health.json` from the Cell state items the
+pre-Cell layout check looks for. A script that matched the line must stop
+expecting it. Rolling back to dev.29 needs nothing.

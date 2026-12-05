@@ -270,7 +270,7 @@ dev.28 left them.
 Every Cell, `default` included, writes under `cells/<profile>/`
 (`daemon-id`, `machine-key`, `runtime-state.json`, `claiming.json`,
 `submit-queue.json`, `manual-models.json`, `events/`, `git/`,
-`model-health.json`, `task-reports/`, `step-agent*/`,
+`task-reports/`, `step-agent*/`,
 `summarize-cwd/`); with `harness_root` set, a Cell's harness dirs live
 under `<harness_root>/cells/<profile>/`. A data dir with the pre-Cell
 layout and no `layout-version` is refused at start: dev.29 carries no

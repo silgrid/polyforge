@@ -2531,9 +2531,9 @@ nothing outside a batch clears one. A batch is followed like any work item
 (`pf watch <batch> --once`).
 
 **Model health** — dev.28's read-only model profile and its warnings — is
-deferred in dev.29 (cut-list Y1): no command reads it and `pf ops status`
-carries no model-health summary. It was advisory telemetry only; no
-dispatch ever depended on it.
+deferred in dev.29 (cut-list Y1): no command reads it, and since dev.30
+`pf ops status` no longer prints the line that said so. It was advisory
+telemetry only; no dispatch ever depended on it.
 
 **Job cap:** `pf ops max N` applies at once and lasts until the station
 restarts; every start takes the configured cap (an explicit
