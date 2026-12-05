@@ -98,7 +98,7 @@ published; `simulate` runs the lane's test scenarios (`tests/<name>.yaml`,
 temporary capsule — it runs no lane script and touches no repository, and
 a scenario whose `expect` does not hold exits 1. Show the output; never
 publish or edit a lane on the agent's own initiative. Publishing a lane to
-AIHub, cloning, installing or deleting a public workflow is the `workflow`
+AIHub, cloning, installing, widening or deleting a published workflow is the `workflow`
 routing verb (`verbs/workflow.md`).
 
 ## The checks
