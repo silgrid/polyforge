@@ -1,7 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { lazyView, LoadDialog } from './lazy-view.tsx';
 import { usePhone } from './mobile-shell.ts';
-import { landingPage, visibleNav } from './settings/nav.tsx';
+// The navigation's pages are loaded with the dialog (LazySettings); their stylesheets stay here (scripts/vite-lazy-styles.mjs).
+import './lazy-styles.ts?of=./settings/nav.tsx';
 import type { SettingsNavPage } from './settings/nav.tsx';
 import { settingsPath } from './settings/terms.ts';
 import type { SettingsPage, SettingsPlace, SettingsTarget, SettingsViewProps } from './settings/types.ts';
@@ -11,7 +13,6 @@ import './settings-view.css';
 
 export type * from './settings/types.ts';
 export { useWorkstationSettings } from './settings/workstation-settings-client.ts';
-export { settingsPageOf } from './settings/nav.tsx';
 
 /** A place as a key: the dialog opens again at a new one. */
 const placeKey = (place?: SettingsPlace) => place ? JSON.stringify(place) : '';
@@ -20,8 +21,17 @@ const pageLabel = (label: string) => /^[A-Za-z]/.test(label) ? `${label} 设置`
 
 /** Keep this component mounted; set open to false in onClose. See SettingsViewProps for data ownership. */
 export function SettingsView(props: SettingsViewProps) {
-  return props.open ? <SettingsDialog key={placeKey(props.place)} props={props} /> : null;
+  return props.open ? <LazySettings key={placeKey(props.place)} props={props} /> : null;
 }
+
+/**
+ * The navigation and its pages (settings/nav.tsx) are a chunk of their own, fetched when 设置 first opens (lazy-view.tsx);
+ * until then a dialog titled 设置 stands in.
+ */
+type Nav = typeof import('./settings/nav.tsx');
+const LazySettings = lazyView(() => import('./settings/nav.tsx').then(nav => ({ props }: { props: SettingsViewProps }) =>
+  <SettingsDialog nav={nav} props={props} />),
+({ props }, failed) => <LoadDialog title="设置" what="设置" failed={failed} onClose={props.onClose} />);
 
 /**
  * The page shown and where on it; `visits` counts, per mount, the navigations naming a place on it: each mounts that
@@ -39,7 +49,8 @@ type At = { page: SettingsPage; target: SettingsTarget; visits: Readonly<Record<
  * the first lists the groups' pages, the second is one page under ← and its title with its path (设置 › 界面). ←, Esc
  * and the phone's back go up one level, from the list they close 设置. Opened at a page, it shows that page.
  */
-function SettingsDialog({ props }: { props: SettingsViewProps }) {
+function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) {
+  const { landingPage, settingsPageOf, visibleNav } = nav;
   const { onClose, onNavigate, workstation } = props;
   // The page's own root carries the theme in App; a fixture without App gets it from here.
   const shownTheme = useResolvedTheme(props.preferences?.theme);
@@ -48,7 +59,9 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
   // The page asked for stays asked for: one listed only once a read answers (AIHub › 用户 for an admin) shows then;
   // until it is listed, landingPage gives the page standing in for it.
   const [at, setAt] = useState<At>(() => {
-    const { page, ...target } = props.place ?? {};
+    const { page: asked, ...target } = props.place ?? {};
+    // A remembered page the navigation no longer has (App passes the client state's) opens the first page.
+    const page = asked === undefined ? undefined : settingsPageOf(asked) ?? landingPage(undefined, groups).id;
     return { page: page ?? landingPage(undefined, groups).id, target, visits: {}, list: page === undefined };
   });
   const titleId = useId();

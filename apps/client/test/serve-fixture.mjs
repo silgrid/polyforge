@@ -3,12 +3,13 @@ import { resolve } from 'node:path';
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
 import { bootGuard } from '../scripts/vite-boot-guard.mjs';
+import { lazyStyles } from '../scripts/vite-lazy-styles.mjs';
 import { createFixture } from './fixture.mjs';
 import { pwaManifest } from '../pwa-manifest.mjs';
 
 const assets = resolve(process.env.CLIENT_FIXTURE_ASSETS ?? '.cache/browser-fixture');
 await build({
-  configFile: false, root: 'src/renderer', base: './', mode: 'fixture', plugins: [react(), bootGuard(), pwaManifest()],
+  configFile: false, root: 'src/renderer', base: './', mode: 'fixture', plugins: [react(), bootGuard(), pwaManifest(), lazyStyles()],
   // As vite.web.config.ts: elkjs is not shipped, mermaid's ELK layout gets the stub.
   resolve: { alias: [{ find: /^elkjs(?:\/.*)?$/, replacement: resolve('src/renderer/elk-unsupported.ts') }] },
   build: { outDir: assets, emptyOutDir: true },
