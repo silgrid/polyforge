@@ -267,6 +267,11 @@ export class HostError extends Error {
     this.outcome = outcome;
     this.body = body;
   }
+
+  /** The same failure in the page's own sentence (for a refusal's code), with `detail` under it. */
+  reworded(message: string, detail = this.detail): HostError {
+    return new HostError(message, { status: this.status, code: this.code, detail, outcome: this.outcome, body: this.body, cause: this });
+  }
 }
 
 /** A write that wrote nothing: hostJson's refusal, or the transport's (pi-web.ts WriteRefused). */
@@ -318,8 +323,9 @@ export function hostJsonFrom(send: (path: string, init: RequestInit & { timeoutM
     }
     const said = nonempty(data?.error)?.slice(0, 2000);
     const fields = { status, code: nonempty(data?.code), detail: nonempty(data?.detail), body: data ?? {} };
+    // A proxy that could not reach the host service: a read may go again; a write may have reached it.
     if (!said && (status === 502 || status === 503 || status === 504)) {
-      throw new HostError(hostUnavailableText(status), { ...fields, outcome: write ? 'unknown' : undefined });
+      throw write ? new HostError(hostText.unknown, { ...fields, outcome: 'unknown' }) : new HostError(hostUnavailableText(status), fields);
     }
     const outcome = !write ? undefined : data?.outcome === 'refused' ? 'refused'
       : data?.outcomeUnknown === true || status === 408 || (status >= 500 && !said) ? 'unknown' : undefined;

@@ -55,7 +55,7 @@ test('a write that times out or loses its connection has an unknown outcome, not
   const proxied = answering(() => new Response('', { status: 502 }));
   const lost = await failure(hostJsonFrom(proxied.send)('/api/host/aihub', { method: 'POST', body: { action: 'stop' } }));
   assert.ok(lost instanceof HostError);
-  assert.deepEqual([lost.status, lost.outcome], [502, 'unknown']);
+  assert.deepEqual([lost.status, lost.outcome, lost.message], [502, 'unknown', hostText.unknown]);
   // The host said it does not know (a 5xx without its reason, or outcomeUnknown).
   for (const answer of [Response.json({}, { status: 500 }), Response.json({ error: '投递超时。', outcomeUnknown: true }, { status: 409 })]) {
     const unsure = await failure(hostJsonFrom(answering(() => answer).send)('/api/team-messages', { method: 'POST', body: {} }));

@@ -241,7 +241,7 @@ test('says why an install, a login or a logout failed', async ({ page }) => {
 test('a host that cannot be reached reads in Chinese, never in the browser\'s own words', async ({ page }) => {
   await page.route('**/api/settings/github', route => route.abort('connectionrefused'));
   await openGitHub(page);
-  await expect(region(page).getByText('无法连接主机，请重试。', { exact: true })).toBeVisible();
+  await expect(region(page).getByText('无法连接主机，请稍后重试。', { exact: true })).toBeVisible();
   await expect(region(page)).not.toContainText('Failed to fetch');
 });
 
