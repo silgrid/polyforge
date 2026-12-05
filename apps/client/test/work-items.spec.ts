@@ -2394,12 +2394,41 @@ test('结束状态在右栏与工单页都显示中文：工单 wrapped、cancel
   await page.goto(url + '?pane=1');
   const jobs = page.getByRole('complementary', { name: '工单', exact: true });
   const row = jobs.getByRole('button', { name: /sandbox#285/ });
-  await expect(row.locator('.jobs-status')).toHaveText('已完成');
+  await expect(row.locator('.work-status')).toHaveText('已完成');
   await row.click();
-  await expect(jobs.locator('.jobs-detail-meta .jobs-status')).toHaveText('已取消');
+  await expect(jobs.locator('.jobs-detail-meta .work-status')).toHaveText('已取消');
   await subpage(page, '任务').click();
   await expect(list(page, '任务').getByRole('button', { name: /达到上限的任务/ }).locator('.work-status')).toHaveText('已达上限');
   await expect(list(page, '任务').getByRole('button', { name: /被中断的任务/ }).locator('.work-status')).toHaveText('已中断');
+});
+
+test('工单状态徽标只有一套配色：右栏里 wrapped 与工单页一样是绿色，步骤记录也用它', async ({ page }) => {
+  const { setWatch } = await mock(page, { pane: true });
+  await page.route(url => url.pathname === '/api/polyforge/cards', route => route.fulfill({ json: { pfPresent: true, cards: [
+    { job: { wi: 'wi_285', slug: 'sandbox#285', profile: 'lab', status: 'wrapped' }, goal: items[2].goal }] } }));
+  setWatch('wi_285', { status: { wi: 'wi_285', slug: 'sandbox#285', workflowStatus: 'running', currentStep: 'deploy',
+    steps: [{ name: 'deploy', status: 'in_progress' }] } });
+  await page.goto(url + '?pane=1');
+  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
+  const tone = (name: string) => page.evaluate(variable => {
+    const probe = document.querySelector('.app-shell')!.appendChild(document.createElement('i'));
+    probe.style.color = `var(${variable})`;
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, name);
+  const color = (badge: ReturnType<typeof page.locator>) => badge.evaluate(element => getComputedStyle(element).color);
+  const row = jobs.getByRole('button', { name: /sandbox#285/ });
+  const wrapped = row.locator('span:not(.jobs-row-icon)[data-status="wrapped"]');
+  await expect(wrapped).toHaveText('已完成');
+  expect(await color(wrapped)).toBe(await tone('--green'));
+  await row.click();
+  const running = jobs.locator('.jobs-detail-meta [data-status="running"]');
+  await expect(running).toHaveText('运行中');
+  expect(await color(running)).toBe(await tone('--blue'));
+  // One class paints them all: the pane's rows, its detail and the step record.
+  await expect(jobs.locator('.work-status')).not.toHaveCount(0);
+  await expect(page.locator('.jobs-status, .step-status')).toHaveCount(0);
 });
 
 test('停在「已完成」或「全部状态」时点已结束工单的链接：状态筛选不变，该行被选中', async ({ page }) => {

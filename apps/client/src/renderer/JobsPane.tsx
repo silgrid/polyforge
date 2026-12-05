@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import type { ReactNode } from 'react';
 import { errorText } from '../shared/contract.ts';
 import type { JobDetail, JobRow, ListFailure, TaskRow, Transport } from '../shared/contract.ts';
-import { workflowSteps } from '../shared/jobs-wire.ts';
+import { runningTask, taskElapsed, workflowSteps } from '../shared/jobs-wire.ts';
 import { dateMinute, formatDuration } from './format.ts';
 import { createJobAnswers, JobAnswerForm, JobAnswerHistory, mountJobAnswers } from './JobAnswer.tsx';
 import { ListNote } from './ReadFailure.tsx';
@@ -10,7 +10,7 @@ import type { ListNoteProps } from './ReadFailure.tsx';
 import { BackIcon, NextIcon } from './ui/icons.tsx';
 import { call } from './transport.ts';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
-import { candidateLabel, statusLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
+import { candidateLabel, statusLabel, stepLabel, StepProgress, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
 import type { DispatchClient } from './WorkStepPreview.tsx';
 
 type Read<T> = { revision: number } & ({ value: T; error?: never } | { value?: never; error: string });
@@ -47,19 +47,10 @@ const jobKey = ({ wi, profile }: JobRow) => JSON.stringify([wi, profile]);
 type PaneTab = 'jobs' | 'tasks';
 const tabLabels: Record<PaneTab, string> = { jobs: '进行中的工单', tasks: '进行中的任务' };
 const taskTitle = (task: TaskRow) => task.goal.split('\n').map(line => line.trim()).find(Boolean) ?? task.id;
-/** pf's only non-terminal task state is running (internal/polyforge/task/task.go). */
-const runningTask = (task: TaskRow) => task.status === 'running';
-function taskElapsed(task: TaskRow, now = Date.now()) {
-  if (task.wallMs) return task.wallMs;
-  return task.startedAt ? now - Date.parse(task.startedAt) : undefined;
-}
 const displayRef = (slug: string) => slug.match(/#\d+$/)?.[0] ?? slug;
 const titleOf = (row: Pick<JobRow, 'slug' | 'goal'>) => row.goal ? `${displayRef(row.slug)} ${row.goal}` : row.slug;
 const projectOf = (slug: string) => slug.match(/^(.+)#\d+$/)?.[1];
 
-function Status({ status }: { status: string }) {
-  return <span className="jobs-status" data-status={status}>{statusLabel(status)}</span>;
-}
 
 function PaneIcon({ name }: { name: 'refresh' | 'task' }) {
   const paths = {
@@ -94,7 +85,7 @@ function TaskList({ read, onOpenTask, onOpenSettings }: {
   const back = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const returnFocus = useRef<string>(undefined);
-  const rows = read?.value?.rows.filter(runningTask) ?? [];
+  const rows = read?.value?.rows.filter(row => runningTask(row.status)) ?? [];
   const task = rows.find(row => `${row.profile}/${row.id}` === selected);
   const shown = task && selected;
   useLayoutEffect(() => {
@@ -113,7 +104,7 @@ function TaskList({ read, onOpenTask, onOpenSettings }: {
       }}><BackIcon />返回列表</button>
       <h3>{taskTitle(task)}</h3>
       <div className="jobs-detail-meta">
-        <Status status={task.status} />
+        <WorkStatus value={task.status} />
         {onOpenTask && <button type="button" className="shell-button jobs-link" onClick={() => onOpenTask(task)}>
           <NextIcon />在任务页查看
         </button>}
@@ -149,7 +140,7 @@ function TaskList({ read, onOpenTask, onOpenSettings }: {
                   <small>{[row.project, row.model && candidateLabel(row.model), elapsed !== undefined && `已运行 ${formatDuration(elapsed)}`]
                     .filter(Boolean).join(' · ')}</small>
                 </span>
-                <Status status={row.status} />
+                <WorkStatus value={row.status} />
               </button>
             </li>;
           })}</ul>}
@@ -292,7 +283,7 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
 
   function refresh() { setRevision(++revisionRef.current); }
   const tasksRefreshing = taskRead?.revision !== taskRevision;
-  const taskCount = taskRead?.value?.rows.filter(runningTask).length;
+  const taskCount = taskRead?.value?.rows.filter(row => runningTask(row.status)).length;
   const tabs = (['jobs', 'tasks'] as const).map(id => {
     const count = id === 'jobs' ? list?.value?.rows.length : taskCount;
     return { id, label: tabLabels[id], badge: count !== undefined ? <span className="side-tab-count">{count}</span> : undefined };
@@ -325,7 +316,7 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
           </button>
           <h3>{titleOf({ slug: value?.slug ?? selected.slug, goal: row?.goal })}</h3>
           <div className="jobs-detail-meta">
-            <Status status={detailStatus(row ?? selected)} />
+            <WorkStatus value={detailStatus(row ?? selected)} />
             {onOpenWorkItem && <button type="button" className="shell-button jobs-link" onClick={() => onOpenWorkItem(selected.wi)}>
               <NextIcon />完整工单
             </button>}
@@ -364,7 +355,7 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
                 <span className="jobs-row-title"><span>{titleOf(row)}</span>
                   <small>{[row.project ?? projectOf(row.slug), row.currentStep && stepLabel(row.currentStep), row.question].filter(Boolean).join(' · ')}</small>
                 </span>
-                <Status status={row.status} />
+                <WorkStatus value={row.status} />
               </button>
             </li>)}</ul>
           </>}

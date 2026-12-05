@@ -34,7 +34,9 @@
 }
 .step-question-note button:hover { background: var(--blue-bg); }
 
-.step-status {
+/* The status badge of a work item, a step or a task (WorkStatus): one look, one set of colours on every page. */
+.work-status {
+  display: inline-block;
   flex: 0 0 auto;
   max-width: 40%;
   padding: 2px 7px;
@@ -45,10 +47,10 @@
   font-weight: var(--pf-ui-medium, 500);
   overflow-wrap: anywhere;
 }
-.step-status:is([data-status='running'], [data-status='in_progress']) { color: var(--blue); background: var(--blue-bg); }
-.step-status:is([data-status='done'], [data-status='completed'], [data-status='wrapped']) { color: var(--green); background: var(--green-bg); }
-.step-status:is([data-status='awaiting_owner'], [data-status='needs_input'], [data-status='blocked']) { color: var(--amber); background: var(--amber-bg); }
-.step-status:is([data-status='failed'], [data-status='failed_gate']) { color: var(--red); background: var(--red-bg); }
+.work-status:is([data-status='running'], [data-status='in_progress']) { color: var(--blue); background: var(--blue-bg); }
+.work-status:is([data-status='done'], [data-status='completed'], [data-status='wrapped']) { color: var(--green); background: var(--green-bg); }
+.work-status:is([data-status='awaiting_owner'], [data-status='needs_input'], [data-status='blocked']) { color: var(--amber); background: var(--amber-bg); }
+.work-status:is([data-status='failed'], [data-status='failed_gate']) { color: var(--red); background: var(--red-bg); }
 
 .step-dispatch, .step-record {
   min-width: 0;

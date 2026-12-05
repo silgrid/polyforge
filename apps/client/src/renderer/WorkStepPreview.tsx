@@ -75,8 +75,9 @@ export function relativeTime(at: string, now = Date.now()): string {
   return day.format(new Date(at));
 }
 
-function StepStatus({ value, label = statusLabel(value) }: { value: string; label?: string }) {
-  return <span className="step-status" data-status={value}>{label}</span>;
+/** A work item's, a step's or a task's status as its badge: one look and one set of colours on every page (dev.30 CU3). */
+export function WorkStatus({ value }: { value: string }) {
+  return <span className="work-status" data-status={value}>{statusLabel(value)}</span>;
 }
 
 export type DispatchClient = {
@@ -317,7 +318,7 @@ export function StepProgress({ detail, selected, onSelect, hiddenQuestionStep, d
       </div>
       {dispatch && <Dispatch client={dispatch} step={step.name} refresh={refresh} models={models} />}
       <div className="step-record">
-        <div className="step-record-header"><span>步骤记录</span><StepStatus value={step.status} /></div>
+        <div className="step-record-header"><span>步骤记录</span><WorkStatus value={step.status} /></div>
         {(model || usage) && <dl className="step-facts">
           {model && <div><dt>当前模型</dt><dd>{model}</dd></div>}
           {usage && <div><dt>上下文用量</dt><dd>{usage}</dd></div>}
