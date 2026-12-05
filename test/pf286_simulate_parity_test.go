@@ -584,7 +584,8 @@ func pf286Parity(t *testing.T, laneName string) {
 	}
 	// the scenarios without a project switch on one daemon: all at once,
 	// or — an exclusive lane holds a project to one unfinished work item —
-	// one after another, a parked one cancelled before the next is filed
+	// one after another, a parked one paused and cancelled before the next
+	// is filed
 	main := newV1Daemon(t, inst, pf286WarmWindow)
 	main.start()
 	var batch []*pf286Live
@@ -592,15 +593,17 @@ func pf286Parity(t *testing.T, laneName string) {
 		if sc.project != "" {
 			continue
 		}
+		if lane.Exclusive && len(runs) > 0 && runs[len(runs)-1].got.Final == "awaiting_owner" {
+			// the parked one is still running: paused (its session ends), then cancelled, before the next is filed
+			prev := runs[len(runs)-1].wi
+			main.pf(t, "pause", prev)
+			waitUntil(t, 120*time.Second, "the parked exclusive work item "+prev+" paused", func() bool { return inst.wiStatus(t, prev) == "paused" })
+			main.pf(t, "cancel", prev)
+			waitUntil(t, 120*time.Second, "the parked exclusive work item "+prev+" canceled", func() bool { return inst.wiStatus(t, prev) == "canceled" })
+		}
 		r := start(main, sc)
 		if lane.Exclusive {
 			pf286Await(t, inst, []*pf286Live{r}, 10*time.Minute)
-			if r.got.Final == "awaiting_owner" {
-				main.pf(t, "cancel", r.wi)
-				waitUntil(t, 120*time.Second, "the parked exclusive work item "+r.wi+" ends canceled", func() bool {
-					return inst.wiStatus(t, r.wi) == "canceled"
-				})
-			}
 			continue
 		}
 		batch = append(batch, r)
