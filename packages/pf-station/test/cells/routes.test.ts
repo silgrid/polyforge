@@ -111,8 +111,6 @@ test('G6: a step or task token on a Host write row, the /aihub proxy or a Cell c
   }
   assert.deepEqual(h.def.hub.forwards, [], 'no proxied request reached a hub');
   assert.deepEqual(h.second.hub.forwards, []);
-  assert.deepEqual(h.def.rt.events, [], 'no reload ran');
-  assert.deepEqual(h.second.rt.events, []);
 });
 
 test('the proxy forwards the escaped path, query and body through the named Cell\'s client and relays the answer', T, async (t) => {

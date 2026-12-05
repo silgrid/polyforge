@@ -505,7 +505,6 @@ export class CellEngine implements Cell {
       loadFile: () => host.loadFile(this.profile),
       crossCellConflict: (plan) => host.crossCellConflict(this.profile, plan),
       reportUserLanes: () => void this.reportUserLanes(),
-      appendEvent: (wi, kind, body) => this.#append(wi, kind, body),
       startQueries: () => {
         if (this.#queryLoop === null && !this.runCtl.signal.aborted) this.#queryLoop = queryLoop(this.jobsCell, this.runCtl.signal).catch(() => {});
       },

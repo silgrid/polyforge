@@ -620,8 +620,8 @@ After a successful write `pf config` (and the workstation's settings)
 asks the running station to apply it (`POST /config/reload`); there is no
 file watcher and no separate reload verb (cut-list M5), so a hand edit
 takes effect with the next write through either writer or at the next
-station start. A bad reload applies nothing, names the offending key, emits
-one redacted event (key names only) and never stops the station. The
+station start. A bad reload applies nothing, names the offending key in its
+answer and never stops the station (since dev.30 no reload writes an event). The
 reload entry point refuses step and task tokens
 (`docs/reference/uds-routes.md`).
 

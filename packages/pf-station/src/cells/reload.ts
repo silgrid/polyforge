@@ -59,26 +59,24 @@ async function reloadLocked(core: CellCore): Promise<cli.ConfigReloadResponse> {
   try {
     next = core.ports.loadFile();
   } catch (err) {
-    throw await reloadFailed(core, ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errText(err), null);
+    throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errText(err));
   }
   const newServer = core.flagPinned.has('server') ? core.server : next.server; // an explicit launch flag pins it
   const newKey = core.flagPinned.has('api_key') ? core.effectiveKey : next.apiKey;
   try {
     validateConfigForDaemon(next);
   } catch (err) {
-    throw await reloadFailed(core, ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errText(err), null);
+    throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errText(err));
   }
   // the cross-Cell conflict and the mapping removal checks run before anything is applied: all-or-nothing
   if (!cellPlan(core).equal(next.mapping)) {
     const why = core.ports.crossCellConflict(next.mapping);
     if (why !== '') {
-      throw await reloadFailed(
-        core,
+      throw new PfError(
         ERROR_CODES.ErrDaemonConflict,
         'config reload: the [workspace] mapping conflicts with a serving Cell — ' +
           why +
           "; nothing was applied: a directory may be a workspace of several Cells only with disjoint projects, and no Cell's workspace may lie inside another Cell's",
-        ['[workspace]'],
       );
     }
   }
@@ -86,13 +84,13 @@ async function reloadLocked(core: CellCore): Promise<cli.ConfigReloadResponse> {
   let reopen = closeForUnbind(core, next.mapping);
   try {
     const removal = checkMappingRemoval(core, next.mapping);
-    if (removal !== null) throw await reloadFailed(core, ERROR_CODES.ErrDaemonConflict, removal.detail, null);
+    if (removal !== null) throw new PfError(ERROR_CODES.ErrDaemonConflict, removal.detail);
     // the connection check is the last refusal: on success it records an adopted key or a pending rotation
     let connOutcome: string;
     try {
       connOutcome = await checkConnectionChange(core, newServer, newKey);
     } catch (err) {
-      throw await reloadFailed(core, ERROR_CODES.ErrDaemonConflict, asPfError(err)?.detail ?? errText(err), ['server', 'api_key']);
+      throw new PfError(ERROR_CODES.ErrDaemonConflict, asPfError(err)?.detail ?? errText(err));
     }
 
     // everything validated — apply. Restart-only and CLI-only keys compare against the startup file (they never
@@ -142,7 +140,7 @@ async function reloadLocked(core: CellCore): Promise<cli.ConfigReloadResponse> {
         try {
           applyLive(core, key, next);
         } catch (err) {
-          throw await reloadFailed(core, ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errText(err), [key]);
+          throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'config reload: ' + errText(err));
         }
         add(key, cls, 'applied', '');
       }
@@ -181,44 +179,10 @@ async function reloadLocked(core: CellCore): Promise<cli.ConfigReloadResponse> {
     overridden.sort(gotext.compareGo);
     const resp: cli.ConfigReloadResponse = { outcomes, pending, overridden };
     core.reloadStatus = { pending, overridden, outcomes };
-    await appendEvent(core, 'config_reload', {
-      applied_keys: nilIfEmpty(outcomes.filter((o) => o.status === 'applied').map((o) => o.key)),
-      pending: nilIfEmpty(pending),
-      overridden: nilIfEmpty(overridden),
-    });
     return resp;
   } finally {
     if (reopen) setExecDisabled(core, ExecDisabledNoWorkspace, '');
   }
-}
-
-/** A Go slice built by append from nil: null while empty (its JSON in an event body). */
-function nilIfEmpty(xs: string[]): string[] | null {
-  return xs.length === 0 ? null : xs;
-}
-
-/** Go d.obs.Events().Append, its error ignored. */
-async function appendEvent(core: CellCore, kind: string, body: Record<string, unknown>): Promise<void> {
-  const append = core.ports.appendEvent;
-  if (append === null) return;
-  try {
-    await append('', kind, body);
-  } catch {
-    // Go: `_ = d.obs.Events().Append(…)`
-  }
-}
-
-/** Go reloadFailed: one redacted failure event (key names only) and the typed error. */
-async function reloadFailed(core: CellCore, code: string, detail: string, keys: string[] | null): Promise<PfError> {
-  const names = keys !== null && keys.length > 0 ? keys : errKeyNames(detail);
-  await appendEvent(core, 'config_reload_failed', { keys: names });
-  return new PfError(code, detail);
-}
-
-/** Go errKeyNames: the known key names an error message mentions (null = none). */
-function errKeyNames(detail: string): string[] | null {
-  const out = configKeys().filter((k) => detail.includes(k));
-  return out.length === 0 ? null : out;
 }
 
 /** Go pinnedDetail. */
