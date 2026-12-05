@@ -68,13 +68,15 @@ function verbOf(argv: readonly string[]): [string, string] {
 }
 
 const CUT_VERBS: Record<string, string> = {
-  profile: 'O1 (cell/profile lose their CLI shell)',
-  cell: 'O1 (cell/profile lose their CLI shell; `cell rotate-key` hangs on O-a)',
+  profile: 'O1 (profile loses its CLI shell)',
   migrate: 'D6 (old-format migration)',
   components: '§1.5 (daemon/supervise/components/migrate deleted)',
   daemon: '§1.5 (daemon/supervise/components/migrate deleted)',
   supervise: '§1.5 (daemon/supervise/components/migrate deleted)',
 };
+
+/** The `pf cell` actions dev.29 deletes (O1, O-a); `cell list` is not among them. */
+const CUT_CELL_ACTIONS: ReadonlySet<string> = new Set(['add', 'update', 'repair', 'rotate-key', 'remove', 'cleanup']);
 
 /**
  * Runs of what dev.29 deletes (PFTS cut-list), not applicable to the TS pf: off for the Go pf, on for the TS
@@ -84,6 +86,8 @@ export function cutFor(run: RunRec): Skip | undefined {
   const [verb, sub] = verbOf(run.argv);
   const cut = (what: string): Skip => ({ why: `not in the TS pf: cut-list ${what}`, exec: true });
   if (Object.hasOwn(CUT_VERBS, verb)) return cut(CUT_VERBS[verb] as string);
+  // `pf cell list` stays read-only (dev.29 17a7c029: the v0.2 → v0.3 migration scripts read it); the other actions are gone
+  if (verb === 'cell' && CUT_CELL_ACTIONS.has(sub)) return cut(`O1 (cell ${sub}: the workstation's settings add, change and remove Cells; only \`cell list\` stays)`);
   if (verb === 'help' && Object.hasOwn(CUT_VERBS, sub)) return cut(CUT_VERBS[sub] as string);
   if ((verb === 'help' && sub === '') || verb === '') return cut('§1.5 (the verb list loses the deleted verbs)');
   if (verb === 'config' && (sub === 'migrate' || sub === 'reload')) return cut('D6/M5 (config migrate, config reload)');
