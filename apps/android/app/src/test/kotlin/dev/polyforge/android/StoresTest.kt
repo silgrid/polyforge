@@ -51,6 +51,22 @@ class StoresTest {
         CredentialStore(tmp.newFolder(), SoftwareBox(), "p").save("../x", cred)
     }
 
+    @Test fun hostStoreKeepsAPinnedCaAndForgetsIt() {
+        val f = File(tmp.newFolder(), "hosts.json")
+        val s = HostStore(f)
+        val pem = PinnedCa.pem(TestPki.caA)
+        val a = s.put(Host(s.newId(), "a", "https://203.0.113.10:8443", "d1", "Pixel", 1, ca = pem))
+        val b = s.put(Host(s.newId(), "b", "https://pf.tail1.ts.net", "d2", "Pixel", 2))
+        val again = HostStore(f)
+        assertEquals(TestPki.caA, again.get(a.id)!!.pinnedCa)
+        assertNull(again.get(b.id)!!.ca)
+        assertNull(again.get(b.id)!!.pinnedCa)
+        assertFalse("no key for a host without one", f.readText().substringAfter("pf.tail1.ts.net").contains("\"ca\""))
+        again.update(a.id) { it.copy(ca = null) }
+        assertNull(HostStore(f).get(a.id)!!.ca)
+        assertEquals("still version 1: an older app reads the file and ignores the key", 1, org.json.JSONObject(f.readText()).getInt("version"))
+    }
+
     @Test fun hostStoreKeepsOneEntryPerOrigin() {
         val f = File(tmp.newFolder(), "hosts.json")
         val s = HostStore(f)

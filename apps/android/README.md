@@ -41,13 +41,33 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   `EmbeddedTs.kt` (Android glue), `Tailnet.kt` (pure rules), `TsNode.kt`, `TsLifecycle.kt`, `StateCrypto.kt`.
 - **设置**: 「Tailscale 连接方式」, account / tailnet / node name / key expiry, 退出登录, node name before the first login,
   高级 → custom control server (Headscale tests), 开源许可 (generated, `Licenses.kt`), 复制诊断 (no secrets).
+- **主机自己签发的证书 (dev.31 HTTPS-PHONE, `PinnedCa.kt`)**: a host on an IP address serves HTTPS under Caddy's internal
+  CA, which no phone trusts. Its pairing code is `…/app/pair#v1.<ticket>.<pin>`, `pin` the CA certificate's SHA-256
+  (base64url); the confirm screen says so with the first 8 bytes of the fingerprint. Before the ticket leaves the phone
+  the app reads the CA (`GET /api/devices/ca`, `HostApi.hostCa`, over a connection that verifies nothing and sends
+  nothing secret) and keeps it only when its hash is the pin (else 「与二维码不符」, nothing sent); `hosts.json` keeps it
+  per host (`ca`, PEM). From then on that host — and only it — trusts, besides the system's roots, a certificate issued
+  under that CA for the host's address and valid at the handshake: the native client through
+  `HttpUrlTransport(Tls.Pinned)`; the WebView in `onReceivedSslError` (the only hook it has: it hands over the server's
+  own certificate, not the chain), where the shell reads the chain the server sends with a handshake of its own, runs
+  PKIX with the CA as the only anchor, checks the address itself (WebView reports a wrong address under an unknown CA as
+  "untrusted") and only then `proceed()`s — WebView remembers that for the host and that exact chain, so the page's
+  fetch/XHR, EventSource, WebSocket (`wss://`) and downloads follow without asking; Caddy's renewed certificates ask once
+  more. Any other origin, another CA (the host's Caddy volume replaced), an expired or not-yet-valid certificate, or one
+  for another address is refused with a sentence naming a way that works (re-pair from a new code, or the ts.net
+  address). 设置 → 主机证书 lists the pinned hosts with their fingerprints and 「移除信任」 (the host stays; WebView forgets
+  the chains it accepted). Not covered: a 100.x host with its own CA through the embedded node (its fetch verifies the
+  system's roots: `Failure.PinnedViaEmbedded`, use the ts.net address or the phone's Tailscale app), and a typed address
+  (「手动填写」 has no pin: no trust on first use). Measured on Redroid (WebView 128) before it was built: every request
+  type above, a renewed certificate mid-page, a replaced CA, an expired certificate, another address.
 - **S0 spike screen** (`app/src/s0`, `S0Activity` + self-check): debug build types only, opened from 设置 → S0 自检 or
   by `s0/run-s0.sh`.
 
 | Shell file (`app/src/main/kotlin/dev/polyforge/android/`) | What |
 |---|---|
 | `Origins.kt` | origins, the strict pairing-link parser (AH §3.1), manual address, navigation policy, 「明文」 rule |
-| `HostApi.kt` | native client of the pairing/device API (AH §3), failures by `code` |
+| `HostApi.kt` | native client of the pairing/device API (AH §3), failures by `code`; `HttpUrlTransport` (system / pinned / reading TLS) |
+| `PinnedCa.kt` | a host's own CA: parse, pin, PKIX check against it alone, the native client's system-or-pinned trust, reading a server's chain |
 | `DeviceAuth.kt` | pair (QR / key), device login (one at a time), revoke, remove; `CookieJar` interface |
 | `CredentialStore.kt`, `KeystoreBox.kt`, `HostStore.kt` | `cred-<id>.enc` (AES-256-GCM, AAD per host), `hosts.json`, both in noBackupFilesDir |
 | `ShellPolicy.kt` | back policy, WebView gate (≥126), file chooser split, QR decoder, bridge shim + messages |
@@ -89,7 +109,8 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 ## Tests
 
 ```sh
-# JVM unit tests (credential store, URL/origin rules, pairing client against a fake host, policies, QR decoder)
+# JVM unit tests (credential store, URL/origin rules, pairing client against a fake host, policies, QR decoder; the pinned
+# CA against keytool-made certificates and a local HTTPS server, TestPki.kt)
 unshare -n sh -c 'ip link set lo up && exec "$@"' netns ./gradlew --offline :app:testDebugUnitTest
 # Redroid end to end against two real local stations (V service, throwaway state): pairing via the app's ZXing
 # decoder (Redroid has no camera), manual entry, switching, back, re-auth, revoke, file chooser
@@ -97,6 +118,10 @@ python3 -I e2e/run_e2e.py --work <dir>          # after s0/redroid.sh up and ass
 # S9 end to end: the embedded node against the private Headscale and a real V station reachable only via the tailnet
 # (default mode, login, pairing, reverse bypass, background > 60 s, network change, D2, key expiry, logout, fallback)
 python3 -I e2e/run_e2e_ts.py --work <dir> --s0-work <redroid.sh WORK>
+# dev.31 HTTPS-PHONE: a host on an IP address behind the real Caddy front (Caddyfile.linux) and the real V station, a
+# Redroid of its own: QR pairing with the CA's pin, the page through the pinned CA, 设置 → 主机证书 removal, a new scan,
+# a replaced CA refused. The redroid APK built WITHOUT -Ppf.testCa; containers/network/volumes named <prefix>-*, removed after
+python3 -I e2e/run_e2e_pinned_ca.py --work <dir> --prefix <name prefix> [--subnet 172.31.231] [--adb-port 15631]
 ```
 
 ```sh

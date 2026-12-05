@@ -250,6 +250,8 @@ caddy=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filt
 docker exec "$caddy" cat /data/caddy/pki/authorities/local/root.crt > workstation-ca.crt
 ```
 
+手机（dev.31）：经「对外访问」的 ts.net 地址用 Tailscale 签发的公网受信证书（`tailscale serve --https=443`），手机什么都不用装。直连 IP 时，安卓 App 扫「添加手机」的码：码里带这张根证书的 SHA-256，App 配对前从主机下载根证书（`GET /api/devices/ca`）、核对指纹，之后只对这台主机信任由它签发、与主机地址相符、在有效期内的证书，系统信任库和其他主机不受影响（安卓 App 说明「主机自己签发的证书」）。主机经 Caddy 拿到根证书：`Caddyfile.linux` 在 compose 网络里另开一个明文监听 `:8079`，任何路径都只回 `root.crt`（同目录的私钥永远不出），安装器不发布这个端口；station 的 `PF_STATION_HTTPS_CA_URL`（`compose.linux.yaml`）指向它。这两处都由安装器写入，dev.31 之前装的主机要用 0.3.0-dev.31 或更新的安装包 `--upgrade` 一次，否则「添加手机」提示主机没有给出证书指纹。手机浏览器直连仍须先手动信任上面导出的根证书，或改走 ts.net 地址。
+
 外层 Caddy 已负责公网 TLS 时，以 `--bind 127.0.0.1` 安装，两层使用同一个域名，外层转发 Host 和 Origin 并用该域名做 SNI。
 
 ```caddyfile
