@@ -256,11 +256,10 @@ const OUTPUTS = [
   ['android/app/src/main/res/values/ic_launcher.xml', 'text', adaptiveColour],
   ['android/app/src/main/res/drawable/ic_launcher_foreground.xml', 'text', vectorDrawable(master, false)],
   ['android/app/src/main/res/drawable/ic_launcher_monochrome.xml', 'text', vectorDrawable(master, true)],
-  // iPhone app (XcodeGen's iOS application preset names the AppIcon set) and the Capacitor lab: opaque, full bleed.
+  // iPhone app (XcodeGen's iOS application preset names the AppIcon set): opaque, full bleed.
   ['ios/App/Resources/Assets.xcassets/Contents.json', 'text', catalog],
   ['ios/App/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json', 'text', appIconSet.replace('%FILE%', 'AppIcon-1024.png')],
   ['ios/App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png', 'png', square(master), 1024, true],
-  ['mobile/ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png', 'png', square(master), 1024, true],
   // Home page: tab icon and the header and footer marks (26 and 22 px).
   ['site/src/favicon.svg', 'text', `${small.text}\n`],
 ];

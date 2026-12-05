@@ -168,7 +168,8 @@ printf '%s\\n' "\$key" | ./install-workstation.sh --upgrade --data-dir ~/polyfor
 - 主机以运行安装器的用户运行（经 sudo 时是 sudo 前的用户），工作空间目录属谁都可以；目录不存在时由安装器为这个用户新建。数据目录里的 \`station/\` 由安装器交给这个用户。
 - \`--cpus N\`、\`--memory MIB\`：主机容器的资源上限；不传时沿用现有容器的上限，没有容器时取服务器的 70%。
 - \`--aihub\`：主机启动后同时启动内置 AIHub，倒数第二行是 \`AIHub: running\` 或 \`AIHub: failed <代码>\`，启动失败不算安装失败；不传时保持现状。\`--aihub-owner NAME\`：内置 AIHub 管理员的显示名，默认是主机用户的用户名；重跑不传时沿用上次给过的显示名。
-- HTTP 明文传输密钥和登录 Cookie，只适合内网或 VPN；其他情况用 HTTPS。
+- \`--host\` 可以是域名、IPv4 地址或 IPv6 地址（如 \`2001:db8::1\`，方括号可带可不带）。
+- 发布在非回环地址上的主机只用 HTTPS（Caddy 在前，用它的内部 CA 签证书）。HTTP 只用于回环地址（\`--bind 127.0.0.1\` 或 \`::1\`，由这台服务器上的外层代理负责 TLS），明文传输密钥和登录 Cookie。以前用 HTTP 装在非回环地址上的主机，\`--upgrade\` 时自动改为同主机、同端口的 HTTPS，数据原样保留。
 - 完整说明（HTTPS 证书、外层代理、从旧版本迁移）见仓库 \`apps/workstation/README.md\`。
 README
 chmod 0755 "$stage/$name" "$stage/$name/install-workstation.sh" "$stage/$name/segfetch.sh"

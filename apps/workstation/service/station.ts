@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Duplex } from 'node:stream';
 import { matchWorkspace, nameProviders } from '@polyforge/shared';
 import { claudeTranscript } from './adapters/claude-fork.ts';
 import type { Adapter } from './adapters/types.ts';
@@ -27,7 +28,7 @@ import { createHostEnv } from './host-env.ts';
 import { createHostRemote } from './host-remote.ts';
 import { createHostImage } from './host-image.ts';
 import { createHostUpdate } from './host-update.ts';
-import { HttpError, json, readJson, refused } from './http.ts';
+import { HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import { maxSessionCommandBytes, readImages } from './images.ts';
 import { importV02Sessions } from './import-v02-sessions.ts';
@@ -35,6 +36,7 @@ import { createImportV02Upload } from './import-v02-upload.ts';
 import { createMemoryRoute } from './memory.ts';
 import { createMigrations } from './migrations.ts';
 import { createOrigins, remoteRefusal } from './origins.ts';
+import { createPreview, hostPorts, isPreviewTarget, rawReply } from './preview.ts';
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
 import { harnessUpdateBlock, isPermissionProfile, needsAttestation } from './permissions.ts';
 import type { PermissionProfile } from './permissions.ts';
@@ -145,6 +147,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // launcher through the image's engine gate. Host login cookie only (no step agent); a POST is admitted as a write.
   const containers = createHostContainers({ state, bootstrap: config.bootstrap, stationIssue: config.stationIssue });
   routes.push(containers.handle);
+  // 预览 (preview.ts): /preview/<port>/ to a dev server inside the host behind the host login, never to the host's own
+  // services; GET /api/preview/ports is the page's list. Step agents hold no host login: neither answers them.
+  const preview = createPreview({ denied: [...hostPorts, config.port], workspace });
+  routes.push(preview.route);
   const modelConnections = createModelConnections({ state, cwd: workspace, ready: harnesses.ready,
     modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
   const clientState = createClientState(state);
@@ -227,6 +233,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const requestIds = createRequestIds();
   /** A write's request ID, scoped to its login and route; none for a read, a request without one or before a login. */
   function requestKey(req: IncomingMessage): string | undefined {
+    // A preview's Idempotency-Key is the dev server's own (preview.ts).
+    if (isPreviewTarget(req.url)) return;
     const id = req.headers['idempotency-key'];
     if (req.method === 'GET' || req.method === 'HEAD' || id === undefined) return;
     if (!validId(id)) throw new HttpError(400, 'Invalid Idempotency-Key.', { accepted: false, ok: false, outcome: 'refused' });
@@ -429,20 +437,19 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     json(res, 200, { ok: true, sessionId: id });
   }
 
-  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const method = req.method;
-    // A refusal before any route ran wrote nothing. On a write request it says so in the data routes' write
-    // error contract (work-items.ts writeError), so a client never mistakes it for an unknown outcome.
-    const write = method !== 'GET' && method !== 'HEAD';
-    const refused = (status: number, message: string, extra: Data = {}) =>
-      new HttpError(status, message, write ? { ...extra, ok: false, outcome: 'refused' } : extra);
+  /**
+   * What every request, and every preview upgrade, passes before any route: the station is not closing, the one Host
+   * names an origin of this station (while 对外访问 reconnects, a retryable 503), 对外访问's D2, a plain path.
+   */
+  function admit(req: IncomingMessage, refused: (status: number, message: string, extra?: Data) => HttpError,
+    setHeader: (name: string, value: string) => void): { origin: URL; url: URL } {
     if (closing) throw refused(503, shuttingDown);
     const matched = origins.match(req);
     if (!matched) {
       // 对外访问 reconnecting (tailscaled restarting with a Bundle switch): retryable, never the 403 a phone reads as D2.
       const host = req.headersDistinct.host;
       if (host?.length === 1 && remote.reconnecting(host[0])) {
-        res.setHeader('retry-after', String(remoteRetrySeconds));
+        setHeader('retry-after', String(remoteRetrySeconds));
         throw refused(503, remoteReconnecting, { code: 'remote-reconnecting' });
       }
       throw refused(403, '请求的 Host 地址不属于此主机。');
@@ -451,8 +458,29 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     if (outsider) throw refused(403, outsider);
     const { origin } = matched;
     if (!req.url?.startsWith('/') || req.url.startsWith('//') || req.url.includes('\\')) throw refused(400, '请求路径无效。');
-    const url = new URL(req.url, origin);
+    return { origin, url: new URL(req.url, origin) };
+  }
+
+  /** Why a preview request is refused before its port is looked at: another origin (403) or no host login (401). */
+  function previewRefusal(req: IncomingMessage, origin: URL): 401 | 403 | undefined {
+    if (!sameOrigin(req, origin)) return 403;
+    if (!auth.authenticated(req)) return 401;
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const method = req.method;
+    // A refusal before any route ran wrote nothing. On a write request it says so in the data routes' write
+    // error contract (work-items.ts writeError), so a client never mistakes it for an unknown outcome.
+    const write = method !== 'GET' && method !== 'HEAD';
+    const refused = (status: number, message: string, extra: Data = {}) =>
+      new HttpError(status, message, write ? { ...extra, ok: false, outcome: 'refused' } : extra);
+    const { origin, url } = admit(req, refused, (name, value) => res.setHeader(name, value));
     const path = url.pathname;
+    // A preview (preview.ts) writes nothing of the host's: no request IDs, no write admission, no maintenance refusal.
+    if (path === '/preview' || path.startsWith('/preview/')) {
+      const refusal = previewRefusal(req, origin);
+      return refusal ? preview.refusePage(res, refusal) : preview.serve(req, res, url, origin);
+    }
     if (web && (path === '/app' || path.startsWith('/app/'))) return serveApp(req, res, web, url);
     // The bare host address (typed on a phone, say) opens the page rather than the API's 404.
     if (web && path === '/' && (method === 'GET' || method === 'HEAD')) {
@@ -633,7 +661,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
           throw new HttpError(403, 'Workstation Origin required.');
         }
         verify();
-        const written = await settings.write(input, verify);
+        const written = await settings.write(input, verify, requestAborted(res));
         // A subagent model chosen by tier follows the tier's new candidates.
         if (input.kind === 'tier') void subagentSettings.refresh();
         return json(res, 200, written);
@@ -957,7 +985,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
 
   const failure = (error: unknown) => error instanceof HttpError ? { status: error.status, value: { error: error.message, ...error.extra } }
     : { status: 500, value: { error: 'Workstation could not complete the request.' } };
-  const server = createServer({ requestTimeout: 30_000, headersTimeout: 15_000 }, (req, res) => {
+  // Only a preview's upgrade (a dev server's WebSocket) is one; any other request that asks for one is served as plain.
+  // Node 24's shouldUpgradeCallback, which the @types/node 22 the check borrows does not declare: passed as a variable.
+  const serverOptions = { requestTimeout: 30_000, headersTimeout: 15_000, shouldUpgradeCallback: (req: IncomingMessage) => isPreviewTarget(req.url) };
+  const server = createServer(serverOptions, (req, res) => {
     res.setHeader('cache-control', 'no-store');
     res.setHeader('x-content-type-options', 'nosniff');
     void Promise.resolve().then(() => requestIds.run(requestKey(req), res, () => handle(req, res), failure)).catch(error => {
@@ -965,6 +996,19 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       const { status, value } = failure(error);
       json(res, status, value);
     });
+  });
+  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    socket.on('error', () => socket.destroy());
+    const headers: Record<string, string> = {};
+    try {
+      const { origin, url } = admit(req, (status, message) => new HttpError(status, message), (name, value) => { headers[name] = value; });
+      const refusal = previewRefusal(req, origin);
+      if (refusal) return rawReply(socket, refusal, refusal === 401 ? loginRequired : '请求来源不被允许。');
+      void preview.upgrade(req, socket, head, url, origin).catch(() => socket.destroy());
+    } catch (error) {
+      const { status, value } = failure(error);
+      rawReply(socket, status, String(value.error), headers);
+    }
   });
 
   async function close(): Promise<void> {
@@ -983,6 +1027,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     hostMemory.stop();
     events.close();
     for (const host of hosts.values()) host.close();
+    preview.close(); // open WebSocket tunnels; server.closeAllConnections() does not see them
     await migrations.close(); // transfers stop, their state stays; the next start resumes them
     await new Promise<void>(resolve => {
       server.close(() => resolve());

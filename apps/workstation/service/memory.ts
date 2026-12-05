@@ -1,6 +1,6 @@
 import { isAbsolute } from 'node:path';
 import { pairOutOfScope, profileName, projectName, scopePairs, scopeUnavailable, workspaceParam } from './data-scope.ts';
-import { HttpError, json, record } from './http.ts';
+import { HttpError, json, record, requestAborted } from './http.ts';
 import type { OpContext } from '@polyforge/pf-cli/kernel';
 import { projectsGet } from '@polyforge/pf-cli/verbs/admin';
 import { checkPlacementProject } from '@polyforge/pf-cli/verbs/file';
@@ -75,16 +75,23 @@ function capBody(content: string): string {
   return content.slice(0, end);
 }
 
-/** pf is the station's pf (station-pf.ts). */
+/**
+ * pf is the station's pf (station-pf.ts). `signal` (a read's own request, requestAborted): its pf reads still waiting
+ * for a slot when it ends leave the queue and never run, and the read rejects with the abort.
+ */
 export function createMemoryReader(pf: Pf) {
   /** One read of the scope's Cell: the answer's JSON object, or undefined on any refusal. */
-  async function read(scope: MemoryScope, op: string, body: (ctx: OpContext, cli: CliContext) => Promise<Uint8Array | null>): Promise<JsonObject | undefined> {
-    return pf.cell(op, { profile: scope.profile, cwd: scope.cwd }, async (ctx, cli) => record(jsonOf(await body(ctx, cli))), { timeoutMs: readTimeoutMs })
-      .catch(() => undefined);
+  async function read(scope: MemoryScope, op: string, body: (ctx: OpContext, cli: CliContext) => Promise<Uint8Array | null>,
+    signal?: AbortSignal): Promise<JsonObject | undefined> {
+    return pf.cell(op, { profile: scope.profile, cwd: scope.cwd }, async (ctx, cli) => record(jsonOf(await body(ctx, cli))),
+      { timeoutMs: readTimeoutMs, signal }).catch(error => {
+      if (signal?.aborted && error === signal.reason) throw error;
+      return undefined;
+    });
   }
 
   return {
-    async list(scope: MemoryScope, input: MemoryListInput = {}): Promise<MemoryResult<MemoryPage>> {
+    async list(scope: MemoryScope, input: MemoryListInput = {}, signal?: AbortSignal): Promise<MemoryResult<MemoryPage>> {
       if (!validScope(scope)) return { ok: false, reason: 'invalid' };
       const { q, after } = input;
 
@@ -104,7 +111,7 @@ export function createMemoryReader(pf: Pf) {
         await checkPlacementProject(cli, 'recall', project);
         return recall(ctx, { project, q: query ?? '', any: false, type: '', tags: '', limit, after: after ?? '', sort: query === undefined ? 'updated' : '',
           writerKind: '' });
-      });
+      }, signal);
       if (!raw || !Array.isArray(raw.items)) return { ok: false, reason: 'unavailable' };
       const items: MemoryHit[] = [];
       for (const entry of raw.items.slice(0, limit)) {
@@ -117,19 +124,19 @@ export function createMemoryReader(pf: Pf) {
       return { ok: true, value };
     },
 
-    async show(scope: MemoryScope, id: unknown): Promise<MemoryResult<MemoryDetail>> {
+    async show(scope: MemoryScope, id: unknown, signal?: AbortSignal): Promise<MemoryResult<MemoryDetail>> {
       if (!validScope(scope) || !token(id, 128, memoryId)) return { ok: false, reason: 'invalid' };
       // `memory show` takes only an ID. Resolve the authorized project name to
       // its ID before allowing the detail's metadata or body to leave the reader.
       const pinned = { profile: scope.profile, project: scope.project, cwd: scope.cwd };
-      const project = await read(pinned, 'projects get', ctx => projectsGet(ctx, { project: pinned.project }));
+      const project = await read(pinned, 'projects get', ctx => projectsGet(ctx, { project: pinned.project }), signal);
       if (!project || project.name !== pinned.project || !token(project.id, 128, projectId)) {
         return { ok: false, reason: 'unavailable' };
       }
       const raw = await read(pinned, 'memory show', async ctx => {
         const shown = await readMemory(ctx, id as string);
         return memoryJSONWithContent(shown.meta, shown.body);
-      });
+      }, signal);
       if (!raw || raw.id !== id || raw.project_id !== project.id || typeof raw.content !== 'string') {
         return { ok: false, reason: 'unavailable' };
       }
@@ -174,13 +181,13 @@ export function createMemoryRoute(pf: Pf, scope: WorkspaceScope): RouteHandler {
     if (!pair) throw new HttpError(403, pairOutOfScope);
     const pinned = { profile, project, cwd: pair.workspace };
     if (id) {
-      const result = await reader.show(pinned, id);
+      const result = await reader.show(pinned, id, requestAborted(res));
       verify();
       if (!result.ok) throw new HttpError(result.reason === 'invalid' ? 400 : 404, '无法读取此项目的记忆。');
       json(res, 200, { memory: result.value });
       return true;
     }
-    const result = await reader.list(pinned, { q: query.get('q') ?? undefined, after: query.get('cursor') ?? undefined });
+    const result = await reader.list(pinned, { q: query.get('q') ?? undefined, after: query.get('cursor') ?? undefined }, requestAborted(res));
     verify();
     if (!result.ok) {
       if (result.reason === 'invalid') throw new HttpError(400, '记忆搜索条件无效。');

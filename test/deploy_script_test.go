@@ -479,14 +479,20 @@ func retentionWorld(t *testing.T) (*deployWorld, string, string) {
 	return d, srv, local
 }
 
+// retentionPrune is the --confirm-prune of retentionWorld's plan: the two
+// verified backups beyond the newest 3 (the server's two, the local one).
+const retentionPrune = "aihub-backup-v2.0.0-20260101T000000Z,aihub-backup-v2.1.0-20260201T000000Z"
+
 // TestDeployBackupRetention (owner decision on repo review 2026-10-16
 // V-12): after this run's backup verified, the newest 3 aihub-backup-*
 // dirs (this one included, age = the timestamp suffix) are kept on the
 // server and locally; older ones are pruned and named; nothing that does
-// not match the exact name pattern is touched.
+// not match the exact name pattern is touched. Since the owner ruling of
+// 2026-12-05 the prune needs --confirm-prune naming the dirs (see
+// TestDeployPruneNeedsConfirmation).
 func TestDeployBackupRetention(t *testing.T) {
 	d, srv, local := retentionWorld(t)
-	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
+	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0", "--confirm-prune", retentionPrune)
 	if err != nil {
 		t.Fatalf("deploy failed: %v\n%s", err, out)
 	}
@@ -603,9 +609,14 @@ func TestDeployBackupRetentionDryRunAndUnverified(t *testing.T) {
 		t.Errorf("dry-run changed the backup dirs:\n%s\n%s", before, after)
 	}
 
+	// the dry-run names the deletion once more and the flag that allows it
+	if !strings.Contains(out, "--confirm-prune "+retentionPrune) || !strings.Contains(out, "DELETES for good") {
+		t.Errorf("dry-run must name the backups it would delete and the --confirm-prune that allows it:\n%s", out)
+	}
+
 	// a memory file without its row: step 4 never verifies the backup
 	wf(t, filepath.Join(srv, "aihub", "memory", "p", "mem_x", "memory.md"), "orphan\n", 0o644)
-	out, err = d.run("", "v2.3.0", "--confirm", "v2.3.0")
+	out, err = d.run("", "v2.3.0", "--confirm", "v2.3.0", "--confirm-prune", retentionPrune)
 	if exitCode(err) != 1 {
 		t.Fatalf("want exit 1 at step 4, got %v\n%s", err, out)
 	}

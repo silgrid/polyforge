@@ -2,6 +2,12 @@
   "$id": "https://polyforge.invalid/conformance/schema/api/WorkItemSummary.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "assignee": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "bundle_name": {
       "type": [
         "string",
@@ -51,10 +57,19 @@
     "project": {
       "type": "string"
     },
+    "reporter": {
+      "type": "string"
+    },
     "seq": {
       "type": "integer"
     },
     "session_fingerprint": {
+      "type": "string"
+    },
+    "session_machine": {
+      "type": "string"
+    },
+    "session_started_at": {
       "type": "string"
     },
     "slug": {
@@ -77,6 +92,7 @@
     }
   },
   "required": [
+    "assignee",
     "bundle_name",
     "child_count",
     "closed_at",
@@ -87,6 +103,7 @@
     "parent_id",
     "priority",
     "project",
+    "reporter",
     "seq",
     "slug",
     "status",

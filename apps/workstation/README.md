@@ -43,13 +43,13 @@ printf '%s\n' "$ws_key" | ./install-workstation.sh --upgrade --data-dir ~/polyfo
 
 | 参数 | 用途 |
 | --- | --- |
-| `--scheme http\|https` | HTTP 由主机服务直接发布；HTTPS 由 Caddy 发布并转发到主机服务。 |
-| `--host HOST`、`--port PORT` | 浏览器访问的主机名或 IPv4 地址（不带协议和端口），以及宿主机端口（1–65535）。主机的 origin 为 `scheme://HOST[:PORT]`，HTTP 的 `80` 和 HTTPS 的 `443` 省略端口。 |
-| `--bind IPV4` | 发布端口的宿主机监听地址，HTTP 和 HTTPS 都适用。默认 `localhost`、`*.localhost` 绑定 `127.0.0.1`，`127.0.0.0/8` 字面量绑定该地址，其余绑定 `0.0.0.0`。外层代理在同一台机器时可用 `--bind 127.0.0.1`。 |
+| `--scheme https\|http` | HTTPS 由 Caddy 发布并转发到主机服务；发布在非回环地址上的主机只能用 HTTPS。HTTP 由主机服务直接发布，只用于回环地址（绑定地址在 `127.0.0.0/8` 内或为 `::1`），其他绑定地址报错（见「HTTPS 与外层代理」）。 |
+| `--host HOST`、`--port PORT` | 浏览器访问的域名、IPv4 地址或 IPv6 地址（不带协议和端口；IPv6 的方括号可带可不带，按浏览器的写法规整为小写、压缩的形式，不接受 zone 和内嵌 IPv4），以及宿主机端口（1–65535）。主机的 origin 为 `scheme://HOST[:PORT]`，IPv6 写在方括号里（`https://[2001:db8::1]:8443`），HTTP 的 `80` 和 HTTPS 的 `443` 省略端口。 |
+| `--bind IP` | 发布端口的宿主机监听地址（IPv4 或 IPv6），HTTP 和 HTTPS 都适用。默认 `localhost`、`*.localhost` 绑定 `127.0.0.1`，`127.0.0.0/8` 字面量和 `::1` 绑定该地址，其余 IPv6 `--host` 绑定 `::`（所有 IPv6 接口），其余绑定 `0.0.0.0`。外层代理在同一台机器时可用 `--bind 127.0.0.1`。 |
 | `--data-dir /PATH` | 必填，数据目录。`station/` 挂到容器的 `/var/lib/polyforge/station`，`.pf-station/` 放安装配置和目录锁。Compose 项目名由它的规范路径决定，重装、升级或迁移已有主机时必须沿用原来的值。 |
 | `--workspace-dir /PATH` | 必填，工作空间目录，整个挂到容器的 `/workspace`。 |
 | `--key KEY` 或 `--key-stdin` | 主机登录密钥。手动执行时用 `--key-stdin` 读取一行，避免进入 shell 历史和进程参数。 |
-| `--upgrade` | 不带值。协议、主机名、端口、绑定地址和工作空间目录沿用 `--data-dir` 里上一次安装的值，不能再给 `--scheme`、`--host`、`--port`、`--bind`、`--workspace-dir`、`--image`；`--cpus`、`--memory`、`--aihub`、`--aihub-owner` 照常可用。见「升级与回退」。 |
+| `--upgrade` | 不带值。协议、主机名、端口、绑定地址和工作空间目录沿用 `--data-dir` 里上一次安装的值，不能再给 `--scheme`、`--host`、`--port`、`--bind`、`--workspace-dir`、`--image`；`--cpus`、`--memory`、`--aihub`、`--aihub-owner` 照常可用。上一次是绑定在非回环地址上的 HTTP 安装时改为同主机、同端口的 HTTPS。见「升级与回退」。 |
 | `--image REF` | 用 Docker 里已有的一个镜像代替 `image.json` 钉住的主机镜像（冒烟测试用），引用须带显式标签或 `@sha256:…`。从不拉取，按解析出的镜像 ID 启动。 |
 | `--offline` | 不联网：主机镜像（HTTPS 还有 Caddy 镜像）只取 Docker 里已有的，或安装器旁边的同名文件。 |
 | `--cpus N` | 主机容器的 CPU 上限，整数核，1 到服务器核数。不传时见下文「资源上限」。 |
@@ -81,6 +81,7 @@ printf '%s\n' "$ws_key" | ./install-workstation.sh --upgrade --data-dir ~/polyfo
 2. `compose up -d station`，再等健康：在容器里以主机用户运行 stage 0 的 `bundle.mjs status`（`boot/CONTRACT.md` I1.18.1），`live`、`state` 为 `running` 且当前 release `ready` 才算健康。最多等 300 秒；`state` 为 `trial`（新镜像的种子 Bundle 正在试运行，含 AIHub 迁移）时顺延到从开始算起 2000 秒；`hold`（崩溃循环）或容器停止、反复重启时立即判失败。HTTPS 随后再起 Caddy（Compose 健康检查，180 秒）。健康后输出 `Bundle: <版本> (the image carries <种子版本>)`。
 3. 不健康且有不同的上一个镜像时回退：停掉新容器；`selection.json` 当前的 release（C1）已不是 C0（dev.22–25 的旧卷经新镜像的 stage 0 换成了从频道下载的 Bundle，附录 B3）时，用新镜像离线运行 `bundle.mjs revert --expect-current C1 --to C0`（`--network none`，以主机用户，只挂 `station/`），输出 `Bundle revert: reverted|refused <原因>|failed <原因>`；然后按 ID 用上一个主机镜像（和 Caddy 镜像）再起，过 Compose 的健康检查。成功时最后一行是 `install-workstation: the new host image <ID> did not start (<原因>); the host runs the previous image <ID> again. The new image stays for a retry.`，**退出码 10**；新镜像保留为「上一个」，重跑时不必再下载。上一个镜像也起不来时以退出码 1 失败。没有不同的上一个镜像（首次安装、同一镜像重跑）时，不健康就以退出码 1 失败，与以前相同。原因码：`compose-up-failed`、`health-timeout`、`bundle-hold`、`container-stopped`、`front-start-failed`。
 4. `--upgrade` 的设置来源：origin（协议、主机名、端口）在 `.pf-station/origin`（每次安装都写）；这个文件出现之前装的主机，从 station 容器的环境变量里只取 `PF_STATION_ORIGIN`（不碰旁边的密钥）。绑定地址和工作空间目录取自 `install.override.yaml`。资源上限照常沿用容器现值。密钥不落盘，所以仍要 `--key-stdin`。
+5. 自动改为 HTTPS：上一次安装是 HTTP、绑定地址又不是回环地址（dev.31 之前的安装器允许这样装）时，`--upgrade` 改用 HTTPS：同主机、同端口（`http://h:8080` → `https://h:8080`，`http://h` → `https://h:80`），由 Caddy 发布该端口，station 不再直接发布；先输出 `Moving the host from <旧 origin> to <新 origin>: a host published on <绑定地址> is HTTPS only (Caddy in front).`。两个目录、会话、内置 AIHub、主机密钥和登录 Cookie 都原样保留，变的只有地址；回到上一个镜像（退出码 10）时也留在 HTTPS。访问方要信任 Caddy 的内部 CA：Mac 应用经 SSH 升级镜像后自动取回 CA、改好保存的地址并重连（[apps/client/README.md](../client/README.md)「远程主机自动改用 HTTPS」）；浏览器见「HTTPS 与外层代理」。绑定回环地址的 HTTP 安装保持 HTTP。
 
 老安装器（ghcr 镜像，dev.22–25）装的主机直接用新安装包 `--upgrade` 即可接管：数据目录布局相同，首次 M 启动由 stage 0 接管卷上的老 release（`boot/CONTRACT.md` I1.17）。
 
@@ -88,7 +89,7 @@ printf '%s\n' "$ws_key" | ./install-workstation.sh --upgrade --data-dir ~/polyfo
 
 安装器把 CPU 和内存上限写进 `install.override.yaml` 的 station 段（`cpus`、`mem_limit`、`memswap_limit`）。服务器的核数和内存总量取自 `docker info`（`NCPU`、`MemTotal`，后者与 `/proc/meminfo` 的 MemTotal 相同）。`--cpus`、`--memory` 各自独立，没有传的那一项按顺序取：
 
-1. 本数据目录的主机容器已有上限（例如装好后用 `docker update` 调过）时，沿用现值，重装和升级都不会把它冲掉。CPU 按 0.01 核取整，超过服务器核数时按核数。
+1. 本数据目录的主机容器已有上限（例如装好后用 `docker update` 调过；Mac 应用里远程主机的「资源上限」设置也是这样改的，见 [client 说明](../client/README.md)）时，沿用现值，重装和升级都不会把它冲掉。CPU 按 0.01 核取整，超过服务器核数时按核数。
 2. 否则取服务器的 70%，向下取整：CPU 至少 1 核；内存先换算成整 MiB 再乘 0.7，至少 `2048` MiB（服务器内存不足 2048 MiB 时，这个上限实际不起作用）。
 
 内存是硬上限，swap 上限与它相同，容器不会额外使用 swap。容器内存用满时，内核会结束容器内占用内存最多的进程，通常是正在运行的会话（Harness 进程），这一轮随之中断。上限设得太低时会话会反复被结束，此时调高内存。
@@ -206,7 +207,9 @@ Mac 应用可以经 SSH 登录远程 Linux 服务器，自动完成本安装。�
 
 ### HTTPS 与外层代理
 
-Caddy 用内部 CA 为 `--host` 签发证书，原样转发浏览器的 Host 和 Origin。浏览器访问 IP 地址时不发 SNI（RFC 6066），而经 Docker 发布端口后连接的本端地址是容器的，所以 `Caddyfile.linux` 用 `default_sni` 把没有 SNI 的握手也交给 `--host` 的证书；dev.28 及更早的安装包没有这一行，以 IPv4 `--host` 装的 HTTPS 主机在浏览器和 Mac 应用里握手失败，用新安装包 `--upgrade` 一次即可。
+发布在非回环地址上的主机只用 HTTPS（dev.31 起），Caddy 前端是独立的容器（`compose.linux.yaml` 的 `caddy`，镜像由 `image.json` 钉住），不在主机镜像里。HTTP 只用于回环地址：绑定地址在 `127.0.0.0/8` 内或为 `::1` 时，只有这台服务器上的程序（外层代理、SSH 隧道、本机冒烟）连得到它；其他地址给 `--scheme http` 时安装器报错，`--upgrade` 则自动改为 HTTPS（见「升级与回退」）。
+
+Caddy 用内部 CA 为 `--host` 签发证书，原样转发浏览器的 Host 和 Origin。浏览器访问 IP 地址时不发 SNI（RFC 6066），而经 Docker 发布端口后连接的本端地址是容器的，所以 `Caddyfile.linux` 用 `default_sni` 把没有 SNI 的握手也交给 `--host` 的证书；dev.28 及更早的安装包没有这一行，以 IPv4 `--host` 装的 HTTPS 主机在浏览器和 Mac 应用里握手失败，用新安装包 `--upgrade` 一次即可。IPv6 `--host` 以不带方括号的地址交给 Caddy（`WORKSTATION_HTTPS_HOST`）：站点地址和 `default_sni` 都这样写，证书把它签成 IP 地址；origin 和浏览器里的地址仍带方括号。
 
 Mac 应用经 SSH 安装或连接 HTTPS 主机时，经同一个 SSH 会话读取这张根证书（`docker exec … cat`，不读私钥），只在这台主机的页面里信任由它签发、且与主机地址相符的证书：不写入系统钥匙串，其他主机和本机不受影响；设置 → 主机 →「重新取回证书」可再读一次（例如 Caddy 的 CA 卷被删、CA 换了新的）。浏览器或其他访问方式须自行信任该 CA，可从 Caddy 容器导出：
 
@@ -230,14 +233,14 @@ office.example.com {
 }
 ```
 
-风险：HTTP 明文传输密钥和登录 Cookie，只适合内网或 VPN。
+风险：HTTP 明文传输密钥和登录 Cookie，所以只在回环地址上提供。
 
 ### 重装、停机与故障
 
 - Compose 项目名为 `pf-station-` 加 `--data-dir` 规范路径的 SHA-256 前 24 位。用同一个 `--data-dir` 重跑会复用项目和两个目录，只重建配置有变化的容器；移动或改名数据目录会得到新项目。安装器用目录锁拒绝并发安装。
 - 安装配置在 `<data-dir>/.pf-station/`（`0700`），包括 `compose.linux.yaml`、`Caddyfile.linux`、生成的 `install.override.yaml`（端口、两个目录的绑定、`PF_STATION_WORKSPACE_HOST`、`PF_STATION_STATE_HOST`、主机用户、内置 AIHub 的管理员、对外访问的默认主机名 `PF_STATION_MACHINE_NAME`、资源上限和 HTTPS 的 Caddy 镜像 ID）、`origin` 和 `host-image.json`，均为 `0600`，不含密钥；下载中的镜像在 `downloads/`。密钥经容器环境传入，能查看容器配置的用户可以读取它。
-- 安装器在 stage 0 报告健康（见「升级与回退」）后报告成功，并输出 `Data directory:` 和 `Workspace directory:` 两行，最后一行是 `Resources:`。失败时返回非零，两个目录原样保留，纠正后用同一命令重跑。从 HTTPS 改为 HTTP 时先移除 Caddy 容器，保留其 CA 卷。
-- 从 HTTP 改为 HTTPS（或改回）：`--upgrade` 不能改协议。用同一个 `--data-dir`、`--workspace-dir`、`--host`、`--port`（用过 `--bind` 的也照给）和原密钥加 `--scheme https` 重跑一次安装（不带 `--upgrade`）。会话、工作空间、内置 AIHub、模型连接与凭据、主机密钥和登录 Cookie 都原样保留（dev.29 实测，改回 HTTP 也一样），变的只有主机地址：旧的 `http://` 地址不再可用，Mac 应用里经 SSH 重新连接这台主机（自动取回 CA），再删掉旧的 HTTP 条目。Caddy 的 CA 卷一直保留，以后升级或来回切换时 CA 不变。Compose 自己的健康检查仍是 `/api/web-auth`（回到上一个镜像时用它）。
+- 安装器在 stage 0 报告健康（见「升级与回退」）后报告成功，并输出 `Data directory:` 和 `Workspace directory:` 两行，最后一行是 `Resources:`。失败时返回非零，两个目录原样保留，纠正后用同一命令重跑。从 HTTPS 改为 HTTP（只限回环地址）时先移除 Caddy 容器，保留其 CA 卷。
+- 从 HTTP 改为 HTTPS：绑定在非回环地址上的 HTTP 安装，用新安装包 `--upgrade` 一次即自动改好（见「升级与回退」）；也可以用同一个 `--data-dir`、`--workspace-dir`、`--host`、`--port`（用过 `--bind` 的也照给）和原密钥加 `--scheme https` 重跑一次安装。会话、工作空间、内置 AIHub、模型连接与凭据、主机密钥和登录 Cookie 都原样保留（dev.29 实测），变的只有主机地址：旧的 `http://` 地址不再可用。Mac 应用经 SSH 升级镜像时自动取回 CA、改好保存的地址并重连；在服务器上手动升级的，在 Mac 应用里经 SSH 连接这台主机一次（「添加远程主机 › 新建 Docker 主机」登录，在已有主机里选「直接连接」，不重装），应用取回 CA 并改好原来那条的地址。Caddy 的 CA 卷一直保留，以后升级时 CA 不变。改回 HTTP 只能在回环地址上。Compose 自己的健康检查仍是 `/api/web-auth`（回到上一个镜像时用它）。
 - 停机用 `docker stop`（`stop_grace_period` 为 90 秒），恢复时重跑安装命令。备份时保存两个目录（数据目录含密钥）和 Caddy 的 CA 卷；内置 AIHub 运行时按上文「内置 AIHub」的备份说明处理，不要直接复制运行中的数据库。
 
 ```bash
@@ -348,7 +351,7 @@ unshare -n sh -c 'ip link set lo up && exec "$@"' netns ./channel/test/run-tests
 ./smoke-local.sh --http-remote polyforge-workstation-kiri:amd64
 ```
 
-第一条用记录命令的 Docker 替身，无需 Docker daemon；替身按挂载把安装器的辅助容器换成宿主机路径直接执行，安装器从测试用的安装包运行（`image.json`、`channel.json` 钉两个替身镜像，`segfetch.sh` 换成记录参数的替身）。另覆盖主机镜像（Docker 已有、从每个下载源下载、载入后按钉值核对、打标签、containerd 存储按 manifest digest、离线安装包、坏的 `image.json`/`channel.json`）、Docker 低于 23 时的中文原因、`--upgrade`（设置沿用、试运行顺延健康门、离线 revert 以主机用户运行、回到上一个镜像退出 10、只保留两个镜像、从老容器取 origin、HTTPS 前端）。覆盖生成的 override（两个绑定、`PF_STATION_WORKSPACE_HOST`、内置 AIHub 的三个变量、资源上限）、origin（HTTP 任意地址、`80`/`443` 省略端口、`--bind`）、各类拒绝（路径规则、目录重叠、`--mount`、无入口的旧镜像、`--cpus`/`--memory` 的格式与范围、`--aihub`/`--aihub-owner`）、资源上限（70% 默认值与取整、给定值与单位、沿用容器现值）、内置 AIHub（`--aihub` 在健康检查之后以主机用户 `docker exec`、`AIHub:` 行在最后一行之前、失败不影响安装、`--aihub-owner` 的引号处理、重跑不带它时 override 不变；`getent` 读测试用的 passwd）、对外访问的默认主机名（`uname -n` 由替身回答：清洗、截断、取不到时不写）、两个目录的属主、重跑、故障路径和旧安装清理；以 root 运行时还覆盖主机用户矩阵（root 安装到属 `1000` 的工作空间仍以 root 运行，经 sudo 从 `1000`、`1001` 安装以该用户运行，sudo 下新建的工作空间属该用户，换用户重跑时 `station/` 改属一次）和卷迁移（绑定前检、重名、空间不足、复制校验、中断续做、幂等重跑、旧卷保留，主机用户是 `1001` 或 root 时迁来的内容改属主机用户）；以其他用户运行时跳过这两部分。第二条另用本机 Compose 渲染配置。后三条在本机 Docker 上用缓存的 `linux/amd64` 镜像安装，检查 `/app/`、登录、跨源拒绝、`HOME`、主机用户（tini 下的启动进程、`IS_SANDBOX` 仅 root、`id`、`getent`、git、ssh、`npm i -g` 装进 `HOME`、在工作空间写的文件在宿主机上属主机用户）、两个目录（属主、双向读写、`PF_STATION_WORKSPACE_HOST`、数据目录上的套接字）、Bundle 状态（`bundle.mjs status`：running 且 ready，发布前频道为空也能查）、重复安装不替换容器和重建后数据保留，以及容器 `HostConfig` 的 `NanoCpus`、`Memory`、`MemorySwap`（默认 70%、`docker update` 后重装沿用、给定值）；HTTPS 还检查 Caddy CA 与端口发布。`--http-remote` 用非回环主机名走 HTTP（`--bind 127.0.0.1`），需要接受任意地址 HTTP 的主机服务。测试使用独立项目、临时目录和回环端口，结束后清理。可用 `TMPDIR` 指定临时目录，`SMOKE_PORT` 指定端口，`SMOKE_SUDO_USER=UID:GID`（需 root）像经 sudo 那样运行安装器，主机用户为该用户（默认为当前用户），`SMOKE_WORKSPACE_OWNER=UID:GID`（需 root；属别的用户时主机用户须是 root）先建好属该用户的工作空间目录（默认由安装器为主机用户新建），`SMOKE_AIHUB=1` 让第一次安装带 `--aihub` 并检查倒数第二行的 `AIHub:`，`SMOKE_UPGRADE=VERSION` 另以 root 的 `docker exec` 升级 Bundle 并检查 `station/` 里没有不属主机用户的文件（以 root 的 `docker exec` 运行 `bundle.mjs status` 和 `pf` 之后每次都查）。`--real`（root）在本机 Docker 上用 busybox 做的替身镜像（stage 0 的 `boot`/`status`/`revert` 按契约行为）走一遍真实流程：`package-installer.sh` 打三个安装包（并核对可复现、清单、拒绝无入口镜像和 http 源），本地 HTTPS 频道经 `segfetch.sh` 10 连接下载、`docker load` zstd、override 里的镜像 ID、重跑不重建、`--upgrade`、坏镜像离线 revert 并退出 10、只留两个镜像；要在 `unshare -n` 里跑（本地 HTTPS 频道）。`--dind` 在各版本的一次性 Docker-in-Docker 引擎里断网后用离线安装包跑同一流程（Docker 23、24、27 是经典存储，29 是 containerd 存储）。所有名字以 `pf286-d26-lnx-` 开头（`PF_INSTALL_TEST_NAME_PREFIX`，仅测试用），结束后全部删除。Mac 路径（Kiri 方式启动、`docker exec` 是 `node`）见 [Kiri 说明](kiri/README.md#linux-fixture-验证)。绑定源按 Docker 守护进程看到的路径解析，在容器里运行冒烟、守护进程看不到本机 `/tmp` 时，`TMPDIR` 要指向两边共享的目录。
+第一条用记录命令的 Docker 替身，无需 Docker daemon；替身按挂载把安装器的辅助容器换成宿主机路径直接执行，安装器从测试用的安装包运行（`image.json`、`channel.json` 钉两个替身镜像，`segfetch.sh` 换成记录参数的替身）。另覆盖主机镜像（Docker 已有、从每个下载源下载、载入后按钉值核对、打标签、containerd 存储按 manifest digest、离线安装包、坏的 `image.json`/`channel.json`）、Docker 低于 23 时的中文原因、`--upgrade`（设置沿用、试运行顺延健康门、离线 revert 以主机用户运行、回到上一个镜像退出 10、只保留两个镜像、从老容器取 origin、HTTPS 前端、非回环地址上的 HTTP 安装改为 HTTPS 且两个目录保留）。覆盖生成的 override（两个绑定、`PF_STATION_WORKSPACE_HOST`、内置 AIHub 的三个变量、资源上限）、origin（HTTP 只在回环地址、其他地址拒绝 HTTP、IPv6 字面量与方括号、`80`/`443` 省略端口、`--bind`，含 IPv6）、各类拒绝（路径规则、目录重叠、`--mount`、无入口的旧镜像、`--cpus`/`--memory` 的格式与范围、`--aihub`/`--aihub-owner`）、资源上限（70% 默认值与取整、给定值与单位、沿用容器现值）、内置 AIHub（`--aihub` 在健康检查之后以主机用户 `docker exec`、`AIHub:` 行在最后一行之前、失败不影响安装、`--aihub-owner` 的引号处理、重跑不带它时 override 不变；`getent` 读测试用的 passwd）、对外访问的默认主机名（`uname -n` 由替身回答：清洗、截断、取不到时不写）、两个目录的属主、重跑、故障路径和旧安装清理；以 root 运行时还覆盖主机用户矩阵（root 安装到属 `1000` 的工作空间仍以 root 运行，经 sudo 从 `1000`、`1001` 安装以该用户运行，sudo 下新建的工作空间属该用户，换用户重跑时 `station/` 改属一次）和卷迁移（绑定前检、重名、空间不足、复制校验、中断续做、幂等重跑、旧卷保留，主机用户是 `1001` 或 root 时迁来的内容改属主机用户）；以其他用户运行时跳过这两部分。第二条另用本机 Compose 渲染配置。后三条在本机 Docker 上用缓存的 `linux/amd64` 镜像安装，检查 `/app/`、登录、跨源拒绝、`HOME`、主机用户（tini 下的启动进程、`IS_SANDBOX` 仅 root、`id`、`getent`、git、ssh、`npm i -g` 装进 `HOME`、在工作空间写的文件在宿主机上属主机用户）、两个目录（属主、双向读写、`PF_STATION_WORKSPACE_HOST`、数据目录上的套接字）、Bundle 状态（`bundle.mjs status`：running 且 ready，发布前频道为空也能查）、重复安装不替换容器和重建后数据保留，以及容器 `HostConfig` 的 `NanoCpus`、`Memory`、`MemorySwap`（默认 70%、`docker update` 后重装沿用、给定值）；HTTPS 还检查 Caddy CA 与端口发布。`--http-remote` 用非回环主机名走 HTTP（`--bind 127.0.0.1`），需要接受任意地址 HTTP 的主机服务。测试使用独立项目、临时目录和回环端口，结束后清理。可用 `TMPDIR` 指定临时目录，`SMOKE_PORT` 指定端口，`SMOKE_SUDO_USER=UID:GID`（需 root）像经 sudo 那样运行安装器，主机用户为该用户（默认为当前用户），`SMOKE_WORKSPACE_OWNER=UID:GID`（需 root；属别的用户时主机用户须是 root）先建好属该用户的工作空间目录（默认由安装器为主机用户新建），`SMOKE_AIHUB=1` 让第一次安装带 `--aihub` 并检查倒数第二行的 `AIHub:`，`SMOKE_UPGRADE=VERSION` 另以 root 的 `docker exec` 升级 Bundle 并检查 `station/` 里没有不属主机用户的文件（以 root 的 `docker exec` 运行 `bundle.mjs status` 和 `pf` 之后每次都查）。`--real`（root）在本机 Docker 上用 busybox 做的替身镜像（stage 0 的 `boot`/`status`/`revert` 按契约行为）走一遍真实流程：`package-installer.sh` 打三个安装包（并核对可复现、清单、拒绝无入口镜像和 http 源），本地 HTTPS 频道经 `segfetch.sh` 10 连接下载、`docker load` zstd、override 里的镜像 ID、重跑不重建、`--upgrade`、坏镜像离线 revert 并退出 10、只留两个镜像、IPv6 `--host`（前端发布在 `[::1]`）、发布在网桥网关上的 HTTP 安装经 `--upgrade` 改为 HTTPS 且数据保留；要在 `unshare -n` 里跑（本地 HTTPS 频道）。`--dind` 在各版本的一次性 Docker-in-Docker 引擎里断网后用离线安装包跑同一流程（Docker 23、24、27 是经典存储，29 是 containerd 存储）。所有名字以 `pf286-d26-lnx-` 开头（与别的测试共用本机 Docker 时用 `PF_INSTALL_TEST_REAL_PREFIX` 换一个；经 `PF_INSTALL_TEST_NAME_PREFIX` 交给安装器，仅测试用），结束后全部删除。Mac 路径（Kiri 方式启动、`docker exec` 是 `node`）见 [Kiri 说明](kiri/README.md#linux-fixture-验证)。绑定源按 Docker 守护进程看到的路径解析，在容器里运行冒烟、守护进程看不到本机 `/tmp` 时，`TMPDIR` 要指向两边共享的目录。
 
 ### 安装包
 

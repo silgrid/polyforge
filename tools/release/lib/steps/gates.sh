@@ -64,22 +64,25 @@ gate 1 '密钥扫描（签名私钥 + 通用密钥，嵌套压缩包，缓存）
 
 # 2. trust chain
 trust() {
-  local linux mac install
+  local linux macimg mac install
   if ! dry; then
     cmp -s "$live_key" "$DIST_PUBKEY" || { echo "镜像目录的线上公钥 $live_key 与 DIST_PUBKEY 不同"; return 1; }
     [[ $DIST_CHANNEL != dev || $want_id == "$DEV_KEY_ID" ]] || { echo "公钥的 key id $want_id 不是 $DEV_KEY_ID"; return 1; }
   fi
   in_dry node "$LIB/gates/envelopes.mjs" "$P/workstation/channel/envelope.mjs" "$live_key" "$want_id" "$DIST_CHANNEL" \
     "$VERSION" "$up/files" || return 1
-  linux=$(find "$up/files/dl/channels/$DIST_CHANNEL/base" -name '*.tar.zst' 2> /dev/null | head -n 1)
+  linux=$(find "$up/files/dl/channels/$DIST_CHANNEL/base/amd64" -name '*.tar.zst' 2> /dev/null | head -n 1)
+  macimg=$(find "$up/files/dl/channels/$DIST_CHANNEL/base/arm64" -name '*.tar.zst' 2> /dev/null | head -n 1)
   mac=$(find "$up/files/dl/channels/$DIST_CHANNEL/mac" -name '*.zip' 2> /dev/null | head -n 1)
   install=$up/files/site/install-mac.sh
   if dry; then
-    stages_kind "$MODE" image && linux="$up/files/dl/channels/$DIST_CHANNEL/base/amd64/polyforge-base-$VERSION-amd64.tar.zst"
+    stages_kind "$MODE" image && { linux="$up/files/dl/channels/$DIST_CHANNEL/base/amd64/polyforge-base-$VERSION-amd64.tar.zst"
+      macimg="$up/files/dl/channels/$DIST_CHANNEL/base/arm64/polyforge-base-$VERSION-arm64.tar.zst"; }
     stages_kind "$MODE" mac && { mac="$up/files/dl/channels/$DIST_CHANNEL/mac/Polyforge-$VERSION-arm64.zip"; install="$up/files/site/install-mac.sh"; }
   fi
   local args=(--pubkey "$live_key" --key-id "$want_id" --channel "$DIST_CHANNEL" --version "$VERSION" --stage0 "$STAGE0")
   [[ -z $linux ]] || args+=(--linux-image "$linux")
+  [[ -z $macimg ]] || args+=(--mac-image "$macimg")
   [[ -z $mac ]] || args+=(--mac-zip "$mac")
   { dry && stages_kind "$MODE" mac; } || [[ -f $install ]] && args+=(--install-mac "$install")
   in_dry python3 -I "$LIB/gates/trust-chain.py" "${args[@]}"

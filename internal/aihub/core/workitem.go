@@ -69,6 +69,12 @@ type CreateRequest struct {
 	// a lane's `exclusive: true`, stated by the caller because only the
 	// work machine's daemon knows the lane set (its proxy sets it).
 	Exclusive bool `json:"exclusive"`
+	// LanePin (polyforge#286 dev.31, the workflow registry) pins the
+	// work item's lane at create: it names bundle_name, and a public pin
+	// is the project's current install (checkLanePinTx). Ignored on a
+	// store without the registry's schema (RegistryPresent), as an older
+	// AIHub ignores the unknown key.
+	LanePin *api.LanePin `json:"lane_pin"`
 }
 
 // checkExclusiveTx refuses an exclusive create while another work item of
@@ -336,6 +342,16 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 		}
 	}
 
+	pin := req.LanePin
+	if !m.db.RegistryPresent() {
+		pin = nil
+	}
+	if pin != nil {
+		if err := checkLanePinTx(tx, projectID, bundleName, pin); err != nil {
+			return nil, err
+		}
+	}
+
 	id, err := NewID("wi_")
 	if err != nil {
 		return nil, err
@@ -350,6 +366,11 @@ func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
 		api.StatusQueued, req.Priority, nullableString(req.Milestone), string(labels), string(attrs), req.Reporter,
 		bundleName, invJSON, now); err != nil {
 		return nil, err
+	}
+	if pin != nil {
+		if err := writeLanePinTx(tx, id, pin, now); err != nil {
+			return nil, err
+		}
 	}
 	if err := appendEventTx(tx, id, now, req.Reporter, "work_item_filed", nil); err != nil {
 		return nil, err
@@ -479,13 +500,23 @@ func (m *WIManager) Get(idOrSlug string, opts GetOptions) (*WIView, error) {
 	return wi, nil
 }
 
-// wiSelect reads one work item view row: the api.WorkItem columns, the
-// public session block and the raw frozen inventory; scanWorkItem decodes
-// it (any extra columns appended after w.repo_inventory land in extra).
-const wiSelect = `SELECT w.id, w.seq, w.project_id, p.name, w.goal, w.content, w.parent_id,
+// wiSelectCols reads one work item view row: the api.WorkItem columns,
+// the public session block, the raw frozen inventory and the lane pin;
+// scanWorkItem decodes it (any extra columns appended after the pin land
+// in extra).
+const wiSelectCols = `SELECT w.id, w.seq, w.project_id, p.name, w.goal, w.content, w.parent_id,
 	w.status, w.priority, w.milestone, w.labels, w.attrs, w.reporter, w.assignee, w.waiting_on,
 	w.bundle_name, w.created_at, w.updated_at, w.closed_at,
 	w.session_fingerprint, w.session_machine, w.session_started_at, w.clean_pause, w.repo_inventory`
+
+// wiSelect is wiSelectCols with the lane pin: NULL on a store without the
+// registry's schema (transition code, deleted with RegistryPresent).
+func (db *DB) wiSelect() string {
+	if !db.RegistryPresent() {
+		return wiSelectCols + `, NULL`
+	}
+	return wiSelectCols + `, w.lane_pin`
+}
 
 const wiFrom = ` FROM work_items w JOIN projects p ON p.id=w.project_id`
 
@@ -493,12 +524,12 @@ func scanWorkItem(scan func(dest ...any) error, extra ...any) (*WIView, error) {
 	var v WIView
 	wi := &v.WorkItem
 	var content, parent, milestone, assignee, waitingOn, bundle, closed sql.NullString
-	var fp, machine, started, inv sql.NullString
+	var fp, machine, started, inv, pin sql.NullString
 	var labels, attrs string
 	dest := append([]any{&wi.ID, &wi.Seq, &wi.ProjectID, &wi.ProjectName, &wi.Goal, &content, &parent,
 		&wi.Status, &wi.Priority, &milestone, &labels, &attrs, &wi.Reporter, &assignee, &waitingOn,
 		&bundle, &wi.CreatedAt, &wi.UpdatedAt, &closed,
-		&fp, &machine, &started, &v.CleanPause, &inv}, extra...)
+		&fp, &machine, &started, &v.CleanPause, &inv, &pin}, extra...)
 	if err := scan(dest...); err != nil {
 		return nil, err
 	}
@@ -510,6 +541,7 @@ func scanWorkItem(scan func(dest ...any) error, extra ...any) (*WIView, error) {
 	wi.WaitingOn = nullStringPtr(waitingOn)
 	wi.BundleName = nullStringPtr(bundle)
 	wi.ClosedAt = nullStringPtr(closed)
+	wi.LanePin = parseLanePin(pin)
 	_ = json.Unmarshal([]byte(labels), &wi.Labels)
 	if wi.Labels == nil {
 		wi.Labels = []string{}
@@ -534,7 +566,7 @@ func nullStringPtr(v sql.NullString) *string {
 // load reads one work item view: the row (work item, session block and
 // inventory in one read) plus its waiting_for list.
 func (m *WIManager) load(id string) (*WIView, error) {
-	v, err := scanWorkItem(m.db.QueryRow(wiSelect+wiFrom+` WHERE w.id=?1`, id).Scan)
+	v, err := scanWorkItem(m.db.QueryRow(m.db.wiSelect()+wiFrom+` WHERE w.id=?1`, id).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "work item %s", id)
 	}
@@ -619,11 +651,13 @@ func bundleRef(name *string) (bundleName any) {
 //
 // bundle_name rides the R2 window (w140): it is patchable exactly
 // while the WI is queued and never claimed — the window gate below
-// refuses it everywhere else.
+// refuses it everywhere else. lane_pin (polyforge#286 dev.31) rides the
+// same window through the same gate; on a store without the registry's
+// schema it is not patchable at all, as on an older AIHub.
 var patchableFields = map[string]bool{
 	"goal": true, "content": true, "labels": true, "priority": true,
 	"milestone": true, "waiting_on": true, "clean_pause": true,
-	"bundle_name": true, "parent_id": true,
+	"bundle_name": true, "parent_id": true, "lane_pin": true,
 }
 
 // parseDetachPatch reads a PATCH parent_id field (polyforge#77): absent →
@@ -821,9 +855,14 @@ func (m *WIManager) Patch(idOrSlug string, fields map[string]json.RawMessage, ac
 			"repo_inventory is frozen at create (no UPDATE path); cancel and re-create the work item to change it")
 	}
 	for k := range fields {
-		if !patchableFields[k] {
+		if !patchableFields[k] || (k == "lane_pin" && !m.db.RegistryPresent()) {
 			return nil, Fail(api.ErrCoreBadInput, "IMMUTABLE", "field %q is not patchable", k)
 		}
+	}
+	rawPin, pinPatched := fields["lane_pin"]
+	var pin *api.LanePin
+	if pinPatched && json.Unmarshal(rawPin, &pin) != nil {
+		return nil, Fail(api.ErrCoreBadInput, "", "lane_pin must be {source, name, version?, hash?} or null")
 	}
 	tx, err := m.db.Begin()
 	if err != nil {
@@ -831,9 +870,10 @@ func (m *WIManager) Patch(idOrSlug string, fields map[string]json.RawMessage, ac
 	}
 	defer tx.Rollback()
 
-	var status, updatedAt string
-	var oldParent sql.NullString
-	if err := tx.QueryRow(`SELECT status, parent_id, updated_at FROM work_items WHERE id=?1`, id).Scan(&status, &oldParent, &updatedAt); err != nil {
+	var status, updatedAt, projectID string
+	var oldParent, oldBundle sql.NullString
+	if err := tx.QueryRow(`SELECT status, parent_id, updated_at, project_id, bundle_name FROM work_items WHERE id=?1`, id).
+		Scan(&status, &oldParent, &updatedAt, &projectID, &oldBundle); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, Fail(api.ErrCoreNotFound, "", "work item %s", id)
 		}
@@ -922,17 +962,24 @@ func (m *WIManager) Patch(idOrSlug string, fields map[string]json.RawMessage, ac
 			sets, args = append(sets, "waiting_on=?"), append(args, nullableString(v))
 		}
 	}
-	if bp != nil {
+	if bp != nil || pinPatched {
 		// R2 window, judged on this transaction's snapshot; the store has a
 		// single connection (Open: SetMaxOpenConns(1)), so no claim or child
 		// create interleaves before the write below. polyforge#77 deleted the
 		// symmetric child rule: a parent with children may bind a bundle.
+		// The lane pin freezes with the bundle: the same gate.
 		if err := diagnoseR2Window(tx, id); err != nil {
 			return nil, err
 		}
 		if err := refuseParentBundleFrozenTx(tx, id); err != nil {
 			return nil, err
 		}
+	}
+	bundle := any(nil)
+	if oldBundle.Valid && oldBundle.String != "" {
+		bundle = oldBundle.String
+	}
+	if bp != nil {
 		if !bp.binding() {
 			// polyforge#161: an unbound blocker runs nothing to release its dependents.
 			if err := refuseUnbindWhileBlockingTx(tx, id); err != nil {
@@ -942,6 +989,24 @@ func (m *WIManager) Patch(idOrSlug string, fields map[string]json.RawMessage, ac
 		name := bundleRef(bp.Name)
 		sets = append(sets, "bundle_name=?")
 		args = append(args, name)
+		// a renamed or unbound lane drops the old lane's pin unless the
+		// same PATCH pins the new one
+		if m.db.RegistryPresent() && !pinPatched && name != bundle {
+			sets = append(sets, "lane_pin=NULL")
+		}
+		bundle = name
+	}
+	if pinPatched {
+		if pin == nil {
+			sets = append(sets, "lane_pin=NULL")
+		} else {
+			if err := checkLanePinTx(tx, projectID, bundle, pin); err != nil {
+				return nil, err
+			}
+			raw, _ := json.Marshal(pin)
+			sets = append(sets, "lane_pin=?")
+			args = append(args, string(raw))
+		}
 	}
 	args = append(args, id)
 	res, err := tx.Exec(`UPDATE work_items SET `+strings.Join(sets, ",")+` WHERE id=?`, args...)
@@ -1303,7 +1368,29 @@ type ListFilters struct {
 	// narrowing (a global admin); a non-nil EMPTY set = nothing readable
 	// anywhere, answered as an empty page without a query.
 	ReadableProjects []string
+	// Mine narrows the page to Me's own work items (?mine=, polyforge#286
+	// dev.31; api.Mine*): reported (reporter = Me), assigned (assignee =
+	// Me), ran (the current session's machine is one Me operates) or any
+	// of the three; "" = no narrowing, anything else CORE-400 (CheckMine).
+	Mine string
+	Me   string
 }
+
+// CheckMine refuses a ?mine= value that is none of api.Mine* ("" passes:
+// no narrowing), so a misspelt one never answers the unfiltered list.
+func CheckMine(mine string) error {
+	switch mine {
+	case "", api.MineReported, api.MineAssigned, api.MineRan, api.MineAny:
+		return nil
+	}
+	return Fail(api.ErrCoreBadInput, "", "mine must be %s, %s, %s or %s (got %q)",
+		api.MineReported, api.MineAssigned, api.MineRan, api.MineAny, mine)
+}
+
+// mineRanSQL is ran's predicate: the work item's current session runs on
+// a machine the caller operates (session_machine is cleared when the
+// session ends).
+const mineRanSQL = `w.session_machine IN (SELECT id FROM machines WHERE operator_id=?)`
 
 // maxListLimit clamps an explicit list page.
 const maxListLimit = 1000
@@ -1332,11 +1419,14 @@ func (m *WIManager) List(f ListFilters) ([]WIView, string, error) {
 			return nil, "", Fail(api.ErrCoreBadInput, "", "invalid cursor: pass the next_cursor of a previous page")
 		}
 	}
+	if err := CheckMine(f.Mine); err != nil {
+		return nil, "", err
+	}
 	if f.ReadableProjects != nil && len(f.ReadableProjects) == 0 {
 		// Nothing readable anywhere: the empty page, no query.
 		return []WIView{}, "", nil
 	}
-	q := wiSelect + wiFrom + ` WHERE 1=1`
+	q := m.db.wiSelect() + wiFrom + ` WHERE 1=1`
 	var args []any
 	if f.Project != "" {
 		q += ` AND (p.name=? OR p.id=?)`
@@ -1369,6 +1459,20 @@ func (m *WIManager) List(f ListFilters) ([]WIView, string, error) {
 	for _, a := range f.Attrs {
 		q += ` AND json_extract(w.attrs, ?)=?`
 		args = append(args, jsonPath(a.Path), a.Value)
+	}
+	switch f.Mine {
+	case api.MineReported:
+		q += ` AND w.reporter=?`
+		args = append(args, f.Me)
+	case api.MineAssigned:
+		q += ` AND w.assignee=?`
+		args = append(args, f.Me)
+	case api.MineRan:
+		q += ` AND ` + mineRanSQL
+		args = append(args, f.Me)
+	case api.MineAny:
+		q += ` AND (w.reporter=? OR w.assignee=? OR ` + mineRanSQL + `)`
+		args = append(args, f.Me, f.Me, f.Me)
 	}
 	if f.ReadableProjects != nil {
 		q += ` AND w.project_id IN (`
@@ -1486,6 +1590,58 @@ func (m *WIManager) ChildCounts(ids []string) (map[string]int, error) {
 	return out, rows.Err()
 }
 
+// WIOwner is what the fleet's live view needs of a work item a station
+// reports running: its project (id, name), seq, reporter and assignee
+// ("" when none).
+type WIOwner struct {
+	ProjectID   string
+	ProjectName string
+	Seq         int64
+	Reporter    string
+	Assignee    string
+}
+
+// ownersChunk bounds one Owners query's id list.
+const ownersChunk = 500
+
+// Owners answers the WIOwner of each of ids this AIHub holds (an unknown
+// id is absent), one query per ownersChunk ids.
+func (m *WIManager) Owners(ids []string) (map[string]WIOwner, error) {
+	out := map[string]WIOwner{}
+	for len(ids) > 0 {
+		n := min(len(ids), ownersChunk)
+		chunk := ids[:n]
+		ids = ids[n:]
+		placeholders := make([]string, len(chunk))
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			placeholders[i] = "?" + strconv.Itoa(i+1)
+			args[i] = id
+		}
+		rows, err := m.db.Query(`SELECT w.id, w.project_id, p.name, w.seq, w.reporter, COALESCE(w.assignee,'')
+			FROM work_items w JOIN projects p ON p.id = w.project_id
+			WHERE w.id IN (`+strings.Join(placeholders, ",")+`)`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id string
+			var o WIOwner
+			if err := rows.Scan(&id, &o.ProjectID, &o.ProjectName, &o.Seq, &o.Reporter, &o.Assignee); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[id] = o
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // SummaryOf answers the summary-list row of v (GET
 // /api/v1/work-items/summary, polyforge#286): its list fields, the facts
 // its content carries in place of the content itself, and its number of
@@ -1497,9 +1653,11 @@ func SummaryOf(v WIView, children int) api.WorkItemSummary {
 	}
 	return api.WorkItemSummary{
 		ID: v.ID, Slug: v.Slug, Seq: v.Seq, ProjectName: v.ProjectName, Goal: v.Goal,
-		Status: v.Status, Priority: v.Priority, ParentID: v.ParentID, BundleName: v.BundleName,
+		Status: v.Status, Priority: v.Priority, ParentID: v.ParentID,
+		Reporter: v.Reporter, Assignee: v.Assignee, BundleName: v.BundleName,
 		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, ClosedAt: v.ClosedAt,
-		SessionFingerprint: v.SessionFingerprint, LeaseProjection: v.LeaseProjection,
+		SessionFingerprint: v.SessionFingerprint, SessionMachine: v.SessionMachine,
+		SessionStartedAt: v.SessionStartedAt, LeaseProjection: v.LeaseProjection,
 		WaitingFor: v.WaitingFor, ContentFacts: workflow.ContentFactsOf(content), ChildCount: children,
 	}
 }
