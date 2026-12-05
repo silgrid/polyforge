@@ -7,9 +7,7 @@ package test
 // network, no docker, no gh, no npm registry, no real remote is ever touched.
 
 import (
-	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -52,48 +50,12 @@ func relWrite(t *testing.T, path, body string, mode os.FileMode) {
 	}
 }
 
-// relPiwebPkg is an npm-shaped (pretty-printed) pi-web package.json.
-func relPiwebPkg(version string) string {
-	return fmt.Sprintf("{\n  \"name\": \"@silgrid/pi-web\",\n  \"version\": \"%s\"\n}\n", version)
-}
-
-// relPiwebTgz is an npm-pack-shaped tarball: package/package.json at version
-// (in-memory writers cannot fail).
-func relPiwebTgz(version string) string {
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gz)
-	body := relPiwebPkg(version)
-	_ = tw.WriteHeader(&tar.Header{Name: "package/package.json", Mode: 0o644, Size: int64(len(body))})
-	_, _ = tw.Write([]byte(body))
-	_ = tw.Close()
-	_ = gz.Close()
-	return buf.String()
-}
-
-// relRepin recomputes a fake release's SHA256SUMS over its 2 payloads and its
-// manifest (keeping the manifest's commit), so a case that swaps a payload
-// fails only the check it targets.
-func relRepin(f map[string]string, tag string) {
-	tgz := "silgrid-pi-web-" + tag + ".tgz"
-	var sums strings.Builder
-	for _, n := range []string{"aihub-image.digest", tgz} {
-		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256([]byte(f[n])), n)
-	}
-	f["SHA256SUMS"] = sums.String()
-	commit := ""
-	if m := strings.SplitN(f["release-manifest.json"], `"commit": "`, 2); len(m) == 2 {
-		commit = strings.SplitN(m[1], `"`, 2)[0]
-	}
-	f["release-manifest.json"] = relManifest(tag, commit, sums.String())
-}
-
 // relManifest is release-manifest.json as release.sh's manifest_of writes it
 // for tag/commit over the SHA256SUMS content sums.
 func relManifest(tag, commit, sums string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "{\n  \"tag\": \"%s\",\n  \"commit\": \"%s\",\n", tag, commit)
-	b.WriteString("  \"order\": \"the aihub image is published with this tag; the pi-web package rides the same release\",\n")
+	b.WriteString("  \"order\": \"the aihub image is published with this tag\",\n")
 	b.WriteString("  \"artifacts\": [\n")
 	var rows []string
 	for _, l := range strings.Split(strings.TrimSpace(sums), "\n") {
@@ -118,7 +80,7 @@ func relGateTree(t *testing.T, dir string) {
 	t.Helper()
 	relWrite(t, filepath.Join(dir, ".polyforge", "verify-scope.conf"), relGateConf, 0o644)
 	relWrite(t, filepath.Join(dir, ".polyforge", "Dockerfile.verify"), relGateDockerfile, 0o644)
-	for _, tool := range []string{"tools/gate-id", "tools/green-tag", "tools/package-pi-web.sh", "workflows/_shared/scripts/verify-scope", "workflows/_shared/scripts/audit-deps"} {
+	for _, tool := range []string{"tools/gate-id", "tools/green-tag", "workflows/_shared/scripts/verify-scope", "workflows/_shared/scripts/audit-deps"} {
 		raw, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(tool)))
 		if err != nil {
 			t.Fatal(err)
@@ -192,9 +154,6 @@ func newRelWorld(t *testing.T, originTags, localTags []string) *relWorld {
 	// like the real repo: the build output never dirties the worktree, so a
 	// second run (a resume) starts from a clean tree
 	relWrite(t, filepath.Join(w.work, ".gitignore"), "/artifacts/release-*/\n", 0o644)
-	// the pi-web package the release packs: main keeps its
-	// development version; the tag's version reaches only the packed copy.
-	relWrite(t, filepath.Join(w.work, "pi-web", "package.json"), relPiwebPkg("0.2.0-dev.0"), 0o644)
 	// the test gate's definition and its tools (the gate id and the green
 	// tag), like the real tree: the release reads them from
 	// the commit it releases
@@ -330,12 +289,8 @@ case "$1" in
 esac
 exit 0
 `, 0o755)
-	// npm: the pi-web pack stage in the exported tree. `version X` rewrites the
-	// exported package.json like npm does; `pack` writes a real
-	// silgrid-pi-web-<version>.tgz (package/package.json inside).
-	// FAKE_NPM_FAIL=<subcommand> fails that subcommand.
+	// npm: every call is logged.
 	relWrite(t, filepath.Join(w.bin, "npm"), `#!/bin/sh
-[ -n "$FAKE_NPM_FAIL" ] && [ "$1" = "$FAKE_NPM_FAIL" ] && { echo "npm $1 failed" >&2; exit 1; }
 case "$1" in
   ci) echo "npm ci" >> "$CALLLOG" ;;
   # the dependency-audit gate's surface run (the engine's audit command,
@@ -343,14 +298,7 @@ case "$1" in
   # production-only alike
   audit) echo "npm $*" >> "$CALLLOG"
     printf '{"auditReportVersion":2,"vulnerabilities":{},"metadata":{}}\n' ;;
-  run) echo "npm run $2 PI_WEB_RELEASE_VERSION=$PI_WEB_RELEASE_VERSION" >> "$CALLLOG" ;;
-  version) echo "npm $*" >> "$CALLLOG"
-    printf '{\n  "name": "@silgrid/pi-web",\n  "version": "%s"\n}\n' "$2" > package.json ;;
-  pack) echo "npm $*" >> "$CALLLOG"
-    dest=.; [ "$2" = --pack-destination ] && dest=$3
-    v=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' package.json)
-    st=$(mktemp -d); mkdir "$st/package"; cp package.json "$st/package/"
-    tar -czf "$dest/silgrid-pi-web-$v.tgz" -C "$st" package; rm -rf "$st" ;;
+  *) echo "npm $*" >> "$CALLLOG" ;;
 esac
 exit 0
 `, 0o755)
@@ -662,7 +610,7 @@ func TestReleaseScriptHappyPathOrderAndAssets(t *testing.T) {
 		t.Fatalf("release failed: %v\n%s", err, out)
 	}
 	calls := w.calls()
-	order := []string{"xrefs", "build", "audit", "docker build", "npm ci", "npm run build", "npm version", "npm pack", "git push", "docker push", "docker inspect", "gh release create"}
+	order := []string{"xrefs", "build", "audit", "docker build", "git push", "docker push", "docker inspect", "gh release create"}
 	last := -1
 	for _, p := range order {
 		i := relIndex(calls, p)
@@ -692,21 +640,13 @@ func TestReleaseScriptHappyPathOrderAndAssets(t *testing.T) {
 	if got := w.originTags(); !strings.Contains(got, "v1.2.1") {
 		t.Fatalf("v1.2.1 not on origin: %q", got)
 	}
-	// the pi-web bundle is built with the tag's version and the
-	// tag's version (without v) is stamped into the packed metadata.
-	for _, want := range []string{"npm run build PI_WEB_RELEASE_VERSION=v1.2.1", "npm version 1.2.1 --no-git-tag-version"} {
-		if relIndex(calls, want) < 0 {
-			t.Fatalf("pi-web pack stage lacks %q: %v", want, calls)
-		}
-	}
-	if st := relGit(t, w.work, "status", "--porcelain", "--", "pi-web"); st != "" {
-		t.Fatalf("the release touched the worktree's pi-web/ (the pi-web pack must run in the staging export): %q", st)
-	}
-	if got := relGit(t, w.work, "show", "HEAD:pi-web/package.json"); !strings.Contains(got, "0.2.0-dev.0") {
-		t.Fatalf("main's pi-web/package.json must keep its development value: %q", got)
+	// no npm package is packed any more (the pi-web package left the
+	// release with pi-web/ in polyforge#286 dev.30)
+	if relIndex(calls, "npm ") >= 0 {
+		t.Fatalf("the release must run no npm step: %v", calls)
 	}
 	rel := filepath.Join(w.fakeRel, "v1.2.1")
-	relFiles := []string{"aihub-image.digest", "silgrid-pi-web-v1.2.1.tgz", "SHA256SUMS", "release-manifest.json", ".body"}
+	relFiles := []string{"aihub-image.digest", "SHA256SUMS", "release-manifest.json", ".body"}
 	for _, f := range relFiles {
 		if _, err := os.Stat(filepath.Join(rel, f)); err != nil {
 			t.Fatalf("release missing %s: %v", f, err)
@@ -720,19 +660,10 @@ func TestReleaseScriptHappyPathOrderAndAssets(t *testing.T) {
 		t.Fatalf("digest file = %q", dg)
 	}
 	sums, _ := os.ReadFile(filepath.Join(rel, "SHA256SUMS"))
-	if n := strings.Count(string(sums), "\n"); n != 2 || strings.Contains(string(sums), "SHA256SUMS") || strings.Contains(string(sums), "release-manifest") {
-		t.Fatalf("SHA256SUMS should cover exactly the 2 payload files: %q", sums)
-	}
-	for _, n := range []string{"aihub-image.digest", "silgrid-pi-web-v1.2.1.tgz"} {
-		if !strings.Contains(string(sums), "  "+n+"\n") {
-			t.Fatalf("SHA256SUMS lacks %s: %q", n, sums)
-		}
+	if n := strings.Count(string(sums), "\n"); n != 1 || !strings.Contains(string(sums), "  aihub-image.digest\n") {
+		t.Fatalf("SHA256SUMS should cover exactly the 1 payload file aihub-image.digest: %q", sums)
 	}
 	head := relGit(t, w.work, "rev-parse", "HEAD")
-	tgz := exec.Command("tar", "-xzOf", filepath.Join(rel, "silgrid-pi-web-v1.2.1.tgz"), "package/package.json")
-	if pkg, err := tgz.Output(); err != nil || !strings.Contains(string(pkg), `"version": "1.2.1"`) {
-		t.Fatalf("the packed pi-web package must carry the tag's version 1.2.1: %v %q", err, pkg)
-	}
 	if man, _ := os.ReadFile(filepath.Join(rel, "release-manifest.json")); string(man) != relManifest("v1.2.1", head, string(sums)) {
 		t.Fatalf("release-manifest.json = %q, want the tag, the commit and every SHA256SUMS payload", man)
 	}
@@ -750,7 +681,7 @@ func TestReleaseScriptHappyPathOrderAndAssets(t *testing.T) {
 	if verr != nil {
 		t.Fatalf("verify of fresh release failed: %v\n%s", verr, vout)
 	}
-	for _, want := range []string{"PASS exactly the 2 payload assets + SHA256SUMS + release-manifest.json", "PASS sha256sum -c SHA256SUMS"} {
+	for _, want := range []string{"PASS exactly the 1 payload asset + SHA256SUMS + release-manifest.json", "PASS sha256sum -c SHA256SUMS"} {
 		if !strings.Contains(vout, want) {
 			t.Fatalf("verify of the fresh release lacks %q:\n%s", want, vout)
 		}
@@ -1286,20 +1217,16 @@ func (w *relWorld) publishFake(tag string, files map[string]string) {
 	relWrite(w.t, w.log+".pushed", "", 0o644)
 }
 
-// goodRelease is a complete release of tag: the 2 payloads, SHA256SUMS and
+// goodRelease is a complete release of tag: the 1 payload, SHA256SUMS and
 // the manifest naming the tag's commit on origin (empty when origin has no
 // such tag).
 func (w *relWorld) goodRelease(tag string) map[string]string {
 	w.t.Helper()
-	tgz := "silgrid-pi-web-" + tag + ".tgz"
 	f := map[string]string{
 		"aihub-image.digest": relFakeDigest + "\n",
-		tgz:                  relPiwebTgz(strings.TrimPrefix(tag, "v")),
 	}
 	var sums strings.Builder
-	for _, n := range []string{"aihub-image.digest", tgz} {
-		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256([]byte(f[n])), n)
-	}
+	fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256([]byte(f["aihub-image.digest"])), "aihub-image.digest")
 	f["SHA256SUMS"] = sums.String()
 	commit, _ := exec.Command("git", "-C", w.origin, "rev-list", "-n", "1", tag).Output()
 	f["release-manifest.json"] = relManifest(tag, strings.TrimSpace(string(commit)), sums.String())
@@ -1330,27 +1257,20 @@ func TestReleaseScriptVerify(t *testing.T) {
 			mut: func(f map[string]string) { f["pf-linux-amd64"] = "P" }, fail: "asset set"},
 		{name: "missing image digest file", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) { delete(f, "aihub-image.digest") }, fail: "asset set"},
-		// the pi-web tarball and the manifest are part of the set
-		{name: "missing pi-web tarball", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
-			mut: func(f map[string]string) { delete(f, "silgrid-pi-web-v1.3.0.tgz") }, fail: "asset set"},
+		// the manifest is part of the set; the pi-web tarball of a release
+		// before polyforge#286 dev.30 is no asset any more
 		{name: "missing manifest", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) { delete(f, "release-manifest.json") }, fail: "asset set"},
-		{name: "checksum mismatch (pi-web tarball)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
-			mut: func(f map[string]string) { f["silgrid-pi-web-v1.3.0.tgz"] = "tampered" }, fail: "sha256sum"},
+		{name: "pi-web tarball asset (a release before dev.30)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
+			mut: func(f map[string]string) { f["silgrid-pi-web-v1.3.0.tgz"] = "T" }, fail: "asset set"},
 		{name: "manifest names another commit", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) {
 				f["release-manifest.json"] = relManifest("v1.3.0", strings.Repeat("0", 40), f["SHA256SUMS"])
 			}, fail: "release-manifest.json"},
 		{name: "manifest misses a payload", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) {
-				lines := strings.SplitAfter(f["SHA256SUMS"], "\n")
-				f["release-manifest.json"] = relManifest("v1.3.0", "x", strings.Join(lines[:1], ""))
+				f["release-manifest.json"] = relManifest("v1.3.0", "x", "")
 			}, fail: "release-manifest.json"},
-		{name: "pi-web tarball carries another version", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
-			mut: func(f map[string]string) {
-				f["silgrid-pi-web-v1.3.0.tgz"] = relPiwebTgz("0.2.0-dev.0")
-				relRepin(f, "v1.3.0")
-			}, fail: "pi-web package version"},
 		{name: "digest mismatch", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			env: []string{"FAKE_REGISTRY_DIGEST=sha256:bbbb"}, fail: "digest mismatch"},
 		// no buildx: the aihub image's digest reads through the
@@ -1896,32 +1816,6 @@ func TestReleaseScriptVerifyOwnerDirectAllowlist(t *testing.T) {
 			}
 			if err == nil || !ok {
 				t.Fatalf("expected FAIL pr-only naming %s: err=%v\n%s", bad, err, out)
-			}
-		})
-	}
-}
-
-// the pi-web package is packed before the tag push, so a
-// failing npm stage stops the release with nothing claimed or published.
-func TestReleaseScriptPiwebPackFailureStopsBeforeTag(t *testing.T) {
-	for _, stage := range []string{"ci", "run", "pack"} {
-		t.Run(stage, func(t *testing.T) {
-			w := newRelWorld(t, []string{"v1.2.0"}, nil)
-			out, err := w.runPinned([]string{"FAKE_NPM_FAIL=" + stage})
-			if err == nil || !strings.Contains(out, "pi-web package failed; nothing published") {
-				t.Fatalf("expected the pi-web stage refusal: %v\n%s", err, out)
-			}
-			calls := w.calls()
-			for _, p := range []string{"git push", "docker push", "gh release create"} {
-				if relIndex(calls, p) >= 0 {
-					t.Fatalf("%q ran after the pi-web stage failed: %v", p, calls)
-				}
-			}
-			if got := w.originTags(); strings.Contains(got, "v1.2.1") {
-				t.Fatalf("v1.2.1 was claimed: %q", got)
-			}
-			if st := relGit(t, w.work, "status", "--porcelain", "--", "pi-web"); st != "" {
-				t.Fatalf("the failed pack touched the worktree's pi-web/: %q", st)
 			}
 		})
 	}

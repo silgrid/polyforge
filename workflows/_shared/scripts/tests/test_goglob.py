@@ -1,8 +1,11 @@
-"""pfstep.goglob: Go's path.Match (its own test table), the micro_path=
-grammar built on it (``*`` never crosses ``/``, ``**`` whole segments), the
-scope engine's shell-case glob read the way RE2 reads the expression the
-Go side built, and the test-file classifier."""
+"""pfstep.goglob: Go's path.Match (its own test table) and filepath.Glob
+(go1.26.10's answers over a tree of the same shape), the micro_path=
+grammar built on path.Match (``*`` never crosses ``/``, ``**`` whole
+segments), the scope engine's shell-case glob read the way RE2 reads the
+expression the Go side built, and the test-file classifier."""
 
+import os
+import tempfile
 import unittest
 from typing import List, Optional, Tuple
 
@@ -66,7 +69,68 @@ PATH_MATCH: List[Tuple[str, str, bool, bool]] = [
     ("a[", "x", False, True),
     ("a/b[", "x", False, True),
     ("*x", "xxx", True, False),
+    # more of go1.26.10's own answers (a throwaway program over the same inputs)
+    ('[]a]', 'a', False, True),
+    ('a\\', 'a', False, True),
+    ('*\\', 'a', False, True),
+    ('a*', '', False, False),
+    ('', '', True, False),
+    ('', 'a', False, False),
+    ('*', '', True, False),
+    ('*', '.hidden', True, False),
+    ('.*', '.hidden', True, False),
+    ('*.go', 'dir/x.go', False, False),
+    ('*/*.go', 'dir/x.go', True, False),
+    ('[!a]', 'b', False, False),
+    ('[!a]', '!', True, False),
+    ('x[^/]y', 'x/y', False, False),
+    ('x[/]y', 'x/y', True, False),
+    ('*a[', 'ba', False, True),
+    ('x*[', 'y', False, True),
+    ('[a-c]x[', 'bx', False, True),
+    ('a*b*', 'a/b', False, False),
+    ('a?', 'a', False, False),
+    ('\\a', 'a', True, False),
+    ('[\\a]', 'a', True, False),
+    ('[a-]x', 'ax', False, True),
+    ('*[', 'x', False, True),
+    ('[]', 'a', False, True),
+    ('[^]', 'a', False, True),
+    ('a*?', 'ab', True, False),
+    ('*.xml', 'r.xml', True, False),
+    ('out/*.xml', 'out/r.xml', True, False),
+    ('[0-9]*', '7z', True, False),
+    ('[^0-9]*', '7z', False, False),
 ]
+
+
+# filepath.Glob(<root>/<pattern>) over the tree GLOB_TREE builds:
+# (pattern, ErrBadPattern, the matches with the root as <root>)
+GLOB: List[Tuple[str, bool, List[str]]] = [
+    ('*', False, ['<root>/.hidden', '<root>/a.go', '<root>/b.go', '<root>/c.txt', '<root>/dangling', '<root>/s3.go', '<root>/sub', '<root>/sub2']),
+    ('*.go', False, ['<root>/a.go', '<root>/b.go', '<root>/s3.go']),
+    ('*/*.go', False, ['<root>/sub/.y.go', '<root>/sub/x.go', '<root>/sub2/z.go']),
+    ('s*/*.go', False, ['<root>/sub/.y.go', '<root>/sub/x.go', '<root>/sub2/z.go']),
+    ('a.go', False, ['<root>/a.go']),
+    ('nope.go', False, []),
+    ('dangling', False, ['<root>/dangling']),
+    ('sub', False, ['<root>/sub']),
+    ('nomatch*', False, []),
+    ('[', True, []),
+    ('sub/[', True, []),
+    ('*/[', True, []),
+    ('./*.go', False, ['<root>/a.go', '<root>/b.go', '<root>/s3.go']),
+    ('sub/./*.go', False, ['<root>/sub/.y.go', '<root>/sub/x.go']),
+    ('sub//*.go', False, ['<root>/sub/.y.go', '<root>/sub/x.go']),
+    ('s*//*.go', False, []),
+    ('sub/', False, ['<root>/sub/']),
+    ('sub/*', False, ['<root>/sub/.y.go', '<root>/sub/b.txt', '<root>/sub/x.go']),
+    ('?.go', False, ['<root>/a.go', '<root>/b.go']),
+    ('[ab].go', False, ['<root>/a.go', '<root>/b.go']),
+    ('c.txt/*', False, []),
+]
+
+GLOB_TREE = (".hidden", "a.go", "b.go", "c.txt", "sub/x.go", "sub/.y.go", "sub/b.txt", "sub2/z.go", "s3.go")
 
 
 def _path_match(pattern: str, name: str) -> Tuple[bool, bool]:
@@ -80,6 +144,56 @@ class PathMatchTest(unittest.TestCase):
     def test_go_table(self) -> None:
         for pattern, name, match, bad in PATH_MATCH:
             self.assertEqual(_path_match(pattern, name), (match, bad), (pattern, name))
+
+
+    def test_bad_pattern_is_a_value_error_naming_the_syntax_error(self) -> None:
+        """Mirrors Go's path.ErrBadPattern ("syntax error in pattern")."""
+        with self.assertRaises(ValueError) as cm:
+            goglob.path_match("[", "a")
+        self.assertEqual(str(cm.exception), "syntax error in pattern")
+
+    def test_a_byte_that_is_not_utf8_is_matched_as_go_matches_it(self) -> None:
+        # a name or pattern from bytes that are not UTF-8 (surrogateescape)
+        # is matched as Go matches those bytes: one in a class is a bad
+        # pattern, a literal one may match a rune's last byte
+        self.assertEqual(_path_match("[\udc80]", "a"), (False, True))
+        self.assertEqual(_path_match("*\udc80", "ab\U0001f600"), (True, False))
+        self.assertEqual(_path_match("?", "\udcff"), (True, False))
+
+
+class GlobTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._td = tempfile.TemporaryDirectory()
+        self.root = os.path.realpath(self._td.name)
+        for rel in GLOB_TREE:
+            p = os.path.join(self.root, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8"):
+                pass
+        os.symlink(os.path.join(self.root, "gone"), os.path.join(self.root, "dangling"))
+
+    def tearDown(self) -> None:
+        self._td.cleanup()
+
+    def test_glob_is_go_filepath_glob(self) -> None:
+        """Mirrors Go's filepath.Glob, its answers derived from Go itself:
+        dotfiles match ``*``, each directory's names sorted, a pattern
+        without a meta character answered by its existence (a dangling
+        symlink exists), a malformed pattern an error."""
+        for pattern, bad, want in GLOB:
+            with self.subTest(pattern):
+                if bad:
+                    with self.assertRaises(goglob.BadPattern):
+                        goglob.glob(self.root + "/" + pattern)
+                    continue
+                got = goglob.glob(self.root + "/" + pattern)
+                self.assertEqual([g.replace(self.root, "<root>", 1) for g in got], want)
+
+    def test_a_class_byte_that_is_not_utf8_is_a_bad_pattern(self) -> None:
+        # Go's answer; the str-level copy junit.py globbed with answered []
+        for pattern in ("[\udc80]", "sub/[\udc80]"):
+            with self.subTest(pattern=ascii(pattern)), self.assertRaises(goglob.BadPattern):
+                goglob.glob(self.root + "/" + pattern)
 
 
 class MicroGlobTest(unittest.TestCase):

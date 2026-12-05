@@ -84,7 +84,7 @@ test('TestPiSubagentRecorderReplay', { timeout: 20_000 }, async (t) => {
 test('TestPiSubagentRecorderMatchesThePiWebFixture', { timeout: 20_000 }, async (t) => {
   const [capDir, transcript] = await recorderCapsule(t);
   await feedAll(newPiSubagentRecorder(capDir, transcript), await replayLines());
-  const fixture = join(repoRoot, 'pi-web', 'lib', '__fixtures__', 'subagents-424', 'pi', 'session', 'session-tok', DirSubagents);
+  const fixture = join(repoRoot, 'test', 'fixtures', 'transcripts', 'subagents-424', 'pi', 'session', 'session-tok', DirSubagents);
   for (const name of [replayCallID + '-0.jsonl', replayCallID + '-0.meta.json']) {
     const want = await readFile(join(fixture, name));
     const got = await readFile(join(subDir(capDir), name));

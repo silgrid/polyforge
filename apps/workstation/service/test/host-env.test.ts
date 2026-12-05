@@ -376,11 +376,17 @@ test('GET and POST /api/host/env through the route', async t => {
 
 test('the station serves /api/host/env to a signed-in page only (registration in station.ts)', async t => {
   const root = await mkdtemp(join(tmpdir(), 'pf-host-env-station-'));
-  const previousHome = process.env.HOME;
+  // The route reads mise's directories from the station's environment: an image sets MISE_CONFIG_DIR (and its
+  // siblings), so they go with HOME for the paths below to be the private home's defaults.
+  const mise = ['MISE_CONFIG_DIR', 'MISE_DATA_DIR', 'MISE_CACHE_DIR', 'MISE_STATE_DIR'];
+  const previous = new Map(['HOME', ...mise].map(key => [key, process.env[key]]));
   process.env.HOME = join(root, 'home');
+  for (const key of mise) delete process.env[key];
   t.after(async () => {
-    if (previousHome === undefined) delete process.env.HOME;
-    else process.env.HOME = previousHome;
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     await rm(root, { recursive: true, force: true });
   });
   await mkdir(join(root, 'home'));

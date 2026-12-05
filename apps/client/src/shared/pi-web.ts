@@ -55,6 +55,12 @@ const deliveryRefusals: Record<string, string> = {
   'claude-steer-not-ready': 'Claude 还没准备好接收插话，请稍后再发。',
 };
 
+/**
+ * A proxy in front of the host service (Caddy, tailscale serve) answered `status` (502/503/504) without the host's JSON:
+ * it could not reach it — the host restarting, or the network. The pages' own requests say the same (host-login.ts hostJson).
+ */
+export const hostUnavailableText = (status: number) => `主机服务暂时连不上（HTTP ${status}，网络波动或主机正在重启），请稍后重试。`;
+
 /** The request's own time ran out: the host may not have answered because the network is gone. */
 export class TimedOut extends Error {}
 
@@ -90,6 +96,16 @@ export const untouched = (method: Method, payload: Record<string, unknown>) => m
 
 /** A lost login the host answered from its login check (`accepted: false`): it ran nothing of the request. */
 export const refusedAtLogin = (error: unknown): error is Error => expired(error) && error.payload.accepted === false;
+
+/**
+ * A write's failure as the page reads it: the workstation's `outcome: 'refused'` wrote nothing (WriteRefused with its
+ * reason). Given `unknown`, any other failure but a lost login may have taken effect (CommandOutcomeUnknown, that text).
+ */
+function writeFailure(error: unknown, unknown?: string): unknown {
+  const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
+  if (refusal) return new WriteRefused(refusal);
+  return unknown === undefined || expired(error) ? error : new CommandOutcomeUnknown(unknown, { cause: error });
+}
 
 /** A workspace refusal reads as the workstation's own text; a lost login keeps its reconnect hint. */
 function workspaceRefusal(error: unknown) {
@@ -193,7 +209,7 @@ export class PiWeb {
     // The host service answers every failure as JSON with its reason (station.ts); a 502/503/504 without one is a proxy
     // in front of it (Caddy, tailscale serve) that could not reach it: the host restarting, or the network.
     if ((response.status === 502 || response.status === 503 || response.status === 504) && !string(result.error).trim()) {
-      const text = `主机服务暂时连不上（HTTP ${response.status}，网络波动或主机正在重启），请稍后重试。`;
+      const text = hostUnavailableText(response.status);
       this.unanswered(text);
       throw new HostUnavailable(text);
     }
@@ -468,8 +484,7 @@ export class PiWeb {
       data = await this.json('/api/polyforge/override', 'POST', { wi, profile, step, ...change }, 65_000);
     } catch (error) {
       // Only the workstation's `outcome: 'refused'` says nothing was written.
-      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
-      throw refusal ? new WriteRefused(refusal) : error;
+      throw writeFailure(error);
     }
     const result = jobDispatchResult(data);
     if (!result) throw new Error('无法确认派发设置是否已保存，请刷新核对。');
@@ -523,8 +538,7 @@ export class PiWeb {
     try {
       response = await this.json('/api/sessions', 'POST', { kind: 'workflow-author', draftId });
     } catch (error) {
-      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
-      throw refusal ? new WriteRefused(refusal) : error;
+      throw writeFailure(error);
     }
     if (response.success !== true || !validId(response.sessionId) || response.harness !== 'pi' || response.draftId !== draftId ||
         typeof response.cwd !== 'string' || !response.cwd.trim()) {
@@ -542,8 +556,7 @@ export class PiWeb {
     try {
       response = await this.json(`/api/sessions/${id}`, 'DELETE', undefined, 15_000);
     } catch (error) {
-      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
-      throw refusal ? new WriteRefused(refusal) : error;
+      throw writeFailure(error);
     }
     if (response.ok !== true || response.sessionId !== id) throw new Error('主机未确认删除会话，请刷新列表核对。');
   }
@@ -557,8 +570,7 @@ export class PiWeb {
     try {
       response = await this.json(`/api/sessions/${id}`, 'PATCH', change, 15_000);
     } catch (error) {
-      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
-      throw refusal ? new WriteRefused(refusal) : error;
+      throw writeFailure(error);
     }
     if (response.ok !== true || response.sessionId !== id || typeof response.name !== 'string') throw new Error('主机未确认会话的修改，请刷新列表核对。');
     return response.name;
@@ -575,8 +587,7 @@ export class PiWeb {
       response = removeWorktrees ? await this.json(`/api/sessions/${id}/delete?worktrees=remove`, 'POST', undefined, 180_000)
         : await this.json(`/api/sessions/${id}/delete`, 'POST', undefined, 30_000);
     } catch (error) {
-      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
-      throw refusal ? new WriteRefused(refusal) : error;
+      throw writeFailure(error);
     }
     if (response.ok !== true || response.sessionId !== id) throw new Error('主机未确认删除会话，请刷新列表核对。');
   }
@@ -623,10 +634,7 @@ export class PiWeb {
     try {
       response = await this.json(this.backgroundPath(id, taskId, 'stop'), 'POST', undefined, 15_000);
     } catch (error) {
-      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
-      if (refusal) throw new WriteRefused(refusal);
-      if (error instanceof HttpError && error.status === 401) throw error;
-      throw new CommandOutcomeUnknown('停止结果未知，请稍后查看任务状态。', { cause: error });
+      throw writeFailure(error, '停止结果未知，请稍后查看任务状态。');
     }
     if (response.ok !== true) throw new CommandOutcomeUnknown('主机未确认停止请求，请稍后查看任务状态。');
   }
@@ -637,10 +645,7 @@ export class PiWeb {
     try {
       response = await this.json(this.backgroundPath(id, taskId, 'steer'), 'POST', { message }, 15_000);
     } catch (error) {
-      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
-      if (refusal) throw new WriteRefused(refusal);
-      if (error instanceof HttpError && error.status === 401) throw error;
-      throw new CommandOutcomeUnknown('插话结果未知，请查看子会话记录核对。', { cause: error });
+      throw writeFailure(error, '插话结果未知，请查看子会话记录核对。');
     }
     if (response.ok !== true || response.disposition !== 'queued') throw new CommandOutcomeUnknown('主机未确认插话，请查看子会话记录核对。');
   }
@@ -677,10 +682,7 @@ export class PiWeb {
     try {
       response = await this.json(this.backgroundPath(id, taskId, 'worktree'), 'POST', { action: 'remove' }, 120_000);
     } catch (error) {
-      const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
-      if (refusal) throw new WriteRefused(refusal);
-      if (error instanceof HttpError && error.status === 401) throw error;
-      throw new CommandOutcomeUnknown('移除结果未知，请稍后重新查看 worktree 状态。', { cause: error });
+      throw writeFailure(error, '移除结果未知，请稍后重新查看 worktree 状态。');
     }
     const state = response.ok === true ? subagentWorktreeState(response, taskId) : undefined;
     if (!state) throw new CommandOutcomeUnknown('主机未确认移除，请稍后重新查看 worktree 状态。');

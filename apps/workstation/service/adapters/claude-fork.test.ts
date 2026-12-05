@@ -10,7 +10,7 @@ import { ClaudeForkError, forkClaudeSession, listClaudeForkEntries, locateClaude
 
 const fixture = new URL('./fixtures/claude-fork.jsonl', import.meta.url);
 const executableFixture = new URL('./fixtures/claude.mjs', import.meta.url);
-const recordings = new URL('../../../../pi-web/lib/__fixtures__/', import.meta.url);
+const recordings = new URL('../../../../test/fixtures/transcripts/', import.meta.url);
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const parse = (text: string | Buffer) => text.toString().trim().split('\n').map(line => JSON.parse(line));
 const jsonl = (rows: object[]) => rows.map(row => JSON.stringify(row)).join('\n') + '\n';

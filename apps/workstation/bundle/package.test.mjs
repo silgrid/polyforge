@@ -1,7 +1,7 @@
 // carries: apps/workstation/bundle/package.mjs, apps/workstation/bundle/station-src.ts
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { createHash, generateKeyPairSync, verify } from 'node:crypto';
+import { createHash, generateKeyPairSync } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -30,8 +30,8 @@ const keyId = keyIdFor(publicKey, 'test');
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const roots = Object.fromEntries(COMPONENTS);
 
-// The dev.22–25 runtime's ZIP validator, verbatim from runtime.mjs:149-184 (dev.25), frozen in those images. Old
-// launchers keep running it on /bundle/dev2 until dev2 is frozen; delete it together with package.mjs's legacy/ output.
+// The dev.22–25 runtime's ZIP validator, verbatim from runtime.mjs:149-184 (dev.25): stage 1 extracts every component
+// ZIP by the same rules (launcher/release.mjs extractZip), so each component must pass it.
 const oldExtractZip = String.raw`
 import os, shutil, stat, sys, zipfile
 archive, root, limit = sys.argv[1:]
@@ -68,13 +68,6 @@ with zipfile.ZipFile(archive) as bundle:
                         raise ValueError('invalid member size')
                 os.chmod(dest, 0o700 if name == 'bin/pf' or mode & 0o111 else 0o600)
 `;
-
-/** The old runtime's manifest() checks (runtime.mjs:111-127, dev.25) on the parsed manifest. */
-function oldManifestValid(info, arch) {
-  return /^\d+\.\d+\.\d+/.test(info.version) && info.platform === `linux/${arch}` && info.archive === `bundle-${info.version}-${arch}.zip`
-    && /^[0-9a-f]{64}$/.test(info.sha256) && Number.isSafeInteger(info.size) && info.size >= 1 && info.size <= 256 * 1024 * 1024
-    && Object.keys(info).length === 5;
-}
 
 /** Every file of the service's pi-extensions tree outside its test/ directories, named as the ZIP should. */
 async function piExtensionSources(dir = join(source, 'pi-extensions'), parent = 'station/pi-extensions') {
@@ -238,17 +231,16 @@ for (const vector of vectors.releaseErrors) {
 
 // ------------------------------------------------------------------------------------------------ packaging
 for (const arch of ['arm64', 'amd64']) {
-  test(`packages the ${arch} components, signed schema-2 envelope and old-format ZIP`, async t => {
+  test(`packages the ${arch} components and signed schema-2 envelope, no old-format ZIP`, async t => {
     const { root, pf, aihub, launcher, formatSkill, run } = await fixture(t, arch);
     const built = run();
     assert.equal(built.status, 0, built.stderr);
     const out = join(root, 'release', arch);
     assert.equal(built.stdout.trim(), out);
     // No release.json: the seedless image carries no seed (boot/CONTRACT.md 附录 B2); stage 0 writes .release.json itself.
-    assert.deepEqual((await readdir(out)).sort(), ['components', 'legacy', `manifest-${version}.json`, `payload-${version}.json`]);
+    // No legacy/ either: /bundle/dev2 stays frozen at dev.28, the old single-ZIP format is no longer made.
+    assert.deepEqual((await readdir(out)).sort(), ['components', `manifest-${version}.json`, `payload-${version}.json`]);
     assert.deepEqual((await readdir(join(out, 'components'))).sort(), ['pf.zip', 'station.zip', 'web.zip', 'workflows.zip']);
-    const legacyArchive = `bundle-${version}-${arch}.zip`;
-    assert.deepEqual((await readdir(join(out, 'legacy'))).sort(), [legacyArchive, 'manifest.json', 'manifest.sig']);
 
     // Envelope: verifies with envelope.mjs; payload = the signed bytes on disk; I3 fields in their fixed order.
     const envelopeBytes = await readFile(join(out, `manifest-${version}.json`));
@@ -378,34 +370,9 @@ for (const arch of ['arm64', 'amd64']) {
       (await import("./station/pi-extensions/subagents/index.ts")).default(pi);
       process.stdout.write(tools.join(","));`], { cwd: extracted, encoding: 'utf8' }), 'bg_run,bg_status,bg_output,bg_stop,Agent,steer_subagent,get_subagent_result');
 
-    // Old format for /bundle/dev2: today's manifest rules and raw signature, today's extractor, and ≡ components.
-    const legacyZip = join(out, 'legacy', legacyArchive);
-    const manifestBytes = await readFile(join(out, 'legacy', 'manifest.json'));
-    const manifest = JSON.parse(manifestBytes);
-    const legacyBytes = await readFile(legacyZip);
-    assert.deepEqual(manifest, { version, platform: `linux/${arch}`, archive: legacyArchive, sha256: digest(legacyBytes), size: legacyBytes.length });
-    assert.ok(oldManifestValid(manifest, arch));
-    assert.ok(manifestBytes.length <= 8192);
-    const signature = await readFile(join(out, 'legacy', 'manifest.sig'));
-    assert.equal(signature.length, 64);
-    assert.ok(verify(null, manifestBytes, publicKey, signature));
-    assert.equal(verify(null, manifestBytes.subarray(0, -1), publicKey, signature), false);
-    execFileSync('unzip', ['-tq', legacyZip]);
-    const legacyNames = zipNames(legacyZip);
-    assert.deepEqual([...new Set(legacyNames.map(name => name.split('/')[0]))].sort(), ['bin', 'station', 'web', 'workflows']);
-    assert.deepEqual(legacyNames, payload.components.flatMap(c => zipNames(join(out, 'components', `${c.name}.zip`))));
-    const legacyExtracted = join(root, 'legacy-extracted');
-    execFileSync('python3', ['-I', '-c', oldExtractZip, legacyZip, legacyExtracted, String(512 * 1024 * 1024)]);
     // What a dev.28 stage 1 (launcher/release.mjs verifyLayout) needs before it installs a download, the placeholder too.
-    for (const member of ['bin/pf', 'station/src.ts', 'web/index.html']) assert.ok((await stat(join(legacyExtracted, member))).size > 0, member);
-    assert.ok((await stat(join(legacyExtracted, 'workflows'))).isDirectory());
-    await rm(join(extracted, '.release.json'));
-    assert.deepEqual(await listing(legacyExtracted), await listing(extracted));
-    assert.deepEqual(scanRelease(legacyExtracted), trees);
-    // Member records too: same CRC, size and mode per member in both formats.
-    const records = path => execFileSync('python3', ['-I', '-c',
-      'import json, sys, zipfile; print(json.dumps([[i.filename, i.CRC, i.file_size, i.compress_size, i.external_attr, i.date_time] for i in zipfile.ZipFile(sys.argv[1]).infolist()]))', path], { encoding: 'utf8' });
-    assert.deepEqual(JSON.parse(records(legacyZip)), payload.components.flatMap(c => JSON.parse(records(join(out, 'components', `${c.name}.zip`)))));
+    for (const member of ['bin/pf', 'station/src.ts', 'web/index.html']) assert.ok((await stat(join(extracted, member))).size > 0, member);
+    assert.ok((await stat(join(extracted, 'workflows'))).isDirectory());
 
     // Existing output is never overwritten.
     const existing = run();
@@ -421,7 +388,7 @@ test('the same inputs, published time and key give the same bytes; another time 
   const second = run({ out: join(root, 'two') });
   assert.equal(second.status, 0, second.stderr);
   const one = await listing(join(root, 'one', 'arm64'));
-  assert.ok(Object.keys(one).length === 9, Object.keys(one).join(' '));
+  assert.ok(Object.keys(one).length === 6, Object.keys(one).join(' '));
   assert.deepEqual(await listing(join(root, 'two', 'arm64')), one);
   for (const [path, [mode]] of Object.entries(one)) assert.equal(mode, 0o644, path);
   const later = run({ out: join(root, 'three'), published: '2026-12-21T03:00:00Z' });

@@ -46,7 +46,8 @@ const emit = async (request: APIRequestContext, event: object) =>
 /** A third turn at work: a read that ended, a command still running and the reply streaming. */
 async function running(page: Page, request: APIRequestContext) {
   await page.getByLabel('消息', { exact: true }).fill('再核对一下 R/vm 有没有被改动。');
-  await page.getByLabel('消息', { exact: true }).press('Enter');
+  // 发送, not Enter: on the phone Enter only breaks the line (owner 2026-12-05).
+  await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-state')).toHaveText('运行中');
   const read = { toolCallId: 'r1', toolName: 'read', toolKey: '00000000-0000-4000-8000-000000000801' };
   await emit(request, { type: 'tool_execution_start', ...read, args: { path: 'R/vm/Caddyfile.tmpl' } });

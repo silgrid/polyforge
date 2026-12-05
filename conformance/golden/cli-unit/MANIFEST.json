@@ -1,10 +1,19 @@
 {
-  "recording": "cli-unit (PFTS plan-test R2)",
-  "commit": "ad1177242e63841ef0c847f03c764ffa95bc4628",
-  "describe": "src/v0.3.0-dev.28-209-gad117724",
-  "source_dirty_paths": 0,
-  "go": "go1.26.11",
-  "command": "sh conformance/scripts/record-cli-unit.sh (PF_RECORD_DIR=conformance/golden/cli-unit go test -count=1 ./internal/polyforge/cli/, GOWORK=off, a go -overlay supplying a placeholder webui/dist/index.html)",
-  "format": "internal/polyforge/cli/record_test.go (file comment)",
-  "files": 384
+  "recording": "cli-unit (re-recorded from a TS pf: packages/pf-cli/test/replay/record.ts)",
+  "commit": "1258343db8f95e9c04268c008af31d49af39f0bd",
+  "describe": "src/v0.3.0-dev.28-1062-g1258343d",
+  "pf_under_test": "this tree's TS pf (node packages/pf-cli/scripts/build.mjs) at 2f2388e5 + lane/dev30/RE2SUB",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW51ConfigGetListKey,TestAihubFaceVerbExitCodeGoldens,TestD30QueueReadable",
+  "format": "packages/pf-cli/test/replay/golden.ts (file comment)",
+  "files": 356,
+  "first_recording": {
+    "recording": "cli-unit (PFTS plan-test R2)",
+    "commit": "ad1177242e63841ef0c847f03c764ffa95bc4628",
+    "describe": "src/v0.3.0-dev.28-209-gad117724",
+    "source_dirty_paths": 0,
+    "go": "go1.26.11",
+    "command": "sh conformance/scripts/record-cli-unit.sh (PF_RECORD_DIR=conformance/golden/cli-unit go test -count=1 ./internal/polyforge/cli/, GOWORK=off, a go -overlay supplying a placeholder webui/dist/index.html)",
+    "format": "internal/polyforge/cli/record_test.go (file comment)",
+    "files": 384
+  }
 }

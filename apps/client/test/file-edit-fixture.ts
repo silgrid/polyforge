@@ -2,7 +2,7 @@
 // replaced, and PUT file-text replaces a file's text when If-Match names its version (or is *), as
 // workstation/service/files.ts does (test/file-edit.test.ts there checks the real one).
 import { createHash } from 'node:crypto';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { file, listing, preview, routeFiles } from './file-explorer-fixture.ts';
 
 export type HostFile = { text: string; writable?: boolean; truncated?: boolean; binary?: boolean };
@@ -36,4 +36,26 @@ export async function editableHost(page: Page, files: Record<string, HostFile>) 
     return route.fulfill({ json: { path, version: version(text), size: Buffer.byteLength(text) } });
   });
   return saves;
+}
+
+/**
+ * The editor in `view` against its line numbers: the gutter's right edge; where the text's first column starts, in the
+ * highlighted layer and in the textarea (the caret's); how many rows the layer's text takes; and what is on top halfway
+ * across the gutter on line `line` (1-based, in sight) — 'gutter' when the numbers cover text scrolled sideways under them.
+ */
+export async function gutterEdges(view: Locator, line: number) {
+  return view.locator('.file-editor').evaluate((editor, line) => {
+    const gutter = editor.querySelector('.file-code-gutter')!.getBoundingClientRect();
+    const layer = editor.querySelector('.file-editor-layer')!;
+    const start = (element: Element) => element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft);
+    const style = getComputedStyle(layer);
+    const height = parseFloat(style.lineHeight);
+    const top = layer.getBoundingClientRect().top + parseFloat(style.paddingTop);
+    const hit = document.elementFromPoint(gutter.left + gutter.width / 2, top + (line - .5) * height);
+    return {
+      gutter: gutter.right, text: start(layer), caret: start(editor.querySelector('textarea')!),
+      rows: Math.round((layer.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / height),
+      onTop: hit?.closest('.file-code-gutter') ? 'gutter' : hit?.className ?? null,
+    };
+  }, line);
 }
