@@ -260,7 +260,9 @@ export class ClaudeSpawner implements Spawner {
     Object.assign(additions, claudeBashTimeoutEnv(settings, window, (p.toolWindowMs ?? 0) > 0));
     // the harness-neutral tool window binding every step carries
     Object.assign(additions, toolWindowEnv(window));
-    Object.assign(additions, await stepEnvAdditions(cfg, stepEnvParams(p), bin));
+    // the environment the station hands the runtime (mise's shims on its PATH), else this process's
+    const inherited = cfg.baseEnv?.() ?? process.env;
+    Object.assign(additions, await stepEnvAdditions(cfg, stepEnvParams(p), bin, inherited.PATH));
     if (cfg.dataDir) additions[EnvNodeCompileCache] = nodeCompileCacheDir(cfg.dataDir);
     additions[EnvStepToken] = dispatchSecret;
     // Zero credential injection (polyforge#171): the operator's ~/.claude (its settings.json env block or its OAuth
@@ -268,7 +270,7 @@ export class ClaudeSpawner implements Spawner {
     // $HOME/.claude, polyforge#292), ANTHROPIC_* or Bash timeout reaches the step — only the adapter's own; the
     // station's allow-list (stepEnv) already keeps them out, this is Go's claude rule kept at its one home.
     const base: Record<string, string | undefined> = {};
-    for (const [name, value] of Object.entries(process.env)) if (!claudeInheritedDropped(name)) base[name] = value;
+    for (const [name, value] of Object.entries(inherited)) if (!claudeInheritedDropped(name)) base[name] = value;
     return {
       bin,
       args,

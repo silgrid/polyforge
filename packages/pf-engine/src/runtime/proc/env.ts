@@ -41,6 +41,9 @@ export const daemonEnvNames: readonly string[] = Object.freeze([
   'DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'DOCKER_CERT_PATH', 'DOCKER_TLS_VERIFY',
   // the workstation's build isolation (84-image): only this one name crosses
   'BUILDAH_ISOLATION',
+  // mise's directories and trusted config root (directories and a path, never a credential): a shim on the step
+  // PATH is mise itself and finds the owner's tool versions through them (apps/workstation/service/mise-shims.ts)
+  'MISE_DATA_DIR', 'MISE_CONFIG_DIR', 'MISE_CACHE_DIR', 'MISE_STATE_DIR', 'MISE_TRUSTED_CONFIG_PATHS',
 ]);
 
 /** The variable families a step process may inherit (supervisor/env.go:83). */
