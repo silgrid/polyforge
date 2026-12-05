@@ -3762,3 +3762,55 @@ If the workspace root is missing or replaced, the terminal does not start:
 the tab shows 「工作空间根目录不可用，终端未启动。」 with 「重新启动」, which tries
 again once the root is back. Nothing to do on the host; rolling back to
 dev.30 starts new terminals in HOME again.
+
+## v0.3.0, one server holds several hosts, told apart by the name they are added under (polyforge#286, dev.31)
+
+A Linux server can carry several hosts, each its own Compose project with its
+own data directory, workspace directory and published port. The Mac app's
+「添加远程主机 › 新建 Docker 主机」 now makes the name the thing that tells them
+apart:
+
+- The data directory follows the name until it is edited:
+  `~/polyforge/<name>/data`, and the workspace directory beside it
+  (`~/polyforge/<name>/workspace`). Another name is another host; the same
+  name is the same host. The name is used as it is (`/` and `:` become `-`).
+  The dialog used to default every host to `~/polyforge/data`, so a second
+  host added under another name landed on the first one's project and
+  silently took it over: its port moved and its key changed.
+- The precheck counts the port of every host found on the server, stopped
+  ones too, and when the port is taken offers 「改用 N」, the first free port
+  above it, which checks again with it. A data or workspace directory inside
+  another host's (or holding one) fails.
+- When the data directory is already a host's own, ③ shows 「这个数据目录里已有
+  主机」 and connects to it by default (直接连接 or 启动并连接, no reinstall).
+  重装 says 「重装会换密钥，其他设备要重新登录或配对」 and 开始安装 waits for
+  「我确认重装这台主机」. The Mac app checks this again before the installer runs
+  and refuses an install over an existing host that is neither confirmed nor
+  an upgrade keeping its key — a page of an older host included.
+- The Linux installer itself, before it changes anything, refuses a `--port`
+  another container publishes (any project, running or stopped) or, where
+  `ss` exists, something else listens on: exit 1 with
+  `install-workstation: 端口 N 已被 … 占用（不论它是否在运行），请换一个 --port。这次没有改动任何东西。`
+  Before, a second host on the first one's port started its station, failed
+  its front (`front-start-failed`) and left the station running.
+- Two hosts at one address on two ports no longer sign each other out in a
+  browser: a browser keeps cookies by host name, not port, so the host now
+  also sets its login as `pi_web_session_<port>` for a browser at an origin
+  with an explicit port, read before `pi_web_session`. Logins made before
+  this release stay valid — a phone browser's 30-day pairing included —
+  and are set again under the new name the next time their page opens. The
+  phone apps and the Mac app get `pi_web_session` alone, as before.
+- Turning on remote access on several hosts of one server: Tailscale adds a
+  number to the tailnet name of each later device with the same name (per
+  Tailscale's documentation; not tested here); rename it in the host's
+  settings before its first login.
+
+Hosts installed before keep their data directory, project and port; nothing
+to do. To add a second host to a server whose first host uses
+`~/polyforge/data`, give it a new name (and a free port) in the dialog, or by
+hand its own `--data-dir`, `--workspace-dir` and `--port`.
+
+Rolling back to dev.30: nothing on disk changes. A dev.30 host reads only
+`pi_web_session` (still set for every login), so logins survive, but two hosts
+at one address sign each other out in a browser again; the dev.30 dialog
+defaults to `~/polyforge/data` again and its installer has no port check.
