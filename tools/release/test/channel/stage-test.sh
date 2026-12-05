@@ -20,6 +20,7 @@ mkdir -p "$T/mirror" "$T/comp" "$T/wrong"
 for c in pf station web workflows; do head -c 100 /dev/urandom > "$T/comp/$c.zip"; done
 cp "$T/comp/"*.zip "$T/wrong/"; printf x >> "$T/wrong/web.zip"
 head -c 2000 /dev/urandom > "$T/mac.zip"
+head -c 3000 /dev/urandom > "$T/arm64-base.tar.zst"
 envelope() {   # envelope OUT PUBLISHED CHANNEL: a bundle envelope for amd64 as package.mjs signs it
   node --input-type=module -e '
     import { readFileSync, writeFileSync, statSync } from "node:fs"; import { createHash, createPrivateKey } from "node:crypto";
@@ -34,10 +35,11 @@ envelope() {   # envelope OUT PUBLISHED CHANNEL: a bundle envelope for amd64 as 
 envelope "$T/env.json" 2026-12-02T00:00:00Z test
 envelope "$T/env-late.json" 2026-12-02T00:00:01Z test
 items() {   # items FILE ENVELOPE COMPONENTS
-  jq -n --arg e "$2" --arg c "$3" --arg m "$T/mac.zip" '{channel: "test", version: "0.3.0-dev.26", items: [
+  jq -n --arg e "$2" --arg c "$3" --arg m "$T/mac.zip" --arg a "$T/arm64-base.tar.zst" '{channel: "test", version: "0.3.0-dev.26", items: [
     {kind: "bundle-envelope", arch: "amd64", envelope: $e, components: $c},
     {kind: "mac-app", file: $m, name: "Polyforge-0.3.0-dev.26-arm64.zip", payload: {arch: "arm64", minMacOS: "14.0", signing: "adhoc", baseLevel: 1}},
-    {kind: "base", file: $m, name: "polyforge-base-0.3.0-dev.26-amd64.tar.zst", payload: {level: 1}}]}' > "$1"
+    {kind: "base", arch: "amd64", file: $m, name: "polyforge-base-0.3.0-dev.26-amd64.tar.zst", payload: {level: 1}},
+    {kind: "base", arch: "arm64", file: $a, name: "polyforge-base-0.3.0-dev.26-arm64.tar.zst", payload: {level: 1, stage0: 2}}]}' > "$1"
 }
 build() {   # build OUT ITEMS [extra]
   local out=$1 items=$2
@@ -57,6 +59,11 @@ ok '主页文件随同上传，install-mac.sh 钉住本次 mac zip 的 sha256，
 ok 'payloads/ 按系列命名：bundle-amd64 与 base-amd64 不重名，base 带 platform linux/amd64' bash -c '
   jq -e ".kind == \"bundle\"" "$1/payloads/bundle-amd64-manifest-0.3.0-dev.26.json" && jq -e ".kind == \"base\" and .platform == \"linux/amd64\"" "$1/payloads/base-amd64-manifest-0.3.0-dev.26.json" &&
   test -f "$1/payloads/mac-manifest-0.3.0-dev.26.json" -a -f "$1/payloads/test-index.json"' _ "$T/o1"
+ok 'base 按 arch 分系列（MACSPLIT）：base/arm64 的信封带 platform linux/arm64、文件进 base/arm64/，索引 live 与 retained 都有它' bash -c '
+  jq -e ".kind == \"base\" and .platform == \"linux/arm64\" and .level == 1 and .stage0 == 2 and .file == \"polyforge-base-0.3.0-dev.26-arm64.tar.zst\"" "$1/payloads/base-arm64-manifest-0.3.0-dev.26.json" &&
+  cmp "$2" "$1/upload/files/dl/channels/test/base/arm64/polyforge-base-0.3.0-dev.26-arm64.tar.zst" &&
+  test -f "$1/upload/files/dl/channels/test/base/arm64/manifest.json" &&
+  jq -e ".live[\"base/arm64\"] == \"0.3.0-dev.26\" and .retained[\"base/arm64\"] == [\"0.3.0-dev.26\"] and .live[\"base/amd64\"] == \"0.3.0-dev.26\"" "$1/plan.json"' _ "$T/o1" "$T/arm64-base.tar.zst"
 ok '主页文件在 plan 的指针里（最后上线）' bash -c 'jq -e ".pointers | has(\"site/install-mac.sh\") and has(\"site/index.html\")" "$1/plan.json"' _ "$T/o1"
 items "$T/items-late.json" "$T/env-late.json" "$T/comp"
 no '信封的 published 与本次不同：拒绝' build "$T/o2" "$T/items-late.json"
@@ -87,6 +94,12 @@ jq '(.items[] | select(.kind == "mac-app") | .payload) += {dmg: {file: "x.dmg", 
 no 'payload 自带 dmg：拒绝（只由 stage 按上传的文件填）' build "$T/o8" "$T/items-dmg-payload.json"
 jq --arg d "$dmg" '(.items[] | select(.kind == "base")) += {dmg: $d}' "$T/items.json" > "$T/items-dmg-base.json"
 no '别的系列带 dmg：拒绝' build "$T/o9" "$T/items-dmg-base.json"
+jq '(.items[] | select(.kind == "base" and .arch == "arm64")) |= del(.arch)' "$T/items.json" > "$T/items-base-noarch.json"
+no 'base 不写 arch：拒绝（MACSPLIT：base/amd64 与 base/arm64 两个系列）' build "$T/o10" "$T/items-base-noarch.json"
+jq '(.items[] | select(.kind == "base" and .arch == "arm64")) |= (.arch = "amd64")' "$T/items.json" > "$T/items-base-twice.json"
+no '同一 arch 两个 base：拒绝' build "$T/o11" "$T/items-base-twice.json"
+jq '(.items[] | select(.kind == "mac-app")) += {arch: "arm64"}' "$T/items.json" > "$T/items-mac-arch.json"
+no 'base 以外的条目写 arch：拒绝（mac 的 arch 在 payload 里）' build "$T/o12" "$T/items-mac-arch.json"
 
 # stage.mjs site (home page only, SITEONLY): a live channel = o1's upload promoted by pf-channel into a mirror; the page
 # is rebuilt from its live envelopes by a copy of V/site (SV) that the cases edit. No key on stdin, nothing signed.
@@ -94,6 +107,10 @@ M=$T/live
 mkdir -p "$M/incoming"
 cp -a "$T/o1/upload" "$M/incoming/20261202T000000Z-test-0-3-0-dev-26"
 pfc_at "$M" promote 20261202T000000Z-test-0-3-0-dev-26 --confirm 0.3.0-dev.26 > /dev/null
+ok 'retain（prune-vm 的独立实现）与 pf-channel prune 对 base/arm64 的保留一致（MACSPLIT）' bash -c '
+  node "$1" retain --root "$2" --channel test > "$3/retain.json" && PF_CHANNEL_ROOT=$2 python3 -I "$4" prune test --dry-run > "$3/prune.json" &&
+  jq -e ".retained[\"base/arm64\"] == [\"0.3.0-dev.26\"] and (.keep | index(\"dl/channels/test/base/arm64/polyforge-base-0.3.0-dev.26-arm64.tar.zst\"))" "$3/retain.json" &&
+  [[ $(jq -S .retained "$3/retain.json") == "$(jq -S .retained "$3/prune.json")" ]]' _ "$STAGE_MJS" "$M" "$T" "$PF_CHANNEL"
 SV=$T/sv
 mkdir -p "$SV/workstation/channel"
 cp -a "$APPS/site" "$SV/site"

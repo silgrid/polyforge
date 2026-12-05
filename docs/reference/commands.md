@@ -365,15 +365,15 @@ summary list, `GET /api/v1/work-items/summary`, in place of `GET
 /api/v1/work-items`: the same filters (`--status`, `--bundle`, `--attr`,
 `--limit`), read gate, order and limit, each row cut to the fields a list
 shows — `id`, `slug`, `seq`, `project`, `goal`, `status`, `priority`,
-`parent_id`, `reporter`, `assignee`, `bundle_name`, `created_at`,
-`updated_at`, `closed_at`, and when present `session_fingerprint`,
-`session_machine`, `session_started_at`, `landing_lock` and `waiting_for`
-— plus `content_facts` `{acceptance, analysis, analysis_unconfirmed}`, what
+`parent_id`, `reporter`, `assignee` (`null` when none), `bundle_name`,
+`created_at`, `updated_at`, `closed_at`, and when present
+`session_fingerprint`, `session_machine`, `session_started_at`,
+`landing_lock` and `waiting_for` (an AIHub before dev.31 sends no
+`reporter`, `assignee`, `session_machine` or `session_started_at`) —
+plus `content_facts` `{acceptance, analysis, analysis_unconfirmed}`, what
 the omitted content carries, and `child_count`, how many work items name
 the row their parent (any status; a row with children is an epic). No `content`, `attrs`, `labels`, `comments`
-or `repo_inventory` is sent. (`reporter`, `assignee`, `session_machine`
-and `session_started_at` come from a dev.31 AIHub on; an older one leaves
-them out.) The human table is the
+or `repo_inventory` is sent. The human table is the
 plain queue's, its marks (需要交互：缺验收 / 未分析 / 分析待确认 / 子票失败)
 read off `content_facts`; `--json` with `--project` is the server's raw
 page, `{items, total, next_cursor}`, without it the merged document whose
@@ -2063,7 +2063,8 @@ entry) or a whole `[workspace."<path>"]` section (`projects=a,b,c`).
 data plane serves, its execution plane closes at once (`execution_disabled`
 on `GET /status` / `GET /profiles`, stderr notes it), refused `DAEMON-409`
 naming the work while the Cell holds any (a job record of any state, a
-queued or claiming submit, a running task) — and the next section opens it
+queued or claiming submit, a submit still writing its queue entry, a
+running task) — and the next section opens it
 with no restart ([config](config.md#workspacepath--the-repo-mapping)).
 Every Cell of the machine may be unbound: the station runs all the same
 and it serves every Cell's reads. A

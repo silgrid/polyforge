@@ -90,7 +90,7 @@ after(() => {
 
 /** One workspace a whose fixture-cell maps polyforge, unless pairs names the scope; b is a second registered workspace. */
 async function fixture(t: TestContext, options: { missing?: boolean; pairs?: (a: string, b: string) => Pair[]; unreadable?: boolean;
-  listTimeoutMs?: number } = {}) {
+  listTimeoutMs?: number; jobsShareMs?: number } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-work-items-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const a = join(root, 'ws-a');
@@ -104,7 +104,8 @@ async function fixture(t: TestContext, options: { missing?: boolean; pairs?: (a:
   const pairs = options.pairs?.(a, b) ?? [{ workspace: a, profile: 'fixture-cell', project: 'polyforge' }];
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
   const pf: Pf = options.missing ? offlinePf() : station.pf;
-  const served = await serveRoute(t, createWorkItemsRoute(pf, scope, { listTimeoutMs: options.listTimeoutMs }));
+  // every read its own unless a test shares the Cells' ops status
+  const served = await serveRoute(t, createWorkItemsRoute(pf, scope, { listTimeoutMs: options.listTimeoutMs, jobsShareMs: options.jobsShareMs ?? 0 }));
   /** Every request as it started (its Cell, the pf verb that made it, a pid) and as it ended. */
   const lines = async (): Promise<Record<string, any>[]> => station.log;
   /** Every request the station's pf made: its Cell and the pf verb that made it. */
@@ -801,6 +802,46 @@ test('creating a work item names its workspace Pair, passes the title as one fla
   assert.equal(unknown.status, 502);
   assert.equal(unknown.body.outcome, 'unknown');
   assert.ok((await f.fullCalls()).every(({ argv: [verb] }) => verb !== 'submit'));
+});
+
+test('a Cell\'s ops status is one read for the requests within its window; a failed read is not shared (B9)', async t => {
+  const f = await fixture(t, { jobsShareMs: 400 });
+  const opsCalls = async () => (await f.calls()).filter(([verb]) => verb === 'ops').length;
+  const job = { work_item_id: wi, slug: row.slug, status: 'running' };
+  await f.replies({ 'ops status': { exit: 1, stderr: 'daemon down' } });
+  assert.equal((await f.raw(`${prefix}/running`)).body.running, null);
+  // the failure was not kept: the next request reads again
+  await f.replies({ 'ops status': { json: { queue: {}, jobs: [job] } } });
+  assert.equal((await f.raw(`${prefix}/running`)).body.running, 1);
+  assert.equal(await opsCalls(), 2);
+  // within the window every request, at once or after, shares that answer
+  const [one, two] = await Promise.all([f.raw(`${prefix}/running`), f.raw(`${prefix}/running`)]);
+  assert.deepEqual([one.body.running, two.body.running], [1, 1]);
+  await f.replies({ 'ops status': { json: { queue: {}, jobs: [job, { ...job, work_item_id: 'wi_second' }] } } });
+  assert.equal((await f.raw(`${prefix}/running`)).body.running, 1);
+  assert.equal(await opsCalls(), 2);
+  // past it, a request reads anew
+  await delay(450);
+  assert.equal((await f.raw(`${prefix}/running`)).body.running, 2);
+  assert.equal(await opsCalls(), 3);
+});
+
+test('a request that shares a Cell\'s ops status read gets its answer when the request that started the read ends first (B9)', async t => {
+  const f = await fixture(t, { jobsShareMs: 5000 });
+  await f.replies({ 'ops status': { json: { queue: {}, jobs: [{ work_item_id: wi, slug: row.slug, status: 'running' }] } } });
+  // Every service-wide pf slot busy for about 1 s.
+  const busy = Array.from({ length: pfConcurrency }, () => f.station.pf.local('hold', { cwd: f.a }, () => delay(1000)));
+  const client = new AbortController();
+  const first = f.raw(`${prefix}/running`, { signal: client.signal });
+  await delay(100);
+  const second = f.raw(`${prefix}/running`);
+  await delay(100);
+  client.abort();
+  await assert.rejects(first, { name: 'AbortError' });
+  assert.deepEqual((await second).body, { running: 1, pairs: f.pairs });
+  await Promise.all(busy);
+  // the first request's read never ran; the second read once
+  assert.deepEqual(await f.calls(), [['ops', 'status']]);
 });
 
 test('the running count reads ops status alone and counts the jobs that run or wait for an answer', async t => {

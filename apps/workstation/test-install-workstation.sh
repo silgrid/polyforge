@@ -30,10 +30,12 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # `boot` adopts the image's release into selection.json and then serves /api/web-auth (good) or reports hold
 # (broken), whose `status` and `revert` follow boot/CONTRACT.md I1.18, and a Caddy stand-in. They are saved as
 # zstd files (the host images over 12 MiB, so segfetch.sh uses 10 connections) and packed by package-installer.sh into three packages: v1 (good, release 1), v2 (good, release 2),
-# v3 (broken, release 3). Every name starts with pf286-d26-lnx- (PF_INSTALL_TEST_NAME_PREFIX); the fixtures, the
-# test's projects, volumes, images and DinD engines are removed at the end. TMPDIR must be a directory the Docker
-# daemon sees at the same path (a bind source).
-lnx=pf286-d26-lnx-
+# v3 (broken, release 3). Every name starts with pf286-d26-lnx-, or PF_INSTALL_TEST_REAL_PREFIX when set (a test run
+# that shares this Docker with others names its own; PF_INSTALL_TEST_NAME_PREFIX hands it to the installer); the
+# fixtures, the test's projects, volumes, images and DinD engines are removed at the end. TMPDIR must be a directory
+# the Docker daemon sees at the same path (a bind source).
+lnx=${PF_INSTALL_TEST_REAL_PREFIX:-pf286-d26-lnx-}
+[[ $lnx =~ ^[a-z0-9][a-z0-9-]{0,30}-$ ]] || { printf 'FAIL: invalid PF_INSTALL_TEST_REAL_PREFIX\n' >&2; exit 1; }
 real_fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 # real_fixtures DIR: images, their zstd files (DIR/files) and three unpacked packages (DIR/pkg1..3), a channel.json
 # whose origin is https://127.0.0.1:PORT (DIR/port).
@@ -106,7 +108,8 @@ FROM busybox:1.37
 ARG RELEASE_ID
 ARG RELEASE_VERSION
 ARG BEHAVIOUR
-LABEL ai.silgrid.polyforge.base=1 ai.silgrid.polyforge.base.level=1 ai.silgrid.polyforge.test=pf286-d26-lnx
+ARG TEST_LABEL
+LABEL ai.silgrid.polyforge.base=1 ai.silgrid.polyforge.base.level=1 ai.silgrid.polyforge.test=$TEST_LABEL
 COPY bootstrap/ /opt/polyforge/bootstrap/
 COPY node /opt/polyforge/node/bin/node
 RUN printf 'RELEASE_ID=%s\nRELEASE_VERSION=%s\nBEHAVIOUR=%s\n' "$RELEASE_ID" "$RELEASE_VERSION" "$BEHAVIOUR" > /opt/polyforge/bootstrap/fake.env && \
@@ -121,12 +124,13 @@ DOCKERFILE
     [[ $n != 3 ]] || behaviour=hold
     printf '%s\n' "$release" > "$dir/release$n"
     docker build -q --build-arg "RELEASE_ID=$release" --build-arg "RELEASE_VERSION=0.3.0-test.$n" --build-arg "BEHAVIOUR=$behaviour" \
+      --build-arg "TEST_LABEL=${lnx%-}" \
       -t "${lnx}fx-base:$n" "$ctx" > /dev/null || real_fail "fixture image $n"
     docker save "${lnx}fx-base:$n" | zstd -q -3 -o "$dir/files/polyforge-base-0.3.0-test.$n-amd64.tar.zst" || real_fail "save $n"
   done
   mkdir "$ctx/caddy"
-  printf 'FROM busybox:1.37\nLABEL ai.silgrid.polyforge.test=pf286-d26-lnx-caddy\nCMD ["sh", "-c", "trap \\"exit 0\\" TERM; while :; do sleep 1; done"]\n' \
-    > "$ctx/caddy/Dockerfile"
+  printf 'FROM busybox:1.37\nLABEL ai.silgrid.polyforge.test=%s-caddy\nCMD ["sh", "-c", "trap \\"exit 0\\" TERM; while :; do sleep 1; done"]\n' \
+    "${lnx%-}" > "$ctx/caddy/Dockerfile"
   docker build -q -t "${lnx}fx-caddy:1" "$ctx/caddy" > /dev/null || real_fail 'fixture Caddy image'
   docker save "${lnx}fx-caddy:1" | zstd -q -3 -o "$dir/files/caddy-2.10.2-alpine-fixture-amd64.tar.zst" || real_fail 'save Caddy'
   docker rmi "${lnx}fx-base:1" "${lnx}fx-base:2" "${lnx}fx-base:3" "${lnx}fx-caddy:1" > /dev/null || real_fail 'remove fixture tags'
@@ -252,7 +256,42 @@ real_scenario() {
   run_real 0 2 --upgrade --data-dir "$data"
   [[ $(< "$data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$g2\",\"previous\":\"$g3\"},\"caddy\":{\"current\":\"$k1\",\"previous\":null}}" ]] ||
     real_fail 'S5 host-image.json'
-  printf 'PASS: real Docker %s (%s): download/offline package, zstd load, IDs in the override, rerun, --upgrade, offline revert and exit 10, two images kept\n' \
+  # S6 an IPv6 --host: the origin in brackets; the front published on [::1] by this server's Docker (a DinD engine has
+  # no IPv6 loopback: 127.0.0.1 there). Nothing listens beyond this server.
+  local v6=$dir/v6 v6_port=$((port + 1)) v6_bind=::1 v6_published
+  [[ $mode == download ]] || v6_bind=127.0.0.1
+  run_real 0 2 --scheme https --host 2001:DB8:0::1 --port "$v6_port" --bind "$v6_bind" --data-dir "$v6/data" --workspace-dir "$v6/ws"
+  has "Workstation available at https://[2001:db8::1]:$v6_port/app/"
+  project=${lnx}pf-station-$(printf '%s' "$v6/data" | sha256sum | cut -c1-24)
+  v6_published=$v6_bind:$v6_port
+  [[ $v6_bind != ::1 ]] || v6_published="[::1]:$v6_port"
+  [[ $(docker port "$(service caddy)" 443/tcp) == "$v6_published" ]] || real_fail "S6 front published on $(docker port "$(service caddy)")"
+  docker container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$(service station)" |
+    grep -Fxq "PF_STATION_ORIGIN=https://[2001:db8::1]:$v6_port" || real_fail 'S6 the station origin'
+  docker container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$(service caddy)" |
+    grep -Fxq 'WORKSTATION_HTTPS_HOST=2001:db8::1' || real_fail 'S6 the front signs the bare address'
+  # S7 an HTTP install published on a non-loopback address, as installers before dev.31 made it (here the bridge's
+  # gateway, which only this server reaches): --upgrade moves it to HTTPS on the same host and port, data kept.
+  local mv=$dir/mv mv_port=$((port + 2)) gateway
+  gateway=$(docker network inspect bridge --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}')
+  [[ $gateway =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || real_fail "S7 bridge gateway: $gateway"
+  run_real 0 1 --scheme http --host office.example.com --port "$mv_port" --bind 127.0.0.1 --data-dir "$mv/data" --workspace-dir "$mv/ws"
+  project=${lnx}pf-station-$(printf '%s' "$mv/data" | sha256sum | cut -c1-24)
+  [[ $(docker port "$(service station)" 30141/tcp) == "127.0.0.1:$mv_port" ]] || real_fail 'S7 HTTP on loopback publishes the station'
+  printf 'station content\n' > "$mv/data/station/kept"
+  printf 'workspace content\n' > "$mv/ws/kept"
+  sed -i "s|^      - \"127.0.0.1:$mv_port:30141\"\$|      - \"$gateway:$mv_port:30141\"|" "$mv/data/.pf-station/install.override.yaml"
+  grep -Fxq "      - \"$gateway:$mv_port:30141\"" "$mv/data/.pf-station/install.override.yaml" || real_fail 'S7 fixture override'
+  run_real 0 2 --upgrade --data-dir "$mv/data"
+  has "Moving the host from http://office.example.com:$mv_port to https://office.example.com:$mv_port: a host published on $gateway is HTTPS only (Caddy in front)."
+  has "Workstation available at https://office.example.com:$mv_port/app/"
+  [[ $(docker port "$(service caddy)" 443/tcp) == "$gateway:$mv_port" && -z $(docker port "$(service station)") ]] ||
+    real_fail 'S7 the front publishes the port, the station nothing'
+  docker container inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$(service station)" |
+    grep -Fxq "PF_STATION_ORIGIN=https://office.example.com:$mv_port" || real_fail 'S7 the station origin'
+  [[ $(< "$mv/data/station/kept") == 'station content' && $(< "$mv/ws/kept") == 'workspace content' ]] || real_fail 'S7 data kept'
+  grep -q "\"current\":{[^}]*\"id\":\"$(< "$dir/release2")\"" "$mv/data/station/components/selection.json" || real_fail 'S7 release 2'
+  printf 'PASS: real Docker %s (%s): download/offline package, zstd load, IDs in the override, rerun, --upgrade, offline revert and exit 10, two images kept, IPv6 host, HTTP moved to HTTPS\n' \
     "$(docker version --format '{{.Server.Version}}')" "$mode"
 }
 # real_cleanup DIR: every Docker object of the test (DinD engines included), then DIR.
@@ -273,7 +312,7 @@ real_cleanup() {
   ids=$(docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}}' | awk -v p="$lnx" 'index($1, p) == 1 { print $2 }' | sort -u)
   # shellcheck disable=SC2086 # IDs
   [[ -z $ids ]] || docker rmi -f $ids > /dev/null 2>&1 || true
-  ids=$(docker image ls -q --filter label=ai.silgrid.polyforge.test=pf286-d26-lnx --filter label=ai.silgrid.polyforge.test=pf286-d26-lnx-caddy)
+  ids=$(docker image ls -q --filter "label=ai.silgrid.polyforge.test=${lnx%-}"; docker image ls -q --filter "label=ai.silgrid.polyforge.test=${lnx%-}-caddy")
   # shellcheck disable=SC2086 # IDs
   [[ -z $ids ]] || docker rmi -f $ids > /dev/null 2>&1 || true
   rm -rf -- "$1"
@@ -326,7 +365,7 @@ case ${1:-} in
       docker cp "$here/test-install-workstation.sh" "$engine:/work/test-install-workstation.sh" > /dev/null
       # From here on the engine has no network: nothing can come from Docker Hub.
       docker network disconnect bridge "$engine"
-      if docker exec "$engine" bash /work/test-install-workstation.sh --scenario /work/case offline; then
+      if docker exec -e "PF_INSTALL_TEST_REAL_PREFIX=$lnx" "$engine" bash /work/test-install-workstation.sh --scenario /work/case offline; then
         printf 'DIND %s: exit 0\n' "$version"
       else
         printf 'DIND %s: FAILED\n' "$version"
@@ -958,15 +997,19 @@ run_ok --scheme http --host 127.0.0.1 --port 80 --data-dir "$data" --workspace-d
 assert_line 'Workstation available at http://127.0.0.1/app/' "$work/output"
 [[ $(< "$MOCK_STATE.env") == 'http://127.0.0.1 127.0.0.1' ]] || fail 'HTTP origin on port 80'
 assert_line '"127.0.0.1:80:30141"' "$config/install.override.yaml"
-# HTTP on any address: a remote host listens on every interface unless --bind says otherwise.
-run_ok --scheme http --host Office.Example.com --port 8080 --data-dir "$data" --workspace-dir "$ws" --offline
+# HTTP only on a loopback bind, any host name (an outer proxy on this server terminates TLS); IPv6 ::1 too.
+run_ok --scheme http --host Office.Example.com --port 8080 --bind 127.0.0.1 --data-dir "$data" --workspace-dir "$ws" --offline
 assert_line 'Workstation available at http://office.example.com:8080/app/' "$work/output"
-assert_line '"0.0.0.0:8080:30141"' "$config/install.override.yaml"
-run_ok --scheme http --host 10.0.0.5 --port 8080 --bind 10.0.0.5 --data-dir "$data" --workspace-dir "$ws" --offline
-assert_line 'Workstation available at http://10.0.0.5:8080/app/' "$work/output"
-assert_line '"10.0.0.5:8080:30141"' "$config/install.override.yaml"
+assert_line '"127.0.0.1:8080:30141"' "$config/install.override.yaml"
 run_ok --scheme http --host 127.0.0.2 --port 8080 --data-dir "$data" --workspace-dir "$ws" --offline
 assert_line '"127.0.0.2:8080:30141"' "$config/install.override.yaml"
+run_ok --scheme http --host '[::1]' --port 8080 --data-dir "$data" --workspace-dir "$ws" --offline
+assert_line 'Workstation available at http://[::1]:8080/app/' "$work/output"
+[[ $(< "$MOCK_STATE.env") == 'http://[::1]:8080 ::1' ]] || fail "IPv6 loopback origin and host passed to Compose: $(< "$MOCK_STATE.env")"
+assert_line '"[::1]:8080:30141"' "$config/install.override.yaml"
+[[ $(< "$config/origin") == 'http://[::1]:8080' ]] || fail "IPv6 origin file: $(< "$config/origin")"
+run_ok --scheme http --host office.example.com --port 8080 --bind 0:0:0:0:0:0:0:1 --data-dir "$data" --workspace-dir "$ws" --offline
+assert_line '"[::1]:8080:30141"' "$config/install.override.yaml"
 [[ $(< "$ws/kept") == 'workspace content' && $(< "$data/station/kept") == 'station content' ]] || fail 'reinstall lost directory content'
 
 # HTTPS install: only Caddy publishes, the Caddyfile digest labels the front.
@@ -1041,6 +1084,38 @@ mark=$(wc -l < "$MOCK_TRACE")
 run_ok --scheme https --host 127.0.0.2 --port 8443 "${https_base[@]}"
 assert_line '"127.0.0.2:8443:443"' "$https_config/install.override.yaml"
 if tail -n "+$((mark + 1))" "$MOCK_TRACE" | grep -Eq 'image pull|pull --policy|image load'; then fail '--offline loaded an image'; fi
+# An IPv6 --host (brackets optional, any spelling): the origin in brackets, as a browser writes it; the front signs and
+# answers the bare address (Caddyfile.linux) and listens on every IPv6 interface unless --bind says otherwise.
+v6_data=$work/v6-data
+v6_project=pf-station-$(hash_of "$v6_data")
+run_ok --scheme https --host '[2001:DB8:0:0::1]' --port 9443 --data-dir "$v6_data" --workspace-dir "$work/v6-ws" --offline
+assert_line "Workstation available at https://[2001:db8::1]:9443/app/ (Compose project $v6_project)" "$work/output"
+[[ $(< "$MOCK_STATE.env") == 'https://[2001:db8::1]:9443 2001:db8::1' ]] || fail "IPv6 origin and host passed to Compose: $(< "$MOCK_STATE.env")"
+[[ $(< "$v6_data/.pf-station/origin") == 'https://[2001:db8::1]:9443' ]] || fail "IPv6 origin file: $(< "$v6_data/.pf-station/origin")"
+assert_line '      - "[::]:9443:443"' "$v6_data/.pf-station/install.override.yaml"
+if [[ -n $MOCK_REAL_COMPOSE ]]; then
+  python3 - "$MOCK_STATE.compose.json" <<'PY2'
+import json
+import sys
+
+services = json.load(open(sys.argv[1]))['services']
+port, = services['caddy']['ports']
+assert (port['host_ip'], str(port['published']), port['target']) == ('::', '9443', 443), port
+assert services['caddy']['environment'] == {'WORKSTATION_HTTPS_HOST': '2001:db8::1'}, services['caddy']['environment']
+assert services['station']['environment']['PF_STATION_ORIGIN'] == 'https://[2001:db8::1]:9443', services['station']['environment']
+PY2
+  printf 'PASS: IPv6 configuration rendered by the local Compose CLI\n'
+fi
+cp "$v6_data/.pf-station/install.override.yaml" "$work/v6-override"
+run_ok --upgrade --data-dir "$v6_data" --offline
+assert_line "Upgrading the host of $v6_data (https://[2001:db8::1]:9443, workspace $work/v6-ws)." "$work/output"
+refute_line 'Moving the host' "$work/output"
+cmp -s "$work/v6-override" "$v6_data/.pf-station/install.override.yaml" || fail '--upgrade changed the IPv6 settings'
+run_ok --scheme https --host 2001:db8::1 --port 443 --bind '[::1]' --data-dir "$v6_data" --workspace-dir "$work/v6-ws" --offline
+assert_line 'Workstation available at https://[2001:db8::1]/app/' "$work/output"
+assert_line '      - "[::1]:443:443"' "$v6_data/.pf-station/install.override.yaml"
+run_ok --scheme https --host office.example.com --port 9443 --bind ::ffff:a00:5 --data-dir "$v6_data" --workspace-dir "$work/v6-ws" --offline
+assert_line '      - "[::ffff:a00:5]:9443:443"' "$v6_data/.pf-station/install.override.yaml"
 
 # Rejections never contact Docker.
 before=$(wc -l < "$MOCK_TRACE")
@@ -1052,8 +1127,20 @@ run_bad 'must be http or https' --scheme ssh --host localhost --port 80 "${dirs[
 run_bad 'must be a DNS hostname' --scheme http --host 'user:pass@localhost' --port 80 "${dirs[@]}"
 run_bad 'must be a DNS hostname' --scheme http --host 'office_example.com' --port 80 "${dirs[@]}"
 run_bad 'invalid IPv4' --scheme https --host 127.0.0.999 --port 80 "${dirs[@]}"
-run_bad '--bind must be an IPv4 literal' --scheme https --host office.example.com --port 443 "${dirs[@]}" --bind 127.0.0.999
-run_bad '--bind must be an IPv4 literal' "${base[@]}" --bind localhost
+run_bad '--bind must be an IPv4 or IPv6 literal' --scheme https --host office.example.com --port 443 "${dirs[@]}" --bind 127.0.0.999
+run_bad '--bind must be an IPv4 or IPv6 literal' "${base[@]}" --bind localhost
+run_bad '--bind must be an IPv4 or IPv6 literal' --scheme https --host office.example.com --port 443 "${dirs[@]}" --bind 1::2::3
+# IPv6: hex groups, brackets optional; no zone, no embedded IPv4, no port, not the unspecified address.
+for bad_host in 1::2::3 2001:db8::12345 '[2001:db8::1' :: ::ffff:192.0.2.1 '[2001:db8::1]:9443'; do
+  run_bad 'invalid IPv6 address' --scheme https --host "$bad_host" --port 443 "${dirs[@]}"
+done
+run_bad 'must be a DNS hostname, an IPv4 literal or an IPv6 literal' --scheme https --host 'fe80::1%eth0' --port 443 "${dirs[@]}"
+# HTTP only on a loopback bind: a host published on any other address is HTTPS only.
+for http_remote in 'office.example.com' '10.0.0.5 --bind 10.0.0.5' 'localhost --bind 0.0.0.0' '2001:db8::1' '::1 --bind ::'; do
+  read -r -a remote_args <<< "$http_remote"
+  run_bad 'install-workstation: HTTP is only for a loopback --bind (127.0.0.0/8, ::1) behind an outer proxy; a host published on ' \
+    --scheme http --host "${remote_args[@]}" --port 8080 "${dirs[@]}"
+done
 run_bad 'unknown argument' "${base[@]}" --app-dir "$work"
 run_bad 'repeated option' "${base[@]}" --port 30
 run_bad 'repeated option' "${base[@]}" --workspace-dir "$ws"
@@ -1654,10 +1741,55 @@ assert_line 'new image (front-start-failed)' "$work/output"
 cmp -s "$work/hs-override" "$hs_data/.pf-station/install.override.yaml" || fail 'HTTPS going back changed the override'
 [[ $(< "$hs_data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$MOCK_ID\",\"previous\":\"$C_ID\"},\"caddy\":{\"current\":\"$MOCK_CADDY_ID\",\"previous\":null}}" ]] ||
   fail "HTTPS host-image.json after going back: $(< "$hs_data/.pf-station/host-image.json")"
+# An HTTP install published on a non-loopback address (made before dev.31, when HTTP took any address): --upgrade
+# moves it to HTTPS on the same host and port, Caddy in front, both directories as they were.
+mv_data=$work/mv-data mv_ws=$work/mv-ws
+mv_project=pf-station-$(hash_of "$mv_data")
+installer=$work/pkg-a/install-workstation.sh
+MOCK_EXPECT_IMAGE=$A_ID run_ok --scheme http --host office.example.com --port 8080 --bind 127.0.0.1 --data-dir "$mv_data" --workspace-dir "$mv_ws"
+sed -i 's|^      - "127.0.0.1:8080:30141"$|      - "0.0.0.0:8080:30141"|' "$mv_data/.pf-station/install.override.yaml"
+assert_line '      - "0.0.0.0:8080:30141"' "$mv_data/.pf-station/install.override.yaml"
+printf 'station content\n' > "$mv_data/station/kept"
+printf 'workspace content\n' > "$mv_ws/kept"
+installer=$work/pkg-b/install-workstation.sh
+: > "$MOCK_TRACE"
+MOCK_EXPECT_IMAGE=$B_ID run_rc 0 --upgrade --data-dir "$mv_data"
+assert_line "Upgrading the host of $mv_data (http://office.example.com:8080, workspace $mv_ws)." "$work/output"
+assert_line 'Moving the host from http://office.example.com:8080 to https://office.example.com:8080: a host published on 0.0.0.0 is HTTPS only (Caddy in front).' "$work/output"
+assert_line "Workstation available at https://office.example.com:8080/app/ (Compose project $mv_project)" "$work/output"
+[[ $(< "$mv_data/.pf-station/origin") == https://office.example.com:8080 ]] || fail "moved origin file: $(< "$mv_data/.pf-station/origin")"
+[[ $(< "$MOCK_STATE.env") == 'https://office.example.com:8080 office.example.com' ]] || fail 'moved origin passed to Compose'
+refute_line '30141"' "$mv_data/.pf-station/install.override.yaml"
+assert_line '      - "0.0.0.0:8080:443"' "$mv_data/.pf-station/install.override.yaml"
+assert_line "    image: $MOCK_CADDY_ID" "$mv_data/.pf-station/install.override.yaml"
+assert_line 'up -d --no-build --pull never --wait --wait-timeout 180 station caddy' "$MOCK_TRACE"
+refute_line 'rm --stop --force caddy' "$MOCK_TRACE"
+[[ $(field_of image "$MOCK_WORLD/containers/caddy-$mv_project") == "$MOCK_CADDY_ID" ]] || fail 'the moved host runs the pinned Caddy front'
+[[ $(< "$mv_data/station/kept") == 'station content' && $(< "$mv_ws/kept") == 'workspace content' ]] || fail 'the move lost directory content'
+[[ $(< "$mv_data/.pf-station/host-image.json") == "{\"schema\":1,\"base\":{\"current\":\"$B_ID\",\"previous\":\"$A_ID\"},\"caddy\":{\"current\":\"$MOCK_CADDY_ID\",\"previous\":null}}" ]] ||
+  fail "moved host-image.json: $(< "$mv_data/.pf-station/host-image.json")"
+cp "$mv_data/.pf-station/install.override.yaml" "$work/mv-override"
+MOCK_EXPECT_IMAGE=$B_ID run_rc 0 --upgrade --data-dir "$mv_data"
+assert_line "Upgrading the host of $mv_data (https://office.example.com:8080, workspace $mv_ws)." "$work/output"
+refute_line 'Moving the host' "$work/output"
+cmp -s "$work/mv-override" "$mv_data/.pf-station/install.override.yaml" || fail 'a second --upgrade changed the moved settings'
+# Port 80 keeps its number in the HTTPS origin; a new image that ends in hold goes back to the previous image (exit
+# 10), the host staying on HTTPS.
+mv80_data=$work/mv80-data
+installer=$work/pkg-a/install-workstation.sh
+MOCK_EXPECT_IMAGE=$A_ID run_ok --scheme http --host 10.0.0.5 --port 80 --bind 127.0.0.1 --data-dir "$mv80_data" --workspace-dir "$work/mv80-ws"
+sed -i 's|^      - "127.0.0.1:80:30141"$|      - "10.0.0.5:80:30141"|' "$mv80_data/.pf-station/install.override.yaml"
+installer=$work/pkg-c/install-workstation.sh
+MOCK_STATUS=hold MOCK_EXPECT_IMAGE=$C_ID run_rc 10 --upgrade --data-dir "$mv80_data"
+assert_line 'Moving the host from http://10.0.0.5 to https://10.0.0.5:80: a host published on 10.0.0.5 is HTTPS only (Caddy in front).' "$work/output"
+[[ $(< "$mv80_data/.pf-station/origin") == https://10.0.0.5:80 ]] || fail "port 80 moved origin: $(< "$mv80_data/.pf-station/origin")"
+assert_line '      - "10.0.0.5:80:443"' "$mv80_data/.pf-station/install.override.yaml"
+[[ $(field_of image "$MOCK_WORLD/containers/station-pf-station-$(hash_of "$mv80_data")") == "$A_ID" &&
+   -f $MOCK_WORLD/containers/caddy-pf-station-$(hash_of "$mv80_data") ]] || fail 'back on the previous image, behind the front'
 installer=$pkg/install-workstation.sh
 rm "$MOCK_WORLD/containers/c-other-host"
 world_images
-printf 'PASS: --upgrade and going back: settings kept, trial extends the gate, offline revert as the host user, previous image again (exit 10), two images kept, origin from an old container, HTTPS front\n'
+printf 'PASS: --upgrade and going back: settings kept, trial extends the gate, offline revert as the host user, previous image again (exit 10), two images kept, origin from an old container, HTTPS front, HTTP on a non-loopback address moved to HTTPS\n'
 
 if ((!root)); then
   printf 'SKIP: other host users (sudo) and the volume migration need root\n'

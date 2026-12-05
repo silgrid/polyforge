@@ -418,6 +418,24 @@ class Prune(unittest.TestCase):
         self.assertIn('dl/channels/test/deps/amd64/orphan.tar.zst', plan['delete'])
         self.assertFalse(set(plan['delete']) & set(plan['keep']))
 
+    def test_arm64_base_series_is_kept_like_amd64(self):
+        """MACSPLIT (dev.31): the Mac's host image is the channel's base/arm64 series, kept by the amd64 rule: the newest
+        five, the live pointer and the previous one; older manifests and their files go."""
+        r = self.r
+        d = 'dl/channels/test/base/arm64'
+        for n in range(1, 8):
+            v, b = f'0.0.1-dev.{n}', f'arm64 base {n}'.encode()
+            name = f'polyforge-base-{v}-arm64.tar.zst'
+            m = envelope({'schema': 2, 'kind': 'base', 'channel': CH, 'version': v, 'published': T0, 'platform': 'linux/arm64',
+                          'level': 1, 'file': name, 'size': len(b), 'sha256': sha(b)})
+            promote(r, r.run(v, {f'{d}/{name}': b, f'{d}/manifest-{v}.json': m, f'{d}/manifest.json': m}), v)
+        self.assertEqual(pfc.classify(f'{d}/manifest.json')[:3], ('pointer', CH, 'base/arm64'))
+        # Back to v2: live = v2, previous live = v7; v1 is the only one outside the rule.
+        self.assertEqual(call('revert', CH, 'base/arm64', '--to-version', '0.0.1-dev.2', '--confirm', '0.0.1-dev.2')[0], 0)
+        plan = json.loads(call('prune', CH, '--dry-run')[1])
+        self.assertEqual(plan['retained']['base/arm64'], [f'0.0.1-dev.{n}' for n in range(7, 1, -1)])
+        self.assertEqual(plan['delete'], [f'{d}/manifest-0.0.1-dev.1.json', f'{d}/polyforge-base-0.0.1-dev.1-arm64.tar.zst'])
+
 
 class Revert(unittest.TestCase):
     def setUp(self):
