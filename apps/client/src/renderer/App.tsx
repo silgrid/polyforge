@@ -10,19 +10,20 @@ import type { BrowserTransport } from './browser-transport.ts';
 import { clientApp, useClientWorkstations } from './client-workstations.ts';
 import { WorkstationMenu } from './WorkstationMenu.tsx';
 import { phoneHosts } from './app-hosts.ts';
-import { WorkstationDialog } from './settings/WorkstationDialog.tsx';
+// The lazily loaded views' stylesheets where their imports were (scripts/vite-lazy-styles.mjs); the views are below Icon.
+import './lazy-styles.ts?of=./settings/WorkstationDialog.tsx';
 import { call } from './transport.ts';
-import { FileExplorer } from './FileExplorer.tsx';
+import './lazy-styles.ts?of=./FileExplorer.tsx';
 import { JobsPane } from './JobsPane.tsx';
 import { HostMemoryNotice } from './HostMemoryNotice.tsx';
-import { DashboardView } from './dashboard/DashboardView.tsx';
-import { MemoryView } from './MemoryView.tsx';
-import { WorkItemsView } from './WorkItemsView.tsx';
-import { WorkflowsView } from './WorkflowsView.tsx';
+import './lazy-styles.ts?of=./dashboard/DashboardView.tsx';
+import './lazy-styles.ts?of=./MemoryView.tsx';
+import './lazy-styles.ts?of=./WorkItemsView.tsx';
+import './lazy-styles.ts?of=./WorkflowsView.tsx';
 import type { WorkItemFocus } from './WorkItemsView.tsx';
 import { emptyComposer, forkUnknownText, SessionPanel, SessionView, toggleReference } from './SessionView.tsx';
 import type { ComposerState, ForkAttempt } from './SessionView.tsx';
-import { settingsPageOf, SettingsView, useWorkstationSettings } from './SettingsView.tsx';
+import { SettingsView, useWorkstationSettings } from './SettingsView.tsx';
 import { useWorkstationSessionDefaults } from './settings/workstation-settings-client.ts';
 import { SettingsVersionPopover } from './settings/SettingsVersionPopover.tsx';
 import { useUsersAccess } from './settings/users-client.ts';
@@ -46,12 +47,13 @@ import type { ClientState, SidePanelChoice } from './client-state.ts';
 import { RailMenu, SessionRow } from './SessionRows.tsx';
 import { exportWorkspace } from './migration/migration-api.ts';
 import type { StartedSession } from './migration/migration-api.ts';
-import { MigrationPanel } from './migration/MigrationPanel.tsx';
+import './lazy-styles.ts?of=./migration/MigrationPanel.tsx';
 import { MIGRATION_COPY } from '../shared/migration-copy.ts';
 import type { SessionActivity } from './SessionRows.tsx';
 import { TeamMessages } from './TeamMessages.tsx';
 import type { TeamQuoteInsertion } from './TeamMessages.tsx';
 import { WorkspaceShell } from './WorkspaceShell.tsx';
+import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
 import { installationLabels, useHarnessSetup } from './useHarnessSetup.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
@@ -126,6 +128,24 @@ function Icon({ name }: { name: keyof typeof icons }) {
   return <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor"
     strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={icons[name]} /></svg>;
 }
+
+// The pages, panels and dialogs the first screen does not show: each a chunk fetched when it first renders
+// (lazy-view.tsx), its stand-in in its place meanwhile. The conversations, the composer and the session list stay in the
+// main script; so do the panels mounted with it (工单, 团队消息, the 终端's frame: its xterm is WorkspaceShell's own chunk).
+const pageState = (what: string) => (_props: unknown, failed: boolean) => <LoadState className="lazy-load-state" what={what} failed={failed} />;
+const MemoryView = lazyView(() => import('./MemoryView.tsx').then(module => module.MemoryView),
+  (_props, failed) => <div className="shell-center-page"><LoadState className="lazy-load-state" what="记忆" failed={failed} /></div>);
+const WorkItemsView = lazyView(() => import('./WorkItemsView.tsx').then(module => module.WorkItemsView), pageState('工单'));
+const WorkflowsView = lazyView(() => import('./WorkflowsView.tsx').then(module => module.WorkflowsView), pageState('工作流'));
+const DashboardView = lazyView(() => import('./dashboard/DashboardView.tsx').then(module => module.DashboardView), pageState('AIHub 大盘'));
+const MigrationPanel = lazyView(() => import('./migration/MigrationPanel.tsx').then(module => module.MigrationPanel), pageState('数据迁移'));
+const FileExplorer = lazyView(() => import('./FileExplorer.tsx').then(module => module.FileExplorer),
+  ({ hidden, onClose }, failed) => <aside className="shell-sidepanel lazy-panel" aria-label={loadCopy.name('文件', failed)} hidden={hidden}>
+    <div className="lazy-panel-head"><Button kind="icon" size="small" aria-label="关闭文件栏" icon={<Icon name="close" />} onClick={onClose} /></div>
+    <LoadState className="lazy-load-state" what="文件" failed={failed} />
+  </aside>);
+const WorkstationDialog = lazyView(() => import('./settings/WorkstationDialog.tsx').then(module => module.WorkstationDialog),
+  ({ onClose }, failed) => <LoadDialog view={WORKSTATION_COPY.dialog.addTitle} failed={failed} onClose={onClose} />);
 
 /** The page's own host without the Mac app's list: 本机 for this Mac's own host only, else its host and port. */
 function stationLabel(origin: string) {
@@ -681,11 +701,20 @@ export function App({ transport }: { transport: BrowserTransport }) {
     const which = focusPanel.current;
     focusPanel.current = undefined;
     if (!which || panel !== which) return;
-    document.getElementById('workstation-panels')
+    const slot = document.getElementById('workstation-panels');
+    const opener = document.activeElement;
+    const reach = () => {
       // The files panel's split keeps its header beside the tree (FileExplorer.tsx).
-      ?.querySelector<HTMLElement>(':scope > aside:not([hidden]) > header button[aria-label^="关闭"]:not(.side-tab-close), '
-        + ':scope > aside:not([hidden]) > .file-ide > .file-ide-main > header .side-tabs-collapse')
-      ?.focus({ preventScroll: true });
+      const close = slot?.querySelector<HTMLElement>(':scope > aside:not([hidden]) > header button[aria-label^="关闭"]:not(.side-tab-close), '
+        + ':scope > aside:not([hidden]) > .file-ide > .file-ide-main > header .side-tabs-collapse');
+      close?.focus({ preventScroll: true });
+      return Boolean(close);
+    };
+    if (reach() || !slot) return;
+    // A panel still fetching its code (文件, lazy-view.tsx) takes the focus once it shows, unless the focus moved meanwhile.
+    const watch = new MutationObserver(() => { if (document.activeElement !== opener || reach()) watch.disconnect(); });
+    watch.observe(slot, { childList: true, subtree: true });
+    return () => watch.disconnect();
   }, [panel]);
 
   // The file tree stays mounted while its panel is collapsed, as long as the selected session is the same.
@@ -830,7 +859,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setDialog(undefined);
     if (stationMenu.current) stationMenu.current.open = false;
     setMobileNav(false);
-    setSettings({ ...target, page: page ?? (onPhone() ? undefined : settingsPageOf(clientStore.snapshot().settingsPage) ?? 'appearance') });
+    setSettings({ ...target, page: page ?? (onPhone() ? undefined : clientStore.snapshot().settingsPage as SettingsPage | undefined ?? 'appearance') });
   }
 
   function closeMobileNav() {

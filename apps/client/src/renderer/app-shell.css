@@ -325,6 +325,9 @@
 .shell-sidepanel > header > .shell-icon-button { width: 24px; min-height: 24px; }
 .shell-sidepanel > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
 .shell-panel-empty { display: flex; gap: 9px; align-items: center; padding: 10px; color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+/* A page or panel still fetching its code (lazy-view.tsx): its stand-in's head (the panel's ×) and its load state. */
+.lazy-panel-head { display: flex; justify-content: flex-end; align-items: center; height: var(--shell-tabs-height); padding-inline: 8px 4px; border-bottom: 1px solid var(--line); background: var(--sub); }
+.lazy-load-state { margin: 16px; }
 .shell-shell-panel { background: #171c24; color: #dce0e6; }
 .shell-shell-panel > header { color: var(--text); }
 

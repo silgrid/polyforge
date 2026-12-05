@@ -1,6 +1,5 @@
-import { FitAddon } from '@xterm/addon-fit';
-import { Terminal } from '@xterm/xterm';
-import type { ITerminalOptions } from '@xterm/xterm';
+import type { FitAddon } from '@xterm/addon-fit';
+import type { ITerminalOptions, Terminal } from '@xterm/xterm';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject, SyntheticEvent } from 'react';
 import { connectionLink, retryConnections } from '../shared/connection-status.ts';
@@ -9,6 +8,7 @@ import type { Event, TerminalCommand, Transport } from '../shared/contract.ts';
 import { randomUuid } from '../shared/wire.ts';
 import { copyText } from './clipboard.ts';
 import { menuClosing } from './details-menu.ts';
+import { lazyView, loadCopy } from './lazy-view.tsx';
 import { useBackLayer, usePhone } from './mobile-shell.ts';
 import { clipboardReadable, readClipboardText } from './save-file.ts';
 import { terminalFontFamily } from './shell-preferences.ts';
@@ -156,11 +156,16 @@ function exitLabel(event: Extract<Event, { type: 'terminal-exit' }>): string {
  * selected by a double tap no longer eats the next composed word, and a selection outlives the keyboard opening.
  * None of its buttons takes the focus from the terminal, so the keyboard stays where it is. `fontSize`: A−/A+'s size.
  */
-function TerminalRun({ tab, active, shown, phone, fontSize, preferences, transport, connection, onStatus, onHost, onRestart }: {
+type RunProps = {
   tab: Tab; active: boolean; shown: boolean; phone: boolean; fontSize?: number; preferences: TerminalPreferences; transport: Transport;
   connection: string; onStatus: (run: string, status: Status, notice?: string) => void; onHost: (run: string, host: string) => void;
   onRestart: () => void;
-}) {
+};
+/** xterm and its fit addon: their own chunk (LazyRun). */
+type Xterm = { Terminal: typeof Terminal; FitAddon: typeof FitAddon };
+
+function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, transport, connection, onStatus, onHost, onRestart }:
+  RunProps & { xterm: Xterm }) {
   const container = useRef<HTMLDivElement>(null);
   const run = useRef<HTMLDivElement>(null);
   const view = useRef<Terminal>(undefined);
@@ -230,12 +235,12 @@ function TerminalRun({ tab, active, shown, phone, fontSize, preferences, transpo
     let pendingBytes = 0;
     let queue = Promise.resolve();
     // Input waits for the host's terminal-ready (disableStdin): there is nothing to send it to before.
-    const terminal = new Terminal({
+    const terminal = new xterm.Terminal({
       ...latest.current, disableStdin: true, screenReaderMode: true, lineHeight: 1.25,
       theme: { background: '#171c24', foreground: '#dce0e6', cursor: '#8bbaff', selectionBackground: '#394f73' },
     });
     view.current = terminal;
-    const fit = new FitAddon();
+    const fit = new xterm.FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
     const releaseStyles = adoptTerminalStyles(element.querySelector('.xterm-screen')!);
@@ -754,6 +759,20 @@ const plusIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" str
 const chevronIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25"
   strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg>;
 
+/**
+ * A terminal run once xterm is there: xterm is a chunk of its own (lazy-view.tsx), fetched when the first terminal
+ * starts — the panel opened, or a reloaded page attaching its kept terminals. Meanwhile the shown run says so.
+ */
+const LazyRun = lazyView(() => Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit')]).then(([{ Terminal }, { FitAddon }]) => {
+  const xterm = { Terminal, FitAddon };
+  return (props: RunProps) => <TerminalRun xterm={xterm} {...props} />;
+}), ({ active }, failed) => <div className="workspace-shell-run" hidden={!active}>
+  {failed ? <div className="workspace-shell-empty">
+    <p role="alert">{loadCopy.failed('终端')}：{loadCopy.why}</p>
+    <button type="button" onClick={() => location.reload()}>{loadCopy.reload}</button>
+  </div> : <p className="workspace-shell-info" role="status">{loadCopy.loading('终端')}</p>}
+</div>);
+
 /** The tabs a reloaded page attaches again, per host name, in the tab's own sessionStorage (a new window starts none). */
 const storageKey = (station: string) => `polyforge.workspace-shell.${station}`;
 type Kept = { n: number; host: string; session?: Session };
@@ -872,7 +891,7 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
       actions={actions} closeIcon={closeIcon} collapseLabel="关闭终端栏" onCollapse={onClose} />
     <div id={panelId} className="workspace-shell-panel" role="tabpanel"
       {...(shown >= 0 ? { 'aria-labelledby': sidePanelTabId(panelId, shown) } : { 'aria-label': '终端' })}>
-      {connection && tabs.map(tab => <TerminalRun key={tab.run} tab={tab} active={tab.n === active} shown={!hidden && tab.n === active}
+      {connection && tabs.map(tab => <LazyRun key={tab.run} tab={tab} active={tab.n === active} shown={!hidden && tab.n === active}
         phone={phone} fontSize={phone ? fontSize : undefined} preferences={preferences} transport={transport} connection={connection} onStatus={report} onHost={attached}
         onRestart={() => restart(tab.n)} />)}
       {!connection ? <p className="workspace-shell-info">连接主机后可使用终端。</p> : !tabs.length &&
