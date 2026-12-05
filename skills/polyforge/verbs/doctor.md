@@ -190,7 +190,7 @@ One row (reported with each workspace's other layout checks, warn-only) scans ev
 git unit directly under each existing mapped workspace's
 `.repo/`: a clone (its `.git` a directory) or a linked worktree of one (its `.git` a
 pointer file — a worktree sitting directly under `.repo/` is itself a unit; a wrapper
-directory like `pi-web-worktrees/` is not, its member worktrees are reached through
+directory like `app-worktrees/` is not, its member worktrees are reached through
 the owning clone's `git worktree list`, wherever they live). Every unit is scanned
 read-only (short-timeout git commands, no fetch, no optional locks); a command that
 fails reports that unit "not checked" with the reason — never a silently clean face.
