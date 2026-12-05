@@ -3,15 +3,18 @@
 .pf-inline { min-width: 0; }
 .pf-inline:focus { outline: none; }
 .pf-inline-group { display: grid; gap: 8px; padding: 8px 0; }
-/* A group whose fields are rows (layout="row") is a run of settings rows: no gap or padding of its own. */
+/* A group whose fields are rows (layout="row") is a run of settings rows: no gap or padding of its own, and on a desktop
+   the line between two rows also falls between its rows and a row or row group beside it (dev.29). */
 .pf-inline-group:has(> .pf-inline-row) { gap: 0; padding: 0; }
+.pf-settings:not([data-phone]) :is(.pf-settings-row, .pf-inline-group:has(> .pf-inline-row)) + .pf-inline-group > .pf-inline-row:first-child,
+.pf-settings:not([data-phone]) .pf-inline-group:has(> .pf-inline-row) + .pf-settings-row { border-top: 1px solid var(--line); }
 /* A blank group being added is a card (settings-view.css .pf-settings-card). */
 .pf-inline-group[data-adding] { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
-/* A row's control column: a text field fills it up to 420px, a choice keeps its size; the error under it. */
-.pf-inline-cell { display: grid; justify-items: stretch; gap: 2px; width: min(100%, 420px); }
+/* A row's control column (settings-view.css: min(360px, 60%) for a text field): the field fills it, the error under it. */
+.pf-inline-cell { display: grid; justify-items: stretch; gap: 2px; width: 100%; }
 .pf-inline-control { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .pf-inline-cell > .pf-inline-control { width: 100%; }
-.pf-inline-instant { justify-content: start; justify-self: start; max-width: 100%; }
+.pf-inline-instant { justify-content: end; max-width: 100%; }
 .pf-inline-stack { display: grid; gap: 3px; min-width: 0; }
 .pf-inline-stack-label { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-inline-description { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -101,11 +104,11 @@
 .pf-inline-segments label[data-checked] { background: var(--blue-bg); color: var(--blue); }
 .pf-inline-segments input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .pf-inline-segments label:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: -2px; }
-/* An InlineRadio given the class pf-settings-row reads as the rows around it: its label in the label column, the
-   segments in the control column, a description or refusal under both. A floated legend is a grid item rather than the
+/* An InlineRadio given the class pf-settings-row reads as the rows around it: its label on the left, the segments at the
+   right, a description under the label, a refusal under both. A floated legend is a grid item rather than the
    fieldset's caption. */
 .pf-inline-choice.pf-settings-row > legend { float: left; margin: 0; color: inherit; font-size: inherit; }
-.pf-inline-choice.pf-settings-row > .pf-inline-segments { justify-self: start; }
+.pf-inline-choice.pf-settings-row > .pf-inline-segments { justify-self: end; }
 .pf-inline-check-options { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .pf-inline-check-options label { display: inline-flex; align-items: center; gap: 5px; }
 

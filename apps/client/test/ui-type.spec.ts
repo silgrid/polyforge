@@ -6,6 +6,7 @@
 // text is under 11px. The pull-to-refresh note (pull-refresh.css) only shows under a finger, so on a phone's 高清屏.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 import { openLookSession, scrollThread } from './session-look-fixture.ts';
 
 type Text = { key: string; size: number; weight: number; text: string };
@@ -94,10 +95,10 @@ test('on a 普通屏 small interface text takes the regular weight, its bold tit
   await check('page 数据迁移');
   await rail.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  const categories = settings.getByRole('navigation', { name: '设置分类' });
-  for (const name of ['外观', '使用偏好', '终端', '此主机', 'GitHub', 'Git 身份', '对外访问', '手机', '开发环境', 'Harness', '子代理', '能力档', '连接',
-    '项目', '工作空间']) {
-    await categories.getByRole('button', { name, exact: true }).click();
+  await expect(settings).toBeVisible();
+  for (const name of ['外观', '使用偏好', '终端', '此主机', '健康检查', 'GitHub', 'Git 身份', '对外访问', '手机', '开发环境', 'Harness', '子代理',
+    '能力档', '连接', '工作空间']) {
+    await goToSettings(page, name);
     await check(`设置 ${name}`);
   }
   expect(views).toHaveLength(26);

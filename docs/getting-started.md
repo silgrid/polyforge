@@ -161,7 +161,7 @@ and their steps are [concepts](concepts.md).
 
 ## 6. Optional extras
 
-- **A team AIHub.** Settings › AIHub › Connections › **Add AIHub** connects
+- **A team AIHub.** Settings › AIHub › **Add AIHub** connects
   the host to a team's AIHub with a name, the server address and your
   personal key (`pf_k1_…`, from its admin); its projects then bind to workspaces exactly
   as in step 4, beside the built-in AIHub's. One host serves several AIHubs,

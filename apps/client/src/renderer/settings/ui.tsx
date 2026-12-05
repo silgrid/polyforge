@@ -272,6 +272,27 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="pf-settings-empty">{children}</p>;
 }
 
+/** A tab of a page (PageTabs): its name, and the sections it holds (openSettings(page, { section }) opens its tab). */
+export type PageTab<T extends string> = { id: T; label: string; sections?: readonly string[] };
+
+/** The tab shown: the one holding `section` when 设置 opened at one, else the first. */
+export function usePageTab<T extends string>(tabs: readonly PageTab<T>[], section?: string) {
+  return useState<T>(() => tabs.find(tab => section !== undefined && tab.sections?.includes(section))?.id ?? tabs[0].id);
+}
+
+/**
+ * A page's tabs (owner 12-05: a page with much on it splits into tabs): above its details, each showing a part of it
+ * (its panel: `hidden` on the others). A phone shows every part in one run, so a page leaves them out there.
+ */
+export function PageTabs<T extends string>({ label, tabs, value, onChange }: {
+  label: string; tabs: readonly PageTab<T>[]; value: T; onChange: (tab: T) => void;
+}) {
+  return <div className="pf-settings-tabs" role="tablist" aria-label={label}>
+    {tabs.map(tab => <button key={tab.id} type="button" role="tab" aria-selected={tab.id === value} onClick={() => onChange(tab.id)}>
+      {tab.label}</button>)}
+  </div>;
+}
+
 export const choices = (entries: readonly (readonly [string, string])[]) => entries.map(([value, label]) => ({ value, label }));
 
 /** pf's or the host's own words a refusal carries, for ErrorDetail's `detail` (the client's one reader of them). */

@@ -68,7 +68,9 @@
   padding: 6px 12px;
   background: var(--sub);
 }
-.desktop-dialog-head { justify-content: space-between; border-bottom: 1px solid var(--line); }
+/* The title bar 10% lower than the footer (owner 12-05: 41 → 37px with its 28px ×); a phone keeps its height. */
+.desktop-dialog-head { justify-content: space-between; padding-block: 4px; border-bottom: 1px solid var(--line); }
+@media (max-width: 700px) and (pointer: coarse) { .desktop-dialog-head { padding-block: 6px; } }
 .desktop-dialog-head h2 { min-width: 0; margin: 0; font-size: calc(14px * var(--pf-ui-scale, 1)); line-height: 1.4; overflow-wrap: anywhere; }
 .desktop-dialog-close.desktop-button { border: 0; }
 .desktop-dialog-form { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }

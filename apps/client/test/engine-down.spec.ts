@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 import { build } from 'vite';
 
 // dev.28's recoverability on the real station (polyforge#286 dev.29): the host service started as the launcher starts it
@@ -79,9 +80,8 @@ test.afterAll(async () => {
 });
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-/** AIHub › 连接 and 工作空间, pages of 设置's navigation (dev.30). */
-const tab = (page: Page, name: 'AIHub' | '工作空间') => settings(page).getByRole('navigation', { name: '设置分类' })
-  .getByRole('button', { name: name === 'AIHub' ? '连接' : name, exact: true });
+/** AIHub's 连接 (its 详情 tab) and 项目, and 工作空间: the page names of 设置 (settings-nav.ts). */
+const tab = (name: 'AIHub' | '工作空间') => name === 'AIHub' ? '连接' : name;
 
 async function openSettings(page: Page) {
   await page.goto(`${base}/app/`);
@@ -90,7 +90,7 @@ async function openSettings(page: Page) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '连接', exact: true }).click();
+  await goToSettings(page, '连接');
 }
 
 test('an engine refused by its configuration: the page opens, Settings says why and fixes it, the engine runs again', async ({ page }) => {
@@ -99,7 +99,7 @@ test('an engine refused by its configuration: the page opens, Settings says why 
   await openSettings(page);
 
   // AIHub: the reason, one sentence naming no Cell; the default AIHub's execution closed by it.
-  await tab(page, 'AIHub').click();
+  await goToSettings(page, tab('AIHub'));
   const reason = settings(page).getByRole('alert').filter({ hasText: '执行引擎未运行' });
   await expect(reason).toContainText('demo');
   await expect(reason).toContainText('修正配置后会自动恢复。');
@@ -108,9 +108,10 @@ test('an engine refused by its configuration: the page opens, Settings says why 
 
   // 工作空间: demo still maps a project in the default AIHub; its project list cannot be read without the engine, so the
   // names are typed — cleared and Enter unmaps it, written to the file at once.
-  await tab(page, '工作空间').click();
+  await goToSettings(page, tab('工作空间'));
   await expect(settings(page).getByRole('alert').filter({ hasText: '执行引擎未运行' })).toBeVisible();
   const detail = settings(page).getByRole('region', { name: '工作空间详情' });
+  await detail.getByRole('tab', { name: '项目绑定', exact: true }).click();
   const binding = detail.getByRole('region', { name: 'AIHub default' });
   const names = binding.getByRole('textbox', { name: '项目名（逗号或空格分隔）' });
   await expect(names).toHaveValue('demo');
@@ -123,7 +124,7 @@ test('an engine refused by its configuration: the page opens, Settings says why 
   await expect.poll(status, { timeout: 30_000, message: said }).toBe(200);
   await page.reload();
   await openSettingsAgain(page);
-  await tab(page, 'AIHub').click();
+  await goToSettings(page, tab('AIHub'));
   await expect(settings(page).getByRole('alert').filter({ hasText: '执行引擎未运行' })).toHaveCount(0);
   await expect(settings(page)).not.toContainText('已禁用：执行引擎未运行');
 });
@@ -132,5 +133,5 @@ test('an engine refused by its configuration: the page opens, Settings says why 
 async function openSettingsAgain(page: Page) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '连接', exact: true }).click();
+  await goToSettings(page, '连接');
 }

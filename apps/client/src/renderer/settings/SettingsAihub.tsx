@@ -1,4 +1,4 @@
-// 设置 › AIHub › 连接: the host's built-in AIHub (polyforge#286 P1). pf runs it as the `default` Cell on localhost:8420
+// 设置 › AIHub › 内置 AIHub › 详情 (a phone's AIHub › 连接): the host's built-in AIHub (polyforge#286 P1). pf runs it as the `default` Cell on localhost:8420
 // inside the host; the page names it 「内置 AIHub」, lists it first with its state, shows its details and starts or stops
 // it (a stop asks first). With no other AIHub and the built-in one never started, the page is the empty state
 // 「此主机还没有 AIHub」. The status comes from GET /api/host/aihub (aihub-client.ts). While the host's quarantine holds a

@@ -60,7 +60,7 @@ export const cellVerb: Verb = {
   async run(inv, _fs, args) {
     if (args.length === 0) throw new Error('cell: expected list (see `pf help cell`)');
     if (args[0] !== 'list') {
-      throw new Error(`cell: unknown action ${gostd.goQuote(args[0]!)} (only list: Cells are added, changed and removed in the host page's 设置 › AIHub › 连接)`);
+      throw new Error(`cell: unknown action ${gostd.goQuote(args[0]!)} (only list: Cells are added, changed and removed in the host page's 设置 › AIHub)`);
     }
     // the Host face, as the station's own `cell list` gets it: no Cell stamp, no Cell resolution
     finishAs(inv, await cellList(inv.hostContext(), {}), cli.ProfilesResponse, (p) => {

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 import { createGitIdentity } from '../../workstation/service/git-identity.ts';
 import { HttpError } from '../../workstation/service/http.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
@@ -68,7 +69,7 @@ async function openGitIdentity(page: Page) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Git 身份', exact: true }).click();
+  await goToSettings(page, 'Git 身份');
   await expect(region(page)).toBeVisible();
 }
 

@@ -1,5 +1,6 @@
 // carries: apps/client/src/renderer/App.tsx apps/client/src/renderer/SettingsView.tsx apps/client/src/renderer/settings/SettingsInterface.tsx apps/client/src/renderer/WorkspaceShell.tsx apps/client/src/renderer/shell-preferences.ts apps/client/src/renderer/index.html
 import { expect, test } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 
 // The built page as a host serves it, under index.html's CSP: the Shell panel's terminal (the fixture's fake one) and
 // 设置 → 界面 → 终端, wired through App and saved in the host's client state.
@@ -43,8 +44,7 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   // Changed while the terminal shows, a setting applies at once.
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  const section = settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '终端', exact: true });
-  await section.click();
+  await goToSettings(page, '终端');
   // 字号 is a slider as every font size (C10): it writes once it comes to rest.
   const size = settings.getByRole('slider', { name: '字号' });
   await expect(size).toHaveValue('15');
@@ -60,7 +60,7 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   // Changed while Shell is closed, it applies when Shell shows again, and the terminal is fitted to its panel then.
   await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await section.click();
+  await goToSettings(page, '终端');
   await size.fill('12');
   await expect.poll(saved).toMatchObject({ terminalFontSize: 12 });
   await page.keyboard.press('Escape');
@@ -71,7 +71,7 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
 
   // The page fits the dialog at 1280x800, its custom font field included (as settings.spec.ts checks every page).
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await section.click();
+  await goToSettings(page, '终端');
   await settings.getByRole('combobox', { name: '字体', exact: true }).selectOption('custom');
   await expect(settings.getByRole('textbox', { name: '自定义字体' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('shell-settings.png') });

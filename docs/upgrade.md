@@ -3973,3 +3973,39 @@ Rolling back to dev.30: nothing on disk changes. A dev.30 host reads only
 `pi_web_session` (still set for every login), so logins survive, but two hosts
 at one address sign each other out in a browser again; the dev.30 dialog
 defaults to `~/polyforge/data` again and its installer has no port check.
+
+## v0.3.0, Settings goes back to dev.29's layout, with the owner's eight settings improvements (polyforge#286, dev.31)
+
+The desktop's Settings dialog looks as it did in dev.29 again; what dev.30
+changed in what it does stays (AIHub instead of Polyforge, every value saved
+where it is edited, no 「完成」, the pages it split).
+
+- The first column is seven rows, one line each, no group titles: 界面,
+  主机, Harness, 子代理, 能力档, AIHub, 工作空间. 界面 and 主机 list their
+  pages in a 240px column beside the page shown, as dev.29's 常规 did.
+  Every column scrolls on its own.
+- Rows as in dev.29: the label with its help on the left, the control at
+  the row's right end, a line between two rows; a read-only fact is a
+  compact line with a grey label. Section titles are the body's size.
+- The dialog is 10% larger (at most 1161.6 × 851.84 px) with the same type;
+  every dialog's title bar is 10% lower (Settings 42 → 38 px, the others
+  41 → 37 px). A phone keeps its sizes.
+- AIHub is one page: each AIHub's projects fold under its row, and 详情,
+  项目 and 用户 (用户 only where the host's key is that AIHub's admin) are
+  the tabs of the AIHub picked. `pf`'s Cell messages, the docs and the
+  READMEs say 设置 › AIHub (Settings › AIHub) where they said
+  设置 › AIHub › 连接 (Settings › AIHub › Connections).
+- Long pages are in tabs: a Harness (安装与登录 · 模型 · 默认值), a
+  workspace (基本信息 · 项目绑定 · 维护), and on the Mac app 此主机 (连接 ·
+  资源与安装 · 数据) and a saved remote host (连接 · 资源与安装).
+- A user of an AIHub is one line.
+- 窗格最小宽度 is 600–1980 px (it was 280–640). A value saved before under
+  600 reads as the default, 640.
+
+A phone's Settings is unchanged: dev.30's two levels with dev.31's details
+level, grouped as 界面 / 主机 / AIHub, AIHub's 连接, 项目 and 用户 three
+pages.
+
+Nothing to do on a host. Rolling back to dev.30 brings its layout back. The
+host's stored client state keeps the same page names; a 窗格最小宽度 over
+640 saved by dev.31 reads in dev.30 as its default, 640.

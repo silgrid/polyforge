@@ -2,6 +2,7 @@
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page, Route, TestInfo } from '@playwright/test';
+import { goToSettings, showHostTab } from './settings-nav.ts';
 import type { ImageUpgradeJob } from '../src/shared/client-app-bridge.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 import { imageUpgradeCommand } from '../src/shared/workstation-install.ts';
@@ -158,7 +159,8 @@ async function openHost(page: Page) {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
+  await goToSettings(page, '此主机');
+  await showHostTab(page, '资源与安装');
 }
 
 /** Light and dark screenshots; IMGUPD_SHOTS_DIR collects them for the hand-off. */
@@ -246,7 +248,8 @@ test('a higher base level that the newest Bundle requires; a Bundle that waits f
 /** Opens Settings → 主机 again after a close (the dialog's 「关闭」 or Escape). */
 async function reopenHost(page: Page) {
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
+  await goToSettings(page, '此主机');
+  await showHostTab(page, '资源与安装');
 }
 const steps = (page: Page) => imageGroup(page).getByRole('status', { name: '正在升级镜像…' });
 

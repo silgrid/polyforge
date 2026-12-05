@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/**, apps/client/src/shared/**
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 import { checkTabs, longTitles, setScale, tabSessions } from './session-tabs.ts';
 
 const panes = (page: Page) => page.locator('.conversation-pane');
@@ -195,7 +196,9 @@ test('distinct panes stream simultaneously while focusing and splitting retain l
 });
 
 test('the pane minimum width preference decides when desktop splits scroll', async ({ page }) => {
-  expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '380', rightSidebarWidth: 389 } } })).ok()).toBe(true);
+  // 600 px, the least it takes (owner 12-05: 600–1980): a window wide enough for two such panes beside the side bars.
+  await page.setViewportSize({ width: 2200, height: 900 });
+  expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '600', rightSidebarWidth: 389 } } })).ok()).toBe(true);
   // The browser login resumes on reload.
   await page.reload();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
@@ -205,31 +208,32 @@ test('the pane minimum width preference decides when desktop splits scroll', asy
   await expect(panes(page)).toHaveCount(2);
   await expect(jump).toHaveCount(0);
   const widths = () => panes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
-  for (const width of await widths()) expect(width).toBeGreaterThan(380);
+  for (const width of await widths()) expect(width).toBeGreaterThan(600);
   await split(selected(page), '左右分屏');
   await expect(jump).toBeVisible();
-  expect(await widths()).toEqual([380, 380, 380]);
+  expect(await widths()).toEqual([600, 600, 600]);
 });
 
-// 设置 › 外观 › 布局 › 窗格最小宽度 is a slider as pi-web's (280–640 px, step 10): a saved preset ('380') reads as its number.
+// 设置 › 外观 › 布局 › 窗格最小宽度 is a slider as pi-web's, 600–1980 px in 10 px steps (owner 12-05): a saved value ('700')
+// reads as its number.
 for (const width of [1280, 1440]) {
   test(`the pane minimum width slider drags and steps by keyboard, shows its px, and the saved value splits the panes (${width})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '380' } } })).ok()).toBe(true);
+    expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '700' } } })).ok()).toBe(true);
     await page.reload();
     await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
     await open(page, 'Pi 历史');
     await sidebar(page).getByRole('button', { name: '设置', exact: true }).click();
     const settings = page.getByRole('dialog', { name: '设置', exact: true });
-    await settings.getByRole('button', { name: '外观', exact: true }).click();
+    await goToSettings(page, '外观');
     const slider = settings.getByRole('slider', { name: '窗格最小宽度' });
     // 外观 has three sliders: this one's own value.
     const shown = slider.locator('xpath=following-sibling::output[1]');
-    await expect(slider).toHaveValue('380');
-    await expect(slider).toHaveAttribute('min', '280');
-    await expect(slider).toHaveAttribute('max', '640');
+    await expect(slider).toHaveValue('700');
+    await expect(slider).toHaveAttribute('min', '600');
+    await expect(slider).toHaveAttribute('max', '1980');
     await expect(slider).toHaveAttribute('step', '10');
-    await expect(shown).toHaveText('380 px');
+    await expect(shown).toHaveText('700 px');
 
     // Dragging applies as it moves, before the button is released.
     const box = (await slider.boundingBox())!;
@@ -238,7 +242,7 @@ for (const width of [1280, 1440]) {
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.75, y, { steps: 8 });
     const dragged = Number(await slider.inputValue());
-    expect(dragged).toBeGreaterThan(500);
+    expect(dragged).toBeGreaterThan(1300);
     expect(dragged % 10).toBe(0);
     await expect(shown).toHaveText(`${dragged} px`);
     await page.mouse.up();
@@ -247,29 +251,30 @@ for (const width of [1280, 1440]) {
     // The keyboard: arrows step 10 px, Home and End go to the ends.
     await slider.focus();
     await page.keyboard.press('ArrowRight');
-    await expect(shown).toHaveText(`${Math.min(640, dragged + 10)} px`);
+    await expect(shown).toHaveText(`${Math.min(1980, dragged + 10)} px`);
     await page.keyboard.press('Home');
-    await expect(slider).toHaveValue('280');
-    await expect(shown).toHaveText('280 px');
+    await expect(slider).toHaveValue('600');
+    await expect(shown).toHaveText('600 px');
     await page.keyboard.press('End');
-    await expect(shown).toHaveText('640 px');
-    for (let step = 0; step < 15; step += 1) await page.keyboard.press('ArrowLeft');
-    await expect(slider).toHaveValue('490');
-    await expect(shown).toHaveText('490 px');
+    await expect(shown).toHaveText('1980 px');
+    await page.keyboard.press('Home');
+    for (let step = 0; step < 10; step += 1) await page.keyboard.press('ArrowRight');
+    await expect(slider).toHaveValue('700');
+    await expect(shown).toHaveText('700 px');
     await expect.poll(async () => (await (await page.request.get('/api/client-state')).json() as { state: Record<string, unknown> }).state.paneMinWidth)
-      .toBe('490');
+      .toBe('700');
     await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
-    // A width no preset had: three side-by-side panes keep 490 px each and the area scrolls.
+    // Three side-by-side panes keep 700 px each and the area scrolls.
     const widths = () => panes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
     await split(panes(page).first(), '左右分屏');
     await split(selected(page), '左右分屏');
     await expect(panes(page)).toHaveCount(3);
     await expect(page.getByRole('combobox', { name: '跳到会话窗格' })).toBeVisible();
-    expect(await widths()).toEqual([490, 490, 490]);
+    expect(await widths()).toEqual([700, 700, 700]);
     await page.reload();
     await expect(panes(page)).toHaveCount(3);
-    await expect.poll(widths).toEqual([490, 490, 490]);
+    await expect.poll(widths).toEqual([700, 700, 700]);
   });
 }
 

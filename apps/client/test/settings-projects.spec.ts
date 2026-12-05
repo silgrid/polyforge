@@ -1,12 +1,27 @@
 // carries: apps/client/src/renderer/settings/SettingsProjects.tsx, apps/client/src/renderer/settings/projects-client.ts, apps/client/src/renderer/settings/settings-projects.css, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/settings/ProjectWorkflows.tsx, apps/client/src/renderer/workflow-install.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { aihubRows, aihubTab, goToSettings } from './settings-nav.ts';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const nav = (page: Page) => settings(page).getByRole('navigation', { name: '项目列表', exact: true });
-const group = (page: Page, profile = 'default') => nav(page).getByRole('region', { name: `AIHub ${profile}`, exact: true });
-const projectRow = (page: Page, name: string, profile = 'default') => group(page, profile).getByRole('button', { name: new RegExp(`^${name}`) });
-const detail = (page: Page) => settings(page).getByRole('region', { name: '项目详情', exact: true });
+// On a desktop (dev.31 SETLAYOUT) 项目 is a tab of the AIHub page: the AIHub list on the left, each AIHub's projects folding
+// under its row; the AIHub picked on the right, its 项目 tab listing its projects (with 「＋ 新建项目」) until one is picked.
+const nav = (page: Page) => settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true });
+/** The AIHub picked, its 项目 tab with no project picked: its projects, its state, 「＋ 新建项目」. */
+const group = (page: Page, profile = 'default') => settings(page).getByRole('region', { name: `AIHub ${profile}`, exact: true });
+/** An AIHub's projects under its row in the list (shown while it is unfolded). */
+const projectsOf = (page: Page, profile = 'default') => nav(page).getByRole('group', { name: `AIHub ${profile} 的项目`, exact: true });
+const projectRow = (page: Page, name: string, profile = 'default') => projectsOf(page, profile).getByRole('button', { name: new RegExp(`^${name}`) });
+/** The project shown: on the AIHub's 项目 tab (a desktop's AIHub 详情), or a level deeper on a phone's 项目 page (项目详情). */
+const detail = (page: Page) => settings(page).getByRole('region', { name: /^(AIHub |项目)详情$/ });
+/** Picks an AIHub in the list: its 项目 tab then lists its projects. */
+const showGroup = (page: Page, profile: string) => aihubRows(page).filter({ hasText: new RegExp(`^${profile}`) }).click();
+/** Picks a project under its AIHub's row, unfolding the row first when it is folded. */
+async function pickProject(page: Page, name: string, profile = 'default') {
+  const fold = nav(page).getByRole('button', { name: `AIHub ${profile} 的项目`, exact: true });
+  if (await fold.getAttribute('aria-expanded') === 'false') await fold.click();
+  await projectRow(page, name, profile).click();
+}
 const memberList = (page: Page) => detail(page).getByRole('list', { name: '成员列表', exact: true });
 const member = (page: Page, name: string) => memberList(page).getByRole('listitem', { name, exact: true });
 const roleSelect = (page: Page, name: string) => member(page, name).getByRole('combobox', { name: `${name} 的角色`, exact: true });
@@ -23,11 +38,19 @@ const refresh = (page: Page) => settings(page).getByRole('button', { name: '刷�
 const savedAt = (field: Locator) => field.locator('xpath=..').getByRole('status', { name: '已保存' });
 type Trace = { method: string; pathname: string; action?: string }[];
 
-async function reset(page: Page, projects?: Record<string, unknown>) {
-  expect((await page.request.post('/__fixture/reset', { data: projects ? { projects } : {} })).ok()).toBe(true);
+/** The host's AIHub list (GET /api/settings) as the same profiles the projects read names: the fixture's own by default. */
+const settingsCells = (cells: { profile: string; server?: string }[] = [{ profile: 'default', server: 'https://hub.example.test' }]) => ({
+  cells: cells.map(({ profile, server }) => ({ id: profile, name: profile, state: 'serving', server: server ?? `https://${profile}.example.test/`,
+    limit: 0, effectiveLimit: 8, stepTimeout: null, stallWindow: null, workspaces: [] })), canAddCells: true, canWriteCells: true });
+
+type ProjectsCell = { profile: string; server?: string } & Record<string, unknown>;
+
+async function reset(page: Page, projects?: { cells?: ProjectsCell[] } & Record<string, unknown>) {
+  const settings = settingsCells(projects?.cells);
+  expect((await page.request.post('/__fixture/reset', { data: projects ? { projects, settings } : { settings } })).ok()).toBe(true);
 }
 
-async function openProjects(page: Page, projects?: Record<string, unknown>) {
+async function openProjects(page: Page, projects?: { cells?: ProjectsCell[] } & Record<string, unknown>) {
   await reset(page, projects);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -38,8 +61,15 @@ async function openProjects(page: Page, projects?: Record<string, unknown>) {
   const drawer = page.getByRole('button', { name: '会话导航', exact: true });
   if (await drawer.isVisible()) await drawer.click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '项目', exact: true }).click();
-  await expect(settings(page).getByRole('heading', { name: '项目', exact: true })).toBeVisible();
+  await goToSettings(page, '项目');
+  if (!await settings(page).getAttribute('data-phone')) await expect(aihubTab(page, '项目')).toHaveAttribute('aria-selected', 'true');
+}
+
+/** 设置 at AIHub › 项目 with a project picked (polyforge by default), its members and repos shown. */
+async function openProject(page: Page, name = 'polyforge') {
+  await openProjects(page);
+  await pickProject(page, name);
+  await expect(detail(page).getByRole('heading', { name, exact: true })).toBeVisible();
 }
 
 async function writes(page: Page) {
@@ -53,18 +83,21 @@ async function expectRole(select: Locator, role: string) {
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
-test('lists each AIHub\'s projects in a 240px column and shows a project\'s members with their type and role', async ({ page }) => {
+test('lists each AIHub\'s projects under its row in a 240px column and shows a project\'s members with their type and role', async ({ page }) => {
   await openProjects(page);
+  // The AIHub's 项目 tab lists its projects until one is picked; its row in the list shows them too.
   const head = group(page).getByRole('heading');
   await expect(head).toContainText('AIHub default');
   await expect(head).toContainText('以 张三 身份');
+  await expect(group(page).getByRole('button', { name: /^polyforge/ })).toContainText('维护者 · 3 名成员');
   await expect(projectRow(page, 'polyforge')).toContainText('维护者 · 3 名成员');
   await expect(projectRow(page, 'workbench')).toContainText('可写 · 3 名成员');
-  const width = await nav(page).evaluate(element => element.getBoundingClientRect().width);
+  const width = await nav(page).evaluate(element => element.parentElement!.getBoundingClientRect().width);
   // The list column is 240px wide (its 16px gutter is padding inside it).
   expect(Math.round(width)).toBe(240);
 
-  // The first project shows until another is picked.
+  await expect(projectRow(page, 'polyforge')).toHaveAttribute('aria-pressed', 'false');
+  await projectRow(page, 'polyforge').click();
   await expect(projectRow(page, 'polyforge')).toHaveAttribute('aria-pressed', 'true');
   await expect(detail(page).getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
   await expect(detail(page).getByText('主仓库')).toBeVisible();
@@ -122,7 +155,7 @@ test('creates a project in place: the name is checked, Esc drops it, Enter creat
 });
 
 test('adds a member with the user picker: people only, a shared name shows its id, members are greyed', async ({ page }) => {
-  await openProjects(page);
+  await openProject(page);
   await detail(page).getByRole('button', { name: '添加成员', exact: true }).click();
   const form = detail(page).getByRole('group', { name: '添加成员到 polyforge' });
   const search = form.getByLabel('用户', { exact: true });
@@ -154,7 +187,7 @@ test('adds a member with the user picker: people only, a shared name shows its i
 });
 
 test('changes a role at once and removes a member after a confirmation', async ({ page }) => {
-  await openProjects(page);
+  await openProject(page);
   await roleSelect(page, '李四').selectOption({ label: '维护者' });
   await expect(member(page, '李四').getByRole('status', { name: '已保存' })).toBeVisible();
   await expectRole(roleSelect(page, '李四'), '维护者');
@@ -175,7 +208,7 @@ test('changes a role at once and removes a member after a confirmation', async (
 });
 
 test('the last maintainer can be neither removed nor demoted, and AIHub\'s own refusal shows too', async ({ page }) => {
-  await openProjects(page);
+  await openProject(page);
   const me = member(page, '张三');
   await expect(roleSelect(page, '张三')).toBeDisabled();
   await expect(me.getByRole('button', { name: '移除', exact: true })).toBeDisabled();
@@ -199,15 +232,17 @@ test('an old AIHub says it cannot manage projects; a non-serving one says it is 
   ] });
   await expect(group(page, 'legacy').getByRole('status')).toContainText('AIHub 版本过旧，不支持项目管理。');
   await expect(group(page, 'legacy').getByRole('button', { name: '新建项目', exact: true })).toBeDisabled();
+  await showGroup(page, 'stopped');
   await expect(group(page, 'stopped').getByRole('status')).toContainText('此 AIHub 当前未运行，无法读取项目。');
   // The old AIHub's admin still reads its projects, read-only and by user id.
+  await pickProject(page, 'polyforge', 'legacy');
   await expect(detail(page).getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
   await expect(memberList(page).getByRole('combobox')).toHaveCount(0);
   await expect(member(page, 'usr_me')).toContainText('usr_me · 类型未知');
 });
 
 test('lists a project\'s repos; a maintainer adds one in place, re-points it and deletes one after a confirmation', async ({ page }) => {
-  await openProjects(page);
+  await openProject(page);
   await expect(reposSection(page).getByRole('heading', { name: '仓库（1）' })).toBeVisible();
   await expect(repoUrl(page, 'polyforge')).toHaveValue('https://github.com/silgrid/polyforge.git');
 
@@ -262,7 +297,7 @@ test('lists a project\'s repos; a maintainer adds one in place, re-points it and
 });
 
 test('a repo another client re-pointed since the page read it is not overwritten: the page says so and 刷新 shows the new address', async ({ page }, info) => {
-  await openProjects(page);
+  await openProject(page);
   await expect(repoUrl(page, 'polyforge')).toHaveValue('https://github.com/silgrid/polyforge.git');
   await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
     repos: [{ name: 'polyforge', url: 'git@github.com:silgrid/polyforge.git' }] } });
@@ -288,7 +323,7 @@ test('a repo another client re-pointed since the page read it is not overwritten
 for (const width of [1280, 390]) {
   test(`at ${width} wide a maintainer edits a repo's description in place; 刷新 reads it back and nothing is read-only`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: width > 400 ? 900 : 844 });
-    await openProjects(page);
+    await openProject(page);
     // A description written elsewhere: once the reason the list was read-only, now one more value to edit.
     await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
       repos: [{ name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git', description: '主干代码' }] } });
@@ -323,7 +358,7 @@ for (const width of [1280, 390]) {
 }
 
 test('a description another client changed since the page read it is not overwritten: the page says so', async ({ page }, info) => {
-  await openProjects(page);
+  await openProject(page);
   await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
     repos: [{ name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git', description: '主干代码' }] } });
   await refresh(page);
@@ -391,6 +426,7 @@ test('fits at 1280x800 with the new-project, add-member and add-repo groups open
   await group(page).getByLabel('项目名', { exact: true }).fill('a-very-long-project-name-of-forty-chars');
   await expectFits(page, 'new project');
   await page.screenshot({ path: info.outputPath('new-project.png') });
+  await pickProject(page, 'polyforge');
   await detail(page).getByRole('button', { name: '添加成员', exact: true }).click();
   await detail(page).getByLabel('用户', { exact: true }).fill('李');
   await expect(detail(page).getByRole('group', { name: '搜索结果' }).getByRole('radio')).toHaveCount(2);
@@ -444,7 +480,7 @@ async function workflowTrace(page: Page) {
 }
 
 test('the project\'s 工作流 section: its installs with a newer version or its author\'s delete; 升级 shows vN → vM and re-pins by default; 卸载 asks first', async ({ page }, info) => {
-  await openProjects(page);
+  await openProject(page);
   const section = workflowsSection(page);
   await expect(section.getByRole('heading', { name: '工作流（2）' })).toBeVisible();
   const rows = section.getByRole('list', { name: '已安装的工作流' }).getByRole('listitem');
@@ -486,7 +522,8 @@ test.describe('on a phone, the 工作流 section', () => {
 
   test('reads the installs only', async ({ page }) => {
     await openProjects(page);
-    await projectRow(page, 'polyforge').click();
+    // A phone's 项目 is a page of its own: every AIHub's projects listed, one a level deeper.
+    await settings(page).getByRole('navigation', { name: '项目列表', exact: true }).getByRole('button', { name: /^polyforge/ }).click();
     const section = workflowsSection(page);
     await expect(section.getByRole('list', { name: '已安装的工作流' }).getByRole('listitem')).toHaveCount(2);
     await expect(sectionNote(section)).toHaveText('手机上只能查看；安装、升级和卸载请在电脑或平板上操作。');
@@ -494,7 +531,7 @@ test.describe('on a phone, the 工作流 section', () => {
   });
 });
 
-test('a refused key offers 「更换密钥 ›」, which opens 连接 at that AIHub with the caret in its key', async ({ page }) => {
+test('a refused key offers 「更换密钥 ›」, which opens that AIHub\'s 详情 with the caret in its key', async ({ page }) => {
   const hub = (id: string) => ({ id, name: id, state: 'serving', server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8,
     stepTimeout: null, stallWindow: null, workspaces: [] });
   expect((await page.request.post('/__fixture/reset', { data: { settings: { cells: [hub('alpha'), hub('team')], canAddCells: true,
@@ -510,10 +547,11 @@ test('a refused key offers 「更换密钥 ›」, which opens 连接 at that AI
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '项目', exact: true }).click();
+  await goToSettings(page, '项目');
   await expect(group(page, 'alpha').getByRole('button', { name: '更换密钥 ›' })).toHaveCount(0);
+  await showGroup(page, 'team');
   await group(page, 'team').getByRole('button', { name: '更换密钥 ›', exact: true }).click();
-  await expect(settings(page).getByRole('navigation', { name: '设置分类' }).locator('[aria-current="page"]')).toHaveText('连接');
+  await expect(aihubTab(page, '详情')).toHaveAttribute('aria-selected', 'true');
   await expect(settings(page).getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button', { name: /^team/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(settings(page).locator('[data-settings-target="key"] input')).toBeFocused();
 });

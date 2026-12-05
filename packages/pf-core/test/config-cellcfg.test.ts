@@ -31,7 +31,7 @@ test('TestFileNames', () => {
   }
   for (const base of ['cli-.toml', 'other.toml', 'cli-a.toml.bak']) assert.equal(profileOfFile(base), null, base);
   assert.equal(unknownProfileDetail('x', '/c'),
-    'unknown profile "x": no Cell is configured under that name — expected /c/cli-x.toml (add the Cell in the host page\'s 设置 › AIHub › 连接, which writes that file)');
+    'unknown profile "x": no Cell is configured under that name — expected /c/cli-x.toml (add the Cell in the host page\'s 设置 › AIHub, which writes that file)');
 });
 
 test('TestKeyScopes', () => {
