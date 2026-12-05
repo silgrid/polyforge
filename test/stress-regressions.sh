@@ -11,16 +11,16 @@
 # Usage:
 #   bash test/stress-regressions.sh --repo <R> --phase before|after
 #        --rounds N --jobs J --out <DIR>
-#        [--item s12|w348rr|w348wait]... [--items-file F]
+#        [--item w348rr|w348wait]... [--items-file F]
 #        [--round-timeout SECONDS]
 #
 #   --repo     the tree whose tests run (the baseline worktree for before,
-#              the fixed tree for after); --out must not be inside a
-#              different filesystem from it (s12 hard-links node_modules)
+#              the fixed tree for after)
 #   --item     an item to run (repeatable). Without one the default is every
-#              built-in item: s12 w348rr w348wait (w224 and f12 left with the
+#              built-in item: w348rr w348wait (w224 and f12 left with the
 #              Go engine, polyforge#286 dev.29: the summarize lane's test is
-#              cut and f12 was the Go daemon package's own test).
+#              cut and f12 was the Go daemon package's own test; s12, a pi-web
+#              e2e suite, left with pi-web/ in dev.30).
 #   --items-file  a TSV of items replacing the built-in ones (the script's own
 #              self-test, test/pf272_stress_regressions_test.go): one item per
 #              line, tab-separated, every field non-empty —
@@ -45,11 +45,11 @@
 #           every round printed the item's pass line and no target signature
 #           — and, unless the item counts its lines only, exited 0. A failed
 #           round is never offset by a later green one.
-# A count_lines_only item (s12: the whole harness-settings-85 suite runs, only
-# its S12 lines count) is judged by its pass and signature lines alone; its
-# exit code and every other `FAIL` line are recorded in the manifest's other
-# column, not judged. A round with no line of the target (the suite crashed
-# before S12) is no hit before and a failure after.
+# A count_lines_only item (a whole suite runs, only its target's lines count)
+# is judged by its pass and signature lines alone; its exit code and every
+# other `FAIL` line are recorded in the manifest's other column, not judged.
+# A round with no line of the target (the suite crashed before it) is no hit
+# before and a failure after.
 #
 # Built-in items (prepare once per phase, then a fresh process per round):
 #   w348rr w348wait  the Go acceptance harness against R's TS pf and
@@ -63,17 +63,6 @@
 #         w348wait  --- FAIL: TestW348WaitingJobFreesItsSlot (the summary
 #                   records its first w348_cell_e2e_acceptance_test.go:<n>:
 #                   line)
-#   s12  one git worktree of R's HEAD per worker ($OUT/work/s12/w<k>); prepare
-#       runs `npm ci` in w1/pi-web inside this environment (node-pty is
-#       native: never the host's node_modules) and one warm-up
-#       `E2E_SERVER_MODE=start npm run test:e2e:all -- harness-settings-85.mjs`
-#       that builds and stamps .next/e2e-build (its result is not counted),
-#       then hard-links node_modules (cp -al) and copies .next/e2e-build
-#       (cp -a) into w2..wJ — one commit tree, no shared .next. A round runs
-#       the suite with E2E_PREBUILT_DIST=.next/e2e-build. Pass `^PASS S12 \(`;
-#       signature `FAIL S12 the one-shot login terminal attaches: .*the login
-#       terminal never showed the command's output`. The worktrees are
-#       removed when the item ends.
 #
 # Isolation: every round gets HOME=$OUT/home/<item>-<round>,
 # TMPDIR=$OUT/tmp/<item>-<round> and XDG_{CONFIG,CACHE,DATA,STATE}_HOME under
@@ -97,8 +86,7 @@
 #
 # polyforge#272's evidence runs in the repository's verification image, with
 # the same limits before and after (the owner's 6A ruling), the whole capsule
-# bind-mounted at its host path (worktree metadata holds host paths and
-# cp -al cannot cross mounts):
+# bind-mounted at its host path (worktree metadata holds host paths):
 #
 #   TAG=pf272-verify:$(sha256sum "$R/.polyforge/Dockerfile.verify" | cut -c1-12)
 #   docker build -t "$TAG" - < "$R/.polyforge/Dockerfile.verify"
@@ -145,34 +133,6 @@ if [ "${1:-}" = "__builtin" ]; then
     go-round)
       cd "$STRESS_REPO/test" || exit 1
       PFV1_PREBUILT_BINS="$STRESS_BIN" exec "$STRESS_BIN/e2e.test" -test.run "^${arg}\$" -test.v -test.count=1 -test.paniconexit0 -test.timeout 10m
-      ;;
-    s12-prepare)
-      base=$STRESS_WORKDIR_BASE
-      mkdir -p "$base" || exit 1
-      for k in $(seq 1 "$STRESS_JOBS"); do
-        git -C "$STRESS_REPO" worktree add --detach "$base/w$k" HEAD || exit 1
-      done
-      (cd "$base/w1/pi-web" && npm ci) || exit 1
-      echo "stress-regressions: warm-up suite run (builds and stamps .next/e2e-build; not counted)"
-      (cd "$base/w1/pi-web" && E2E_SERVER_MODE=start npm run test:e2e:all -- harness-settings-85.mjs)
-      [ -f "$base/w1/pi-web/.next/e2e-build/BUILD_ID" ] || { echo "stress-regressions: the warm-up left no .next/e2e-build" >&2; exit 1; }
-      for k in $(seq 2 "$STRESS_JOBS"); do
-        cp -al "$base/w1/pi-web/node_modules" "$base/w$k/pi-web/node_modules" || exit 1
-        mkdir -p "$base/w$k/pi-web/.next" || exit 1
-        cp -a "$base/w1/pi-web/.next/e2e-build" "$base/w$k/pi-web/.next/e2e-build" || exit 1
-      done
-      ;;
-    s12-round)
-      cd "$STRESS_WORKDIR/pi-web" || exit 1
-      E2E_SERVER_MODE=start E2E_PREBUILT_DIST=.next/e2e-build exec npm run test:e2e:all -- harness-settings-85.mjs
-      ;;
-    s12-cleanup)
-      base=$STRESS_WORKDIR_BASE
-      for d in "$base"/w*; do
-        [ -d "$d" ] || continue
-        git -C "$STRESS_REPO" worktree remove --force "$d"
-      done
-      git -C "$STRESS_REPO" worktree prune
       ;;
     *) echo "stress-regressions: unknown builtin step $step" >&2; exit 2 ;;
   esac
@@ -230,8 +190,6 @@ if [ -n "$items_file" ]; then
   done <"$items_file"
 else
   b="bash \"\$STRESS_SELF\" __builtin"
-  add_item s12 "$b s12-prepare" "$b s12-round" '^PASS S12 \(' \
-    "FAIL S12 the one-shot login terminal attaches: .*the login terminal never showed the command's output" 1 "" "$b s12-cleanup"
   add_item w348rr "$b go-prepare" "$b go-round TestW348RoundRobinServesTheOtherCellBeforeTheBusyOne" \
     '^--- PASS: TestW348RoundRobinServesTheOtherCellBeforeTheBusyOne ' 'round-robin did not serve the idle Cell next' 0 "" ""
   add_item w348wait "$b go-prepare" "$b go-round TestW348WaitingJobFreesItsSlot" \
@@ -243,7 +201,7 @@ if [ ${#want_items[@]} -eq 0 ]; then
   if [ -n "$items_file" ]; then
     run_items=("${known_items[@]}")
   else
-    run_items=(s12 w348rr w348wait)
+    run_items=(w348rr w348wait)
   fi
 else
   for it in "${want_items[@]}"; do
