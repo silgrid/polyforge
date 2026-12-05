@@ -3,8 +3,10 @@
 # dev.31): Resources/kiri is start.mjs, the Kiri runtime and release.json (PF_APP_RELEASE = this release, the version the
 # app compares; the lowest base level it runs, kiri-pin.mjs MIN_BASE_LEVEL); the app downloads the channel's base/arm64
 # on its first start and on 「升级镜像」, and that seedless image downloads the channel's Bundle, so the first launch needs
-# the network. W/mac-base.json names the arm64 base the app pairs with ({version, level, imageId, stage0}: the mac-app
-# envelope's baseLevel, stage0 and image, which dev.30 stations and the home page read):
+# the network. W/mac-base.json names the arm64 base the app pairs with ({version, level, imageId, stage0}: stage.sh puts
+# them in the mac-app envelope as baseLevel, stage0 and image, read only by the image check of dev.30 and older stations
+# on a Mac; transition for a rollback to dev.30: drop the three fields once no dev.30 Bundle reads the channel, i.e. when
+# the dev.30 rollback window closes):
 #  image/full  this run's export (images.sh: W/host/polyforge-base-<v>-arm64.json);
 #  app         the channel's live base/arm64 pointer in the mirror, verified (live_mac_base, lib/common.sh);
 # its level must reach the app's lowest base level. No Developer ID, then

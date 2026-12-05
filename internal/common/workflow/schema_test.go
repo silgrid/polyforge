@@ -134,6 +134,11 @@ func TestLaneSchemaRefusesWhatTheRegistryRefuses(t *testing.T) {
 	if err := s.Validate(yamlAsJSON(t, ok)); err != nil {
 		t.Fatalf("a minimal lane must validate: %v", err)
 	}
+	withAccess := strings.Replace(ok, "steps:\n", "defaults: { access: { network: open } }\nsteps:\n", 1) +
+		"    access: { files: read-only, network: off, deny: [push, destructive, install, \"cmd:docker push *\"] }\n"
+	if err := s.Validate(yamlAsJSON(t, withAccess)); err != nil {
+		t.Fatalf("a lane declaring access must validate: %v", err)
+	}
 	for _, bad := range []string{
 		ok + "kind: x\n",
 		strings.Replace(ok, cur, fmt.Sprintf("contract: %d", ContractVersion-1), 1),
@@ -146,6 +151,12 @@ func TestLaneSchemaRefusesWhatTheRegistryRefuses(t *testing.T) {
 		ok + "    vars_files: { note: [a] }\n",
 		ok + "    model_candidates: [model-a]\n",
 		ok + "    kind: judge\n",
+		ok + "    access: { autonomy: ask }\n",
+		ok + "    access: { files: everywhere }\n",
+		ok + "    access: { network: closed }\n",
+		ok + "    access: { deny: [rm] }\n",
+		ok + "    access: { deny: [\"cmd: \"] }\n",
+		ok + "    access: { deny: [push, push] }\n",
 		strings.Replace(ok, "name: demo\n", "", 1),
 	} {
 		if err := s.Validate(yamlAsJSON(t, bad)); err == nil {

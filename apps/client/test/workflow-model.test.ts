@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { onPhone } from '../src/renderer/mobile-shell.ts';
-import { createDraft, installWorkflow, listWorkflows, publishDraft, readPublicVersion } from '../src/renderer/workflow-client.ts';
+import { createDraft, installWorkflow, lane, listWorkflows, publishDraft, readPublicVersion } from '../src/renderer/workflow-client.ts';
 import type { Lane, LaneStep } from '../src/renderer/workflow-client.ts';
-import { patchOutcome, patchSummary, patchSummaryText, reviewChecklist, rewindEdges, simulationTrace, timeline } from '../src/renderer/workflow-model.ts';
+import { accessSummary, accessText, patchOutcome, patchSummary, patchSummaryText, reviewChecklist, rewindEdges, simulationTrace, timeline } from '../src/renderer/workflow-model.ts';
 import type { SimEvent, SimRun } from '../src/renderer/workflow-model.ts';
 
 const run = (timeline: SimEvent[], extra: Partial<SimRun> = {}): SimRun => ({
@@ -146,6 +146,21 @@ test('a patch summary names the steps it added, removed or changed and which of 
   const blind = patchSummary({ show: null, files: files({ 'workflow.yaml': 'bad' }) }, after);
   assert.deepEqual([blind.steps, blind.lane], [[], []]);
   assert.equal(patchSummaryText(blind), '5 个文件');
+});
+
+test('a step\'s access reads in words: the inspector every key (a default marked), the table the declared ones; a change is the step\'s 工具权限', () => {
+  assert.equal(accessText(undefined), '文件 不限（默认） · 联网 关（默认） · 禁止 无（默认）');
+  assert.equal(accessText({ files: 'read-only', deny: ['push', 'cmd:docker push *'] }), '文件 不改仓库 · 联网 关（默认） · 禁止 push、cmd:docker push *');
+  assert.equal(accessText({ files: 'workspace', network: 'open', deny: [] }), '文件 仅工单目录 · 联网 开 · 禁止 无');
+  assert.equal(accessSummary(undefined), '');
+  assert.equal(accessSummary({ network: 'open' }), '工具权限 联网 开');
+  assert.equal(accessSummary({ files: 'read-only', deny: ['push'] }), '工具权限 文件 不改仓库，禁止 push');
+  const before = { show: laneOf([laneStep('build'), laneStep('review')]), files: files({ 'workflow.yaml': 'a' }) };
+  const after = { show: laneOf([laneStep('build', { access: { network: 'open' } }), laneStep('review')]), files: files({ 'workflow.yaml': 'b' }) };
+  assert.deepEqual(patchSummary(before, after).steps, [{ id: 'build', change: 'changed', fields: ['工具权限'] }]);
+  // show's access as the page reads it: each key with a value of its set, no access when none
+  const read = lane({ name: 'x', steps: [{ id: 'a', access: { files: 'read-only', network: 'bogus', deny: ['push', 3] } }, { id: 'b' }, { id: 'c', access: {} }] });
+  assert.deepEqual(read.steps.map(step => step.access), [{ files: 'read-only', deny: ['push'] }, undefined, undefined]);
 });
 
 // ---- Narrow windows and phones ----

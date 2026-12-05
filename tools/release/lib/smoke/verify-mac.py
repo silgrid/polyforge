@@ -29,14 +29,16 @@ def client_build_checks(out_dir, package_json):
     main = open(f'{out_dir}/main/index.js', encoding='utf8').read()
     # The menu update's terminal confirmation with the host's refusal in words (dev.24: one table for 本机 and 主机,
     # shared/bundle-update-reasons.ts). M (MCL): 检查更新… reads the channel's signed mac envelope (dev key built in), the
-    # installer source is the channel's installer envelope, the local host boots base/base.json and records host-image.json,
-    # quitting stops it with a 90 s grace (「正在停止主机…」); the Squirrel feed is gone.
+    # installer source is the channel's installer envelope, the local host records host-image.json, quitting stops it with a
+    # 90 s grace (「正在停止主机…」); the Squirrel feed is gone. MACSPLIT (dev.31): no image in the app; the local host runs
+    # the channel's base/arm64 the app downloaded into userData/host-base, its release is kiri/release.json, and Settings
+    # →「升级镜像」 reaches the main process (local-workstation:upgrade-image).
     for needle in ('use-mock-keychain', 'hiddenInset', '关于 ', '检查更新…', '本机更新结果无法确认', '检查本机更新',
                    '关闭终端并更新', '/api/workstation/terminals', '未更新：', '主机正忙（有终端或会话在运行，或正在安装）',
-                   'mac/manifest.json', 'installer/manifest-', 'dev-1a312310322d2bf5', 'host-image.json', 'base/base.json',
-                   '正在停止主机…'):
+                   'mac/manifest.json', 'installer/manifest-', 'dev-1a312310322d2bf5', 'host-image.json', 'base/arm64',
+                   'host-base', 'release.json', 'local-workstation:upgrade-image', '正在停止主机…'):
         need(needle in main, f'main has {needle!r}')
-    for gone in ('autoUpdater', 'PF_CLIENT_UPDATE_FEED_URL', 'seed-manifest.json', 'seed.tar'):
+    for gone in ('autoUpdater', 'PF_CLIENT_UPDATE_FEED_URL', 'seed-manifest.json', 'seed.tar', 'base/base.json'):
         need(gone not in main, f'main has no {gone!r}')
     for gone in ('工作站', '客户端', '签名 Bundle'):
         need(gone not in main, f'main has no {gone!r}')
@@ -52,8 +54,9 @@ def client_build_checks(out_dir, package_json):
     if 'overrideBrowserWindowOptions' in main:
         for needle in ('javascript: false', 'lockImageWindow', 'did-create-window'):
             need(needle in main, f'image window: main has {needle!r}')
-    need('onHostUpdateRequest' in open(f'{out_dir}/preload/local-workstation.js', encoding='utf8').read(),
-         'preload/local-workstation.js has onHostUpdateRequest')
+    local_preload = open(f'{out_dir}/preload/local-workstation.js', encoding='utf8').read()
+    for needle in ('onHostUpdateRequest', 'upgradeImage'):
+        need(needle in local_preload, f'preload/local-workstation.js has {needle}')
     # dev.24 (D24-brand): the traffic lights centred in the 48px brand row: x 12, y (48 - 16) / 2 = 16.
     row = re.search(r'TRAFFIC_LIGHT_ROW_HEIGHT = (\d+);', main)
     button = re.search(r'const BUTTON = \{ width: (\d+), height: (\d+), gap: (\d+) \};', main)

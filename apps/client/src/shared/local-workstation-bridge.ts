@@ -68,10 +68,17 @@ export const LOCAL_HOST_KEY = 'local-workstation:host-key';
 /** Page → main: put the host key on the clipboard; the app clears it after LOCAL_HOST_KEY_CLEAR_SECONDS if still there. */
 export const COPY_LOCAL_HOST_KEY = 'local-workstation:copy-host-key';
 /**
- * Page → main: the app's own update check, the menu's 「检查更新…」 (main/app-update.ts): on this Mac the host image ships
- * inside the app, so Settings → 主机 →「镜像版本」→「检查更新」 is this check. Its dialogs are the menu's.
+ * Page → main: the app's own update check, the menu's 「检查更新…」 (main/app-update.ts), with the menu's dialogs. Since
+ * MACSPLIT (dev.31) the host image is not in the app: Settings → 主机 →「镜像版本」 upgrades it (UPGRADE_LOCAL_IMAGE).
  */
 export const CHECK_APP_UPDATE = 'local-workstation:check-app-update';
+/**
+ * Page → main (MACSPLIT, dev.31): 「升级镜像」 on this Mac's own host, after the page's confirmation. The main process
+ * downloads the channel's arm64 base, checks it and restarts the host on it (main/local-workstation.ts upgradeImage); the
+ * steps and the outcome reach the page as an update's (onUpdatePhase, onUpdateResult). Only the owned local page; a
+ * step agent cannot reach it (Electron IPC of the Mac app, no station or AIHub route).
+ */
+export const UPGRADE_LOCAL_IMAGE = 'local-workstation:upgrade-image';
 /** The app update check's outcome, for the page's line under 「镜像版本」. */
 export type AppUpdateCheck =
   | { status: 'latest'; current: string }
@@ -162,4 +169,10 @@ export type LocalWorkstationBridge = LocalUpdateEvents & {
    * the dialogs are answered. Absent in a Mac app before dev.27.
    */
   checkAppUpdate(): Promise<AppUpdateCheck>;
+  /**
+   * 「升级镜像」 on this Mac's own host (ask first: the host restarts, sessions and terminals stop). Resolves when the
+   * upgrade ends on this page; a page the restart reloads learns the outcome from onUpdateResult. Absent in a Mac app
+   * before dev.31, whose image ships inside the app.
+   */
+  upgradeImage(): Promise<void>;
 };

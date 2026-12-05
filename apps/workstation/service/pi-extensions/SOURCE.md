@@ -1,6 +1,7 @@
 # pi-extensions — 来源、版本与许可证
 
-本目录是主机随 Bundle 发布的两个 Pi 扩展（`bg-tasks/`、`subagents/`）及其共用模块 `common.ts`。
+本目录是主机随 Bundle 发布的两个 Pi 扩展（`bg-tasks/`、`subagents/`）及其共用模块 `common.ts`，
+外加访问策略扩展 `policy/`（`PROTOCOL.md` §12）。
 打包进 ZIP 的 `station/pi-extensions/`，只在主机启动原生 Pi 会话时用 `-e` 加载，不安装进
 `~/.pi/agent`。与主机的协议见同目录 `PROTOCOL.md`。
 
@@ -156,3 +157,8 @@ SOFTWARE.
 ## 3. 本目录自己的代码
 
 `common.ts`、`PROTOCOL.md` 与 `test/` 的其余文件是本仓新写的，随本仓许可证（`LICENSE`、`NOTICE`）。
+
+`policy/index.ts`、`policy/policy.ts` 也是本仓新写的：思路（在 `tool_call` 上先问或拦下）参照 Pi 官方示例
+`examples/extensions/permission-gate.ts`，没有复制它的代码。`policy/guard-rules.ts` 与 `policy/match.ts` 是本仓
+`packages/pf-engine/stepagentassets/extensions/guard/rules.ts` 与 `packages/harness/src/access/match.ts` 的逐字节副本
+（`test/policy-copies.test.ts`），不是上游代码。

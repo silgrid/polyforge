@@ -1,7 +1,9 @@
 // 设置 › 主机 › 此主机 ›「镜像版本」 (owner 2026-12-03): the image layer of the two-layer update. The row shows the
 // host's image (base.json's version and base level; a dev.22–25 image as 「旧版镜像（…）」); its 「检查镜像更新」 checks
-// the image only. On this Mac's own host the image ships inside the app: the row has no check, only the app menu's
-// 「检查更新…」 updates it (owner Q11).
+// the image only. This Mac's own host (MACSPLIT, dev.31: the app downloads the channel's arm64 base, owner 2026-12-03)
+// checks like any host and 「升级镜像」 asks the Mac app to download and switch to it (the local bridge's upgradeImage;
+// its steps and outcome show as a local update's, LocalUpdateStatus). In a Mac app before dev.31 (no upgradeImage) the
+// image ships inside the app: the row has no check, only the app menu's 「检查更新…」 updates it (owner Q11).
 // A Linux host checks GET /api/host/image/check: an update only for a legacy image, a higher base level, a newer stage 0
 // or a marked security fix — a newer full release alone is the Bundle's update (the rail's version). With an SSH target
 // the add dialog saved, 「升级镜像」 runs install-workstation.sh --upgrade over SSH after a confirmation; without one (a
@@ -18,6 +20,7 @@ import { remoteInstallBridge, settleRemote } from '../client-workstations.ts';
 import type { RemoteInstall } from '../../shared/client-app-bridge.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
+import { localBridge } from '../LocalUpdateStatus.tsx';
 import { checkHostImage, readHostImage } from './host-image-client.ts';
 import type { HostImageCheck, HostImageView } from './host-image-client.ts';
 import { CommandBlock } from './RemoteInstallSteps.tsx';
@@ -64,9 +67,14 @@ export function useHostImage(connected: boolean) {
 }
 export type HostImageState = ReturnType<typeof useHostImage>;
 
+/** This page's Mac app upgrades its own host's image (dev.31 and later): the local bridge has upgradeImage. */
+function localUpgrades(): boolean {
+  return typeof localBridge()?.upgradeImage === 'function';
+}
+
 /**
  * The row's value: the image's version and base level, a legacy image, or why it is unknown; and 「检查镜像更新」
- * except on this Mac's own host (`local`), whose image the app carries.
+ * except on this Mac's own host (`local`) in an app that carries the image itself (before dev.31).
  */
 export function HostImageValue({ state, local, buttonRef }: { state: HostImageState; local: boolean; buttonRef?: Ref<HTMLButtonElement> }) {
   const { view, readError, checking, check } = state;
@@ -75,14 +83,17 @@ export function HostImageValue({ state, local, buttonRef }: { state: HostImageSt
     : image!.kind === 'base' ? copy.base(image!.version, image!.level, image!.stage0) : image!.kind === 'legacy' ? copy.legacy(image!.version) : copy.none;
   return <>
     <code>{text}</code>
-    {!local && <Button ref={buttonRef} size="small" disabled={checking || view === null || image?.kind === 'none'} aria-busy={checking || undefined}
+    {(!local || localUpgrades()) && <Button ref={buttonRef} size="small" disabled={checking || view === null || image?.kind === 'none'} aria-busy={checking || undefined}
       onClick={() => void check()}>{copy.check}</Button>}
   </>;
 }
 
-/** The row's one help line: on this Mac the app updates the image; a host before the image route says why it is unknown (C17). */
+/**
+ * The row's one help line: on this Mac in an app that carries the image, the app updates it; a host before the image route
+ * says why it is unknown (C17).
+ */
 export function hostImageHelp(state: HostImageState, local: boolean): string | undefined {
-  if (local) return copy.macApp;
+  if (local && !localUpgrades()) return copy.macApp;
   if (state.view === null) return copy.unsupported;
   return undefined;
 }
@@ -172,7 +183,8 @@ function ImageVerdict({ result, row, job }: { result: HostImageCheck; row?: Clie
     <p role="status" className="pf-settings-host-image-available">{latest ? copy.available(latest.version) : copy.availableLegacy}</p>
     {reasons.map(reason => <p key={reason} className="pf-settings-muted">{reason}</p>)}
     {needs && <p className="pf-settings-muted">{copy.bundleNeeds(needs.latest, needs.requiredBase!)}</p>}
-    {host.platform === 'mac' ? <p className="pf-settings-muted">{copy.macBrowser}</p>
+    {host.platform === 'mac' ? row?.local && localUpgrades() && latest ? <LocalUpgrade version={latest.version} />
+      : <p className="pf-settings-muted">{copy.macBrowser}</p>
       : !latest?.installer ? <p className="pf-settings-muted">{result.channelError ?? copy.noInstaller}</p>
         : <LinuxUpgrade row={row} version={latest.version} installer={latest.installer} dataDir={host.dataDir} job={job} />}
   </>;
@@ -216,6 +228,27 @@ function SshUpgrade({ version, job }: { version: string; job: ImageJobState }) {
     <div><Button kind="primary" onClick={() => asking.ask(true)}>{copy.upgrade}</Button></div>
     <ConfirmActionDialog action={asking} title={copy.confirmTitle} confirmLabel={copy.confirm} points={copy.confirmBody}
       more={<LearnMore>{copy.confirmMore(version).map(text => <p key={text}>{text}</p>)}</LearnMore>} onConfirm={() => { void job.start(); }} />
+  </div>;
+}
+
+/**
+ * 「升级镜像」 on this Mac's own host and its confirmation: the Mac app downloads the channel's arm64 base and restarts the
+ * host on it; its steps show in the page's update strip and its outcome as a toast (a restart reloads the page with it).
+ */
+function LocalUpgrade({ version }: { version: string }) {
+  const asking = useConfirmAction();
+  const [running, setRunning] = useState(false);
+  const start = () => {
+    const upgrade = localBridge()?.upgradeImage;
+    if (typeof upgrade !== 'function') return;
+    setRunning(true);
+    void upgrade().catch(() => {}).finally(() => setRunning(false));
+  };
+  if (running) return <p className="pf-settings-muted" role="status">{copy.localStarted}</p>;
+  return <div className="pf-settings-host-image-upgrade">
+    <div><Button kind="primary" onClick={() => asking.ask(true)}>{copy.upgrade}</Button></div>
+    <ConfirmActionDialog action={asking} title={copy.confirmTitle} confirmLabel={copy.confirm} points={copy.confirmBody}
+      more={<LearnMore>{copy.localConfirmMore(version).map(text => <p key={text}>{text}</p>)}</LearnMore>} onConfirm={start} />
   </div>;
 }
 
