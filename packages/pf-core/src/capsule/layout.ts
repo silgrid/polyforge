@@ -2,8 +2,8 @@
 // (polyforge#286 dev.29 B3; Go: internal/common/capsule/capsule.go,
 // epicchildren.go). The capsule is a git worktree whose history is the
 // revision chain; the records below are its JSON files, and their bytes are
-// frozen at dev.28 (plan-arch §4.1): a capsule one implementation wrote
-// resumes under the other. Each record is a TS interface keyed by the JSON
+// frozen (at dev.28, plan-arch §4.1; kept for a rollback to dev.29): a
+// capsule one release wrote resumes under the other. Each record is a TS interface keyed by the JSON
 // field names (absent = the Go zero value) and a Go type descriptor of the
 // same name for @polyforge/pf-core/contract's marshal/decode, field order
 // and omitempty as Go declares them (conformance/tables/capsule-vectors.json).
