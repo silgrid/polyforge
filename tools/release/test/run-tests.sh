@@ -232,6 +232,44 @@ eq 'latest_alias：index.json 没有别名' '' latest_alias dl/channels/dev/inde
 eq 'latest_alias：test 频道没有别名路由（Caddy 只给 dev、stable）' '' latest_alias dl/channels/test/mac/manifest.json x
 no 'latest_alias：文件名不合规' latest_alias dl/channels/dev/installer/manifest.json '../x'
 ok 'publish-vm：公网后检查核对 latest 别名（302 到指针的文件）' grep -q 'latest_alias "$rel"' "$LIB/steps/publish-vm.sh"
+# The VM's helpers against the kit (preflight's vm_ready, publish-vm): dev.31's pf-channel knows base/arm64, a dev.30
+# one refuses it, so the first dev.31 release stops here until vm/provision.sh reinstalls them, and says so.
+mkdir -p "$T/helpers"
+helpers_status() {   # helpers_status PF_CHANNEL_SHA PF_CHANNEL_SSH_SHA: a status --json with those helper sha256s
+  jq -n --arg a "$1" --arg b "$2" '{helpers: {"pf-channel": (if $a == "null" then null else $a end), "pf-channel-ssh": $b}}' > "$T/helpers/vm.json"
+}
+KIT_PFC=$(sha256sum "$VM_KIT/files/pf-channel" | cut -d ' ' -f1) KIT_PFCS=$(sha256sum "$VM_KIT/files/pf-channel-ssh" | cut -d ' ' -f1)
+helpers_status "$KIT_PFC" "$KIT_PFCS"
+ok 'vm_helpers_current：VM 的两个 helper 是 kit 的字节 → 通过' vm_helpers_current "$T/helpers/vm.json"
+helpers_status "$(printf 'd%.0s' {1..64})" "$KIT_PFCS"
+no 'vm_helpers_current：VM 上是旧的 pf-channel → 停' vm_helpers_current "$T/helpers/vm.json"
+ok 'vm_helpers_current：停下时说哪一个不同、先用 vm/provision.sh 重装（不动频道内容）、旧的拒收 base/arm64' bash -c '
+  out=$(. "$1"; vm_helpers_current "$2" 2>&1); [[ $out == *"VM 上的 pf-channel（VM dddddddddddd，kit "*"） 与 kit 不同"* && $out != *"pf-channel-ssh（VM"* &&
+    $out == *"先用 vm/provision.sh 重装 VM 上的 pf-channel 与 pf-channel-ssh"* && $out == *"不动频道内容"* && $out == *"base/arm64"* ]]' \
+  _ "$LIB/common.sh" "$T/helpers/vm.json"
+helpers_status null "$KIT_PFCS"
+no 'vm_helpers_current：VM 读不到 pf-channel（null）→ 停' vm_helpers_current "$T/helpers/vm.json"
+ok 'preflight 的 vm_ready 与 publish-vm（rsync 之前）都用 vm_helpers_current 核对 helper' bash -c '
+  grep -q "vm_helpers_current \"\$tmp/vm.json\"" "$1" &&
+  h=$(grep -n "vm_helpers_current \"\$CW/vm-before.json\"" "$2" | cut -d: -f1) && up=$(grep -n "^pub_rsync " "$2" | cut -d: -f1) &&
+  [[ -n $h && -n $up ]] && (( h < up ))' _ "$LIB/steps/preflight.sh" "$LIB/steps/publish-vm.sh"
+# publish-vm's room check (v1 §4.2, b6): the VM keeps at least 2 x the upload + 1 GiB free (the upload lands in
+# incoming/, promote links it into place; the margin for the ledger, pointers and Caddy's logs).
+mkdir -p "$T/room/upload/files"
+head -c 1000 /dev/zero > "$T/room/upload/files/a"; head -c 24 /dev/zero > "$T/room/upload/PROMOTE.json"
+room_status() { printf '{"disk_used_pct": 40, "disk_free_bytes": %s}\n' "$1" > "$T/room/vm.json"; }
+room_status $((2 * 1024 + 1024 * 1024 * 1024))
+ok 'vm_room：剩余正好 2×上传量＋1 GiB → 够' vm_room "$T/room/vm.json" "$T/room/upload"
+room_status $((2 * 1024 + 1024 * 1024 * 1024 - 1))
+no 'vm_room：少 1 字节 → 不够' vm_room "$T/room/vm.json" "$T/room/upload"
+eq 'vm_room：不够时说剩余、上传量、需要多少与怎么办' \
+  "VM 剩余 1073743871 B，本次上传 1024 B，需要 ≥ 2×上传量＋1 GiB = 1073743872 B：先 prune-vm 修剪或扩容 VM 磁盘" \
+  bash -c '. "$1"; vm_room "$2" "$3" 2>&1' _ "$LIB/common.sh" "$T/room/vm.json" "$T/room/upload"
+printf '{"disk_used_pct": 40}\n' > "$T/room/vm.json"
+no 'vm_room：VM 的 status 没有 disk_free_bytes（旧 pf-channel）→ 不够' vm_room "$T/room/vm.json" "$T/room/upload"
+ok 'publish-vm：rsync 之前核对 VM 容量（vm_room vm-before.json 与本次 upload）' bash -c '
+  room=$(grep -n "vm_room \"\$CW/vm-before.json\" \"\$CW/upload\"" "$1" | cut -d: -f1); up=$(grep -n "^pub_rsync " "$1" | cut -d: -f1)
+  [[ -n $room && -n $up ]] && (( room < up ))' _ "$LIB/steps/publish-vm.sh"
 eq 'Bundle requires.base 仍是 1（level-1 主机照常收到）' 1 echo "$BUNDLE_REQUIRES_BASE"
 eq '镜像 level 3（dev.29：curl、govulncheck）、stage0 2、8 道镜像门禁' '3 2 8' echo "$BASE_LEVEL $STAGE0 $IMAGE_GATES"
 ok 'package（dry-run）：--requires-base 1 --stage0 2 --security false，不再产出 release.json' bash -c '
@@ -267,10 +305,10 @@ for arch in arm64 amd64; do
 done
 cp -a "$T/pf-frozen" "$T/pf-moved"
 release "$T/pf-moved/public/bundle/dev2/amd64" 0.3.0-dev.27 amd64
-preflight_dry() {   # preflight_dry DATA_DIR: preflight's dry-run output (bundle 0.3.0-dev.29) on that release data
+preflight_dry() {   # preflight_dry DATA_DIR [MODE [MIRROR]]: preflight's dry-run output (MODE, default bundle; 0.3.0-dev.29) on that release data
   sed -e "s#^PF_RELEASE_DATA_DIR=.*#PF_RELEASE_DATA_DIR=$1#" -e "s#^PF_RELEASE_PUBLIC_KEY=.*#PF_RELEASE_PUBLIC_KEY=$T/test-public.pem#" \
-    "$T/release.env" > "$T/pf-dry.env" && chmod 600 "$T/pf-dry.env"
-  env PF_RELEASE_CONFIG="$T/pf-dry.env" DRY=1 MODE=bundle VERSION=0.3.0-dev.29 TAG=dev29 PFX=x W=/w L=/l DIST_CHANNEL=dev \
+    -e "s#^PF_RELEASE_MIRROR=.*#PF_RELEASE_MIRROR=${3:-$T/no-mirror}#" "$T/release.env" > "$T/pf-dry.env" && chmod 600 "$T/pf-dry.env"
+  env PF_RELEASE_CONFIG="$T/pf-dry.env" DRY=1 MODE="${2:-bundle}" VERSION=0.3.0-dev.29 TAG=dev29 PFX=x W=/w L=/l DIST_CHANNEL=dev \
     bash "$LIB/steps/preflight.sh" 2>&1
 }
 PFZ=$(preflight_dry "$T/pf-frozen")
@@ -280,6 +318,42 @@ ok 'preflight（dry-run）：/bundle/dev 照旧断言；不再比本版本与 de
   [[ $1 == *"✓ /bundle/dev 仍是 0.3.0-dev.13"* && $1 != *"新于 /bundle/dev2"* && $1 == *"新于频道 dev 的全部上线系列"* ]]' _ "$PFZ"
 ok 'preflight（dry-run）：dev2 的 amd64 不是冻结值 → ✗，说出哪个架构是什么版本' bash -c '
   [[ $1 == *"✗ /bundle/dev2 仍冻结在 0.3.0-dev.28"*"/bundle/dev2/amd64 是 0.3.0-dev.27"* ]]' _ "$(preflight_dry "$T/pf-moved")"
+# MACSPLIT (dev.31): no run archives the Mac export as ARTIFACTS/image/<v>/arm64 any more (the app carries no image; an
+# app run pairs with the channel's live base/arm64), so preflight no longer asks for it and the helper naming it is gone.
+ok 'preflight（dry-run，app）：不再要上次镜像发布的 Mac 镜像存档 ARTIFACTS/image/<v>/arm64（MACSPLIT）' bash -c '
+  [[ $1 == *"运行 app 0.3.0-dev.29"* && $1 != *"Mac 镜像存档"* && $1 != *"/image/"*"/arm64"* ]]' _ "$(preflight_dry "$T/pf-frozen" app)"
+no 'common.sh：mac_base_dir 已删（唯一的读者 preflight 的 mac_archive_ok 随 MACSPLIT 删掉）' declare -F mac_base_dir
+# A2: image/full build and test arm64 images under QEMU; binfmt's qemu-aarch64 registration is lost when the Docker
+# host reboots (dev.29's release stalled on it), so preflight runs `uname -m` in an arm64 container of the recorded
+# arm64 host image first. A fake docker (a function) answers like a working, a lost and a broken emulation.
+probe() {   # probe ANSWER RC: arm64_runs IMAGE with a docker that logs its arguments, prints ANSWER and exits RC
+  bash -c '. "$1"; a=$2 r=$3 f=$4; docker() { printf "%s\n" "$*" > "$f"; printf "%s\n" "$a"; return "$r"; }; PFX=pf286-dev31-; arm64_runs img:arm64' \
+    _ "$LIB/common.sh" "$1" "$2" "$T/probe-args"
+}
+ok 'arm64_runs：arm64 容器里 uname -m = aarch64 → 通过' probe aarch64 0
+ok 'arm64_runs：按 linux/arm64 起记录的镜像（--rm、无网络、本次前缀的名字），入口换成 uname -m' bash -c '
+  [[ $(cat "$1") == "run --rm --name pf286-dev31-arm64-probe --network none --platform linux/arm64 --entrypoint uname img:arm64 -m" ]]' _ "$T/probe-args"
+no 'arm64_runs：uname -m 是 x86_64（模拟没生效）→ 停' probe x86_64 0
+ok 'arm64_runs：停下时说出 uname -m 的结果、binfmt 重启后会丢、怎么重新注册' bash -c '
+  out=$(. "$1"; docker() { echo x86_64; }; PFX=x-; arm64_runs img 2>&1); [[ $out == *"x86_64"*"aarch64"* && $out == *binfmt* &&
+    $out == *"docker run --privileged --rm tonistiigi/binfmt --install arm64"* ]]' _ "$LIB/common.sh"
+no 'arm64_runs：容器起不来（exec format error）→ 停' probe 'exec /usr/bin/uname: exec format error' 1
+ok 'preflight：image/full 实跑时在 Docker 检查之后跑 arm64 运行探针（记录的 arm64 起点镜像）；dry-run 说明它' bash -c '
+  d=$(grep -n "verdict .Docker 可用" "$1" | cut -d: -f1); p=$(grep -n "arm64_runs \"\$FULL_IMAGE_arm64\"" "$1" | cut -d: -f1)
+  [[ -n $d && -n $p ]] && (( d < p )) && [[ $2 == *"arm64 运行探针"*"uname -m"*"aarch64"* ]]' _ "$LIB/steps/preflight.sh" "$(preflight_dry "$T/pf-frozen" image)"
+# ... it asks for the channel's live base/arm64 instead (live_mac_base, the checkout's envelope.mjs: no freeze yet). The
+# kit's pinned DEV_KEY_ID is not the throwaway key's, so here only the refusals: no pointer, and a pointer that does
+# not verify (envelope.mjs found and run, not a missing module).
+ok 'preflight（dry-run，app）：频道还没有 base/arm64 → ✗，说先发一次 image 或 full' bash -c '
+  [[ $1 == *"✗ 频道 dev 有验过签的 base/arm64"*"还没有 arm64 base（先发一次 image 或 full）"* ]]' _ "$(preflight_dry "$T/pf-frozen" app)"
+PFM=$T/pf-mirror/root   # the mirror's pf-channel root (common.sh MIRROR_ROOT of PF_RELEASE_MIRROR=$T/pf-mirror)
+mkdir -p "$PFM/dl/channels/dev/base/arm64"
+jq -cn '{schema: 2, kind: "base", channel: "dev", version: "0.3.0-dev.30", published: "2026-12-05T00:00:00Z", platform: "linux/arm64",
+  level: 3, stage0: 2, imageId: "sha256:\("a" * 64)", file: "polyforge-base-0.3.0-dev.30-arm64.tar.zst", size: 1, sha256: ("b" * 64)}' > "$T/pf-mirror/payload.json"
+node "$APPS/workstation/channel/envelope.mjs" sign --name dev "$T/pf-mirror/payload.json" "$PFM/dl/channels/dev/base/arm64/manifest.json" < "$T/test-private.pem" > /dev/null
+ok 'preflight（dry-run，app）：base/arm64 的签名不是 dev 钉住的 key id → ✗ 验签失败（用的是 checkout 的 envelope.mjs）' bash -c '
+  [[ $1 == *"✗ 频道 dev 有验过签的 base/arm64"*"验签失败"* && $1 != *"Cannot find module"* && $1 != *"/w/source/"* ]]' _ "$(preflight_dry "$T/pf-frozen" app "$T/pf-mirror")"
+ok 'step_title mac：应用不带镜像，配对频道的 base/arm64；不再说存档' bash -c '[[ $1 == *"不带"*"镜像"* && $1 == *"base/arm64"* && $1 != *"存档"* && $1 != *export-base* ]]' _ "$(step_title mac)"
 # A session Pi Web 0.1.14 started carries NODE_ENV=production (npm ci then skips devDependencies): the two entry points
 # drop it before their first command — a readlink that records its environment comes first on PATH.
 mkdir -p "$T/envbin"
@@ -398,6 +472,15 @@ ok 'ssh-e2e（dry-run）：本地频道镜像 → 测试安装包（同一 packa
   (( ${#up} < ${#pkg} && ${#pkg} < ${#real} && ${#real} < ${#down} ))' _ "$SE" "$LOCAL_CHANNEL_SUBNET"
 ok 'ssh-e2e：real.ts 要求 EXPECT_BUNDLE 并核对装好主机的 bundle.mjs status 的 running.version' bash -c '
   grep -q "EXPECT_BUNDLE" "$1" && grep -q "running.version\|running?.version" "$1"' _ "$LIB/smoke/ssh/real.ts"
+# Node 24 strips the smokes' types itself: no --experimental-transform-types (the smokes and the client modules they
+# import use no enum, namespace or parameter property). Without the env they parse, then stop at their first assert.
+ok 'ssh-e2e（dry-run）：两个冒烟用 Node 自带的去类型运行，不带 --experimental-transform-types' bash -c '
+  [[ $1 == *"node --disable-warning=ExperimentalWarning $2/smoke/ssh/real.ts"* && $1 == *"node --disable-warning=ExperimentalWarning $2/smoke/ssh/docker-install.ts"* &&
+     $1 != *experimental-transform-types* ]]' _ "$SE" "$LIB"
+for f in real docker-install; do
+  ok "ssh-e2e：$f.ts 在 Node 自带的去类型下能解析（缺环境变量时停在第一个断言）" bash -c '
+    out=$(env -i PATH="$PATH" node --disable-warning=ExperimentalWarning "$1" 2>&1); [[ $out == *"SRC is required"* ]]' _ "$LIB/smoke/ssh/$f.ts"
+done
 
 # ---------------------------------------------------------------- ssh-e2e's precheck line, the client's own sentence
 # real.ts asserts the precheck's `user` line for its root login: it must be the one the client builds
@@ -407,6 +490,29 @@ eq 'ssh-e2e 断言的预检「容器用户」一行与客户端为 root 登录�
   node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --input-type=module -e \
   'const { WORKSTATION_COPY } = await import(process.argv[1]); process.stdout.write(WORKSTATION_COPY.check.user.login("0"))' \
   "$APPS/client/src/shared/workstation-copy.ts"
+
+# HTTPS-HOST (dev.31): a host published on a non-loopback address is HTTPS only (install-workstation.sh refuses --scheme
+# http unless it binds loopback; the client's installPlanIssue follows it), so every install plan the ssh-e2e smokes
+# give names https or a loopback host; real.ts's hosts are all HTTPS, the Caddy image the package pins in the server
+# before the first install.
+ssh_plans_https() {   # ssh_plans_https FILE...: each file has an install plan literal, every one https or loopback
+  local f line n
+  for f; do
+    n=0
+    while IFS= read -r line; do
+      [[ $line =~ scheme:\ \'(https?)\',\ host:\ ([^,]+), ]] || continue
+      n=$((n + 1))
+      [[ ${BASH_REMATCH[1]} == https || ${BASH_REMATCH[2]} =~ ^\'(127\.|::1|localhost) ]] || { echo "$f: http 计划、非回环地址：$line"; return 1; }
+    done < "$f"
+    (( n > 0 )) || { echo "$f 里没有安装计划"; return 1; }
+  done
+}
+ok 'ssh-e2e：real.ts 与 docker-install.ts 的安装计划都是 https（非回环地址只能用 HTTPS，HTTPS-HOST）' \
+  ssh_plans_https "$LIB/smoke/ssh/real.ts" "$LIB/smoke/ssh/docker-install.ts"
+ok 'ssh-e2e：real.ts 在第一次安装之前把 Caddy 镜像载入服务器（HTTPS 主机的前端）' bash -c '
+  load=$(grep -n "docker exec -i \${name} docker load\`, .load., caddyTar" "$1" | head -n 1 | cut -d: -f1)
+  first=$(grep -n "await core.install(" "$1" | head -n 1 | cut -d: -f1)
+  [[ -n $load && -n $first ]] && (( load < first ))' _ "$LIB/smoke/ssh/real.ts"
 
 # ---------------------------------------------------------------- verify and mac (dry-run)
 VF=$(DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
@@ -829,9 +935,10 @@ ok 'android-smoke（dry-run）：说明发布的是 arm64、Redroid 不能原生
 ok 'android-smoke（dry-run）：从源码同时构建 arm64 debug 与 x86_64 redroid，先核对同一源码' bash -c '
   [[ $1 == *"./gradlew --offline --no-daemon --console=plain -q :app:assembleDebug :app:assembleRedroid"* &&
      $1 == *"android-smoke.py same-source --release $2/android/0.3.0-dev.26/polyforge-android-0.3.0-dev.26+3-arm64.apk --rebuilt /w/android-src/app/build/outputs/apk/debug/app-debug.apk --smoke /w/android-src/app/build/outputs/apk/redroid/app-redroid.apk"* ]]' _ "$ASM" "$AA"
+# The budget left is 600 s minus the dry run's own seconds so far: on a loaded machine that is 599 or less.
 ok 'android-smoke（dry-run）：本次 Bundle 的 station/web 组件、自己的 Redroid 前缀、10 分钟预算' bash -c '
-  [[ $1 == *"unzip -q -o /w/bundle/amd64/components/station.zip -d /w/android-smoke"* &&
-     $1 == *"timeout -k 30 600 python3 -I "*"android-smoke.py run --apk /w/android-src/app/build/outputs/apk/redroid/app-redroid.apk --release-apk $2/android/0.3.0-dev.26/polyforge-android-0.3.0-dev.26+3-arm64.apk --station /w/android-smoke/station --web /w/android-smoke/web --work /w/android-smoke --prefix pf286-smoke-redroid-dev26 --deadline "* ]]' _ "$ASM" "$AA"
+  [[ $1 =~ "timeout -k 30 "(600|59[0-9])" python3 -I " ]] && [[ $1 == *"unzip -q -o /w/bundle/amd64/components/station.zip -d /w/android-smoke"* &&
+     $1 == *"timeout -k 30 "*" python3 -I "*"android-smoke.py run --apk /w/android-src/app/build/outputs/apk/redroid/app-redroid.apk --release-apk $2/android/0.3.0-dev.26/polyforge-android-0.3.0-dev.26+3-arm64.apk --station /w/android-smoke/station --web /w/android-smoke/web --work /w/android-smoke --prefix pf286-smoke-redroid-dev26 --deadline "* ]]' _ "$ASM" "$AA"
 KAD=$(env RELEASE_ARTIFACTS="$AA" DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/knob-audit.sh" 2>&1)
 ok 'knob-audit（dry-run）：清单扫冻结快照，镜像（inspect + 发布的两个 tar：Linux 与 Mac 的 base/arm64）、安装包、start.mjs、JS 包、APK 都查' bash -c '
   for want in "inventory --registry $2/knobs.tsv client=/w/source/apps/client workstation=/w/source/apps/workstation site=/w/source/apps/site" \
@@ -877,6 +984,44 @@ knob_zips
 KR=$(knob_run)
 ok 'knob-audit（实跑）：Bundle 的 bin/pf（无扩展名的 node 脚本）含未登记的测试开关名 → 失败并指名' bash -c '
   [[ $1 != *"rc=0" && $1 == *"FAIL Bundle amd64 pf+web+station: bin/pf 含未登记的测试开关名 PF_PF_NEW_TEST_KNOB"* ]]' _ "$KR"
+# knob-audit apk (REL2's report wording): a registered component the manifest declares but does not export (S0Activity,
+# exported="false") is in the package; only other apps cannot start it, nor reach the bare extras it reads. A fake
+# aapt2/apksigner (ANDROID_BUILD_TOOLS) answers for a debuggable arm64 APK whose manifest has MainActivity exported and
+# S0Activity not; a registry of three rows (the component, its bare extra, a component the manifest lacks).
+KA=$T/knob-apk
+mkdir -p "$KA/bt" "$KA/apk/lib/arm64-v8a"
+cat > "$KA/bt/aapt2" <<'AAPT'
+#!/bin/sh
+case "$*" in
+  "dump badging "*) echo "package: name='dev.polyforge.android' versionCode='5' versionName='0.3.0-dev.31'"; echo application-debuggable ;;
+  "dump xmltree --file AndroidManifest.xml "*) cat <<'XML'
+N: android=http://schemas.android.com/apk/res/android (line=2)
+  E: manifest (line=2)
+    E: application (line=11)
+      E: activity (line=20)
+        A: http://schemas.android.com/apk/res/android:name(0x01010003)="dev.polyforge.android.MainActivity" (Raw: "dev.polyforge.android.MainActivity")
+        A: http://schemas.android.com/apk/res/android:exported(0x01010010)=true
+      E: activity (line=30)
+        A: http://schemas.android.com/apk/res/android:name(0x01010003)="dev.polyforge.android.S0Activity" (Raw: "dev.polyforge.android.S0Activity")
+        A: http://schemas.android.com/apk/res/android:exported(0x01010010)=false
+XML
+  ;;
+  *) exit 1 ;;
+esac
+AAPT
+printf '#!/bin/sh\necho "Signer #1 certificate DN: CN=Android Debug, O=Android, C=US"\n' > "$KA/bt/apksigner"
+chmod +x "$KA/bt/aapt2" "$KA/bt/apksigner"
+printf 'dex\n' > "$KA/apk/classes.dex"; printf 'so' > "$KA/apk/lib/arm64-v8a/libx.so"
+(cd "$KA/apk" && python3 -I -m zipfile -c "$KA/app.apk" classes.dex lib)
+printf '%s\n' "S0Activity	android-component	debug	run-as	android/app/src/s0/S0Activity.kt	the S0 screen" \
+  "url	android-extra	debug	run-as	android/app/src/s0/S0Activity.kt	S0Activity extra" \
+  "GoneActivity	android-component	debug	run-as	android/app/src/gone/GoneActivity.kt	not in this build" > "$KA/knobs.tsv"
+KAO=$(ANDROID_BUILD_TOOLS=$KA/bt python3 -I "$LIB/knob-audit.py" apk --registry "$KA/knobs.tsv" "$KA/app.apk" 2>&1)
+ok 'knob-audit apk：清单里有但未导出的组件报「在包里、未导出」，不再报「不在包里」' bash -c '
+  [[ $1 == *"PASS apk: S0Activity（debug）在包里，未导出（exported=false）：其他 App 不能经 intent 触发"* && $1 != *"S0Activity（debug）不在包里"* ]]' _ "$KAO"
+ok 'knob-audit apk：未导出组件读的裸 extra 报「在包里，只经未导出的组件」' bash -c '
+  [[ $1 == *"PASS apk: url（debug）在包里，只经未导出的组件 S0Activity 读取：其他 App 不能经 intent 触发"* ]]' _ "$KAO"
+ok 'knob-audit apk：清单里没有的组件仍报「不在包里」' bash -c '[[ $1 == *"PASS apk: GoneActivity（debug）不在包里"* ]]' _ "$KAO"
 
 # ---------------------------------------------------------------- RELFLOW, RELFLOW2: environment outside the kit
 # The kit lives in the monorepo (dev.29): no private key path, VM host or account, mirror, origin or local path of this
@@ -893,6 +1038,10 @@ p2_hits() {   # p2_hits KIT VALUE...: the P2 grep over KIT, the release config's
 }
 p2_clean() { local hits; hits=$(p2_hits "$@"); [[ -z $hits ]] || { printf '%s\n' "$hits"; return 1; }; }
 ok 'P2：kit 里（文档也算）没有本机路径、ssh 密钥路径、VM/旧服务器/发布机地址' p2_clean "$KIT" "${REAL_ENV_VALUES[0]}" "${REAL_ENV_VALUES[3]}" "${REAL_ENV_VALUES[4]}"
+# The VM helpers are installed byte for byte (the VM, the mirror and the rehearsal run the same file): their comments
+# name neither the publishing account nor the hosts, which the release config gives (lib/config.sh).
+ok 'VM 的 pf-channel、pf-channel-ssh 注释里没有发布账号名与域名（中性占位）' bash -c '! grep -nE "pfpub|silgrid|polyforge\.[a-z]" "$@"' \
+  _ "$VM_KIT/files/pf-channel" "$VM_KIT/files/pf-channel-ssh"
 mkdir -p "$T/p2-probe/lib"
 printf 'stage=%s/pf-provision\n' "/roo""t" > "$T/p2-probe/lib/a.sh"; printf 'host 192.0.2.77\n' > "$T/p2-probe/lib/b.md"
 eq 'P2 的检查能查出本机路径与配置里的地址（探针）' 2 bash -c 'wc -l <<< "$1"' _ "$(p2_hits "$T/p2-probe" 192.0.2.77/32)"

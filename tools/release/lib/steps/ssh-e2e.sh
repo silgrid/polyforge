@@ -3,14 +3,15 @@
 # the heavy lock:
 #  real            a DinD server (OpenSSH + its own dockerd) gets this release's installer and amd64 image (preloaded by
 #                  ID; the package served over HTTPS with a throwaway CA, sha256 as the channel gives it): login, precheck,
-#                  install with limits, cancel, list, connect. A seedless image's first boot downloads its Bundle from
+#                  an HTTPS install with limits (dev.29: the add dialog's default; dev.31 HTTPS-HOST: a host on a
+#                  non-loopback address is HTTPS only; the release's Caddy image loaded from W/caddy first): the front's
+#                  internal CA read over SSH, the only CA its sign-in trusts, no SNI to the IP; cancel, list, connect
+#                  (the CA read again). A seedless image's first boot downloads its Bundle from
 #                  channel.json, and this must be THIS release's, never the live channel's (INTEG2, dev.27): the image
 #                  is the amd64 image with a channel.json naming a local Caddy that serves V from smoke-local's test
 #                  channel (`msmoke.py local-channel`, PFXsshchan:test, LOCAL_CHANNEL_SUBNET), and the package is the
 #                  same package-installer.sh run over that image (W/ssh-pkg/out: every file the release package's but
 #                  image.json's base pin, checked); real.ts checks the installed host runs Bundle V (EXPECT_BUNDLE);
-#                  then an HTTPS install (dev.29, the add dialog's default; the release's Caddy image loaded from
-#                  W/caddy): the front's internal CA read over SSH, the only CA its sign-in trusts, no SNI to the IP;
 #  docker-install  「自动安装 Docker」 on a server without Docker: preview = script, get.docker.com, the precheck after.
 # The DinD image (pf286-sshd-dind:e2e, FROM ss-lane-sshd:286) is built once from lib/smoke/ssh/dind when missing.
 # Container and volume names start with PFX (removed by the scripts, and by docker-restore otherwise).
@@ -20,7 +21,7 @@ set -euo pipefail
 need_context
 
 archive=polyforge-host-installer-v$VERSION.tar.gz
-node_ts=(node --experimental-transform-types --disable-warning=ExperimentalWarning)
+node_ts=(node --disable-warning=ExperimentalWarning)   # Node 24 strips the types itself
 msmoke=(python3 -I "$LIB/smoke/msmoke.py")
 lchan=${PFX}sshchan
 base=$W/ssh-pkg/polyforge-base-$VERSION-amd64.tar
