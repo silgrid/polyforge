@@ -1,10 +1,8 @@
 // The built-in AIHub's first use (plan-builtin-aihub §7.4, §7.5, P2), the parts without a page: when the first-use
 // prompt shows (AihubIntro.tsx) and the project name 「新建项目〈目录名〉并绑定」 offers (SettingsWorkspaces.tsx).
+import { newProjectName } from '@polyforge/shared';
 import type { WorkspaceIndex } from '@polyforge/shared';
 import type { HostAihub } from './aihub-client.ts';
-
-/** A new project's name, as AIHub takes it (workstation/service/projects.ts, SettingsProjects.tsx). */
-export const newProjectName = /^[a-z0-9][a-z0-9-_]{0,39}$/;
 
 /**
  * The built-in AIHub's Cell while it is in its first use: it runs (no start or stop under way, not a foreign default

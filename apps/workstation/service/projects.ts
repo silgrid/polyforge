@@ -1,3 +1,5 @@
+import { descriptionChars, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/shared';
+import type { ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsIssue, ProjectsMe } from '@polyforge/shared';
 import { cellRows, readRegistry, serverUrl } from './cells.ts';
 import { isProfile, isProject } from './data-scope.ts';
 import type { AihubState, DefaultCell } from './host-aihub.ts';
@@ -26,51 +28,17 @@ const writeTimeoutMs = 30_000;
 // A description change names the new text and the one the page showed (up to 2000 characters).
 const bodyBytes = 32 * 1024;
 const roles = new Set(['viewer', 'writer', 'maintainer'] as const);
-// AIHub's own project name rule (internal/aihub/core/admin.go): checked before pf runs.
-const newProjectName = /^[a-z0-9][a-z0-9-_]{0,39}$/;
 const userIdPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const controls = /[\x00-\x1f\x7f-\x9f]/;
-const descriptionChars = 500;
 const searchChars = 64;
-// A new repo's name is its capsule directory (repos/<name>) and a git ref segment (refs/pf-task/<name>).
-const repoNamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const repoUrlChars = 2048;
 const shownChars = 2000;
 
-export type ProjectRole = 'viewer' | 'writer' | 'maintainer';
-/** The calling key's user on one AIHub (`pf whoami`); `projectScope` is the project id a scoped key is limited to. */
-export type ProjectsMe = { id: string; displayName: string; kind: 'human' | 'machine'; admin: boolean; projectScope?: string };
 /**
- * Why a Cell's projects (or a part of them) cannot be shown or changed: `unsupported` an AIHub without project
- * management (no /api/v1/me), `unavailable` pf or AIHub failed, `inactive` a Cell that is not serving, `stopped` the
- * host's built-in AIHub is not running (host-aihub.ts).
- *
- * Transition: `unsupported` and everything that reads an old AIHub (unsupportedAnswer, the HTTP-404/405 refusals, the
- * read-only rows and the 501) keep an AIHub before polyforge#286/#290 readable. Delete them at the v0.3.0 release
- * (v0.3.0 正式版发布时删除), together with the other compat code of the v0.3.0 release list.
+ * The page's shapes are @polyforge/shared's (packages/shared/src/projects.ts). Transition: ProjectsIssue's `unsupported`
+ * and everything that reads an old AIHub (unsupportedAnswer, the HTTP-404/405 refusals, the read-only rows and the 501)
+ * keep an AIHub before polyforge#286/#290 readable. Delete them at the v0.3.0 release (v0.3.0 正式版发布时删除),
+ * together with the other compat code of the v0.3.0 release list.
  */
-export type ProjectsIssue = { reason: 'unsupported' | 'unavailable' | 'inactive' | 'stopped'; error: string; code?: string; detail?: string };
-export type ProjectRow = {
-  id: string; name: string; status: 'active' | 'deactivated'; description?: string;
-  /** null: not a member (an admin sees every project). */
-  myRole: ProjectRole | null; memberCount: number; canManage: boolean;
-};
-export type ProjectMemberRow = { id: string; displayName: string; kind: 'human' | 'machine' | 'unknown'; role: ProjectRole; me: boolean };
-export type ProjectsCell = {
-  profile: string; state: string; server?: string; me?: ProjectsMe;
-  /** The default Cell is the host's built-in AIHub: the page names it 「内置 AIHub」 and lists it first. */
-  builtin?: true;
-  /** Whether the page offers 「新建项目」; `createBlock` says why not. */
-  canCreate: boolean; createBlock?: string;
-  projects?: ProjectRow[]; issue?: ProjectsIssue;
-};
-export type ProjectRepoRow = { name: string; url: string; description?: string };
-export type ProjectDetail = {
-  profile: string; project: ProjectRow; members: ProjectMemberRow[]; repos: ProjectRepoRow[];
-  /** Why the repos cannot be changed here even by a manager: pf would not write the list back as AIHub holds it. */
-  reposBlock?: string;
-  issue?: ProjectsIssue;
-};
 
 const projectsText = {
   lastMaintainer: '项目至少要保留一名维护者。',
@@ -87,11 +55,6 @@ const projectsText = {
   builtinFailed: '内置 AIHub 出现故障，请在「AIHub」标签查看原因。',
   repoUnwritable: '此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。',
   repoUnreadable: '无法识别此项目的仓库列表，暂不能在此修改仓库。',
-  repoName: '仓库名只能用字母、数字、.、- 和 _，以字母或数字开头，最多 64 个字符，不能含「..」或以 .lock 结尾。',
-  repoUrlMissing: '请填写仓库地址。',
-  repoUrl: '仓库地址不能含空白或控制字符，不能以 - 开头，最多 2048 个字符。',
-  repoDescription: `仓库说明最多 ${descriptionChars} 个字符，不能换行或含控制字符。`,
-  repoUrlSecret: '地址里不要写账号、密码或令牌：认领工单的主机用自己的 git 凭据克隆。',
 } as const;
 
 /** The built-in AIHub's states in which pf cannot reach it, and what the 项目 tab says then. */
@@ -338,25 +301,18 @@ function refusedInput(message: string, field?: 'name' | 'url' | 'description'): 
   return new HttpError(400, message, { ok: false, outcome: 'refused', ...(field ? { field } : {}) });
 }
 
-function newRepoName(value: unknown): value is string {
-  return typeof value === 'string' && repoNamePattern.test(value) && !value.includes('..') && !value.endsWith('.lock');
-}
-
 /** A repo address the claiming host can clone, on one line; credentials stay out of AIHub. */
 function repoUrl(value: unknown): string {
-  const url = typeof value === 'string' ? value.trim() : '';
-  if (!url) throw refusedInput(projectsText.repoUrlMissing, 'url');
-  if (url.length > repoUrlChars || /\s/.test(url) || controls.test(url) || url.startsWith('-')) throw refusedInput(projectsText.repoUrl, 'url');
-  if (/^https?:\/\/[^/]*@/i.test(url) || /^[a-z][a-z0-9+.-]*:\/\/[^/@]*:[^/@]*@/i.test(url)) throw refusedInput(projectsText.repoUrlSecret, 'url');
-  return url;
+  const problem = repoUrlProblem(value);
+  if (problem) throw refusedInput(problem, 'url');
+  return (value as string).trim();
 }
 
 /** A repo description as entered: one line of at most descriptionChars characters, trimmed ('' for none). */
 function repoDescription(value: unknown): string {
-  if (typeof value !== 'string' || controls.test(value) || value.trim().length > descriptionChars) {
-    throw refusedInput(projectsText.repoDescription, 'description');
-  }
-  return value.trim();
+  const problem = repoDescriptionProblem(value);
+  if (problem) throw refusedInput(problem, 'description');
+  return (value as string).trim();
 }
 
 // The request shapes, by their sorted keys: an add with or without a description; an edit of the address or of the
@@ -372,7 +328,8 @@ function repoInput(input: Data, action: RepoWrite['action'], profile: string, ke
   const { project, name } = input;
   if (!isProject(project)) throw refusedInput('项目名称无效。');
   if (action === 'repo-add') {
-    if (!newRepoName(name)) throw refusedInput(projectsText.repoName, 'name');
+    const nameProblem = repoNameProblem(name);
+    if (nameProblem || typeof name !== 'string') throw refusedInput(nameProblem ?? '', 'name');
     const url = repoUrl(input.url);
     const description = input.description === undefined ? '' : repoDescription(input.description);
     return { action, profile, project, name, url, ...(description ? { description } : {}) };

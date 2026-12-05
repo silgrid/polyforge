@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/shared';
+import type {
+  ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsList, ProjectUser, ProjectWrite,
+} from '@polyforge/shared';
 import { errorText } from '../../shared/contract.ts';
 import { ConfirmDialog, ErrorDetail } from '../ui/index.ts';
 import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from './inline.tsx';
-import {
-  ProjectsError, readProject, readProjects, repoDescriptionProblem, repoNameProblem, repoUrlProblem, searchUsers, writeProject,
-} from './projects-client.ts';
-import type {
-  ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsList, ProjectUser, ProjectWrite,
-} from './projects-client.ts';
+import { ProjectsError, readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
 import type { HostAihubRead } from './aihub-client.ts';
-import { newProjectName } from './aihub-first-use.ts';
 import type { SettingsViewProps } from './types.ts';
 import { Button, Empty, failureDetail, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
 import './settings-projects.css';
