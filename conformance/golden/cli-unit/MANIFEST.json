@@ -1,11 +1,11 @@
 {
   "recording": "cli-unit (re-recorded from a TS pf: packages/pf-cli/test/replay/record.ts)",
-  "commit": "1258343db8f95e9c04268c008af31d49af39f0bd",
-  "describe": "src/v0.3.0-dev.28-1062-g1258343d",
-  "pf_under_test": "this tree's TS pf (node packages/pf-cli/scripts/build.mjs) at 2f2388e5 + lane/dev30/RE2SUB; TestW286WorkflowsShowShippedLanes runs 1, 3, 4 at 9bc9bda9 (lane/dev30/G9FIX); TestAihubServerVerbHelpOnlyExitGoldens run 3 at 54bcc9b1 (lane/dev30/AIHUBMAINT)",
-  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW51ConfigGetListKey,TestAihubFaceVerbExitCodeGoldens,TestD30QueueReadable,TestW286WorkflowsShowShippedLanes,TestAihubServerVerbHelpOnlyExitGoldens",
+  "commit": "d1b89f6e21fe45312b11b9663fb53418b2063b97",
+  "describe": "src/v0.3.0-dev.28-1304-gd1b89f6e",
+  "pf_under_test": "this tree's TS pf (node packages/pf-cli/scripts/build.mjs) at 2f2388e5 + lane/dev30/RE2SUB; TestW286WorkflowsShowShippedLanes runs 1, 3, 4 at 9bc9bda9 (lane/dev30/G9FIX); TestAihubServerVerbHelpOnlyExitGoldens run 3 at 54bcc9b1 (lane/dev30/AIHUBMAINT); TestW286ShowAnUnreadableLaneFile run 3 and TestWorkflowsReadDegradesOneBrokenBundle run 1 on lane/dev30/COMPAT (YAML syntax errors in npm yaml's words)",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW286ShowAnUnreadableLaneFile,TestWorkflowsReadDegradesOneBrokenBundle",
   "format": "packages/pf-cli/test/replay/golden.ts (file comment)",
-  "files": 356,
+  "files": 355,
   "first_recording": {
     "recording": "cli-unit (PFTS plan-test R2)",
     "commit": "ad1177242e63841ef0c847f03c764ffa95bc4628",

@@ -534,13 +534,14 @@ func TestW254QuickstartsMovedIntact(t *testing.T) {
 // - the v0.3.0 section appended with pf ops status dropping its model-health line (polyforge#286, dev.30 D6: no station sent a summary, so the line always said none; gone with the status contract's model_health member and model-health.json in the pre-Cell layout check; a script matching the line stops expecting it; rollback needs nothing)
 // - the v0.3.0 section appended with deploy.sh dropping --component and the release preflight no longer requiring tar (polyforge#286, dev.30 DOCSPW: --component aihub is an unknown flag, exit 2, refused before any work; the preflight verdict lines name no component; release.sh's preflight tool list loses tar, which nothing used since the Pi Web tarball left)
 // - the v0.3.0 section appended with a dropped terminal kept 30 minutes and the terminal on a phone (polyforge#286, dev.30 M-TERM: the Shell tool, panel, close button and settings section renamed 终端; detachedGraceMs 5 -> 30 minutes on the desktop as on a phone, owner Q2, the page trying as long and its ended text saying 30; on a phone a key bar with sticky Ctrl/Alt, a status line, a long-press menu with copy-everything-shown, paste through the app's readClipboard, A-/A+ in a 44 px tab bar not saved, the 30-minute banner, defect A and B fixed; no route, stream message, on-disk shape or SQL; rollback: dev.29 keeps 5 minutes again)
+// - the v0.3.0 section appended with YAML and JSON syntax errors in new words and a few rare YAML forms read differently (polyforge#286, dev.30 COMPAT: npm yaml parses and compose.ts builds yaml.v3's node trees, the typed-decode texts kept; JSON.parse under gojson; the forms dev.29 read and dev.30 refuses, and the three dev.30 reads and dev.29 refuses; rollback: rewrite a hand-written file in one of those three)
 // upgrade-sections:end
 // The file is only routed to, from the install ops page and the README
 // landing page.
 func TestW254UpgradeByteIdentical(t *testing.T) {
 	raw := []byte(w254Read(t, "docs/upgrade.md"))
 	sum := sha256.Sum256(raw)
-	if got := hex.EncodeToString(sum[:]); got != "bed56444f1511ceffba3e62f8b7074fb104e6c993f3ca182d96d3929f3879ce6" {
+	if got := hex.EncodeToString(sum[:]); got != "ff5fa50cd374b73f85aca16d70f0683f3030ffad07ce0e4498cd022bfd09dda9" {
 		t.Fatalf("docs/upgrade.md must stay byte-identical (only routed to, never rewritten): sha256 %s != the pinned pre-move sha256", got)
 	}
 	// the list beside the pin: one whole `// - ` line per appended section
