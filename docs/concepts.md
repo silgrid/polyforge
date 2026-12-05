@@ -319,8 +319,9 @@ Authoring a custom bundle is
 [bundles: the bundle-authoring chapter](bundles.md).
 
 A bundle can also be shared through AIHub's workflow registry: the name
-and its versions live in AIHub (a public workflow — its name global, its
-versions immutable, only its original publisher adds one), the choice
+and its versions live in AIHub (a published workflow — its name unique
+across the AIHub, its scope one project's or global, its versions
+immutable, only its original publisher adds one), the choice
 lives in the project (an install of one version), the pin lives on the
 work item (the version it binds, frozen at its first claim), and the run
 happens on whichever host claims it, which fetches the pinned version by

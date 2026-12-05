@@ -2935,24 +2935,30 @@ preview rides the host's own address.
 Rolling back to dev.30: its host answers `/preview/` with 404 and its page
 has no 「预览」; nothing else needs a step.
 
-## v0.3.0, pf publishes, clones and installs public workflows (polyforge#286, dev.31)
+## v0.3.0, pf publishes, clones and installs workflows, each global or one project's (polyforge#286, dev.31)
 
 `pf workflows` gains the AIHub workflow registry's subcommands. `publish
 <lane-dir>` judges a lane the way a claiming host will and uploads it as a
-public workflow's next version (a new name takes no `--base`, a new version
-names the newest one it was reviewed against); `clone <name>[@vN] --as
-<new-name> --out <dir>` writes a built-in lane or a public version as a new
-workflow of yours and prints the publish that creates it; `install
+workflow's next version. A new workflow names its scope: `--project <p>`
+(only that project's members see it, and it is installed there with its
+first version) or `--global` (everyone on the AIHub sees it); its name is
+unique across the AIHub either way. A new version takes `--base vN`, the
+newest version it was reviewed against, and keeps the scope. `widen
+<name>` makes a project workflow global (its publisher only; a scope never
+narrows again). `clone <name>[@vN] --as <new-name> --out <dir>` writes a
+built-in lane or a published version you can see as a new workflow of
+yours and prints the publish that creates it (you add its scope); `install
 <name>[@vN] --project <p>` makes a version choosable by the project's new
 work items, upgrades it, and re-pins the project's unclaimed work items
-unless `--no-repin`; `uninstall` and `delete` take an install or a
-workflow away. Clone and install refuse access looser than the default
-unless `--yes`. The listing reads AIHub only when asked: `--public` adds
-the public catalog, `--project <p>` the project's installs with their newer
-versions; `show <name>@vN` reads a public version. Without these the
-listing's output is unchanged. The routing skill's new `workflow` verb
-routes these intents (17 routing verbs). The commands reference has the
-flags and refusals.
+unless `--no-repin` — a project workflow installs in its own project only;
+`uninstall` and `delete` take an install or a workflow away. Clone and
+install refuse access looser than the default unless `--yes`. The listing
+reads AIHub only when asked: `--public` adds the workflows you can see,
+each with its scope, `--project <p>` the project's installs with their
+scope and newer versions; `show <name>@vN` reads a published version.
+Without these the listing's output is unchanged. The routing skill's new
+`workflow` verb routes these intents. The commands reference has the flags
+and refusals.
 
 On an AIHub that predates the registry — or one whose store lacks the
 v0.3.1 schema — every registry subcommand is refused `HTTP-404: this AIHub
@@ -2966,6 +2972,7 @@ reads like any user lane under `.polyforge/workflows/`; a staging directory
 an interrupted clone leaves (`_pf-clone-*`) is skipped by every lane set,
 dev.30's included. A dev.30 pf has no registry subcommand and its routing
 skill no `workflow` verb.
+
 ## v0.3.0, the Mac app downloads its host image from the channel; 「升级镜像」 works on the Mac (polyforge#286, dev.31)
 
 The Mac app no longer carries the host image. Its package holds the local
