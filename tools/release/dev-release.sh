@@ -173,7 +173,7 @@ site_handoff() {   # site_handoff STATUS
     if [[ -f $cw/plan.json ]]; then
       printf '## 主页文件\n\n'
       jq -r '.site as $s | (.pointers | to_entries[] | "- 上传 `\(.key)` \(.value)"), ($s.unchanged[] | "- 未变 `site/\(.)`"),
-        ($s.liveOnly[] | "- 只在线上（保留）`site/\(.)`")' "$cw/plan.json"
+        ($s.remove[] | "- 删除（发布过、这次不再生成）`site/\(.)`"), ($s.liveOnly[] | "- 只在线上（保留）`site/\(.)`")' "$cw/plan.json"
       printf '\n'
     fi
     printf '## 各步\n\n| 步骤 | rc | 日志 |\n|---|---|---|\n'
