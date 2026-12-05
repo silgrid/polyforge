@@ -86,6 +86,11 @@ export interface CellPorts {
   crossCellConflict(proposed: Plan): string;
   /** Go d.reportUserLanes */
   reportUserLanes(): void;
+  /**
+   * The pin a bind of project's work item to lane writes (dev.31 REG-HOST: the lane set over the project's installs
+   * read fresh); null when this host cannot resolve the lane — the bind goes on with no pin.
+   */
+  lanePin(project: string, lane: string): Promise<api.LanePin | null>;
   /** Go applyHeartbeat's `go d.queryLoop(d.runCtx)`: the machine face became available (E6 starts E3's queryLoop) */
   startQueries(): void;
   /** the daemon log (Go fmt.Fprintf(os.Stderr, …)); one line, no newline */

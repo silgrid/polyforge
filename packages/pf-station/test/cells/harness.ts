@@ -88,6 +88,8 @@ export interface FakeRuntime {
   logs: string[];
   queriesStarted: number;
   userLanesReported: number;
+  /** the pins lanePin answers, keyed `<project> <lane>` (absent: none resolves) */
+  pins?: Map<string, api.LanePin>;
 }
 
 /** CellPorts over a FakeRuntime and a FakeHub; newHub answers hubs[key] ?? a FakeHub on that key. */
@@ -129,6 +131,7 @@ export function fakePorts(hub: CellHub, live: LiveState, rt: FakeRuntime, newHub
     reportUserLanes: () => {
       rt.userLanesReported++;
     },
+    lanePin: async (project, lane) => rt.pins?.get(project + ' ' + lane) ?? null,
     startQueries: () => {
       rt.queriesStarted++;
     },
