@@ -740,7 +740,10 @@ if AP=$(plan_for app 2> /dev/null); then
   done
 fi
 ok 'knob-audit.py 自检（扫描、env/启动参数/启动文件、NSC/manifest 解析、发布包）' python3 -I "$LIB/knob-audit.py" --self-test
-ok 'android-smoke.py 自检（badging、证书、APK 条目比较、logcat 崩溃、界面查找）' python3 -I "$LIB/smoke/android-smoke.py" --self-test
+ok 'android-smoke.py 自检（badging、证书、APK 条目比较、logcat 崩溃、界面查找、station 启动命令）' python3 -I "$LIB/smoke/android-smoke.py" --self-test
+# dev.29 Bundles run station/station.mjs (station/src.ts is a placeholder): the smoke's host starts it the self-tested way.
+ok 'android-smoke：主机用 station_argv 启动（station.mjs），不再起 src.ts' bash -c '
+  grep -q "subprocess.Popen(station_argv(self.a.station, state)," "$1" && ! grep -q "\"src.ts\")" "$1"' _ "$LIB/smoke/android-smoke.py"
 ok 'android-cdp.mjs 语法' node --check "$LIB/smoke/android-cdp.mjs"
 ok '指纹不算 SwiftPM 构建产物（.build、.swiftpm）' bash -c '[[ " ${0} " == *" .build "* && " ${0} " == *" .swiftpm "* ]]' "${PRUNE_NAMES[*]}"
 ok 'knobs.tsv 覆盖 V 当前产品源码里的全部测试开关（client、workstation、site、android、ios）' \
