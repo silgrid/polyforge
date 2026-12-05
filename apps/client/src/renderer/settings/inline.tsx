@@ -320,9 +320,11 @@ function FieldShell({ id, label, description, layout, control, error, status }: 
   const box = <span className="pf-inline-control">{control}{status}</span>;
   if (layout === 'bare') return <>{box}<InlineError id={errorId} message={error} /></>;
   if (layout === 'row') {
+    // The row's help runs under the label and the control (settings-view.css .pf-settings-row).
     const parts = <>
-      <span className="pf-inline-label"><label htmlFor={id}>{label}</label>{description && <small>{description}</small>}</span>
+      <span className="pf-inline-label"><label htmlFor={id}>{label}</label></span>
       <span className="pf-inline-cell">{box}<InlineError id={errorId} message={error} /></span>
+      {description && <small className="pf-settings-help">{description}</small>}
     </>;
     // A field standing alone is its group's row; a group's field is a row of its own.
     return status === undefined ? <div className="pf-settings-row pf-inline-row">{parts}</div> : parts;
@@ -459,12 +461,14 @@ type InstantRow = { label: string; description?: ReactNode; disabled?: boolean; 
 function InstantShell({ label, description, layout, className, phase, error, children }: InstantRow & {
   phase: InlinePhase; error: string; children: ReactNode;
 }) {
-  const control = <span className="pf-inline-control pf-inline-instant"><InlineStatus phase={phase} />{children}</span>;
+  const control = <span className="pf-inline-control pf-inline-instant">{children}<InlineStatus phase={phase} /></span>;
   if (layout === 'bare') return <>{control}<InlineError message={error} /></>;
+  // The row's help runs under the label and the control (settings-view.css .pf-settings-row); a refusal under the row.
   return <>
     <label className={className ? `pf-settings-row pf-inline-row ${className}` : 'pf-settings-row pf-inline-row'}>
-      <span className="pf-inline-label">{label}{description && <small>{description}</small>}</span>
+      <span className="pf-inline-label">{label}</span>
       {control}
+      {description && <small className="pf-settings-help">{description}</small>}
     </label>
     <InlineError message={error} />
   </>;
@@ -494,25 +498,54 @@ export function InlineSelect({ value, options, onChange, placeholder = '未配�
   </InstantShell>;
 }
 
+/** How long a slider rests after its last step before it writes: one write a drag, not one a step. */
+const rangeRest = 300;
+
 /**
- * A slider that applies as it moves, as pi-web's 设置 sliders do: its value shows beside it in px, and ↺ puts it back to
- * reset, its default (off while it is there). Arrow keys step it, Home and End go to its ends. No onChange or no value
- * disables it.
+ * A slider, as pi-web's 设置 sliders: its value shows beside it in px as it moves, and ↺ puts it back to reset, its
+ * default (off while it is there). Arrow keys step it, Home and End go to its ends. It writes once it comes to rest
+ * (rangeRest after the last step), so only that write shows the check; ↺ writes at once, and a slider taken away
+ * before it rests still writes its last value. No onChange or no value disables it.
  */
 export function InlineRange({ value, min, max, step, reset, onChange, ...row }: InstantRow & {
   value?: number; min: number; max: number; step: number; reset: number; onChange?: (value: number) => InstantWork;
 }) {
   const instant = useInstant(value, onChange && ((next?: number) => onChange(next ?? min)));
   const id = useId();
-  const shown = instant.value ?? min;
+  // The value while the slider has not come to rest, and the write waiting for it.
+  const [moving, setMoving] = useState<number>();
+  const rest = useRef<{ timer: ReturnType<typeof setTimeout>; value: number }>(undefined);
+  const latest = useRef({ change: instant.change, onChange });
+  latest.current = { change: instant.change, onChange };
+  useEffect(() => () => {
+    if (!rest.current) return;
+    clearTimeout(rest.current.timer);
+    void latest.current.onChange?.(rest.current.value);
+  }, []);
+  function settle(next: number, wait: number) {
+    clearTimeout(rest.current?.timer);
+    rest.current = undefined;
+    if (!wait) {
+      setMoving(undefined);
+      instant.change(next);
+      return;
+    }
+    setMoving(next);
+    rest.current = { value: next, timer: setTimeout(() => {
+      rest.current = undefined;
+      setMoving(undefined);
+      latest.current.change(next);
+    }, wait) };
+  }
+  const shown = moving ?? instant.value ?? min;
   const off = row.disabled || !instant.enabled || instant.value === undefined;
   return <InstantShell {...row} phase={instant.phase} error={instant.error}>
     <input id={id} className="pf-inline-range" type="range" min={min} max={max} step={step} value={shown}
       aria-label={row.label} aria-valuetext={`${shown} px`} disabled={off}
-      onChange={event => instant.change(Number(event.target.value))} />
+      onChange={event => settle(Number(event.target.value), rangeRest)} />
     <output className="pf-inline-range-value" htmlFor={id}>{instant.value === undefined ? '—' : `${shown} px`}</output>
     <button type="button" className="pf-inline-range-reset" aria-label={`重置${row.label}`} title={`恢复默认 ${reset} px`}
-      disabled={off || shown === reset} onClick={() => instant.change(reset)}><Icon name="reset" /></button>
+      disabled={off || shown === reset} onClick={() => settle(reset, 0)}><Icon name="reset" /></button>
   </InstantShell>;
 }
 

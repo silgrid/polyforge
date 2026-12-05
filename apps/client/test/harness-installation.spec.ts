@@ -23,7 +23,7 @@ async function signIn(page: Page) {
 async function signOut(page: Page) {
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '主机', exact: true }).click();
+  await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
   await settings.getByRole('button', { name: '退出登录', exact: true }).click();
   await expect(settings).toHaveCount(0);
   expect((await page.context().cookies()).filter(cookie => cookie.name === 'pi_web_session')).toEqual([]);
@@ -141,7 +141,7 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await harnessButton(page, 'Pi').click();
   await expect(pi.getByRole('status')).toHaveText('安装中…');
 
-  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await page.getByRole('button', { name: '关闭设置', exact: true }).click();
   // Only Claude Code can run: the new tab starts with it, and the composer's Harness menu says why Pi cannot.
   await openNewSession(page);
   await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
@@ -174,7 +174,7 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await expect.poll(async () => (await harnessCalls(page, 'POST')).map(call => call.harness)).toEqual(['pi', 'claude', 'pi']);
   await finish(page, 'pi');
   await expect(pi.getByRole('status')).toHaveText('已安装 · 0.1.0-fixture');
-  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await page.getByRole('button', { name: '关闭设置', exact: true }).click();
 
   await page.getByRole('button', { name: '新建普通对话', exact: true }).click();
   await expect(page.locator('.conversation-pane[data-session="fixture-2"]')).toBeVisible();
@@ -378,7 +378,7 @@ test('keeps session creation available when an update fails and the old version 
   expect(await copies()).toEqual([`${reason}\n步骤：版本检查（期望 1.1.0）\n命令：~/.local/bin/pi --offline --version`]);
   await expect(pi.getByRole('button', { name: '重试安装 Pi' })).toHaveCount(0);
   await expect(update).toBeEnabled();
-  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await page.getByRole('button', { name: '关闭设置', exact: true }).click();
   await page.getByRole('button', { name: '新建普通对话', exact: true }).click();
   await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
 });
@@ -389,7 +389,7 @@ test('a pending read from the previous connection cannot change the new session 
   await signIn(page);
   await openNewSession(page);
   await expect(page.getByText('没有可用的 Harness，请先在设置中安装', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await page.getByRole('button', { name: '关闭设置', exact: true }).click();
 
   const staleRead = Promise.withResolvers<void>();
   const releaseStale = Promise.withResolvers<void>();
@@ -430,7 +430,7 @@ for (const event of ['disconnect', 'expired'] as const) {
       await page.getByRole('dialog', { name: '登录已过期，请重新输入主机密钥' }).getByRole('button', { name: '稍后', exact: true }).click();
       await expect(page.getByText('主机认证已过期，请重新连接。')).toBeVisible();
     } else {
-      await page.getByRole('button', { name: '完成', exact: true }).click();
+      await page.getByRole('button', { name: '关闭设置', exact: true }).click();
       await signOut(page);
     }
     await expect(page.getByRole('heading', { name: '连接主机' })).toBeVisible();
