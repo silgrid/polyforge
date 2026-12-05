@@ -119,7 +119,6 @@ const icons = {
   // Two steps and the one after them: a lane's DAG.
   flow: 'M2 3h3.5v3H2zM10.5 3H14v3h-3.5zM6.2 10h3.6v3H6.2zM5.5 4.5h5M3.8 6v1.8c0 .7.5 1.2 1.2 1.2H8v1M12.2 6v1.8c0 .7-.5 1.2-1.2 1.2H8',
   // Two boxes and the arrow between them: 数据迁移.
-  migrate: 'M1.8 3.2h4.4v4.4H1.8zM9.8 8.4h4.4v4.4H9.8zM4 9.6v1.2c0 .8.6 1.4 1.4 1.4h2.4m-1.4-1.6L8 12.2l-1.6 1.6',
 };
 
 function Icon({ name }: { name: keyof typeof icons }) {
@@ -793,13 +792,18 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   }
 
   /** `closed`: added after its dialog closed, so the sidebar lists it without opening its group (owner 12-03). */
-  async function addedWorkspace(path: string, closed: boolean) {
+  /** `importData`: 「从旧环境导入数据」 was checked: the new workspace's migration page opens (unless the dialog was closed first). */
+  async function addedWorkspace(path: string, closed: boolean, importData: boolean) {
     if (!connection) return;
     if (!closed) {
       setExpandedGroup(workspaceKey(path));
       setWorkspacesExpanded(true);
     }
     await refresh(connection.key, true);
+    if (importData && !closed) {
+      setDialog(undefined);
+      showMigration(path);
+    }
   }
 
   /**
@@ -868,10 +872,13 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     setCenterPage('workflows');
   }
 
-  /** 数据迁移; `workspace`: 「⋯ → 导入」 of that workspace, a new migration into it on this host. */
-  function showMigration(workspace?: string) {
+  /**
+   * 数据迁移, opened only for a workspace (its 「⋯ → 导入」, or one 添加工作空间 just made with 「从旧环境导入数据」): a new
+   * migration into it on this host.
+   */
+  function showMigration(workspace: string) {
     setMobileNav(false);
-    if (workspace) setMigrationPreset(current => ({ workspace, serial: (current?.serial ?? 0) + 1 }));
+    setMigrationPreset(current => ({ workspace, serial: (current?.serial ?? 0) + 1 }));
     setCenterPage('migration');
   }
 
@@ -1287,8 +1294,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           onClick={showMemory}><Icon name="folder" />记忆</button>
         <button className="shell-button shell-workflows-nav" aria-current={workflowsOpen ? 'page' : undefined}
           onClick={showWorkflows}><Icon name="flow" />工作流</button>
-        <button className="shell-button shell-migration-nav" aria-current={migrationOpen ? 'page' : undefined}
-          onClick={() => showMigration()}><Icon name="migrate" />{MIGRATION_COPY.title}</button>
       </div>
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
@@ -1693,7 +1698,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       </div>
     </Dialog>}
     {dialog === 'workspace-add' && connection && <WorkspaceAdd key="workspace-add" transport={transport} connectionKey={connection.key}
-      root={root} initialPath={addPath} onAdded={(workspace, closed) => void addedWorkspace(workspace.path, closed)} onClose={() => setDialog(undefined)} />}
+      root={root} initialPath={addPath} onAdded={(workspace, closed, importData) => void addedWorkspace(workspace.path, closed, importData)} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-rename' && connection && workspaceTarget && <WorkspaceRename key="workspace-rename" transport={transport}
       connectionKey={connection.key} workspace={workspaceTarget} place={workspaceIndex} onClose={() => setDialog(undefined)}
       onRenamed={(index, closed) => {

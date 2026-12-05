@@ -16,6 +16,17 @@
 .migration-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: start; gap: 10px; }
 .migration-ssh { display: grid; grid-template-columns: minmax(0, 2fr) minmax(64px, 0.6fr) minmax(0, 1fr) auto; align-items: end; gap: 8px 10px; }
 .migration-kit { font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
+.migration-kit-install { display: grid; gap: 6px; min-width: 0; }
+.migration-guide { display: grid; gap: 8px; min-width: 0; }
+.migration-environments { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.migration-environments legend { width: 100%; }
+.migration-guide ol { display: grid; gap: 8px; margin: 0; padding-left: 22px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.migration-guide li { display: grid; gap: 4px; min-width: 0; }
+.migration-guide-code { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 8px; min-width: 0; }
+.migration-guide-code code { flex: 1 1 260px; padding: 6px 8px; white-space: pre-wrap; }
+.migration-skip { margin-left: 8px; padding: 1px 7px; border-radius: 9px; background: var(--green-bg); color: var(--green); font-size: calc(12px * var(--pf-ui-scale, 1)); white-space: nowrap; }
+.migration-kit-install .migration-row { align-items: center; }
+.migration-kit-install .migration-kit { flex: 1 1 260px; min-width: 0; }
 .migration-page code { padding: 1px 5px; border-radius: 4px; background: var(--sub); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; word-break: break-all; }
 .migration-login { display: grid; gap: 10px; min-width: 0; }
 .migration-check { display: flex; align-items: flex-start; gap: 8px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
