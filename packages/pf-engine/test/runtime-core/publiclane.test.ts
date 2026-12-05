@@ -18,7 +18,8 @@ import type { api } from '@polyforge/pf-core/contract';
 import {
   LaneCache, confirmLaneRelaxations, laneDirHash, unconfirmedRelaxations, relaxationKey, type Lane,
 } from '@polyforge/pf-core/workflow';
-import { RTStarted, start } from '@polyforge/pf-engine/runtime/core';
+import { RTStarted, checkBundle, refusedBundles, start } from '@polyforge/pf-engine/runtime/core';
+import { PfError } from '@polyforge/pf-core/errors';
 import { PublicLanes, looserKeys } from '@polyforge/pf-engine/runtime/scene';
 import { jobOf } from '@polyforge/pf-engine/runtime/state';
 import { FakeHub, newTestRuntime, workItem, type Rig } from './helpers.ts';
@@ -242,4 +243,28 @@ test('looserKeys reads each step\'s declared access (summarizeLane): only networ
   const lane = { steps: [{ id: 'fix', access: { network: 'open' } }, { id: 'review', access: { files: 'read-only' } }, { id: 'merge' }] } as unknown as Lane;
   assert.deepEqual(looserKeys(lane).map(relaxationKey), ['fix.network=open']);
   assert.deepEqual(looserKeys({ steps: [] } as unknown as Lane), []);
+});
+
+test('a pinned version this credential cannot read (AIHub 404): no pre-claim refusal; the claim ends blocked with the reason, no capsule', T, async () => {
+  const wi = 'wi_hidden';
+  const pr = await pinRig(wi, {});
+  try {
+    const hidden = 'sha256:' + 'ef'.repeat(32);
+    pr.reg.workflowArchive = async (hash: string) => {
+      pr.reg.fetched.push(hash);
+      throw new PfError('CORE-404', 'workflow archive ' + hash);
+    };
+    pr.hub.bundle = 'pub-lane';
+    pr.hub.items.set(wi, workItem(wi, { bundle_name: 'pub-lane', lane_pin: { source: 'public', name: 'pub-lane', version: 2, hash: hidden } }));
+    await checkBundle(pr.rig.r, wi, 'proj', 'pub-lane', { source: 'public', name: 'pub-lane', version: 2, hash: hidden }); // the submit pre-check lets it through
+    assert.equal((await refusedBundles(pr.rig.r, [['proj', 'pub-lane', { source: 'public', name: 'pub-lane', version: 2, hash: hidden }]])).size, 0, 'the drain claims it');
+    const e = await rejection(start(pr.rig.r, null, wi, {}));
+    assert.match(e.message, /the public workflow pub-lane@v2 \(sha256:(ef){32}\) is not readable with this machine's AIHub credential/);
+    assert.equal(pr.hub.claimCount(), 1, 'claimed');
+    assert.equal(pr.hub.lastEnd()?.status, 'blocked', 'then ended blocked');
+    assert.match(pr.hub.lastEnd()?.note ?? '', /not readable .*CORE-404.*nothing ran and the work item is blocked/);
+    assert.equal(fs.existsSync(join(pr.rig.ws, 'capsules', wi)), false, 'no capsule was made');
+  } finally {
+    await pr.done();
+  }
 });

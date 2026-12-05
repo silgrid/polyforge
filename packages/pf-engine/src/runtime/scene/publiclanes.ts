@@ -10,7 +10,7 @@
 
 import type { api } from '@polyforge/pf-core/contract';
 import { registryAbsent } from '@polyforge/pf-core/aihub';
-import { errorText } from '@polyforge/pf-core/errors';
+import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import {
   installedLanes, relaxationKey, unconfirmedRelaxations, type InstalledLane, type Lane, type LaneCache, type RelaxedKey,
 } from '@polyforge/pf-core/workflow';
@@ -45,6 +45,30 @@ export interface PublicLanesOptions {
  */
 export function looserKeys(lane: Pick<Lane, 'steps'>): RelaxedKey[] {
   return summarizeLane(lane.steps.map((s) => ({ id: s.id, access: s.access }))).looser.map((k) => ({ step: k.step, key: k.key, value: k.value }));
+}
+
+/**
+ * PinUnreadable: AIHub answered "not found" for a pinned public version's archive with this Cell's credential — a
+ * project workflow of a project this credential cannot read, or a store that lacks it. A claim of such a work item
+ * ends it blocked with the reason (not a refusal that leaves it queued: no retry on this host reads it).
+ */
+export class PinUnreadable extends Error {
+  readonly pin: { name: string; version?: number; hash?: string };
+  constructor(pin: { name: string; version?: number; hash?: string }, cause: unknown) {
+    super(
+      `the public workflow ${pin.name}@v${pin.version ?? 0} (${pin.hash ?? ''}) is not readable with this machine's AIHub credential ` +
+        `(AIHub answered ${errorText(cause)}): a project workflow reads only for its project's members and the machines claiming its work items`,
+      { cause },
+    );
+    this.name = 'PinUnreadable';
+    this.pin = pin;
+  }
+}
+
+/** notFound: AIHub's own not-found answer (a JSON CORE-404, or the plain 404 of a store without the route). */
+function notFound(err: unknown): boolean {
+  const ae = asPfError(err);
+  return ae !== null && (ae.code === 'CORE-404' || ae.code === 'HTTP-404');
 }
 
 /** One Cell's installs and pinned-version fetches. */
@@ -125,9 +149,17 @@ export class PublicLanes {
     return { lanes, registry };
   }
 
-  /** fetch: the lane directory of the public version hash of lane name — the cache's, else fetched from AIHub by hash. */
-  fetch(name: string, hash: string): Promise<string> {
-    return this.#o.cache.ensure(hash, name, (h) => this.#o.hub.workflowArchive(h), this.#o.keep?.() ?? []);
+  /**
+   * fetch: the lane directory of the public version hash of lane name — the cache's, else fetched from AIHub by hash
+   * with this Cell's credential; AIHub's not-found answer rejects PinUnreadable (version names it in the reason).
+   */
+  async fetch(name: string, hash: string, version?: number): Promise<string> {
+    try {
+      return await this.#o.cache.ensure(hash, name, (h) => this.#o.hub.workflowArchive(h), this.#o.keep?.() ?? []);
+    } catch (err) {
+      if (notFound(err)) throw new PinUnreadable({ name, version, hash }, err);
+      throw err;
+    }
   }
 
   /** unconfirmed: the looser keys (relaxationKey strings) of lane, version hash, this host has not confirmed. */

@@ -84,6 +84,8 @@ export interface laneStage {
   backfill?: boolean;
   /** the looser access keys of a public version this host has not confirmed (the claim ends blocked naming them) */
   unconfirmed?: string[];
+  /** why the pinned public version cannot be read here (AIHub's 404 to this Cell's credential): the claim ends blocked with it */
+  unreadable?: string;
 }
 
 /** runtime.closePark (recover.go:788): a close parked on a live Run. */

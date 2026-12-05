@@ -34,6 +34,7 @@ import { logf, removeAll, SkipDir, walk } from './goutil.ts';
 import { compareGo, mkdirAllAsync, readFileAsync } from '@polyforge/pf-core/gostd';
 import type { SceneHost } from './host.ts';
 import { dirExists } from './scene.ts';
+import { PinUnreadable } from './publiclanes.ts';
 
 /** RelMaterializeMarker is the completion marker: sync/materialized.json. */
 export const RelMaterializeMarker = 'sync/materialized.json';
@@ -267,6 +268,8 @@ export async function stageCheckedLane(
   try {
     st = await stageLane(host, project, bundle, pin);
   } catch (err) {
+    // a pinned version this Cell's credential cannot read: claimed, then ended blocked with the reason
+    if (err instanceof PinUnreadable) return { bundle, source: SourcePublic, files: new Map(), pin, unreadable: err.message };
     throw refuse(err);
   }
   let scratch: string;

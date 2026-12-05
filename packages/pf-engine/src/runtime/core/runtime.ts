@@ -32,8 +32,8 @@ import type { runtime as seams } from '../../seams/index.ts';
 import { appendHandoff, handoffPath, labelsOf, laneChangedLabels, read as readLedger, sprintf, Waiver, waivers } from '../../stepcall/index.ts';
 import { Queue } from '../../supervise/index.ts';
 import {
-  RelMaterializeMarker, adoptStaged, materialize, prepareCapsule, quarantineCapsule, quarantinedGitDirs, sealReadOnly,
-  stageAdopt, stageCheckedLane, type SceneHost,
+  PinUnreadable, RelMaterializeMarker, adoptStaged, materialize, prepareCapsule, quarantineCapsule, quarantinedGitDirs,
+  sealReadOnly, stageAdopt, stageCheckedLane, type SceneHost,
 } from '../scene/index.ts';
 import {
   StateClaiming, StateDone, StateEndPending, StatePaused, StateRunning, StateSealing, canonicalID, claimAnswerID,
@@ -588,6 +588,11 @@ export async function claimPlaceholder(
       return abandonClaim(r, j, asErr(ferr), errorText(ferr));
     }
   }
+  // a pinned version this Cell's credential cannot read ends blocked with the reason, before any capsule exists
+  if (j.lane?.unreadable) {
+    const note = `${j.lane.unreadable}; nothing ran and the work item is blocked — run it on a machine whose AIHub credential reads its project, or cancel it`;
+    return abandonClaim(r, j, new PfError(ERROR_CODES.ErrDaemonConflict, note), note);
+  }
   // OD-AM15: a public version loosening access keys this host has not confirmed never runs silently — the claim
   // ends blocked naming them, before any capsule exists; once confirmed here, pf resume claims it again
   const unconfirmed = j.lane?.unconfirmed ?? [];
@@ -731,6 +736,8 @@ export async function checkBundle(r: Runtime, wi: string, project: string, bundl
   try {
     lane = await readLane(r, project, bundle, pin);
   } catch (err) {
+    // a pinned version this Cell cannot read is no pre-claim refusal: the claim ends the work item blocked with why
+    if (err instanceof PinUnreadable) return;
     ferr = err;
   }
   if (ferr === null && lane === null) ferr = bundleNotInstalled(r, project, bundle, pin);
@@ -826,7 +833,7 @@ export async function resolveLane(r: Runtime, project: string, bundle: string, p
       // an unreadable snapshot: the cache or AIHub serves the version
     }
   }
-  return { dir: await r.cfg.publicLanes.fetch(pin.name, pin.hash ?? ''), source: SourcePublic, pin, backfill: false };
+  return { dir: await r.cfg.publicLanes.fetch(pin.name, pin.hash ?? '', pin.version), source: SourcePublic, pin, backfill: false };
 }
 
 /** Runtime.bundleNotInstalled (runtime.go:1277): the WFC-123 refusal; null when no workflows dir is configured. */
@@ -857,6 +864,7 @@ export async function refusedBundles(
     try {
       lane = await readLane(r, project, bundle, pin);
     } catch (e) {
+      if (e instanceof PinUnreadable) continue; // claimable: the claim ends it blocked with the reason
       err = asErr(e);
     }
     if (err === null && lane === null) err = bundleNotInstalled(r, project, bundle, pin);

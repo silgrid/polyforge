@@ -8,7 +8,7 @@
 // module's own.
 
 export type { ResolvedLane, SceneHost } from './host.ts';
-export { PublicLanes, installsTTLMs, looserKeys, type PublicLanesHub, type PublicLanesOptions } from './publiclanes.ts';
+export { PinUnreadable, PublicLanes, installsTTLMs, looserKeys, type PublicLanesHub, type PublicLanesOptions } from './publiclanes.ts';
 export {
   dirExists, ensureWorkItemFile, materialize, prepareCapsule, quarantineCapsule, quarantinedGitDirs, sceneSeams,
   sealReadOnly, writeCapsuleGitignore,
