@@ -132,7 +132,8 @@ const unregisteredTitle = '未登记的映射';
 
 /** A desktop's tabs of a workspace (owner 12-05): its name and state, its project bindings, its upkeep. */
 const workspaceTabs = [
-  { id: 'basics', label: '基本信息' }, { id: 'bindings', label: '项目绑定' }, { id: 'upkeep', label: '维护', sections: ['maintenance'] },
+  { id: 'basics', label: '基本信息' }, { id: 'bindings', label: '项目绑定', sections: ['bindings'] },
+  { id: 'upkeep', label: '维护', sections: ['maintenance'] },
 ] as const satisfies readonly PageTab<string>[];
 
 /** One workspace, edited in place; `onDeleted` after a delete. `section`: the one it opens at (a desktop shows its tab). */
@@ -169,7 +170,7 @@ export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted, secti
     </Section>
     </div>
     <div role="tabpanel" hidden={!phone && tab !== 'bindings'}>
-    <Section title="项目绑定" scope="host">
+    <Section id="bindings" title="项目绑定" scope="host">
       {index.unavailable && <ErrorDetail className="pf-settings-error" detail={index.unavailable}>无法读取 AIHub 配置，项目暂不可编辑。</ErrorDetail>}
       {cells.length ? <>
         <Help>勾选即保存；一个项目在同一 AIHub 只能绑一个工作空间。</Help>

@@ -116,7 +116,7 @@ test.describe('at a place', () => {
   // A short window: the 默认值 section starts out of view.
   test.use({ viewport: { width: 1280, height: 520 } });
 
-  test('{ page: models, harness: claude, section: defaults } opens Claude Code scrolled to its 默认值', async ({ page }) => {
+  test('{ page: models, harness: claude, section: defaults } opens Claude Code on its 默认值 tab, the section in view', async ({ page }) => {
     test.setTimeout(90_000);
     expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
     expect((await page.request.post(`${origin}/api/web-auth`, { data: { password: 'fixture-secret' } })).ok()).toBe(true);
@@ -124,8 +124,9 @@ test.describe('at a place', () => {
     await page.goto(`${origin}/?place=${encodeURIComponent(JSON.stringify(place))}`);
     await expect(settings(page)).toBeVisible({ timeout: 30_000 });
     await expect(harnessButton(page, 'Claude Code')).toHaveAttribute('aria-pressed', 'true');
+    // dev.31 SETLAYOUT: the section's tab (默认值) shows, the section at its top in view.
+    await expect(detail(page).getByRole('tab', { name: '默认值', exact: true })).toHaveAttribute('aria-selected', 'true');
     const defaults = detail(page).getByRole('region', { name: '默认值', exact: true });
     await expect(defaults).toBeInViewport();
-    expect(await settings(page).locator('.pf-settings-content').evaluate(content => content.scrollTop)).toBeGreaterThan(0);
   });
 });

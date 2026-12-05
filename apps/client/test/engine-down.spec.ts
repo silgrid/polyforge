@@ -111,6 +111,7 @@ test('an engine refused by its configuration: the page opens, Settings says why 
   await goToSettings(page, tab('工作空间'));
   await expect(settings(page).getByRole('alert').filter({ hasText: '执行引擎未运行' })).toBeVisible();
   const detail = settings(page).getByRole('region', { name: '工作空间详情' });
+  await detail.getByRole('tab', { name: '项目绑定', exact: true }).click();
   const binding = detail.getByRole('region', { name: 'AIHub default' });
   const names = binding.getByRole('textbox', { name: '项目名（逗号或空格分隔）' });
   await expect(names).toHaveValue('demo');
