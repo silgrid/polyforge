@@ -1067,6 +1067,37 @@ ok 'P2：kit 里（文档也算）没有本机路径、ssh 密钥路径、VM/旧
 ok 'VM 的 pf-channel、pf-channel-ssh 注释里没有发布账号名与域名（中性占位）' bash -c '! grep -nE "pfpub|silgrid|polyforge\.[a-z]" "$@"' \
   _ "$VM_KIT/files/pf-channel" "$VM_KIT/files/pf-channel-ssh"
 
+# ---------------------------------------------------------------- KIRI (dev.31): the host container starts privileged
+# A host as dev.31's Mac app (kiri/start.mjs: --privileged --user 0:0 PF_STATION_USER=1000:1000) and Linux installer
+# (compose privileged, user 0:0, PF_STATION_USER=<uid:gid>) start one; an older image the smoke keeps on the way its own
+# app started it (its image user, unprivileged). smokelib.Station's docker run, with docker replaced by a recorder.
+st_args() {   # st_args LEGACY(0|1): the docker run arguments smokelib.Station.start uses
+  python3 -I - "$LIB/smoke" "$1" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import smokelib
+seen = []
+smokelib.docker = lambda *cmd, **kw: seen.append(cmd) or ('0.0.0.0:1' if cmd[0] == 'port' else 'id')
+st = smokelib.Station('n', 'img', 'sv', 'wv', 'net', legacy=sys.argv[2] == '1')
+st.start()
+print(' '.join(seen[0]))
+PY
+}
+ok 'smokelib.Station：主机按 dev.31 的方式起（--privileged --user 0:0 PF_STATION_USER=1000:1000，与 kiri/start.mjs 相同）' bash -c '
+  [[ $1 == *" --privileged --user 0:0 -e PF_STATION_USER=1000:1000 "* && $1 == *" img" ]]' _ "$(st_args 0)"
+ok 'smokelib.Station(legacy=True)：老镜像照它当年的方式起（镜像自己的用户，不特权）' bash -c '[[ $1 == *" img" && $1 != *--privileged* && $1 != *"--user 0:0"* && $1 != *PF_STATION_USER* ]]' _ "$(st_args 1)"
+ok 'kiri/start.mjs 的启动参数仍是 smokelib 模仿的那组（--privileged --user 0:0、PF_STATION_USER=1000:1000）' bash -c '
+  grep -q "'"'"'--privileged'"'"', '"'"'--user'"'"', '"'"'0:0'"'"'" "$1" && grep -q "^const stationUser = '"'"'1000:1000'"'"';" "$1"' _ "$APPS/workstation/kiri/start.mjs"
+ok 'msmoke：dev.25 的卷与回退后的老镜像、M（有种子）镜像按老方式起，本版本镜像按 dev.31 的方式' bash -c '
+  grep -q "self.station(f.{label}-old., self.a.old_image, state, ws, legacy=True)" "$1" && grep -q "self.station(.ro-back., self.a.old_image, state, ws, legacy=True)" "$1" &&
+  grep -q "self.station(.cu., a.image, state, ws, cj, legacy=bool(a.seed_version))" "$1" && grep -q "Station(name, image, state, workspace, self.net, channel_json=channel, platform=self.a.platform," "$1" &&
+  grep -q "legacy=legacy" "$1"' _ "$LIB/smoke/msmoke.py"
+ok 'tailscale-e2e：主机与 root 主机都按 Linux 安装器的方式起（--privileged --user 0:0，PF_STATION_USER 1000:1000 / 0:0）' bash -c '
+  grep -q "def run_host(self, name, volumes, user=PF_LINUX_HOST, origin=PRIMARY):" "$1" &&
+  grep -q "^PF_LINUX_HOST = (.--privileged., .--user., .0:0., .-e., .PF_STATION_USER=1000:1000.)" "$1" &&
+  grep -q "user=(.--privileged., .--user., .0:0., .-e., .PF_STATION_USER=0:0.)" "$1"' _ "$LIB/smoke/tailscale-e2e.py"
+ok 'ssh-e2e real.ts：装好的主机容器是特权的（安装器的 compose）' grep -q "HostConfig.Privileged" "$LIB/smoke/ssh/real.ts"
+
 # ---------------------------------------------------------------- B7: the VM's daily self-check (dev.31)
 # pf-vm-selfcheck against a temp channel root, in a network namespace of its own where a TLS server on 127.0.0.1:443
 # serves site.test with a certificate from a test CA (SSL_CERT_FILE: OpenSSL's own variable, honoured under -I); stub
