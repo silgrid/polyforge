@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { InitResult, WorkspaceDeletePlan, WorkspaceIndex } from '@polyforge/shared';
 import type { BindingResult, Harness, ListFailure, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted } from '../../shared/contract.ts';
 import type { HarnessSetup } from '../useHarnessSetup.ts';
@@ -14,7 +15,8 @@ export type SettingsPage =
   | 'workstation' | 'hosts' | 'github' | 'git-identity' | 'remote' | 'devices' | 'environment'
   | 'models' | 'subagents' | 'tiers'
   | 'cells' | 'projects' | 'users'
-  | 'workspaces';
+  | 'workspaces'
+  | 'debug';
 /**
  * What an opening puts the focus on once it shows: `key` the selected host's or AIHub's key field, `pair` 手机's
  * 添加手机, `name` and `enabled` the selected workspace's name field and 启用 switch.
@@ -207,6 +209,8 @@ export type SettingsViewProps = {
   place?: SettingsPlace;
   /** Each page the dialog goes to, to open on it next time (S17). */
   onNavigate?: (page: SettingsPage) => void;
+  /** 设置 › 主机 › 调试 on a phone: App's 调试 panel, `active` while the page shows (debug/DebugPanel.tsx). */
+  debugPanel?: (active: boolean) => ReactNode;
   workstation?: SettingsWorkstation;
   claudeLoginEnabled?: boolean;
   preferences?: SettingsPreferences;
