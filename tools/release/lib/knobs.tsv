@@ -1,8 +1,9 @@
 # knobs.tsv: every test-only switch of the product (lane TESTA, Lody item 6), read by lib/knob-audit.py.
 # Columns (tab-separated): name  kind  class  reach  where  note
 #   kind   env (process environment) | build-env (build scripts only) | android-extra (intent extra) | android-file
-#          (a file in the app's private dir) | android-component (an exported component) | ios | hook (a string that
-#          must never be in a shipped JS bundle) | marker (a test-only code path without a name of its own)
+#          (a file in the app's private dir) | android-component (a component: the APK check reports it exported, in
+#          the package but not exported, or absent) | ios | hook (a string that must never be in a shipped JS bundle) |
+#          marker (a test-only code path without a name of its own)
 #   class  bypass (can replace or switch off a signature, sha256 or TLS-trust check: must be unreachable in a release)
 #          trust (redirects a trust-relevant endpoint, the checks stay on) | test (timing, tracing, fault injection,
 #          names) | debug (debug builds only) | build (build/packaging scripts, never at run time)

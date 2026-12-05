@@ -485,8 +485,9 @@ def status(as_json, verify):
     try:
         st = os.statvfs(ROOT)
         used = 100 - (st.f_bavail * 100 // st.f_blocks) if st.f_blocks else 0
+        free = st.f_bavail * st.f_frsize   # what this account may still write (publish-vm's room check)
     except OSError:
-        used = -1
+        used, free = -1, -1
     try:
         caddy = subprocess.run(['systemctl', 'is-active', 'caddy'], capture_output=True, text=True, timeout=10).stdout.strip() or 'unknown'
     except (OSError, subprocess.SubprocessError):
@@ -553,7 +554,7 @@ def status(as_json, verify):
         incoming = sorted(os.listdir(p('incoming')))
     except FileNotFoundError:
         incoming = []
-    out = {'schema': 1, 'time': utc(), 'disk_used_pct': used, 'caddy': caddy, 'lock': lock_state(), 'helpers': helpers,
+    out = {'schema': 1, 'time': utc(), 'disk_used_pct': used, 'disk_free_bytes': free, 'caddy': caddy, 'lock': lock_state(), 'helpers': helpers,
            'ledger': {'rows': len(ledger.rows), 'sha256': ledger_sha, 'append_only': ledger_append_only()},
            'channels': channels, 'site': site, 'keys': keys, 'incoming': incoming, 'aliases': aliases_now()}
     json.dump(out, sys.stdout, indent=1, sort_keys=True)

@@ -81,14 +81,11 @@ online_same() {   # the online channel serves the local files' bytes (manifest, 
   rm -rf "$tmp"
 }
 vm_ready() {   # read only: status of the VM against the kit and the mirror (publish-vm checks the same again)
-  local tmp h
+  local tmp
   tmp=$(mktemp -d)
   pub_ssh status --json --verify > "$tmp/vm.json" || { rm -rf "$tmp"; echo "取不到 VM 状态（$PUB_USER）"; return 1; }
   pfc_at "$MIRROR_ROOT" status --json --verify > "$tmp/mirror.json"
-  for h in pf-channel pf-channel-ssh; do
-    [[ $(jq -r --arg h "$h" '.helpers[$h]' "$tmp/vm.json") == "$(sha256sum "$VM_KIT/files/$h" | cut -d ' ' -f1)" ]] ||
-      { rm -rf "$tmp"; echo "VM 上的 $h 与 kit 不同"; return 1; }
-  done
+  vm_helpers_current "$tmp/vm.json" 2>&1 || { rm -rf "$tmp"; return 1; }
   [[ $(jq -r .lock "$tmp/vm.json") == free && $(jq -r .ledger.append_only "$tmp/vm.json") == true ]] ||
     { rm -rf "$tmp"; echo 'VM 锁被占或 ledger 不是 append-only'; return 1; }
   [[ $(channel_view "$tmp/vm.json" "$DIST_CHANNEL") == "$(channel_view "$tmp/mirror.json" "$DIST_CHANNEL")" ]] ||

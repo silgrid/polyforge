@@ -629,6 +629,29 @@ site_only_guard() {
   bad=$(cd "$cw/upload" && find files/site -mindepth 1 ! -type f ! -type d)
   [[ -z $bad ]] || { echo "只发主页：upload/ 里有非普通文件：$bad" >&2; return 1; }
 }
+# vm_helpers_current STATUS_JSON: the VM's pf-channel and pf-channel-ssh (a `pf-channel status --json`) are the kit's
+# bytes (preflight's vm_ready, publish-vm). Otherwise names the ones that differ and the remedy: an older pf-channel
+# refuses what this kit stages (dev.31: the base/arm64 series), so the first release after a kit change reinstalls them.
+vm_helpers_current() {
+  local h vm kit bad=''
+  for h in pf-channel pf-channel-ssh; do
+    vm=$(jq -r --arg h "$h" '.helpers[$h] // "无"' "$1" 2> /dev/null) kit=$(sha256sum "$VM_KIT/files/$h" | cut -d ' ' -f1)
+    [[ $vm == "$kit" ]] || bad+="${bad:+、}$h（VM ${vm:0:12}，kit ${kit:0:12}）"
+  done
+  [[ -z $bad ]] || { echo "VM 上的 $bad 与 kit 不同：先用 vm/provision.sh 重装 VM 上的 pf-channel 与 pf-channel-ssh（只装 kit 的字节，不动频道内容；dev.31 起 kit 发 base/arm64 系列，旧的 pf-channel 拒收），再重跑这一步" >&2; return 1; }
+}
+# vm_room STATUS_JSON UPLOAD_DIR: the VM (a `pf-channel status --json`) has room for UPLOAD_DIR: disk_free_bytes >= 2 x
+# its bytes + 1 GiB (plan v1 §4.2: the upload lands in incoming/, promote links it into place; the margin keeps the
+# ledger, pointers/ and Caddy's logs writable). Says what is missing otherwise.
+vm_room() {
+  local free size need
+  free=$(jq -er '.disk_free_bytes | select(type == "number" and . >= 0)' "$1" 2> /dev/null) ||
+    { echo "VM 的 status 没有可用的 disk_free_bytes（没有这个字段：VM 上的 pf-channel 比 kit 旧，先跑 vm/provision.sh；-1：VM 读不了磁盘）" >&2; return 1; }
+  size=$(find "$2" -type f -printf '%s\n' | awk '{ s += $1 } END { printf "%d\n", s }')
+  need=$((2 * size + 1024 * 1024 * 1024))
+  (( free >= need )) ||
+    { echo "VM 剩余 $free B，本次上传 $size B，需要 ≥ 2×上传量＋1 GiB = $need B：先 prune-vm 修剪或扩容 VM 磁盘" >&2; return 1; }
+}
 # status_problems STATUS_JSON CHANNEL: files whose bytes differ from the ledger, unledgered or unknown files.
 status_problems() {
   jq -r --arg c "$2" '.channels[$c] // {files:{}} | ((.files | to_entries[] | select(.value.mismatch or .value.unledgered)
