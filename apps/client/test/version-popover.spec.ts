@@ -196,3 +196,27 @@ test('the popover is 10% narrower than its former 272 px, and its texts keep one
     expect(await textLines(panel(page).locator(selector)), selector).toEqual({ lines: 1, cut: false });
   await expect(panel(page).getByRole('button', { name: '更新到 0.3.0-dev.29', exact: true })).toBeVisible();
 });
+
+test('under the brand it starts at the brand\'s left edge and keeps 8 px inside the window, by the width the stylesheet gives it, desktop and 390 px @host30', async ({ page }) => {
+  await signIn(page);
+  const trigger = rail(page).locator('.shell-brand-button');
+  for (const viewport of [{ width: 1100, height: 740 }, { width: 390, height: 800 }]) {
+    await page.setViewportSize(viewport);
+    // At 390 px the rail is a drawer behind 「会话导航」.
+    const drawer = page.getByRole('button', { name: '会话导航', exact: true });
+    if (await drawer.isVisible()) await drawer.click();
+    for (const left of [40, viewport.width - 60]) {
+      // The brand moved to where it stands: near the left edge, then near the right one, where the window clamps it.
+      await trigger.evaluate((node, at) => { Object.assign((node as HTMLElement).style, { position: 'fixed', left: `${at}px`, top: '60px', zIndex: '1000' }); }, left);
+      await open(page, trigger);
+      const button = (await trigger.boundingBox())!;
+      const box = (await panel(page).boundingBox())!;
+      const where = `${viewport.width} px, brand at ${button.x}`;
+      expect(Math.abs(box.width - Math.min(245, viewport.width - 16)), `${where}: width ${box.width}`).toBeLessThanOrEqual(1);
+      if (button.x + box.width <= viewport.width - 8) expect(Math.abs(box.x - button.x), `${where}: under the brand`).toBeLessThanOrEqual(1);
+      else expect(Math.abs(box.x + box.width - (viewport.width - 8)), `${where}: 8 px inside the window`).toBeLessThanOrEqual(1);
+      await trigger.click();
+      await closed(page, trigger);
+    }
+  }
+});

@@ -150,7 +150,7 @@ One row per group, exactly as `pf help` prints it:
 
 | `pf help` group | Verbs |
 | --- | --- |
-| Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg` (`send`, `list`, `members`, `group create`/`add`/`leave`/`delete`, `ack`, `show`, `contacts`) |
+| Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `fleet` (`live` — the fleet as AIHub sees it, below), `msg` (`send`, `list`, `members`, `group create`/`add`/`leave`/`delete`, `ack`, `show`, `contacts`) |
 | Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `--transcript` — a step agent's conversation, below —, `--artifact`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--tier <name>`, `--clear-tier`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source, a capability tier expanded through the Host `[step_tiers]` catalog by the next dispatch (an explicit `--models` outranks it; `default` means unset), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts chains and tiers too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a queued work item's params included, riding the reserved `step_params` attrs key until its claim, and its tier riding this daemon's local pending override record; polyforge#270: a models/tier overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a queued work item's per-ticket layer is its `step_params` attrs key), `ops` (`status`, `auto`, `max`, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits and automatic claims are refused `DAEMON-409` (an analysis request waits queued) while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the station's restart —, and `end-session` — aihub-direct, admin/maintainer), `task` (`list`, `show`, `cancel` — the one-shot analysis tasks; `analysis-write`, a running analysis task's own write), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes — below) |
 | Management face (M1–M5) | `whoami` (the calling key's own user, below), `users` (`search`: the member picker, below), `api-keys`, `projects` (`members list`/`add`/`set-role`/`remove`, below), `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `config` (the one `cli.toml` writer; the station applies each write at once — Cells themselves are added and removed in the host page's Settings › AIHub › Connections), `cell` (`list` only: the Host's Cell registry, read-only — below), `workflows` (the read-only workflow face, below) |
 | Diagnostics | `doctor` (examines every Cell — the default Cell's full report, then one section per named Cell, each Cell-level read carrying its `X-PF-Profile`; `--prune-scratch` removes the stale scratch batches inside the fixed categories (`raw/` past 3 days, `tasks/` and `sessions/` past 14 days, whole run directories; entries outside the categories are only ever reported); `--prune-capsules` acts on the entries the `capsule retention` row calls reclaimable or retired — past the 14-day retention, holding no uncommitted or unpushed task-repo work: a wrapped work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json`, and terminal work items' external git dirs, staged adopt chains (`pf submit --adopt-capsule`'s copy, left when no claim took it) and failed or canceled ones' set-aside scenes are removed — a commit counts as pushed when either the task clone's own or the mapped workspace's `.repo/<name>` clone's remote-tracking refs reach it; a capsule holding such work, and the work item's git dirs, are kept and named; `--prune-rebuildables` removes the rebuildable build products the `rebuildable artifacts` row counted — the directories a repository declares at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repo-root-relative literal; read from the mapped workspace's `.repo/<name>` clone's committed default branch, the commit recorded in the report) from the `repos/*` task clones of terminal work items' capsules (wrapped, failed or canceled, live or set aside) no daemon job holds, without waiting for the 14-day retention — only all-ignored directories with no tracked or untracked-not-ignored content and no nested repository, anchored to their clones, never touching `artifacts/`, `capsule.json`, the git directories, the local commits or the git status (a repository with unpushed commits loses its ignored build products and nothing else; a repository that declares nothing changes nothing; never while the daemon is down); its `disk watermark` row reports each mapped workspace's filesystem use and `capsules/` bytes and warns above 70% used; a directory several Cells map is judged once by the directory-level rows (layout, scratch, disk watermark, repo clones, host prerequisites), in the first Cell of the report that maps it, and the capsule rows count only each Cell's own capsules there; with `--json` the doctor additionally answers a top-level `cells` object — one entry per Cell of the disk set with the daemon's structured per-Cell harnesses facts (config roots, pi's step-agent auth.json as set/unset, the model-credential source and its kind incl. shared-default, claude's env-block keys as set/unset and its residual OAuth login as present/absent) and the Cell's execution-disabled reason, a probe_error naming why a Cell's daemon did not answer, values never appearing (polyforge#142, 85a2; the account page reads it)), `version` (the verb form of `pf --version`), `init` (a workspace's local layout; without `--profile`, `PF_PROFILE`, `--host` or `--config` it writes the default `[memory_policy]` block into every Cell file whose mapping carries the directory — `--json` adds `cells: [{profile, path, memory_policy}]`, one human line per Cell file; a directory no Cell maps keeps the routed Cell's file and its unmapped hint) |
@@ -365,12 +365,15 @@ summary list, `GET /api/v1/work-items/summary`, in place of `GET
 /api/v1/work-items`: the same filters (`--status`, `--bundle`, `--attr`,
 `--limit`), read gate, order and limit, each row cut to the fields a list
 shows — `id`, `slug`, `seq`, `project`, `goal`, `status`, `priority`,
-`parent_id`, `bundle_name`, `created_at`, `updated_at`, `closed_at`, and
-when present `session_fingerprint`, `landing_lock` and `waiting_for` —
+`parent_id`, `reporter`, `assignee` (`null` when none), `bundle_name`,
+`created_at`, `updated_at`, `closed_at`, and when present
+`session_fingerprint`, `session_machine`, `session_started_at`,
+`landing_lock` and `waiting_for` (an AIHub before dev.31 sends no
+`reporter`, `assignee`, `session_machine` or `session_started_at`) —
 plus `content_facts` `{acceptance, analysis, analysis_unconfirmed}`, what
 the omitted content carries, and `child_count`, how many work items name
-the row their parent (any status; a row with children is an epic). No `content`, `attrs`, `labels`, `comments`,
-`reporter`, `assignee` or `repo_inventory` is sent. The human table is the
+the row their parent (any status; a row with children is an epic). No `content`, `attrs`, `labels`, `comments`
+or `repo_inventory` is sent. The human table is the
 plain queue's, its marks (需要交互：缺验收 / 未分析 / 分析待确认 / 子票失败)
 read off `content_facts`; `--json` with `--project` is the server's raw
 page, `{items, total, next_cursor}`, without it the merged document whose
@@ -437,6 +440,67 @@ default transport, which decompresses, so the daemon hands the CLI plain
 JSON and an older pf benefits unchanged. The inbox long-poll, a handler
 that flushes, a body that is neither JSON nor text, the git mount and the
 web console are never compressed.
+
+## `pf fleet live` — the fleet as AIHub sees it
+
+`pf fleet live [--project P] [--mine any|reported|assigned|ran] [--machine
+M] [--json]` (polyforge#286 dev.31) reads AIHub's live view of the fleet,
+`GET /api/v1/fleet/live`, through the station's `/aihub` proxy of the Cell
+the invocation routes to. `pf ops` manages this host; `pf fleet` shows
+every host that reports to that AIHub, read only.
+
+Each host's station sends a live summary with its machine heartbeat once
+the heartbeat's receipt carries `telemetry_version` ≥ 1: per Cell its
+jobs — state (`claiming`, `running`, `needs_input`, `recovering`,
+`sealing`, `paused`), step and round, harness, model and effort, when the
+step's dispatch started, `throttled` (the dispatch waits out a rate-limit
+backoff), the context percent, and for `needs_input` the waiting question
+(its id, since when, a summary cut to 200 characters on the host) — its
+slots (`max`, `busy`, `pending`, `tasks_max`, `tasks_busy`) and its drain
+(`upgrade`, `connection` while an API key rotation drains it, or empty).
+The summary is the station's `GET /status` jobs projected, no separate
+state. It goes every 60 s, and a change of a job's state, step or question
+sends the next beat early: 5 s after the change and never sooner than 5 s
+after the previous beat, so a Cell beats at most 130 times per 600 s. An
+AIHub whose receipt carries no `telemetry_version` (one that predates it)
+never gets the summary. AIHub keeps the summaries in memory only (no
+`deploy/sql`): a summary older than 120 s is marked `stale`, one older
+than 5 minutes is dropped, and after an AIHub restart the next beats
+refill the view within a minute.
+
+AIHub lists only the jobs of work items on that AIHub in a project the key
+may read (the work-item list's set). An AIHub admin's key with no project
+scope gets `admin_view: true`: every reporting machine, idle ones
+included, with its operator, slots and drain. Any other key — a
+project-scoped admin key included — sees only the machines running a job
+it may see, each with its id and the summary's age. `--project` keeps one
+project's jobs (name or id), `--machine` one machine's. `--mine` keeps the
+jobs of work items you filed (`reported`), that are assigned to you
+(`assigned`), that run on a machine you operate (`ran`, the current
+session's machine), or any of them (`any`); another value is refused
+before anything is sent (`fleet live: --mine "<v>" is not one of
+any|reported|assigned|ran`).
+
+`--json` prints AIHub's answer as is: `{as_of, mine?, stale_after_seconds,
+drop_after_seconds, admin_view, machines: [{machine_id, operator_id?,
+received_at, as_of, age_seconds, stale, slots?, drain?, jobs: [{wi, state,
+step?, round?, spawn_n?, harness?, model?, effort?, step_started_at?,
+throttled, context_pct?, question?, project, slug}]}]}`. The human face is
+a header line (the stamp, the counts, which view), the machine table in
+the admin view (`MACHINE OPERATOR SLOTS PENDING TASKS DRAIN AGE`) and one
+row per job (`WORK ITEM PROJECT MACHINE STATE STEP MODEL STEP AGE NOTE`;
+the note names `throttled`, a stale machine and the waiting question).
+
+An AIHub that predates the view answers `CORE-404` and the verb fails
+`fleet live: this AIHub has no live fleet view (…: the AIHub predates it)
+— upgrade the AIHub`; with `--mine`, an answer that does not echo it (an
+older AIHub ignores the parameter) is refused, exit 1, rather than shown
+unfiltered (`fleet live --mine: this AIHub does not filter by "mine" …`).
+A host whose version sends no summary is not listed. Inside a workflow
+step or a task agent the verb is refused `DAEMON-403` like every
+data-plane verb, and the station's `/aihub` proxy refuses a step or task
+token. The workstation service calls the same read in process
+(`fleetLive` in `@polyforge/pf-cli/verbs/fleet`).
 
 ## `pf msg` — user-to-user messages
 
@@ -2034,7 +2098,8 @@ entry) or a whole `[workspace."<path>"]` section (`projects=a,b,c`).
 data plane serves, its execution plane closes at once (`execution_disabled`
 on `GET /status` / `GET /profiles`, stderr notes it), refused `DAEMON-409`
 naming the work while the Cell holds any (a job record of any state, a
-queued or claiming submit, a running task) — and the next section opens it
+queued or claiming submit, a submit still writing its queue entry, a
+running task) — and the next section opens it
 with no restart ([config](config.md#workspacepath--the-repo-mapping)).
 Every Cell of the machine may be unbound: the station runs all the same
 and it serves every Cell's reads. A

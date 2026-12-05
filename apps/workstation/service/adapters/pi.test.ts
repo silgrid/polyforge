@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { presets } from '@polyforge/harness/access';
 import { sse } from '../../../client/src/shared/wire.ts';
 import { createStation } from '../station.ts';
 import type { PiExtensions } from '../pi-extensions.ts';
@@ -43,7 +44,7 @@ async function fixture(t: TestContext) {
   await mkdir(stateDir);
   const events: Record<string, unknown>[] = [];
   const exit = Promise.withResolvers<Error | undefined>();
-  const input = { id: randomUUID(), cwd, stateDir, onEvent: (event: Record<string, unknown>) => events.push(event), onExit: exit.resolve };
+  const input = { id: randomUUID(), cwd, stateDir, access: undefined, onEvent: (event: Record<string, unknown>) => events.push(event), onExit: exit.resolve };
   return { dir, events, exit: exit.promise, input };
 }
 
@@ -174,7 +175,7 @@ test('a session with a permission profile never asks for the Bundle extensions',
   const asked: string[] = [];
   const extensions: PiExtensions = { ...checkedExtensions(), launch: async binary => { asked.push(binary); return undefined; } };
   // The fixture has no restricted configuration, so readiness fails; the extensions are not consulted on the way.
-  await assert.rejects(createPiAdapter(undefined, extensions).start({ ...input, permissionProfile: 'read-only' }));
+  await assert.rejects(createPiAdapter(undefined, extensions).start({ ...input, access: presets['read-only'] }));
   assert.deepEqual(asked, []);
 });
 
@@ -610,14 +611,14 @@ test('permission profiles name the Pi versions they need instead of silently goi
   const capability = async (version: string) => {
     const binary = join(dir, `pi-${version.length}-${Buffer.from(version).toString('hex')}`);
     await writeFile(binary, `#!/bin/sh\nprintf '%s\\n' '${version}'\n`, { mode: 0o700 });
-    return (await createPiAdapter(() => binary).permissionCapability!(cwd)).reason ?? '';
+    return (await createPiAdapter(() => binary).accessCapability!(cwd)).refusal(presets.workspace) ?? '';
   };
   const outside = (version: string) => `项目内授权和只读需要 Pi 1.x（不低于 1.4.0），当前 Pi ${version}。`;
   for (const version of ['1.3.9', '1.0.0', '2.0.0', '0.74.2', '1.4']) assert.equal(await capability(version), outside(version));
   assert.equal(await capability(''), outside('未报告版本'));
   // A supported version passes this gate; what follows (Landlock, models) decides the rest.
   for (const version of ['1.4.0', '1.7.0', '1.12.3']) assert.doesNotMatch(await capability(version), /需要 Pi 1\.x/);
-  assert.equal((await createPiAdapter(() => undefined).permissionCapability!(cwd)).reason, '需要已安装的 Pi 1.x（不低于 1.4.0）。');
+  assert.equal((await createPiAdapter(() => undefined).accessCapability!(cwd)).refusal(presets.workspace), '需要已安装的 Pi 1.x（不低于 1.4.0）。');
 });
 
 test('rejects a wrong native state directory and a missing executable', { timeout: 5_000 }, async t => {

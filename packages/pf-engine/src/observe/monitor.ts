@@ -160,6 +160,8 @@ export interface DispatchState {
   startedAt: Date | undefined;
   /** the dispatch's `<harness>:<model>[:<effort>]` ("" = the harness default model) */
   candidate: string;
+  /** the dispatch's harness (pi | claude) */
+  harness: string;
   tracker: Tracker;
   verdicted: boolean;
   /** the dispatch asked the owner and waits with its process resident: no rule judges it */
@@ -540,6 +542,7 @@ export class Monitor {
       step: f.step,
       startedAt: f.startedAt,
       candidate: f.model ? harness.candidateString({ harness: harness.of(f.harness), model: f.model, effort: f.effort ?? '' }) : '',
+      harness: harness.of(f.harness),
       tracker: tr,
       verdicted: false,
       awaiting: false,
@@ -705,6 +708,7 @@ export class Monitor {
       lastWorkAt: snap.lastWork,
       inDispatch: true,
       candidate: d.candidate,
+      harness: d.harness,
       waitCalls: d.waitsBefore.calls + snap.waitCalls,
       waitSeconds: d.waitsBefore.secs + snap.waitSeconds,
       context: await d.ctx.read(snap.contextWindows),

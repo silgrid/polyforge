@@ -11,7 +11,7 @@ import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineS
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
 import type { HostAihubRead } from './aihub-client.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
-import { Button, Empty, failureDetail, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, useSettingsAction } from './ui.tsx';
+import { Button, Empty, failureDetail, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, useDetailLevel, useSettingsAction } from './ui.tsx';
 import './settings-projects.css';
 
 // 设置 › AIHub › 项目 (polyforge#286): each AIHub's projects I can see on the left, one project's members and repos on
@@ -110,6 +110,12 @@ export function SettingsProjects({ props, aihub, target = {}, navigate }: {
   const first = cells.flatMap(cell => (cell.projects ?? []).map(row => ({ profile: cell.profile, name: row.name })))[0];
   const shown = listed(selection) ? selection : first;
   const shownKey = shown && JSON.stringify([shown.profile, shown.name]);
+  // On a phone the projects are a list; the one picked shows a level deeper under its name (ui.tsx useDetailLevel). One
+  // that left the list (I left it) takes a phone back to the list.
+  const level = useDetailLevel(shown?.name);
+  const gone = Boolean(selection && list.data && !listed(selection));
+  const { close } = level;
+  useEffect(() => { if (gone) close(); }, [gone, close]);
   useEffect(() => {
     if (!shown) { detailAbort.current?.abort(); setDetail({ loading: false }); return; }
     void loadDetail(shown);
@@ -134,22 +140,22 @@ export function SettingsProjects({ props, aihub, target = {}, navigate }: {
   const selectedCell = shown && cells.find(cell => cell.profile === shown.profile);
   return <>
     {/* 刷新 reads the list and the open project again (a refusal that asks for a refresh means the project). */}
-    <PageHead title="项目" description="各 AIHub 上你可见的项目，及其成员与仓库。"
+    {!level.detail && <PageHead title="项目" description="各 AIHub 上你可见的项目，及其成员与仓库。"
       actions={connected && <Button icon={<Icon name="refresh" />} disabled={list.loading} onClick={() => {
         void loadList();
         if (shown) void loadDetail(shown);
-      }}>刷新</Button>} />
-    {!connected ? <Empty>未连接主机。</Empty> : <ReadState loading={list.loading && !list.data} error={list.error?.message ?? list.data?.unavailable}
-      detail={list.error?.detail} what="项目" />}
+      }}>刷新</Button>} />}
+    {!connected ? <Empty>未连接主机。</Empty> : !level.detail && <ReadState loading={list.loading && !list.data}
+      error={list.error?.message ?? list.data?.unavailable} detail={list.error?.detail} what="项目" />}
     {list.data && <div className="pf-settings-split pf-projects-split">
-      <nav className="pf-projects-nav" aria-label="项目列表">
+      <nav className="pf-projects-nav" aria-label="项目列表" hidden={level.detail}>
         {cells.map(cell => <ProjectGroup key={cell.profile} cell={cell} selected={shown} aihub={cell.builtin ? aihub : undefined} navigate={navigate}
-          onSelect={name => setSelection({ profile: cell.profile, name })} onCreate={draft => create(cell, draft)} />)}
+          onSelect={name => { setSelection({ profile: cell.profile, name }); level.open(); }} onCreate={draft => create(cell, draft)} />)}
         {cells.length === 0 && !list.data.unavailable && <Empty>此主机还没有 AIHub。</Empty>}
         {cells.length === 0 && !list.data.unavailable && navigate &&
           <Button size="small" onClick={() => navigate('cells')}>去添加 AIHub ›</Button>}
       </nav>
-      <section className="pf-settings-detail" aria-label="项目详情">
+      <section className="pf-settings-detail" aria-label="项目详情" hidden={level.list}>
         {shown ? <ProjectPanel key={shownKey} cell={selectedCell} read={detail} onRetry={() => void loadDetail(shown)} navigate={navigate}
           onWrite={async input => {
             const { detail: next } = await writeProject(input);
