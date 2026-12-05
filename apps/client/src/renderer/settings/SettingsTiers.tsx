@@ -8,7 +8,7 @@ import { GroupField, InlineAdd, useInlineGroup } from './inline.tsx';
 import { ModelPicker } from './ModelPicker.tsx';
 import type { PickerModel } from './ModelPicker.tsx';
 import type { SettingsHarnessCatalogs, SettingsTier, SettingsViewProps } from './types.ts';
-import { Button, Empty, failureDetail, Help, LearnMore, PageHead, Section, SectionHead, useSettingsAction } from './ui.tsx';
+import { Button, Empty, failureDetail, Help, LearnMore, PageHead, Section, SectionHead, useDetailLevel, useSettingsAction } from './ui.tsx';
 
 // Same grammar as the workstation's step_tiers check (settings-service.ts).
 const tierPattern = /^[a-z][a-z0-9-]{0,39}$/;
@@ -91,6 +91,8 @@ export function SettingsTiers({ props, onOpenHarness }: { props: SettingsViewPro
   const hintId = useId();
   const { tiers, onSaveTier, workstation } = props;
   const selected = tiers?.find(tier => tier.id === id) ?? tiers?.[0];
+  // On a phone the tiers are a list; the one picked shows a level deeper under its name (ui.tsx useDetailLevel).
+  const level = useDetailLevel(selected?.name);
   const editable = Boolean(workstation?.connected && onSaveTier);
   const candidates = selected?.candidates;
   const { models, effortEnding } = connectionModels(props.harnessCatalogs);
@@ -141,7 +143,10 @@ export function SettingsTiers({ props, onOpenHarness }: { props: SettingsViewPro
     void (async () => {
       try {
         await write(tier.id, next, done);
-        if (!next.length && !tier.builtin) select(undefined);
+        if (!next.length && !tier.builtin) {
+          select(undefined);
+          level.close();
+        }
         if (shown()) setRemoval(undefined);
       } catch (failure) {
         if (shown()) setRemoval({ tier, index, error: errorText(failure), detail: failureDetail(failure) });
@@ -158,12 +163,12 @@ export function SettingsTiers({ props, onOpenHarness }: { props: SettingsViewPro
   const removing = removal?.tier.candidates?.[removal.index];
   const last = removal && removal.tier.candidates?.length === 1;
   return <>
-    <PageHead title="能力档" description="只对此主机：步骤按顺序尝试模型，未配置的档位用工作流默认值。" />
+    {!level.detail && <PageHead title="能力档" description="只对此主机：步骤按顺序尝试模型，未配置的档位用工作流默认值。" />}
     <div className="pf-settings-split pf-settings-tiers">
-      <nav aria-label="能力档列表">
+      <nav aria-label="能力档列表" hidden={level.detail}>
         <SectionHead title="档位" />
         {tiers?.map(tier => <button type="button" className="pf-settings-list-row" aria-pressed={tier.id === selected?.id} key={tier.id}
-          onClick={() => open(tier.id)}>
+          onClick={() => { open(tier.id); level.open(); }}>
           <span className="pf-settings-grow">{tier.name}{descriptions[tier.id] && <small>{descriptions[tier.id]}</small>}</span>
           <small>{tierState(tier)}</small>
         </button>)}
@@ -179,7 +184,7 @@ export function SettingsTiers({ props, onOpenHarness }: { props: SettingsViewPro
           {models.length ? <TierModels choices={models} effortEnding={effortEnding} /> : <NoConnections onOpenHarness={onOpenHarness} />}
         </InlineAdd>}
       </nav>
-      <section className="pf-settings-detail" aria-label="能力档详情">
+      <section className="pf-settings-detail" aria-label="能力档详情" hidden={level.list}>
         {selected ? <Section title={`${selected.name} · 模型顺序`} scope="host">
           {descriptions[selected.id] && <Help>{descriptions[selected.id]}</Help>}
           {candidates?.length ? <CandidateList candidates={candidates} models={listed} label={label} editable={editable} pending={action.pending} hintId={hintId}

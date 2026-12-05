@@ -58,9 +58,9 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   const requests = await openDashboard(page);
-  // The rail: 工作流, then AIHub; the old bottom-left 「aihub」 link is gone.
+  // The rail: 工作流, then AIHub (then 预览, dev.31 PREVIEW); the old bottom-left 「aihub」 link is gone.
   const links = rail(page).locator('.shell-rail-links .shell-button');
-  await expect(links).toHaveText(['工单', '记忆', '工作流', 'AIHub']);
+  await expect(links).toHaveText(['工单', '记忆', '工作流', 'AIHub', '预览']);
   await expect(page.getByRole('link', { name: 'aihub' })).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: '面包屑' })).toContainText('AIHub');
   await expect(tabs(page).getByRole('button')).toHaveText(['运行态势', '执行', '执行池', '项目']);

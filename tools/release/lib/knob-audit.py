@@ -402,9 +402,10 @@ def apk(registry, path):
         if not reasons:
             out("PASS", "apk: network security config 只信任 system CA" + ("（debug-overrides 在 debuggable 构建生效，也只有 system）" if debuggable else ""))
     manifest = aapt2("dump", "xmltree", "--file", "AndroidManifest.xml", path)
-    exported = []
+    exported, declared = [], []
     for kind in ("activity", "activity-alias", "service", "receiver", "provider"):
         for _, a in xml_attrs(manifest, kind):
+            declared.append(a.get("name", "?"))
             if a.get("exported") in {"true", "0xffffffff", "-1"}:
                 exported.append(a.get("name", "?"))
     out("PASS", f"apk: exported 组件 {', '.join(exported) or '无'}")
@@ -417,8 +418,21 @@ def apk(registry, path):
                 and any(c in present and set(comps[c]["where"]) & set(r["where"]) for c in comps)}
     if debuggable:   # code paths gated by BuildConfig.DEBUG (no name of their own) are live in a debuggable APK
         present |= {r["name"] for r in reg_android if r["kind"] == "marker"}
+    # A component the manifest declares without exporting it is in the package, but no other app can start it, nor
+    # reach the bare extras it reads (same file): `hidden` maps each such name to that component.
+    hidden = {n: n for n in comps if n not in present and any(d.endswith("." + n) for d in declared)}
+    hidden.update({r["name"]: c for r in reg_android if r["kind"] == "android-extra" and "." not in r["name"]
+                   and r["name"] not in present for c in hidden if set(comps[c]["where"]) & set(r["where"])})
     main_exported = any(e.endswith(".MainActivity") for e in exported)
+    how_of = {"intent": "其他 App 可经 exported 组件的 intent 触发", "run-as": "只能经 adb（机主开 USB 调试：run-as/devtools）",
+              "none": "无外部入口"}
     for r in reg_android:
+        if r["name"] in hidden:
+            where = "未导出（exported=false）" if hidden[r["name"]] == r["name"] else f"只经未导出的组件 {hidden[r['name']]} 读取"
+            risky = r["class"] in {"bypass", "trust"}
+            out("WARN" if risky else "PASS", f"apk: {r['name']}（{r['class']}）在包里，{where}：其他 App 不能经 intent 触发"
+                + (f"，{how_of.get(r['reach'], r['reach'])}：{r['note']}" if risky else ""))
+            continue
         if r["name"] not in present:
             out("PASS", f"apk: {r['name']}（{r['class']}）不在包里" + ("" if debuggable or r["kind"] != "marker" else "或不可达（release 构建）"))
             continue
@@ -430,8 +444,7 @@ def apk(registry, path):
             out("FAIL", f"apk: 绕过校验的挂钩 {r['name']} 可被其他 App 经 exported 组件触发：{r['note']}")
             bad += 1
         elif r["class"] in {"bypass", "trust"} or reachable_by_others:
-            how = {"intent": "其他 App 可经 exported 组件的 intent 触发", "run-as": "只能经 adb（机主开 USB 调试：run-as/devtools）",
-                   "none": "无外部入口"}.get(r["reach"], r["reach"])
+            how = how_of.get(r["reach"], r["reach"])
             out("WARN", f"apk: {r['name']}（{r['class']}）在包里，{how}：{r['note']}")
         else:
             out("PASS", f"apk: {r['name']}（{r['class']}，{r['reach']}）在 debug 包里，不绕过签名/sha/TLS 校验：{r['note']}")

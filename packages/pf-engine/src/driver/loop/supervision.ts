@@ -13,6 +13,7 @@ import { gostd } from '@polyforge/pf-core';
 import { asError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import type { driver } from '../../seams/index.ts';
+import type { UsageSummary } from '../../stepcall/index.ts';
 import {
   CauseModelError,
   GranularityToken,
@@ -423,9 +424,73 @@ export function declaredPause(d: DriverCore, n: number, announced: Date | null):
   return Math.max(snap.startedAt.getTime() - announced.getTime(), 0);
 }
 
-/** Go: announceEnd — sends step_ended. */
-export function announceEnd(d: DriverCore, stepID: string, n: number, outcome: SuperviseOutcome, exitCode: number, lastError: string): void {
+/**
+ * Go: announceEnd — sends step_ended; then the dispatch's local dispatch_ended event (dispatchEnded). Every dispatch
+ * end passes here once: a result, an ask the owner holds, a failure (cause = its death cause), a cancellation, a lost
+ * landing lease.
+ */
+export async function announceEnd(
+  d: DriverCore,
+  stepID: string,
+  n: number,
+  outcome: SuperviseOutcome,
+  exitCode: number,
+  lastError: string,
+  cause = '',
+): Promise<void> {
   fact(d, { kind: 'step_ended', step: stepID, spawnN: n, outcome, exitCode, lastError });
+  await dispatchEnded(d, stepID, n, outcome, cause, lastError);
+}
+
+/** One dispatch's token usage as dispatch_ended carries it; known false = no transcript usage was readable. */
+function usageBody(u: UsageSummary | null): Record<string, unknown> {
+  if (u === null || !u.known) return { known: false };
+  return {
+    known: true,
+    input: u.input,
+    cache_read: u.cacheRead,
+    cache_write: u.cacheWrite,
+    output: u.output,
+    context_peak: u.contextPeak,
+    includes_subagents: u.includesSubagents,
+  };
+}
+
+/**
+ * dispatchEnded (polyforge#286 dev.31 FLEET, ARCH-TELEMETRY §2.1): the dispatch's one dispatch_ended event in this
+ * station's events log — its step, outcome and cause, the candidate it ran, start, end and wall time, and its token
+ * usage summed from its transcripts at the end (cfg.dispatchUsage, the hand-off header's reading; a failed,
+ * interrupted or waiting dispatch is summed too). Local only: nothing reports it (the dispatch records of v0.4 will).
+ * A usage read that fails is written as unknown; an append failure is a degradation (emit).
+ */
+export async function dispatchEnded(d: DriverCore, stepID: string, n: number, outcome: string, cause: string, detail: string): Promise<void> {
+  const f = d.dispatch !== null && d.dispatch.spawnN === n ? d.dispatch : null;
+  if (f !== null) d.dispatch = null;
+  if (d.log === null) return;
+  let usage: UsageSummary | null = null;
+  if (d.cfg.dispatchUsage) {
+    try {
+      usage = await d.cfg.dispatchUsage(stepID, n);
+    } catch (err) {
+      process.stderr.write(`driver: ${d.wi.id}: step ${stepID} dispatch ${n} usage unreadable (recorded unknown): ${errorText(err)}\n`);
+    }
+  }
+  const endedAt = now(d);
+  const body: Record<string, unknown> = { spawn_n: n, step: stepID, outcome };
+  if (cause !== '') body['cause'] = cause;
+  if (detail !== '') body['detail'] = detail;
+  if (f !== null) {
+    if (f.round > 0) body['round'] = f.round;
+    body['harness'] = f.harness;
+    if (f.model !== '') body['model'] = f.model;
+    if (f.effort !== '') body['effort'] = f.effort;
+    if (f.candidate !== '') body['candidate'] = f.candidate;
+    body['started_at'] = gostd.formatRFC3339NanoUTC(BigInt(f.startedAt.getTime()) * 1_000_000n);
+    body['duration_ms'] = Math.max(endedAt.getTime() - f.startedAt.getTime(), 0);
+  }
+  body['ended_at'] = gostd.formatRFC3339NanoUTC(BigInt(endedAt.getTime()) * 1_000_000n);
+  body['usage'] = usageBody(usage);
+  await emit(d, 'dispatch_ended', body);
 }
 
 // ---------------------------------------------------------------------------
@@ -721,7 +786,7 @@ export async function failDispatch(
   } catch (herr) {
     process.stderr.write(`driver: ${d.wi.id}: step ${stepID} tree hash unavailable (recording none): ${errorText(herr)}\n`);
   }
-  announceEnd(d, stepID, n, OutcomeExitedWithoutResult, exitCode, byteCut(detail, 500));
+  await announceEnd(d, stepID, n, OutcomeExitedWithoutResult, exitCode, byteCut(detail, 500), cause);
   try {
     await transition(d, { kind: TransStepFailed, stepID, spawnN: n, failure: f });
   } catch (err) {

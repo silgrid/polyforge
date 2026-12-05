@@ -1,6 +1,0 @@
-{
-  "appId": "dev.polyforge.mobileexperiment",
-  "appName": "Polyforge Connection Lab",
-  "loggingBehavior": "none",
-  "webDir": "dist"
-}
