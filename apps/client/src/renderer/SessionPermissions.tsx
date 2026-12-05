@@ -1,77 +1,56 @@
 import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { harnessLabel } from '../shared/contract.ts';
+import type { PermissionChoice, PermissionPreset, SessionPermissions } from '../shared/contract.ts';
 import { HostError, hostJson } from './host-login.ts';
 import { SessionIcon } from './SessionIcon.tsx';
 import { toast } from './ui/index.ts';
 import './session-permissions.css';
 
-const permissionLabels = { confirm: '按需确认', workspace: '项目内授权', 'read-only': '只读' } as const;
-type PermissionProfile = keyof typeof permissionLabels;
-// Pi's profiles offer only the workspace file tools: no terminal commands, network or files outside the project; 按需确认
-// asks before each write. Claude's 按需确认 is Claude Code's native default mode (adapters/claude.ts `--permission-mode
-// default`), whose native rules ask before an edit, a command or a web request; its restricted profiles have only the
-// workspace file tools, Claude asks before each call of theirs and the host puts it to the user, 允许一次 or 拒绝
-// (adapters/claude.ts approveRequest; the dialogs counted in claude-restricted.test.ts).
-const piDescriptions: Record<PermissionProfile, string> = {
-  confirm: '只能访问项目文件，修改需逐项确认；不能运行命令或联网。',
-  workspace: '只能访问项目文件，可直接修改；不能运行命令或联网。',
-  'read-only': '只能读取项目文件；不能修改、运行命令或联网。',
-};
-const claudeDescriptions: Record<PermissionProfile, string> = {
-  confirm: '可运行命令和联网；改文件、运行命令或联网前先问你（按 Claude 原生规则）。',
-  workspace: '只能访问项目文件，每次读写前先问你；不能运行命令或联网。',
-  'read-only': '只能读取项目文件，每次读取前先问你；不能修改、运行命令或联网。',
-};
-/** What `profile` lets the session do; `harness` is the session view's value: `pi`, else the harness label. */
-const permissionDescription = (profile: PermissionProfile, harness: string) =>
-  (harness === harnessLabel('claude') ? claudeDescriptions : piDescriptions)[profile];
-/**
- * What a session without a profile runs with: the Pi and Claude native defaults run terminal commands unconfirmed and
- * load skills. `harness` is the session view's value: `pi`, else the harness label.
- */
-const nativeDescription = (harness: string) => {
-  const name = harness === 'pi' ? 'Pi' : harness === harnessLabel('claude') ? 'Claude' : undefined;
-  return name ? `下次启动按 ${name} 原生默认：可直接运行命令并加载技能。` : '下次启动由原生运行时决定权限。';
-};
-type PermissionFacts = {
-  requested?: PermissionProfile;
-  active?: PermissionProfile;
-  available: PermissionProfile[];
-  reason?: string;
-};
+// The host words every point for the session's harness (apps/workstation/service permissions.ts): the preset's name,
+// the strength tag (软约束 / 隔离), what it lets the session do there, and why a preset cannot start on this host. The
+// page keeps no text of its own about what a point allows.
 
-function isPermissionProfile(value: unknown): value is PermissionProfile {
-  return typeof value === 'string' && Object.hasOwn(permissionLabels, value);
+/** The chip's and the menu's name of a point: its label, then its strength tag. */
+const caption = (choice: PermissionChoice) => choice.tag ? `${choice.label} · ${choice.tag}` : choice.label;
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+
+function isChoice(value: unknown): value is PermissionChoice {
+  return isRecord(value) && isText(value.id) && isText(value.label) && (value.tag === undefined || isText(value.tag)) &&
+    typeof value.description === 'string' && isRecord(value.access);
+}
+
+function isPreset(value: unknown): value is PermissionPreset {
+  return isChoice(value) && typeof (value as PermissionPreset).available === 'boolean' &&
+    ((value as PermissionPreset).reason === undefined || typeof (value as PermissionPreset).reason === 'string');
 }
 
 const reasonOf = (result: Record<string, unknown>) => typeof result.reason === 'string' ? result.reason.trim() || undefined : undefined;
 
-async function readPermissions(path: string, signal: AbortSignal, profile?: PermissionProfile | null): Promise<PermissionFacts> {
+async function readPermissions(path: string, signal: AbortSignal, choice?: PermissionChoice): Promise<SessionPermissions> {
   let result: Record<string, unknown>;
   try {
-    result = await hostJson(path, { signal, timeoutMs: 8_000, ...(profile !== undefined ? { method: 'POST', body: { profile } } : {}) });
+    result = await hostJson(path, { signal, timeoutMs: 8_000, ...(choice ? { method: 'POST', body: { access: choice.access } } : {}) });
   } catch (error) {
-    // The route's own answers to a refusal word it in English: the page says their `reason`, or that it has no state.
+    // The route's own answers to a refusal carry their `reason`: the page says it, or that it has no state.
     if (error instanceof HostError && error.status !== 401 && Object.keys(error.body).length) {
-      throw new Error(reasonOf(error.body) ?? '主机未返回权限档状态。', { cause: error });
+      throw new Error(reasonOf(error.body) ?? '主机未返回权限状态。', { cause: error });
     }
     throw error;
   }
   const reason = reasonOf(result);
-  if (!Array.isArray(result.available)) throw new Error(reason ?? '主机未返回权限档状态。');
-  return {
-    requested: isPermissionProfile(result.requested) ? result.requested : undefined,
-    active: isPermissionProfile(result.active) ? result.active : undefined,
-    available: [...new Set(result.available.filter(isPermissionProfile))],
-    reason,
-  };
+  if (!isChoice(result.requested) || (result.active !== null && !isChoice(result.active)) || !Array.isArray(result.presets) ||
+      !result.presets.every(isPreset)) {
+    throw new Error(reason ?? '主机未返回权限状态。');
+  }
+  return { requested: result.requested, active: result.active as PermissionChoice | null, presets: result.presets, reason };
 }
 
-/** The session's permission profile; read while `enabled` (a session that can still run). */
+/** The session's authorization point; read while `enabled` (a session that can still run). It applies at the next start. */
 export function useSessionPermissions(id: string, enabled: boolean, running: boolean) {
   const path = enabled ? `/api/sessions/${encodeURIComponent(id)}/permissions` : undefined;
-  const [value, setValue] = useState<PermissionFacts>();
+  const [value, setValue] = useState<SessionPermissions>();
   const [readable, setReadable] = useState(false);
   const [saving, setSaving] = useState(false);
   const [readRequest, refresh] = useReducer((request: number) => request + 1, 0);
@@ -98,24 +77,22 @@ export function useSessionPermissions(id: string, enabled: boolean, running: boo
     return () => read.abort();
   }, [path, running, readRequest]);
 
-  async function change(profile: PermissionProfile | null) {
-    if (!path || running || write.current || !readable || !value) return;
-    if (profile === null ? !value.requested : !value.available.includes(profile)) return;
+  async function change(choice: PermissionPreset) {
+    if (!path || running || write.current || !readable || !value || !choice.available) return;
     const request = new AbortController();
     write.current = request;
     revision.current++;
     setSaving(true);
     try {
-      const next = await readPermissions(path, request.signal, profile);
+      const next = await readPermissions(path, request.signal, choice);
       if (request.signal.aborted) return;
       setValue(next);
-      const text = profile === null && !next.requested ? '下次启动使用原生默认权限'
-        : profile && next.requested === profile ? `已请求「${permissionLabels[profile]}」` : '权限档已更新';
+      const text = next.requested.id === choice.id ? `已请求「${caption(next.requested)}」` : '权限已更新';
       toast(next.reason ? `${text}：${next.reason}` : text);
     } catch (failure) {
       if (request.signal.aborted) return;
       const detail = failure instanceof Error && failure.name === 'Error' ? `：${failure.message}` : '';
-      toast(`权限档未更改${detail}`, { tone: 'error' });
+      toast(`权限未更改${detail}`, { tone: 'error' });
     } finally {
       if (write.current === request) write.current = null;
       if (!request.signal.aborted) {
@@ -131,10 +108,10 @@ export function useSessionPermissions(id: string, enabled: boolean, running: boo
   return { value: path ? value : undefined, readable: Boolean(path) && readable, saving, change, refresh };
 }
 
-type SessionPermissions = ReturnType<typeof useSessionPermissions>;
+type SessionPermissionsState = ReturnType<typeof useSessionPermissions>;
 
 export function SessionPermissionPicker({ permissions, harness, running, blocked }: {
-  permissions: SessionPermissions; harness: string; running: boolean; blocked: boolean;
+  permissions: SessionPermissionsState; harness: string; running: boolean; blocked: boolean;
 }) {
   const { value, readable, saving, change } = permissions;
   const [open, setOpen] = useState(false);
@@ -142,17 +119,17 @@ export function SessionPermissionPicker({ permissions, harness, running, blocked
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const title = `${harness} · 会话权限`;
-  const displayed = value?.requested ?? value?.active;
-  const caption = displayed ? permissionLabels[displayed] : '权限档 —';
-  // A requested profile the workstation no longer offers can still be cleared from the menu.
-  const stale = Boolean(value?.requested && !value.available.includes(value.requested));
-  const hasMenu = Boolean(value?.available.length) || stale;
+  const shown = value ? caption(value.requested) : '权限 —';
+  // A point that is no preset (dev.30's Pi 按需确认, say) is listed as 自定义, checked, above the presets.
+  const custom = value && !value.presets.some(preset => preset.id === value.requested.id) ? value.requested : undefined;
+  const hasMenu = Boolean(value?.presets.length);
   const disabled = blocked || running || saving || !readable || !hasMenu;
   const expanded = open && !disabled;
-  const activeFact = value?.active && value.active !== value.requested ? `；当前生效 ${permissionLabels[value.active]}` : '';
-  const hint = !value ? '主机未报告会话权限档' : running ? '运行中，停止或完成后可调整权限档'
-    : saving ? '正在请求权限档…' : !readable || !hasMenu ? '主机未报告可选权限档'
-      : `会话权限，当前为${caption}${activeFact}${value.reason ? `；${value.reason}` : ''}`;
+  const isActive = (choice: PermissionChoice) => value?.active?.id === choice.id;
+  const activeFact = value?.active && value.active.id !== value.requested.id ? `；当前生效 ${caption(value.active)}` : '';
+  const hint = !value ? '主机未报告会话权限' : running ? '运行中，停止或完成后可调整权限'
+    : saving ? '正在请求权限…' : !readable || !hasMenu ? '主机未报告可选权限'
+      : `会话权限，当前为${shown}${activeFact}${value.reason ? `；${value.reason}` : ''}`;
 
   useLayoutEffect(() => {
     const popup = menu.current;
@@ -209,33 +186,35 @@ export function SessionPermissionPicker({ permissions, harness, running, blocked
 
   return <>
     <button ref={chip} className="session-chip session-permission" type="button" disabled={disabled}
-      aria-label={value ? `会话权限，${value.requested ? `已请求 ${permissionLabels[value.requested]}` : '已请求 未报告'}，当前生效 ${value.active ? permissionLabels[value.active] : '未报告'}` : '权限档未报告'}
+      aria-label={value ? `会话权限，已请求 ${caption(value.requested)}，当前生效 ${value.active ? caption(value.active) : '未报告'}` : '权限未报告'}
       aria-haspopup={hasMenu ? 'menu' : undefined} aria-expanded={hasMenu ? expanded : undefined}
       aria-controls={hasMenu ? menuId : undefined} popoverTarget={hasMenu ? menuId : undefined} title={hint}
       onClick={event => { event.preventDefault(); setOpen(!open); }} onKeyDown={event => {
         if (event.key === 'ArrowDown' && !disabled) { event.preventDefault(); setOpen(true); }
-      }}><SessionIcon name="shield" /><span>{caption}</span></button>
+      }}><SessionIcon name="shield" /><span>{shown}</span></button>
     {value && hasMenu && <div ref={menu} id={menuId} className="session-permission-menu" popover="auto"
       role="menu" aria-label={title} onToggle={event => { if (event.newState === 'closed') setOpen(false); }} onKeyDown={navigate}
       onBlur={event => { if (event.relatedTarget !== chip.current && !event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-      <div className="session-permission-heading" aria-hidden="true">{title}</div>
+      <div className="session-permission-heading" aria-hidden="true">{title}（下次启动生效）</div>
       {value.reason && <p className="session-permission-note">{value.reason}</p>}
-      {value.available.map(profile => <button key={profile} type="button" role="menuitemradio" tabIndex={-1}
-        aria-label={`${permissionLabels[profile]}${profile === value.active ? '，当前生效' : ''}`}
-        aria-description={permissionDescription(profile, harness)} aria-checked={profile === value.requested} onClick={() => {
-          close();
-          if (!disabled) void change(profile);
-        }}>
-        <span>{permissionLabels[profile]}{profile === value.active && <em>当前生效</em>}<small>{permissionDescription(profile, harness)}</small></span>
-        {profile === value.requested && <span aria-hidden="true">✓</span>}
-      </button>)}
-      {stale && <button type="button" role="menuitem" tabIndex={-1} aria-label="恢复原生默认权限"
-        aria-description={nativeDescription(harness)} onClick={() => {
-        close();
-        if (!disabled) void change(null);
-      }}>
-        <span>恢复原生默认权限<small>{value.requested && `「${permissionLabels[value.requested]}」不可用。`}{nativeDescription(harness)}</small></span>
+      {custom && <button type="button" role="menuitemradio" tabIndex={-1} aria-checked="true"
+        aria-label={`${caption(custom)}${isActive(custom) ? '，当前生效' : ''}`} aria-description={custom.description} onClick={close}>
+        <span>{caption(custom)}{isActive(custom) && <em>当前生效</em>}<small>{custom.description}</small></span>
+        <span aria-hidden="true">✓</span>
       </button>}
+      {value.presets.map(preset => {
+        const detail = preset.available ? preset.description : `${preset.description}本机不可用：${preset.reason ?? '主机未说明原因。'}`;
+        return <button key={preset.id} type="button" role="menuitemradio" tabIndex={-1} aria-disabled={!preset.available || undefined}
+          aria-label={`${caption(preset)}${isActive(preset) ? '，当前生效' : ''}`} aria-description={detail}
+          aria-checked={preset.id === value.requested.id} onClick={() => {
+            if (!preset.available) return;
+            close();
+            if (!disabled) void change(preset);
+          }}>
+          <span>{caption(preset)}{isActive(preset) && <em>当前生效</em>}<small>{detail}</small></span>
+          {preset.id === value.requested.id && <span aria-hidden="true">✓</span>}
+        </button>;
+      })}
     </div>}
   </>;
 }

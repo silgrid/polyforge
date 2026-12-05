@@ -289,7 +289,7 @@ test('session permissions take a point or null, word each preset for the harness
   const pi = fakeAdapter();
   const claude = fakeAdapter();
   const start = claude.adapter.start;
-  claude.adapter.accessCapability = async () => ({ refusal: access => access.enforce === 'hard' ? '此环境尚未验证项目内授权和只读。' : undefined });
+  claude.adapter.accessCapability = async () => ({ refusal: access => access.enforce === 'hard' ? '此环境尚未验证项目内隔离和只读隔离。' : undefined });
   claude.adapter.start = async (input) => ({ ...await start(input), access: () => input.access ?? allowAll });
   const { api, raw, close } = await serve(t, config, pi.adapter, claude.adapter);
   await api.authenticate(authorization);
@@ -325,11 +325,11 @@ test('session permissions take a point or null, word each preset for the harness
   assert.equal(guard.description, '只在项目内改文件，直接运行命令；push、删除类命令先问你；只管文件工具和直接写出的命令，经脚本间接执行的拦不住。');
   assert.deepEqual(guard.strengths, { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' });
   assert.match(initial.presets[1].description, /按 Claude 原生规则/);
-  assert.equal(initial.presets[3].reason, '此环境尚未验证项目内授权和只读。');
+  assert.equal(initial.presets[3].reason, '此环境尚未验证项目内隔离和只读隔离。');
   for (const access of [presets.workspace, presets['read-only']]) {
     const response = await post(id, { access });
     assert.equal(response.status, 409);
-    assert.match((await jsonOf(response)).reason, /尚未验证项目内授权和只读/);
+    assert.match((await jsonOf(response)).reason, /尚未验证项目内隔离和只读隔离/);
   }
   // A point no harness carries (hard with files any) is refused by the model's own rule.
   assert.match((await jsonOf(await post(id, { access: { ...allowAll, network: 'off', enforce: 'hard' } }))).reason, /隔离须限定写入范围/);
@@ -441,7 +441,7 @@ test('a permission change waits while the session runs, its native background ta
   let tasksRunning = false;
   const claude = fakeAdapter({ isNativeBusy: () => nativeBusy });
   const originalStart = claude.adapter.start;
-  claude.adapter.accessCapability = async () => ({ refusal: access => access.enforce === 'hard' ? '此环境尚未验证项目内授权和只读。' : undefined });
+  claude.adapter.accessCapability = async () => ({ refusal: access => access.enforce === 'hard' ? '此环境尚未验证项目内隔离和只读隔离。' : undefined });
   claude.adapter.start = async input => ({ ...await originalStart(input), permissionsBusy: () => tasksRunning });
   const { api, raw } = await serve(t, config, fakeAdapter().adapter, claude.adapter);
   await api.authenticate(authorization);

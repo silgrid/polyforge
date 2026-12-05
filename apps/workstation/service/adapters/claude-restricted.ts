@@ -28,19 +28,19 @@ const unsupportedEnv = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC
   'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_HOST_CREDS_FILE', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'];
 
 const refusalReasons = {
-  platform: '项目内授权和只读仅支持 Linux x64。',
-  managedOverride: '项目内授权和只读无法核验自定义的 Claude 托管设置。',
-  managedPolicy: '项目内授权和只读要求系统中没有 Claude 托管设置或插件目录。',
-  authentication: '项目内授权和只读只支持主机保存的网关，不支持环境变量或 OAuth 鉴权。',
-  gateway: '项目内授权和只读要求 Claude 的 settings.json 只含网关地址和 Token。',
+  platform: '项目内隔离和只读隔离仅支持 Linux x64。',
+  managedOverride: '项目内隔离和只读隔离无法核验自定义的 Claude 托管设置。',
+  managedPolicy: '项目内隔离和只读隔离要求系统中没有 Claude 托管设置或插件目录。',
+  authentication: '项目内隔离和只读隔离只支持主机保存的网关，不支持环境变量或 OAuth 鉴权。',
+  gateway: '项目内隔离和只读隔离要求 Claude 的 settings.json 只含网关地址和 Token。',
   model: 'Claude 模型或 Effort 选择不受支持。',
-  executable: '项目内授权和只读需要 root 安装的 Claude Code 2.1.326。',
-  version: '项目内授权和只读仅支持 Claude Code 2.1.326（Linux x64）。',
-  paths: '项目内授权和只读需要工作区外的运行目录和可执行文件。',
-  worker: '项目内授权和只读需要系统支持 Landlock 和 seccomp。',
+  executable: '项目内隔离和只读隔离需要 root 安装的 Claude Code 2.1.326。',
+  version: '项目内隔离和只读隔离仅支持 Claude Code 2.1.326（Linux x64）。',
+  paths: '项目内隔离和只读隔离需要工作区外的运行目录和可执行文件。',
+  worker: '项目内隔离和只读隔离需要系统支持 Landlock 和 seccomp。',
   transcript: '无法验证原生 Claude 会话记录。',
   missingTranscript: '请先在按需确认下完成一轮对话。',
-  noSession: '项目内授权和只读需要可续接的 Claude 会话。',
+  noSession: '项目内隔离和只读隔离需要可续接的 Claude 会话。',
   unknown: '无法核验 Claude 运行环境。',
 } as const;
 
