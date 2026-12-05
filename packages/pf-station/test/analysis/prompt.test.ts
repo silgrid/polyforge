@@ -1,16 +1,13 @@
 // prompt.test.ts — the analysis prompt and the face's route rows (polyforge#286 dev.29 E7). Go:
 // internal/polyforge/daemon/pf89_analysis_components_test.go, analysis_tier_test.go, pf101_concise_rule_test.go;
-// the template module's twin of src/analysis/analysis_prompt.md (Go embedded it); the eight rows against
-// conformance/tables/uds-routes.json.
+// the template module's twin of src/analysis/analysis_prompt.md (Go embedded it); the face's eight rows.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { UDS_ROUTES } from '@polyforge/pf-core/contract';
 import { conciseRule, taskProhibitedActions } from '@polyforge/pf-core/harness';
-import { CUT_ROUTES, STATION_ROUTES } from '../../src/routes/index.ts';
 import { ANALYSIS_ROUTES, AnalysisPrompt, analysisPrompt } from '../../src/analysis/index.ts';
 import { T, World, waitFor, writeLane } from './fixtures.ts';
 
@@ -20,15 +17,12 @@ test('AnalysisPrompt is the twin of src/analysis/analysis_prompt.md, byte for by
   assert.equal(AnalysisPrompt, readFileSync(join(repoRoot, 'packages', 'pf-station', 'src', 'analysis', 'analysis_prompt.md'), 'utf8'));
 });
 
-test('the eight rows are uds-routes.json\'s task and analysis rows minus the cut spawn, all registered', T, () => {
-  const go = UDS_ROUTES.filter((r) => r.layer === 'cell' && (r.path.startsWith('/task/') || r.path.startsWith('/analysis/')));
-  assert.equal(go.length, 9);
-  const kept = go.filter((r) => !CUT_ROUTES.some((c) => c.scope === 'cell' && c.method === r.method && c.path === r.path));
-  assert.deepEqual(new Set(kept.map((r) => `${r.method} ${r.path}`)), new Set(ANALYSIS_ROUTES.map((r) => `${r.method} ${r.path}`)));
+test('the eight rows are Go\'s task and analysis rows but the cut spawn, all registered at the Cell layer', T, async () => {
+  const want = ['GET /task/list', 'GET /task/show/{id}', 'POST /task/cancel/{id}', 'GET /task/memories/search', 'GET /task/memories/{id}', 'POST /analysis/enqueue', 'POST /analysis/redo', 'POST /task/analysis-write'];
+  assert.deepEqual(ANALYSIS_ROUTES.map((r) => `${r.method} ${r.path}`), want);
   const w = new World();
-  const mine = w.router.unregistered().filter((r) => r.scope === 'cell' && (r.path.startsWith('/task/') || r.path.startsWith('/analysis/')));
-  assert.deepEqual(mine, [], 'every task and analysis row has its handler');
-  assert.ok(STATION_ROUTES.every((r) => !(r.method === 'POST' && r.path === '/task/spawn')));
+  assert.deepEqual(w.router.routes().map((r) => `${r.scope} ${r.method} ${r.path}`), want.map((k) => `cell ${k}`), 'every row has its handler');
+  assert.equal((await w.router.dispatch({ method: 'POST', path: '/task/spawn' }, { kind: 'user', profile: '' })).status, 404, 'the cut spawn (D10)');
   return w.dispose();
 });
 

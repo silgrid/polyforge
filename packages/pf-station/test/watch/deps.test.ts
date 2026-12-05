@@ -1,12 +1,12 @@
 // deps.test.ts — the watch face's wiring (polyforge#286 dev.29 E3): registerWatch attaches exactly the four Cell rows
-// of conformance/tables/uds-routes.json that Go serves with d.watchSnapshotRoute, d.paramsViewRoute,
-// d.artifactRoute and d.transcriptRoute; and the merged producers satisfy the ports E6 binds (checked by tsc).
+// Go served with d.watchSnapshotRoute, d.paramsViewRoute, d.artifactRoute and d.transcriptRoute; and the merged
+// producers satisfy the ports E6 binds (checked by tsc).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import type { Observe } from '@polyforge/pf-engine/observe';
-import { Router, STATION_ROUTES, type Cell } from '../../src/routes/index.ts';
+import { Router, type Cell } from '../../src/routes/index.ts';
 import type { LeaseSnapCache } from '../../src/resources/index.ts';
 import { WATCH_ROUTES, registerWatch, type LeaseSnaps, type WatchFace, type WatchObserve } from '../../src/watch/index.ts';
 import { T, fakeCell, station, stepIdentity, taskIdentity, user } from './fixtures.ts';
@@ -18,24 +18,13 @@ const clientIsWatchFace = (c: AihubClient): WatchFace => c;
 const cacheIsLeaseSnaps = (c: LeaseSnapCache): LeaseSnaps => c;
 void observeIsWatchObserve, clientIsWatchFace, cacheIsLeaseSnaps;
 
-const GO_HANDLERS: Record<string, string> = {
-  '/jobs/{wi}/watch': 'd.watchSnapshotRoute',
-  '/jobs/{wi}/params': 'd.paramsViewRoute',
-  '/jobs/{wi}/artifact': 'd.artifactRoute',
-  '/jobs/{wi}/transcript': 'd.transcriptRoute',
-};
-
-test('registerWatch attaches the four Cell GET rows Go serves with the watch handlers, and nothing else', T, () => {
+test('registerWatch attaches the four Cell GET rows of the watch handlers, and nothing else', T, () => {
   const cell: Cell = { profile: 'default' };
   const router = new Router({ cells: { resolve: () => cell } });
-  const before = new Set(router.unregistered());
   registerWatch(router, { cell: () => fakeCell() });
-  const attached = [...before].filter((r) => !router.unregistered().includes(r));
-  assert.deepEqual(
-    attached.map((r) => `${r.scope} ${r.method} ${r.path} ${r.handler}`).sort(),
-    WATCH_ROUTES.map((r) => `cell ${r.method} ${r.path} ${GO_HANDLERS[r.path]}`).sort(),
-  );
-  for (const r of WATCH_ROUTES) assert.ok(STATION_ROUTES.some((s) => s.scope === 'cell' && s.method === r.method && s.path === r.path));
+  const want = ['cell GET /jobs/{wi}/watch', 'cell GET /jobs/{wi}/params', 'cell GET /jobs/{wi}/artifact', 'cell GET /jobs/{wi}/transcript'];
+  assert.deepEqual(router.routes().map((r) => `${r.scope} ${r.method} ${r.path}`), want);
+  assert.deepEqual(WATCH_ROUTES.map((r) => `${r.scope} ${r.method} ${r.path}`), want);
   assert.throws(() => registerWatch(router, { cell: () => fakeCell() }), /already has a handler/);
 });
 
