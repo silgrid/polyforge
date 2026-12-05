@@ -53,8 +53,3 @@
 .workspace-add-option .workspace-add-taken { background: var(--red-bg); color: var(--red); }
 /* One reason per line (the delete's blockers). */
 .workspace-reasons { display: grid; gap: 2px; margin: 4px 0 0; padding-inline-start: 18px; }
-/* 停用: pf keeps claiming work items into the folder while auto is on. */
-.workspace-disable-warning { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: var(--sub); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.workspace-remove-keep { white-space: nowrap; }
-.workspace-remove-path { margin-top: 4px; }
-.workspace-remove-path code { color: var(--muted); overflow-wrap: anywhere; }

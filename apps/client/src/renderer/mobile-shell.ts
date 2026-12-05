@@ -27,8 +27,9 @@ export function shellPlatform(app: Bridge | undefined, userAgent: string): Shell
 let platform: ShellPlatform | undefined;
 /**
  * Which phone app this page runs in, undefined in a Mac app or a browser; fixed once installMobileShell ran. Both apps
- * leave out what phones do not offer: files, terminal, settings, AIHub and the page's own host menu (the app's host
- * list switches hosts, AND2).
+ * offer what the desktop does (files, terminal and AIHub too since dev.30) but the workflow editor (WorkflowsView:
+ * read-only) and 「打开原图」 (ImageZoom); the host menu lists the app's saved hosts (app-hosts.ts, none in an app before
+ * dev.30), and the side panel is chosen for the visit only (App.tsx).
  */
 export const phoneShell = () => platform;
 

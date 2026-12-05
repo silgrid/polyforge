@@ -9,7 +9,7 @@ import type { TestContext } from 'node:test';
 import { StringDecoder } from 'node:string_decoder';
 import { fixturePassword, serveWorkspaceShellFixture } from './fixtures/workspace-shell.ts';
 import { maxStreamTerminals } from '../event-stream.ts';
-import { maxWorkspaceShells, terminalLifetimeMs, WorkspaceShell } from '../workspace-shell.ts';
+import { detachedGraceMs, maxWorkspaceShells, terminalLifetimeMs, WorkspaceShell } from '../workspace-shell.ts';
 
 const skip = process.platform !== 'linux' || !existsSync('/usr/bin/python3') || !existsSync('/bin/bash');
 const options = { skip, timeout: 14_000 };
@@ -357,6 +357,10 @@ test('closing the channel stops the terminal and its jobs; the channel is gone',
   assert.equal((await terminal.stream.shell(f.opening())).status, 200);
 });
 
+test('a detached terminal is kept 30 minutes for a page to attach it again (owner Q2, dev.30), on the desktop as on a phone', () => {
+  assert.equal(detachedGraceMs, 30 * 60 * 1000);
+});
+
 test('a dropped stream only detaches; logout, station shutdown and the global cap clean up terminal jobs', options, async t => {
   const f = await fixture(t);
   const owner = await f.login();
@@ -377,7 +381,7 @@ test('a dropped stream only detaches; logout, station shutdown and the global ca
   const detached = await extra.shell(f.opening(`limit${maxWorkspaceShells}`));
   assert.equal(detached.status, 429);
   assert.deepEqual(await detached.json(), { error: `主机最多同时运行 ${maxWorkspaceShells} 个终端，请先关闭其他终端。` +
-    '其中 1 个已断开连接，5 分钟内没有页面接回会自动结束。' });
+    '其中 1 个已断开连接，30 分钟内没有页面接回会自动结束。' });
   assert.equal((await fetch(f.origin + '/api/web-auth', { method: 'DELETE', headers: { cookie: owner } })).status, 200);
   // Logout ends the login's terminals, the detached one too.
   assert.equal(await gone(pid), true);

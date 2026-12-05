@@ -2510,3 +2510,38 @@ on-disk state, route or SQL changed.
 
 Rolling back to dev.29 needs no step of its own: dev.29's `deploy.sh`
 takes the same invocation without `--component`.
+
+## v0.3.0, a dropped terminal is kept 30 minutes; the terminal on a phone (polyforge#286, dev.30)
+
+Three changes to the host page's terminal. No route, no stream message, no
+on-disk shape and no SQL changed.
+
+- **「Shell」 is called 「终端」**: the top bar's tool, the panel and its
+  close button (「关闭终端栏」), and the 设置 › 界面 › 终端 section
+  (「终端面板」), as the phone design and the settings page call it. A
+  script or test that finds them by name must use the new names.
+
+- **A terminal no page holds is kept 30 minutes instead of 5** (owner
+  ruling of 2026-12-04, the same on a desktop and a phone). When its page's
+  stream drops (a network blip, a laptop or a phone asleep) or the page
+  reloads, the host keeps the shell and its jobs running, with its newest
+  1 MiB of output, for 30 minutes for a page to attach it again, and the
+  page keeps trying for as long. A terminal past that is ended as before
+  and its tab says 「终端已结束：主机已重启，或断开超过 30 分钟。」. A
+  detached terminal still counts toward the host's 8, so a closed laptop's
+  terminals hold their places longer: close the tab (×) to end one at once.
+- **The terminal on a phone** (a phone app, or a touch screen up to 700 px
+  wide): a key bar under it — Esc, Tab, sticky Ctrl and Alt, the arrows,
+  `|` `~` `/` `-`, paste and the soft keyboard's toggle — and a status line;
+  a long press opens its menu, which adds 「复制全部可见内容」; paste reads
+  the clipboard through the phone app where the app offers it; A−/A+ in a
+  44 px tab bar size this panel's text without saving it; a dropped stream
+  shows 「已断开 · 30 分钟内重新连上可接着用」 with 「重新连接」. A word
+  selected by a double tap no longer swallows the next word typed with an
+  input method, and a selection survives the soft keyboard opening or
+  closing. The phone apps show the terminal in the top bar, as a phone
+  browser does. The desktop terminal is unchanged.
+
+Rolling back to dev.29: its host keeps a detached terminal 5 minutes again
+and its page stops trying after about 5; a terminal detached longer than
+that when the rollback lands is gone. Nothing else needs a step.
