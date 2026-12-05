@@ -92,7 +92,7 @@ const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'w
 
 type Drawer = SidePanelChoice;
 type SidePanel = Exclude<Drawer, 'closed'>;
-const panelLabels = { jobs: '工单', messages: '团队消息', files: '文件', shell: 'Shell' } as const;
+const panelLabels = { jobs: '工单', messages: '团队消息', files: '文件', shell: '终端' } as const;
 const panelIcons = { jobs: 'jobs', messages: 'message', files: 'folder', shell: 'terminal' } as const;
 
 const icons = {

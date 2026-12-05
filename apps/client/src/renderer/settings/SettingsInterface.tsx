@@ -147,7 +147,7 @@ export function TerminalPage({ props }: { props: SettingsViewProps }) {
   const write = save && prefs?.terminalScrollback !== undefined ? save : undefined;
   return <>
     <PageHead title="终端" />
-    <Section title="Shell 面板" scope="host">
+    <Section title="终端面板" scope="host">
       <InlineField label="历史行数" description={`每个终端保留 ${scrollbackRange.min}–${scrollbackRange.max} 行`}
         value={String(prefs?.terminalScrollback ?? '')} inputMode="numeric" validate={scrollbackProblem}
         onSave={write && (value => write({ terminalScrollback: Number(value) }))} />

@@ -77,3 +77,56 @@
 .workspace-shell-context .shell-button { justify-content: space-between; gap: 18px; white-space: nowrap; }
 .workspace-shell-context kbd { color: var(--muted); font: inherit; font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .workspace-shell-context .shell-button:disabled kbd { opacity: .6; }
+
+/* ---- On a phone (WorkspaceShell's data-phone, usePhone; design: client-phone-terminal*.png) ---- */
+/* The tab bar is a finger's height (44 px) with 44 px buttons; 「+」's location menu stays, narrower. */
+.workspace-shell[data-phone] > .side-tabs-head { height: 44px; }
+.workspace-shell[data-phone] .side-tabs-actions { gap: 0; }
+.workspace-shell[data-phone] .side-tabs-actions .shell-icon-button { width: 44px; min-height: 44px; }
+.workspace-shell[data-phone] .side-tabs-actions .workspace-shell-menu summary { width: 28px; }
+.workspace-shell-font { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
+/* A long press is the terminal's: no callout, no page selection (the terminal has its own). */
+.workspace-shell[data-phone] .workspace-shell-terminal { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* The menu's items are a finger's height; it names no keys. */
+.workspace-shell[data-phone] .workspace-shell-context .shell-button { min-height: 44px; font-size: calc(14px * var(--pf-ui-scale, 1)); }
+/* The banner while the stream is down: 「已断开 · 30 分钟内重新连上可接着用」 and 「重新连接」. */
+.workspace-shell[data-phone] .workspace-shell-controls { min-height: 44px; border-bottom: 0; background: var(--amber-bg); color: var(--amber); }
+.workspace-shell[data-phone] .workspace-shell-controls button { min-height: 36px; border-color: var(--line); background: var(--surface); color: var(--text); }
+.workspace-shell[data-phone] .workspace-shell-controls button:hover:not(:disabled) { background: var(--sub); }
+
+/* The status line between the terminal and the key bar: one row, always there, so the terminal keeps its rows. */
+.workspace-shell-hint {
+  flex: none;
+  min-height: 24px;
+  padding: 3px 12px;
+  overflow: hidden;
+  border-top: 1px solid var(--line);
+  background: var(--sub);
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The key bar: its keys scroll sideways; the keyboard toggle stays at its end. */
+.workspace-shell-keybar { display: flex; flex: none; gap: 4px; padding: 4px; background: var(--sub); }
+.workspace-shell-keys { display: flex; flex: 1; gap: 4px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.workspace-shell-keys::-webkit-scrollbar { display: none; }
+.workspace-shell-key {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: calc(14px * var(--pf-ui-scale, 1));
+  touch-action: manipulation;
+}
+.workspace-shell-key:disabled { opacity: .5; }
+.workspace-shell-key[aria-pressed='true'] { border-color: var(--blue); background: var(--blue); color: var(--surface); }
+.workspace-shell-key:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.workspace-shell-keyboard { display: grid; place-items: center; }
+.workspace-shell-keyboard .shell-icon { width: 18px; height: 18px; }

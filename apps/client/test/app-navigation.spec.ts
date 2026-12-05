@@ -105,8 +105,8 @@ test('work-item navigation opens a full-width central page and the toolbar contr
 test('Shell toolbar opens and closes the terminal panel for the active workstation transport', async ({ page }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
-  const tool = page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: 'Shell', exact: true });
-  const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+  const tool = page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '终端', exact: true });
+  const shell = page.getByRole('complementary', { name: '终端', exact: true });
   await tool.click();
   await expect(tool).toHaveAttribute('aria-expanded', 'true');
   await expect(shell).toBeVisible();
@@ -114,7 +114,7 @@ test('Shell toolbar opens and closes the terminal panel for the active workstati
   await expect(shell.getByRole('tab', { name: /^终端 1/ })).toHaveAttribute('title', / · 主目录 · 运行中$/);
   await shell.locator('summary[aria-label="新建终端的位置"]').click();
   await expect(shell.getByRole('menuitem', { name: '在会话目录新建终端', exact: true })).toHaveAttribute('title', '/fixture/work');
-  await shell.getByRole('button', { name: '关闭 Shell 栏', exact: true }).click();
+  await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
   await expect(tool).toHaveAttribute('aria-expanded', 'false');
   await expect(shell).toBeHidden();
 });
@@ -124,8 +124,8 @@ test('Shell toolbar opens and closes the terminal panel for the active workstati
 test('the host, pane, rail and terminal menus close on Esc (focus back on the button) and when the focus leaves', async ({ page }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
-  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: 'Shell', exact: true }).click();
-  const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '终端', exact: true }).click();
+  const shell = page.getByRole('complementary', { name: '终端', exact: true });
   await expect(shell.getByRole('tab', { name: /^终端 1/ })).toBeVisible();
   const menus = {
     host: page.locator('details.shell-station-menu'),

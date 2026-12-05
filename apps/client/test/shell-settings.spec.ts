@@ -28,8 +28,8 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Shell', exact: true }).click();
-  const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+  await page.getByRole('button', { name: '终端', exact: true }).click();
+  const shell = page.getByRole('complementary', { name: '终端', exact: true });
   await expect(shell.getByRole('status')).toHaveText('已连接');
   const rows = shell.locator('.xterm-rows');
   const fontSize = () => rows.evaluate(element => getComputedStyle(element).fontSize);
@@ -58,13 +58,13 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   await expect(cursor).toHaveClass(/xterm-cursor-underline/);
 
   // Changed while Shell is closed, it applies when Shell shows again, and the terminal is fitted to its panel then.
-  await shell.getByRole('button', { name: '关闭 Shell 栏', exact: true }).click();
+  await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await section.click();
   await size.fill('12');
   await expect.poll(saved).toMatchObject({ terminalFontSize: 12 });
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Shell', exact: true }).click();
+  await page.getByRole('button', { name: '终端', exact: true }).click();
   await expect.poll(fontSize).toBe('12px');
   await expect.poll(() => columns.at(-1)).toBeGreaterThan(at17);
   await expect(cursor).toHaveClass(/xterm-cursor-underline/);
