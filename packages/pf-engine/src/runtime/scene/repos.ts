@@ -25,7 +25,8 @@ import {
 } from '../../gitops/index.ts';
 import { command, env as taskrepoEnv } from '../../taskrepo/index.ts';
 import type { JobCore, RuntimeCore } from '../state/index.ts';
-import { byteCompare, durationText, fields, goQuote, logf, removeAll, sleep, trimSpace } from './goutil.ts';
+import { logf, removeAll, sleep } from './goutil.ts';
+import { compareGo, formatDurationMs, fields, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
 
 /** Test seams (Go's package variables): not part of the frozen surface. */
 export const reposSeams = {
@@ -53,7 +54,7 @@ export async function cloneTaskRepos(r: RuntimeCore, signal: AbortSignal | null,
   // The required set is the claim inventory UNION the repos the prior capsule.json recorded.
   const repos: api.ProjectRepo[] = [...(j.repos ?? [])];
   const inInventory = new Set(repos.map((pr) => pr.name));
-  const recorded = Object.keys(prior ?? {}).filter((n) => !inInventory.has(n)).sort(byteCompare);
+  const recorded = Object.keys(prior ?? {}).filter((n) => !inInventory.has(n)).sort(compareGo);
   for (const name of recorded) repos.push({ name, url: '' });
   // The carrier store the restores read: aihub's bare repo, or — for a continue of a blocked seal on the sealing
   // machine — the sealed scene's own task-repo state.
@@ -173,7 +174,7 @@ export async function restoreTaskRepoState(r: RuntimeCore, signal: AbortSignal |
   // a hub blip must not park the work item blocked: a transient failure is retried with backoff; a refusal fails at once
   const base = reposSeams.carrierFetchBackoffMs;
   for (let wait = base; err !== null && isTransientRemoteFailure(err) && wait <= 4 * base; wait *= 2) {
-    logf(`runtime: ${j.wi}: repo ${name}: carrier ${ref} fetch failed, retrying in ${durationText(wait)}: ${errorText(err)}`);
+    logf(`runtime: ${j.wi}: repo ${name}: carrier ${ref} fetch failed, retrying in ${formatDurationMs(wait)}: ${errorText(err)}`);
     if (!(await sleep(wait, signal))) throw new WrappedError(`carrier ${ref} fetch failed: `, err);
     await fetch();
   }

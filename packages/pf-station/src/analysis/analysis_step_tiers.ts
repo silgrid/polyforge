@@ -5,7 +5,7 @@
 // key. An empty catalog is one fallback line; a lane this machine cannot read is named as such — no tier or step is
 // invented.
 
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import type { api } from '@polyforge/pf-core/contract';
 import type { AnalysisFace } from './face.ts';
 
@@ -13,7 +13,7 @@ import type { AnalysisFace } from './face.ts';
 export function analysisStepTiersSection(face: AnalysisFace, item: api.WorkItem): string {
   let b = '步骤能力档目录与车道 step 表：\n\n';
   const catalog = face.ports.stepTiersCatalog() ?? {};
-  const tiers = gotext.sortedGo(Object.keys(catalog));
+  const tiers = gostd.sortedGo(Object.keys(catalog));
   if (tiers.length === 0) {
     b += 'Host 未配置 [step_tiers]（目录为空）——无法按档推荐；请在「步骤能力档建议」里为每个 step 写「不设」并说明原因，不要编造档名。\n';
   } else {

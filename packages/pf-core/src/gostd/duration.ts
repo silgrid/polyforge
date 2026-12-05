@@ -1,7 +1,9 @@
 // duration.ts — Go 1.26's time.ParseDuration and time.Duration.String
-// (polyforge#286 dev.29 B2), ported from time/format.go and time/time.go
-// with uint64 arithmetic as BigInt; pinned by conformance/go/b2gocompat
-// (test/config-go-compat.test.ts). A Duration is int64 nanoseconds: bigint.
+// (polyforge#286 dev.29 B1/B2/B3/C0; one copy since dev.30 GOSTD), ported
+// from time/format.go and time/time.go with uint64 arithmetic as BigInt;
+// Copyright The Go Authors, BSD-style license. Pinned by conformance/tables/
+// b2-gocompat-vectors.json, c0-flag-vectors.json and aihubclient-vectors.json
+// (test/gostd-vectors.test.ts). A Duration is int64 nanoseconds: bigint.
 
 const ONE_63 = 1n << 63n;
 
@@ -89,4 +91,58 @@ export function parseDuration(orig: string): bigint | null {
   if (neg) return -d;
   if (d > ONE_63 - 1n) return null;
   return d;
+}
+
+/** time.Duration(ns).String(); ns is wrapped to int64 first. */
+export function formatDuration(ns: bigint): string {
+  const d = BigInt.asIntN(64, ns);
+  const neg = d < 0n;
+  let u = neg ? -d : d;
+  let out: string;
+  if (u < 1000000000n) {
+    let prec: number;
+    let unit: string;
+    if (u === 0n) return '0s';
+    if (u < 1000n) {
+      prec = 0;
+      unit = 'ns';
+    } else if (u < 1000000n) {
+      prec = 3;
+      unit = 'µs';
+    } else {
+      prec = 6;
+      unit = 'ms';
+    }
+    const [frac, rest] = fmtFrac(u, prec);
+    out = rest.toString() + frac + unit;
+  } else {
+    const [frac, rest] = fmtFrac(u, 9);
+    u = rest;
+    out = (u % 60n).toString() + frac + 's';
+    u /= 60n;
+    if (u > 0n) {
+      out = (u % 60n).toString() + 'm' + out;
+      u /= 60n;
+      if (u > 0n) out = u.toString() + 'h' + out;
+    }
+  }
+  return neg ? '-' + out : out;
+}
+
+/** Go's fmtFrac: ".ddd" of v/10^prec without trailing zeros ("" when zero), and v/10^prec. */
+function fmtFrac(v: bigint, prec: number): [string, bigint] {
+  let digits = '';
+  let print = false;
+  for (let i = 0; i < prec; i++) {
+    const digit = v % 10n;
+    print = print || digit !== 0n;
+    if (print) digits = digit.toString() + digits;
+    v /= 10n;
+  }
+  return [print ? '.' + digits : '', v];
+}
+
+/** time.Duration.String of a millisecond count (a fraction carries the nanoseconds, rounded). */
+export function formatDurationMs(ms: number): string {
+  return formatDuration(BigInt(Math.round(ms * 1e6)));
 }

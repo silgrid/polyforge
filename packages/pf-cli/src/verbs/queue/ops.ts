@@ -8,10 +8,10 @@
 // before any request; the ops run them again for a direct caller.
 
 import type { Plan } from '@polyforge/pf-core/config';
-import { pathEscape, GoValues, type AihubClient, type WorkItemFilter } from '@polyforge/pf-core/aihub';
+import { type AihubClient, type WorkItemFilter } from '@polyforge/pf-core/aihub';
+import { pathEscape, GoValues, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
 import { cli, decode, ERROR_CODES, go, type GoType } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
-import { goQuote, goTrimSpace } from '../../kernel/gostd.ts';
 import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';
 import { itemList } from '../../render/index.ts';
 import { callEngine } from '../../transport/index.ts';
@@ -225,7 +225,7 @@ export interface RecallQuery {
  * at the station is search-only).
  */
 export function recallCheck(input: RecallInput, task: boolean): RecallQuery {
-  const browse = goTrimSpace(input.q ?? '') === '';
+  const browse = trimSpace(input.q ?? '') === '';
   const after = input.after ?? '';
   const sort = input.sort ?? '';
   const writerKind = input.writerKind ?? '';
@@ -327,7 +327,7 @@ export const rememberProjectRequired = (): Error => new Error('remember: --proje
 
 /** rememberCheck: --type required, then the --related ids (both before any request). */
 export function rememberCheck(input: Pick<RememberInput, 'type' | 'related'>): string[] {
-  if (goTrimSpace(input.type) === '') throw new Error('remember: --type is required (e.g. experience.debug)');
+  if (trimSpace(input.type) === '') throw new Error('remember: --type is required (e.g. experience.debug)');
   return relatedMemoryIDs(input.related ?? '');
 }
 
@@ -347,7 +347,7 @@ export function relatedMemoryIDs(list: string): string[] {
 export const remember: Op<RememberInput, RawJSON | null> = async (ctx, input) => {
   const related = rememberCheck(input);
   if (input.project === '') throw rememberProjectRequired();
-  if (goTrimSpace(input.content) === '') throw new Error('remember: content is required');
+  if (trimSpace(input.content) === '') throw new Error('remember: content is required');
   const body: Record<string, unknown> = { project: input.project, type: input.type, content: input.content, visibility: input.visibility ?? 'project' };
   if ((input.title ?? '') !== '') body.title = input.title;
   if ((input.tags ?? '') !== '') body.tags = input.tags!.split(',');

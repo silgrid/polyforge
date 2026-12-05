@@ -21,9 +21,10 @@
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
-import { containsAny, decodeGoString, encodeGoString, goQuote } from '../config/go/text.ts';
-import { errnoCode, isNotExist, pathError, pathErrorText } from '../config/go/oserr.ts';
-import { evalSymlinks, fsPath, join, mkdirAllAsync, mkdirAsync, readDir } from '../atomicfile/goos.ts';
+import { containsAny, decodeGoString, encodeGoString, goQuote, fsPath } from '../gostd/text.ts';
+import { errnoCode, isNotExist, pathError, pathErrorText } from '../gostd/oserr.ts';
+import { evalSymlinks, mkdirAllAsync, mkdirAsync, readDir } from '../gostd/fs.ts';
+import { join } from '../gostd/filepath.ts';
 import {
   RawMaxAge, ScratchDir, ScratchRawDir, ScratchSessionsDir, ScratchTasksDir, SessionsMaxAge, TasksMaxAge, ensureScratchAsync,
 } from './workspace.ts';

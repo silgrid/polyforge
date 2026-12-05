@@ -4,7 +4,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
 import { capsule } from '@polyforge/pf-core';
-import { durationString } from '@polyforge/pf-core/aihub';
+import { formatDuration } from '@polyforge/pf-core/gostd';
 import type { protocol } from '@polyforge/pf-core/contract';
 import { WrappedError, errorText } from '@polyforge/pf-core/errors';
 import type { driver, observe, runtime } from '../../seams/index.ts';
@@ -113,7 +113,7 @@ export class Handle implements runtime.AgentHandle, observe.Handle, runtime.Driv
       delay(Math.max(boundMs, 0), false, { signal: bound.signal }).catch(() => false),
     ]);
     bound.abort();
-    if (!exited) throw new Error(`driver: did not exit within ${durationString(BigInt(Math.trunc(boundMs)) * 1_000_000n)}`);
+    if (!exited) throw new Error(`driver: did not exit within ${formatDuration(BigInt(Math.trunc(boundMs)) * 1_000_000n)}`);
     if (this.#err !== null && !isCanceled(this.#err)) throw this.#err;
   }
 }

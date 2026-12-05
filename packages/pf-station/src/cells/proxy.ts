@@ -9,7 +9,7 @@
 // no AIHub access").
 
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 import { LaneSet } from '@polyforge/pf-core/workflow';
@@ -48,7 +48,7 @@ export interface ProxyRequest {
 
 /** Go serveProxy: forwards one business request through core's connection. */
 export async function serveProxy(core: CellCore, req: ProxyRequest, profile: string, stamp: SessionWriterStamp | null): Promise<EngineResponse> {
-  const q = gotext.goQuote(profile);
+  const q = gostd.goQuote(profile);
   // the ESCAPED path, byte for byte: the Hub is the one place that decodes a path segment
   let path = req.escapedPath;
   if (!path.startsWith(ProxyPrefix)) {
@@ -109,7 +109,7 @@ export function exclusiveCreate(core: CellCore, method: string, pathQuery: strin
   if (method !== 'POST' || pathQuery !== WorkItemsCreatePath) return body;
   let fields: Record<string, unknown> | null;
   try {
-    fields = decode(rawMap, gotext.decodeGoString(body)) as Record<string, unknown> | null;
+    fields = decode(rawMap, gostd.decodeGoString(body)) as Record<string, unknown> | null;
   } catch {
     return body;
   }
@@ -120,7 +120,7 @@ export function exclusiveCreate(core: CellCore, method: string, pathQuery: strin
   if (!laneExclusive(core, project, bundle)) return body;
   fields['exclusive'] = new GoRawJSON('true');
   try {
-    return gotext.encodeGoString(marshal(rawMap, fields as Record<string, never>));
+    return gostd.encodeGoString(marshal(rawMap, fields as Record<string, never>));
   } catch {
     return body;
   }

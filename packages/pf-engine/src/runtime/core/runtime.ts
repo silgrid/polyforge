@@ -14,7 +14,8 @@ import { randomBytes } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AsksJSONL, DirSession, StepCallsJSONL, appendAsk, readAsks } from '@polyforge/pf-core/capsule';
-import { gotext, loadWorkspaceYAML, loadWorkspaceYAMLBytes, pathFor as workspaceYAMLPath, type WorkspaceConfig } from '@polyforge/pf-core/config';
+import { loadWorkspaceYAML, loadWorkspaceYAMLBytes, pathFor as workspaceYAMLPath, type WorkspaceConfig } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, GoTyped, go, api, protocol } from '@polyforge/pf-core/contract';
 import { at } from '@polyforge/pf-core/crashpoint';
 import { PfError, WrappedError, asPfError, errorText } from '@polyforge/pf-core/errors';
@@ -671,7 +672,7 @@ export async function finishClaim(r: Runtime, signal: AbortSignal | null, j: Job
 export function unmappedProjectError(project: string): PfError {
   return new PfError(
     ERROR_CODES.ErrDaemonUnmappedProject,
-    `project ${gotext.goQuote(project)} is not in the [workspace] mapping of this machine — the claim is refused before any capsule is created; add the project to a [workspace."<path>"] section in the config (\`pf doctor\` checks the mapping)`,
+    `project ${gostd.goQuote(project)} is not in the [workspace] mapping of this machine — the claim is refused before any capsule is created; add the project to a [workspace."<path>"] section in the config (\`pf doctor\` checks the mapping)`,
   );
 }
 
@@ -688,7 +689,7 @@ export async function loadWorkspace(r: Runtime, project: string): Promise<Worksp
   } catch (err) {
     throw new PfError(
       ERROR_CODES.ErrDaemonWorkspaceYaml,
-      `the workspace yaml of project ${gotext.goQuote(project)} refused the claim before it was made (the work item stays queued): ${errorText(err)}`,
+      `the workspace yaml of project ${gostd.goQuote(project)} refused the claim before it was made (the work item stays queued): ${errorText(err)}`,
     );
   }
 }
@@ -703,7 +704,7 @@ export async function checkBundle(r: Runtime, wi: string, project: string, bundl
   if (bundle === SharedDir) {
     throw new PfError(
       ERROR_CODES.ErrDaemonWorkspaceYaml,
-      refused + `${gotext.goQuote(SharedDir)} holds the shared step definitions and is not a workflow bundle`,
+      refused + `${gostd.goQuote(SharedDir)} holds the shared step definitions and is not a workflow bundle`,
     );
   }
   let ferr: unknown = null;
@@ -831,13 +832,13 @@ export async function verifySealedHead(r: Runtime, signal: AbortSignal, j: JobCo
     }
     throw new PfError(
       ERROR_CODES.ErrDaemonSealedHeadMismatch,
-      `continue refused: the work item was sealed blocked by this machine (${gotext.goQuote(sealedMachine)}) at capsule head ${sealedHead}, but neither the aihub capsule (at ${gotext.goQuote(at_)}) nor any quarantined capsule of it on this machine holds that commit — accept losing that work with pf resume ${j.wi} --accept-lost-work, or abandon (pf cancel)`,
+      `continue refused: the work item was sealed blocked by this machine (${gostd.goQuote(sealedMachine)}) at capsule head ${sealedHead}, but neither the aihub capsule (at ${gostd.goQuote(at_)}) nor any quarantined capsule of it on this machine holds that commit — accept losing that work with pf resume ${j.wi} --accept-lost-work, or abandon (pf cancel)`,
     );
   }
   if (atHead) return;
   throw new PfError(
     ERROR_CODES.ErrDaemonSealedHeadMismatch,
-    `continue refused: the work item was sealed blocked by machine ${gotext.goQuote(sealedMachine)} at capsule head ${sealedHead}, but the aihub capsule this daemon cloned is at ${gotext.goQuote(at_)} (${herr === null ? '<nil>' : errorText(herr)}) — the sealing daemon's last push did not land; continue it on ${gotext.goQuote(sealedMachine)}, accept losing that work with pf resume ${j.wi} --accept-lost-work, or abandon (pf cancel)`,
+    `continue refused: the work item was sealed blocked by machine ${gostd.goQuote(sealedMachine)} at capsule head ${sealedHead}, but the aihub capsule this daemon cloned is at ${gostd.goQuote(at_)} (${herr === null ? '<nil>' : errorText(herr)}) — the sealing daemon's last push did not land; continue it on ${gostd.goQuote(sealedMachine)}, accept losing that work with pf resume ${j.wi} --accept-lost-work, or abandon (pf cancel)`,
   );
 }
 
@@ -1114,7 +1115,7 @@ export async function wrapAttrs(capsuleDir: string): Promise<Record<string, unkn
   let n = 0;
   for (const [name, value] of pendingWrapAttrs(lines)) {
     if (name === attrWaivers) {
-      process.stderr.write(`runtime: ${capsuleDir}: a step's wrap-attrs ${gotext.goQuote(attrWaivers)} is dropped: the daemon writes the waivers\n`);
+      process.stderr.write(`runtime: ${capsuleDir}: a step's wrap-attrs ${gostd.goQuote(attrWaivers)} is dropped: the daemon writes the waivers\n`);
       continue;
     }
     Object.defineProperty(attrs, name, { value: value ?? null, enumerable: true, writable: true, configurable: true });

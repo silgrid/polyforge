@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { decode, go, marshalIndent, type GoType, type api } from '@polyforge/pf-core/contract';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { stateFilePerm, type RuntimeCore } from './core.ts';
-import { isNotExist } from './state.ts';
+import { isNotExist, readFileError } from '@polyforge/pf-core/gostd';
 
 /** One journaled, not-yet-settled claim intention; the secret is the replay anchor. */
 export interface claimingRec {
@@ -50,19 +50,6 @@ export function claimingPath(r: RuntimeCore): string {
   return join(r.cfg.dataDir ?? '', 'claiming.json');
 }
 
-/** Go's os error text of a failed read (`open <path>: <reason>`), as the journal's stderr line prints it. */
-function readErrorText(path: string, err: unknown): string {
-  const e = err as NodeJS.ErrnoException;
-  const reason: Record<string, string> = {
-    EACCES: 'permission denied',
-    EISDIR: 'is a directory',
-    ENOTDIR: 'not a directory',
-    ELOOP: 'too many levels of symbolic links',
-    EIO: 'input/output error',
-  };
-  return e?.code && reason[e.code] ? `open ${path}: ${reason[e.code]}` : `open ${path}: ${e?.message ?? String(err)}`;
-}
-
 /**
  * Runtime.loadClaiming: the journal (an empty one when missing). An
  * unreadable journal starts empty with one stderr line; an unparsable one
@@ -77,7 +64,7 @@ export async function loadClaiming(r: RuntimeCore, now: () => Date = () => new D
     raw = await readFile(path);
   } catch (err) {
     if (!isNotExist(err)) {
-      process.stderr.write(`runtime: claiming journal unreadable (${readErrorText(path, err)}); starting empty\n`);
+      process.stderr.write(`runtime: claiming journal unreadable (${readFileError(path, err).message}); starting empty\n`);
     }
     return new Map();
   }

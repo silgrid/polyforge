@@ -16,7 +16,7 @@
 //
 // Not ported: Wait (its callers, the message analyzer and prompter, are cut — D2), the read-only profile (E-4).
 
-import { parseRFC3339Nano } from '@polyforge/pf-core/capsule';
+import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { cli, formatTime } from '@polyforge/pf-core/contract';
 import { PfError, errorText } from '@polyforge/pf-core/errors';
 import { conciseRule, of as harnessOf, parseCandidate, taskProhibitedActions } from '@polyforge/pf-core/harness';
