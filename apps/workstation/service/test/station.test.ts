@@ -2450,6 +2450,24 @@ test('workspace routes sit behind login, refuse writes during maintenance and re
   assert.equal((await raw('/api/workspaces/folders', { headers: { cookie } })).status, 200);
 });
 
+test('the workflow list (its deleted lanes too) and a history version need the host login, which a step agent never holds', { timeout: 20_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const { raw } = await serve(t, config, fakeAdapter().adapter);
+  const ws = `workspace=${encodeURIComponent(join(workspace, 'project'))}`;
+  const [list, version] = [`/api/workflows?${ws}`, `/api/workflows/notes/history/1?${ws}`];
+  for (const path of [list, version]) {
+    const anonymous = await raw(path);
+    assert.equal(anonymous.status, 401, path);
+    assert.equal((await anonymous.json()).error, '主机登录已失效，请重新登录。', path);
+  }
+  const cookie = await stationCookie(raw);
+  const listed = await raw(list, { headers: { cookie } });
+  assert.equal(listed.status, 200);
+  assert.deepEqual((await listed.json()).deleted, []);
+  const missing = await raw(version, { headers: { cookie } });
+  assert.deepEqual([missing.status, (await missing.json()).error], [404, '历史版本不存在。']);
+});
+
 test('login cookies survive a restart in a 0600 file without the cookie or password, and a new password revokes them', { timeout: 10_000 }, async t => {
   const { config, state } = await setup(t);
   const first = await serve(t, config, fakeAdapter().adapter);
