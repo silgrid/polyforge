@@ -4,8 +4,8 @@
 // and the confirmation before an update (the Mac app's bridge); a page without that bridge updating its host through the
 // host's route (POST /api/host/update, to a version the channel does not serve: the host keeps its version and the
 // popover says why); the add-workspace dialog; one event stream; without an AIHub · 项目 linked the 工单 panel's neutral
-// empty state; Settings → Harness: Pi ready with 「子代理、后台任务 · 尚未检测」, the npm registry npmmirror in the install
-// line (its address in the tooltip), no 「检查安装状态」.
+// empty state; Settings → Harness: Pi ready with 「子代理、后台任务 · 尚未检测（第一个 Pi 会话启动时检测）」, the npm registry npmmirror in the
+// install line (its address in the tooltip).
 // Feature checks are dev.24's (the brand's names dev.27's, IMGUPD): update them here when a feature changes.
 // Keep-going (RELFLOW C): every check section runs through section() (keepgoing.mjs); with SMOKE_KEEP_GOING=1 a failed
 // section leaves failed-<N>.png (an INFO line names it) and the next sections still run; the run then fails once, naming them.
@@ -273,21 +273,20 @@ try {
     await aihubTab.waitFor();
     assert.equal(await aihubTab.getAttribute('aria-current'), 'page');
     // Settings → Harness: Pi installed on dev.22, its extensions not checked yet (no native Pi session ran), the npm
-    // registry npmmirror, no 「检查安装状态」 on a ready harness.
+    // registry npmmirror (dev.30 SETPAGE-HARNESS: the page has one 刷新 and no 「检查安装状态」 at all).
     await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
     const install = settings.getByRole('region', { name: '安装状态', exact: true });
     await install.getByRole('status').filter({ hasText: /^已安装 · 1\./ }).waitFor();
-    await install.locator('.pf-settings-pi-extensions').filter({ hasText: '子代理、后台任务 · 尚未检测' }).waitFor();
+    await install.locator('.pf-settings-pi-extensions').filter({ hasText: '子代理、后台任务 · 尚未检测（第一个 Pi 会话启动时检测）' }).waitFor();
     // dev.24 (D24-npm-row): the registry select sits in the install line, the address in use in its tooltip; no row of its own.
     const registry = install.locator('.pf-settings-harness-actions').getByRole('combobox', { name: 'npm 源', exact: true });
     assert.equal(await registry.inputValue(), 'npmmirror');
     assert.match(await registry.getAttribute('title'), /^当前：https:\/\/registry\.npmmirror\.com\/。两个 Harness 共用/);
     assert.equal(await install.getByText('当前：', { exact: false }).count(), 0);
-    assert.equal(await install.getByRole('button', { name: '检查安装状态', exact: true }).count(), 0);
     await page.screenshot({ path: join(shots, 'settings-harness.png') });
     await page.keyboard.press('Escape');
     await settings.waitFor({ state: 'detached' });
-    console.log('PASS 工单 panel: neutral 「尚未关联 AIHub 项目」 leading to Settings → AIHub; Harness: Pi 尚未检测, npm 源 npmmirror in the install line, no 检查安装状态');
+    console.log('PASS 工单 panel: neutral 「尚未关联 AIHub 项目」 leading to Settings → AIHub; Harness: Pi 尚未检测, npm 源 npmmirror in the install line');
   });
 
   await section('添加工作空间', async () => {
