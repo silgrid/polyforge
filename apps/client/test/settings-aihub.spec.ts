@@ -158,6 +158,19 @@ for (const { reason, disabled = true, value, fix } of executionCases) {
   });
 }
 
+test('工单执行 without a model source on a host that does not report it: the restart note, the command under 「了解更多」', async ({ page }) => {
+  await open(page, { settings: { cells: [builtinCell(), cell('team', { server: 'https://team.example.test/', executionDisabled: true,
+    executionDisabledReason: 'no-model-source' })], canAddCells: true, canWriteCells: true }, aihub: { view: running } });
+  await list(page).getByRole('button').filter({ hasText: 'team' }).click();
+  const row = detail(page).locator('.pf-settings-row').filter({ has: page.locator('.pf-settings-row-label', { hasText: '工单执行' }) });
+  await expect(row.locator('.pf-settings-help')).toHaveText('改模型凭据来源后需重启主机。');
+  await expect(detail(page).getByRole('combobox', { name: '模型凭据来源' })).toHaveCount(0);
+  const command = detail(page).getByText('pf --profile team config set model.source shared-default');
+  await expect(command).toBeHidden();
+  await detail(page).getByText('了解更多').click();
+  await expect(command).toBeVisible();
+});
+
 // AHREV (owner D4): when a revert or a failed upgrade brought a snapshot back, the store it replaced went to quarantine
 // (never deleted); the details say so in one line naming the newest one, and say nothing while quarantine is empty.
 const quarantineCells = { cells: [builtinCell(), publicCell], canAddCells: true, canWriteCells: true };

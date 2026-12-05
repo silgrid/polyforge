@@ -254,10 +254,13 @@ function executionText(cell: SettingsCell) {
 function executionHelp(cell: SettingsCell): string | undefined {
   if (!cell.executionDisabled) return;
   if (cell.executionDisabledReason === 'engine-down') return '按页顶原因修正后，执行引擎会自动恢复。';
-  if (cell.executionDisabledReason === 'no-model-source' || cell.executionDisabledReason === 'model-source-unusable') {
-    return '在下方「模型凭据来源」里选择，改后需重启主机。';
+  if (modelSourceDisabled(cell)) {
+    return cell.modelSource === undefined ? '改模型凭据来源后需重启主机。' : '在下方「模型凭据来源」里选择，改后需重启主机。';
   }
 }
+
+const modelSourceDisabled = (cell: SettingsCell) => Boolean(cell.executionDisabled) &&
+  (cell.executionDisabledReason === 'no-model-source' || cell.executionDisabledReason === 'model-source-unusable');
 
 function CellDetails({ cell, index, navigate, readOnly, onSave, onSaveTimeout, onSaveModelSource, rotate, remove }: {
   cell: SettingsCell; index?: WorkspaceIndex; navigate: Navigate;
@@ -284,6 +287,9 @@ function CellDetails({ cell, index, navigate, readOnly, onSave, onSaveTimeout, o
       <Row label="工单执行" help={executionHelp(cell)}>{executionText(cell)}
         {cell.executionDisabled && cell.executionDisabledReason === 'no-workspace' &&
           <Button size="small" onClick={() => navigate('workspaces')}>去工作空间映射 ›</Button>}</Row>
+      {/* A host that does not report the source (an older one) gets the command instead of the row. */}
+      {modelSourceDisabled(cell) && cell.modelSource === undefined && <LearnMore>在主机终端执行
+        <code>{` pf --profile ${cell.id} config set model.source shared-default `}</code>，再重启主机。</LearnMore>}
       <Row label="有效并发上限">{cell.effectiveLimit === 0 ? '沿用主机上限' : cell.effectiveLimit ?? '未知'}</Row>
       {cell.configPath && <Row label="配置文件"><code className="pf-settings-path">{cell.configPath}</code></Row>}
       {rotate && <RotateKey cell={cell} run={rotate.run} />}
