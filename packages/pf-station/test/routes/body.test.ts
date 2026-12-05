@@ -37,7 +37,12 @@ test('POST /ops/config: the Cell layer reads the same 8 MiB as the Host layer', 
 test('POST /ops/config: both layers refuse a wrong-kind body with the same "body: " detail', T, async () => {
   const want = { status: 400, json: { code: 'DAEMON-400', detail: 'body: json: cannot unmarshal string into Go struct field opsConfigRequest.max of type int' } };
   assert.deepEqual(answer(await cellOpsConfigRoute(view)(request('{"max":"two"}'))), want);
-  assert.deepEqual(answer(await hostOpsConfigRoute(view)(request('{"max":"two"}'))), want);
+  // the Host layer lets the refusal through to the Router, which answers it as the envelope above
+  await assert.rejects(hostOpsConfigRoute(view)(request('{"max":"two"}')), (e: unknown) => {
+    assert.ok(e instanceof PfError);
+    assert.deepEqual([e.code, e.detail], [want.json.code, want.json.detail]);
+    return true;
+  });
 });
 
 test('a Cell route refuses a wrong-kind body with Go\'s UnmarshalTypeError text', T, async () => {
