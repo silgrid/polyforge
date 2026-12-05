@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { lazyView, loadCopy, LoadState } from './lazy-view.tsx';
 import { usePhone } from './mobile-shell.ts';
@@ -7,7 +7,8 @@ import './lazy-styles.ts?of=./settings/nav.tsx';
 import type { SettingsNavPage } from './settings/nav.tsx';
 import { settingsPath } from './settings/terms.ts';
 import type { SettingsPage, SettingsPlace, SettingsTarget, SettingsViewProps } from './settings/types.ts';
-import { Button, FrameTitle, Icon, PageNotices, ReadState } from './settings/ui.tsx';
+import { Button, DetailFrameProvider, FrameTitle, Icon, PageNotices, ReadState } from './settings/ui.tsx';
+import type { DetailFrame } from './settings/ui.tsx';
 import { useResolvedTheme } from './ui/theme.ts';
 import './settings-view.css';
 
@@ -18,6 +19,8 @@ export { useWorkstationSettings } from './settings/workstation-settings-client.t
 const placeKey = (place?: SettingsPlace) => place ? JSON.stringify(place) : '';
 /** A label after Chinese text: a space before one that starts with a Latin letter. */
 const pageLabel = (label: string) => /^[A-Za-z]/.test(label) ? `${label} 设置` : `${label}设置`;
+/** ←'s name a level deeper: back to the page's list (返回项目, 返回 Harness). */
+const backTo = (label: string) => /^[A-Za-z]/.test(label) ? `返回 ${label}` : `返回${label}`;
 
 /** Keep this component mounted; set open to false in onClose. See SettingsViewProps for data ownership. */
 export function SettingsView(props: SettingsViewProps) {
@@ -73,9 +76,11 @@ function SettingsFrame({ props, failed }: { props: SettingsViewProps; failed: bo
 /**
  * The page shown and where on it; `visits` counts, per mount, the navigations naming a place on it: each mounts that
  * page afresh at its place. `list`: a phone shows its first level, the list of pages (opened at no page, or back from
- * one); `page` is then the page it came back from.
+ * one); `page` is then the page it came back from. `detail`: a phone shows the page's object a level deeper (a page
+ * that lists objects, ui.tsx useDetailLevel), entered from the page's list or opened at a place naming one (nav.tsx
+ * `detail`).
  */
-type At = { page: SettingsPage; target: SettingsTarget; visits: Readonly<Record<string, number>>; list: boolean };
+type At = { page: SettingsPage; target: SettingsTarget; visits: Readonly<Record<string, number>>; list: boolean; detail: boolean };
 
 /**
  * The dialog: its title and ×, the grouped navigation on the left (settings/nav.tsx), the page on the right with one
@@ -83,8 +88,10 @@ type At = { page: SettingsPage; target: SettingsTarget; visits: Readonly<Record<
  * × and Esc close it (owner Q10).
  *
  * On a phone (mobile-shell.ts usePhone) the same navigation is two levels on the whole screen (dev.30 M-SETTINGS):
- * the first lists the groups' pages, the second is one page under ← and its title with its path (设置 › 界面). ←, Esc
- * and the phone's back go up one level, from the list they close 设置. Opened at a page, it shows that page.
+ * the first lists the groups' pages, each row with its value (nav.tsx summary), the second is one page under ← and its
+ * title with its path (设置 › 界面). A page that lists objects has a third (dev.31 PHONESET): one object, its name over
+ * the path to its page (设置 › Harness). ←, Esc and the phone's back go up one level, from the list they close 设置.
+ * Opened at a page, it shows that page; at an object of one, that object.
  */
 function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) {
   const { landingPage, settingsPageOf, visibleNav } = nav;
@@ -99,16 +106,22 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
     const { page: asked, ...target } = props.place ?? {};
     // A remembered page the navigation no longer has (App passes the client state's) opens the first page.
     const page = asked === undefined ? undefined : settingsPageOf(asked) ?? landingPage(undefined, groups).id;
-    return { page: page ?? landingPage(undefined, groups).id, target, visits: {}, list: page === undefined };
+    return { page: page ?? landingPage(undefined, groups).id, target, visits: {}, list: page === undefined,
+      detail: page !== undefined && Boolean(landingPage(page, groups).detail?.(target)) };
   });
+  // The object the page shown names (useDetailLevel); without one a phone shows the page's list.
+  const [object, setObject] = useState<string>();
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const categories = useRef<HTMLElement>(null);
   const navigated = useRef(false);
+  // Back from an object: its row on the page's list takes the focus.
+  const left = useRef(false);
   const closing = useRef(false);
   const row = landingPage(at.page, groups);
   const listing = phone && at.list;
+  const deeper = phone && !at.list && at.detail && object !== undefined;
   const mountOf = (page: SettingsNavPage) => page.mount ?? page.id;
 
   useLayoutEffect(() => {
@@ -136,6 +149,15 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
       return;
     }
     scroll.current?.scrollTo(0, 0);
+    // Back on a page's list from its object: the object's row.
+    if (phone && left.current) {
+      left.current = false;
+      const object = scroll.current?.querySelector<HTMLElement>('.pf-settings-page:not([hidden]) [aria-pressed="true"]');
+      if (object) {
+        object.focus();
+        return;
+      }
+    }
     // A phone's page has its title in the head; a desktop's in the page.
     const shown = phone ? dialog.current : scroll.current?.querySelector('.pf-settings-page:not([hidden])');
     const target = shown?.querySelector(phone ? '.pf-settings-head h2' : '.pf-settings-page-head h2');
@@ -170,20 +192,50 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
     const placed = Object.keys(target).length > 0;
     if (page === at.page && !placed && !listing) return;
     navigated.current = true;
-    const mount = mountOf(landingPage(page, groups));
-    setAt(previous => ({ page, target, list: false,
+    const landing = landingPage(page, groups);
+    const mount = mountOf(landing);
+    setAt(previous => ({ page, target, list: false, detail: Boolean(landing.detail?.(target)),
       visits: placed ? { ...previous.visits, [mount]: (previous.visits[mount] ?? 0) + 1 } : previous.visits }));
   }
 
-  /** A phone's page back to the list; on the list (and on a desktop) closes 设置. */
+  /**
+   * A phone's object back to its page's list, a page back to the list of pages; on that list (and on a desktop) closes
+   * 设置.
+   */
   function back() {
     if (!phone || listing) {
       onClose();
       return;
     }
     navigated.current = true;
-    setAt(previous => ({ ...previous, target: {}, list: true }));
+    if (deeper) {
+      left.current = true;
+      leaveObject();
+      return;
+    }
+    setAt(previous => ({ ...previous, target: {}, list: true, detail: false }));
   }
+
+  /**
+   * On a phone, out of the object to its page's list (back, or the object gone); the place opened at is left with it. A
+   * desktop shows the list beside the object already: its pages get keptLevel below.
+   */
+  const leaveObject = useCallback(() => {
+    navigated.current = true;
+    setAt(previous => previous.detail ? { ...previous, target: {}, detail: false } : previous);
+  }, []);
+  // A row of a page's list picked: on a phone its object a level deeper, at the place 设置 opened at when one is left
+  // (Harness opened at a section of no Harness named shows that section of the one picked).
+  const enterObject = useCallback(() => {
+    navigated.current = true;
+    setAt(previous => previous.detail ? previous : { ...previous, detail: true });
+  }, []);
+  // A page kept mounted while another shows (and any page on a desktop) names nothing and goes nowhere.
+  const keptLevel = useMemo<DetailFrame>(() => ({ list: false, detail: false, open: () => {}, close: () => {}, name: () => {} }), []);
+  // Opened at an object a page has not named yet (its read pending), a phone shows its list and its object as a desktop
+  // does, one under the other, until it does.
+  const level = useMemo<DetailFrame>(() => phone ? { list: !listing && !at.detail, detail: deeper, open: enterObject,
+    close: leaveObject, name: setObject } : keptLevel, [phone, listing, at.detail, deeper, enterObject, leaveObject, keptLevel]);
 
   // The page shown, and those kept mounted while hidden; rows sharing a mount render as one. A phone's list shows none.
   const rows = groups.flatMap(group => group.pages);
@@ -199,10 +251,10 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
     onCancel={event => { if (event.target !== event.currentTarget || !event.cancelable) return; event.preventDefault(); back(); }}
     onClose={event => { if (event.target === event.currentTarget && !closing.current) onClose(); }}>
     {phone ? <header className="pf-settings-head">
-      <Button icon={<Icon name="back" />} kind="icon" aria-label={listing ? '关闭设置' : '返回设置列表'} onClick={back} />
+      <Button icon={<Icon name="back" />} kind="icon" aria-label={listing ? '关闭设置' : deeper ? backTo(row.label) : '返回设置列表'} onClick={back} />
       <div className="pf-settings-head-title">
-        <h2 id={titleId} tabIndex={-1} data-settings-focus>{listing ? '设置' : row.label}</h2>
-        {!listing && <small>{settingsPath(...group?.title ? [group.title] : [])}</small>}
+        <h2 id={titleId} tabIndex={-1} data-settings-focus>{listing ? '设置' : deeper ? object : row.label}</h2>
+        {!listing && <small>{settingsPath(...group?.title ? [group.title] : [], ...deeper ? [row.label] : [])}</small>}
       </div>
     </header> : <header className="pf-settings-head">
       <h2 id={titleId} tabIndex={-1} data-settings-focus><Icon name="settings" />设置</h2>
@@ -211,10 +263,15 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
     <div className="pf-settings-layout">
       <nav className="pf-settings-categories" aria-label="设置分类" ref={categories} hidden={phone && !listing}>
         {groups.map(group => <NavGroup key={group.id} title={group.title}>
-          {group.pages.map(page => <button key={page.id} type="button" data-settings-page={page.id}
-            aria-current={!phone && page.id === row.id ? 'page' : undefined} onClick={() => navigate(page.id)}>
-            {phone ? <>{page.label}<span className="pf-settings-nav-go"><Icon name="chevron" /></span></> : <><Icon name={page.icon} />{page.label}</>}
-          </button>)}
+          {group.pages.map(page => {
+            const summary = phone ? page.summary?.(props) : undefined;
+            return <button key={page.id} type="button" data-settings-page={page.id} aria-label={phone ? page.label : undefined}
+              aria-describedby={summary ? `${titleId}-${page.id}` : undefined}
+              aria-current={!phone && page.id === row.id ? 'page' : undefined} onClick={() => navigate(page.id)}>
+              {phone ? <>{page.label}{summary && <small id={`${titleId}-${page.id}`} className="pf-settings-nav-summary">{summary}</small>}
+                <span className="pf-settings-nav-go"><Icon name="chevron" /></span></> : <><Icon name={page.icon} />{page.label}</>}
+            </button>;
+          })}
         </NavGroup>)}
       </nav>
       <div className="pf-settings-content" ref={scroll} hidden={listing}>
@@ -231,9 +288,11 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
           const mount = mountOf(page);
           return <section key={`${mount}:${workstation?.id ?? ''}:${at.visits[mount] ?? 0}`} className="pf-settings-page"
             aria-label={pageLabel(active ? row.label : page.label)} hidden={!active}>
-            <FrameTitle value={phone && active ? row.label : undefined}>
-              {page.render({ props, page: active ? row.id : page.id, active,
-                target: mountOf(row) === mount ? at.target : {}, navigate })}
+            <FrameTitle value={phone && active ? deeper ? object : row.label : undefined}>
+              <DetailFrameProvider value={active ? level : keptLevel}>
+                {page.render({ props, page: active ? row.id : page.id, active,
+                  target: mountOf(row) === mount ? at.target : {}, navigate })}
+              </DetailFrameProvider>
             </FrameTitle>
           </section>;
         })}

@@ -3,8 +3,10 @@
 .pf-version {
   position: fixed;
   inset: auto;
-  /* 10% narrower than the former 272px (owner 2026-12-03); every text still keeps its one line. */
-  width: min(245px, calc(100vw - 16px));
+  /* 10% narrower than the former 272px (owner 2026-12-03); every text still keeps its one line. The one source of the
+     width: the left-aligned placement below clamps with it. */
+  --pf-version-width: min(245px, calc(100vw - 16px));
+  width: var(--pf-version-width);
   margin: 0;
   padding: 0;
   overflow: auto;
@@ -17,6 +19,9 @@
   line-height: 1.5;
   overscroll-behavior: contain;
 }
+/* Under a custom trigger (the rail's brand): at the trigger's left edge (--pf-version-left, set as it opens), kept 8px
+   inside the window. Under 「检查 Bundle 更新」 the script sets `right` instead. */
+.pf-version[data-align='start'] { left: clamp(8px, var(--pf-version-left, 8px), calc(100vw - 8px - var(--pf-version-width))); }
 .pf-version-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 12px; border-bottom: 1px solid var(--line); }
 .pf-version-head h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
 .pf-version-body { display: grid; justify-items: center; gap: 4px; padding: 16px 12px 10px; text-align: center; }

@@ -105,6 +105,7 @@ export const commands: readonly Command[] = [
   row('recall', GroupData, 'queue', 'Search project memories (or browse them, with no query)'),
   row('remember', GroupData, 'queue', 'Store a project memory (the write face of `recall`)'),
   row('memory', GroupData, 'queue', 'Show one stored memory (metadata + body, by id), or redact one'),
+  row('fleet', GroupData, 'fleet', "The fleet as AIHub sees it, read only: every reporting host's running jobs, steps, models, waiting questions and slots (pf ops manages this host)"),
   row('submit', GroupExec, 'exec', 'Submit a WI for execution on this machine (claim)'),
   row('answer', GroupExec, 'exec', "Speak to a WI's current step agent (reply to its question, interject, or wake a parked WI)"),
   row('pause', GroupExec, 'exec', 'Pause a running WI at the next safe boundary (operator pause: clean_pause on the hub)'),

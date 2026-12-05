@@ -15,7 +15,7 @@ import type { GoRawJSON } from '@polyforge/pf-core/contract';
 import type { capsule } from '@polyforge/pf-core';
 import type { Defaults, Granularity, Link } from '../supervise/index.ts';
 import type { Outcome as StateOutcome, Workflow as StateWorkflow } from '../driver/state/index.ts';
-import type { Handoff as LedgerHandoff } from '../stepcall/index.ts';
+import type { Handoff as LedgerHandoff, UsageSummary } from '../stepcall/index.ts';
 import type { Handle as LoopHandle, StartConfig as LoopStartConfig } from '../driver/loop/index.ts';
 
 // ---------------------------------------------------------------------------
@@ -99,6 +99,12 @@ export interface Config {
   spawnN?: number;
   /** Receives progress events; null disables emission. Production binds the station's per-WI event log. */
   log?: EventLogger | null;
+  /**
+   * Sums one dispatch's token usage from its session transcripts, read at every dispatch end for the local
+   * dispatch_ended event (polyforge#286 dev.31 FLEET). Production: the station's hand-off usage reading, the one the
+   * hand-off header stamps. null = no reading (the event's usage says unknown).
+   */
+  dispatchUsage?: ((stepID: string, spawnN: number) => Promise<UsageSummary>) | null;
   /** The per-WI driver <-> supervisor channel; null = unsupervised (no facts out, no verdicts in). */
   link?: Link | null;
   /** The global supervision defaults (X, Y, T); step overrides in workflow.yaml apply on top. */

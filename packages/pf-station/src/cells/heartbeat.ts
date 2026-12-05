@@ -1,6 +1,14 @@
 // heartbeat.ts — the Cell's liveness face (polyforge#286 dev.29 E5). Go: internal/polyforge/daemon/heartbeat.go.
 // Every heartbeatEveryMs the Cell POSTs /api/v1/machines/heartbeat on its own signed client (the AIHub key stays in
 // the station process); failures are log-only with a bounded backoff; the first beat goes at once.
+//
+// The live summary (dev.31 FLEET, ARCH-TELEMETRY §2.2): once a receipt carried telemetry_version ≥ 1 every beat
+// carries `live` — this Cell's GET /status jobs projected (engine/live.ts), its slots and its drain; a receipt without
+// it (an AIHub that takes no live summary) stops it at the next beat. Between beats the loop reads the summary's key
+// — each job's (state, step, question id) — every liveTiming.watchEveryMs; a change sends the next beat early,
+// debounceMs after the change was seen and never sooner than debounceMs after the previous beat, so a Cell beats at
+// most 600/5 + 10 = 130 times per 600 s (the AIHub's machine replay lane allows 512). A beat that fails backs off
+// as before, and no early beat cuts a backoff short.
 
 import { setTimeout as sleep } from 'node:timers/promises';
 import { version } from '@polyforge/pf-cli/kernel';
@@ -9,26 +17,31 @@ import type { api } from '@polyforge/pf-core/contract';
 import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import { StateClaiming, StateRecovering, StateRunning, StateSealing } from '@polyforge/pf-engine/runtime/state';
 import type { CellCore, CellJob } from './core.ts';
-import { missingCredential } from './drain.ts';
+import { missingCredential, pendingChange } from './drain.ts';
 import { recordIdentity } from './identity.ts';
 import { applyHeartbeat, faceHeartbeat } from './machineface.ts';
 
 /** Go heartbeatBackoffCap: the failure backoff stops at 16× the base cadence. */
 export const HeartbeatBackoffCap = 16;
 
-/** Go heartbeatLoop: one beat at once, then per cadence until signal aborts (≤ 0 cadence: returns at once). */
+/**
+ * Go heartbeatLoop: one beat at once, then per cadence until signal aborts (≤ 0 cadence: returns at once); a change
+ * of the live summary's key brings a beat forward (the file header).
+ */
 export async function heartbeatLoop(core: CellCore, signal: AbortSignal): Promise<void> {
   const base = core.heartbeatEveryMs;
   if (base <= 0) return;
   let delay = 0; // the first heartbeat goes at once: registration must not wait one cadence
   let failStreak = 0;
+  let lastBeat = Number.NEGATIVE_INFINITY;
   for (;;) {
     try {
-      await sleep(delay, undefined, { signal });
+      await waitBeat(core, delay, failStreak === 0 ? lastBeat : null, signal);
     } catch {
       return;
     }
     if (signal.aborted) return;
+    lastBeat = Date.now();
     try {
       await sendHeartbeat(core);
       if (failStreak > 0) core.ports.log(`daemon: heartbeat recovered after ${failStreak} failures`);
@@ -43,9 +56,73 @@ export async function heartbeatLoop(core: CellCore, signal: AbortSignal): Promis
   }
 }
 
+/**
+ * Waits for the next beat: delayMs from now, or earlier when the live summary's key changed (the file header).
+ * lastBeat null = no early beat (a failure backoff runs); rejects when signal aborts.
+ */
+async function waitBeat(core: CellCore, delayMs: number, lastBeat: number | null, signal: AbortSignal): Promise<void> {
+  const due = Date.now() + delayMs;
+  let seen: number | null = null; // when the change was first seen
+  for (;;) {
+    let wake = due;
+    if (lastBeat !== null && core.hb.telemetry >= 1) {
+      const t = core.liveTiming;
+      if (seen === null && (await liveChanged(core))) seen = Date.now();
+      wake = seen === null ? Math.min(due, Date.now() + t.watchEveryMs) : Math.min(due, Math.max(seen + t.debounceMs, lastBeat + t.debounceMs));
+    }
+    const left = wake - Date.now();
+    if (left <= 0 && (wake === due || seen !== null)) return;
+    await sleep(Math.max(left, 0), undefined, { signal });
+    if (Date.now() >= due) return;
+  }
+}
+
+/** The live summary's key differs from the one the last beat carried (or none was carried yet). */
+async function liveChanged(core: CellCore): Promise<boolean> {
+  if (core.hb.liveKey === null) return true;
+  try {
+    return liveKey(await core.ports.liveJobs()) !== core.hb.liveKey;
+  } catch {
+    return false; // an unreadable summary moves no beat; the beat itself says why
+  }
+}
+
+/** The live summary's change key: each job's (wi, state, step, question id), sorted. */
+export function liveKey(jobs: readonly api.MachineLiveJob[]): string {
+  return jobs
+    .map((j) => [j.wi, j.state, j.step ?? '', j.question?.id ?? ''].join('\t'))
+    .sort(gostd.compareGo)
+    .join('\n');
+}
+
+/** The Cell's drain as the live summary names it: "connection" (a key rotation drains), "upgrade" (the Host's), "". */
+export function liveDrain(core: CellCore): string {
+  if (pendingChange(core) !== '') return 'connection';
+  if (core.ports.upgradeDrainRefusal() !== null) return 'upgrade';
+  return '';
+}
+
+/** The live summary one beat carries (ARCH-TELEMETRY §2.2): this Cell's jobs, slots and drain, stamped now. */
+export async function liveSummary(core: CellCore): Promise<api.MachineLive> {
+  const jobs = await core.ports.liveJobs();
+  const slots = await core.ports.liveSlots();
+  return { as_of: new Date().toISOString(), slots, drain: liveDrain(core), jobs };
+}
+
 /** Go sendHeartbeat: one beat; rejects with its error (the loop logs it). */
 export async function sendHeartbeat(core: CellCore): Promise<void> {
-  const res = await core.ports.hub.heartbeat(heartbeatRequest(core, true));
+  const req = heartbeatRequest(core, true);
+  let sent: string | null = null;
+  if (core.hb.telemetry >= 1) {
+    try {
+      req.live = await liveSummary(core);
+      sent = liveKey(req.live.jobs ?? []);
+    } catch (err) {
+      // the liveness beat never waits on its summary: it goes without one, and the next beat tries again
+      core.ports.log(`daemon: heartbeat live summary unreadable (the beat goes without it): ${errorText(err)}`);
+    }
+  }
+  const res = await core.ports.hub.heartbeat(req);
   if (res.registered) core.ports.log(`daemon: heartbeat registered machine ${res.machine_id} (operator ${res.operator_id})`);
   const why = await recordIdentity(core, res.operator_id);
   if (why !== '') {
@@ -54,6 +131,17 @@ export async function sendHeartbeat(core: CellCore): Promise<void> {
   }
   noteHeartbeat(core, res.operator_id, null);
   applyHeartbeat(core, res);
+  noteTelemetry(core, res, sent);
+}
+
+/**
+ * The receipt's telemetry_version (ARCH-TELEMETRY §2.2 negotiation): ≥ 1 = the next beats carry live; none = they do
+ * not (an AIHub that predates it ignores the field, so nothing is sent it cannot read). sent is the key of the
+ * summary this beat carried (null = none).
+ */
+export function noteTelemetry(core: CellCore, res: api.MachineHeartbeatResult, sent: string | null): void {
+  core.hb.telemetry = res.telemetry_version ?? 0;
+  core.hb.liveKey = core.hb.telemetry >= 1 ? sent : null;
 }
 
 /**

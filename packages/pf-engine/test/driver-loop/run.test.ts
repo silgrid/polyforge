@@ -68,7 +68,10 @@ for (const sc of table.scenarios) {
       }
       assert.equal(runError, sc.run_error, 'run error');
       assert.deepEqual(sp.dispatched(), sc.dispatched, 'dispatch order');
-      assert.deepEqual(log.kinds(), sc.events, 'event kinds');
+      // dispatch_ended (dev.31 FLEET) is the TS loop's own local event, one per dispatch end; Go never wrote it, so the
+      // Go kinds are compared without it and its count is pinned to the dispatches
+      assert.deepEqual(log.kinds().filter((k) => k !== 'dispatch_ended'), sc.events, 'event kinds');
+      assert.equal(log.count('dispatch_ended'), sc.dispatched.length, 'one dispatch_ended per dispatch');
       assert.equal(await readFile(execPath, 'utf8'), sc.execution, 'execution.json bytes');
     } finally {
       await rm(dir, { recursive: true, force: true });

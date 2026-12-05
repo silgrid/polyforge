@@ -19,6 +19,8 @@ export interface Activity {
   inDispatch: boolean;
   /** the in-flight dispatch's `<harness>:<model>[:<effort>]` (polyforge#176); "" = the harness default model */
   candidate: string;
+  /** the in-flight dispatch's harness (pi | claude), named even when candidate is "" (the heartbeat's live summary) */
+  harness: string;
   /** the current step's wait calls and their summed seconds over every dispatch this station watched (never judged) */
   waitCalls: number;
   waitSeconds: number;
@@ -48,7 +50,7 @@ export interface LiveProgress {
 
 /** Go: Activity{} — the zero value. */
 export function zeroActivity(): Activity {
-  return { step: '', spawnN: 0, inDispatch: false, candidate: '', waitCalls: 0, waitSeconds: 0, context: null };
+  return { step: '', spawnN: 0, inDispatch: false, candidate: '', harness: '', waitCalls: 0, waitSeconds: 0, context: null };
 }
 
 /** Go: LiveProgress{} — the zero value. */
