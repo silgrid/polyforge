@@ -1,0 +1,59 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/MachineLiveJob.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "context_pct": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "effort": {
+      "type": "string"
+    },
+    "harness": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "question": {
+      "anyOf": [
+        {
+          "$ref": "MachineLiveQuestion.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "round": {
+      "type": "integer"
+    },
+    "spawn_n": {
+      "type": "integer"
+    },
+    "state": {
+      "type": "string"
+    },
+    "step": {
+      "type": "string"
+    },
+    "step_started_at": {
+      "type": "string"
+    },
+    "throttled": {
+      "type": "boolean"
+    },
+    "wi": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "state",
+    "throttled",
+    "wi"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.MachineLiveJob",
+  "type": "object"
+}

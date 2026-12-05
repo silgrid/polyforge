@@ -317,7 +317,9 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
           <span role="status"><StatusBadge label={badge} tone={tone} /></span>
           <InlineStatus phase={access.phase} />
         </span>
-        <small className="pf-settings-help">仅你自己的设备可访问，手机需登录同一 Tailscale 账号。</small>
+        {/* Who may open it, as 「允许 tailnet 所有成员访问」 stands (D2): the host's own login, or every member's. */}
+        <small className="pf-settings-help">{remote.allowTailnet ? '同一 tailnet 所有成员的设备都可访问，仍需主机密钥。'
+          : '仅你自己的设备可访问，手机需登录同一 Tailscale 账号。'}</small>
       </div>
       <LearnMore>Tailscale 免费版仅限非商业用途。</LearnMore>
       {body}
@@ -330,7 +332,8 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
       {state !== 'unsupported' && <InlineSwitch label="允许 tailnet 所有成员访问"
         description="打开后同一 tailnet 的成员也能打开登录页（仍需主机密钥）。"
         checked={remote.allowTailnet} onChange={allowTailnet => read.change({ action: 'access', allowTailnet })} />}
-      {state === 'connected' && <Row label="Tailscale 账号" help="此主机会离开 tailnet，再开启时需重新登录。">
+      {/* Off keeps the login (D4), so it can be signed out of there too: the host starts tailscaled for the logout. */}
+      {(state === 'connected' || (state === 'off' && remote.login)) && <Row label="Tailscale 账号" help="此主机会离开 tailnet，再开启时需重新登录。">
         <Button size="small" disabled={Boolean(pending)} onClick={() => { setFailure(undefined); setLoggingOut({}); }}>
           {pending === 'logout' ? '正在退出…' : '退出 Tailscale'}</Button>
       </Row>}

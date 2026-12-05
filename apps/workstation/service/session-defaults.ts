@@ -4,7 +4,7 @@ import type { Catalog, HarnessPicks, ModelRef } from '@polyforge/shared';
 import type { Adapter } from './adapters/types.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
-import { isPermissionProfile } from './permissions.ts';
+import { isPermissionProfile, profileCapability } from './permissions.ts';
 import type { PermissionProfile } from './permissions.ts';
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
 import { isHarness } from './store.ts';
@@ -186,7 +186,8 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
   async function permissionFor(harness: Harness, requested?: HarnessPicks) {
     const adapter = adapters[harness];
     try {
-      return await adapter.permissionCapability?.(cwd, requested) ?? { profiles: [], reason: undefined };
+      const capability = await adapter.accessCapability?.(cwd, requested);
+      return capability ? profileCapability(harness, capability) : { profiles: [], reason: undefined };
     } catch { return { profiles: [], reason: undefined }; }
   }
   function capabilities(saved: SavedDefaults) {
@@ -234,7 +235,7 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
         verify();
         const index = harnesses.indexOf(harness);
         const next = changeDefaults(harness, field, value, saved[harness], caps[index]);
-        if (field === 'model' && adapters[harness].permissionCapability) {
+        if (field === 'model' && adapters[harness].accessCapability) {
           const permission = await permissionFor(harness, next.requested);
           verify();
           if (next.permissionProfile && !permission.profiles.includes(next.permissionProfile)) {
