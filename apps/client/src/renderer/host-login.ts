@@ -7,7 +7,7 @@
 import { CommandOutcomeUnknown, errorText, WriteRefused } from '../shared/contract.ts';
 import { hostUnavailableText, untouched } from '../shared/pi-web.ts';
 import type { Method } from '../shared/pi-web.ts';
-import { record } from '../shared/wire.ts';
+import { isRecord, record } from '../shared/wire.ts';
 
 export const renewalText = {
   title: '登录已过期，请重新输入主机密钥',
@@ -316,7 +316,7 @@ export function hostJsonFrom(send: (path: string, init: RequestInit & { timeoutM
     }
     const { status } = response;
     const parsed: unknown = await response.json().catch(() => undefined);
-    const data = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined;
+    const data = isRecord(parsed) ? parsed : undefined;
     if (response.ok) {
       if (data) return data;
       throw write ? new HostError(hostText.unknown, { status, outcome: 'unknown' }) : new HostError(hostText.invalid, { status });
