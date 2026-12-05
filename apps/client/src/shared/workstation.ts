@@ -3,6 +3,8 @@ import type { ConnectionLink } from './connection-status.ts';
 import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, WriteRefused } from './contract.ts';
 import type { Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, JobAnswerResult, JobDetail, Session, TerminalCommand } from './contract.ts';
 import { jobDispatchChange, jobQuestion, validOwnerText, validProfile, validStep, validWorkItem } from './jobs-wire.ts';
+import { noteWorkstation } from './page-debug.ts';
+import type { WorkstationDebug } from './page-debug.ts';
 import { PageStream, terminalEvent } from './page-stream.ts';
 import type { ChannelListener } from './page-stream.ts';
 import { PiWeb, refusedAtLogin, TimedOut, validId } from './pi-web.ts';
@@ -16,7 +18,10 @@ const maxWatches = 4;
 const steerMaxBytes = 8 * 1024;
 
 /** `epoch` and `seq`: the session's journal and the last event of it this watch received (README「Event stream」). */
-type Watch = { token: string; id: string; stream: PageStream; ready: boolean; dialogs: Map<string, Dialog>; epoch?: string; seq?: number };
+/** `readyAt`: when it became ready (the 调试 panel's cross-check with the host, page-debug.ts). */
+type Watch = {
+  token: string; id: string; stream: PageStream; ready: boolean; readyAt?: number; dialogs: Map<string, Dialog>; epoch?: string; seq?: number;
+};
 /** Where a watch that ended stood, for the same token watching again with `resume` (its open input requests included). */
 type Cursor = { id: string; epoch: string; seq: number; dialogs: Map<string, Dialog> };
 const maxCursors = 8;
@@ -40,6 +45,8 @@ type Active = {
   streamDown: boolean;
   reopenAttempt: number;
   reopenTimer?: ReturnType<typeof setTimeout>;
+  /** When reopenTimer fires (the 调试 panel's countdown). */
+  reopenDueAt?: number;
 };
 
 function required(value: unknown, max: number, label: string): string {
@@ -111,6 +118,18 @@ export class Workstation {
   constructor(makeApi: (address: string) => PiWeb, emit: (packet: EventPacket) => void) {
     this.makeApi = makeApi;
     this.emit = emit;
+    noteWorkstation(this);
+  }
+
+  /** What the 调试 panel reads (page-debug.ts): the stream's state and the watches, their ids only to match the host's rows. */
+  debug(): WorkstationDebug | undefined {
+    const state = this.active;
+    if (!state) return undefined;
+    return {
+      streamDown: state.streamDown, reopenAttempt: state.reopenAttempt, reopenDueAt: state.reopenDueAt ?? null, hasStream: Boolean(state.stream),
+      watches: [...state.watches.values()].map(watch => ({ id: watch.id, ready: watch.ready, readyAt: watch.readyAt ?? null })),
+      terminals: state.terminals.size,
+    };
   }
 
   close() {
@@ -615,7 +634,9 @@ export class Workstation {
           }
           if (!state.streamDown || state.stream) return;
           clearTimeout(state.reopenTimer);
-          state.reopenTimer = setTimeout(() => this.reopen(state), reopenDelays[Math.min(state.reopenAttempt++, reopenDelays.length - 1)]);
+          const delay = reopenDelays[Math.min(state.reopenAttempt++, reopenDelays.length - 1)];
+          state.reopenDueAt = Date.now() + delay;
+          state.reopenTimer = setTimeout(() => this.reopen(state), delay);
         },
       });
       state.stream = stream;
@@ -667,6 +688,7 @@ export class Workstation {
           // A watch that caught up keeps its open input requests; a new one gets them again from the host.
           if (!projected.resumed) watch.dialogs.clear();
           watch.ready = true;
+          watch.readyAt = Date.now();
           const { epoch, seq: head } = record(value);
           if (typeof epoch === 'string' && epochPattern.test(epoch) && (projected.resumed || (Number.isSafeInteger(head) && (head as number) >= 0))) {
             watch.epoch = epoch;

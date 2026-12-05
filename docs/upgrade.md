@@ -3373,6 +3373,23 @@ does not read) continues across a dev.30 restart from that snapshot; a
 re-claim on dev.30 stays queued. Work items on built-in lanes run as
 before. No transition code.
 
+## v0.3.0, the host page's 调试 panel (polyforge#286, dev.31)
+
+The host page gains a read-only 调试 panel: on a desktop the top bar's 调试
+icon (a bug) opens it under the bar; on a phone it is 设置 › 主机 › 调试. It
+shows this page's connections to its host (its requests, its event stream,
+and how many of HTTP/1.1's six connections per origin this browser's pages
+hold on the host) and the host's session runtimes, as states, counts and
+times, with one sentence per issue and 复制 JSON for a report. While it shows
+and the page is visible it reads the new `GET /api/workstation/debug` every
+2 s; the route reads the service's memory only, changes nothing and answers
+the host login only (a step or task agent cannot reach it).
+
+Nothing is stored: no file, table, client-state key or `deploy/sql` change.
+Rolling back to dev.30 needs nothing: the panel goes with the page, and a
+dev.31 page still open on a host rolled back reads 「主机返回 HTTP 404（主机版本不提供调试快照）」
+until it is reloaded.
+
 
 ## v0.3.0, the host page's workflow editor publishes to AIHub; the page installs, clones and deletes public workflows (polyforge#286, dev.31)
 

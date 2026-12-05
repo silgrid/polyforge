@@ -20,6 +20,7 @@ import './lazy-styles.ts?of=./dashboard/DashboardView.tsx';
 import './lazy-styles.ts?of=./MemoryView.tsx';
 import './lazy-styles.ts?of=./WorkItemsView.tsx';
 import './lazy-styles.ts?of=./WorkflowsView.tsx';
+import './lazy-styles.ts?of=./debug/DebugPanel.tsx';
 import type { WorkItemFocus } from './WorkItemsView.tsx';
 import { emptyComposer, forkUnknownText, SessionPanel, SessionView, toggleReference } from './SessionView.tsx';
 import type { ComposerState, ForkAttempt } from './SessionView.tsx';
@@ -58,7 +59,7 @@ import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
 import { installationLabels, useHarnessSetup } from './useHarnessSetup.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
-import { onPhone, phoneShell, useBackLayer } from './mobile-shell.ts';
+import { onPhone, phoneShell, useBackLayer, usePhone } from './mobile-shell.ts';
 import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, setAppThemeSource, themeChoiceUpdate, themeScheme, themeSwitch, toast, useConfirmAction, useDocumentTheme } from './ui/index.ts';
 import { BackIcon } from './ui/icons.tsx';
 import './pull-refresh.css';
@@ -99,6 +100,7 @@ const panelIcons = { jobs: 'jobs', messages: 'message', files: 'folder', shell: 
 
 const icons = {
   station: 'M2 2.8h12v8.1H2zM8 11v2.2m-3 0h6',
+  bug: 'M5.5 6.6a2.5 2.5 0 0 1 5 0v3.6a2.5 2.5 0 0 1-5 0ZM5.5 8.4H2.8m10.4 0h-2.7m-5 2.4-2 1.5m7-1.5 2 1.5M5.7 5.4 3.9 4m6.4 1.4L12.1 4M6.6 4.3 5.9 2.6m3.5 1.7.7-1.7',
   jobs: 'M4 5v6m2-2.7c3.2 0 5-1.7 5-3.3M4 5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm0 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm7-9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z',
   folder: 'M1.8 4h4.4l1.3 1.5h6.7v6.9H1.8z',
   session: 'M2.4 2.8h11.2v8.1H6l-3.6 2.2V2.8Zm3 3.1h5.2M5.4 8h3.8',
@@ -147,6 +149,12 @@ const FileExplorer = lazyView(() => import('./FileExplorer.tsx').then(module => 
     <div className="lazy-panel-head"><Button kind="icon" size="small" aria-label="关闭文件栏" icon={<Icon name="close" />} onClick={onClose} /></div>
     <LoadState className="lazy-load-state" what="文件" failed={failed} />
   </aside>);
+// The 调试 panel (desktop: the top bar's icon; a phone: 设置 › 主机 › 调试), one mounted at a time. Its stand-in takes the
+// panel's place (the desktop's a fixed layer too), so loading it moves nothing.
+const DebugPanel = lazyView(() => import('./debug/DebugPanel.tsx').then(module => module.DebugPanel),
+  ({ variant }, failed) => <section className="debug-panel" data-variant={variant} aria-label={loadCopy.name('调试', failed)}>
+    <LoadState className="lazy-load-state" what="调试" failed={failed} />
+  </section>);
 const WorkstationDialog = lazyView(() => import('./settings/WorkstationDialog.tsx').then(module => module.WorkstationDialog),
   ({ onClose }, failed) => <LoadDialog view={WORKSTATION_COPY.dialog.addTitle} failed={failed} onClose={onClose} />);
 
@@ -251,6 +259,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const dialogPane = useRef(0);
   /** Where 设置 is open; closed while undefined. */
   const [settings, setSettings] = useState<SettingsPlace>();
+  // The 调试 panel's layer (desktop): plain state, never the client state, so opening it writes nothing.
+  const [debugOpen, setDebugOpen] = useState(false);
+  const debugButton = useRef<HTMLButtonElement>(null);
+  const phone = usePhone();
   const [clientState, clientStore] = useClientState();
   const { theme, chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact } = clientState;
   const highDpi = useHighDpi();
@@ -626,6 +638,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // One settings snapshot per connection, read on connecting: the brand's host version and the settings dialog share it
   // (the dialog no longer reads again when it opens); writes, a version check and the dialog's refresh buttons renew it.
   const workstationSettings = useWorkstationSettings(settingsScope, Boolean(connection));
+  // The 调试 panel's: a session's sidebar title (on the screen only), and the versions the page already read — the host's
+  // Bundle (this settings read) and a phone app's own (its bridge); none is requested for it.
+  const sessionTitle = (id: string) => all.find(row => row.id === id)?.title;
+  const debugVersions = { host: workstationSettings.bundleVersion, client: clientApp()?.version };
   const sessionDefaults = useWorkstationSessionDefaults(settingsScope, Boolean(settings));
   const managedConnections = useWorkstationConnections(settingsScope, Boolean(settings));
   // AIHub › 用户 shows for an AIHub admin: who the host's key is on each AIHub, read while the dialog is open.
@@ -1506,6 +1522,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
           </button>)}
         {/* Flips the scheme shown now: a light palette (雾青 too) goes to 深色 and is remembered, 深色 goes back to it
             (ui/theme.ts themeSwitch); the choice it saves replaces 「跟随系统」 until Settings picks it again. */}
+        {/* 调试 (debug/DebugPanel.tsx): a desktop's one entry; a phone's is 设置 › 主机 › 调试. */}
+        {!phone && <button ref={debugButton} className="shell-button shell-icon-button shell-debug" aria-label="调试" title="调试"
+          aria-expanded={debugOpen} aria-controls={debugOpen ? 'debug-panel' : undefined} onClick={() => setDebugOpen(open => !open)}>
+          <Icon name="bug" />
+        </button>}
         <button className="shell-button shell-icon-button shell-theme" aria-label={shownLight ? '切换深色主题' : '切换浅色主题'}
           title={shownLight ? '切换深色主题' : '切换浅色主题'}
           onClick={() => clientStore.update(themeSwitch(shownTheme, clientState.lightTheme))}>
@@ -1513,6 +1534,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
         </button>
       </div>
     </header>
+    {debugOpen && !phone && <DebugPanel variant="overlay" active titleOf={sessionTitle} versions={debugVersions}
+      onClose={() => { setDebugOpen(false); debugButton.current?.focus({ preventScroll: true }); }} />}
     <OpenInFilesContext.Provider value={openInFiles}><div className="shell-main">
       <div className="shell-center" inert={mobileNav || (viewport <= 1000 && panelOpen)}>
         <div ref={conversations} className="shell-conversations" data-page-open={!onConversationPage} inert={!onConversationPage}>
@@ -1682,6 +1705,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         managedConnections.refresh();
       } : undefined}
       onClose={() => setSettings(undefined)} place={settings} onNavigate={page => clientStore.update({ settingsPage: page })}
+      debugPanel={active => <DebugPanel variant="page" active={active} titleOf={sessionTitle} versions={debugVersions} />}
       workstation={{ id: connection?.key ?? origin, name: station, address: origin, connected: Boolean(connection), local: localStation }}
       aihubQuarantineSeen={clientState.aihubQuarantineSeen} onSeeAihubQuarantine={name => clientStore.save({ aihubQuarantineSeen: name })}
       claudeLoginEnabled={Boolean(connection)}

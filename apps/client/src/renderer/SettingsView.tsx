@@ -138,8 +138,8 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
   }, []);
 
   // Each page shown, the one this dialog opens on included, is the one it opens on next time (S17); a phone's list is
-  // no page.
-  useEffect(() => { if (!listing) onNavigate?.(row.id); }, [row.id, listing]); // eslint-disable-line react-hooks/exhaustive-deps
+  // no page, and neither is a page not remembered (调试).
+  useEffect(() => { if (!listing && row.remember !== false) onNavigate?.(row.id); }, [row.id, listing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     if (!navigated.current) return;
