@@ -231,6 +231,7 @@ test('the port: free, this data directory\'s host, another host, another program
   const nginx = precheck({ env: { FAKE_SS: 'LISTEN 0 511 0.0.0.0:8443 0.0.0.0:* users:(("nginx",pid=812,fd=6))' } });
   assert.deepEqual(find(nginx.result.checks, 'port')[0], {
     id: 'port', status: 'fail', message: '端口 8443 已被占用（nginx），请换一个对外端口。', fix: "ss -tlnp 'sport = :8443'",
+    action: 'use-port', port: 8444,
   });
   // Take ss off by name.
   const script = precheckScript(input).replace('if command -v ss >/dev/null 2>&1; then', 'if false; then');
@@ -365,6 +366,45 @@ function withHosts(script: string) {
   writeHosts(dir);
   return runScript(script, { env: { FAKE_KEY: 'the-secret-key' } });
 }
+
+test('several hosts on one server: a stopped host\'s port, 「改用 N」 above what is taken, the host in the plan\'s data directory, overlapping directories', () => {
+  const on = (port: number, dataDir = '/srv/new/data', workspaceDir = '/srv/new/workspace'): PrecheckInput =>
+    ({ plan: { ...plan, port, dataDir, workspaceDir }, source });
+  // The stopped old host holds 30141 (its origin's port): neither ss nor docker ps sees it. 30142 has a listener.
+  const stoppedPort = on(30141);
+  const run = withHosts(precheckScript(stoppedPort));
+  const listening = runScript(precheckScript(stoppedPort), { env: { FAKE_SS: 'LISTEN 0 4096 0.0.0.0:30142 0.0.0.0:*\nLISTEN 0 4096 [::]:22 [::]:*' } });
+  assert.equal(parseReport(listening.stdout).values.get('listening'), '22 30142');
+  const report = parseReport(run.stdout);
+  report.values.set('listening', '22 30142');
+  assert.deepEqual(find(precheckResult(report, stoppedPort, []).checks, 'port'), [{ id: 'port', status: 'fail',
+    message: '端口 30141 已被另一台 Polyforge 主机使用（数据目录 /srv/old）。要连接它，用下面这台主机的「直接连接」；要另装一台，换一个对外端口。',
+    fix: "ss -tlnp 'sport = :30141'", action: 'use-port', port: 30143 }]);
+  // Without ss a host's port is still known; no free port is offered.
+  report.values.delete('listening');
+  report.values.set('noss', '1');
+  assert.deepEqual(find(precheckResult(report, stoppedPort, []).checks, 'port').map(check => [check.status, check.action]), [['fail', undefined]]);
+  // A plan on the office host's project (its data directory): that host is the target, its port its own.
+  const office = on(8443, '~/polyforge/data', '~/polyforge/workspace');
+  const mine = parseReport(withHosts(precheckScript(office)).stdout);
+  mine.values.set('project', 'pf-station-0123456789abcdef01234567');
+  const reinstall = precheckResult(mine, office, []);
+  assert.equal(reinstall.target, ids[0]);
+  assert.deepEqual(brief(reinstall.checks.filter(check => check.id === 'port' || check.id === 'dirs')), ['port:pass', 'dirs:pass']);
+  // A new host's directories inside another host's (a name `workspace` would put its data in office's /workspace).
+  const nested = on(8450, '/root/polyforge/workspace/data', '/root/polyforge/workspace/workspace');
+  const inside = parseReport(withHosts(precheckScript(nested)).stdout);
+  inside.values.set('data', '/root/polyforge/workspace/data');
+  inside.values.set('workspace', '/root/polyforge/workspace/workspace');
+  const clash = precheckResult(inside, nested, []);
+  assert.equal(clash.target, undefined);
+  assert.deepEqual(find(clash.checks, 'dirs'), [{ id: 'dirs', status: 'fail',
+    message: '数据目录 /root/polyforge/workspace/data 和已有主机 https://office.example.com:8443 的目录重叠（一个在另一个里面）。每台主机要用自己的两个目录：换一个名称或目录。' }]);
+  assert.equal(find(clash.checks, 'user').length, 0);
+  inside.values.set('data', '/srv/elsewhere/data');
+  inside.values.set('workspace', '/srv/lab');
+  assert.match(find(precheckResult(inside, nested, []).checks, 'dirs')[0].message, /^工作空间目录 \/srv\/lab 和已有主机 https:\/\/lab\.example\.com:9443 的目录重叠/);
+});
 
 test('hosts: the Polyforge station containers, both layouts, versions, limits; the key is never printed', () => {
   const run = withHosts(hostsScript());

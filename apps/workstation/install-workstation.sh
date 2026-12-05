@@ -393,6 +393,35 @@ if [[ -n $memory_mib ]]; then
 fi
 "${docker_cli[@]}" compose version >/dev/null 2>&1 || die 'Docker Compose v2 is required'
 
+# The project name derives from the data directory, so a rerun reuses the
+# project. Installers before v0.3.0 used pf-ws-<same hash>.
+project_hash=$(printf '%s' "$data_dir" | sha256sum)
+project=${name_prefix}pf-station-${project_hash:0:24}
+
+# The published port (README: 同一台服务器上的多台主机): before anything changes, refuse a --port another container publishes — of any
+# project, running or stopped (a stopped host takes it back when it starts) and whatever address it binds — or, where
+# ss is installed, one something else listens on. This project's own containers may hold it (a rerun, an upgrade).
+# Projects of the installers before v0.3.0 (pf-ws-*) are left out: this data directory's is retired below, port and
+# all. Transition code: that exclusion goes with the retirement, when v0.3.0 is formally released. Chinese, like the
+# resource messages: the SSH install shows it as it is.
+port_ids=$("${docker_cli[@]}" ps -aq 2>/dev/null) || die '无法列出现有的容器，检查不了端口是否被占用。'
+own_port=0
+if [[ -n $port_ids ]]; then
+  # A container gone between the two calls only drops out of the answer.
+  # shellcheck disable=SC2016,SC2086 # a Go template; one container ID per word
+  port_bindings=$("${docker_cli[@]}" container inspect --format \
+    '{{index .Config.Labels "com.docker.compose.project"}}|{{.Name}}|{{range $p, $b := .HostConfig.PortBindings}}{{range $b}} {{.HostPort}}{{end}}{{end}} ' \
+    $port_ids 2>/dev/null) || true
+  while IFS='|' read -r owner name ports; do
+    [[ $ports == *" $port "* && $owner != pf-ws-* ]] || continue
+    if [[ $owner == "$project" ]]; then own_port=1; continue; fi
+    die "端口 $port 已被${owner:+ Compose 项目 $owner 的}容器 ${name#/} 占用（不论它是否在运行），请换一个 --port。这次没有改动任何东西。"
+  done <<< "$port_bindings"
+fi
+if ((!own_port)) && command -v ss >/dev/null && [[ -n $(ss -tln "sport = :$port" 2>/dev/null | tail -n +2) ]]; then
+  die "端口 $port 已有程序在监听（用 ss -tlnp 'sport = :$port' 查看），请换一个 --port。这次没有改动任何东西。"
+fi
+
 mkdir -p -- "$data_dir" 2>/dev/null || die 'cannot create the data directory'
 [[ -O $data_dir && $(stat -c '%a' -- "$data_dir") == 700 ]] || die 'the data directory must be owned by the installer user with mode 0700'
 { exec 9<"$data_dir"; } 2>/dev/null || die 'cannot open the data directory for locking'
@@ -452,11 +481,6 @@ while [[ $machine_name == *--* ]]; do machine_name=${machine_name//--/-}; done
 machine_name=${machine_name#-}
 machine_name=${machine_name:0:53}
 machine_name=${machine_name%-}
-
-# The project name derives from the data directory, so a rerun reuses the
-# project. Installers before v0.3.0 used pf-ws-<same hash>.
-project_hash=$(printf '%s' "$data_dir" | sha256sum)
-project=${name_prefix}pf-station-${project_hash:0:24}
 
 # An absent --cpus or --memory keeps the limit of this project's station
 # container, so one changed with docker update survives a reinstall or an

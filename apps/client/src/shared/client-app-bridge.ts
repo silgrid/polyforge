@@ -207,8 +207,12 @@ export type HostCheck = {
   message: string;
   /** Commands to run on the server as root, one per line. */
   fix?: string;
-  /** On the failed 'docker' check when the app can install Docker (PrecheckResult.dockerInstall.auto). */
-  action?: 'install-docker';
+  /**
+   * 'install-docker': on the failed 'docker' check when the app can install Docker (PrecheckResult.dockerInstall.auto).
+   * 'use-port': on the failed 'port' check, `port` is the first free one above it (「改用 N」 checks again with it).
+   */
+  action?: 'install-docker' | 'use-port';
+  port?: number;
 };
 export type HostFacts = {
   /** os-release PRETTY_NAME, e.g. 'Ubuntu 24.04.1 LTS'. */
@@ -274,6 +278,11 @@ export type PrecheckResult = {
   hosts: ExistingHost[];
   /** Present only while Docker is missing; the checks that need Docker are left out until it is there. */
   dockerInstall?: DockerInstallOffer;
+  /**
+   * The container of the host whose data directory the plan names (the same Compose project): installing reinstalls
+   * that host with a new key, so the page offers connecting to it first and install() takes only a confirmed `replace`.
+   */
+  target?: string;
 };
 
 /**
@@ -355,8 +364,12 @@ export type RemoteInstall = {
   /** docker start, waits for health (≤ 180 s), then connectExisting. */
   startExisting(session: string, input: { container: string; name: string }):
     Promise<WorkstationResult<{ id: WorkstationId }> | SshFailure>;
-  /** Starts the installer; progress and the outcome arrive through onEvent. */
-  install(session: string, input: { name: string; plan: InstallPlan; key: InstallKey }): Promise<SshResult<{ run: string }>>;
+  /**
+   * Starts the installer; progress and the outcome arrive through onEvent. A plan whose data directory holds a host
+   * already (PrecheckResult.target) is refused unless `key` keeps that host's key (an upgrade) or `replace` names its
+   * container (the reinstall the user confirmed).
+   */
+  install(session: string, input: { name: string; plan: InstallPlan; key: InstallKey; replace?: string }): Promise<SshResult<{ run: string }>>;
   /** Ctrl-C to the run's process group; resolves when the run has ended. */
   cancel(run: string): Promise<void>;
   /**

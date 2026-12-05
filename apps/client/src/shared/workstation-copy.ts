@@ -61,7 +61,10 @@ export const WORKSTATION_COPY = {
     installIntro: '在 Linux amd64 机器上运行，需要 Docker 与 Compose v2。',
     // The server's own directories, not the host's (owner Q13, dev.30: no exception to TERM any more).
     dataDir: '数据目录（服务器上）',
-    dataDirHint: '重装时沿用同一目录即可保留数据。',
+    /** A new Docker host's directories follow its name until edited (shared/workstation-install.ts defaultDataDir). */
+    dataDirHint: '默认随名称变为 ~/polyforge/<名称>/data，每台主机用自己的目录；重装时沿用同一目录即可保留数据。',
+    dataDirPlaceholder: '~/polyforge/<名称>/data',
+    workspaceDirPlaceholder: '~/polyforge/<名称>/workspace',
     workspaceDir: '工作空间目录（服务器上）',
     workspaceDirHint: '挂到主机的 /workspace；不存在时由安装器新建。',
     command: '安装命令',
@@ -385,7 +388,10 @@ export const WORKSTATION_COPY = {
       pass: (port: number) => `端口 ${port} 空闲`,
       reuse: (port: number) => `端口 ${port} 由这个数据目录的${TERM.host}使用，将沿用`,
       taken: (port: number, owner: string) => `端口 ${port} 已被占用（${owner}），请换一个对外端口。`,
-      takenHost: (port: number, dataDir: string) => `端口 ${port} 已被另一台 Polyforge ${TERM.host}使用（数据目录 ${dataDir}），请换一个对外端口。`,
+      takenHost: (port: number, dataDir: string) =>
+        `端口 ${port} 已被另一台 Polyforge ${TERM.host}使用（数据目录 ${dataDir}）。要连接它，用下面这台${TERM.host}的「直接连接」；要另装一台，换一个对外端口。`,
+      /** 「改用 N」: the first free port above the taken one. */
+      suggest: (port: number) => `改用 ${port}`,
       unchecked: (port: number) => `服务器没有 ss 命令，未检查端口 ${port}。`,
       fix: (port: number) => `ss -tlnp 'sport = :${port}'`,
     },
@@ -403,6 +409,9 @@ export const WORKSTATION_COPY = {
       station: (dir: string) => `${dir} 须是目录，不能是文件或符号链接。`,
       workspace: (dir: string) => `工作空间目录 ${dir} 已存在，但不是目录。`,
       parent: (dir: string) => `无法创建 ${dir}：上级目录不可写。`,
+      /** One of this install's directories inside one of another host's (or the other way round). */
+      overlap: (kind: '数据目录' | '工作空间目录', dir: string, origin: string) =>
+        `${kind} ${dir} 和已有${TERM.host} ${origin} 的目录重叠（一个在另一个里面）。每台${TERM.host}要用自己的两个目录：换一个名称或目录。`,
     },
     /** The host runs as the user who runs the installer (install-workstation.sh): the SSH login; `uid` is its. */
     user: {
@@ -426,6 +435,21 @@ export const WORKSTATION_COPY = {
     state: { running: '运行中', stopped: '已停止', restarting: '正在重启' } satisfies Record<ExistingHost['state'], string>,
     health: { healthy: '健康', unhealthy: '不健康', starting: '正在启动' } satisfies Record<NonNullable<ExistingHost['health']>, string>,
     saved: '已添加',
+    savedAs: (name: string) => `已添加为「${name}」`,
+    /** The host in the data directory this install names (PrecheckResult.target): connect (the default) or reinstall. */
+    target: {
+      title: `这个数据目录里已有${TERM.host}`,
+      intro: (dataDir: string, origin: string, saved?: string) =>
+        `数据目录 ${dataDir} 里已有一台${TERM.host}（${origin}${saved ? `，这台 Mac 上叫「${saved}」` : ''}）。`,
+      choice: '怎么处理',
+      connect: '直接连接（不重装）',
+      start: '启动并连接（不重装）',
+      reinstall: '重装',
+      warning: `重装会换密钥，其他设备要重新登录或配对；数据目录和工作空间里的内容保留。`,
+      confirm: `我确认重装这台${TERM.host}`,
+      /** install() refusing a plan on an existing host that was not confirmed (an older page, say). */
+      unconfirmed: `这个数据目录里已有一台${TERM.host}：在预检里选「重装」并勾选确认后才能安装，或者直接连接它。`,
+    },
     /**
      * volumes and migrate: transition code of the volume to directory migration (install-workstation.sh's migration
      * block); delete with that block, after the first formal v0.3.0 tag is released and every owner machine has migrated.

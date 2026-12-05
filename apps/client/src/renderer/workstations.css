@@ -80,6 +80,10 @@
 .workstation-dialog-info code, .workstation-dialog-existing-head code { font: calc(12px * var(--pf-ui-scale, 1))/1.5 var(--pf-font-mono); }
 .workstation-dialog-limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; align-items: start; min-width: 0; }
 .workstation-dialog-aihub { display: grid; justify-items: start; gap: 2px; min-width: 0; }
+/* The host already in the data directory (PrecheckResult.target): keep it or reinstall it, confirmed. */
+.workstation-dialog-target p { margin: 0; overflow-wrap: anywhere; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.workstation-dialog-choices { display: flex; flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
+.workstation-dialog-choices label, .workstation-dialog-confirm { display: inline-flex; align-items: center; gap: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); cursor: pointer; }
 .workstation-dialog-manual { min-width: 0; border: 1px dashed var(--line); border-radius: 6px; }
 .workstation-dialog-manual > summary { padding: 7px 9px; color: var(--dim); font-size: calc(13px * var(--pf-ui-scale, 1)); cursor: pointer; }
 .workstation-dialog-manual[open] > summary { border-bottom: 1px dashed var(--line); }

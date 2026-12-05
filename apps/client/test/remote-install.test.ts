@@ -690,6 +690,33 @@ test('a cancelled install removes the Compose project it created, never one ther
   } finally { await server.close(); }
 });
 
+test('installing over the host already in the data directory takes a confirmed replace or that host\'s own key; anything else stops before the installer', async () => {
+  const server = await sshServer();
+  const data = join(server.dir, 'home', 'polyforge', 'data');
+  // A station of the plan's project (pf-station-<hash of its data directory>), and another host.
+  const there = `${createHash('sha256').update(data).digest('hex').slice(0, 24)}${'f'.repeat(40)}`;
+  const other = 'b'.repeat(64);
+  stations(server, [[there, 'https://office.example.com:8443'], [other, 'https://lab.example.com:9443']]);
+  const { core, done } = installer();
+  try {
+    let id = await session(core, server);
+    const fresh = { kind: 'new', key: 'k-0123456789' } as const;
+    assert.deepEqual(await core.install(1, id, { name: '实验室', plan, key: fresh }),
+      { ok: false, code: 'invalid', message: '这个数据目录里已有一台主机：在预检里选「重装」并勾选确认后才能安装，或者直接连接它。' });
+    assert.equal(code(await core.install(1, id, { name: '实验室', plan, key: fresh, replace: other })), 'invalid');
+    assert.equal(code(await core.install(1, id, { name: '实验室', plan, key: { kind: 'keep', container: other } })), 'invalid');
+    assert.ok(!server.execs.some(exec => exec.script.includes('install-workstation.sh')));
+    const replaced = await core.install(1, id, { name: '实验室', plan, key: fresh, replace: there });
+    assert.equal(replaced.ok, true, JSON.stringify(replaced));
+    if (replaced.ok) await done(replaced.run);
+    id = await session(core, server);
+    const kept = await core.install(1, id, { name: '实验室', plan, key: { kind: 'keep', container: there } });
+    assert.equal(kept.ok, true, JSON.stringify(kept));
+    if (kept.ok) await done(kept.run);
+    assert.equal(server.execs.filter(exec => exec.script.includes('install-workstation.sh')).length, 2);
+  } finally { await server.close(); }
+});
+
 test('existing hosts: connect reads the key on the server and hands it to addHost or updateHost only', async () => {
   const server = await sshServer();
   const saved = [{ id: 'r-0123456789abcdef', name: '旧名', origin: 'https://saved.example.com' }];
