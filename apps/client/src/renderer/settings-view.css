@@ -286,10 +286,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-claude-form input { flex: 1 1 130px; }
 .pf-settings-terminal { max-height: 220px; overflow: auto; padding: 10px; margin: 8px 0; white-space: pre-wrap; border: 1px solid var(--line); border-radius: 6px; background: var(--sub); }
 .pf-settings :is(a, .pf-settings-config summary) { color: var(--blue); }
-.pf-settings-segments { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--sub); }
-.pf-settings-segments button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 3px 9px; min-height: 26px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-segments [aria-pressed='true'] { border-color: var(--line); background: var(--surface); color: var(--text); }
-.pf-settings-poly-tabs { display: inline-flex; margin: 2px 0 8px; }
 .pf-settings-config { margin-top: 14px; }
 .pf-settings-read-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 6px; }
 .pf-settings-read-state > .desktop-error { flex: 0 1 auto; }
