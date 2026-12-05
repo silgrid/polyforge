@@ -81,7 +81,7 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 | baseline | 两种 | 清掉同版本早先运行的残留（只清 `pf286-devN-` 前缀），记录容器、卷、网络、镜像、运行中容器的 StartedAt。 | `W/baseline-*.txt` |
 | freeze | 两种 | 再查发布 worktree（干净、detached、HEAD = `--commit`），把整个提交 `git archive` 成 `W/source.tar` 并解到 `W/source`，记 `W/source-commit.txt`，算指纹（略过 node_modules、out、.cache、test-results、.build、.swiftpm 与 `apps/client/release`；文件与符号链接数必须等于提交的条目数）；与上次发布的提交（`LAST_COMMIT`）`git diff --name-status -M`。 | `W/source-commit.txt`、`W/source.tar`、`W/source-files.sha256`、`W/source-changes-vs-last.txt` |
 | deps | 两种 | `W/source` 根目录 `npm ci --include=dev --ignore-scripts`（workspaces 的唯一锁文件），client 的 `node_modules/electron` 链到根的 electron（`test/desktop-smoke.mjs` 从 client 目录找它），再单独装 Electron 二进制（`snapshot_deps`）。 | `L/deps-*.log` |
-| verify | 两种 | 14 项（`lib/verify-items.sh`，precheck --gates 用同一份命令）：typecheck、unit、browser、e2e:workstation、desktop、local、service typecheck/test、kiri+bundle、**boot**（stage 0 含断电矩阵与向量）、**launcher**（stage 1，含两级集成）、**channel**（envelope.mjs、segfetch.sh）、migrate、**site**（build.mjs、install-mac.sh）；然后 build:web。本机 HTTP 的几项在只有 lo 的网络命名空间里跑。INTEG 的门禁记录指纹一致且 14 项全 0 时复用不跑（见「复用集成门禁」）；`--resume verify --only` 只重跑列出的子项。 | `L/verify/<项>.log`、`exit-codes.tsv`、`reused-from.txt`、`W/web` |
+| verify | 两种 | 14 项（`lib/verify-items.sh`，precheck --gates 用同一份命令）：typecheck、unit、browser、e2e:workstation、desktop、local、service typecheck/test、kiri+bundle、**boot**（stage 0 含断电矩阵与向量）、**launcher**（stage 1，含两级集成）、**channel**（envelope.mjs、segfetch.sh）、migrate、**site**（build.mjs、install-mac.sh）；然后 build:web。本机 HTTP 的几项在只有 lo 的网络命名空间里跑。按项复用门禁记录（工具链相同、那次是 0、之后改的文件都不是该项的输入；见「复用集成门禁」），其余照跑，test-browser 与其余各项两路并行（负载高时串行）；`--resume verify --only` 只重跑列出的子项。 | `L/verify/<项>.log`、`exit-codes.tsv`、`reused-from.txt`、`W/web` |
 | verify-installer | full | `WORKSTATION_TEST_REAL_COMPOSE=1 test-install-workstation.sh` | `L/installer-real-compose.log` |
 | pf | 两种 | CONTRACT 附录 D：TS pf 由快照 `W/source` 的 `packages/pf-cli/scripts/build.mjs` 打成单文件 JS（`--version v<版本> --commit <冻结的提交>`），两种架构同一份字节，放进 `<arch>/pf`；内置 AIHub 把 freeze 的 `W/source.tar` 解到 `W/pf-src`，每架构 `make dev-build VERSION=v<版本> COMMIT=<冻结的提交> OUT=<arch>/aihub`（cmd/aihub，GS 合入前这一步打不出 AIHub，`aihub --version` 核对会停下）；workflows、skills/polyforge 与 skills/output-format 取自同一个 tar；`node amd64/pf --json version` 核对版本与提交；SHA256SUMS 含两种架构的 pf 与 aihub。 | `W/pf-artifact/` |
 | package | 两种 | `package.mjs --aihub-sha256 <SHA256SUMS 里 <arch>/aihub 的> --published <本次> --requires-base 1 --stage0 2 --security <SECURITY> --key-name dev --expect-key-id dev-…`，每架构：4 个组件 ZIP + 签名信封（stage 原样上传；没有种子 `release.json`，也没有老格式 `legacy/`）；私钥只走 stdin。 | `W/bundle/<arch>/` |
@@ -207,14 +207,36 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 7. 迁移导出器登记：bundle-check 的同一个检查（`exporter_registered`），对 `STATE_DIR/last-release.env` 记的上次发布。
 8. 给了 `--gates` 时：集成门禁（见下节）。
 
-## 复用集成门禁（owner 12-04）
+## 复用集成门禁（owner 12-04；按项复用 owner 12-05）
 
 INTEG 在集成 worktree 里跑 `tools/release/precheck.sh --gates`：工作树必须干净；把 HEAD `git archive` 到 `--work/gates/source`，照 deps 步骤装依赖（`snapshot_deps`：根 `npm ci`、electron 链接与二进制），跑 verify 的 14 项——命令只定义在 `lib/verify-items.sh` 一处，verify 步骤和这里用的是同一份——然后不论结果都写记录 `GATE_RECORDS/<提交>.txt`（默认发布数据目录下的 `gate-records/`，`RELEASE_GATE_RECORDS` 可改）：
 
-- 指纹：`commit`、`lock`（根 `package-lock.json` 的 sha256）、`node`、`npm`、`go`（`go version`）、`playwright`（装上的 playwright-core 版本与 `PLAYWRIGHT_BROWSERS_PATH` 下的浏览器目录）；
-- `recorded`、`work`，以及每项一行 `item <名字> <退出码> <日志路径>`。
+- 指纹：`commit`，然后是工具链指纹 `lock`（根 `package-lock.json` 的 sha256）、`node`、`npm`、`go`（`go version`）、`playwright`（装上的 playwright-core 版本与 `PLAYWRIGHT_BROWSERS_PATH` 下的浏览器目录）。**工具链指纹只在 `lib/toolchain-fingerprint.sh` 定义一次**（不读发布配置，任何 checkout 都能跑）；dev 会话的门禁（`RUN/gates/run-g.sh`，其 README「复用」）要用就调它；
+- `recorded`、`work`，以及每项一行 `item <名字> <退出码> <日志路径> <来源>`（来源 `run`，或复用的那份记录）。
 
-发布的 verify 步骤先在同样的位置找这个提交的记录，自己算一遍指纹（同一个 `gate_fingerprint`）：完全相同且 14 项都是 0，就采用记录、不重跑这 14 项（`exit-codes.tsv` 这 14 行的最后一列是记录路径，`L/verify/reused-from.txt`，handoff 写明「14 项来自复用 INTEG 门禁记录 …」）；有任何不同（提交、锁文件、工具链、缺项、非 0）就打印原因、14 项照常全量。build:web 每次都跑（它产出 Bundle 里的页面）；verify-installer、pf、package、bundle-check、六道门、各冒烟、drill、android-smoke、rehearse 都照跑。记录只为提交写，发布 worktree 必须 detached 在同一个提交上才能用上。
+### 按项复用（verify 与 precheck --gates 都这样）
+
+一项可以复用另一提交 A 的记录（`GATE_RECORDS/*.txt`，按 `recorded` 新的在前找），三个条件都要满足：
+
+1. A 的工具链指纹与本次相同（本次 = 冻结快照装好依赖后的，precheck 是归档装好后的）；
+2. 该项在 A 的退出码是 0（失败过的项一律重跑）；
+3. `git diff --name-only A 本次` 里的每个文件都不是该项的输入。
+
+**输入**写在 `lib/verify-items.sh` 里紧挨每项命令的 `inputs` 上（glob，`*` 跨目录）：产品路径＋它自己的测试文件＋它调用的 kit 文件；`--not` 后面是只属于别的项的测试文件（那一项的命令跑它，没有别的文件 import 它）。每项都另带 `verify-items.sh`、`common.sh`（命令与 runner）、根 `package.json` 与锁文件。依据（grep 核对，dev.31 RELTOOLS）：
+
+- 客户端 6 项读 `apps/client/`、`@polyforge/*`（`packages/`）、它测试里 import 的 `apps/workstation/service/` 模块、`tsconfig.base.json`；fixture 与 e2e 还读仓库的 `workflows/`、`skills/`（typecheck 不读这两个）；e2e、test-local 另读 `apps/workstation/`（e2e 从源码起主机服务；test-local 的 `run-desktop-smoke.sh` 复制 `apps/workstation`）；desktop、local 另读 `lib/run-desktop-smoke.sh`。测试文件各归一项：`*.test.ts` → test-unit（也是 typecheck 的输入，tsconfig 含 test/），`*.spec.ts` 与 `playwright.config.ts` → test-browser，`workstation-e2e.mjs`、`desktop-smoke.mjs`、`local-workstation{,-update}-smoke.mjs` 各归 e2e、desktop、local（`.mjs` 不在 tsc 里）；
+- service 两项读 `apps/workstation/service/`、`packages/`、`apps/client/src/`（测试 import 共享契约等）；service-test 另读 `workflows/`（station-engine 测试）、`skills/`；
+- kiri-bundle 读整个 `apps/workstation/`（bundle 打包 service、launcher）、`packages/`、`workflows/`、`skills/`；boot ↔ launcher ↔ channel 互相 import；migrate 读 `migrate-v02/`、它的 harness 测试引到的 service 模块、`apps/client/src/`、`packages/`；site 读 `apps/site/` 与 `channel/`（build.mjs 内联 segfetch.sh、用 envelope.mjs）。
+
+**没有任何一项读的路径**（`VERIFY_NOT_INPUTS`，写死）：`docs/`（客户端测试里的 docs/ 只是夹具路径字符串）；`test/`、`internal/`、`cmd/`、`webui/`、`go.mod`、`go.sum`、`Makefile`（Go 的 AIHub 与控制台：14 项都不构建、不跑 Go）；`conformance/`（运行时没有读；pf-core 的生成代码在 packages/ 里）；`deploy/`；`.github/`、`.polyforge/`；`tools/`（kit 里各项调用的文件已在上面作为输入，先于这条判定）；`apps/android/`、`apps/ios/`、`apps/brand/`（客户端不引用 brand；生成的图标在 apps/client 里）；根上的说明文件与 `.gitignore`、`.nvmrc`（Node 版本在工具链指纹里）。**既不是任何项的输入、也不在这张表里的改动判断不了**：那份记录对所有项都不用（全量跑），原因写进计划。
+
+计划写在 `L/verify/plan.tsv`（每项 `reuse <记录> <提交>` 或 `run <原因>`），每项一行「复用自 <提交>」或「要跑：<原因>」；`L/verify/reused-from.txt` 每个复用项一行（名字、提交、记录），handoff 写明哪几项复用自哪个提交。`GATE_REUSE=0` 不复用。build:web 每次都跑（它产出 Bundle 里的页面）；verify-installer、pf、package、bundle-check、六道门、各冒烟、drill、android-smoke、rehearse 都照跑。dry-run 的 verify 打印 `--commit`（或 HEAD）的计划，工具链取本 checkout 的安装。
+
+演练（dev.31，dry）：dev.30 的 `2bc997a4` 记录（14 项、test-local=1）对提交 `be3de369`：两者之间改的 13 个文件里只有 `apps/client/test/local-workstation-smoke.mjs` 是某项（test-local）的输入，其余是 `.polyforge/`、`docs/`、`test/*.go`、`lib/smoke/verify-mac.py`（不在 14 项里）→ 13 项复用、只跑 test-local；改一个 `apps/client/src` 文件 → 6 个客户端项与 import 它的 service 两项、migrate 重跑；改锁文件 → 工具链不同，14 项全跑。
+
+### 两路并行（owner 12-05）
+
+要跑的项里有 test-browser 且还有别的项时，`verify_items_run` 让 test-browser 单独一路、其余各项另一路依次跑，**一次**拿重任务锁（`HEAVY_LOCK`），各项不再各自 flock。两路不共享东西：浏览器那路在自己的网络命名空间里（fixture 端口 4490、各 spec 自己的服务器），写 `L/verify/test-results` 与客户端的 `.cache/browser-fixture-4490*`；test-desktop、test-local 在 `W/desktop`、`W/local` 里构建客户端副本；e2e 的 build:web 写它自己的目录；Xvfb（desktop、local）自选空闲显示；launcher-test 的 `--test-concurrency=1` 不变。1 分钟负载超过 `VERIFY_PARALLEL_MAX_LOAD`（默认 CPU 数的 3/4）、`VERIFY_PARALLEL=0` 或只有一路有项时串行。浏览器那路的 Playwright worker 数：`VERIFY_BROWSER_WORKERS`（默认 2，经 `CLIENT_BROWSER_WORKERS` 交给客户端的 playwright.config.ts），与门禁的多 worker 设置错开，免得两路叠加压垮 CPU。
 
 ## verify 只重跑失败项
 
