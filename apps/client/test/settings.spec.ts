@@ -2288,10 +2288,10 @@ test('a read failure shows atop only the pages that read it', async ({ page }) =
   await expect(readState).toHaveCount(0);
 });
 
-// SETFIX C16: the host's 「pf 执行引擎未运行」 sentence (F2) shows once atop every AIHub page and 工作空间, in the page's
+// SETFIX C16: the host's 「执行引擎未运行」 sentence (F2) shows once atop every AIHub page and 工作空间, in the page's
 // one notice place above its title.
 test('the engine-down sentence shows once atop each AIHub page and 工作空间', async ({ page }) => {
-  const engine = 'pf 执行引擎未运行：工作空间 /gone 不存在。在设置里修正配置后，它会自动重新启动。';
+  const engine = '执行引擎未运行：工作空间 /gone 不存在。修正配置后会自动恢复。';
   await page.route(`${origin}/api/settings`, async route => {
     const response = await route.fetch();
     const snapshot = await response.json();

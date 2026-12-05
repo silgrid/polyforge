@@ -156,7 +156,7 @@ test('the Cell lifecycle through the Host face: list, add, rotate-key and remove
 test('no engine: a Cell\'s engine face and its AIHub both refuse DAEMON-410 with the page\'s sentence (U6); cell add and a config write still save', T, async t => {
   const s = station(t, { default: {} });
   s.down('default Cell (cli.toml): workspace /gone: stat /gone: no such file or directory');
-  const sentence = 'pf 执行引擎未运行：default AIHub (cli.toml): workspace /gone: stat /gone: no such file or directory。在设置里修正配置后，它会自动重新启动。';
+  const sentence = '执行引擎未运行：default AIHub (cli.toml): workspace /gone: stat /gone: no such file or directory。修正配置后会自动恢复。';
   assert.equal(s.pf.engineDown(), sentence);
   const at = { profile: 'default', cwd: s.root };
   for (const call of [s.pf.cell('watch', at, ctx => ctx.engine.request({ method: 'GET', path: '/jobs/wi_1/watch' })),

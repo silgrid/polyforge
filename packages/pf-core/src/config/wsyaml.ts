@@ -27,7 +27,7 @@
 // `summarize:` or `memory_policy:` section (moved to cli.toml by v0.3) is
 // refused with Go's LegacyReason text — each section's key and line —
 // without its `pf config migrate` pointer: that verb is deleted with it
-// (allowed difference C8-3).
+// (dev.29 C8-3).
 
 import { readFileSync } from 'node:fs';
 import { Decoder, YAMLError, decodeBool, decodeString, MappingNode, SequenceNode, ScalarNode, AliasNode, type Node } from '../yaml/index.ts';

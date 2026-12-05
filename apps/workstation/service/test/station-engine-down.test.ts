@@ -47,9 +47,9 @@ async function freePort(): Promise<number> {
 test('the engine retries after 30 s, doubling to 5 min; the page sentence names no Cell', () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6, 9].map(engineRetryMs), [30_000, 60_000, 120_000, 240_000, 300_000, 300_000, 300_000]);
   const said = engineDownText('default Cell (/h/cli.toml): workspace /w/demo: stat /w/demo: no such file or directory (config /h/cli.toml)');
-  assert.equal(said, 'pf 执行引擎未运行：default AIHub (/h/cli.toml): workspace /w/demo: stat /w/demo: no such file or directory (config /h/cli.toml)。在设置里修正配置后，它会自动重新启动。');
+  assert.equal(said, '执行引擎未运行：default AIHub (/h/cli.toml): workspace /w/demo: stat /w/demo: no such file or directory (config /h/cli.toml)。修正配置后会自动恢复。');
   assert.doesNotMatch(said, banned);
-  assert.equal(engineDownText('starting'), 'pf 执行引擎正在启动，请稍后再试。');
+  assert.equal(engineDownText('starting'), '执行引擎正在启动，请稍后再试。');
 });
 
 test('an engine refused by a gone workspace: pages up, Settings says why and unbinds it, the engine starts a second later', T, async t => {
@@ -97,7 +97,7 @@ test('an engine refused by a gone workspace: pages up, Settings says why and unb
 
   // Settings: why, from the files: the AIHub list (default degraded, its execution closed by the engine), one sentence.
   const settings = await get('/api/settings');
-  assert.match(settings.issues?.engine ?? '', /^pf 执行引擎未运行：.*demo.*在设置里修正配置后，它会自动重新启动。$/, JSON.stringify(settings.issues));
+  assert.match(settings.issues?.engine ?? '', /^执行引擎未运行：.*demo.*修正配置后会自动恢复。$/, JSON.stringify(settings.issues));
   assert.doesNotMatch(settings.issues.engine, banned);
   assert.deepEqual(settings.cells?.map((cell: Record<string, unknown>) => [cell.id, cell.state, cell.executionDisabledReason]), [['default', 'degraded', 'engine-down']],
     JSON.stringify(settings.failures ?? settings.cells));
