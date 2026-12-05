@@ -86,9 +86,9 @@ async function settingsAt(page: Page, title: string, path: string) {
 /** B9: four tabs on one row, the lens a row of its own in two halves, tables as cards, a detail instead of its list. */
 async function phoneLayout(page: Page, info: TestInfo) {
   const width = page.viewportSize()!.width;
-  // The four tabs share one row.
+  // The five tabs (dev.31 adds 模型与 harness) share one row.
   const tops = await tabs(page).getByRole('button').evaluateAll(buttons => buttons.map(button => Math.round(button.getBoundingClientRect().top)));
-  expect(tops).toHaveLength(4);
+  expect(tops).toHaveLength(5);
   expect(new Set(tops).size).toBe(1);
   // The lens: a row of its own, two equal halves.
   const lens = dash(page).getByRole('group', { name: '视角' });
@@ -113,7 +113,11 @@ async function phoneLayout(page: Page, info: TestInfo) {
   await expect(table.locator('thead')).toBeHidden();
   expect(await table.locator('tbody td[data-label="机器"]').first().evaluate(cell => getComputedStyle(cell, '::before').content)).toBe('"机器"');
   await noOverflow(page);
+  // dev.31: running's cards carry the live view's step and model, each under its name
+  expect(await table.locator('tbody td[data-label="harness · 模型"]').first().evaluate(cell => getComputedStyle(cell, '::before').content)).toBe('"harness · 模型"');
+  await expect(table.locator('tbody td[data-label="步骤"]').filter({ hasText: /构建|验证|审查|该机器版本不上报/ }).first()).toBeVisible();
   // A detail replaces the list; the back button returns to it.
+  await dash(page).getByRole('combobox', { name: '机器' }).selectOption('本机');
   await table.getByRole('row', { name: /#286/ }).getByRole('button').click();
   const detail = dash(page).getByRole('region', { name: '工单详情' });
   await expect(detail.getByRole('button', { name: '返回列表' })).toBeVisible();
@@ -137,7 +141,7 @@ async function phoneLayout(page: Page, info: TestInfo) {
   await expect(dash(page).getByRole('navigation', { name: '项目列表' })).toBeVisible();
 }
 
-test('the drawer\'s AIHub opens the page: one row of four tabs, the lens a whole row, cards, a detail instead of its list (B9, A8)', async ({ page }, info) => {
+test('the drawer\'s AIHub opens the page: one row of five tabs, the lens a whole row, cards, a detail instead of its list (B9, A8)', async ({ page }, info) => {
   test.setTimeout(60_000);
   await openInApp(page);
   await phoneLayout(page, info);
@@ -247,4 +251,27 @@ test('in a phone\'s browser the drawer\'s AIHub opens the page, and 「去设置
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
   await expect(settings(page)).toHaveCount(0);
   await expect(dash(page).getByRole('region', { name: '运行中', exact: true })).toBeVisible();
+});
+
+test('dev.31 on a phone: running from the live view, filtered by model as cards, no per-row relay; an AIHub before the view reads — with why', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await openInApp(page);
+  await tabs(page).getByRole('button', { name: '执行', exact: true }).click();
+  const table = dash(page).getByRole('table', { name: '执行列表' });
+  await dash(page).getByRole('combobox', { name: '模型' }).selectOption('Claude Code · claude-opus-5-5');
+  await expect(dash(page).locator('.dash-pager span')).toHaveText('第 1–25 条，共 28 条');
+  await expect(table.locator('td[data-label="harness · 模型"]').filter({ hasNotText: 'Claude Code · claude-opus-5-5' })).toHaveCount(0);
+  await expect(table).not.toContainText('点开读取');
+  await noOverflow(page);
+  await page.screenshot({ path: info.outputPath(`aihub-phone-live-${page.viewportSize()!.width}.png`), fullPage: true });
+  await tabs(page).getByRole('button', { name: '模型与 harness', exact: true }).click();
+  await expect(dash(page).getByRole('region', { name: '现在在跑' }).locator('tbody tr')).toHaveCount(2);
+  await noOverflow(page);
+
+  const old = await page.context().newPage();
+  await openInApp(old, dashState({ oldHub: true }));
+  await tabs(old).getByRole('button', { name: '执行', exact: true }).click();
+  await expect(dash(old).locator('.dash-banner')).toContainText('此 AIHub 版本不提供实时数据');
+  await expect(dash(old).getByRole('table', { name: '执行列表' }).locator('td[data-label="harness · 模型"]').first()).toHaveText(/—$/);
+  await noOverflow(old);
 });

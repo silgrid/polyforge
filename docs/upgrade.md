@@ -2880,6 +2880,18 @@ with `--mine`, an answer that does not echo it is refused. The routing
 skill routes "what is running across the team" to it (`verbs/fleet.md`;
 18 routing verbs).
 
+The host page's AIHub dashboard reads the same view (at most once every
+10 s, shared by its pages): 执行's running list is every running work item
+at once with its step, harness and model, a waiting question and a
+rate-limit backoff, filtered by step, harness, model and machine and
+grouped over all of them; 运行态势 adds the slots in use (an admin's),
+other machines' questions and the rate-limited jobs; 执行池 shows each
+machine's slots and whether it takes work; a new 模型与 harness page
+counts what each model runs now. A step is no longer read one work item
+at a time for the list: a machine that sends no summary says so (「该机器
+版本不上报」), and against an AIHub without the view those columns and
+numbers read 「—」 with the reason. The detail's 「读取一次进度」 stays.
+
 Every dispatch end — a hand-off, a failure, a cancellation, an ask the
 owner holds — now writes one `dispatch_ended` event to the station's local
 events log, with its step, outcome, cause, candidate, start, end and the
@@ -2892,7 +2904,9 @@ answers no `telemetry_version`, so a dev.31 host stops sending it at the
 next beat; a dev.30 host never sends it, and the dev.31 AIHub leaves its
 machine out of the live view. A dev.30 station reads an events log holding
 `dispatch_ended` lines like any other event (an unknown kind is listed by
-its name). A dev.30 pf has no `pf fleet`.
+its name). A dev.30 pf has no `pf fleet`, and a dev.30 host page's
+dashboard reads as it did in dev.30 (the step of this host's jobs only,
+「读取一次进度」 for the rest, no live numbers).
 ## v0.3.0, an upgrade downloads only the changed components; the host's channel requests go through a proxy (polyforge#286, dev.31)
 
 An upgrade no longer fetches all four component ZIPs: a component whose
