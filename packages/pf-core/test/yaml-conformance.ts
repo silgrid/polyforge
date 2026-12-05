@@ -1,4 +1,4 @@
-// conformance.ts — the TS side of conformance/go/yamlvec's vectors
+// yaml-conformance.ts — the TS side of conformance/go/yamlvec's vectors
 // (polyforge#286 dev.29 B1): for one input, what the port makes of it, in
 // the exact JSON shape vectors_test.go writes (see its `record` type) —
 // the Decoder sequence, Unmarshal into a Node, Node.Decode of each distinct
@@ -8,12 +8,12 @@
 // comparison both test/yaml-vectors.test.ts and test/yaml-fuzz.test.ts
 // (the differential fuzz replay) use.
 
-import { YAMLError, YAMLPanic } from './errors.ts';
-import { GoTime } from './gotime.ts';
-import { ScalarNode, type Node } from './node.ts';
-import { y, type YType } from './types.ts';
-import { GoAnyMap, GoUint, type GoValue } from './values.ts';
-import { Decoder, decodeNode, unmarshal, unmarshalNode } from './yaml.ts';
+import { YAMLError, YAMLPanic } from '../src/yaml/errors.ts';
+import { GoTime } from '../src/yaml/gotime.ts';
+import { ScalarNode, type Node } from '../src/yaml/node.ts';
+import { y, type YType } from '../src/yaml/types.ts';
+import { GoAnyMap, GoUint, type GoValue } from '../src/yaml/values.ts';
+import { Decoder, decodeNode, unmarshal, unmarshalNode } from '../src/yaml/yaml.ts';
 
 export interface VectorRecord {
   dec: unknown[];

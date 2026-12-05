@@ -36,7 +36,7 @@ export const GROUPS: readonly string[] = [
   'verbs_ops_status_origin', 'w350_resume_refusal', 'daemon',
   // the other groups with C5 runs
   'verbs_session', 'verbs', 'queue_child', 'w30_queue_submit', 'w516_lane_acceptance', 'w72_analysis_write_cli',
-  'w18_routed_reads', 'c5_exclusive_create', 'exitcodes', 'errors', 'ops_models', 'w291_shared_workspace',
+  'w18_routed_reads', 'c5_exclusive_create', 'exitcodes', 'errors', 'w291_shared_workspace',
   'w350_resolver', 'verbs_watch', 'help_extensions',
 ];
 

@@ -6,14 +6,14 @@
 // conformance/tables/uds-routes.json (dev.28) minus CUT_ROUTES; a lane attaches its handler to a row with
 // registerRoute(method, path, scope, handler) — nothing outside the table can be registered. A row without a
 // handler answers 501 (a transitional state T checks is gone). dispatch(req, identity) is the station's
-// EngineTransport (C0 F5): the socket face calls it after the token guard established the caller, and the
+// in-process transport (C0 F5): the socket face calls it after the token guard established the caller, and the
 // workstation service (F1) calls it in-process with the user identity. The Cell comes from the identity (the
 // X-PF-Profile of the user face, the token's claims of an agent), never from a request header.
 
-import type { EngineRequest, EngineResponse, EngineTransport } from '@polyforge/pf-cli/kernel';
+import type { EngineRequest, EngineResponse } from '@polyforge/pf-cli/kernel';
 import type { Claims } from '@polyforge/pf-engine/token';
 import { ERROR_CODES, UDS_ROUTES, envelopeLine } from '@polyforge/pf-core/contract';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import { guardRefusal } from '../guard/index.ts';
 import { compile, match, parseTarget, type Pattern, type Target } from './match.ts';
 
@@ -201,11 +201,6 @@ export class Router {
     return req.method === 'HEAD' ? { ...res, body: EMPTY } : res;
   }
 
-  /** The EngineTransport of one caller (F1: the workstation service's in-process calls, identity = the user). */
-  transport(identity: Identity): EngineTransport {
-    return { request: (req) => this.dispatch(req, identity) };
-  }
-
   /** The rows still without a handler (T: none may remain). */
   unregistered(): StationRoute[] {
     return STATION_ROUTES.filter((r) => !this.#handlers.has(r));
@@ -220,9 +215,7 @@ export class Router {
     } catch (e) {
       return answerErrorOf(e);
     }
-    // the Cell's own guard (Go refuseStepOrigin inside d.handler()): a no-op after the Host's, kept for forward()
-    const refusal = guardRefusal(ex.method, ex.target.decoded, ex.identity, null);
-    if (refusal !== '') return answerError(ERROR_CODES.ErrDaemonForbidden, refusal);
+    // no second guard: dispatch judged this exchange's method, path and identity before any Host row could forward()
     const m = match(this.#cell, ex.method, ex.target.segments);
     if (m.row !== null) return this.#run(m.row, m.params, cell, ex);
     if (m.allow.length > 0) return methodNotAllowed(m.allow);
@@ -335,7 +328,7 @@ export function answerError(code: string, detail: string): EngineResponse {
 export function answerErrorOf(err: unknown): EngineResponse {
   const pe = asPfError(err);
   if (pe !== null) return envelope(pe);
-  return answerError(ERROR_CODES.ErrDaemonInternal, err instanceof Error ? err.message : String(err));
+  return answerError(ERROR_CODES.ErrDaemonInternal, errorText(err));
 }
 
 function envelope(e: PfError): EngineResponse {

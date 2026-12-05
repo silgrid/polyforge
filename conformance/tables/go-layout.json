@@ -2674,12 +2674,6 @@
           "type": "cli.QueueStats"
         },
         {
-          "name": "model_health",
-          "go": "ModelHealth",
-          "type": "*modelhealth.Summary",
-          "omitempty": true
-        },
-        {
           "name": "supervision",
           "go": "Supervision",
           "type": "*cli.SupervisionStatus",

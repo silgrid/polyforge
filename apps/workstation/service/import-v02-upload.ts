@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { constants, realpathSync } from 'node:fs';
-import { lstat, mkdir, open, readFile, rename, rm, stat, statfs } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
+import { lstat, mkdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join, relative } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -10,6 +10,7 @@ import { issueImportToken } from './import-v02-sessions.ts';
 import { writeFileAtomic } from './state-file.ts';
 import type { Harness, Session, SessionInitialOptions, SessionStore } from './store.ts';
 import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 // Landing a v0.2 export package (lanes/D29/MIGX-LAND/interface.md). The 「数据迁移」 panel's transfer (migrations.ts)
 // leaves a verified package in a workspace; landPackage puts it under <ws>/v02-import/<first 8 hex>/package/ (or takes
@@ -145,13 +146,6 @@ export async function checkSpace(dir: string, size: number, received: number,
   }
 }
 
-export async function sha256Of(path: string): Promise<string> {
-  const hash = createHash('sha256');
-  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  for await (const chunk of handle.createReadStream({ highWaterMark: 1024 * 1024 })) hash.update(chunk as Buffer);
-  return hash.digest('hex');
-}
-
 /** A JSON record such as import.json; none when the file is absent, refused as a conflict when it cannot be read. */
 export async function readRecord(path: string): Promise<Record<string, any> | undefined> {
   try { return record(JSON.parse(await readFile(path, 'utf8'))); }
@@ -178,7 +172,7 @@ export async function startConversation(deps: Pick<ImportV02Deps, 'store' | 'ava
     deps.prompt(session, message);
     return { id: session.id, title, harness };
   } catch (error) {
-    return { error: `未能新建对话：${error instanceof Error ? error.message : String(error)}` };
+    return { error: `未能新建对话：${errorText(error)}` };
   }
 }
 

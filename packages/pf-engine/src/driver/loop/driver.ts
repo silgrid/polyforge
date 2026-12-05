@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { capsule, config } from '@polyforge/pf-core';
 import { decode } from '@polyforge/pf-core/contract';
 import * as crashpoint from '@polyforge/pf-core/crashpoint';
-import { asError, WrappedError } from '@polyforge/pf-core/errors';
+import { asError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import type { driver } from '../../seams/index.ts';
 import { OutcomeAwaitingOwner, OutcomeExitedWithoutResult, OutcomeResult } from '../../supervise/index.ts';
@@ -107,11 +107,6 @@ import {
   textRules,
   verdictCauseWith,
 } from './supervision.ts';
-
-/** The Error() text of a rejection. */
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 /**
  * Go's `stop, err := f(); if stop { … return err }` over a function mapped to Promise<boolean> (a rejection is
@@ -258,7 +253,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
       try {
         req.treeHash = await treeHashSeams.fn(d.wi.capsuleDir);
       } catch (herr) {
-        process.stderr.write(`driver: ${d.wi.id}: interrupted-dispatch tree hash unavailable (recording none): ${errText(herr)}\n`);
+        process.stderr.write(`driver: ${d.wi.id}: interrupted-dispatch tree hash unavailable (recording none): ${errorText(herr)}\n`);
       }
       try {
         await transition(d, req);
@@ -298,7 +293,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
         handled = await ensureLease(d, signal, stepID);
       } catch (err) {
         if (signal.aborted) throw err;
-        const reason = `step ${stepID} could not take the lane's landing lock: ${errText(err)}; fix the cause, then resume the work item (\`pf resume ${d.wi.id}\`)`;
+        const reason = `step ${stepID} could not take the lane's landing lock: ${errorText(err)}; fix the cause, then resume the work item (\`pf resume ${d.wi.id}\`)`;
         try {
           await transition(d, { kind: TransBlocked, stepID, reason, spawnN: currentSpawnN(d) });
         } catch (terr) {
@@ -386,7 +381,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
       if (heldLease !== null) {
         const watched = stepRun;
         void watchLease(d, watched, heldLease, stopWatch.signal).catch((err: unknown) => {
-          process.stderr.write(`driver: ${d.wi.id}: landing-lease watch failed: ${errText(err)}\n`);
+          process.stderr.write(`driver: ${d.wi.id}: landing-lease watch failed: ${errorText(err)}\n`);
         });
       }
       const [res, werr, verdict] = await awaitDispatch(d, signal, stepRun, stepID, n);

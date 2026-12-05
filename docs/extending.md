@@ -60,17 +60,6 @@ the catalog and the lane step table to recommend one tier per step (it
 never sets one): the config reference's
 [`[step_tiers]` section](reference/config.md#step_tiers--the-step-tier-catalog).
 
-### Summarize models
-
-The one machine-level `[summarize]` table of `cli.toml` (`summarize.models`,
-`summarize.language`, `summarize.interval_sec`; written with `pf config set`
-(Cell-scoped: the resolved Cell's file),
-read with `pf config list`) — the summarize lane's model candidates,
-narration language and interval: the config reference's
-[`[summarize]` section](reference/config.md#summarize--the-summarize-lane).
-dev.29 cut the summaries: the keys are still accepted and read, and
-nothing uses them.
-
 ### Memory policy
 
 The path-keyed `[memory_policy."<workspace path>".<default|project>]`
