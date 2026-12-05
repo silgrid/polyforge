@@ -100,8 +100,10 @@ python3 -I e2e/run_e2e_ts.py --work <dir> --s0-work <redroid.sh WORK>
 ```
 
 ```sh
-# AND4: reconnect scenarios (network flap with a second network, LinkProperties, outage, 503, background 2/15 min, idle,
-# 后台保持连接); screenshots of every shell screen; the security gate on the built APKs (no hook in the owner's APK)
+# AND4: reconnect scenarios (network flap with a second network, LinkProperties, eth0 down (断网), tailnet path outage,
+# host restart (restart[:seconds]: the station process stops and starts again, the page must come back by itself), 503,
+# background 2/15 min, idle, 后台保持连接); screenshots of every shell screen; the security gate on the built APKs (no
+# hook in the owner's APK)
 python3 -I e2e/run_e2e_reconnect.py --work <dir> --s0-work <redroid.sh WORK> [--scenarios ...]
 python3 -I e2e/shots_and4.py --work <dir> --s0-work <redroid.sh WORK> --out <dir>
 # ANDLOAD: opening a host page over a slow link (https tailnet host, --rate bytes/s shared like one radio link):
@@ -115,7 +117,25 @@ Test hooks (`pf.*` extras, `pf.qrImage`, the Headscale test CA) exist only in th
 (`src/redroid`): the scripts start the non-exported `TestHookActivity` as root (`adb shell su 0 am start …`). The debug
 APK (owner's phone) carries none; `SecurityGateTest` and `check_apk_hooks.py` fail if that regresses.
 `PF_E2E_FWD_PREFIX` names the tailnet forwarder containers of `run_e2e_ts.py` and the scripts built on it (default
-`pf286-d26-redroid`).
+the lab's prefix).
+
+A second Redroid lab beside the default one (a lane of its own) takes its own names and addresses: `s0/redroid.sh` and
+`s0/run-s0.sh` read `REDROID_PREFIX` (default `pf286-d26-redroid`; every container, the network and the /data volume),
+`REDROID_NET` (the /24 as `a.b.c`, default `172.31.226`), `ADB_PORT` and `WORK`; the e2e scripts read the same lab from
+`PF_REDROID_PREFIX`, `PF_REDROID_NET` and `ADB_PORT`, plus `PF_E2E_CDP_PORT` (DevTools forward, default 9333),
+`PF_REDROID_NET2` and `PF_E2E_VALSRV_PORT` (`run_e2e_reconnect.py`'s second network and probe stub, defaults
+`172.31.227` and 30199). `run_e2e_reconnect.py` sets up the second network (its Docker network, DHCP container and the
+two `DOCKER-USER` rules) only for the scenarios that use it (`second`, `flap`). For example, the reconnect e2e after a
+host restart and a network loss on a lab of its own:
+
+```sh
+L=(REDROID_PREFIX=pf286-lane-redroid REDROID_NET=172.31.236 ADB_PORT=15565 WORK=$PWD/build/lane-s0)
+env "${L[@]}" HEADSCALE=<headscale_0.29.8_linux_amd64> s0/redroid.sh up
+./gradlew :app:assembleRedroid -Ppf.testCa="$PWD/build/lane-s0/ca/ca.crt"
+PF_REDROID_PREFIX=pf286-lane-redroid PF_REDROID_NET=172.31.236 ADB_PORT=15565 PF_E2E_CDP_PORT=9343 \
+  python3 -I e2e/run_e2e_reconnect.py --work <dir> --s0-work "$PWD/build/lane-s0" --scenarios restart,eth,outage
+env "${L[@]}" PURGE=1 s0/redroid.sh down
+```
 
 ## S0 on Redroid
 

@@ -11,7 +11,8 @@ open-source license page, and no secret in logcat or in clear on disk.
 
 Needs: s0/redroid.sh up (Redroid + Headscale on pf286-d26-redroid-net), the redroid APK built with -Ppf.testCa=<s0 work>/ca/ca.crt,
 Node 24, the toolchain env. Starts (and removes) containers pf286-d26-redroid-fwd and pf286-d26-redroid-fwd-d2: tsnet
-forwarders standing in for `tailscale serve` (tsbridge/cmd/e2e-forward). Stations listen on 172.31.226.1 only.
+forwarders standing in for `tailscale serve` (tsbridge/cmd/e2e-forward). Stations listen on 172.31.226.1 only. (These are the
+default lab's names; another lab is named as in run_e2e.py.)
 Exit 0 only if every step passed. Writes <work>/out/{e2e-ts-result.json,shots-ts/*.png,logcat-ts.txt,...}.
 Tickets, credentials, keys, proxy credentials, login links and cookie values are never printed.
 """
@@ -43,14 +44,14 @@ import run_e2e as E  # noqa: E402
 E.SHOTS = os.path.join(E.OUT, "shots-ts")
 os.makedirs(E.SHOTS, exist_ok=True)
 PKG, GW = E.PKG, E.GW
-HS = "pf286-d26-redroid-hs"
-NET = "pf286-d26-redroid-net"
+HS = f"{E.PREFIX}-hs"
+NET = f"{E.PREFIX}-net"
 DOMAIN = "tse2e.test"
-CONTROL = "https://172.31.226.10"
+CONTROL = f"https://{E.NET_BASE}.10"
 TS_ORIGIN = f"http://station.{DOMAIN}"
 D2_ORIGIN = f"http://station-d2.{DOMAIN}"
 # The forwarder containers' name prefix (PF_E2E_FWD_PREFIX: a lane's own prefix, e.g. pf286-dev28-andload).
-_FWD = os.environ.get("PF_E2E_FWD_PREFIX", "pf286-d26-redroid")
+_FWD = os.environ.get("PF_E2E_FWD_PREFIX", E.PREFIX)
 FWD, FWD_D2 = f"{_FWD}-fwd", f"{_FWD}-fwd-d2"
 check, log, adb, shot, find, wait_for, tap, tap_text, back, nodes = E.check, E.log, E.adb, E.shot, E.find, E.wait_for, E.tap, E.tap_text, E.back, E.nodes
 
@@ -231,7 +232,7 @@ def main():
             if n["id"] not in before_nodes:
                 hs("nodes", "delete", "--identifier", str(n["id"]), "--force", check_rc=False)
         a.stop(); b.stop()
-        E.run(["adb", "-s", "127.0.0.1:15555", "forward", "--remove", f"tcp:{E.CDP_PORT}"])
+        E.run(["adb", "-s", E.SERIAL, "forward", "--remove", f"tcp:{E.CDP_PORT}"])
     res = E.results
     with open(os.path.join(E.OUT, "e2e-ts-result.json"), "w") as f:
         json.dump({"passed": sum(r["ok"] for r in res), "failed": sum(not r["ok"] for r in res), "steps": res}, f, indent=2, ensure_ascii=False)
@@ -314,7 +315,7 @@ def steps(a, b):
     # -- the native client over https through the embedded node (Tsbridge.fetch: TLS verified in-app against the test
     #    CA): 「手动填写」 against the S0 test host (an https tsnet page, not a Polyforge host) must get as far as its reply
     back_to_list()
-    seen_before = subprocess.run(["docker", "logs", "pf286-d26-redroid-tshost"], capture_output=True, text=True).stderr.count("tailnet-https GET /api/web-auth")
+    seen_before = subprocess.run(["docker", "logs", f"{E.PREFIX}-tshost"], capture_output=True, text=True).stderr.count("tailnet-https GET /api/web-auth")
     tap_text("手动填写")
     tap(wait_for(desc="manual-address")); adb("shell", "input", "text", f"https://tshost.{DOMAIN}")
     tap(wait_for(desc="manual-key")); adb("shell", "input", "text", "not-a-key")
@@ -322,7 +323,7 @@ def steps(a, b):
     time.sleep(1)
     tap_text("添加")
     n = wait_for(40, contains="不是 Polyforge 主机")
-    seen = subprocess.run(["docker", "logs", "pf286-d26-redroid-tshost"], capture_output=True, text=True).stderr.count("tailnet-https GET /api/web-auth")
+    seen = subprocess.run(["docker", "logs", f"{E.PREFIX}-tshost"], capture_output=True, text=True).stderr.count("tailnet-https GET /api/web-auth")
     d = diag()
     with open(os.path.join(E.OUT, "diag-t05d.json"), "w") as f:
         json.dump(d, f, indent=1, ensure_ascii=False)
@@ -378,7 +379,7 @@ def steps(a, b):
     adb("push", flip, "/data/local/tmp/netflip.sh")
     adb("shell", "su 0 sh -c 'nohup sh /data/local/tmp/netflip.sh >/dev/null 2>&1 &'")
     time.sleep(12)
-    E.run(["adb", "connect", "127.0.0.1:15555"])
+    E.run(["adb", "connect", E.SERIAL])
     real = wait_lc(r"conn: settled .*default network changed", 40, m3) or wait_lc(r"conn: settled: no network", 1, m3)
     rec = wait_lc(r"conn: (probe ok|recovered)", 60, m3)
     st = E.wait_page(a.origin, 40)
