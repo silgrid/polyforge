@@ -24,6 +24,31 @@ test('every palette gives xterm its screen, cursor, selection and all 16 ANSI co
   }
 });
 
+/** WCAG's contrast ratio of two opaque colours (#rrggbb), 1 to 21. */
+function contrast(a: string, b: string): number {
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255)
+      .map(value => value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+// Text in any ANSI colour shows on the screen: every colour but the one on the screen's own side — black on a dark screen,
+// white on a light one, which programs paint behind text (Gruvbox's black is its background, as upstream) — keeps 1.5:1
+// against the background. Upstream Solarized had a text colour at the background's own colour in each palette.
+test('every ANSI colour but the screen\'s own side reads on its background at 1.5:1 or more', { timeout: 10_000 }, () => {
+  const low = Object.entries(terminalThemes).flatMap(([name, { colors }]) => {
+    const own = contrast(colors.background, '#000000') < contrast(colors.background, '#ffffff') ? 'black' : 'white';
+    return ansiKeys.filter(key => key !== own).map(key => [name, key, contrast(colors[key], colors.background)] as const)
+      .filter(([, , ratio]) => ratio < 1.5).map(([theme, key, ratio]) => `${theme}.${key} ${ratio.toFixed(2)}`);
+  });
+  assert.deepEqual(low, []);
+  assert.equal(terminalThemes['solarized-dark'].colors.brightBlack, '#586e75');
+  assert.equal(terminalThemes['solarized-light'].colors.brightWhite, '#93a1a1');
+});
+
 test('默认 is the terminal as it was: its screen, cursor and selection, xterm\'s own ANSI colours and the panel\'s old colours', { timeout: 10_000 }, () => {
   const { colors } = terminalThemes.default;
   assert.deepEqual([colors.background, colors.foreground, colors.cursor, colors.selectionBackground, colors.cursorAccent],

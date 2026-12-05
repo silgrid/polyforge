@@ -20,16 +20,20 @@ export const ansiKeys = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', '
   'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite'] as const satisfies readonly (keyof Colors)[];
 
 /**
- * The palettes, in 设置's order. 默认 is the terminal's colours before there was a choice: its screen, cursor and selection,
- * xterm's own ANSI colours (xterm.js ThemeService, MIT) and cursor accent, and the panel's colours as they were in
- * workspace-shell.css, so nothing changes for whoever never picks one. The others are their upstream's terminal colours:
+ * The palettes, in 设置's order; NOTICE names each one's upstream, its copyright and its licence. 默认 is the terminal's
+ * colours before there was a choice: its screen, cursor and selection, xterm's own ANSI colours (xterm.js ThemeService,
+ * MIT) and cursor accent, and the panel's colours as they were in workspace-shell.css, so nothing changes for whoever
+ * never picks one. The others are their upstream's terminal colours:
  * - One Dark: Binaryify/OneDark-Pro themes/OneDark-Pro.json (MIT), terminal.*; the cursor is its editorCursor.foreground.
  * - Dracula: dracula/windows-terminal dracula.json (MIT).
  * - Nord: nordtheme/alacritty src/nord.yaml (MIT).
  * - Solarized Dark / Light: altercation/solarized (MIT), ANSI from xresources/solarized, the screen, cursor and selection
  *   from iterm2-colors-solarized (base03/base0 and base3/base00; the selection is base02/base2 under base1/base01).
+ *   为可读性偏离上游: upstream's Dark brightBlack is base03 and Light's brightWhite base3, each its palette's background, so
+ *   text in it did not show; Dark takes base01 (#586e75) and Light base1 (#93a1a1) instead.
  * - Gruvbox Dark: morhetz/gruvbox colors/gruvbox.vim (MIT/X11), its terminal_color_* and Visual (bg3) for the selection.
- * - Tokyo Night: folke/tokyonight.nvim extras/kitty/tokyonight_night.conf (Apache-2.0).
+ * - Tokyo Night: folke/tokyonight.nvim extras/kitty/tokyonight_night.conf (the repository's LICENSE: Apache-2.0; the file's
+ *   own header says MIT). Its values are recast here as an object: this table modifies that file's material.
  * - GitHub Light: primer/github-vscode-theme src/theme.js and src/colors.js (MIT), on @primer/primitives 7.10.0 (MIT) light.
  */
 export const terminalThemes: Readonly<Record<TerminalPalette, TerminalThemeSpec>> = {
@@ -76,7 +80,7 @@ export const terminalThemes: Readonly<Record<TerminalPalette, TerminalThemeSpec>
       background: '#002b36', foreground: '#839496', cursor: '#839496', cursorAccent: '#073642', selectionBackground: '#073642',
       selectionForeground: '#93a1a1',
       black: '#073642', red: '#dc322f', green: '#859900', yellow: '#b58900', blue: '#268bd2', magenta: '#d33682', cyan: '#2aa198',
-      white: '#eee8d5', brightBlack: '#002b36', brightRed: '#cb4b16', brightGreen: '#586e75', brightYellow: '#657b83',
+      white: '#eee8d5', brightBlack: '#586e75', brightRed: '#cb4b16', brightGreen: '#586e75', brightYellow: '#657b83',
       brightBlue: '#839496', brightMagenta: '#6c71c4', brightCyan: '#93a1a1', brightWhite: '#fdf6e3',
     },
   },
@@ -87,7 +91,7 @@ export const terminalThemes: Readonly<Record<TerminalPalette, TerminalThemeSpec>
       selectionForeground: '#586e75',
       black: '#073642', red: '#dc322f', green: '#859900', yellow: '#b58900', blue: '#268bd2', magenta: '#d33682', cyan: '#2aa198',
       white: '#eee8d5', brightBlack: '#002b36', brightRed: '#cb4b16', brightGreen: '#586e75', brightYellow: '#657b83',
-      brightBlue: '#839496', brightMagenta: '#6c71c4', brightCyan: '#93a1a1', brightWhite: '#fdf6e3',
+      brightBlue: '#839496', brightMagenta: '#6c71c4', brightCyan: '#93a1a1', brightWhite: '#93a1a1',
     },
   },
   'gruvbox-dark': {

@@ -3773,7 +3773,10 @@ while the page is 浅色 or 雾青 and 默认 while it is 深色, and changes wi
 the page's theme; One Dark, Dracula, Nord, Solarized Dark, Solarized
 Light, Gruvbox Dark, Tokyo Night and GitHub Light carry their upstream
 terminal colours (sources and licences beside the table in
-`apps/client/src/renderer/terminal-themes.ts`). A choice repaints every
+`apps/client/src/renderer/terminal-themes.ts`, and in `NOTICE`), except
+that upstream Solarized has one text colour equal to its background in
+each palette, changed here for readability: Solarized Dark's bright black
+is base01 and Solarized Light's bright white base1. A choice repaints every
 open terminal at once, and the panel around it — its background, the
 line an ended or reconnecting terminal shows and its buttons — takes the
 palette's colours instead of the fixed dark ones.
