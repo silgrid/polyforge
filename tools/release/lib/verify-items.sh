@@ -172,14 +172,14 @@ verify_hits() {
 # earlier gate record of commit A (GATE_RECORDS/*.txt, newest `recorded` first) when all three hold: A's toolchain
 # lines are SRC's (lib/toolchain-fingerprint.sh), its exit code in A is 0, and no file of `git diff --no-renames
 # --name-only A COMMIT` (in REPO; a move counts both its paths) is one of its inputs. A record whose diff has a file that cannot be judged (verify_hits "?") is
-# used for nothing; GATE_REUSE=0 reuses nothing. OUT: one line per check, "name<TAB>reuse<TAB>record<TAB>A" or
+# used for nothing; VERIFY_REUSE=0 reuses nothing (the gates' GATE_REUSE is theirs: never read here). OUT: one line per check, "name<TAB>reuse<TAB>record<TAB>A" or
 # "name<TAB>run<TAB>why".
 verify_plan() {
   local commit=$1 src=$2 out=$3 tool rec a name f hit hits unknown rc
   local -A from=() why=()
   tool=$(bash "$LIB/toolchain-fingerprint.sh" "$src")
-  if [[ ${GATE_REUSE:-1} == 0 ]]; then
-    for name in "${VERIFY_ITEMS[@]}"; do why[$name]='GATE_REUSE=0'; done
+  if [[ ${VERIFY_REUSE:-1} == 0 ]]; then
+    for name in "${VERIFY_ITEMS[@]}"; do why[$name]='VERIFY_REUSE=0'; done
   else
     while IFS=$'\t' read -r _ rec; do
       a=$(sed -n 's/^commit\t//p' "$rec")
