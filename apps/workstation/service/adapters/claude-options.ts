@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { claudeEfforts, label, modelRef, sessionCommands } from '@polyforge/shared';
+import { claudeCommands, claudeEfforts, label, modelRef, sessionCommands } from '@polyforge/shared';
 import type { Catalog, CatalogModel, HarnessPicks, SessionCommand } from '@polyforge/shared';
 import { record } from '../http.ts';
 
@@ -33,10 +33,14 @@ export function probeClaudeCatalog(executable: string, cwd: string, env: NodeJS.
 
 /**
  * The commands a Claude session in `cwd` takes after 「/」 (its own, custom ones and skills, each with its description),
- * from a standalone initialize: Claude answers it before any message (measured on 2.1.329). [] when it did not answer.
+ * from a standalone initialize: Claude answers it before any message (measured on 2.1.329). Those the palette never
+ * offers are left out (claudeCommands; which ones only a terminal runs is not known yet). null when it did not answer.
  */
-export async function probeClaudeCommands(executable: string, cwd: string, env: NodeJS.ProcessEnv): Promise<SessionCommand[]> {
-  return await probeClaude(executable, cwd, env, reply => sessionCommands(record(reply)?.commands)) ?? [];
+export function probeClaudeCommands(executable: string, cwd: string, env: NodeJS.ProcessEnv): Promise<SessionCommand[] | null> {
+  return probeClaude(executable, cwd, env, reply => {
+    const commands = record(reply)?.commands;
+    return Array.isArray(commands) ? claudeCommands(sessionCommands(commands)) : null;
+  });
 }
 
 // Standalone discovery only writes initialize and uses no session persistence.

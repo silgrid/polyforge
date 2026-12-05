@@ -102,7 +102,6 @@
   white-space: nowrap;
 }
 .dash-link:hover { text-decoration: underline; }
-.dash-settings-hint { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
 .dash-card { min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .dash-card-head { padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--sub); font-size: calc(13px * var(--pf-ui-scale, 1));

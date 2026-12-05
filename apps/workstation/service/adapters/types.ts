@@ -91,10 +91,10 @@ export interface Adapter {
   extensionStatus?(): Promise<PiExtensionStatus | undefined>;
   catalog?(cwd: string): Promise<Catalog | null>;
   /**
-   * The commands a session in `cwd` takes, read without one (Claude's standalone initialize, which describes them). An
-   * adapter without it is asked through the session's own runtime (Runtime.commands).
+   * The commands a session in `cwd` takes, read without one (Claude's standalone initialize, which describes them); null
+   * when they could not be read. An adapter without it is asked through the session's own runtime (Runtime.commands).
    */
-  commands?(cwd: string): Promise<SessionCommand[]>;
+  commands?(cwd: string): Promise<SessionCommand[] | null>;
   available(): Promise<boolean>;
   start(input: RuntimeInput): Promise<Runtime>;
 }

@@ -898,21 +898,23 @@ test('reports native result and process errors, rejects a missing binary', testO
 test('Claude\'s commands come from initialize before a session runs, and from the names each init frame lists once it does', testOptions, async t => {
   const h = await environment(t);
   // No session yet: a standalone initialize, as the model catalog's (descriptions cut to one line, no session started).
+  // The exclusion table and the page's /compact leave out compact and clear; which ones only a terminal runs is not known
+  // before an init frame says so (SLASHFIX B3).
   const described = await claude.commands!(h.cwd);
   assert.deepEqual(described, [
-    { name: 'compact', description: 'Clear conversation history but keep a summary in context', source: 'command' },
     { name: 'review', description: 'Review a pull request', source: 'command' },
     { name: 'deep-research', description: 'Deep research harness', source: 'command' },
     { name: 'retired', description: 'Only the report names it', source: 'command' },
+    { name: 'doctor', description: 'Health-check the Claude Code setup', source: 'command' },
   ]);
   const session = await h.launch();
   // Before its first turn the runtime has seen no init frame.
   assert.equal(await session.runtime.commands!(), undefined);
   await session.runtime.prompt('hello');
   await session.event('agent_settled');
+  // The init frame's terminal_slash_commands go too.
   assert.deepEqual(await session.runtime.commands!(), [
-    { name: 'compact', source: 'command' }, { name: 'review', source: 'command' },
-    { name: 'deep-research', source: 'skill' }, { name: 'release-notes', source: 'command' },
+    { name: 'review', source: 'command' }, { name: 'deep-research', source: 'skill' }, { name: 'release-notes', source: 'command' },
   ]);
   await session.close();
 });

@@ -9,7 +9,7 @@ import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
 const model = { id: 'glm-5.3', provider: 'fixture' };
 const catalog = { models: [{ ...model, name: 'glm-5.3', efforts: ['low', 'medium', 'high'] },
   { id: 'kimi-k2', provider: 'fixture', name: 'kimi-k2' }] };
-const text = (role: 'user' | 'assistant', value: string, extra: Record<string, unknown> = {}) =>
+export const text = (role: 'user' | 'assistant', value: string, extra: Record<string, unknown> = {}) =>
   ({ role, content: [{ type: 'text', text: value }], ...extra });
 
 const table = [
@@ -33,11 +33,12 @@ const messages = [
 ];
 
 /** seed-pi with a reply that carries two tables, a catalog for the pickers and a reported permission profile; the page at
- * `origin` (the fixture's own by default, `tailnet.origin` for the phone app's name). */
-export async function openComposerSession(page: Page, request: APIRequestContext, origin = '') {
+ * `origin` (the fixture's own by default, `tailnet.origin` for the phone app's name); `history` replaces the messages
+ * (its last reply ends with 「下一步先改输入框。」). */
+export async function openComposerSession(page: Page, request: APIRequestContext, origin = '', history: object[] = messages) {
   expect((await request.post('/__fixture/reset', { data: { usage: { usedTokens: 41_200, contextWindow: 200_000 } } })).ok()).toBe(true);
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
-    messages, entryIds: messages.map((_, index) => `entry-${index}`), hasMore: false } } }));
+    messages: history, entryIds: history.map((_, index) => `entry-${index}`), hasMore: false } } }));
   await page.route('**/api/sessions/seed-pi/permissions', route => route.fulfill({ json: {
     requested: 'workspace', active: 'workspace', available: ['confirm', 'workspace', 'unknown'] } }));
   await page.route('**/api/agent/*', route => {
