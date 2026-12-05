@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { build, BuildError } from '../build.mjs';
+import { build, BuildError, DOCS } from '../build.mjs';
 import { androidPayload, envelope, macPayload, makeKey } from './fixture.mjs';
 
 const key = makeKey();
@@ -34,7 +34,7 @@ test('builds every page with values from the envelope', () => {
   assert.ok(index.includes(mac.file), 'the file name is still shown');
   assert.ok(index.includes(mac.sha256) && index.includes('344.1 MB') && index.includes('0.3.0-dev.25'));
   assert.ok(index.includes('curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh'));
-  assert.ok(!/\{\{|https?:\/\/(?!dl\.polyforge|polyforge\.silgrid|github\.com\/silgrid\/polyforge")/.test(index.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '')), 'no unfilled placeholder, no foreign URL');
+  assert.ok(!/\{\{|https?:\/\/(?!dl\.polyforge|polyforge\.silgrid|github\.com\/silgrid\/polyforge(?:"|\/blob\/))/.test(index.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '')), 'no unfilled placeholder, no foreign URL');
   const verify = readFileSync(join(out, 'verify/index.html'), 'utf8');
   assert.ok(verify.includes(result.keyId) && verify.includes(result.installerSha));
   const installer = readFileSync(join(out, 'install-mac.sh'), 'utf8');
@@ -158,7 +158,7 @@ test('home page: structure, concise copy (owner 12-03), secondary download detai
   assert.equal(readFileSync(join(out, 'style.css'), 'utf8'), readFileSync(new URL('../src/style.css', import.meta.url), 'utf8'));
   assert.ok(!index.includes('data-design'), 'one design only');
   for (const page of [index, readFileSync(join(out, 'verify/index.html'), 'utf8'), readFileSync(join(out, '404.html'), 'utf8')]) assert.ok(!/\{\{/.test(page), 'no unfilled placeholder');
-  assert.ok(!/https?:\/\/(?!dl\.polyforge|polyforge\.silgrid|github\.com\/silgrid\/polyforge")/.test(index.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '')), 'no foreign URL');
+  assert.ok(!/https?:\/\/(?!dl\.polyforge|polyforge\.silgrid|github\.com\/silgrid\/polyforge(?:"|\/blob\/))/.test(index.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '')), 'no foreign URL');
   assert.ok(!/<script(?![^>]*src="\/copy\.js")/.test(index) && !/\son[a-z]+=/.test(index), 'no inline script or handler (CSP)');
   assert.ok(readFileSync(join(out, 'favicon.svg'), 'utf8').startsWith('<svg xmlns="http://www.w3.org/2000/svg"'));
   // The first download link is the hero 「下载 Mac 版」 → stable latest URL; both install commands are copyable.
@@ -167,10 +167,16 @@ test('home page: structure, concise copy (owner 12-03), secondary download detai
   for (const id of ['install-cmd', 'install-cmd-mac']) {
     assert.ok(index.includes(`<code id="${id}">curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh</code>`) && index.includes(`data-copy="${id}"`), id);
   }
-  // Owner positioning: team collaboration through standard workflows, then project progress, then the pillars.
-  const order = ['id="hero-title"', 'id="how"', 'id="progress"', 'id="features"', 'id="download"'].map(m => index.indexOf(m));
+  // Owner positioning (12-05): three ways to use it — solo, team, a cloud agent army — on one standard workflow; then the
+  // workflow, project progress, the pillars.
+  const order = ['id="hero-title"', 'id="modes"', 'id="how"', 'id="progress"', 'id="features"', 'id="download"'].map(m => index.indexOf(m));
   assert.ok(order.every((v, i) => v > 0 && (i === 0 || v > order[i - 1])), `section order ${order}`);
-  assert.ok(index.includes('团队按标准工作流') && index.includes('多智能体协作平台') && index.includes('class="wf wf-wide"') && index.includes('class="wf wf-tall"'));
+  assert.ok(index.includes('<title>Polyforge — 按标准工作流，和智能体一起开发（单人 · 团队 · 云端）</title>'), 'title');
+  assert.equal(plain(index.match(/<h1 id="hero-title">([\s\S]*?)<\/h1>/)[1]), '一个人、一个团队，或一支云端智能体军团');
+  assert.ok(index.includes('<p class="lead">都按同一套标准工作流，和智能体一起交付。</p>'), 'hero sub-line');
+  assert.ok(index.includes('<a class="button big" href="#modes">看看三种用法</a>'), 'hero second button → the three modes');
+  assert.ok(index.includes('<h2 id="features-title">每个部分，都是为了让工作按流程推进</h2>') && !index.includes('让团队按流程协作'), 'features title fits every mode');
+  assert.ok(index.includes('多智能体协作平台') && !index.includes('团队级') && index.includes('class="wf wf-wide"') && index.includes('class="wf wf-tall"'));
   assert.ok(index.includes('随时看清个人和团队的项目进度') && ['排队中', '运行中', '等待答复', '已完成'].every(s => index.includes(s)));
   for (const name of ['团队记忆', 'Harness', '内置 AIHub', '团队 AIHub', '主机', '本机', '远程主机', '「AIHub · 项目」', 'Tailscale', 'iPhone', 'Android']) assert.ok(index.includes(name), name);
 
@@ -225,6 +231,54 @@ test('home page: structure, concise copy (owner 12-03), secondary download detai
   assert.ok(platformCards.android.includes('11.5 MB') && platformCards.android.includes('android/latest" download>'));
   rmSync(dir, { recursive: true });
   assert.ok(index.includes('href="/verify/"') && index.includes('id="ch-stable"') && index.includes('id="ch-dev"'), 'verify link and channel switch kept');
+});
+
+// GitHub's heading anchor: lower case, punctuation dropped (full-width too), spaces to hyphens.
+const githubSlug = heading => heading.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /g, '-');
+
+test('「三种用法」 (owner 12-05): three mode cards, each with 「怎么开始」 links to a page anchor or a real doc heading', () => {
+  const { dir } = run();
+  const index = readFileSync(join(dir, 'out', 'index.html'), 'utf8');
+  rmSync(dir, { recursive: true });
+  const modes = index.split('<section id="modes"')[1].split('</section>')[0];
+  assert.equal(plain(modes.match(/<h2 id="modes-title">([\s\S]*?)<\/h2>/)[1]), '三种用法');
+  const cards = [...modes.matchAll(/<article class="mode">([\s\S]*?)<\/article>/g)].map(m => m[1]);
+  assert.deepEqual(cards.map(card => plain(card.match(/<h3>([\s\S]*?)<\/h3>/)[1])), ['单人使用', '团队协作', '云端智能体军团']);
+  assert.deepEqual(cards.map(card => plain(card.match(/<\/div>\s*<p>([\s\S]*?)<\/p>/)[1])), [
+    '装在自己的Mac或一台Linux主机上，用主机自带的AIHub：个人项目、工单和记忆都留在本机，不需要服务器。',
+    '连上团队AIHub，工单、记忆和团队消息全员共享；按标准工作流分工、审批，手机上也能回答提问。',
+    '在多台云主机上同时开工：用Mac或手机统一管理多台主机，多张工单并行交给智能体执行，人只在关键节点审批。',
+  ]);
+  assert.ok(!modes.includes('规划中'), 'the planned public-cloud line stays out (owner 12-05)');
+  const links = cards.map(card => {
+    const start = card.split('<div class="mode-start">')[1];
+    assert.equal(plain(start.match(/<p>([\s\S]*?)<\/p>/)[1]), '怎么开始');
+    return [...start.matchAll(/<a href="([^"]+)"([^>]*)>([^<]+)<\/a>/g)].map(m => [m[3], m[1], m[2]]);
+  });
+  const newTab = ' target="_blank" rel="noopener noreferrer"';
+  assert.deepEqual(links, [
+    [['下载 Mac 版', '#download', ''], ['在 Linux 主机上安装', '#platforms', '']],
+    [['部署团队 AIHub', `${DOCS}/install.md#the-shared-team-aihub`, newTab]],
+    [['在云主机上安装', '#platforms', ''], ['连接远程主机', `${DOCS}/zh/getting-started.md#3-可选添加-linux-远程主机`, newTab]],
+  ]);
+  for (const [label, href] of links.flat()) {
+    if (href.startsWith('#')) { assert.ok(index.includes(`id="${href.slice(1)}"`), `${label}: ${href} on the page`); continue; }
+    // DOCS is the public repo's docs/ tree; the link must name a doc of this repo and one of its headings.
+    assert.ok(href.startsWith(`${DOCS}/`), href);
+    const [path, anchor] = href.slice(DOCS.length + 1).split('#');
+    const doc = readFileSync(new URL(`../../../docs/${path}`, import.meta.url), 'utf8');
+    const anchors = [...doc.matchAll(/^#{1,6} (.+)$/gm)].map(m => githubSlug(m[1]));
+    assert.ok(anchors.includes(anchor), `${label}: docs/${path} has no heading #${anchor} (${anchors.join(', ')})`);
+  }
+});
+
+test('no page says 工作站, 客户端, 宿主机 or Cell (the app pages\' banned words)', () => {
+  const { dir } = run({ dmg: { file: 'Polyforge-0.3.0-dev.25-arm64.dmg', size: 345678901, sha256: 'd3'.repeat(32) } }, { android: { minHost: '0.3.0-dev.26' } });
+  for (const name of ['index.html', 'verify/index.html', '404.html']) {
+    const html = readFileSync(join(dir, 'out', name), 'utf8');
+    for (const word of ['工作站', '客户端', '宿主机', 'Cell']) assert.ok(!html.includes(word), `${name} says ${word}`);
+  }
+  rmSync(dir, { recursive: true });
 });
 
 // Step width in Chinese characters (owner 12-03, SITE4): CJK counts 1, ASCII letters/digits ½; spaces, punctuation, arrows
@@ -352,14 +406,14 @@ test('download section is client downloads only: five platform cards, Windows/Li
       // Not built yet: an accessible 「即将推出」 label inside the heading, no download link, no button, no details.
       assert.match(body, /<h4>(Windows|Linux) <span class="soon">即将推出<\/span><\/h4>/, id);
       assert.ok(!/<a\b|<button\b|\bdownload\b|<details\b|dl\.polyforge/.test(body), `${id}: no download: ${body}`);
-      assert.ok(body.includes('桌面客户端'), `${id}: desktop client`);
+      assert.ok(body.includes('桌面应用'), `${id}: desktop app`);
     }
     // Remote hosts are not a client download: no install steps or host facts anywhere in the download section, one hint line under the grid.
     for (const banned of ['远程主机</h4>', '新建 Docker 主机', '添加远程主机', '连接已有主机', 'Docker', 'root SSH', 'Compose', '~/polyforge/data', '~/polyforge/workspace', 'amd64']) {
       assert.ok(!download.includes(banned), `download section mentions ${banned}`);
     }
     const hint = [...download.matchAll(/<p class="note hosts-note">([\s\S]*?)<\/p>/g)].map(m => m[1]);
-    assert.deepEqual(hint, ['Linux 服务器可在客户端里用向导添加为远程主机。']);
+    assert.deepEqual(hint, ['Linux 服务器可在应用里用向导添加为远程主机。']);
     assert.ok(dev.indexOf('class="note hosts-note"') > dev.lastIndexOf('</article>'), 'hint is under the grid');
     // Stable/dev split stays; the 「主机」 feature card still mentions remote hosts.
     assert.ok(download.split('id="stable"')[1].split('id="dev"')[0].includes('正式版尚未发布'));
