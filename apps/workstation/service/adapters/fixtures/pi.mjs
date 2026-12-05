@@ -300,6 +300,28 @@ for await (const line of lines(process.stdin)) {
       }
       respond();
       break;
+    // A native session's commands: an extension's, a prompt template (never offered) and a skill.
+    case 'get_commands':
+      respond({ commands: [
+        { name: 'review', description: 'Review the working tree', source: 'extension', sourceInfo: { path: '/fixture/review.ts' } },
+        { name: 'fix-tests', description: 'A prompt template', source: 'prompt' },
+        { name: 'skill:polyforge', description: '把自然语言路由到 pf 动词', source: 'skill' },
+      ] });
+      break;
+    // Manual compaction, as Pi reports it: its start and end, then the response; 'refuse' is a session too small.
+    case 'compact':
+      if (process.env.PF_STATION_PI_FIXTURE_ARGS) {
+        appendFileSync(process.env.PF_STATION_PI_FIXTURE_ARGS, `${JSON.stringify({ compact: command.customInstructions ?? null })}\n`);
+      }
+      send({ type: 'compaction_start', reason: 'manual' });
+      if (command.customInstructions === 'refuse') {
+        send({ type: 'compaction_end', reason: 'manual', aborted: false, willRetry: false, errorMessage: 'Nothing to compact (session too small)' });
+        respond(undefined, 'Nothing to compact (session too small)');
+        break;
+      }
+      send({ type: 'compaction_end', reason: 'manual', aborted: false, willRetry: false, result: { summary: 'fixture summary', tokensBefore: 1000 } });
+      respond({ summary: 'fixture summary', tokensBefore: 1000 });
+      break;
     default:
       throw new Error(`Unexpected fixture command ${command.type}`);
   }

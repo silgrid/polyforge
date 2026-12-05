@@ -113,3 +113,46 @@ export function contextUsage(input: unknown): ContextUsage | undefined {
   if (stats) usage.stats = stats;
   return Object.keys(usage).length ? usage : undefined;
 }
+
+/** Where a session command comes from: a Pi extension, a skill, or one of Claude Code's own and custom commands. */
+export type SessionCommandSource = 'extension' | 'skill' | 'command';
+
+/** A command the session's Harness takes as a message that starts with `/name` (the composer's 「/」 palette lists them). */
+export interface SessionCommand {
+  name: string;
+  description?: string;
+  source: SessionCommandSource;
+}
+
+/** A session's commands; `unavailable` says why the Harness's own are not offered (a restricted permission profile). */
+export interface SessionCommands {
+  commands: SessionCommand[];
+  unavailable?: string;
+}
+
+export const sessionCommandLimit = 500;
+const commandDescriptionLimit = 300;
+const commandSources = new Set<unknown>(['extension', 'skill', 'command']);
+
+/**
+ * The commands of a report (Pi's `get_commands`, Claude's `initialize`, the host's own answer): rows with a name that
+ * can follow 「/」, each name once, descriptions cut to one short paragraph. A row without a known `source` is `fallback`'s;
+ * Pi's prompt templates (`source: 'prompt'`) are not offered.
+ */
+export function sessionCommands(input: unknown, fallback: SessionCommandSource = 'command'): SessionCommand[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const commands: SessionCommand[] = [];
+  for (const item of input as unknown[]) {
+    const row = typeof item === 'string' ? { name: item } : object(item);
+    const name = typeof row?.name === 'string' ? row.name.replace(/^\//, '') : '';
+    if (!row || !/^[^\s/][^\s]{0,127}$/.test(name) || seen.has(name) || row.source === 'prompt') continue;
+    seen.add(name);
+    const text = typeof row.description === 'string' ? row.description.replace(/\s+/g, ' ').trim() : '';
+    const description = text.length > commandDescriptionLimit ? `${text.slice(0, commandDescriptionLimit).replace(/[\uD800-\uDBFF]$/u, '')}…` : text;
+    commands.push({ name, ...(description ? { description } : {}),
+      source: commandSources.has(row.source) ? row.source as SessionCommandSource : fallback });
+    if (commands.length === sessionCommandLimit) break;
+  }
+  return commands;
+}
