@@ -36,7 +36,8 @@ class ShellPolicyTest {
         assertEquals(Bridge.Message.OnBack, Bridge.parse("""{"t":"onBack"}"""))
         assertEquals(Bridge.Message.Back(3, true), Bridge.parse("""{"t":"back","id":3,"handled":true}"""))
         assertEquals(Bridge.Message.Call(7, "reauth"), Bridge.parse("""{"t":"call","id":7,"method":"reauth"}"""))
-        assertNull("only reauth is callable", Bridge.parse("""{"t":"call","id":7,"method":"credential"}"""))
+        assertEquals(Bridge.Message.Call(8, "clipboard"), Bridge.parse("""{"t":"call","id":8,"method":"clipboard"}"""))
+        assertNull("only reauth and clipboard are callable", Bridge.parse("""{"t":"call","id":7,"method":"credential"}"""))
         assertEquals(Bridge.Message.Theme("dark"), Bridge.parse("""{"t":"theme","value":"dark"}"""))
         assertNull(Bridge.parse("""{"t":"theme","value":"pink"}"""))
         assertNull(Bridge.parse("nope"))
@@ -44,6 +45,30 @@ class ShellPolicyTest {
         assertEquals("""{"t":"reply","id":7,"value":true}""", Bridge.reply(7, true))
         assertEquals(Bridge.Message.Retry, Bridge.parse("""{"t":"retry"}"""))
         assertEquals("""{"t":"connection","down":true}""", Bridge.connection(true))
+    }
+
+    /** M-BRIDGE: saveFile and share as a header, ArrayBuffer messages and an end; replies carry objects. */
+    @Test fun transferMessages() {
+        assertEquals(Bridge.Message.Begin(4, Bridge.Kind.SAVE, "a.svg", "image/svg+xml"),
+            Bridge.parse("""{"t":"save","name":"a.svg","mime":"image/svg+xml","id":4}"""))
+        assertEquals(Bridge.Message.Begin(5, Bridge.Kind.SAVE, "", "", fallback = true),
+            Bridge.parse("""{"t":"save","name":"","mime":"","fallback":true,"id":5}"""))
+        assertEquals(Bridge.Message.Begin(6, Bridge.Kind.SHARE_FILE, "a.png", "image/png"),
+            Bridge.parse("""{"t":"share","name":"a.png","mime":"image/png","id":6}"""))
+        assertEquals(Bridge.Message.Begin(7, Bridge.Kind.SHARE_TEXT, "", "text/plain"),
+            Bridge.parse("""{"t":"share","text":true,"name":"","mime":"text/plain","id":7}"""))
+        assertEquals("a share is never a fallback save", Bridge.Message.Begin(8, Bridge.Kind.SHARE_FILE, "", ""),
+            Bridge.parse("""{"t":"share","name":"","mime":"","fallback":true,"id":8}"""))
+        assertNull("a name is required", Bridge.parse("""{"t":"save","mime":"","id":4}"""))
+        assertNull("a string name", Bridge.parse("""{"t":"save","name":3,"mime":"","id":4}"""))
+        assertNull("an id is required", Bridge.parse("""{"t":"save","name":"","mime":""}"""))
+        assertEquals(Bridge.Message.End(4, 300000, false), Bridge.parse("""{"t":"end","id":4,"size":300000}"""))
+        assertEquals(Bridge.Message.End(4, 12, true), Bridge.parse("""{"t":"end","id":4,"size":12,"abort":true}"""))
+        assertNull(Bridge.parse("""{"t":"end","id":4}"""))
+        assertEquals("""{"t":"reply","id":4,"value":{"ok":true}}""", Bridge.reply(4, org.json.JSONObject().put("ok", true)))
+        assertEquals("""{"t":"reply","id":8,"value":null}""", Bridge.reply(8, null as org.json.JSONObject?))
+        assertEquals("""window.__polyforgeAndroidSave && window.__polyforgeAndroidSave("blob:http://h/1", "a\"b", "")""",
+            Bridge.saveCall("blob:http://h/1", "a\"b", ""))
     }
 
     /** CONN-BAR: the shell's 「正在恢复连接」 reaches the page's one connection bar, each change once, a new document the current value. */
@@ -66,7 +91,10 @@ class ShellPolicyTest {
         assertTrue(js.contains("platform: 'android'"))
         assertTrue("version is a JSON string", js.contains("\"0.3.0-dev.26\\\"<\\/script>\""))
         for (member in listOf("onBack(listener)", "reauth()", "setThemeSource(theme)", "onConnection(listener)", "retryConnection()",
-            "m.t === 'connection'", "t: 'retry'", "window.top !== window")) assertTrue(member, js.contains(member))
+            "m.t === 'connection'", "t: 'retry'", "window.top !== window", "saveFile(source, name, mime)", "share(input)",
+            "readClipboard()", "const binary = true", "'__polyforgeAndroidSave'", "u.pathname.startsWith('/api/')")) assertTrue(member, js.contains(member))
+        assertTrue("the shim's JavaScript has no Kotlin template left", !Regex("""\$[A-Za-z{]""").containsMatchIn(js))
+        assertTrue("without ArrayBuffer messages no saveFile or share", Bridge.shim("1", binary = false).contains("const binary = false"))
         assertTrue("no credential crosses the bridge", !js.contains("credential") && !js.contains("cookie"))
     }
 
