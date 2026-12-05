@@ -25,12 +25,15 @@ async function open(page: Page) {
   await expect(settings(page)).toBeVisible();
 }
 
-/** The page column's width: what a page's rows can use (beside 界面's and 主机's list, the page itself otherwise). */
+/**
+ * The page column's width: what a page's rows can use (beside 界面's and 主机's list, the page itself otherwise). At a
+ * 1280px window the page beside the list is about 573px (dev.29's 509, its dialog 10% smaller).
+ */
 const pageWidth = (page: Page) => settings(page).locator('.pf-settings-page:not([hidden])').evaluate(section => section.clientWidth);
 
 test.use({ viewport: { width: 1280, height: 980 }, deviceScaleFactor: screen.deviceScaleFactor });
 
-test('the first column lists its rows; 界面 and 主机 list their pages beside the page, which keeps at least 600px', async ({ page }) => {
+test('the first column lists its rows; 界面 and 主机 list their pages beside the page, which keeps at least 560px', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
@@ -39,7 +42,7 @@ test('the first column lists its rows; 界面 and 主机 list their pages beside
   await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '子代理', '能力档', 'AIHub', '工作空间']);
   await expectSettingsPage(page, '外观');
   await expect(settings(page).getByRole('heading', { name: '外观', level: 2 })).toBeVisible();
-  expect(await pageWidth(page)).toBeGreaterThanOrEqual(600);
+  expect(await pageWidth(page)).toBeGreaterThanOrEqual(560);
   // Every page of 界面 and 主机 (but the Mac app's saved hosts), then the pages standing alone.
   const pages = [...settingsLists['界面'], ...settingsLists['主机'].filter(name => name !== '这台 Mac 保存的主机'), '子代理', '工作空间'];
   for (const name of pages) {
@@ -48,7 +51,7 @@ test('the first column lists its rows; 界面 and 主机 list their pages beside
     await expect(settings(page).getByRole('heading', { name: name === '此主机' ? /^此主机/ : name, exact: name !== '此主机', level: 2 }).first())
       .toBeVisible();
   }
-  expect(await pageWidth(page)).toBeGreaterThanOrEqual(600);
+  expect(await pageWidth(page)).toBeGreaterThanOrEqual(560);
 });
 
 test('no footer and no 「完成」: × and Esc close 设置', async ({ page }) => {

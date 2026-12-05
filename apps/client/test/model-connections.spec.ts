@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/SettingsView.tsx apps/client/src/renderer/settings/ConnectionForm.tsx apps/client/src/renderer/settings/SettingsModels.tsx apps/client/src/renderer/settings/ModelPicker.tsx apps/client/src/renderer/settings/connection-types.ts apps/client/src/renderer/settings/connections.css apps/client/src/renderer/settings/inline.tsx apps/client/src/renderer/settings/workstation-connections-client.ts apps/client/src/renderer/settings-view.css apps/workstation/service/model-connections.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -428,7 +429,7 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
 
     // 入门's three steps are drawn on 使用偏好 itself (S2): no guide dialog, and its steps go to the settings pages.
     const nav = dialog.getByRole('navigation', { name: '设置分类' });
-    await nav.getByRole('button', { name: '使用偏好', exact: true }).click();
+    await goToSettings(page, '使用偏好');
     const steps = dialog.getByRole('region', { name: '入门', exact: true });
     await expect(steps.locator('.pf-settings-row-label')).toHaveText(['1. 连接主机 已完成', '2. 连接账号或 API', '3. 打开第一个会话']);
     await expect(steps.getByRole('button', { name: '新建会话' })).toBeDisabled();

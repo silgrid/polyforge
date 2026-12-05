@@ -353,6 +353,7 @@ test('the built-in AIHub reads 「内置 AIHub」 wherever its projects are name
     candidates: { default: [{ name: 'notes' }], public: [{ name: 'web' }] },
     list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['notes'] }, { profile: 'public', projects: ['web'] }] }],
   } }, '工作空间');
+  await settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('tab', { name: '维护', exact: true }).click();
   await settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('button', { name: '删除工作空间', exact: true }).click();
   const remove = page.getByRole('dialog', { name: '删除工作空间' });
   await expect(remove.getByRole('list', { name: '删除内容' }).getByRole('listitem').first()).toHaveText('解除映射：内置 AIHub·notes、AIHub public·web');

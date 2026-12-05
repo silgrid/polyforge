@@ -31,7 +31,11 @@ async function open(page: Page) {
 
 const saved = async (page: Page) => (await (await page.request.get('/api/client-state')).json()).state as Record<string, unknown>;
 
-/** The shown page's sections, each title with where it writes (or nothing); its help lines, words and controls' left edges. */
+/**
+ * The shown page's sections, each title with where it writes (or nothing); its help lines, words and controls' right
+ * edges. dev.29's rows (dev.31 SETLAYOUT): a help line sits under its label, left of the control, so it may take a few
+ * lines there; every control ends at the rows' right edge.
+ */
 async function expectTidy(page: Page, sections: readonly (readonly [string, string])[]) {
   for (const [title, scope] of sections) {
     const tag = section(page, title).locator(':scope > .pf-settings-section-head .pf-settings-scope-tag');
@@ -47,15 +51,15 @@ async function expectTidy(page: Page, sections: readonly (readonly [string, stri
   }));
   expect(help.length).toBeGreaterThan(0);
   for (const line of help) {
-    expect(line.lines, line.text).toBe(1);
+    expect(line.lines, line.text).toBeLessThanOrEqual(3);
     expect(line.chars, line.text).toBeLessThanOrEqual(40);
   }
   const text = await shown(page).innerText();
   expect(banned.filter(word => text.includes(word))).toEqual([]);
-  // Every control of the page starts on one line.
-  const starts = await shown(page).locator('.pf-settings-row > :nth-child(2)').evaluateAll(cells =>
-    [...new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().left)))]);
-  expect(starts).toHaveLength(1);
+  // Every control of the page ends on one line: the rows' right edge.
+  const ends = await shown(page).locator('.pf-settings-row > :nth-child(2)').evaluateAll(cells =>
+    [...new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().right)))]);
+  expect(ends).toHaveLength(1);
 }
 
 test.use({ viewport: { width: 1280, height: 980 } });

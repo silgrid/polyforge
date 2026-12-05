@@ -580,7 +580,7 @@ test('设置 → 界面 → 终端 → 主题: a palette repaints the running te
     red: await red.evaluate(word => getComputedStyle(word).color),
   });
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  const go = (name: string) => settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name, exact: true }).click();
+  const go = (name: string) => goToSettings(page, name);
   const themes = settings.getByRole('group', { name: /^主题/ });
   try {
     await page.getByRole('button', { name: '连接' }).click();

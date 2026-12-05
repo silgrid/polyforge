@@ -50,13 +50,19 @@ export async function goToSettings(page: Page, name: string) {
   await settingsNav(page).getByRole('button', { name: row, exact: true }).click();
   if (row === name) return;
   if (name === '连接' && !await aihubTabs(page).count()) return;
-  await settingsEntry(page, name).click();
+  // Already shown (the row's page shown last): nothing to click.
+  const entry = settingsEntry(page, name);
+  if (await entry.getAttribute(row === 'AIHub' ? 'aria-selected' : 'aria-pressed') === 'true') return;
+  await entry.click();
 }
 
 /** The page shown is `name`: its first-level row current, and its list's row pressed or its AIHub tab selected. */
 export async function expectSettingsPage(page: Page, name: string) {
   const row = settingsRowOf(name);
   await expect(settingsNav(page).getByRole('button', { name: row, exact: true })).toHaveAttribute('aria-current', 'page');
+  // 连接 is the AIHub page on its 详情, or with no AIHub picked (its empty state, a read pending) no tab at all: no other
+  // tab is selected.
+  if (name === '连接') return expect(aihubTabs(page).getByRole('tab', { selected: true }).filter({ hasNotText: /^详情$/ })).toHaveCount(0);
   if (row !== name) await expect(settingsEntry(page, name)).toHaveAttribute(row === 'AIHub' ? 'aria-selected' : 'aria-pressed', 'true');
 }
 

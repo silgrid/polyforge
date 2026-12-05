@@ -192,6 +192,8 @@ test('no host key on a remote host\'s page, in a plain browser, or in a Mac app 
     (window as unknown as Record<string, unknown>).polyforgeLocalWorkstation = { update: async () => {} };
   });
   await open(older, { rows: [localRow(), office], local: false });
-  await expect(card(older)).toBeVisible();
+  // Its 此主机 shows (on 数据, where the key would be).
+  await expect(settings(older).getByRole('tablist', { name: '主机页签', exact: true }).getByRole('tab', { name: '数据' }))
+    .toHaveAttribute('aria-selected', 'true');
   await expect(older.getByRole('button', { name: '显示主机密钥' })).toHaveCount(0);
 });

@@ -7,7 +7,7 @@ import type { Server } from 'node:https';
 import { dirname, join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { aihubRows, expectSettingsPage, goToSettings } from './settings-nav.ts';
+import { aihubRows, expectSettingsPage, goToSettings, settingsEntry, settingsList } from './settings-nav.ts';
 import type { SettingsHarnessDefaults } from '../src/renderer/settings/types.ts';
 import { HttpError, readJson } from '../../workstation/service/http.ts';
 import { createHostImage } from '../../workstation/service/host-image.ts';
@@ -281,7 +281,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   await page.keyboard.press('Space');
   await expect(compact).not.toBeChecked();
   // A selected row keeps its blue under the pointer; an unselected one turns grey.
-  const preferences = category(page, '使用偏好');
+  const preferences = settingsEntry(page, '使用偏好');
   await preferences.click();
   // The send key is the desktop's: on a phone Enter always breaks the line (owner 2026-12-05).
   await expect(settings(page).getByRole('group', { name: /^发送快捷键/ })).toContainText('手机上回车总是换行，用发送按钮发送。');
@@ -947,7 +947,9 @@ test('此主机 shows the host, its two layers and a pointer to Harness instead 
   await expect(row('版本', 'Bundle 版本').locator('code')).toHaveText(currentBundle.version);
   await expect(row('版本', 'Bundle 版本').getByRole('button')).toHaveText('检查 Bundle 更新');
   // Without the Mac app there is no host list, no 「添加远程主机」 and no line about updating the app.
-  await expect(category(page, '这台 Mac 保存的主机')).toHaveCount(0);
+  // A browser lists no saved hosts in 主机's list (the Mac app's alone).
+  await expect(settingsList(page, '主机').getByRole('button', { name: '此主机', exact: true })).toBeVisible();
+  await expect(settingsList(page, '主机').getByRole('button', { name: '这台 Mac 保存的主机', exact: true })).toHaveCount(0);
   await expect(settings(page).getByRole('button', { name: '添加远程主机' })).toHaveCount(0);
   await expect(settings(page).getByText(/更新 Polyforge Mac 应用/)).toHaveCount(0);
   // The Harness install states are the Harness page's alone (S4): here one line and the way there.
