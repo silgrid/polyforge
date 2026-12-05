@@ -2738,3 +2738,35 @@ heartbeat answer carries no `telemetry_version`, so the host sends no `live`;
 the older AIHub ignores `mine=` and answers no `mine`, and a client that
 asked for `mine` refuses such an answer rather than show the unfiltered list.
 Rolling back needs nothing: no data to migrate or undo.
+
+## v0.3.0, a remote Linux host is HTTPS only, and an HTTP one moves to HTTPS on its next image upgrade; IPv6 host addresses (polyforge#286, dev.31)
+
+`install-workstation.sh` refuses `--scheme http` unless the bind address is
+loopback (127.0.0.0/8 or `::1`, where only that server reaches the host): a
+host published on any other address is served over HTTPS only, by the Caddy
+front in its own container with its internal CA. `--upgrade` of an earlier
+HTTP install published on a non-loopback address moves it to HTTPS on the
+same host and port (`http://h:8080` becomes `https://h:8080`, `http://h`
+becomes `https://h:80`): it prints `Moving the host from <old origin> to <new
+origin>: …`, Caddy takes the port, and the data and workspace directories,
+sessions, the built-in AIHub, the host key and the login cookies stay; a new
+image that goes back to the previous one (exit 10) stays on HTTPS too. An HTTP
+install on a loopback bind stays HTTP. `--host` and `--bind` also take IPv6
+literals (brackets optional); the origin writes them in brackets.
+
+The Mac app follows on its own when it upgrades the image over SSH: it logs in
+again, reads the front's CA, saves the new address with it and reopens the
+host there. A host added by hand (no SSH target) and upgraded on the server:
+its saved `http://` address now says the host moved to HTTPS; in the add
+dialog, log in to the server under 新建 Docker 主机 and choose 直接连接 on the
+listed host (no reinstall), and the saved entry moves to the new address with
+its CA. The image row's manual command says this beforehand. A Mac app before
+dev.31 does not follow: update it first, or remove the old entry and connect
+over SSH under a new name. A browser has to trust the host's CA (see the host
+README) or use Tailscale. The add dialog's new Docker host takes an IPv6
+address and offers HTTP only for a loopback host.
+
+Nothing is stored in an AIHub and there is no `deploy/sql` change. Rolling the
+installer back to dev.30 keeps the host on HTTPS (its `--upgrade` reads the
+saved https origin), and a dev.30 Mac app reads the moved entry as it is (an
+https address with its CA): there is nothing to migrate or undo.
