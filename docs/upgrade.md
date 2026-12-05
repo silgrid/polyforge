@@ -3282,7 +3282,6 @@ default Cell refuses (`aihub-identity-failed`). A key dev.31 reissued
 then serves the built-in AIHub, but the hub refuses the default Cell's
 key (`AUTH-401`) and dev.30 has no reissue; going forward to dev.31 again
 reissues it at its first start.
-
 ## v0.3.0, `pf queue --mine`; the dashboard's 只看我的 is filtered by the AIHub and counts the queue; a step past 60 minutes is marked (polyforge#286, dev.31)
 
 `pf queue --mine any|reported|assigned|ran` lists only the work items of
