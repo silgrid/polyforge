@@ -42,6 +42,9 @@ type Server struct {
 	// Repos normalizes a landing repository through the trusted project
 	// declaration and the explicit alias table (已定 Q2).
 	Repos *core.RepoIdentities
+	// Registry is the workflow registry (polyforge#286 dev.31,
+	// workflows.go): its routes exist only on a store with its schema.
+	Registry *core.RegistryManager
 
 	// StaleAfter is the machines liveness threshold used by the machines
 	// read face: a machine whose last_heartbeat_at is older than this is
@@ -58,6 +61,9 @@ type Server struct {
 	pending *queryRegistry
 	relay   *relayBudget
 	replay  *machinesign.ReplayCache
+	// live is the fleet's live table (fleet.go): each machine's last
+	// heartbeat live summary, in memory only.
+	live *liveTable
 
 	// webDist is the embedded console tree (webui/dist), resolved once at
 	// construction: the serving paths read it without a lazy write, so
@@ -80,9 +86,11 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 		DataDir:  dataDir,
 		Leases:   core.NewLeaseManager(db),
 		Repos:    core.NewRepoIdentities(db),
+		Registry: core.NewRegistryManager(db),
 		pending:  newQueryRegistry(),
 		relay:    newRelayBudget(relayHolderQuota, relayMemberQuota, relayWindow),
 		replay:   machinesign.NewReplayCache(),
+		live:     newLiveTable(),
 	}
 	// The embedded console tree resolves once, here: an unbuilt dist (a
 	// clean checkout before webui-build) leaves it nil and the /web/
@@ -133,6 +141,11 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/work-items/{id}/comments", s.auth(s.hAddWIComment))
 	m.HandleFunc("GET /api/v1/projects/{project}/ready-queue", s.auth(s.hReadyQueue))
 	m.HandleFunc("POST /api/v1/machines/heartbeat", s.auth(s.hHeartbeat))
+	// polyforge#286 dev.31: the fleet's live view (fleet.go hFleetLive),
+	// any key, filtered by the caller's readable projects. Reachability: a
+	// step agent cannot reach it — a step process holds no aihub key and the
+	// station's /aihub proxy refuses a step or task agent.
+	m.HandleFunc("GET /api/v1/fleet/live", s.auth(s.hFleetLive))
 	m.HandleFunc("GET /api/v1/machines", s.authAdmin(s.hListMachines))
 	m.HandleFunc("POST /api/v1/machines/{id}/rekey", s.authAdmin(s.hRekeyMachine))
 	// cross-machine face: signed, timestamped, replay-protected
@@ -235,6 +248,29 @@ func (s *Server) routes() {
 	// a capsule.
 	m.HandleFunc("DELETE /api/v1/projects/{id}", s.authAdmin(s.hDeleteProject))
 	m.HandleFunc("POST /api/v1/admin/backup", s.authAdmin(s.hBackup))
+
+	// The workflow registry (polyforge#286 dev.31, workflows.go): global
+	// public workflows, their immutable versions, the project installs and
+	// the explicit repin of a blocked work item's lane. Registered only on
+	// a store that carries deploy/sql/v0.3.1 — elsewhere these paths answer
+	// the router's plain-text 404, as an AIHub before the registry does
+	// (transition code: the condition goes with core.DB.RegistryPresent,
+	// once the shared AIHub has applied v0.3.1 through deploy.sh).
+	// Reachability: a step agent reaches none of them — a step process
+	// holds no aihub key, the daemon's /aihub proxy refuses a step or task
+	// agent (DAEMON-403), and the station's step hub forwards none.
+	if s.DB.RegistryPresent() {
+		m.HandleFunc("GET /api/v1/workflows", s.auth(s.hWorkflowCatalog))
+		m.HandleFunc("GET /api/v1/workflows/{name}", s.auth(s.hGetWorkflow))
+		m.HandleFunc("GET /api/v1/workflows/{name}/versions/{version}", s.auth(s.hGetWorkflowVersion))
+		m.HandleFunc("GET /api/v1/workflow-archives/{hash}", s.auth(s.hWorkflowArchive))
+		m.HandleFunc("POST /api/v1/workflows/{name}/versions", s.auth(s.hPublishWorkflow))
+		m.HandleFunc("DELETE /api/v1/workflows/{name}", s.auth(s.hDeleteWorkflow))
+		m.HandleFunc("GET /api/v1/projects/{id}/workflows", s.auth(s.hProjectWorkflows))
+		m.HandleFunc("PUT /api/v1/projects/{id}/workflows/{name}", s.auth(s.hInstallWorkflow))
+		m.HandleFunc("DELETE /api/v1/projects/{id}/workflows/{name}", s.auth(s.hUninstallWorkflow))
+		m.HandleFunc("POST /api/v1/work-items/{id}/repin", s.auth(s.hRepinWI))
+	}
 
 	// Git proxy (own auth: session-scoped Basic credential).
 	m.Handle("/git/", http.HandlerFunc(s.Git.HandleGit))
@@ -728,7 +764,9 @@ func (s *Server) replyWI(w http.ResponseWriter, id string) error {
 // hListWIs serves GET /api/v1/work-items: one page of the list (listWIs).
 // total is the page's row count; next_cursor, always present, is the
 // next page's ?after= ("" on the last page — polyforge#286; its presence
-// tells a client this AIHub pages).
+// tells a client this AIHub pages); mine echoes the ?mine= applied
+// (dev.31; absent without one — a client that asked and finds none is
+// talking to an AIHub that ignored it, and refuses).
 func (s *Server) hListWIs(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	items, next, err := s.listWIs(r, idn)
 	if err != nil {
@@ -738,12 +776,13 @@ func (s *Server) hListWIs(w http.ResponseWriter, r *http.Request, idn *identity)
 		Items      []core.WIView `json:"items"`
 		Total      int           `json:"total"`
 		NextCursor string        `json:"next_cursor"`
-	}{Items: items, Total: len(items), NextCursor: next})
+		Mine       string        `json:"mine,omitempty"`
+	}{Items: items, Total: len(items), NextCursor: next, Mine: r.URL.Query().Get("mine")})
 }
 
 // hListWISummaries serves GET /api/v1/work-items/summary (polyforge#286):
 // the page GET /work-items answers — the same filters, gate, order, limit,
-// cursor and answer shape — each row cut to its api.WorkItemSummary with
+// cursor, mine echo and answer shape — each row cut to its api.WorkItemSummary with
 // its child count, so a list over a slow link moves the list and not
 // every ticket's body.
 func (s *Server) hListWISummaries(w http.ResponseWriter, r *http.Request, idn *identity) error {
@@ -767,7 +806,8 @@ func (s *Server) hListWISummaries(w http.ResponseWriter, r *http.Request, idn *i
 		Items      []api.WorkItemSummary `json:"items"`
 		Total      int                   `json:"total"`
 		NextCursor string                `json:"next_cursor"`
-	}{Items: rows, Total: len(rows), NextCursor: next})
+		Mine       string                `json:"mine,omitempty"`
+	}{Items: rows, Total: len(rows), NextCursor: next, Mine: r.URL.Query().Get("mine")})
 }
 
 // listWIs answers the page of work items a list request selects — its
@@ -802,6 +842,8 @@ func (s *Server) listWIs(r *http.Request, idn *identity) ([]core.WIView, string,
 		Limit:            limit,
 		After:            q.Get("after"),
 		ReadableProjects: readable,
+		Mine:             q.Get("mine"),
+		Me:               idn.UserID,
 	})
 	if err != nil {
 		return nil, "", err
@@ -1323,6 +1365,14 @@ func (s *Server) hHeartbeat(w http.ResponseWriter, r *http.Request, idn *identit
 	if err != nil {
 		return err
 	}
+	// A live summary the table cannot keep refuses the whole beat before
+	// anything is written (fleet.go checkLive).
+	var liveAsOf time.Time
+	if req.Live != nil {
+		if liveAsOf, err = checkLive(req.Live); err != nil {
+			return err
+		}
+	}
 	// The registration gate is evaluated here, by value: inside the
 	// core's heartbeat transaction the store's single connection is held,
 	// so the gate's membership query could never run. Core enforces the
@@ -1333,6 +1383,13 @@ func (s *Server) hHeartbeat(w http.ResponseWriter, r *http.Request, idn *identit
 	if err != nil {
 		return err
 	}
+	// The beat committed: its live summary goes to the in-memory table
+	// (outside the store transaction), and the answer tells the station
+	// this AIHub keeps one (polyforge#286 dev.31).
+	if req.Live != nil {
+		s.live.put(req.MachineID, res.OperatorID, liveAsOf, *req.Live, s.machinesStaleAfter())
+	}
+	res.TelemetryVersion = api.TelemetryVersion
 	return reply(w, http.StatusOK, res)
 }
 

@@ -100,7 +100,7 @@ describe('bare-metal pf (no workstation, no station; the AIHub is external)', ()
     const calls = pfCalls(f);
     assert.ok(calls.includes('--json cell list') && calls.includes('--json --profile default config list'), calls.join('\n'));
     for (const call of calls) {
-      assert.match(call, /^--json (version|ops status|cell list|--profile (default|public) config list|queue --status (running|paused|blocked) --limit 1000|watch wi_ext[12] --once)$/);
+      assert.match(call, /^--json (version|ops status|cell list|--profile (default|public) config list|queue --status (running|paused|blocked) --limit 200|watch wi_ext[12] --once)$/);
     }
     const refused = runExport(f, ['build', '--expect-sha', OWN_SHA, '--categories', 'sessions,work-items', '--harness', 'none', '--scratch', 'none', '--out', join(f.root, 'x'), ...bareFlags(f)],
       { cwd: f.ws });

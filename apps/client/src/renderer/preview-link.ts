@@ -1,0 +1,86 @@
+// A reply's preview links (polyforge#286 dev.31 PREVIEW, owner 2026-12-05): the host forwards /preview/<port>/ to a dev
+// server inside it (workstation/service/preview.ts), and the session rules ask an agent to give that bare path as the
+// link (service adapters/session-rules.ts). Such a path in a reply — in its text, its inline code or a link's href — and
+// the dev server's own local address under it (http://localhost:<port>/preview/<port>/…, as a dev server prints it)
+// open through the page's own host in a new tab (SafeSessionMarkdown.tsx): the path is relative, so the browser, the
+// phone and the Mac app each reach it through the address they reach the host by. Unlike file paths (file-link.ts),
+// plain text is scanned for these.
+import type { Parent, PhrasingContent, Root, RootContent } from 'mdast';
+
+/** One row of the 「预览」 list (GET /api/preview/ports): a port, the command and folder of its listener (null: unknown). */
+export type PreviewPort = { port: number; process: string | null; cwd: string | null };
+
+const portOf = (digits: string | undefined) => {
+  const port = Number(digits);
+  return digits && /^[1-9][0-9]{0,4}$/.test(digits) && port <= 65_535 ? port : undefined;
+};
+const localHosts = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** The host path a preview address names: the bare `/preview/<port>/…`, or the dev server's local URL with the same port. */
+export function previewHref(text: string): string | undefined {
+  if (/\s/.test(text)) return;
+  if (text.startsWith('/')) {
+    const bare = /^\/preview\/([^/]+)\//.exec(text);
+    return portOf(bare?.[1]) ? text : undefined;
+  }
+  if (!/^https?:\/\//i.test(text)) return;
+  const url = URL.parse(text);
+  if (!url || url.username || url.password || !localHosts.has(url.hostname)) return;
+  const named = /^\/preview\/([^/]+)\//.exec(url.pathname);
+  return portOf(named?.[1]) && named![1] === url.port ? `${url.pathname}${url.search}${url.hash}` : undefined;
+}
+
+// A path in prose: not inside another path or address (no word, `/`, `:`, `.`, `@` or `-` before it), URL characters
+// after the port; a sentence's closing punctuation stays text.
+const inProse = /(?<![\w/:.@-])\/preview\/([1-9][0-9]{0,4})\/[\w\-.~%/?#=&+:@!$*,;]*/g;
+
+/** `text` cut into plain pieces and preview links, in order; one plain piece when it names none. */
+export function splitPreviewText(text: string): ({ text: string } | { href: string; text: string })[] {
+  const pieces: ({ text: string } | { href: string; text: string })[] = [];
+  let at = 0;
+  for (const match of text.matchAll(inProse)) {
+    if (!portOf(match[1])) continue;
+    const found = match[0].replace(/[.,;:!?]+$/, '');
+    if (match.index > at) pieces.push({ text: text.slice(at, match.index) });
+    pieces.push({ href: found, text: found });
+    at = match.index + found.length;
+  }
+  if (at < text.length || !pieces.length) pieces.push({ text: text.slice(at) });
+  return pieces;
+}
+
+/** A remark plugin: the preview paths in a reply's text become links; a link's text and code are left alone. */
+export function remarkPreviewLinks() {
+  return (tree: Root) => visit(tree);
+}
+
+function visit(node: Parent): void {
+  const children: RootContent[] = [];
+  for (const child of node.children) {
+    if (child.type === 'text') {
+      for (const piece of splitPreviewText(child.value)) {
+        children.push('href' in piece
+          ? { type: 'link', url: piece.href, children: [{ type: 'text', value: piece.text }] } satisfies PhrasingContent
+          : { type: 'text', value: piece.text });
+      }
+      continue;
+    }
+    if (child.type !== 'link' && child.type !== 'linkReference' && 'children' in child) visit(child);
+    children.push(child);
+  }
+  node.children = children as typeof node.children;
+}
+
+/** The port list as GET /api/preview/ports answers it; undefined when it is not one. */
+export function previewPorts(value: Record<string, unknown>): PreviewPort[] | undefined {
+  const { ports } = value;
+  if (!Array.isArray(ports)) return;
+  const rows: PreviewPort[] = [];
+  for (const row of ports as unknown[]) {
+    if (typeof row !== 'object' || row === null) return;
+    const { port, process, cwd } = row as Record<string, unknown>;
+    if (typeof port !== 'number' || !portOf(String(port)) || (process !== null && typeof process !== 'string') || (cwd !== null && typeof cwd !== 'string')) return;
+    rows.push({ port, process, cwd });
+  }
+  return rows;
+}
