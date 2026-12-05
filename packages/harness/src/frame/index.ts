@@ -24,7 +24,6 @@ export {
   ClaudeStreamInputArgs,
   ClaudeLifecycleCompleted,
   claudeUserMessage,
-  ClaudeControlError,
   type ClaudeFrames,
   attachClaude,
 } from './claude.ts';
