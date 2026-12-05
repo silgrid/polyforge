@@ -39,11 +39,11 @@ test('the navigation lists every page in its group, with no second list, and lea
   await open(page);
   // 界面, 主机 and AIHub are titled groups; Harness, 子代理, 能力档 and 工作空间 stand alone.
   await expect(nav(page).getByRole('group')).toHaveCount(5);
-  for (const [title, pages] of [['界面', ['外观', '使用偏好', '终端']], ['主机', ['此主机', 'GitHub', '对外访问', '手机', '开发环境']],
+  for (const [title, pages] of [['界面', ['外观', '使用偏好', '终端']], ['主机', ['此主机', 'GitHub', 'Git 身份', '对外访问', '手机', '开发环境']],
     ['AIHub', ['连接', '项目']]] as const) {
     await expect(nav(page).getByRole('group', { name: title, exact: true }).getByRole('button')).toHaveText([...pages]);
   }
-  await expect(nav(page).getByRole('button')).toHaveText(['外观', '使用偏好', '终端', '此主机', 'GitHub', '对外访问', '手机', '开发环境',
+  await expect(nav(page).getByRole('button')).toHaveText(['外观', '使用偏好', '终端', '此主机', 'GitHub', 'Git 身份', '对外访问', '手机', '开发环境',
     'Harness', '子代理', '能力档', '连接', '项目', '工作空间']);
   await expect(settings(page).getByRole('navigation')).toHaveCount(1);
   await expect(nav(page).getByRole('button', { name: '外观', exact: true })).toHaveAttribute('aria-current', 'page');
