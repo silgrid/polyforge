@@ -1146,8 +1146,9 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
   }} placeholder={status.running && !status.awaiting
     // Short enough for one line beside 引导, 后续消息 and 停止 on a 360 px phone (owner 2026-12-03).
     ? session.harness === 'pi' ? '引导或排队消息…' : '输入以引导…'
-    // pi-web's words (owner 2026-12-05): both menus are there whenever the box is idle.
-    : '消息…输入 / 使用命令，输入 @ 查找文件'} maxLength={messageLimit} />;
+    // pi-web's words (owner 2026-12-05): both menus are there whenever the box is idle. A phone's box (360–412 px) shows
+    // them whole only in their short form.
+    : phone ? '消息… / 命令，@ 文件' : '消息…输入 / 使用命令，输入 @ 查找文件'} maxLength={messageLimit} />;
 
   // The rows' actions stay the same functions across renders, so a finished row renders again only when it changes.
   const latestActions = useRef({ editFrom, cancelEdit, onFork });
