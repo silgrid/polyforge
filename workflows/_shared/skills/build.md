@@ -215,7 +215,7 @@ record exactly what ran.
    conformance with the diff and its `## 已定对照` mapping (an unmapped decided ruling red,
    named), the third the e2e carries. A red is fixed before the hand-off,
    never handed off on. Exit 2 on the first two lines is not judged: read the result's
-   summary, wait one minute and run that line again, at most twice; still 2 — its failure
+   summary, run that line again at once, at most twice more; still 2 — its failure
    summary goes into the hand-off and the lane goes on to review, which re-runs the line
    itself (never `blocked` for it); exit 2 on `carries` is no pass either (fix the input it
    names; a real machine blocker is `blocked`).

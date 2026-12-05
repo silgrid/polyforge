@@ -137,8 +137,8 @@ through the registration below.
      `pf-audit-param-invalid`: the `audit` parameter's value is neither `on` nor `off` —
      hand off `blocked` at once, no retry (the owner fixes
      `steps.<project>.full-gate.params.audit` or the override; the summary names the
-     value). Otherwise: wait one
-     minute and run the gate line again, at most twice more; still 2 → hand off `blocked`,
+     value). Otherwise: run the
+     gate line again at once, at most twice more; still 2 → hand off `blocked`,
      the command's `summary` and the last gate log's tail (`logs`) in the body. No question
      to the owner: an environment problem is fixed on the machine, and the owner's message
      or `pf resume` gates the same pins again.

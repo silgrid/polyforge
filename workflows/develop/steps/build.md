@@ -158,8 +158,8 @@ commit facts (its ids resolving in a task repo, `test_commit` one ordinary commi
 in HEAD) and its run replayed on the tree of its `test_commit` (or of the change's base for a unit declared `pre_existing_red`) — it must be red
 there; the first the plan's two-way conformance with the diff and its `## 已定对照` mapping (an unmapped decided ruling red, named). A red — the plan's
 undeclared writes or lapsed obligations, a unit that does not resolve, whose commits name a test-first problem or whose replay is not red — is fixed
-before the hand-off, never handed off on. Exit 2 on either line is not judged: read the result's summary, wait one minute and run that line again, at
-most twice; still 2 — its failure summary goes into your hand-off and the lane goes on to `review`, which re-runs the line itself (never `blocked` for
+before the hand-off, never handed off on. Exit 2 on either line is not judged: read the result's summary, run that line again at once, at
+most twice more; still 2 — its failure summary goes into your hand-off and the lane goes on to `review`, which re-runs the line itself (never `blocked` for
 it). Then `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/facts.py" carries --json --out artifacts/facts/carries.json` — the e2e carries; a red names the repo,
 suite and reason — fix it and re-run until green, never handing off on one; exit 2 is no pass either (fix the input it names; a real machine blocker
 is `blocked`). These are the build's own runs — `review` recomputes every line fresh, so no file here is review's evidence. Read your full diff (per
