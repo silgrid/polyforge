@@ -227,8 +227,10 @@ async function ownerCase(page: Page, phone: boolean) {
   // Not in the session's workspace: found in gmi-ws, the files panel switching to it and saying so.
   await fileLink(page, 'ieops-datachain/kv-indexer/Cargo.toml')[phone ? 'tap' : 'click']();
   await expect(originNote(page)).toContainText('来自工作空间 gmi-ws');
-  await expect(tab(page, 'Cargo.toml')).toHaveAttribute('aria-selected', 'true');
-  await expect(fileView(page).locator('.file-view-path')).toHaveText('.repo/ieops-datachain/kv-indexer/Cargo.toml');
+  // A phone's files page has no tabs: the file's own header names it over its path (M-FILES).
+  if (phone) await expect(explorer(page).getByRole('heading', { name: 'Cargo.toml', level: 2, exact: true })).toBeVisible();
+  else await expect(tab(page, 'Cargo.toml')).toHaveAttribute('aria-selected', 'true');
+  await expect(fileView(page).locator(phone ? '.file-phone-title span' : '.file-view-path')).toHaveText('.repo/ieops-datachain/kv-indexer/Cargo.toml');
   await expect(fileView(page)).toContainText('name = "kv-indexer"');
   await expect(page.locator('.session-notices')).toBeEmpty();
   await shoot(page, `filelink2-${phone ? 390 : 1280}-other-workspace`);
@@ -299,7 +301,8 @@ test.describe('phone app 390', () => {
     await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
     await fileLink(page, 'scheduling/selector/reference.rs 第 3 行').tap();
     await expect(explorer(page)).toBeVisible();
-    await expect(tab(page, 'reference.rs')).toHaveAttribute('aria-selected', 'true');
+    // The phone's files page (M-FILES): the file under its own header; back leaves it for the reply, not the tree.
+    await expect(explorer(page).getByRole('heading', { name: 'reference.rs', level: 2, exact: true })).toBeVisible();
     await expect(currentLine(page)).toHaveText('3');
     expect((await explorer(page).boundingBox())!.width).toBe(390);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -307,6 +310,13 @@ test.describe('phone app 390', () => {
     expect(await page.evaluate(() => (window as unknown as { __pfBack: () => boolean }).__pfBack())).toBe(true);
     await expect(explorer(page)).toBeHidden();
     await expect(fileLink(page, 'scheduling/selector/reference.rs 第 3 行')).toBeVisible();
+    // Opened again from the top bar, the file's 返回文件列表 goes to the tree, and back from a file then does too.
+    await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).tap();
+    await explorer(page).getByRole('button', { name: '返回文件列表', exact: true }).tap();
+    await expect(explorer(page).getByRole('navigation', { name: '项目文件树' })).toBeVisible();
+    await explorer(page).getByRole('navigation', { name: '项目文件树' }).getByRole('button', { name: 'reference.rs', exact: true }).tap();
+    expect(await page.evaluate(() => (window as unknown as { __pfBack: () => boolean }).__pfBack())).toBe(true);
+    await expect(explorer(page).getByRole('navigation', { name: '项目文件树' })).toBeVisible();
   });
 });
 
@@ -318,7 +328,7 @@ test.describe('phone 390', () => {
     await shoot(page, 'filelink-390-reply');
     await fileLink(page, 'scheduling/selector/reference.rs 第 3 行').tap();
     await expect(explorer(page)).toBeVisible();
-    await expect(tab(page, 'reference.rs')).toHaveAttribute('aria-selected', 'true');
+    await expect(explorer(page).getByRole('heading', { name: 'reference.rs', level: 2, exact: true })).toBeVisible();
     await expect(currentLine(page)).toHaveText('3');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await shoot(page, 'filelink-390-opened');

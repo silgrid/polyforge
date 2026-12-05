@@ -225,11 +225,12 @@ export type Replacement = { from: number; to: number; text: string; start: numbe
  * Tab and Shift+Tab in the editor, as VS Code: Tab with a caret or within one line puts `unit` in place of the
  * selection; Tab across lines indents each non-empty line; Shift+Tab takes one level off each line it touches (a tab,
  * or up to the unit's width of spaces). Undefined when nothing changes. A selection that ends at a line's start leaves
- * that line alone.
+ * that line alone. `wholeLine` (a phone's 缩进 tool, FileEditor.tsx): a caret or a selection within one line indents that
+ * whole line, an empty one too, as VS Code's Indent Line.
  */
-export function indentSelection(value: string, start: number, end: number, unit: string, outdent: boolean): Replacement | undefined {
+export function indentSelection(value: string, start: number, end: number, unit: string, outdent: boolean, wholeLine = false): Replacement | undefined {
   const multiline = value.slice(start, end).includes('\n');
-  if (!outdent && !multiline) return { from: start, to: end, text: unit, start: start + unit.length, end: start + unit.length };
+  if (!outdent && !multiline && !wholeLine) return { from: start, to: end, text: unit, start: start + unit.length, end: start + unit.length };
   const from = value.lastIndexOf('\n', start - 1) + 1;
   const last = end > start && value[end - 1] === '\n' ? end - 1 : end;
   const lineEnd = value.indexOf('\n', last);
@@ -237,7 +238,8 @@ export function indentSelection(value: string, start: number, end: number, unit:
   const width = unit === '\t' ? 4 : unit.length;
   let first = 0;
   const lines = value.slice(from, to).split('\n').map((line, index) => {
-    const next = outdent ? line.slice(line.startsWith('\t') ? 1 : Math.min(width, /^ */.exec(line)![0].length)) : line ? unit + line : line;
+    const next = outdent ? line.slice(line.startsWith('\t') ? 1 : Math.min(width, /^ */.exec(line)![0].length))
+      : line || !multiline ? unit + line : line;
     if (index === 0) first = next.length - line.length;
     return next;
   });

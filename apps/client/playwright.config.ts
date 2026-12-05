@@ -18,6 +18,11 @@ const phone = (width: number) => ({
 // list here (--reporter=line,./test/failure-evidence-reporter.mjs).
 const fixtureLog = resolve(`.cache/browser-fixture-${port}.log`);
 process.env.CLIENT_FIXTURE_LOG = fixtureLog;
+// The web server's build of the renderer (test/serve-fixture.mjs), done once before any spec runs; a spec that serves the
+// page from a server of its own (a TLS origin, its own routes) serves these files too (test/fixture.mjs fixtureAssets)
+// instead of building the renderer again in its beforeAll — a build of 15–25 s that crowded the hook's 30 s under load.
+const fixtureAssets = resolve(`.cache/browser-fixture-${port}`);
+process.env.CLIENT_FIXTURE_ASSETS = fixtureAssets;
 // The host service that specs and their servers import (../workstation/service) runs the @polyforge/* packages from
 // source, through their "source" export condition (packages/*/src), as `npm run test:unit` does with --conditions=source;
 // a checkout builds no dist/. The runner is already running when it reads this file, so a resolve hook adds the
@@ -44,7 +49,7 @@ export default defineConfig({
   projects: [{ name: 'desktop', testIgnore: phoneSpecs }, phone(360), phone(390), phone(412)],
   webServer: {
     command: 'node test/serve-fixture.mjs',
-    env: { CLIENT_FIXTURE_PORT: String(port), CLIENT_FIXTURE_ASSETS: `.cache/browser-fixture-${port}`, CLIENT_FIXTURE_LOG: fixtureLog },
+    env: { CLIENT_FIXTURE_PORT: String(port), CLIENT_FIXTURE_ASSETS: fixtureAssets, CLIENT_FIXTURE_LOG: fixtureLog },
     url: `http://127.0.0.1:${port}`,
   },
 });
