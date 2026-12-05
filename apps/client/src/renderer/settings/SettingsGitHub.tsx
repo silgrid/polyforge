@@ -255,7 +255,7 @@ export function SettingsGitHub({ enabled }: { enabled: boolean }) {
       </Section>
 
       <Section title="gh 命令行" scope="host">
-        <div role="group" aria-label="gh 命令行"><Row label="gh" help={gh?.state === 'ready' ? `gh ${gh.version}` : gh?.state === 'outdated' ? `gh ${gh.version} 低于所需的 ${gh.minimum}，请更新。`
+        <div role="group" aria-label="gh 命令行"><Row label="gh" help={gh?.state === 'ready' ? `gh ${gh.version} · ${status.location}` : gh?.state === 'outdated' ? `gh ${gh.version} 低于所需的 ${gh.minimum}，请更新。`
           : gh?.state === 'broken' ? gh.error : `用到时从 GitHub 官方下载到 ${status.location}，并核对校验和。`}>
           <span role="status"><StatusBadge label={ghBadge[0]} tone={ghBadge[1]} /></span>
           {gh?.state !== 'ready' && !installing && <Button size="small" icon={<Icon name="download" />} disabled={blocked}
