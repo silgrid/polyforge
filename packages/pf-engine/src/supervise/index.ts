@@ -69,3 +69,5 @@ export { DefaultModelErrorGrace, judge, judgeTask } from './rules.ts';
 export { PiSubagentTool, type ToolRun, type Snapshot, Tracker, clockStart, stalestTool } from './tracker.ts';
 
 export { WaitCallFloor, WaitFormSleep, WaitFormWait, type WaitCall } from './wait.ts';
+
+export { type Failover, type FailoverClass, TransientSwitchStreak, failover } from './failover.ts';
