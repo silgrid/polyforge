@@ -102,13 +102,25 @@ func dirLaneHash(t *testing.T, dir string) string {
 	return h
 }
 
-// publishLane publishes files as the next version of name (base: the newest version, 0 for a new name).
+// publishLane publishes files as the next version of name (base: the newest version, 0 for a new name, published
+// global).
 func publishLane(t *testing.T, inst *v1Install, name string, base int64, files map[string][]byte) api.WorkflowVersion {
+	t.Helper()
+	scope := ""
+	if base == 0 {
+		scope = api.WorkflowScopeGlobal
+	}
+	return publishScoped(t, inst, name, base, files, scope, "")
+}
+
+// publishScoped publishes files as the next version of name with the scope a new name needs (global, or project
+// with the project named; "" on a later version: it inherits).
+func publishScoped(t *testing.T, inst *v1Install, name string, base int64, files map[string][]byte, scope, project string) api.WorkflowVersion {
 	t.Helper()
 	archive, hash := laneArchive(files)
 	var v api.WorkflowVersion
 	if err := inst.client.Do("POST", "/api/v1/workflows/"+name+"/versions", api.WorkflowPublishRequest{
-		Base: base, Contract: 1, ContentHash: hash, Archive: archive,
+		Base: base, Contract: 1, ContentHash: hash, Archive: archive, Scope: scope, Project: project,
 	}, &v); err != nil {
 		t.Fatalf("publish %s (base %d): %v", name, base, err)
 	}
@@ -516,5 +528,61 @@ func TestPF286RegHostKill9LooserAccessBlockConverges(t *testing.T) {
 	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
 	if got := spawnJournal(t, d2.capsuleDir(wi)); len(got) != 2 {
 		t.Fatalf("spawn journal has %d dispatches, want 2: %+v", len(got), got)
+	}
+}
+
+// memberKey mints a human writer of the e2e project (a project_members row, as the web suites seed one) and its key.
+func memberKey(t *testing.T, inst *v1Install, name string) string {
+	t.Helper()
+	uid, key := w11MintKey(t, inst, name)
+	db := w11DB(t, inst)
+	defer db.Close()
+	if _, err := db.Exec(`INSERT INTO project_members(project_id, user_id, role, created_at)
+		SELECT id, ?1, 'writer', ?2 FROM projects WHERE name=?3`, uid, time.Now().UTC().Format(time.RFC3339Nano), v1Project); err != nil {
+		t.Fatalf("membership of %s: %v", name, err)
+	}
+	return key
+}
+
+// TestPF286RegHostProjectWorkflowRunsOnItsProject (owner 12-05, a project's workflow): a workflow published to the
+// e2e project is fetched with the claiming station's own credential — a member's of that project — and runs to
+// wrapped; a pinned version AIHub answers 404 to that credential (here a pin pointing at an archive AIHub does not
+// hold) is no refusal that leaves it queued: the claim ends it blocked naming the version and AIHub's answer, with
+// no capsule.
+func TestPF286RegHostProjectWorkflowRunsOnItsProject(t *testing.T) {
+	inst := newV1Install(t)
+	v1 := publishScoped(t, inst, pubLane, 0, pubLaneFiles(t, inst, pubLane, ""), api.WorkflowScopeProject, v1Project)
+	installLane(t, inst, pubLane, 1, false)
+	d := newV1Daemon(t, inst, optMachineID("m-member"), optAPIKey(memberKey(t, inst, "reghost-member")))
+	d.start()
+	wi := fileThrough(t, d, "reghost: a project workflow runs on its project's host", pubLane, twoSteps)
+	t.Cleanup(func() { killOrphans(wi) })
+	samePinAs(t, "filed through the member's station", wiPin(t, inst, wi), 1, v1.ContentHash)
+	d.pf(t, "submit", wi)
+	inst.waitWIStatus(t, wi, "wrapped", 120*time.Second)
+	if got := dirLaneHash(t, filepath.Join(d.capsuleDir(wi), "workflows", pubLane)); got != v1.ContentHash {
+		t.Fatalf("the project workflow ran %s, want the pinned %s", got, v1.ContentHash)
+	}
+
+	// a pin AIHub answers 404 for: blocked with the reason, no capsule
+	hidden := fileThrough(t, d, "reghost: an unreadable pinned version", pubLane, twoSteps)
+	t.Cleanup(func() { killOrphans(hidden) })
+	ghost := "sha256:" + strings.Repeat("e", 64)
+	db := w11DB(t, inst)
+	if _, err := db.Exec(`UPDATE work_items SET lane_pin=?1 WHERE id=?2`,
+		fmt.Sprintf(`{"source":"public","name":"%s","version":9,"hash":"%s"}`, pubLane, ghost), hidden); err != nil {
+		t.Fatalf("point the pin at an archive AIHub does not hold: %v", err)
+	}
+	db.Close()
+	pfRun(t, d, "submit", hidden)
+	inst.waitWIStatus(t, hidden, "blocked", 120*time.Second)
+	raw := wiRawWithEvents(t, inst, hidden)
+	for _, want := range []string{pubLane + "@v9", "not readable with this machine", "CORE-404"} {
+		if !strings.Contains(raw, want) {
+			t.Fatalf("the blocked work item does not name %q: %s", want, raw)
+		}
+	}
+	if _, err := os.Stat(d.capsuleDir(hidden)); !os.IsNotExist(err) {
+		t.Fatalf("a capsule exists for a claim of an unreadable version (%v)", err)
 	}
 }
