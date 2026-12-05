@@ -7,6 +7,7 @@
 // workspace an absolute path lies in (searchWorkspaces, FILELINK2); the file routes then read that workspace's folder
 // by its place id (workspacePlaceId).
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
@@ -338,6 +339,29 @@ test('the index lists the files below the working directory, shallow ones first,
     { files: ['README.md', root ? 'locked/hidden.txt' : 'src/app.ts'], truncated: true });
   assert.equal((await indexSessionFiles(workspace, cwd, '', { files: 100, scanned: 3 })).truncated, true);
   await assert.rejects(indexSessionFiles(workspace, cwd, '?path=src'), { status: 400 });
+});
+
+// SLASHFIX: in a git repository the index lists what git does (tracked, and untracked but not ignored), each file still
+// read through the same held folders; a repository nested untracked inside is listed whole, as git names it.
+test('in a git repository the index leaves out what .gitignore ignores', linux, async t => {
+  const { base, workspace, cwd, put } = await tree(t);
+  const git = (...args: string[]) => execFileSync('git', args, { cwd, env: { PATH: process.env.PATH, HOME: base, GIT_CONFIG_NOSYSTEM: '1' } });
+  git('init', '-q');
+  await put('.gitignore', 'target/\n*.log\n');
+  await put('README.md');
+  await put('src/app.ts');
+  await put('src/debug.log');
+  await put('target/release/app');
+  await put('notes/plan.md');
+  await put('vendor/lib/index.js');
+  git('add', 'README.md', 'src/app.ts');
+  git('-C', join(cwd, 'vendor', 'lib'), 'init', '-q');
+  await symlink(join(base, 'outside'), join(cwd, 'notes', 'link'));
+  assert.deepEqual(await indexSessionFiles(workspace, cwd, ''), { truncated: false, files: [
+    '.gitignore', 'README.md', 'notes/plan.md', 'src/app.ts', 'vendor/lib/index.js',
+  ] });
+  // A folder below the repository's top reads its own part of it.
+  assert.deepEqual(await indexSessionFiles(workspace, join(cwd, 'src'), ''), { truncated: false, files: ['app.ts'] });
 });
 
 test('GET file-index answers the session\'s files behind the host login', linux, async t => {

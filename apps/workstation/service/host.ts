@@ -67,7 +67,7 @@ export class SessionHost {
   private delivering = false;
   private controlling = false;
   private catalogRead?: { result: Promise<Catalog | null>; expiresAt: number };
-  private commandRead?: { result: Promise<SessionCommand[]>; expiresAt: number };
+  private commandRead?: { result: Promise<SessionCommand[] | null>; expiresAt: number };
   private forkLock?: { changed: boolean };
   private closed = false;
   private readonly listeners = new Set<Listener>();
@@ -143,10 +143,11 @@ export class SessionHost {
 
   /**
    * What the composer's 「/」 palette lists besides the page's own commands (POST /api/agent/<id> {type: 'get_commands'}).
-   * An adapter that reads them without a session (Claude) describes them, and a live runtime's own list then says which
-   * of them the session has; otherwise the session's runtime is asked (Pi's get_commands), started as 恢复 starts it,
-   * and a message sent during that start waits for it (prompt). A restricted permission profile and the workflow-author
-   * session run none of the Harness's commands: nothing is started or read, and `unavailable` says why.
+   * An adapter that reads them without a session (Claude) describes them (a list read is kept 30 s, a failure is not),
+   * and a live runtime's own list then says which of them the session has; neither read is 502. Otherwise the session's
+   * runtime is asked (Pi's get_commands), started as 恢复 starts it, and a message or model change sent during that
+   * start waits for it (prompt, configureHarness). A restricted permission profile and the workflow-author session run
+   * none of the Harness's commands: nothing is started or read, and `unavailable` says why.
    */
   async commands(verify: () => void): Promise<SessionCommands> {
     this.authorizeCommand();
@@ -155,15 +156,19 @@ export class SessionHost {
     }
     let commands: SessionCommand[];
     if (this.adapter.commands) {
-      const read = this.adapter.commands.bind(this.adapter);
-      const cached = this.commandRead && this.commandRead.expiresAt > Date.now() ? this.commandRead
-        : this.commandRead = { result: read(this.session.cwd).catch(() => []), expiresAt: Date.now() + 30_000 };
-      const [described, live] = await Promise.all([cached.result, this.slot?.runtime?.commands?.().catch(() => undefined)]);
-      const descriptions = new Map(described.map(command => [command.name, command.description]));
+      if (!this.commandRead || this.commandRead.expiresAt <= Date.now()) {
+        const result = this.adapter.commands(this.session.cwd).catch(() => null);
+        const cached = { result, expiresAt: Infinity };
+        this.commandRead = cached;
+        void result.then(value => { cached.expiresAt = value ? Date.now() + 30_000 : 0; });
+      }
+      const [described, live] = await Promise.all([this.commandRead.result, this.slot?.runtime?.commands?.().catch(() => undefined)]);
+      if (!described && !live) throw new HttpError(502, '未能读取 Claude 的命令列表。', { accepted: false });
+      const descriptions = new Map(described?.map(command => [command.name, command.description]));
       commands = live?.map(({ name, source }) => {
         const description = descriptions.get(name);
         return { name, ...(description ? { description } : {}), source };
-      }) ?? described;
+      }) ?? described!;
     } else {
       const slot = this.slot ?? {};
       if (this.forkLock || this.controlling || slot.retiring) throw this.busy();
@@ -264,6 +269,13 @@ export class SessionHost {
 
   async configureHarness(input: unknown, verify: () => void) {
     this.authorizeCommand();
+    // The 「/」 palette's start (commands) is no change of the user's: /model chosen from it waits for that start.
+    const listing = this.slot?.listing ? this.slot.starting : undefined;
+    if (listing) {
+      await listing.catch(() => undefined);
+      verify();
+      this.authorizeCommand();
+    }
     if (this.optionsSnapshot().locked) throw this.busy();
     const change = selection(input, this.session.harness === 'pi');
     this.controlling = true;

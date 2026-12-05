@@ -12,6 +12,7 @@ import { createStation } from '../station.ts';
 import type { PiExtensions } from '../pi-extensions.ts';
 import { createPiAdapter, pi } from './pi.ts';
 import { SESSION_RULES } from './session-rules.ts';
+import { DeliveryRefused } from './types.ts';
 
 async function fixture(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'pi-rpc-fixture-'));
@@ -755,6 +756,36 @@ test('/compact is Pi\'s manual compaction with the rest of the line as its instr
   assert.ok(!(await turn('/compacted')).includes('compaction_start'));
   const compacted = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line)).filter(row => 'compact' in row);
   assert.deepEqual(compacted, [{ compact: null }, { compact: '保留计划\n和待办' }, { compact: 'refuse' }]);
+  runtime.close();
+  assert.equal(await exit, undefined);
+});
+
+// SLASHFIX B2: a compaction takes no steer or follow-up (Pi is not running a turn), and says so before writing anything;
+// a stop cancels it as Pi's abort does, without an error.
+test('a compaction refuses a steer or follow-up by its reason, and a stop cancels it', { timeout: 5_000 }, async t => {
+  const { events, exit, input } = await fixture(t);
+  const runtime = await pi.start(input);
+  t.after(() => runtime.close());
+  await runtime.prompt('/compact hold');
+  const deadline = Date.now() + 3000;
+  while (!events.some(event => event.type === 'compaction_start')) {
+    if (Date.now() > deadline) assert.fail(`no compaction: ${events.map(event => event.type).join(', ')}`);
+    await setImmediate();
+  }
+  for (const mode of ['steer', 'followUp'] as const) {
+    await assert.rejects(runtime.deliver!('等压缩完再说', mode),
+      (error: unknown) => error instanceof DeliveryRefused && error.reason === 'pi-compacting', mode);
+  }
+  await runtime.abort();
+  while (!events.some(event => event.type === 'prompt_done')) {
+    if (Date.now() > deadline) assert.fail(`the compaction did not end: ${events.map(event => event.type).join(', ')}`);
+    await setImmediate();
+  }
+  // Pi's stop clears its queues first (queue_update), then cancels the compaction.
+  assert.deepEqual(events.map(event => event.type), ['agent_start', 'compaction_start', 'queue_update', 'compaction_end', 'prompt_done']);
+  assert.equal(events.at(-1)?.aborted, true);
+  // Once it ended, a steer is refused as any steer between turns is, no longer as a compaction's.
+  await assert.rejects(runtime.deliver!('idle', 'steer'), (error: unknown) => !(error instanceof DeliveryRefused) && /not running/.test(String(error)));
   runtime.close();
   assert.equal(await exit, undefined);
 });
