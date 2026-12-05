@@ -30,8 +30,6 @@ export interface SuiteOptions extends Omit<ReplayOptions, 'repo' | 'hostPath'> {
   jobs?: number;
   /** Called as each test finishes. */
   onResult?: (r: TestResult) => void;
-  /** Also skip what the TS pf no longer has (known.ts cutFor). */
-  cut?: boolean;
   /** Facts override (tests; default known.ts). */
   facts?: (name: string) => TestFacts;
 }
@@ -92,7 +90,7 @@ export async function replaySuite(opt: SuiteOptions): Promise<Report> {
     repo: opt.repo ?? REPO_ROOT,
     hostPath: opt.hostPath ?? process.env.PATH ?? '',
   };
-  const facts = opt.facts ?? ((name: string) => factsFor(name, opt.cut === true));
+  const facts = opt.facts ?? factsFor;
   const results: TestResult[] = new Array<TestResult>(tests.length);
   let next = 0;
   const jobs = Math.max(1, opt.jobs ?? Math.min(8, cpus().length));
