@@ -3535,6 +3535,67 @@ Nothing is stored. Rolling back to dev.30 needs nothing: a dev.30 page reads
 only the frame's `type` and `id`, and a dev.31 page on a dev.30 host gets no
 count and shows no hint.
 
+## v0.3.0, a key rotation the AIHub forces no longer waits on parked jobs (polyforge#286, dev.31)
+
+A Cell's same-identity `api_key` rotation drained until the Cell held no
+job record of any state. When the AIHub already refused the old key — the
+built-in AIHub after 删除数据 or after the launcher reissued a refused key
+— a job parked on the owner, paused or ending kept the Cell on the refused
+key for good, and every AIHub call of that Cell answered `AUTH-401`.
+
+Now a pending rotation also switches at once, whatever the Cell holds,
+when `GET /api/v1/me` answers the effective key with the typed `AUTH-401`
+and the pending key with 200. The station asks at the Cell's start, before
+its records are reconciled, and while a rotation waits on held work at
+most every 10 s; any other answer (no answer, a 5xx, another refusal, an
+untyped 401) keeps the old wait, and a rotation whose old key still works
+drains as before. No job held the key: the Cell's one AIHub client stamps
+it on every request, so a parked job that resumes uses the new key.
+
+The forced switch writes `reverify_held: true` into the Cell's
+`effective-connection.json`. The runtime then verifies every held record
+once against the AIHub: a work item it answers `CORE-404` for (its store
+was replaced, as by a delete) is released — its process tree killed, its
+capsule moved aside to `<capsule>.quarantined.<time>` with its bytes, the
+record dropped, a `work_item_gone` event and a station log line naming the
+work item; nothing is sent to the AIHub and nothing is retried. A match,
+an outage or another refusal changes nothing. The mark is removed once the
+check ran; a station killed before that finds it at its start and
+reconciles a `CORE-404` record the same way. Without the mark a start that
+meets `CORE-404` parks the record as before (`session_verify_outage`).
+
+Nothing to do on an existing machine; no `deploy/sql` version, no
+configuration key, no new route. Rolling back to dev.30: dev.30 reads
+`effective-connection.json` with `reverify_held` and ignores the field (an
+unmarked record keeps its exact bytes), drops it at its next write of the
+record, and its rotation waits for safe-idle again. A record released here
+is gone from `runtime-state.json`; its quarantined capsule is the same
+`.quarantined.` move dev.30 makes itself.
+
+## v0.3.0, with `command_path` unset, steps find the toolchains mise installed (polyforge#286, dev.31)
+
+Since the engine moved into the host's station (dev.29), a host without
+`[daemon] command_path` ran its steps, and the git and gh the station runs
+for them, under the station process's own `PATH`, which leaves out mise's
+shims. A toolchain installed with mise (设置 › 开发环境, or `mise use -g
+go`) was not found: `pf doctor`'s `daemon command path` row reported `go`
+missing from the step `PATH`, and the verification's scope engine fell back
+to the full tier because its `go list` failed. With `command_path` unset,
+every step, the station's in-process commands and `GET /status`'s
+`step_path` now use the `PATH` the station hands its engine — mise's shims
+directory first — and a step also inherits mise's directories
+(`MISE_DATA_DIR`, `MISE_CONFIG_DIR`, `MISE_CACHE_DIR`, `MISE_STATE_DIR`)
+and trusted workspace root (`MISE_TRUSTED_CONFIG_PATHS`), which a shim
+needs to find its version; none of them is a credential. A set
+`command_path` is unchanged.
+
+Because the shims come first, a step whose command names a tool mise also
+provides runs mise's version — `node` too, when mise has one. Set
+`command_path` to keep a step off the shims.
+
+Rolling back to dev.30 needs nothing: nothing is stored. A dev.30 station
+runs its steps under its own `PATH` again.
+
 ## v0.3.0, the Android app trusts a host on an IP address through the CA its pairing code names (polyforge#286, dev.31)
 
 A Linux host published on an IP address serves HTTPS under Caddy's internal

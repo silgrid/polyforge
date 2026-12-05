@@ -477,6 +477,10 @@ export function testLifecycle(r: Runtime): TestLifecycle {
     revalidatePaused() {
       calls.push('revalidatePaused');
     },
+    async reverifyHeld() {
+      calls.push('reverifyHeld');
+      return 0;
+    },
     // restart.go:501 (notOurs simplified: the record is dropped)
     async fence(j) {
       if (j.verified) return;

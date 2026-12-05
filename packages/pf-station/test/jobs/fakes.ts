@@ -149,6 +149,9 @@ export class FakeRuntime implements runtime.RuntimeFacade {
     this.#note('resumePaused', signal, wi);
     return this.resumePausedImpl(wi);
   }
+  async reverifyHeld(): Promise<number> {
+    return 0;
+  }
   applyStepOverride(_signal: AbortSignal, wi: string, ch: runtime.OverrideChange): Promise<runtime.OverrideOutcome> {
     this.#note('applyStepOverride', wi, ch);
     return this.applyImpl(wi, ch);

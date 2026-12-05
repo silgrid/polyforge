@@ -39,6 +39,7 @@ export function runtimeFacade(r: Runtime): seams.RuntimeFacade {
     saveTaskWIP: (signal, wi) => r.lc.saveTaskWIPOf(signal, wi),
     restart: (signal) => r.lc.restart(signal),
     resumePaused: (signal, wi) => r.lc.resumePaused(signal, wi),
+    reverifyHeld: (signal) => r.lc.reverifyHeld(signal),
     // Runtime.ApplyStepOverride (stepoverrides.go:212): one turn of the canonical id's actor
     applyStepOverride: (signal, wi, ch) => {
       const id = overrideTarget(r, wi);
