@@ -53,7 +53,7 @@ import type { SessionActivity } from './SessionRows.tsx';
 import { TeamMessages } from './TeamMessages.tsx';
 import type { TeamQuoteInsertion } from './TeamMessages.tsx';
 import { WorkspaceShell } from './WorkspaceShell.tsx';
-import { lazyView, LoadDialog, LoadState } from './lazy-view.tsx';
+import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
 import { installationLabels, useHarnessSetup } from './useHarnessSetup.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
@@ -140,13 +140,12 @@ const WorkflowsView = lazyView(() => import('./WorkflowsView.tsx').then(module =
 const DashboardView = lazyView(() => import('./dashboard/DashboardView.tsx').then(module => module.DashboardView), pageState('AIHub 大盘'));
 const MigrationPanel = lazyView(() => import('./migration/MigrationPanel.tsx').then(module => module.MigrationPanel), pageState('数据迁移'));
 const FileExplorer = lazyView(() => import('./FileExplorer.tsx').then(module => module.FileExplorer),
-  ({ hidden, onClose }, failed) => <aside className="shell-sidepanel lazy-panel" aria-label="文件" hidden={hidden}>
+  ({ hidden, onClose }, failed) => <aside className="shell-sidepanel lazy-panel" aria-label={loadCopy.name('文件', failed)} hidden={hidden}>
     <div className="lazy-panel-head"><Button kind="icon" size="small" aria-label="关闭文件栏" icon={<Icon name="close" />} onClick={onClose} /></div>
     <LoadState className="lazy-load-state" what="文件" failed={failed} />
   </aside>);
 const WorkstationDialog = lazyView(() => import('./settings/WorkstationDialog.tsx').then(module => module.WorkstationDialog),
-  ({ onClose }, failed) => <LoadDialog title={WORKSTATION_COPY.dialog.addTitle} what={WORKSTATION_COPY.dialog.addTitle} failed={failed}
-    onClose={onClose} />);
+  ({ onClose }, failed) => <LoadDialog view={WORKSTATION_COPY.dialog.addTitle} failed={failed} onClose={onClose} />);
 
 /** The page's own host without the Mac app's list: 本机 for this Mac's own host only, else its host and port. */
 function stationLabel(origin: string) {

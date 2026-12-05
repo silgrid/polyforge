@@ -103,7 +103,7 @@ test('while a view\'s chunk loads its place says 「正在加载…」, the page
   await expect.poll(() => held.length).toBeGreaterThan(0);
   // 设置's stand-in: the dialog's frame with its title and ×, which closes it.
   await railEntry('设置')(page);
-  const standIn = page.getByRole('dialog', { name: '设置', exact: true });
+  const standIn = page.getByRole('dialog', { name: '设置（正在加载）', exact: true });
   await expect(standIn.getByText('正在加载设置…', { exact: true })).toBeVisible();
   await standIn.getByRole('button', { name: '关闭' }).click();
   await expect(standIn).toHaveCount(0);
@@ -128,8 +128,8 @@ test('a chunk the host no longer has (404) shows 「无法加载…」 with 「�
       await expect(failure).toBeVisible();
       await expect(page.getByRole('button', { name: '重新加载', exact: true }).first()).toBeVisible();
       if (entry.name === '设置') {
-        // In 设置's frame: its × closes it.
-        await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: '关闭' }).click();
+        // In 设置's frame, named apart from 设置 itself: its × closes it.
+        await page.getByRole('dialog', { name: '设置（无法加载）', exact: true }).getByRole('button', { name: '关闭设置' }).click();
         await expect(failure).toHaveCount(0);
       }
     });
@@ -151,8 +151,9 @@ test('the files panel takes the focus once its chunk is there, as it does when i
   const { first } = await signedIn(page);
   const { release } = await holdChunks(page, first);
   await tool(page, '文件').click();
+  const loading = page.getByRole('complementary', { name: '文件（正在加载）', exact: true });
+  await expect(loading.getByText('正在加载文件…', { exact: true })).toBeVisible();
   const files = page.getByRole('complementary', { name: '文件', exact: true });
-  await expect(files.getByText('正在加载文件…', { exact: true })).toBeVisible();
   await expect(tool(page, '文件')).toBeFocused();
   release();
   await expect(files.getByRole('tablist', { name: '文件标签' })).toBeVisible();

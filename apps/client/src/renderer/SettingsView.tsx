@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { lazyView, LoadDialog } from './lazy-view.tsx';
+import { lazyView, loadCopy, LoadState } from './lazy-view.tsx';
 import { usePhone } from './mobile-shell.ts';
 // The navigation's pages are loaded with the dialog (LazySettings); their stylesheets stay here (scripts/vite-lazy-styles.mjs).
 import './lazy-styles.ts?of=./settings/nav.tsx';
@@ -26,12 +26,49 @@ export function SettingsView(props: SettingsViewProps) {
 
 /**
  * The navigation and its pages (settings/nav.tsx) are a chunk of their own, fetched when 设置 first opens (lazy-view.tsx);
- * until then a dialog titled 设置 stands in.
+ * until then SettingsFrame stands in.
  */
 type Nav = typeof import('./settings/nav.tsx');
 const LazySettings = lazyView(() => import('./settings/nav.tsx').then(nav => ({ props }: { props: SettingsViewProps }) =>
-  <SettingsDialog nav={nav} props={props} />),
-({ props }, failed) => <LoadDialog title="设置" what="设置" failed={failed} onClose={props.onClose} />);
+  <SettingsDialog nav={nav} props={props} />), ({ props }, failed) => <SettingsFrame props={props} failed={failed} />);
+
+/**
+ * 设置 while its pages load, or once they failed to: the dialog's frame, its place, size and head as SettingsDialog has
+ * them on its first level (× or ←, Esc and the phone's back close it), the load state where the pages would be.
+ */
+function SettingsFrame({ props, failed }: { props: SettingsViewProps; failed: boolean }) {
+  const { onClose } = props;
+  const shownTheme = useResolvedTheme(props.preferences?.theme);
+  const phone = usePhone();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const closing = useRef(false);
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element) return;
+    // The opener gets the focus back before SettingsDialog, which takes the frame's place, notes it as its own.
+    const opener = document.activeElement;
+    element.showModal();
+    element.querySelector<HTMLElement>('[data-settings-focus]')?.focus({ preventScroll: true });
+    return () => {
+      closing.current = true;
+      element.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+  return <dialog className="pf-settings" data-theme={shownTheme} data-phone={phone || undefined} ref={dialog}
+    aria-label={loadCopy.name('设置', failed)} onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
+    onCancel={event => { if (event.target !== event.currentTarget || !event.cancelable) return; event.preventDefault(); onClose(); }}
+    onClose={event => { if (event.target === event.currentTarget && !closing.current) onClose(); }}>
+    {phone ? <header className="pf-settings-head">
+      <Button icon={<Icon name="back" />} kind="icon" aria-label="关闭设置" onClick={onClose} />
+      <div className="pf-settings-head-title"><h2 tabIndex={-1} data-settings-focus>设置</h2></div>
+    </header> : <header className="pf-settings-head">
+      <h2 tabIndex={-1} data-settings-focus><Icon name="settings" />设置</h2>
+      <Button icon={<Icon name="close" />} kind="icon" size="small" aria-label="关闭设置" onClick={onClose} />
+    </header>}
+    <div className="pf-settings-layout"><div className="pf-settings-content"><LoadState what="设置" failed={failed} /></div></div>
+  </dialog>;
+}
 
 /**
  * The page shown and where on it; `visits` counts, per mount, the navigations naming a place on it: each mounts that

@@ -48,12 +48,12 @@ test('a chunk the host no longer has: 「无法加载…」 and 「重新加载�
   const first = await signedIn(page);
   await page.route(url => assetScript(url.href) && !first.has(url.href), route => route.fulfill({ status: 404, body: 'Not found.' }));
   await openSettings(page);
-  const standIn = page.getByRole('dialog', { name: '设置', exact: true });
+  const standIn = page.getByRole('dialog', { name: '设置（无法加载）', exact: true });
   await expect(standIn.getByText('无法加载设置')).toBeVisible();
   await expect(standIn.getByRole('button', { name: '重新加载', exact: true })).toBeVisible();
   await standIn.getByRole('button', { name: '关闭' }).click();
   await tool(page, '文件').click();
-  const files = page.getByRole('complementary', { name: '文件', exact: true });
+  const files = page.getByRole('complementary', { name: '文件（无法加载）', exact: true });
   await expect(files.getByText('无法加载文件')).toBeVisible();
   await expect(files.getByRole('button', { name: '重新加载', exact: true })).toBeInViewport();
   await tool(page, '终端').click();
