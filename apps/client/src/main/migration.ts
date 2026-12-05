@@ -13,6 +13,7 @@ import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import type { App, BaseWindow, Dialog, IpcMain, IpcMainInvokeEvent, Net, Session } from 'electron';
+import { INSTALL_KIT_SCRIPT } from '@polyforge/shared';
 import { CLIENT_MIGRATION } from '../shared/client-app-bridge.ts';
 import type {
   ClientMigration, LocalEngineId, MigrationFailure, MigrationFailureCode, MigrationRelayResult, MigrationResult, SshTarget, WorkstationFailure,
@@ -114,45 +115,6 @@ t="$f.pf-migx.$$"
 grep -vF " $TAG" "$f" > "$t"; rc=$?
 [ $rc -le 1 ] || { rm -f "$t"; exit 20; }
 cat "$t" > "$f"; rm -f "$t"
-`;
-/**
- * 「把导出工具装进这个容器」 for 本机 Docker 里的旧容器 (installKit), run in the container with the kit as a plain tar on
- * stdin. Byte for byte the service's installKitScript (workstation/service migration-scripts.ts, which the target host
- * runs over its ssh for the other sources); test/migration-main.test.ts pins the two. One copy once the shared package
- * (SHARED) lands.
- */
-export const INSTALL_KIT_SCRIPT = `# Installs the export kit (a plain tar on stdin: export-v02/SKILL.md, export-v02/export-v02.mjs) into Pi's and
-# Claude Code's skills directories as export-v02. Each copy is unpacked into a temporary directory beside its
-# target, checked, then renamed over the old export-v02; a failure puts back what was there and leaves no
-# temporary directory. Prints each installed directory. Exits 31 (the tar), 32 (a file missing), 33 (a directory
-# not writable), 34 (a rename).
-umask 022
-p="\${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/skills"
-c="$HOME/.claude/skills"
-n=".export-v02.new.$$"
-trap 'rm -rf "$p/$n" "$c/$n"' EXIT
-mkdir -p "$p" "$c" || exit 33
-set -- "$p"
-[ "$(cd "$p" && pwd -P)" = "$(cd "$c" && pwd -P)" ] || set -- "$p" "$c"
-for d; do mkdir "$d/$n" || exit 33; done
-tar -xf - -C "$p/$n" || { echo '导出工具解不开（容器里要有 tar）' >&2; exit 31; }
-whole() { [ -s "$1/$n/export-v02/SKILL.md" ] && [ -s "$1/$n/export-v02/export-v02.mjs" ]; }
-whole "$p" || { echo '导出工具不完整' >&2; exit 32; }
-if [ $# -gt 1 ]; then cp -R "$p/$n/export-v02" "$c/$n/" && whole "$c" || exit 33; fi
-had() { [ -e "$1" ] || [ -L "$1" ]; }
-swap() {
-  if had "$1/export-v02"; then mv "$1/export-v02" "$1/$n/old" || return 1; fi
-  mv "$1/$n/export-v02" "$1/export-v02" && return 0
-  if had "$1/$n/old"; then mv "$1/$n/old" "$1/export-v02"; fi
-  return 1
-}
-undo() {
-  mv "$1/export-v02" "$1/$n/export-v02" || return 1
-  if had "$1/$n/old"; then mv "$1/$n/old" "$1/export-v02"; fi
-}
-swap "$p" || exit 34
-if [ $# -gt 1 ]; then swap "$c" || { undo "$p"; exit 34; }; fi
-for d; do printf '%s\\n' "$d/export-v02"; done
 `;
 
 const refuse = (): never => { throw new Error(REFUSED); };

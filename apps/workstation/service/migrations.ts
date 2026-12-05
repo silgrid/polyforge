@@ -12,13 +12,14 @@ import { checkSpace, enabledWorkspace, exportKit, importDir, importDirName, kitF
 import type { ImportV02Deps } from './import-v02-upload.ts';
 import { judge, runSamehost, selfContainerId, stopCommand } from './migration-samehost.ts';
 import type { SamehostPlan } from './migration-samehost.ts';
-import { installKeyScript as installScript, installKitScript, removeKeyScript as removeScript } from './migration-scripts.ts';
+import { installKeyScript as installScript, removeKeyScript as removeScript } from './migration-scripts.ts';
 import { defaultTools, inPlace, keyArgs, keygen, keyscan, lastLine, parsePeek, parseProbe, peekScript, probeCommand, q, readManifest,
   runKey, runPassword, shaScript, sidecarSha, sshFailure, streamTo, tarFirstFile } from './migration-ssh.ts';
 import type { ManifestSummary, Outcome, Place, Probe, SshFailure, SshTools, Target } from './migration-ssh.ts';
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
 import type { RouteHandler } from './workspace-index.ts';
 import { errorText } from '@polyforge/pf-core/errors';
+import { INSTALL_KIT_SCRIPT } from '@polyforge/shared';
 
 // 数据迁移 on the target host B (lanes/D29/MIGX-DESIGN/design.md, owner 12-04; interface lanes/D29/MIGX-SVC/interface.md):
 // /api/migrations and the jobs behind it. A job belongs to this host: its state, its one-time private key and its bytes
@@ -866,7 +867,7 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
 
   /**
    * 「把导出工具装进这个容器」: this host's export kit into a running container on the source, through the job's key
-   * (installKitScript, as the container's default user). The job stays as it is; trying again installs again.
+   * (INSTALL_KIT_SCRIPT, as the container's default user). The job stays as it is; trying again installs again.
    */
   async function installKit(job: Job, req: IncomingMessage, verify: () => void): Promise<Data> {
     const input = await readJson(req, maxBody);
@@ -879,7 +880,7 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
     verify();
     if (!await containerState(job, container)) throw fail(409, 'container-stopped', copy.kitStopped);
     const where: Place = { docker: dockerOf(job), container, running: true };
-    const outcome = await ssh(job, inPlace(where, installKitScript, true), { input: gunzipSync(kit.bytes), timeoutMs: 60_000 });
+    const outcome = await ssh(job, inPlace(where, INSTALL_KIT_SCRIPT, true), { input: gunzipSync(kit.bytes), timeoutMs: 60_000 });
     const error = routeFailure(job, outcome);
     if (error) throw error;
     if (outcome.code !== 0) throw fail(502, 'install-failed', copy.kitFailed(lastLine(outcome.stderr) || `exit ${outcome.code}`));
