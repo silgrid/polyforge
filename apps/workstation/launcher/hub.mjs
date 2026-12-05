@@ -192,12 +192,13 @@ export async function asideName(location, preferred) {
   throw new Failure('aihub-quarantine-invalid');
 }
 
-// What a restore pf refused before it moved anything says, as the launcher's reason: a snapshot from a newer pf
-// (aihub-schema-newer, refused before the data dir is touched), a broken snapshot, a damaged copy; else a restore
-// that failed for another reason (aihub-restore-failed).
+// What a restore pf refused before it moved anything says, as the launcher's failure (`untouched`): a snapshot from a
+// newer pf (aihub-schema-newer, refused before the data dir is touched), a broken snapshot, a damaged copy; else a
+// restore that failed for another reason (aihub-restore-failed).
 function restoreRefusal(stderr) {
-  if (stderr.includes('aihub-schema-newer')) return 'aihub-snapshot-newer';
-  return pfReason(stderr, ['aihub-snapshot-invalid', 'aihub-integrity-failed'], 'aihub-restore-failed');
+  const failure = stderr.includes('aihub-schema-newer') ? new Failure('aihub-snapshot-newer')
+    : new Failure(pfReason(stderr, ['aihub-snapshot-invalid', 'aihub-integrity-failed'], 'aihub-restore-failed'));
+  return Object.assign(failure, { untouched: true });
 }
 
 // pf aihub restore moves the current store to quarantine/<aside> (never deleted): `preferred` names it unless that
@@ -224,7 +225,7 @@ export async function restoreSnapshot(location, pf, env, name, preferred) {
     if (existsSync(paths.data) && !existsSync(paths.staged) && !existsSync(join(paths.quarantine, aside))) {
       await rm(paths.restore, { force: true });
       await syncPath(paths.root);
-      throw Object.assign(new Failure(restoreRefusal(restored.stderr)), { untouched: true });
+      throw restoreRefusal(restored.stderr);
     }
     throw new Failure('aihub-restore-required');
   }
@@ -278,7 +279,7 @@ export async function resumeRestore(location, selected) {
 // failure.
 function startReason(stderr, fallback) {
   if (stderr.includes('aihub-restore-interrupted')) return 'aihub-restore-required';
-  return pfReason(stderr, ['aihub-schema-newer', 'aihub-schema-pending', 'aihub-identity-mismatch'], fallback);
+  return pfReason(stderr, ['aihub-schema-newer', 'aihub-schema-pending'], fallback);
 }
 
 export async function snapshotNames(location) {
@@ -429,6 +430,7 @@ export async function issueIdentity(location, pf, env, keep) {
     `--display-name=${displayName}`, '--role=admin', '--project=', `--key-name=${hubKeyName}`,
     ...keep ? [`--user-id=${keep}`] : []], env, { log: paths.log });
   const userId = init.code === 0 ? userPattern.exec(init.stdout)?.[0] : undefined;
+  if (init.stderr.includes('aihub-identity-mismatch')) throw new Failure('aihub-identity-mismatch');
   if (!userId || !existsSync(paths.key)) {
     throw new Failure(startReason(init.stderr, 'aihub-identity-failed'));
   }

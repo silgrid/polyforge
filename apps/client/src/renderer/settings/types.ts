@@ -208,6 +208,10 @@ export type SettingsViewProps = {
   /** Each page the dialog goes to, to open on it next time (S17). */
   onNavigate?: (page: SettingsPage) => void;
   workstation?: SettingsWorkstation;
+  /** 设置 › AIHub › 内置: the quarantine entry the owner has seen (client-state's aihubQuarantineSeen). */
+  aihubQuarantineSeen?: string;
+  /** Records it (「知道了」, or after the owner's own restore or delete); rejects when the host did not store it. */
+  onSeeAihubQuarantine?: (name: string) => Promise<void>;
   claudeLoginEnabled?: boolean;
   preferences?: SettingsPreferences;
   onChangePreferences?: SettingsAction<Partial<SettingsPreferences>>;
