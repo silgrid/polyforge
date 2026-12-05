@@ -28,7 +28,7 @@
 #   2. GOWORK=off go build ./...
 #   3. GOWORK=off go vet ./...
 #   4. test -z "$(gofmt -l $(git ls-files '*.go'))"
-#      (tracked files only: pi-web/node_modules is never walked)
+#      (tracked files only: an untracked tree is never walked)
 #   5. python3 -I docs/design/polyforge-vnext/tools/check-xrefs.py
 #   6. cd workflows/_shared/scripts && python3 -m mypy --strict --python-version 3.9 pfstep tests *.py
 #      (pf CI's python-types job)
@@ -39,9 +39,6 @@
 #   full tier only:
 #   8. GOWORK=off go test $(GOWORK=off go list ./... | grep -v '/test$') -count=1
 #   9. GOWORK=off sh test/e2e-parallel.sh
-#  10-14. the pi-web package's bar from pi-web/: npm ci,
-#      npm run lint, node_modules/.bin/tsc --noEmit, npm test,
-#      npm run test:e2e:all (a pi-web/ change forces the full tier)
 #   scoped tier (after the fast gates):
 #   8. GOWORK=off go test -count=1 <changed + reverse-dependency packages>
 #      (reverse dependencies are computed over each package's test binary
@@ -195,7 +192,6 @@ forced_full() {
 		go.mod | go.sum | Makefile) return 0 ;;
 		test/main_test.go | test/e2e-parallel.sh | test/fakepi/*) return 0 ;;
 		webui | webui/*) return 0 ;;
-		pi-web | pi-web/*) return 0 ;;
 		esac
 	done <"$changed"
 	while IFS= read -r p; do
@@ -395,11 +391,6 @@ add_cmd "GOWORK=off go test ./internal/contracttest/ -count=1"
 if [ "$mode" = "full" ]; then
 	add_cmd 'GOWORK=off go test $(GOWORK=off go list ./... | grep -v '"'"'/test$'"'"') -count=1'
 	add_cmd "GOWORK=off sh test/e2e-parallel.sh"
-	add_cmd "cd pi-web && npm ci"
-	add_cmd "cd pi-web && npm run lint"
-	add_cmd "cd pi-web && node_modules/.bin/tsc --noEmit"
-	add_cmd "cd pi-web && npm test"
-	add_cmd "cd pi-web && E2E_SERVER_MODE=start npm run test:e2e:all"
 else
 	cat "$tmp/scoped_cmds" >>"$tmp/commands"
 fi
