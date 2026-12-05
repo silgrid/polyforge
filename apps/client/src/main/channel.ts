@@ -1,6 +1,6 @@
 // The self-hosted distribution channel this app comes from (plan-distribution v2 §4): its downloads, its home page and
-// the public key every manifest there is signed with. The Mac new-version prompt (app-update.ts) and 「新建 Docker 主机」
-// (installer-source.ts) read signed envelopes from it:
+// the public key every manifest there is signed with. The Mac new-version prompt (app-update.ts), 「新建 Docker 主机」
+// (installer-source.ts) and this Mac's host image (host-base.ts) read signed envelopes from it:
 //   {"key":"<name>-<first 16 hex of sha256(SPKI DER)>","payload":"<base64(payload bytes)>","signature":"<base64(Ed25519)>"}
 // The signature covers the payload's raw bytes; the payload is read only after it verifies (@polyforge/shared
 // envelope.ts reads it, with Node's Ed25519 here).
@@ -81,12 +81,13 @@ export async function fetchEnvelope(fetch: ChannelFetch, path: string, expect: {
 }
 
 /**
- * This app's release: the version in the bundled host image's base.json (Resources/kiri/base/base.json, written by
- * workstation/kiri/export-base.mjs and sealed with the app). Undefined for a package without one (no local host).
+ * This app's release: the version in Resources/kiri/release.json (scripts/package-mac.mjs writes it from the release's
+ * PF_APP_RELEASE and seals it with the app; the app carries no host image since MACSPLIT, dev.31). Undefined for a
+ * package without one (no local host).
  */
 export function appRelease(resources: string): string | undefined {
   try {
-    const path = join(resources, 'kiri', 'base', 'base.json');
+    const path = join(resources, 'kiri', 'release.json');
     const info = lstatSync(path, { throwIfNoEntry: false });
     if (!info?.isFile() || info.size > 4096) return undefined;
     const version = (JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown } | null)?.version;

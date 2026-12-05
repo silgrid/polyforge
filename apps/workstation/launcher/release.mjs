@@ -1,16 +1,17 @@
-// Installing a downloaded release (boot/CONTRACT.md §I2.4, plan-v2 §3.2 steps 3–4): the four signed component ZIPs are
-// fetched with segfetch into <c>/downloads/ (resumable across restarts), each is extracted under its own root by the
-// dev.25 extractor rules plus `unzip -tq`, the trees are recomputed and compared with the signed payload, the
-// envelope is written as .release.json, and the tree is fsynced and renamed to <c>/releases/<uuid>.
+// Installing a downloaded release (boot/CONTRACT.md §I2.4, plan-v2 §3.2 steps 3–4): a component whose signed tree an
+// installed release already has is copied from it; the other signed component ZIPs are fetched with segfetch into
+// <c>/downloads/ (resumable across restarts), each is extracted under its own root by the dev.25 extractor rules plus
+// `unzip -tq`, the trees are recomputed and compared with the signed payload, the envelope is written as
+// .release.json, and the tree is fsynced and renamed to <c>/releases/<uuid>.
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { chmod, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { constants, createReadStream } from 'node:fs';
+import { chmod, copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { diagnostic, Failure, maxArchive, maxExpanded, syncPath, uuidPattern } from './common.mjs';
 import { segfetch } from './segfetch.mjs';
-import { releaseTrees } from './tree.mjs';
+import { releaseTrees, treeDigest } from './tree.mjs';
 
 const run = promisify(execFile);
 
@@ -106,6 +107,40 @@ async function findStaged(location, info, exclude) {
   }
 }
 
+// A4 (plan-v2 S8, owner O5): an installed release directory whose component has this signed tree, the source of a
+// copy instead of a download. Its .release.json only names the candidates (unverified, so never trusted): the tree is
+// recomputed here, and the staged copy is checked against the signed payload like an extracted ZIP. An edited or
+// unreadable copy is no source, and the component is downloaded.
+async function installedComponent(location, component) {
+  let names;
+  try { names = await readdir(location.releases); } catch { return; }
+  for (const name of names) {
+    if (!uuidPattern.test(name)) continue;
+    const dir = join(location.releases, name);
+    try {
+      const { envelope } = JSON.parse(await readFile(join(dir, '.release.json'), 'utf8'));
+      const listed = JSON.parse(Buffer.from(envelope.payload, 'base64').toString('utf8')).components;
+      if (listed.some(item => item.name === component.name && item.tree === component.tree) &&
+          await treeDigest(dir, component.root) === component.tree) return dir;
+    } catch { /* Legacy, unreadable or edited: not a source. */ }
+  }
+}
+
+// Copies one component's root: directories 0700, regular files 0700 when the source has an exec bit, else 0600
+// (CONTRACT §I2.4 step 2, the extractor's modes); anything else is archive-layout-invalid.
+async function copyTree(from, to) {
+  await mkdir(to, { mode: 0o700 });
+  for (const entry of await readdir(from, { withFileTypes: true })) {
+    const source = join(from, entry.name);
+    const target = join(to, entry.name);
+    if (entry.isDirectory()) await copyTree(source, target);
+    else if (entry.isFile()) {
+      await copyFile(source, target, constants.COPYFILE_EXCL);
+      await chmod(target, (await lstat(source)).mode & 0o111 ? 0o700 : 0o600);
+    } else throw new Failure('archive-layout-invalid');
+  }
+}
+
 async function fetchComponent(location, channel, origins, component, signal) {
   const dest = join(location.downloads, `${component.name}.zip`);
   try {
@@ -123,15 +158,20 @@ async function fetchComponent(location, channel, origins, component, signal) {
 
 /**
  * Installs the release `info` (channel.manifest's answer) and returns its reference {version, id}. `exclude` holds
- * the ids never reused (the running release). Throws archive-download-failed / archive-size-mismatch /
- * archive-digest-mismatch / archive-layout-invalid / release-tree-mismatch.
+ * the ids never reused as the whole release (the running release); any installed release may still give a component.
+ * Throws archive-download-failed / archive-size-mismatch / archive-digest-mismatch / archive-layout-invalid /
+ * release-tree-mismatch.
  */
 export async function stage(location, channel, info, origins, { signal, exclude = new Set() } = {}) {
   const staged = await findStaged(location, info, exclude);
   if (staged) return staged;
-  await mkdir(location.downloads, { mode: 0o700, recursive: true });
-  const files = [];
-  for (const component of info.components) files.push([component, await fetchComponent(location, channel, origins, component, signal)]);
+  const sources = [];
+  for (const component of info.components) {
+    const installed = await installedComponent(location, component);
+    if (installed) { sources.push([component, { installed }]); continue; }
+    await mkdir(location.downloads, { mode: 0o700, recursive: true });
+    sources.push([component, { file: await fetchComponent(location, channel, origins, component, signal) }]);
+  }
   const id = randomUUID();
   const work = await mkdtemp(join(location.root, '.stage-'));
   const tree = join(work, 'tree');
@@ -141,8 +181,12 @@ export async function stage(location, channel, info, origins, { signal, exclude 
     delete env.PF_STATION_PASSWORD;
     delete env.UNZIP;
     delete env.UNZIPOPT;
-    for (const [component, file] of files) {
+    for (const [component, { installed, file }] of sources) {
       try {
+        if (installed) {
+          await copyTree(join(installed, component.root), join(tree, component.root));
+          continue;
+        }
         // The parser rejects non-product entries before execution. Info-ZIP's read-only check also rejects
         // inconsistent ZIP headers or bad CRCs.
         await run('python3', ['-I', '-c', extractZip, file, tree, String(maxExpanded), component.root], { env, timeout: 90_000 });

@@ -243,10 +243,12 @@ async function journey(page: Page, shell: Shell) {
   expect(await back(page)).toBe(true);
   await expect(settings(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-  // A workspace's 「⋯ → 重命名」 opens 设置 at its page; back goes up to the list first.
+  // A workspace's 「⋯ → 重命名」 opens 设置 at that workspace, a level deeper; back goes up to its page's list first.
   if (!(await drawer(page).isVisible())) await navButton(page).tap();
   await drawer(page).locator('summary[aria-label="work 工作空间菜单"]').tap();
   await drawer(page).getByRole('menuitem', { name: '重命名', exact: true }).tap();
+  await settingsLevel(page, 'work', '设置 › 工作空间');
+  expect(await back(page)).toBe(true);
   await settingsLevel(page, '工作空间', '设置');
   expect(await back(page)).toBe(true);
   await settingsLevel(page, '设置');
@@ -365,12 +367,15 @@ async function journey(page: Page, shell: Shell) {
   await expect(lanes).toBeVisible();
   expect(workflowWrites).toEqual([]);
 
-  // ── The AIHub page: 「管理 AIHub 连接 ›」 opens 设置 at its page; back goes up to 设置's list, then out to the AIHub page.
+  // ── The AIHub page: 「管理 AIHub 连接 ›」 opens 设置 at that AIHub; back goes up to 连接's list, 设置's list, then out to
+  // the AIHub page.
   await navButton(page).tap();
   await drawer(page).getByRole('button', { name: 'AIHub', exact: true }).tap();
   await expect(dash(page).getByRole('region', { name: '运行中', exact: true })).toBeVisible();
   await fitsWidth(page, 'AIHub');
   await dash(page).getByRole('button', { name: '管理 AIHub 连接 ›', exact: true }).tap();
+  await settingsLevel(page, 'AIHub default', '设置 › AIHub › 连接');
+  expect(await back(page)).toBe(true);
   await settingsLevel(page, '连接', '设置 › AIHub');
   expect(await back(page)).toBe(true);
   await settingsLevel(page, '设置');

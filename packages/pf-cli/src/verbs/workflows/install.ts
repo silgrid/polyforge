@@ -25,7 +25,7 @@ import { emitJSON, onlyFlags, S, stringFlag } from './common.ts';
 import { diffFiles, type FileDiff } from './diff.ts';
 import { FileDiffT } from './publish.ts';
 import {
-  contractText, hostLanes, hubFor, judgeLane, looserText, onRegistry, parseRef, readPublicVersion, refText, registryCli, textMap,
+  contractText, hostLanes, hubFor, judgeLane, looserRefusal, looserText, onRegistry, parseRef, readPublicVersion, refText, registryCli, textMap,
   WorkflowDeleted, withStaged, workflowsUninstall, type VersionRef,
 } from './registry.ts';
 
@@ -65,7 +65,7 @@ export interface InstallPlan {
 export async function workflowsInstallPlan(cli: CliContext, input: WorkflowsInstallInput): Promise<InstallPlan> {
   if (input.project === '') throw new Error('workflows install: name the project (--project <p>)');
   if (!WORKFLOW_NAME_RE.test(input.name)) throw new Error(`workflows install: ${JSON.stringify(input.name)} is not a workflow name`);
-  const { root } = await hostLanes(cli);
+  const { root } = await hostLanes(cli, 'workflows install');
   const hub = await hubFor(cli, input.project);
   const ref: VersionRef = { name: input.name, version: input.version ?? null };
   const pv = await readPublicVersion(hub, ref);
@@ -84,9 +84,10 @@ export async function workflowsInstallPlan(cli: CliContext, input: WorkflowsInst
   });
   if (judged.summary === null) blockers.push(`this host's lane loader cannot read ${at} (${contractText(judged.errors)}), so its access cannot be judged here — install it from a host whose release reads it`);
   const looser = [...(judged.summary?.looser ?? [])];
-  if (looser.length > 0 && input.confirmRelaxations !== true) blockers.push(`${at} is looser than the default access — ${looserText(looser)}; confirm it (--yes)`);
+  const wait = looserRefusal(at, looser, input.confirmRelaxations === true);
+  if (wait !== null) blockers.push(wait);
   let before = new Map<string, string>();
-  if (from !== null && from.version !== version) before = textMap((await readPublicVersion(hub, { name: input.name, version: from.version })).files);
+  if (from !== null && from.version !== version) before = textMap((await readPublicVersion(hub, { name: input.name, version: from.version }, pv.workflow)).files);
   const after = from !== null && from.version === version ? before : textMap(pv.files);
   return {
     project: input.project, name: input.name, version, content_hash: pv.version.content_hash, status: pv.workflow.status,
@@ -136,7 +137,7 @@ function installText(plan: InstallPlan, result: api.WorkflowInstallResult | null
   if (plan.from !== null) for (const d of plan.diff) b += `  ${d.status.padEnd(8)} ${d.path} +${d.added} −${d.removed}\n`;
   for (const r of plan.blockers) b += `blocked: ${r}\n`;
   if (result !== null) {
-    b += `installed ${refText(result.install.name, result.install.version)} in project ${result.install.project_id}\n`;
+    b += `installed ${refText(result.install.name, result.install.version)} in project ${plan.project}\n`;
     const ids = result.repinned ?? [];
     b += plan.repin_unclaimed ? `re-pinned ${ids.length} unclaimed work item(s)${ids.length > 0 ? ': ' + ids.join(', ') : ''}\n` : 'unclaimed work items keep their pin (--no-repin)\n';
   }
@@ -190,5 +191,5 @@ export async function runWorkflowsUninstall(cli: CliContext, fs: FlagSet, args: 
   registryCli(cli);
   const removed = await workflowsUninstall(cli, { project, name: ref.name });
   if (cli.json) emitJSON(cli, UninstallT, removed);
-  else cli.stdout.write(`uninstalled ${refText(removed.name, removed.version)} from project ${removed.project_id}; its pinned work items keep running it, and a new work item can no longer choose it\n`);
+  else cli.stdout.write(`uninstalled ${refText(removed.name, removed.version)} from project ${project}; its pinned work items keep running it, and a new work item can no longer choose it\n`);
 }

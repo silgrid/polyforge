@@ -19,7 +19,8 @@ import { writeProject } from './projects-client.ts';
 import { suggestedProject } from './aihub-first-use.ts';
 import { builtinBadge } from './SettingsAihub.tsx';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
-import { Button, DangerZone, Empty, failureDetail, Help, Icon, PageHead, ReadState, Row, Section, SectionHead, StatusBadge, useSettingsAction } from './ui.tsx';
+import { Button, DangerZone, Empty, failureDetail, Help, Icon, PageHead, ReadState, Row, Section, SectionHead, StatusBadge, useDetailLevel,
+  useSettingsAction } from './ui.tsx';
 import './aihub-intro.css';
 
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
@@ -52,6 +53,12 @@ class CreateBindError extends Error {
 const nameProblem = (value: string) => !value ? '请填写名称。' : value.length > 64 ? '名称最多 64 个字符。'
   : /\p{Cc}/u.test(value) ? '名称不能包含控制字符。' : undefined;
 
+/** 工作空间's value in 设置's list on a phone (nav.tsx summary): the workspaces registered. */
+export function workspacesSummary(props: SettingsViewProps) {
+  const listed = props.workspaces && !props.workspaces.unavailable ? props.workspaces.workspaces.length : 0;
+  return listed ? `${listed} 个` : undefined;
+}
+
 /**
  * 工作空间: the list (240 px) and the selected workspace. `selected` is a workspace path or 'unregistered'; the first
  * enabled workspace shows until one is picked. 刷新 at the page head reads the whole index again (K20).
@@ -67,22 +74,25 @@ export function WorkspacesTab({ props, selected, onSelect, aihub, navigate }: {
   const known = selected === 'unregistered' ? Boolean(index?.unregistered.length) : listed.some(item => item.path === selected);
   const shown = (known ? selected : undefined) ?? listed.find(item => !item.disabled)?.path ?? listed[0]?.path
     ?? (index?.unregistered.length ? 'unregistered' : undefined);
+  // On a phone the workspaces are a list; the one picked shows a level deeper under its name (ui.tsx useDetailLevel).
+  const level = useDetailLevel(shown === 'unregistered' ? unregisteredTitle : listed.find(item => item.path === shown)?.name);
   return <>
-    <PageHead title="工作空间" description="此主机的工作空间，及其映射的 AIHub · 项目。" actions={props.onRefreshWorkspaces &&
-      <Button icon={<Icon name="refresh" />} disabled={props.workspacesRead?.loading} onClick={() => props.onRefreshWorkspaces?.()}>刷新</Button>} />
+    {!level.detail && <PageHead title="工作空间" description="此主机的工作空间，及其映射的 AIHub · 项目。" actions={props.onRefreshWorkspaces &&
+      <Button icon={<Icon name="refresh" />} disabled={props.workspacesRead?.loading} onClick={() => props.onRefreshWorkspaces?.()}>刷新</Button>} />}
     <div className="pf-settings-split">
-      <WorkspaceNav props={props} selected={shown} onSelect={onSelect} />
-      <section className="pf-settings-detail" aria-label="工作空间详情">
+      <WorkspaceNav props={props} selected={shown} hidden={level.detail} onSelect={selection => { onSelect(selection); level.open(); }} />
+      <section className="pf-settings-detail" aria-label="工作空间详情" hidden={level.list}>
         {shown === 'unregistered' ? <UnregisteredMappings props={props} />
-          : shown && <WorkspaceDetail key={shown} props={props} path={shown} aihub={aihub} navigate={navigate} onDeleted={() => onSelect(undefined)} />}
+          : shown && <WorkspaceDetail key={shown} props={props} path={shown} aihub={aihub} navigate={navigate}
+            onDeleted={() => { onSelect(undefined); level.close(); }} />}
       </section>
     </div>
   </>;
 }
 
 /** The list: the enabled workspaces, 「＋ 添加工作空间」, then 「已停用」 and the unregistered mappings, each apart. */
-export function WorkspaceNav({ props, selected, onSelect }: {
-  props: SettingsViewProps; selected?: string; onSelect: (selection: string) => void;
+export function WorkspaceNav({ props, selected, hidden, onSelect }: {
+  props: SettingsViewProps; selected?: string; hidden?: boolean; onSelect: (selection: string) => void;
 }) {
   const { workspaces, workspacesRead } = props;
   const enabled = workspaces?.workspaces.filter(workspace => !workspace.disabled) ?? [];
@@ -92,7 +102,7 @@ export function WorkspaceNav({ props, selected, onSelect }: {
     <span className="pf-settings-grow">{workspace.name}<small className="pf-settings-cell-url">{hostLocation(workspaces!, workspace.path)}</small></span>
     {!workspace.disabled && <small>{workspace.bindings.length ? `${workspace.bindings.length} 个 AIHub` : '未配置项目'}</small>}
   </button>;
-  return <nav className="pf-settings-workspace-nav" aria-label="工作空间列表">
+  return <nav className="pf-settings-workspace-nav" aria-label="工作空间列表" hidden={hidden}>
     <SectionHead title="工作空间列表" />
     {enabled.map(row)}
     {workspaces && !workspaces.workspaces.length && <Empty>暂无工作空间</Empty>}
@@ -108,11 +118,13 @@ export function WorkspaceNav({ props, selected, onSelect }: {
     {Boolean(workspaces?.unregistered.length) && <section className="pf-settings-disabled-workspaces" aria-label="未登记">
       <SectionHead title="未登记" />
       <button type="button" className="pf-settings-list-row" aria-pressed={selected === 'unregistered'} onClick={() => onSelect('unregistered')}>
-        <span className="pf-settings-grow">未登记的映射</span><small>{workspaces?.unregistered.length}</small>
+        <span className="pf-settings-grow">{unregisteredTitle}</span><small>{workspaces?.unregistered.length}</small>
       </button>
     </section>}
   </nav>;
 }
+
+const unregisteredTitle = '未登记的映射';
 
 /** One workspace, edited in place; `onDeleted` after a delete. */
 export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted }: {
@@ -486,7 +498,7 @@ export function UnregisteredMappings({ props }: { props: SettingsViewProps }) {
   for (const { path, ...binding } of rows) pending.set(path, [...pending.get(path) ?? [], binding]);
   const paths = [...new Set([...pending.keys(), ...registered.keys()])];
   return <>
-    <PageHead title="未登记的映射" description="已映射 AIHub · 项目、但未登记为工作空间的目录。" />
+    <PageHead title={unregisteredTitle} description="已映射 AIHub · 项目、但未登记为工作空间的目录。" />
     {paths.length ? paths.map(path => <RegisterRow key={path} props={props} path={path} name={topFolder(props.workspaces?.root ?? '', path)}
       bindings={pending.get(path) ?? registered.get(path) ?? []}
       onRegistered={() => setRegistered(current => new Map(current).set(path, pending.get(path) ?? []))} />)

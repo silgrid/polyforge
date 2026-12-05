@@ -105,6 +105,7 @@ export const commands: readonly Command[] = [
   row('recall', GroupData, 'queue', 'Search project memories (or browse them, with no query)'),
   row('remember', GroupData, 'queue', 'Store a project memory (the write face of `recall`)'),
   row('memory', GroupData, 'queue', 'Show one stored memory (metadata + body, by id), or redact one'),
+  row('fleet', GroupData, 'fleet', "The fleet as AIHub sees it, read only: every reporting host's running jobs, steps, models, waiting questions and slots (pf ops manages this host)"),
   row('submit', GroupExec, 'exec', 'Submit a WI for execution on this machine (claim)'),
   row('answer', GroupExec, 'exec', "Speak to a WI's current step agent (reply to its question, interject, or wake a parked WI)"),
   row('pause', GroupExec, 'exec', 'Pause a running WI at the next safe boundary (operator pause: clean_pause on the hub)'),
@@ -128,7 +129,7 @@ export const commands: readonly Command[] = [
   own('version', GroupDiag, 'Print the build version of this pf binary', true, async () => (await import('./version.ts')).versionVerb),
   row('init', GroupDiag, 'config', "Give a workspace its local layout: scratch/, the layout section of AGENTS.md (else CLAUDE.md), the default memory_policy block in the routed Cell's config file", true),
   row('config', GroupMgmt, 'config', 'Read and write the Host and Cell config files (the one supported writer) and reload the daemon', true),
-  row('workflows', GroupMgmt, 'workflows', 'List the installed workflow lanes (read-only JSON), show one, validate, lint or simulate lanes', true),
+  row('workflows', GroupMgmt, 'workflows', 'List the installed workflow lanes (read-only JSON), show one, validate, lint or simulate lanes; publish, clone, install, uninstall or delete public workflows (AIHub)', true),
   own('aihub', GroupProcess, 'Run the aihub server on the service host (main.go intercepts `pf aihub` before CLI dispatch; this verb serves `pf help aihub` only)', false, async () => (await import('./aihub.ts')).aihubVerb),
 ];
 

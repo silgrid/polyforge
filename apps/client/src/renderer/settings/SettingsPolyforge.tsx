@@ -6,14 +6,14 @@ import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, InlineSe
 import type {
   SettingsCell, SettingsCellTimeout, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsTarget, SettingsViewProps,
 } from './types.ts';
-import { Button, DangerZone, Empty, failureDetail, Help, Icon, LearnMore, PageHead, Row, Section, SectionHead } from './ui.tsx';
+import { Button, DangerZone, Empty, failureDetail, Help, Icon, LearnMore, PageHead, Row, Section, SectionHead, useDetailLevel } from './ui.tsx';
 import type { BadgeTone, PageNotice } from './ui.tsx';
 import { WorkspacesTab } from './SettingsWorkspaces.tsx';
 import { SettingsProjects } from './SettingsProjects.tsx';
 import { SettingsUsers } from './SettingsUsers.tsx';
 import { useHostAihub } from './aihub-client.ts';
 import type { HostAihubRead } from './aihub-client.ts';
-import { AihubEmpty, BuiltinDetails, BuiltinRow, builtinRowId } from './SettingsAihub.tsx';
+import { AihubEmpty, BuiltinDetails, BuiltinRow, builtinName, builtinRowId } from './SettingsAihub.tsx';
 import { AihubIntro } from './AihubIntro.tsx';
 import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
 import { hostLocation } from '../WorkspaceAdd.tsx';
@@ -70,6 +70,12 @@ export function cellsRead(props: SettingsViewProps) {
   return read?.status === 403 && read.error ? { ...read, error: '当前账号无权读取或添加 AIHub。' } : read;
 }
 
+/** 连接's value in 设置's list on a phone (nav.tsx summary): the AIHubs listed (pf's unset placeholder is none). */
+export function cellsSummary(props: SettingsViewProps) {
+  const listed = props.cells?.filter(cell => cell.identity !== 'placeholder').length;
+  return listed ? `${listed} 个` : undefined;
+}
+
 const states: Record<string, string> = { serving: '运行中', degraded: '降级', invalid: '配置无效', removed: '已移除', pending: '待应用' };
 // The design's status pills: running is blue, a Cell that needs the owner is amber, a broken one red.
 const stateTones: Record<string, BadgeTone> = { serving: 'blue', degraded: 'amber', pending: 'amber', invalid: 'red' };
@@ -106,6 +112,8 @@ function Cells({ props, id, select, aihub, navigate }: {
   // §7.2: no other AIHub and the built-in one never started (or not on this host).
   const empty = Boolean(connected && cells && !read?.loading && !read?.error && !listed.length &&
     defaultCell?.identity !== 'builtin' && !aihub.loading && (!hub || !hub.supported || (hub.state === 'disabled' && !hub.pending)));
+  // On a phone the AIHubs are a list; the one picked shows a level deeper under its details' title (ui.tsx useDetailLevel).
+  const level = useDetailLevel(empty ? undefined : builtinSelected ? builtinName : selected && cellTitle(selected));
   const builtinMappings = cellMappings(props.workspaces, 'default');
   const builtinWritable = connected && defaultCell?.identity === 'builtin' &&
     (defaultCell.state === 'serving' || defaultCell.state === 'degraded');
@@ -123,14 +131,14 @@ function Cells({ props, id, select, aihub, navigate }: {
     {adding && cellAdd(true)}
   </>;
   return <>
-    {head}
+    {!level.detail && head}
     <div className="pf-settings-split">
-      <div>
+      <div hidden={level.detail}>
         <SectionHead title="AIHub 列表" />
         <nav className="pf-settings-cell-list" aria-label="AIHub 列表">
           {builtinShown && <BuiltinRow hub={hub} current={builtinSelected}
             projects={builtinMappings && new Set([...builtinMappings.values()].flat()).size}
-            onSelect={() => { select(builtinRowId); setAdded(undefined); }} />}
+            onSelect={() => { select(builtinRowId); setAdded(undefined); level.open(); }} />}
           {listed.map(cell => {
             const current = selected?.id === cell.id;
             const mappings = cellMappings(props.workspaces, cell.id);
@@ -138,7 +146,7 @@ function Cells({ props, id, select, aihub, navigate }: {
             const meta = [cell.server, projects === undefined ? undefined : `${projects} 个项目`,
               cell.state && cell.state !== 'serving' ? states[cell.state] ?? cell.state : undefined].filter(Boolean).join(' · ');
             return <button type="button" key={cell.id} className="pf-settings-list-row" aria-pressed={current}
-              onClick={() => { select(cell.id); setAdded(undefined); }}>
+              onClick={() => { select(cell.id); setAdded(undefined); level.open(); }}>
               <span className="pf-settings-tile" data-tone="neutral"><Icon name="folder" /></span>
               <span className="pf-settings-grow">{cell.name}{meta && <small>{meta}</small>}</span>
               {current && <Icon name="check" />}
@@ -150,7 +158,7 @@ function Cells({ props, id, select, aihub, navigate }: {
         {added && <p className="pf-settings-muted" role="status">已添加 AIHub {added}。</p>}
         {reason && <Help>{reason}</Help>}
       </div>
-      <section className="pf-settings-detail" aria-label="AIHub 详情">{builtinSelected
+      <section className="pf-settings-detail" aria-label="AIHub 详情" hidden={level.list}>{builtinSelected
         ? <BuiltinDetails read={aihub} connected={connected} local={Boolean(workstation?.local)}
           hostName={workstation?.name || (workstation?.local ? '本机' : '主机')} seen={props.aihubQuarantineSeen}
           onSeen={props.onSeeAihubQuarantine}
@@ -163,11 +171,14 @@ function Cells({ props, id, select, aihub, navigate }: {
           onSaveModelSource={writable ? props.onSetCellModelSource : undefined}
           rotate={connected && selected.state !== 'invalid' ? { run: props.onRotateCellKey } : undefined}
           remove={connected && selected.id !== 'default' && selected.state !== 'removed' ? {
-            run: props.onRemoveCell, onRemoved: () => select(undefined),
+            run: props.onRemoveCell, onRemoved: () => { select(undefined); level.close(); },
           } : undefined} />}</section>
     </div>
   </>;
 }
+
+/** An AIHub's title over its details (and a phone's head a level deeper). */
+const cellTitle = (cell: SettingsCell) => `AIHub ${cell.id}`;
 
 /** Why a Cell's settings are read only here (C9): said where they show. */
 function readOnlyReason(connected: boolean, cell: SettingsCell) {
@@ -277,7 +288,7 @@ function CellDetails({ cell, index, navigate, readOnly, onSave, onSaveTimeout, o
   const mappings = cellMappings(index, cell.id);
   // pf's directories for this Cell and the ones the workspace index maps to it, once each.
   const paths = cell.workspaces || mappings ? [...new Set([...cell.workspaces ?? [], ...mappings?.keys() ?? []])] : undefined;
-  const name = `AIHub ${cell.id}`;
+  const name = cellTitle(cell);
   return <>
     <PageHead title={name} badge={{ label: <>{cell.state ? states[cell.state] ?? cell.state : '状态未知'}{cell.draining && ' · 等待排空'}</>,
       tone: cell.state ? stateTones[cell.state] : undefined }} description={cell.description} />

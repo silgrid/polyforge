@@ -14,6 +14,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { reasons, segfetch } from '../segfetch.mjs';
+import { proxyVariables, startProxy } from './proxy.mjs';
 
 const self = fileURLToPath(import.meta.url);
 const here = dirname(self);
@@ -28,9 +29,10 @@ if (process.env.SEGFETCH_TEST_NETNS !== '1') {
     t.after(() => rm(root, { recursive: true, force: true }));
     const env = { ...process.env, SEGFETCH_TEST_NETNS: '1' };
     delete env.NODE_TEST_CONTEXT;
+    for (const name of proxyVariables) delete env[name]; // the cases set their own
     if (spawnSync('openssl', ['version'], { stdio: 'ignore' }).status === 0) {
       execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes',
-        '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1', '-days', '1',
+        '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1,DNS:channel.invalid', '-days', '1',
         '-keyout', join(root, 'key.pem'), '-out', join(root, 'cert.pem')], { stdio: 'ignore' });
       env.NODE_EXTRA_CA_CERTS = join(root, 'cert.pem');
       env.SEGFETCH_TEST_TLS = root;
@@ -177,6 +179,7 @@ function suite() {
     const dest = join(dir, 'f');
     await rejectsWith(segfetch({ urls: ['ftp://x/y'], ...bigInfo, dest }), 'download-input-invalid');
     await rejectsWith(segfetch({ urls: ['http://127.0.0.1:1/'], size: 1, sha256: 'ABC', dest }), 'download-input-invalid');
+    await rejectsWith(segfetch({ urls: ['http://127.0.0.1:1/'], ...bigInfo, dest, backoffMs: [], proxyEnv: 'HTTP_PROXY=x' }), 'download-input-invalid');
     const server = await serve(t, { '/f': big });
     await rejectsWith(segfetch({ urls: [server.url('/f')], ...bigInfo, dest, maxSize: MiB }), 'download-too-large');
     assert.equal(server.log.length, 0);
@@ -458,5 +461,101 @@ function suite() {
     await rejectsWith(segfetch({ urls: [mid.url('/f')], ...bigInfo, dest, backoffMs: fast }), 'download-redirect');
     assert.ok(mid.log.every(entry => entry.url === '/f'));
     await assertFailedClean(dest, bigInfo.sha256);
+  });
+
+  // b5: the proxy variables, read the way Node's own http(s).Agent `proxyEnv` reads them. channel.invalid resolves only
+  // in the proxy, so a download from it went through the proxy.
+  const hosts = { 'channel.invalid': '127.0.0.1' };
+  const behind = origin => origin.replace('127.0.0.1', 'channel.invalid');
+  const secret = 's3cret';
+
+  test('b5: an http: origin only the proxy reaches comes through HTTP_PROXY, segmented, and a stall behind it still times out', async t => {
+    const server = await serve(t, { '/f': big }, { interval: 5 });
+    const proxy = await startProxy(t, { hosts });
+    const dest = join(await workdir(t), 'f');
+    const url = `${behind(server.origin)}/f`;
+    await rejectsWith(segfetch({ urls: [url], ...bigInfo, dest, proxyEnv: {}, backoffMs: [] }), 'download-network');
+    assert.equal(server.log.length, 0, 'without the variable the origin is out of reach');
+    const stats = await segfetch({ urls: [url], ...bigInfo, dest, proxyEnv: { HTTP_PROXY: proxy.url } });
+    assert.equal(stats.mode, 'segmented');
+    assert.deepEqual(await readFile(dest), big);
+    assert.equal(proxy.log.length, 11, 'the probe and 10 segments');
+    assert.ok(proxy.log.every(entry => entry.method === 'GET' && entry.target === url));
+    assert.equal(server.log.length, 11);
+    await rm(dest);
+    const stuck = await serve(t, { '/f': big }, { stallAt: MiB / 2 });
+    await rejectsWith(segfetch({ urls: [`${behind(stuck.origin)}/f`], ...bigInfo, dest, stallMs: 300, backoffMs: fast,
+      proxyEnv: { HTTP_PROXY: proxy.url } }), 'download-stalled');
+    await assertFailedClean(dest, bigInfo.sha256);
+  });
+
+  test('b5: an https: origin goes through a CONNECT tunnel of HTTPS_PROXY, still offering only http/1.1; user:pass goes only to the proxy',
+    { skip: !process.env.SEGFETCH_TEST_TLS && 'needs openssl for a test certificate' }, async t => {
+      const root = process.env.SEGFETCH_TEST_TLS;
+      const tls = { key: await readFile(join(root, 'key.pem')), cert: await readFile(join(root, 'cert.pem')) };
+      const server = await serve(t, { '/f': big }, { tls, interval: 5 });
+      const proxy = await startProxy(t, { hosts });
+      const dest = join(await workdir(t), 'f');
+      const url = `${behind(server.origin)}/f`;
+      // HTTP_PROXY (a closed port) is for http: origins only.
+      const stats = await segfetch({ urls: [url], ...bigInfo, dest,
+        proxyEnv: { HTTPS_PROXY: proxy.withAuth('user', secret), HTTP_PROXY: 'http://127.0.0.1:1' } });
+      assert.equal(stats.mode, 'segmented');
+      assert.deepEqual(await readFile(dest), big);
+      const target = `channel.invalid:${new URL(server.origin).port}`;
+      assert.deepEqual(proxy.log.map(entry => `${entry.method} ${entry.target}`), Array(11).fill(`CONNECT ${target}`));
+      assert.ok(proxy.log.every(entry => entry.auth === `Basic ${Buffer.from(`user:${secret}`).toString('base64')}`));
+      assert.ok(server.sockets.every(socket => socket.alpnProtocol === 'http/1.1'));
+      assert.ok(server.log.every(entry => entry.httpVersion === '1.1'));
+      assert.ok(server.state.maxActive >= 10);
+      // A proxy that refuses the tunnel (407) fails like the network does, after the same retries.
+      const refusing = await startProxy(t, { hosts, deny: true });
+      await rm(dest);
+      await rejectsWith(segfetch({ urls: [url], ...bigInfo, dest, backoffMs: fast,
+        proxyEnv: { HTTPS_PROXY: refusing.withAuth('user', secret) } }), 'download-network');
+      assert.equal(refusing.log.length, 7);
+    });
+
+  test('b5: NO_PROXY connects directly, the lower-case name wins, and a proxy URL Node cannot parse is download-proxy-invalid without its text', async t => {
+    const server = await serve(t, { '/s': small });
+    const proxy = await startProxy(t, { hosts });
+    const dir = await workdir(t);
+    const closed = 'http://127.0.0.1:1';
+    const port = new URL(server.origin).port;
+    // A matching NO_PROXY (host, host:port, '*', the lower-case name) connects directly: the closed proxy is never used.
+    for (const [i, noProxy] of [{ NO_PROXY: '127.0.0.1' }, { NO_PROXY: `example.invalid, 127.0.0.1:${port}` }, { NO_PROXY: '*' },
+      { no_proxy: '127.0.0.1' }].entries()) {
+      const dest = join(dir, `direct-${i}`);
+      await segfetch({ urls: [server.url('/s')], ...smallInfo, dest, backoffMs: [], proxyEnv: { HTTP_PROXY: closed, ...noProxy } });
+      assert.deepEqual(await readFile(dest), small);
+    }
+    assert.equal(proxy.log.length, 0);
+    // A NO_PROXY that does not match, and http_proxy before HTTP_PROXY (the closed port).
+    await segfetch({ urls: [`${behind(server.origin)}/s`], ...smallInfo, dest: join(dir, 'proxied'), backoffMs: [],
+      proxyEnv: { HTTP_PROXY: closed, http_proxy: proxy.url, NO_PROXY: '127.0.0.1,.example.invalid' } });
+    assert.deepEqual(proxy.log.map(entry => entry.target), [`${behind(server.origin)}/s`]);
+    // A proxy URL Node cannot parse: the fixed code before any request; the message is the code alone.
+    const asked = server.log.length;
+    await rejectsWith(segfetch({ urls: [server.url('/s')], ...smallInfo, dest: join(dir, 'bad'),
+      proxyEnv: { HTTP_PROXY: `http://user:${secret}@[bad` } }), 'download-proxy-invalid');
+    assert.equal(server.log.length, asked);
+    // The CLI reads the process environment.
+    const cli = async (env, out) => {
+      const child = spawn(process.execPath, [join(here, '..', 'segfetch.mjs'), `${behind(server.origin)}/s`, String(small.length),
+        smallInfo.sha256, out], { env: { PATH: process.env.PATH, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+      let output = '';
+      child.stdout.on('data', chunk => { output += chunk; });
+      child.stderr.on('data', chunk => { output += chunk; });
+      const code = await new Promise(resolve => child.once('exit', resolve));
+      return { code, output };
+    };
+    const through = await cli({ HTTP_PROXY: proxy.url }, join(dir, 'cli'));
+    assert.equal(through.code, 0, through.output);
+    assert.deepEqual(await readFile(join(dir, 'cli')), small);
+    assert.equal(proxy.log.length, 2);
+    const refused = await cli({ HTTP_PROXY: `http://user:${secret}@[bad` }, join(dir, 'cli-bad'));
+    assert.equal(refused.code, 1);
+    assert.equal(refused.output.trimEnd().split('\n').at(-1), 'download-proxy-invalid');
+    assert.ok(!refused.output.includes(secret), refused.output);
   });
 }

@@ -41,6 +41,29 @@ test('first boot downloads the signed channel Bundle and an upgrade commits thro
   await noTransition(run);
 });
 
+// boot/CONTRACT.md 附录 E: the channel is http://channel.invalid:<port>, which only the proxy resolves (driver.mjs
+// FIXTURE_PROXY), so every request below reached it through HTTP_PROXY: stage 0's first boot, then stage 1's check and
+// upgrade with the variable stage 0 passed on.
+test('behind a proxy (附录 E): the first boot, check and an upgrade reach a channel only HTTP_PROXY reaches', { skip: skipHub }, async t => {
+  const run = await hubRun(t, { ...real, env: { ...owner, FIXTURE_PROXY: '1' }, plan: [
+    { do: 'start' }, { do: 'cli', args: ['check'] }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'probe' }, { do: 'stop' },
+  ] });
+  const [checked, upgrade, after] = run.out;
+  assert.deepEqual([checked.stdout.current, checked.stdout.latest, checked.stdout.upgradable], ['0.3.0-dev.2', '0.3.0-dev.3', true], run.diagnostics);
+  assert.deepEqual(upgrade.stdout, { status: 'upgraded', version: '0.3.0-dev.3' }, run.diagnostics);
+  assert.equal(after.station, 'new');
+  assert.ok(run.proxied.every(entry => entry.method === 'GET' && /^http:\/\/channel\.invalid:\d+\/channels\/test\//.test(entry.target)),
+    JSON.stringify(run.proxied));
+  // stage 0's first boot: the manifest and four ZIPs; stage 1: the manifest for check, the manifest for upgrade and the
+  // ZIPs of the components whose tree changed: pf, station and web (A4: workflows, unchanged, is copied).
+  const names = run.proxied.map(entry => entry.target.split('/').pop());
+  assert.equal(names.filter(name => name === 'manifest.json').length, 3, names.join());
+  const first = new Set(names.slice(1, names.indexOf('manifest.json', 1)));
+  const upgradeBlobs = names.slice(names.lastIndexOf('manifest.json') + 1);
+  assert.equal(first.size, 4, names.join());
+  assert.ok(upgradeBlobs.length === 3 && upgradeBlobs.every(sha => !first.has(sha)), names.join());
+});
+
 test('a candidate whose stage 1 cannot load is rolled back by the real stage 0 and the snapshot is dropped', { skip: skipHub }, async t => {
   const run = await hubRun(t, { ...real, env: owner, nextLauncher: 'export const broken = ;\n', plan: [
     { do: 'start' }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'cli', args: ['aihub', 'status'] }, { do: 'stop' },

@@ -25,7 +25,7 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 | `channel.mjs` | 读镜像 `channel.json`（只认新格式，§I6.2）；计算有效源（§I6.3）；Bundle 信封与 payload 校验；`check` |
 | `envelope.mjs` | 从 `channel/envelope.mjs` 复制来的验签部分。打包规则只允许 import `node:` 内置模块和本目录文件，所以复制一份；`test/units.test.mjs` 交叉核对两份实现，改动时两边一起改 |
 | `tree.mjs` | stage 1 自己的 `pf-tree-v1` 实现（异步，不阻塞心跳），用 CONTRACT 向量测试 |
-| `release.mjs` | 安装下载的 release（§I2.4）：4 个组件 ZIP → `downloads/` → 每个组件只解压到自己的根目录 → `unzip -tq` → 写 `.release.json` → 重算树摘要并核对 → fsync → rename |
+| `release.mjs` | 安装下载的 release（§I2.4）：已装 release 里有同一签名树的组件直接复制（见「下载」的组件去重），其余组件 ZIP → `downloads/` → 每个组件只解压到自己的根目录 → `unzip -tq` → 写 `.release.json` → 重算树摘要并核对 → fsync → rename |
 | `segfetch.mjs` | 分段并行下载器（原 `bundle/segfetch.mjs` 移到这里，见下文「下载」） |
 | `hub.mjs` | 内置 AIHub（照搬 dev.25），新增 `revertHub`（先用目标 pf 的 `storeVerdict` 判定）、隔离区列表 `listQuarantine`、恢复日志 `restore.json`；dev.31 加唯一的 aside 名 `asideName`、删除 `deleteHub`、清空 `purgeQuarantine`/`sweepTrash`、启动前续做 `settleQuarantine`、非正常停止后的检查 `checkStore`、401 重发策略 `keyVerdict` |
 | `tailscale.mjs` | tailscaled 的辅助函数（照搬 dev.25） |
@@ -82,8 +82,10 @@ owner Q4：tailscaled 不跨切换保持。旧 release 停掉它，接下来运�
 - **连接**：先发 `Range: bytes=0-0` 探测，再开 10 条 HTTP/1.1 连接分段下载，每段可续传，最后核对整个文件的 sha256 和 size，确认无误才 rename。服务器不支持 Range 时用单流。
 - **时限与重试**：每个请求 30 s 没有字节算停滞，没有整体时限。每段最多重试 6 次，退避 1/2/4/8/16/30 s，每次重试换下一个源。重定向一律拒绝。
 - **4xx**：除 408、429 外的 4xx 不重试，立即失败（owner 12-02 裁定，`channel/segfetch.sh` 应保持一致）。
+- **代理**：读容器环境里的 `HTTPS_PROXY`、`HTTP_PROXY`、`NO_PROXY`（及小写形式，小写优先），规则就是 Node 自带 `http(s).Agent` 的 `proxyEnv`（Node 24.5 起；各 base level 都是 24.22.2）。https 源经代理的 CONNECT 隧道（每段仍是自己的连接，TLS 仍只报 `http/1.1`），http 源以绝对 URL 请求代理；`NO_PROXY` 的 `*`、主机、`主机:端口`、`.后缀`、`*.后缀`、IPv4 区间命中时直连；不是 http(s) 的代理地址被忽略（直连）。`check` 和 `upgrade` 取清单（`channel.mjs`）与下载组件用同一套（`segfetch.mjs` 的 `requestAgent`）。stage 0 原样把这些变量传给 stage 1。代理拒绝隧道（例如 407）按网络失败重试。Node 解析不了代理地址时，下载报 `download-proxy-invalid`，取清单报 `channel-unavailable`；代理地址和其中的 user:pass 不进任何报错、日志或诊断行。首启由 stage 0 下载，读同样的变量（`../boot/CONTRACT.md` 附录 E）。
 - **续传目录**：`components/downloads/<组件>.zip.d/<sha256>/`，容器重启后接着下。sha 不变时，已核对过的 `downloads/<组件>.zip` 直接复用。安装成功后删除 `downloads/`。
-- **原因码**：对外仍是 `archive-download-failed`、`archive-size-mismatch`、`archive-digest-mismatch`。stderr 诊断行里有细分码 `launcher download-*`（`download-http-status`、`-stalled`、`-network`、`-redirect`、`-io`、`-aborted` 等）。
+- **组件去重**（plan-v2 S8，owner O5）：清单里某个组件的签名树摘要（`tree`），如果 `releases/` 下已装的某个 release 也有（current、previous 或上次被拒的），就从那个目录复制这个组件，不下载它的 ZIP；只有树变了的组件才下载。已装目录的 `.release.json` 只用来挑候选，复制前重算该组件的树摘要，对不上（被改过、读不出、legacy）就照常下载。复制按 §I2.4 第 2 步统一权限，之后与解压出的组件一样核对全部四个树摘要，安装事务、校验和回滚都不变。复制中被杀时，留下的 `.stage-*` 由 stage 0 下次启动时清掉，下一次升级重新复制。
+- **原因码**：对外仍是 `archive-download-failed`、`archive-size-mismatch`、`archive-digest-mismatch`。stderr 诊断行里有细分码 `launcher download-*`（`download-http-status`、`-stalled`、`-network`、`-redirect`、`-io`、`-aborted`、`-proxy-invalid` 等）。
 
 ## 接口 I4：stage 1 CLI
 
@@ -319,9 +321,9 @@ node --test workstation/launcher/test/two-stage.test.mjs   # 真 bootloader
 |---|---|
 | `units.test.mjs` | 版本；空闲检查；`pf-tree-v1` 对照 CONTRACT 向量；复制的验签与原件一致；`channel.json` 与 payload；每个日志 phase 的 `repairHub`；候选建库的隔离；空间门槛（200 MiB tmpfs）；种子拒绝；`revertHub`（表驱动：`--check` 0/3/applying、newer/applying 未知版本、无 `schema.json`、读不出 × 有无快照、指定快照）与隔离区列表；transition 的写权限；切换结果映射；随测试冻结的 dev.28 stage 1 的校验和；Harness 配置迁移（原 `boot-station.test.mjs` 的 4 例） |
 | `cli.test.mjs` | `upgrade` 连不上监管进程时回答 unchanged；CLI 时限；切换后等 `lastOutcome`（upgraded / rolled-back / hub 停住）；dev.25 的 status 原样透传；revert 输出与退出码 0/3/5/2；`settle.mjs`（pf 不接受时恢复、接受时保留）；没有 stage 0 时不运行 |
-| `release.test.mjs` | 信封、签名与 payload 绑定；`check` 的 base 门与有效源；组件安装：越界、符号链接、重名、反斜杠、跨根成员、多余 `bin/` 文件、树摘要不符、过大、摘要不符、404 立即失败、同一 release 复用 |
-| `segfetch.test.mjs` | 原 D 路 21 例，加 4xx 不重试（408/429 重试；404、403、410 只请求一次，单流和分段两条路径都测） |
+| `release.test.mjs` | 信封、签名与 payload 绑定；`check` 的 base 门与有效源；组件安装：越界、符号链接、重名、反斜杠、跨根成员、多余 `bin/` 文件、树摘要不符、过大、摘要不符、404 立即失败、同一 release 复用；组件去重：树相同不下载（计数为 0）、只下载变了的组件、已装副本被改过就重新下载、下载中和复制中被杀后再次升级收敛；代理：只有代理能到的频道，`check` 与安装都经 `HTTP_PROXY`，`NO_PROXY` 命中直连 |
+| `segfetch.test.mjs` | 原 D 路 21 例，加 4xx 不重试（408/429 重试；404、403、410 只请求一次，单流和分段两条路径都测）；代理（`test/proxy.mjs`：netns 里的最小代理，`channel.invalid` 只有它能解析）：http 源经 `HTTP_PROXY` 分段下载、代理后面停滞仍超时，https 源经 `HTTPS_PROXY` 的 CONNECT（仍只 `http/1.1`，user:pass 只给代理，407 按网络失败重试），`NO_PROXY` 命中直连、小写优先、解析不了的代理地址报 `download-proxy-invalid` 且不出现地址原文（含 CLI） |
 | `supervise.test.mjs` | `test/stage0.mjs`（stage 0 的测试替身）加 dev.29 形态的假件（`bin/pf` 把 `aihub` execve 给假 `station/aihub/aihub`；假 `station/station.mjs` 带引擎的 pf 套接字；假 `station/hub-key.mjs`）和假 tailscaled。包括：dev.25 的 AIHub、升级、租约、种子、停止、tailscaled 各例；fd 3 时序与子进程环境；base 门；候选 stage 1 无法加载；在线 revert（恢复快照并在 status 列出隔离区；没有快照时停组件后用目标 pf 预检：接受则保留数据、不接受则重启组件并拒绝 `revert-no-snapshot`）；恢复被打断后续完与没有日志时停住；station 的启动参数与环境；station 只收到一次 SIGTERM；引擎拒绝启动时已提交的 release 降级（页面照开、READY、不重启、`launcher-status` 写明、引擎起来后转 running），候选因此试运行失败，以及重试间隔 |
-| `two-stage.test.mjs` | 真 `boot/bootloader.mjs` 加真 launcher：首启、提交、坏候选、健康失败回滚、试运行中断电、在线和离线 revert（恢复快照；pf 接受时保留数据）、fallback 保留数据、revert 中断电矩阵（判定中、restore 两次 rename 之前/之间/之后，在线 5 例 + 离线 1 例）、dev.25 卷上 foster 采用种子、root 下 run-pf 切换用户；G5（dev.28 → dev.29）：`fixtures-dev28.mjs` 的 dev.28 release（Go 时代的假 pf 与 daemon、`station/src.ts`、逐字节冻结的 dev.28 stage 1，`test/fixtures/dev28-launcher/`）升级到本 launcher 的 release——落定的暂停放行、TS station 接手同一数据目录并续跑；试运行失败回滚到 dev.28；在线与离线 revert 到 dev.28 保留或恢复 hub 数据 |
+| `two-stage.test.mjs` | 真 `boot/bootloader.mjs` 加真 launcher：首启、提交、坏候选、健康失败回滚、试运行中断电、在线和离线 revert（恢复快照；pf 接受时保留数据）、fallback 保留数据、revert 中断电矩阵（判定中、restore 两次 rename 之前/之间/之后，在线 5 例 + 离线 1 例）、dev.25 卷上 foster 采用种子、root 下 run-pf 切换用户、经代理（`../boot/CONTRACT.md` 附录 E：频道只有代理能到时，首启、`check`、`upgrade` 都经 `HTTP_PROXY`，升级只下载树变了的组件）；G5（dev.28 → dev.29）：`fixtures-dev28.mjs` 的 dev.28 release（Go 时代的假 pf 与 daemon、`station/src.ts`、逐字节冻结的 dev.28 stage 1，`test/fixtures/dev28-launcher/`）升级到本 launcher 的 release——落定的暂停放行、TS station 接手同一数据目录并续跑；试运行失败回滚到 dev.28；在线与离线 revert 到 dev.28 保留或恢复 hub 数据 |
 
 需要 `unshare --map-root-user --net --mount` 和 `ip`，否则相关用例跳过。真 tailscaled 用例要设 `PF_TEST_TAILSCALE_DIR`。
