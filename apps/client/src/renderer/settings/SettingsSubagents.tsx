@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { harnessLabel } from '../../shared/contract.ts';
 import type { Harness } from '../../shared/contract.ts';
+import { effortLabel } from '../../shared/harness-options.ts';
 import { HostError, hostJson } from '../host-login.ts';
 import { InlineField, InlineSelect, InlineSwitch } from './inline.tsx';
 import { SubagentTypesSection, TypeRefusal, readSubagentTypes } from './SettingsSubagentTypes.tsx';
@@ -47,10 +48,6 @@ type Field = 'enabled' | 'limit' | 'model';
 
 const path = '/api/settings/subagents';
 const typesPath = '/api/settings/subagents/types';
-const thinkingLabels: Readonly<Record<string, string>> = {
-  off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高',
-};
-
 class NotSupported extends Error {}
 
 const object = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -215,7 +212,7 @@ function modelDescription({ effective, tiersIssue }: PiSubagents['model']): stri
   const issue = tiersIssue ? ` ${tiersIssue}` : '';
   if (effective.kind === 'parent') return `子代理用父会话当前的模型和思考档位。${issue}`;
   if (effective.kind === 'fallback') return `${effective.reason}${issue}`;
-  const thinking = effective.thinking ? `，思考 ${thinkingLabels[effective.thinking] ?? effective.thinking}` : '';
+  const thinking = effective.thinking ? `，思考 ${effortLabel(effective.thinking)}` : '';
   return `实际：${effective.label}${thinking}（能力档 ${effective.tier} 首个 Pi 模型）。`;
 }
 
@@ -249,7 +246,7 @@ function claudeModelDescription({ effective, tiersIssue }: ClaudeSubagents['mode
   if (effective.kind === 'native') return `按 Claude 规则：调用指定 > 类型定义 > 父会话。${issue}`;
   if (effective.kind === 'parent') return `所有子代理用父会话的模型，忽略调用和类型里的指定。${issue}`;
   if (effective.kind === 'fallback') return `${effective.reason}${issue}`;
-  const effort = effective.effort ? `，思考档位 ${thinkingLabels[effective.effort] ?? effective.effort}` : '';
+  const effort = effective.effort ? `，思考档位 ${effortLabel(effective.effort)}` : '';
   return `实际：${effective.label}${effort}；忽略调用和类型里的指定。`;
 }
 

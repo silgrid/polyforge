@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button, ConfirmDialog, Dialog, Field, toast, useClosed } from '../ui/index.ts';
 import { Help, Icon, LearnMore } from './ui.tsx';
+import { effortLabel } from '../../shared/harness-options.ts';
 import type { SettingsChoice } from './types.ts';
 import './subagent-types.css';
 
@@ -72,10 +73,6 @@ export function readSubagentTypes(value: unknown): SubagentTypes | undefined {
     .map(item => ({ name: item!.name as string, description: item!.description as string }));
   return { dir: row.dir, truncated: row.truncated === true, items, builtins, tools: { pi: tools!.pi as string[], claude: tools!.claude as string[] }, thinking: row.thinking };
 }
-
-const thinkingLabels: Readonly<Record<string, string>> = {
-  off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高',
-};
 
 /**
  * The 自定义类型 section's body: the built-in and custom types, a card each, 「＋ 新建类型」 at the list's end (a type has
@@ -242,7 +239,7 @@ function TypeEditor({ initial, previous, types, tierOptions, onClose, save }: {
         <Field label="Pi 思考档位（可选）" error={errors.piThinking}>
           <select value={fields.piThinking ?? ''} onChange={event => set({ piThinking: event.target.value || undefined })}>
             <option value="">默认</option>
-            {types.thinking.map(level => <option key={level} value={level}>{thinkingLabels[level] ?? level}</option>)}
+            {types.thinking.map(level => <option key={level} value={level}>{effortLabel(level)}</option>)}
           </select>
         </Field>
       </>}

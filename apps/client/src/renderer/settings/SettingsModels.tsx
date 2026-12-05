@@ -4,6 +4,7 @@ import { ErrorDetail } from '../ui/index.ts';
 import { installationLabels } from '../useHarnessSetup.ts';
 import { FailureReason } from '../ReadFailure.tsx';
 import { errorText, harnessLabel } from '../../shared/contract.ts';
+import { effortLabel } from '../../shared/harness-options.ts';
 import type { Harness, PiExtensionsState } from '../../shared/contract.ts';
 import { AddConnection, AddProviderKey, ConnectionCard, ConnectionModelPicker } from './ConnectionForm.tsx';
 import { isEditableConnection, providerLabel } from './connection-types.ts';
@@ -18,7 +19,6 @@ import { invalidateSessionOptions } from '../useSessionOptions.ts';
 
 export const harnesses: readonly Harness[] = ['pi', 'claude'];
 const piAuthMethods = { 'api-key': 'API Key', oauth: 'OAuth 登录', unknown: '授权方式未知' };
-export const effortLabels = new Map(Object.entries({ off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高' }));
 const piEffortOrder = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const imageOptions = [{ value: '', label: '未知' }, { value: 'true', label: '支持' }, { value: 'false', label: '不支持' }];
 
@@ -498,7 +498,7 @@ function HarnessDefaults({ values, disabled, onChange }: {
     {fields.map(({ field, label, options, description, unavailable }) => {
       const value = values[field];
       if (!options?.length) return <Row key={field} className="pf-settings-default-readonly" label={label} help={description ?? unavailable}>
-        {value && <span>{field === 'effort' ? effortLabels.get(value) ?? value : field === 'model' ? modelValueLabel(value) : value}</span>}
+        {value && <span>{field === 'effort' ? effortLabel(value) : field === 'model' ? modelValueLabel(value) : value}</span>}
       </Row>;
       const hasAlternative = options.some(option => option.value !== value);
       return <InlineSelect key={field} label={label} description={description ?? (!hasAlternative && onChange ? '仅此一项可用。' : undefined)}
@@ -520,7 +520,7 @@ function thinkingLabel(model: SettingsModel, harness: Harness) {
   if (model.reasoning === undefined) return `思考：${harnessLabel(harness)} 默认`;
   if (!model.reasoning) return '未开启思考';
   const levels = [...piEffortOrder.filter(level => model.efforts?.includes(level)), ...(model.efforts ?? []).filter(level => !piEffortOrder.includes(level))]
-    .filter(level => level !== 'off').map(level => effortLabels.get(level) ?? level);
+    .filter(level => level !== 'off').map(level => effortLabel(level));
   return !levels.length ? '已开启思考' : `思考 ${levels.length === 1 ? levels[0] : `${levels[0]}–${levels.at(-1)}`}`;
 }
 
@@ -567,7 +567,7 @@ function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links }:
           {model.outputPrice !== undefined && <div><dt>输出价格（USD／百万 tokens）</dt><dd>{model.outputPrice}</dd></div>}
           {showsEfforts && <div className="pf-settings-efforts"><dt>支持的思考档位</dt><dd>
             {reportedEfforts?.length ? <ul aria-label="目录报告的思考档位">{reportedEfforts.map(level =>
-              <li key={level} className="pf-settings-badge" data-tone="blue">{effortLabels.get(level) ?? level}</li>)}</ul> :
+              <li key={level} className="pf-settings-badge" data-tone="blue">{effortLabel(level)}</li>)}</ul> :
               harness === 'claude' ? '不支持。' : model.reasoning === false ? '未开启思考。' : reportedEfforts ? '目录未报告可用档位。'
                 : model.reasoning === undefined ? `沿用 ${runtime} 默认。` : '档位未知。'}
           </dd></div>}
@@ -640,7 +640,7 @@ function EffortOptions() {
       onChange={event => set('efforts', event.target.checked ? null : [])} />沿用 Pi 默认</label>
     {piEffortOrder.map(level => <label key={level}><input type="checkbox" checked={efforts?.includes(level) ?? false}
       onChange={event => set('efforts', piEffortOrder.filter(item => item === level ? event.target.checked : efforts?.includes(item)))} />
-      {effortLabels.get(level) ?? level}</label>)}
+      {effortLabel(level)}</label>)}
     <small id={`${id}-efforts`}>先确认网关支持思考参数；极高、最高按档位名发给服务商。</small>
   </fieldset>;
 }

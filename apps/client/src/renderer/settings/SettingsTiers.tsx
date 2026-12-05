@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
+import { effortLabel } from '../../shared/harness-options.ts';
 import { harnessEfforts } from '../../shared/jobs-wire.ts';
 import { errorText } from '../../shared/contract.ts';
 import { ConfirmDialog, ErrorDetail, toast, useClosed } from '../ui/index.ts';
@@ -7,7 +8,6 @@ import { FailureReason } from '../ReadFailure.tsx';
 import { GroupField, InlineAdd, useInlineGroup } from './inline.tsx';
 import { ModelPicker } from './ModelPicker.tsx';
 import type { PickerModel } from './ModelPicker.tsx';
-import { effortLabels } from './SettingsModels.tsx';
 import type { SettingsHarnessCatalogs, SettingsTier, SettingsViewProps } from './types.ts';
 import { Button, Empty, failureDetail, Help, LearnMore, PageHead, Section, SectionHead, useSettingsAction } from './ui.tsx';
 
@@ -63,7 +63,7 @@ function candidateName(candidate: string, models: ReadonlyMap<string, PickerMode
   const listed = models.get(model);
   const own = model.slice(model.indexOf(':') + 1);
   return { name: listed?.name ?? (model.startsWith('pi:') && own.includes('/') ? own.slice(own.indexOf('/') + 1) : own),
-    detail: listed?.detail ?? '未在已配置的模型中', ...(effort ? { effort: effortLabels.get(effort) ?? effort } : {}) };
+    detail: listed?.detail ?? '未在已配置的模型中', ...(effort ? { effort: effortLabel(effort) } : {}) };
 }
 
 /** A candidate in one line, for its buttons' names and the messages: 「gpt-6.2-sol · gmi-sub2 · 思考 高」. */
