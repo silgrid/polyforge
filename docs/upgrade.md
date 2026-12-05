@@ -3701,3 +3701,28 @@ Rollback: an older image has no compilers again; nothing on the state
 volume changes. A dev.30 Bundle runs on a level-4 image as on any other
 (its `requires.base` is 1); its 开发环境 page still says the compiler is
 missing.
+
+## v0.3.0, the Android app's host list no longer says a reachable host is offline; 「⋯」 gains 刷新状态 (polyforge#286, dev.31)
+
+The Android app's host list could show 「离线 · 连不上主机（网络错误）」 (or
+「（超时）」) beside 「内置 Tailscale · 已连接」 for a ts.net host that opened
+fine. The list probed each host once per trigger and kept the result; it
+probed the moment the built-in Tailscale turned 已连接 — also when it starts
+again after the app comes back from the background — when the path to the
+host still needs a few seconds, and an older probe that failed late could
+overwrite a newer success.
+
+- A probe that gets no answer is tried again for up to 20 seconds while the
+  row says 检查中…; only then does it say 离线 with the reason. An answer
+  (online, a refusal, a host reconnecting, a certificate refused) shows at
+  once, worded as before.
+- The list looks again when it is shown, when the app comes back to it, when
+  the built-in Tailscale's state changes, and 2 seconds after the phone's
+  network changes while it is shown. 「⋯ › 刷新状态」 on a host looks at it
+  now.
+- 设置 → 关于 →「复制诊断」 records each attempt without an answer with its
+  cause.
+
+The host is unchanged: nothing to do on it. The app ships in the same APK as
+this release's other Android changes. Rolling back to the dev.30 app brings
+the old list back; nothing stored changes.
