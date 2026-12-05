@@ -10,7 +10,7 @@
 import { mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { go, type GoType } from '@polyforge/pf-core/contract';
-import { HandoffMD, type AskLine, type GoInt } from '@polyforge/pf-core/capsule';
+import { HandoffMD, type AskLine, type GoInt, type SpawnAccess } from '@polyforge/pf-core/capsule';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import { pathError, encodeGoString, trimSpace } from '@polyforge/pf-core/gostd';
 import { LangEN, bodySectionsOf, labelsOf, reentrySectionOf, sprintf } from './language.ts';
@@ -170,6 +170,23 @@ export interface Header {
   /** the dispatch's agent language (its spawn-journal line): the labels the header is stamped in */
   language?: string;
   usage?: UsageSummary;
+  /** the access the dispatch ran under (its spawn-journal line; polyforge#286 dev.31); null = the step declares none */
+  access?: SpawnAccess | null;
+}
+
+/**
+ * The access row's value (polyforge#286 dev.31): the access in effect, then what the harness did not enforce, in the
+ * header's language (the label table is frozen with the Go oracle, so the row's words live here, as usage's do).
+ */
+function accessCell(a: SpawnAccess, en: boolean): string {
+  const [sep, list, semi, none, notEnforced, open, close] = en
+    ? [', ', ', ', '; ', 'none', 'not enforced: ', ' (', ')']
+    : ['，', '、', '；', '无', '未生效：', '（', '）'];
+  const deny = (a.deny ?? []).length > 0 ? (a.deny ?? []).join(list) : none;
+  let v = [`files ${a.files ?? ''}`, `network ${a.network ?? ''}`, `deny ${deny}`].join(sep);
+  const degraded = a.degraded ?? [];
+  if (degraded.length > 0) v += semi + notEnforced + degraded.map((d) => `${d.key ?? ''} ${d.value ?? ''}${open}${d.reason ?? ''}${close}`).join(list);
+  return v;
 }
 
 /** The section the daemon appends: the stamped header, in the labels of the header's language, then the body verbatim. */
@@ -203,6 +220,10 @@ export function renderSection(h: Header, body: string): string {
   } else {
     row(l.usage, known ? `输入 ${n(u!.input)}，缓存读 ${n(u!.cacheRead)}，缓存写 ${n(u!.cacheWrite)}，输出 ${n(u!.output)}，上下文峰值 ${n(u!.contextPeak)}` : '未知');
     row(l.usageScope, subs ? '包含' : '不包含');
+  }
+  if (h.access) {
+    const en = h.language === LangEN || !h.language;
+    row(en ? 'Access' : '授权', accessCell(h.access, en));
   }
   if (h.reason) row(l.reason, h.reason);
   row(l.evidence, (h.evidence ?? []).map((p) => '`' + p + '`').join(', '));

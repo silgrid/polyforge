@@ -140,3 +140,21 @@ export async function dispatchLanguage(capsuleDir: string, step: string, spawnN:
   for (const e of entries) if ((e.step_id ?? '') === step && BigInt.asIntN(64, BigInt(e.spawn_n ?? 0)) === BigInt(spawnN)) lang = e.language ?? '';
   return isLanguage(lang) ? lang : DefaultLanguage;
 }
+
+/**
+ * The access the journal records for the dispatch (step, spawnN) (polyforge#286 dev.31): the last line of the
+ * dispatch wins; no line, a line without one (the step declares no access) or an unreadable journal answer null.
+ */
+export async function dispatchAccess(capsuleDir: string, step: string, spawnN: GoInt): Promise<SpawnAccess | null> {
+  let entries: SpawnJournalEntry[] = [];
+  try {
+    entries = await readSpawnJournal(capsuleDir);
+  } catch {
+    // unreadable: none
+  }
+  let access: SpawnAccess | null = null;
+  for (const e of entries) {
+    if ((e.step_id ?? '') === step && BigInt.asIntN(64, BigInt(e.spawn_n ?? 0)) === BigInt(spawnN)) access = e.access ?? null;
+  }
+  return access;
+}
