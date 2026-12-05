@@ -270,6 +270,15 @@ export function looserText(looser: readonly LooserKey[]): string {
 }
 
 /**
+ * looserRefusal: why a clone or an install of `what` waits for its operator (null: it does not) — access looser than
+ * the default is written only when confirmed (OD-AM15).
+ */
+export function looserRefusal(what: string, looser: readonly LooserKey[], confirmed: boolean): string | null {
+  if (looser.length === 0 || confirmed) return null;
+  return `${what} is looser than the default access — ${looserText(looser)}; confirm it (--yes)`;
+}
+
+/**
  * judgeLane: the lane at dir read the way a claiming host reads a public lane — a user lane over this host's built-in
  * shared tree — and its summary recomputed here (an install and a clone never trust a stored one).
  */

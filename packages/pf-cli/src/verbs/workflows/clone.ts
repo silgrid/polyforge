@@ -23,7 +23,7 @@ import { api, go, type GoType } from '@polyforge/pf-core/contract';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import { emitJSON, goAbs, onlyFlags, S, stringFlag } from './common.ts';
 import {
-  builtinName, contractText, filesOfDir, hostLanes, hubFor, judgeLane, looserText, notFound, onRegistry, parseRef, readPublicVersion,
+  builtinName, contractText, filesOfDir, hostLanes, hubFor, judgeLane, looserRefusal, looserText, notFound, onRegistry, parseRef, readPublicVersion,
   refText, registryCli, textOf, writeFiles, type VersionRef,
 } from './registry.ts';
 
@@ -124,9 +124,8 @@ export async function workflowsClone(cli: CliContext, input: WorkflowsCloneInput
     const what = src.source === 'builtin' ? `the built-in lane ${src.name}` : refText(src.name, src.version);
     if (judged.summary === null) throw new Error(`workflows clone: this host's lane loader cannot read ${what} as ${as} (${contractText(judged.errors)}), so its access cannot be judged here — clone it on a host whose release reads it`);
     const looser = [...judged.summary.looser];
-    if (looser.length > 0 && input.confirmRelaxations !== true) {
-      throw new Error(`workflows clone: ${what} is looser than the default access — ${looserText(looser)}; re-run with --yes to confirm`);
-    }
+    const wait = looserRefusal(what, looser, input.confirmRelaxations === true);
+    if (wait !== null) throw new Error(`workflows clone: ${wait}`);
     renameSync(dir, target);
     const publish = `pf workflows publish ${shellWord(target)} --derived-from ${shellWord(src.derived_from)}`;
     return { name: as, dir: target, source: what, derived_from: src.derived_from, files: files.length, looser, publish };
