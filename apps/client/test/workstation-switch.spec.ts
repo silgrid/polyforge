@@ -238,8 +238,9 @@ test('「新建 Docker 主机」 builds the install command from the form and ad
   await expect(key).toHaveValue(generatedKey);
   await expect(key).toHaveAttribute('readonly', '');
   await expect(key).toHaveAttribute('type', 'password');
-  await expect(add.getByLabel('数据目录')).toHaveValue('~/polyforge/data');
-  await expect(add.getByLabel('工作空间目录')).toHaveValue('~/polyforge/workspace');
+  // The directories follow the name (another name, another host on the server): blank until one is typed.
+  await expect(add.getByLabel('数据目录')).toHaveValue('');
+  await expect(add.getByLabel('数据目录')).toHaveAttribute('placeholder', '~/polyforge/<名称>/data');
   await expect(add.getByLabel('对外端口')).toHaveValue('8443');
   // Untouched, the form shows no error; the command waits for an address.
   await expect(add.getByRole('alert')).toHaveCount(0);
@@ -249,6 +250,8 @@ test('「新建 Docker 主机」 builds the install command from the form and ad
   const address = add.getByLabel('主机地址');
   const port = add.getByLabel('对外端口');
   await add.getByLabel('主机名称').fill('新办公室');
+  await expect(add.getByLabel('数据目录')).toHaveValue('~/polyforge/新办公室/data');
+  await expect(add.getByLabel('工作空间目录')).toHaveValue('~/polyforge/新办公室/workspace');
   await address.fill('Office2.Example.com');
   await address.blur();
   await expect(add.getByRole('alert')).toHaveCount(0);
@@ -263,8 +266,8 @@ test('「新建 Docker 主机」 builds the install command from the form and ad
   await expect(add.getByRole('alert')).toHaveCount(0);
   const command = add.getByLabel('安装命令');
   await expect(command).toHaveText(`${download} && printf '%s\\n' '${generatedKey}' | ` +
-    `./install-workstation.sh --scheme https --host 'office2.example.com' --port 8443 --data-dir "$HOME"'/polyforge/data' ` +
-    `--workspace-dir "$HOME"'/polyforge/workspace' --key-stdin`);
+    `./install-workstation.sh --scheme https --host 'office2.example.com' --port 8443 --data-dir "$HOME"'/polyforge/新办公室/data' ` +
+    `--workspace-dir "$HOME"'/polyforge/新办公室/workspace' --key-stdin`);
   await page.screenshot({ path: info.outputPath('host-add-install-light.png') });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.screenshot({ path: info.outputPath('host-add-install-dark.png') });

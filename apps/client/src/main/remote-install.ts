@@ -159,6 +159,8 @@ export function precheckScript({ plan, source }: PrecheckInput): string {
     '  say diskworkspace "$(avail "$(near "$ws")")"',
     'fi',
     `if command -v ss >/dev/null 2>&1; then say port "$(ss -tlnp 'sport = :${port}' 2>/dev/null | tail -n +2 | head -n 1)"; else say noss 1; fi`,
+    // Every TCP port something listens on (the last ':' part of each local address), for the free port 「改用 N」 offers.
+    `command -v ss >/dev/null 2>&1 && say listening "$(ss -tln 2>/dev/null | tail -n +2 | tr -s ' ' | cut -d' ' -f4 | sed 's/.*://' | sort -un)"`,
     // The installer and the images it loads come from the channel host: one probe of the installer covers all three.
     ...source ? [
       `command -v curl >/dev/null 2>&1 && { curl --proto =https -fsS -o /dev/null -r 0-0 --max-time 15 ${shellQuote(source.url)} </dev/null >/dev/null 2>&1; say download "$?"; }`,
@@ -519,18 +521,36 @@ export function precheckResult(report: Report, input: PrecheckInput, saved: read
 
   const found = info ? reportHosts(report, input.source?.version, saved) : { hosts: [], projects: new Map<string, string>() };
   const port = input.plan.port;
-  if (value('noss') === '1') checks.push({ id: 'port', status: 'warn', message: checkCopy.port.unchecked(port) });
+  const own = value('project');
+  // The host in the plan's data directory (the installer's project for it): installing reinstalls it.
+  const target = own ? found.hosts.find(host => found.projects.get(host.container) === own) : undefined;
+  // A host holds its origin's port (install-workstation.sh publishes --port, the origin's), stopped ones too: `docker ps
+  // --filter publish` and ss see only what runs.
+  const hostPort = (host: ExistingHost) => {
+    const address = parseOrigin(host.origin);
+    return address.ok ? address.port : undefined;
+  };
+  const portHost = found.hosts.find(host => host !== target && hostPort(host) === port);
+  // 「改用 N」: the first port above the taken one that nothing listens on and no host holds, within 100.
+  const suggestion = (): Partial<HostCheck> => {
+    if (value('noss') === '1') return {};
+    const taken = new Set<number | undefined>([...(value('listening') ?? '').split(/\s+/).filter(Boolean).map(Number), ...found.hosts.map(hostPort)]);
+    for (let next = port + 1; next <= Math.min(port + 100, 65535); next++) if (!taken.has(next)) return { action: 'use-port', port: next };
+    return {};
+  };
+  if (portHost) fail('port', checkCopy.port.takenHost(port, portHost.dataDir), checkCopy.port.fix(port), suggestion());
+  else if (value('noss') === '1') checks.push({ id: 'port', status: 'warn', message: checkCopy.port.unchecked(port) });
   else {
     const listener = value('port') ?? '';
     const [ownerProject = '', ownerName = ''] = (value('portowner') ?? '').split('|');
     if (!listener && !ownerProject && !ownerName) checks.push({ id: 'port', status: 'pass', message: checkCopy.port.pass(port) });
-    else if (ownerProject && ownerProject === value('project')) checks.push({ id: 'port', status: 'pass', message: checkCopy.port.reuse(port) });
+    else if (ownerProject && ownerProject === own) checks.push({ id: 'port', status: 'pass', message: checkCopy.port.reuse(port) });
     else if (project.test(ownerProject)) {
       const other = found.hosts.find(host => found.projects.get(host.container) === ownerProject);
-      fail('port', checkCopy.port.takenHost(port, other?.dataDir ?? ownerProject), checkCopy.port.fix(port));
+      fail('port', checkCopy.port.takenHost(port, other?.dataDir ?? ownerProject), checkCopy.port.fix(port), suggestion());
     } else {
       const process = /users:\(\("([^"]+)"/.exec(listener)?.[1];
-      fail('port', checkCopy.port.taken(port, ownerName || process || '?'), checkCopy.port.fix(port));
+      fail('port', checkCopy.port.taken(port, ownerName || process || '?'), checkCopy.port.fix(port), suggestion());
     }
   }
 
@@ -547,7 +567,9 @@ export function precheckResult(report: Report, input: PrecheckInput, saved: read
   else if (short) checks.push({ id: 'disk', status: 'warn', message: checkCopy.disk.warn(short.path, freeText(short.kib)) });
   else if (disks.length) checks.push({ id: 'disk', status: 'pass', message: checkCopy.disk.pass(freeText(disks[0].kib)) });
 
-  checks.push(...dirsChecks(value('uid') ?? '0', value('data'), value('workspace'), value('dirdata'), value('dirstation'), value('dirworkspace')));
+  const overlap = overlapCheck(value('data'), value('workspace'), found.hosts.filter(host => host !== target));
+  if (overlap) checks.push(overlap);
+  else checks.push(...dirsChecks(value('uid') ?? '0', value('data'), value('workspace'), value('dirdata'), value('dirstation'), value('dirworkspace')));
 
   const download = value('download');
   if (download !== undefined && download !== '0' && input.source) fail('download', checkCopy.download.fail(new URL(input.source.url).host));
@@ -558,7 +580,21 @@ export function precheckResult(report: Report, input: PrecheckInput, saved: read
     });
   }
   if (info && info.cgroup !== '2') checks.push({ id: 'cgroup', status: 'warn', message: checkCopy.cgroup.warn });
-  return { checks, facts, hosts: found.hosts, projects: found.projects, ...(dockerInstall && { dockerInstall }) };
+  return { checks, facts, hosts: found.hosts, projects: found.projects, ...(dockerInstall && { dockerInstall }), ...(target && { target: target.container }) };
+}
+
+/**
+ * Each host keeps its own two directories (several hosts on one server, owner 12-05): the plan's data or workspace
+ * directory inside one of another host's, or holding one, fails — a host named `workspace` would put its data in the
+ * first host's /workspace, say. `others` leaves out the host the plan reinstalls (PrecheckResult.target).
+ */
+function overlapCheck(data: string | undefined, workspace: string | undefined, others: readonly ExistingHost[]): HostCheck | undefined {
+  const inside = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+  for (const [kind, dir] of [['数据目录', data], ['工作空间目录', workspace]] as const) {
+    if (!dir) continue;
+    const other = others.find(host => [host.dataDir, host.workspaceDir].some(own => own && inside(dir, own)));
+    if (other) return { id: 'dirs', status: 'fail', message: checkCopy.dirs.overlap(kind, dir, other.origin) };
+  }
 }
 
 /**
@@ -1283,7 +1319,15 @@ export class RemoteInstaller {
           secret = kept;
         }
         if (!this.live(session)) return failure('cancelled');
-        const created = await this.newProject(connection, plan);
+        // The page offers connecting to the host already in this data directory; installing over it (a new key) takes
+        // the reinstall the user confirmed, or keeps its key (an upgrade). An older page has no confirmation to send.
+        const planned = await this.plannedProject(connection, plan);
+        if (!planned) return failure('remote-failed');
+        const target = found.found.hosts.find(host => found.found.projects.get(host.container) === planned.project);
+        if (target && !(key.kind === 'keep' && key.container === target.container) && value.replace !== target.container) {
+          return failure('invalid', { message: existingCopy.target.unconfirmed });
+        }
+        const created = planned.absent ? planned.project : undefined;
         const started = await this.startRun(session, 'host', script.script, connection,
           { secret, name, origin, plan, url: source.url, ...(created && { created }) });
         handed = started.ok;
@@ -1486,15 +1530,16 @@ export class RemoteInstaller {
   }
 
   /**
-   * The Compose project a host install of `plan` creates, when Docker has nothing of it yet; undefined when it has
-   * (a reinstall, an upgrade, a host there before: a cancel leaves it as it is) or when that cannot be told.
+   * The Compose project a host install of `plan` uses, and whether Docker has nothing of it yet (`absent`: the install
+   * creates it, and a cancel removes it; otherwise a reinstall, an upgrade, a host there before, which a cancel leaves
+   * as it is). Undefined when that cannot be told.
    */
-  private async newProject(connection: SshConnection, plan: InstallPlan): Promise<string | undefined> {
+  private async plannedProject(connection: SshConnection, plan: InstallPlan): Promise<{ project: string; absent: boolean } | undefined> {
     const result = await this.query(connection, projectScript(plan)).catch(() => undefined);
     if (!result || result.code !== 0) return undefined;
     const report = parseReport(result.stdout);
     const name = report.values.get('project') ?? '';
-    return project.test(name) && report.values.get('absent') === '1' ? name : undefined;
+    return project.test(name) ? { project: name, absent: report.values.get('absent') === '1' } : undefined;
   }
 
   /** After a cancel: removes the Compose project the run created (cleanupScript) over the run's connection. */

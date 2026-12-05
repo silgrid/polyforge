@@ -214,10 +214,11 @@ export function existingActions(host: ExistingHost): ExistingAction[] {
   return actions;
 }
 
-/** The Polyforge hosts precheck found on the server, each with what it offers. */
-export function ExistingHosts({ hosts, appVersion, pending, error, busy, onAction }: {
+/** The Polyforge hosts precheck found on the server, each with what it offers; `savedNames`: this Mac's names by host id. */
+export function ExistingHosts({ hosts, appVersion, pending, error, busy, savedNames, onAction }: {
   hosts: readonly ExistingHost[]; appVersion: string; pending?: { container: string; action: ExistingAction };
   error?: { container: string; failure: WorkstationFailure | SshFailure }; busy: boolean;
+  savedNames?: ReadonlyMap<string, string>;
   onAction(host: ExistingHost, action: ExistingAction): void;
 }) {
   const ids = useId();
@@ -235,7 +236,8 @@ export function ExistingHosts({ hosts, appVersion, pending, error, busy, onActio
         <div className="workstation-dialog-existing-head">
           <code>{host.origin}</code>
           <span className="workstation-dialog-badge" data-tone={host.state === 'running' && state === existingCopy.state.running ? 'green' : 'amber'}>{state}</span>
-          {host.savedId && <span className="workstation-dialog-badge" data-tone="blue">{existingCopy.saved}</span>}
+          {host.savedId && <span className="workstation-dialog-badge" data-tone="blue">
+            {savedNames?.has(host.savedId) ? existingCopy.savedAs(savedNames.get(host.savedId)!) : existingCopy.saved}</span>}
         </div>
         {/* The address heads the row already. */}
         <dl className="workstation-dialog-info">
@@ -253,13 +255,54 @@ export function ExistingHosts({ hosts, appVersion, pending, error, busy, onActio
   </section>;
 }
 
+/** What the host already in the plan's data directory (PrecheckResult.target) gets: kept and connected to, or reinstalled. */
+export type TargetChoice = 'keep' | 'reinstall';
+
+/** 直接连接 / 启动并连接 for the target host when it offers one: the choice that keeps it. */
+export function keepAction(host: ExistingHost): 'connect' | 'start' | undefined {
+  return existingActions(host).find((action): action is 'connect' | 'start' => action === 'connect' || action === 'start');
+}
+
+/**
+ * The host this install's data directory already holds (owner 12-05: the same name is the same host). Keeping it —
+ * connecting, or starting and connecting — is the choice offered first; 重装 says it changes the key, and the footer's
+ * 「开始安装」 waits for its confirmation.
+ */
+export function TargetHost({ host, savedName, choice, confirmed, busy, onChoice, onConfirmed }: {
+  host: ExistingHost; savedName?: string; choice: TargetChoice; confirmed: boolean; busy: boolean;
+  onChoice(choice: TargetChoice): void; onConfirmed(confirmed: boolean): void;
+}) {
+  const ids = useId();
+  const keep = keepAction(host);
+  const target = existingCopy.target;
+  return <section className="workstation-dialog-section workstation-dialog-target" aria-labelledby={`${ids}-title`}>
+    <h3 id={`${ids}-title`}>{target.title}</h3>
+    <p>{target.intro(host.dataDir, host.origin, savedName)}</p>
+    <div className="workstation-dialog-choices" role="radiogroup" aria-label={target.choice}>
+      {keep && <label><input type="radio" name={`${ids}-choice`} checked={choice === 'keep'} disabled={busy}
+        onChange={() => onChoice('keep')} />{keep === 'connect' ? target.connect : target.start}</label>}
+      <label><input type="radio" name={`${ids}-choice`} checked={choice === 'reinstall'} disabled={busy}
+        onChange={() => onChoice('reinstall')} />{target.reinstall}</label>
+    </div>
+    {choice === 'reinstall' && <>
+      <p className="workstation-dialog-warning">{target.warning}</p>
+      <label className="workstation-dialog-confirm"><input type="checkbox" checked={confirmed} disabled={busy}
+        onChange={event => onConfirmed(event.target.checked)} />{target.confirm}</label>
+    </>}
+  </section>;
+}
+
 const marks = { pass: '✓', warn: '△', fail: '✗' } as const;
 
-/** ③ 预检结果: each check with its mark, reason and fix; the missing Docker check offers the app's install or the manual way. */
-export function CheckList({ checks, dockerInstall, facts, busy, docker }: {
+/**
+ * ③ 预检结果: each check with its mark, reason and fix; the missing Docker check offers the app's install or the manual
+ * way, a taken port 「改用 N」 (`onUsePort`).
+ */
+export function CheckList({ checks, dockerInstall, facts, busy, docker, onUsePort }: {
   checks: readonly HostCheck[]; dockerInstall?: DockerInstallOffer; facts: HostFacts; busy: boolean;
   /** 「自动安装 Docker」 and its preview, under the Docker check. */
   docker: { open: boolean; onOpen(): void; panel: ReactNode };
+  onUsePort?(port: number): void;
 }) {
   return <ul className="workstation-dialog-checks" aria-label={checkCopy.title}>{checks.map(item => <li key={item.id} data-status={item.status}>
     <span className="workstation-dialog-mark" role="img" aria-label={checkCopy.status[item.status]}>{marks[item.status]}</span>
@@ -272,6 +315,8 @@ export function CheckList({ checks, dockerInstall, facts, busy, docker }: {
           : <div className="workstation-dialog-actions"><Button size="small" disabled={busy} onClick={docker.onOpen}>{dockerCopy.action}</Button></div>)
         : <p className="workstation-dialog-note workstation-dialog-manual-docker">
           {dockerInstall.reason === 'systemd' ? dockerCopy.noSystemd : dockerCopy.unsupported(facts.system)}{'\n'}{dockerCopy.manual}</p>)}
+      {item.action === 'use-port' && item.port !== undefined && onUsePort && <div className="workstation-dialog-actions">
+        <Button size="small" disabled={busy} onClick={() => onUsePort(item.port!)}>{checkCopy.port.suggest(item.port)}</Button></div>}
     </div>
   </li>)}</ul>;
 }
