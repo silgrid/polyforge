@@ -33,8 +33,14 @@ export function isThemeSource(value: unknown): value is ThemeSource {
   return value === 'system' || value === 'light' || value === 'dark';
 }
 
-export function windowBackground(dark: boolean): string {
-  return dark ? WINDOW_BACKGROUND.dark : WINDOW_BACKGROUND.light;
+/** A page's canvas colour, setThemeSource's second argument: `#rrggbb` only. */
+export function isWindowCanvas(value: unknown): value is string {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+}
+
+/** The shown page's canvas (a palette it picked, such as 雾青), else the scheme's. */
+export function windowBackground(dark: boolean, canvas?: string): string {
+  return canvas ?? (dark ? WINDOW_BACKGROUND.dark : WINDOW_BACKGROUND.light);
 }
 
 /** The client window's inset title bar: macOS only; other platforms keep the system title bar and get none. */
@@ -78,10 +84,13 @@ export function exposedWindowChrome(platform: string, ipc: PreloadIpc): WindowCh
   };
 }
 
-/** window.polyforgeClient.setThemeSource, on every platform. The main process checks the sender and value again. */
-export function themeSourceSetter(ipc: PreloadIpc): (theme: ThemeSource) => void {
-  return theme => {
+/**
+ * window.polyforgeClient.setThemeSource, on every platform; a canvas that is no `#rrggbb` colour goes as none. The main
+ * process checks the sender and values again.
+ */
+export function themeSourceSetter(ipc: PreloadIpc): (theme: ThemeSource, canvas?: string) => void {
+  return (theme, canvas) => {
     if (!isThemeSource(theme)) throw new TypeError("setThemeSource accepts only 'system', 'light' or 'dark'.");
-    ipc.send(WINDOW_THEME_SOURCE, theme);
+    ipc.send(WINDOW_THEME_SOURCE, theme, isWindowCanvas(canvas) ? canvas : undefined);
   };
 }

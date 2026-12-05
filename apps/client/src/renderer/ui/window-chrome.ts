@@ -22,10 +22,11 @@ export function applyWindowChrome(root = document.documentElement) {
 }
 
 /**
- * Tells the client app the page's theme choice, so its window background and native theme match; a browser has no app.
- * The app knows schemes only: 雾青 goes as light.
+ * Tells the client app the page's theme choice, so its native theme and the colour around the page (the Mac window,
+ * Android's system bars) match; a browser has no app. The app knows schemes only: 雾青 goes as light, with its canvas.
  */
 export function setAppThemeSource(choice: ThemeChoice) {
   const set = bridge()?.setThemeSource;
-  if (typeof set === 'function') set(appThemeSource(choice));
+  const [theme, canvas] = appThemeSource(choice);
+  if (typeof set === 'function') set(theme, canvas);
 }

@@ -26,7 +26,7 @@ export const settingsDialog = (page: Page) => page.getByRole('dialog', { name: '
 /**
  * The client app's bridge as its preload exposes it: setThemeSource takes only system, light or dark and throws on
  * anything else (main/window-chrome.ts themeSourceSetter; the Android and iOS shells alike). `window.themeSources`
- * records the calls.
+ * records each call: its theme, and the canvas after a space when the page gave one.
  */
 export async function appBridge(page: Page) {
   await page.addInitScript(() => {
@@ -35,9 +35,9 @@ export async function appBridge(page: Page) {
     Object.assign(window, {
       themeSources,
       polyforgeClient: {
-        setThemeSource: (theme: string) => {
+        setThemeSource: (theme: string, canvas?: string) => {
           if (theme !== 'system' && theme !== 'light' && theme !== 'dark') throw new TypeError('Invalid theme source.');
-          themeSources.push(theme);
+          themeSources.push(canvas === undefined ? theme : `${theme} ${canvas}`);
         },
         state: async () => state, check: async () => state, install: async () => state, onChange: () => () => undefined,
       },

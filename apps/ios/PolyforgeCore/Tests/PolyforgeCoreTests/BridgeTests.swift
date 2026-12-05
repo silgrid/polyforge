@@ -191,7 +191,7 @@ final class BridgeTests: XCTestCase {
 
     /// No fixed wait after a load judges the host page (dev.30 SHELLFIX, as Android in dev.28 ANDLOAD): a page still
     /// downloading 5 s after its load began is slow, not old. The host's version gate is the device API at pairing and
-    /// login (HostAPIError.tooOld). The app layer builds only on a Mac, so its sources are read here.
+    /// login (HostFailure.tooOld). The app layer builds only on a Mac, so its sources are read here.
     func testNoTimedPageCheck() throws {
         let ios = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../..").standardized
         var read = 0

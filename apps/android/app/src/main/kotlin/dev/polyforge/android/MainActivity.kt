@@ -168,14 +168,19 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     @Composable
     private fun Root() {
         val dark = when (m.themeSource) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
+        // The page's canvas behind the system bars while the page itself shows (not a loading, error or Tailscale
+        // screen of the shell's), their icons by its contrast (SystemBars); the shell's screens keep their own colours.
+        val pageCanvas = m.pageCanvas.takeIf { m.screen == Screen.Web && m.loading == null && m.webError == null && m.webGate == null }
+        val darkBars = pageCanvas?.let { !SystemBars.darkIcons(it) } ?: dark
         LaunchedEffect(m.screen, m.webHost, m.ts.mode, m.webGate) { syncWatch() }
-        LaunchedEffect(dark) {
+        LaunchedEffect(darkBars) {
             val t = android.graphics.Color.TRANSPARENT
-            enableEdgeToEdge(if (dark) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t),
-                if (dark) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t))
+            enableEdgeToEdge(if (darkBars) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t),
+                if (darkBars) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t))
         }
         PfTheme(dark) {
-            Surface(Modifier.fillMaxSize(), color = LocalPf.current.canvas) {
+            Surface(Modifier.fillMaxSize(), color = pageCanvas?.let { androidx.compose.ui.graphics.Color(it) } ?: LocalPf.current.canvas,
+                contentColor = LocalPf.current.text) {
                 // plan §2.2 窗口区域: system bars, cutout and IME as padding (bottom = max(ime, navigation bar)).
                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     val web = shell
@@ -627,7 +632,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         }
     }
 
-    override fun theme(value: String) { m.themeSource = value }
+    override fun theme(value: String, canvas: Int?) { m.themeSource = value; m.pageCanvas = canvas }
 
     override fun mainFrameFailed(message: String, httpStatus: Int, retryAfter: Int?, tls: Boolean) {
         if (m.screen != Screen.Web) return

@@ -397,9 +397,12 @@ export type ClientAppBridge = {
   windowChrome?: WindowChrome;
   /**
    * Sets the app's theme (Electron nativeTheme.themeSource) and the window background to match the page's theme.
-   * Throws a TypeError for any other value.
+   * Throws a TypeError for any other value. `canvas` (`#rrggbb`) is the page's --canvas for a palette it picked (雾青
+   * goes as light with its own colour): the Mac app paints its window with it, the Android app its system bars, instead
+   * of the scheme's colour. Anything but `#rrggbb` is ignored; so is the argument in the iPhone app and in apps older
+   * than dev.30.
    */
-  setThemeSource(theme: 'system' | 'light' | 'dark'): void;
+  setThemeSource(theme: 'system' | 'light' | 'dark', canvas?: string): void;
   /** Switching between and adding hosts. */
   workstations: ClientWorkstations;
   /** Installing a remote host over SSH. */
