@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/settings/SettingsWorkstations.tsx (LocalHostKey), apps/client/src/shared/workstation-copy.ts (hostKey), apps/client/src/renderer/workstations.css
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
+import { goToSettings, showHostTab } from './settings-nav.ts';
 
 // 本机's host key in Settings → 主机, through the Mac app's local-only bridge (window.polyforgeLocalWorkstation), faked
 // in the page. The app copies and clears the clipboard itself (main/local-host-key.ts, unit tested); the fake records
@@ -45,8 +46,9 @@ async function open(page: Page, fake: { rows?: Row[]; local: boolean }) {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
-  await expect(card(page)).toBeVisible();
+  await goToSettings(page, '此主机');
+  // This Mac's own key is under 数据 (the Mac app's tabs of 此主机).
+  await showHostTab(page, '数据');
 }
 
 /** Light and dark screenshots, each after the theme's colour transitions settled. */
@@ -141,9 +143,9 @@ test('本机: 「复制主机密钥」 asks first, then says the clipboard clear
   await group.getByRole('button', { name: '显示主机密钥' }).click();
   await page.getByRole('dialog', { name: '显示本机的主机密钥？' }).getByRole('button', { name: '显示', exact: true }).click();
   await expect(group.getByLabel('主机密钥', { exact: true })).toHaveValue(hostKey);
-  const nav = settings(page).getByRole('navigation', { name: '设置分类' });
-  await nav.getByRole('button', { name: '外观' }).click();
-  await nav.getByRole('button', { name: '此主机', exact: true }).click();
+  await goToSettings(page, '外观');
+  await goToSettings(page, '此主机');
+  await showHostTab(page, '数据');
   await expect(keyGroup(page).getByRole('button', { name: '显示主机密钥' })).toBeVisible();
   await expect(keyGroup(page).getByLabel('主机密钥', { exact: true })).toHaveCount(0);
 

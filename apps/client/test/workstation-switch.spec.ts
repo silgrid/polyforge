@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/WorkstationMenu.tsx, apps/client/src/renderer/client-workstations.ts, apps/client/src/renderer/settings/WorkstationDialog.tsx, apps/client/src/renderer/settings/SettingsWorkstations.tsx, apps/client/src/renderer/workstations.css, apps/client/src/shared/workstation-install.ts, apps/client/src/shared/workstation-copy.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 
 // The Mac app's host bridge (window.polyforgeClient.workstations) and its local-only export bridge, faked in the page:
 // each call is recorded, and a test sets the next results through window.__fakeResults.
@@ -113,7 +114,7 @@ const category = (page: Page, name: string) =>
 
 async function openHostSettings(page: Page, name = '此主机') {
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await category(page, name).click();
+  await goToSettings(page, name);
 }
 
 /**
@@ -201,7 +202,7 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await summary(page).click();
   await options(page).getByRole('button', { name: /^办公室 Linux/ }).click();
   await expect(toastBox(page)).toHaveText('办公室 Linux 拒绝了密钥，请更新密钥。');
-  await expect(category(page, '这台 Mac 保存的主机')).toHaveAttribute('aria-current', 'page');
+  await expectSettingsPage(page, '这台 Mac 保存的主机');
   const detail = settings(page).getByRole('region', { name: '办公室 Linux' });
   const key = detail.getByLabel('密钥', { exact: true });
   await expect(key).toBeFocused();
@@ -404,7 +405,7 @@ test('此主机 edits the shown host in place; 这台 Mac 保存的主机 lists 
   expect(copied).toContain("--scheme https --host 'office.example.com' --port 8443 --data-dir '/srv/polyforge/data'");
   // Not this Mac's own host: no export.
   await expect(dialog.getByRole('button', { name: '导出数据' })).toHaveCount(0);
-  await category(page, '这台 Mac 保存的主机').click();
+  await goToSettings(page, '这台 Mac 保存的主机');
   const all = dialog.getByRole('region', { name: '主机', exact: true });
   await expect(all).toContainText('本设备');
   await expect(all.getByRole('button', { name: '添加远程主机' })).toBeVisible();
@@ -510,7 +511,7 @@ test('此主机 edits the shown host in place; 这台 Mac 保存的主机 lists 
   await expect(all.locator('.pf-settings-list-row')).toHaveText([/^本机/, /^办公室 Linux/]);
   // The shown host's row goes to 此主机.
   await all.getByRole('button', { name: /^办公室 Linux/ }).click();
-  await expect(category(page, '此主机')).toHaveAttribute('aria-current', 'page');
+  await expectSettingsPage(page, '此主机');
   // A new key for the shown host at the same address signs it in again; a refusal shows at the group.
   const currentKey = current.getByLabel('密钥', { exact: true });
   await currentKey.fill('rotated');
@@ -726,11 +727,11 @@ test('the Mac app menu\'s 「设置…」 (⌘,) opens 设置 on the page shown 
   await page.evaluate(() => (window as unknown as { chooseSettings(): void }).chooseSettings());
   await expect(settings(page)).toBeVisible();
   // On the page shown last (S17): 对外访问, then closed and chosen again.
-  await category(page, '对外访问').click();
+  await goToSettings(page, '对外访问');
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
   await expect(settings(page)).toHaveCount(0);
   await page.evaluate(() => (window as unknown as { chooseSettings(): void }).chooseSettings());
-  await expect(category(page, '对外访问')).toHaveAttribute('aria-current', 'page');
+  await expectSettingsPage(page, '对外访问');
 });
 
 test('a narrow window keeps the menu on screen and the address beside its port, under it below 350px', async ({ page }) => {

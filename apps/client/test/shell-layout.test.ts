@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Session } from '../src/shared/contract.ts';
 import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from '../src/renderer/pane-layout.ts';
 import { decodeClientState } from '../src/renderer/client-state.ts';
-import { defaultPreferences, fontStackProblem, mergePreferences, scrollbackProblem, terminalFontFamily, uiScale } from '../src/renderer/shell-preferences.ts';
+import { defaultPreferences, fontStackProblem, mergePreferences, rangePreferences, scrollbackProblem, terminalFontFamily, uiScale } from '../src/renderer/shell-preferences.ts';
 
 const row = (id: string): Session => ({ id, title: id, cwd: '/work', harness: 'pi', archived: false, workspace: null, general: false });
 const rows = (...ids: string[]) => new Map(ids.map(id => [id, row(id)]));
@@ -64,18 +64,21 @@ test('malformed or oversized layouts are ignored', () => {
 });
 
 test('preferences keep known values only', () => {
-  assert.deepEqual(mergePreferences(defaultPreferences, { chatFontSize: '18', chatContentWidth: 'wide', compact: 'yes', paneMinWidth: '280' }),
-    { ...defaultPreferences, chatFontSize: '18', paneMinWidth: '280' });
+  assert.deepEqual(mergePreferences(defaultPreferences, { chatFontSize: '18', chatContentWidth: 'wide', compact: 'yes', paneMinWidth: '1200' }),
+    { ...defaultPreferences, chatFontSize: '18', paneMinWidth: '1200' });
   assert.deepEqual(mergePreferences(defaultPreferences, null), defaultPreferences);
   assert.deepEqual(mergePreferences(defaultPreferences, { chatSendKey: 'modifier', compact: true }),
     { ...defaultPreferences, chatSendKey: 'modifier', compact: true });
 });
 
-test('the pane minimum width keeps whole 10 px steps from 280 to 640; a saved preset reads as it is', () => {
-  for (const value of ['280', '380', '490', '640']) {
+// Owner 12-05: 600–1980 px (it was 280–640). A value saved before reads as the default 640 when it is under 600 (no
+// carrying over: plan Q-D); one an older client cannot read (over 640) reads there as its default the same way.
+test('the pane minimum width keeps whole 10 px steps from 600 to 1980; an older value under 600 reads as the default', () => {
+  assert.deepEqual(rangePreferences.paneMinWidth, { min: 600, max: 1980, step: 10 });
+  for (const value of ['600', '640', '1250', '1980']) {
     assert.equal(mergePreferences(defaultPreferences, { paneMinWidth: value }).paneMinWidth, value);
   }
-  for (const value of ['270', '650', '495', '490.0', ' 490', '', 490, null]) {
+  for (const value of ['280', '380', '590', '1990', '1255', '1250.0', ' 1250', '', 1250, null]) {
     assert.equal(mergePreferences(defaultPreferences, { paneMinWidth: value }).paneMinWidth, '640');
   }
 });

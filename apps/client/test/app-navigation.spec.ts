@@ -301,28 +301,31 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     // 外观 holds the sizes and the layout (S3); a choice of a few short options is segments (C10).
     await settings.getByRole('slider', { name: '对话字号' }).fill('18');
     await settings.getByRole('group', { name: /^会话宽度/ }).getByRole('radio', { name: '窄', exact: true }).check();
-    await settings.getByRole('slider', { name: '窗格最小宽度' }).press('Home');
+    // 600–1980 px (owner 12-05): at its widest, two panes take 1980 px each and the split scrolls.
+    await settings.getByRole('slider', { name: '窗格最小宽度' }).press('End');
     await settings.getByRole('switch', { name: '紧凑列表' }).check();
     await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
     await settings.getByRole('group', { name: /^发送快捷键/ }).getByRole('radio', { name: 'Ctrl / ⌘ + Enter', exact: true }).check();
     // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
     await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
-    await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['外观', '使用偏好', '终端', '此主机',
-      'GitHub', 'Git 身份', '对外访问', '手机', '开发环境', 'Harness', '子代理', '能力档', '连接', '项目', '工作空间']);
+    await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['界面', '主机', 'Harness', '子代理',
+      '能力档', 'AIHub', '工作空间']);
     await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
     const expectApplied = async () => {
       await expect(root).toHaveAttribute('data-chat-width', 'narrow');
       expect(await fontSize()).toBe('18px');
       await expect(send).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
-      await expect(jump).toHaveCount(0);
+      await expect(jump).toBeVisible();
+      expect(await page.locator('.conversation-pane').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width))))
+        .toEqual([1980, 1980]);
       await expect(page.locator('.app-shell')).toHaveAttribute('data-compact', 'true');
       // Two lines since the time line under the title (D24): compact keeps them tight.
       expect((await row.boundingBox())!.height).toBeLessThanOrEqual(32 * screen.scale);
     };
     await expectApplied();
     await expect.poll(() => savedState(page)).toMatchObject({
-      chatFontSize: '18', chatContentWidth: 'narrow', chatSendKey: 'modifier', paneMinWidth: '280', compact: true,
+      chatFontSize: '18', chatContentWidth: 'narrow', chatSendKey: 'modifier', paneMinWidth: '1980', compact: true,
     });
     await page.reload();
     await expectApplied();
@@ -392,9 +395,9 @@ test('the chat font size slider steps by keyboard, sizes the conversation as it 
   await expect(width).toHaveValue('640');
   await expect(resetWidth).toBeDisabled();
   await width.press('Home');
-  await expect(width).toHaveValue('280');
+  await expect(width).toHaveValue('600');
   // A slider writes once it comes to rest; ↺ then writes the default at once.
-  await expect.poll(async () => (await savedState(page)).paneMinWidth).toBe('280');
+  await expect.poll(async () => (await savedState(page)).paneMinWidth).toBe('600');
   await resetWidth.click();
   await expect(width).toHaveValue('640');
   await expect(resetWidth).toBeDisabled();

@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/work-items-view.css, apps/client/src/renderer/WorkStepPreview.tsx, apps/client/src/renderer/work-step-preview.css, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/JobAnswer.tsx, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/scope-picker.css, apps/client/src/renderer/ReadFailure.tsx, apps/client/src/renderer/read-failure.css, apps/client/src/renderer/markdown-list-continuation.ts, apps/client/src/renderer/mobile-shell.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 import { join } from 'node:path';
 import { pickScope, scopeButton, scopeChoices, scopeGroup, scopeMenu } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
@@ -607,8 +608,8 @@ test('工单页从未配置提示直达 Polyforge AIHub', async ({ page }) => {
   await page.getByRole('button', { name: '工单入口' }).click();
   await page.getByRole('button', { name: '设置 Polyforge', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '连接', exact: true }))
-    .toHaveAttribute('aria-current', 'page');
+  await expect(settings).toBeVisible();
+  await expectSettingsPage(page, '连接');
 });
 
 test('中央工单发现问题变化时刷新，保留此前原文且不提交', async ({ page }) => {
@@ -2531,7 +2532,7 @@ test('右栏的工单链接只用一次：目标不在列表里时不切换标�
   await jobs.getByRole('button', { name: '返回列表', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
+  await goToSettings(page, '此主机');
   await settings.getByRole('button', { name: '退出此浏览器', exact: true }).click();
   await page.getByRole('dialog', { name: '退出此浏览器？' }).getByRole('button', { name: '退出', exact: true }).click();
   await page.getByRole('button', { name: '设置主机', exact: true }).click();

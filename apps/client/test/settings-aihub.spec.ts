@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/settings/SettingsAihub.tsx, apps/client/src/renderer/settings/aihub-client.ts, apps/client/src/renderer/settings/settings-aihub.css, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/settings/SettingsProjects.tsx, apps/client/src/renderer/settings/SettingsWorkspaces.tsx, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/aihub-label.ts, apps/client/src/renderer/settings/projects-client.ts, apps/client/src/shared/bundle-update-reasons.ts, apps/client/src/shared/workspace-wire.ts
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
+import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 import { scopeChoices } from './scope-picker.ts';
 
 // 设置 → Polyforge with the host's built-in AIHub (polyforge#286 P1): the AIHub tab in each of its states, the empty
@@ -13,9 +14,8 @@ const detail = (page: Page) => settings(page).getByRole('region', { name: 'AIHub
 /** A row's value on the details (ui.tsx Row), by its label. */
 const fact = (page: Page, label: string) => detail(page).locator('.pf-settings-row')
   .filter({ has: page.locator('.pf-settings-row-label', { hasText: new RegExp(`^${label}$`) }) }).locator('.pf-settings-row-control');
-/** AIHub › 连接 / 项目 and 工作空间, pages of 设置's navigation (dev.30). */
-const tab = (page: Page, name: 'AIHub' | '项目' | '工作空间') => settings(page).getByRole('navigation', { name: '设置分类' })
-  .getByRole('button', { name: name === 'AIHub' ? '连接' : name, exact: true });
+/** AIHub's 连接 (its 详情 tab) and 项目, and 工作空间: the page names of 设置 (settings-nav.ts). */
+const tab = (name: 'AIHub' | '项目' | '工作空间') => name === 'AIHub' ? '连接' : name;
 type Trace = { method: string; pathname: string; action?: string }[];
 
 const admin = { userId: 'usr_owner', displayName: '张三', login: 'zhang' };
@@ -37,7 +37,7 @@ async function open(page: Page, options: Record<string, unknown>, which: 'AIHub'
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await tab(page, which).click();
+  await goToSettings(page, tab(which));
 }
 
 async function actions(page: Page) {
@@ -153,7 +153,7 @@ for (const { reason, disabled = true, value, fix } of executionCases) {
     if (reason === 'no-workspace') {
       await row.getByRole('button', { name: '去工作空间映射 ›' }).click();
       await expect(settings(page).getByRole('heading', { name: '工作空间', exact: true })).toBeVisible();
-      await expect(tab(page, '工作空间')).toHaveAttribute('aria-current', 'page');
+      await expectSettingsPage(page, tab('工作空间'));
     } else await expect(detail(page).getByRole('button', { name: '去工作空间映射 ›' })).toHaveCount(0);
   });
 }
@@ -374,7 +374,7 @@ test('工作空间 names a stop under way as the AIHub tab does: 正在停止, n
   list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['notes'] }] }] } }, '工作空间');
   const builtin = settings(page).getByRole('region', { name: '工作空间详情' }).locator('.pf-settings-binding').first();
   await expect(builtin.locator('.pf-settings-badge')).toHaveText('正在停止');
-  await tab(page, 'AIHub').click();
+  await goToSettings(page, tab('AIHub'));
   await expect(detail(page).getByRole('heading', { name: /^内置 AIHub/ }).locator('.pf-settings-badge')).toHaveText('正在停止');
 });
 
@@ -410,7 +410,7 @@ test('a team AIHub\'s details: 配置文件 a row, 编辑 › to a mapping\'s wo
   const mappings = detail(page).getByRole('region', { name: '工作空间映射', exact: true });
   await expect(mappings).toContainText('web');
   await mappings.getByRole('button', { name: '编辑 ›', exact: true }).click();
-  await expect(tab(page, '工作空间')).toHaveAttribute('aria-current', 'page');
+  await expectSettingsPage(page, tab('工作空间'));
   await expect(settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('heading', { name: 'work', exact: true })).toBeVisible();
 });
 
@@ -490,7 +490,7 @@ test('a quarantine entry the owner did not make: 「知道了」 hides it for go
   await page.reload();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await tab(page, 'AIHub').click();
+  await goToSettings(page, tab('AIHub'));
   await expect(fact(page, '最近快照')).toBeVisible();
   await expect(quarantineNote(page)).toHaveCount(0);
 

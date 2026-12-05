@@ -7,6 +7,7 @@ import type { Server } from 'node:https';
 import { dirname, join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
+import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 import type { SettingsHarnessDefaults } from '../src/renderer/settings/types.ts';
 import { HttpError, readJson } from '../../workstation/service/http.ts';
 import { createHostImage } from '../../workstation/service/host-image.ts';
@@ -90,7 +91,7 @@ async function openSettings(page: Page) {
 
 async function openWorkstationPage(page: Page) {
   await openSettings(page);
-  await category(page, '此主机').click();
+  await goToSettings(page, '此主机');
 }
 
 /** Nothing on the open settings page sticks out sideways or scrolls sideways, the page or anything in it. */
@@ -254,7 +255,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   await expect(settings(page).getByRole('button', { name: /^(保存|取消)$/ })).toHaveCount(0);
   // The Shell panel's terminal settings are a page of their own: 设置 › 界面 › 终端 (dev.30); its 字号 is a slider as
   // every font size (C10).
-  await category(page, '终端').click();
+  await goToSettings(page, '终端');
   const terminal = settings(page).getByRole('region', { name: '终端面板', exact: true });
   await expect(terminal.getByRole('textbox', { name: '历史行数' })).toBeVisible();
   await expect(terminal.getByRole('group', { name: /^光标样式/ }).getByRole('radio', { name: '方块' })).toBeVisible();
@@ -264,7 +265,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   await expect(terminal.getByRole('combobox', { name: '字号' })).toHaveCount(0);
   // Boolean preferences are switches: a pill that turns blue when on, operable with Space. 紧凑列表 is a layout choice,
   // on 外观 › 布局 beside 会话宽度 and 窗格最小宽度 (S3).
-  await category(page, '外观').click();
+  await goToSettings(page, '外观');
   const compact = settings(page).getByRole('region', { name: '布局', exact: true }).getByRole('switch', { name: '紧凑列表' });
   await expect(compact).not.toBeChecked();
   await expect(compact).toHaveCSS('appearance', 'none');
@@ -290,8 +291,8 @@ test('opens the general, Harness and version surfaces with honest availability',
   await expect(settings(page).getByRole('button', { name: '打开引导', exact: true })).toHaveCount(0);
   await steps.getByRole('button', { name: '管理连接', exact: true }).click();
   await expect(settings(page)).toBeVisible();
-  await expect(category(page, 'Harness')).toHaveAttribute('aria-current', 'page');
-  await category(page, 'Harness').click();
+  await expectSettingsPage(page, 'Harness');
+  await goToSettings(page, 'Harness');
   await expect(harnessPanel(page).getByRole('heading', { name: 'Harness', exact: true })).toHaveCount(1);
   await expect(harnessPanel(page).getByRole('combobox', { name: 'Harness', exact: true })).toHaveCount(0);
   await expect(harnessList(page).getByRole('button')).toHaveText(['Pi', 'Claude Code']);
@@ -330,7 +331,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   await expect(metadata('图片输入')).toHaveText('支持');
   await page.screenshot({ path: info.outputPath('client-settings.png') });
   // The workstation's version and its check are on 主机 → 此主机; the popover checks as it opens.
-  await category(page, '此主机').click();
+  await goToSettings(page, '此主机');
   const trigger = versionTrigger(page);
   await trigger.click();
   const version = versionPanel(page);
@@ -659,10 +660,10 @@ test('the settings dialog is 80% of its earlier width, 88% of its earlier height
   writeFileSync(info.outputPath('station', 'components', 'selection.json'), JSON.stringify({ current: currentBundle, previous: null, pending: null }));
   await signIn(page);
   const pages: [string, () => Promise<void>][] = [
-    ...['外观', '使用偏好', '终端', '此主机', '对外访问', '手机'].map(name => [name, () => category(page, name).click()] as [string, () => Promise<void>]),
-    ['Harness · Pi', () => category(page, 'Harness').click()],
+    ...['外观', '使用偏好', '终端', '此主机', '对外访问', '手机'].map(name => [name, () => goToSettings(page, name)] as [string, () => Promise<void>]),
+    ['Harness · Pi', () => goToSettings(page, 'Harness')],
     ['Harness · Claude Code', () => harnessList(page).getByRole('button', { name: 'Claude Code', exact: true }).click()],
-    ...['子代理', '能力档', '连接', '项目', '工作空间'].map(name => [name, () => category(page, name).click()] as [string, () => Promise<void>]),
+    ...['子代理', '能力档', '连接', '项目', '工作空间'].map(name => [name, () => goToSettings(page, name)] as [string, () => Promise<void>]),
   ];
   for (const [width, height] of [[1280, 800], [1440, 900]]) {
     await page.setViewportSize({ width, height });
@@ -712,7 +713,7 @@ test('a default model given without options never shows a managed connection\'s 
     await page.reload();
     await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
     await openSettings(page);
-    await category(page, 'Harness').click();
+    await goToSettings(page, 'Harness');
     const line = harnessSection(page, '默认值').locator('.pf-settings-default-readonly').filter({ hasText: '新会话默认模型' });
     await expect(line.locator('.pf-settings-row-control > span'), next).toHaveText(shown);
     expect(await settings(page).evaluate(dialog => dialog.textContent), next).not.toMatch(/polyforge-[0-9a-f]{8}-/);
@@ -741,7 +742,7 @@ test('switches Harness installation and defaults independently on a narrow scree
   await signIn(page);
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await openSettings(page);
-  await category(page, 'Harness').click();
+  await goToSettings(page, 'Harness');
   const pi = harnessList(page).getByRole('button', { name: 'Pi', exact: true });
   const claude = harnessList(page).getByRole('button', { name: 'Claude Code', exact: true });
   const installation = harnessSection(page, '安装状态');
@@ -820,7 +821,7 @@ test('a default changed while another one saves is saved after it, and both are 
   });
   await signIn(page);
   await openSettings(page);
-  await category(page, 'Harness').click();
+  await goToSettings(page, 'Harness');
   const defaults = harnessSection(page, '默认值');
   const model = defaults.getByLabel('新会话默认模型');
   const effort = defaults.getByLabel('新会话默认思考档位');
@@ -853,7 +854,7 @@ for (const fault of ['network', '404'] as const) {
     await signIn(page);
     await expect.poll(() => reads).toBe(2);
     await openSettings(page);
-    await category(page, 'Harness').click();
+    await goToSettings(page, 'Harness');
     await expect(harnessSection(page, '安装状态').getByRole('status')).toHaveText('已安装');
     expect(reads).toBeGreaterThan(2);
   });
@@ -889,7 +890,7 @@ test('a saved Harness setting and a closed settings dialog bring every open sess
   const chip = page.getByRole('button', { name: '选择模型', exact: true });
   await expect(chip).toHaveText('Fast Model');
   await openSettings(page);
-  await category(page, 'Harness').click();
+  await goToSettings(page, 'Harness');
   const defaults = harnessSection(page, '默认值');
   await expect(defaults.getByLabel('新会话默认模型')).toHaveValue('fixture / swift');
   await defaults.getByLabel('新会话默认模型').selectOption('fixture / deep');
@@ -909,7 +910,7 @@ test('此主机 shows the host, its two layers and a pointer to Harness instead 
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: { harnesses: { pi: 'ready' } } })).ok()).toBe(true);
   await signIn(page);
   await openSettings(page);
-  await category(page, '此主机').click();
+  await goToSettings(page, '此主机');
   // The page's title is the page's name with its connection as a badge (Q3; 连接状态 is no row of its own).
   await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-head h2')).toHaveText('此主机已连接');
   const row = (region: string, label: string) => settings(page).getByRole('region', { name: region, exact: true })
@@ -942,7 +943,7 @@ test('此主机 shows the host, its two layers and a pointer to Harness instead 
   }
   await page.screenshot({ path: info.outputPath('client-settings-workstation.png') });
   await row('版本', 'Harness').getByRole('button', { name: '前往 Harness', exact: true }).click();
-  await expect(category(page, 'Harness')).toHaveAttribute('aria-current', 'page');
+  await expectSettingsPage(page, 'Harness');
 });
 
 test('refreshes the Claude catalog after CLI login and retries when the runtime has no catalog', async ({ page }) => {
@@ -979,7 +980,7 @@ test('refreshes the Claude catalog after CLI login and retries when the runtime 
   });
   await signIn(page);
   await openSettings(page);
-  await category(page, 'Harness').click();
+  await goToSettings(page, 'Harness');
   await harnessList(page).getByRole('button', { name: 'Claude Code', exact: true }).click();
   const models = harnessSection(page, '模型列表管理');
   const auth = harnessSection(page, '授权状态（登录）');
@@ -1021,7 +1022,7 @@ test('a Claude Code model lists only what Claude Code reports and says a session
   ] } } }));
   await signIn(page);
   await openSettings(page);
-  await category(page, 'Harness').click();
+  await goToSettings(page, 'Harness');
   await harnessList(page).getByRole('button', { name: 'Claude Code', exact: true }).click();
   const models = harnessSection(page, '模型列表管理');
   await expect(models.getByText('Claude Code 的模型参数只读；默认思考档位在「默认值」设。')).toBeVisible();
@@ -1101,7 +1102,7 @@ test('saves Pi authorization separately from its models and refreshes the catalo
   });
   await signIn(page);
   await openSettings(page);
-  await category(page, 'Harness').click();
+  await goToSettings(page, 'Harness');
   const auth = harnessSection(page, '授权状态（登录）');
   const models = harnessSection(page, '模型列表管理');
   const authorization = (provider: string) => auth.locator(`.pf-settings-pi-authorization[data-provider="${provider}"]`);
@@ -1229,7 +1230,7 @@ test('groups models by provider and keeps confirmed capabilities and defaults ac
   await signIn(page);
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await openSettings(page);
-  await category(page, 'Harness').click();
+  await goToSettings(page, 'Harness');
   const models = harnessSection(page, '模型列表管理');
   const managed = models.getByRole('region', { name: '已配置连接 · 团队网关', exact: true });
   const builtin = models.getByRole('region', { name: 'Pi 原生目录 · native-provider', exact: true });
@@ -1305,7 +1306,7 @@ test('edits Cell settings in place; the Workflow tab is gone (工作流 is its o
   });
   await signIn(page);
   await openSettings(page);
-  await category(page, '连接').click();
+  await goToSettings(page, '连接');
   // The workflows moved to the rail's 「工作流」 page (dev.28 WF design §8): 设置 has no Workflow page.
   await expect(settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: /Workflow|工作流/ })).toHaveCount(0);
   const cellDetail = settings(page).getByRole('region', { name: 'AIHub 详情' });
@@ -1387,7 +1388,7 @@ test('recovers from a read failure and does not claim a conflicting write saved'
   rejectReads = true;
   await signIn(page);
   await openSettings(page);
-  await category(page, '连接').click();
+  await goToSettings(page, '连接');
   // One alert says it, not an alert inside an alert (PageNotices around ReadState).
   await expect(settings(page).getByRole('alert').filter({ hasText: '设置读取暂不可用' })).toHaveCount(1);
   rejectReads = false;
@@ -1409,7 +1410,7 @@ test('recovers from a read failure and does not claim a conflicting write saved'
   expect(stored().limit).toBe(5);
   // Removing a candidate applies once confirmed (it is the custom tier's last); refused, the list stays as it was and the
   // confirmation says why.
-  await category(page, '能力档').click();
+  await goToSettings(page, '能力档');
   const tierDetail = settings(page).getByRole('region', { name: '能力档详情' });
   await settings(page).getByRole('navigation', { name: '能力档列表' }).getByRole('button', { name: /^strong/ }).click();
   await tierDetail.getByRole('button', { name: '删除 Fast Model · fixture · 思考 高' }).click();
@@ -1441,7 +1442,7 @@ test('能力档 lists default and the lanes\' tiers as 未配置, adds models to
   const writes = recordWrites(page);
   await signIn(page);
   await openSettings(page);
-  await category(page, '能力档').click();
+  await goToSettings(page, '能力档');
   // The page says it is this host's only; the section says where it writes.
   await expect(settings(page).getByText('只对此主机：步骤按顺序尝试模型，未配置的档位用工作流默认值。')).toBeVisible();
   // The built-in names, each with its one line, read 未配置 though the catalog holds none of them.
@@ -1541,7 +1542,7 @@ test('能力档 offers a model whose ID has a colon, not one whose ID ends in an
   });
   await signIn(page);
   await openSettings(page);
-  await category(page, '能力档').click();
+  await goToSettings(page, '能力档');
   await tierDetail(page).getByRole('button', { name: '添加模型', exact: true }).click();
   const add = tierDetail(page).getByRole('group', { name: '添加模型', exact: true });
   await expect(add.getByRole('checkbox', { name: /^Fast Model/ })).toHaveCount(1);
@@ -1577,7 +1578,7 @@ test('能力档 names a connection\'s model by its name and the connection, neve
       ['aria-label', 'title', 'placeholder'].map(name => element.getAttribute(name) ?? ''))].join('\n'));
   await signIn(page);
   await openSettings(page);
-  await category(page, '能力档').click();
+  await goToSettings(page, '能力档');
   await tierList(page).getByRole('button', { name: /^cheap/ }).click();
   // The tier's list: the model's name first, the connection after it; a model no connection lists any more keeps its own ID.
   const rows = tierDetail(page).getByRole('listitem');
@@ -1624,7 +1625,7 @@ test('能力档: the last model\'s removal returns a built-in tier to 未配置 
   station.state({ limit: 2, tiers: { cheap: ['pi:fixture/swift'], strong: ['pi:fixture/swift:high'] } });
   await signIn(page);
   await openSettings(page);
-  await category(page, '能力档').click();
+  await goToSettings(page, '能力档');
   await expect(tierList(page).getByRole('button')).toHaveText(['default主力模型未配置', 'cheap便宜、快1 个模型', 'mid中等未配置', 'strong1 个模型', '新增档位']);
   const feedback = tierDetail(page).locator('.pf-settings-sr[role="status"]');
   // A built-in name: asked first too (every 删除 asks, K12), the row goes back to 未配置 (pf unsets it).
@@ -1663,7 +1664,7 @@ test('能力档: a refused reorder says why under the moved row, a refused remov
   station.state({ limit: 2, tiers: { cheap: ['pi:fixture/swift', 'pi:gateway-fixture/swift'] } });
   await signIn(page);
   await openSettings(page);
-  await category(page, '能力档').click();
+  await goToSettings(page, '能力档');
   await tierList(page).getByRole('button', { name: /^cheap/ }).click();
   const rows = tierDetail(page).getByRole('listitem');
   await expect(rows).toHaveCount(2);
@@ -1696,7 +1697,7 @@ test('能力档 without a model connection points to Harness instead of a picker
   const before = hostFile();
   await signIn(page);
   await openSettings(page);
-  await category(page, '能力档').click();
+  await goToSettings(page, '能力档');
   await expect(tierDetail(page).getByRole('heading', { name: 'default · 模型顺序' })).toBeVisible();
   await expect(tierDetail(page).getByText('请先在 Harness 里配置模型连接')).toBeVisible();
   await expect(tierDetail(page).getByRole('button', { name: '添加模型' })).toHaveCount(0);
@@ -1711,7 +1712,7 @@ test('能力档 without a model connection points to Harness instead of a picker
   await page.screenshot({ path: info.outputPath('client-settings-tiers-no-connections.png') });
   await form.getByRole('button', { name: '去 Harness ›' }).click();
   await expect(harnessPanel(page)).toBeVisible();
-  await expect(category(page, 'Harness')).toHaveAttribute('aria-current', 'page');
+  await expectSettingsPage(page, 'Harness');
   // It lands on 授权状态（登录）, where a connection is added.
   await expect(harnessSection(page, '授权状态（登录）')).toBeInViewport();
   // Nothing was written: the default Cell's file is as it was, and pf asked no reload.
@@ -1725,7 +1726,7 @@ test('adds a Cell in place: each field is checked, a refusal keeps the draft bes
   writeFileSync(path, '1');
   await signIn(page);
   await openSettings(page);
-  await category(page, '连接').click();
+  await goToSettings(page, '连接');
   const dialog = settings(page);
   // 「＋ 添加 AIHub」 under the list opens a blank row in place, not a dialog.
   const add = dialog.getByRole('button', { name: '添加 AIHub', exact: true });
@@ -1798,7 +1799,7 @@ test('adds a Cell in place: each field is checked, a refusal keeps the draft bes
 test('shows disconnected, denied and unavailable settings with a usable read retry', async ({ page }, info) => {
   await page.goto(origin);
   await openSettings(page);
-  await category(page, '连接').click();
+  await goToSettings(page, '连接');
   const dialog = settings(page);
   const add = dialog.getByRole('button', { name: '添加 AIHub', exact: true });
   await expect(add).toBeDisabled();
@@ -1816,7 +1817,7 @@ test('shows disconnected, denied and unavailable settings with a usable read ret
   await signIn(page);
   try {
     await openSettings(page);
-    await category(page, '连接').click();
+    await goToSettings(page, '连接');
     await expect(add).toBeDisabled();
   } finally { finishRead(); }
   await expect(dialog.getByRole('alert').first()).toContainText('当前账号无权读取或添加 AIHub');
@@ -1839,9 +1840,9 @@ test('shows disconnected, denied and unavailable settings with a usable read ret
   // (inventory b10).
   await expect(dialog.getByRole('button', { name: /^另有/ })).toHaveCount(0);
   await expect(dialog.getByRole('note').filter({ hasText: 'skills' })).toHaveCount(0);
-  await category(page, 'Harness').click();
+  await goToSettings(page, 'Harness');
   await expect(dialog.getByRole('note').filter({ hasText: 'skills' })).toHaveText('~/.claude/skills/polyforge 已存在且不是主机建立的链接，主机未替换。');
-  await category(page, '连接').click();
+  await goToSettings(page, '连接');
   rmSync(info.outputPath('station', 'no-daemon'));
   await page.unroute(`${origin}/api/settings`);
   await dialog.getByRole('button', { name: '刷新', exact: true }).click();
@@ -1855,7 +1856,7 @@ test('a settings area pf could not read names pf\'s cause and copies the details
   writeFileSync(info.outputPath('station', 'no-daemon'), '1');
   await signIn(page);
   await openSettings(page);
-  await category(page, '连接').click();
+  await goToSettings(page, '连接');
   const dialog = settings(page);
   await expect(dialog.getByText('无法读取 AIHub 列表。', { exact: true })).toBeVisible();
   const failure = dialog.locator('.read-failure');
@@ -1881,8 +1882,8 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   } } })).ok()).toBe(true);
   await signIn(page);
   await openSettings(page);
-  await category(page, '连接').click();
-  await category(page, '工作空间').click();
+  await goToSettings(page, '连接');
+  await goToSettings(page, '工作空间');
   const list = settings(page).getByRole('navigation', { name: '工作空间列表' });
   // Each workspace reads as where it lives on the host.
   await expect(list.getByRole('button')).toHaveText([/^work\/srv\/polyforge\/workspace\/work.*1 个 AIHub$/, '添加工作空间', /^未登记的映射2$/]);
@@ -1973,8 +1974,8 @@ test('on the Mac app\'s own workstation a workspace\'s page shows it in Finder, 
   });
   await signIn(page);
   await openSettings(page);
-  await category(page, '连接').click();
-  await category(page, '工作空间').click();
+  await goToSettings(page, '连接');
+  await goToSettings(page, '工作空间');
   const list = settings(page).getByRole('navigation', { name: '工作空间列表' });
   // Without a host path the location is the workstation's own root.
   await expect(list.getByRole('button')).toHaveText([/^work\/fixture\/work/, /^app\/fixture\/team\/app/, '添加工作空间']);
@@ -2000,8 +2001,8 @@ test('clearing a Cell\'s only workspace unbinds it: the Cell may be left with no
   } } })).ok()).toBe(true);
   await signIn(page);
   await openSettings(page);
-  await category(page, '连接').click();
-  await category(page, '工作空间').click();
+  await goToSettings(page, '连接');
+  await goToSettings(page, '工作空间');
   const list = settings(page).getByRole('navigation', { name: '工作空间列表' });
   const cell = settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('region', { name: 'AIHub default' });
   const saved = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces/binding');
@@ -2020,8 +2021,8 @@ test('设置里配好项目后记忆页与工单页可用', async ({ page }) => 
   const rail = page.getByRole('complementary', { name: '会话导航' });
   async function bind(project: string) {
     await openSettings(page);
-    await category(page, '连接').click();
-    await category(page, '工作空间').click();
+    await goToSettings(page, '连接');
+    await goToSettings(page, '工作空间');
     await settings(page).getByRole('navigation', { name: '工作空间列表' }).getByRole('button', { name: /^work/ }).click();
     const cell = settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('region', { name: 'AIHub default' });
     await cell.getByRole('checkbox', { name: new RegExp(`^${project}`) }).check();
@@ -2057,7 +2058,7 @@ test('shows the workstation\'s failed start precondition in the sidebar and atop
   await expect(page.getByRole('complementary', { name: '会话导航' }).getByRole('note')).toHaveText(issue);
   await openSettings(page);
   await expect(settings(page).getByRole('note').filter({ hasText: issue })).toBeVisible();
-  await category(page, '连接').click();
+  await goToSettings(page, '连接');
   await expect(settings(page).getByRole('note').filter({ hasText: issue })).toBeVisible();
 });
 
@@ -2079,7 +2080,7 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
   });
   await signIn(page);
   await openSettings(page);
-  await category(page, '连接').click();
+  await goToSettings(page, '连接');
   const detail = settings(page).getByRole('region', { name: 'AIHub 详情' });
   await expect(detail.getByText('https://hub.example.test/')).toBeVisible();
   // The token is a secret row of the Cell's settings: 「已配置」 until a new token and Enter replace it.
@@ -2146,7 +2147,7 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
   });
   await signIn(page);
   await openSettings(page);
-  await category(page, '连接').click();
+  await goToSettings(page, '连接');
   const dialog = settings(page);
   const list = dialog.getByRole('navigation', { name: 'AIHub 列表' });
   const details = dialog.getByRole('region', { name: 'AIHub 详情' });
@@ -2202,17 +2203,17 @@ test('each section says once where its changes are written', async ({ page }) =>
   const scopeOf = (title: string) => dialog.locator('.pf-settings-section-head').filter({ has: page.getByRole('heading', { name: title, exact: true }) })
     .locator('.pf-settings-scope-tag');
   // 外观 and 使用偏好 are the shown host's client state: another host has its own, every device on this one shares it.
-  await category(page, '外观').click();
+  await goToSettings(page, '外观');
   for (const title of ['主题', '字号', '布局']) await expect(scopeOf(title), title).toHaveText('此主机');
-  await category(page, '使用偏好').click();
+  await goToSettings(page, '使用偏好');
   for (const title of ['对话', '侧栏']) await expect(scopeOf(title), title).toHaveText('此主机');
   // 入门 writes nothing.
   await expect(scopeOf('入门')).toHaveCount(0);
-  await category(page, '终端').click();
+  await goToSettings(page, '终端');
   await expect(scopeOf('终端面板')).toHaveText('此主机');
   await expect(dialog.locator('.pf-settings-scope')).toHaveCount(0);
   // Harness writes Pi's and Claude Code's own configuration on the host, which they use outside Polyforge as well.
-  await category(page, 'Harness').click();
+  await goToSettings(page, 'Harness');
   await expect(harnessPanel(page).getByRole('heading', { name: 'Harness', exact: true }).locator('xpath=..').getByRole('paragraph'))
     .toHaveText('改的是 Pi / Claude Code 自己的配置，直接使用它们时也生效。');
 });
@@ -2226,7 +2227,7 @@ test('a preference the host did not store says why under it and shows no check',
   });
   await signIn(page);
   await openSettings(page);
-  await category(page, '外观').click();
+  await goToSettings(page, '外观');
   const dialog = settings(page);
   const compact = dialog.getByRole('switch', { name: /^紧凑列表/ });
   const saved = dialog.getByRole('status', { name: '已保存' });
@@ -2270,15 +2271,15 @@ test('a read failure shows atop only the pages that read it', async ({ page }) =
   // The page's top read state, in its one notice place (a section's own read state shares its look).
   const readState = dialog.locator('.pf-settings-notices .pf-settings-read-state');
   for (const name of ['此主机', 'GitHub', '对外访问', '开发环境']) {
-    await category(page, name).click();
-    await expect(category(page, name)).toHaveAttribute('aria-current', 'page');
+    await goToSettings(page, name);
+    await expectSettingsPage(page, name);
     await expect(readState, name).toHaveCount(0);
     // (The Harness page stays mounted, hidden, with its own copy of the reason.)
     await expect(dialog.getByText('模型连接读取暂不可用。').filter({ visible: true }), name).toHaveCount(0);
   }
-  await category(page, '能力档').click();
+  await goToSettings(page, '能力档');
   await expect(readState).toHaveCount(0);
-  await category(page, 'Harness').click();
+  await goToSettings(page, 'Harness');
   await expect(readState.getByRole('alert')).toHaveText('模型连接读取暂不可用。');
   await expect(readState.getByRole('button', { name: '重试', exact: true })).toBeVisible();
 
@@ -2287,12 +2288,12 @@ test('a read failure shows atop only the pages that read it', async ({ page }) =
   rejectReads = true;
   await readState.getByRole('button', { name: '重试', exact: true }).click();
   await expect(readState.getByRole('alert')).toHaveText('设置读取暂不可用。');
-  await category(page, '此主机').click();
+  await goToSettings(page, '此主机');
   await expect(readState.getByRole('alert')).toHaveText('设置读取暂不可用。');
-  await category(page, '能力档').click();
+  await goToSettings(page, '能力档');
   await expect(readState.getByRole('alert')).toHaveText('设置读取暂不可用。');
-  await category(page, 'GitHub').click();
-  await expect(category(page, 'GitHub')).toHaveAttribute('aria-current', 'page');
+  await goToSettings(page, 'GitHub');
+  await expectSettingsPage(page, 'GitHub');
   await expect(readState).toHaveCount(0);
 });
 
@@ -2309,7 +2310,7 @@ test('the engine-down sentence shows once atop each AIHub page and 工作空间'
   await openSettings(page);
   const dialog = settings(page);
   for (const name of ['连接', '项目', '工作空间']) {
-    await category(page, name).click();
+    await goToSettings(page, name);
     const notice = dialog.getByText(engine, { exact: true });
     await expect(notice, name).toHaveCount(1);
     await expect(notice, name).toHaveAttribute('role', 'alert');
@@ -2318,6 +2319,6 @@ test('the engine-down sentence shows once atop each AIHub page and 工作空间'
     expect(above!.y + above!.height, name).toBeLessThanOrEqual(below!.y);
   }
   // Pages that do not read pf's engine do not show it.
-  await category(page, '外观').click();
+  await goToSettings(page, '外观');
   await expect(dialog.getByText(engine, { exact: true })).toHaveCount(0);
 });

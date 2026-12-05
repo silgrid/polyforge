@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/settings/SettingsVersionPopover.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
@@ -105,7 +106,7 @@ test('in the Mac app the toolbar and brand rows stop moving the window while the
 test('Settings → 主机\'s version popover closes on a click outside, its button, Tab, Esc and the window losing focus @host30', async ({ page }) => {
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
+  await goToSettings(page, '此主机');
   const trigger = settings(page).locator('button[aria-haspopup="dialog"]', { hasText: '检查 Bundle 更新' });
   await open(page, trigger);
   await settings(page).getByRole('heading', { name: '设置', exact: true }).click();

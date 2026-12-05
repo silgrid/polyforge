@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/WorkspaceShell.tsx apps/client/src/renderer/workspace-shell.css apps/workstation/service/workspace-shell.ts apps/workstation/service/event-stream.ts apps/client/src/shared/page-stream.ts apps/client/src/renderer/settings/SettingsVersionPopover.tsx apps/client/src/renderer/settings/SettingsInterface.tsx apps/client/src/renderer/shell-preferences.ts apps/client/src/renderer/clipboard.ts apps/workstation/service/client-state.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 import { selectWord, station, supported } from './workspace-shell-station.ts';
 import type { Station } from './workspace-shell-station.ts';
 
@@ -491,7 +492,7 @@ test('设置 → 界面 → 终端: history, cursor and font apply to the runnin
 
     await page.getByRole('button', { name: '设置', exact: true }).click();
     const settings = page.getByRole('dialog', { name: '设置', exact: true });
-    await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '终端', exact: true }).click();
+    await goToSettings(page, '终端');
     const history = settings.getByRole('textbox', { name: '历史行数' });
     await expect(history).toHaveValue('10000');
     await expect(settings.getByRole('radio', { name: '方块' })).toBeChecked();
@@ -554,7 +555,7 @@ test('设置 → 界面 → 终端: history, cursor and font apply to the runnin
       .toEqual(['18px', '"DejaVu Sans Mono", Menlo, monospace']);
     await expect(f.cursor).toHaveClass(/xterm-cursor-bar/);
     await page.getByRole('button', { name: '设置', exact: true }).click();
-    await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '终端', exact: true }).click();
+    await goToSettings(page, '终端');
     await expect(settings.getByRole('textbox', { name: '历史行数' })).toHaveValue('1000');
     await expect(settings.getByRole('textbox', { name: '自定义字体' })).toHaveValue('"DejaVu Sans Mono", Menlo');
   } finally {

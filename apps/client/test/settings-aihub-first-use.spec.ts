@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/settings/AihubIntro.tsx, apps/client/src/renderer/settings/aihub-intro.css, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/settings/SettingsWorkspaces.tsx, apps/client/src/renderer/settings/SettingsProjects.tsx, apps/client/test/fixture.mjs
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
+import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 
 // The built-in AIHub's first use (plan-builtin-aihub §7.4, §7.5, P2): on the Mac it starts by default
 // (PF_STATION_AIHUB_DEFAULT=on, simulated here by a host whose hub already runs with its identity), a host with no
@@ -9,9 +10,8 @@ import type { Page, TestInfo } from '@playwright/test';
 // off by default (the hub disabled, the default Cell pf's placeholder): no prompt, nothing to bind.
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-/** AIHub › 连接 / 项目 and 工作空间, pages of 设置's navigation (dev.30). */
-const tab = (page: Page, name: 'AIHub' | '项目' | '工作空间') => settings(page).getByRole('navigation', { name: '设置分类' })
-  .getByRole('button', { name: name === 'AIHub' ? '连接' : name, exact: true });
+/** AIHub's 连接 (its 详情 tab) and 项目, and 工作空间: the page names of 设置 (settings-nav.ts). */
+const tab = (name: 'AIHub' | '项目' | '工作空间') => name === 'AIHub' ? '连接' : name;
 const intro = (page: Page) => settings(page).getByRole('region', { name: '内置 AIHub 已就绪', exact: true });
 const workspaceDetail = (page: Page) => settings(page).getByRole('region', { name: '工作空间详情', exact: true });
 const builtinBinding = (page: Page) => workspaceDetail(page).getByRole('region', { name: '内置 AIHub', exact: true });
@@ -47,7 +47,7 @@ async function open(page: Page, options: Record<string, unknown>, which: 'AIHub'
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await tab(page, which).click();
+  await goToSettings(page, tab(which));
 }
 
 async function writes(page: Page) {
@@ -76,14 +76,14 @@ test('first use: one prompt names the built-in AIHub and its administrator, and 
   await expect(intro(page).getByRole('button', { name: '去绑定工作空间', exact: true })).toHaveAttribute('data-kind', 'secondary');
   await shoot(page, testInfo, 'prompt');
   // 连接 alone shows it (K16): not 项目, not 工作空间 (the next step itself).
-  await tab(page, '项目').click();
+  await goToSettings(page, tab('项目'));
   const group = settings(page).getByRole('navigation', { name: '项目列表' }).getByRole('region', { name: '内置 AIHub', exact: true });
   await expect(group.getByText('还没有项目')).toBeVisible();
   await expect(intro(page)).toHaveCount(0);
   await expect(group.getByText('也可以在「工作空间」里一键「新建项目并绑定」。')).toBeVisible();
-  await tab(page, 'AIHub').click();
+  await goToSettings(page, tab('AIHub'));
   await intro(page).getByRole('button', { name: '去绑定工作空间', exact: true }).click();
-  await expect(tab(page, '工作空间')).toHaveAttribute('aria-current', 'page');
+  await expectSettingsPage(page, tab('工作空间'));
   await expect(builtinBinding(page).getByRole('button', { name: '新建项目 work 并绑定', exact: true })).toBeVisible();
   await expect(intro(page)).toHaveCount(0);
 });
@@ -105,7 +105,7 @@ test('no prompt once the built-in AIHub has a project or a bound workspace, or w
   const settled = async () => {
     await expect(settings(page).getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button').first()).toContainText('内置 AIHub');
     // The prompt's inputs (the workspace index and the project list) are read by now.
-    await tab(page, '工作空间').click();
+    await goToSettings(page, tab('工作空间'));
     await expect(workspaceDetail(page).getByRole('heading', { name: 'work', exact: true })).toBeVisible();
     await expect(builtinBinding(page)).toBeVisible();
     await expect(builtinBinding(page).getByText('正在读取项目列表…')).toHaveCount(0);
@@ -116,7 +116,7 @@ test('no prompt once the built-in AIHub has a project or a bound workspace, or w
   await open(page, firstUse({ list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['notes'] }] }] }));
   await settled();
   await open(page, firstUse({ hub: { ...running, enabled: false, state: 'stopped' } }));
-  await tab(page, '工作空间').click();
+  await goToSettings(page, tab('工作空间'));
   await expect(builtinBinding(page).getByRole('note')).toHaveText('内置 AIHub 已停止，启动后可选择它的项目。');
   await expect(intro(page)).toHaveCount(0);
   await expect(builtinBinding(page).getByRole('button', { name: /新建项目/ })).toHaveCount(0);
@@ -136,7 +136,7 @@ test('「新建项目〈目录名〉并绑定」 creates the project in the buil
   expect(await writes(page)).toEqual(['POST /api/settings/projects create', 'PUT /api/workspaces/binding']);
   await shoot(page, testInfo, 'bound');
   // The 项目 tab lists it, with me as its maintainer.
-  await tab(page, '项目').click();
+  await goToSettings(page, tab('项目'));
   const group = settings(page).getByRole('navigation', { name: '项目列表' }).getByRole('region', { name: '内置 AIHub', exact: true });
   await expect(group.getByRole('button', { name: /^my-notes/ })).toContainText('维护者');
 });
@@ -191,7 +191,7 @@ test('a remote host stays off by default: no prompt, the placeholder default is 
   });
   await expect(settings(page).getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button').first()).toContainText('未启用');
   await expect(intro(page)).toHaveCount(0);
-  await tab(page, '工作空间').click();
+  await goToSettings(page, tab('工作空间'));
   const sections = workspaceDetail(page).locator('.pf-settings-binding');
   await expect(sections).toHaveCount(1);
   await expect(sections.first()).toHaveAccessibleName('AIHub public');

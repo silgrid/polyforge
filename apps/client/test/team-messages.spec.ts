@@ -7,6 +7,7 @@ import type { Server } from 'node:https';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';
 import { pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
@@ -447,7 +448,7 @@ test('late history and send results stay with their conversation and connection'
   // Signing out is on Settings → 主机 (the station menu lists workstations only).
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
+  await goToSettings(page, '此主机');
   await settings.getByRole('button', { name: '退出此浏览器', exact: true }).click();
   await page.getByRole('dialog', { name: '退出此浏览器？' }).getByRole('button', { name: '退出', exact: true }).click();
   await expect(panel(page).getByText('请先登录主机。')).toBeVisible();

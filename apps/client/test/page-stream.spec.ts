@@ -1,6 +1,7 @@
 // carries: apps/client/src/shared/page-stream.ts, apps/client/src/shared/workstation.ts, apps/client/src/shared/pi-web.ts, apps/client/src/renderer/WorkspaceShell.tsx, apps/client/src/renderer/SessionView.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Request } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 
 // The fixture is plain HTTP/1.1: the browser opens at most six connections to it. Four watched panes and two terminals
 // used to take six long-lived requests and stall every other request; now each window holds one event stream.
@@ -108,7 +109,7 @@ test('outside a secure context (plain HTTP on another address) the page signs in
   await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '终端', exact: true }).click();
+  await goToSettings(page, '终端');
   await expect(settings.getByRole('alert')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

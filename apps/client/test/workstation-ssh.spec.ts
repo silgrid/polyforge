@@ -2,6 +2,7 @@
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 import { aihubReason } from '../src/shared/bundle-update-reasons.ts';
 import { centre, regionAt } from './app-region.ts';
 import type { PrecheckResult, RemoteInstallEvent } from '../src/shared/client-app-bridge.ts';
@@ -1205,7 +1206,7 @@ test('Settings → 主机: a remote host\'s 网络, 直连 applied at once; an H
   await network.getByRole('button', { name: settingsCopy.caRefetch }).click();
   await expect(network.getByText(installerCopy.noCa)).toBeVisible();
   // Another host, over HTTP and direct: the switch on, no certificate and nothing to read again.
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '这台 Mac 保存的主机', exact: true }).click();
+  await goToSettings(page, '这台 Mac 保存的主机');
   const all = settings(page).getByRole('region', { name: '主机', exact: true });
   await all.getByRole('button', { name: /^实验室/ }).click();
   const labNetwork = settings(page).getByRole('region', { name: '实验室' }).getByRole('region', { name: settingsCopy.network, exact: true });

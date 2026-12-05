@@ -269,12 +269,13 @@ try {
     await page.screenshot({ path: join(shots, 'jobs-unconfigured.png') });
     await jobs.getByRole('button', { name: '打开 设置 → AIHub', exact: true }).click();
     const settings = page.getByRole('dialog', { name: '设置', exact: true });
-    // dev.30 (SETFRAME): one grouped navigation; the button lands on AIHub › 连接, the page shown is aria-current.
-    const aihubTab = settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '连接', exact: true });
-    await aihubTab.waitFor();
-    assert.equal(await aihubTab.getAttribute('aria-current'), 'page');
+    // dev.31 (SETLAYOUT): the first column's 「AIHub」 row is the page shown (aria-current), on its 详情 tab.
+    const aihubRow = settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'AIHub', exact: true });
+    await aihubRow.waitFor();
+    assert.equal(await aihubRow.getAttribute('aria-current'), 'page');
     // Settings → Harness: Pi installed on dev.22, its extensions not checked yet (no native Pi session ran), the npm
-    // registry npmmirror (dev.30 SETPAGE-HARNESS: the page has one 刷新 and no 「检查安装状态」 at all).
+    // registry npmmirror (dev.30 SETPAGE-HARNESS: the page has one 刷新 and no 「检查安装状态」 at all; dev.31: its first
+    // tab, 安装与登录, shows first).
     await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
     const install = settings.getByRole('region', { name: '安装状态', exact: true });
     await install.getByRole('status').filter({ hasText: /^已安装 · 1\./ }).waitFor();

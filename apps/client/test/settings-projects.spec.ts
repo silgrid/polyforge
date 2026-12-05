@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/settings/SettingsProjects.tsx, apps/client/src/renderer/settings/projects-client.ts, apps/client/src/renderer/settings/settings-projects.css, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/settings/ProjectWorkflows.tsx, apps/client/src/renderer/workflow-install.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const nav = (page: Page) => settings(page).getByRole('navigation', { name: '项目列表', exact: true });
@@ -38,7 +39,7 @@ async function openProjects(page: Page, projects?: Record<string, unknown>) {
   const drawer = page.getByRole('button', { name: '会话导航', exact: true });
   if (await drawer.isVisible()) await drawer.click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '项目', exact: true }).click();
+  await goToSettings(page, '项目');
   await expect(settings(page).getByRole('heading', { name: '项目', exact: true })).toBeVisible();
 }
 
@@ -510,7 +511,7 @@ test('a refused key offers 「更换密钥 ›」, which opens 连接 at that AI
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '项目', exact: true }).click();
+  await goToSettings(page, '项目');
   await expect(group(page, 'alpha').getByRole('button', { name: '更换密钥 ›' })).toHaveCount(0);
   await group(page, 'team').getByRole('button', { name: '更换密钥 ›', exact: true }).click();
   await expect(settings(page).getByRole('navigation', { name: '设置分类' }).locator('[aria-current="page"]')).toHaveText('连接');

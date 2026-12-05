@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/settings/SettingsDevices.tsx, apps/client/src/renderer/settings/devices-client.ts, apps/client/src/renderer/settings/android-app.ts, apps/client/src/renderer/settings/settings-devices.css, apps/client/src/renderer/PairLanding.tsx, apps/client/src/renderer/pair-landing.css, apps/client/src/renderer/main.tsx, apps/client/src/renderer/SettingsView.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 import { qrPath } from '../src/renderer/settings/qr.ts';
 
 // 设置 → 对外访问 → 手机 (plan-android §3, S2) against a stand-in for the station's device routes (workstation/service/
@@ -77,7 +78,7 @@ async function open(page: Page, state: Partial<Devices> = {}): Promise<Devices> 
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '手机', exact: true }).click();
+  await goToSettings(page, '手机');
   await expect(block(page)).toBeVisible();
   await expect(block(page).getByText('正在读取手机列表…')).toHaveCount(0);
   return devices;
