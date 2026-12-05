@@ -25,7 +25,7 @@ function shim(origin: string) {
   if (!body) throw new Error('Bridge.swift: shim template not found');
   const values: Record<string, string> = {
     'jsString(origin)': JSON.stringify(origin), 'jsString(version)': JSON.stringify(version), handlerName: 'polyforgeIOS',
-    'jsString(backFunction)': JSON.stringify('__polyforgeIOSBack'),
+    'jsString(backFunction)': JSON.stringify('__polyforgeIOSBack'), chunkBytes: '196608', maxText: '262144',
   };
   return body.replace(/\\\(([^)]*\)?)\)/g, (_, name: string) => {
     if (!(name in values)) throw new Error(`Bridge.swift: unknown interpolation ${name}`);

@@ -324,8 +324,9 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     setDownloading(paths => new Set(paths).add(path));
     setDownloadNote(undefined);
     try {
-      await downloadSessionFile(session.id, path);
-      note(`已开始下载 ${name}。`, false);
+      // A phone app says where the file went itself (Android's 「已存到「下载」」, the iPhone's share sheet).
+      const saved = await downloadSessionFile(session.id, path);
+      if (saved.ok && saved.via === 'browser') note(`已开始下载 ${name}。`, false);
     } catch (error) {
       note(`无法下载 ${name}：${errorText(error)}`, true);
     } finally {

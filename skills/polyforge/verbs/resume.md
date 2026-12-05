@@ -189,5 +189,5 @@ prints that hint.
 ## Watching after a resume
 
 Nothing to re-arm: like a submitted one, the resumed work item's decisions
-show in the workstation's work item view, and progress is one
+show in the host page's work item view, and progress is one
 `pf watch <id> --once`.

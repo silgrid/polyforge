@@ -238,6 +238,15 @@ ok 'package（dry-run）：--requires-base 1 --stage0 2 --security false，不�
   out=$(DRY=1 MODE=bundle DIST_CHANNEL=dev DIST_KEY_NAME=dev DIST_PUBKEY=$2 DIST_KEY=$3 W=/w L=/l VERSION=0.3.0-dev.27 TAG=dev27 PFX=x PUBLISHED=2026-12-03T00:00:00Z \
     bash "$1/steps/package.sh" 2>&1); [[ $out == *"--requires-base 1 --stage0 2 --security false"* && $out == *"--aihub-sha256 "*amd64/aihub* && $out != *pf-sha256* ]]' _ "$LIB" "$PUBKEY" "$T/test-private.pem"
 ok 'bundle-check：拒绝 release.json，核对 stage0 与 security' bash -c 'grep -q "有 release.json" "$1" && grep -q ".stage0, .security" "$1"' _ "$LIB/steps/bundle-check.sh"
+# The migration files bundle-check requires in the snapshot are exactly the ones package.mjs requires to pack a Bundle
+# (MIGRATE_REQUIRED; skills/import-v02/ ships under station/skills/, the rest under station/migrate-v02/). The "-"
+# keeps package.mjs's own main guard (process.argv[1]) from taking the import for a run.
+ok 'bundle-check：迁移工具必需文件与 package.mjs 的 MIGRATE_REQUIRED 一致（含 export-guide.json）' bash -c '
+  want=$(node --input-type=module -e "const { MIGRATE_REQUIRED } = await import(process.argv[2]);
+    console.log(MIGRATE_REQUIRED.map(f => f.startsWith(\"skills/import-v02/\") ? f : \"migrate-v02/\" + f).sort().join(\" \"))" - "$2") || exit 1
+  got=$(sed -n "/^for f in migrate-v02\//,/; do\$/p" "$1" | tr -s " ;\\\\\n" "\n" | grep -E "^(migrate-v02|skills)/" | LC_ALL=C sort | tr "\n" " ")
+  [[ ${got% } == "$want" && $want == *migrate-v02/export-guide.json* ]] || { echo "bundle-check: ${got% }"; echo "package.mjs: $want"; exit 1; }' \
+  _ "$LIB/steps/bundle-check.sh" "$APPS/workstation/bundle/package.mjs"
 # CONTRACT 附录 D: the station is the esbuild bundle package.mjs builds, the AIHub the pf artifact's; bundle-check builds
 # the station again from the snapshot with bin/pf's stamp and compares bytes.
 ok 'bundle-check：station.mjs/hub-key.mjs 与快照重建的比、aihub 与制品比、src.ts 是占位、station 里没有 service 的 .ts' bash -c '

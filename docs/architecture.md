@@ -65,6 +65,7 @@ the AIHub stays Go:
 | `packages/pf-engine` | The execution engine: the driver, the runtime, the step ledger (stepcall, pendingwrites), capsule git (gitops, taskrepo), supervision and observation, the task agents and the per-dispatch token registry. |
 | `packages/pf-station` | The station's socket face, the step-token guard, the routes and the engine assembly: cells, jobs, step, watch, analysis, resources. |
 | `packages/harness` | The harness adapters the station and the workstation share: stream parsing, framing, delivery, the Pi extension self-check. |
+| `packages/shared` | What the page (`apps/client`) and the workstation service both read, one copy: the wire contracts of their routes with their parsers, the channel envelope reader, the version order. Isomorphic (no Node API, no dependency), resolved from source by Vite, the station bundle's esbuild and Node. |
 | `apps/workstation` | The host image, stage 0 boot, the launcher and the workstation service. |
 | `internal/common/api` | The Go business contract the AIHub serves: work items, projects, users, sessions, memories, and the typed error-code registry (`CORE-*`, `MEM-*`, `AUTH-*`, `DAEMON-*`, `GIT-*`). |
 | `internal/common/atomicfile` | The one crash-safe "replace this file" primitive the Go state writers use. |

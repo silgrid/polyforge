@@ -8,11 +8,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import type { Catalog, CatalogModel, HarnessPicks } from '@polyforge/shared';
 import { claude } from '../adapters/fixtures/claude-adapter.ts';
 import { pi } from '../adapters/pi.ts';
 import { readConfig } from '../config.ts';
 import type { Adapter } from '../adapters/types.ts';
-import type { Catalog, CatalogModel, Picks } from '../harness-options.ts';
 import { createSessionDefaults } from '../session-defaults.ts';
 import { createStation } from '../station.ts';
 import { SESSION_RULES } from '../pi-extensions/session-rules/rules.ts';
@@ -368,7 +368,7 @@ test('standalone Effort follows the catalog default in settings and is checked a
   const fast = { id: standard.id, provider: 'other-fixture', name: 'Fast', efforts: ['off'] };
   let defaultModel = standard;
   let activeModel = fast;
-  const configured: Picks[] = [];
+  const configured: HarnessPicks[] = [];
   let closed = 0;
   const adapter: Adapter = {
     available: async () => true,
@@ -417,7 +417,7 @@ test('Claude rechecks saved Effort against the catalog in the session directory 
   const model = { id: 'native', name: 'Native Claude Fixture', efforts: ['high'] };
   const sessionCwd = join(state, 'session');
   let sessionCatalog: Catalog | null = { defaultModel: model, models: [{ ...model, efforts: ['low'] }] };
-  const launched: (Picks | undefined)[] = [];
+  const launched: (HarnessPicks | undefined)[] = [];
   const adapter: Adapter = {
     available: async () => true,
     catalog: async cwd => cwd === sessionCwd ? sessionCatalog : { models: [model], defaultModel: model },
