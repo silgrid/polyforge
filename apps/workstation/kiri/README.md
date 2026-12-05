@@ -173,7 +173,7 @@ revert 的结果按 [契约 §I1.18.3](../boot/CONTRACT.md#i1183-revert---expect
 两个卷都在 Kiri 的虚拟磁盘里（`~/Library/Application Support/Kiri/vm/data.img`），不在 Mac 的文件夹中。Mac 应用（`client/src/main/local-data.ts`）提供两项能力：
 
 - 只读查看：Kiri 守护进程启动时把运行中容器的文件以只读 NFS 挂到 `~/Kiri/<容器名>/`（设置 `KIRI_NO_FINDER=1` 时不挂）。应用打开 `~/Kiri/polyforge-kiri-workstation/workspace[/<工作空间>]`；容器没在运行或挂载关着时打不开。
-- 导出：选一个文件夹，生成 `polyforge-backup-<UTC 时间>.tar.gz`（0600），顶层是 `state/` 和 `workspace/`。导出期间本机容器 `docker pause`，同一镜像的一次性辅助容器（`--network none`，root，两个卷只读）经 `--mount type=bind` 写入该文件夹，先写临时名，校验 gzip 后改名，最后 `unpause`。文件夹须在个人文件夹或 `/Volumes` 下，路径不能含逗号、双引号或换行。**备份含 AIHub Token、模型密钥和登录凭据，按密码保管。** 内置 AIHub 的数据（`state/aihub/data`）和隔离区（`state/aihub/quarantine`）随状态卷导出；`state/aihub/snapshots` 不导出（tar `--anchored --exclude`，工作区里同名路径照常导出），它们只是主机升级用的本地保险。对外访问的 tailscaled 状态 `state/tailscale/state`（这台主机在 tailnet 里的节点身份）同样不导出，以免导入后两台机器共用一个身份；导入后对外访问显示「需要重新登录」，重新登录即可。容器处于 pause 时，数据库和它的 WAL 冻结在同一时刻，副本是崩溃一致的，打开时自动恢复；`cli.toml` 里的密钥与数据库同卷同时复制，恢复后仍然配对。
+- 导出：选一个文件夹，生成 `polyforge-backup-<UTC 时间>.tar.gz`（0600），顶层是 `state/` 和 `workspace/`。导出期间本机容器 `docker pause`，同一镜像的一次性辅助容器（`--network none`，root，两个卷只读）经 `--mount type=bind` 写入该文件夹，先写临时名，校验 gzip 后改名，最后 `unpause`。文件夹须在个人文件夹或 `/Volumes` 下，路径不能含逗号、双引号或换行。**备份含 AIHub Token、模型密钥和登录凭据，按密码保管。** 内置 AIHub 的数据（`state/aihub/data`）和隔离区（`state/aihub/quarantine`）随状态卷导出；`state/aihub/snapshots` 不导出（tar `--anchored --exclude`，工作区里同名路径照常导出），它们只是主机升级用的本地保险。对外访问的 tailscaled 状态 `state/tailscale/state`（这台主机在 tailnet 里的节点身份）同样不导出，以免导入后两台机器共用一个身份；导入后对外访问显示「需要重新登录」，重新登录即可。容器引擎的目录 `state/containers`（下载的引擎、开关、镜像层、容器与卷，属 root，可能很大）也不导出：导入后容器引擎是关的，打开时重新下载引擎；容器卷里的数据不在备份里。容器处于 pause 时，数据库和它的 WAL 冻结在同一时刻，副本是崩溃一致的，打开时自动恢复；`cli.toml` 里的密钥与数据库同卷同时复制，恢复后仍然配对。
 
 恢复（手工，在 Mac 终端执行）。`B` 是导出的文件，`IMG` 在应用运行时取：
 

@@ -3236,6 +3236,11 @@ masquerade module; on a server that disabled module loading
 `--network none` work, and buildx's `docker-container` builder takes
 `--driver-opt network=host`.
 
+The Mac app's 导出数据 leaves `station/containers/` out of the backup (the
+engine, its switch, images, layers, containers and volumes): an import
+starts with 容器引擎 off, and what a container kept in a volume is not in
+the backup.
+
 Rollback to dev.30: a dev.30 Bundle on the new image leaves the gate
 idle — its launcher has no `containers` command and never reads
 `station/containers/` — so the engine does not run and its data stays on
