@@ -448,9 +448,44 @@ export type ClientAppBridge = {
   onConnection?(listener: (down: boolean) => void): () => void;
   /** Android: the bar's 「立即重试」 — the app checks the way to the host now instead of waiting for its next try. */
   retryConnection?(): void;
+  /**
+   * Phone apps of dev.30 and later (owner Q3): saves `source` as a file named `name` (`mime` its type; '' = the host's
+   * Content-Type, else by the name's extension). Android writes it into 「下载」 and shows 「已存到「下载」 · <name>」 with
+   * 「打开」 itself; the iPhone app opens the share sheet (存储到"文件", 拷贝, other apps). Resolves once saved, or once
+   * the share sheet closed. The page reaches it through save-file.ts only, which uses <a download> where it is absent
+   * (a browser, a Mac app, a phone app before dev.30).
+   */
+  saveFile?(source: AppFileSource, name: string, mime: string): Promise<AppFileResult>;
+  /** Phone apps of dev.30 and later: the system share sheet with `text`, or with a file read as saveFile reads one. */
+  share?(input: { text: string } | { source: AppFileSource; name: string; mime: string }): Promise<AppFileResult>;
+  /**
+   * Phone apps of dev.30 and later: the system clipboard's text, read natively because the page's own
+   * navigator.clipboard.readText is refused in the Android app (M-SPIKE §2). Called only from a tap (终端「粘贴」):
+   * Android refuses a read more than a moment after the last touch; the iPhone may ask 「允许粘贴」 first. Null when the
+   * clipboard holds no text or the app may not read it now; `truncated` when it held more than CLIPBOARD_MAX_CHARS.
+   */
+  readClipboard?(): Promise<{ text: string; truncated: boolean } | null>;
   /** The data migration panel's main-process half (Mac app, dev.29 and later); absent in browsers, phone apps and older Mac apps. */
   migration?: ClientMigration;
 };
+
+// ---- Saving, sharing and the clipboard in the phone apps (dev.30, M-BRIDGE) ----
+
+/**
+ * What a phone app saves or shares: a route of the page's own host (`url`: '/api/…', or the same URL absolute; the app
+ * refuses any other origin or path) read with the page's own login and way to the host, or bytes the page holds.
+ */
+export type AppFileSource = { url: string } | { bytes: Blob };
+
+/**
+ * How a save or share ended. 'cancelled': the user closed the share sheet; 'refused': not a source the app takes (another
+ * origin or path, too large, Android before 10 without the storage permission); 'failed': the host answered `status`, or
+ * reading or writing failed. `message` is a sentence in the page's language.
+ */
+export type AppFileResult = { ok: true } | { ok: false; code: 'cancelled' | 'refused' | 'failed'; message: string; status?: number };
+
+/** The most text readClipboard hands over; the rest is cut off (`truncated`). */
+export const CLIPBOARD_MAX_CHARS = 262_144;
 
 /** The host page's IPC channels, for the host preload and the main process only; the launcher has its own. */
 export const CLIENT_WORKSTATIONS = {

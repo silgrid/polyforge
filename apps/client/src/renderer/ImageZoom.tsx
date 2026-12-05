@@ -12,6 +12,7 @@ import { fetchWithLogin } from './host-login.ts';
 import { clampView, dataImage, fitView, imageFileName, isDoubleTap, isZoomed, pinchView, toggleView, wheelView } from './image-zoom.ts';
 import type { Frame, ImageMime, Point, Size, View } from './image-zoom.ts';
 import { phoneShell } from './mobile-shell.ts';
+import { blobLifetimeMs, saveFile } from './save-file.ts';
 import './image-zoom.css';
 
 const copy = {
@@ -21,8 +22,6 @@ const copy = {
   offline: '无法连接主机。', notImage: '主机返回的不是图片。', refused: (status: number) => `主机未返回图片（HTTP ${status}）。`,
 };
 const imageTypes = new Set<string>(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
-/** How long an opened or downloaded image's blob URL lives: the new window or the download has long read it by then. */
-const blobLifetimeMs = 60_000;
 
 /** The image to zoom: its address (a data URL, or the host's own), the name a download takes, and its type when known. */
 export type ZoomImage = { src: string; alt?: string; name?: string; mime?: ImageMime };
@@ -225,15 +224,9 @@ function ZoomDialog({ image, label, trigger, onClose }: {
     setNotice('');
     try {
       const bytes = await readBlob();
-      const url = URL.createObjectURL(bytes);
-      // Inside the dialog: the page behind a modal dialog is inert.
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = imageFileName(image.name ?? image.alt, bytes.type);
-      link.hidden = true;
-      dialog.current!.append(link);
-      try { link.click(); } finally { link.remove(); }
-      setTimeout(() => URL.revokeObjectURL(url), blobLifetimeMs);
+      // A browser's <a download> inside the dialog: the page behind a modal dialog is inert.
+      const saved = await saveFile({ bytes }, imageFileName(image.name ?? image.alt, bytes.type), bytes.type, { container: dialog.current! });
+      if (!saved.ok && saved.code !== 'cancelled') setNotice(`${copy.downloadFailed}：${saved.message}`);
     } catch (error) {
       blob.current = undefined;
       setNotice(`${copy.downloadFailed}：${errorText(error)}`);
