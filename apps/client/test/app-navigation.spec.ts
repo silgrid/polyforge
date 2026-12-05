@@ -303,7 +303,8 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     await settings.getByRole('switch', { name: '紧凑列表' }).check();
     // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
     await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
-    await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['常规', 'Harness', '能力档', 'Polyforge']);
+    await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['外观', '使用偏好', '终端', '此主机',
+      'GitHub', '对外访问', '手机', '开发环境', 'Harness', '子代理', '能力档', '连接', '项目', '工作空间']);
     await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
     const expectApplied = async () => {
@@ -388,6 +389,8 @@ test('the chat font size slider steps by keyboard, sizes the conversation as it 
   await expect(resetWidth).toBeDisabled();
   await width.press('Home');
   await expect(width).toHaveValue('280');
+  // A slider writes once it comes to rest; ↺ then writes the default at once.
+  await expect.poll(async () => (await savedState(page)).paneMinWidth).toBe('280');
   await resetWidth.click();
   await expect(width).toHaveValue('640');
   await expect(resetWidth).toBeDisabled();

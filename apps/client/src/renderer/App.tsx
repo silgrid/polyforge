@@ -22,11 +22,11 @@ import { WorkflowsView } from './WorkflowsView.tsx';
 import type { WorkItemFocus } from './WorkItemsView.tsx';
 import { emptyComposer, forkUnknownText, SessionPanel, SessionView, toggleReference } from './SessionView.tsx';
 import type { ComposerState, ForkAttempt } from './SessionView.tsx';
-import { SettingsOnboarding, SettingsView, useWorkstationSettings } from './SettingsView.tsx';
+import { settingsPageOf, SettingsOnboarding, SettingsView, useWorkstationSettings } from './SettingsView.tsx';
 import { useWorkstationSessionDefaults } from './settings/workstation-settings-client.ts';
 import { SettingsVersionPopover } from './settings/SettingsVersionPopover.tsx';
 import { useWorkstationConnections } from './settings/workstation-connections-client.ts';
-import type { SettingsEntry } from './SettingsView.tsx';
+import type { SettingsPage, SettingsPlace, SettingsTarget } from './SettingsView.tsx';
 import { SidebarResize } from './SidebarResize.tsx';
 import { rightSidebarMax, rightSidebarMin, shownRightSidebarWidth } from './sidebar-width.ts';
 import { OpenInFilesContext, openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } from './open-in-files.ts';
@@ -222,13 +222,9 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const [removeWorktrees, setRemoveWorktrees] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [addPath, setAddPath] = useState<string>();
-  const [settingsWorkspace, setSettingsWorkspace] = useState<string>();
-  // A host that refused its saved key: Settings → 主机 opens on it with the caret in its key field.
-  const [settingsHost, setSettingsHost] = useState<string>();
-  /** 常规 → 主机 opened at its 「镜像版本」 row (the rail's 「需要先更新镜像」). */
-  const [settingsSection, setSettingsSection] = useState<'image'>();
   const dialogPane = useRef(0);
-  const [settings, setSettings] = useState<SettingsEntry>();
+  /** Where 设置 is open; closed while undefined. */
+  const [settings, setSettings] = useState<SettingsPlace>();
   const [onboarding, setOnboarding] = useState(false);
   const [clientState, clientStore] = useClientState();
   const { theme, chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact } = clientState;
@@ -778,7 +774,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     if (result.code !== 'key-rejected') return;
     // At page load the list may still be on its way.
     const shown = hosts.current ?? (await hosts.bridge.list().catch(() => [])).find(row => row.current);
-    if (shown && !shown.local) openSettings('workstation', shown.id);
+    if (shown && !shown.local) openSettings('workstation', { host: shown.id, focus: 'key' });
   }
   // A lost login (an expiry, or a page that loads without one) signs in again by itself, at most once a minute.
   autoSignIn.current = hosts ? () => { if (autoSignInAllowed()) void signInAgain(); } : undefined;
@@ -793,8 +789,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   }
 
   function configureWorkspace(path: string) {
-    setSettingsWorkspace(path);
-    openSettings('workspaces');
+    openSettings('workspaces', { workspace: path });
   }
 
   /** `closed`: added after its dialog closed, so the sidebar lists it without opening its group (owner 12-03). */
@@ -813,10 +808,11 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   }
 
   /**
-   * `host`: a host that refused its saved key, shown on 常规 → 主机 with its key field focused; `section` 'image': 常规 →
-   * 主机 at its 「镜像版本」 row.
+   * Opens 设置 at `page` and where on it (settings/types.ts SettingsTarget: a host that refused its saved key is
+   * `{ host, focus: 'key' }`, the rail's 「需要先更新镜像」 is 此主机 at `{ section: 'image' }`). Without a page, on the
+   * page shown last (S17, kept in the client state), else the first.
    */
-  function openSettings(page: SettingsEntry, host?: string, section?: 'image') {
+  function openSettings(page?: SettingsPage, target: SettingsTarget = {}) {
     if (phoneShell()) {
       toast('手机上没有设置，请在电脑上打开 Polyforge 设置。');
       return;
@@ -824,9 +820,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     setDialog(undefined);
     if (stationMenu.current) stationMenu.current.open = false;
     setMobileNav(false);
-    setSettingsHost(host);
-    setSettingsSection(section);
-    setSettings(page);
+    setSettings({ ...target, page: page ?? settingsPageOf(clientStore.snapshot().settingsPage) ?? 'appearance' });
   }
 
   function closeMobileNav() {
@@ -1289,7 +1283,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       <div className="shell-brand">{connection
         ? <SettingsVersionPopover bundleVersion={workstationSettings.bundleVersion} bundlePreviousVersion={workstationSettings.bundlePreviousVersion}
           loading={workstationSettings.settingsLoading} onCheck={workstationSettings.checkComponents} fromMenu
-          onOpenImage={() => openSettings('workstation', undefined, 'image')} trigger={{ className: 'shell-brand-button',
+          onOpenImage={() => openSettings('workstation', { section: 'image' })} trigger={{ className: 'shell-brand-button',
             label: workstationSettings.bundleVersion ? `Bundle 版本 ${workstationSettings.bundleVersion}` : 'Bundle 版本',
             children: <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} />
               <div>Polyforge{workstationSettings.bundleVersion && <small>{workstationSettings.bundleVersion}</small>}</div></> }} />
@@ -1432,7 +1426,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       {connection && archivedCount > 0 && !archiveOpen && <button type="button" className="shell-button shell-archive-toggle"
         onClick={() => setShowArchived(true)}><Icon name="archive" />已归档 {archivedCount}</button>}
       <div className="shell-rail-footer">
-        <button className="shell-button" onClick={() => openSettings('general')}><Icon name="settings" />设置</button>
+        <button className="shell-button" onClick={() => openSettings()}><Icon name="settings" />设置</button>
         <a className="shell-button shell-footer-destination" href={aiHubPath}><Icon name="grid" />aihub</a>
       </div>
     </aside>
@@ -1442,7 +1436,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         aria-controls="session-navigation" onClick={() => { navFromBack.current = false; setMobileNav(!mobileNav); }}><Icon name="menu" /></button>
       {/* The hosts only; signing out is on Settings → 主机. A phone app switches hosts in its own host list (AND2). */}
       {!phoneShell() && <WorkstationMenu ref={stationMenu} hosts={hosts} own={{ name: station, origin, local: localStation }}
-        disabled={restoring} icon={Icon} onAdd={openHostDialog} onKeyRejected={row => openSettings('workstation', row.id)} />}
+        disabled={restoring} icon={Icon} onAdd={openHostDialog} onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })} />}
       <nav aria-label="面包屑" className="shell-crumbs">
         <span>Polyforge</span><span aria-hidden="true">/</span>
         <span aria-current="page">{workItemsOpen ? '工单' : memoryOpen ? '记忆' : workflowsOpen ? '工作流' : migrationOpen ? MIGRATION_COPY.title : '会话'}</span>
@@ -1619,7 +1613,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         sessionDefaults.onRefreshSessionDefaults?.();
         managedConnections.refresh();
       } : undefined}
-      onClose={() => setSettings(undefined)} initialPage={settings}
+      onClose={() => setSettings(undefined)} place={settings} onNavigate={page => clientStore.update({ settingsPage: page })}
       workstation={{ id: connection?.key ?? origin, name: station, address: origin, connected: Boolean(connection), local: localStation }}
       claudeLoginEnabled={Boolean(connection)}
       // Only a browser signs out: the Mac app signs each of its hosts in by itself.
@@ -1636,7 +1630,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         ...(patch.recentDays !== undefined && { sessionRecentDays: patch.recentDays }),
       })}
       workspaces={workspaceIndex} workspacesRead={workspaceState && { loading: workspaceState.loading, error: workspaceState.error }}
-      focusWorkspace={settingsWorkspace} focusHost={settingsHost} focusSection={settingsSection}
       onRefreshWorkspaces={connection ? () => void loadWorkspaces(connection.key) : undefined}
       onLoadProjects={connection ? profile => call(transport, 'workspaceProjects', { key: connection.key, profile }) : undefined}
       onBindWorkspace={connection ? async input => {
