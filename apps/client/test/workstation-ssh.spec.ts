@@ -368,18 +368,18 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     expect(await named(page, 'connect')).toEqual([]);
 
     // A port typed into the address counts at once and moves to 对外端口 on blur, with a note; the SSH server follows.
-    await address.fill('34.84.200.247:9443');
-    await expect(access).toHaveText('访问地址：https://34.84.200.247:9443');
+    await address.fill('198.51.100.7:9443');
+    await expect(access).toHaveText('访问地址：https://198.51.100.7:9443');
     await address.blur();
-    await expect(address).toHaveValue('34.84.200.247');
+    await expect(address).toHaveValue('198.51.100.7');
     await expect(port).toHaveValue('9443');
     await expect(add.getByRole('status').filter({ hasText: '已把端口 9443 移到「对外端口」。' })).toBeVisible();
-    await expect(access).toHaveText('访问地址：https://34.84.200.247:9443');
-    await expect(server).toHaveValue('34.84.200.247');
+    await expect(access).toHaveText('访问地址：https://198.51.100.7:9443');
+    await expect(server).toHaveValue('198.51.100.7');
     await expect(add.getByRole('alert')).toHaveCount(0);
     // The manual command carries the host and the port apart.
     await add.getByText(ssh.manualInstall).click();
-    await expect(add.getByLabel('安装命令')).toContainText("--scheme https --host '34.84.200.247' --port 9443 ");
+    await expect(add.getByLabel('安装命令')).toContainText("--scheme https --host '198.51.100.7' --port 9443 ");
     await add.locator('.desktop-dialog-body').evaluate(body => { body.scrollTop = body.scrollHeight; });
     await shoot(page, info, 'remote-add-form-lower');
     await add.getByText(ssh.manualInstall).click();
@@ -424,15 +424,15 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     await expect(add.getByRole('alert')).toHaveText('已添加这个连接地址。');
 
     // The SSH server can differ from the address; the main process gets the same SSH target and plan as before.
-    await address.fill('34.84.200.247');
+    await address.fill('198.51.100.7');
     await port.fill('9443');
     await server.fill('10.0.0.5');
-    await address.fill('34.84.200.248');
+    await address.fill('198.51.100.8');
     await expect(server).toHaveValue('10.0.0.5');
     await add.getByRole('button', { name: '登录并检查' }).click();
     await expect(currentStep(page)).toHaveText('③预检结果');
     expect(await named(page, 'connect')).toEqual([[{ host: '10.0.0.5', port: 22, user: 'root', auth: { method: 'key' } }]]);
-    expect(await named(page, 'precheck')).toEqual([['s-1', { scheme: 'https', host: '34.84.200.248', port: 9443,
+    expect(await named(page, 'precheck')).toEqual([['s-1', { scheme: 'https', host: '198.51.100.8', port: 9443,
       dataDir: '~/polyforge/data', workspaceDir: '~/polyforge/workspace' }]]);
   });
 });

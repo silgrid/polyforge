@@ -6,7 +6,7 @@ final class OriginsTests: XCTestCase {
     let t = String(repeating: "A", count: 20) + "b_-" + String(repeating: "9", count: 20) // 43 base64url characters
 
     func testOrigins() {
-        XCTAssertEqual(Origins.origin("http://34.84.200.247:30080/app/"), "http://34.84.200.247:30080")
+        XCTAssertEqual(Origins.origin("http://203.0.113.10:30080/app/"), "http://203.0.113.10:30080")
         XCTAssertEqual(Origins.origin("https://Host.tail1.ts.net:443/app/"), "https://host.tail1.ts.net")
         XCTAssertEqual(Origins.origin("http://h.example:80"), "http://h.example")
         XCTAssertEqual(Origins.origin("http://[fd7a:115c:a1e0::1]:8080/"), "http://[fd7a:115c:a1e0::1]:8080")
@@ -26,8 +26,8 @@ final class OriginsTests: XCTestCase {
     }
 
     func testManualEntry() {
-        XCTAssertEqual(Origins.manualOrigin("34.84.200.247:30080"), "http://34.84.200.247:30080")
-        XCTAssertEqual(Origins.manualOrigin(" http://34.84.200.247:30080/app/ "), "http://34.84.200.247:30080")
+        XCTAssertEqual(Origins.manualOrigin("203.0.113.10:30080"), "http://203.0.113.10:30080")
+        XCTAssertEqual(Origins.manualOrigin(" http://203.0.113.10:30080/app/ "), "http://203.0.113.10:30080")
         XCTAssertEqual(Origins.manualOrigin("https://pf.tail1.ts.net/"), "https://pf.tail1.ts.net")
         XCTAssertEqual(Origins.manualOrigin("http://h/app"), "http://h")
         for bad in ["http://h/other", "http://h/app/?x=1", "http://h/#frag", "h h", "", "http://h/app/?"] {
@@ -38,8 +38,8 @@ final class OriginsTests: XCTestCase {
     }
 
     func testPairingLinkStrict() throws {
-        let l = try XCTUnwrap(Origins.pairingLink("http://34.84.200.247:30080/app/pair#v1.\(t)"))
-        XCTAssertEqual(l.origin, "http://34.84.200.247:30080")
+        let l = try XCTUnwrap(Origins.pairingLink("http://203.0.113.10:30080/app/pair#v1.\(t)"))
+        XCTAssertEqual(l.origin, "http://203.0.113.10:30080")
         XCTAssertEqual(l.ticket, t)
         XCTAssertFalse(String(describing: l).contains(t), "the ticket never reaches description")
         XCTAssertEqual(Origins.pairingLink("https://pf.tail1.ts.net/app/pair#v1.\(t)")?.origin, "https://pf.tail1.ts.net")
@@ -53,9 +53,9 @@ final class OriginsTests: XCTestCase {
     }
 
     func testCleartextBadge() {
-        XCTAssertTrue(Origins.isCleartext("http://34.84.200.247:30080"))
+        XCTAssertTrue(Origins.isCleartext("http://203.0.113.10:30080"))
         XCTAssertTrue(Origins.isCleartext("http://192.168.1.5:30141"))
-        XCTAssertFalse(Origins.isCleartext("https://34.84.200.247"))
+        XCTAssertFalse(Origins.isCleartext("https://203.0.113.10"))
         XCTAssertFalse(Origins.isCleartext("http://100.101.102.103:30141"), "tailnet IP: WireGuard")
         XCTAssertFalse(Origins.isCleartext("http://pf.tail1.ts.net"), "tailnet name")
         XCTAssertTrue(Origins.isCleartext("http://100.128.0.1"), "outside 100.64/10")
@@ -86,8 +86,8 @@ final class OriginsTests: XCTestCase {
                        .pairing(Origins.PairingLink(origin: "https://pf.tail1.ts.net", ticket: t)))
         // QRLABEL: the 「对外访问」 address QR is the page's URL, not a pairing code.
         XCTAssertEqual(ScannedCode.classify("https://pf.tail1.ts.net/app/"), .hostAddress(origin: "https://pf.tail1.ts.net"))
-        XCTAssertEqual(ScannedCode.classify("http://34.84.200.247:30080"), .hostAddress(origin: "http://34.84.200.247:30080"))
-        XCTAssertEqual(ScannedCode.classify("http://34.84.200.247:30080/app/pair#v1.short"), .brokenPairing)
+        XCTAssertEqual(ScannedCode.classify("http://203.0.113.10:30080"), .hostAddress(origin: "http://203.0.113.10:30080"))
+        XCTAssertEqual(ScannedCode.classify("http://203.0.113.10:30080/app/pair#v1.short"), .brokenPairing)
         XCTAssertEqual(ScannedCode.classify("https://example.com/other"), .other)
         XCTAssertEqual(ScannedCode.classify("WIFI:S:x;T:WPA;P:y;;"), .other)
         XCTAssertTrue(ScannedCode.hostAddressHint.hasPrefix("这是主机网址"))

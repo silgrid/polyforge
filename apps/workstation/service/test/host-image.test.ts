@@ -59,7 +59,7 @@ async function fixture(t: TestContext) {
   };
   const legacyImage = async (seed = '0.3.0-dev.25') => {
     await rm(paths.baseFile, { force: true });
-    await writeFile(paths.channelFile, JSON.stringify({ origin: 'http://34.84.200.247:30081', path: '/bundle/dev2', publicKeyPem }));
+    await writeFile(paths.channelFile, JSON.stringify({ origin: 'http://198.51.100.30:30081', path: '/bundle/dev2', publicKeyPem }));
     await mkdir(join(root, 'seed'), { recursive: true });
     await writeFile(paths.seedVersionFile, `${seed}\n`);
   };

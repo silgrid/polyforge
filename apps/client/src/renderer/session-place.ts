@@ -2,7 +2,7 @@
 const tailnetName = /^([^.:[\]]+)\.[^:[\]]+\.ts\.net\.?(?::\d+)?$/i;
 
 /**
- * The host as the line over the composer shows it (owner 2026-12-03): a tailnet name (`polyforge-gcp-dev.tailaf005a.ts.net`)
+ * The host as the line over the composer shows it (owner 2026-12-03): a tailnet name (`polyforge-gcp-dev.tail0000.ts.net`)
  * by its first label only (`polyforge-gcp-dev`); an IP address or any other name as it is.
  */
 export function shortHostName(name: string) {

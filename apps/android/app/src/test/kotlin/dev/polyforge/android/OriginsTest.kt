@@ -10,7 +10,7 @@ class OriginsTest {
     private val t = "A".repeat(20) + "b_-" + "9".repeat(20) // 43 base64url characters
 
     @Test fun origins() {
-        assertEquals("http://34.84.200.247:30080", Origins.origin("http://34.84.200.247:30080/app/"))
+        assertEquals("http://203.0.113.10:30080", Origins.origin("http://203.0.113.10:30080/app/"))
         assertEquals("https://host.tail1.ts.net", Origins.origin("https://Host.tail1.ts.net:443/app/"))
         assertEquals("http://h.example", Origins.origin("http://h.example:80"))
         assertEquals("http://[fd7a:115c:a1e0::1]:8080", Origins.origin("http://[fd7a:115c:a1e0::1]:8080/"))
@@ -22,8 +22,8 @@ class OriginsTest {
     }
 
     @Test fun manualEntry() {
-        assertEquals("http://34.84.200.247:30080", Origins.manualOrigin("34.84.200.247:30080"))
-        assertEquals("http://34.84.200.247:30080", Origins.manualOrigin(" http://34.84.200.247:30080/app/ "))
+        assertEquals("http://203.0.113.10:30080", Origins.manualOrigin("203.0.113.10:30080"))
+        assertEquals("http://203.0.113.10:30080", Origins.manualOrigin(" http://203.0.113.10:30080/app/ "))
         assertEquals("https://pf.tail1.ts.net", Origins.manualOrigin("https://pf.tail1.ts.net/"))
         assertNull(Origins.manualOrigin("http://h/other"))
         assertNull(Origins.manualOrigin("http://h/app/?x=1"))
@@ -35,8 +35,8 @@ class OriginsTest {
     }
 
     @Test fun pairingLinkStrict() {
-        val l = Origins.pairingLink("http://34.84.200.247:30080/app/pair#v1.$t")!!
-        assertEquals("http://34.84.200.247:30080", l.origin)
+        val l = Origins.pairingLink("http://203.0.113.10:30080/app/pair#v1.$t")!!
+        assertEquals("http://203.0.113.10:30080", l.origin)
         assertEquals(t, l.ticket)
         assertFalse("the ticket never reaches toString", l.toString().contains(t))
         assertEquals("https://pf.tail1.ts.net", Origins.pairingLink("https://pf.tail1.ts.net/app/pair#v1.$t")!!.origin)
@@ -49,9 +49,9 @@ class OriginsTest {
     }
 
     @Test fun cleartextBadge() {
-        assertTrue(Origins.isCleartext("http://34.84.200.247:30080"))
+        assertTrue(Origins.isCleartext("http://203.0.113.10:30080"))
         assertTrue(Origins.isCleartext("http://192.168.1.5:30141"))
-        assertFalse(Origins.isCleartext("https://34.84.200.247"))
+        assertFalse(Origins.isCleartext("https://203.0.113.10"))
         assertFalse("tailnet IP: WireGuard", Origins.isCleartext("http://100.101.102.103:30141"))
         assertFalse("tailnet name", Origins.isCleartext("http://pf.tail1.ts.net"))
         assertTrue("outside 100.64/10", Origins.isCleartext("http://100.128.0.1"))
@@ -78,7 +78,7 @@ class OriginsTest {
         assertEquals("https://pf.tail1.ts.net", Origins.hostAddressCode("https://pf.tail1.ts.net"))
         assertEquals("https://pf.tail1.ts.net", Origins.hostAddressCode("https://pf.tail1.ts.net/"))
         assertEquals("https://pf.tail1.ts.net", Origins.hostAddressCode("https://pf.tail1.ts.net/app/"))
-        assertEquals("http://34.84.200.247:30080", Origins.hostAddressCode("http://34.84.200.247:30080/app/sessions/x"))
+        assertEquals("http://203.0.113.10:30080", Origins.hostAddressCode("http://203.0.113.10:30080/app/sessions/x"))
         for (bad in listOf("https://pf.tail1.ts.net/app/pair#v1.$t", "https://pf.tail1.ts.net/app/pair", "https://example.com/other",
             "WIFI:S:home;T:WPA;P:secret;;", "https://u:p@pf.tail1.ts.net/", "hello", null)) assertNull(bad, Origins.hostAddressCode(bad))
     }

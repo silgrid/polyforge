@@ -50,7 +50,7 @@ test('inline code names a file when it reads as a path with a file name, with an
     ['src/a.ts:12:5', { path: 'src/a.ts', line: 12, column: 5 }],
     ['src/a.ts#L9', { path: 'src/a.ts', line: 9 }],
     ['src/a.ts:10-20', { path: 'src/a.ts', line: 10 }],
-    ['/root/code/aicoding/osp-ws/AGENTS.md', { path: '/root/code/aicoding/osp-ws/AGENTS.md' }],
+    ['/root/code/my-ws/AGENTS.md', { path: '/root/code/my-ws/AGENTS.md' }],
     ['./scripts/build.sh', { path: './scripts/build.sh' }],
     ['../x/y.py', { path: '../x/y.py' }],
     ['Makefile', { path: 'Makefile' }],

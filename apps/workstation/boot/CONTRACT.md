@@ -654,7 +654,7 @@ station 判断能力时只能用 `PF_STATION_LAUNCHER` 与 stage 1 的 CLI（I4�
 **老格式**（dev.22–25 镜像，冻结，只读）：正好 3 个键。
 
 ```json
-{"origin":"http://34.84.200.247:30081","path":"/bundle/dev2","publicKeyPem":"-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAMeU+v9J1JDrrLaf8wxqYqyK61NycOcQ6MymhNv8KeHo=\n-----END PUBLIC KEY-----\n"}
+{"origin":"http://198.51.100.30:30081","path":"/bundle/dev2","publicKeyPem":"-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAMeU+v9J1JDrrLaf8wxqYqyK61NycOcQ6MymhNv8KeHo=\n-----END PUBLIC KEY-----\n"}
 ```
 
 **新格式**（M 起，S0 与 S1 读）：正好 5 个键。
