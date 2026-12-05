@@ -1509,9 +1509,8 @@ absent file declares nothing.
 
 ```
 append_only=docs/upgrade.md
-pin=docs/upgrade.md test/w254_docs_set_acceptance_test.go
-list=test/w254_docs_set_acceptance_test.go // upgrade-sections:begin upgrade-sections:end
-pin=<pinned path> <holder path> projected <list path>
+pin=<pinned path> <holder path> [projected <list path>]
+list=<holder path> <comment prefix> <begin marker> <end marker>
 ```
 
 - `append_only=<path>` — a file every change only appends to. When both
@@ -1529,8 +1528,9 @@ pin=<pinned path> <holder path> projected <list path>
   keeps a list between the line `<comment prefix> <begin marker>` and the
   line `<comment prefix> <end marker>`, one whole `<comment prefix> ` line
   per entry, and each change appends one line at the end of it. The
-  convention is the repository's: here, each `docs/upgrade.md` append adds
-  one line at the end of the list in the w254 pin's comment.
+  convention is the repository's. This repository declares only
+  `append_only=docs/upgrade.md`: the file's test pins its frozen prefix,
+  which an append never moves, so it needs no pin and no list.
 
 A pin or list holder's conflict is settled hunk by hunk, by two rules
 only: a hunk whose sides differ only in the declared pins' hashes takes the

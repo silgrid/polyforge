@@ -107,8 +107,9 @@ The per-version history, the server-side schema changes included, is
 
 ## The shared team AIHub
 
-A team's shared AIHub server is the Go AIHub image a formal release
-publishes (`ghcr.io/silgrid/polyforge-aihub:<tag>`, linux/amd64, entrypoint
+A team's shared AIHub server is the Go AIHub image a formal release — or a
+development pre-release, `release.sh --channel dev` — publishes
+(`ghcr.io/silgrid/polyforge-aihub:<tag>`, linux/amd64, entrypoint
 `/aihub`, the one binary `cmd/aihub` builds), deployed on its service host with
 `.polyforge/deploy.sh <version> --confirm <version>` —
 [release](reference/release.md). A host connects to it from Settings ›

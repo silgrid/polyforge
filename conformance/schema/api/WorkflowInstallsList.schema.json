@@ -1,0 +1,20 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/WorkflowInstallsList.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "installs": {
+      "items": {
+        "$ref": "WorkflowInstall.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "installs"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.WorkflowInstallsList",
+  "type": "object"
+}

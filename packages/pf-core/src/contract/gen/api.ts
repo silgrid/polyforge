@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 72 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 72;
+/** The 83 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 83;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -318,6 +318,28 @@ export const HolderInfo: GoType<HolderInfo> = go.struct("api.HolderInfo", () => 
   go.field("age_seconds", go.int, 'omitempty'),
   go.field("capability", go.ptr(CapabilityCard), 'omitempty'),
   go.field("deregistered", go.bool, 'omitempty'),
+]);
+
+/** api.LanePin (conformance/schema/api/LanePin.schema.json) */
+export interface LanePin {
+  source: string; // Source string
+  name: string; // Name string
+  version?: number; // Version int64
+  hash?: string; // Hash string
+}
+export const LanePin: GoType<LanePin> = go.struct("api.LanePin", () => [
+  go.field("source", go.string),
+  go.field("name", go.string),
+  go.field("version", go.int, 'omitempty'),
+  go.field("hash", go.string, 'omitempty'),
+]);
+
+/** api.LaneRepinRequest (conformance/schema/api/LaneRepinRequest.schema.json) */
+export interface LaneRepinRequest {
+  version: number; // Version int64
+}
+export const LaneRepinRequest: GoType<LaneRepinRequest> = go.struct("api.LaneRepinRequest", () => [
+  go.field("version", go.int),
 ]);
 
 /** api.LeaseAcquire (conformance/schema/api/LeaseAcquire.schema.json) */
@@ -931,11 +953,13 @@ export interface SessionClaimRequest {
   work_item_id: string; // WorkItemID string
   session_id: string; // SessionID string
   machine_id: string; // MachineID string
+  lane_pin?: LanePin | null; // LanePin *api.LanePin
 }
 export const SessionClaimRequest: GoType<SessionClaimRequest> = go.struct("api.SessionClaimRequest", () => [
   go.field("work_item_id", go.string),
   go.field("session_id", go.string),
   go.field("machine_id", go.string),
+  go.field("lane_pin", go.ptr(LanePin), 'omitempty'),
 ]);
 
 /** api.SessionClaimResponse (conformance/schema/api/SessionClaimResponse.schema.json) */
@@ -1081,6 +1105,7 @@ export interface WorkItem {
   updated_at: string; // UpdatedAt string
   closed_at: string | null; // ClosedAt *string
   landing_lock?: LeaseProjection | null; // LeaseProjection *api.LeaseProjection
+  lane_pin?: LanePin | null; // LanePin *api.LanePin
 }
 export const WorkItem: GoType<WorkItem> = go.struct("api.WorkItem", () => [
   go.field("id", go.string),
@@ -1104,6 +1129,7 @@ export const WorkItem: GoType<WorkItem> = go.struct("api.WorkItem", () => [
   go.field("updated_at", go.string),
   go.field("closed_at", go.ptr(go.string)),
   go.field("landing_lock", go.ptr(LeaseProjection), 'omitempty'),
+  go.field("lane_pin", go.ptr(LanePin), 'omitempty'),
 ]);
 
 /** api.WorkItemSummary (conformance/schema/api/WorkItemSummary.schema.json) */
@@ -1152,6 +1178,148 @@ export const WorkItemSummary: GoType<WorkItemSummary> = go.struct("api.WorkItemS
   go.field("waiting_for", go.slice(WaitingBlocker), 'omitempty'),
   go.field("content_facts", ContentFacts),
   go.field("child_count", go.int),
+]);
+
+/** api.Workflow (conformance/schema/api/Workflow.schema.json) */
+export interface Workflow {
+  name: string; // Name string
+  publisher_user_id: string; // PublisherUserID string
+  publisher_name?: string; // PublisherName string
+  derived_from: string | null; // DerivedFrom *string
+  status: string; // Status string
+  created_at: string; // CreatedAt string
+  deleted_at?: string | null; // DeletedAt *string
+  deleted_by?: string | null; // DeletedBy *string
+  latest_version: number; // LatestVersion int64
+  latest?: WorkflowVersion | null; // Latest *api.WorkflowVersion
+  versions?: WorkflowVersion[] | null; // Versions []api.WorkflowVersion
+}
+export const Workflow: GoType<Workflow> = go.struct("api.Workflow", () => [
+  go.field("name", go.string),
+  go.field("publisher_user_id", go.string),
+  go.field("publisher_name", go.string, 'omitempty'),
+  go.field("derived_from", go.ptr(go.string)),
+  go.field("status", go.string),
+  go.field("created_at", go.string),
+  go.field("deleted_at", go.ptr(go.string), 'omitempty'),
+  go.field("deleted_by", go.ptr(go.string), 'omitempty'),
+  go.field("latest_version", go.int),
+  go.field("latest", go.ptr(WorkflowVersion), 'omitempty'),
+  go.field("versions", go.slice(WorkflowVersion), 'omitempty'),
+]);
+
+/** api.WorkflowCatalog (conformance/schema/api/WorkflowCatalog.schema.json) */
+export interface WorkflowCatalog {
+  workflows: Workflow[] | null; // Workflows []api.Workflow
+}
+export const WorkflowCatalog: GoType<WorkflowCatalog> = go.struct("api.WorkflowCatalog", () => [
+  go.field("workflows", go.slice(Workflow)),
+]);
+
+/** api.WorkflowFile (conformance/schema/api/WorkflowFile.schema.json) */
+export interface WorkflowFile {
+  path: string; // Path string
+  size: number; // Size int64
+  sha256: string; // SHA256 string
+}
+export const WorkflowFile: GoType<WorkflowFile> = go.struct("api.WorkflowFile", () => [
+  go.field("path", go.string),
+  go.field("size", go.int),
+  go.field("sha256", go.string),
+]);
+
+/** api.WorkflowInstall (conformance/schema/api/WorkflowInstall.schema.json) */
+export interface WorkflowInstall {
+  project_id: string; // ProjectID string
+  name: string; // Name string
+  version: number; // Version int64
+  content_hash: string; // ContentHash string
+  installed_by: string; // InstalledBy string
+  installed_at: string; // InstalledAt string
+  status: string; // Status string
+  latest_version: number; // LatestVersion int64
+}
+export const WorkflowInstall: GoType<WorkflowInstall> = go.struct("api.WorkflowInstall", () => [
+  go.field("project_id", go.string),
+  go.field("name", go.string),
+  go.field("version", go.int),
+  go.field("content_hash", go.string),
+  go.field("installed_by", go.string),
+  go.field("installed_at", go.string),
+  go.field("status", go.string),
+  go.field("latest_version", go.int),
+]);
+
+/** api.WorkflowInstallRequest (conformance/schema/api/WorkflowInstallRequest.schema.json) */
+export interface WorkflowInstallRequest {
+  version?: number; // Version int64
+  repin_unclaimed?: boolean; // RepinUnclaimed bool
+}
+export const WorkflowInstallRequest: GoType<WorkflowInstallRequest> = go.struct("api.WorkflowInstallRequest", () => [
+  go.field("version", go.int, 'omitempty'),
+  go.field("repin_unclaimed", go.bool, 'omitempty'),
+]);
+
+/** api.WorkflowInstallResult (conformance/schema/api/WorkflowInstallResult.schema.json) */
+export interface WorkflowInstallResult {
+  install: WorkflowInstall; // Install api.WorkflowInstall
+  repinned: string[] | null; // Repinned []string
+}
+export const WorkflowInstallResult: GoType<WorkflowInstallResult> = go.struct("api.WorkflowInstallResult", () => [
+  go.field("install", WorkflowInstall),
+  go.field("repinned", go.slice(go.string)),
+]);
+
+/** api.WorkflowInstallsList (conformance/schema/api/WorkflowInstallsList.schema.json) */
+export interface WorkflowInstallsList {
+  installs: WorkflowInstall[] | null; // Installs []api.WorkflowInstall
+}
+export const WorkflowInstallsList: GoType<WorkflowInstallsList> = go.struct("api.WorkflowInstallsList", () => [
+  go.field("installs", go.slice(WorkflowInstall)),
+]);
+
+/** api.WorkflowPublishRequest (conformance/schema/api/WorkflowPublishRequest.schema.json) */
+export interface WorkflowPublishRequest {
+  base: number; // Base int64
+  derived_from?: string | null; // DerivedFrom *string
+  contract: number; // Contract int64
+  built_against?: string; // BuiltAgainst string
+  content_hash: string; // ContentHash string
+  policy_summary?: unknown; // PolicySummary json.RawMessage
+  archive: Uint8Array | string | null; // Archive []uint8
+}
+export const WorkflowPublishRequest: GoType<WorkflowPublishRequest> = go.struct("api.WorkflowPublishRequest", () => [
+  go.field("base", go.int),
+  go.field("derived_from", go.ptr(go.string), 'omitempty'),
+  go.field("contract", go.int),
+  go.field("built_against", go.string, 'omitempty'),
+  go.field("content_hash", go.string),
+  go.field("policy_summary", go.raw, 'omitempty'),
+  go.field("archive", go.bytes),
+]);
+
+/** api.WorkflowVersion (conformance/schema/api/WorkflowVersion.schema.json) */
+export interface WorkflowVersion {
+  name: string; // Name string
+  version: number; // Version int64
+  content_hash: string; // ContentHash string
+  contract: number; // Contract int64
+  built_against?: string; // BuiltAgainst string
+  size: number; // Size int64
+  policy_summary?: unknown; // PolicySummary json.RawMessage
+  published_at: string; // PublishedAt string
+  files?: WorkflowFile[] | null; // Files []api.WorkflowFile
+}
+export const WorkflowVersion: GoType<WorkflowVersion> = go.struct("api.WorkflowVersion", () => [
+  go.field("name", go.string),
+  go.field("version", go.int),
+  go.field("content_hash", go.string),
+  go.field("contract", go.int),
+  go.field("built_against", go.string, 'omitempty'),
+  go.field("size", go.int),
+  go.field("policy_summary", go.raw, 'omitempty'),
+  go.field("published_at", go.string),
+  go.field("files", go.slice(WorkflowFile), 'omitempty'),
 ]);
 
 /** api.WrapRequest (conformance/schema/api/WrapRequest.schema.json) */

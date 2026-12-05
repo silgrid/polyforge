@@ -41,7 +41,7 @@ test('one api interface and descriptor per schema file, fields in go-layout.json
       `api/${f}`,
     );
   }
-  assert.equal(files.length, 72);
+  assert.equal(files.length, 83);
 });
 
 test('the hand-maintained cli and protocol: every exported interface has its struct descriptor of the same Go name', () => {
