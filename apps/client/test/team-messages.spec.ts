@@ -765,3 +765,30 @@ test('the inbox reads again every 15 seconds while the page is visible: a new me
   await expect(row(page, '周遥')).toHaveAccessibleDescription('3 条未读');
   await expect(thread(page).getByText('回归报告已上传。', { exact: true })).toBeVisible();
 });
+
+// Owner 12-05 (dev30-backlog §3): one toolbar row, the AIHub picker before 「N 位联系人」 and 刷新团队消息 at its right end;
+// on a phone (390, 360 px) too, nothing running past the panel.
+for (const width of [1440, 390, 360]) {
+  test(`the AIHub picker, the contact count and 刷新团队消息 share one toolbar row (${width} px)`, async ({ page }, testInfo) => {
+    if (width < 1440) await page.setViewportSize({ width, height: 800 });
+    await signIn(page);
+    await toggle(page).click();
+    await expect(row(page, '周遥')).toBeVisible();
+    const box = async (target: ReturnType<Page['locator']>) => (await target.boundingBox())!;
+    const middle = (rect: { y: number; height: number }) => rect.y + rect.height / 2;
+    const bar = await box(panel(page).locator('.team-messages-toolbar'));
+    const picker = await box(scopeButton(panel(page), 'AIHub'));
+    const count = await box(panel(page).getByText('3 位联系人', { exact: true }));
+    const refresh = await box(panel(page).getByRole('button', { name: '刷新团队消息', exact: true }));
+    for (const item of [picker, count, refresh]) {
+      expect(Math.abs(middle(item) - middle(bar))).toBeLessThanOrEqual(2);
+      expect(item.x).toBeGreaterThanOrEqual(bar.x);
+      expect(item.x + item.width).toBeLessThanOrEqual(bar.x + bar.width + 0.5);
+    }
+    expect(picker.x + picker.width).toBeLessThanOrEqual(count.x);
+    expect(count.x + count.width).toBeLessThan(refresh.x);
+    expect(bar.x + bar.width - (refresh.x + refresh.width)).toBeLessThanOrEqual(8);
+    expect(await panel(page).evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await panel(page).screenshot({ path: testInfo.outputPath(`team-messages-toolbar-${width}.png`) });
+  });
+}

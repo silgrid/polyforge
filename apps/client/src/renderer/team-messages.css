@@ -2,9 +2,15 @@
 .team-messages > header { flex: none; }
 .team-messages :is(h3, p) { margin: 0; }
 .team-messages .team-messages-link { color: var(--blue); }
-.team-messages-toolbar { flex: none; display: flex; min-height: 36px; align-items: center; justify-content: space-between; gap: 4px;
-  padding-inline: 12px 6px; border-bottom: 1px solid var(--line); background: var(--sub); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.team-messages-toolbar { flex: none; display: flex; min-height: 36px; align-items: center; gap: 8px; padding: 3px 6px 3px 12px;
+  border-bottom: 1px solid var(--line); background: var(--sub); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+/* No workspace yet: no picker, no inbox, no row. */
+.team-messages-toolbar:empty { display: none; }
 .team-messages-toolbar .shell-icon { width: 12px; height: 12px; }
+/* The picker gives way first (down to scope-picker.css's 8.5em); the count and 刷新团队消息 keep their words. */
+.team-messages-scope { flex: 0 1 auto; }
+.team-messages-count { flex: none; white-space: nowrap; }
+.team-messages-toolbar .team-messages-refresh { flex: none; margin-inline-start: auto; white-space: nowrap; }
 .team-messages-note { padding: 8px 12px; color: var(--muted); overflow-wrap: anywhere; }
 .team-messages-columns { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--team-contacts-width); }
 .team-messages-columns[data-collapsed='true'] { grid-template-columns: minmax(0, 1fr) 40px; }
@@ -79,7 +85,6 @@
   .team-messages :is(.team-messages-link, .desktop-button, .team-messages-project summary) { min-height: 40px; }
   .team-messages-reply textarea { font-size: calc(16px * var(--pf-ui-scale, 1)); }
 }
-.team-messages-scope { flex: none; padding: 6px 12px; border-bottom: 1px solid var(--line); }
 .team-messages-list-head { display: flex; align-items: center; justify-content: space-between; padding-inline-end: 4px; }
 .team-messages-list-head .team-messages-link { min-height: 26px; padding: 2px 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .team-messages-thread-head small { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); white-space: nowrap; }

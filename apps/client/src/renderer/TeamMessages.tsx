@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, CSSProperties, FormEvent, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
 import { isCount, randomUuid, record } from '../shared/wire.ts';
 import { ScopePicker, useScope } from './ScopePicker.tsx';
@@ -302,21 +303,23 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnknown }: {
 
 /**
  * Team messages of one Cell: direct conversations and contacts, the Cell's projects with their members, and groups.
- * The panel picks the workspace and Cell; every request carries both.
+ * The panel picks the workspace and Cell; every request carries both. The picker opens the toolbar row, the inbox puts
+ * its contact count and 刷新团队消息 after it (owner 12-05: one row); the inbox remounts per Cell, the picker stays.
  */
 export function TeamMessages({ scope, workspaceRevision, ...props }: Props) {
   const { open, blocked, icon: Icon, onClose, onUnread } = props;
   const range = useScope(scope, 'cell', !blocked, workspaceRevision);
   const { status } = range;
   const ready = !blocked && status.kind === 'ready';
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   useEffect(() => { if (!ready) onUnread(0); }, [ready, onUnread]);
   return <aside className="shell-sidepanel team-messages" aria-label="团队消息" hidden={!open}>
     <header><h2>团队消息</h2><button type="button" className="shell-button shell-icon-button" aria-label="关闭团队消息栏"
       title="关闭团队消息栏" onClick={onClose}><Icon name="close" /></button></header>
     {blocked ? <p className="team-messages-note" role="status">{blocked}</p> : <>
-      <ScopePicker scope={range} className="team-messages-scope" />
+      <div ref={setToolbar} className="team-messages-toolbar"><ScopePicker scope={range} className="team-messages-scope" /></div>
       {/* One inbox per Cell: another workspace of the same Cell (or a refreshed scope) keeps drafts and the open conversation. */}
-      {status.kind === 'ready' ? <TeamInbox key={range.option?.profile} params={range.params} {...props} />
+      {status.kind === 'ready' ? <TeamInbox key={range.option?.profile} params={range.params} toolbar={toolbar} {...props} />
         : status.kind === 'loading' ? <p className="team-messages-note" role="status">正在读取工作空间…</p>
           : status.kind === 'error' ? <div className="team-messages-note"><ErrorDetail detail={status.detail}>{status.message}</ErrorDetail>
             <button type="button" className="shell-button team-messages-link" onClick={range.retry}>重试</button></div>
@@ -325,8 +328,8 @@ export function TeamMessages({ scope, workspaceRevision, ...props }: Props) {
   </aside>;
 }
 
-function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion, onQuote, onOpenWorkItem,
-  contactsWidth, onContactsWidth }: Omit<Props, 'scope' | 'blocked' | 'workspaceRevision'> & { params: Params }) {
+function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, insertion, onQuote, onOpenWorkItem,
+  contactsWidth, onContactsWidth }: Omit<Props, 'scope' | 'blocked' | 'workspaceRevision'> & { params: Params; toolbar: HTMLElement | null }) {
   const [listing, setListing] = useState<Listing>();
   // A contact keeps its draft/attempt key when the workstation first assigns it a conversation ID.
   const [bindings, setBindings] = useState(() => new Map<string, string>());
@@ -674,12 +677,12 @@ function TeamInbox({ params, open, icon: Icon, onUnread, quoteTarget, insertion,
   const groups = rows.filter(row => row.kind === 'group');
   const removing = removal && removal.id === id ? removal : undefined;
   return <>
-    <div className="team-messages-toolbar">
-      <span>{available ? `${contacts.length} 位联系人` : ''}</span>
-      <button type="button" className="shell-button team-messages-link" disabled={refreshing || sending} onClick={reload}>
+    {toolbar && createPortal(<>
+      <span className="team-messages-count">{available ? `${contacts.length} 位联系人` : ''}</span>
+      <button type="button" className="shell-button team-messages-link team-messages-refresh" disabled={refreshing || sending} onClick={reload}>
         <Icon name="refresh" />刷新团队消息
       </button>
-    </div>
+    </>, toolbar)}
     {creating && listing && <CreateGroup params={params} contacts={contacts} onClose={unknown => {
       setCreating(false);
       if (unknown) reload();
