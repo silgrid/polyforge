@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { copyText } from '../clipboard.ts';
 import { ConfirmDialog, ErrorDetail } from '../ui/index.ts';
 import { androidApp, fingerprintText } from './android-app.ts';
-import { cancelPairing, cleartextOrigin, createPairing, DevicesError, loopbackOrigin, readDevices, removeDevice } from './devices-client.ts';
+import { HostError } from '../host-login.ts';
+import { cancelPairing, cleartextOrigin, createPairing, loopbackOrigin, readDevices, removeDevice } from './devices-client.ts';
 import type { DeviceList, Pairing, PairedDevice } from './devices-client.ts';
 import { QrCode } from './QrCode.tsx';
 import { Button, Empty, Icon, SectionHead } from './ui.tsx';
@@ -40,7 +41,7 @@ type Shown = Pairing & { receivedAt: number };
 export function SettingsDevices({ enabled }: { enabled: boolean }) {
   const [list, setList] = useState<DeviceList>();
   const [loading, setLoading] = useState(enabled);
-  const [readError, setReadError] = useState<DevicesError>();
+  const [readError, setReadError] = useState<HostError>();
   const [shown, setShown] = useState<Shown>();
   const [now, setNow] = useState(() => Date.now());
   const [pending, setPending] = useState<'pair' | 'remove'>();
@@ -66,7 +67,7 @@ export function SettingsDevices({ enabled }: { enabled: boolean }) {
       if (controller.signal.aborted) return;
       if (!quiet) {
         setList(undefined);
-        setReadError(error instanceof DevicesError ? error : new DevicesError('无法读取手机列表。'));
+        setReadError(error instanceof HostError ? error : new HostError('无法读取手机列表。'));
       }
     } finally {
       if (!controller.signal.aborted) setLoading(false);

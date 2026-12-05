@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # dev-release.sh: one Polyforge dev release, always the same steps in the same order (README.md): the distribution
-# channel (DL_ORIGIN of the release config, --channel) and, until it is frozen, the old-format double to /bundle/dev2.
+# channel (DL_ORIGIN of the release config, --channel). The old /bundle/dev and /bundle/dev2 stay frozen (preflight).
 # A release ships one commit: the HEAD of the checkout this kit lives in, run in a clean, detached release worktree
 # (README: 发布 worktree); source, pf and page all come from it. Each step is lib/steps/<step>.sh, run with this run's
 # context in its environment, its output in L/steps/<NN>-<step>.log and its exit code in W/steps.tsv; a failed run
@@ -10,8 +10,8 @@
 #                       [--resume STEP [--only CHECK,...]] [--until STEP] [--keep-going] [--dry-run]
 #        dev-release.sh site --channel dev [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
 #   bundle  frequent: page, host service, launcher or pf changed: core verification, signed Bundles (arm64, amd64),
-#           smoked against the images hosts run (old-format path, the M image, the last seedless image), the channel
-#           (and /bundle/dev2 while not frozen). Never ships a client app or an APK.
+#           smoked against the images hosts run (the M image, the last seedless image), the channel. Never ships a
+#           client app or an APK.
 #   app     the Mac app or the Android app changed: the Mac package on the last image release's image, the pinned APK,
 #           their gates (mac checks, android-smoke, knob-audit), the channel.
 #   image   rare (base level, stage 0, security): B, both seedless host images, Caddy, the installer, the Mac package,
@@ -28,7 +28,7 @@
 #   --only CHECK,...    with --resume verify: run only these verify checks again (VERIFY_ITEMS, build-web), keep this
 #                       run's last result of every other one; verify passes when all are 0
 #   --until STEP        stop after STEP (e.g. rehearse: everything built, checked and rehearsed, nothing published;
-#                       the owner approves, then --resume publish-vm; publish-legacy while dev2 is not frozen)
+#                       the owner approves, then --resume publish-vm)
 #   --keep-going        a failed smoke (keep_going_step: migrate-e2e, smoke-*, ssh-e2e, drill, android-smoke) is
 #                       recorded and the following smokes still run; the run stops before the next other step with
 #                       every failure listed; the smokes themselves report all their failed checks (SMOKE_KEEP_GOING=1)
@@ -155,7 +155,7 @@ export DRY DIST_KEY_NAME SMOKE_KEEP_GOING VERIFY_ONLY "${CONTEXT_VARS[@]}"
 if [[ $MODE == site ]]; then
   say "Polyforge 只发主页：频道 $DIST_CHANNEL（线上 index $VERSION）→ $SITE_ORIGIN（不签名、不读私钥、不动信封和 index）"
 else
-  say "Polyforge 开发版发布：$MODE $VERSION → 频道 $DIST_CHANNEL（$DL_ORIGIN）$( [[ -n $DEV2_FROZEN ]] || printf '，老格式双发 /bundle/%s' "$CHANNEL")"
+  say "Polyforge 开发版发布：$MODE $VERSION → 频道 $DIST_CHANNEL（$DL_ORIGIN）"
 fi
 say "提交：$head$( [[ -z $WANT_COMMIT ]] || printf '（= --commit）')；$REPO"
 say "W=$W"

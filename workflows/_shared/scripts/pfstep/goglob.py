@@ -4,10 +4,14 @@ Three of them, and none is ``fnmatch``:
 
 - ``path_match`` is Go's ``path.Match`` (written out, byte for byte):
   ``*`` and ``?`` never match ``/``, ``[...]`` a class negated by ``^``,
-  ``\\`` escapes, and a malformed pattern matches nothing (``BadPattern``).
-  ``micro_glob_match`` builds the micro lane's ``micro_path=`` grammar on
-  it: segment by segment, ``**`` zero or more whole segments, any other
-  segment a ``path.Match`` pattern, so ``*`` never crosses ``/``.
+  ``\\`` escapes, and a malformed pattern raises ``BadPattern`` (Go's
+  ErrBadPattern), also when the match fails before reaching the fault.
+  ``glob`` is ``filepath.Glob`` over it: the existing paths that match,
+  each directory's names sorted, a pattern without a meta character
+  answered by its own existence. ``micro_glob_match`` builds the micro
+  lane's ``micro_path=`` grammar on it: segment by segment, ``**`` zero or
+  more whole segments, any other segment a ``path.Match`` pattern, so
+  ``*`` never crosses ``/``.
 - ``case_match`` is the scope engine's glob (``carries:``, ``suite_glob=``,
   ``exclude=``, ``forced_full=``): shell ``case`` matching, ``*`` crossing
   ``/``, ``?`` one character, ``[...]`` a class (``[!...]`` negated), ``\\``
@@ -25,6 +29,7 @@ nothing — as does a Unicode class (``\\p{..}``) in a glob's class, which
 this reading does not carry (the Go side's classifier would have taken it).
 """
 
+import os
 import re
 import warnings
 from typing import Dict, List, Optional, Pattern, Sequence, Tuple
@@ -33,7 +38,10 @@ from . import gotext
 
 
 class BadPattern(ValueError):
-    """path.ErrBadPattern."""
+    """path.ErrBadPattern ("syntax error in pattern")."""
+
+    def __init__(self) -> None:
+        super().__init__("syntax error in pattern")
 
 
 # ---------------------------------------------------------------------------
@@ -80,16 +88,16 @@ def _scan_chunk(p: bytes) -> Tuple[bool, bytes, bytes]:
 
 def _get_esc(chunk: bytes) -> Tuple[int, bytes]:
     if not chunk or chunk[0:1] in (b"-", b"]"):
-        raise BadPattern("bad pattern")
+        raise BadPattern()
     if chunk[0:1] == b"\\":
         chunk = chunk[1:]
         if not chunk:
-            raise BadPattern("bad pattern")
+            raise BadPattern()
     r, n = _decode_rune(chunk, 0)
     bad = r == 0xFFFD and n == 1 and chunk[0] >= 0x80
     rest = chunk[n:]
     if bad or not rest:
-        raise BadPattern("bad pattern")
+        raise BadPattern()
     return r, rest
 
 
@@ -132,7 +140,7 @@ def _match_chunk(chunk: bytes, s: bytes) -> Tuple[bytes, bool]:
             if c == b"\\":
                 chunk = chunk[1:]
                 if not chunk:
-                    raise BadPattern("bad pattern")
+                    raise BadPattern()
             if not failed:
                 failed = chunk[0] != s[0]
                 s = s[1:]
@@ -181,6 +189,49 @@ def path_match(pattern: str, name: str) -> bool:
             _match_chunk(chunk, b"")
         return False
     return not nm
+
+
+def has_meta(path: str) -> bool:
+    return any(c in path for c in "*?[\\")
+
+
+def _glob_in(directory: str, pattern: str, matches: List[str]) -> None:
+    try:
+        if not os.path.isdir(directory):
+            return
+        names = sorted(os.listdir(directory))
+    except OSError:
+        return
+    for n in names:
+        if path_match(pattern, n):
+            matches.append(gotext.path_clean(directory + "/" + n))
+
+
+def glob(pattern: str) -> List[str]:
+    """filepath.Glob(pattern); raises BadPattern."""
+    path_match(pattern, "")
+    if not has_meta(pattern):
+        try:
+            os.lstat(pattern)
+        except OSError:
+            return []
+        return [pattern]
+    cut = pattern.rfind("/") + 1
+    directory, file = pattern[:cut], pattern[cut:]
+    if directory == "":
+        directory = "."
+    elif directory != "/":
+        directory = directory[:-1]
+    if not has_meta(directory):
+        out: List[str] = []
+        _glob_in(directory, file, out)
+        return out
+    if directory == pattern:
+        raise BadPattern()
+    out = []
+    for d in glob(directory):
+        _glob_in(d, file, out)
+    return out
 
 
 def micro_glob_match(pattern: str, p: str) -> bool:

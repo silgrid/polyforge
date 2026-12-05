@@ -539,9 +539,9 @@ func skipAwaitsReleaseEntry(t *testing.T, err error) {
 // one (the Host applies that Cell's file: adds an absent Cell, repairs an
 // invalid one, reloads a serving one). It is the station interface the
 // deleted `pf [--profile P] config reload` drove (polyforge#286 dev.29:
-// cut-list M5 drops the verb, the route stays; allowed difference
-// A-C4-5). It answers the HTTP status and the body; a transport failure
-// is status 0 with the error as the body.
+// cut-list M5 drops the verb, the route stays). It answers the HTTP
+// status and the body; a transport failure is status 0 with the error as
+// the body.
 func engineReload(endpoint, profile string) (int, string) {
 	client := &http.Client{Timeout: 120 * time.Second, Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -632,12 +632,12 @@ func TestTSHarnessWrapperCarriesTheHarnessEnv(t *testing.T) {
 
 // exitDegraded is the code a start helper (w113Daemon.boot, w348Host.boot)
 // answers for a refused start the release entry survives (F2 degraded
-// mode, the main session's product ruling 12-04; allowed difference A-F2-1):
-// the workstation service keeps serving its pages when its
-// in-process engine refuses to start, so no exit code ever comes. The
-// helper has verified the degraded state (awaitStart) and stopped the
-// process before answering it; the refusal text stays the caller's to
-// judge against Go's. The Go daemon and the dev entry exit 78 instead.
+// mode, the main session's product ruling 12-04): the workstation service
+// keeps serving its pages when its in-process engine refuses to start, so
+// no exit code ever comes. The helper has verified the degraded state
+// (awaitStart) and stopped the process before answering it; the refusal
+// text stays the caller's to judge against Go's. The Go daemon and the dev
+// entry exit 78 instead.
 const exitDegraded = -78
 
 // engineDegradesOnRefusal reports whether the engine under test is the

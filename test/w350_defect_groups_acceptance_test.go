@@ -457,7 +457,7 @@ func TestW350D6WhitelistAndExplicitFlagBoundary(t *testing.T) {
 	}}
 	initWS := t.TempDir()
 	// polyforge#286 dev.29: the whitelisted `pf profile` and `pf migrate
-	// cell-layout` are gone (cut-list §1.5 / D6, allowed difference A3);
+	// cell-layout` are gone (cut-list §1.5 / D6);
 	// the whitelist boundary is the same for the verbs that stay.
 	for _, args := range [][]string{
 		{"version"},

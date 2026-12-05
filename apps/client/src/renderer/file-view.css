@@ -23,9 +23,11 @@
 .file-view-note[role='alert'] { color: var(--red); }
 .file-view-note + .file-view-note { padding-top: 0; }
 
-/* Code: a sticky line-number gutter beside unwrapped source that scrolls sideways. */
+/* Code: a sticky line-number gutter beside unwrapped source that scrolls sideways under it. The gutter is a layer above
+   the source (whose body is positioned, and drew over the numbers), within the block's own stacking context. */
 .file-code {
   display: grid;
+  isolation: isolate;
   grid-template-columns: auto minmax(0, 1fr);
   min-width: 0;
   font-family: var(--pf-font-mono);
@@ -36,6 +38,7 @@
 .file-code pre { margin: 0; padding-block: 6px; }
 .file-code-gutter {
   position: sticky;
+  z-index: 1;
   inset-inline-start: 0;
   padding-inline: 8px 8px;
   border-inline-end: 1px solid var(--line);

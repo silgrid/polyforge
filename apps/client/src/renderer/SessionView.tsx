@@ -32,6 +32,8 @@ import type { ModelRef } from '../shared/harness-options.ts';
 import { useSessionOptions } from './useSessionOptions.ts';
 import { sentAttachments, uploadSessionFile } from './session-upload.ts';
 import { sessionPlace } from './session-place.ts';
+import { continueMarkdownLists } from './markdown-list-continuation.ts';
+import { usePhone } from './mobile-shell.ts';
 import { sendQueue } from './send-queue.ts';
 import type { QueuedMessage } from './send-queue.ts';
 import { call } from './transport.ts';
@@ -297,6 +299,16 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
   const notify = useRef({ onSettled, onToolEnd });
   const thread = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const phone = usePhone();
+  // The message box comes and goes with the composer; its line breaks continue Markdown lists while it is there.
+  const inputRef = useCallback((element: HTMLTextAreaElement | null) => {
+    input.current = element;
+    const detach = continueMarkdownLists(element);
+    return () => {
+      input.current = null;
+      detach?.();
+    };
+  }, []);
   const summaryId = useId();
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [turnTarget, setTurnTarget] = useState<string>();
@@ -1018,10 +1030,13 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
   const turns = messages.flatMap((message, index) => message.role === 'user' ? [{ message, index }] : []);
   const queueTotal = queue.steeringCount + queue.followUpCount;
   const queued = [...queue.steering.map(text => ({ label: '引导', text })), ...queue.followUp.map(text => ({ label: '后续消息', text }))];
-  const sendShortcut = sendKey === 'modifier' ? 'Ctrl/⌘+Enter' : 'Enter';
-  const sendKeys = sendKey === 'modifier' ? 'Control+Enter Meta+Enter' : 'Enter';
+  // On a phone no key sends: Enter breaks the line and the buttons name no key (owner 2026-12-05).
+  const sendShortcut = phone ? undefined : sendKey === 'modifier' ? 'Ctrl/⌘+Enter' : 'Enter';
+  const sendKeys = phone ? undefined : sendKey === 'modifier' ? 'Control+Enter Meta+Enter' : 'Enter';
+  const keyed = (title: string, key?: string) => key ? `${title}（${key}）` : title;
   // Pi queues a follow-up (adapters/pi.ts deliver); Claude has no native follow-up (adapters/claude.ts deliver).
-  const followUpKeys = session.harness === 'pi' ? 'Alt+Enter' : undefined;
+  const followUps = session.harness === 'pi';
+  const followUpKeys = followUps && !phone ? 'Alt+Enter' : undefined;
   // A tailnet host by its first label; the full name and the working directory in the title (owner 2026-12-03).
   const place = sessionPlace(location, session.cwd, harness);
   // Before the first message the Harness can still change: the conversation then starts in a session of the other one.
@@ -1033,18 +1048,18 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
     <div className="session-actions">
       {/* Only while a turn runs (owner 2026-12-03, pi-web ChatInput): Pi takes both, Claude a steer only (adapters/claude.ts). */}
       {!session.archived && status.running && !status.awaiting && <>
-        <button type="button" className="session-turn session-steer" title={`在当前回复及其工具调用完成后送达（${sendShortcut}）`}
+        <button type="button" className="session-turn session-steer" title={keyed('在当前回复及其工具调用完成后送达', sendShortcut)}
           aria-keyshortcuts={sendKeys} disabled={!canDeliver || !hasDraft} onClick={() => void submit('steer')}>引导</button>
         <button type="button" className="session-turn session-followup" aria-keyshortcuts={followUpKeys}
-          title={followUpKeys ? '在 Agent 完成后排队此消息（Alt+Enter）' : `${harness} 不支持后续消息；可用「引导」在当前回复后送达`}
-          disabled={!followUpKeys || !canDeliver || !hasDraft} onClick={() => void submit('followUp')}>后续消息</button>
+          title={followUps ? keyed('在 Agent 完成后排队此消息', followUpKeys) : `${harness} 不支持后续消息；可用「引导」在当前回复后送达`}
+          disabled={!followUps || !canDeliver || !hasDraft} onClick={() => void submit('followUp')}>后续消息</button>
       </>}
       {needsConfirmation && !session.archived
         ? <button type="button" className="primary session-command session-send" aria-label="发送" disabled><SessionIcon name="send" /></button>
         : showStop ? stopButton
         : !session.archived && (sendUnknown === 'review'
           ? <button type="submit" className="primary" disabled={!canSend || !hasDraft || noModels}>再次发送</button>
-          : <button type="submit" className="primary session-command session-send" aria-label="发送" title={`发送（${sendShortcut}）`}
+          : <button type="submit" className="primary session-command session-send" aria-label="发送" title={keyed('发送', sendShortcut)}
             aria-keyshortcuts={sendKeys} disabled={!canSend || !hasDraft || noModels || switching}><SessionIcon name="send" /></button>)}
       {!session.archived && !showStop && !needsConfirmation && (paused || resumeFailed) && <button type="button"
         className="session-plain session-resume" title="重新连接运行时并回到空闲"
@@ -1057,7 +1072,7 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
   const composerOpen = !unavailable && (!session.archived || status.running);
   // The box holds only the textarea and 发送/停止 (with 引导 / 后续消息 while a turn runs); 添加附件, the pickers and the
   // context use sit in the row under it, the place and the state above it.
-  const textarea = <textarea ref={input} aria-label="消息" rows={1} value={draft} readOnly={Boolean(waiting)} onChange={event => {
+  const textarea = <textarea ref={inputRef} aria-label="消息" rows={1} value={draft} readOnly={Boolean(waiting)} onChange={event => {
     const text = event.target.value;
     updateComposer(current => ({ ...current, draft: text }));
   }} onPaste={event => {
@@ -1066,11 +1081,11 @@ function SessionBody({ transport, session, connection, onSettled, onToolEnd, com
     if (!event.clipboardData.getData('text/plain')) event.preventDefault();
     void addAttachments(files);
   }} onKeyDown={event => {
-    // Never send while an input method is still composing text.
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    // Never send while an input method is still composing text, nor from a phone's keyboard.
+    if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     const modifier = event.ctrlKey || event.metaKey;
     const followUp = event.altKey && !modifier;
-    if (followUp ? !status.running || session.harness !== 'pi' : event.altKey || modifier !== (sendKey === 'modifier')) return;
+    if (followUp ? !status.running || !followUps : event.altKey || modifier !== (sendKey === 'modifier')) return;
     event.preventDefault();
     if (event.repeat || sendUnknown === 'review') return;
     void submit(status.running ? (followUp ? 'followUp' : 'steer') : undefined);

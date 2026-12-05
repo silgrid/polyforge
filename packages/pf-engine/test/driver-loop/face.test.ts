@@ -27,6 +27,8 @@ test('driver/loop exports the frozen names', { timeout: 10_000 }, async () => {
     'EvWaitCall',
     'Handle',
     'claimRepos',
+    // G9FIX: the station binds the step classifier to the task runner through it (a task imports no driver module)
+    'classifyExitFacts',
     'currentSpawnN',
     'fact',
     'newDriver',

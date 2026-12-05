@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { harnessLabel } from '../../shared/contract.ts';
 import type { Harness } from '../../shared/contract.ts';
-import { fetchWithLogin } from '../host-login.ts';
+import { HostError, hostJson } from '../host-login.ts';
 import { InlineField, InlineSelect, InlineSwitch } from './inline.tsx';
 import { SubagentTypesSection, TypeRefusal, readSubagentTypes } from './SettingsSubagentTypes.tsx';
 import type { SubagentTypes } from './SettingsSubagentTypes.tsx';
@@ -121,16 +121,15 @@ export function readSubagentSnapshot(value: unknown): SubagentSnapshot {
 }
 
 async function call(method: 'GET' | 'POST', body?: unknown, signal?: AbortSignal, to = path): Promise<Record<string, unknown>> {
-  const response = await fetchWithLogin(to, { method, signal, credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-    ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
-  if (response.status === 404 && method === 'GET') throw new NotSupported();
-  const data = object(await response.json().catch(() => undefined));
-  const message = text(data?.error) ? data.error : `主机请求失败（HTTP ${response.status}）。`;
-  // A custom type that does not validate: the message for each field (SettingsSubagentTypes.tsx).
-  if (!response.ok && object(data?.fields)) throw new TypeRefusal(message, object(data!.fields) as Record<string, string>);
-  if (!response.ok) throw new Error(message);
-  if (!data) throw new Error('主机未返回子代理设置。');
-  return data;
+  try {
+    return await hostJson(to, { method, body, signal });
+  } catch (error) {
+    if (!(error instanceof HostError)) throw error;
+    if (error.status === 404 && method === 'GET') throw new NotSupported();
+    // A custom type that does not validate: the message for each field (SettingsSubagentTypes.tsx).
+    const fields = object(error.body.fields);
+    throw fields ? new TypeRefusal(error.message, fields as Record<string, string>) : error;
+  }
 }
 
 export async function saveSubagentSetting(harness: Harness, field: Field, value: string): Promise<SubagentSnapshot> {

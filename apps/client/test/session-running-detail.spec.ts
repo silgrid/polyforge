@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/SessionRunningDetail.tsx, apps/client/src/renderer/session-running-detail.css, apps/client/src/renderer/SessionRunningList.tsx, apps/client/src/renderer/session-running.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/types.ts, apps/client/src/renderer/settings-view.css, apps/client/src/shared/contract.ts, apps/client/src/shared/wire.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts
+// carries: apps/client/src/renderer/SessionRunningDetail.tsx, apps/client/src/renderer/session-running-detail.css, apps/client/src/renderer/SessionRunningList.tsx, apps/client/src/renderer/session-running.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/types.ts, apps/client/src/renderer/settings-view.css, apps/client/src/shared/contract.ts, apps/client/src/shared/wire.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/renderer/markdown-list-continuation.ts, apps/client/src/renderer/mobile-shell.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 
@@ -33,6 +33,8 @@ async function openRunning(page: Page, reload = false) {
     await settings.getByLabel('主机密码').fill('fixture-secret');
     await settings.getByRole('button', { name: '连接', exact: true }).click();
   }
+  // A phone keeps the session list behind 会话导航.
+  if (!reload && (page.viewportSize()?.width ?? 0) <= 700) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await page.getByLabel('消息', { exact: true }).fill('跑一下构建');
   await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -501,4 +503,36 @@ test('a foreground sub-agent is in the running list while its call runs and its 
   await box.getByLabel('插话内容').fill('只看 1.x 的条目');
   await box.getByRole('button', { name: '插话', exact: true }).click();
   await expect(box.getByRole('list', { name: '已发送的插话' }).getByRole('status')).toHaveText('已排队');
+});
+
+test('the steer box continues a Markdown list on Shift+Enter and an empty item ends it', async ({ page, request }) => {
+  const drawer = await openSteerDrawer(page, request);
+  const input = drawer.getByRole('form', { name: '插话' }).getByLabel('插话内容');
+  await input.pressSequentially('1. 先看 devDependencies');
+  await input.press('Shift+Enter');
+  await expect(input).toHaveValue('1. 先看 devDependencies\n2. ');
+  await input.press('Shift+Enter');
+  await expect(input).toHaveValue('1. 先看 devDependencies\n');
+});
+
+// On a phone Enter only breaks the line; 插话 sends (owner 2026-12-05).
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+
+  test('Enter in the steer box breaks the line and continues the list; only 插话 sends', async ({ page, request }) => {
+    const drawer = await openSteerDrawer(page, request);
+    const box = drawer.getByRole('form', { name: '插话' });
+    const input = box.getByLabel('插话内容');
+    const steers: unknown[] = [];
+    page.on('request', item => { if (/\/steer$/.test(item.url()) && item.method() === 'POST') steers.push(item.postDataJSON()); });
+    await input.pressSequentially('1. 先看 devDependencies');
+    await input.press('Enter');
+    await expect(input).toHaveValue('1. 先看 devDependencies\n2. ');
+    await input.press('Enter');
+    await expect(input).toHaveValue('1. 先看 devDependencies\n');
+    expect(steers).toEqual([]);
+    const posted = page.waitForRequest(item => /\/steer$/.test(item.url()) && item.method() === 'POST');
+    await box.getByRole('button', { name: '插话', exact: true }).click();
+    expect((await posted).postDataJSON()).toEqual({ message: '1. 先看 devDependencies' });
+  });
 });
