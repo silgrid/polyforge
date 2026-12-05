@@ -293,7 +293,7 @@ export function analysisNeeds(face: AnalysisFace, item: api.WorkItem, retries: n
   if (item.status === StatusWrapped || item.status === StatusCanceled || item.status === StatusFailed) return false;
   const content = contentOf(item);
   const needs = !hasAnalysis(content) || (retries > 0 && analysisUnconfirmed(content));
-  return needs && requiresAcceptance(face.ports.laneOf(item.project, bundle));
+  return needs && requiresAcceptance(face.ports.laneOf(item.project, bundle, item.lane_pin ?? null));
 }
 
 /**

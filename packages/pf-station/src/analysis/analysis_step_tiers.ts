@@ -26,7 +26,7 @@ export function analysisStepTiersSection(face: AnalysisFace, item: api.WorkItem)
   if (bundle === '') {
     return b + '\n本票没有声明车道（bundle）——无法列出 step 表；请在「步骤能力档建议」里写明无法推荐档名。\n';
   }
-  const lane = face.ports.laneOf(item.project, bundle);
+  const lane = face.ports.laneOf(item.project, bundle, item.lane_pin ?? null);
   if (lane === null || lane.steps.length === 0) {
     return b + `\n本车道 ${bundle} 在本机不可读——无法列出 step 表，请在「步骤能力档建议」里写明无法推荐档名（不要编造 step 或档名）。\n`;
   }

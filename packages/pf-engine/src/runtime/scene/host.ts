@@ -14,6 +14,8 @@ export interface ResolvedLane {
   /** the pin it answers: the work item's, or the backfill its first claim writes (null: none resolves) */
   pin: api.LanePin | null;
   backfill: boolean;
+  /** a workspace pin's bound content hash when the lane differs from it now */
+  boundHash?: string;
 }
 
 export interface SceneHost {
@@ -30,15 +32,15 @@ export interface SceneHost {
   bundleNotInstalled(project: string, bundle: string, pin?: api.LanePin | null): Error | null;
   /**
    * runtime.ts resolveLane (dev.31 REG-HOST): the directory and source the work item's lane is read from — its pin's
-   * (a public version from the capsule chain, the lane cache or AIHub), or the lane set's; null when not carried.
+   * (a public version from the lane cache or AIHub), or the lane set's; null when not carried.
    */
-  resolveLane(project: string, bundle: string, pin: api.LanePin | null, capsuleDir?: string): Promise<ResolvedLane | null>;
+  resolveLane(project: string, bundle: string, pin: api.LanePin | null): Promise<ResolvedLane | null>;
   /** The project's installs read from AIHub now (best effort), before a claim with no pin resolves its lane. */
   refreshInstalls(project: string): Promise<void>;
   /** The looser access keys of a public version (hash) this host has not confirmed (OD-AM15). */
   unconfirmed(lane: Lane, hash: string): Promise<string[]>;
-  /** A re-claim's lane differs from the capsule's snapshot (content hashes before → after): the hand-off event. Never rejects. */
-  laneChanged(j: JobCore, source: string, before: string, after: string): Promise<void>;
+  /** A claim's lane differs from `why` (the capsule's snapshot, or the bound content): log, event, hand-off section. Never rejects. */
+  laneChanged(j: JobCore, source: string, before: string, after: string, why: string): Promise<void>;
   /** claimRefused (runtime.go:946): the hub's own typed refusal (a 4xx envelope). */
   claimRefused(err: unknown): boolean;
   /**

@@ -105,6 +105,11 @@ for (const step of JSON.parse(plan)) {
   if (step.do === 'mount') {
     mkdirSync(join(state, 'aihub'), { recursive: true });
     execFileSync('mount', ['-t', 'tmpfs', '-o', 'size=16m', 'tmpfs', join(state, 'aihub')]);
+  } else if (step.do === 'read-only') {
+    // A directory under the state made read-only in place (a bind mount over itself): a write there fails (EROFS).
+    mkdirSync(at(step.path), { recursive: true });
+    execFileSync('mount', ['--bind', at(step.path), at(step.path)]);
+    execFileSync('mount', ['-o', 'remount,bind,ro', at(step.path)]);
   } else if (step.do === 'write') {
     mkdirSync(join(at(step.path), '..'), { recursive: true });
     writeFileSync(at(step.path), step.value, { flag: step.append ? 'a' : 'w' });

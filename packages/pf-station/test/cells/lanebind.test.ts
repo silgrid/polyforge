@@ -108,3 +108,56 @@ test("the station's lane read sees the project's installed public workflows (the
   assert.equal(laneOf(cell, 'other', 'pub-lane'), null, 'another project installs none');
   assert.equal(laneOf({ workflowsDir: builtin, plan: () => null }, 'proj', 'pub-lane'), null, 'no installs: two sources');
 });
+
+test('a create on an installed public lane declaring exclusive: true gains "exclusive": true with its pin (review R3); a re-bind does not', T, async (t) => {
+  const bound = testCell({ dataDir: tempDir(t), hub: new FakeHub('k') });
+  bound.rt.pins = new Map([['proj pub-lane', pub]]);
+  bound.rt.exclusive = new Set(['proj pub-lane']);
+  const got = JSON.parse(text(await laneBind(bound.core, 'POST', '/api/v1/work-items', Buffer.from('{"project":"proj","goal":"g","bundle_name":"pub-lane"}')))) as Record<string, unknown>;
+  assert.equal(got['exclusive'], true);
+  assert.deepEqual(got['lane_pin'], pub);
+  const already = '{"project":"proj","goal":"g","bundle_name":"pub-lane","exclusive":true,"lane_pin":null}';
+  assert.equal(text(await laneBind(bound.core, 'POST', '/api/v1/work-items', Buffer.from(already))), already, 'its own pin and exclusive stand');
+  bound.hub.forwardAnswer = async () => ({ status: 200, contentType: 'application/json', body: Buffer.from('{"id":"wi_x","project":"proj"}') });
+  const patched = JSON.parse(text(await laneBind(bound.core, 'PATCH', '/api/v1/work-items/wi_x', Buffer.from('{"bundle_name":"pub-lane"}')))) as Record<string, unknown>;
+  assert.equal(Object.hasOwn(patched, 'exclusive'), false, 'exclusive rides a create only');
+  assert.deepEqual(patched['lane_pin'], pub);
+});
+
+test("the station's lane read by pin: a work item pinned to v1 reads v1 while the project installs v2; uncached, unknown and fetched (review S2)", T, async (t) => {
+  const builtin = fileURLToPath(new URL('../../../../workflows', import.meta.url));
+  const files = (extra: string) => {
+    const src = join(builtin, 'micro');
+    const out = [];
+    for (const e of fs.readdirSync(src, { withFileTypes: true, recursive: true })) {
+      if (!e.isFile()) continue;
+      const rel = join(e.parentPath, e.name).slice(src.length + 1);
+      let bytes: Uint8Array = fs.readFileSync(join(src, rel));
+      if (rel === 'workflow.yaml') bytes = Buffer.from(Buffer.from(bytes).toString('utf8').replace(/^name: micro$/m, 'name: pub') + extra);
+      out.push({ path: rel, bytes });
+    }
+    return out;
+  };
+  const v1 = encodeWorkflowArchive(files('acceptance: none\n'));
+  const v2 = encodeWorkflowArchive(files(''));
+  const cache = new LaneCache(join(tempDir(t), 'lanes'));
+  await cache.ensure(workflowArchiveHash(v2), 'pub', async () => v2);
+  const asked: string[] = [];
+  let cached1 = false;
+  const cell = {
+    workflowsDir: builtin,
+    plan: () => Plan.build([]),
+    installedLanes: (p: string) => (p === 'proj' ? installedLanes([{ name: 'pub', version: 2, content_hash: workflowArchiveHash(v2), status: 'active' }], cache.root) : []),
+    publicLaneDir: (name: string, hash: string) => {
+      asked.push(hash);
+      return cached1 || hash === workflowArchiveHash(v2) ? cache.dir(hash, name) : null;
+    },
+  };
+  const pin1 = { source: 'public', name: 'pub', version: 1, hash: workflowArchiveHash(v1) };
+  assert.equal(laneOf(cell, 'proj', 'pub')?.requiresAcceptance(), true, 'by name: the installed v2');
+  assert.equal(laneOf(cell, 'proj', 'pub', pin1), null, 'v1 not cached yet: unknown (its fetch started)');
+  assert.deepEqual(asked, [pin1.hash]);
+  await cache.ensure(workflowArchiveHash(v1), 'pub', async () => v1);
+  cached1 = true;
+  assert.equal(laneOf(cell, 'proj', 'pub', pin1)?.requiresAcceptance(), false, 'by pin: v1, no acceptance');
+});

@@ -86,6 +86,8 @@ export interface laneStage {
   unconfirmed?: string[];
   /** why the pinned public version cannot be read here (AIHub's 404 to this Cell's credential): the claim ends blocked with it */
   unreadable?: string;
+  /** a workspace pin's bound content hash when the lane differs from it now (recorded as a lane_changed event) */
+  boundHash?: string;
 }
 
 /** runtime.closePark (recover.go:788): a close parked on a live Run. */

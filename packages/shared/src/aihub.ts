@@ -46,6 +46,9 @@ export type HostAihub = {
   pending?: AihubAction;
   /** How the last action that outlived its request ended, when the supervisor refused it. */
   refused?: AihubRefusal;
-  /** POST restore or delete only: the quarantine entry the replaced store went to. */
+  /**
+   * The quarantine entry the replaced store went to: in a restore's or delete's POST answer, and in the reads after one
+   * that outlived its request (202), until the next action starts.
+   */
   aside?: string;
 };

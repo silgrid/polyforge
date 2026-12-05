@@ -253,7 +253,7 @@ const bundleOf = (wi: api.WorkItem): string => (wi.bundle_name === null || wi.bu
 async function submitAcceptanceCheck(cli: CliContext, wi: api.WorkItem, name: string): Promise<void> {
   const bundle = bundleOf(wi);
   if (bundle === '') return;
-  if (hasAcceptance(wi.content ?? '') || !requiresAcceptance(await laneOf(cli, wi.project ?? '', bundle))) return;
+  if (hasAcceptance(wi.content ?? '') || !requiresAcceptance(await laneOf(cli, wi.project ?? '', bundle, wi.lane_pin ?? null))) return;
   throw new Error(`submit: ${name} has no acceptance section (no criterion listed under \`## Acceptance\` or \`## 验收\`), ` +
     'and its lane requires one (workflow.yaml `acceptance`, default required), so it was not submitted.\n' +
     'This ticket needs interaction first: settle its acceptance in the session and write it into the ticket ' +
@@ -269,7 +269,7 @@ async function submitAcceptanceCheck(cli: CliContext, wi: api.WorkItem, name: st
 async function submitAnalysisCheck(cli: CliContext, hub: AihubClient, wi: api.WorkItem, name: string): Promise<void> {
   const bundle = bundleOf(wi);
   if (bundle === '') return;
-  if (hasAnalysis(wi.content ?? '') || !requiresAcceptance(await laneOf(cli, wi.project ?? '', bundle))) return;
+  if (hasAnalysis(wi.content ?? '') || !requiresAcceptance(await laneOf(cli, wi.project ?? '', bundle, wi.lane_pin ?? null))) return;
   if (await wiHasReleaseProgress(hub, name)) return;
   throw new Error(`submit: ${name} has no analysis section (no content under \`## 分析\` or \`## Analysis\`), ` +
     'and its lane requires acceptance (workflow.yaml `acceptance`, default required), so it was not submitted.\n' +
@@ -556,9 +556,16 @@ export function parseLaneVersion(v: string): number {
 /**
  * repinLane (dev.31 REG-HOST, OD-WD5): a blocked work item's public lane pin moved to version v of its workflow with
  * the caller's own key, before the resume — AIHub refuses a work item that is not blocked, a pin that is not
- * public, a version that does not exist or equals the current one, and records lane_repinned (old → new).
+ * public or a version that does not exist, and records lane_repinned (old → new); a pin already at v is left as it
+ * is (a rerun: idempotent). Reach: a step agent never gets here — the repin goes through the station's /aihub
+ * proxy, which refuses a step or task token (DAEMON-403).
  */
 async function repinLane(cli: CliContext, hub: AihubClient, id: string, name: string, wi: api.WorkItem, v: number): Promise<void> {
+  // a rerun after a resume that failed past the repin: the pin already names vN — nothing to move (review S3)
+  if (wi.lane_pin?.source === 'public' && Number(wi.lane_pin.version ?? 0) === v) {
+    cli.stderr.write(`${name} is already pinned to ${pinText(wi.lane_pin)}: nothing re-pinned\n`);
+    return;
+  }
   let after: api.WorkItem;
   try {
     after = await hub.repinWorkItem(id, { version: v });

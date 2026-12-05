@@ -3279,23 +3279,41 @@ while the Cell drains), after which the hub shows `aihub-key-rejected`.
 `pf aihub init --user-id` creates the user with that id, or refuses
 `aihub-identity-mismatch` with nothing written.
 
-No `deploy/sql` version and no configuration key. Rolling back to dev.30:
-dev.30 ignores `running.json`, `trash/` (its space stays taken until
-dev.31 runs again) and `aihubQuarantineSeen`, and lists the new quarantine
-entries as any other. A store a dev.31 delete created keeps the
-administrator's id, so dev.30 binds the key that delete left in
-`aihub/.issue/`; when its schema is newer than dev.30's (dev.31's
-`deploy/sql/v0.3.1`), dev.30 refuses to start the hub with
-`aihub-schema-newer`, and the snapshots went to quarantine with the
-deleted data, so a revert cannot restore one — move the data back by hand
-(`apps/workstation/README.md`, 内置 AIHub). A delete killed after its data
-moved and before the empty store was initialized must be finished by
-dev.31: dev.30 would create the administrator under a new id, which the
-default Cell refuses (`aihub-identity-failed`). A key dev.31 reissued
-(after a 401) is not in the snapshot a revert to dev.30 restores: dev.30
-then serves the built-in AIHub, but the hub refuses the default Cell's
-key (`AUTH-401`) and dev.30 has no reissue; going forward to dev.31 again
-reissues it at its first start.
+No `deploy/sql` version and no configuration key. A delete whose renames
+cannot finish holds the hub at `aihub-delete-unfinished` (the next start
+finishes it first, never starting on what is left); a restore or delete
+that answered 202 leaves its aside in the next reads, so the page marks
+the owner's own entry seen; a rollback killed after its restore no longer
+restores twice; before READY the check is bounded by what stage 0's
+1800 s READY cap leaves after one pf step (`aihub-check-timeout` when
+nothing is left).
+
+Rolling back to dev.30: dev.30 ignores `running.json`, `trash/` (its space
+stays taken until dev.31 runs again) and `aihubQuarantineSeen`, and lists
+the new quarantine entries as any other. After a dev.31 delete the store
+is dev.31's schema (`deploy/sql/v0.3.1`), both before the delete (now in
+quarantine) and after, and the upgrade snapshot went to
+`quarantine/<UTC>-deleted/snapshots/` with the data: an online revert with
+the hub running is refused `revert-no-snapshot` (nothing changes); one with
+the hub stopped succeeds, and dev.30 then refuses to start the hub
+(`aihub-schema-newer`). To go back with the data of the moment before the
+upgrade, stop the hub on dev.31, revert, and on dev.30 move that snapshot
+back into `aihub/snapshots/`, drop the key the delete issued from the
+default Cell (`pf config unset api_key`: the snapshot does not know it),
+restore it with `bundle.mjs aihub restore` and start the hub, which
+reissues a key for the same administrator (`apps/workstation/README.md`,
+内置 AIHub). A delete killed after its data moved and before the empty
+store was initialized must be finished by dev.31 before a revert: dev.30
+starts an enabled hub by itself, creates the administrator under a new id
+(rewriting `state.json`), which the default Cell refuses
+(`aihub-identity-failed`), and back on dev.31 the delete cannot finish
+over the store dev.30 created (`aihub-delete-unfinished`) until it is
+moved aside and `state.json`'s user id put back by hand. A key dev.31
+reissued (after a 401, or a delete) is not in the snapshot a revert to
+dev.30 restores: dev.30 then serves the built-in AIHub, but the hub
+refuses the default Cell's key (`AUTH-401`) and dev.30 has no reissue;
+going forward to dev.31 again reissues it at its first start, or on dev.30
+`pf config unset api_key` and a stop and start of the hub do.
 ## v0.3.0, `pf queue --mine`; the dashboard's 只看我的 is filtered by the AIHub and counts the queue; a step past 60 minutes is marked (polyforge#286, dev.31)
 
 `pf queue --mine any|reported|assigned|ran` lists only the work items of
@@ -3353,16 +3371,17 @@ no pin and is created as before; its first claim then sends the pin its
 lane set resolves and AIHub keeps it on that first claim only.
 
 Whichever host claims a work item runs the lane its pin names. A public
-pin's version is taken from the capsule chain's snapshot when that hashes
-to it, else from the host's lane cache, else fetched from AIHub by its
-content hash with the Cell's credential (a step never reaches the
+pin's version is taken from the host's lane cache, else fetched from AIHub
+by its content hash with the Cell's credential (a step never reaches the
 registry) and re-hashed before it is used — another hash refuses the
 claim; an archive AIHub does not show that credential ends the claim
 blocked with the reason. A host that cannot carry the pin refuses the
-claim and the work item stays queued (`WFC-123`). A re-claim whose lane differs from the
+claim and the work item stays queued (`WFC-123`). A claim whose lane differs from the
 capsule's snapshot (a host Bundle of another release, an edited user lane,
-an explicit re-pin) appends an event section to `handoff.md` naming both
-content hashes. A public version whose steps loosen an access key past
+an explicit re-pin) — or, on a first claim of a user lane, from the content
+the work item was bound to — records a `lane_changed` event in the
+station's events log naming both content hashes, and on a re-claim also an
+event section in `handoff.md`. A public version whose steps loosen an access key past
 the built-in default ends the claim blocked, naming the keys, until the
 host's operator confirms them; confirm, then `pf resume`.
 `pf resume <id> --lane-version vN` moves a blocked work item's public pin

@@ -46,6 +46,21 @@ const stampPrefix = /^(\d{8}T\d{6}Z)-([0-9A-Za-z.+-]+)$/;
 export const quarantineNamePattern = /^[0-9A-Za-z][0-9A-Za-z_.+-]{0,199}$/;
 // The check after a start that did not end cleanly is bounded (OD-AR D-5): past it the hub starts anyway.
 export const hubCheckMs = 600_000;
+// Stage 0's READY cap (boot/CONTRACT.md §I1.10): from spawn to READY at most 1800 s, the hub's start included.
+const readyCapMs = 1_800_000;
+// What a start before READY keeps for the steps after the check: one pf step (900 s, a snapshot or a migration) and
+// a minute for the rest (the identity, the hub's readiness, the station).
+const afterCheckMs = 960_000;
+
+/**
+ * The check's bound: 10 minutes (OD-AR D-5); before READY (`ready` false), at most what the READY cap leaves after
+ * afterCheckMs, counted from this process's start (`elapsed`, as stage 0 counts from its spawn) — 0 when nothing is
+ * left, and the hub then starts at once with notice aihub-check-timeout. After READY no cap applies.
+ */
+export function checkTimeout(elapsed, ready) {
+  if (ready) return hubCheckMs;
+  return Math.max(0, Math.min(hubCheckMs, readyCapMs - elapsed - afterCheckMs));
+}
 
 export function hubPaths(location) {
   const root = location.aihub;
@@ -352,10 +367,16 @@ export async function rollbackHub(location, current) {
   if (!journal) return;
   const paths = hubPaths(location);
   if (journal.phase === 'candidate-touched' && journal.snapshot) {
+    // Restored already — a kill came after the restore and its journal went, before this switch's journal did: the
+    // store is back, the replaced one in quarantine under the snapshot's name, nothing staged. Only the journal goes.
+    const done = readRestoreJournal(location) === undefined && existsSync(paths.data) && !existsSync(paths.staged) &&
+      existsSync(join(paths.quarantine, journal.snapshot));
     const pf = releasePf(location, current);
     // Whatever stopped it, the switch's journal stays and holds the hub until a later start restores the snapshot.
-    try { await restoreSnapshot(location, pf, pfEnv(location, pf), journal.snapshot, journal.snapshot); }
-    catch { throw new Failure('aihub-restore-required'); }
+    if (!done) {
+      try { await restoreSnapshot(location, pf, pfEnv(location, pf), journal.snapshot, journal.snapshot); }
+      catch { throw new Failure('aihub-restore-required'); }
+    }
     diagnostic('aihub-restored');
   } else if (journal.phase === 'candidate-touched') {
     if (existsSync(paths.data)) {
@@ -471,7 +492,7 @@ async function hubAnswers() {
 /**
  * A store whose last hub did not end cleanly (running.json left: SIGKILL, a crash, a power loss) is checked before it is
  * migrated or served: `pf aihub check` (quick_check, under the store's lock) with `selected`'s own pf, bounded by
- * hubCheckMs. Damaged → aihub-integrity-failed (the hub stays stopped, the marker stays: the next start checks again);
+ * `timeout` (checkTimeout: hubCheckMs, less before READY). Damaged → aihub-integrity-failed (the hub stays stopped, the marker stays: the next start checks again);
  * past the bound → the start goes on with notice aihub-check-timeout (OD-AR D-5). A fostered dev.22–25 release's pf
  * does not know `check` (an unknown subcommand there starts a server): skipped (aihub-check-unsupported).
  * `events.checking(on)` and `events.notice(code)` tell the supervisor's status.
@@ -480,6 +501,12 @@ export async function checkStore(location, selected, pf, env, events = {}, timeo
   const paths = hubPaths(location);
   if (!existsSync(paths.running) || !existsSync(paths.db)) return;
   if (selected.foster) return diagnostic('aihub-check-unsupported');
+  if (timeout <= 0) {
+    // No time left before stage 0's READY cap (checkTimeout): started at once, as past the bound.
+    diagnostic('aihub-check-timeout');
+    events.notice?.('aihub-check-timeout');
+    return;
+  }
   events.checking?.(true);
   let checked;
   try { checked = await pfRun(pf, ['aihub', 'check', '--data-dir', paths.data], env, { log: paths.log, timeout }); }
@@ -511,7 +538,7 @@ export async function startHub(location, selected, attach, { reissue = false, ..
   let state = readHubState(location);
   const cell = await defaultCell(pf, env);
   if (!cell.ours || cell.keyed && !state.identity) throw new Failure('aihub-default-cell-taken');
-  await checkStore(location, selected, pf, env, events);
+  await checkStore(location, selected, pf, env, events, events.checkTimeout?.() ?? hubCheckMs);
   await prepareStore(location, selected, pf, env, journal);
   // Never serve a store without this identity: the server would seed a bootstrap admin of its own.
   if (!state.identity || !existsSync(paths.db)) {

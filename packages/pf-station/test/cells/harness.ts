@@ -88,8 +88,10 @@ export interface FakeRuntime {
   logs: string[];
   queriesStarted: number;
   userLanesReported: number;
-  /** the pins lanePin answers, keyed `<project> <lane>` (absent: none resolves) */
+  /** the pins laneBinding answers, keyed `<project> <lane>` (absent: none resolves) */
   pins?: Map<string, api.LanePin>;
+  /** the `<project> <lane>` keys laneBinding answers exclusive for */
+  exclusive?: Set<string>;
   /** the live summary's jobs and slots the ports answer (FLEET); liveFail makes liveJobs reject */
   liveJobs: api.MachineLiveJob[];
   liveSlots: api.MachineLiveSlots;
@@ -136,7 +138,7 @@ export function fakePorts(hub: CellHub, live: LiveState, rt: FakeRuntime, newHub
     reportUserLanes: () => {
       rt.userLanesReported++;
     },
-    lanePin: async (project, lane) => rt.pins?.get(project + ' ' + lane) ?? null,
+    laneBinding: async (project, lane) => ({ pin: rt.pins?.get(project + ' ' + lane) ?? null, exclusive: rt.exclusive?.has(project + ' ' + lane) ?? false }),
     startQueries: () => {
       rt.queriesStarted++;
     },

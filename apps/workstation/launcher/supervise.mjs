@@ -16,7 +16,7 @@ import { engineIdentity, engineRequest, engineWatchMs, idleStatus, ingress, list
 import { containerEngine } from './container-engine.mjs';
 import { controlServer } from './control.mjs';
 import { openHealth } from './health.mjs';
-import { commitHub, deleteHub, hubAddress, hubLogLine, hubPaths, hubRetryable, hubSnapshotFits, hubStartAnswerMs, hubStopMs,
+import { checkTimeout, commitHub, deleteHub, hubAddress, hubLogLine, hubPaths, hubRetryable, hubSnapshotFits, hubStartAnswerMs, hubStopMs,
   issueIdentity, keyProbe, keyVerdict, listQuarantine, listSnapshots, logTail, probeHubKey, purgeQuarantine, readHubState,
   readJournal, refuseUnsettledHub, releasePf, repairHub, restoreFits, restoreSnapshot, resumeRestore, revertHub, rollbackHub,
   settleQuarantine, snapshotForUpgrade, snapshotPattern, startHub, storeVerdict, sweepTrash, bindHubKey, upgradeSnapshot,
@@ -68,6 +68,8 @@ async function supervise() {
   // The station serves its pf socket: not degraded (an engine that refused its start, the pages up without it).
   const engineServing = () => stationReady() && !station.degraded;
   let stopping = false;
+  // READY went to stage 0 (publish): its 1800 s cap no longer bounds a hub start.
+  let readySent = false;
   // A switch was recorded: everything is stopped and the process exits 75 once the request is answered.
   let switching;
   let recovering = false;
@@ -185,8 +187,14 @@ async function supervise() {
     hub.phase = 'starting';
     hub.reason = undefined;
     try {
+      // A delete a kill interrupted (quarantine/*.partial) is finished first, at every start: no hub ever starts on what
+      // is left of it. While it cannot be, the hub stays failed with aihub-delete-unfinished (not retried by itself).
+      try { await settleQuarantine(location, () => sweep()); }
+      catch { throw new Failure('aihub-delete-unfinished'); }
       await startHub(location, self, task => { hub.task = task; }, { reissue,
-        checking: on => { hub.checking = on; }, notice: code => { hub.notice = code; } });
+        checking: on => { hub.checking = on; }, notice: code => { hub.notice = code; },
+        // Before READY the check has stage 0's READY cap over it and what follows it (review J5, checkTimeout).
+        checkTimeout: () => checkTimeout(performance.now(), readySent) });
       if (halted()) throw new Failure('supervisor-stopping');
       hub.phase = 'running';
       hub.startedAt = performance.now();
@@ -324,6 +332,7 @@ async function supervise() {
   }
 
   function publish() {
+    readySent = true;
     frontend.expose();
     const running = station;
     // Degraded: the pages serve (READY), the engine does not yet.
@@ -708,14 +717,25 @@ async function supervise() {
   // 设置 › AIHub's delete (OD-AR D-1, D-2): refused while the default Cell has work; the hub stopped, everything the
   // store is moved into quarantine/<UTC>-deleted (deleteHub), an empty store initialized for the same administrator
   // (`pf aihub init --user-id`, the key into .issue/), and the hub started again only when it was enabled. Nothing to
-  // move answers the status as it is. The answer carries the quarantine entry's name.
+  // move answers the status as it is. The answer carries the quarantine entry's name. A rename that fails part way
+  // holds the hub with aihub-delete-unfinished; the next start finishes the delete first (ensureHub).
+  // Reach: the control socket is stage 1's, same UID, so a step agent can reach `aihub delete` as it reaches upgrade,
+  // stop and restore; it is refused while the default Cell has work and the data stays in quarantine, recoverable —
+  // recorded as a risk only (owner 11-10: soft avoidance, no hard isolation; launcher/README.md).
   async function hubDelete() {
     if (recovering) throw new Failure('restart-required');
     const work = await defaultCellWork();
     if (work.running || work.pending) throw new Failure('aihub-busy', work);
     const { enabled, identity } = readHubState(location);
     await stopHub();
-    const aside = await deleteHub(location);
+    let aside;
+    try { aside = await deleteHub(location); }
+    catch {
+      // Part of the store may sit in quarantine/<name>.partial already: no hub starts until the delete is finished.
+      Object.assign(hub, { phase: 'failed', reason: 'aihub-delete-unfinished' });
+      diagnostic('aihub-delete-unfinished');
+      throw new Failure('aihub-delete-unfinished');
+    }
     hub.phase = 'stopped';
     hub.reason = undefined;
     hub.notice = undefined;
@@ -740,6 +760,9 @@ async function supervise() {
 
   // 设置 › AIHub's purge (OD-AR D-4): the named quarantine entries renamed into trash/, answered, then removed in the
   // background. Irreversible.
+  // Reach: the control socket is stage 1's, same UID, so a step agent can reach `aihub purge` as it reaches upgrade,
+  // stop and restore; nothing gates it and it cannot be undone — recorded as a risk only (owner 11-10: soft avoidance,
+  // no hard isolation; launcher/README.md).
   async function hubPurge(names) {
     if (recovering) throw new Failure('restart-required');
     await purgeQuarantine(location, names);
@@ -933,6 +956,8 @@ async function supervise() {
     }
     if (input.command === 'launcher' && input.action === 'status') return launcherStatus();
     if (input.command === 'aihub' && input.action === 'status') return hubStatus();
+    // The control socket is same-UID: a step agent reaches these as it reaches upgrade (delete and purge: hubDelete,
+    // hubPurge say what bounds them; the host page's route needs the host login, which a step never holds).
     if (input.command === 'aihub' && ['start', 'stop', 'restore', 'delete', 'purge'].includes(input.action)) {
       if (input.action === 'restore' && typeof input.snapshot !== 'string') throw new Failure('invalid-command');
       if (input.action === 'purge' && !Array.isArray(input.names)) throw new Failure('invalid-command');
@@ -981,7 +1006,8 @@ async function supervise() {
   for (const name of await readdir(hubFiles.root)) {
     if (name.startsWith('.tmp-')) await rm(join(hubFiles.root, name), { force: true }).catch(() => {});
   }
-  // Before any other hub step: a delete a kill interrupted is finished, what a purge left in trash/ is removed.
+  // Before any other hub step: a delete a kill interrupted is finished, what a purge left in trash/ is removed. One that
+  // cannot be is tried again by every hub start, which holds the hub with aihub-delete-unfinished meanwhile.
   try { await settleQuarantine(location, () => sweep()); }
   catch { diagnostic('aihub-delete-unfinished'); }
   let hubMode = 'lenient';
