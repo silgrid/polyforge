@@ -317,12 +317,13 @@ try {
   assert.equal((await events()).length, baseline);
   assert.deepEqual(await dialogs(), []);
 
-  // macOS names the app Polyforge in Chinese, with the new-version check after 「关于」; userData stays the profile.
+  // macOS names the app Polyforge in Chinese, with the new-version check after 「关于」 and 「设置…」 (⌘,) after them;
+  // userData stays the profile.
   assert.deepEqual(await app.evaluate(({ app: main, Menu }) => ({ name: main.name, userData: main.getPath('userData'),
     appMenu: [Menu.getApplicationMenu().items[0].label,
       ...Menu.getApplicationMenu().items[0].submenu.items.map(item => item.type === 'separator' ? '—' : item.label)] })),
   { name: 'Polyforge', userData: profile,
-    appMenu: ['Polyforge', '关于 Polyforge', '检查更新…', '—', '隐藏 Polyforge', '隐藏其他', '全部显示', '—', '退出 Polyforge'] });
+    appMenu: ['Polyforge', '关于 Polyforge', '检查更新…', '—', '设置…', '—', '隐藏 Polyforge', '隐藏其他', '全部显示', '—', '退出 Polyforge'] });
   assert.equal(await menu(appMenu), true);
   // This package is 0.3.0-dev.24 (its base.json); the channel's verified manifest names 0.3.0-dev.25: offered with
   // the home page's install command, 「稍后」 (the stand-in dialog's answer) changes nothing.
@@ -338,8 +339,8 @@ try {
   await app.evaluate(() => { globalThis.fixtureConfirm = true; });
   await click(appMenu);
   await expect.poll(() => app.evaluate(() => globalThis.fixtureOpened)).toEqual(['https://polyforge.silgrid.ai']);
-  // Settings → 主机 →「镜像版本」→「检查更新」 on this page is the same check (the image ships inside the app): the same
-  // dialog, then its outcome for the page's line (lane IMGUPD).
+  // The local bridge's checkAppUpdate is the same check (the image ships inside the app): the same dialog, then its
+  // outcome. The page no longer offers it (owner Q11: only the app menu checks this Mac's image); the bridge stays.
   await expect.poll(() => menu(appMenu)).toBe(true);
   await app.evaluate(() => { globalThis.fixtureConfirm = false; });
   assert.deepEqual(await ownedPage.evaluate(() => window.polyforgeLocalWorkstation.checkAppUpdate()),
@@ -367,7 +368,7 @@ try {
   await click();
   await notice('没有可用的本机更新');
   assert.equal((await results()).at(-1).status, 'unchanged');
-  // The menu twice, then the page's 「镜像版本」 check once: the same new-version dialog each time.
+  // The menu twice, then the bridge's check once: the same new-version dialog each time.
   assert.deepEqual(await dialogs(), Array(3).fill('Polyforge 0.3.0-dev.25 可以安装了'));
 
   await configureBundle({});

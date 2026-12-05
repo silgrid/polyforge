@@ -198,7 +198,7 @@ test('Podman, snap and rootless Docker are refused with the way to standard Dock
   const close = await socket(join(dir, 'run-user', '1000', 'docker.sock'));
   try {
     const rootless = precheckResult(parseReport(runScript(script, { env: { FAKE_INFO_FAIL: 'Cannot connect to the Docker daemon' } }).stdout), input, []);
-    assert.match(find(rootless.checks, 'docker')[0].message, /^检测到 rootless Docker/);
+    assert.match(find(rootless.checks, 'docker')[0].message, /^不支持 rootless Docker/);
     assert.deepEqual(find(rootless.checks, 'docker-service'), []);
   } finally { await close(); }
   const option = precheck({ env: { FAKE_INFO: 'linux|x86_64|29.1.0|/var/lib/docker|["name=seccomp,profile=builtin","name=rootless"]|2' } }).result;
@@ -295,7 +295,7 @@ test('download from the channel host, SELinux and cgroup v1', () => {
   const offline = precheck({ env: { FAKE_DOWNLOAD: '22' } });
   assert.deepEqual(brief(offline.result.checks).filter(item => /download|registry/.test(item)), ['download:fail']);
   assert.equal(find(offline.result.checks, 'download')[0].message,
-    '服务器访问不到下载站 dl.example.com，下载不了安装包和主机镜像。请检查服务器的代理和防火墙；需要代理时设置 https_proxy 后重新检查。');
+    '服务器连不上下载站 dl.example.com，请检查代理和防火墙后重新检查（代理设 https_proxy）。');
   // One https probe of the installer on the channel host: the images come from the same host, ghcr.io and Docker Hub are never asked.
   const curls = readFileSync(join(offline.dir, 'curl.log'), 'utf8').trim().split('\n');
   assert.deepEqual(curls, [`--proto =https -fsS -o /dev/null -r 0-0 --max-time 15 ${source.url}`]);

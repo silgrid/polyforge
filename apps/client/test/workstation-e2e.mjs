@@ -808,18 +808,18 @@ async function run() {
     await check(composer).toBeVisible();
     console.log('PASS settings returns the engine\'s Cells, and the 工作流 page lists the lane set pf judges');
 
-    // Settings → 主机 has two layers (IMGUPD, dev.27): 「镜像版本」 (this host runs from a source tree, no image) and
+    // 设置 › 主机 › 此主机 has two layers (IMGUPD, dev.27): 「镜像版本」 (this host runs from a source tree, no image) and
     // 「Bundle 版本」, whose popover checks as it opens. This host is not run by the Bundle (no
     // components/selection.json): it has no update check (owner Q8 #16, dev.25) and answers 502 (that it asks pf
     // nothing: settings-service.test.ts「a host the Bundle does not run has no update check」).
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const stationSettings = page.getByRole('dialog', { name: '设置', exact: true });
     await stationSettings.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '此主机', exact: true }).click();
-    await check(stationSettings).toContainText('开发环境（无主机镜像）');
-    await stationSettings.locator('button[aria-haspopup="dialog"]', { hasText: '检查更新' }).click();
+    await check(stationSettings).toContainText('源码运行（无主机镜像）');
+    await stationSettings.locator('button[aria-haspopup="dialog"]', { hasText: '检查 Bundle 更新' }).click();
     const versionPanel = page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
     await check(versionPanel.getByRole('alert')).toHaveText('无法读取主机版本或频道。');
-    await check(versionPanel.getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
+    await check(versionPanel.getByRole('button', { name: /^更新/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await check(versionPanel).toBeHidden();
     await stationSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
@@ -1143,11 +1143,12 @@ async function run() {
     assert.deepEqual(hubs.unexpected, []);
     console.log('PASS each Cell talks to its own AIHub with its own key');
 
-    // Signing out is on Settings → 主机 (the station menu lists workstations only).
+    // Signing out is 此主机's 「退出此浏览器」, asked first (the station menu lists workstations only).
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const signOutSettings = page.getByRole('dialog', { name: '设置', exact: true });
     await signOutSettings.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '此主机', exact: true }).click();
-    await signOutSettings.getByRole('button', { name: '退出登录', exact: true }).click();
+    await signOutSettings.getByRole('button', { name: '退出此浏览器', exact: true }).click();
+    await page.getByRole('dialog', { name: '退出此浏览器？', exact: true }).getByRole('button', { name: '退出', exact: true }).click();
     await check(page.getByRole('heading', { name: '连接主机', exact: true })).toBeVisible();
     assert.ok(!(await page.context().cookies()).some(cookie => cookie.name === 'pi_web_session'));
     console.log('PASS logout clears the workstation session cookie');
