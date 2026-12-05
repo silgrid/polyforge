@@ -2701,8 +2701,8 @@ The host service lets at most 128 pf calls wait for a slot: one more is
 refused at once with 429 `主机正忙：已有 128 个 pf 调用在排队，请稍后重试。`.
 A memory or team-message read, a team-message read mark or group change,
 and a settings write whose page has gone leave pf's queue and never run,
-as the work-item reads already did. The work-item lists share a Cell's
-`pf ops status` for 5 s.
+as the work-item reads already did. Work-item lists asked while a Cell's
+`pf ops status` read runs share that read; a read that ended is not reused.
 
 Removing a Cell's last workspace is refused (`DAEMON-409`, naming `N
 submit(s) being queued`) while a submit or automatic claim is writing its
