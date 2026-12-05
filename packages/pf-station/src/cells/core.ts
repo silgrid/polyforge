@@ -86,6 +86,11 @@ export interface CellPorts {
   crossCellConflict(proposed: Plan): string;
   /** Go d.reportUserLanes */
   reportUserLanes(): void;
+  /**
+   * The pin a bind of project's work item to lane writes (dev.31 REG-HOST: the lane set over the project's installs
+   * read fresh); null when this host cannot resolve the lane — the bind goes on with no pin.
+   */
+  lanePin(project: string, lane: string): Promise<api.LanePin | null>;
   /** the heartbeat's live jobs (FLEET, dev.31): this Cell's GET /status rows projected (engine/live.ts) */
   liveJobs(): Promise<api.MachineLiveJob[]>;
   /** the heartbeat's live slots: this Cell's job ceiling, held and pending slots, its task limit and running tasks */

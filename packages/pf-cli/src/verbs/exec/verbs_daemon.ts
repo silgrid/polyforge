@@ -14,11 +14,11 @@
 // `daemon` help verb (cut-list §1.5).
 
 import { resolve } from 'node:path';
-import type { AihubClient } from '@polyforge/pf-core/aihub';
+import { registryAbsent, type AihubClient } from '@polyforge/pf-core/aihub';
 import { normalizeModels } from '@polyforge/pf-core/config';
 import { api, cli as cliT, decode, ERROR_CODES, go, GoRawJSON, marshal, protocol, type GoType } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
-import { hasAcceptance, hasAnalysis, requiresAcceptance } from '@polyforge/pf-core/workflow';
+import { hasAcceptance, hasAnalysis, pinText, requiresAcceptance } from '@polyforge/pf-core/workflow';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, FlagSet } from '../../kernel/flag.ts';
@@ -479,9 +479,10 @@ async function daemonExecutionDisabled(engine: EngineTransport): Promise<string>
 }
 
 export const resumeVerb: Verb = {
-  usage: 'pf resume <id> [--accept-lost-work]',
+  usage: 'pf resume <id> [--accept-lost-work] [--lane-version vN]',
   setup(fs) {
     fs.bool('accept-lost-work', false, "blocked WI only: accept losing the work the sealing machine never pushed, so any machine continues from aihub's chain (clears the blocked seal; recorded as a blocked_seal_abandoned event)");
+    fs.string('lane-version', '', 'blocked WI on a public workflow only: re-pin its lane to version vN of that workflow first (recorded as a lane_repinned event, old version to new), then resume');
   },
   async run(cli, fs, args) {
     if (args.length !== 1) throw new Error('resume: expected exactly one work item id');
@@ -493,6 +494,12 @@ export const resumeVerb: Verb = {
     const name = displayName(wi.slug, id);
     const acceptLostWork = flagOn(fs, 'accept-lost-work');
     if (acceptLostWork && wi.status !== 'blocked') throw new Error(`resume: --accept-lost-work applies only to a blocked work item; ${name} is ${wi.status ?? ''}`);
+    const laneVersion = str(fs, 'lane-version');
+    if (laneVersion !== '') {
+      const v = parseLaneVersion(laneVersion);
+      if (wi.status !== 'blocked') throw new Error(`resume: --lane-version applies only to a blocked work item; ${name} is ${wi.status ?? ''}, its pin unchanged`);
+      await repinLane(cli, ctx.hub, id, name, wi, v);
+    }
     if (wi.status === 'blocked') return resumeBlockedWorkItem(cli, ctx, id, name, wi, acceptLostWork);
     // an execution-disabled Cell refuses before the hub flag is touched
     const why = await daemonExecutionDisabled(ctx.engine);
@@ -534,6 +541,29 @@ export const resumeVerb: Verb = {
     });
   },
 };
+
+/** parseLaneVersion: --lane-version's vN (or N), a positive version number. */
+export function parseLaneVersion(v: string): number {
+  const m = /^v?([1-9][0-9]{0,8})$/.exec(trimSpace(v));
+  if (m === null) throw new Error(`resume: --lane-version ${goQuote(v)} is not a version (vN, N ≥ 1)`);
+  return Number(m[1]);
+}
+
+/**
+ * repinLane (dev.31 REG-HOST, OD-WD5): a blocked work item's public lane pin moved to version v of its workflow with
+ * the caller's own key, before the resume — AIHub refuses a work item that is not blocked, a pin that is not
+ * public, a version that does not exist or equals the current one, and records lane_repinned (old → new).
+ */
+async function repinLane(cli: CliContext, hub: AihubClient, id: string, name: string, wi: api.WorkItem, v: number): Promise<void> {
+  let after: api.WorkItem;
+  try {
+    after = await hub.repinWorkItem(id, { version: v });
+  } catch (e) {
+    if (registryAbsent(e)) throw new Error(`resume: this AIHub does not support public workflows (too old for --lane-version); ${name} is unchanged`);
+    throw e;
+  }
+  cli.stderr.write(`re-pinned ${name}: ${pinText(wi.lane_pin)} → ${pinText(after.lane_pin)}\n`);
+}
 
 /**
  * Go resumeBlockedWorkItem: the hub's resume-blocked door with the human's

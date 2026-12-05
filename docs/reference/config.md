@@ -269,7 +269,17 @@ Host state — the socket, `migration/` — and the read-only `layout-version`
 (`cells-v1`). dev.28's `daemon.lock` is no longer written (the launcher
 keeps one station per host) and its decision feed's `decisions.json` is
 no longer read or written (cut-list D1); a rollback to dev.28 finds both as
-dev.28 left them.
+dev.28 left them. Every Cell shares two Host files of the AIHub workflow
+registry (dev.31): `lanes/<hex>/<name>/`, the cache of the public
+workflow versions this host's claims ran (read-only, fetched by content
+hash; bounded at 256 MiB — a named constant, no conf key — least recently
+used first, never a version a local unfinished capsule pins; a
+`lanes/.tmp-*` directory is a download a kill -9 cut short, removed at
+the next start), and `lane-confirmations.json`, this host's
+confirmations of a public version's looser access keys
+([workflow contract](workflow-contract.md#pinned-lanes-and-public-workflows)).
+`pf` reads the cache under the data dir its own environment names (the
+station's, on one host). dev.30 never reads either.
 Every Cell, `default` included, writes under `cells/<profile>/`
 (`daemon-id`, `machine-key`, `runtime-state.json`, `claiming.json`,
 `submit-queue.json`, `manual-models.json`, `events/`, `git/`,
