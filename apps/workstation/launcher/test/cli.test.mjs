@@ -71,7 +71,7 @@ test('an upgrade that cannot reach the supervisor reports the host unchanged', a
 
 // The supervisor bounds an upgrade, a revert and a restore itself (a snapshot and a migration may take 900 s each):
 // their CLI waits for the answer however long it takes. Any other command gives up once its connection idles.
-test('the CLI waits for an upgrade, a revert or a restore however long it takes, and gives up on any other command', async t => {
+test('the CLI waits for an upgrade, a revert, a restore or a delete however long it takes, and gives up on any other command', async t => {
   const root = await directory(t);
   const control = join(root, 'control.sock');
   const server = createServer(socket => socket.once('data', () =>
@@ -79,12 +79,37 @@ test('the CLI waits for an upgrade, a revert or a restore however long it takes,
   await new Promise(resolve => server.listen(control, resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   for (const input of [{ command: 'upgrade', version: '0.3.0-dev.3' }, { command: 'aihub', action: 'restore', snapshot: 'x' },
-    { command: 'revert', expectCurrent: current.id, to: previous.id }]) {
+    { command: 'aihub', action: 'delete' }, { command: 'revert', expectCurrent: current.id, to: previous.id }]) {
     assert.deepEqual(await ask({ control }, input, 100), { answered: true }, JSON.stringify(input));
   }
   for (const input of [{ command: 'launcher', action: 'status' }, { command: 'aihub', action: 'status' }]) {
     await assert.rejects(ask({ control }, input, 100), /no response/, JSON.stringify(input));
   }
+});
+
+// dev.31: `aihub delete` and `aihub purge <name>…` go to the supervisor as their commands; a purge of 20 names of 199
+// characters fits the control socket's one request line (the host page sends as many).
+test('aihub delete and aihub purge ask the supervisor; twenty long names fit one request', async t => {
+  const state = await directory(t);
+  const { requests } = await supervisor(t, state, input => ({ value: { state: 'running', action: input.action } }));
+  const names = Array.from({ length: 20 }, (_, i) => `20261205T0102${String(i).padStart(2, '0')}Z-${'x'.repeat(181)}`);
+  const run = args => new Promise(resolve => {
+    const child = spawn(process.execPath, [join(launcherDir, 'cli.mjs'), ...args], { env: bootEnv(state) });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.once('exit', code => resolve({ code, json: stdout ? JSON.parse(stdout) : undefined, last: stderr.trimEnd().split('\n').at(-1) }));
+  });
+  assert.deepEqual([(await run(['aihub', 'delete'])).json, (await run(['aihub', 'purge', ...names])).json],
+    [{ state: 'running', action: 'delete' }, { state: 'running', action: 'purge' }]);
+  assert.deepEqual(requests, [{ command: 'aihub', action: 'delete' }, { command: 'aihub', action: 'purge', names }]);
+  for (const args of [['aihub', 'purge'], ['aihub', 'delete', 'x'], ['aihub', 'purge', ...names, 'one-more']]) {
+    const refused = await run(args);
+    assert.equal(refused.code, 1, args.join(' '));
+    assert.match(refused.last, /^usage: /);
+  }
+  assert.equal(requests.length, 2);
 });
 
 for (const [outcome, notes, expected] of [

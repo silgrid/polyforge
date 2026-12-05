@@ -1707,6 +1707,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       onClose={() => setSettings(undefined)} place={settings} onNavigate={page => clientStore.update({ settingsPage: page })}
       debugPanel={active => <DebugPanel variant="page" active={active} titleOf={sessionTitle} versions={debugVersions} />}
       workstation={{ id: connection?.key ?? origin, name: station, address: origin, connected: Boolean(connection), local: localStation }}
+      aihubQuarantineSeen={clientState.aihubQuarantineSeen} onSeeAihubQuarantine={name => clientStore.save({ aihubQuarantineSeen: name })}
       claudeLoginEnabled={Boolean(connection)}
       // Only a browser signs out: the Mac app signs each of its hosts in by itself.
       onSignOut={connection && !localBridge() && !clientApp() ? signOut : undefined}

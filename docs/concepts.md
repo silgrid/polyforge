@@ -248,8 +248,12 @@ forwards to it: `pf aihub init` creates the store's owner with the identity the
 host passes and records the store's schema set (`schema.json`),
 `pf aihub migrate` applies the schema migrations the binary embeds,
 `pf aihub snapshot` and `pf aihub restore` keep a copy to fall back to
-around an upgrade, and the server refuses to start on a store whose
-recorded set differs from its own. A deployed team AIHub is unchanged
+around an upgrade, `pf aihub check` runs the quick integrity check before a
+store whose last server did not stop cleanly is served again, and the
+server refuses to start on a store whose recorded set differs from its
+own. The host's settings restore it from a snapshot, delete its data (to
+quarantine, an empty store for the same administrator) and purge the
+quarantine. A deployed team AIHub is unchanged
 ([commands: `pf aihub migrate`](reference/commands.md#pf-aihub-migrate--the-embedded-schema-migrations)).
 
 ### Repo mapping

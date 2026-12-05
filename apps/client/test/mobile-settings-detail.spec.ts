@@ -211,7 +211,8 @@ test.describe('opened at an object, the phone app', () => {
   test.beforeAll(async ({}, info) => {
     const fixture = createFixture({});
     const handle = fixture.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
-    const vite = await createVite({ configFile: false, cacheDir: join(info.project.outputDir, 'mobile-settings-detail-vite'),
+    // A cache per worker slot: the three phone projects run this file at the same time (playwright.config.ts).
+    const vite = await createVite({ configFile: false, cacheDir: join(info.project.outputDir, `mobile-settings-detail-vite-${info.parallelIndex}`),
       optimizeDeps: { entries: ['test/settings-place-fixture.tsx'] }, esbuild: { jsx: 'automatic' },
       server: { middlewareMode: true, ws: false, watch: null }, logLevel: 'warn' });
     closeVite = () => vite.close();

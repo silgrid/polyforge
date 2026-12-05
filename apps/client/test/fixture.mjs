@@ -79,7 +79,9 @@ const reposUnwritable = repos => repos.some(({ name, url }) => !name.trim() || !
 
 // The host's built-in AIHub (workstation/service/host-aihub.ts, GET/POST /api/host/aihub). `reset({ aihub })` takes
 // `{ view, refuse?, slow?, settings? }`: `view` the route's answer as it starts (supported, identity, enabled, state, …);
-// `refuse` `{ start?, stop? }` each `{ code, running?, pending? }` answered 409 once; `slow` a start answers 202 and runs
+// `refuse` `{ <action>? }` each `{ code, running?, pending? }` answered 409 once; dev.31's restore, delete and purge
+// (their keys matched as the route matches them) move the store into quarantine (an aside answered with the view),
+// empty the snapshots, or drop the named quarantine entries; `slow` a start answers 202 and runs
 // until /__fixture/aihub `{ settle: true }`. Without `aihub` the route answers 404, as a host before it. `settings` (any
 // reset) answers GET /api/settings as the station's settings read (cells, canAddCells, issues); without it, a host with
 // no AIHub yet (`{ cells: [] }`).
@@ -116,7 +118,11 @@ function createAihub(options, settings) {
     const own = `${request.socket.encrypted ? 'https' : 'http'}://${request.headers.host}`;
     if (request.headers.origin !== own) return send(response, { error: 'Workstation Origin required.', ok: false, outcome: 'refused' }, 403);
     const action = input?.action;
-    if (action !== 'start' && action !== 'stop') return send(response, { error: 'Expected action start or stop.', ok: false, outcome: 'refused' }, 400);
+    const keys = Object.keys(input ?? {}).sort().join(',');
+    const valid = (['start', 'stop', 'delete'].includes(action) && keys === 'action') ||
+      (action === 'restore' && keys === 'action,snapshot' && typeof input.snapshot === 'string') ||
+      (action === 'purge' && keys === 'action,names' && Array.isArray(input.names) && input.names.length > 0);
+    if (!valid) return send(response, { error: 'Expected action start, stop, delete, restore or purge.', ok: false, outcome: 'refused' }, 400);
     if (view.pending) return send(response, { error: '内置 AIHub 正在启动，请等它结束。', code: 'operation-in-progress' }, 409);
     if (action === 'start' && view.identity === 'foreign') refuse.start ??= { code: 'aihub-default-cell-taken' };
     const refusal = refuse[action];
@@ -126,6 +132,17 @@ function createAihub(options, settings) {
         ...refusal }, 409);
     }
     delete view.refused;
+    if (action === 'restore' || action === 'delete') {
+      const aside = action === 'restore' ? `20261205T010203Z-before-${input.snapshot}` : '20261205T010204Z-deleted';
+      view.quarantine = [...view.quarantine ?? [], { name: aside, createdAt: '2026-12-05T01:02:03Z' }];
+      if (action === 'delete') view.snapshots = [];
+      return send(response, { ...view, aside });
+    }
+    if (action === 'purge') {
+      view.quarantine = (view.quarantine ?? []).filter(item => !input.names.includes(item.name));
+      if (!view.quarantine.length) delete view.quarantine;
+      return send(response, view);
+    }
     if (action === 'stop') {
       Object.assign(view, { enabled: false, state: 'stopped' });
       follow();
@@ -1253,6 +1270,8 @@ export function createFixture({ tls, assets } = {}) {
       if (pathname.startsWith('/api/')) {
         // The call trace records the workstation commands; saving UI state is not one of them.
         if (pathname !== '/api/client-state') calls.push({ method, pathname, type: input?.type, harness: input?.harness, action: input?.action,
+          ...(pathname === '/api/host/aihub' && input?.snapshot !== undefined ? { snapshot: input.snapshot } : {}),
+          ...(pathname === '/api/host/aihub' && input?.names !== undefined ? { names: input.names } : {}),
           ...(input?.editOf !== undefined ? { editOf: input.editOf } : {}),
           ...(pathname.startsWith('/api/stream/') ? { session: input?.session, channel: input?.channel } : {}),
           ...(input?.type === 'extension_ui_response' || pathname === '/api/polyforge/answer' ? { answer: input } : {}) });

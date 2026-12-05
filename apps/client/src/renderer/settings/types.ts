@@ -212,6 +212,10 @@ export type SettingsViewProps = {
   /** 设置 › 主机 › 调试 on a phone: App's 调试 panel, `active` while the page shows (debug/DebugPanel.tsx). */
   debugPanel?: (active: boolean) => ReactNode;
   workstation?: SettingsWorkstation;
+  /** 设置 › AIHub › 内置: the quarantine entry the owner has seen (client-state's aihubQuarantineSeen). */
+  aihubQuarantineSeen?: string;
+  /** Records it (「知道了」, or after the owner's own restore or delete); rejects when the host did not store it. */
+  onSeeAihubQuarantine?: (name: string) => Promise<void>;
   claudeLoginEnabled?: boolean;
   preferences?: SettingsPreferences;
   onChangePreferences?: SettingsAction<Partial<SettingsPreferences>>;

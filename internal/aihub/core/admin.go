@@ -1460,7 +1460,8 @@ func (m *AdminManager) RestoreProject(idOrName string) (*api.Project, error) {
 
 // DeleteProject hard-deletes a project and everything it owns — work
 // items, events, comments, dependency edges, memories (with their FTS rows),
-// memberships, workflow installs and revoked project-scoped api keys — in ONE SQLite
+// memberships, workflow installs, its project workflows (with their
+// versions) and revoked project-scoped api keys — in ONE SQLite
 // transaction, recording one admin_audit row. The checks and the
 // cascade run inside that same transaction (no check-then-act gap):
 //
@@ -1582,9 +1583,13 @@ func (m *AdminManager) DeleteProject(idOrName, actorID string, dryRun bool) (*ap
 			OR blocked_wi_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
 		`DELETE FROM work_items WHERE project_id=?1`,
 		`DELETE FROM project_members WHERE project_id=?1`,
-		// the project's workflow installs (polyforge#286 dev.31); the
-		// public workflows themselves are global and stay
+		// the project's workflow installs (polyforge#286 dev.31), then its
+		// project workflows with their versions — visible in this project
+		// only, they are installed and pinned nowhere else; a global
+		// workflow (a widened one included) stays
 		`DELETE FROM workflow_installs WHERE project_id=?1`,
+		`DELETE FROM workflow_versions WHERE name IN (SELECT name FROM workflows WHERE project_id=?1)`,
+		`DELETE FROM workflows WHERE project_id=?1`,
 		`DELETE FROM api_keys WHERE project_id=?1 AND revoked_at IS NOT NULL`,
 		`DELETE FROM projects WHERE id=?1`,
 	} {
