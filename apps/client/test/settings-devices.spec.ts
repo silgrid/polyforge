@@ -13,6 +13,8 @@ type Devices = {
   devices: Row[]; canPair: boolean; origin: string; cleartext: boolean; expiresIn: number;
   /** Requests in order: `POST pairing`, `DELETE pairing`, `DELETE <id>`. */
   calls: string[]; urls: string[]; missing?: boolean;
+  /** A host signing its HTTPS itself (dev.31): the CA's pin in the code and its fingerprint, or `caMissing`. */
+  pin?: string; caFingerprint?: string; caMissing?: boolean;
 };
 
 const lan = 'http://192.168.1.20:30080';
@@ -39,9 +41,10 @@ async function serveDevices(page: Page, state: Devices) {
     if (path === '/api/devices/pairing' && method === 'POST') {
       state.calls.push('POST pairing');
       const ticket = `${String(++count).padStart(2, '0')}${'Ab3_-'.repeat(9).slice(0, 41)}`;
-      const url = `${state.origin}/app/pair#v1.${ticket}`;
+      const url = `${state.origin}/app/pair#v1.${ticket}${state.pin ? `.${state.pin}` : ''}`;
       state.urls.push(url);
-      return route.fulfill({ json: { url, origin: state.origin, expiresAt: Date.now() + state.expiresIn * 1000, expiresIn: state.expiresIn, cleartext: state.cleartext } });
+      return route.fulfill({ json: { url, origin: state.origin, expiresAt: Date.now() + state.expiresIn * 1000, expiresIn: state.expiresIn, cleartext: state.cleartext,
+        ...(state.caFingerprint && { caFingerprint: state.caFingerprint }), ...(state.caMissing && { caMissing: true }) } });
     }
     if (path === '/api/devices/pairing' && method === 'DELETE') {
       state.calls.push('DELETE pairing');
@@ -288,6 +291,30 @@ test('a phone\'s own page cannot add another phone (A4) and marks itself; an old
   await expect(block(page).getByRole('link', { name: '下载安卓 App' })).toBeVisible();
 });
 
+test('a host signing its HTTPS itself: the code carries its CA\'s SHA-256 and the page shows the fingerprint; without one it says how to get it', async ({ page }, testInfo) => {
+  const direct = 'https://203.0.113.10:8443';
+  const pin = 'Zq9_-'.repeat(9).slice(0, 43);
+  const fingerprint = Array.from({ length: 32 }, (_, i) => (i * 7 % 256).toString(16).padStart(2, '0').toUpperCase()).join(':');
+  const devices = await open(page, { origin: direct, cleartext: false, pin, caFingerprint: fingerprint });
+  await block(page).getByRole('button', { name: '添加手机', exact: true }).click();
+  expect(devices.urls[0]).toMatch(new RegExp(`^https://203\\.0\\.113\\.10:8443/app/pair#v1\\.[A-Za-z0-9_-]{43}\\.${pin}$`));
+  await expectQr(panel(page).getByRole('img', { name: '手机配对二维码' }), devices.urls[0]);
+  const ca = panel(page).getByRole('group', { name: '主机证书' });
+  await expect(ca).toContainText('主机自己签发的 HTTPS 证书');
+  await expect(ca.getByText(fingerprint, { exact: true })).toBeVisible();
+  await expect(panel(page).getByText('明文', { exact: true })).toHaveCount(0);
+  await expectFits(page, 'pairing-pinned');
+  await shoot(page, testInfo, 'pairing-pinned');
+
+  devices.pin = undefined; devices.caFingerprint = undefined; devices.caMissing = true;
+  await panel(page).getByRole('button', { name: '重新生成' }).click();
+  await expect.poll(() => devices.urls.length).toBe(2);
+  expect(devices.urls[1]).toMatch(/#v1\.[A-Za-z0-9_-]{43}$/);
+  await expect(panel(page).getByRole('group', { name: '主机证书' })).toHaveCount(0);
+  await expect(panel(page).getByRole('note').filter({ hasText: '没有给出它自己的 HTTPS 证书指纹' })).toContainText('--upgrade');
+  await shoot(page, testInfo, 'pairing-ca-missing');
+});
+
 /** The station answers /app/pair with the page itself (static.ts); the fixture serves it at /pair. */
 async function landing(page: Page, hash: string) {
   const html = await (await page.request.get('/')).text();
@@ -317,6 +344,15 @@ test('/app/pair in a browser drops the ticket from the address and sends nothing
     await page.emulateMedia({ colorScheme: scheme });
     await page.screenshot({ path: testInfo.outputPath(`pair-landing-${scheme}.png`), fullPage: true });
   }
+  expect(requests).toEqual([]);
+});
+
+test('/app/pair with a CA pin after the ticket (a host signing its HTTPS itself) is a valid link; the pin goes with the fragment', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const requests = await landing(page, `#v1.${'Ab3_-'.repeat(9).slice(0, 43)}.${'Zq9_-'.repeat(9).slice(0, 43)}`);
+  await expect(page.getByRole('button', { name: '登录此浏览器' })).toBeEnabled();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(await page.evaluate(() => location.hash)).toBe('');
   expect(requests).toEqual([]);
 });
 

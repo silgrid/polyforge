@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { fingerprint, readKeyBound } from './auth.ts';
 import type { Auth } from './auth.ts';
+import type { HostCa } from './host-ca.ts';
 import { HttpError, json, readJson } from './http.ts';
 import type { Origins } from './origins.ts';
 import { writeFileAtomic } from './state-file.ts';
@@ -22,12 +23,18 @@ import type { RouteHandler } from './workspace-index.ts';
 // browser claim needs https, loopback or a tailnet address: a 30-day bearer cookie is not sent across a LAN in
 // cleartext (the apps may still claim there, with the settings page's 明文 warning).
 //
+// A host signing its HTTPS itself (Caddy's internal CA, dev.31 HTTPS-PHONE; host-ca.ts): when the QR code names an
+// https address outside the tailnet, it carries the CA's SHA-256 as `#v1.<ticket>.<pin>`, and GET /api/devices/ca hands
+// the CA to the phone app before the ticket leaves the phone; the app keeps it only when the hash matches and trusts it
+// for that host alone. A step agent can reach that route too: it answers a public certificate and nothing secret.
+//
 // Routes (the contract lane AND codes against; D26-dist/AH/handoff.md has it in full):
 //   POST   /api/devices/claim     no session  {ticket, name, platform:'android'|'ios'} → {deviceId, credential, name, expiresAt} + cookie
 //                                             {ticket, name, platform:'web'} → {deviceId, name, expiresAt} + 30-day cookie
 //   POST   /api/devices/login     no session  {deviceId, credential} → {ok, device:{id,name}, expiresAt} + cookie
 //   GET    /api/devices           session     → {devices:[…], max, canPair}
-//   POST   /api/devices/pairing   host key    {} → {url, origin, expiresAt, expiresIn, cleartext}
+//   GET    /api/devices/ca        no session  → {ca, fingerprint} (the host's own CA, PEM); 404 no-host-ca, 502 host-ca-unavailable
+//   POST   /api/devices/pairing   host key    {} → {url, origin, expiresAt, expiresIn, cleartext, caFingerprint?, caMissing?}
 //   DELETE /api/devices/pairing   session     → {ok}  (this session's ticket, if any)
 //   DELETE /api/devices/<id>      session     → {ok}  (a phone may remove itself)
 
@@ -89,10 +96,12 @@ function load(path: string, password: string): { salt: Buffer; devices: Map<stri
   return { salt: stored.salt, devices };
 }
 
-export function createDevices({ state, password, auth, origins, revoked }: {
+export function createDevices({ state, password, auth, origins, revoked, hostCa }: {
   state: string; password: string; auth: Auth; origins: Origins;
   /** Ends what a removed device still holds open: its event streams, terminals and Claude logins. */
   revoked: () => void;
+  /** Reads the host's own HTTPS CA (host-ca.ts hostCaReader); absent when it has none (no PF_STATION_HTTPS_CA_URL). */
+  hostCa?: () => Promise<HostCa>;
 }) {
   const path = join(state, fileName);
   const stored = load(path, password);
@@ -202,8 +211,25 @@ export function createDevices({ state, password, auth, origins, revoked }: {
     json(res, 200, { ok: true, device: { id: device.id, name: device.name }, expiresAt });
   }
 
-  /** POST /api/devices/claim and /login, before any session exists (station.ts runs them after Host, D2 and sameOrigin). */
+  /**
+   * GET /api/devices/ca: the host's own CA, for the phone app to check against the QR code's pin before it pairs. No
+   * session (the app has none yet); a step agent can reach it as well — a public certificate, nothing secret.
+   */
+  async function ca(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+    if (!hostCa) throw refuse(404, '这台主机没有它自己签发的 HTTPS 证书。', 'no-host-ca', false);
+    const own = await hostCa().catch(() => undefined);
+    if (!own) throw refuse(502, '主机的 HTTPS 前端没有交出证书，请确认 Caddy 在运行后重试。', 'host-ca-unavailable', false);
+    json(res, 200, { ca: own.pem, fingerprint: own.fingerprint });
+  }
+
+  /** POST /api/devices/claim and /login, GET /api/devices/ca, before any session exists (station.ts runs them after Host, D2 and sameOrigin). */
   async function handleOpen(req: IncomingMessage, res: ServerResponse, path: string, origin: URL): Promise<boolean> {
+    if (path === '/api/devices/ca') {
+      res.setHeader('cache-control', 'no-store');
+      await ca(req, res);
+      return true;
+    }
     if (path !== '/api/devices/claim' && path !== '/api/devices/login') return false;
     if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
     res.setHeader('cache-control', 'no-store');
@@ -237,18 +263,23 @@ export function createDevices({ state, password, auth, origins, revoked }: {
       ctx.verify();
       // A4: a device never pairs another device; only the host key's own login does.
       if (auth.device(ctx.token) !== undefined) throw refuse(403, '只有用主机密钥登录的页面能添加手机。', 'pairing-needs-host-key');
+      // The ts.net address while 对外访问 is connected (D2 guards it), else the address this page was opened on. An https
+      // one outside the tailnet is the host's own CA's (Caddy): its pin goes into the code; read before the tickets
+      // change, so no await falls between their reads and writes.
+      const target = origins.remote?.origin ?? ctx.origin;
+      const ownCa = target.protocol === 'https:' && !tailnetHost(target.hostname);
+      const own = ownCa && hostCa ? await hostCa().catch(() => undefined) : undefined;
       const now = Date.now();
       sweep(now);
       // 重新生成 replaces this session's ticket; beyond 4 live ones the oldest goes.
       for (const [key, ticket] of tickets) if (ticket.creator === creator) tickets.delete(key);
       while (tickets.size >= maxTickets) tickets.delete(tickets.keys().next().value!);
-      // The ts.net address while 对外访问 is connected (D2 guards it), else the address this page was opened on.
-      const target = origins.remote?.origin ?? ctx.origin;
       const secret = randomBytes(32).toString('base64url');
       const expiresAt = now + ticketMs;
       tickets.set(sha256(secret).toString('hex'), { expiresAt, origin: target.origin, creator });
-      json(res, 200, { url: `${target.origin}/app/pair#v1.${secret}`, origin: target.origin, expiresAt, expiresIn: ticketMs / 1000,
-        cleartext: target.protocol === 'http:' && !tailnetHost(target.hostname) });
+      json(res, 200, { url: `${target.origin}/app/pair#v1.${secret}${own ? `.${own.pin}` : ''}`, origin: target.origin, expiresAt,
+        expiresIn: ticketMs / 1000, cleartext: target.protocol === 'http:' && !tailnetHost(target.hostname),
+        ...(own ? { caFingerprint: own.fingerprint } : ownCa && { caMissing: true }) });
       return true;
     }
     const match = devicePath.exec(pathname);

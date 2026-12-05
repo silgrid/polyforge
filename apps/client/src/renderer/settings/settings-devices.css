@@ -14,6 +14,9 @@
 .pf-settings-devices-qr { display: block; width: 168px; height: 168px; border: 1px solid var(--line); border-radius: 6px; }
 .pf-settings-devices-code[data-expired] .pf-settings-devices-qr { opacity: .15; }
 .pf-settings-devices-expired { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text); font-weight: var(--pf-ui-medium, 600); }
+.pf-settings-devices-ca { display: grid; gap: 4px; min-width: 0; color: var(--muted); }
+.pf-settings-devices-ca p { margin: 0; }
+.pf-settings-devices-ca code { font-family: var(--pf-font-mono); font-size: calc(11px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; user-select: all; }
 .pf-settings-devices-target { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .pf-settings-devices-target code, .pf-settings-devices-origin { font-family: var(--pf-font-mono); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .pf-settings-devices-pair [role='timer'] { font-variant-numeric: tabular-nums; font-weight: var(--pf-ui-medium, 600); }

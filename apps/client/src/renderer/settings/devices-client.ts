@@ -17,13 +17,17 @@ export type PairedDevice = {
 };
 export type DeviceList = { devices: PairedDevice[]; max: number; canPair: boolean };
 export type Pairing = {
-  /** `<origin>/app/pair#v1.<ticket>`: the QR code's text. */
+  /** `<origin>/app/pair#v1.<ticket>[.<pin>]`: the QR code's text (`pin`: the host's own CA's SHA-256, dev.31). */
   url: string;
   origin: string;
   expiresAt: number;
   expiresIn: number;
   /** Plain HTTP outside the tailnet: the ticket, the credential and the cookie cross the network readable. */
   cleartext: boolean;
+  /** The host signs its HTTPS itself (Caddy's internal CA): its fingerprint (`AB:CD:…`), whose hash the code carries. */
+  caFingerprint?: string;
+  /** An https address outside the tailnet whose CA the host could not give: the phone app cannot trust it. */
+  caMissing: boolean;
 };
 
 export const devicesPath = '/api/devices';
@@ -46,11 +50,12 @@ export async function readDevices(signal?: AbortSignal): Promise<DeviceList> {
 /** POST /api/devices/pairing: a new one-time ticket; this page's previous one stops working. */
 export async function createPairing(): Promise<Pairing> {
   const body = await hostJson(`${devicesPath}/pairing`, { method: 'POST', body: {} });
-  if (typeof body.url !== 'string' || typeof body.origin !== 'string' || !/#v1\.[A-Za-z0-9_-]{43}$/.test(body.url)) {
+  if (typeof body.url !== 'string' || typeof body.origin !== 'string' || !/#v1\.[A-Za-z0-9_-]{43}(\.[A-Za-z0-9_-]{43})?$/.test(body.url)) {
     throw new HostError('主机返回了无法识别的配对码。');
   }
   return { url: body.url, origin: body.origin, expiresAt: time(body.expiresAt), expiresIn: typeof body.expiresIn === 'number' ? body.expiresIn : 300,
-    cleartext: body.cleartext === true };
+    cleartext: body.cleartext === true, caMissing: body.caMissing === true,
+    ...(typeof body.caFingerprint === 'string' && /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(body.caFingerprint) && { caFingerprint: body.caFingerprint }) };
 }
 
 /** DELETE /api/devices/pairing: drops this page's ticket (closing the panel); best effort. */
