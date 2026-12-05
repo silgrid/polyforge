@@ -38,7 +38,7 @@ const startable = (status: string) => ['pending', 'queued', 'running', 'in_progr
 export const endedStatus = (status: string) => ['wrapped', 'completed', 'done', 'canceled', 'cancelled', 'failed'].includes(status);
 
 const eventLabels = new Map([
-  ['step_started', '开始执行'], ['step_completed', '步骤完成'], ['step_ended', '步骤结束'],
+  ['step_started', '开始执行'], ['step_completed', '步骤完成'], ['step_ended', '步骤结束'], ['dispatch_ended', '本次派发结束'],
   ['step_failed', '步骤失败'], ['step_skipped', '跳过步骤'], ['step_queued', '步骤入队'],
   ['step_retry_wait', '等待重试'], ['step_waiting_human', '等待人工处理'], ['step_owner_wait', '等待负责人答复'],
   ['question_asked', '发出待答问题'], ['owner_message', '记录负责人消息'], ['delivered', '消息已投递'],

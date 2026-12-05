@@ -210,6 +210,37 @@ test('关闭 keeps the login and turns on again without one; 「退出 Tailscale
   ]);
 });
 
+test('off with a kept login, 「退出 Tailscale」 is there too; the hint under the switch says who may open it as the access switch stands @host30', async ({ page }, testInfo) => {
+  await open(page, { view: { ...connected, state: 'off', enabled: false } });
+  await expect(main(page).getByText('已关闭，登录保留；再打开时直接连接。')).toBeVisible();
+  // The standing hint follows 「允许 tailnet 所有成员访问」: only the owner's own devices, or every member's.
+  const hint = connection(page).locator('.pf-settings-help');
+  const access = card(page).getByRole('switch', { name: '允许 tailnet 所有成员访问' });
+  await expect(hint).toHaveText('仅你自己的设备可访问，手机需登录同一 Tailscale 账号。');
+  await access.click();
+  await expect(access).toBeChecked();
+  await expect(hint).toHaveText('同一 tailnet 所有成员的设备都可访问，仍需主机密钥。');
+  await expectFits(page, 'off-kept-login-all-members');
+  await shoot(page, testInfo, 'off-kept-login-all-members');
+  await access.click();
+  await expect(access).not.toBeChecked();
+  await expect(hint).toHaveText('仅你自己的设备可访问，手机需登录同一 Tailscale 账号。');
+
+  // Off, the host starts tailscaled for the logout and stops it again (host-remote.ts); the page asks first, as connected.
+  await main(page).getByRole('button', { name: '退出 Tailscale' }).click();
+  const confirm = page.getByRole('dialog', { name: '退出 Tailscale 账号 owner@example.com？' });
+  await expect(confirm).toContainText('此主机会离开 tailnet，再开启时需重新登录。');
+  await expect(confirm).not.toContainText('确认后会断开');
+  await confirm.getByRole('button', { name: '退出 Tailscale' }).click();
+  await expect(confirm).toHaveCount(0);
+  // Logged out: first use again, with nothing left to sign out of.
+  await expect(main(page).getByRole('textbox', { name: '主机名' })).toHaveValue('polyforge-gcp');
+  await expect(main(page).getByRole('button', { name: '退出 Tailscale' })).toHaveCount(0);
+  expect((await fixture(page)).posts).toEqual([
+    { action: 'access', allowTailnet: true }, { action: 'access', allowTailnet: false }, { action: 'logout' },
+  ]);
+});
+
 test('opened through the tailnet address, 关闭 and 「退出 Tailscale」 first say they cut this page off (D7) @host30', async ({ page, baseURL }, testInfo) => {
   // The fixture's own origin stands in for the ts.net address the page was opened on.
   const origin = new URL(baseURL!).origin;

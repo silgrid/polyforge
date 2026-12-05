@@ -275,20 +275,29 @@ export async function capsuleWorkflow(capsuleDir: string): Promise<Workflow | nu
 
 /**
  * Go execFace: one running job's status-face reading of its execution.json — the open `pf ask` of its current
- * dispatch (questionID, "" = none) and a pending retry backoff (driver.RetryOwed; retryInMs 0 = none owed).
+ * dispatch (questionID, "" = none) and a pending retry backoff (driver.RetryOwed; retryInMs 0 = none owed). The
+ * heartbeat's live summary (FLEET, dev.31) reads the same file's current step, its round and dispatch start, and the
+ * open ask's stamp and text, so the summary is this reading projected, never a second state.
  */
 export interface ExecFace {
   questionID: string;
   retryInMs: number;
   retryCause: string;
+  /** the open ask's stamp ("" = none; it is questionID too, the ask's own id) and its text verbatim */
+  questionSince: string;
+  questionText: string;
+  /** the workflow's current step ("" = none), its round (0 = none) and its dispatch's start stamp ("" = none) */
+  step: string;
+  round: number;
+  stepStartedAt: string;
 }
 
 /**
  * Go execFaces: per running job with a live driver, what its execution.json holds at the current step — the open
  * `pf ask` of its current dispatch (the capsule's asks.jsonl, workflow contract v2 §5.2; the status face presents
  * such a job as needs_input, D6) and a pending retry backoff. Before the driver is (re-)derived nothing could take
- * a reply or serve the wait, so nothing is shown. A job whose reading is the zero ExecFace is not keyed. E6's
- * statusJobs reads it.
+ * a reply or serve the wait, so nothing is shown. A job whose reading is the zero ExecFace (no current step either) is
+ * not keyed. E6's statusJobs and the heartbeat's live summary read it.
  */
 export async function execFaces(
   cell: { rt: Pick<runtime.RuntimeFacade, 'list'> },
@@ -300,11 +309,26 @@ export async function execFaces(
     if (ji.state !== StateRunning || ji.agent === null || ji.capsuleDir === '') continue;
     const ex = await fns.readExecutionFile(join(ji.capsuleDir, capsule.ExecutionJSON));
     if (ex === null) continue;
-    const f: ExecFace = { questionID: '', retryInMs: 0, retryCause: '' };
+    const step = ex.current_step ?? '';
+    const st = step === '' ? null : (own(ex.steps, step) ?? null);
+    const f: ExecFace = {
+      questionID: '',
+      retryInMs: 0,
+      retryCause: '',
+      questionSince: '',
+      questionText: '',
+      step,
+      round: Number(st?.round ?? 0),
+      stepStartedAt: st?.step_started_at ?? '',
+    };
     const ask = await capsule.openAskOf(ji.capsuleDir, ex);
-    if (ask !== null) f.questionID = ask.at ?? '';
+    if (ask !== null) {
+      f.questionID = ask.at ?? '';
+      f.questionSince = ask.at ?? '';
+      f.questionText = ask.text ?? '';
+    }
     [f.retryInMs, f.retryCause] = retryOwed(ex, now);
-    if (f.questionID !== '' || f.retryInMs !== 0 || f.retryCause !== '') out.set(ji.workItem, f);
+    if (f.questionID !== '' || f.retryInMs !== 0 || f.retryCause !== '' || f.step !== '') out.set(ji.workItem, f);
   }
   return out;
 }
