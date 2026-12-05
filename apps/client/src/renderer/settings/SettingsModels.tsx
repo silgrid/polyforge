@@ -290,7 +290,7 @@ export function SettingsModels({ props, active, harness: initial = 'pi', claudeP
     <PageHead title="Harness" description="改的是 Pi / Claude Code 自己的配置，直接使用它们时也生效。"
       actions={onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={disabled || refreshing}
         aria-busy={refreshing || undefined} onClick={refreshAll}>刷新</Button>} />
-    <nav className="pf-settings-segments pf-settings-harness-list" aria-label="Harness 列表">
+    <nav className="pf-settings-harness-list" aria-label="Harness 列表">
       {harnesses.map(id => {
         const { state: status, updating } = installationState(setup, id);
         const name = harnessLabel(id);

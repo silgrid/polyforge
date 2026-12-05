@@ -278,7 +278,9 @@ test('opens the general, Harness and version surfaces with honest availability',
   await expect(harnessList(page).getByRole('button')).toHaveText(['Pi', 'Claude Code']);
   await expect(harnessList(page).getByRole('button', { name: 'Pi', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expectHarnessSections(page);
-  // Pi or Claude Code is a segmented choice above the sections, which keep the page's whole width.
+  // Pi or Claude Code is a segmented choice above the sections, which keep the page's whole width; the chosen one is blue.
+  await expect(harnessList(page).getByRole('button', { name: 'Pi', exact: true })).toHaveCSS('background-color', blueBg);
+  await expect(harnessList(page).getByRole('button', { name: 'Claude Code', exact: true })).not.toHaveCSS('background-color', blueBg);
   const listBox = (await harnessList(page).boundingBox())!;
   const detailBox = (await harnessDetail(page).boundingBox())!;
   expect(detailBox.y).toBeGreaterThanOrEqual(listBox.y + listBox.height);

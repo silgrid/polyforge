@@ -1,9 +1,15 @@
 /* 设置 › Harness (SettingsModels.tsx, ConnectionForm.tsx, ModelPicker.tsx, ClaudeLogin.tsx) and 能力档's picker; the client's
    tokens follow the root's data-theme. */
-/* Pi or Claude Code: a segmented choice over the page's full width (settings-view.css .pf-settings-segments). */
-.pf-settings-harness-list { width: fit-content; margin-bottom: 14px; }
-.pf-settings .pf-settings-harness-list button { min-height: 30px; padding-inline: 14px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
-.pf-settings-harness-list small { color: var(--muted); }
+/* Pi or Claude Code: a segmented choice (as inline.css .pf-inline-segments) above the page's full-width sections. */
+.pf-settings-harness-list { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; margin-bottom: 14px; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 6px; }
+.pf-settings .pf-settings-harness-list button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 14px;
+  border: 0; border-radius: 0; background: transparent; color: var(--text); font-size: calc(13px * var(--pf-ui-scale, 1)); cursor: pointer; }
+.pf-settings .pf-settings-harness-list button + button { border-inline-start: 1px solid var(--line); }
+.pf-settings .pf-settings-harness-list button:not([aria-pressed='true']):hover { background: var(--hover); }
+.pf-settings .pf-settings-harness-list button[aria-pressed='true'] { background: var(--blue-bg); color: var(--blue); }
+.pf-settings .pf-settings-harness-list button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.pf-settings-harness-list small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 /* The install line: the state and its words on the left; the host's npm registry left of 更新到最新版 or 初始化, the two on
    one line 8px apart, the select as tall as the button. A narrow page wraps the actions under the state. */
 .pf-settings-harness-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-block: 5px; }
