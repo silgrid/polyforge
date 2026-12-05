@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/SessionRunningDetail.tsx, apps/client/src/renderer/session-running-detail.css, apps/client/src/renderer/SessionRunningList.tsx, apps/client/src/renderer/session-running.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/types.ts, apps/client/src/renderer/settings-view.css, apps/client/src/shared/contract.ts, apps/client/src/shared/wire.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts
+// carries: apps/client/src/renderer/SessionRunningDetail.tsx, apps/client/src/renderer/session-running-detail.css, apps/client/src/renderer/SessionRunningList.tsx, apps/client/src/renderer/session-running.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/types.ts, apps/client/src/renderer/settings-view.css, apps/client/src/shared/contract.ts, apps/client/src/shared/wire.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/renderer/markdown-list-continuation.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 
@@ -501,4 +501,14 @@ test('a foreground sub-agent is in the running list while its call runs and its 
   await box.getByLabel('插话内容').fill('只看 1.x 的条目');
   await box.getByRole('button', { name: '插话', exact: true }).click();
   await expect(box.getByRole('list', { name: '已发送的插话' }).getByRole('status')).toHaveText('已排队');
+});
+
+test('the steer box continues a Markdown list on Shift+Enter and an empty item ends it', async ({ page, request }) => {
+  const drawer = await openSteerDrawer(page, request);
+  const input = drawer.getByRole('form', { name: '插话' }).getByLabel('插话内容');
+  await input.pressSequentially('1. 先看 devDependencies');
+  await input.press('Shift+Enter');
+  await expect(input).toHaveValue('1. 先看 devDependencies\n2. ');
+  await input.press('Shift+Enter');
+  await expect(input).toHaveValue('1. 先看 devDependencies\n');
 });

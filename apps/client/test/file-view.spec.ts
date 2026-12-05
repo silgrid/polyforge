@@ -16,6 +16,7 @@ const samples: Record<string, string> = {
   'big.ts': Array.from({ length: 1_200 }, (_, index) => `const line${index} = ${index};`).join('\n'),
   'empty.txt': '',
   'plain.txt': '第一行\n第二行',
+  'wide.ts': `const short = 1;\nconst wide = '${'w'.repeat(200)}';\n`,
 };
 
 const explorer = (page: Page) => page.getByRole('complementary', { name: '文件', exact: true });
@@ -91,6 +92,21 @@ test('more than 1,000 lines are shown as plain numbered text', async ({ page }) 
   await expect(code(page)).not.toHaveAttribute('data-highlighted', 'true');
   await expect(code(page).locator('.token')).toHaveCount(0);
   expect((await view(page).locator('.file-code-gutter').textContent())?.split('\n')).toHaveLength(1_200);
+});
+
+test('code scrolled sideways passes under the line numbers, which stay on top of it', async ({ page }) => {
+  await open(page, 'wide.ts');
+  await expect(code(page)).toHaveAttribute('data-highlighted', 'true');
+  const body = view(page).locator('.file-view-body');
+  await body.evaluate(element => { element.scrollLeft = 60; });
+  await expect.poll(() => body.evaluate(element => element.scrollLeft)).toBe(60);
+  // Halfway across the gutter on the wide line (the second, 18px rows below 6px padding): the numbers, not the code.
+  const onTop = await view(page).locator('.file-code').evaluate(element => {
+    const gutter = element.querySelector('.file-code-gutter')!.getBoundingClientRect();
+    const hit = document.elementFromPoint(gutter.left + gutter.width / 2, gutter.top + 6 + 18 * 1.5);
+    return hit?.closest('.file-code-gutter') ? 'gutter' : hit?.className;
+  });
+  expect(onTop).toBe('gutter');
 });
 
 test('JSON is re-indented keeping its literals; invalid or cut-off JSON shows the original', async ({ page }) => {

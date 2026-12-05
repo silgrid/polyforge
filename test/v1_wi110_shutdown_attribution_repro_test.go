@@ -24,8 +24,8 @@ package test
 // daemon log carries a line that names BOTH the shutdown and the signal
 // cause (SIGTERM / signal 15) — the signal number per the fix ask. The
 // route-originated case (POST /shutdown, attributed by the UDS peer
-// credential) left with the route: the TS station has none (BRIEF R2,
-// allowed difference C5-1), so a signal is its one shutdown.
+// credential) left with the route: the TS station has none (BRIEF R2),
+// so a signal is its one shutdown.
 //
 // The case runs with a live mid-step driver WI (delayed envelope
 // write), mirroring the production incident shape: two driver WIs were

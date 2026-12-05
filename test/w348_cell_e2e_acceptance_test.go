@@ -905,8 +905,8 @@ func TestW348RemovedCellKeepsStateAndRestoreIdentityIsChecked(t *testing.T) {
 	h.start(30 * time.Second)
 
 	// Remove alpha the way dev.29 does (`pf cell remove` and its DELETE
-	// route are gone: cut-list O1, TS-SPLIT §9.1 R-3, allowed difference
-	// A-C4-6): its file goes and the Host applies the profile — a reload of
+	// route are gone: cut-list O1, TS-SPLIT §9.1 R-3; `pf cell` keeps only
+	// the read-only list): its file goes and the Host applies the profile — a reload of
 	// a profile whose file is gone removes the Cell, state dir kept.
 	if err := os.Remove(h.cellConfigPath("alpha")); err != nil {
 		t.Fatal(err)
@@ -1610,7 +1610,7 @@ func TestW348FollowUpUsesPFProfileNotTheCwd(t *testing.T) {
 	w348WaitJobStatus(t, h, "alpha", wi, "parked", 30*time.Second)
 	// The parked question is alpha's open question: its watch snapshot
 	// (through alpha) carries it. dev.29 drops the Host decision feed this
-	// once also read (cut-list D1, allowed difference C6-W1); `pf ops
+	// once also read (cut-list D1); `pf ops
 	// status` + `pf watch <wi> --once` is its replacement.
 	waitUntil(t, 10*time.Second, "alpha's watch snapshot never carried the parked question", func() bool {
 		out, code := h.pf("", "--profile", "alpha", "--json", "watch", wi, "--once")
@@ -2232,8 +2232,8 @@ func w348WantAmbiguousCwd(t *testing.T, what, out string, code int, cells map[st
 // cli-<profile>.toml for a named Cell), and maps the server back to the
 // Cell whose file names it — the scenarios give every Cell its own
 // server. polyforge#286 dev.29 drops the `pf profile` probe this read
-// replaces (cut-list §1.5 "cell / profile 删 CLI 外壳"; allowed difference
-// A3); the resolver it printed is the one every Cell-scoped verb uses.
+// replaces (cut-list §1.5 "cell / profile 删 CLI 外壳"); the resolver it
+// printed is the one every Cell-scoped verb uses.
 func (h *w348Host) resolvedCell(t *testing.T, e w348Env, dir string, pre ...string) (string, string, int) {
 	t.Helper()
 	out, code := w348Run(t, e, dir, "", append(append([]string(nil), pre...), "--json", "config", "get", "server")...)
@@ -2371,7 +2371,7 @@ func TestW348SharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 
 	// The project picks the Cell from the shared directory: proven below by
 	// the <project>#<seq> submits, each of which lands on its own Cell (the
-	// `pf profile --project` probe is gone in dev.29, allowed difference A3).
+	// `pf profile --project` probe is gone in dev.29).
 
 	// No project named: the Cell is ambiguous, nothing is sent or started.
 	defBefore := def.wiStatus(t, wiDef)
@@ -2532,8 +2532,7 @@ func TestW348SharedDirectorySameProjectInvalidatesTheNamedCell(t *testing.T) {
 
 // TestW348VerifyKeyRouteRefusesAnotherUser (polyforge#286 dev.29 T0): the
 // verify half of TestW348RotateKeyVerifiesBeforeWriting without the `pf
-// cell rotate-key` shell dev.29 drops (owner 12-04 O-a; allowed difference
-// A-C4-6) — the Host's POST /profiles/{p}/verify-key, the station interface
+// cell rotate-key` shell dev.29 drops (owner 12-04 O-a) — the Host's POST /profiles/{p}/verify-key, the station interface
 // the launcher's rotation calls. Another user's key and a key the Hub does
 // not know are refused DAEMON-409, the Cell's file stays byte for byte, and
 // no answer echoes a key; the Cell's own user's key verifies.
