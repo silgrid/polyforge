@@ -3424,6 +3424,12 @@ chosen mapped projects; nothing moves by itself, the local lane stays, and
 the offer goes once its name is on that AIHub. dev.31 only reads that
 directory, for this offer; it writes nothing there.
 
+A blocked work item pinned to a public version whose steps loosen access
+keys this host has not confirmed (a claim of it here ends blocked before
+anything runs) says so on its page, naming the version and the keys;
+「确认并继续」 records them on this host (`<data-dir>/lane-confirmations.json`,
+never in AIHub) and resumes the work item.
+
 Deleting a workflow-author session with 删除会话 now removes its system
 prompt file under `<state>/workflows/author/` too (deleting its draft did
 already).
