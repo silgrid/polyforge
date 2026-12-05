@@ -2,16 +2,19 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import type { ITerminalOptions } from '@xterm/xterm';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, RefObject } from 'react';
-import { connectionLink } from '../shared/connection-status.ts';
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject, SyntheticEvent } from 'react';
+import { connectionLink, retryConnections } from '../shared/connection-status.ts';
 import { errorText } from '../shared/contract.ts';
 import type { Event, TerminalCommand, Transport } from '../shared/contract.ts';
 import { randomUuid } from '../shared/wire.ts';
 import { copyText } from './clipboard.ts';
 import { menuClosing } from './details-menu.ts';
+import { useBackLayer, usePhone } from './mobile-shell.ts';
 import { terminalFontFamily } from './shell-preferences.ts';
 import type { TerminalPreferences } from './shell-preferences.ts';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
+import { comboLabel, keyBytes, withFirstKey } from './terminal-keys.ts';
+import type { Modifiers } from './terminal-keys.ts';
 import { call } from './transport.ts';
 import '@xterm/xterm/css/xterm.css';
 import './workspace-shell.css';
@@ -47,6 +50,24 @@ const mac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
 const copyKeys = mac ? '⌘C' : 'Ctrl+C';
 const pasteKeys = mac ? '⌘V' : 'Ctrl+V';
 
+// ---- On a phone (usePhone; M-TERM of dev.30) ----
+/** A−/A+ in the tab bar: this panel's text size only (设置's 字号 is not changed), within these. */
+const phoneFontSizes = { min: 10, max: 20 } as const;
+/** A finger held this long, moving at most `longPressSlop` px, opens the terminal menu (WebKit fires no contextmenu). */
+const longPressMs = 500;
+const longPressSlop = 8;
+/** How long a note stays in the status line between the terminal and the key bar. */
+const hintMs = 4_000;
+const disconnectedText = '已断开 · 30 分钟内重新连上可接着用';
+/** A phone has no Ctrl+V: without the app's readClipboard or the browser's read, the soft keyboard's own clipboard pastes. */
+const phonePasteText = '无法读取剪贴板，请用输入法自带的剪贴板粘贴。';
+const noModifiers: Modifiers = { ctrl: false, alt: false };
+/** Pressed, a key bar or menu button keeps the focus in the terminal, so the soft keyboard neither closes nor reopens. */
+const keepFocus = (event: SyntheticEvent) => event.preventDefault();
+/** The phone apps' clipboard read (M-BRIDGE's readClipboard; ClientAppBridge), where the app offers it. */
+type ClipboardApp = { readClipboard?: () => Promise<{ text: string; truncated: boolean } | null> };
+const clipboardApp = () => (window as Window & { polyforgeClient?: ClipboardApp }).polyforgeClient;
+
 /** What a terminal takes from 设置 → 常规 → 使用偏好 → 终端. */
 function terminalOptions(preferences: TerminalPreferences) {
   return {
@@ -78,13 +99,34 @@ function adoptTerminalStyles(screen: Element): () => void {
   };
 }
 
-/** Copies the terminal's selection; Ctrl+C then clears it, so the next Ctrl+C interrupts. */
-function copySelection(terminal: Terminal, notify: (text: string) => void, clear = false) {
+/** Copies the terminal's selection; Ctrl+C then clears it, so the next Ctrl+C interrupts. `done` gets what was copied. */
+function copySelection(terminal: Terminal, notify: (text: string) => void, clear = false, done?: (text: string) => void) {
   const text = terminal.getSelection();
   if (!text) return;
   notify('');
-  void copyText(text).then(() => { if (clear) terminal.clearSelection(); }, () => notify('浏览器拒绝了复制，请重试。'));
+  void copyText(text).then(() => {
+    if (clear) terminal.clearSelection();
+    done?.(text);
+  }, () => notify('浏览器拒绝了复制，请重试。'));
 }
+
+/** The rows the terminal shows, a wrapped row joined to the one before, trailing blank rows dropped. */
+function visibleText(terminal: Terminal): string {
+  const buffer = terminal.buffer.active;
+  const rows: string[] = [];
+  for (let y = buffer.viewportY; y < buffer.viewportY + terminal.rows; y++) {
+    const line = buffer.getLine(y);
+    if (!line) break;
+    // A row the next one continues keeps its trailing blanks.
+    const text = line.translateToString(!buffer.getLine(y + 1)?.isWrapped);
+    if (line.isWrapped && rows.length) rows[rows.length - 1] += text;
+    else rows.push(text);
+  }
+  while (rows.length && !rows.at(-1)!.trim()) rows.pop();
+  return rows.join('\n');
+}
+
+const lineCount = (text: string) => text.replace(/\n+$/, '').split('\n').length;
 
 function dimensions(terminal: Terminal) {
   return { cols: Math.min(400, Math.max(2, terminal.cols)), rows: Math.min(200, Math.max(1, terminal.rows)) };
@@ -109,10 +151,17 @@ function exitLabel(event: Extract<Event, { type: 'terminal-exit' }>): string {
  * stream, asking for the output after the bytes it has; mounted with the tab's `host` (a reloaded page), it attaches
  * that terminal from its first kept byte instead of starting one. While it tries again the page's connection bar says
  * so (its `terminal` link, ConnectionBar.tsx), and the bar's 「立即重试」 attaches at once; the panel only marks the tab.
+ *
+ * On a phone (`phone`) it adds what a touch screen lacks: a key bar under the terminal (KeyBar) with sticky Ctrl and Alt,
+ * a status line above it, a long press for the menu, 「复制全部可见内容」 (a finger cannot drag a selection), 粘贴
+ * through the app, a banner with 「重新连接」 while the stream is down, and two fixes for the soft keyboard: a word
+ * selected by a double tap no longer eats the next composed word, and a selection outlives the keyboard opening.
+ * None of its buttons takes the focus from the terminal, so the keyboard stays where it is. `fontSize`: A−/A+'s size.
  */
-function TerminalRun({ tab, active, shown, preferences, transport, connection, onStatus, onHost, onRestart }: {
-  tab: Tab; active: boolean; shown: boolean; preferences: TerminalPreferences; transport: Transport; connection: string;
-  onStatus: (run: string, status: Status, notice?: string) => void; onHost: (run: string, host: string) => void; onRestart: () => void;
+function TerminalRun({ tab, active, shown, phone, fontSize, preferences, transport, connection, onStatus, onHost, onRestart }: {
+  tab: Tab; active: boolean; shown: boolean; phone: boolean; fontSize?: number; preferences: TerminalPreferences; transport: Transport;
+  connection: string; onStatus: (run: string, status: Status, notice?: string) => void; onHost: (run: string, host: string) => void;
+  onRestart: () => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const run = useRef<HTMLDivElement>(null);
@@ -124,9 +173,36 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
   report.current = onStatus;
   const reportHost = useRef(onHost);
   reportHost.current = onHost;
-  const options = terminalOptions(preferences);
+  const options = { ...terminalOptions(preferences), ...(fontSize && { fontSize }) };
   const latest = useRef(options);
   latest.current = options;
+  // Read by the terminal's own handlers, which live as long as the run: a phone browser may turn across the layout.
+  const onAPhone = useRef(phone);
+  onAPhone.current = phone;
+  // The sticky modifiers, and the status line's note (a modifier waiting, what was sent or copied, the size).
+  const [armed, setArmedState] = useState<Modifiers>(noModifiers);
+  const armedNow = useRef<Modifiers>(noModifiers);
+  const [hint, setHint] = useState('');
+  const hintTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Whether the terminal has the focus, which keeps a phone's soft keyboard up.
+  const [typing, setTyping] = useState(false);
+  // A finger held on the terminal: its long press opens the menu.
+  const press = useRef<{ id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> }>(undefined);
+  function arm(next: Modifiers) {
+    armedNow.current = next;
+    setArmedState(next);
+  }
+  function say(text: string) {
+    clearTimeout(hintTimer.current);
+    setHint(text);
+    hintTimer.current = setTimeout(() => setHint(''), hintMs);
+  }
+  /** Sends `bytes`, what `key` makes with the modifiers waiting, and lets them go. */
+  function sendArmed(terminal: Terminal, key: string, mods: Modifiers, bytes: string) {
+    arm(noModifiers);
+    say(`已发送 ${comboLabel(key, mods)}`);
+    terminal.input(bytes, true);
+  }
 
   useEffect(() => {
     const element = container.current;
@@ -172,6 +248,18 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
     // context), and Ctrl+C without one goes to the terminal as an interrupt. ⌘V / Ctrl+V are left to the browser, whose
     // paste event xterm takes (outside a secure context as well); the key itself is not sent.
     terminal.attachCustomKeyEventHandler(event => {
+      // A phone's sticky Ctrl or Alt takes the next key that has its own keydown (a keyboard's, the iPhone's soft keys);
+      // an IME's keydown (229) is taken from its text instead (typed, below).
+      const mods = armedNow.current;
+      if ((mods.ctrl || mods.alt) && event.type === 'keydown' && !event.isComposing && event.keyCode !== 229
+        && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        const bytes = keyBytes(event.key, mods, terminal.modes.applicationCursorKeysMode);
+        if (bytes !== undefined) {
+          event.preventDefault();
+          sendArmed(terminal, event.key, mods, bytes);
+          return false;
+        }
+      }
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return true;
       const key = event.key.toLowerCase();
       if (key === 'v') return false;
@@ -182,6 +270,37 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
       }
       return false;
     });
+    // A soft keyboard's text after a sticky modifier: typed text (insertText) is replaced by the modified bytes; a
+    // composed word (Gboard composes even a single letter) cannot be stopped, so its first letter is sent modified at
+    // once and taken off the word when the IME commits it (`consumed`, onData below).
+    let consumed = '';
+    const typed = (event: InputEvent) => {
+      const mods = armedNow.current;
+      if (!(mods.ctrl || mods.alt) || !event.data) return;
+      if (event.inputType === 'insertText') {
+        event.preventDefault();
+        const { bytes, key } = withFirstKey(event.data, mods);
+        sendArmed(terminal, key, mods, bytes);
+      } else if (event.inputType === 'insertCompositionText') {
+        const [key] = [...event.data];
+        sendArmed(terminal, key, mods, keyBytes(key, mods, false) ?? key);
+        consumed = key;
+      }
+    };
+    element.addEventListener('beforeinput', typed, true);
+    const textarea = terminal.textarea!;
+    // On Linux (Android too) xterm puts a selection into its input field, selected, for the primary selection. The
+    // next composition then replaces it, and xterm, counting the composition from the field's old end, sends nothing:
+    // the composed word is lost (M-SPIKE defect A). A phone has no primary selection: the field is emptied at once.
+    const dropSelection = () => {
+      if (onAPhone.current && textarea.selectionStart !== textarea.selectionEnd) textarea.value = '';
+    };
+    textarea.addEventListener('select', dropSelection);
+    const focused = () => setTyping(true);
+    const blurred = () => setTyping(false);
+    textarea.addEventListener('focus', focused);
+    textarea.addEventListener('blur', blurred);
+    textarea.enterKeyHint = 'send';
 
     const close = () => {
       if (!ended) void call(transport, 'closeTerminal', { ...address(), ...(host && { host }) }).catch(() => undefined);
@@ -323,7 +442,14 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
         finish('exited', '终端连接已断开。');
       }
     });
-    const onData = terminal.onData(data => {
+    const onData = terminal.onData(input => {
+      let data = input;
+      if (consumed) {
+        // The first data after a composition began with a sticky modifier is that composition, committed.
+        if (data.startsWith(consumed)) data = data.slice(consumed.length);
+        consumed = '';
+        if (!data) return;
+      }
       // Preserve full Unicode characters while bounding each paste request.
       const commands: TerminalCommand[] = [];
       for (let start = 0; start < data.length;) {
@@ -336,10 +462,17 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
       enqueue(...commands);
     });
     const onResize = terminal.onResize(() => enqueue({ type: 'resize', ...dimensions(terminal) }));
-    // A hidden run has no size: it fits and repaints once shown.
+    // A hidden run has no size: it fits and repaints once shown. xterm drops the selection when the rows change; on a
+    // phone they change whenever the soft keyboard opens or closes (a double tap opens it), so a selection whose columns
+    // stay is put back (M-SPIKE defect B): the rows only move between the screen and the history.
     const resize = () => {
       if (!element.clientWidth || !element.clientHeight) return;
+      const kept = onAPhone.current ? terminal.getSelectionPosition() : undefined;
+      const cols = terminal.cols;
       fit.fit();
+      if (kept && terminal.cols === cols && !terminal.hasSelection()) {
+        terminal.select(kept.start.x, kept.start.y, (kept.end.y - kept.start.y) * cols + kept.end.x - kept.start.x);
+      }
       terminal.refresh(0, terminal.rows - 1);
     };
     refit.current = resize;
@@ -352,10 +485,13 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
     return () => {
       clearTimeout(readyTimer);
       clearTimeout(retryTimer);
+      clearTimeout(hintTimer.current);
+      clearTimeout(press.current?.timer);
       controller.abort();
       link.dispose();
       close();
       unsubscribe();
+      element.removeEventListener('beforeinput', typed, true);
       observer.disconnect();
       onData.dispose();
       onResize.dispose();
@@ -367,63 +503,149 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
   // A run keeps its tab's session and connection: they do not change under it.
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A changed setting applies to the running terminal at once; a new font or size fits it to the panel again.
-  const { scrollback, cursorStyle, cursorBlink, fontFamily, fontSize } = options;
+  // A changed setting applies to the running terminal at once; a new font or size fits it to the panel again. On a phone
+  // the status line names the size and the columns it leaves (A−/A+).
+  const { scrollback, cursorStyle, cursorBlink, fontFamily, fontSize: size } = options;
   useEffect(() => {
     const terminal = view.current;
     if (!terminal) return;
-    const next = { scrollback, cursorStyle, cursorBlink, fontFamily, fontSize };
+    const next = { scrollback, cursorStyle, cursorBlink, fontFamily, fontSize: size };
     const changed = Object.fromEntries(Object.entries(next).filter(([key, value]) => terminal.options[key as keyof typeof next] !== value));
     if (!Object.keys(changed).length) return;
     terminal.options = changed as ITerminalOptions;
     if ('fontFamily' in changed || 'fontSize' in changed) refit.current?.();
-  }, [scrollback, cursorStyle, cursorBlink, fontFamily, fontSize]);
+    if ('fontSize' in changed && phone && shown) say(`字号 ${size} · 约 ${terminal.cols} 列`);
+  }, [scrollback, cursorStyle, cursorBlink, fontFamily, size]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The tab shown takes the keyboard, also when the panel is shown again: a focused cursor blinks.
   useEffect(() => { if (shown && tab.status === 'ready') view.current?.focus(); }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!shown) setMenu(undefined); }, [shown]);
+  // A phone's back gesture closes the menu first (mobile-shell.ts; it lies over the panel as the drawer does).
+  useBackLayer('drawer', phone && Boolean(menu), () => setMenu(undefined));
 
-  function openMenu(event: ReactMouseEvent) {
+  function menuAt(x: number, y: number) {
     const terminal = view.current;
     const box = run.current?.getBoundingClientRect();
     if (!terminal || !box) return;
-    // Instead of the browser's menu, which knows nothing of xterm's selection.
-    event.preventDefault();
-    setMenu({ x: event.clientX - box.left, y: event.clientY - box.top, selection: terminal.hasSelection() });
+    setMenu({ x: x - box.left, y: y - box.top, selection: terminal.hasSelection() });
   }
+  function openMenu(event: ReactMouseEvent) {
+    // Instead of the browser's menu, which knows nothing of xterm's selection (Android's long press brings it too).
+    event.preventDefault();
+    menuAt(event.clientX, event.clientY);
+  }
+  // A long press of a finger opens the menu where it is: WebKit fires no contextmenu for it. The mouse events its
+  // release may make are swallowed: a mousedown would start a new selection in xterm (dropping the one the menu is
+  // for), a click would land on an item. They come before the next finger's pointerdown, or soon after the release.
+  function pressStart(event: ReactPointerEvent) {
+    if (!phone || event.pointerType !== 'touch') return;
+    pressEnd();
+    const { pointerId: id, clientX: x, clientY: y } = event;
+    press.current = { id, x, y, timer: setTimeout(() => {
+      press.current = undefined;
+      menuAt(x, y);
+      const mouse = ['mousedown', 'mouseup', 'click'] as const;
+      const swallow = (compat: MouseEvent) => {
+        compat.preventDefault();
+        compat.stopPropagation();
+      };
+      const released = () => setTimeout(stop, 600);
+      const stop = () => {
+        for (const type of mouse) window.removeEventListener(type, swallow, true);
+        window.removeEventListener('pointerdown', stop, true);
+        window.removeEventListener('pointerup', released, true);
+        window.removeEventListener('pointercancel', released, true);
+      };
+      for (const type of mouse) window.addEventListener(type, swallow, true);
+      window.addEventListener('pointerdown', stop, true);
+      window.addEventListener('pointerup', released, true);
+      window.addEventListener('pointercancel', released, true);
+    }, longPressMs) };
+  }
+  function pressMove(event: ReactPointerEvent) {
+    const held = press.current;
+    if (held?.id === event.pointerId && Math.hypot(event.clientX - held.x, event.clientY - held.y) > longPressSlop) pressEnd();
+  }
+  function pressEnd() {
+    clearTimeout(press.current?.timer);
+    press.current = undefined;
+  }
+  // On a phone the menu leaves the focus where it was: the keyboard stays up, or down.
   function act(work: (terminal: Terminal) => void) {
     const terminal = view.current;
     setMenu(undefined);
     if (!terminal) return;
     work(terminal);
-    terminal.focus();
+    if (!phone) terminal.focus();
   }
+  const copied = (text: string) => say(`已复制 ${lineCount(text)} 行`);
   // Reading the clipboard needs a secure context and the browser's permission; ⌘V / Ctrl+V need neither. 粘贴 reads
   // first and names the keys only when the read is refused (a browser that asks and is told no, a Mac app up to
-  // 0.3.0-dev.22, whose host sessions refuse every permission).
-  const readable = typeof navigator.clipboard?.readText === 'function';
+  // 0.3.0-dev.22, whose host sessions refuse every permission). A phone app reads it for the page where it offers
+  // readClipboard (the Android app refuses the page's own read, M-SPIKE §2); a phone without it, and without the
+  // browser's read, has no keys to name: the soft keyboard's own clipboard pastes.
+  const readable = typeof navigator.clipboard?.readText === 'function' || typeof clipboardApp()?.readClipboard === 'function';
   async function paste(terminal: Terminal) {
     setInputNotice('');
+    const app = clipboardApp();
     try {
-      const text = await navigator.clipboard.readText();
+      const text = typeof app?.readClipboard === 'function' ? (await app.readClipboard())?.text ?? '' : await navigator.clipboard.readText();
       if (text) terminal.paste(text);
-    } catch { setInputNotice(`浏览器不允许读取剪贴板，请按 ${pasteKeys} 粘贴。`); }
+      else if (phone) say('剪贴板里没有可粘贴的文字。');
+    } catch { setInputNotice(phone ? phonePasteText : `浏览器不允许读取剪贴板，请按 ${pasteKeys} 粘贴。`); }
+  }
+  function pressKey(key: string) {
+    const terminal = view.current;
+    if (!terminal) return;
+    const mods = armedNow.current;
+    const bytes = keyBytes(key, mods, terminal.modes.applicationCursorKeysMode) ?? key;
+    if (mods.ctrl || mods.alt) sendArmed(terminal, key, mods, bytes);
+    else terminal.input(bytes, true);
+  }
+  function toggleKeyboard() {
+    const terminal = view.current;
+    if (typing) terminal?.textarea?.blur();
+    else terminal?.focus();
   }
 
   const ended = tab.status === 'exited' || tab.status === 'error';
+  const waiting = [armed.ctrl && 'Ctrl', armed.alt && 'Alt'].filter(Boolean).join('、');
   return <div className="workspace-shell-run" hidden={!active} ref={run}>
     {ended ? <div className="workspace-shell-controls">
       <span role="status">{tab.notice}</span>
       <button type="button" onClick={onRestart}>重新启动</button>
     </div> : tab.status === 'reconnecting' && tab.notice ? <div className="workspace-shell-controls">
       <span role="status">{tab.notice}</span>
+    </div> : phone && tab.status === 'reconnecting' ? <div className="workspace-shell-controls">
+      <span role="status">{disconnectedText}</span>
+      {/* As the connection bar's 「立即重试」: every link down tries again now, this terminal's attach with them. */}
+      <button type="button" onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={retryConnections}>重新连接</button>
     </div> : <span className="shell-visually-hidden" role="status">{tab.status === 'ready' ? '已连接' : '正在连接…'}</span>}
-    {inputNotice && <p className="workspace-shell-info" role="alert">{inputNotice}</p>}
-    <div className="workspace-shell-terminal" ref={container} onContextMenu={openMenu} />
-    {menu && <TerminalMenu at={menu} bounds={run} onClose={focus => {
+    {inputNotice && !phone && <p className="workspace-shell-info" role="alert">{inputNotice}</p>}
+    <div className="workspace-shell-terminal" ref={container} onContextMenu={openMenu} onPointerDown={pressStart}
+      onPointerMove={pressMove} onPointerUp={pressEnd} onPointerCancel={pressEnd} />
+    {phone && !ended && <>
+      <div className="workspace-shell-hint" aria-live="polite">
+        {inputNotice ? <span role="alert">{inputNotice}</span> : waiting ? `${waiting} 已按下，作用于下一个键` : hint}
+      </div>
+      <KeyBar armed={armed} disabled={tab.status !== 'ready'} typing={typing} onKey={pressKey} onPaste={() => {
+        if (view.current) void paste(view.current);
+      }} onModifier={name => arm({ ...armedNow.current, [name]: !armedNow.current[name] })} onKeyboard={toggleKeyboard} />
+    </>}
+    {menu && <TerminalMenu at={menu} bounds={run} phone={phone} onClose={focus => {
       setMenu(undefined);
       if (focus) view.current?.focus();
-    }} items={[
+    }} items={phone ? [
+      { label: '复制', disabled: !menu.selection, run: () => act(terminal => copySelection(terminal, setInputNotice, false, copied)) },
+      { label: '粘贴', disabled: tab.status !== 'ready', run: () => act(terminal => void paste(terminal)) },
+      { label: '全选', run: () => act(terminal => terminal.selectAll()) },
+      { label: '复制全部可见内容', run: () => act(terminal => {
+        const text = visibleText(terminal);
+        setInputNotice('');
+        void copyText(text).then(() => copied(text), () => setInputNotice('浏览器拒绝了复制，请重试。'));
+      }) },
+      { label: '清屏', run: () => act(terminal => terminal.clear()) },
+    ] : [
       { label: '复制', keys: copyKeys, disabled: !menu.selection, run: () => act(terminal => copySelection(terminal, setInputNotice)) },
       { label: '粘贴', keys: pasteKeys, disabled: tab.status !== 'ready' || !readable,
         title: readable ? undefined : `此页面不能读取剪贴板，请按 ${pasteKeys} 粘贴`, run: () => act(terminal => void paste(terminal)) },
@@ -433,24 +655,74 @@ function TerminalRun({ tab, active, shown, preferences, transport, connection, o
   </div>;
 }
 
+const keyboardIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25"
+  strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="1.5" y="3" width="13" height="7.5" rx="1.25" />
+  <path d="M4 5.5h.01M6.5 5.5h.01M9 5.5h.01M11.5 5.5h.01M5 8h6M6 13l2 1.5 2-1.5" /></svg>;
+
+/** The key bar's keys besides the modifiers: [label, accessible name, KeyboardEvent key]. */
+const barKeys: [string, string, string][] = [
+  ['Esc', 'Esc', 'Escape'], ['Tab', 'Tab', 'Tab'],
+];
+const barMoves: [string, string, string][] = [
+  ['↑', '上', 'ArrowUp'], ['↓', '下', 'ArrowDown'], ['←', '左', 'ArrowLeft'], ['→', '右', 'ArrowRight'],
+  ['|', '|', '|'], ['~', '~', '~'], ['/', '/', '/'], ['-', '-', '-'],
+];
+
+/**
+ * A phone's key bar under the terminal (design: client-phone-terminal.png): the keys a soft keyboard lacks, sticky Ctrl
+ * and Alt (pressed once, for the next key; pressed again, let go), 粘贴, and at its end, not scrolling away, the soft
+ * keyboard's toggle. A pressed button keeps the focus in the terminal (keepFocus), so the keyboard does not move.
+ */
+function KeyBar({ armed, disabled, typing, onKey, onModifier, onPaste, onKeyboard }: {
+  armed: Modifiers; disabled: boolean; typing: boolean; onKey: (key: string) => void;
+  onModifier: (name: keyof Modifiers) => void; onPaste: () => void; onKeyboard: () => void;
+}) {
+  const key = ([label, name, value]: [string, string, string]) => <button key={value} type="button" className="workspace-shell-key"
+    aria-label={name === label ? undefined : name} disabled={disabled} onPointerDown={keepFocus} onMouseDown={keepFocus}
+    onClick={() => onKey(value)}>{label}</button>;
+  const modifier = (name: keyof Modifiers, label: string) => <button type="button" className="workspace-shell-key" aria-pressed={armed[name]}
+    disabled={disabled} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={() => onModifier(name)}>{label}</button>;
+  return <div className="workspace-shell-keybar" role="toolbar" aria-label="按键条">
+    <div className="workspace-shell-keys">
+      {barKeys.map(key)}
+      {modifier('ctrl', 'Ctrl')}
+      {modifier('alt', 'Alt')}
+      {barMoves.map(key)}
+      <button type="button" className="workspace-shell-key" disabled={disabled} onPointerDown={keepFocus} onMouseDown={keepFocus}
+        onClick={onPaste}>粘贴</button>
+    </div>
+    <button type="button" className="workspace-shell-key workspace-shell-keyboard" aria-label={typing ? '收起键盘' : '打开键盘'}
+      title={typing ? '收起键盘' : '打开键盘'} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={onKeyboard}>{keyboardIcon}</button>
+  </div>;
+}
+
 type MenuItem = { label: string; keys?: string; disabled?: boolean; title?: string; run: () => void };
 
 /**
  * The terminal's own right-click menu at the pointer, kept inside its run. ↑/↓/Home/End move, Esc closes it back to the
- * terminal; a click or the focus elsewhere closes it.
+ * terminal; a click or the focus elsewhere closes it. On a phone (a long press) it takes no focus, so the soft keyboard
+ * stays where it is, and a tap outside it closes it.
  */
-function TerminalMenu({ at, bounds, items, onClose }: {
-  at: { x: number; y: number }; bounds: RefObject<HTMLDivElement | null>; items: MenuItem[]; onClose: (focus: boolean) => void;
+function TerminalMenu({ at, bounds, items, phone, onClose }: {
+  at: { x: number; y: number }; bounds: RefObject<HTMLDivElement | null>; items: MenuItem[]; phone: boolean; onClose: (focus: boolean) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
   useLayoutEffect(() => {
     const element = box.current;
     const outer = bounds.current;
     if (!element || !outer) return;
     element.style.left = `${Math.max(4, Math.min(at.x, outer.clientWidth - element.offsetWidth - 4))}px`;
     element.style.top = `${Math.max(4, Math.min(at.y, outer.clientHeight - element.offsetHeight - 4))}px`;
-    element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
-  }, [at, bounds]);
+    if (!phone) element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+  }, [at, bounds, phone]);
+  useEffect(() => {
+    if (!phone) return;
+    const outside = (event: PointerEvent) => { if (!box.current?.contains(event.target as Node)) close.current(false); };
+    document.addEventListener('pointerdown', outside, true);
+    return () => document.removeEventListener('pointerdown', outside, true);
+  }, [phone]);
   function move(event: ReactKeyboardEvent<HTMLDivElement>) {
     const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
     const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
@@ -467,11 +739,12 @@ function TerminalMenu({ at, bounds, items, onClose }: {
       buttons[(target + buttons.length) % buttons.length].focus();
     }
   }
+  const keep = phone ? { onPointerDown: keepFocus, onMouseDown: keepFocus } : {};
   return <div ref={box} className="shell-group-popover workspace-shell-context" role="menu" aria-label="终端菜单"
     // -1: a click on a disabled item keeps the focus in the menu.
-    tabIndex={-1} onKeyDown={move} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) onClose(false); }}>
+    tabIndex={-1} onKeyDown={move} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) onClose(false); }} {...keep}>
     {items.map(item => <button key={item.label} type="button" role="menuitem" className="shell-button" disabled={item.disabled}
-      title={item.title} aria-keyshortcuts={item.keys?.replace('⌘', 'Meta+').replace('Ctrl', 'Control')} onClick={item.run}>
+      title={item.title} aria-keyshortcuts={item.keys?.replace('⌘', 'Meta+').replace('Ctrl', 'Control')} onClick={item.run} {...keep}>
       <span>{item.label}</span>{item.keys && <kbd aria-hidden="true">{item.keys}</kbd>}
     </button>)}
   </div>;
@@ -515,7 +788,8 @@ function keepTabs(station: string, tabs: Tab[]) {
  * the connection or the page. Shown for the first time, it starts 「终端 1」 in HOME. 「+」 starts another in HOME; its
  * menu also starts one in the selected session's directory. Closing a tab stops its terminal; an ended one keeps its
  * tab until it is restarted or closed. The running tabs are kept in the page's sessionStorage: after a reload (or a new
- * connection to the same host) the panel attaches their terminals again instead of starting one.
+ * connection to the same host) the panel attaches their terminals again instead of starting one. On a phone its tab bar
+ * is 44 px high and carries A−/A+, which size this panel's text only (TerminalRun has the rest of the phone's terminal).
  */
 export function WorkspaceShell({ session, transport, connection, station, onClose, hidden, preferences }: {
   session?: Session; transport: Transport; connection?: string; station: string; onClose: () => void; hidden: boolean;
@@ -530,6 +804,11 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
   useEffect(() => { if (connection) keepTabs(station, tabs); }, [connection, station, tabs]);
   const menu = useRef<HTMLDetailsElement>(null);
   const full = tabs.length >= maxTerminals;
+  const phone = usePhone();
+  // A−/A+: undefined until pressed, then this panel's size (设置's 字号 is kept).
+  const [fontSize, setFontSize] = useState<number>();
+  const size = fontSize ?? preferences.terminalFontSize;
+  const resize = (step: number) => setFontSize(Math.min(phoneFontSizes.max, Math.max(phoneFontSizes.min, size + step)));
 
   function create(at?: Session) {
     if (!connection || tabs.length >= maxTerminals) return;
@@ -576,10 +855,16 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
           title={full ? fullTitle : session ? session.cwd : '先打开一个会话'} onClick={() => pick(session)}>在会话目录新建终端</button>
       </div>
     </details>
+    {phone && <>
+      <button type="button" className="shell-button shell-icon-button workspace-shell-font" aria-label="缩小字号" title="缩小字号"
+        disabled={size <= phoneFontSizes.min} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={() => resize(-1)}>A−</button>
+      <button type="button" className="shell-button shell-icon-button workspace-shell-font" aria-label="放大字号" title="放大字号"
+        disabled={size >= phoneFontSizes.max} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={() => resize(1)}>A+</button>
+    </>}
   </>;
 
   const shown = tabs.findIndex(tab => tab.n === active);
-  return <aside className="shell-sidepanel shell-shell-panel workspace-shell" aria-label="Shell" hidden={hidden}>
+  return <aside className="shell-sidepanel shell-shell-panel workspace-shell" aria-label="Shell" hidden={hidden} data-phone={phone || undefined}>
     <SidePanelTabs label="终端" panelId={panelId} active={String(active ?? '')} onSelect={id => setActive(Number(id))} onClose={close}
       tabs={tabs.map(tab => ({
         id: String(tab.n), label: `终端 ${tab.n}`, closeLabel: `关闭终端 ${tab.n}（结束其中的进程）`,
@@ -591,7 +876,7 @@ export function WorkspaceShell({ session, transport, connection, station, onClos
     <div id={panelId} className="workspace-shell-panel" role="tabpanel"
       {...(shown >= 0 ? { 'aria-labelledby': sidePanelTabId(panelId, shown) } : { 'aria-label': '终端' })}>
       {connection && tabs.map(tab => <TerminalRun key={tab.run} tab={tab} active={tab.n === active} shown={!hidden && tab.n === active}
-        preferences={preferences} transport={transport} connection={connection} onStatus={report} onHost={attached}
+        phone={phone} fontSize={phone ? fontSize : undefined} preferences={preferences} transport={transport} connection={connection} onStatus={report} onHost={attached}
         onRestart={() => restart(tab.n)} />)}
       {!connection ? <p className="workspace-shell-info">连接主机后可使用终端。</p> : !tabs.length &&
         <div className="workspace-shell-empty">
