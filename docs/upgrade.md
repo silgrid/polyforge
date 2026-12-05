@@ -3571,3 +3571,27 @@ unmarked record keeps its exact bytes), drops it at its next write of the
 record, and its rotation waits for safe-idle again. A record released here
 is gone from `runtime-state.json`; its quarantined capsule is the same
 `.quarantined.` move dev.30 makes itself.
+
+## v0.3.0, with `command_path` unset, steps find the toolchains mise installed (polyforge#286, dev.31)
+
+Since the engine moved into the host's station (dev.29), a host without
+`[daemon] command_path` ran its steps, and the git and gh the station runs
+for them, under the station process's own `PATH`, which leaves out mise's
+shims. A toolchain installed with mise (设置 › 开发环境, or `mise use -g
+go`) was not found: `pf doctor`'s `daemon command path` row reported `go`
+missing from the step `PATH`, and the verification's scope engine fell back
+to the full tier because its `go list` failed. With `command_path` unset,
+every step, the station's in-process commands and `GET /status`'s
+`step_path` now use the `PATH` the station hands its engine — mise's shims
+directory first — and a step also inherits mise's directories
+(`MISE_DATA_DIR`, `MISE_CONFIG_DIR`, `MISE_CACHE_DIR`, `MISE_STATE_DIR`)
+and trusted workspace root (`MISE_TRUSTED_CONFIG_PATHS`), which a shim
+needs to find its version; none of them is a credential. A set
+`command_path` is unchanged.
+
+Because the shims come first, a step whose command names a tool mise also
+provides runs mise's version — `node` too, when mise has one. Set
+`command_path` to keep a step off the shims.
+
+Rolling back to dev.30 needs nothing: nothing is stored. A dev.30 station
+runs its steps under its own `PATH` again.

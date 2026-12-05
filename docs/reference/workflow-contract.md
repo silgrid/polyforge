@@ -623,8 +623,9 @@ command_path` set, its `PATH` is the daemon's own `pf` directory, its
 harness binary's directory and that command PATH — the one the daemon's
 own git and gh run under — each entry once, so a script's commands
 resolve what the daemon's resolve and neither `pf step` nor the harness's
-interpreter is lost; unset, it inherits the daemon's own `PATH`
-([config.md](config.md), `command_path`), and with the daemon-resolved
+interpreter is lost; unset, it inherits the `PATH` the station hands its
+engine — mise's shims first, with mise's directories beside it
+([config.md](config.md), `command_path`) — and with the daemon-resolved
 container backend `PF_CONTAINER_ENGINE` (`[daemon] container_engine`,
 [config.md](config.md); unset outside a Host — the scripts' own docker
 default), and with `PF_STEP_TOKEN`, the dispatch's token (`pfst_…`, minted

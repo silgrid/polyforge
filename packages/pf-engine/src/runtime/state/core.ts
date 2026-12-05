@@ -137,6 +137,11 @@ export interface Config {
   claudeBin?: string;
   toolWindowMs?: number;
   stepEnv?: (() => StepEnv) | null;
+  /**
+   * The environment a step process starts from, before the allow-list (proc/stepenv.ts stepEnv): the one the station
+   * hands its engine (its PATH carries mise's shims); unset, this process's own.
+   */
+  baseEnv?: (() => Readonly<Record<string, string | undefined>>) | null;
   harnessRoot?: string;
   operatorAgentDir?: string;
   operatorAgentDirExplicit?: boolean;

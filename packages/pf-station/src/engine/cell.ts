@@ -298,6 +298,8 @@ export class CellEngine implements Cell {
     rtCfg.agentStarter = (signal, inp) => d.#startAgent(signal, inp);
     rtCfg.eventTap = (wi, kind, body) => void d.#append(wi, kind, body);
     rtCfg.stepEnv = () => cellStepEnv(d.envSource());
+    // a step starts from the environment the station handed its engine (mise's shims on its PATH), as a task does
+    rtCfg.baseEnv = () => host.env;
     rtCfg.executionDisabled = () => d.executionDisabled();
     rtCfg.rotationReverify = () => d.core.reverifyHeld; // ROTDRAIN: a forced key rotation's check is due
     rtCfg.cancelRequested = (wi, intent) => void d.#cancelAnsweredWorkItem(wi, intent);
@@ -427,12 +429,13 @@ export class CellEngine implements Cell {
       cellTargets: () => this.host.cellTargets(),
       containerEngine: this.cfg.containerEngine,
       apiKey: () => this.core.effectiveKey,
+      env: this.host.env,
     };
   }
 
   /** Go d.commandEnv: the station's git/gh environment (as KEY=VALUE lines). */
   commandEnvLines(): string[] {
-    return Object.entries(commandEnv(this.envSource(), this.host.env)).map(([k, v]) => `${k}=${v}`);
+    return Object.entries(commandEnv(this.envSource())).map(([k, v]) => `${k}=${v}`);
   }
 
   /** The services E2's job routes, E3's watch face and E7 read (one object per Cell, as Go's one Daemon). */
