@@ -27,8 +27,8 @@ android {
         applicationId = "dev.polyforge.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.3.0-dev.30"
+        versionCode = 7
+        versionName = "0.3.0-dev.31"
         // A20 = go (owner's real-phone S0, 2026-12-02): the embedded Tailscale node ships and is the default mode;
         // 「使用手机上的 Tailscale App」 stays as the fallback setting.
         buildConfigField("boolean", "EMBEDDED_TS_ENABLED", "true")

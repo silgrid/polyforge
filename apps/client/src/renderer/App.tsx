@@ -64,7 +64,7 @@ import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, setAppThemeSou
 import { BackIcon } from './ui/icons.tsx';
 import './pull-refresh.css';
 import './app-shell.css';
-// The app icon at 25 px: the small master (apps/brand, owner 2026-12-04: 32 px or less draws the stem and ring only),
+// The app icon at 30 px (owner 12-05, 25 px and 20% more): the small master (apps/brand, owner 2026-12-04: 32 px or less draws the stem and ring only),
 // through the tab icon, its byte copy apps/brand/generate.mjs writes inside the client (the release's desktop smoke
 // builds a copy of apps/client alone); inlined by Vite as a data: URL (index.html's img-src allows it).
 import brandMark from './pwa/favicon.svg';
