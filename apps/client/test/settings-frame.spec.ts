@@ -96,7 +96,7 @@ test('a section\'s title and a row\'s label differ in size and weight; a row\'s 
   await open(page);
   await go(page, '使用偏好');
   const sectionTitle = settings(page).getByRole('heading', { name: '侧栏', exact: true, level: 3 });
-  const rowLabel = settings(page).locator('.pf-inline-label', { hasText: '紧凑列表' });
+  const rowLabel = settings(page).locator('.pf-inline-label', { hasText: '显示已过滤的会话' });
   const style = (element: typeof sectionTitle) => element.evaluate(node => {
     const { fontSize: size, fontWeight: weight } = getComputedStyle(node);
     return { size, weight };
@@ -106,7 +106,7 @@ test('a section\'s title and a row\'s label differ in size and weight; a row\'s 
   // The section says where it writes, once.
   await expect(sectionTitle.locator('xpath=..')).toContainText('此主机');
   // The help line runs under the label and the switch, across the row; the rows have no line between them.
-  const row = settings(page).locator('.pf-settings-row', { hasText: '紧凑列表' });
+  const row = settings(page).locator('.pf-settings-row', { hasText: '显示已过滤的会话' });
   const [label, help, control] = await Promise.all(['.pf-inline-label', '.pf-settings-help', '.pf-inline-control']
     .map(part => row.locator(part).boundingBox()));
   expect(help!.y).toBeGreaterThanOrEqual(label!.y + label!.height - 1);

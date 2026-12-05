@@ -38,6 +38,8 @@ export type SettingsTarget = {
 /** A page and where on it. */
 export type SettingsPlace = SettingsTarget & { page: SettingsPage };
 export type SettingsAction<T = void> = (input: T) => void | Promise<void>;
+/** 使用偏好 › 入门's steps: a host to work on, a model connection, a first session. */
+export type SettingsOnboardingStep = 'workstation' | 'connection' | 'session';
 export type SettingsChoice = { value: string; label: string };
 
 export type SettingsWorkstation = {
@@ -209,7 +211,10 @@ export type SettingsViewProps = {
   claudeLoginEnabled?: boolean;
   preferences?: SettingsPreferences;
   onChangePreferences?: SettingsAction<Partial<SettingsPreferences>>;
-  onOpenOnboarding?: SettingsAction;
+  /** 入门's steps App knows are done; a step missing here shows no mark. */
+  onboarding?: Partial<Record<SettingsOnboardingStep, boolean>>;
+  /** 入门's last step: closes 设置 and starts a session; missing while none can start. */
+  onNewSession?: SettingsAction;
   connections?: readonly SettingsModelConnection[];
   harnessCatalogs?: SettingsHarnessCatalogs;
   piAuthorizations?: readonly SettingsPiAuthorization[];

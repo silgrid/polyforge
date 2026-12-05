@@ -284,9 +284,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-claude-form input { flex: 1 1 130px; }
 .pf-settings-terminal { max-height: 220px; overflow: auto; padding: 10px; margin: 8px 0; white-space: pre-wrap; border: 1px solid var(--line); border-radius: 6px; background: var(--sub); }
 .pf-settings a { color: var(--blue); }
-.pf-settings-segments { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--sub); }
-.pf-settings-segments button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 3px 9px; min-height: 26px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-segments [aria-pressed='true'] { border-color: var(--line); background: var(--surface); color: var(--text); }
 .pf-settings-read-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 6px; }
 .pf-settings-read-state > .desktop-error { flex: 0 1 auto; }
 /* 能力档 (design settings-overlay.css fallback-settings): numbered rows of a bordered grip tile, the candidate and 删除. */
@@ -319,13 +316,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-footer-help p { margin-top: 5px; color: var(--muted); }
 .pf-settings-cell-url { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 
-.pf-settings-onboarding-body { display: grid; gap: 10px; }
-.pf-settings-onboarding-steps { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 8px; }
-.pf-settings-onboarding-steps li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
-.pf-settings-onboarding-steps li + li { border-top: 1px solid var(--line); }
-.pf-settings-onboarding-steps :is(h3, p) { margin: 0; }
-.pf-settings-onboarding-steps h3 { display: flex; align-items: center; gap: 6px; font-size: inherit; font-weight: var(--pf-ui-medium, 500); }
-
 @media (max-width: 850px) {
   .pf-settings-harness-split { gap: 6px; }
   .pf-settings-harness-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
@@ -354,7 +344,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   .pf-settings-default-fields select { width: 100%; max-width: none; }
   .pf-settings-model-group-head, .pf-settings-model-list { padding-inline: 9px; }
   .pf-settings-model-group-actions { flex-basis: 100%; justify-content: end; }
-  .pf-settings-onboarding-steps li { flex-wrap: wrap; }
   .pf-settings-models :is(button, select) { min-height: 36px; }
 }
 /* 工作空间: per-AIHub project choices. */
