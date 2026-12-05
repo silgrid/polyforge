@@ -448,7 +448,8 @@ test('late history and send results stay with their conversation and connection'
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
-  await settings.getByRole('button', { name: '退出登录', exact: true }).click();
+  await settings.getByRole('button', { name: '退出此浏览器', exact: true }).click();
+  await page.getByRole('dialog', { name: '退出此浏览器？' }).getByRole('button', { name: '退出', exact: true }).click();
   await expect(panel(page).getByText('请先登录主机。')).toBeVisible();
   index = structuredClone(conversations);
   threads = new Map([[zhouId, [message('new-login', '新连接正文', '09:55')]]]);
