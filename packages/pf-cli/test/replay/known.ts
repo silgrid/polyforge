@@ -46,57 +46,9 @@ export const KNOWN: Record<string, Known> = {
   TestTaskListAndShowRender: runs(WHY.clock, 1),
 };
 
-/** The verb and its first operand, past the global flags. */
-function verbOf(argv: readonly string[]): [string, string] {
-  let i = 0;
-  while (i < argv.length && (argv[i] as string).startsWith('-')) i += ['--profile', '--server', '--config', '--socket'].includes(argv[i] as string) ? 2 : 1;
-  return [argv[i] ?? '', argv[i + 1] ?? ''];
-}
-
-const CUT_VERBS: Record<string, string> = {
-  profile: 'O1 (profile loses its CLI shell)',
-  migrate: 'D6 (old-format migration)',
-  components: '§1.5 (daemon/supervise/components/migrate deleted)',
-  daemon: '§1.5 (daemon/supervise/components/migrate deleted)',
-  supervise: '§1.5 (daemon/supervise/components/migrate deleted)',
-};
-
-/** The `pf cell` actions dev.29 deletes (O1, O-a); `cell list` is not among them. */
-const CUT_CELL_ACTIONS: ReadonlySet<string> = new Set(['add', 'update', 'repair', 'rotate-key', 'remove', 'cleanup']);
-
-/**
- * Runs of what dev.29 deletes (PFTS cut-list), not applicable to the TS pf: off for the Go pf, on for the TS
- * pf (run.ts --cut; replay.test.ts by default). Best effort — the T lane owns the allowed-difference list.
- */
-export function cutFor(run: RunRec): Skip | undefined {
-  const [verb, sub] = verbOf(run.argv);
-  const cut = (what: string): Skip => ({ why: `not in the TS pf: cut-list ${what}`, exec: true });
-  if (Object.hasOwn(CUT_VERBS, verb)) return cut(CUT_VERBS[verb] as string);
-  // `pf cell list` stays read-only (dev.29 17a7c029: the v0.2 → v0.3 migration scripts read it); the other actions are gone
-  if (verb === 'cell' && CUT_CELL_ACTIONS.has(sub)) return cut(`O1 (cell ${sub}: the workstation's settings add, change and remove Cells; only \`cell list\` stays)`);
-  if (verb === 'help' && Object.hasOwn(CUT_VERBS, sub)) return cut(CUT_VERBS[sub] as string);
-  if ((verb === 'help' && sub === '') || verb === '') return cut('§1.5 (the verb list loses the deleted verbs)');
-  if (verb === 'config' && (sub === 'migrate' || sub === 'reload')) return cut('D6/M5 (config migrate, config reload)');
-  // TS-SPLIT plan.md §9.1, adopted by the main session 12-04 (C4): only pi-web read or sent these
-  if (verb === 'config' && sub === 'workspace') return cut('§9.1 K-2 (config workspace --cwd)');
-  if (verb === 'config' && run.argv.includes('--expect-state')) return cut('§9.1 K-3 (config set/unset --expect-state)');
-  if (verb === 'watch' && (sub === 'decisions' || sub === 'dismiss')) return cut('D1 (decision stream)');
-  if (verb === 'watch' && run.argv.some((a) => a.startsWith('--demand'))) return cut('D4 (summarize, --demand)');
-  if (verb === 'ops' && (sub === 'role' || sub === 'shutdown')) return cut('D3/R2 (ops role, ops shutdown)');
-  if (verb === 'ops' && (sub === 'models' || sub === 'unclassified')) return cut('Y1/Y2 (ops models, ops unclassified: deferred)');
-  if (verb === 'task' && sub === 'spawn') return cut('D10 (task spawn)');
-  if (verb === 'msg' && (sub === 'analyze' || sub === 'prompt')) return cut('D2 (msg analyze/prompt)');
-  if (verb === 'doctor') {
-    if (run.argv.some((a) => a === '--harness' || a.startsWith('--prune-chat-state'))) return cut('D7 (doctor legacy rows: claude statusline, pi package, chat leftovers)');
-    if (run.argv.some((a) => a.startsWith('--fix-harness-prompts'))) return cut('Y3 (prompt hygiene rows)');
-    if (run.argv.some((a) => a.startsWith('--fix-install-layout'))) return cut('§2 (doctor_layout deleted with components/supervisor)');
-  }
-  return undefined;
-}
-
-/** The facts for one test; cut = also skip what the TS pf no longer has (cutFor). */
-export function factsFor(name: string, cut = false): TestFacts {
-  const facts: TestFacts = { skipRule: cut ? (run) => ruleFor(run) ?? cutFor(run) : ruleFor };
+/** The facts for one test. */
+export function factsFor(name: string): TestFacts {
+  const facts: TestFacts = { skipRule: ruleFor };
   const k = KNOWN[name];
   if (k?.test) facts.unreplayable = k.test;
   if (k?.runs) facts.skipRuns = new Map(Object.entries(k.runs).map(([n, why]) => [Number(n), { why, exec: true }]));

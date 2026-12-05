@@ -46,7 +46,7 @@ func TestV1S09GracefulShutdown(t *testing.T) {
 	// Graceful shutdown: SIGTERM, the engine's graceful path — the one
 	// the launcher (and the Go engine's tmux loop) stops it with. The
 	// `pf ops shutdown` verb that drove the same sequence over the socket
-	// is gone in dev.29 (BRIEF R2: no caller; allowed difference C5-1).
+	// is gone in dev.29 (BRIEF R2: no caller).
 	// The engine runs the bounded sequence and the process exits.
 	if err := d.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatalf("SIGTERM the engine: %v", err)

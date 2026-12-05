@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { compareStream, jsonDiff, sameBody, samePath, segment } from './compare.ts';
 import { FakeEngine } from './engine.ts';
 import { parseGolden, type ReqRec } from './golden.ts';
-import { cutFor, ruleFor } from './known.ts';
+import { ruleFor } from './known.ts';
 import { fill, norm, type Layout } from './normalize.ts';
 import { replayTest } from './replay.ts';
 import { recordTest } from './record.ts';
@@ -198,20 +198,6 @@ describe('rules', () => {
     assert.match(ruleFor(run(['step', 'remember', '@<tmp>/002/body.md']))?.why ?? '', /@file/);
     assert.equal(ruleFor({ ...run(['step', 'remember', '@<tmp>/002/body.md']), tree: { '<tmp>/002/body.md': { t: 'f', m: 420, c: 'x' } } }), undefined);
     assert.equal(ruleFor(run(['--json', 'queue'])), undefined);
-  });
-
-  test('cut-list verbs are not applicable to the TS pf', T, () => {
-    assert.match(cutFor(run(['--profile', 'alpha', 'ops', 'role', 'interactive']))?.why ?? '', /D3/);
-    assert.match(cutFor(run(['task', 'spawn', '--project', 'p']))?.why ?? '', /D10/);
-    assert.equal(cutFor(run(['task', 'list'])), undefined);
-    // dev.29 restored the read-only `pf cell list` (the migration scripts read it); the other cell actions stay cut
-    assert.equal(cutFor(run(['--json', 'cell', 'list'])), undefined);
-    assert.equal(cutFor(run(['help', 'cell'])), undefined);
-    assert.match(cutFor(run(['cell', 'rotate-key', 'alpha']))?.why ?? '', /O1 \(cell rotate-key/);
-    assert.match(cutFor(run(['--profile', 'alpha', 'cell', 'add', 'beta']))?.why ?? '', /O1 \(cell add/);
-    assert.match(cutFor(run(['profile']))?.why ?? '', /O1/);
-    // owner 12-03: v0.2 adopt stays — `submit --adopt-capsule` is replayed like any submit
-    assert.equal(cutFor(run(['submit', 'wi_x', '--adopt-capsule', '/tmp/c'])), undefined);
   });
 });
 
