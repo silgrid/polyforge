@@ -331,7 +331,7 @@ test('the chat font size slider steps by keyboard, sizes the conversation as it 
   await expect(resetWidth).toBeDisabled();
   await width.press('Home');
   await expect(width).toHaveValue('280');
-  // Written once it comes to rest.
+  // A slider writes once it comes to rest; ↺ then writes the default at once.
   await expect.poll(async () => (await savedState(page)).paneMinWidth).toBe('280');
   await resetWidth.click();
   await expect(width).toHaveValue('640');

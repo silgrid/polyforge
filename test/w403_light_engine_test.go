@@ -183,26 +183,6 @@ rerun=esc|echo \"{unit}\"
 	}
 }
 
-// TestW403EngineShippedConfBindsTheE2ETemplate: this repository's conf binds
-// its template to the pi-web e2e command, so a failing suite of that
-// aggregate command is re-runnable alone (the anonymous full-<i> numbering
-// cannot drift onto another command unnoticed).
-func TestW403EngineShippedConfBindsTheE2ETemplate(t *testing.T) {
-	files := w366Files(t)
-	dir, base := w25e2eFixture(t, files)
-	r := w403Run(t, dir, "--full", "--base", base)
-	var bound []w403Command
-	for _, c := range r.Commands {
-		if c.Rerun != nil {
-			bound = append(bound, c)
-		}
-	}
-	const e2e = "cd pi-web && E2E_SERVER_MODE=start npm run test:e2e:all"
-	if len(bound) != 1 || bound[0].Cmd != e2e || *bound[0].Rerun != e2e+" -- {unit}" {
-		t.Fatalf("the shipped conf must bind exactly one rerun template, %q -- {unit}, to %q; got %+v (diagnostics %v)", e2e, e2e, bound, r.Diagnostics)
-	}
-}
-
 // TestW403EngineLightIgnoresForcedFullAndSpanningRoots: a diff the default
 // tier sends to full (a forced_full= match spanning two module roots) stays
 // scoped under --light, with the affected packages selected.

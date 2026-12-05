@@ -113,6 +113,11 @@ test('a section\'s title and a row\'s label differ in size and weight; a row\'s 
   expect(help!.x).toBeLessThanOrEqual(label!.x + 1);
   expect(control!.x).toBeGreaterThan(label!.x + 150);
   expect(await row.evaluate(node => getComputedStyle(node).borderTopWidth)).toBe('0px');
+  // A help line is grey text, not a box (能力档's footer fold has a class of its own).
+  expect(await row.locator('.pf-settings-help').evaluate(node => {
+    const style = getComputedStyle(node);
+    return { background: style.backgroundColor, padding: style.padding, size: style.fontSize };
+  })).toEqual({ background: 'rgba(0, 0, 0, 0)', padding: '0px', size: fontSize(screen, 12) });
   // Every control of the page starts on one line.
   const starts = await settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-row > :nth-child(2)').evaluateAll(cells =>
     [...new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().left)))]);

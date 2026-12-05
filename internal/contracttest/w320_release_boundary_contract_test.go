@@ -50,7 +50,7 @@ func TestW320ReleaseBoundaryComments(t *testing.T) {
 	c := w320rbComments(w320rbScript(t))
 	for _, want := range []string{
 		"one audit, one command - the release runs the scope engine's own dependency-audit gate, the same `audit` command the verification bar and main's CI run",
-		"over the same trees: the Go module and every shipped npm tree, pi-web and its demo included - never the one hardcoded tree of the old gate",
+		"over the same trees: the Go module and every npm tree with a lockfile - never the one hardcoded tree of the old gate",
 		"unconditionally: the release runs no test gate (the green integrate batch's own full-gate run is the test evidence), so nothing can skip the audit - the advisory feed moves, a green batch says nothing about today's advisories",
 	} {
 		if !strings.Contains(c, want) {

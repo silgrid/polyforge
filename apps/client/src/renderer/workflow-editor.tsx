@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { errorText, WriteRefused } from '../shared/contract.ts';
+import { errorText } from '../shared/contract.ts';
+import { HostError, writeRefused } from './host-login.ts';
 import { onHostNotice } from '../shared/page-stream.ts';
 import { Button, ConfirmDialog, EmptyState, ErrorDetail, toast, useClosed } from './ui/index.ts';
-import { deleteDraft, draftDiff, findings as readFindings, patchDraft, readDraft, simulateDraft, validateDraft,
-  WorkflowRefusal } from './workflow-client.ts';
+import { deleteDraft, draftDiff, findings as readFindings, patchDraft, readDraft, simulateDraft, validateDraft } from './workflow-client.ts';
 import type { Draft, FileDiff, Finding } from './workflow-client.ts';
 import { WorkflowDag } from './workflow-dag.tsx';
 import { simulationTrace } from './workflow-model.ts';
@@ -54,7 +54,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
       setError(undefined);
     }, failure => {
       if (controller.signal.aborted) return;
-      if (failure instanceof WorkflowRefusal && failure.code === 'not-found') onGone();
+      if (failure instanceof HostError && failure.code === 'not-found') onGone();
       else setError(errorText(failure));
     });
   }, [draftId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -80,7 +80,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
       toast('已放弃草稿');
       onGone();
     } catch (failure) {
-      const busy = failure instanceof WorkflowRefusal && failure.code === 'session-busy';
+      const busy = failure instanceof HostError && failure.code === 'session-busy';
       const error = busy ? '草稿的 AI 对话正在运行或等待答复，请先停止它。' : errorText(failure);
       if (discardShown.current && !closed.current) setDiscarding({ error });
       else toast(`${busy ? '没有放弃草稿' : '放弃草稿出错'}：${error}`, { tone: 'error' });
@@ -256,12 +256,12 @@ function FileEditor({ draft, onSaved }: { draft: Draft; onSaved: () => void }) {
       if (creating) { setPath(target); setNewPath(''); }
       onSaved();
     } catch (error) {
-      if (error instanceof WorkflowRefusal && error.code === 'rejected') {
+      if (error instanceof HostError && error.code === 'rejected') {
         setState({ error: '校验未通过，没有保存（草稿版本不变）。', findings: readFindings(error.body.findings) });
-      } else if (error instanceof WorkflowRefusal && error.code === 'stale-rev') {
+      } else if (error instanceof HostError && error.code === 'stale-rev') {
         setState({ error: `草稿已是 rev ${String(error.body.head)}（AI 刚改过），请看最新内容后再保存。` });
         onSaved();
-      } else setState({ error: error instanceof WriteRefused ? '主机拒绝了这次修改。' : errorText(error), detail: error instanceof WriteRefused ? error.message : undefined });
+      } else setState({ error: writeRefused(error) ? '主机拒绝了这次修改。' : errorText(error), detail: writeRefused(error) ? error.message : undefined });
     }
   }
   return <section className="wf-file-editor" aria-label="手动编辑">

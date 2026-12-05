@@ -1,6 +1,8 @@
 import { useId, useSyncExternalStore } from 'react';
 import type { JobAnswerResult, JobQuestion, Transport } from '../shared/contract.ts';
 import { refusalReason, validOwnerText } from '../shared/jobs-wire.ts';
+import { continueMarkdownLists } from './markdown-list-continuation.ts';
+import { usePhone } from './mobile-shell.ts';
 import { call } from './transport.ts';
 import { ErrorDetail } from './ui/index.ts';
 import { clockTime, stepLabel } from './WorkStepPreview.tsx';
@@ -168,6 +170,7 @@ export function JobAnswerForm({ answers, target, question, readStartedAt, enable
   canSubmit?: () => boolean;
 }) {
   const id = useId();
+  const phone = usePhone();
   const drafts = useDrafts(answers, target);
   const key = questionKey(question);
   const draft = drafts.get(key);
@@ -182,14 +185,15 @@ export function JobAnswerForm({ answers, target, question, readStartedAt, enable
         <h4 id={id}>待答问题{question.step && <small>{stepLabel(question.step)}</small>}</h4>
         <p className="jobs-original">{question.question}</p>
       </div>
-      <small id={`${id}-hint`} className="jobs-answer-hint">Enter 提交，Shift+Enter 换行。</small>
+      <small id={`${id}-hint`} className="jobs-answer-hint">{phone ? '回车换行，点右侧按钮提交。' : 'Enter 提交，Shift+Enter 换行。'}</small>
       <div className="jobs-reply-input">
-        <textarea aria-label="答复原文" aria-describedby={`${id}-hint`} rows={2} maxLength={16_000}
+        <textarea ref={continueMarkdownLists} aria-label="答复原文" aria-describedby={`${id}-hint`} rows={2} maxLength={16_000}
           placeholder="给当前步骤发消息…" value={draft?.text ?? ''} readOnly={locked}
           onChange={event => answers.edit(target, question, event.target.value, readStartedAt)}
           onKeyDown={event => {
-            // Enter sends; Shift+Enter breaks the line, and an IME composition keeps its own Enter.
-            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+            // Enter sends; Shift+Enter breaks the line, and an IME composition keeps its own Enter. On a phone Enter only
+            // breaks the line (owner 2026-12-05).
+            if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
             event.preventDefault();
             if (!locked && validOwnerText(draft?.text)) event.currentTarget.form?.requestSubmit();
           }} />

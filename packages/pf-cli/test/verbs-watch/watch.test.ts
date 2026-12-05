@@ -1,6 +1,7 @@
 // watch.test.ts — `pf watch`'s ops over a fake EngineTransport, its human
-// faces the goldens do not reach (artifact, transcript paging), and the
-// exact TS behaviour behind every allowed difference (allowed.ts).
+// faces the goldens do not reach (artifact, transcript paging), and what
+// dev.29 changed against the Go pf (the decision stream and --demand gone),
+// pinned exactly.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -97,23 +98,20 @@ test('renderTranscript: no dispatch; the missing/running labels; the next page b
   assert.ok(renderTranscript('p#1', a).endsWith("more: pf watch 'p#1' --transcript --spawn 2 --after 8\n"));
 });
 
-// ---- the allowed differences, pinned (allowed.ts) ----------------------------
+// ---- what dev.29 changed against the Go pf, pinned ----------------------------
 
-/** Go's stderr of a run, as recorded. */
-function goStderr(test: string, run: number): { argv: string[]; stderr: string; exit: number } {
+/** A recorded run's argv, stderr and exit (the cli-unit recording, re-recorded from the TS pf). */
+function recorded(test: string, run: number): { argv: string[]; stderr: string; exit: number } {
   const r = golden(test).find((x) => x.kind === 'run' && x.run === run)!;
   return { argv: r.argv!, stderr: r.stderr!, exit: r.exit! };
 }
 
-test('allowed D1/D4: a flag error lists Go\'s usage less -all and -demand, -json without decisions/dismiss (exit 2)', T, async () => {
+test('D1/D4: a flag error lists the usage without -all and -demand, -json without decisions/dismiss (exit 2)', T, async () => {
   for (const [test, run] of [['TestRetiredWatchFacesAreGone', 1], ['TestRetiredWatchFacesAreGone', 3], ['TestDaemonFaceVerbExitCodeGoldens', 16]] as const) {
-    const go = goStderr(test, run);
-    const want = go.stderr
-      .replace('  -all\n    \tdismiss: every open entry\n', '')
-      .replace(/ {2}-demand\n {4}\t[^\n]*\n/, '')
-      .replace('machine-readable output for --once / --transcript / decisions / dismiss', 'machine-readable output for --once / --transcript');
-    assert.notEqual(want, go.stderr);
-    assert.deepEqual(await runPf(go.argv, { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' }), { code: go.exit, stdout: '', stderr: want });
+    const want = recorded(test, run);
+    assert.match(want.stderr, /\n {4}\tmachine-readable output for --once \/ --transcript\n/);
+    assert.doesNotMatch(want.stderr, /^ {2}-(all|demand)$|decisions|dismiss/m);
+    assert.deepEqual(await runPf(want.argv, { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' }), { code: want.exit, stdout: '', stderr: want.stderr });
   }
   // and the deleted flags themselves are unknown
   for (const flag of ['--all', '--demand']) {
@@ -123,14 +121,14 @@ test('allowed D1/D4: a flag error lists Go\'s usage less -all and -demand, -json
   }
 });
 
-test('allowed D1: the work-item-required refusals no longer point at `pf watch decisions`', T, async () => {
+test('D1: the work-item-required refusals no longer point at `pf watch decisions`', T, async () => {
   for (const argv of [['watch'], ['watch', '--once']]) {
     assert.deepEqual(await runPf(argv, {}), { code: 1, stdout: '', stderr: 'pf: watch: a work item id is required (pf watch <wi> --once)\n' });
   }
   assert.deepEqual(await runPf(['watch', 'a', 'b'], {}), { code: 1, stdout: '', stderr: 'pf: watch: expected one work item id (with --once)\n' });
 });
 
-test('allowed C-2: a retired chat-watcher word (and decisions/dismiss) is a work item id — the station answers it', T, async () => {
+test('C-2: a retired chat-watcher word (and decisions/dismiss) is a work item id — the station answers it', T, async () => {
   const st = await fakeStation((r) => (r.url === '/profiles'
     ? { body: '{"index":[]}' }
     : { status: 404, body: `{"code":"CORE-404","detail":"work item ${r.url.split('/')[2]} is unknown or unreadable at aihub"}` }));

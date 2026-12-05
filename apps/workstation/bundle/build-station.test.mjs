@@ -75,3 +75,27 @@ test('the real station builds: station.mjs and hub-key.mjs load under node with 
   { encoding: 'utf8', cwd: out });
   assert.equal(exported, 'bindHubKey:function');
 });
+
+// A Bundle is rebuilt and compared byte for byte (the release's bundle-check), so the station's bytes must not depend on
+// where the build runs or where the checkout lives: esbuild's module comments name each source relative to the
+// repository root, never to the working directory (they named the release run directory before).
+test('the real station is the same bytes from any working directory and names no build path', { timeout: 180_000 }, async t => {
+  const tmp = await mkdtemp(join(tmpdir(), 'pf-station-build-cwd-'));
+  t.after(() => rm(tmp, { recursive: true, force: true }));
+  const repo = fileURLToPath(new URL('../../..', import.meta.url)).replace(/\/$/, '');
+  const builds = [];
+  for (const name of ['one', 'two/deeper']) {
+    const cwd = join(tmp, name);
+    await mkdir(cwd, { recursive: true });
+    execFileSync(process.execPath, [fileURLToPath(new URL('./build-station.mjs', import.meta.url)), '--out', join(cwd, 'out'),
+      '--version', 'v0.3.0-dev.30', '--commit', 'abc123'], { cwd, env: { PATH: process.env.PATH, HOME: tmp }, stdio: 'ignore' });
+    builds.push(Object.fromEntries(Object.keys(STATION_ENTRIES).map(file => [file, readFileSync(join(cwd, 'out', file))])));
+  }
+  for (const file of Object.keys(STATION_ENTRIES)) {
+    assert.ok(builds[0][file].equals(builds[1][file]), `${file} differs between two working directories`);
+    const text = builds[0][file].toString('utf8');
+    for (const path of [tmp, repo]) assert.ok(!text.includes(path), `${file} names ${path}`);
+    const outside = text.split('\n').filter(line => /^\/\/ (?:\.\.\/|\/)/.test(line));
+    assert.deepEqual(outside.slice(0, 3), [], `${file} names sources outside the repository root`);
+  }
+});

@@ -329,6 +329,6 @@ test('a host that cannot be reached reads in Chinese', async ({ page }) => {
   start();
   await page.route('**/api/host/env', route => route.abort('connectionrefused'));
   await openEnvironment(page);
-  await expect(region(page).getByText('无法连接主机，请重试。', { exact: true })).toBeVisible();
+  await expect(region(page).getByText('无法连接主机，请稍后重试。', { exact: true })).toBeVisible();
   await expect(region(page)).not.toContainText('Failed to fetch');
 });

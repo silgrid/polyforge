@@ -1,7 +1,7 @@
 package test
 
 // w375_main_full_bar_ci_test.go: after a merge, CI runs the
-// repository's full verification bar on main — the full-bar, full-e2e and
+// repository's full verification bar on main — the full-bar and
 // full-audit jobs of .github/workflows/pf-ci.yml. These tests pin that the
 // jobs run exactly the bar the verify-scope engine reports for this
 // repository (its full phase: every conf full_command= line, verbatim and
@@ -25,7 +25,7 @@ const w375Workflow = "pf-ci.yml"
 
 // w375FullJobs are the job ids (and so the check-run names) of the
 // post-merge full bar.
-var w375FullJobs = []string{"full-bar", "full-e2e", "full-audit"}
+var w375FullJobs = []string{"full-bar", "full-audit"}
 
 // w375MainOnly is the one condition every full job runs under: a push
 // (the workflow takes pushes to main only) or a manual dispatch.

@@ -5,7 +5,7 @@ two "phones" reach it through the tailnet name. No real Tailscale account, no ne
 Topology: one Docker network PREFIX-net; every container runs IMAGE (no other image is pulled):
   PREFIX-hs       Headscale (--headscale, sha256 pinned below) on TLS :443 with a test CA (the client's forceNoise443
                   re-dials :443 after a logout), its embedded DERP and no external DERP map; users `owner` and `other`;
-  PREFIX-host     the host as smoke.py runs it (docker run, PF_STATION_ORIGIN http://127.0.0.1:30141, published on a
+  PREFIX-host     the host as smokelib.Station runs it (docker run, PF_STATION_ORIGIN http://127.0.0.1:30141, published on a
                   loopback port), plus the station's test-only switches: PF_STATION_TAILSCALE_PKGS (a copy of
                   --mirror: real tarballs and signatures, checked against Tailscale's pinned roots as always),
                   PF_STATION_TAILSCALE_LOGIN_SERVER (the Headscale) and PF_STATION_TAILSCALE_SERVE=http (`serve --http=80`,
@@ -652,7 +652,7 @@ class Run:
         say('INFO', f'started {self.hs}, {self.stage}, {", ".join(self.phones.values())}, {self.host} on {self.net}')
 
     def run_host(self, name, volumes, user=()):
-        """A host container as smoke.py runs one, plus the station's test switches; its primary origin."""
+        """A host container as smokelib.Station runs one, plus the station's test switches; its primary origin."""
         work = self.work
         docker('run', '--detach', '--init', '--name', name, '--pull=never', '--platform', self.args.platform, *user,
                '-p', '127.0.0.1::30141', '--network', self.net, '--env-file', self.env_file,

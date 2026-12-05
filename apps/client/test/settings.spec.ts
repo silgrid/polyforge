@@ -257,6 +257,8 @@ test('opens the general, Harness and version surfaces with honest availability',
   // A selected row keeps its blue under the pointer; an unselected one turns grey.
   const preferences = category(page, '使用偏好');
   await preferences.click();
+  // The send key is the desktop's: on a phone Enter always breaks the line (owner 2026-12-05).
+  await expect(settings(page).getByRole('group', { name: /^发送快捷键/ })).toContainText('手机上回车总是换行，用发送按钮发送。');
   await preferences.hover();
   await expect(preferences).toHaveCSS('background-color', blueBg);
   await expect(preferences).toHaveCSS('color', blue);

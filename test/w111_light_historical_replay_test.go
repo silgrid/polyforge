@@ -1,19 +1,20 @@
-// carries: workflows/_shared/scripts/*, .polyforge/verify-scope.conf, pi-web/.polyforge/verify-scope.conf, pi-web/e2e/w367-default-cell-pinned.mjs, pi-web/e2e/claude-composer-272.mjs, test/testdata/light-replay/*
+// carries: workflows/_shared/scripts/*, .polyforge/verify-scope.conf, test/testdata/light-replay/*
 
 package test
 
 // w111_light_historical_replay_test.go (polyforge#111 u3): the historical
 // miss-replay corpus. Five real changes reached the develop lane's light
 // verification green and broke only at the integration full gate
-// (polyforge#87's five, each with its own fix ticket); three are replayed —
+// (polyforge#87's five, each with its own fix ticket); one is replayed —
 // polyforge#20's and polyforge#74's targets went with the bare-metal
 // installer and the Go pf (polyforge#286), and their changes were Go pf
-// sources with no successor, so those two cases are retired. Each is
+// sources with no successor, so those two cases are retired; polyforge#51's
+// and polyforge#71's (with its covered counterpart) lived in the pi-web
+// nested root and went with pi-web/ (polyforge#286 dev.30). The case is
 // replayed as its actual changed-path list — a synthetic commit on a clean
 // worktree of HEAD, the current tree's state and the current selection
 // rules — through the release-shipped engine's real --light report, at the
-// root the case's target lives in (the repository root or the pi-web nested
-// root). The corpus asserts the target that was red at the full gate is
+// root the case's target lives in. The corpus asserts the target that was red at the full gate is
 // selected, and that the selection stays inside the per-case caps the corpus
 // records (the old set's measured counts plus the additions this change
 // allows): a selection rule that quietly regresses — or quietly balloons —
@@ -50,7 +51,7 @@ type w111lrTarget struct {
 type w111lrCase struct {
 	Id         string                   `json:"id"`
 	Status     string                   `json:"status"` // miss | covered
-	Root       string                   `json:"root"`   // "" = the repository root, "pi-web" = the nested root
+	Root       string                   `json:"root"`   // "" = the repository root, else a nested engine root
 	Paths      []string                 `json:"paths"`
 	Target     w111lrTarget             `json:"target"`
 	Note       string                   `json:"note"`
@@ -84,8 +85,8 @@ func w111lrLoad(t *testing.T) w111lrDoc {
 	if err := json.Unmarshal(raw, &d); err != nil {
 		t.Fatalf("the corpus must parse: %v", err)
 	}
-	if len(d.Cases) != 3 || d.Counterexample == "" || len(d.Ac3Paths) == 0 || d.Baseline == "" {
-		t.Fatalf("the corpus must carry three cases, a counterexample, the AC3 paths and its baseline commit: %d cases, counterexample %q, %d ac3 paths, baseline %q", len(d.Cases), d.Counterexample, len(d.Ac3Paths), d.Baseline)
+	if len(d.Cases) != 1 || d.Counterexample == "" || len(d.Ac3Paths) == 0 || d.Baseline == "" {
+		t.Fatalf("the corpus must carry its one case, a counterexample, the AC3 paths and its baseline commit: %d cases, counterexample %q, %d ac3 paths, baseline %q", len(d.Cases), d.Counterexample, len(d.Ac3Paths), d.Baseline)
 	}
 	return d
 }
@@ -394,7 +395,7 @@ func TestLightHistoricalReplay(t *testing.T) {
 }
 
 // w111lrCaseById answers the corpus's case with the id — the corpus carries
-// exactly the three cases the loader validated, so a miss is impossible.
+// exactly the case the loader validated, so a miss is impossible.
 func w111lrCaseById(doc w111lrDoc, id string) w111lrCase {
 	for _, c := range doc.Cases {
 		if c.Id == id {

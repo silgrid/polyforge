@@ -9,7 +9,7 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-from . import git, gostr, stepenv
+from . import git, gotext, stepenv
 
 TIER_FULL = "full"
 TIER_SCOPED = "scoped"
@@ -125,12 +125,12 @@ def decode_report(raw: bytes) -> EngineReport:
         raise ReportError("schema %d, want 1" % schema)
     mode = _str(doc, "mode", "report.mode")
     if mode not in (TIER_FULL, TIER_SCOPED):
-        raise ReportError("mode %s, want full or scoped" % gostr.quote(mode))
+        raise ReportError("mode %s, want full or scoped" % gotext.quote(mode))
     sel = _typed(doc, "e2e_selection", dict, "report.e2e_selection")
     if sel is not None:
         smode = _str(sel, "mode", "report.e2e_selection.mode")
         if smode not in SELECTION_MODES:
-            raise ReportError("e2e_selection mode %s, want carries, smoke or full" % gostr.quote(smode))
+            raise ReportError("e2e_selection mode %s, want carries, smoke or full" % gotext.quote(smode))
         sel = {
             "mode": smode,
             "suites": _strings(sel, "suites", "report.e2e_selection.suites"),
@@ -154,10 +154,10 @@ def decode_report(raw: bytes) -> EngineReport:
             source=_str(c, "source", "report.commands.source"),
             group=_str(c, "group", "report.commands.group"),
         )
-        if gostr.trim_space(ec.name) == "" or gostr.trim_space(ec.cmd) == "":
+        if gotext.trim_space(ec.name) == "" or gotext.trim_space(ec.cmd) == "":
             raise ReportError("commands[%d] lacks a name or a cmd" % i)
         if ec.phase not in ("fast", "full", "scoped"):
-            raise ReportError("commands[%d] (%s) has phase %s" % (i, ec.name, gostr.quote(ec.phase)))
+            raise ReportError("commands[%d] (%s) has phase %s" % (i, ec.name, gotext.quote(ec.phase)))
         cmds.append(ec)
     return EngineReport(
         raw=doc,

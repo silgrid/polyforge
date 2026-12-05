@@ -298,7 +298,12 @@ test('a memory read the network or the host breaks says so in Chinese, never the
   await page.unroute(url => url.pathname === '/api/memory');
   await page.route(url => url.pathname === '/api/memory', route => route.fulfill({ status: 200, contentType: 'application/json', body: '{"items":' }));
   await memoryList(page).getByRole('button', { name: '重试', exact: true }).click();
-  await expect(memoryList(page).getByRole('alert')).toContainText('主机返回了无效的记忆列表。');
+  await expect(memoryList(page).getByRole('alert')).toContainText('主机返回了无效的响应。');
+  // A proxy in front of the host (Caddy, tailscale serve) that cannot reach it answers 502 without the host's JSON.
+  await page.unroute(url => url.pathname === '/api/memory');
+  await page.route(url => url.pathname === '/api/memory', route => route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>502</h1>' }));
+  await memoryList(page).getByRole('button', { name: '重试', exact: true }).click();
+  await expect(memoryList(page).getByRole('alert')).toContainText('主机服务暂时连不上（HTTP 502，网络波动或主机正在重启），请稍后重试。');
 });
 
 // The harness owns the reference state App.tsx keeps per session, so the toggle contract is tested without the shell.

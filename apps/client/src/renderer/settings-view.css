@@ -331,9 +331,10 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-content > section:has(> .pf-settings-page-footer) { display: flex; flex: 1 0 auto; flex-direction: column; }
 .pf-settings-content > section:has(> .pf-settings-page-footer) > .pf-settings-split { flex: 1 0 auto; }
 .pf-settings-page-footer { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
-.pf-settings-help { padding: 8px 12px; background: var(--sub); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-help summary { color: var(--dim); }
-.pf-settings-help p { margin-top: 5px; color: var(--muted); }
+/* 能力档's explainer under the page (a fold in a panel); not ui.tsx Help, the one-line help under a row. */
+.pf-settings-footer-help { padding: 8px 12px; background: var(--sub); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-footer-help summary { color: var(--dim); }
+.pf-settings-footer-help p { margin-top: 5px; color: var(--muted); }
 .pf-settings-cell-url { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 
 .pf-settings-field { display: grid; min-width: 0; gap: 4px; font-size: calc(12px * var(--pf-ui-scale, 1)); }

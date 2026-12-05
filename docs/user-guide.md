@@ -76,13 +76,9 @@ steps and the server-side schema story are [upgrade.md](upgrade.md).
 
 ## Daily use in your harness
 
-The recommended daily setup is pi with
-[silgrid/pi-web](https://github.com/silgrid/pi-web) (npm package
-`@silgrid/pi-web`), a local web UI for the pi coding agent. Polyforge is being
-deeply integrated into pi-web: its polyforge progress dock has shipped, and a
-Polyforge settings tab is in progress. pi-web drives pi only; Claude Code and
-the plain terminal remain supported paths, and everything below applies to
-them too.
+Daily use runs in your harness — pi or Claude Code — or the plain terminal;
+everything below applies to each. (Pi Web, the local web UI for pi this
+repository carried until v0.3.0-dev.29, left it in dev.30.)
 
 The primary path is natural language. The install wired the polyforge routing
 skill into your harness, both pi and Claude Code, and the skill maps your words
@@ -452,8 +448,7 @@ anything. Deactivation and the hard delete are different moves:
   skips them, and the AIHub console's project picker hides them behind a
   「show deactivated」entry. Restore with `pf projects restore
   <id-or-name>` (the same roles), or in place from the console picker's
-  marked row. Pi Web's Work › 项目 view still implements the same
-  hide/mark/restore, but its rail entry is hidden since polyforge#226.
+  marked row.
 - Restore brings the project back to active at once and every refused
   operation works again immediately. The deactivation state is
   operational, never data: the v0.2.1 section of

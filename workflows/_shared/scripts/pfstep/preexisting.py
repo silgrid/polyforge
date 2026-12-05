@@ -33,7 +33,7 @@ import tempfile
 from dataclasses import dataclass
 from typing import Callable, Iterable, List, Optional, Protocol, Sequence, Set, Tuple
 
-from . import git, gostr
+from . import git, gotext
 from .rerun import UnitState
 from .shellwords import has_assignment, has_flag, has_go_test, shell_quote, shell_words, token_index
 from .unitruns import UnitRunDecl
@@ -96,7 +96,7 @@ def classify_base_class(
     the class beside them. A base that lacks the test, or where the test
     passes, proves the failure this change's (CLASS_THIS_CHANGE); anything
     the base runs could not settle is CLASS_UNDETERMINED, never released."""
-    q = gostr.quote
+    q = gotext.quote
     if presence != PRESENT:
         cls = CLASS_THIS_CHANGE if presence == ABSENT else CLASS_UNDETERMINED
         return cls, "not pre-existing: the base does not have this test (" + presence_why + ")"
@@ -149,7 +149,7 @@ def join_note(a: str, b: str) -> str:
 def path_is_protected(p: str, paths: Sequence[str]) -> bool:
     """Whether p is or lives under one of the protected paths (verify's own
     prefix matching, moved here for both callers)."""
-    c = gostr.clean_rel(p)
+    c = gotext.clean_rel(p)
     return c != "" and any(c == pr or c.startswith(pr + "/") for pr in paths)
 
 
@@ -161,7 +161,7 @@ def protected_paths(capsule: str, decls: Sequence[UnitRunDecl], known: Sequence[
     seen: Set[str] = set(known)
     out: List[str] = [p for p in known]
     for d in decls:
-        sha = gostr.trim_space(d.test_commit)
+        sha = gotext.trim_space(d.test_commit)
         if sha == "" or sha.startswith("-") or d.repo == "":
             continue
         repo = os.path.join(capsule, "repos", d.repo)
@@ -172,8 +172,8 @@ def protected_paths(capsule: str, decls: Sequence[UnitRunDecl], known: Sequence[
                               timeout=GIT_TIMEOUT)
         except git.GitError:
             continue
-        for p in gostr.fields(changed):
-            c = gostr.clean_rel(p)
+        for p in gotext.fields(changed):
+            c = gotext.clean_rel(p)
             if c and c not in seen:
                 seen.add(c)
                 out.append(c)
@@ -279,7 +279,7 @@ def judge_on_base(
                 er = run_bash(s, tmp, timeout)
                 if er.exit != 0:
                     mark_all("not pre-existing: the base_setup command %s failed on the base (exit %d) — an"
-                             " environmental failure" % (gostr.quote(s), er.exit))
+                             " environmental failure" % (gotext.quote(s), er.exit))
                     return
             for u in cands:
                 presence, why = unit_presence(repo_dir, base, u.kind, u.name, u.file)
@@ -300,7 +300,7 @@ def judge_on_base(
                 u.base_detail = detail
                 if cls == CLASS_PRE_EXISTING:
                     u.pre_existing = True
-                    u.pre_detail = cap_text("fails on base %s too: %s, signature %s" % (base_name, detail, gostr.quote(u.head_sig)))
+                    u.pre_detail = cap_text("fails on base %s too: %s, signature %s" % (base_name, detail, gotext.quote(u.head_sig)))
                     u.base_sig = u.head_sig
                 else:
                     u.note = join_note(u.note, detail)
@@ -344,7 +344,7 @@ def unit_presence(repo_dir: str, rev: str, kind: str, name: str, file: str) -> T
         return ABSENT, file + " does not exist at " + short(rev)
     args: List[str]
     if kind == KIND_GO:
-        args = ["grep", "-q", "-E", "^func " + gostr.quote_meta(name) + r"\(", rev, "--", file]
+        args = ["grep", "-q", "-E", "^func " + gotext.quote_meta(name) + r"\(", rev, "--", file]
     elif kind in (KIND_PYTEST, KIND_UNITTEST):
         fn = name
         i = fn.find("[")
@@ -355,7 +355,7 @@ def unit_presence(repo_dir: str, rev: str, kind: str, name: str, file: str) -> T
             fn = fn[i + 1:]
         # git grep -E is the platform's POSIX ERE: \s is a GNU extension
         # macOS's regex library does not know, so the class is spelled out
-        args = ["grep", "-q", "-E", "def[[:space:]]+" + gostr.quote_meta(fn) + r"\(", rev, "--", file]
+        args = ["grep", "-q", "-E", "def[[:space:]]+" + gotext.quote_meta(fn) + r"\(", rev, "--", file]
     elif kind == KIND_MJS:
         args = ["grep", "-q", "-F", "-e", name, rev, "--", file]
     elif kind == KIND_E2E_SUITE:

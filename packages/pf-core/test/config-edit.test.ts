@@ -172,12 +172,29 @@ test('TestW51ErrorPatternsRoundTrip', () => {
 test('TestW51ErrorPatternsWriteRefusals', () => {
   const key = parseConfigKey('model_error_patterns');
   let err = errorOf(() => configSetValue(key, ['["model \'x\' \\\\b"]']));
-  assert.equal(err.message, 'config set model_error_patterns: pattern "model \'x\' \\\\b" holds \' beside a backslash, a " or a non-printable character, which the cli.toml syntax cannot express — write the quote as \\x27 (or the " as \\x22) in the regex');
+  assert.equal(err.message, 'config set model_error_patterns: pattern "model \'x\' \\\\b" holds \' beside a backslash, a " or a non-printable character, which the cli.toml syntax cannot express — a pattern is plain text: match a shorter part of the message that leaves the quote out');
   err = errorOf(() => configSetValue(key, ['["a\\nb"]']));
   assert.equal(err.message, 'config set model_error_patterns: pattern "a\\nb" holds a line break — the cli.toml syntax is one line');
-  assert.throws(() => configSetValue(key, ['not json']));
+  assert.match(errorOf(() => configSetValue(key, ['not json'])).message,
+    /^config set model_error_patterns: the value is a JSON list of texts, e\.g\. '\["gateway timeout", "over quota"\]': /);
   assert.equal(configSetValue(key, ['[]']).value, '[]');
   assert.equal(configSetValue(key, ['null']).value, '[]');
+});
+
+test('error patterns: a write holding regular-expression characters says one note and is not refused (dev.30)', () => {
+  const key = parseConfigKey('transient_error_patterns');
+  assert.equal(configSetValue(key, ['["gateway timeout", "over quota"]']).note, undefined, 'plain text: no note');
+  assert.equal(configSetValue(key, ['[]']).note, undefined);
+  const one = configSetValue(key, ['["over quota", "\\\\b402\\\\b"]']);
+  assert.equal(one.value, "[\"over quota\", '\\b402\\b']");
+  assert.equal(one.note, 'note: transient_error_patterns: "\\\\b402\\\\b" is matched as plain text (case-insensitive), not as a regular expression; ' +
+    'pf v0.3.0-dev.29 and older read these lists as RE2 regexes and refuse the whole [daemon] table if one is not valid RE2 — rewrite such a pattern before going back');
+  for (const c of '\\.+*?()|[]{}^$') {
+    assert.ok(configSetValue(key, [JSON.stringify([`a${c}b`])]).note?.startsWith('note: transient_error_patterns: '), c);
+  }
+  const two = configSetValue(parseConfigKey('model_error_patterns'), ['["(", "ok", "(a*)*b"]']);
+  assert.equal(two.value, '["(", "ok", "(a*)*b"]');
+  assert.ok(two.note!.startsWith('note: model_error_patterns: "(", "(a*)*b" are matched as plain text'), two.note);
 });
 
 test('TestW51ErrorPatternsQuoteNeedingItems', () => {
