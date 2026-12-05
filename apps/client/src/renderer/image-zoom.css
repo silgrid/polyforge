@@ -60,6 +60,13 @@
 }
 .image-zoom-stage[data-zoomed] .image-zoom-image { cursor: inherit; }
 .image-zoom-image[data-loading] { visibility: hidden; }
+/* A picture (an SVG): its own size until the view places it, on the surface its card shows it on, as its theme draws it
+   (currentColor). */
+.image-zoom-picture {
+  width: max-content;
+  background: var(--surface);
+  color: var(--text);
+}
 
 .image-zoom-bar {
   position: absolute;

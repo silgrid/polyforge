@@ -1,10 +1,10 @@
 // gotime.ts — the time.Time values yaml.v3 v3.0.1 resolves timestamps to
 // (polyforge#286 dev.29 B1): resolve.go's parseTimestamp (Copyright (c)
-// 2011-2019 Canonical Ltd, Apache-2.0) over an emulation of Go 1.26's
-// time.Parse for exactly its four layouts, plus the two renderings anything
-// downstream needs: Format(time.RFC3339Nano) and GoString (%#v). Ported
-// from Go's src/time/format.go, format_rfc3339.go, zoneinfo.go; Copyright
-// The Go Authors, BSD-style license.
+// 2011-2019 Canonical Ltd, Apache-2.0) over gostd's time.Parse for exactly
+// its four layouts, plus the two renderings anything downstream needs:
+// Format(time.RFC3339Nano) and GoString (%#v). Ported from Go's
+// src/time/format.go, format_rfc3339.go, zoneinfo.go; Copyright The Go
+// Authors, BSD-style license.
 //
 // Zones: time.Parse gives time.UTC for "Z" and for a layout without a zone.
 // For a numeric offset it gives time.Local when Local has that offset at
@@ -15,22 +15,14 @@
 // and map-key identity can tell; the instant, the wall clock and the
 // RFC 3339 text are the same either way.
 
+import { daysFromCivil, parseLayout, type Layout } from '../gostd/time.ts';
+
 const LONG_MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
 let fixedSeq = 0;
-
-/** days since 1970-01-01 of a proleptic Gregorian civil date. */
-function daysFromCivil(y: number, m: number, d: number): number {
-  y -= m <= 2 ? 1 : 0;
-  const era = Math.floor(y / 400);
-  const yoe = y - era * 400;
-  const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1;
-  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
-  return era * 146097 + doe - 719468;
-}
 
 function pad(n: number, width: number): string {
   let s = String(n);
@@ -138,231 +130,39 @@ function timeQuote(s: string): string {
   return out + '"';
 }
 
-function isLeap(year: number): boolean {
-  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-}
-
-/** time.daysIn. */
-function daysIn(month: number, year: number): number {
-  if (month === 2 && isLeap(year)) return 29;
-  return [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]!;
-}
-
-function isDigitAt(s: string, i: number): boolean {
-  if (s.length <= i) return false;
-  const c = s.charCodeAt(i);
-  return c >= 0x30 && c <= 0x39;
-}
-
-/** time.getnum: one or two digits (two required when fixed). */
-function getnum(s: string, fixed: boolean): { n: number; rest: string; ok: boolean } {
-  if (!isDigitAt(s, 0)) return { n: 0, rest: s, ok: false };
-  if (!isDigitAt(s, 1)) {
-    if (fixed) return { n: 0, rest: s, ok: false };
-    return { n: s.charCodeAt(0) - 0x30, rest: s.slice(1), ok: true };
-  }
-  return { n: (s.charCodeAt(0) - 0x30) * 10 + (s.charCodeAt(1) - 0x30), rest: s.slice(2), ok: true };
-}
-
-/** time.cutspace. */
-function cutspace(s: string): string {
-  let i = 0;
-  while (i < s.length && s[i] === ' ') i++;
-  return s.slice(i);
-}
-
-/** time.skip: match a layout's literal prefix; a space matches any run of spaces. */
-function skip(value: string, prefix: string): string | null {
-  while (prefix.length > 0) {
-    if (prefix[0] === ' ') {
-      if (value.length > 0 && value[0] !== ' ') return null;
-      prefix = cutspace(prefix);
-      value = cutspace(value);
-      continue;
-    }
-    if (value.length === 0 || value[0] !== prefix[0]) return null;
-    prefix = prefix.slice(1);
-    value = value.slice(1);
-  }
-  return value;
-}
-
-/** time.parseNanoseconds: value[0] is '.' or ','; digits beyond 9 are dropped. */
-function parseNanoseconds(value: string, nbytes: number): number | null {
-  if (value[0] !== '.' && value[0] !== ',') return null;
-  if (nbytes > 10) {
-    value = value.slice(0, 10);
-    nbytes = 10;
-  }
-  const digits = value.slice(1, nbytes);
-  // atoi of an all-digit string (leadingInt cannot overflow on 9 digits)
-  if (!/^[0-9]*$/.test(digits)) return null;
-  let ns = digits === '' ? 0 : Number(digits);
-  for (let i = 0; i < 10 - nbytes; i++) ns *= 10;
-  return ns;
-}
-
-// The chunks of yaml.v3's allowedTimestampFormats, as time.nextStdChunk
-// splits them: a literal prefix, then a std element.
-type Std = 'year4' | 'month' | 'day' | 'hour' | 'minute' | 'second' | 'frac9' | 'tzColon';
-type Layout = { prefix: string; std: Std }[];
-
+// yaml.v3's allowedTimestampFormats, as time.nextStdChunk splits them.
 const LAYOUTS: Layout[] = [
   // "2006-1-2T15:4:5.999999999Z07:00"
   [
-    { prefix: '', std: 'year4' }, { prefix: '-', std: 'month' }, { prefix: '-', std: 'day' },
+    { prefix: '', std: 'year' }, { prefix: '-', std: 'month' }, { prefix: '-', std: 'day' },
     { prefix: 'T', std: 'hour' }, { prefix: ':', std: 'minute' }, { prefix: ':', std: 'second' },
-    { prefix: '', std: 'frac9' }, { prefix: '', std: 'tzColon' },
+    { prefix: '', std: 'frac9' }, { prefix: '', std: 'colonTZ' },
   ],
   // "2006-1-2t15:4:5.999999999Z07:00"
   [
-    { prefix: '', std: 'year4' }, { prefix: '-', std: 'month' }, { prefix: '-', std: 'day' },
+    { prefix: '', std: 'year' }, { prefix: '-', std: 'month' }, { prefix: '-', std: 'day' },
     { prefix: 't', std: 'hour' }, { prefix: ':', std: 'minute' }, { prefix: ':', std: 'second' },
-    { prefix: '', std: 'frac9' }, { prefix: '', std: 'tzColon' },
+    { prefix: '', std: 'frac9' }, { prefix: '', std: 'colonTZ' },
   ],
   // "2006-1-2 15:4:5.999999999"
   [
-    { prefix: '', std: 'year4' }, { prefix: '-', std: 'month' }, { prefix: '-', std: 'day' },
+    { prefix: '', std: 'year' }, { prefix: '-', std: 'month' }, { prefix: '-', std: 'day' },
     { prefix: ' ', std: 'hour' }, { prefix: ':', std: 'minute' }, { prefix: ':', std: 'second' },
     { prefix: '', std: 'frac9' },
   ],
   // "2006-1-2"
-  [{ prefix: '', std: 'year4' }, { prefix: '-', std: 'month' }, { prefix: '-', std: 'day' }],
+  [{ prefix: '', std: 'year' }, { prefix: '-', std: 'month' }, { prefix: '-', std: 'day' }],
 ];
 
-/** time.Parse(layout, value) for one of the four layouts; null = Parse failed. */
-function parseLayout(layout: Layout, value: string): GoTime | null {
-  let year = 0;
-  let month = -1;
-  let day = -1;
-  let hour = 0;
-  let min = 0;
-  let sec = 0;
-  let nsec = 0;
-  let utc = false;
-  let zoneOffset = -1;
-  for (const chunk of layout) {
-    const v = skip(value, chunk.prefix);
-    if (v === null) return null;
-    value = v;
-    let ok = true;
-    let rangeErr = false;
-    switch (chunk.std) {
-      case 'year4':
-        if (value.length < 4 || !isDigitAt(value, 0)) {
-          ok = false;
-          break;
-        }
-        if (!/^[0-9]{4}$/.test(value.slice(0, 4))) {
-          ok = false; // atoi of e.g. "20x1"
-          break;
-        }
-        year = Number(value.slice(0, 4));
-        value = value.slice(4);
-        break;
-      case 'month': {
-        const g = getnum(value, false);
-        month = g.n;
-        value = g.rest;
-        ok = g.ok;
-        if (ok && (month <= 0 || month > 12)) rangeErr = true;
-        break;
-      }
-      case 'day': {
-        const g = getnum(value, false);
-        day = g.n;
-        value = g.rest;
-        ok = g.ok;
-        break;
-      }
-      case 'hour': {
-        const g = getnum(value, false);
-        hour = g.n;
-        value = g.rest;
-        ok = g.ok;
-        if (hour < 0 || hour >= 24) rangeErr = true;
-        break;
-      }
-      case 'minute': {
-        const g = getnum(value, false);
-        min = g.n;
-        value = g.rest;
-        ok = g.ok;
-        if (min < 0 || min >= 60) rangeErr = true;
-        break;
-      }
-      case 'second': {
-        const g = getnum(value, false);
-        sec = g.n;
-        value = g.rest;
-        ok = g.ok;
-        if (!ok) break;
-        if (sec < 0 || sec >= 60) rangeErr = true;
-        // The layout always has .999999999 next: Parse proceeds normally.
-        break;
-      }
-      case 'frac9': {
-        if (value.length < 2 || (value[0] !== '.' && value[0] !== ',') || !isDigitAt(value, 1)) {
-          break; // Fractional second omitted.
-        }
-        let i = 0;
-        while (i + 1 < value.length && isDigitAt(value, i + 1)) i++;
-        const ns = parseNanoseconds(value, 1 + i);
-        if (ns === null) {
-          ok = false;
-          break;
-        }
-        nsec = ns;
-        value = value.slice(1 + i);
-        break;
-      }
-      case 'tzColon': {
-        if (value.length >= 1 && value[0] === 'Z') {
-          value = value.slice(1);
-          utc = true;
-          break;
-        }
-        if (value.length < 6 || value[3] !== ':') {
-          ok = false;
-          break;
-        }
-        const sign = value[0];
-        const hh = value.slice(1, 3);
-        const mm = value.slice(4, 6);
-        value = value.slice(6);
-        const h = getnum(hh, true);
-        const hr = h.n;
-        let m = 0;
-        ok = h.ok;
-        if (ok) {
-          const g = getnum(mm, true);
-          m = g.n;
-          ok = g.ok;
-        }
-        // The range test uses > rather than >=: offsets of 24 hours or 60
-        // minutes are accepted.
-        if (hr > 24 || m > 60) rangeErr = true;
-        zoneOffset = (hr * 60 + m) * 60;
-        if (sign === '-') zoneOffset = -zoneOffset;
-        else if (sign !== '+') ok = false;
-        break;
-      }
-    }
-    if (rangeErr) return null;
-    if (!ok) return null;
-  }
-  if (value.length !== 0) return null; // extra text
-  if (month < 0) month = 1;
-  if (day < 0) day = 1;
-  // Validate the day of the month.
-  if (day < 1 || day > daysIn(month, year)) return null;
-  if (utc) return new GoTime(year, month, day, hour, min, sec, nsec, 0, 'UTC', '');
-  if (zoneOffset !== -1) {
-    // Local is taken to be UTC (see the header): it matches offset 0 only.
-    if (zoneOffset === 0) return new GoTime(year, month, day, hour, min, sec, nsec, 0, 'Local', '');
-    return new GoTime(year, month, day, hour, min, sec, nsec, zoneOffset, 'Fixed', '');
-  }
-  return new GoTime(year, month, day, hour, min, sec, nsec, 0, 'UTC', '');
+/** time.Parse(layout, value) as a GoTime; null = Parse failed. */
+function parseGoTime(layout: Layout, value: string): GoTime | null {
+  const t = parseLayout(layout, value);
+  if (t === null) return null;
+  const { year, month, day, hour, minute, second, nanosecond } = t;
+  if (t.utc || t.offset === null) return new GoTime(year, month, day, hour, minute, second, nanosecond, 0, 'UTC', '');
+  // Local is taken to be UTC (see the header): it matches offset 0 only.
+  if (t.offset === 0) return new GoTime(year, month, day, hour, minute, second, nanosecond, 0, 'Local', '');
+  return new GoTime(year, month, day, hour, minute, second, nanosecond, t.offset, 'Fixed', '');
 }
 
 /** yaml.v3 parseTimestamp: "YYYY-" then time.Parse with each allowed format. */
@@ -375,7 +175,7 @@ export function parseTimestamp(s: string): GoTime | null {
   }
   if (i !== 4 || i === s.length || s[i] !== '-') return null;
   for (const layout of LAYOUTS) {
-    const t = parseLayout(layout, s);
+    const t = parseGoTime(layout, s);
     if (t !== null) return t;
   }
   return null;

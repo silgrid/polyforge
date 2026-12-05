@@ -108,7 +108,7 @@ test('outside a secure context (plain HTTP on another address) the page signs in
   await shell.getByRole('button', { name: '关闭 Shell 栏', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '使用偏好', exact: true }).click();
+  await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '终端', exact: true }).click();
   await expect(settings.getByRole('alert')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

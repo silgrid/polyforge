@@ -72,23 +72,11 @@ function viaTailnet(address?: string) {
   }
 }
 
-/**
- * The address QR's pointer to pairing: the 手机 block below (SettingsDevices.tsx) scrolled into view, the focus on its
- * 添加手机 when it offers one, else on the block itself (an old host, or a page that cannot pair, says why there).
- */
-function pointToPairing() {
-  const block = document.getElementById('settings-devices');
-  if (!block) return;
-  block.scrollIntoView({ block: 'start' });
-  const add = [...block.querySelectorAll<HTMLButtonElement>('.pf-settings-section-head button')]
-    .find(button => button.textContent === '添加手机' && !button.disabled);
-  (add ?? block).focus({ preventScroll: true });
-}
-
 type Failure = { message: string; detail?: string };
 type Confirming = 'disable' | 'logout';
 
-export function SettingsRemote({ enabled }: { enabled: boolean }) {
+/** `onOpenPairing`: the address QR's pointer to pairing, 设置 › 主机 › 手机 with the focus on its 添加手机. */
+export function SettingsRemote({ enabled, onOpenPairing }: { enabled: boolean; onOpenPairing?: () => void }) {
   const read = useHostRemote(enabled);
   const remote = read.data;
   return <section className="pf-settings-remote" aria-label="对外访问">
@@ -102,11 +90,11 @@ export function SettingsRemote({ enabled }: { enabled: boolean }) {
           : <><ErrorDetail className="pf-settings-error" detail={read.error?.detail}>{read.error?.message ?? '无法读取对外访问状态。'}</ErrorDetail>
             <Button onClick={() => void read.refresh()}>重试</Button></>}
       </div>
-      : <RemoteCard remote={remote} read={read} />}
+      : <RemoteCard remote={remote} read={read} onOpenPairing={onOpenPairing} />}
   </section>;
 }
 
-function RemoteCard({ remote, read }: { remote: HostRemote; read: HostRemoteRead }) {
+function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read: HostRemoteRead; onOpenPairing?: () => void }) {
   const [pending, setPending] = useState<RemoteAction['action']>();
   const [failure, setFailure] = useState<Failure>();
   const [confirming, setConfirming] = useState<Confirming>();
@@ -282,8 +270,8 @@ function RemoteCard({ remote, read }: { remote: HostRemote; read: HostRemoteRead
         </figure>}
         {/* The owner scanned this QR with the Android app, which refused it (2026-12-03): the app pairs from 手机 → 添加手机. */}
         <p className="pf-settings-muted pf-settings-remote-pointer" role="note" aria-label="配对安卓 App">
-          要在 Polyforge 安卓 App 里添加此主机，请用下方「手机」里的「<button type="button" className="pf-settings-remote-pointer-link"
-            onClick={pointToPairing}>添加手机</button>」。</p>
+          要在 Polyforge 安卓 App 里添加此主机，请用「手机」页的「<button type="button" className="pf-settings-remote-pointer-link"
+            onClick={onOpenPairing}>添加手机</button>」。</p>
       </div>;
       break;
     }

@@ -105,7 +105,7 @@ const themeColors: Readonly<Record<Theme, string>> = { light: '#ffffff', mist: '
 
 /**
  * index.html names the system's light and dark colours; once the page picks a theme of its own (<html data-theme>,
- * 设置 → 常规 → 外观) both follow it.
+ * 设置 › 界面 › 外观) both follow it.
  */
 export function followThemeColor(doc: Document = document): void {
   const metas = [...doc.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];

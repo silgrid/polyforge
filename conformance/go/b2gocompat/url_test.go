@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// The net/url section (packages/pf-core/src/config/go/url.ts): url.Parse
+// The net/url section (packages/pf-core/src/gostd/url.ts): url.Parse
 // (ok = err == nil) and, when ok, u.Scheme, u.Host, u.Hostname(), u.Port()
 // — what cellcfg.NormalizeServer reads — and u.Path, what the driver's
 // originKey (resources.go) reads.

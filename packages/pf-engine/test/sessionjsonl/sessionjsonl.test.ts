@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseRFC3339Nano } from '@polyforge/pf-core/capsule';
+import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import type { protocol } from '@polyforge/pf-core/contract';
 import { ContextReader, newContextReader, tail, timeline, type Context, type Record as SessionRecord } from '@polyforge/pf-engine/sessionjsonl';
 

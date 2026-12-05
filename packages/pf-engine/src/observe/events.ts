@@ -16,8 +16,7 @@
 
 import { appendFile, lstat, mkdir, readdir, readFile, rmdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pathEscape } from '@polyforge/pf-core/aihub';
-import { formatRFC3339NanoUTC } from '@polyforge/pf-core/capsule';
+import { formatRFC3339NanoUTC, isNotExist, pathEscape } from '@polyforge/pf-core/gostd';
 import { decode, go, GoRawJSON, marshal, protocol } from '@polyforge/pf-core/contract';
 import type { driver } from '../seams/index.ts';
 
@@ -283,6 +282,3 @@ export async function readEventsFile(path: string): Promise<protocol.EventEntry[
   return out;
 }
 
-function isNotExist(err: unknown): boolean {
-  return (err as NodeJS.ErrnoException | null)?.code === 'ENOENT';
-}

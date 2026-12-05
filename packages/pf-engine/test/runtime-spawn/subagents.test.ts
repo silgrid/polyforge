@@ -12,8 +12,9 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, utimes, writeFile
 import os from 'node:os';
 import { dirname, join } from 'node:path';
 import {
-  DirRuntimeState, DirSession, DirSubagents, formatRFC3339NanoUTC, SpawnJournalFile, type SpawnJournalEntry,
+  DirRuntimeState, DirSession, DirSubagents, SpawnJournalFile, type SpawnJournalEntry,
 } from '@polyforge/pf-core/capsule';
+import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
 import { claudeProjectDirName } from '@polyforge/pf-core/harness';
 import { sessionPathFor } from '../../src/runtime/core/index.ts';
 import { syncLiveTranscript } from '../../src/runtime/spawn/pitranscript.ts';

@@ -16,7 +16,7 @@
 // The ops (watchOnce, watchTranscript, watchArtifact) are what the station
 // side calls directly (F1); the verb parses argv, calls them and renders.
 
-import { pathEscape, queryEscape, GoValues } from '@polyforge/pf-core/aihub';
+import { pathEscape, queryEscape, GoValues, trimSpace } from '@polyforge/pf-core/gostd';
 import { api, decode, ERROR_CODES, marshal, protocol } from '@polyforge/pf-core/contract';
 import { PfError, WrappedError } from '@polyforge/pf-core/errors';
 import type { Verb } from '../../kernel/command.ts';
@@ -24,7 +24,7 @@ import type { CliContext } from '../../kernel/context.ts';
 import type { FlagSet } from '../../kernel/flag.ts';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 import { out } from '../../render/index.ts';
-import { callEngine, goTrimSpace } from '../../transport/index.ts';
+import { callEngine } from '../../transport/index.ts';
 import { formatOnce } from './render.ts';
 
 /** protocol.TranscriptDefaultLimit … TranscriptMaxMaxChars (internal/common/protocol/transcript.go). */
@@ -236,7 +236,7 @@ export function renderTranscript(wi: string, ans: protocol.TranscriptAnswer): st
     let kind = `${e.role ?? ''}/${e.kind ?? ''}`;
     if ((e.tool ?? '') !== '') kind += ' ' + e.tool;
     if (e.is_error) kind += ' (error)';
-    let body = goTrimSpace((e.kind === TranscriptKindToolCall ? e.input : e.text) ?? '');
+    let body = trimSpace((e.kind === TranscriptKindToolCall ? e.input : e.text) ?? '');
     const nl = body.indexOf('\n');
     if (nl >= 0) body = body.slice(0, nl) + ' …';
     const r = [...body];

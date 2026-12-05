@@ -110,7 +110,7 @@ async function openSignedIn(page: Page, fake?: Fake) {
 
 async function openHostSettings(page: Page) {
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '主机', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
 }
 
 /**
@@ -368,9 +368,6 @@ test('Settings → 主机 lists every host, edits a host\'s name, address and ke
   await openHostSettings(page);
   const dialog = settings(page);
   await expect(dialog.getByRole('heading', { name: '主机', exact: true })).toBeVisible();
-  // SETFIX C1 (polyforge#286): what of this page the Mac keeps rather than the host.
-  await expect(dialog.getByRole('heading', { name: '常规', exact: true }).locator('xpath=..').getByRole('paragraph'))
-    .toHaveText('名称、地址、密钥与主机列表只记在这台 Mac 上，其余作用于当前主机。');
   const current = dialog.getByRole('region', { name: '当前主机' });
   await expect(current.getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
   await expect(current.getByLabel('主机地址')).toHaveValue(office.origin);

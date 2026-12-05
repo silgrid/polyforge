@@ -11,6 +11,10 @@ export type HarnessOptions = {
   catalog?: { models: CatalogModel[]; defaultModel?: ModelRef } | null;
 };
 
+/** A thinking level's name on every page (CU2: one list; minimal is 最低); a level not listed reads as itself. */
+const effortNames = new Map(Object.entries({ off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高' }));
+export const effortLabel = (level: string) => effortNames.get(level) ?? level;
+
 export const sameModel = (a?: ModelRef, b?: ModelRef) => a?.id === b?.id && a?.provider === b?.provider;
 const text = (value: unknown) => typeof value === 'string' && value.trim() && value.length <= 256 && !/[\u0000-\u001f\u007f]/.test(value)
   ? value : undefined;

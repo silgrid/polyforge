@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { repoRoot, runPf } from './helpers.ts';
 
 interface Step {
@@ -125,7 +125,7 @@ function tsPf(args: string[], stdin: string, cwd: string): Promise<Ran> {
 /** A file's bytes as a Go string (null: absent). */
 const read = (p: string): string | null => {
   try {
-    return gotext.decodeGoString(readFileSync(p));
+    return gostd.decodeGoString(readFileSync(p));
   } catch {
     return null;
   }
@@ -154,7 +154,7 @@ test('G4: `pf config set|unset` writes the recorded bytes and says the recorded 
     const goPath = join(dir, 'go', 'cli.toml');
     const tsPath = join(dir, 'ts', 'cli.toml');
     mkdirSync(join(dir, 'ts'));
-    if (name !== 'empty') writeFileSync(tsPath, gotext.encodeGoString(expand(text)), { mode: 0o600 });
+    if (name !== 'empty') writeFileSync(tsPath, gostd.encodeGoString(expand(text)), { mode: 0o600 });
     let r = 0;
     for (const [i, st] of steps.entries()) {
       for (const json of st.args[0] === 'get' || st.args[0] === 'list' || st.expect === 'stale' ? [false, true] : [false]) {

@@ -295,15 +295,17 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
 
     await rail(page).getByRole('button', { name: '设置', exact: true }).click();
     const settings = page.getByRole('dialog', { name: '设置', exact: true });
+    // 外观 holds the sizes and the layout (S3); a choice of a few short options is segments (C10).
     await settings.getByRole('slider', { name: '对话字号' }).fill('18');
-    await settings.getByLabel('会话宽度').selectOption('narrow');
-    await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
-    await settings.getByLabel('发送快捷键').selectOption('modifier');
+    await settings.getByRole('group', { name: /^会话宽度/ }).getByRole('radio', { name: '窄', exact: true }).check();
     await settings.getByRole('slider', { name: '窗格最小宽度' }).press('Home');
     await settings.getByRole('switch', { name: '紧凑列表' }).check();
+    await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+    await settings.getByRole('group', { name: /^发送快捷键/ }).getByRole('radio', { name: 'Ctrl / ⌘ + Enter', exact: true }).check();
     // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
     await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
-    await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['常规', 'Harness', '能力档', 'Polyforge']);
+    await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('button')).toHaveText(['外观', '使用偏好', '终端', '此主机',
+      'GitHub', '对外访问', '手机', '开发环境', 'Harness', '子代理', '能力档', '连接', '项目', '工作空间']);
     await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
     const expectApplied = async () => {
@@ -324,7 +326,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   });
 });
 
-// 设置 → 外观 → 对话字号 is pi-web's slider (12–24 px, step 1, ↺ back to 14); 窗格最小宽度 carries the same ↺ (back to 640).
+// 设置 › 外观 › 对话字号 is pi-web's slider (12–24 px, step 1, ↺ back to 14); 窗格最小宽度 (外观 › 布局) carries the same ↺ (back to 640).
 test('the chat font size slider steps by keyboard, sizes the conversation as it moves, persists, and resets to 14', async ({ page }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
@@ -381,13 +383,15 @@ test('the chat font size slider steps by keyboard, sizes the conversation as it 
   await expect.poll(bodySize).toBe('14px');
   await expect.poll(async () => (await savedState(page)).chatFontSize).toBe('14');
 
-  await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+  // 窗格最小宽度 is on 外观 › 布局 as well, beside the font sizes.
   const width = settings.getByRole('slider', { name: '窗格最小宽度' });
   const resetWidth = settings.getByRole('button', { name: '重置窗格最小宽度', exact: true });
   await expect(width).toHaveValue('640');
   await expect(resetWidth).toBeDisabled();
   await width.press('Home');
   await expect(width).toHaveValue('280');
+  // A slider writes once it comes to rest; ↺ then writes the default at once.
+  await expect.poll(async () => (await savedState(page)).paneMinWidth).toBe('280');
   await resetWidth.click();
   await expect(width).toHaveValue('640');
   await expect(resetWidth).toBeDisabled();
@@ -478,7 +482,6 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('slider', { name: '对话字号' }).fill('18');
-  await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
   await settings.getByRole('switch', { name: '紧凑列表' }).check();
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
   await page.getByRole('separator', { name: '调整会话导航宽度', exact: true }).press('End');

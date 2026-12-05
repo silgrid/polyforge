@@ -4,7 +4,7 @@
 // step order the dispatch header (part 1 of the prompt) and the hand-off document's opening (D2d) share. The rest
 // of handoff.go (stepOrderLines, the hand-off routing, the opening) is D2d's.
 
-import { parseRFC3339Nano } from '@polyforge/pf-core/capsule';
+import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import type { driver } from '../../seams/index.ts';
 import { handoffOf, read, sprintf, type Labels } from '../../stepcall/index.ts';
 import type { Outcome } from '../state/index.ts';

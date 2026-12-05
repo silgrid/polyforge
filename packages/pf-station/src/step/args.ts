@@ -7,7 +7,7 @@
 // keeps its text. The checked decode itself is E2's (jobs/body.ts decodeChecked): one copy (CDEDUP).
 
 import { GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { decodeChecked } from '../jobs/body.ts';
 
 /** Every decoded string with its invalid UTF-8 (a lone surrogate of the lossless Go string) as U+FFFD; RawMessage kept. */
@@ -26,6 +26,6 @@ function wellFormed(v: unknown): unknown {
  */
 export function decodeArgs<T>(t: GoType<T>, raw: GoRawJSON | undefined): T {
   let text = raw?.text ?? '';
-  if (gotext.trimSpace(text) === '') text = '{}';
+  if (gostd.trimSpace(text) === '') text = '{}';
   return wellFormed(decodeChecked(t, text, true, "the call's args: ")) as T;
 }

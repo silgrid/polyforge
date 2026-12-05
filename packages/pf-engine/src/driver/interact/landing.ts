@@ -6,7 +6,7 @@
 // cfg.intervalLeases (K0 driver.IntervalLeases, implemented by E4); tokens never reach a step, an event or a log.
 // leaseInterval is D2a's (driver/state).
 
-import { capsule } from '@polyforge/pf-core';
+import { gostd } from '@polyforge/pf-core';
 import type { driver } from '../../seams/index.ts';
 import { currentSpawnN, fact, snapshot } from '../loop/index.ts';
 import { TransLeaseMark, TransLeaseReentry, emit, leaseInterval, now, transition, type DriverCore } from '../state/index.ts';
@@ -22,7 +22,7 @@ function cycleInfoOf(hold: driver.IntervalLease): driver.LeaseCycleInfo | null {
 
 /** time.Time.UTC().Format(time.RFC3339Nano) of a Date. */
 function rfc3339Nano(t: Date): string {
-  return capsule.formatRFC3339NanoUTC(BigInt(t.getTime()) * 1_000_000n);
+  return gostd.formatRFC3339NanoUTC(BigInt(t.getTime()) * 1_000_000n);
 }
 
 /** The landing-lock events (non-secret: the ticket, the interval, the queue position and the reason). */

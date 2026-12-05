@@ -9,7 +9,8 @@
 import { statfsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { lstatSync } from 'node:fs';
-import { isNotExist, PathError, SkipDir, strerror, walkDir } from './gofs.ts';
+import { SkipDir, walkDir } from './gofs.ts';
+import { isNotExist, pathError, strerror } from '@polyforge/pf-core/gostd';
 import { capRows, docChDisk, fmtSize, type DoctorCheck } from './report.ts';
 
 /** the used share of a filesystem above which the row warns */
@@ -35,7 +36,7 @@ export function statfsDisk(path: string): DiskFS | Error {
   try {
     info = statSync(path, { bigint: true });
   } catch (e) {
-    return new PathError('stat', path, e);
+    return pathError('stat', path, e);
   }
   const total = st.blocks * st.bsize;
   const free = st.bfree * st.bsize;
