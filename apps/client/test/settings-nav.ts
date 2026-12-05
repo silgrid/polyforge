@@ -12,7 +12,7 @@ export const settingsNav = (page: Page) => settingsDialog(page).getByRole('navig
 /** The desktop's first-level rows that list pages, and their pages (nav.tsx groups with a `list` category). */
 export const settingsLists: Readonly<Record<'界面' | '主机', readonly string[]>> = {
   界面: ['外观', '使用偏好', '终端'],
-  主机: ['此主机', '这台 Mac 保存的主机', 'GitHub', 'Git 身份', '对外访问', '手机', '开发环境'],
+  主机: ['此主机', '健康检查', '这台 Mac 保存的主机', 'GitHub', 'Git 身份', '对外访问', '手机', '开发环境'],
 };
 /** AIHub's pages as the tabs of its page (nav.tsx's `tabs` category): page name → tab name. */
 export const aihubTabNames: Readonly<Record<'连接' | '项目' | '用户', string>> = { 连接: '详情', 项目: '项目', 用户: '用户' };
@@ -39,10 +39,13 @@ export function settingsEntry(page: Page, name: string): Locator {
 }
 
 /**
- * Goes to a page by its name (设置 open): its first-level row, then its list's row or its AIHub tab. 连接 is AIHub's
- * first page: an AIHub page with no AIHub yet (its empty state, no tabs) or still reading is on it already.
+ * Goes to a page by its name (设置 open): its first-level row, then its list's row or its AIHub tab; on a phone, its row
+ * of the list. 连接 is AIHub's first page: an AIHub page with no AIHub yet (its empty state, no tabs) or still reading is
+ * on it already.
  */
 export async function goToSettings(page: Page, name: string) {
+  // A phone lists every page at its first level (its groups' rows, dev.30 M-SETTINGS).
+  if (await settingsDialog(page).getAttribute('data-phone')) return settingsNav(page).getByRole('button', { name, exact: true }).click();
   const row = settingsRowOf(name);
   await settingsNav(page).getByRole('button', { name: row, exact: true }).click();
   if (row === name) return;
@@ -68,3 +71,11 @@ export async function showHostTab(page: Page, name: '连接' | '资源与安装'
   // A tab with nothing in it is left out (a remote host keeps no data on this Mac: no 数据).
   if (await tab.count()) await tab.click();
 }
+
+/** A host page's tab (the Mac app's 此主机 or a saved host's page), clicked: it must be there. */
+export const hostTab = (page: Page, name: '连接' | '资源与安装' | '数据') =>
+  settingsDialog(page).getByRole('tablist', { name: '主机页签', exact: true }).getByRole('tab', { name, exact: true });
+
+/** The AIHub list's AIHubs (a desktop's: each row beside its fold, not the fold nor its projects). */
+export const aihubRows = (page: Page) => settingsDialog(page).getByRole('navigation', { name: 'AIHub 列表', exact: true })
+  .locator('.pf-aihub-tree-head > button.pf-settings-list-row');

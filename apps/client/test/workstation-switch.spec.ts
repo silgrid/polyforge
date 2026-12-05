@@ -1,7 +1,7 @@
 // carries: apps/client/src/renderer/WorkstationMenu.tsx, apps/client/src/renderer/client-workstations.ts, apps/client/src/renderer/settings/WorkstationDialog.tsx, apps/client/src/renderer/settings/SettingsWorkstations.tsx, apps/client/src/renderer/workstations.css, apps/client/src/shared/workstation-install.ts, apps/client/src/shared/workstation-copy.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { expectSettingsPage, goToSettings } from './settings-nav.ts';
+import { expectSettingsPage, goToSettings, hostTab, settingsList } from './settings-nav.ts';
 
 // The Mac app's host bridge (window.polyforgeClient.workstations) and its local-only export bridge, faked in the page:
 // each call is recorded, and a test sets the next results through window.__fakeResults.
@@ -109,9 +109,6 @@ async function openSignedIn(page: Page, fake?: Fake) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
-const category = (page: Page, name: string) =>
-  settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name, exact: true });
-
 async function openHostSettings(page: Page, name = '此主机') {
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, name);
@@ -148,6 +145,7 @@ test('outside a secure context (a host page over plain HTTP elsewhere than loopb
   await openSignedIn(page, { rows: [localRow(false), shown, lab], installer });
   expect(await page.evaluate(() => 'clipboard' in navigator)).toBe(false);
   await openHostSettings(page);
+  await hostTab(page, '资源与安装').click();
   const params = settings(page).getByRole('region', { name: '安装参数' });
   await params.getByRole('button', { name: '复制重装命令' }).click();
   await expect(params.getByRole('status')).toHaveText('已复制重装命令。');
@@ -389,6 +387,9 @@ test('此主机 edits the shown host in place; 这台 Mac 保存的主机 lists 
   await expect(current.getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
   await expect(current.getByLabel('主机地址')).toHaveValue(office.origin);
   await expect(current.getByLabel('密钥', { exact: true })).toHaveAttribute('placeholder', '已配置');
+  // Its tabs (dev.31): 连接 first, then 资源与安装 with the two layers and the install; a remote host keeps no 数据 here.
+  await expect(dialog.getByRole('tablist', { name: '主机页签', exact: true }).getByRole('tab')).toHaveText(['连接', '资源与安装']);
+  await hostTab(page, '资源与安装').click();
   await expect(dialog.getByRole('region', { name: '版本', exact: true }).locator('.pf-settings-row-label')).toHaveText(['镜像版本', 'Bundle 版本', 'Harness']);
   await expect(dialog.getByRole('button', { name: /修改|编辑/ })).toHaveCount(0);
   // The host list is a page of its own (Q3): 此主机 lists no other host.
@@ -525,6 +526,8 @@ test('此主机 edits the shown host in place; 这台 Mac 保存的主机 lists 
 test('「导出数据」 on this Mac\'s own host: progress from the app, the file in a toast with Finder, nothing on cancel, the reason on failure @host30', async ({ page }, info) => {
   await openSignedIn(page, { rows: [localRow(), office], installer, exporting: true });
   await openHostSettings(page);
+  // This Mac's own host: its third tab, 数据.
+  await hostTab(page, '数据').click();
   const current = settings(page).getByRole('region', { name: '数据', exact: true });
   const exportButton = current.getByRole('button', { name: '导出数据' });
   // Beside it, that the host pauses meanwhile (BH24).
@@ -616,7 +619,9 @@ test('without the bridge a browser keeps its own host and password sign-in; an o
   await expect(options(page).getByRole('button')).toHaveText([`${host}${new URL(page.url()).origin}`]);
   await page.keyboard.press('Escape');
   await openHostSettings(page);
-  await expect(category(page, '这台 Mac 保存的主机')).toHaveCount(0);
+  // 主机's list has no saved hosts without the app's host bridge.
+  await expect(settingsList(page, '主机').getByRole('button', { name: '此主机', exact: true })).toBeVisible();
+  await expect(settingsList(page, '主机').getByRole('button', { name: '这台 Mac 保存的主机', exact: true })).toHaveCount(0);
   await expect(settings(page).getByRole('button', { name: '添加远程主机' })).toHaveCount(0);
   await expect(settings(page).getByRole('button', { name: '退出此浏览器' })).toBeVisible();
   await expect(settings(page).getByText('更新 Polyforge Mac 应用后可添加和切换远程主机。')).toHaveCount(0);
@@ -632,7 +637,8 @@ test('without the bridge a browser keeps its own host and password sign-in; an o
   await older.keyboard.press('Escape');
   await openHostSettings(older);
   await expect(settings(older).getByText('更新 Polyforge Mac 应用后可添加和切换远程主机。')).toBeVisible();
-  await expect(category(older, '这台 Mac 保存的主机')).toHaveCount(0);
+  await expect(settingsList(older, '主机').getByRole('button', { name: '此主机', exact: true })).toBeVisible();
+  await expect(settingsList(older, '主机').getByRole('button', { name: '这台 Mac 保存的主机', exact: true })).toHaveCount(0);
   await expect(settings(older).getByRole('button', { name: /退出登录|退出此浏览器/ })).toHaveCount(0);
 });
 
@@ -648,6 +654,11 @@ test('the shown remote host is removed from 此主机\'s 危险操作: a confirm
   await expect(remove).toHaveAttribute('data-kind', 'secondary');
   await expect(remove).toHaveAttribute('data-size', 'small');
   await expect(danger).toContainText('只删这台 Mac 上的地址和密钥，服务器上的主机不动。');
+  // It is on 连接 alone: 资源与安装 shows no removal (dev.31 SETLAYOUT).
+  await hostTab(page, '资源与安装').click();
+  await expect(dialog.getByRole('region', { name: '版本', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '从这台 Mac 移除', exact: true })).toHaveCount(0);
+  await hostTab(page, '连接').click();
   await remove.click();
   const confirm = page.getByRole('dialog', { name: '从这台 Mac 移除「办公室 Linux」？' });
   await expect(confirm).toContainText('只删这台 Mac 上的地址和密钥，服务器数据不动。');
@@ -684,8 +695,13 @@ test('the shown remote host is removed from 此主机\'s 危险操作: a confirm
 test('「从这台 Mac 移除」 is only on a shown remote host\'s 此主机: never on 本机, nor without 本机 to switch to, nor in an older Mac app @host30', async ({ page, context }) => {
   await openSignedIn(page, { rows: [localRow(), office], installer });
   await openHostSettings(page);
-  await expect(settings(page).getByRole('region', { name: '版本', exact: true })).toBeVisible();
+  // 本机: no removal on 连接 (where a remote host has it), nor on its other tabs.
+  await expect(settings(page).getByRole('region', { name: '连接', exact: true })).toBeVisible();
   await expect(settings(page).getByRole('button', { name: /移除/ })).toHaveCount(0);
+  for (const tab of ['资源与安装', '数据'] as const) {
+    await hostTab(page, tab).click();
+    await expect(settings(page).getByRole('button', { name: /移除/ })).toHaveCount(0);
+  }
 
   // A Mac without its own host (no 本机 row): the window has nowhere to go first.
   const noLocal = await context.newPage();

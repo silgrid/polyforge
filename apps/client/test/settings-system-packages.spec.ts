@@ -1,6 +1,7 @@
 // carries: apps/client/src/renderer/settings/SettingsSystemPackages.tsx, apps/client/src/renderer/settings/SettingsEnvironment.tsx, apps/client/src/renderer/settings/health-client.ts
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 
 // 设置 › 主机 › 开发环境 › 系统软件包 against a scripted GET/POST /api/host/system-packages (the route's shapes,
 // workstation/service/system-packages.ts): a root host installs the names typed (checked first), shows the job with its
@@ -35,7 +36,7 @@ async function open(page: Page) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '开发环境', exact: true }).click();
+  await goToSettings(page, '开发环境');
 }
 
 test('a root host installs the names typed, after checking them, and shows the job and the list', async ({ page }) => {
@@ -93,7 +94,7 @@ test('a host that does not run as root says how to switch and has no form; a hos
   await script(page, { views: [view()], status: 404 });
   await page.getByRole('button', { name: '关闭设置', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '开发环境', exact: true }).click();
+  await goToSettings(page, '开发环境');
   await expect(settings(page).getByRole('region', { name: '开发环境', exact: true })).toBeVisible();
   await expect(section(page)).toHaveCount(0);
 });

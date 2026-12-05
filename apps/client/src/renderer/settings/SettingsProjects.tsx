@@ -102,7 +102,9 @@ export function SettingsProjects({ props, aihub, target = {}, navigate }: {
  * One AIHub's projects as the 项目 tab of its page (a desktop's AIHub, owner 12-05): the project picked in the AIHub
  * list on the left (`project`), or, none picked, that AIHub's projects with 「新建项目」; `onSelect` picks one.
  */
-export type ProjectsPane = { profile: string; project?: string; onSelect: (project: string) => void };
+export type ProjectsPane = { profile: string; project?: string; onSelect: (project: string) => void;
+  /** Counts the AIHub page's 「刷新」: the project shown is read again on each. */
+  revision: number };
 
 export function ProjectsView({ props, aihub, target = {}, navigate, projects, pane }: {
   props: SettingsViewProps; aihub?: HostAihubRead; target?: SettingsTarget; navigate?: Navigate; projects: ProjectList; pane?: ProjectsPane;
@@ -147,7 +149,7 @@ export function ProjectsView({ props, aihub, target = {}, navigate, projects, pa
   useEffect(() => {
     if (!shown) { detailAbort.current?.abort(); setDetail({ loading: false }); return; }
     void loadDetail(shown);
-  }, [shownKey, loadDetail]);
+  }, [shownKey, loadDetail, pane?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** After a write: the answer's detail when it came, else a fresh read; the list follows quietly (roles, counts). */
   function written(target: Selection, next: ProjectDetail | undefined) {

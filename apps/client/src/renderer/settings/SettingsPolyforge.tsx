@@ -109,6 +109,8 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
 }) {
   const [added, setAdded] = useState<string>();
   const [adding, setAdding] = useState(false);
+  // Counts the page's 「刷新」: the project shown on 项目 is read again with the rest.
+  const [revision, setRevision] = useState(0);
   const { cells, onAddCell, onRefreshSettings, onSetCellLimit, workstation } = props;
   const connected = Boolean(workstation?.connected);
   const read = props.polyforgeSettingsRead;
@@ -187,6 +189,7 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
       actions={connected && onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={read?.loading} onClick={() => {
         void onRefreshSettings();
         void merged?.projects.loadList();
+        setRevision(value => value + 1);
       }}>刷新</Button>} />
     {!connected && <p className="pf-settings-muted" role="status">未连接主机</p>}
   </>;
@@ -225,7 +228,7 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
       <section className="pf-settings-detail" aria-label="AIHub 详情" hidden={level.list}>
         {merged && profile && <PageTabs label="AIHub 页签" tabs={tabs} value={tab} onChange={next => navigate(next)} />}
         {merged && profile && tab === 'projects' ? <ProjectsView props={props} aihub={aihub} navigate={navigate} projects={merged.projects}
-          pane={{ profile, project: merged.project, onSelect: name => merged.selectProject(name) }} />
+          pane={{ profile, project: merged.project, onSelect: name => merged.selectProject(name), revision }} />
         : merged && profile && tab === 'users' ? <SettingsUsers props={props} target={merged.target} only={profile} />
         : builtinSelected
         ? <BuiltinDetails read={aihub} connected={connected} local={Boolean(workstation?.local)}

@@ -2,7 +2,7 @@
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
-import { goToSettings } from './settings-nav.ts';
+import { goToSettings, hostTab, showHostTab } from './settings-nav.ts';
 import { aihubReason } from '../src/shared/bundle-update-reasons.ts';
 import { centre, regionAt } from './app-region.ts';
 import type { PrecheckResult, RemoteInstallEvent } from '../src/shared/client-app-bridge.ts';
@@ -923,14 +923,16 @@ const localResources = {
   effective: { cpus: 2, memoryMiB: 8192 }, engine: 'bundled', applied: false,
 };
 
-async function openHostSettings(page: Page, name = '此主机') {
+/** Settings → 主机 › `name`; on the Mac app's 此主机, its tab `tab` (dev.31 SETLAYOUT: 连接, 资源与安装, 数据). */
+async function openHostSettings(page: Page, name = '此主机', tab?: '连接' | '资源与安装' | '数据') {
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name, exact: true }).click();
+  await goToSettings(page, name);
+  if (tab) await showHostTab(page, tab);
 }
 
 test('此主机 on this Mac: the limits and what runs now; a change asks before 重启本机 (red), 稍后 only saves; blank fields are the defaults @host30', async ({ page }, info) => {
   await openSignedIn(page, { rows: [localRow(), office], local: localResources });
-  await openHostSettings(page);
+  await openHostSettings(page, '此主机', '资源与安装');
   const row = settings(page).getByRole('region', { name: '资源上限' });
   await expect(row).toContainText('本设备');
   await expect(row.getByText('CPU 7 核 · 内存 11.2 GiB（这台 Mac 10 核 / 16 GiB）')).toBeVisible();
@@ -988,7 +990,7 @@ test('Settings → 主机 on this Mac: a Kiri the user started is said and refus
   const other = { ...localResources, effective: undefined, engine: 'other', saved: { cpus: 4, memoryMiB: 6144 } };
   await openSignedIn(page, { rows: [localRow(), office], local: other });
   await setResults(page, { restartLocal: { ok: false, message: resources.userKiri, engine: 'other' } });
-  await openHostSettings(page);
+  await openHostSettings(page, '此主机', '资源与安装');
   const row = settings(page).getByRole('region', { name: '资源上限' });
   await expect(row.getByText('CPU 4 核 · 内存 6 GiB（这台 Mac 10 核 / 16 GiB）')).toBeVisible();
   await expect(row.getByText(resources.notApplied)).toBeVisible();
@@ -1021,7 +1023,7 @@ test('Settings → 主机 on a remote host installed over SSH: its limits in pla
   const shown = { ...office, current: true };
   await openSignedIn(page, { rows: [localRow(false), shown, lab] });
   await setResults(page, { targets: officeTarget, hosts: { ok: true, facts, hosts: [remoteHost({ cpus: 5, memoryMiB: 22937 })] } });
-  await openHostSettings(page);
+  await openHostSettings(page, '此主机', '资源与安装');
   const row = settings(page).getByRole('region', { name: '资源上限' });
   await expect(row.getByText('CPU 5 核 · 内存 22.4 GiB（服务器 8 核 / 32 GiB）')).toBeVisible();
   const limits = row.getByRole('group', { name: resources.limits });
@@ -1075,7 +1077,7 @@ test('Settings → 主机 on a remote host: applying says what restarts, shows p
     hosts: [{ ok: true, facts, hosts: [remoteHost({ cpus: 5, memoryMiB: 22937 })] }, { ok: true, facts, hosts: [remoteHost({ cpus: 6, memoryMiB: 16384 })] }],
     updateResources: ['hold'],
   });
-  await openHostSettings(page);
+  await openHostSettings(page, '此主机', '资源与安装');
   const row = settings(page).getByRole('region', { name: '资源上限' });
   const limits = row.getByRole('group', { name: resources.limits });
   const cpus = limits.getByLabel('CPU 上限（核）');
@@ -1152,6 +1154,8 @@ test('这台 Mac 保存的主机: another remote host\'s limits are edited the s
   await openHostSettings(page, '这台 Mac 保存的主机');
   const all = settings(page).getByRole('region', { name: '主机', exact: true });
   await all.getByRole('button', { name: /^办公室 Linux/ }).click();
+  // A saved remote host's limits are under its 资源与安装.
+  await hostTab(page, '资源与安装').click();
   const row = settings(page).getByRole('region', { name: '办公室 Linux' }).getByRole('region', { name: '资源上限' });
   // No limit yet (a container started without one): blank fields, the server's 70 % if applied as they are.
   await expect(row.getByText(resources.unlimited)).toBeVisible();
@@ -1172,6 +1176,7 @@ test('这台 Mac 保存的主机: another remote host\'s limits are edited the s
   await all.getByRole('button', { name: /^实验室/ }).click();
   await expect(settings(page).getByRole('region', { name: '实验室' })).toBeVisible();
   await expect.poll(async () => (await named(page, 'targets')).length).toBe(2);
+  await hostTab(page, '资源与安装').click();
   await expect(settings(page).getByRole('region', { name: '资源上限' })).toHaveCount(0);
   expect(await named(page, 'connect')).toHaveLength(2);
 });
@@ -1225,6 +1230,9 @@ test('Settings → 主机: an HTTPS host without a saved CA or SSH target says t
   await page.goto('about:blank');
   await openSignedIn(page, { rows: [localRow(false), { ...office, current: true }] });
   await openHostSettings(page);
-  await expect(settings(page).getByRole('region', { name: '版本', exact: true })).toBeVisible();
+  // 网络 would be on 连接, the tab shown first.
+  await expect(settings(page).getByRole('region', { name: '连接', exact: true })).toBeVisible();
   await expect(settings(page).getByRole('region', { name: settingsCopy.network, exact: true })).toHaveCount(0);
+  await hostTab(page, '资源与安装').click();
+  await expect(settings(page).getByRole('region', { name: '版本', exact: true })).toBeVisible();
 });
