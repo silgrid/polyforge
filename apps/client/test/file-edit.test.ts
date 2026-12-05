@@ -234,3 +234,14 @@ test('Tab and Shift+Tab indent the caret, a selection within a line, and whole l
   // Nothing to take off: no change (no empty undo step).
   assert.equal(apply('a\nb', 0, 3, '  ', true), undefined);
 });
+
+test('a phone\'s 缩进 indents the caret\'s whole line, an empty one too, as VS Code\'s Indent Line; across lines as Tab', quick, () => {
+  const apply = (value: string, start: number, end: number) => {
+    const change = indentSelection(value, start, end, '  ', false, true);
+    return change && { text: value.slice(0, change.from) + change.text + value.slice(change.to), start: change.start, end: change.end };
+  };
+  assert.deepEqual(apply('x\nab', 4, 4), { text: 'x\n  ab', start: 6, end: 6 });
+  assert.deepEqual(apply('x\nabc', 3, 4), { text: 'x\n  abc', start: 5, end: 6 });
+  assert.deepEqual(apply('x\n\ny', 2, 2), { text: 'x\n  \ny', start: 4, end: 4 });
+  assert.deepEqual(apply('a\n\nb\nc', 0, 4), { text: '  a\n\n  b\nc', start: 0, end: 8 });
+});

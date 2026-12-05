@@ -1,6 +1,6 @@
-// carries: apps/client/src/renderer/WorkflowsView.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/workflow-client.ts, apps/client/src/renderer/workflow-dag.tsx, apps/client/src/renderer/workflow-detail.tsx, apps/client/src/renderer/workflow-editor.tsx, apps/client/src/renderer/workflow-parts.tsx, apps/client/src/renderer/workflow-publish.tsx, apps/client/src/renderer/workflow-model.ts, apps/client/src/renderer/workflow-view.css
+// carries: apps/client/src/renderer/WorkflowsView.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/workflow-client.ts, apps/client/src/renderer/workflow-dag.tsx, apps/client/src/renderer/workflow-detail.tsx, apps/client/src/renderer/workflow-editor.tsx, apps/client/src/renderer/workflow-parts.tsx, apps/client/src/renderer/workflow-publish.tsx, apps/client/src/renderer/workflow-model.ts, apps/client/src/renderer/workflow-view.css, apps/client/src/renderer/workflow-history.tsx, apps/client/src/renderer/workflow-patch.tsx, apps/client/src/renderer/SessionTools.tsx
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { join } from 'node:path';
 import { viteHarness } from './vite-harness.ts';
 
@@ -133,7 +133,18 @@ async function fakeHost(page: Page, options: Options = {}) {
   // publishedRev: the rev whose content the workspace's lane holds (the copied rev 1 of a published lane, or the last one
   // published), so the host's DraftRow.matchesPublished.
   type DraftState = { id: string; lane: string; workspace: string; editing: boolean; publishedVersion: number | null; revs: Rev[];
-    rejected: Json | null; sessionId: string | null; turns: number; publishedRev: number | null };
+    rejected: Json | null; sessionId: string | null; turns: number; publishedRev: number | null; restoredFrom?: number };
+  // The host's history of each custom lane (WFS §1.3), newest last here: notes was published twice, v2 is what runs.
+  type Version = { version: number; at: number; files: Record<string, string>; draftId?: string; rev?: number; deleted?: true };
+  const notesV2 = { 'workflow.yaml': 'name: notes\nsteps:\n  - id: draft\n  - id: check\n', 'README.md': '# notes\n\n起草并核对。\n',
+    'steps/draft.md': '# draft\n', 'steps/check.md': '# check\n' };
+  const history: Record<string, Version[]> = { notes: [
+    { version: 1, at: Date.UTC(2026, 11, 1, 9), files: { 'workflow.yaml': 'name: notes\nsteps:\n  - id: draft\n', 'README.md': '# notes\n',
+      'steps/draft.md': '# draft\n' }, draftId: 'd00000000000000a', rev: 2 },
+    { version: 2, at: Date.UTC(2026, 11, 2, 9), files: notesV2, draftId: 'd00000000000000a', rev: 5 },
+  ] };
+  /** What a workspace lane holds now: its last history version, unless deleted since. */
+  const running = (lane: string) => { const last = history[lane]?.at(-1); return last && !last.deleted ? last : undefined; };
   const drafts = new Map<string, DraftState>();
   let nextDraft = 1;
   let staleOnce = options.staleOnce ?? false;
@@ -143,16 +154,17 @@ async function fakeHost(page: Page, options: Options = {}) {
   const newDraft = (lane: string, workspace: string, from: Json): DraftState => {
     const id = `d${String(nextDraft++).padStart(15, '0')}`;
     const blank = from.source === 'blank';
-    const editing = from.source === 'workspace';
+    const restored = from.source === 'history' ? history[lane]?.find(item => item.version === from.version) : undefined;
+    const editing = from.source === 'workspace' || Boolean(restored && running(lane));
     const files: Record<string, string> = blank ? { 'workflow.yaml': `name: ${lane}\nsteps:\n  - id: work\n    budget: {wall_minutes: 30}\n`, 'steps/work.md': '# work\n', 'README.md': `# ${lane}\n` }
-      : editing ? { 'workflow.yaml': 'name: notes\nsteps:\n  - id: draft\n  - id: check\n', 'README.md': '# notes\n\n起草并核对。\n', 'steps/draft.md': '# draft\n', 'steps/check.md': '# check\n' }
-        : { 'workflow.yaml': importYaml, 'README.md': '# docs-flow\n\n复制自 develop。\n' };
-    const state: DraftState = { id, lane, workspace, editing, publishedVersion: editing ? 2 : null, rejected: null, sessionId: null, turns: 0,
-      publishedRev: editing ? 1 : null, revs: [{
+      : restored ? restored.files : editing ? notesV2 : { 'workflow.yaml': importYaml, 'README.md': '# docs-flow\n\n复制自 develop。\n' };
+    const state: DraftState = { id, lane, workspace, editing, publishedVersion: editing ? running(lane)?.version ?? null : null, rejected: null,
+      sessionId: null, turns: 0, publishedRev: editing && !restored ? 1 : null, ...(restored ? { restoredFrom: restored.version } : {}), revs: [{
       rev: 1, author: 'import', note: '', files, review: [], simulate: null,
-      findings: blank || editing ? [] : [budgetError('build', 5), budgetError('review', 6)],
+      findings: blank || editing || restored ? [] : [budgetError('build', 5), budgetError('review', 6)],
       show: blank ? show(lane, 'workspace', [{ id: 'work', budget: { wall_minutes: 30, tool_minutes: 0 } }])
-        : editing ? lanes.notes : show(lane, 'workspace', flowSteps(false).map(item => ({ ...item, budget: { wall_minutes: 0, tool_minutes: 0 } }))),
+        : restored ? show(lane, 'workspace', (restored.files['workflow.yaml'].match(/id: [a-z-]+/g) ?? []).map(item => ({ id: item.slice(4) })))
+          : editing ? lanes.notes : show(lane, 'workspace', flowSteps(false).map(item => ({ ...item, budget: { wall_minutes: 0, tool_minutes: 0 } }))),
     }] };
     drafts.set(id, state);
     return state;
@@ -161,7 +173,8 @@ async function fakeHost(page: Page, options: Options = {}) {
   const head = (draft: DraftState) => draft.revs.at(-1)!;
   const view = (draft: DraftState, rev = head(draft)) => ({
     draft: { id: draft.id, lane: draft.lane, workspace: draft.workspace, createdAt: 1, updatedAt: 2, head: head(draft).rev, editing: draft.editing,
-      base: draft.editing ? { source: 'workspace', lane: draft.lane, contentHash: 'c0' } : { source: 'builtin', lane: 'develop' } },
+      base: draft.restoredFrom ? { source: 'history', lane: draft.lane, version: draft.restoredFrom }
+        : draft.editing ? { source: 'workspace', lane: draft.lane, contentHash: 'c0' } : { source: 'builtin', lane: 'develop' } },
     rev: { rev: rev.rev, author: rev.author, note: rev.note, at: Date.UTC(2026, 11, 3, 10, rev.rev), contentHash: `hash-${rev.rev}`, ok: revOk(rev),
       errors: rev.findings.filter(item => item.severity === 'error').length, warnings: rev.findings.filter(item => item.severity === 'warning').length,
       files: Object.entries(rev.files).map(([path, text]) => ({ path, kind: 'workflow', size: text.length, sha256: 'x', text })),
@@ -221,17 +234,36 @@ async function fakeHost(page: Page, options: Options = {}) {
     const workspace = searchParams.get('workspace') ?? '';
     if (pathname === '/api/workflows' && method === 'GET') {
       return send({ workspace, workflowsDir: '/release/workflows', builtin: ['develop', 'epic', 'integrate', 'micro', 'release'].map(name => row(name, 'builtin')),
-        custom: (custom[workspace] ?? []).map(item => ({ ...item, drafts: [...drafts.values()].filter(draft => draft.workspace === workspace && draft.lane === item.name).map(draft => draft.id) })),
+        // By name, as the host lists them.
+        custom: [...custom[workspace] ?? []].sort((a, b) => a.name.localeCompare(b.name)).map(item => ({ ...item, drafts: [...drafts.values()].filter(draft => draft.workspace === workspace && draft.lane === item.name).map(draft => draft.id) })),
         drafts: [...drafts.values()].filter(draft => draft.workspace === workspace).map(draft => ({ id: draft.id, lane: draft.lane, head: head(draft).rev,
           ok: revOk(head(draft)), updatedAt: 2, base: draft.editing ? { source: 'workspace', lane: draft.lane, contentHash: 'c0' } : { source: 'builtin', lane: 'develop' },
-          rejected: Boolean(draft.rejected), sessionId: draft.sessionId, matchesPublished: draft.publishedRev === head(draft).rev })) });
+          rejected: Boolean(draft.rejected), sessionId: draft.sessionId, matchesPublished: draft.publishedRev === head(draft).rev })),
+        // A lane whose last history version is its delete, while none of its name runs (WFS §1.1 deleted).
+        deleted: workspace === home ? Object.entries(history).flatMap(([name, versions]) => {
+          const last = versions.at(-1);
+          return last?.deleted && !custom[workspace]?.some(item => item.name === name) ? [{ name, version: last.version, at: last.at }] : [];
+        }) : [] });
+    }
+    const historyMatch = pathname.match(/^\/api\/workflows\/([a-z0-9-]+)\/history(?:\/(\d+))?$/);
+    if (historyMatch && method === 'GET') {
+      const versions = history[historyMatch[1]] ?? [];
+      const meta = (item: Version) => ({ version: item.version, contentHash: `v-${item.version}`, at: item.at,
+        ...(item.draftId ? { draftId: item.draftId, rev: item.rev } : {}), ...(item.deleted ? { deleted: true } : {}) });
+      if (!historyMatch[2]) return send({ lane: historyMatch[1], workspace, versions: [...versions].reverse().map(meta) });
+      const item = versions.find(entry => entry.version === Number(historyMatch[2]));
+      if (!item) return send({ error: '历史版本不存在。', code: 'not-found' }, 404);
+      const now = running(historyMatch[1]);
+      return send({ lane: historyMatch[1], workspace, version: meta(item), files: item.files,
+        current: now ? { contentHash: `v-${now.version}`, version: now.version } : null,
+        diff: diff(item.files, now?.files ?? {}).map(({ path, status, patch, added, removed }) => ({ path, status, patch, added, removed })) });
     }
     const laneMatch = pathname.match(/^\/api\/workflows\/([a-z0-9-]+)(\/delete)?$/);
     if (laneMatch && method === 'GET' && !laneMatch[2]) {
       const name = laneMatch[1];
       const lane = custom[workspace]?.some(item => item.name === name) && name !== 'release' ? lanes[name] ?? show(name, 'workspace', developSteps.slice(0, 2)) : lanes[name];
       if (!lane) return send({ error: `${name} 不在该工作空间的工作流里。`, code: 'not-found' }, 404);
-      return send({ workspace, show: lane, version: name === 'notes' ? 2 : null,
+      return send({ workspace, show: lane, version: custom[workspace]?.find(item => item.name === name)?.version ?? null,
         texts: { 'README.md': `# ${name}\n\n${String(lane.description || '工作流说明')}。\n`, 'workflow.yaml': `name: ${name}\n` },
         definitions: Object.fromEntries(lane.steps.map(item => [item.id, { from: item.definition.from, text: `# ${item.id}\n\n${item.id} 的步骤定义。\n` }])),
         skills: Object.fromEntries(lane.steps.flatMap(item => item.skill ? [[item.id, { name: (item.skill as Json).name, from: 'shared', text: '# build skill\n' }]] : [])) });
@@ -251,7 +283,11 @@ async function fakeHost(page: Page, options: Options = {}) {
       }
       if (searchParams.get('expect') !== 'e2' && searchParams.get('expect') !== 'e1') return send({ error: 'bad expect', code: 'bad-request' }, 400);
       custom[workspace] = custom[workspace].filter(item => item.name !== laneMatch[1]);
-      return send({ ok: true, lane: laneMatch[1], workspace, version: 3 });
+      // The host keeps what it deleted as a history version.
+      const kept = running(laneMatch[1]);
+      const version = (history[laneMatch[1]]?.at(-1)?.version ?? 0) + 1;
+      (history[laneMatch[1]] ??= []).push({ version, at: Date.UTC(2026, 11, 4, 9), files: kept?.files ?? { 'workflow.yaml': `name: ${laneMatch[1]}\n` }, deleted: true });
+      return send({ ok: true, lane: laneMatch[1], workspace, version });
     }
     if (pathname === '/api/workflow-drafts' && method === 'POST') {
       if (await held('create')) return;
@@ -263,7 +299,10 @@ async function fakeHost(page: Page, options: Options = {}) {
     const draftMatch = pathname.match(/^\/api\/workflow-drafts\/([0-9a-z]+)(?:\/([a-z]+))?$/);
     const draft = draftMatch ? drafts.get(draftMatch[1]) : undefined;
     if (draftMatch && !draft) return send({ error: '草稿不存在。', code: 'not-found' }, 404);
-    if (draft && !draftMatch![2] && method === 'GET') return send(view(draft));
+    if (draft && !draftMatch![2] && method === 'GET') {
+      const rev = searchParams.get('rev');
+      return send(view(draft, rev ? draft.revs[Number(rev) - 1] : undefined));
+    }
     if (draft && !draftMatch![2] && method === 'DELETE') {
       if (await held('discard')) return;
       if (busyOnce) { busyOnce = false; return send({ error: '会话正在运行。', code: 'session-busy' }, 409); }
@@ -272,8 +311,9 @@ async function fakeHost(page: Page, options: Options = {}) {
     }
     if (draft && draftMatch![2] === 'diff') {
       const from = searchParams.get('from');
-      const before = from === 'published' ? (draft.editing ? { 'workflow.yaml': 'name: notes\n' } : {}) : draft.revs[Number(from) - 1].files;
-      return send({ from: from === 'published' ? 'published' : Number(from), to: head(draft).rev, files: diff(before, head(draft).files) });
+      const before = from === 'published' ? (draft.editing ? running(draft.lane)?.files ?? { 'workflow.yaml': 'name: notes\n' } : {}) : draft.revs[Number(from) - 1].files;
+      const to = draft.revs[Number(searchParams.get('to') ?? head(draft).rev) - 1];
+      return send({ from: from === 'published' ? 'published' : Number(from), to: to.rev, files: diff(before, to.files) });
     }
     if (draft && draftMatch![2] === 'validate') return send({ rev: head(draft).rev, ok: revOk(head(draft)), findings: head(draft).findings, review: head(draft).review });
     if (draft && draftMatch![2] === 'simulate') {
@@ -303,10 +343,18 @@ async function fakeHost(page: Page, options: Options = {}) {
         return send({ error: '预览已过期。', code: 'stale-preview', preview: preview(draft, `review-${head(draft).rev}b`) }, 409);
       }
       if (body.reviewHash !== `review-${head(draft).rev}b` && options.staleOnce) return send({ error: 'stale', code: 'stale-preview', preview: preview(draft) }, 409);
-      (custom[draft.workspace] ??= []).push(row(draft.lane, 'workspace', { version: 1, description: '文档流程', steps: (head(draft).show as { steps: unknown[] }).steps.length }));
+      const version = (history[draft.lane]?.at(-1)?.version ?? 0) + 1;
+      (history[draft.lane] ??= []).push({ version, at: Date.UTC(2026, 11, 5, 9), files: head(draft).files, draftId: draft.id, rev: head(draft).rev });
+      const rows = custom[draft.workspace] ??= [];
+      const steps = (head(draft).show as { steps: unknown[] }).steps.length;
+      const known = rows.find(item => item.name === draft.lane);
+      if (known) Object.assign(known, { version, steps });
+      else rows.push(row(draft.lane, 'workspace', { version, description: '文档流程', steps }));
       lanes[draft.lane] = head(draft).show as ReturnType<typeof show>;
       draft.publishedRev = head(draft).rev;
-      return send({ ok: true, lane: draft.lane, workspace: draft.workspace, dir: '', version: 1, contentHash: `hash-${head(draft).rev}` });
+      draft.editing = true;
+      draft.publishedVersion = version;
+      return send({ ok: true, lane: draft.lane, workspace: draft.workspace, dir: '', version, contentHash: `hash-${head(draft).rev}` });
     }
     if (pathname === '/api/sessions' && method === 'POST' && body.kind === 'workflow-author') {
       const target = drafts.get(String(body.draftId));
@@ -314,29 +362,30 @@ async function fakeHost(page: Page, options: Options = {}) {
       target.sessionId ??= `author-${target.id.slice(-1)}`;
       return send({ success: true, sessionId: target.sessionId, harness: 'pi', cwd: target.workspace, kind: 'workflow-author', draftId: target.id, created: true });
     }
-    if (pathname === '/__fixture/ai-turn') {
-      // The AI's next wf_apply_patch on the open draft (the only one with a session).
-      const target = [...drafts.values()].find(item => item.sessionId);
-      if (!target) return send({}, 404);
-      const previous = head(target);
-      if (rejectAi) {
-        rejectAi = false;
-        target.rejected = { at: 4, author: 'ai', baseRev: previous.rev, note: '加 epic 键', findings: [{ code: 'WFL-190', file: 'workflow.yaml', line: 2, path: 'epic',
-          message: '自定义工作流不能是 epic 类', severity: 'error', rule: 'S10' }] };
-        return send({});
-      }
-      target.turns++;
-      const docs = target.turns >= 2;
-      target.revs.push({ rev: previous.rev + 1, author: 'ai', note: docs ? '加 docs-check 步骤与 lint 脚本' : '补上每步预算', simulate: null,
-        files: docs ? { ...previous.files, 'workflow.yaml': docsYaml, 'scripts/lint.py': lintPy, 'skills/lint.md': '# lint\n\n运行 lint.py。\n' }
-          : { ...previous.files, 'workflow.yaml': budgetYaml },
-        findings: [warning141], review: docs ? docsReview : [], show: show(target.lane, 'workspace', flowSteps(docs), { max_rewinds: 3 }) });
-      target.rejected = null;
-      return send({});
-    }
+    if (pathname === '/__fixture/ai-turn') return send({}, aiTurn() ? 200 : 404);
     return route.fallback();
   });
-  return { requests, bodies, drafts };
+  /** The AI's next wf_apply_patch on the open draft (the only one with a session); false without one. */
+  function aiTurn() {
+    const target = [...drafts.values()].find(item => item.sessionId);
+    if (!target) return false;
+    const previous = head(target);
+    if (rejectAi) {
+      rejectAi = false;
+      target.rejected = { at: 4, author: 'ai', baseRev: previous.rev, note: '加 epic 键', findings: [{ code: 'WFL-190', file: 'workflow.yaml', line: 2, path: 'epic',
+        message: '自定义工作流不能是 epic 类', severity: 'error', rule: 'S10' }] };
+      return true;
+    }
+    target.turns++;
+    const docs = target.turns >= 2;
+    target.revs.push({ rev: previous.rev + 1, author: 'ai', note: docs ? '加 docs-check 步骤与 lint 脚本' : '补上每步预算', simulate: null,
+      files: docs ? { ...previous.files, 'workflow.yaml': docsYaml, 'scripts/lint.py': lintPy, 'skills/lint.md': '# lint\n\n运行 lint.py。\n' }
+        : { ...previous.files, 'workflow.yaml': budgetYaml },
+      findings: [warning141], review: docs ? docsReview : [], show: show(target.lane, 'workspace', flowSteps(docs), { max_rewinds: 3 }) });
+    target.rejected = null;
+    return true;
+  }
+  return { requests, bodies, drafts, history, aiTurn };
 }
 
 let vite: Awaited<ReturnType<typeof viteHarness>>;
@@ -777,28 +826,237 @@ test('a discard that finishes after the owner left the editor leaves the page wh
   await expect(title(page)).toHaveText('notes');
 });
 
-test('on a phone the list and details are read-only, one column at a time, and a draft opens without editing', async ({ page }, info) => {
-  await fakeHost(page, { existingDraft: true });
-  await page.setViewportSize({ width: 390, height: 844 });
+const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
+
+test.describe('on a phone', () => {
+  // A touch screen at the phone layout (owner 12-04 Q4: workflows stay read-only on a phone).
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
+
+  test('the list and details are read-only, one column at a time, and a draft opens without editing', async ({ page }, info) => {
+    await fakeHost(page, { existingDraft: true });
+    await page.goto(url);
+    await expect(names(page, '内置工作流')).toHaveCount(5);
+    await expect(page.getByRole('button', { name: '新建自定义工作流' })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: info.outputPath('wfc-list-390.png'), fullPage: true });
+    await group(page, '内置工作流').getByRole('button', { name: /^develop/ }).click();
+    await expect(list(page)).toBeHidden();
+    await expect(detail(page).getByRole('region', { name: 'develop 步骤图' })).toBeVisible();
+    await expect(detail(page).getByRole('button', { name: '复制为自定义' })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: info.outputPath('wfc-builtin-detail-390.png'), fullPage: true });
+    await detail(page).getByRole('button', { name: '返回列表' }).click();
+    // A custom lane's history reads on a phone too, without a rollback.
+    await group(page, '自定义工作流').getByRole('button', { name: /^notes/ }).click();
+    const versions = detail(page).getByRole('region', { name: '历史版本' }).getByRole('listitem');
+    await expect(versions).toHaveCount(2);
+    await versions.nth(1).getByRole('button', { name: '查看' }).click();
+    await expect(detail(page).getByRole('region', { name: 'v1 与当前版本的差异' })).toBeVisible();
+    await expect(detail(page).getByRole('button', { name: /^(回滚到此版本…|编辑|删除)$/ })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await detail(page).getByRole('button', { name: '返回列表' }).click();
+    await expect(list(page)).toBeVisible();
+    await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
+    await expect(editor(page).getByRole('note')).toHaveText('手机上只能查看草稿：编辑工作流请在电脑或平板上打开。');
+    await expect(page.getByRole('button', { name: '开始对话' })).toHaveCount(0);
+    await expect(editor(page).getByRole('button', { name: /^(发布…|放弃草稿|手动编辑|收起 AI 对话)$/ })).toHaveCount(0);
+    await expect(editor(page).getByRole('region', { name: 'docs-flow 草稿步骤图' })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('wfc-editor-390.png'), fullPage: true });
+  });
+});
+
+test.describe('on a phone, a deleted workflow', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
+
+  test('reads its history under 已删除 but cannot be copied back', async ({ page }) => {
+    const { history } = await fakeHost(page);
+    history.old = [{ version: 1, at: Date.UTC(2026, 10, 30, 9), files: { 'workflow.yaml': 'name: old\nsteps:\n  - id: work\n' }, draftId: 'd00000000000000c', rev: 1 },
+      { version: 2, at: Date.UTC(2026, 11, 1, 9), files: { 'workflow.yaml': 'name: old\nsteps:\n  - id: work\n' }, deleted: true }];
+    await page.goto(url);
+    const gone = list(page).getByRole('region', { name: '已删除', exact: true });
+    await gone.getByText('已删除（1）').click();
+    await gone.getByRole('button', { name: /^old/ }).click();
+    await expect(list(page)).toBeHidden();
+    const versions = detail(page).getByRole('region', { name: '历史版本' }).getByRole('listitem');
+    await expect(versions).toHaveCount(2);
+    await versions.first().getByRole('button', { name: '查看' }).click();
+    await expect(versions.first()).toContainText('工作空间里已没有这个工作流：下面是 v2 的全部内容。');
+    await expect(detail(page).getByRole('button', { name: /^(复制回来…|回滚到此版本…)$/ })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+});
+
+test.describe('in a phone app', () => {
+  // The Android app at a tablet's width (phoneShell): still a phone, still read-only.
+  test.use({ viewport: { width: 1024, height: 768 }, userAgent: `${phoneAgent} PolyforgeAndroid/0.3.0` });
+
+  test('a draft opens read-only however wide the app is', async ({ page }) => {
+    await fakeHost(page, { existingDraft: true });
+    await page.goto(url);
+    await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
+    await expect(page.getByRole('button', { name: '新建自定义工作流' })).toHaveCount(0);
+    await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
+    await expect(editor(page).getByRole('note')).toContainText('手机上只能查看草稿');
+    await expect(page.getByRole('button', { name: '开始对话' })).toHaveCount(0);
+    await expect(editor(page).getByRole('button', { name: /^(发布…|放弃草稿)$/ })).toHaveCount(0);
+  });
+});
+
+test('a window narrower than 900 px edits in one column: the conversation folds away, a hand edit and a publish go through', async ({ page }, info) => {
+  const { bodies } = await fakeHost(page, { existingDraft: true });
+  await page.setViewportSize({ width: 800, height: 900 });
   await page.goto(url);
-  await expect(names(page, '内置工作流')).toHaveCount(5);
-  await expect(page.getByRole('button', { name: '新建自定义工作流' })).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.screenshot({ path: info.outputPath('wfc-list-390.png'), fullPage: true });
-  await group(page, '内置工作流').getByRole('button', { name: /^develop/ }).click();
-  await expect(list(page)).toBeHidden();
-  await expect(detail(page).getByRole('region', { name: 'develop 步骤图' })).toBeVisible();
-  await expect(detail(page).getByRole('button', { name: '复制为自定义' })).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.screenshot({ path: info.outputPath('wfc-builtin-detail-390.png'), fullPage: true });
-  await detail(page).getByRole('button', { name: '返回列表' }).click();
-  await expect(list(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: '新建自定义工作流' })).toBeVisible();
   await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
-  await expect(editor(page).getByRole('note')).toContainText('编辑工作流需要更宽的窗口');
-  await expect(page.getByRole('button', { name: '开始对话' })).toHaveCount(0);
-  await expect(editor(page).getByRole('button', { name: /^(发布…|放弃草稿|手动编辑)$/ })).toHaveCount(0);
-  await expect(editor(page).getByRole('region', { name: 'docs-flow 草稿步骤图' })).toBeVisible();
-  await page.screenshot({ path: info.outputPath('wfc-editor-390.png'), fullPage: true });
+  await expect(editor(page).getByRole('note')).toHaveCount(0);
+  await editor(page).getByRole('button', { name: '开始对话' }).click();
+  const chat = page.getByRole('region', { name: '工作流编辑对话' });
+  await chat.getByRole('button', { name: '假 AI 回合' }).click();
+  const status = editor(page).locator('.wf-editor-status');
+  await expect(status).toHaveText('✓ rev 2 已校验');
+  // One column: the conversation above the preview, nothing wider than the window.
+  const talk = (await editor(page).locator('.wf-chat').boundingBox())!;
+  const graph = (await editor(page).getByRole('region', { name: '草稿步骤图', exact: true }).boundingBox())!;
+  expect(graph.y).toBeGreaterThanOrEqual(talk.y + talk.height);
+  expect(Math.abs(graph.x - talk.x)).toBeLessThan(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(800);
+  await page.screenshot({ path: info.outputPath('wfedit-editor-800.png'), fullPage: true });
+  // Folded, the preview has the page; the conversation stays as it was.
+  await editor(page).getByRole('button', { name: '收起 AI 对话' }).click();
+  await expect(chat).toBeHidden();
+  await editor(page).getByRole('button', { name: '展开 AI 对话' }).click();
+  await expect(chat).toContainText('会话 author-1 · docs-flow');
+  await editor(page).getByRole('button', { name: '收起 AI 对话' }).click();
+  await editor(page).getByRole('button', { name: '手动编辑' }).click();
+  await editor(page).getByRole('combobox', { name: '文件' }).selectOption('README.md');
+  await editor(page).getByRole('textbox', { name: 'README.md 内容' }).fill('# docs-flow\n\n在窄窗口里改的。\n');
+  await editor(page).getByRole('button', { name: '保存为新版本' }).click();
+  await expect(editor(page).getByRole('heading', { name: /^docs-flow/ })).toContainText('草稿 rev 3');
+  await page.screenshot({ path: info.outputPath('wfedit-editor-800-folded.png'), fullPage: true });
+  await editor(page).getByRole('button', { name: '发布…' }).click();
+  const review = page.getByRole('dialog', { name: '发布工作流 docs-flow' });
+  await review.getByText('我已审阅以上全部改动', { exact: false }).click();
+  await review.getByRole('button', { name: '发布 rev 3' }).click();
+  await expect(page.getByText('已发布 docs-flow v1')).toBeVisible();
+  expect(bodies.filter(item => item.path.endsWith('/publish')).map(item => item.body)).toEqual([
+    { rev: 3, contentHash: 'hash-3', reviewHash: 'review-3', target: null }]);
+  await expect(title(page)).toHaveText('docs-flow');
+});
+
+test('a custom workflow\'s history: each version read and compared with the current one; a rollback asks first and publishes as a new version', async ({ page }, info) => {
+  const { bodies, history } = await fakeHost(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(url);
+  await group(page, '自定义工作流').getByRole('button', { name: /^notes/ }).click();
+  const versions = detail(page).getByRole('region', { name: '历史版本' }).getByRole('list', { name: '版本列表' }).getByRole('listitem');
+  await expect(versions.locator('.wf-history-name strong')).toHaveText(['v2', 'v1']);
+  await expect(versions.first()).toContainText('当前');
+  await expect(versions.first()).toContainText('发布自草稿 rev 5');
+  // What runs now is no rollback.
+  await expect(versions.first().getByRole('button', { name: '回滚到此版本…' })).toHaveCount(0);
+  await versions.nth(1).getByRole('button', { name: '查看' }).click();
+  const shown = versions.nth(1).getByRole('region', { name: 'v1 的内容' });
+  await expect(shown).toContainText('从 v1 到当前版本（v2）的改动');
+  const changes = shown.getByRole('region', { name: 'v1 与当前版本的差异' });
+  await expect(changes.locator('summary code')).toHaveText(['README.md', 'steps/check.md', 'workflow.yaml']);
+  await expect(changes.getByLabel('workflow.yaml 的改动').locator('[data-kind="add"]')).toHaveText(['+  - id: check']);
+  await page.screenshot({ path: info.outputPath('wfedit-history-1280.png') });
+  await shown.getByRole('button', { name: '文件', exact: true }).click();
+  await expect(shown.getByRole('region', { name: '文档' }).getByRole('heading', { name: 'notes' })).toBeVisible();
+
+  await versions.nth(1).getByRole('button', { name: '回滚到此版本…' }).click();
+  const confirm = page.getByRole('dialog', { name: '回滚到 v1？' });
+  await expect(confirm).toContainText('用 v1 的内容新建草稿，审阅发布后成为新版本 v3。');
+  await expect(confirm).toContainText('当前的 v2 仍留在历史里，历史不删不改。');
+  await expect(confirm).toContainText('发布前，工作空间里的工作流不变。');
+  await page.screenshot({ path: info.outputPath('wfedit-rollback-confirm-1280.png') });
+  await confirm.getByRole('button', { name: '新建回滚草稿' }).click();
+  await expect(confirm).toBeHidden();
+  expect(bodies.filter(item => item.path === '/api/workflow-drafts').map(item => item.body)).toEqual([
+    { workspace: home, name: 'notes', from: { source: 'history', lane: 'notes', version: 1 } }]);
+  const heading = editor(page).getByRole('heading', { name: /^notes/ });
+  await expect(heading).toContainText('回滚自 v1');
+  await expect(heading).toContainText('编辑已发布 v2');
+  // 改动 against what runs: the rollback takes the check step away again.
+  const draftChanges = editor(page).getByRole('region', { name: '草稿改动' });
+  await expect(draftChanges.getByLabel('workflow.yaml 的改动').locator('[data-kind="del"]')).toHaveText(['-  - id: check']);
+  await editor(page).getByRole('button', { name: '发布…' }).click();
+  const review = page.getByRole('dialog', { name: '发布工作流 notes' });
+  await review.getByText('我已审阅以上全部改动', { exact: false }).click();
+  await review.getByRole('button', { name: '发布 rev 1' }).click();
+  await expect(page.getByText('已发布 notes v3')).toBeVisible();
+  await expect(title(page)).toHaveText('notes');
+  await expect(detail(page)).toContainText('自定义 · v3 · 仅本主机');
+  await expect(versions.locator('.wf-history-name strong')).toHaveText(['v3', 'v2', 'v1']);
+  await expect(versions.first()).toContainText('当前');
+  // Nothing was removed or rewritten: v3 holds v1's content, and v2 can be rolled back to in its turn.
+  expect(history.notes.map(item => [item.version, item.files['workflow.yaml']])).toEqual([[1, 'name: notes\nsteps:\n  - id: draft\n'],
+    [2, 'name: notes\nsteps:\n  - id: draft\n  - id: check\n'], [3, 'name: notes\nsteps:\n  - id: draft\n']]);
+  await expect(versions.nth(1).getByRole('button', { name: '回滚到此版本…' })).toBeVisible();
+});
+
+test('a deleted custom workflow is listed under 已删除: its history reads, and a copy from its last version publishes it back as a new version', async ({ page }, info) => {
+  const { bodies, history } = await fakeHost(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(url);
+  const gone = list(page).getByRole('region', { name: '已删除', exact: true });
+  await expect(names(page, '自定义工作流')).toHaveText(['broken', 'notes', 'release']);
+  await expect(gone).toHaveCount(0);
+  await group(page, '自定义工作流').getByRole('button', { name: /^notes/ }).click();
+  await detail(page).getByRole('button', { name: '删除' }).click();
+  const confirm = page.getByRole('dialog', { name: '删除工作流 notes' });
+  await expect(confirm).toContainText('删除前的内容留在主机的历史里，可以在列表底部「已删除」里复制回来。');
+  await confirm.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await expect(names(page, '自定义工作流')).toHaveText(['broken', 'release']);
+  await gone.getByText('已删除（1）').click();
+  await gone.getByRole('button', { name: /^notes/ }).click();
+  await expect(detail(page).locator('.wf-detail-head')).toContainText('已删除 · 删除前是 v3');
+  const versions = detail(page).getByRole('region', { name: '历史版本' }).getByRole('list', { name: '版本列表' }).getByRole('listitem');
+  await expect(versions.locator('.wf-history-name strong')).toHaveText(['v3', 'v2', 'v1']);
+  await expect(versions.first()).toContainText('删除前的内容');
+  await expect(versions).not.toContainText(['当前']);
+  await versions.first().getByRole('button', { name: '查看' }).click();
+  await expect(versions.first()).toContainText('工作空间里已没有这个工作流：下面是 v3 的全部内容。');
+  await page.screenshot({ path: info.outputPath('wfedit-deleted-1280.png') });
+  await versions.first().getByRole('button', { name: '复制回来…' }).click();
+  const restore = page.getByRole('dialog', { name: '把 v3 复制回来？' });
+  await expect(restore).toContainText('用 v3 的内容新建草稿，审阅发布后成为新版本 v4。');
+  await expect(restore).toContainText('这个工作流已删除：发布后重新回到工作空间。');
+  await expect(restore).toContainText('历史不删不改，发布前什么都不变。');
+  await restore.getByRole('button', { name: '新建草稿' }).click();
+  await expect(restore).toBeHidden();
+  expect(bodies.filter(item => item.path === '/api/workflow-drafts').map(item => item.body)).toEqual([
+    { workspace: home, name: 'notes', from: { source: 'history', lane: 'notes', version: 3 } }]);
+  const heading = editor(page).getByRole('heading', { name: /^notes/ });
+  await expect(heading).toContainText('复制自历史 v3');
+  await expect(heading).not.toContainText('编辑已发布');
+  await editor(page).getByRole('button', { name: '发布…' }).click();
+  const review = page.getByRole('dialog', { name: '发布工作流 notes' });
+  await review.getByText('我已审阅以上全部改动', { exact: false }).click();
+  await review.getByRole('button', { name: '发布 rev 1' }).click();
+  await expect(page.getByText('已发布 notes v4')).toBeVisible();
+  await expect(title(page)).toHaveText('notes');
+  await expect(names(page, '自定义工作流')).toHaveText(['broken', 'notes', 'release']);
+  await expect(gone).toHaveCount(0);
+  // Nothing in the history was removed or rewritten: v4 is v2's content again, after the delete's v3.
+  expect(history.notes.map(item => [item.version, Boolean(item.deleted)])).toEqual([[1, false], [2, false], [3, true], [4, false]]);
+  expect(history.notes[3].files).toEqual(history.notes[1].files);
+});
+
+test('rolling back a lane whose content is in no version says that content will be replaced, not kept', async ({ page }) => {
+  const { history } = await fakeHost(page);
+  // broken was written by hand after this page published it once: what runs is no version of its history.
+  history.broken = [{ version: 1, at: Date.UTC(2026, 11, 1, 9), files: { 'workflow.yaml': 'name: broken\n' }, draftId: 'd00000000000000b', rev: 1 }];
+  await page.goto(url);
+  await group(page, '自定义工作流').getByRole('button', { name: /^broken/ }).click();
+  const versions = detail(page).getByRole('region', { name: '历史版本' }).getByRole('listitem');
+  await expect(versions).toHaveCount(1);
+  await expect(versions.first()).not.toContainText('当前');
+  await versions.first().getByRole('button', { name: '回滚到此版本…' }).click();
+  const confirm = page.getByRole('dialog', { name: '回滚到 v1？' });
+  await expect(confirm).toContainText('现在的内容不是从这里发布的，发布后会被替换。');
+  await expect(confirm).not.toContainText('仍留在历史里');
 });
 
 test('without a signed-in host or a workspace the page says what is needed', async ({ page }) => {
@@ -823,7 +1081,7 @@ test.describe('in the whole page', () => {
     await page.getByLabel('主机密码').fill('fixture-secret');
     await page.getByRole('button', { name: '连接', exact: true }).click();
     await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-    await expect(rail(page).locator('.shell-rail-links').getByRole('button')).toHaveText(['工单', '记忆', '工作流']);
+    await expect(rail(page).locator('.shell-rail-links').getByRole('button')).toHaveText(['工单', '记忆', '工作流', 'AIHub']);
     const nav = rail(page).getByRole('button', { name: '工作流', exact: true });
     await nav.click();
     await expect(nav).toHaveAttribute('aria-current', 'page');
@@ -848,6 +1106,90 @@ test.describe('in the whole page', () => {
     // Leaving through the rail returns to the conversations; the rail's 工单 and 记忆 still work.
     await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
     await expect(nav).not.toHaveAttribute('aria-current', 'page');
+  });
+
+  const emitTo = (request: APIRequestContext, id: string) => (event: object) => request.post('/__fixture/emit', { data: { id, event } });
+  let calls = 0;
+  const patchCall = (emit: (event: object) => Promise<unknown>, id: string, toolName: string, args: object, text: string) => (async () => {
+    const call = { toolCallId: id, toolName, toolKey: `00000000-0000-4000-8000-${String(900 + ++calls).padStart(12, '0')}` };
+    await emit({ type: 'tool_execution_start', ...call, args });
+    await emit({ type: 'tool_execution_end', ...call, isError: false, result: { content: [{ type: 'text', text }] } });
+  })();
+  /** A prompt starts a turn the fixture keeps running (until /__fixture/release): its stream carries the calls emitted then. */
+  async function startTurn(region: ReturnType<Page['getByRole']>, text: string) {
+    await region.getByRole('textbox', { name: '消息', exact: true }).fill(text);
+    await region.getByRole('button', { name: '发送', exact: true }).click();
+    await expect(region.locator('.session-state')).toHaveText('运行中');
+  }
+
+  test('the editor\'s conversation shows each AI patch as a card: what it changed, its diff and its steps on the DAG', async ({ page, request }, info) => {
+    const { aiTurn } = await fakeHost(page, { onlyWorkflows: true, existingDraft: true, draftWorkspace: '/fixture/work' });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.getByRole('button', { name: '设置主机', exact: true }).click();
+    await page.getByLabel('主机密码').fill('fixture-secret');
+    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+    await rail(page).getByRole('button', { name: '工作流', exact: true }).click();
+    await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();
+    await editor(page).getByRole('button', { name: '开始对话' }).click();
+    const chat = page.getByRole('region', { name: '工作流编辑对话' });
+    // The draft's workflow-author session (the fixture host names it after the draft) runs a turn with the AI's patches.
+    await startTurn(chat, '给每步加上预算，再加一个文档检查步骤');
+    const emit = emitTo(request, 'author-d000000000000001');
+    aiTurn();
+    await patchCall(emit, 'p1', 'wf_apply_patch', { base_rev: 1, note: '补上每步预算', files: [{ path: 'workflow.yaml', op: 'replace', text: budgetYaml }] },
+      'rev 1 → 2 ✓\nWFL-141 workflow.yaml:6 steps[1](review) — 回退区间重叠 [warning]');
+    const cards = chat.locator('details[data-kind="workflow-patch"]');
+    await expect(cards).toHaveCount(1);
+    await expect(cards.first().locator('.session-tool-label')).toHaveText('补丁 rev 1 → 2');
+    await expect(cards.first().locator('.session-tool-preview')).toHaveText('build：预算 · review：预算 · 工作流：自动回退上限 · 1 个文件');
+    // The editor heard the call end and read the draft again.
+    await expect(editor(page).locator('.wf-editor-status')).toHaveText('✓ rev 2 已校验');
+    await cards.first().locator('summary').click();
+    await expect(cards.first()).toContainText('说明：补上每步预算');
+    await expect(cards.first().getByRole('list', { name: '改动的步骤' })).toContainText('build改了 预算');
+    await expect(cards.first().getByRole('list', { name: '校验提示' })).toContainText('WFL-141');
+    const diff = cards.first().getByRole('region', { name: 'rev 1 → 2 的改动' });
+    await expect(diff.locator('summary code')).toHaveText(['workflow.yaml']);
+    await expect(diff.getByLabel('workflow.yaml 的改动').locator('[data-kind="add"]').first()).toHaveText('+    budget: {wall_minutes: 60}');
+    await cards.first().getByRole('button', { name: '在步骤图中查看 review' }).click();
+    await expect(editor(page).getByRole('region', { name: '步骤 review 检查器' })).toBeVisible();
+
+    aiTurn();
+    await patchCall(emit, 'p2', 'wf_apply_patch', { base_rev: 2, note: '加 docs-check 步骤与 lint 脚本',
+      files: [{ path: 'workflow.yaml', op: 'replace', text: docsYaml }, { path: 'scripts/lint.py', op: 'create', text: lintPy }] }, 'rev 2 → 3 ✓');
+    await expect(cards).toHaveCount(2);
+    await expect(cards.nth(1).locator('.session-tool-preview')).toHaveText('新增 docs-check · 3 个文件');
+    await expect(editor(page).getByRole('heading', { name: /^docs-flow/ })).toContainText('草稿 rev 3');
+    await cards.nth(1).locator('summary').click();
+    await cards.nth(1).getByRole('button', { name: '在步骤图中查看 docs-check' }).click();
+    await expect(editor(page).getByRole('region', { name: '步骤 docs-check 检查器' })).toBeVisible();
+    // A refused patch: the rev stayed, and why.
+    await patchCall(emit, 'p3', 'wf_apply_patch', { base_rev: 3, note: '加 epic 键', files: [{ path: 'workflow.yaml', op: 'edit' }] },
+      '被拒（rev 仍为 3）：1 个错误\nWFL-190 workflow.yaml:2 epic — 自定义工作流不能是 epic 类');
+    await expect(cards).toHaveCount(3);
+    await expect(cards.nth(2).locator('.session-tool-label')).toHaveText('补丁被拒 · rev 仍为 3');
+    await expect(cards.nth(2)).toHaveAttribute('data-state', 'error');
+    await expect(cards.nth(2).locator('.session-tool-preview')).toHaveText('WFL-190 workflow.yaml:2 epic — 自定义工作流不能是 epic 类');
+    // A call that is no patch keeps the session's own card.
+    await patchCall(emit, 'v1', 'wf_validate', {}, 'rev 3：校验通过');
+    await expect(chat.locator('details.session-tool:not([data-kind="workflow-patch"])').filter({ hasText: 'wf_validate' })).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath('wfedit-patch-cards-1280.png') });
+    expect((await request.post('/__fixture/release', { data: { id: 'author-d000000000000001' } })).ok()).toBe(true);
+  });
+
+  test('a regular session shows a wf_* patch call as the regular tool card', async ({ page, request }) => {
+    await page.getByRole('button', { name: '设置主机', exact: true }).click();
+    await page.getByLabel('主机密码').fill('fixture-secret');
+    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
+    await startTurn(page.getByRole('main'), '看看这个补丁');
+    const emit = emitTo(request, 'seed-pi');
+    await patchCall(emit, 'p1', 'wf_apply_patch', { base_rev: 1, note: 'n', files: [] }, 'rev 1 → 2 ✓');
+    const thread = page.getByRole('region', { name: '会话历史' });
+    await expect(thread.locator('details.session-tool').filter({ hasText: 'wf_apply_patch' })).toHaveCount(1);
+    await expect(thread.locator('details[data-kind="workflow-patch"]')).toHaveCount(0);
+    expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   });
 
   test('unsent text in the editor\'s conversation stays when the editor is left and opened again, as in a conversation tab', async ({ page }) => {

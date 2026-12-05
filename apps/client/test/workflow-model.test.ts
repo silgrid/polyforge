@@ -1,7 +1,10 @@
 // carries: apps/client/src/renderer/workflow-model.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { reviewChecklist, rewindEdges, simulationTrace, timeline } from '../src/renderer/workflow-model.ts';
+import { onPhone } from '../src/renderer/mobile-shell.ts';
+import { listWorkflows, readHistory, readHistoryVersion, rollbackDraft } from '../src/renderer/workflow-client.ts';
+import type { Lane, LaneStep } from '../src/renderer/workflow-client.ts';
+import { patchOutcome, patchSummary, patchSummaryText, reviewChecklist, rewindEdges, simulationTrace, timeline } from '../src/renderer/workflow-model.ts';
 import type { SimEvent, SimRun } from '../src/renderer/workflow-model.ts';
 
 const run = (timeline: SimEvent[], extra: Partial<SimRun> = {}): SimRun => ({
@@ -79,4 +82,140 @@ test('the publish checklist shows every script in full and each high-risk key, s
   assert.equal(items[0].detail, '未被任何步骤引用');
   assert.equal(items[1].detail, '引用：check（skill.commands）');
   assert.equal(items[4].detail, 'workflow.yaml 第 9 行 · steps[1](review).hub.verbs');
+});
+
+// ---- The editor's patch cards ----
+
+test('a patch card is for a wf_* patch the host answered: accepted moves rev N to N+1, refused keeps it; anything else keeps the regular card', () => {
+  const warning = 'WFL-141 workflow.yaml:6 steps[1](review) — 回退区间重叠 [warning]';
+  assert.deepEqual(patchOutcome({ name: 'wf_apply_patch', status: 'success', result: `rev 2 → 3 ✓\n${warning}` }),
+    { kind: 'accepted', from: 2, to: 3, notes: [warning] });
+  assert.deepEqual(patchOutcome({ name: 'wf_test_upsert', status: 'success', result: 'rev 4 → 5 ✓' }), { kind: 'accepted', from: 4, to: 5, notes: [] });
+  assert.deepEqual(patchOutcome({ name: 'wf_apply_patch', status: 'success',
+    result: '被拒（rev 仍为 1）：1 个错误\nWFL-190 workflow.yaml:2 epic — 自定义工作流不能是 epic 类' }),
+  { kind: 'rejected', rev: 1, notes: ['WFL-190 workflow.yaml:2 epic — 自定义工作流不能是 epic 类'] });
+  // A stale base, a call still running, one that failed, other tools: the regular card.
+  assert.equal(patchOutcome({ name: 'wf_apply_patch', status: 'success', result: '冲突：草稿已是 rev 3，请以 base_rev=3 重新读取后再改。' }), undefined);
+  assert.equal(patchOutcome({ name: 'wf_apply_patch', status: 'running' }), undefined);
+  assert.equal(patchOutcome({ name: 'wf_apply_patch', status: 'error', result: 'rev 2 → 3 ✓' }), undefined);
+  assert.equal(patchOutcome({ name: 'wf_validate', status: 'success', result: 'rev 2 → 3 ✓' }), undefined);
+  assert.equal(patchOutcome({ name: 'edit', status: 'success', result: 'rev 2 → 3 ✓' }), undefined);
+});
+
+const laneStep = (id: string, extra: Partial<LaneStep> = {}): LaneStep => ({
+  id, index: 0, gate: false, on_fail: '', waivable: false, skippable: false, rewind_only: false, protected_stop: false, human_mergeable: false,
+  model_tier: '', model_candidates: [], tier_candidates: [], budget: { wall_minutes: 0, tool_minutes: 0 }, resources: { admission: '', locks: [] },
+  hub: { verbs: [], attrs: [], allowed: [] }, wrap_attrs: [], definition: { file: `/d/rev/1/steps/${id}.md`, from: 'lane' }, skill: null,
+  host_effective: { models: [], from: '' }, ...extra,
+});
+const laneOf = (steps: LaneStep[], extra: Partial<Lane> = {}): Lane => ({
+  name: 'docs-flow', source: 'workspace', ok: true, errors: [], description: '', acceptance: 'required', exclusive: false, max_rewinds: 0,
+  landing_lock: null, epic: false, steps: steps.map((step, index) => ({ ...step, index })), ...extra,
+});
+const files = (entries: Record<string, string>) => Object.entries(entries).map(([path, text]) => ({ path, text }));
+
+test('a patch summary names the steps it added, removed or changed and which of their keys, the lane keys and the files', () => {
+  const before = { show: laneOf([laneStep('build'), laneStep('review', { gate: true, on_fail: 'build' }), laneStep('lint')]),
+    files: files({ 'workflow.yaml': 'a', 'steps/build.md': 'x', 'README.md': 'r', 'steps/lint.md': 'l' }) };
+  const after = {
+    // Each rev lies in its own directory: the definition's absolute file differs without any change.
+    show: laneOf([laneStep('build', { budget: { wall_minutes: 60, tool_minutes: 0 }, definition: { file: '/d/rev/2/steps/build.md', from: 'lane' } }),
+      laneStep('review', { gate: true, on_fail: 'build', skill: { name: 'lint-skill', description: '', file: '/d/rev/2/skills/lint-skill.md', from: 'lane', commands: [] } }),
+      laneStep('docs', { gate: true, on_fail: 'build' })], { max_rewinds: 3 }),
+    files: files({ 'workflow.yaml': 'b', 'steps/build.md': 'y', 'README.md': 'r', 'skills/lint-skill.md': 's', 'tests/happy.yaml': 't' }),
+  };
+  const summary = patchSummary(before, after);
+  assert.deepEqual(summary, {
+    steps: [{ id: 'build', change: 'changed', fields: ['预算', '定义'] }, { id: 'review', change: 'changed', fields: ['Skill'] },
+      { id: 'docs', change: 'added', fields: [] }, { id: 'lint', change: 'removed', fields: [] }],
+    lane: ['自动回退上限'],
+    files: [{ path: 'skills/lint-skill.md', status: 'added' }, { path: 'steps/build.md', status: 'modified' }, { path: 'steps/lint.md', status: 'removed' },
+      { path: 'tests/happy.yaml', status: 'added' }, { path: 'workflow.yaml', status: 'modified' }],
+  });
+  assert.equal(patchSummaryText(summary), 'build：预算、定义 · review：Skill · 新增 docs · 删除 lint · 工作流：自动回退上限 · 5 个文件');
+
+  // A skill file the patch rewrote changes every step that uses it; a reorder is the lane's.
+  const skilled = laneStep('review', { skill: { name: 'lint-skill', description: '', file: '/d/skills/lint-skill.md', from: 'lane', commands: [] } });
+  const reordered = patchSummary({ show: laneOf([laneStep('build'), skilled]), files: files({ 'skills/lint-skill.md': 'one' }) },
+    { show: laneOf([skilled, laneStep('build')]), files: files({ 'skills/lint-skill.md': 'two' }) });
+  assert.deepEqual(reordered.steps, [{ id: 'review', change: 'changed', fields: ['Skill'] }]);
+  assert.deepEqual(reordered.lane, ['步骤顺序']);
+  assert.equal(patchSummaryText(reordered), 'review：Skill · 工作流：步骤顺序 · 1 个文件');
+
+  // A rev pf could not describe: only its files are known.
+  const blind = patchSummary({ show: null, files: files({ 'workflow.yaml': 'bad' }) }, after);
+  assert.deepEqual([blind.steps, blind.lane], [[], []]);
+  assert.equal(patchSummaryText(blind), '5 个文件');
+});
+
+// ---- Narrow windows and phones ----
+
+/** A window whose media queries see `width` px and a `pointer`. */
+const screen = (width: number, pointer: 'fine' | 'coarse') => ({
+  matchMedia: (query: string) => ({ matches: query.split(' and ').every(part => {
+    const max = /max-width:\s*(\d+)px/.exec(part);
+    if (max) return width <= Number(max[1]);
+    const kind = /pointer:\s*(\w+)/.exec(part);
+    return kind ? kind[1] === pointer : false;
+  }) }),
+}) as unknown as Window;
+
+test('the editor is read-only on a phone only (WorkflowsView: onPhone): a narrow desktop window and a tablet edit', () => {
+  assert.equal(onPhone(screen(1280, 'fine')), false);
+  assert.equal(onPhone(screen(800, 'fine')), false);
+  assert.equal(onPhone(screen(390, 'fine')), false);
+  assert.equal(onPhone(screen(820, 'coarse')), false);
+  assert.equal(onPhone(screen(390, 'coarse')), true);
+  assert.equal(onPhone(screen(700, 'coarse')), true);
+});
+
+// ---- History and rollback ----
+
+test('the history lists a lane\'s versions and reads one; a rollback asks for a draft of the lane from that version', async t => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  let reply = Response.json({});
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: RequestInit) => { calls.push({ url, init }); return reply; }) as typeof fetch;
+  t.after(() => { globalThis.fetch = original; });
+
+  reply = Response.json({ lane: 'notes', workspace: '/w/a b', versions: [{ version: 2, contentHash: 'h2', at: 5, draftId: 'd1', rev: 3 },
+    { version: 1, contentHash: 'h1', at: 4, deleted: true }] });
+  assert.deepEqual(await readHistory('notes', '/w/a b'), [
+    { version: 2, at: 5, contentHash: 'h2', draftId: 'd1', rev: 3, deleted: false },
+    { version: 1, at: 4, contentHash: 'h1', draftId: null, rev: null, deleted: true },
+  ]);
+  assert.equal(calls[0].url, '/api/workflows/notes/history?workspace=%2Fw%2Fa+b');
+
+  reply = Response.json({ lane: 'notes', workspace: '/w/a b', version: { version: 1, contentHash: 'h1', at: 4, deleted: true },
+    files: { 'workflow.yaml': 'name: notes\n', 'README.md': '# notes\n' }, current: { contentHash: 'h2', version: 2 },
+    diff: [{ path: 'README.md', status: 'modified', patch: '@@ -1 +1 @@\n-# notes\n+# v2', added: 1, removed: 1 }] });
+  assert.deepEqual(await readHistoryVersion('notes', '/w/a b', 1), {
+    version: { version: 1, at: 4, contentHash: 'h1', draftId: null, rev: null, deleted: true },
+    files: [{ path: 'README.md', text: '# notes\n' }, { path: 'workflow.yaml', text: 'name: notes\n' }],
+    current: { contentHash: 'h2', version: 2 },
+    diff: [{ path: 'README.md', status: 'modified', patch: '@@ -1 +1 @@\n-# notes\n+# v2', added: 1, removed: 1 }],
+  });
+  assert.equal(calls[1].url, '/api/workflows/notes/history/1?workspace=%2Fw%2Fa+b');
+  assert.equal(calls[1].init.method, 'GET');
+
+  reply = Response.json({ draft: { id: 'f'.repeat(16), lane: 'notes', workspace: '/w/a b', head: 1, editing: true,
+    base: { source: 'history', lane: 'notes', version: 1 } }, rev: { rev: 1, author: 'import', files: [], findings: [] }, revs: [] }, { status: 201 });
+  const draft = await rollbackDraft('/w/a b', 'notes', 1);
+  assert.equal(calls[2].url, '/api/workflow-drafts');
+  assert.equal(calls[2].init.method, 'POST');
+  assert.deepEqual(JSON.parse(String(calls[2].init.body)), { workspace: '/w/a b', name: 'notes', from: { source: 'history', lane: 'notes', version: 1 } });
+  assert.equal(draft.restoredFrom, 1);
+  assert.equal(draft.editing, true);
+});
+
+test('the list carries the deleted custom lanes, each with the version its delete kept', async t => {
+  let reply = Response.json({});
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => reply) as typeof fetch;
+  t.after(() => { globalThis.fetch = original; });
+  reply = Response.json({ workspace: '/w', builtin: [], custom: [], drafts: [],
+    deleted: [{ name: 'notes', version: 3, at: 9 }, { name: '', version: 1, at: 1 }, { name: 'old', version: 0 }] });
+  assert.deepEqual((await listWorkflows('/w')).deleted, [{ name: 'notes', version: 3, at: 9 }]);
+  reply = Response.json({ workspace: '/w', builtin: [], custom: [], drafts: [] });
+  assert.deepEqual((await listWorkflows('/w')).deleted, []);
 });

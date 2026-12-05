@@ -313,7 +313,7 @@ try {
   // A same-document navigation keeps the bridge but changes the main-frame URL.
   await ownedPage.evaluate(() => history.replaceState(null, '', '/app/other'));
   await assert.rejects(updateFromPage(ownedPage), /无权更新/);
-  await ownedPage.evaluate(() => history.replaceState(null, '', '/app/?work-item=fixture#version'));
+  await ownedPage.evaluate(() => history.replaceState(null, '', '/app/?probe=fixture#version'));
   assert.equal((await events()).length, baseline);
   assert.deepEqual(await dialogs(), []);
 
@@ -410,7 +410,7 @@ try {
   // A Bundle update keeps the window: one sign-in, one reload of the same page at its deep link, then the outcome there.
   assert.equal(await ownedWindowId(), bundleWindow);
   assert.equal(ownedTab(), ownedPage);
-  assert.equal(ownedPage.url(), `${origin}/app/?work-item=fixture#version`);
+  assert.equal(ownedPage.url(), `${origin}/app/?probe=fixture#version`);
   await expect(ownedPage.getByText('Bundle v0.4.0')).toBeVisible();
   assert.equal(pageLoads, loadsBeforeUpgrade + 1);
   assert.equal(logins, loginsBeforeUpgrade + 1);

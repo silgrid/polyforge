@@ -387,21 +387,27 @@ test('a collapsed wide panel reopens beside the tree as it was', async ({ page }
 test.describe('phone 390', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  test('a phone keeps one column; the entry opens the panel on the file', async ({ page }) => {
+  // A phone's files page (M-FILES, mobile-files.spec.ts): no tabs, one level at a time.
+  test('a phone keeps one column, one level at a time; the entry opens the panel on the file', async ({ page }) => {
+    const heading = (name: string) => explorer(page).getByRole('heading', { name, level: 2, exact: true });
     await signIn(page, { phone: true });
-    await expect(tab(page, 'work')).toBeVisible();
+    await expect(heading('work')).toBeVisible();
+    await expect(tabs(page)).toHaveCount(0);
     await expect(treeHandle(page)).toHaveCount(0);
     await row(page, 'README.md').tap();
-    await expect(tab(page, 'README.md')).toHaveAttribute('aria-selected', 'true');
+    await expect(heading('README.md')).toBeVisible();
     await expect(row(page, 'docs')).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await shoot(page, 'after-390-phone');
+    await explorer(page).getByRole('button', { name: '返回文件列表', exact: true }).tap();
     await explorer(page).getByRole('button', { name: '关闭文件栏', exact: true }).tap();
     await expect(explorer(page)).toBeHidden();
     expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'notes.txt', line: 40 })).toEqual({ ok: true, kind: 'file', path: 'notes.txt' });
     await expect(explorer(page)).toBeVisible();
-    await expect(tab(page, 'notes.txt')).toHaveAttribute('aria-selected', 'true');
-    // Editable: the editor marks the line (FILEEDIT).
+    await expect(heading('notes.txt')).toBeVisible();
+    // Read first, the line marked; the editor marks it too (FILEEDIT).
+    await expect(fileView(page).locator('mark.file-text-line')).toBeInViewport();
+    await explorer(page).getByRole('button', { name: '编辑', exact: true }).tap();
     await expect(fileView(page).locator('.file-code-line-mark')).toBeInViewport();
     await shoot(page, 'after-390-phone-open-in-files');
   });

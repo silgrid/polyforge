@@ -114,9 +114,10 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
 
   await navButton(page).click();
   await expect(rail(page)).toBeVisible();
-  // The drawer: 工单, 记忆, 工作流 and AIHub at its top, 设置 at its foot (dev.30 M-NAV); no 数据迁移 (owner 12-05).
-  for (const name of ['工单入口', '记忆', '工作流']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
-  await expect(rail(page).getByRole('link', { name: 'aihub' })).toBeVisible();
+  // The drawer: 工单, 记忆, 工作流 and AIHub at its top, 设置 at its foot (dev.30 M-NAV); no 数据迁移 (owner 12-05). AIHub is
+  // a rail page on a phone too (design v1 §14-3); the old 「aihub」 link is gone (dev.30 DASH-UI).
+  for (const name of ['工单入口', '记忆', '工作流', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
+  await expect(rail(page).getByRole('link', { name: 'aihub' })).toHaveCount(0);
   await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
   await expect(rail(page).getByRole('button', { name: /数据迁移/ })).toHaveCount(0);
   await shot(page, info, '02-session-list');
@@ -166,9 +167,12 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeInViewport();
   await fitsWidth(page);
   await shot(page, info, '06-attach');
-  const prompt = page.waitForRequest(item => item.method() === 'POST' && item.url().endsWith('/api/agent/seed-pi') && item.postDataJSON()?.type === 'prompt');
+  // Its answer, not just the request: the fixture starts the turn when it handles the prompt, and /__fixture/release
+  // refuses a turn that has not started (409) — the request leaving the page is no sign of that.
+  const prompt = page.waitForResponse(item => item.request().method() === 'POST' && item.url().endsWith('/api/agent/seed-pi')
+    && item.request().postDataJSON()?.type === 'prompt');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  expect((await prompt).postDataJSON().images).toHaveLength(1);
+  expect((await prompt).request().postDataJSON().images).toHaveLength(1);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 
   // Back from the conversation shows the session list; the next press leaves the app.

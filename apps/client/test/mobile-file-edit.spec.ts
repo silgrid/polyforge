@@ -1,7 +1,8 @@
 // carries: apps/client/src/renderer/FileEditor.tsx, apps/client/src/renderer/file-edit.ts, apps/client/src/renderer/file-edit.css, apps/client/src/renderer/file-view.css, apps/client/src/renderer/FileView.tsx
-// The files panel's editor on a phone browser, once per phone width (playwright.config.ts phone-*): the text is 16 px
-// (no zoom on focus), 「保存」 saves, the file reopens with the new text, a change elsewhere offers 重新载入 and 仍然覆盖,
-// and a file the host may not replace stays read-only; lines do not wrap (owner 12-04, as on the desktop), the text
+// The files panel's editor on a phone browser, once per phone width (playwright.config.ts phone-*): 编辑 opens it (the
+// phone's files page reads a file first, M-FILES), the text is 16 px (no zoom on focus), 「保存」 saves, the file reopens
+// with the new text, a change elsewhere offers 重新载入 and 仍然覆盖, and a file the host may not replace stays read-only
+// with no 编辑; lines do not wrap (owner 12-04, as on the desktop), the text
 // starts right of the line numbers however it is focused or typed into, and scrolls sideways under them
 // (file-edit.spec.ts: the desktop).
 import { expect, test } from '@playwright/test';
@@ -11,12 +12,17 @@ import type { HostFile } from './file-edit-fixture.ts';
 
 const explorer = (page: Page) => page.getByRole('complementary', { name: '文件', exact: true });
 const view = (page: Page) => explorer(page).locator('.file-view');
-const unsaved = (page: Page) => view(page).getByRole('img', { name: '未保存' });
+/** The phone editor's header says so (desktop: the bar's ● mark). */
+const unsaved = (page: Page) => view(page).getByText('有未保存的修改', { exact: true });
 
+/** Opens `name` from the tree, leaving an open file (and its clean editor) first. */
 async function open(page: Page, name: string) {
-  await explorer(page).getByRole('tab', { name: 'work', exact: true }).click();
-  await explorer(page).getByRole('button', { name, exact: true }).click();
-  await expect(explorer(page).getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
+  for (const leave of ['完成', '返回文件列表']) {
+    const button = explorer(page).getByRole('button', { name: leave, exact: true });
+    if (await button.isVisible()) await button.tap();
+  }
+  await explorer(page).getByRole('navigation', { name: '项目文件树' }).getByRole('button', { name, exact: true }).click();
+  await expect(explorer(page).getByRole('heading', { name, level: 2, exact: true })).toBeVisible();
 }
 
 /** Connects to the fixture host and opens the files panel of the seeded Pi session. */
@@ -43,7 +49,7 @@ test('on a phone a text file is edited at 16 px, saved with 「保存」, reopen
   await filesPanel(page);
 
   await open(page, 'plan.md');
-  await view(page).getByRole('button', { name: '源码', exact: true }).click();
+  await view(page).getByRole('button', { name: '编辑', exact: true }).click();
   const input = view(page).getByRole('textbox', { name: '编辑 plan.md', exact: true });
   await expect(input).toHaveValue('# 计划\n\n- 第一步\n');
   expect(await input.evaluate(element => getComputedStyle(element).fontSize)).toBe('16px');
@@ -57,9 +63,8 @@ test('on a phone a text file is edited at 16 px, saved with 「保存」, reopen
   await view(page).getByRole('button', { name: '保存', exact: true }).tap();
   await expect(unsaved(page)).toHaveCount(0);
   expect(saves).toEqual([{ path: 'plan.md', text: '# 计划\n\n- 第一步\n- 第二步', match: `"${version('# 计划\n\n- 第一步\n')}"`, status: 200 }]);
-  await explorer(page).getByRole('button', { name: '关闭 plan.md', exact: true }).tap();
   await open(page, 'plan.md');
-  await view(page).getByRole('button', { name: '源码', exact: true }).click();
+  await view(page).getByRole('button', { name: '编辑', exact: true }).click();
   await expect(view(page).getByRole('textbox', { name: '编辑 plan.md', exact: true })).toHaveValue('# 计划\n\n- 第一步\n- 第二步');
 
   // Changed elsewhere: both choices are on screen.
@@ -77,6 +82,7 @@ test('on a phone a text file is edited at 16 px, saved with 「保存」, reopen
   await open(page, 'locked.txt');
   await expect(view(page).getByText('主机不能改写此文件（无写入权限、有其他硬链接或会话只读），只读。', { exact: true })).toBeVisible();
   await expect(view(page).getByRole('textbox')).toHaveCount(0);
+  await expect(view(page).getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
 });
 
 // B3b/B3c (dev.30 mobile inventory): focused, the view scrolled sideways by the gutter's width and put the first
@@ -92,7 +98,7 @@ test('on a phone lines do not wrap; the text starts right of the line numbers wh
   await editableHost(page, { 'plan.md': { text } });
   await filesPanel(page);
   await open(page, 'plan.md');
-  await view(page).getByRole('button', { name: '源码', exact: true }).click();
+  await view(page).getByRole('button', { name: '编辑', exact: true }).click();
   const input = view(page).getByRole('textbox', { name: '编辑 plan.md', exact: true });
   const body = view(page).locator('.file-view-body');
   const width = page.viewportSize()!.width;

@@ -184,8 +184,7 @@ func TestLightHistoricalReplay(t *testing.T) {
 	doc := w111lrLoad(t)
 	root := w25e2eRoot(t)
 	base := w25e2eGit(t, root, "rev-parse", "HEAD")
-	wt, cleanup := w25ioWorktree(t, root, base)
-	defer cleanup()
+	wt := w25ioWorktree(t, root, base)
 	if err := w111lrBaselineErr(root, doc.Baseline); err != nil {
 		t.Fatal(err)
 	}
