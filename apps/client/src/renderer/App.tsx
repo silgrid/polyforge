@@ -22,7 +22,7 @@ import { WorkflowsView } from './WorkflowsView.tsx';
 import type { WorkItemFocus } from './WorkItemsView.tsx';
 import { emptyComposer, forkUnknownText, SessionPanel, SessionView, toggleReference } from './SessionView.tsx';
 import type { ComposerState, ForkAttempt } from './SessionView.tsx';
-import { settingsPageOf, SettingsOnboarding, SettingsView, useWorkstationSettings } from './SettingsView.tsx';
+import { settingsPageOf, SettingsView, useWorkstationSettings } from './SettingsView.tsx';
 import { useWorkstationSessionDefaults } from './settings/workstation-settings-client.ts';
 import { SettingsVersionPopover } from './settings/SettingsVersionPopover.tsx';
 import { useWorkstationConnections } from './settings/workstation-connections-client.ts';
@@ -225,7 +225,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const dialogPane = useRef(0);
   /** Where 设置 is open; closed while undefined. */
   const [settings, setSettings] = useState<SettingsPlace>();
-  const [onboarding, setOnboarding] = useState(false);
   const [clientState, clientStore] = useClientState();
   const { theme, chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact } = clientState;
   const highDpi = useHighDpi();
@@ -1605,7 +1604,11 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       onSetModelMetadata={managedConnections.onSetModelMetadata}
       onSetModelEnabled={managedConnections.onSetModelEnabled}
       onSetProviderKey={managedConnections.onSetProviderKey}
-      onOpenOnboarding={() => { setSettings(undefined); setOnboarding(true); }}
+      onboarding={{ workstation: Boolean(connection), session: all.length > 0,
+        // A model connection with a model to use (Pi's catalog lists every Pi provider's), or Claude Code signed in.
+        connection: Boolean(connections?.some(row => row.models?.length) || workstationSettings.harnessCatalogs?.pi?.length)
+          || connection?.claude === 'available' }}
+      onNewSession={canCreate ? () => { setSettings(undefined); newSession(); } : undefined}
       settingsLoading={workstationSettings.settingsLoading || sessionDefaults.sessionDefaultsLoading}
       settingsError={workstationSettings.settingsError ?? sessionDefaults.sessionDefaultsError ?? managedConnections.error}
       onRefreshSettings={settingsScope ? () => {
@@ -1618,10 +1621,13 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       claudeLoginEnabled={Boolean(connection)}
       // Only a browser signs out: the Mac app signs each of its hosts in by itself.
       onSignOut={connection && !localBridge() && !clientApp() ? signOut : undefined}
-      // A preference's ✓ in 设置 waits for the host to store it; one it did not store says why (clientStore.save).
+      // A preference's ✓ in 设置 waits for the host to store it; one it did not store says why (clientStore.save). Only
+      // the keys a change names are saved: two changes in one tick (two sliders coming to rest as 设置 closes) both stay.
       preferences={{ theme, ...preferences }} onChangePreferences={patch => {
         if (patch.theme) setTheme(patch.theme);
-        return clientStore.save(mergePreferences(preferences, patch));
+        const next = mergePreferences(preferences, patch);
+        return clientStore.save(Object.fromEntries(Object.keys(patch).filter(key => key in next)
+          .map(key => [key, next[key as keyof typeof next]])) as Partial<typeof next>);
       }}
       sessionFilter={{ hideRules: clientState.sessionHideRules, showFiltered: clientState.showFilteredSessions, recentDays: clientState.sessionRecentDays }}
       onChangeSessionFilter={patch => clientStore.save({
@@ -1669,13 +1675,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         void refresh(connection.key, true);
         return result;
       } : undefined} />
-    <SettingsOnboarding open={onboarding} onClose={() => setOnboarding(false)}
-      progress={{ workstation: Boolean(connection), session: all.length > 0,
-        // A model connection with a model to use (Pi's catalog lists every Pi provider's), or Claude Code signed in.
-        connection: Boolean(connections?.some(row => row.models?.length) || workstationSettings.harnessCatalogs?.pi?.length)
-          || connection?.claude === 'available' }}
-      onOpenWorkstation={() => openSettings('workstation')} onManageConnections={() => openSettings('models')}
-      onNewSession={canCreate ? () => newSession() : undefined} />
     {dialog === 'connect' && <Dialog title="主机设置" onClose={closeConnect}
       onSubmit={() => void configure()} footer={<Button kind="primary" type="submit" disabled={busy}>{busy ? '连接中…' : '连接'}</Button>}>
       <Field label="主机地址"><input name="address" readOnly value={origin} /></Field>
