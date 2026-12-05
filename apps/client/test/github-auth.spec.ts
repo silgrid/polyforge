@@ -134,7 +134,7 @@ test.afterEach(async () => {
 test('installs gh on the host with progress, then offers the login', async ({ page }) => {
   await openGitHub(page);
   await expect(ghRow(page).getByRole('status')).toHaveText('未安装');
-  await expect(ghRow(page)).toContainText('用到时从 GitHub 官方 release 下载到 ~/.local/bin/gh，并核对校验和。');
+  await expect(ghRow(page)).toContainText('用到时从 GitHub 官方下载到 ~/.local/bin/gh，并核对校验和。');
   await expect(accountRow(page).getByRole('status')).toHaveText('未登录');
   await expect(accountRow(page).getByRole('button', { name: '安装 gh 并登录' })).toBeEnabled();
 
@@ -154,7 +154,7 @@ test('installs gh on the host with progress, then offers the login', async ({ pa
   await expect(accountRow(page).getByRole('button', { name: '登录 GitHub' })).toBeEnabled();
 });
 
-test('shows the device code, then the account, and signs out after asking', async ({ page, context }) => {
+test('shows the device code, then the account, and 「退出 GitHub」 signs out after asking @host30', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   preinstall();
   await openGitHub(page);
@@ -164,7 +164,7 @@ test('shows the device code, then the account, and signs out after asking', asyn
   const open = device.getByRole('link', { name: '打开 github.com/login/device' });
   await expect(open).toHaveAttribute('href', 'https://github.com/login/device');
   await expect(open).toHaveAttribute('target', '_blank');
-  await expect(device.getByText(/验证码还剩 1[45]:\d\d 有效/)).toBeVisible();
+  await expect(device.getByText(/验证码还剩 1[45]:\d\d/)).toBeVisible();
   await expect(accountRow(page).getByRole('status')).toHaveText('正在登录');
   await expectFits(page, 'the device code');
   await device.getByRole('button', { name: '复制验证码' }).click();
@@ -174,28 +174,32 @@ test('shows the device code, then the account, and signs out after asking', asyn
   control('approve', 'octocat');
   await expect(accountRow(page).getByRole('status')).toHaveText('已登录');
   await expect(device).toHaveCount(0);
-  const info = accountRow(page).locator('dl');
-  await expect(info.getByRole('definition').first()).toHaveText('octocat');
+  const info = accountRow(page);
+  await expect(info.locator('strong')).toHaveText('octocat');
   await expect(info.locator('code')).toHaveText(['gist', 'read:org', 'repo', 'workflow', '~/.config/gh']);
   await expect(info).toContainText('已配置：git 的 HTTPS 凭据由 gh 提供');
+  // The account is an outside one (C1): its section says so.
+  await expect(region(page).getByRole('region', { name: 'GitHub 账号' })).toContainText('外部账号');
   await expect(region(page).getByText('已登录 GitHub，git 推送已配置。')).toBeVisible();
   await expectFits(page, 'the signed-in account');
 
-  await accountRow(page).getByRole('button', { name: '退出登录' }).click();
+  // Named for what it signs out of (K10), and it asks first.
+  await expect(region(page).getByRole('button', { name: '退出登录' })).toHaveCount(0);
+  await accountRow(page).getByRole('button', { name: '退出 GitHub' }).click();
   const confirm = page.getByRole('dialog', { name: '退出 GitHub 账号 octocat？' });
-  await expect(confirm).toContainText('退出后，此主机上的 git 推送、gh 命令和工单步骤都不能再使用这个账号。');
+  await expect(confirm).toContainText('此主机上的 git 推送、gh 和工单步骤将不能再用这个账号。');
   await confirm.getByRole('button', { name: '取消' }).click();
   await expect(confirm).toHaveCount(0);
   await expect(accountRow(page).getByRole('status')).toHaveText('已登录');
-  await accountRow(page).getByRole('button', { name: '退出登录' }).click();
-  await confirm.getByRole('button', { name: '退出登录' }).click();
+  await accountRow(page).getByRole('button', { name: '退出 GitHub' }).click();
+  await confirm.getByRole('button', { name: '退出 GitHub' }).click();
   await expect(confirm).toHaveCount(0);
   await expect(accountRow(page).getByRole('status')).toHaveText('未登录');
   await expect(accountRow(page).getByRole('button', { name: '登录 GitHub' })).toBeEnabled();
   expect(readFileSync(join(home, '.fake-gh', 'calls'), 'utf8')).toContain('auth logout --hostname github.com --user octocat\n');
 });
 
-test('says why an install, a login or a logout failed', async ({ page }) => {
+test('says why an install, a login or a logout failed; a logout GitHub could not revoke stays in its dialog, which offers 「仅在此主机退出」 @host30', async ({ page }) => {
   release.mode.corrupt = true;
   await openGitHub(page);
   await ghRow(page).getByRole('button', { name: '安装 gh', exact: true }).click();
@@ -224,17 +228,20 @@ test('says why an install, a login or a logout failed', async ({ page }) => {
   mkdirSync(join(home, '.config', 'gh'), { recursive: true });
   writeFileSync(join(home, '.config', 'gh', 'fake-login'), 'octocat');
   control('revoke-fails');
-  await region(page).getByRole('button', { name: '刷新状态' }).click();
+  await region(page).getByRole('button', { name: '刷新', exact: true }).click();
   await expect(accountRow(page).getByRole('status')).toHaveText('已登录');
-  await accountRow(page).getByRole('button', { name: '退出登录' }).click();
-  await page.getByRole('dialog', { name: '退出 GitHub 账号 octocat？' }).getByRole('button', { name: '退出登录' }).click();
-  const logoutFailure = region(page).getByRole('alert').filter({ hasText: '退出登录失败' });
+  await accountRow(page).getByRole('button', { name: '退出 GitHub' }).click();
+  const confirm = page.getByRole('dialog', { name: '退出 GitHub 账号 octocat？' });
+  await confirm.getByRole('button', { name: '退出 GitHub' }).click();
+  const logoutFailure = confirm.getByRole('alert').filter({ hasText: '退出登录失败' });
   await expect(logoutFailure.locator('p'))
-    .toHaveText('退出登录失败：GitHub 没能吊销这个令牌（failed to revoke GitHub CLI OAuth token: HTTP 404 (Not Found)），本机登录已保留。');
+    .toHaveText('退出登录失败：GitHub 没能吊销这个令牌（failed to revoke GitHub CLI OAuth token: HTTP 404 (Not Found)），此主机上的登录已保留。');
   await expect(accountRow(page).getByRole('status')).toHaveText('已登录');
-  await region(page).getByRole('button', { name: '仅在本机退出（不吊销令牌）' }).click();
+  await expect(confirm).toContainText('只删此主机上的登录，令牌不吊销。');
+  await confirm.getByRole('button', { name: '仅在此主机退出' }).click();
+  await expect(confirm).toHaveCount(0);
   await expect(accountRow(page).getByRole('status')).toHaveText('未登录');
-  await expect(logoutFailure).toHaveCount(0);
+  await expect(region(page).getByRole('alert').filter({ hasText: '退出登录失败' })).toHaveCount(0);
 });
 
 test('a host that cannot be reached reads in Chinese, never in the browser\'s own words', async ({ page }) => {
