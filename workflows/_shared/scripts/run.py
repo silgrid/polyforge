@@ -60,7 +60,7 @@ import time  # noqa: E402
 import traceback  # noqa: E402
 from typing import Any, Dict, List, Mapping, Optional  # noqa: E402
 
-from pfstep import duration, runner, secretpat  # noqa: E402
+from pfstep import duration, layout, runner, secretpat  # noqa: E402
 from pfstep.invoke import Invocation, duration_flag, go_list  # noqa: E402
 from pfstep.container import ContainerOptions  # noqa: E402
 from pfstep.runner import CommandOptions  # noqa: E402
@@ -70,52 +70,7 @@ NAME = "run.py"
 # How much of a line's log the result carries.
 OUTPUT_TAIL_LINES = 40
 
-# A log directory's .gitignore: logs are local, never capsule chain content.
-LOGS_GITIGNORE = "# pf step command logs are local, never capsule chain content\n*\n"
-
 ISOLATIONS = (runner.ISOLATION_CONTAINER, runner.ISOLATION_HOST)
-
-
-def ensure_log_dir(d: str) -> None:
-    """d created with the .gitignore that keeps it out of the capsule chain."""
-    os.makedirs(d, exist_ok=True)
-    gi = os.path.join(d, ".gitignore")
-    try:
-        with open(gi, encoding="utf-8") as f:
-            if f.read() == LOGS_GITIGNORE:
-                return
-    except OSError:
-        pass
-    with open(gi, "w", encoding="utf-8") as f:
-        f.write(LOGS_GITIGNORE)
-
-
-def next_run_dir(root: str) -> str:
-    """<root>/<n> allocated (n = one past the highest existing run)."""
-    ensure_log_dir(root)
-    n = 0
-    for name in os.listdir(root):
-        if name.isdigit() and name.isascii() and int(name) > n:
-            n = int(name)
-    while True:
-        n += 1
-        d = os.path.join(root, str(n))
-        try:
-            os.mkdir(d)
-            return d
-        except FileExistsError:
-            continue
-
-
-def tail_lines(path: str, n: int) -> str:
-    """The last n lines of the file at path ("" when it cannot be read)."""
-    try:
-        with open(path, "rb") as f:
-            raw = f.read()
-    except OSError:
-        return ""
-    lines = raw.decode("utf-8", "replace").rstrip("\n").split("\n")
-    return "\n".join(lines[-n:])
 
 
 def plan_line(repo: str, line: str) -> Dict[str, str]:
@@ -209,9 +164,9 @@ def run(inv: Invocation) -> int:
     logs = a.log_dir
     try:
         if logs == "":
-            logs = os.path.join(os.path.dirname(a.out), "logs") if a.out else next_run_dir(os.path.join(capsule, "runtime-state", "run"))
+            logs = os.path.join(os.path.dirname(a.out), "logs") if a.out else layout.next_run_dir(os.path.join(capsule, "runtime-state", "run"))
         logs = os.path.abspath(logs)
-        ensure_log_dir(logs)
+        layout.ensure_log_dir(logs)
     except OSError as err:
         return inv.usage("the log directory %s: %s" % (logs, err))
     window = inv.deadline(a.deadline)
@@ -253,7 +208,7 @@ def run(inv: Invocation) -> int:
             # the log is capsule-relative inside the capsule: the result's convention
             e["log"] = res.log
             path = res.log if os.path.isabs(res.log) else os.path.join(capsule, res.log)
-            tail = secretpat.mask(tail_lines(path, OUTPUT_TAIL_LINES))
+            tail = secretpat.mask(layout.tail_lines(path, OUTPUT_TAIL_LINES))
             if tail:
                 e["output_tail"] = tail
             inv.logs.append(res.log)

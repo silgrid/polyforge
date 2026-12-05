@@ -5,9 +5,9 @@ import { onHostNotice } from '../../shared/page-stream.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { ConfirmActionDialog, useConfirmAction } from './confirm-action.tsx';
 import { InlineRadio } from './inline.tsx';
-import { Button, Empty, Icon, LearnMore, PageHead, ReadState, Section, StatusBadge } from './ui.tsx';
+import { Button, Empty, failureDetail, Icon, LearnMore, PageHead, ReadState, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
-import { fetchWithLogin } from '../host-login.ts';
+import { hostJson } from '../host-login.ts';
 import './settings-environment.css';
 
 // The page's side of /api/host/env (workstation/service/host-env.ts): the host's language toolchains through mise. The
@@ -84,22 +84,9 @@ function readStatus(value: unknown): Status {
   };
 }
 
+/** GET the status, or POST a request; a refusal is hostJson's HostError (its `detail` under 「详情」). */
 async function call(body?: Request, signal?: AbortSignal): Promise<Status> {
-  let response: Response;
-  try {
-    response = await fetchWithLogin('/api/host/env', {
-      method: body ? 'POST' : 'GET', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
-      ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
-    });
-  } catch (failure) {
-    if (failure instanceof DOMException && failure.name === 'AbortError') throw failure;
-    throw new EnvironmentError('无法连接主机，请重试。');
-  }
-  const data = object(await response.json().catch(() => undefined));
-  if (!response.ok) {
-    throw new EnvironmentError(text(data?.error) ? data.error : `主机请求失败（HTTP ${response.status}）。`, text(data?.detail) ? data.detail : undefined);
-  }
-  return readStatus(data);
+  return readStatus(await hostJson('/api/host/env', body ? { method: 'POST', body, signal } : { signal }));
 }
 
 function duration(ms: number) {
@@ -224,7 +211,7 @@ export function SettingsEnvironment({ enabled }: { enabled: boolean }) {
       accept(next);
     } catch (error) {
       if (!alive.current) return;
-      setFailure({ reason: errorText(error), detail: error instanceof EnvironmentError ? error.detail : undefined });
+      setFailure({ reason: errorText(error), detail: failureDetail(error) || undefined });
     } finally {
       busy.current = false;
       if (alive.current) setPending(undefined);

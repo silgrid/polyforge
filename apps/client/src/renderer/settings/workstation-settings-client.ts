@@ -2,45 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsComponentsCheck, SettingsHarnessChange, SettingsHarnessDefaults,
   SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsSnapshot, SettingsTier,
   SettingsViewProps } from './types.ts';
-import { fetchWithLogin } from '../host-login.ts';
+import { HostError, hostJson, hostText } from '../host-login.ts';
+import type { Method } from '../../shared/pi-web.ts';
 
-/** `source` is the reply's own `source` field: 'pf' when the workstation passes a pf refusal on as is. */
-class SettingsHttpError extends Error {
-  readonly status: number;
-  readonly source?: string;
-
-  constructor(status: number, message: string, source?: string) {
-    super(message);
-    this.status = status;
-    this.source = source;
-  }
-}
-
-/** A refusal worded for the page; pf's own words ride along as `detail` for the 「详情」 fold (useSettingsAction). */
-class DetailedError extends Error {
-  readonly detail: string;
-
-  constructor(message: string, detail: string) {
-    super(message);
-    this.detail = detail;
-  }
-}
-
-async function request(path: string, signal?: AbortSignal, method = 'GET', body?: unknown,
-  failureMessage?: (status: number) => string): Promise<Record<string, unknown>> {
-  const response = await fetchWithLogin(path, { method, signal, credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-    ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
-  });
-  if (!response.ok && failureMessage) throw new SettingsHttpError(response.status, failureMessage(response.status));
-  const data: unknown = await response.json().catch(() => undefined);
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw new SettingsHttpError(response.status, `主机未返回设置数据（HTTP ${response.status}）。`);
-  }
-  const row = data as Record<string, unknown>;
-  if (!response.ok) throw new SettingsHttpError(response.status,
-    typeof row.error === 'string' ? row.error : `主机请求失败（HTTP ${response.status}）。`, typeof row.source === 'string' ? row.source : undefined);
-  return row;
-}
+/**
+ * A refusal is a HostError; its body's `source` is 'pf' when the workstation passes a pf refusal on as is. A refusal worded
+ * for the page keeps pf's own words as `detail` for the 「详情」 fold (useSettingsAction).
+ */
+const request = (path: string, signal?: AbortSignal, method: Method = 'GET', body?: unknown) => hostJson(path, { signal, method, body });
 
 function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -131,7 +100,6 @@ function readFailures(value: unknown): SettingsFailures | undefined {
 }
 
 function cellAddFailure(status: number) {
-  if (status === 401) return '主机登录已失效，请重新登录后重试。';
   if (status === 403) return '当前账号无权添加 AIHub。';
   if (status === 400 || status === 422) return '主机拒绝了此配置，请检查 AIHub ID、地址和密钥。';
   if (status === 409) return 'AIHub 配置冲突或无法确认写入，请刷新列表核对。';
@@ -141,12 +109,12 @@ function cellAddFailure(status: number) {
 async function addCell({ id, server, apiKey }: SettingsCellInput): Promise<SettingsCell> {
   let result: Record<string, unknown>;
   try {
-    // This request carries a credential. Never render response error text or a fetch exception.
-    result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-add', id, server, apiKey }, cellAddFailure);
+    result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-add', id, server, apiKey });
   } catch (error) {
-    if (error instanceof SettingsHttpError && error.status >= 400) throw error;
-    throw new Error(error instanceof SettingsHttpError ? '无法确认是否已添加 AIHub，请刷新列表核对。' :
-      '无法连接主机，请稍后刷新列表核对是否已添加。');
+    // This request carries a credential. Never render the route's error text or a fetch exception; a lost login says the
+    // renewal's reason (the login check answers before the route runs).
+    const status = error instanceof HostError && error.outcome !== 'unknown' ? error.status : undefined;
+    throw new Error(status === undefined ? hostText.unknown : status === 401 ? (error as HostError).message : cellAddFailure(status));
   }
   const cell = result.cell as SettingsCell | undefined;
   if (result.kind !== 'cell-add' || cell?.id !== id || typeof cell.name !== 'string' || !cell.name) {
@@ -161,13 +129,15 @@ async function addCell({ id, server, apiKey }: SettingsCellInput): Promise<Setti
 
 const rotateStatuses = new Set<unknown>(['pending-drain', 'applied', 'unchanged', 'saved', 'overridden'] satisfies SettingsRotateStatus[]);
 
-function rotateFailure(error: SettingsHttpError, apiKey: string) {
-  if (error.status === 401) return new Error('主机登录已失效，请重新登录后重试。');
+/** No answer, or a lost login: its own sentence. pf never echoes the key; a reply that does is not shown. */
+function rotateFailure(error: unknown, apiKey: string) {
+  if (!(error instanceof HostError) || error.status === undefined || error.outcome === 'unknown' || error.status === 401) {
+    return new Error(error instanceof HostError ? error.message : hostText.unknown, { cause: error });
+  }
   if (error.status === 503) return new Error('Polyforge 服务未运行，无法校验新 Token，未做更改。');
-  // pf never echoes the key; a reply that does is not shown.
   const text = error.message.includes(apiKey) ? '' : error.message;
-  if (error.status === 409) return new DetailedError('新 Token 未通过校验，未做更改。', text);
-  return new Error(text || `主机请求失败（HTTP ${error.status}）。`);
+  if (error.status === 409) return error.reworded('新 Token 未通过校验，未做更改。', text);
+  return new Error(text || hostText.failed(error.status));
 }
 
 /** pf cell rotate-key verifies the key against the Cell's Hub before writing it (polyforge#289). */
@@ -176,7 +146,7 @@ async function rotateCellKey({ id, apiKey }: { id: string; apiKey: string }): Pr
   try {
     result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-rotate-key', id, apiKey });
   } catch (error) {
-    throw error instanceof SettingsHttpError ? rotateFailure(error, apiKey) : new Error('无法连接主机，请稍后刷新列表核对 Token 是否已更换。');
+    throw rotateFailure(error, apiKey);
   }
   if (result.kind !== 'cell-rotate-key' || result.id !== id || !rotateStatuses.has(result.status)) {
     throw new Error('无法确认 Token 是否已更换，请刷新列表核对。');
@@ -191,9 +161,9 @@ async function removeCell({ id }: { id: string }): Promise<void> {
   try {
     result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-remove', id });
   } catch (error) {
-    if (!(error instanceof SettingsHttpError)) throw new Error('无法连接主机，请稍后刷新列表核对 AIHub 是否已移除。');
-    if (error.status === 401) throw new Error('主机登录已失效，请重新登录后重试。');
-    throw error.source === 'pf' ? new DetailedError('无法移除 AIHub，未做更改。', error.message) : new Error(error.message);
+    // pf's own refusal reads as its detail under the page's sentence.
+    throw error instanceof HostError && error.outcome !== 'unknown' && error.body.source === 'pf'
+      ? error.reworded('无法移除 AIHub，未做更改。', error.message) : error;
   }
   if (result.kind !== 'cell-remove' || result.id !== id) throw new Error('无法确认 AIHub 是否已移除，请刷新列表核对。');
 }
@@ -313,7 +283,7 @@ function useScopedRead<T, F>(scope: string | undefined, active: boolean, read: (
 
 const sessionDefaultsFailure = (error: unknown) => error instanceof Error ? error.message : '当前无法读取会话默认值。';
 const settingsFailure = (error: unknown) => ({ message: error instanceof Error ? error.message : '当前无法读取主机设置。',
-  status: error instanceof SettingsHttpError ? error.status : undefined });
+  status: error instanceof HostError ? error.status : undefined });
 
 /** Pass a changed scope on reconnect. Load only while the browser is authenticated. */
 export function useWorkstationSessionDefaults(scope: string | undefined, active: boolean) {

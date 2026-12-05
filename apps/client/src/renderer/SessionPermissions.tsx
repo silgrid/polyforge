@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { harnessLabel } from '../shared/contract.ts';
-import { fetchWithLogin } from './host-login.ts';
+import { HostError, hostJson } from './host-login.ts';
 import { SessionIcon } from './SessionIcon.tsx';
 import { toast } from './ui/index.ts';
 import './session-permissions.css';
@@ -33,17 +33,21 @@ function isPermissionProfile(value: unknown): value is PermissionProfile {
   return typeof value === 'string' && Object.hasOwn(permissionLabels, value);
 }
 
+const reasonOf = (result: Record<string, unknown>) => typeof result.reason === 'string' ? result.reason.trim() || undefined : undefined;
+
 async function readPermissions(path: string, signal: AbortSignal, profile?: PermissionProfile | null): Promise<PermissionFacts> {
-  const response = await fetchWithLogin(path, {
-    credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal, timeoutMs: 8_000,
-    ...(profile !== undefined ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ profile }) } : {}),
-  });
-  const body: unknown = await response.json().catch(() => null);
-  const result = body && typeof body === 'object' ? body as Record<string, unknown> : {};
-  const reason = typeof result.reason === 'string' ? result.reason.trim() || undefined : undefined;
-  if (!response.ok || !Array.isArray(result.available)) {
-    throw new Error(reason ?? '主机未返回权限档状态。');
+  let result: Record<string, unknown>;
+  try {
+    result = await hostJson(path, { signal, timeoutMs: 8_000, ...(profile !== undefined ? { method: 'POST', body: { profile } } : {}) });
+  } catch (error) {
+    // The route's own answers to a refusal word it in English: the page says their `reason`, or that it has no state.
+    if (error instanceof HostError && error.status !== 401 && Object.keys(error.body).length) {
+      throw new Error(reasonOf(error.body) ?? '主机未返回权限档状态。', { cause: error });
+    }
+    throw error;
   }
+  const reason = reasonOf(result);
+  if (!Array.isArray(result.available)) throw new Error(reason ?? '主机未返回权限档状态。');
   return {
     requested: isPermissionProfile(result.requested) ? result.requested : undefined,
     active: isPermissionProfile(result.active) ? result.active : undefined,

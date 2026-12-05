@@ -244,6 +244,9 @@ test('opens the general, Harness and version surfaces with honest availability',
   // Boolean preferences are switches: a pill that turns blue when on, operable with Space.
   const preferences = category(page, '使用偏好');
   await preferences.click();
+  // The send key is the desktop's: on a phone Enter always breaks the line (owner 2026-12-05).
+  await expect(settings(page).locator('.pf-settings-row').filter({ has: page.getByLabel('发送快捷键', { exact: true }) }))
+    .toContainText('手机上回车总是换行，用发送按钮发送。');
   const compact = settings(page).getByRole('switch', { name: '紧凑列表' });
   await expect(compact).not.toBeChecked();
   await expect(compact).toHaveCSS('appearance', 'none');

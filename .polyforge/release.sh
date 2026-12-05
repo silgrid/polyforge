@@ -39,8 +39,7 @@
 # CUTOVER_* constants and their branches once no v2.20.x release is the
 # current line anywhere (every deployed aihub and installed pf runs v0.2.x),
 # together with the matching exceptions in deploy.sh's
-# VLINE_AWK, internal/aihub/core/admin.go's belowSigningRelease and
-# pi-web/lib/polyforge-detect.ts's versionLineRank.
+# VLINE_AWK and internal/aihub/core/admin.go's belowSigningRelease.
 # Suffixed versions: a repository that carries the optional
 # .polyforge/release.conf - lines `suffix=<name>` (one alphanumeric identifier
 # starting with a letter) and `upstream=<git url or path of the public
@@ -103,26 +102,18 @@
 #   3. build the binary (GOWORK=off make release VERSION=<tag>) -> the
 #      AIHub server's one binary, cmd/aihub for linux-amd64; build the image
 #      from it (the image stays linux/amd64-only, entrypoint `/aihub`)
-#      tagged ghcr.io/silgrid/polyforge-aihub:<tag>; then pack the pi-web
-#      package (one release entry for every artifact) through the ONE shared
-#      packaging path, tools/package-pi-web.sh <commit> <tag> <dir> (its own
-#      header carries the recipe): the released commit's pi-web/ tree is
-#      exported to a staging directory (the worktree is never touched; a
-#      release is the documented exception to pi-web's "never next build"
-#      development rule), built with the release's version and packed as
-#      silgrid-pi-web-<tag>.tgz, whose packed package.json must carry the
-#      tag's version; main's pi-web/package.json keeps its development
-#      value and no bump commit exists;
+#      tagged ghcr.io/silgrid/polyforge-aihub:<tag> (the pi-web package
+#      left the release with pi-web/ in polyforge#286 dev.30);
 #   4. git tag <tag> + git push origin <tag> (NO force): the atomic claim of the
 #      version. If the tag exists on origin the run stops, nothing published;
 #   5. docker push; write aihub-image.digest (the bare image digest
 #      sha256:<64 hex>, known only after the push; the canonical format that
-#      deploy.sh consumes); SHA256SUMS over the digest file and the
-#      pi-web tarball (2 lines); release-manifest.json
+#      deploy.sh consumes); SHA256SUMS over the digest file (1 line);
+#      release-manifest.json
 #      (the tag, the commit, every payload with its sha256 and the
 #      aihub-first ordering statement - see manifest_of);
-#   6. gh release create <tag> with the 2 payload assets (the aihub image
-#      digest + the pi-web tarball) + SHA256SUMS + release-manifest.json,
+#   6. gh release create <tag> with the 1 payload asset (the aihub image
+#      digest) + SHA256SUMS + release-manifest.json,
 #      notes from docs/release-notes/<tag>.md (generated from git log when
 #      absent), followed by an "## Integration batch" section naming the
 #      green integrate batch the release object came from, and the red
@@ -135,8 +126,7 @@
 #      link on the previous release's commit id (never its tag name), and a
 #      committed notes file over the limit refuses the release (never
 #      truncated). The aihub image is published with the same tag (its
-#      binary ships inside it, never as an asset); the pi-web tarball rides
-#      the same release, so there is no second version line. A host's
+#      binary ships inside it, never as an asset). A host's
 #      built-in AIHub never comes from here: it ships inside the host
 #      Bundle (tools/release).
 # Last lines on stdout: version=<tag>, commit=<sha>, notes=<release url>.
@@ -169,10 +159,11 @@
 # monotonicity (the tag must be strictly greater than EVERY other release tag on
 # origin); the PR-only check over previous-tag..tag, owner-direct allowlist
 # included (needs the commits locally: git fetch origin first); release exists
-# with EXACTLY the 2 payload assets + SHA256SUMS + release-manifest.json;
+# with EXACTLY the 1 payload asset + SHA256SUMS + release-manifest.json
+# (a release made before polyforge#286 dev.30, which still carries the
+# pi-web tarball, fails this check: it audits the current asset set only);
 # sha256sum -c SHA256SUMS on the downloaded assets; release-manifest.json is
 # exactly what manifest_of derives from the tag, its commit and SHA256SUMS;
-# the pi-web tarball's packed package.json carries the tag's version;
 # aihub-image.digest is exactly sha256:<64 hex> and the registry digest of
 # ghcr.io/silgrid/polyforge-aihub:<tag> equals it.
 # Exit 0 iff all pass.
@@ -494,7 +485,7 @@ pr_only_why_of() { printf '%s\n' "$1" | grep -Ev '^(owner-direct|allowed): ' | g
 # the downloaded SHA256SUMS and compares bytes, so no JSON parser is needed.
 manifest_of() {
   printf '{\n  "tag": "%s",\n  "commit": "%s",\n' "$1" "$2"
-  printf '  "order": "the aihub image is published with this tag; the pi-web package rides the same release",\n'
+  printf '  "order": "the aihub image is published with this tag",\n'
   printf '  "artifacts": [\n'
   awk 'NF == 2 { sub(/^\*/, "", $2); printf "%s    {\"name\": \"%s\", \"sha256\": \"%s\"}", (n++ ? ",\n" : ""), $2, $1 } END { print "" }' "$3"
   printf '  ]\n}\n'
@@ -600,11 +591,6 @@ registry_digest() {
   return 2
 }
 
-# tgz_version <tarball>: the version in the packed package/package.json.
-tgz_version() {
-  tar -xzOf "$1" package/package.json 2>/dev/null | sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
-}
-
 case "${1:-}" in
   -h|--help) usage; echo; echo "--verify <tag> checks an already published release without changing anything."; exit 0 ;;
 esac
@@ -698,15 +684,15 @@ if [ "${1:-}" = "--verify" ]; then
   VWORK=$(mktemp -d "${TMPDIR:-/tmp}/release-verify.XXXXXX")
   trap 'rm -rf "$VWORK"' EXIT INT TERM
 
-  # 2. release exists with exactly the 2 payload assets + SHA256SUMS +
+  # 2. release exists with exactly the 1 payload asset + SHA256SUMS +
   # release-manifest.json.
   WANT=$(printf '%s\n' SHA256SUMS aihub-image.digest \
-    release-manifest.json "silgrid-pi-web-$VTAG.tgz" | LC_ALL=C sort)
+    release-manifest.json | LC_ALL=C sort)
   if gh_ release view "$VTAG" --json assets,body -q '.assets[].name' >"$VWORK/assets.raw" 2>"$VWORK/view.err"; then
     pass "release $VTAG exists"
     LC_ALL=C sort "$VWORK/assets.raw" >"$VWORK/assets.txt"
     if [ "$(cat "$VWORK/assets.txt")" = "$WANT" ]; then
-      pass "exactly the 2 payload assets + SHA256SUMS + release-manifest.json: $(tr '\n' ' ' <"$VWORK/assets.txt")"
+      pass "exactly the 1 payload asset + SHA256SUMS + release-manifest.json: $(tr '\n' ' ' <"$VWORK/assets.txt")"
     else
       fail "asset set differs; want [$(echo "$WANT" | tr '\n' ' ')] got [$(tr '\n' ' ' <"$VWORK/assets.txt")]"
     fi
@@ -729,12 +715,6 @@ if [ "${1:-}" = "--verify" ]; then
       pass "release-manifest.json: tag $VTAG, commit $VC, every SHA256SUMS payload"
     else
       fail "release-manifest.json does not match the tag, its commit and SHA256SUMS"
-    fi
-    PV=$(tgz_version "$VWORK/dl/silgrid-pi-web-$VTAG.tgz")
-    if [ "$PV" = "${VTAG#v}" ]; then
-      pass "pi-web package version $PV = tag"
-    else
-      fail "pi-web package version \"${PV:-<unreadable>}\" is not ${VTAG#v}"
     fi
     # 4. registry digest == aihub-image.digest.
     WANTD=$(tr -d ' \t\r\n' <"$VWORK/dl/aihub-image.digest" 2>/dev/null || true)
@@ -901,13 +881,12 @@ esac
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/release.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT INT TERM
 OUT="$WORK/out"; mkdir "$OUT"
-PIWEB_TGZ="silgrid-pi-web-$TAG.tgz"
-PAYLOADS="aihub-image.digest $PIWEB_TGZ"
+PAYLOADS="aihub-image.digest"
 ASSETS="$PAYLOADS SHA256SUMS release-manifest.json"
 printf '%s\n' $ASSETS >"$WORK/assets.want"
 REL_EXISTS=""; REL_DRAFT=""; REL_ASSETS=""
 has_asset() { printf '%s\n' "$REL_ASSETS" | grep -qx "$1"; }
-NEED_IMAGE=1; NEED_PIWEB=1; DIGEST=""
+NEED_IMAGE=1; DIGEST=""
 # A resume publishes into a version another run may be publishing too (a
 # second lane, a hand run, an orphaned earlier run): unlike a fresh release it
 # holds no exclusive claim. So it snapshots what is published when it reads
@@ -1105,7 +1084,6 @@ if [ -n "$RESUME" ]; then
     absent)
       [ -z "$DIGEST_PUB" ] || die "release $TAG publishes image digest $DIGEST_PUB but the registry has no $IMAGE:$TAG - a human decides; nothing published" ;;
   esac
-  NEED_PIWEB=""; [ -f "$OUT/$PIWEB_TGZ" ] || NEED_PIWEB=1
 fi
 
 # 1b''''. a fresh release (not a resume) never pushes over an existing image
@@ -1244,8 +1222,8 @@ fi
 # scope engine's own dependency-audit gate, the same `audit` command the
 # verification bar and main's CI run (workflows/_shared/scripts/verify-scope
 # --json --full reports it; a declared audit_prod_level rides in it), over
-# the same trees: the Go module and every shipped npm tree, pi-web and its
-# demo included - never the one hardcoded tree of the old gate. It runs
+# the same trees: the Go module and every npm tree with a lockfile - never
+# the one hardcoded tree of the old gate. It runs
 # AFTER the binary build (govulncheck loads every Go package, so the
 # console SPA's go:embed tree must exist; a resume that built no binary
 # builds it here) and unconditionally: the release runs no test gate (the
@@ -1289,13 +1267,6 @@ if [ -n "$NEED_IMAGE" ]; then
   mkdir "$WORK/ctx"
   cp "$ART/aihub" "$WORK/ctx/aihub"
   docker build -f deploy/Dockerfile -t "$IMAGE:$TAG" "$WORK/ctx"
-fi
-
-# pack the pi-web package (see step 3 above) from the released commit's tree,
-# through the one shared packaging script.
-if [ -n "$NEED_PIWEB" ]; then
-  sh tools/package-pi-web.sh "$COMMIT" "$TAG" "$OUT" \
-    || die "building or packing the pi-web package failed; nothing published"
 fi
 
 # release notes (never committed; only a release still to create needs them):
@@ -1379,7 +1350,7 @@ burned - resume it:
   - local files that survive: artifacts/release-$TAG/aihub (the built
     binary) and the local docker image
     $IMAGE:$TAG. The staging directory (checksums, aihub-image.digest,
-    the pi-web tarball, release-manifest.json, notes) is removed when this
+    release-manifest.json, notes) is removed when this
     script exits.
 ##########################################################################
 MSG
@@ -1399,21 +1370,21 @@ fi
 if has_asset SHA256SUMS; then
   cp "$WORK/dl/SHA256SUMS" "$OUT/SHA256SUMS"
 else
-  ( cd "$OUT" && sha256sum aihub-image.digest "$PIWEB_TGZ" >SHA256SUMS ) || POSTFAIL "SHA256SUMS"
+  ( cd "$OUT" && sha256sum aihub-image.digest >SHA256SUMS ) || POSTFAIL "SHA256SUMS"
 fi
 manifest_of "$TAG" "$COMMIT" "$OUT/SHA256SUMS" >"$OUT/release-manifest.json" || POSTFAIL "release-manifest.json"
 if has_asset release-manifest.json && ! cmp -s "$WORK/dl/release-manifest.json" "$OUT/release-manifest.json"; then
   POSTFAIL "the published release-manifest.json of $TAG is not the one its tag, commit and SHA256SUMS derive (a human decides)"
 fi
 
-# 6. GitHub release: the 2 payload assets (the aihub image digest + the
-# pi-web tarball) + SHA256SUMS + release-manifest.json. A resume
+# 6. GitHub release: the 1 payload asset (the aihub image digest) +
+# SHA256SUMS + release-manifest.json. A resume
 # whose release exists uploads only the missing assets (never --clobber)
 # and publishes a draft.
 resume_recheck "the GitHub release update"
 if [ -z "$REL_EXISTS" ]; then
   URL=$(gh_ release create "$TAG" --verify-tag --title "$TAG" --notes-file "$NOTES" \
-    "$OUT/aihub-image.digest" "$OUT/$PIWEB_TGZ" "$OUT/SHA256SUMS" \
+    "$OUT/aihub-image.digest" "$OUT/SHA256SUMS" \
     "$OUT/release-manifest.json") || POSTFAIL "gh release create"
 else
   set --

@@ -3440,55 +3440,265 @@
    "path": "/tmp/cli.toml",
    "text": "server = \"http://127.0.0.1:1\"\n\n[workspace.\"/ws/alpha\"]\nprojects = [\"alpha\", \"beta\"]\n\n[daemon]\ntransient_error_patterns = ['(']\n",
    "go": {
-    "error": "\"config /tmp/cli.toml: line 7: [daemon] transient_error_patterns: pattern \\\"(\\\" is not a compilable RE2 regex: error parsing regexp: missing closing ): `(`\"",
-    "ok": false,
-    "types": [
-     "DaemonKeyError"
-    ]
+    "config": {
+     "api_key": "\"\"",
+     "claude_bin": "\"\"",
+     "daemon": {
+      "agent_language": "\"\"",
+      "ask_auto_reply_enabled": null,
+      "ask_auto_reply_timeout": "0",
+      "ask_warm_window": "0",
+      "bar_load_threshold": "0",
+      "cell_max_concurrent_jobs": "0",
+      "command_path": "\"\"",
+      "container_engine": "\"\"",
+      "harness_root": "\"\"",
+      "heartbeat_every": "0",
+      "machine_id": "\"\"",
+      "max_concurrent_bars": "0",
+      "max_concurrent_jobs": "0",
+      "max_concurrent_tasks": "0",
+      "model_error_patterns": null,
+      "operator_agent_dir": "\"\"",
+      "python": "\"\"",
+      "slow_model_median_latency": "0",
+      "slow_model_p90_latency": "0",
+      "stall_window": "0",
+      "step_timeout": "0",
+      "transient_error_patterns": [
+       "\"(\""
+      ]
+     },
+     "daemon_socket": "\"<root>/b2-xd-x/daemon.sock\"",
+     "mapping": [
+      {
+       "projects": [
+        "\"alpha\"",
+        "\"beta\""
+       ],
+       "workspace": "\"/ws/alpha\""
+      }
+     ],
+     "memory_policy": null,
+     "model_source": "\"\"",
+     "server": "\"http://127.0.0.1:1\"",
+     "step_tiers": null,
+     "summarize": null,
+     "user_id": "\"\""
+    },
+    "ok": true
    }
   },
   {
    "path": "/tmp/cli.toml",
    "text": "server = \"http://127.0.0.1:1\"\n\n[workspace.\"/ws/alpha\"]\nprojects = [\"alpha\", \"beta\"]\n\n[daemon]\ntransient_error_patterns = ['(?=x)']\n",
    "go": {
-    "error": "\"config /tmp/cli.toml: line 7: [daemon] transient_error_patterns: pattern \\\"(?=x)\\\" is not a compilable RE2 regex: error parsing regexp: invalid or unsupported Perl syntax: `(?=`\"",
-    "ok": false,
-    "types": [
-     "DaemonKeyError"
-    ]
+    "config": {
+     "api_key": "\"\"",
+     "claude_bin": "\"\"",
+     "daemon": {
+      "agent_language": "\"\"",
+      "ask_auto_reply_enabled": null,
+      "ask_auto_reply_timeout": "0",
+      "ask_warm_window": "0",
+      "bar_load_threshold": "0",
+      "cell_max_concurrent_jobs": "0",
+      "command_path": "\"\"",
+      "container_engine": "\"\"",
+      "harness_root": "\"\"",
+      "heartbeat_every": "0",
+      "machine_id": "\"\"",
+      "max_concurrent_bars": "0",
+      "max_concurrent_jobs": "0",
+      "max_concurrent_tasks": "0",
+      "model_error_patterns": null,
+      "operator_agent_dir": "\"\"",
+      "python": "\"\"",
+      "slow_model_median_latency": "0",
+      "slow_model_p90_latency": "0",
+      "stall_window": "0",
+      "step_timeout": "0",
+      "transient_error_patterns": [
+       "\"(?=x)\""
+      ]
+     },
+     "daemon_socket": "\"<root>/b2-xd-x/daemon.sock\"",
+     "mapping": [
+      {
+       "projects": [
+        "\"alpha\"",
+        "\"beta\""
+       ],
+       "workspace": "\"/ws/alpha\""
+      }
+     ],
+     "memory_policy": null,
+     "model_source": "\"\"",
+     "server": "\"http://127.0.0.1:1\"",
+     "step_tiers": null,
+     "summarize": null,
+     "user_id": "\"\""
+    },
+    "ok": true
    }
   },
   {
    "path": "/tmp/cli.toml",
    "text": "server = \"http://127.0.0.1:1\"\n\n[workspace.\"/ws/alpha\"]\nprojects = [\"alpha\", \"beta\"]\n\n[daemon]\ntransient_error_patterns = ['a{2,1}']\n",
    "go": {
-    "error": "\"config /tmp/cli.toml: line 7: [daemon] transient_error_patterns: pattern \\\"a{2,1}\\\" is not a compilable RE2 regex: error parsing regexp: invalid repeat count: `{2,1}`\"",
-    "ok": false,
-    "types": [
-     "DaemonKeyError"
-    ]
+    "config": {
+     "api_key": "\"\"",
+     "claude_bin": "\"\"",
+     "daemon": {
+      "agent_language": "\"\"",
+      "ask_auto_reply_enabled": null,
+      "ask_auto_reply_timeout": "0",
+      "ask_warm_window": "0",
+      "bar_load_threshold": "0",
+      "cell_max_concurrent_jobs": "0",
+      "command_path": "\"\"",
+      "container_engine": "\"\"",
+      "harness_root": "\"\"",
+      "heartbeat_every": "0",
+      "machine_id": "\"\"",
+      "max_concurrent_bars": "0",
+      "max_concurrent_jobs": "0",
+      "max_concurrent_tasks": "0",
+      "model_error_patterns": null,
+      "operator_agent_dir": "\"\"",
+      "python": "\"\"",
+      "slow_model_median_latency": "0",
+      "slow_model_p90_latency": "0",
+      "stall_window": "0",
+      "step_timeout": "0",
+      "transient_error_patterns": [
+       "\"a{2,1}\""
+      ]
+     },
+     "daemon_socket": "\"<root>/b2-xd-x/daemon.sock\"",
+     "mapping": [
+      {
+       "projects": [
+        "\"alpha\"",
+        "\"beta\""
+       ],
+       "workspace": "\"/ws/alpha\""
+      }
+     ],
+     "memory_policy": null,
+     "model_source": "\"\"",
+     "server": "\"http://127.0.0.1:1\"",
+     "step_tiers": null,
+     "summarize": null,
+     "user_id": "\"\""
+    },
+    "ok": true
    }
   },
   {
    "path": "/tmp/cli.toml",
    "text": "server = \"http://127.0.0.1:1\"\n\n[workspace.\"/ws/alpha\"]\nprojects = [\"alpha\", \"beta\"]\n\n[daemon]\ntransient_error_patterns = ['x**']\n",
    "go": {
-    "error": "\"config /tmp/cli.toml: line 7: [daemon] transient_error_patterns: pattern \\\"x**\\\" is not a compilable RE2 regex: error parsing regexp: invalid nested repetition operator: `**`\"",
-    "ok": false,
-    "types": [
-     "DaemonKeyError"
-    ]
+    "config": {
+     "api_key": "\"\"",
+     "claude_bin": "\"\"",
+     "daemon": {
+      "agent_language": "\"\"",
+      "ask_auto_reply_enabled": null,
+      "ask_auto_reply_timeout": "0",
+      "ask_warm_window": "0",
+      "bar_load_threshold": "0",
+      "cell_max_concurrent_jobs": "0",
+      "command_path": "\"\"",
+      "container_engine": "\"\"",
+      "harness_root": "\"\"",
+      "heartbeat_every": "0",
+      "machine_id": "\"\"",
+      "max_concurrent_bars": "0",
+      "max_concurrent_jobs": "0",
+      "max_concurrent_tasks": "0",
+      "model_error_patterns": null,
+      "operator_agent_dir": "\"\"",
+      "python": "\"\"",
+      "slow_model_median_latency": "0",
+      "slow_model_p90_latency": "0",
+      "stall_window": "0",
+      "step_timeout": "0",
+      "transient_error_patterns": [
+       "\"x**\""
+      ]
+     },
+     "daemon_socket": "\"<root>/b2-xd-x/daemon.sock\"",
+     "mapping": [
+      {
+       "projects": [
+        "\"alpha\"",
+        "\"beta\""
+       ],
+       "workspace": "\"/ws/alpha\""
+      }
+     ],
+     "memory_policy": null,
+     "model_source": "\"\"",
+     "server": "\"http://127.0.0.1:1\"",
+     "step_tiers": null,
+     "summarize": null,
+     "user_id": "\"\""
+    },
+    "ok": true
    }
   },
   {
    "path": "/tmp/cli.toml",
    "text": "server = \"http://127.0.0.1:1\"\n\n[workspace.\"/ws/alpha\"]\nprojects = [\"alpha\", \"beta\"]\n\n[daemon]\ntransient_error_patterns = ['[z-a]']\n",
    "go": {
-    "error": "\"config /tmp/cli.toml: line 7: [daemon] transient_error_patterns: pattern \\\"[z-a]\\\" is not a compilable RE2 regex: error parsing regexp: invalid character class range: `z-a`\"",
-    "ok": false,
-    "types": [
-     "DaemonKeyError"
-    ]
+    "config": {
+     "api_key": "\"\"",
+     "claude_bin": "\"\"",
+     "daemon": {
+      "agent_language": "\"\"",
+      "ask_auto_reply_enabled": null,
+      "ask_auto_reply_timeout": "0",
+      "ask_warm_window": "0",
+      "bar_load_threshold": "0",
+      "cell_max_concurrent_jobs": "0",
+      "command_path": "\"\"",
+      "container_engine": "\"\"",
+      "harness_root": "\"\"",
+      "heartbeat_every": "0",
+      "machine_id": "\"\"",
+      "max_concurrent_bars": "0",
+      "max_concurrent_jobs": "0",
+      "max_concurrent_tasks": "0",
+      "model_error_patterns": null,
+      "operator_agent_dir": "\"\"",
+      "python": "\"\"",
+      "slow_model_median_latency": "0",
+      "slow_model_p90_latency": "0",
+      "stall_window": "0",
+      "step_timeout": "0",
+      "transient_error_patterns": [
+       "\"[z-a]\""
+      ]
+     },
+     "daemon_socket": "\"<root>/b2-xd-x/daemon.sock\"",
+     "mapping": [
+      {
+       "projects": [
+        "\"alpha\"",
+        "\"beta\""
+       ],
+       "workspace": "\"/ws/alpha\""
+      }
+     ],
+     "memory_policy": null,
+     "model_source": "\"\"",
+     "server": "\"http://127.0.0.1:1\"",
+     "step_tiers": null,
+     "summarize": null,
+     "user_id": "\"\""
+    },
+    "ok": true
    }
   },
   {
@@ -3655,7 +3865,7 @@
    "path": "/tmp/cli.toml",
    "text": "server = \"http://127.0.0.1:1\"\n\n[workspace.\"/ws/alpha\"]\nprojects = [\"alpha\", \"beta\"]\n\n[daemon]\nmodel_error_patterns = 'x'\n",
    "go": {
-    "error": "\"config /tmp/cli.toml: line 7: [daemon] model_error_patterns: must be an array of quoted regex strings, e.g. ['\\\\b402\\\\b', \\\"over quota\\\"]: must be an array of quoted strings, got \\\"'x'\\\"\"",
+    "error": "\"config /tmp/cli.toml: line 7: [daemon] model_error_patterns: must be an array of quoted texts, e.g. [\\\"gateway timeout\\\", 'over quota']: must be an array of quoted strings, got \\\"'x'\\\"\"",
     "ok": false,
     "types": [
      "DaemonKeyError"
@@ -3666,7 +3876,7 @@
    "path": "/tmp/cli.toml",
    "text": "server = \"http://127.0.0.1:1\"\n\n[workspace.\"/ws/alpha\"]\nprojects = [\"alpha\", \"beta\"]\n\n[daemon]\nmodel_error_patterns = [\"a\\b\"]\n",
    "go": {
-    "error": "\"config /tmp/cli.toml: line 7: [daemon] model_error_patterns: must be an array of quoted regex strings, e.g. ['\\\\b402\\\\b', \\\"over quota\\\"]: items must be quoted strings: line 7: escapes and multi-line strings are not supported\"",
+    "error": "\"config /tmp/cli.toml: line 7: [daemon] model_error_patterns: must be an array of quoted texts, e.g. [\\\"gateway timeout\\\", 'over quota']: items must be quoted strings: line 7: escapes and multi-line strings are not supported\"",
     "ok": false,
     "types": [
      "DaemonKeyError"

@@ -9,7 +9,7 @@ import { MemoryView } from './MemoryView.tsx';
 import { ListEnd, usePagedRead } from './PagedList.tsx';
 import { FailureReason } from './ReadFailure.tsx';
 import { dateTime, endedStatus, statusLabel, stepLabel } from './WorkStepPreview.tsx';
-import { fetchWithLogin } from './host-login.ts';
+import { HostError, hostJson } from './host-login.ts';
 import './aihub-view.css';
 
 export const aiHubPath = '/app/aihub';
@@ -51,14 +51,11 @@ class ReadFailure extends Error {
 }
 
 async function get(path: string, signal: AbortSignal) {
-  let response: Response;
-  try {
-    response = await fetchWithLogin(path, { method: 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal });
-  } catch { throw new ReadFailure('无法连接当前主机。'); }
-  if (response.status === 401 || response.status === 403) throw new ReadFailure(permissionMessage, response.status);
-  if (!response.ok) throw new ReadFailure(`主机读取失败（HTTP ${response.status}）。`, response.status);
-  try { return record(await response.json()); }
-  catch { throw new ReadFailure('主机返回了无效的响应。'); }
+  try { return await hostJson(path, { signal }); }
+  catch (error) {
+    if (!(error instanceof HostError)) throw error;
+    throw new ReadFailure(error.status === 403 ? permissionMessage : error.message, error.status);
+  }
 }
 
 async function session(_key: string, signal: AbortSignal) {

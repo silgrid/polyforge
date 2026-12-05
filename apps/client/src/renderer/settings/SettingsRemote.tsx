@@ -5,7 +5,8 @@ import { copyText } from '../clipboard.ts';
 import { ConfirmDialog, ErrorDetail } from '../ui/index.ts';
 import { InlineRefusal, InlineStatus, InlineSwitch, useInstant } from './inline.tsx';
 import { QrCode } from './QrCode.tsx';
-import { compareVersions, hostnamePattern, hostnameRule, RemoteError, remoteMoving, remoteReason, useHostRemote } from './remote-client.ts';
+import { HostError } from '../host-login.ts';
+import { compareVersions, hostnamePattern, hostnameRule, remoteMoving, remoteReason, useHostRemote } from './remote-client.ts';
 import type { HostRemote, HostRemoteRead, RemoteAction, RemoteJob, RemoteState } from './remote-client.ts';
 import { Button, Empty, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
@@ -116,7 +117,7 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
       await read.change(action);
     } catch (error) {
       // The host refused the name: say so under the field, where it is fixed.
-      if (error instanceof RemoteError && error.code === 'tailscale-hostname-invalid' && firstUse) {
+      if (error instanceof HostError && error.code === 'tailscale-hostname-invalid' && firstUse) {
         setInvalid(error.message);
         throw new InlineRefusal('');
       }
@@ -359,7 +360,7 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
 }
 
 function failureOf(error: unknown): Failure {
-  return error instanceof RemoteError ? { message: error.message, detail: error.detail } : { message: errorText(error) };
+  return error instanceof HostError ? { message: error.message, detail: error.detail } : { message: errorText(error) };
 }
 
 /** The Tailscale build on the host: installed against the latest stable, 更新 by hand (D6), required below the minimum. */

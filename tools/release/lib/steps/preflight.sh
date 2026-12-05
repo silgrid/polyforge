@@ -4,9 +4,8 @@
 #    (README: 发布 worktree), HEAD = --commit when given: the commit the freeze archives (plan-repo §3 10, §4);
 #  - tools; xtrace off; the signing key a regular 0600 file (its mode only: the key is not read here); the public key's
 #    key id under the channel's name is DEV_KEY_ID (the keyId every host image's channel.json carries, M-design §3.3);
-#  - /bundle/dev still DEV_FROZEN (files, signatures, online); /bundle/dev2 frozen: both its arches still DEV2_FROZEN
-#    (files), or not frozen (DEV2_FROZEN empty: this release is double-published there in the old format); VERSION
-#    strictly newer than both its arches (files), the online channel serving the same bytes as the files;
+#  - the old server, which no release changes: /bundle/dev still DEV_FROZEN (files, signatures), /bundle/dev2 still
+#    DEV2_FROZEN on both arches (files), online the same bytes as the files;
 #  - the distribution channel: DIST_CHANNEL given, VERSION newer than every live series and the index in the mirror;
 #    a real run also asks the VM (read only, the publishing account's forced command): helpers = kit, no lock, mirror = VM, TLS ≥ 14 days;
 #  - full: Caddy pinned consistently (CADDY_IMAGE's local ID = CADDY_IMAGE_ID, its repo digest = CADDY_SOURCE's, the
@@ -15,8 +14,7 @@
 #  - the last release / last full release recorded in the state (the smoke's start image);
 #  - the external fixtures (Playwright browsers, GTK libraries, certutil; full: rcodesign, Kiri runtime);
 #  - full: none of this version's image tags exists yet;
-#  - W/channel-before/<arch>: a verified copy of what /bundle/dev2 serves now (the old-format smoke's intermediate hop,
-#    mac's UPGRADE.md {{VIA}}).
+#  - W/channel-before/<arch>: a verified copy of what /bundle/dev2 serves now (mac's UPGRADE.md {{VIA}}).
 # A dry run evaluates the local, read-only checks (no network, no Docker) and prints what a real run would find.
 set -euo pipefail
 # shellcheck source=../common.sh
@@ -58,9 +56,6 @@ state_full() {
     local image=FULL_IMAGE_$arch id=FULL_IMAGE_ID_$arch
     [[ -n ${!image:-} && ${!id:-} == sha256:* ]] || { echo "last-full.env 缺 $image/$id"; return 1; }
   done
-}
-dev2_open() {   # /bundle/dev2 is not frozen: this release goes there too (and the plan has publish-legacy)
-  [[ -z $DEV2_FROZEN ]] || { echo "DEV2_FROZEN=$DEV2_FROZEN：dev2 已冻结，计划不含 publish-legacy"; return 1; }
 }
 # mirror_newer: VERSION is newer than every live pointer and the index of DIST_CHANNEL in the mirror (stage refuses too).
 mirror_newer() {
@@ -195,13 +190,7 @@ verdict "提交的产品树（apps/）有 client/、workstation/、site/ 与根�
 verdict "依赖 deps/ 与其 SHA256SUMS、SYMLINKS.txt 一致（Playwright、GTK/linux-libs、rcodesign、DMG 工具、Kiri 运行时、certutil、对外访问 e2e 的 Tailscale 镜像与 Headscale）" deps_intact
 [[ $MODE == bundle ]] || verdict 'full 夹具：DinD Dockerfile' exists_all "$LIB/smoke/ssh/dind/Dockerfile"
 verdict "/bundle/dev 仍是 $DEV_FROZEN（文件、签名）" assert_dev_frozen "$PUBLIC" "$PUBKEY"
-if [[ -n $DEV2_FROZEN ]]; then   # transition: the unfrozen branch and dev2_open go with DEV2_FROZEN (common.sh)
-  verdict "/bundle/$CHANNEL 已冻结在 $DEV2_FROZEN（两个架构的文件）：本版本不双发老格式" assert_dev2_frozen "$PUBLIC"
-else
-  verdict "/bundle/$CHANNEL 未冻结（DEV2_FROZEN 为空）：本版本双发老格式" dev2_open
-fi
-! in_plan "$MODE" publish-legacy || verdict "本版本的 Bundle 还能给 /bundle/$CHANNEL 的老运行时（dev.22–25）" dev2_takes_bundle "$APPS"
-verdict "版本 $VERSION 新于 /bundle/$CHANNEL 当前版本（文件）" assert_newer_than_channel "$PUBLIC" "$VERSION"
+verdict "/bundle/$CHANNEL 仍冻结在 $DEV2_FROZEN（两个架构的文件）" assert_dev2_frozen "$PUBLIC"
 verdict "版本 $VERSION 新于频道 ${DIST_CHANNEL:-?} 的全部上线系列（镜像目录 $MIRROR_ROOT）" mirror_newer
 verdict '上次 full 发布的状态（冒烟起点镜像）' state_full
 verdict "Bundle 的 requires.base $BUNDLE_REQUIRES_BASE ≤ 镜像 level $BASE_LEVEL（level-1 主机照常收到）" test "$BUNDLE_REQUIRES_BASE" -le "$BASE_LEVEL"
@@ -236,7 +225,7 @@ if builds_images "$MODE"; then
   verdict "本版本镜像 tag 尚不存在" no_image_tags
 fi
 
-# What /bundle/dev2 serves now, copied and verified: the smoke's intermediate hop when it is not the start image's seed.
+# What /bundle/dev2 serves now, copied and verified: mac's UPGRADE.md {{VIA}}.
 for arch in "${ARCHES[@]}"; do
   src=$PUBLIC/bundle/$CHANNEL/$arch
   dst=$W/channel-before/$arch

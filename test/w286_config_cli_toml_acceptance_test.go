@@ -221,8 +221,8 @@ interval_sec = 120
 	if got := w286Value(t, list, "summarize.interval_sec"); got != float64(120) {
 		t.Fatalf("summarize.interval_sec = %#v, want 120", got)
 	}
-	// `pf config workspace` exists in the Go pf only (cut TS-SPLIT K-2,
-	// allowed difference A-C4-5): where it exists it must not carry the
+	// `pf config workspace` exists in the Go pf only (cut TS-SPLIT K-2):
+	// where it exists it must not carry the
 	// family; without it `config list` is the only read face by itself.
 	t.Log("PASS W286-S1 summarize lives in cli.toml and config list is its only read face")
 }

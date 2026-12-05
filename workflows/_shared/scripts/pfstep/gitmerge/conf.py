@@ -43,7 +43,7 @@ are bytes, compared with a file's lines.
 from dataclasses import dataclass, field
 from typing import List
 
-from . import gostr
+from .. import gotext
 from .ctx import GoError
 
 CONF_REL = ".polyforge/integrate.conf"
@@ -64,7 +64,7 @@ class ListDecl:
 
     def marker(self, line: bytes, m: bytes) -> bool:
         """Whether line is the list's marker line m."""
-        return gostr.trim_space(line) == self.prefix + b" " + m
+        return gotext.trim_space(line) == self.prefix + b" " + m
 
     def markers(self, lines: List[bytes]) -> bool:
         """Whether any of lines is one of the list's markers."""
@@ -73,7 +73,7 @@ class ListDecl:
     def entry(self, line: bytes) -> bool:
         """Whether line is one of the list's lines: the comment prefix and a
         space, then text, and no marker."""
-        t = gostr.trim_space(line)
+        t = gotext.trim_space(line)
         return t.startswith(self.prefix + b" ") and not self.marker(line, self.begin) and not self.marker(line, self.end)
 
 
@@ -134,7 +134,7 @@ def clean_path(p: bytes) -> str:
     s = _text(p)
     c = go_clean(s)
     if s == "" or s.startswith("/") or c == "." or c.startswith("../"):
-        raise GoError("%s is not a repository-relative path" % gostr.quote(p))
+        raise GoError("%s is not a repository-relative path" % gotext.quote(p))
     return c
 
 
@@ -149,21 +149,21 @@ def parse_conf(raw: bytes) -> Conf:
             raise GoError("bufio.Scanner: token too long")
         if line.endswith(b"\r"):
             line = line[:-1]
-        line = gostr.trim_space(line)
+        line = gotext.trim_space(line)
         if line == b"" or line.startswith(b"#") or line.startswith(b"<!--"):
             continue
         key, sep, val = line.partition(b"=")
         if not sep:
-            raise GoError("%s:%d: want key=value, got %s" % (CONF_REL, n, gostr.quote(line)))
-        val = gostr.trim_space(val)
-        k = gostr.trim_space(key)
+            raise GoError("%s:%d: want key=value, got %s" % (CONF_REL, n, gotext.quote(line)))
+        val = gotext.trim_space(val)
+        k = gotext.trim_space(key)
         if k == b"append_only":
             try:
                 c.append_only.append(clean_path(val))
             except GoError as err:
                 raise err.wrap("%s:%d" % (CONF_REL, n)) from None
         elif k == b"pin":
-            f = gostr.fields(val)
+            f = gotext.fields(val)
             if (len(f) != 2 and len(f) != 4) or (len(f) == 4 and f[2] != b"projected"):
                 raise GoError(
                     "%s:%d: pin= wants <pinned path> <holder path> [projected <list path>] (a pin's hash is computed"
@@ -178,7 +178,7 @@ def parse_conf(raw: bytes) -> Conf:
                     raise err.wrap("%s:%d" % (CONF_REL, n)) from None
             c.pins.append(Pin(file=paths[0], holder=paths[1], list=paths[2] if len(paths) == 3 else ""))
         elif k == b"list":
-            f = gostr.fields(val)
+            f = gotext.fields(val)
             if len(f) != 4 or f[2] == f[3]:
                 raise GoError(
                     "%s:%d: list= wants <holder path> <comment prefix> <begin marker> <end marker> (two different"
@@ -190,5 +190,5 @@ def parse_conf(raw: bytes) -> Conf:
                 raise err.wrap("%s:%d" % (CONF_REL, n)) from None
             c.lists.append(ListDecl(holder=holder, prefix=f[1], begin=f[2], end=f[3]))
         else:
-            raise GoError("%s:%d: unknown key %s" % (CONF_REL, n, gostr.quote(key)))
+            raise GoError("%s:%d: unknown key %s" % (CONF_REL, n, gotext.quote(key)))
     return c
