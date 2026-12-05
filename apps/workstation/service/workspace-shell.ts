@@ -318,6 +318,11 @@ export class WorkspaceShell {
     return [...this.shells.values()].filter(shell => !shell.stopping).length;
   }
 
+  /** The terminals running now that no page holds (their stream dropped): each stops unless one attaches it in time. */
+  get detached(): number {
+    return [...this.shells.values()].filter(shell => !shell.stopping && !shell.sink).length;
+  }
+
   /** The terminals running now that started in `path` or below it (a workspace's delete waits for them). */
   openIn(path: string): number {
     return [...this.shells.values()].filter(shell => !shell.stopping && shell.cwd !== undefined &&

@@ -108,13 +108,19 @@ async function mock(page: Page, options: {
   /** GET /api/workflows (the create form's 工作流 choices) fails. */
   workflowsFail?: boolean;
   team?: { aboutWi: string; text: string }; transcript?: 'ready' | 'running' | 'not-found' | 'unrounded' | 'starting';
+  /** A blocked work item wi_290 pinned to a public version whose step loosens network access this host has not confirmed. */
+  laneConfirm?: boolean;
 } = {}) {
   /** The host's watch answer of a work item other than wi_286 (default `{ status: null }`); setWatch changes it. */
   const watches = new Map<string, unknown>();
   const requests: string[] = [];
   const answers: unknown[] = [];
   const overrides: unknown[] = [];
-  const queue = [...items, ...(options.long ? [longRow] : []), ...extraRows(options.more ?? 0)];
+  const queue = [...items, ...(options.long ? [longRow] : []), ...extraRows(options.more ?? 0),
+    ...(options.laneConfirm ? [{ id: 'wi_290', slug: 'polyforge#290', project: 'polyforge', profile: 'public', status: 'blocked', goal: '抓取发布说明',
+      bundle_name: 'net-x', updatedAt: at }] : [])];
+  const confirmations: unknown[] = [];
+  let confirmed = false;
   const workspaces = options.long ? longIndex : index;
   const pageSize = options.pageSize ?? 50;
   let failPage = options.failPage;
@@ -178,6 +184,19 @@ async function mock(page: Page, options: {
       dispatch.set(input.step, row);
       return send({ ok: true, result: { changed: true, posture: 'running', published: true, step: row } });
     }
+    // 确认并继续 (workstation/service/workflows.ts /api/workflow-confirmations): the pinned version's unconfirmed keys.
+    if (pathname === '/api/workflow-confirmations') {
+      if (request.method() === 'POST') {
+        confirmations.push(request.postDataJSON());
+        confirmed = true;
+        const row = queue.find(item => item.id === 'wi_290');
+        if (row) row.status = 'queued';
+        return send({ ok: true, wi: 'wi_290', confirmed: ['fetch.network=open'], resumed: true });
+      }
+      const pinned = searchParams.get('wi') === 'wi_290';
+      return send({ wi: searchParams.get('wi'), pin: pinned ? { name: 'net-x', version: 2, hash: 'sha256:aa' } : null,
+        looser: pinned ? ['fetch.network=open'] : [], unconfirmed: pinned && !confirmed ? ['fetch.network=open'] : [] });
+    }
     if (pathname === '/api/polyforge/work-items' && request.method() === 'POST') {
       const input = request.postDataJSON();
       created.push(input);
@@ -195,13 +214,17 @@ async function mock(page: Page, options: {
     }
     if (request.method() !== 'GET') return route.fulfill({ status: 405 });
     if (pathname === '/api/settings') return send({ harnessCatalogs: catalogs });
-    // The workspace's lane set (workstation/service/workflows.ts, WFS interface §1.1): the built-in lanes and its own.
+    // The workspace's lane set (workstation/service/workflows.ts, WFS interface §1.1): the built-in lanes, each mapped
+    // project's installs of public workflows (AIHub's registry) and the workspace's local lanes.
     if (pathname === '/api/workflows') {
       if (options.workflowsFail) return send({ error: 'pf 不可用。' }, 503);
-      const row = (name: string, source: string) => ({ name, source, description: '', steps: 3, ok: true, errors: 0, shadowed: false, version: null, drafts: [] });
+      const row = (name: string, source: string) => ({ name, source, description: '', steps: 3, ok: true, errors: 0, shadowed: false, drafts: [] });
+      const install = (name: string, version: number, latest: number, status = 'active') => ({ name, version, latest, status, contentHash: 'h', installedBy: 'u', installedAt: 't' });
       return send({ workspace: searchParams.get('workspace'), workflowsDir: '/release/workflows',
         builtin: ['develop', 'epic', 'integrate', 'micro', 'release'].map(name => row(name, 'builtin')),
-        custom: [row('docs-review', 'workspace'), row('nope', 'workspace')], drafts: [] });
+        local: [row('docs-review', 'workspace'), row('nope', 'workspace')], drafts: [], migration: [],
+        hubs: [{ profile: 'public', builtin: false, registry: 'ok', me: null, catalog: [], deleted: [], projects: [
+          { project: 'polyforge', installs: [install('team-review', 1, 2), install('old-flow', 2, 2, 'deleted')] }] }] });
     }
     if (options.team && pathname === '/api/team-messages') return send({ owner: 'me', contacts: [{ id: 'zhou', name: '周遥' }],
       projects: [{ name: 'polyforge', members: ['zhou'] }], conversations: [{ id: 'conv-zhou', kind: 'direct', peer: 'zhou', name: '周遥', unread: 0 }] });
@@ -306,7 +329,7 @@ async function mock(page: Page, options: {
     }
     return send({}, 404);
   });
-  return { requests, transcripts, answers, overrides, created, setWatch(wi: string, answer: unknown) {
+  return { requests, transcripts, answers, overrides, created, confirmations, setWatch(wi: string, answer: unknown) {
     watches.set(wi, answer);
   }, changeQuestion(text: string) {
     pending = { id: 'review:2', question: text, step: 'review', askedAt: '2026-11-29T09:40:00Z' };
@@ -1022,12 +1045,20 @@ test('建工单：标题与目标必填，工作流默认不执行即「登记�
   const dialog = await openCreate(page);
   await expect(dialog.getByRole('combobox', { name: 'AIHub · 项目' })).toHaveValue(pairKey('public', 'polyforge'));
   await expect(dialog.getByRole('combobox', { name: 'AIHub · 项目' }).locator('option')).toHaveText(['public.polyforge', 'lab.sandbox']);
-  // 「工作流」 (formerly 执行方案, dev.28 WF design §6): the workspace's lane set, built-in then its own (自定义).
+  // 「工作流」 (formerly 执行方案, dev.28 WF design §6): built-in, the chosen project's installs (one its author deleted
+  // is not offered; a newer version is named), then the workspace's local lanes.
   const lane = dialog.getByRole('combobox', { name: '工作流' });
   await expect(lane).toHaveValue('');
   await expect(lane.locator('option')).toHaveText(['不执行，只登记', 'develop', 'epic', 'integrate', 'micro', 'release',
-    'docs-review · 自定义', 'nope · 自定义']);
-  expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['内置', '自定义']);
+    'team-review · v1（有新版本 v2）', 'docs-review · 本地', 'nope · 本地']);
+  expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['内置', '本项目已安装', '本地']);
+  // A public workflow runs on any host: no hint. Another project has no installs here.
+  await lane.selectOption('team-review');
+  await expect(dialog.getByText('仅本主机可执行', { exact: false })).toHaveCount(0);
+  await dialog.getByRole('combobox', { name: 'AIHub · 项目' }).selectOption(pairKey('lab', 'sandbox'));
+  expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['内置', '本地']);
+  await dialog.getByRole('combobox', { name: 'AIHub · 项目' }).selectOption(pairKey('public', 'polyforge'));
+  await lane.selectOption('');
   expect(requests).toContain(`GET /api/workflows?${new URLSearchParams({ workspace: home })}`);
   await expect(dialog.getByText('仅本主机可执行', { exact: false })).toHaveCount(0);
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);
@@ -1053,6 +1084,24 @@ test('建工单：标题与目标必填，工作流默认不执行即「登记�
     content: '核对升级章节。\n## Acceptance\n- AC1 章节齐全', bundle: 'develop' }]);
 });
 
+test('阻塞工单钉住的公共工作流有本机未确认的放宽项时，写明原因并给「确认并继续」', async ({ page }, testInfo) => {
+  const { confirmations } = await mock(page, { laneConfirm: true });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#290/ }).click();
+  const note = detail(page).locator('.work-lane-confirm');
+  await expect(note).toContainText('钉住的公共工作流 net-x@v2 有本机未确认的放宽项');
+  await expect(note).toContainText('fetch.network=open');
+  await expect(note).toContainText('确认只记在本机，不进 AIHub。');
+  await page.screenshot({ path: testInfo.outputPath('client-work-lane-confirm-1440x980.png') });
+  await note.getByRole('button', { name: '确认并继续' }).click();
+  await expect(page.getByText('已确认放宽项，net-x@v2 的工单已恢复')).toBeVisible();
+  expect(confirmations).toEqual([{ profile: 'public', wi: 'wi_290', workspace: home, hash: 'sha256:aa', keys: ['fetch.network=open'] }]);
+  await expect(note).toHaveCount(0);
+  // Another work item (not pinned to such a version) shows nothing of it.
+  await list(page).getByRole('button', { name: /#286/ }).click();
+  await expect(detail(page).locator('.work-lane-confirm')).toHaveCount(0);
+});
+
 test('建工单被拒绝时保留表单，显示拒绝说明，pf 的原因收在详情里', async ({ page }, testInfo) => {
   const { created } = await mock(page, { create: 'refused' });
   await page.goto(url);
@@ -1060,8 +1109,8 @@ test('建工单被拒绝时保留表单，显示拒绝说明，pf 的原因收�
   await dialog.getByRole('textbox', { name: '标题' }).fill('登记一个设计问题');
   await dialog.getByRole('textbox', { name: '目标' }).fill('记录待定的设计问题。');
   await dialog.getByRole('combobox', { name: '工作流' }).selectOption('nope');
-  // A workspace lane runs on this host only: another host that claims the work item cannot load it.
-  await expect(dialog.getByText('自定义工作流仅本主机可执行', { exact: false })).toBeVisible();
+  // A local lane runs on this host only: another host that claims the work item cannot load it.
+  await expect(dialog.getByText('本地工作流仅本主机可执行', { exact: false })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('client-work-create-custom-lane-1440x980.png') });
   await dialog.getByRole('button', { name: '加入队列' }).click();
   const refusal = dialog.getByRole('alert');

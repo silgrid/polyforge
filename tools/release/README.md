@@ -150,7 +150,7 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 
 自建分发频道的发布步骤（分发方案 v2 §4；v1 §4.1–§4.2）。迁移版 M 起它们在 bundle/full 计划里（`smoke-*` 之后、`docker-restore` 之前），频道由 `--channel` 给出。VM kit 在 `vm/`（`vm/PROVISION.md`）。
 
-系列：`bundle/{arm64,amd64}`、`base/amd64`（Linux 主机镜像，安装包钉住）、`base/arm64`（dev.31 MACSPLIT 起：Mac 主机镜像，Mac 应用不再自带、首次启动与「升级镜像」从这里下载并验签；没有 latest 固定地址）、`installer`、`mac`、`android`。**dev.31 起 pf-channel 认识 base/arm64**：VM 上的 pf-channel 是旧的就拒收这个系列，所以第一次发 dev.31 前先用 `vm/provision.sh` 重装 VM 上的 pf-channel 与 pf-channel-ssh（preflight 与 publish-vm 的 sha256 比对会在重装前停下）。
+系列：`bundle/{arm64,amd64}`、`base/amd64`（Linux 主机镜像，安装包钉住）、`base/arm64`（dev.31 MACSPLIT 起：Mac 主机镜像，Mac 应用不再自带、首次启动与「升级镜像」从这里下载并验签；没有 latest 固定地址）、`installer`、`mac`、`android`。**dev.31 起 pf-channel 认识 base/arm64**：VM 上的 pf-channel 是旧的就拒收这个系列，所以第一次发 dev.31 前先用 `vm/provision.sh` 重装 VM 上的 pf-channel、pf-channel-ssh，并装上每日自检 pf-vm-selfcheck 与它的 timer（preflight 与 publish-vm 的 sha256 比对在重装前会停下，提示语写明先跑 provision；`common.sh` 的 `vm_helpers_current`）。publish-vm 另要求 VM 剩余 ≥ 2×上传量＋1 GiB（status 的 `disk_free_bytes`）。
 
 | 步骤 | 做什么 | 产物 |
 |---|---|---|
@@ -221,7 +221,7 @@ INTEG 在集成 worktree 里跑 `tools/release/precheck.sh --gates`：工作树�
 
 1. A 的工具链指纹与本次相同（本次 = 冻结快照装好依赖后的，precheck 是归档装好后的）；
 2. 该项在 A 的退出码是 0（失败过的项一律重跑）；
-3. `git diff --name-only A 本次` 里的每个文件都不是该项的输入。
+3. `git diff --no-renames --name-only A 本次` 里的每个文件都不是该项的输入（挪动的文件两个路径都算）。
 
 **输入**写在 `lib/verify-items.sh` 里紧挨每项命令的 `inputs` 上（glob，`*` 跨目录）：产品路径＋它自己的测试文件＋它调用的 kit 文件；`--not` 后面是只属于别的项的测试文件（那一项的命令跑它，没有别的文件 import 它）。每项都另带 `verify-items.sh`、`common.sh`（命令与 runner）、根 `package.json` 与锁文件。依据（grep 核对，dev.31 RELTOOLS）：
 
@@ -237,7 +237,7 @@ INTEG 在集成 worktree 里跑 `tools/release/precheck.sh --gates`：工作树�
 
 ### 两路并行（owner 12-05）
 
-要跑的项里有 test-browser 且还有别的项时，`verify_items_run` 让 test-browser 单独一路、其余各项另一路依次跑，**一次**拿重任务锁（`HEAVY_LOCK`），各项不再各自 flock。两路不共享东西：浏览器那路在自己的网络命名空间里（fixture 端口 4490、各 spec 自己的服务器），写 `L/verify/test-results` 与客户端的 `.cache/browser-fixture-4490*`；test-desktop、test-local 在 `W/desktop`、`W/local` 里构建客户端副本；e2e 的 build:web 写它自己的目录；Xvfb（desktop、local）自选空闲显示；launcher-test 的 `--test-concurrency=1` 不变。1 分钟负载超过 `VERIFY_PARALLEL_MAX_LOAD`（默认 CPU 数的 3/4）、`VERIFY_PARALLEL=0` 或只有一路有项时串行。浏览器那路的 Playwright worker 数：`VERIFY_BROWSER_WORKERS`（默认 2，经 `CLIENT_BROWSER_WORKERS` 交给客户端的 playwright.config.ts），与门禁的多 worker 设置错开，免得两路叠加压垮 CPU。
+要跑的项里有 test-browser 且还有别的项时，`verify_items_run` 让 test-browser 单独一路、其余各项另一路依次跑，**一次**拿重任务锁（`HEAVY_LOCK`），各项不再各自 flock。两路不共享东西：浏览器那路在自己的网络命名空间里（fixture 端口 4490、各 spec 自己的服务器），写 `L/verify/test-results` 与客户端的 `.cache/browser-fixture-4490*`；test-desktop、test-local 在 `W/desktop`、`W/local` 里构建客户端副本；e2e 的 build:web 写它自己的目录；Xvfb（desktop、local）自选空闲显示；launcher-test 的 `--test-concurrency=1` 不变。1 分钟负载超过 `VERIFY_PARALLEL_MAX_LOAD`（默认 CPU 数的 3/4）、`VERIFY_PARALLEL=0` 或只有一路有项时串行。浏览器那路的 Playwright worker 数：`VERIFY_BROWSER_WORKERS`（默认 2，经 `CLIENT_BROWSER_WORKERS` 交给客户端的 playwright.config.ts：每个 worker 一路 fixture 服务器，端口 4490＋20·i，即 4490、4510，都在浏览器那路自己的网络命名空间里，另一路碰不到），与门禁的多 worker 设置错开，免得两路叠加压垮 CPU。
 
 ## verify 只重跑失败项
 
@@ -309,7 +309,7 @@ seed-state.sh 只读文件。它要求 `$D22` 里有 `release/dev2/<arch>/`、`i
 - `lib/seed-state.sh`：登记手工发布的版本。
 - `lib/templates/UPGRADE.md`：Mac 包的升级说明模板；`UPGRADE-<版本>.md`：该版本自己的说明（有就用它）。
 - `test/run-tests.sh`：纯逻辑的单元测试，用临时目录和一次性密钥模拟频道，PATH 里放了假 docker；也跑 `test/channel/` 和 `envelope.test.mjs`。
-- `vm/`：分发 VM 的 kit（provision.sh、vm-check.sh、files/ 里的 pf-channel 与 pf-channel-ssh、channel-e2e.sh、lib/stage.mjs：`build` 常规上传、`site` 只发主页、`retain`、`verify-tree`），见 `vm/PROVISION.md`。
+- `vm/`：分发 VM 的 kit（provision.sh、vm-check.sh、restore-from-mirror.sh（dev.31：从镜像目录重建新 VM 的频道）、files/ 里的 pf-channel、pf-channel-ssh、pf-vm-selfcheck 与 pf-vm-check.{service.tmpl,timer}（dev.31：VM 每日自检）、remote-restore.sh、channel-e2e.sh、lib/stage.mjs：`build` 常规上传、`site` 只发主页、`retain`、`verify-tree`，lib/root-ssh.sh：root 的 ssh 只信钉住的主机公钥），见 `vm/PROVISION.md`。
 - `examples/`：`dry-run bundle` 和 `dry-run full` 的输出示例（0.3.0-dev.26 / 0.3.0-dev.27，上次 full 为 dev.25）。
 - 制品存档不在本目录，在频道任务目录的 `artifacts/`：`base/L<level>/<arch>/`（B）、`caddy/`（钉住的 Caddy）、`android/<版本>/`（该版本要发的 APK 与 `android.json`）。
 - 某个版本要随发布带上 Android APK（只有 app 与 full 计划会发）：发布前执行 `lib/android-pin.sh <APK> <版本> <交付方给的 sha256> <构建它的 V/android 目录>`。**第 4 个参数必须给**：app/full 的 preflight 要求 `android.json` 有 `sourceSha256` 且 `android-src.tar.gz` 在（android-smoke 用它重建核对并构建 x86_64 冒烟包）。它从 APK 本身读 versionCode、versionName、minSdk、native-code（只收 arm64-v8a）和签名证书，并从第 4 个参数的 `app/build.gradle.kts` 读唯一一行 `val minHost = "<版本>"`（APK 配对所需的最低主机 Bundle，写成 `android.json` 与 android 信封的 `minHost`，主页据此显示「主机需 … 或更新」；读不出就拒绝），把 APK 复制成 `artifacts/android/<版本>/polyforge-android-<版本>+<versionCode>-arm64.apk` 并写 `android.json`。stage 每次都核对 sha256 和大小，再作为 dev 频道的 android 条目发布（频道版本 = 发布版本）。存档按版本分目录，下一个版本不会重复发同一个 APK。

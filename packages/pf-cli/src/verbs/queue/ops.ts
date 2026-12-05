@@ -47,7 +47,18 @@ export interface QueueInput {
   limit?: number;
   /** continue after this cursor (a previous page's next_cursor; needs a project or readable) */
   after?: string;
+  /**
+   * only the caller's own work items (polyforge#286 dev.31; undefined = all): any, reported, assigned or ran —
+   * AIHub's ?mine=, which the answer must echo (MINE_VALUES)
+   */
+  mine?: string;
 }
+
+/**
+ * The values of --mine, AIHub's own filter by the key's user: reported (I filed it), assigned (assigned to me; a
+ * claim assigns the claiming machine's operator), ran (its session is on a machine I operate), any (one of them).
+ */
+export const MINE_VALUES: readonly string[] = ['any', 'reported', 'assigned', 'ran'];
 
 /** queueFilter: queue's local checks, in Go's order (nothing is sent on a refusal), and the aihub list filter they leave. */
 export function queueFilter(input: QueueInput): WorkItemFilter {
@@ -71,6 +82,11 @@ export function queueFilter(input: QueueInput): WorkItemFilter {
     throw new Error('queue: --bundle/--attr cannot be combined with --ready (they filter the default list mode only)');
   }
   if (input.summary === true && ready) throw new Error('queue: --summary cannot be combined with --ready (it summarizes the default list mode only)');
+  if (input.mine !== undefined) {
+    if (ready) throw new Error('queue: --mine cannot be combined with --ready (it filters the default list mode only)');
+    if (!MINE_VALUES.includes(input.mine)) throw new Error(`queue: --mine must be any, reported, assigned or ran (got ${goQuote(input.mine)})`);
+  }
+  filter.mine = input.mine ?? '';
   filter.after = input.after ?? '';
   if (filter.after !== '') {
     if (ready) throw new Error('queue: --after cannot be combined with --ready (the ready queue does not page)');
@@ -100,15 +116,34 @@ async function queueSummaries(hub: AihubClient, filter: WorkItemFilter): Promise
   }
 }
 
-/** One project's read — or, with project "", the read of every project the key may read: its ready queue, summary page or list page. */
-function readProject(hub: AihubClient, project: string, ready: boolean, summary: boolean, filter: WorkItemFilter): Promise<RawJSON | null> {
+/**
+ * One project's read — or, with project "", the read of every project the key may read: its ready queue, summary page
+ * or list page. With mine the answer must echo it: an AIHub that predates the filter ignores ?mine= and answers the
+ * whole list without the echo, which is refused, never shown as the caller's own (the `queue --mine:` prefix is
+ * matched by the workstation; keep it).
+ */
+async function readProject(hub: AihubClient, project: string, ready: boolean, summary: boolean, filter: WorkItemFilter): Promise<RawJSON | null> {
   const f = { ...filter, project };
   if (ready) return hub.readyQueueRaw(project);
-  if (summary) return queueSummaries(hub, f);
-  return hub.listWorkItemsFilteredRaw(f);
+  const raw = summary ? await queueSummaries(hub, f) : await hub.listWorkItemsFilteredRaw(f);
+  const mine = filter.mine ?? '';
+  if (mine !== '' && mineEcho(raw) !== mine) {
+    throw new Error(`queue --mine: this AIHub does not filter the list by owner (its answer does not echo mine=${mine}: the AIHub predates the filter) — upgrade the AIHub, or list without --mine`);
+  }
+  return raw;
 }
 
 const PageCursor: GoType<{ next_cursor?: string | null }> = go.struct('cli.pageCursor', () => [go.field('next_cursor', go.ptr(go.string))]);
+const MineEcho: GoType<{ mine?: string }> = go.struct('cli.mineEcho', () => [go.field('mine', go.string)]);
+
+/** The mine a list answer echoes: undefined when the answer is not an object carrying one. */
+function mineEcho(raw: Uint8Array | null): string | undefined {
+  try {
+    return decode(MineEcho, bytes(raw))?.mine || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** The next_cursor of a list answer: undefined when the answer is not an object carrying one (Go: a nil *string). */
 export function pageCursor(raw: Uint8Array | null): string | undefined {

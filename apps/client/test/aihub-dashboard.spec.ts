@@ -1,9 +1,9 @@
 // carries: apps/client/src/renderer/dashboard/*, packages/shared/src/dashboard.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/app-shell.css
-// The left rail's AIHub page (design v2 §15 B1–B4, B8, B12; v1 §11 A1, A3, A4, A7, A9): the page against the browser
-// fixture, its /api/dashboard* routes answered by aihub-dashboard-fixture.ts.
+// The left rail's AIHub page (design v2 §15 B1–B4, B8, B12; v1 §11 A1, A3, A4, A7, A9; dev.31 FLEET: what runs where from
+// the live view): the page against the browser fixture, its /api/dashboard* routes answered by aihub-dashboard-fixture.ts.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { cursorOf, dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
+import { cursorOf, dashState, routeDashboard, stepRows } from './aihub-dashboard-fixture.ts';
 import type { DashRequest, DashState } from './aihub-dashboard-fixture.ts';
 
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
@@ -63,7 +63,7 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   await expect(links).toHaveText(['工单', '记忆', '工作流', 'AIHub', '预览']);
   await expect(page.getByRole('link', { name: 'aihub' })).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: '面包屑' })).toContainText('AIHub');
-  await expect(tabs(page).getByRole('button')).toHaveText(['运行态势', '执行', '执行池', '项目']);
+  await expect(tabs(page).getByRole('button')).toHaveText(['运行态势', '执行', '执行池', '项目', '模型与 harness']);
   await expect(dash(page).getByText('以 林 身份（管理员）')).toBeVisible();
   await expect(dash(page).getByRole('group', { name: '视角' }).getByRole('button', { name: '运维视角' })).toHaveAttribute('aria-pressed', 'true');
   // What dev.30 counts.
@@ -71,19 +71,23 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   await expect(metric(page, '排队深度').locator('.dash-metric-value')).toHaveText('37');
   await expect(metric(page, '排队已等待').locator('.dash-metric-value')).toHaveText('p50 39 分钟');
   await expect(metric(page, '排队已等待')).toContainText('p95 2 小时 34 分 · 按进入排队的时间近似');
-  await expect(metric(page, '等待答复').locator('.dash-metric-value')).toHaveText('1');
   await expect(metric(page, '机器失联').locator('.dash-metric-value')).toHaveText('1');
-  // What it cannot: 槽位 and 全队待答 inside their cells, the rest as whole cells.
-  await expect(metric(page, '运行中').locator('.dash-later-value')).toHaveText('—');
-  await expect(metric(page, '运行中')).toContainText('dev.31 起提供 · 总槽位与已用槽位要心跳 live');
-  await expect(metric(page, '等待答复').locator('.dash-later-value')).toHaveText('—');
-  await expect(metric(page, '等待答复')).toContainText('dev.31 起提供 · 他机的待答要心跳 live');
+  // dev.31, from the live view: the slots (an admin's), the whole fleet's questions, the rate-limited jobs.
+  await expect(metric(page, '运行中')).toContainText('已用 / 总槽位 98/126 · 失联机器另持有 28 张');
+  await expect(metric(page, '等待答复').locator('.dash-metric-value')).toHaveText('2');
+  await expect(metric(page, '等待答复')).toContainText('本机 1 · 他机 1');
+  await expect(metric(page, '限流中').locator('.dash-metric-value')).toHaveText('6');
+  await expect(dash(page)).not.toContainText('dev.31 起提供');
+  // What it cannot yet: whole cells of a later release.
   for (const [name, since] of [['每小时吞吐', 'v0.4 M1'], ['成功率', 'v0.4 M1'], ['今日 token', 'v0.4 M1'], ['今日成本', 'v0.4 M1'],
-    ['卡住超时', 'v0.4 M1'], ['失败（24 小时）', 'v0.4 M1'], ['限流中', 'dev.31']] as const) await expectLater(metric(page, name), since);
-  // 需要关注: one row per work item, in the host's order, all its reasons on that one row; 本机待答 offers 去答复.
+    ['卡住超时', 'v0.4 M1'], ['失败（24 小时）', 'v0.4 M1']] as const) await expectLater(metric(page, name), since);
+  // 需要关注: one row per work item, in the host's order, all its reasons on that one row; 本机待答 offers 去答复; 限流中 and
+  // 他机待答 come from the live view.
   const attention = dash(page).getByRole('region', { name: /^需要关注/ });
-  await expect(attention.getByRole('heading')).toHaveText('需要关注（12）');
-  await expect(attention.locator('.dash-row .dash-ref')).toHaveText(['#286', '#302', '#700', '#420', '#701']);
+  await expect(attention.getByRole('heading')).toHaveText('需要关注（14）');
+  await expect(attention.locator('.dash-row .dash-ref')).toHaveText(['#286', '#302', '#700', '#420', '#313', '#305', '#701']);
+  await expect(attention.locator('li').nth(4).locator('.dash-tag')).toHaveText(['限流中']);
+  await expect(attention.locator('li').nth(5).locator('.dash-tag')).toHaveText(['他机待答']);
   await expect(attention.locator('li').nth(2).locator('.dash-tag')).toHaveText(['持有机器已失联', '暂停']);
   await expect(attention.locator('li').first().getByRole('button', { name: '去答复 ›' })).toBeVisible();
   await expect(attention.getByRole('button', { name: '还有 7 张，在「执行」中查看 ›' })).toBeVisible();
@@ -93,7 +97,7 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   await expect(byProject.getByRole('row', { name: /^legacy/ })).toContainText('已停用');
   await expectReadOnly(page);
   await page.screenshot({ path: info.outputPath('aihub-overview.png'), fullPage: true });
-  for (const name of ['执行', '执行池', '项目']) {
+  for (const name of ['执行', '执行池', '项目', '模型与 harness']) {
     await tab(page, name).click();
     await expect(tab(page, name)).toHaveAttribute('aria-current', 'page');
     await expect(dash(page).locator('.dash-loading')).toHaveCount(0);
@@ -105,7 +109,7 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   expect(errors).toEqual([]);
 });
 
-test('只看我的: mine only, queued marked for dev.31; the choice is saved (B6 page, B12)', async ({ page }) => {
+test('只看我的: mine only, my queue counted and listed too; the choice is saved (B6 page, B12; v2 §18-Q2)', async ({ page }) => {
   const requests = await openDashboard(page);
   const lens = dash(page).getByRole('group', { name: '视角' });
   const saved = page.waitForRequest(request => new URL(request.url()).pathname === '/api/client-state' && request.method() === 'PATCH'
@@ -114,15 +118,20 @@ test('只看我的: mine only, queued marked for dev.31; the choice is saved (B6
   expect((await saved).postDataJSON()).toMatchObject({ dashboardLens: 'mine' });
   await expect(dash(page).getByText('只看我的：我提的、指派给我的、在我的机器上跑的。')).toBeVisible();
   await expect(metric(page, '我的运行中').locator('.dash-metric-value')).toHaveText('40');
-  await expectLater(metric(page, '我的排队'), 'dev.31');
-  await expect(metric(page, '我的排队')).toContainText('摘要行不带提单人');
+  // 我的排队: a real count now (the AIHub filters the queue too), a way into 执行
+  await expect(metric(page, '我的排队').locator('.dash-metric-value')).toHaveText('8');
+  await expect(metric(page, '我的排队').locator('.dash-later-value')).toHaveCount(0);
+  await expect(dash(page)).not.toContainText('摘要行不带提单人');
   await expect(dash(page).getByRole('region', { name: /^我的执行/ }).locator('.dash-row')).toHaveCount(8);
   expect(overviewReads(requests).at(-1)?.params.lens).toBe('mine');
-  // 执行's queue under 只看我的: no rows, the reason instead.
-  await tab(page, '执行').click();
-  await dash(page).getByRole('group', { name: '状态' }).getByRole('button', { name: /^排队/ }).click();
-  await expect(dash(page).getByRole('group', { name: '状态' }).getByRole('button', { name: /^排队/ })).toHaveText('排队（可执行） —');
-  await expect(dash(page).getByText('「我的」排队工单 dev.31 起提供 · 摘要行不带提单人。')).toBeVisible();
+  // 执行's queue under 只看我的: my queued work items, listed.
+  await metric(page, '我的排队').locator('.dash-metric-value').click();
+  await expect(tab(page, '执行')).toHaveAttribute('aria-current', 'page');
+  await expect(dash(page).getByRole('group', { name: '状态' }).getByRole('button', { name: /^排队/ })).toHaveText('排队（可执行） 8');
+  await expect(listRows(page)).toHaveCount(8);
+  await expect(dash(page).locator('.dash-pager span')).toHaveText('第 1–8 条，共 8 条');
+  expect(requests.filter(call => call.path === '/api/dashboard/active').at(-1)?.params).toEqual({ profile: 'default', status: 'queued', lens: 'mine' });
+  await expect(dash(page)).not.toContainText('dev.31 起提供 · 摘要行');
   await lens.getByRole('button', { name: '运维视角' }).click();
   await expect(listRows(page)).toHaveCount(25);
 });
@@ -140,7 +149,7 @@ test('a member\'s first visit opens on 只看我的 and shows no stale machines 
   await expect(metric(page, '机器失联').locator('.dash-metric-value')).toHaveText('—');
 });
 
-test('执行: 25 a page, the cursor passed back as is; workflow and project filters at the host; grouping within the page (B1 A6 page, B4)', async ({ page }, info) => {
+test('执行: running read whole and shown 25 a page; the others 25 a page with the cursor passed back as is; filters and grouping (B1 A6 page, B4)', async ({ page }, info) => {
   const requests = await openDashboard(page);
   await tab(page, '执行').click();
   const status = dash(page).getByRole('group', { name: '状态' });
@@ -148,62 +157,105 @@ test('执行: 25 a page, the cursor passed back as is; workflow and project filt
   await expect(listRows(page)).toHaveCount(25);
   const pager = dash(page).locator('.dash-pager');
   await expect(pager.locator('span')).toHaveText('第 1–25 条，共 112 条');
-  // The longest running first within the page; this host's own job names its step and its waiting answer.
+  // The longest running first, over all of them; this host's own job (本机) names its step — its live summary's — and its
+  // waiting answer.
+  await dash(page).getByRole('combobox', { name: '机器' }).selectOption('本机');
+  await expect(listRows(page)).toHaveCount(1);
   await expect(list(page).getByRole('row', { name: /#286/ })).toContainText('审查');
+  await expect(list(page).getByRole('row', { name: /#286/ })).toContainText('Claude Code · claude-opus-5-5');
   await expect(list(page).getByRole('row', { name: /#286/ })).toContainText('本机待答');
-  await expect(list(page).getByRole('row', { name: /#303/ })).toContainText('—，点开读取');
+  await dash(page).getByRole('combobox', { name: '机器' }).selectOption('');
+  await expect(list(page)).not.toContainText('点开读取');
   await page.screenshot({ path: info.outputPath('aihub-active.png'), fullPage: true });
+  // Running is read whole: the pages are the page's own, no cursor goes to the host.
+  const active = () => requests.filter(call => call.path === '/api/dashboard/active');
+  const reads = active().length;
   await pager.getByRole('button', { name: '下一页' }).click();
   await expect(pager.locator('span')).toHaveText('第 26–50 条，共 112 条');
-  const active = () => requests.filter(call => call.path === '/api/dashboard/active');
-  expect(active().at(-1)?.params).toEqual({ profile: 'default', status: 'running', lens: 'ops', cursor: cursorOf(25) });
   await pager.getByRole('button', { name: '下一页' }).click();
   await expect(pager.locator('span')).toHaveText('第 51–75 条，共 112 条');
   await pager.getByRole('button', { name: '上一页' }).click();
   await expect(pager.locator('span')).toHaveText('第 26–50 条，共 112 条');
-  expect(active().at(-1)?.params.cursor).toBe(cursorOf(25));
-  // A workflow: the AIHub filters (no total then), from the first page.
+  expect(active().slice(reads - 1).every(call => call.params.cursor === undefined && call.params.status === 'running')).toBe(true);
+  // A workflow: the AIHub filters, from the first page; running still knows its total.
   await dash(page).getByRole('combobox', { name: '工作流' }).selectOption('micro');
-  await expect(pager.locator('span')).toHaveText('第 1–25 条');
+  await expect(pager.locator('span')).toHaveText('第 1–25 条，共 37 条');
   expect(active().at(-1)?.params).toEqual({ profile: 'default', status: 'running', bundle: 'micro', lens: 'ops' });
   await expect(list(page).locator('tbody td[data-label="项目 · 工作流"] small')).toHaveText(Array(25).fill('micro'));
-  // Grouped by machine, within this page.
+  // Grouped by machine over all of them: each group's count is the whole group.
   await dash(page).getByRole('combobox', { name: '分组' }).selectOption('machine');
-  await expect(list(page).locator('.dash-group th').first()).toHaveText(/^机器：\S+ · 本页 \d+ 张$/);
-  const groups = await list(page).locator('.dash-group th').allInnerTexts();
-  expect(groups.reduce((sum, text) => sum + Number(/本页 (\d+) 张/.exec(text)![1]), 0)).toBe(25);
+  await expect(list(page).locator('.dash-group th').first()).toHaveText(/^机器：\S+ · \d+ 张$/);
+  await expect(list(page)).not.toContainText('本页');
+  await dash(page).getByRole('combobox', { name: '分组' }).selectOption('none');
   // The project in the top bar narrows every read.
   await dash(page).getByRole('combobox', { name: '项目', exact: true }).selectOption('web');
   await expect.poll(() => active().at(-1)?.params.project).toBe('web');
   expect(overviewReads(requests).at(-1)?.params.project).toBe('web');
   await expect(list(page).locator('tbody td[data-label="项目 · 工作流"] > span').filter({ hasNotText: 'web' })).toHaveCount(0);
   await expect(listRows(page)).not.toHaveCount(0);
-  // The queue: summary rows, what each waits for.
+  // The queue: summary rows, what each waits for, paged at the host with its cursor passed back as is.
   await dash(page).getByRole('combobox', { name: '项目', exact: true }).selectOption('');
   await dash(page).getByRole('combobox', { name: '工作流' }).selectOption('');
-  await dash(page).getByRole('combobox', { name: '分组' }).selectOption('none');
   await status.getByRole('button', { name: /^排队/ }).click();
+  await expect(pager.locator('span')).toHaveText('第 1–25 条，共 37 条');
+  await pager.getByRole('button', { name: '下一页' }).click();
+  await expect(pager.locator('span')).toHaveText('第 26–37 条，共 37 条');
+  expect(active().at(-1)?.params).toEqual({ profile: 'default', status: 'queued', lens: 'ops', cursor: cursorOf(25) });
+  await pager.getByRole('button', { name: '上一页' }).click();
+  await expect(pager.locator('span')).toHaveText('第 1–25 条，共 37 条');
   await expect(list(page).locator('thead th')).toHaveText(['工单', '项目 · 工作流', '等待依赖', '落地锁排位', '已排队（近似）']);
   await expect(list(page).getByRole('row', { name: /#500/ })).toContainText('web#499（运行中）');
   await expect(list(page).getByRole('row', { name: /#501/ })).toContainText('web main 第 2 位');
+});
+
+test('执行: a current step past 60 minutes turns 已运行 amber with 「本步已超过 60 分钟」; exactly 60 or an unknown start is not marked (v2 §18-Q4)', async ({ page }, info) => {
+  const at = Date.parse('2026-12-05T12:00:00Z');
+  await page.clock.setFixedTime(at);
+  const state = dashState();
+  state.rows.running = stepRows(at);
+  await openDashboard(page, state);
+  await tab(page, '执行').click();
+  await expect(listRows(page)).toHaveCount(4);
+  const ran = (name: RegExp) => list(page).getByRole('row', { name }).locator('td[data-label="已运行"]');
+  for (const name of [/#901/, /#903/]) {
+    await expect(ran(name)).toHaveAttribute('data-tone', 'amber');
+    await expect(ran(name)).toContainText('本步已超过 60 分钟');
+  }
+  for (const name of [/#902/, /#904/]) {
+    await expect(ran(name)).not.toHaveAttribute('data-tone', /./);
+    await expect(ran(name)).not.toContainText('本步已超过');
+  }
+  // the session's own time stays the cell's value: 5 hours for each row
+  await expect(ran(/#904/)).toHaveText('5 小时 0 分');
+  await expect(list(page).locator('td[data-tone="amber"]')).toHaveCount(2);
+  // the mark is amber, not the table's plain cell
+  const [marked, plain] = await Promise.all([ran(/#901/), ran(/#902/)].map(cell => cell.evaluate(element => getComputedStyle(element).backgroundColor)));
+  expect(marked).not.toBe(plain);
+  await page.screenshot({ path: info.outputPath('aihub-step-overdue.png'), fullPage: true });
 });
 
 test('仅看：失联 from 运行态势 and 「机器：X」 from 执行池 narrow the page; 执行池 for an admin', async ({ page }) => {
   await openDashboard(page);
   await metric(page, '机器失联').locator('.dash-metric-value').click();
   await expect(tab(page, '执行')).toHaveAttribute('aria-current', 'page');
-  await expect(dash(page).locator('.dash-chip')).toContainText('仅看：持有机器已失联（本页）');
+  await expect(dash(page).locator('.dash-chip')).toContainText('仅看：持有机器已失联');
   await expect(listRows(page)).not.toHaveCount(0);
   await expect(machineCells(page).filter({ hasNotText: /^mac-test$/ })).toHaveCount(0);
   await dash(page).getByRole('button', { name: '清除「仅看：持有机器已失联」' }).click();
   await expect(listRows(page)).toHaveCount(25);
   await tab(page, '执行池').click();
-  await expect(dash(page).getByText(/dev\.30 还没有执行池/)).toBeVisible();
+  await expect(dash(page).getByText(/还没有执行池/)).toBeVisible();
   const machines = dash(page).getByRole('table', { name: '机器' });
   await expect(machines.locator('tbody tr')).toHaveCount(5);
   await expect(machines.getByRole('row', { name: /^mac-test/ })).toContainText('失联 18 分钟');
+  // dev.31: the slots and the drain from each machine's live summary; one that sends none says why
+  await expect(machines.getByRole('row', { name: /^ci-1/ }).locator('td[data-label="槽位"]')).toHaveText('28/28 · 等待 2');
+  await expect(machines.getByRole('row', { name: /^gcp-a/ }).locator('td[data-label="状态"]')).toHaveText('升级前已摘下');
+  await expect(machines.getByRole('row', { name: /^ci-2/ }).locator('td[data-label="状态"]')).toHaveText('正常');
+  await expect(machines.getByRole('row', { name: /^mac-test/ }).locator('td[data-label="槽位"]')).toHaveText('该机器版本不上报（0.3.0-dev.29）');
+  await expect(dash(page).locator('.dash-summary')).toContainText('槽位 83/112 · 已摘下 1');
   await machines.getByRole('row', { name: /^ci-1/ }).getByRole('button', { name: /张 ›$/ }).click();
-  await expect(dash(page).locator('.dash-chip')).toContainText('仅看：机器：ci-1（本页）');
+  await expect(dash(page).locator('.dash-chip')).toContainText('仅看：机器：ci-1');
   await expect(listRows(page)).not.toHaveCount(0);
   await expect(machineCells(page).filter({ hasNotText: /^ci-1$/ })).toHaveCount(0);
 });
@@ -217,6 +269,7 @@ test('执行池 for a member: only the machines that run what they may read, and
 test('a work item\'s detail is read-only: this host\'s steps, another machine\'s read once on request, and the jumps out', async ({ page }) => {
   const requests = await openDashboard(page);
   await tab(page, '执行').click();
+  await dash(page).getByRole('combobox', { name: '机器' }).selectOption('本机');
   await list(page).getByRole('row', { name: /#286/ }).getByRole('button').click();
   const detail = dash(page).getByRole('region', { name: '工单详情' });
   await expect(detail.getByRole('heading', { level: 3 })).toHaveText('#286 新 App 首期架构与最小闭环');
@@ -224,7 +277,11 @@ test('a work item\'s detail is read-only: this host\'s steps, another machine\'s
   await expect(detail.locator('.dash-steps li[aria-current="step"]')).toContainText('审查等待答复');
   await expect(detail).toContainText('等待答复：确认首期支持平台？');
   await expect(detail.getByRole('button', { name: '读取一次进度' })).toHaveCount(0);
+  // its current step and model on any machine: the live summary's (dev.31)
+  await expect(detail.locator('dl div').filter({ hasText: /^当前步骤/ })).toContainText('审查');
+  await expect(detail.locator('dl div').filter({ hasText: /^harness · 模型/ })).toContainText('Claude Code · claude-opus-5-5');
   // Another machine's work item: its steps only when asked, once.
+  await dash(page).getByRole('combobox', { name: '机器' }).selectOption('ci-2');
   await list(page).getByRole('row', { name: /#301/ }).getByRole('button').click();
   await expect(detail.getByRole('heading', { level: 3 })).toContainText('#301');
   const progress = () => requests.filter(call => call.path === '/api/dashboard/progress' && call.params.wi === 'wi_r301');
@@ -238,6 +295,7 @@ test('a work item\'s detail is read-only: this host\'s steps, another machine\'s
   await expect(detail.getByRole('button', { name: '在「工单」中打开 ›' })).toHaveCount(0);
   await expect(detail).toContainText('本机未绑定此项目');
   // 去答复 opens the side panel's 工单 at this work item.
+  await dash(page).getByRole('combobox', { name: '机器' }).selectOption('本机');
   await list(page).getByRole('row', { name: /#286/ }).getByRole('button').click();
   await expect(detail.getByRole('button', { name: '在「工单」中打开 ›' })).toBeVisible();
   await detail.getByRole('button', { name: '去答复 ›' }).click();
@@ -311,6 +369,15 @@ test('whole-read states: a refused key, an old AIHub, a failed read with 复制�
   await dash(page).getByRole('button', { name: '刷新' }).click();
   await expect(dash(page).getByText('此 AIHub 版本过旧，不支持大盘。请联系 AIHub 管理员升级。')).toBeVisible();
   await expect(dash(page).getByRole('button', { name: /^去设置/ })).toHaveCount(0);
+  // 只看我的 on an AIHub before the mine filter: its own sentence and the way back to 运维视角
+  state.issue = { reason: 'mineUnsupported', error: 'old mine' };
+  await dash(page).getByRole('group', { name: '视角' }).getByRole('button', { name: '只看我的' }).click();
+  await expect(dash(page).getByText('此 AIHub 版本过旧，不支持「只看我的」。请切换到运维视角，或联系 AIHub 管理员升级。')).toBeVisible();
+  await expect(dash(page).getByRole('button', { name: /^去设置/ })).toHaveCount(0);
+  state.issue = undefined;
+  await dash(page).getByRole('button', { name: '切换到运维视角' }).click();
+  await expect(dash(page).getByRole('group', { name: '视角' }).getByRole('button', { name: '运维视角' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(metric(page, '运行中').locator('.dash-metric-value')).toHaveText('112');
   state.issue = { reason: 'unavailable', error: 'default：pf 返回 CORE-503：hub busy', detail: 'queue --readable --summary --status running' };
   await dash(page).getByRole('button', { name: '刷新' }).click();
   await expect(dash(page).getByRole('alert').filter({ hasText: '无法读取 AIHub default 的工单。' })).toBeVisible();
@@ -337,7 +404,7 @@ test('no AIHub at all: the placeholder default Cell does not count', async ({ pa
   await expect(dash(page).getByRole('button', { name: '去设置 › AIHub' })).toBeVisible();
 });
 
-test('reads pause while the page is hidden, read at once when it shows, then every 30 s (A7)', async ({ page }) => {
+test('reads pause while the page is hidden, read at once when it shows, then every 10 s (A7; dev.31: the live parts\' cadence)', async ({ page }) => {
   await page.clock.install();
   const requests = await openDashboard(page);
   await expect(metric(page, '运行中').locator('.dash-metric-value')).toHaveText('112');
@@ -350,7 +417,7 @@ test('reads pause while the page is hidden, read at once when it shows, then eve
   const settled = () => expect(dash(page).getByRole('button', { name: '刷新' })).toBeEnabled();
   await settled();
   const before = overviewReads(requests).length;
-  await page.clock.fastForward('00:31');
+  await page.clock.fastForward('00:11');
   await expect.poll(() => overviewReads(requests).length).toBe(before + 1);
   await settled();
   await hidden(true);
@@ -361,7 +428,7 @@ test('reads pause while the page is hidden, read at once when it shows, then eve
   await hidden(false);
   await expect.poll(() => overviewReads(requests).length).toBe(before + 2);
   await settled();
-  await page.clock.fastForward('00:31');
+  await page.clock.fastForward('00:11');
   await expect.poll(() => overviewReads(requests).length).toBe(before + 3);
 });
 
@@ -376,4 +443,78 @@ test('the old /app/aihub address is the main page now, without a redirect (A1, A
   await expect(page).toHaveURL(/\/app\/aihub$/);
   await expect(page.getByRole('main', { name: 'AIHub', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'aihub' })).toHaveCount(0);
+});
+
+test('dev.31 执行·运行中 from the live view: step, harness · 模型, 他机待答 and 限流中; filtered and grouped over all running work items', async ({ page }, info) => {
+  await openDashboard(page);
+  await tab(page, '执行').click();
+  await expect(list(page).locator('thead th')).toHaveText(['工单', '项目 · 工作流', '机器', '已运行', '步骤', 'harness · 模型', '标记']);
+  // a model: only its rows, counted over all of them
+  await dash(page).getByRole('combobox', { name: '模型' }).selectOption('Pi · glm-5.3');
+  await expect(list(page).locator('td[data-label="harness · 模型"]').filter({ hasNotText: 'Pi · glm-5.3' })).toHaveCount(0);
+  await expect(dash(page).locator('.dash-pager span')).toHaveText('第 1–25 条，共 56 条');
+  // and a step besides
+  await dash(page).getByRole('combobox', { name: '步骤' }).selectOption('构建');
+  await expect(list(page).locator('td[data-label="步骤"]').filter({ hasNotText: /^构建/ })).toHaveCount(0);
+  await dash(page).getByRole('combobox', { name: '步骤' }).selectOption('');
+  await dash(page).getByRole('combobox', { name: '模型' }).selectOption('');
+  // grouped by model over every running work item: the groups add up to all of them
+  await dash(page).getByRole('combobox', { name: '分组' }).selectOption('model');
+  const pager = dash(page).locator('.dash-pager');
+  const counts: number[] = [];
+  for (let page_ = 0; page_ < 5; page_++) {
+    for (const text of await list(page).locator('.dash-group th').allInnerTexts()) {
+      const [, name, n] = /^模型：(.+) · (\d+) 张$/.exec(text)!;
+      if (!counts.some((_, index) => index === ['Claude Code · claude-opus-5-5', 'Pi · glm-5.3', '未上报'].indexOf(name!))) counts[['Claude Code · claude-opus-5-5', 'Pi · glm-5.3', '未上报'].indexOf(name!)] = Number(n);
+    }
+    if (await pager.getByRole('button', { name: '下一页' }).isDisabled()) break;
+    await pager.getByRole('button', { name: '下一页' }).click();
+  }
+  expect(counts.reduce((sum, n) => sum + (n ?? 0), 0)).toBe(112);
+  expect(counts[2]).toBe(28);
+  await dash(page).getByRole('combobox', { name: '分组' }).selectOption('none');
+  // the rows the live view marks, and a machine that sends no summary
+  await dash(page).getByRole('combobox', { name: '机器' }).selectOption('ci-2');
+  await dash(page).getByRole('combobox', { name: '步骤' }).selectOption('审查');
+  await expect(listRows(page)).toHaveCount(9);
+  await expect(list(page).getByRole('row', { name: /#305/ }).locator('.dash-tag')).toContainText(['他机待答']);
+  await dash(page).getByRole('combobox', { name: '步骤' }).selectOption('');
+  await dash(page).getByRole('combobox', { name: '机器' }).selectOption('mac-test');
+  await expect(list(page).locator('td[data-label="步骤"]').first()).toContainText('该机器版本不上报（0.3.0-dev.29）');
+  await expect(list(page).locator('td[data-label="harness · 模型"]').filter({ hasNotText: '—' })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('aihub-active-live.png'), fullPage: true });
+  // 限流中 from 运行态势 narrows 执行 to the rate-limited ones
+  await tab(page, '运行态势').click();
+  await metric(page, '限流中').locator('.dash-metric-value').click();
+  await expect(dash(page).locator('.dash-chip')).toContainText('仅看：限流中');
+  await expect(listRows(page)).toHaveCount(6);
+  await expect(listRows(page).locator('.dash-tag', { hasText: '限流中' })).toHaveCount(6);
+});
+
+test('dev.31 模型与 harness · 现在在跑: per model, its running, rate-limited and waiting jobs; a model opens 执行 filtered by it', async ({ page }) => {
+  const requests = await openDashboard(page, dashState(), { clientState: { dashboardTab: 'models' } });
+  const now = dash(page).getByRole('region', { name: '现在在跑' });
+  await expect(now.locator('tbody tr')).toHaveCount(2);
+  await expect(now.getByRole('row', { name: /^Pi · glm-5.3/ }).locator('td')).toHaveText(['56', '4', '1']);
+  await expect(now.getByRole('row', { name: /^Claude Code · claude-opus-5-5/ }).locator('td')).toHaveText(['28', '2', '1']);
+  await expect(dash(page)).toContainText('v0.4 M1 起提供 · 要派发记录');
+  expect(requests.filter(call => call.path === '/api/dashboard/live').at(-1)?.params).toEqual({ profile: 'default', lens: 'ops' });
+  await now.getByRole('button', { name: 'Claude Code · claude-opus-5-5' }).click();
+  await expect(tab(page, '执行')).toHaveAttribute('aria-current', 'page');
+  await expect(dash(page).getByRole('combobox', { name: '模型' })).toHaveValue('Claude Code · claude-opus-5-5');
+  await expect(list(page).locator('td[data-label="harness · 模型"]').filter({ hasNotText: 'Claude Code · claude-opus-5-5' })).toHaveCount(0);
+});
+
+test('dev.31 an AIHub before the live view: running\'s step and model columns read — and say why, its numbers too; nothing made up', async ({ page }) => {
+  await openDashboard(page, dashState({ oldHub: true }));
+  await expect(metric(page, '限流中').locator('.dash-metric-value')).toHaveText('—');
+  await expect(metric(page, '限流中')).toContainText('此 AIHub 版本不提供');
+  await expect(metric(page, '等待答复')).toContainText('他机待答此 AIHub 版本不提供');
+  await expect(metric(page, '运行中')).toContainText('槽位此 AIHub 版本不提供');
+  await tab(page, '执行').click();
+  await expect(dash(page).locator('.dash-banner')).toContainText('此 AIHub 版本不提供实时数据');
+  await expect(list(page).locator('td[data-label="harness · 模型"]').filter({ hasNotText: /^—$/ })).toHaveCount(0);
+  await expect(list(page).locator('td[data-label="步骤"]').first()).toContainText('此 AIHub 版本不提供实时数据');
+  await tab(page, '模型与 harness').click();
+  await expect(dash(page).getByRole('region', { name: '现在在跑' })).toContainText('此 AIHub 版本不提供实时数据');
 });

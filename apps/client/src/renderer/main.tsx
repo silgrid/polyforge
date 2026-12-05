@@ -37,7 +37,7 @@ function startApp() {
     const [open, setOpen] = useState(guide);
     return open ? <InstallGuide onClose={() => setOpen(false)} /> : null;
   }
-  // <ConnectionBar>: the page's one notice of a lost connection to the host (ConnectionBar.tsx).
+  // <ConnectionBar>: the page's one notice of a lost connection to the host, and of too many pages on HTTP/1.1 (ConnectionBar.tsx).
   root.render(<BootStatus><App transport={transport} /><LoginRenewal renewal={transport.renewal} /><LocalUpdateStatus /><ConnectionBar />
     <ToastHost /><Guide /></BootStatus>);
 }

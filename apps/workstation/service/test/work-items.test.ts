@@ -804,26 +804,33 @@ test('creating a work item names its workspace Pair, passes the title as one fla
   assert.ok((await f.fullCalls()).every(({ argv: [verb] }) => verb !== 'submit'));
 });
 
-test('a Cell\'s ops status is one read for the requests within its window; a failed read is not shared (B9)', async t => {
-  const f = await fixture(t, { jobsShareMs: 400 });
+test('a Cell\'s ops status read in flight is shared; a request after it settled reads anew, so a job claimed meanwhile shows (B9)', async t => {
+  const f = await fixture(t, { jobsShareMs: 5000 });
   const opsCalls = async () => (await f.calls()).filter(([verb]) => verb === 'ops').length;
   const job = { work_item_id: wi, slug: row.slug, status: 'running' };
   await f.replies({ 'ops status': { exit: 1, stderr: 'daemon down' } });
   assert.equal((await f.raw(`${prefix}/running`)).body.running, null);
-  // the failure was not kept: the next request reads again
+  // a failure is never shared: the next request reads again
+  await f.replies({ 'ops status': { json: { queue: {}, jobs: [] } } });
+  assert.equal((await f.raw(`${prefix}/running`)).body.running, 0);
+  assert.equal(await opsCalls(), 2);
+  // a job claimed right after a read settled: the next request — the jobs panel opening — reads anew and lists it
   await f.replies({ 'ops status': { json: { queue: {}, jobs: [job] } } });
   assert.equal((await f.raw(`${prefix}/running`)).body.running, 1);
-  assert.equal(await opsCalls(), 2);
-  // within the window every request, at once or after, shares that answer
-  const [one, two] = await Promise.all([f.raw(`${prefix}/running`), f.raw(`${prefix}/running`)]);
-  assert.deepEqual([one.body.running, two.body.running], [1, 1]);
-  await f.replies({ 'ops status': { json: { queue: {}, jobs: [job, { ...job, work_item_id: 'wi_second' }] } } });
-  assert.equal((await f.raw(`${prefix}/running`)).body.running, 1);
-  assert.equal(await opsCalls(), 2);
-  // past it, a request reads anew
-  await delay(450);
-  assert.equal((await f.raw(`${prefix}/running`)).body.running, 2);
   assert.equal(await opsCalls(), 3);
+  // requests that arrive while a read runs share it
+  await f.replies({ 'ops status': { delay: 300, json: { queue: {}, jobs: [job, { ...job, work_item_id: 'wi_second' }] } } });
+  const [one, two] = await Promise.all([f.raw(`${prefix}/running`), delay(100).then(() => f.raw(`${prefix}/running`))]);
+  assert.deepEqual([one.body.running, two.body.running], [2, 2]);
+  assert.equal(await opsCalls(), 4);
+});
+
+test('a Cell\'s ops status read in flight longer than its window is not shared (B9)', async t => {
+  const f = await fixture(t, { jobsShareMs: 100 });
+  await f.replies({ 'ops status': { delay: 400, json: { queue: {}, jobs: [] } } });
+  const [one, two] = await Promise.all([f.raw(`${prefix}/running`), delay(200).then(() => f.raw(`${prefix}/running`))]);
+  assert.deepEqual([one.body.running, two.body.running], [0, 0]);
+  assert.equal((await f.calls()).filter(([verb]) => verb === 'ops').length, 2);
 });
 
 test('a request that shares a Cell\'s ops status read gets its answer when the request that started the read ends first (B9)', async t => {

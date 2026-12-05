@@ -487,11 +487,11 @@ lane set.
 
 ## Checking and simulating a custom lane
 
-A custom lane — a user lane one workspace keeps, written by hand or
-drafted in the host page's Workflows view (an AI session that edits a draft
-only through patches these checks pass; the session's instructions are
-the release's `workflows/_authoring/SKILL.md`) — is judged by three
-read-only verbs before it is published
+A custom lane — a user lane one workspace keeps by hand, or a draft in the
+host page's Workflows view (an AI session that edits a draft only through
+patches these checks pass; the session's instructions are the release's
+`workflows/_authoring/SKILL.md`) that is published to AIHub — is judged by
+three read-only verbs before it is published
 ([commands reference](reference/commands.md#pf-workflows-show--one-lane-as-the-loader-read-it)):
 
 - `pf workflows show <lane> [--cwd <dir>]` prints the lane as the loader
@@ -557,24 +557,29 @@ step that carries it.
 
 The host page's Workflows view keeps each revision of a draft in a mirror
 of a workspace (`<drafts>/<id>/rev/<n>/ws/.polyforge/workflows/<lane>/`), so
-`pf workflows validate` judges the draft as the user lane it will become,
-and publishing it writes the reviewed files to the workspace's
-`.polyforge/workflows/<lane>/`.
+`pf workflows validate` judges the draft as a user lane, and publishing it
+uploads the reviewed revision to AIHub as a public workflow's next version
+(below) — the same judgment and review as `pf workflows publish`. The view
+never writes a workspace: a user lane kept by hand stays as it is, and a
+draft copied from it is how it moves to AIHub.
 
 ## Publishing and installing a workflow
 
 A workspace's user lane runs only on the hosts that map that workspace.
-To share a lane with a team, publish it to AIHub's workflow registry: a
-**public workflow** has a name that is global across the AIHub (the lane
-name rule, never a built-in lane's name), versions that never change once
-published, and an original publisher — only that user adds versions;
-anyone else clones it into a workflow of their own. The built-in lanes
+To share a lane, publish it to AIHub's workflow registry: a published
+workflow has a name unique across the AIHub (the lane name rule, never a
+built-in lane's name), a **scope** — one project's (only that project's
+members see it, and it installs there only) or global (everyone on the
+AIHub sees it) — versions that never change once published, and an
+original publisher: only that user adds versions; anyone else clones it
+into a workflow of their own. The built-in lanes
 are not in the registry: they ship with the host Bundle, and a host runs
 its own.
 
 ```
-pf workflows publish .polyforge/workflows/apidocs              # the first version: apidocs@v1
+pf workflows publish .polyforge/workflows/apidocs --project P  # the first version, apidocs@v1, P's only
 pf workflows publish .polyforge/workflows/apidocs --base v1    # the next one, reviewed against v1
+pf workflows widen apidocs --yes                               # make it global (no way back)
 pf workflows clone develop --as my-develop --out .polyforge/workflows
 pf workflows clone apidocs@v1 --as my-apidocs --out .polyforge/workflows
 pf workflows install apidocs --project P                       # or apidocs@v2: install, upgrade, move
@@ -586,21 +591,25 @@ pf workflows --project P                                       # the project's i
   lane's definitions, fragments and scripts fall back on the claiming
   host's Bundle), then `pf workflows check` — and prints the whole diff
   against the newest version and the review list before it uploads.
-  The public name is the lane's name. A new version names the newest
-  version it was reviewed against (`--base v<N>`); a stale one is
-  refused, so two publishers never overwrite each other unseen.
+  The name is the lane's name. The first version names the scope:
+  `--project <p>` (P's members only; AIHub installs it in P at once) or
+  `--global`. A new version keeps the scope and names the newest version
+  it was reviewed against (`--base v<N>`); a stale one is refused, so two
+  publishers never overwrite each other unseen. **Widen** (the publisher)
+  turns a project workflow global; a scope never narrows.
 - **Clone** derives a new workflow from a built-in lane of the host
   (its Bundle) or a public version (a deleted workflow's too, to take
   over its maintenance): the files land as `<dir>/<new-name>/` with
   their `name` changed, and clone prints the `publish` that creates the
-  new name with its derivation record (`--derived-from`). Nothing is
-  written to AIHub until that publish.
+  new name with its derivation record (`--derived-from`); you add its
+  scope. Nothing is written to AIHub until that publish.
 - **Install** makes one version choosable by a project's new work items;
   a work item pins the version when it binds its lane and keeps it from
   its first claim on, so the host that claims it — any host — fetches
   exactly that version by its content hash. Installing a newer version
   is the upgrade: it re-pins the project's work items that were never
   claimed (`--no-repin` keeps them), and nothing upgrades on its own.
+  A project workflow installs in its own project only.
   **Uninstall** takes the choice away; pinned work items keep running.
 - **Delete** (the publisher or an admin) retires a workflow for good: no
   new install or pin, the name never reused, every version still
@@ -609,7 +618,7 @@ pf workflows --project P                                       # the project's i
 Clone and install judge the version on the host they run on and refuse
 access looser than the default unless it is confirmed (`--yes`). The
 commands' flags, documents and refusals are the [commands
-reference](reference/commands.md#pf-workflows-publishcloneinstalluninstalldelete--the-aihub-workflow-registry)'s.
+reference](reference/commands.md#pf-workflows-publishcloneinstalluninstallwidendelete--the-aihub-workflow-registry)'s.
 
 ## Sedimenting a flow into a bundle
 

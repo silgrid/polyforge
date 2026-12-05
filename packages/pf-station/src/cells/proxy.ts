@@ -2,15 +2,16 @@
 // internal/polyforge/daemon/proxy.go and exclusive.go. Every AIHub business call of the user face reaches the Hub
 // through the routed Cell's effective connection — the AIHub key never leaves the station process. Method, escaped
 // path, query and body are forwarded, status, Content-Type and body answered unchanged; save a work-item create on an
-// `exclusive: true` lane (forwarded with "exclusive": true) and a session memory create (stamped with the Cell's
-// writer, E1's writerstamp, handed in). Only /api/v1/ paths; no retry.
+// `exclusive: true` lane (forwarded with "exclusive": true), a work-item create or re-bind naming a lane this host
+// resolves (forwarded with its "lane_pin", dev.31 REG-HOST: laneBind) and a session memory create (stamped with the
+// Cell's writer, E1's writerstamp, handed in). Only /api/v1/ paths; no retry.
 //
 // Reach: the user face only — the guard (E0) refuses a step or task token DAEMON-403 before the handler ("agents hold
 // no AIHub access").
 
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, GoRawJSON, decode, go, marshal } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, GoRawJSON, api, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 import { LaneSet } from '@polyforge/pf-core/workflow';
 import { stampSessionWriter } from '../step/index.ts';
@@ -66,6 +67,7 @@ export async function serveProxy(core: CellCore, req: ProxyRequest, profile: str
   }
   if (req.rawQuery !== '') path += '?' + req.rawQuery;
   body = exclusiveCreate(core, req.method, path, body);
+  body = await laneBind(core, req.method, path, body);
   let fwd;
   try {
     fwd = await core.ports.hub.forward(req.method, path, body, req.contentType, { signal: req.signal });
@@ -140,5 +142,78 @@ export function laneExclusive(core: CellCore, project: string, bundle: string): 
     return error === null && lane !== null && lane.exclusive;
   } catch {
     return false;
+  }
+}
+
+/** One work item's own path (PATCH /api/v1/work-items/{id}: a re-bind names bundle_name there). */
+const workItemPathRe = /^\/api\/v1\/work-items\/([^/?]+)$/;
+
+const ProjectOf: GoType<{ project?: string }> = go.struct('cells.projectOf', () => [go.field('project', go.string)]);
+
+/** projectOf: the project of the work item id as the Hub answers it ("" when it cannot be read). */
+async function projectOf(core: CellCore, id: string): Promise<string> {
+  try {
+    const fwd = await core.ports.hub.forward('GET', WorkItemsCreatePath + '/' + id, null, '');
+    if (fwd.status !== 200) return '';
+    return decode(ProjectOf, Buffer.from(fwd.body).toString('utf8'))?.project ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * laneBind (dev.31 REG-HOST, workflow-design §5.3 rule 1): body, or for a work-item create (POST /api/v1/work-items)
+ * or re-bind (PATCH /api/v1/work-items/{id} naming bundle_name) the body with the "lane_pin" this host resolves for
+ * its lane (CellPorts.laneBinding: built-in, the project's installed public version, the workspace's lane and its
+ * hash) — and, for a create on a lane declaring `exclusive: true` (an installed public lane's too, which
+ * exclusiveCreate's two sources cannot see), with "exclusive": true. A body that names its own lane_pin keeps it;
+ * one that names no lane, or a lane this host cannot resolve, is forwarded as sent — the work item then gets its pin
+ * at its first claim. AIHub checks the pin (a public one must be the project's install).
+ */
+export async function laneBind(core: CellCore, method: string, pathQuery: string, body: Uint8Array): Promise<Uint8Array> {
+  const create = method === 'POST' && pathQuery === WorkItemsCreatePath;
+  const rebind = method === 'PATCH' ? workItemPathRe.exec(pathQuery) : null;
+  if (!create && rebind === null) return body;
+  let fields: Record<string, unknown> | null;
+  try {
+    fields = decode(rawMap, gostd.decodeGoString(body)) as Record<string, unknown> | null;
+  } catch {
+    return body;
+  }
+  if (fields === null || fields === undefined) return body;
+  const bundle = rawString(fields['bundle_name']);
+  if (bundle === null || bundle === '') return body;
+  const project = create ? rawString(fields['project']) ?? '' : await projectOf(core, rebind![1]!);
+  if (project === '') return body;
+  let binding: { pin: api.LanePin | null; exclusive: boolean };
+  try {
+    binding = await core.ports.laneBinding(project, bundle);
+  } catch {
+    return body;
+  }
+  let changed = false;
+  if (binding.pin !== null && !Object.hasOwn(fields, 'lane_pin')) {
+    fields['lane_pin'] = new GoRawJSON(marshal(api.LanePin, binding.pin));
+    changed = true;
+  }
+  if (create && binding.exclusive && rawBool(fields['exclusive']) !== true) {
+    fields['exclusive'] = new GoRawJSON('true');
+    changed = true;
+  }
+  if (!changed) return body;
+  try {
+    return gostd.encodeGoString(marshal(rawMap, fields as Record<string, never>));
+  } catch {
+    return body;
+  }
+}
+
+/** rawBool: a field's boolean, or null when it does not decode as one (absent included). */
+function rawBool(v: unknown): boolean | null {
+  if (!(v instanceof GoRawJSON)) return null;
+  try {
+    return decode(go.bool, v.text) ?? null;
+  } catch {
+    return null;
   }
 }

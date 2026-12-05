@@ -75,11 +75,12 @@ test('the real station builds: station.mjs and hub-key.mjs load under node with 
   const { version } = JSON.parse(readFileSync(join(yamlDir, 'package.json'), 'utf8'));
   const head = `/*! Third-party code in this file: yaml@${version} (ISC)\n\n${readFileSync(join(yamlDir, 'LICENSE'), 'utf8').trimEnd()}\n*/\n`;
   for (const file of Object.keys(STATION_ENTRIES)) assert.ok(readFileSync(join(out, file), 'utf8').startsWith(head), `${file} opens with npm yaml's license notice`);
-  // The launcher's import (hub.mjs bindHubKey): the module loads alone and exports the one function.
+  // The launcher's imports (hub.mjs bindHubKey, and dev.31's probeHubKey): the module loads alone and exports the two
+  // functions.
   const exported = execFileSync(process.execPath, ['--input-type=module', '-e',
-    `const m = await import(${JSON.stringify(pathToFileURL(join(out, 'hub-key.mjs')).href)}); process.stdout.write(Object.keys(m).join(',') + ':' + typeof m.bindHubKey);`],
+    `const m = await import(${JSON.stringify(pathToFileURL(join(out, 'hub-key.mjs')).href)}); process.stdout.write(Object.keys(m).join(',') + ':' + typeof m.bindHubKey + ',' + typeof m.probeHubKey);`],
   { encoding: 'utf8', cwd: out });
-  assert.equal(exported, 'bindHubKey:function');
+  assert.equal(exported, 'bindHubKey,probeHubKey:function,function');
 });
 
 // A Bundle is rebuilt and compared byte for byte (the release's bundle-check), so the station's bytes must not depend on

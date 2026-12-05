@@ -4,8 +4,9 @@
 // service/*.ts by type stripping (26 MB more RSS and twice the start time, A1 §2) and without node_modules (a Bundle
 // has none, and Node refuses to strip types under node_modules). Two entries, each one ESM file with node:* external:
 //   station.mjs   service/src.ts: the station process (launcher/components.mjs runs it);
-//   hub-key.mjs   service/hub-key.ts: the library call the launcher makes to bind the built-in AIHub's key into the
-//                 default Cell (hub.mjs bindHubKey; O-a: `pf cell rotate-key` has no CLI verb any more).
+//   hub-key.mjs   service/hub-key.ts: the library calls the launcher makes to bind the built-in AIHub's key into the
+//                 default Cell (hub.mjs bindHubKey; O-a: `pf cell rotate-key` has no CLI verb any more) and, from
+//                 dev.31, to probe whether the hub still accepts it (probeHubKey, the 401 reissue).
 // The workspace packages resolve to their TypeScript sources (export condition "source"); __PF_VERSION__ and
 // __PF_COMMIT__ are stamped as bin/pf's build stamps them (packages/pf-cli/scripts/build.mjs), so the station's
 // /status reports the version `bin/pf --json version` does (launcher statusReady compares them).

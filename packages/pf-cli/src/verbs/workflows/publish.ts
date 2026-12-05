@@ -2,8 +2,11 @@
 // (polyforge#286 dev.31 REG-CLI; design inv/dev31/workflow-design.md §5.2 发布, §5.6; OD-AM15): a lane directory
 // uploaded to AIHub as a public workflow's next version. The first publish creates the name (global, never the
 // name of a built-in lane this host ships); afterwards only the original publisher adds versions, each naming the
-// newest version it was reviewed against (`--base vN`, the optimistic lock: a stale base is refused). The public name
-// is the lane's name — the loader binds it to the directory and workflow.yaml.
+// newest version it was reviewed against (`--base vN`, the optimistic lock: a stale base is refused). The name is the
+// lane's name — the loader binds it to the directory and workflow.yaml — and is unique across the AIHub. The first
+// version names the workflow's scope (owner 12-05): --global (every key sees it) or --project <p> (only that project's
+// readers see it, and AIHub installs it there with v1); a later version inherits it, and a scope only widens
+// (`pf workflows widen`).
 //
 // Before anything is sent the directory is judged the way a claiming host will read it — a user lane over this
 // host's built-in shared tree — by the one lane loader (validate) and the authoring lint (check); its files are held
@@ -28,7 +31,8 @@ import { emitJSON, goAbs, isDir, laneFiles, onlyFlags, S, stringFlag, type Judge
 import { diffFiles, type FileDiff } from './diff.ts';
 import {
   builtinName, contractText, derivedFromProblem, hostLanes, hubFor, judgeLane, looserText, notFound, onRegistry, parseVersion,
-  readPublicVersion, reasonOf, ReasonWorkflowBaseStale, ReasonWorkflowNameTaken, refText, registryCli, textMap, WorkflowDeleted, withHint,
+  readPublicVersion, reasonOf, ReasonWorkflowBaseStale, ReasonWorkflowNameTaken, refText, registryCli, textMap, WorkflowDeleted,
+  WorkflowScopeGlobal, WorkflowScopeProject, withHint,
 } from './registry.ts';
 import { reportLane, ValidateReportT, type ValidateReport } from './validate.ts';
 
@@ -40,6 +44,12 @@ export interface WorkflowsPublishInput {
   base?: number;
   /** a clone's derivation record (builtin:<name>@<release>#sha256:<hex> or <name>@v<N>), recorded with a new name only */
   derivedFrom?: string | null;
+  /**
+   * the scope: required with a new workflow (base 0) — 'global', or 'project' with project (its name or id); a new
+   * version inherits the workflow's and may leave both out (given and different: AIHub refuses CORE-400)
+   */
+  scope?: 'global' | 'project';
+  project?: string;
 }
 
 /** One file of the version: lane-relative path, size and sha256 hex (the manifest AIHub keeps). */
@@ -61,6 +71,9 @@ export interface PublishPlan {
   status: string;
   publisher: string;
   latest: number;
+  /** the scope (global|project) and the project's name: the request's for a new workflow, the workflow's otherwise */
+  scope: string;
+  project: string;
   content_hash: string;
   contract: number;
   built_against: string;
@@ -81,6 +94,9 @@ interface Prepared {
   plan: PublishPlan;
   archive: Buffer;
   hub: AihubClient;
+  /** the scope as requested (sent as given: a new version may name none) */
+  scope: 'global' | 'project' | undefined;
+  project: string;
 }
 
 /** prepare: the judgement, the archive, AIHub's view of the name and the diff — no write. */
@@ -89,6 +105,8 @@ async function prepare(cli: CliContext, input: WorkflowsPublishInput): Promise<P
   if (!isDir(dir)) throw new Error(`workflows publish: ${input.dir} is not a lane directory`);
   const requested = input.base ?? 0;
   if (!Number.isSafeInteger(requested) || requested < 0) throw new Error(`workflows publish: base ${requested} is no version`);
+  const scopeProblem = publishScopeProblem(requested, input.scope, input.project ?? '');
+  if (scopeProblem !== null) throw new Error(`workflows publish: ${scopeProblem}`);
   const blockers: string[] = [];
   const { root, release } = await hostLanes(cli, 'workflows publish');
   const judged = judgeLane(dir, root);
@@ -147,13 +165,29 @@ async function prepare(cli: CliContext, input: WorkflowsPublishInput): Promise<P
   const plan: PublishPlan = {
     name, dir, base: requested, version: latest + 1, exists: workflow !== null, status: workflow?.status ?? '',
     publisher: workflow ? workflow.publisher_name || workflow.publisher_user_id : '', latest,
+    scope: workflow ? workflow.scope : input.scope ?? '',
+    project: workflow ? workflow.project || workflow.project_id || '' : input.project ?? '',
     content_hash: contentHash, contract: ContractVersion, built_against: release,
     size: files.reduce((n, f) => n + f.bytes.length, 0),
     files: entries.map((f) => ({ path: f.path, size: f.size, sha256: f.sha256 })),
     derived_from: derived, policy_summary: judged.summary, validate, check,
     diff: diffFiles(before, textMap(files)), blockers,
   };
-  return { plan, archive, hub };
+  return { plan, archive, hub, scope: input.scope, project: input.project ?? '' };
+}
+
+/**
+ * publishScopeProblem: why a publish's scope is malformed (null when it is not) — a new workflow (base 0) names one,
+ * global or a project, never both; a new version may name none.
+ */
+export function publishScopeProblem(base: number, scope: 'global' | 'project' | undefined, project: string): string | null {
+  if (scope === undefined) {
+    if (project !== '') return 'a project goes with the project scope (scope project)';
+    return base === 0 ? 'a new workflow names its scope: --project <p> (only that project\'s readers see it, and it is installed there) or --global (every key sees it)' : null;
+  }
+  if (scope === WorkflowScopeGlobal && project !== '') return '--project and --global exclude each other';
+  if (scope === WorkflowScopeProject && project === '') return 'a project scope names its project (--project <p>)';
+  return null;
 }
 
 /** workflowsPublishPlan: the review of a publish (the host page's 发布审阅): nothing is written. */
@@ -166,6 +200,8 @@ async function send(p: Prepared): Promise<api.WorkflowVersion> {
   const { plan } = p;
   const req: api.WorkflowPublishRequest = {
     base: plan.base, contract: plan.contract, content_hash: plan.content_hash, archive: p.archive,
+    ...(p.scope !== undefined ? { scope: p.scope } : {}),
+    ...(p.project !== '' ? { project: p.project } : {}),
     ...(plan.derived_from !== null ? { derived_from: plan.derived_from } : {}),
     ...(plan.built_against !== '' ? { built_against: plan.built_against } : {}),
     ...(plan.policy_summary !== null ? { policy_summary: new GoRawJSON(JSON.stringify(plan.policy_summary)) } : {}),
@@ -177,6 +213,7 @@ async function send(p: Prepared): Promise<api.WorkflowVersion> {
     const reason = reasonOf(e);
     if (reason === ReasonWorkflowBaseStale) throw withHint(e, `another version landed since the review: run the publish again to review the new diff`);
     if (reason === ReasonWorkflowNameTaken) throw withHint(e, `the name is taken (a deleted workflow's too): rename the lane`);
+    if (code === 'AUTH-403' && plan.base === 0) throw withHint(e, 'a new workflow takes a human user\'s unscoped key, and a project scope write access to that project');
     if (code === 'AUTH-403') throw withHint(e, 'only its original publisher adds a version, with an unscoped key of a human user; another publisher\'s workflow is changed by cloning it');
     throw e;
   }
@@ -207,7 +244,8 @@ interface PublishDoc {
 const PublishDocT: GoType<PublishDoc> = go.struct<PublishDoc>('cli.publishDoc', () => [
   go.field('plan', go.struct('cli.publishPlan', () => [
     go.field('name', S), go.field('dir', S), go.field('base', go.int), go.field('version', go.int), go.field('exists', go.bool),
-    go.field('status', S), go.field('publisher', S), go.field('latest', go.int), go.field('content_hash', S), go.field('contract', go.int),
+    go.field('status', S), go.field('publisher', S), go.field('latest', go.int), go.field('scope', S), go.field('project', S),
+    go.field('content_hash', S), go.field('contract', go.int),
     go.field('built_against', S), go.field('size', go.int), go.field('files', go.slice(PublishFileT)), go.field('derived_from', go.ptr(S)),
     go.field('policy_summary', go.raw), go.field('validate', ValidateReportT), go.field('check', go.raw), go.field('diff', go.slice(FileDiffT)),
     go.field('blockers', go.slice(S)),
@@ -236,6 +274,9 @@ export function reviewText(plan: PublishPlan): string {
     ? `publish ${refText(plan.name, plan.version)} over v${plan.base} from ${plan.dir}\n`
     : `publish ${refText(plan.name, plan.version)} (a new public workflow) from ${plan.dir}\n`;
   b += `  content ${plan.content_hash || '-'} · ${plan.files.length} file(s), ${plan.size} bytes · contract ${plan.contract}${plan.built_against ? ` · built against ${plan.built_against}` : ''}\n`;
+  b += plan.scope === WorkflowScopeProject
+    ? `  scope: project ${plan.project} — only that project's readers see it${plan.exists ? '' : ', and AIHub installs it there with v1'}\n`
+    : plan.scope === WorkflowScopeGlobal ? '  scope: global — every key sees it\n' : '';
   if (plan.derived_from !== null) b += `  derived from ${plan.derived_from}\n`;
   if (plan.exists) b += `  published by ${plan.publisher || '-'}, newest v${plan.latest}${plan.status === 'deleted' ? ' (deleted)' : ''}\n`;
   const looser = plan.policy_summary?.looser ?? [];
@@ -262,7 +303,7 @@ export function reviewText(plan: PublishPlan): string {
 /** runWorkflowsPublish: `pf workflows publish` (args: what follows `publish`). */
 export async function runWorkflowsPublish(cli: CliContext, fs: FlagSet, args: string[]): Promise<void> {
   const pos = parseCommandArgs(fs, args);
-  onlyFlags(fs, 'workflows publish', 'base', 'derived-from', 'dry-run');
+  onlyFlags(fs, 'workflows publish', 'base', 'derived-from', 'dry-run', 'project', 'global');
   if (pos.length !== 1) throw new Error(`workflows publish: name one lane directory, got ${pos.length} argument(s)`);
   const baseFlag = stringFlag(fs, 'base');
   let base = 0;
@@ -273,8 +314,16 @@ export async function runWorkflowsPublish(cli: CliContext, fs: FlagSet, args: st
   }
   const derived = stringFlag(fs, 'derived-from');
   const dryRun = fs.lookup('dry-run')!.value.string() === 'true';
+  const project = stringFlag(fs, 'project');
+  const global = fs.lookup('global')!.value.string() === 'true';
+  if (global && project !== '') throw new Error('workflows publish: --project and --global exclude each other (a workflow is global or one project\'s)');
+  const scope = global ? WorkflowScopeGlobal : project !== '' ? WorkflowScopeProject : undefined;
+  if (base === 0 && scope === undefined) {
+    throw new Error('workflows publish: a new workflow names its scope: --project <p> (only that project\'s readers see it, and it is installed there) or --global (every key sees it)');
+  }
   registryCli(cli);
-  const p = await prepare(cli, { dir: pos[0]!, base, derivedFrom: derived === '' ? null : derived });
+  if (project !== '') cli.bindProject(project);
+  const p = await prepare(cli, { dir: pos[0]!, base, derivedFrom: derived === '' ? null : derived, scope, project });
   let published: api.WorkflowVersion | null = null;
   if (p.plan.blockers.length === 0 && !dryRun) published = await send(p);
   if (cli.json) {
@@ -282,7 +331,10 @@ export async function runWorkflowsPublish(cli: CliContext, fs: FlagSet, args: st
     emitJSON(cli, type, value);
   } else {
     let b = reviewText(p.plan);
-    if (published !== null) b += `published ${refText(published.name, published.version)} (${published.content_hash})\n`;
+    if (published !== null) {
+      b += `published ${refText(published.name, published.version)} (${published.content_hash})\n`;
+      if (p.plan.base === 0 && p.plan.scope === WorkflowScopeProject) b += `installed ${refText(published.name, published.version)} in project ${p.plan.project}\n`;
+    }
     else if (p.plan.blockers.length === 0) b += 'dry run: nothing published\n';
     cli.stdout.write(b);
   }

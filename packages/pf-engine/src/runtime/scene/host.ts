@@ -3,21 +3,44 @@
 // claim-time writes → D1a). The runtime core (D1d) builds one SceneHost per Runtime and passes it in, so this
 // package imports neither lane.
 
+import type { api } from '@polyforge/pf-core/contract';
 import type { Lane, LaneSet } from '@polyforge/pf-core/workflow';
 import type { JobCore } from '../state/index.ts';
 
+/** Where one claim reads its lane (runtime.ts resolveLane). */
+export interface ResolvedLane {
+  dir: string;
+  source: string;
+  /** the pin it answers: the work item's, or the backfill its first claim writes (null: none resolves) */
+  pin: api.LanePin | null;
+  backfill: boolean;
+  /** a workspace pin's bound content hash when the lane differs from it now */
+  boundHash?: string;
+}
+
 export interface SceneHost {
-  /** Runtime.laneSet (runtime.go:1266): the built-in lanes plus the user lanes of project's workspace. */
+  /** Runtime.laneSet (runtime.go:1266): the built-in lanes, project's installed public workflows and its workspace's user lanes. */
   laneSet(project: string): LaneSet;
   /**
    * Runtime.readLane (runtime.go:1314): the lane bundle of project's lane set through the one loader; null when the
    * set lacks it or no workflows dir is configured; rejects with the loader's wrapped refusal.
    */
   readLane(project: string, bundle: string): Promise<Lane | null>;
-  /** Runtime.CheckBundle (runtime.go:1225): rejects (DAEMON-414) a lane the claim must refuse. */
-  checkBundle(wi: string, project: string, bundle: string): Promise<void>;
-  /** Runtime.bundleNotInstalled (runtime.go:1277): the WFC-123 refusal of bundle; null when no workflows dir. */
-  bundleNotInstalled(project: string, bundle: string): Error | null;
+  /** Runtime.CheckBundle (runtime.go:1225): rejects (DAEMON-414) a lane (of the pin, when given) the claim must refuse. */
+  checkBundle(wi: string, project: string, bundle: string, pin?: api.LanePin | null): Promise<void>;
+  /** Runtime.bundleNotInstalled (runtime.go:1277): the WFC-123 refusal of bundle (of the pin); null when no workflows dir. */
+  bundleNotInstalled(project: string, bundle: string, pin?: api.LanePin | null): Error | null;
+  /**
+   * runtime.ts resolveLane (dev.31 REG-HOST): the directory and source the work item's lane is read from — its pin's
+   * (a public version from the lane cache or AIHub), or the lane set's; null when not carried.
+   */
+  resolveLane(project: string, bundle: string, pin: api.LanePin | null): Promise<ResolvedLane | null>;
+  /** The project's installs read from AIHub now (best effort), before a claim with no pin resolves its lane. */
+  refreshInstalls(project: string): Promise<void>;
+  /** The looser access keys of a public version (hash) this host has not confirmed (OD-AM15). */
+  unconfirmed(lane: Lane, hash: string): Promise<string[]>;
+  /** A claim's lane differs from `why` (the capsule's snapshot, or the bound content): log, event, hand-off section. Never rejects. */
+  laneChanged(j: JobCore, source: string, before: string, after: string, why: string): Promise<void>;
   /** claimRefused (runtime.go:946): the hub's own typed refusal (a 4xx envelope). */
   claimRefused(err: unknown): boolean;
   /**

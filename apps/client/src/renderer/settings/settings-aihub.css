@@ -4,6 +4,13 @@
   max-height: 260px; overflow: auto; margin: 6px 0 0; padding: 8px 10px; border-radius: 6px; background: var(--sub);
   color: var(--text); font-size: calc(11px * var(--pf-ui-scale, 1)); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
 }
+/* dev.31: the quarantine line with 知道了 / 清理…, the way back under a data fault, the snapshot choice of a restore. */
+.pf-aihub-quarantine { display: grid; gap: 6px; margin: 2px 0 8px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-aihub-quarantine-actions, .pf-aihub-recover { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pf-aihub-recover { margin: 6px 0; }
+.pf-aihub-snapshots { display: grid; gap: 6px; margin: 10px 0; padding: 0; border: 0; min-width: 0; }
+.pf-aihub-snapshots legend { margin-bottom: 4px; padding: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--muted); }
+.pf-aihub-snapshots label { display: flex; align-items: center; gap: 8px; font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .pf-aihub-empty { display: grid; gap: 10px; padding: 24px 0; }
 .pf-aihub-empty .desktop-empty { min-height: 220px; }
 .pf-settings-binding[data-builtin-down] .pf-inline-checks { opacity: .55; }

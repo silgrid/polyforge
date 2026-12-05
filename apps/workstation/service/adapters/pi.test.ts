@@ -377,6 +377,18 @@ test('a soft point runs the native Pi under the policy extension: compiled tools
   assert.match(env!.nonce!, /^[0-9a-f-]{36}$/);
 });
 
+test('a soft point starts in a directory whose name holds parentheses or brackets: its write root is that path', { timeout: 5_000 }, async t => {
+  const { dir, exit, input } = await fixture(t);
+  const { envs } = await policyFixture(dir);
+  const cwd = join(dir, 'demo (2) [x]');
+  await mkdir(cwd);
+  const runtime = await createPiAdapter(undefined, checkedExtensions(), policyPath).start({ ...input, cwd, access: presets.guard });
+  assert.deepEqual(runtime.access?.(), presets.guard);
+  runtime.close();
+  assert.equal(await exit, undefined);
+  assert.deepEqual(JSON.parse((await envs())[0]!.policy!).writeRoots, [cwd]);
+});
+
 test('a read-only soft point leaves edit and write out of --tools; without the Bundle extensions only the policy is loaded', { timeout: 5_000 }, async t => {
   const { dir, exit, input } = await fixture(t);
   const { launches } = await policyFixture(dir);
@@ -716,7 +728,7 @@ test('permission profiles name the Pi versions they need instead of silently goi
     await writeFile(binary, `#!/bin/sh\nprintf '%s\\n' '${version}'\n`, { mode: 0o700 });
     return (await createPiAdapter(() => binary).accessCapability!(cwd)).refusal(presets.workspace) ?? '';
   };
-  const outside = (version: string) => `项目内授权和只读需要 Pi 1.x（不低于 1.4.0），当前 Pi ${version}。`;
+  const outside = (version: string) => `项目内隔离和只读隔离需要 Pi 1.x（不低于 1.4.0），当前 Pi ${version}。`;
   for (const version of ['1.3.9', '1.0.0', '2.0.0', '0.74.2', '1.4']) assert.equal(await capability(version), outside(version));
   assert.equal(await capability(''), outside('未报告版本'));
   // A supported version passes this gate; what follows (Landlock, models) decides the rest.

@@ -269,7 +269,17 @@ Host state — the socket, `migration/` — and the read-only `layout-version`
 (`cells-v1`). dev.28's `daemon.lock` is no longer written (the launcher
 keeps one station per host) and its decision feed's `decisions.json` is
 no longer read or written (cut-list D1); a rollback to dev.28 finds both as
-dev.28 left them.
+dev.28 left them. Every Cell shares two Host files of the AIHub workflow
+registry (dev.31): `lanes/<hex>/<name>/`, the cache of the public
+workflow versions this host's claims ran (read-only, fetched by content
+hash; bounded at 256 MiB — a named constant, no conf key — least recently
+used first, never a version a local unfinished capsule pins; a
+`lanes/.tmp-*` directory is a download a kill -9 cut short, removed at
+the next start), and `lane-confirmations.json`, this host's
+confirmations of a public version's looser access keys
+([workflow contract](workflow-contract.md#pinned-lanes-and-public-workflows)).
+`pf` reads the cache under the data dir its own environment names (the
+station's, on one host). dev.30 never reads either.
 Every Cell, `default` included, writes under `cells/<profile>/`
 (`daemon-id`, `machine-key`, `runtime-state.json`, `claiming.json`,
 `submit-queue.json`, `manual-models.json`, `events/`, `git/`,
@@ -318,7 +328,7 @@ defaults:
 | --- | --- | --- | --- |
 | `step_timeout` | `--step-timeout` | `90m` | T: the cumulative step runtime bound across a step's dispatches. |
 | `stall_window` | `--stall-window` | `10m` | N: the driver between steps (not waiting on a human) for longer than this is judged stalled; a negative value disables it. |
-| `ask_warm_window` | `--ask-warm-window` | `15m` | How long a step process that asked the owner (`pf step ask`, docs/reference/commands.md) is kept resident for the reply before the daemon ends it (stdin closed, then the signal); the step stays awaiting the owner either way and the reply resumes the session. While it waits the job holds no running slot and nothing of the dispatch is judged. Restart-only. |
+| `ask_warm_window` | `--ask-warm-window` | `15m` | How long a step process that asked the owner (`pf step ask`, docs/reference/commands.md) is kept resident for the reply before the daemon ends it (stdin closed, then the signal); the step stays awaiting the owner either way and the reply resumes the session. While it waits the job holds no running slot and nothing of the dispatch is judged. A dispatch that holds declared resources or the landing lock (a step inside the lane's `landing_lock` interval) keeps no warm window: it is ended at once and the lock released while the owner decides. Restart-only. |
 | `ask_auto_reply_enabled` | — | `true` | The Cell's switch for the daemon's automatic reply to a low-star question card (polyforge#239): a `pf step ask` card whose every row's `重点关注程度` is exactly ★ or ★★ is answered by the daemon's standing authorization after `ask_auto_reply_timeout` without an owner reply. An unquoted `true`/`false`; unset means on, an explicit `false` turns it off. Live: the next judgement reads the reloaded value. |
 | `ask_auto_reply_timeout` | — | `30m` | How long such a card waits before the automatic reply. A quoted Go duration `> 0`; a change applies at the next judgement and the deadline is still computed from the original T0 (the first moment the dispatch was seen awaiting the owner). Live. The automatic reply is recorded under the reserved author `daemon:auto-recommendation`, lists each row's 推荐选项, and is never an owner authorization (`--per-owner`, waive/rewind/force-fail, attrs). |
 | `harness_root` | `--harness-root` | `<data-dir>` | Parent root of the step harness dirs: `<root>/step-agent` (the dedicated step agent dir), `/step-agent-sessions` (pi sessions) and `/summarize-cwd` (the working directory of the summarize lane's one-shot dispatches, never the daemon's `$HOME` cwd). Claude has no dir here: claude steps run on the operator's `~/.claude` ([`claude_bin`](#claude_bin)). Host-only: every Cell, the default one included, keeps its own harness dirs under `<harness_root>/cells/<profile>/` (the `[model] source` row), so the doctor's `cells` object answers each Cell's own config roots (85a2, polyforge#142). Replaces the former `--harness-sessions-root`, which is refused. |
@@ -369,7 +379,21 @@ overrides the step's environment — `pf doctor` warns when it gives one of
 the adapter's own switches another value, or sets `CLAUDE_CONFIG_DIR`),
 `permissions` (a deny or ask rule refuses the matching tool call of a
 step), `sandbox` (`pf doctor` warns when it is on), `apiKeyHelper` and the
-like. A step's native session lands in
+like. A step's tool surface is pre-approved and nothing else exists
+(`--tools`/`--allowedTools Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent
+--permission-mode dontAsk --permission-prompts none`); a step whose lane
+declares `access` ([workflow-contract.md](workflow-contract.md),
+Environment) changes two arguments and nothing else: its compiled rules
+join `permissions` in the flag-level `--settings` JSON beside the
+AGENTS.md plugin switch — `files: read-only` a deny rule
+`Edit(//<capsule>/repos/**)` (Write stays, for `artifacts/`),
+`files: workspace` `blockWritesOutsideWorkingDirectories: true` (Claude
+Code 2.1.314 or later), each denied command a `Bash(<glob>)` deny rule —
+and `network: open` appends `WebFetch,WebSearch` to both tool lists.
+These flag-level rules add to the `permissions` of
+`~/.claude/settings.json` (a deny anywhere wins), and under `dontAsk` a
+denied call is refused at once. A step that declares no `access` gets the
+argv above byte for byte. A step's native session lands in
 `~/.claude/projects/<capsule path>/` beside the operator's own. The
 guided writer is the host page's Settings › Harness (a Claude model
 connection), which puts the gateway's address and key into the env block
@@ -844,8 +868,10 @@ may be another Cell's workspace too): a claim reads only its own
 project's keys, and the key governs nothing for this Cell; a key no Cell
 of the machine maps there makes the `workspace yaml` row of `pf doctor`
 warn. A per-step key that is no step id of the workspace's lane
-set — the daemon's installed lanes and the workspace's own user lanes
-([workflow contract](workflow-contract.md#user-lanes)) — nor `default` or
+set — the daemon's installed lanes, the workspace's own user lanes
+([workflow contract](workflow-contract.md#user-lanes)) and the public
+workflows the key's project installs (read, through the station, only for
+a key the other two leave stale) — nor `default` or
 `task` (a removed step's, a typo, the retired `verify-judge`) is stale,
 not a load error: it
 governs nothing, the `workspace yaml` row of `pf doctor` warns naming each

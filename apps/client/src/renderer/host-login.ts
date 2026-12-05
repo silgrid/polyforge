@@ -7,6 +7,7 @@
 import { CommandOutcomeUnknown, errorText, WriteRefused } from '../shared/contract.ts';
 import { hostUnavailableText, untouched } from '../shared/pi-web.ts';
 import type { Method } from '../shared/pi-web.ts';
+import { trackedFetch } from '../shared/page-debug.ts';
 import { isRecord, record } from '../shared/wire.ts';
 
 export const renewalText = {
@@ -224,8 +225,11 @@ export function loginFetch(send: typeof fetch, relogin: () => Relogin | undefine
   };
 }
 
-/** The page's fetch for its own requests to its host (loginFetch with the page's renewal). */
-export const fetchWithLogin = loginFetch((input, init) => fetch(input, init), () => pageRelogin);
+/**
+ * The page's fetch for its own requests to its host (loginFetch with the page's renewal); each attempt is in the 调试
+ * panel's count of the page's requests (page-debug.ts), the wait for a sign-in not.
+ */
+export const fetchWithLogin = loginFetch(trackedFetch((input, init) => fetch(input, init)), () => pageRelogin);
 
 /** The page's words for a request to its host that got no answer it could use: one sentence each, on every page. */
 export const hostText = {

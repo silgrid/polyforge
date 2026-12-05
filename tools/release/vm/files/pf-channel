@@ -480,6 +480,25 @@ def site_files():
     return found
 
 
+# The VM's tools next to this file, installed byte for byte from the kit (status reports their sha256; the dev machine
+# compares them before every publish): this program, its forced command and the daily self-check (B7, dev.31).
+HELPERS = ('pf-channel', 'pf-channel-ssh', 'pf-vm-selfcheck')
+
+
+def selfcheck_summary():
+    """The last daily self-check (pf-vm-selfcheck's result, PF_VM_CHECK_STATE or /var/lib/pf-vm-check/last.json) as
+    {time, ok, failed: [check names]}; None before the first one (the mirror and the rehearsal never have one)."""
+    path = os.environ.get('PF_VM_CHECK_STATE') or '/var/lib/pf-vm-check/last.json'
+    try:
+        last = json.loads(read_small(path))
+        return {'time': last['time'], 'ok': bool(last['ok']),
+                'failed': [c['name'] for c in last['checks'] if c.get('level') == 'FAIL']}
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError, Refused) as e:
+        return {'error': f'{path}: {e}'}
+
+
 def status(as_json, verify):
     ledger = Ledger()
     try:
@@ -494,7 +513,7 @@ def status(as_json, verify):
         caddy = 'unknown'
     here = os.path.dirname(os.path.realpath(__file__))
     helpers = {}
-    for name in ('pf-channel', 'pf-channel-ssh'):
+    for name in HELPERS:
         try:
             helpers[name] = sha256_file(os.path.join(here, name))
         except OSError:
@@ -511,6 +530,7 @@ def status(as_json, verify):
         print(f'ledger_append_only={int(ledger_append_only())}')
         print(f'pf_channel_sha256={helpers["pf-channel"]}')
         print(f'pf_channel_ssh_sha256={helpers["pf-channel-ssh"]}')
+        print(f'pf_vm_selfcheck_sha256={helpers["pf-vm-selfcheck"]}')
         return
     channels = {}
     for ch in CHANNELS:
@@ -556,7 +576,8 @@ def status(as_json, verify):
         incoming = []
     out = {'schema': 1, 'time': utc(), 'disk_used_pct': used, 'disk_free_bytes': free, 'caddy': caddy, 'lock': lock_state(), 'helpers': helpers,
            'ledger': {'rows': len(ledger.rows), 'sha256': ledger_sha, 'append_only': ledger_append_only()},
-           'channels': channels, 'site': site, 'keys': keys, 'incoming': incoming, 'aliases': aliases_now()}
+           'channels': channels, 'site': site, 'keys': keys, 'incoming': incoming, 'aliases': aliases_now(),
+           'selfcheck': selfcheck_summary()}
     json.dump(out, sys.stdout, indent=1, sort_keys=True)
     sys.stdout.write('\n')
 

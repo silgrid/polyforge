@@ -1,8 +1,10 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ClientAppBridge } from '../shared/client-app-bridge.ts';
 import { connectionLink, connectionSnapshot, retryConnections, subscribeConnection } from '../shared/connection-status.ts';
-import { barCopy, hiddenBar, nextBar } from './connection-bar-state.ts';
+import { loginStreams, onLoginStreams } from '../shared/page-stream.ts';
+import { barCopy, hiddenBar, nextBar, poolHint, protocolOf } from './connection-bar-state.ts';
 import type { BarState } from './connection-bar-state.ts';
+import { CloseIcon } from './ui/icons.tsx';
 import { Button } from './ui/index.ts';
 import './connection-bar.css';
 
@@ -15,9 +17,17 @@ const loopback = new Set(['127.0.0.1', 'localhost', '[::1]']);
  * messages waiting to go) once some link to the host has been down for 3 s, then 「已重新连接」 for a moment. Every place
  * that talks to the host reports to shared/connection-status.ts instead of saying it itself; this bar also reports the
  * system's network and, in the Android app, the app's own recovery (window.polyforgeClient.onConnection).
+ *
+ * While it says nothing of the connection, the same surface carries the HTTP/1.1 hint (poolHint, polyforge#286 dev.31):
+ * 「本浏览器已开 N 个主机页面…」 when this page's own stream, as it opened, counted five or more of this login's streams
+ * on a page loaded over HTTP/1.1. No request and no timer: the count comes with the stream's first frame. Closed once
+ * (✕), it stays closed for the page's life.
  */
 export function ConnectionBar() {
   const connection = useSyncExternalStore(subscribeConnection, connectionSnapshot);
+  const streams = useSyncExternalStore(onLoginStreams, loginStreams);
+  const [protocol] = useState(pageProtocol);
+  const [hintClosed, setHintClosed] = useState(false);
   const [bar, setBar] = useState<BarState>(hiddenBar);
   // Bumped when the bar's time comes (the 3 s, the end of 「已重新连接」).
   const [woken, setWoken] = useState(0);
@@ -30,7 +40,14 @@ export function ConnectionBar() {
   }, [connection, bar, woken]);
   useEffect(watchSystem, []);
 
-  if (bar.phase === 'hidden') return null;
+  if (bar.phase === 'hidden') {
+    const hint = hintClosed ? null : poolHint(protocol, streams);
+    if (!hint) return null;
+    return <div className="connection-bar" role="status" data-phase="pool">
+      <span>{hint}</span>
+      <Button kind="icon" size="small" aria-label="关闭提示" icon={<CloseIcon />} onClick={() => setHintClosed(true)} />
+    </div>;
+  }
   const copy = barCopy(bar.phase, connection.pending);
   return <div className="connection-bar" role="status" data-phase={bar.phase} data-sources={connection.sources.join(' ')}
     title={connection.detail || undefined}>
@@ -38,6 +55,12 @@ export function ConnectionBar() {
     {copy.pending && <span className="connection-bar-pending">{copy.pending}</span>}
     {copy.retry && <Button size="small" onClick={retryConnections}>{copy.retry}</Button>}
   </div>;
+}
+
+/** The protocol the page loaded over (its navigation's), fixed for its life. */
+function pageProtocol(): string | null {
+  const navigation = performance.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
+  return protocolOf(navigation?.nextHopProtocol, location.protocol);
 }
 
 /**

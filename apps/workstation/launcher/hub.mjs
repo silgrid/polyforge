@@ -5,7 +5,14 @@
 // journal format stays, so a dev.22–25 image taking the volume back can still settle it); new here: revertHub, what a
 // revert or fallback target does with its own pf before it serves — keep a store that pf accepts, else restore the
 // switch's snapshot (CONTRACT §I1.22 obligation 2, 附录 C1).
-import { closeSync, existsSync, openSync } from 'node:fs';
+//
+// dev.31 (polyforge#286, the built-in AIHub's recovery and lifecycle): restore from a snapshot with a precheck that
+// tells a refusal before anything moved apart from a half swap; delete (data and snapshots move into one quarantine
+// entry, a new empty store for the same administrator: `pf aihub init --user-id`); purge (quarantine entries renamed
+// into trash/ and removed in the background, a killed removal finished at the next start); the running.json marker and
+// `pf aihub check` after a start that did not end cleanly; the 401 reissue policy (keyVerdict); unique aside names.
+import { randomBytes } from 'node:crypto';
+import { closeSync, existsSync, openSync, rmSync } from 'node:fs';
 import { appendFile, chmod, lstat, mkdir, open, readdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { dirname, join, relative } from 'node:path';
@@ -33,13 +40,35 @@ const immutableGitObject = /^git\/.+\/objects\/(?:[0-9a-f]{2}\/[0-9a-f]{38,62}|p
 export const snapshotPattern = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-(?:enable-([0-9A-Za-z.+-]+)|([0-9A-Za-z.+-]+)-to-([0-9A-Za-z.+-]+))$/;
 const userPattern = /\busr_[A-Za-z0-9]+\b/;
 const userIdPattern = /^usr_[A-Za-z0-9]+$/;
+// A quarantine entry's name: what dev.30's restore journal check accepts for an aside ([0-9A-Za-z.+-], up to 200), led
+// by the UTC time its name starts with; `.partial` marks a delete still moving the store in.
+const stampPrefix = /^(\d{8}T\d{6}Z)-([0-9A-Za-z.+-]+)$/;
+export const quarantineNamePattern = /^[0-9A-Za-z][0-9A-Za-z_.+-]{0,199}$/;
+// The check after a start that did not end cleanly is bounded (OD-AR D-5): past it the hub starts anyway.
+export const hubCheckMs = 600_000;
+// Stage 0's READY cap (boot/CONTRACT.md §I1.10): from spawn to READY at most 1800 s, the hub's start included.
+const readyCapMs = 1_800_000;
+// What a start before READY keeps for the steps after the check: one pf step (900 s, a snapshot or a migration) and
+// a minute for the rest (the identity, the hub's readiness, the station).
+const afterCheckMs = 960_000;
+
+/**
+ * The check's bound: 10 minutes (OD-AR D-5); before READY (`ready` false), at most what the READY cap leaves after
+ * afterCheckMs, counted from this process's start (`elapsed`, as stage 0 counts from its spawn) — 0 when nothing is
+ * left, and the hub then starts at once with notice aihub-check-timeout. After READY no cap applies.
+ */
+export function checkTimeout(elapsed, ready) {
+  if (ready) return hubCheckMs;
+  return Math.max(0, Math.min(hubCheckMs, readyCapMs - elapsed - afterCheckMs));
+}
 
 export function hubPaths(location) {
   const root = location.aihub;
   return { root, data: join(root, 'data'), db: join(root, 'data', 'aihub.db'), snapshots: join(root, 'snapshots'),
     quarantine: join(root, 'quarantine'), state: join(root, 'state.json'), journal: join(root, 'upgrade.json'),
     issue: join(root, '.issue'), key: join(root, '.issue', 'key'), log: join(root, 'aihub.log'),
-    restore: join(root, 'restore.json'), staged: join(root, 'data.restore') };
+    restore: join(root, 'restore.json'), staged: join(root, 'data.restore'), running: join(root, 'running.json'),
+    trash: join(root, 'trash') };
 }
 
 export function releasePf(location, selected) {
@@ -105,8 +134,9 @@ export function pfRun(pf, args, env, { log, timeout = 900_000 } = {}) {
     let stdout = '';
     let stderr = '';
     let settled = false;
+    let timedOut = false;
     const proc = spawn(pf, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
-    const timer = setTimeout(() => proc.kill('SIGKILL'), timeout);
+    const timer = setTimeout(() => { timedOut = true; proc.kill('SIGKILL'); }, timeout);
     proc.stdout.setEncoding('utf8').on('data', chunk => { stdout = (stdout + chunk).slice(-65_536); });
     proc.stderr.setEncoding('utf8').on('data', chunk => { stderr = (stderr + chunk).slice(-65_536); });
     const settle = async code => {
@@ -118,7 +148,7 @@ export function pfRun(pf, args, env, { log, timeout = 900_000 } = {}) {
         await appendFile(log, `${new Date().toISOString()} pf ${label}: exit ${code}\n${stdout}${stderr}`, { mode: 0o600 })
           .catch(() => {});
       }
-      resolve({ code, stdout, stderr });
+      resolve({ code, stdout, stderr, timedOut });
     };
     proc.once('error', () => settle(-1));
     proc.once('close', code => settle(code ?? -1));
@@ -158,22 +188,66 @@ export async function takeSnapshot(location, pf, env, name) {
   if (taken.code !== 0) throw new Failure(pfReason(taken.stderr, ['aihub-integrity-failed'], 'aihub-snapshot-failed'));
 }
 
-// pf aihub restore moves the current store to quarantine/<aside> (never deleted). The same command finishes an
-// interrupted restore, so a journal's aside is its snapshot's name.
+/**
+ * A free quarantine name for `preferred` (`<UTC>-<rest>`): itself, else `<UTC>-<n>-<rest>` for the first n of 2…99 that
+ * neither quarantine (a delete's `.partial` included) nor the restore journal's aside takes. Every name keeps dev.30's
+ * rules: the charset its restore journal check accepts, the UTC time first, at most 200 characters.
+ */
+export async function asideName(location, preferred) {
+  const paths = hubPaths(location);
+  const [, stamp, rest] = stampPrefix.exec(preferred) ?? [];
+  if (!stamp || preferred.length > 200) throw new Failure('aihub-quarantine-invalid');
+  const taken = new Set((await readdir(paths.quarantine).catch(() => [])).map(name => name.replace(/\.partial$/, '')));
+  const journal = readRestoreJournal(location);
+  if (journal) taken.add(journal.aside);
+  for (let n = 1; n <= 99; n++) {
+    const name = n === 1 ? preferred : `${stamp}-${n}-${rest}`;
+    if (name.length <= 200 && !taken.has(name)) return name;
+  }
+  throw new Failure('aihub-quarantine-invalid');
+}
+
+// What a restore pf refused before it moved anything says, as the launcher's failure (`untouched`): a snapshot from a
+// newer pf (aihub-schema-newer, refused before the data dir is touched), a broken snapshot, a damaged copy; else a
+// restore that failed for another reason (aihub-restore-failed).
+function restoreRefusal(stderr) {
+  const failure = stderr.includes('aihub-schema-newer') ? new Failure('aihub-snapshot-newer')
+    : new Failure(pfReason(stderr, ['aihub-snapshot-invalid', 'aihub-integrity-failed'], 'aihub-restore-failed'));
+  return Object.assign(failure, { untouched: true });
+}
+
+// pf aihub restore moves the current store to quarantine/<aside> (never deleted): `preferred` names it unless that
+// name is taken (asideName). The same command finishes an interrupted restore: a restore journal of the same snapshot
+// gives its aside again.
 //
 // A restore killed between its two renames leaves no store (data/) beside the staged one (data.restore/), and pf
 // then refuses to open the store at all (aihub-restore-interrupted, G 50c1d190). So every restore first writes
 // restore.json {snapshot, aside, phase:'restoring', startedAt} and deletes it once pf finished; the next start
-// (resumeRestore) runs the same restore again from it. A failed restore keeps the file: the store may be half swapped.
-export async function restoreSnapshot(location, pf, env, name, aside) {
+// (resumeRestore) runs the same restore again from it. A failed restore is judged by what is on disk: the store in
+// place, nothing staged and no aside means pf refused before it moved anything — the journal goes and the refusal is
+// thrown with `untouched` (aihub-snapshot-newer, aihub-snapshot-invalid, aihub-integrity-failed, aihub-restore-failed);
+// anything else keeps the journal (aihub-restore-required): the store may be half swapped. A restored store replaced
+// the one the running.json marker spoke of: the marker goes. Returns the aside.
+export async function restoreSnapshot(location, pf, env, name, preferred) {
   const paths = hubPaths(location);
   await mkdir(paths.quarantine, { mode: 0o700, recursive: true });
+  const pending = readRestoreJournal(location);
+  const aside = pending?.snapshot === name ? pending.aside : await asideName(location, preferred);
   await writeHubFile(paths.restore, { snapshot: name, aside, phase: 'restoring', startedAt: new Date().toISOString() });
   const restored = await pfRun(pf, ['aihub', 'restore', '--data-dir', paths.data, '--from', join(paths.snapshots, name),
     '--aside', join(paths.quarantine, aside)], env, { log: paths.log });
-  if (restored.code !== 0) throw new Failure('aihub-restore-required');
+  if (restored.code !== 0) {
+    if (existsSync(paths.data) && !existsSync(paths.staged) && !existsSync(join(paths.quarantine, aside))) {
+      await rm(paths.restore, { force: true });
+      await syncPath(paths.root);
+      throw restoreRefusal(restored.stderr);
+    }
+    throw new Failure('aihub-restore-required');
+  }
   await rm(paths.restore, { force: true });
+  await rm(paths.running, { force: true });
   await syncPath(paths.root);
+  return aside;
 }
 
 function readRestoreJournal(location) {
@@ -188,8 +262,10 @@ function readRestoreJournal(location) {
 /**
  * Before a hub starts (every start, restart and start command): finish a restore its journal says was under way, with
  * `selected`'s pf. Finished already (the store is back, the old one aside, nothing staged) → only the journal goes.
- * A store missing beside a staged one with no usable journal cannot be finished here: aihub-restore-required (a manual
- * `aihub restore <snapshot>` finishes it), never a new empty store.
+ * Refused by pf before it moved anything (a snapshot from a newer pf, a broken one) → the journal goes and the hub
+ * starts on the store it has (dev.31: no longer held). A store missing beside a staged one with no usable journal
+ * cannot be finished here: aihub-restore-required (a manual `aihub restore <snapshot>` finishes it), never a new empty
+ * store.
  */
 export async function resumeRestore(location, selected) {
   const paths = hubPaths(location);
@@ -204,7 +280,12 @@ export async function resumeRestore(location, selected) {
     return false;
   }
   const pf = releasePf(location, selected);
-  await restoreSnapshot(location, pf, pfEnv(location, pf), journal.snapshot, journal.aside);
+  try { await restoreSnapshot(location, pf, pfEnv(location, pf), journal.snapshot, journal.aside); }
+  catch (error) {
+    if (!error?.untouched) throw error;
+    diagnostic('aihub-restore-dropped');
+    return false;
+  }
   diagnostic('aihub-restore-resumed');
   return true;
 }
@@ -286,13 +367,22 @@ export async function rollbackHub(location, current) {
   if (!journal) return;
   const paths = hubPaths(location);
   if (journal.phase === 'candidate-touched' && journal.snapshot) {
+    // Restored already — a kill came after the restore and its journal went, before this switch's journal did: the
+    // store is back, the replaced one in quarantine under the snapshot's name, nothing staged. Only the journal goes.
+    const done = readRestoreJournal(location) === undefined && existsSync(paths.data) && !existsSync(paths.staged) &&
+      existsSync(join(paths.quarantine, journal.snapshot));
     const pf = releasePf(location, current);
-    await restoreSnapshot(location, pf, pfEnv(location, pf), journal.snapshot, journal.snapshot);
+    // Whatever stopped it, the switch's journal stays and holds the hub until a later start restores the snapshot.
+    if (!done) {
+      try { await restoreSnapshot(location, pf, pfEnv(location, pf), journal.snapshot, journal.snapshot); }
+      catch { throw new Failure('aihub-restore-required'); }
+    }
     diagnostic('aihub-restored');
   } else if (journal.phase === 'candidate-touched') {
     if (existsSync(paths.data)) {
       await mkdir(paths.quarantine, { mode: 0o700, recursive: true });
-      await rename(paths.data, join(paths.quarantine, `${utcStamp()}-${journal.from.version}-to-${journal.pending.version}`));
+      await rename(paths.data, join(paths.quarantine, await asideName(location,
+        `${utcStamp()}-${journal.from.version}-to-${journal.pending.version}`)));
       await syncPath(paths.root);
     }
     diagnostic('aihub-restored');
@@ -348,16 +438,20 @@ async function defaultCell(pf, env) {
 }
 
 // The administrator: the owner's full name (else login) from the host, an admin with no project and one key,
-// issued into .issue/key (0600). A rerun finds the same user by the fixed email and reissues the key.
-async function issueIdentity(location, pf, env) {
+// issued into .issue/key (0600). A rerun finds the same user by the fixed email and reissues the key. With the
+// recorded identity's `userId` (dev.31) the user keeps that id on a new empty store (a delete's), and a store whose
+// user has another id is refused aihub-identity-mismatch: a Cell never changes its user in place.
+export async function issueIdentity(location, pf, env, keep) {
   const paths = hubPaths(location);
   await mkdir(paths.issue, { mode: 0o700, recursive: true });
   await chmod(paths.issue, 0o700);
   const login = ownerText(process.env.PF_STATION_OWNER_LOGIN);
   const displayName = ownerText(process.env.PF_STATION_OWNER_NAME) ?? login ?? 'Polyforge';
   const init = await pfRun(pf, ['aihub', 'init', '--data-dir', paths.data, '--key-out', paths.key, `--email=${hubEmail}`,
-    `--display-name=${displayName}`, '--role=admin', '--project=', `--key-name=${hubKeyName}`], env, { log: paths.log });
+    `--display-name=${displayName}`, '--role=admin', '--project=', `--key-name=${hubKeyName}`,
+    ...keep ? [`--user-id=${keep}`] : []], env, { log: paths.log });
   const userId = init.code === 0 ? userPattern.exec(init.stdout)?.[0] : undefined;
+  if (init.stderr.includes('aihub-identity-mismatch')) throw new Failure('aihub-identity-mismatch');
   if (!userId || !existsSync(paths.key)) {
     throw new Failure(startReason(init.stderr, 'aihub-identity-failed'));
   }
@@ -382,7 +476,9 @@ async function prepareStore(location, selected, pf, env, journal) {
   }
   const migrated = await pfRun(pf, ['aihub', 'migrate', '--data-dir', paths.data], env, { log: paths.log });
   if (migrated.code !== 0) {
-    if (taken) await restoreSnapshot(location, pf, env, taken, taken);
+    // A restore pf refused before it moved anything leaves the store the failed migration left (its versions are
+    // each one transaction): the next start migrates again.
+    if (taken) await restoreSnapshot(location, pf, env, taken, taken).catch(error => { if (!error?.untouched) throw error; });
     throw new Failure(startReason(migrated.stderr, 'aihub-migrate-failed'));
   }
   if (taken) await pruneSnapshots(location);
@@ -393,9 +489,44 @@ async function hubAnswers() {
   return answer.status === 401 && answer.data?.code === 'AUTH-401';
 }
 
-// Starts the hub with the selected release's pf: refusals first, then the schema, the identity, the process and
-// its readiness (an unauthenticated /api/v1/me answering the typed 401). `attach` receives the process at once.
-export async function startHub(location, selected, attach) {
+/**
+ * A store whose last hub did not end cleanly (running.json left: SIGKILL, a crash, a power loss) is checked before it is
+ * migrated or served: `pf aihub check` (quick_check, under the store's lock) with `selected`'s own pf, bounded by
+ * `timeout` (checkTimeout: hubCheckMs, less before READY). Damaged → aihub-integrity-failed (the hub stays stopped, the marker stays: the next start checks again);
+ * past the bound → the start goes on with notice aihub-check-timeout (OD-AR D-5). A fostered dev.22–25 release's pf
+ * does not know `check` (an unknown subcommand there starts a server): skipped (aihub-check-unsupported).
+ * `events.checking(on)` and `events.notice(code)` tell the supervisor's status.
+ */
+export async function checkStore(location, selected, pf, env, events = {}, timeout = hubCheckMs) {
+  const paths = hubPaths(location);
+  if (!existsSync(paths.running) || !existsSync(paths.db)) return;
+  if (selected.foster) return diagnostic('aihub-check-unsupported');
+  if (timeout <= 0) {
+    // No time left before stage 0's READY cap (checkTimeout): started at once, as past the bound.
+    diagnostic('aihub-check-timeout');
+    events.notice?.('aihub-check-timeout');
+    return;
+  }
+  events.checking?.(true);
+  let checked;
+  try { checked = await pfRun(pf, ['aihub', 'check', '--data-dir', paths.data], env, { log: paths.log, timeout }); }
+  finally { events.checking?.(false); }
+  if (checked.timedOut) {
+    diagnostic('aihub-check-timeout');
+    events.notice?.('aihub-check-timeout');
+    return;
+  }
+  events.notice?.(undefined);
+  if (checked.code === 4) throw new Failure('aihub-integrity-failed');
+  if (checked.code !== 0) throw new Failure(startReason(checked.stderr, 'aihub-start-failed'));
+  diagnostic('aihub-check-ok');
+}
+
+// Starts the hub with the selected release's pf: refusals first, then the check after an unclean stop, the schema, the
+// identity, the running.json marker, the process and its readiness (an unauthenticated /api/v1/me answering the typed
+// 401). `attach` receives the process at once. `reissue` (the 401 policy) has init revoke and reissue the same-named
+// key for the recorded administrator before the hub starts.
+export async function startHub(location, selected, attach, { reissue = false, ...events } = {}) {
   const paths = hubPaths(location);
   const pf = releasePf(location, selected);
   const env = pfEnv(location, pf);
@@ -407,15 +538,18 @@ export async function startHub(location, selected, attach) {
   let state = readHubState(location);
   const cell = await defaultCell(pf, env);
   if (!cell.ours || cell.keyed && !state.identity) throw new Failure('aihub-default-cell-taken');
+  await checkStore(location, selected, pf, env, events, events.checkTimeout?.() ?? hubCheckMs);
   await prepareStore(location, selected, pf, env, journal);
   // Never serve a store without this identity: the server would seed a bootstrap admin of its own.
   if (!state.identity || !existsSync(paths.db)) {
     if (!existsSync(paths.db)) await touchStore(location, selected, journal);
-    state = { enabled: true, identity: await issueIdentity(location, pf, env) };
+    state = { enabled: true, identity: await issueIdentity(location, pf, env, state.identity?.userId) };
     await writeHubFile(paths.state, state);
-  } else if (!cell.keyed && !existsSync(paths.key)) {
-    await issueIdentity(location, pf, env);
+  } else if (reissue || !cell.keyed && !existsSync(paths.key)) {
+    await issueIdentity(location, pf, env, state.identity.userId);
   }
+  // Removed when this hub exits 0 (a SIGTERM's clean stop); a SIGKILL, a crash or a power loss leaves it.
+  await writeHubFile(paths.running, { release: selected.version, startedAt: new Date().toISOString() });
   try {
     if ((await stat(paths.log)).size > hubLogLimit) await rename(paths.log, `${paths.log}.1`);
   } catch { /* No log yet. */ }
@@ -423,6 +557,8 @@ export async function startHub(location, selected, attach) {
   let task;
   try { task = child(pf, ['aihub', '--data-dir', paths.data, '--listen', hubAddress], { env }, ['ignore', log, log]); }
   finally { closeSync(log); }
+  // Synchronous: gone before task.done settles, so a stop that awaits it finds no marker of this run.
+  task.proc.once('exit', code => { if (code === 0) rmSync(paths.running, { force: true }); });
   attach(task);
   try { await untilReady(hubAnswers, () => !task.exited, performance.now() + hubReadyMs); }
   catch { throw new Failure(task.exited ? 'aihub-start-failed' : 'aihub-not-ready'); }
@@ -522,20 +658,162 @@ export async function revertHub(location, self, from, snapshot) {
     ? snapshot : await upgradeSnapshot(location, self, from);
   if (!name) throw new Failure('aihub-restore-required');
   const pf = releasePf(location, self);
-  await restoreSnapshot(location, pf, pfEnv(location, pf), name, `${utcStamp()}-before-${name}`);
+  try { await restoreSnapshot(location, pf, pfEnv(location, pf), name, `${utcStamp()}-before-${name}`); }
+  catch { throw new Failure('aihub-restore-required'); }
   await rm(paths.journal, { force: true });
   diagnostic('aihub-reverted');
   return name;
 }
 
-// aihub status's quarantine list: each store moved aside (aihub/quarantine/<name>/, never deleted) by name, with the
-// UTC time its name starts with (the switch's or the restore's) when it has one.
+// aihub status's quarantine list: each store moved aside (aihub/quarantine/<name>/, never deleted but by a purge) by
+// name, with the UTC time its name starts with (the switch's, the restore's or the delete's) when it has one. A delete
+// still moving the store in (`<name>.partial`) is not listed.
 export async function listQuarantine(location) {
   let entries;
   try { entries = await readdir(hubPaths(location).quarantine, { withFileTypes: true }); }
   catch (error) { if (error.code === 'ENOENT') return []; throw error; }
-  return entries.filter(entry => entry.isDirectory()).map(entry => entry.name).sort().map(name => {
+  return entries.filter(entry => entry.isDirectory() && !entry.name.endsWith('.partial')).map(entry => entry.name).sort().map(name => {
     const stamp = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-/.exec(name);
     return stamp ? { name, createdAt: `${stamp[1]}-${stamp[2]}-${stamp[3]}T${stamp[4]}:${stamp[5]}:${stamp[6]}Z` } : { name };
   });
+}
+
+// ---------------------------------------------------------------------------
+// Delete and purge (polyforge#286 dev.31, OD-AR D-1–D-4). Both are the launcher's own renames under its operation lock;
+// neither runs a pf command. A delete moves everything the store is — data/, a staged data.restore/, snapshots/ (D-1),
+// the switch and restore journals — into one quarantine entry, built as `<name>.partial` and renamed whole; a plaintext
+// key left in .issue/ for the old store is removed, never carried along. A purge renames the chosen quarantine entries
+// into trash/ and removes them in the background. A kill at any point is finished by the next start (settleQuarantine).
+// trash/ is never named `.tmp-*`: dev.30's repairHub removes aihub/.tmp-* without recursion and would fail on a
+// directory.
+// ---------------------------------------------------------------------------
+
+// What a delete moves, by its name inside the quarantine entry.
+const deleted = paths => [['data', paths.data], ['data.restore', paths.staged], ['snapshots', paths.snapshots],
+  ['upgrade.json', paths.journal], ['restore.json', paths.restore]];
+
+// Moves what is left into the delete's `<name>.partial` and publishes it as `<name>`.
+async function finishDelete(location, name) {
+  const paths = hubPaths(location);
+  const partial = join(paths.quarantine, `${name}.partial`);
+  for (const [entry, path] of deleted(paths)) {
+    if (existsSync(path)) await rename(path, join(partial, entry));
+  }
+  await rm(paths.issue, { recursive: true, force: true });
+  await rm(paths.running, { force: true });
+  await syncPath(partial);
+  await syncPath(paths.root);
+  await rename(partial, join(paths.quarantine, name));
+  await syncPath(paths.quarantine);
+}
+
+/** Whether a delete has anything to move. */
+export function hubHasData(location) {
+  return deleted(hubPaths(location)).some(([, path]) => existsSync(path));
+}
+
+/**
+ * The delete's moves (the hub stopped, its lock free): everything the store is into quarantine/<UTC>-deleted (unique by
+ * asideName). Returns the entry's name, or null when there was nothing to move.
+ */
+export async function deleteHub(location) {
+  const paths = hubPaths(location);
+  if (!hubHasData(location)) return null;
+  await mkdir(paths.quarantine, { mode: 0o700, recursive: true });
+  const name = await asideName(location, `${utcStamp()}-deleted`);
+  await mkdir(join(paths.quarantine, `${name}.partial`), { mode: 0o700 });
+  await syncPath(paths.quarantine);
+  await finishDelete(location, name);
+  return name;
+}
+
+/** Removes everything under trash/ (a purge's renamed entries); what a kill left is removed by the next sweep. */
+export async function sweepTrash(location) {
+  const paths = hubPaths(location);
+  for (const name of await readdir(paths.trash).catch(() => [])) {
+    await rm(join(paths.trash, name), { recursive: true, force: true });
+  }
+}
+
+/**
+ * At every start, before any other hub step: a delete a kill interrupted is finished (its `.partial` filled and
+ * published; the next hub start creates the empty store), and trash/ is swept in the background (`sweep` runs it).
+ */
+export async function settleQuarantine(location, sweep = sweepTrash) {
+  const paths = hubPaths(location);
+  for (const name of await readdir(paths.quarantine).catch(() => [])) {
+    if (!name.endsWith('.partial')) continue;
+    await finishDelete(location, name.slice(0, -'.partial'.length));
+    diagnostic('aihub-delete-resumed');
+  }
+  if (existsSync(paths.trash)) void Promise.resolve(sweep(location)).catch(() => {});
+}
+
+/**
+ * A purge's renames: every name must be a quarantine entry (a directory, no `.partial`), 1–20 of them, each once —
+ * else aihub-quarantine-invalid and nothing moves. Each goes to trash/<name>-<random>; returns the names moved. The
+ * caller sweeps trash/ afterwards.
+ */
+export async function purgeQuarantine(location, names) {
+  const paths = hubPaths(location);
+  if (!Array.isArray(names) || names.length < 1 || names.length > 20 || new Set(names).size !== names.length) {
+    throw new Failure('aihub-quarantine-invalid');
+  }
+  for (const name of names) {
+    if (typeof name !== 'string' || !quarantineNamePattern.test(name) || name.endsWith('.partial')) {
+      throw new Failure('aihub-quarantine-invalid');
+    }
+    const info = await lstat(join(paths.quarantine, name)).catch(() => null);
+    if (!info?.isDirectory()) throw new Failure('aihub-quarantine-invalid');
+  }
+  await mkdir(paths.trash, { mode: 0o700, recursive: true });
+  for (const name of names) await rename(join(paths.quarantine, name), join(paths.trash, `${name}-${randomBytes(4).toString('hex')}`));
+  await syncPath(paths.trash);
+  await syncPath(paths.quarantine);
+  return names;
+}
+
+// ---------------------------------------------------------------------------
+// The 401 reissue policy (OD-AR D-9): a probe after each hub start and every 10 minutes asks whether the hub accepts the
+// default Cell's key (station/hub-key.mjs probeHubKey). A typed *-401 reissues the same-named key for the same
+// administrator (startHub's `reissue`): at most 3 times in 24 hours of one supervisor run, the first at once, the next
+// ones at least 10 minutes apart. After 3 the hub shows failed with aihub-key-rejected until a probe answers ok (or the
+// owner starts it again, which counts afresh).
+// ---------------------------------------------------------------------------
+
+export const keyProbe = { afterStartMs: 5_000, everyMs: 600_000, afterReissueMs: 30_000, gapMs: 600_000, limit: 3,
+  windowMs: 86_400_000 };
+
+/**
+ * What a probe's answer leads to, given the times of this run's reissues: {clear} (ok), {reissue: n} (the n-th), {wait}
+ * (too soon after the last), {rejected} (the limit reached), or {} (no verdict: unknown).
+ */
+export function keyVerdict(answer, reissues, now) {
+  if (answer === 'ok') return { clear: true };
+  if (answer !== 'rejected') return {};
+  const recent = reissues.filter(at => now - at < keyProbe.windowMs);
+  if (recent.length >= keyProbe.limit) return { rejected: true };
+  if (recent.length && now - recent.at(-1) < keyProbe.gapMs) return { wait: true };
+  return { reissue: recent.length + 1 };
+}
+
+/** The probe through this launcher's release's pf library; `unknown` when it cannot run. Never sees the key. */
+export async function probeHubKey(location) {
+  try {
+    const { probeHubKey: probe } = await import(hubKeyModule.href);
+    return await probe({ socket: join(location.data, 'daemon.sock') });
+  } catch { return 'unknown'; }
+}
+
+/** One line in aihub.log (the page's log tail), never a key. */
+export async function hubLogLine(location, line) {
+  await appendFile(hubPaths(location).log, `${new Date().toISOString()} ${line}\n`, { mode: 0o600 }).catch(() => {});
+}
+
+/** Whether the snapshot `name`'s restore fits: what it copies (all but the linked git objects) + 64 MiB free. */
+export async function restoreFits(location, name) {
+  const paths = hubPaths(location);
+  const need = await snapshotSource(join(paths.snapshots, name)) + hubSpaceMargin;
+  const { bavail, bsize } = await statfs(paths.root);
+  return bavail * bsize >= need;
 }

@@ -4,7 +4,8 @@
 // (`<name>@vN`, else the newest; a deleted workflow's versions included, so a dropped workflow can be taken over).
 // The clone is written as the lane directory <out>/<new>/ with workflow.yaml's name changed to <new>; nothing is
 // written to AIHub — the new name is created by the first `pf workflows publish`, which carries the derivation record
-// (builtin:<name>@<release>#sha256:<hex>, or <name>@v<N>) clone prints in the next command.
+// (builtin:<name>@<release>#sha256:<hex>, or <name>@v<N>) clone prints in the next command, and its own scope (the
+// cloner's choice: --project <p> or --global). A project workflow is cloned only by who can see it.
 //
 // The clone is judged by the one lane loader the way a claiming host reads a public lane (a user lane over this
 // host's built-in shared tree) and its access summary recomputed here, never trusted from AIHub: a clone looser than
@@ -23,7 +24,7 @@ import { api, go, type GoType } from '@polyforge/pf-core/contract';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import { emitJSON, goAbs, onlyFlags, S, stringFlag } from './common.ts';
 import {
-  builtinName, contractText, filesOfDir, hostLanes, hubFor, judgeLane, looserRefusal, looserText, notFound, onRegistry, parseRef, readPublicVersion,
+  builtinName, confirmHere, contractText, filesOfDir, hostLanes, hubFor, judgeLane, looserRefusal, looserText, notFound, onRegistry, parseRef, readPublicVersion,
   refText, registryCli, textOf, writeFiles, type VersionRef,
 } from './registry.ts';
 
@@ -81,7 +82,7 @@ export interface CloneResult {
   derived_from: string;
   files: number;
   looser: LooserKey[];
-  /** the next command: the publish carrying the derivation record */
+  /** the next command: the publish carrying the derivation record (its scope, --project <p> or --global, is the cloner's choice) */
   publish: string;
 }
 
@@ -127,6 +128,8 @@ export async function workflowsClone(cli: CliContext, input: WorkflowsCloneInput
     const wait = looserRefusal(what, looser, input.confirmRelaxations === true);
     if (wait !== null) throw new Error(`workflows clone: ${wait}`);
     renameSync(dir, target);
+    // A public version's looser keys, confirmed: this host keeps that confirmation (a built-in lane is no pinned version).
+    if (src.source === 'public') await confirmHere(cli, { name: src.name, version: src.version, hash: src.content_hash }, looser);
     const publish = `pf workflows publish ${shellWord(target)} --derived-from ${shellWord(src.derived_from)}`;
     return { name: as, dir: target, source: what, derived_from: src.derived_from, files: files.length, looser, publish };
   } finally {
@@ -159,6 +162,6 @@ export async function runWorkflowsClone(cli: CliContext, fs: FlagSet, args: stri
   }
   let b = `cloned ${r.source} as ${r.name} into ${r.dir} (${r.files} file(s)); nothing is published yet\n`;
   if (r.looser.length > 0) b += `confirmed looser access: ${looserText(r.looser)}\n`;
-  b += `next, after editing: ${r.publish}\n`;
+  b += `next, after editing: ${r.publish} with its scope, --project <p> or --global\n`;
   cli.stdout.write(b);
 }

@@ -1,5 +1,6 @@
-// The left rail's 「AIHub」 page (design v2, polyforge#286 dev.30): one AIHub of this host and everything the host's
-// saved key for it may read, as 运行态势 / 执行 / 执行池 / 项目, seen 运维视角 or 只看我的. It only reads (GET
+// The left rail's 「AIHub」 page (design v2, polyforge#286 dev.30; dev.31: what runs where comes from AIHub's live view):
+// one AIHub of this host and everything the host's saved key for it may read, as 运行态势 / 执行 / 执行池 / 项目 /
+// 模型与 harness, seen 运维视角 or 只看我的. It only reads (GET
 // /api/dashboard*); every change is a jump — 「去设置 ›」, 「去答复 ›」, 「在「工单」中打开 ›」 (v2 §15 B2).
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CellRef } from '@polyforge/shared';
@@ -14,6 +15,7 @@ import type { ActiveView } from './ActivePage.tsx';
 import { dashboardTabs, isDashboardStatus, lensLabels, shownLens, timeText } from './model.ts';
 import type { ActiveTag, DashboardTab } from './model.ts';
 import { OverviewPage } from './OverviewPage.tsx';
+import { ModelsPage } from './ModelsPage.tsx';
 import { GapNote, Loading, ReadError, SettingsJump, SettingsJumpContext } from './parts.tsx';
 import type { SettingsJumps } from './parts.tsx';
 import { PoolsPage } from './PoolsPage.tsx';
@@ -53,7 +55,7 @@ async function readOverview(path: string, signal: AbortSignal): Promise<Dashboar
   return data as DashboardOverview;
 }
 
-const firstView: ActiveView = { status: 'running', bundle: '', grouping: 'none', paging: { of: '', page: 0, cursors: [undefined] } };
+const firstView: ActiveView = { status: 'running', bundle: '', grouping: 'none', filter: {}, paging: { of: '', page: 0, cursors: [undefined] } };
 
 export function DashboardView({ blocked, connectionAction, cells, cellsError, openSettings, onAnswer, onOpenWorkItem, saved, save }: Props) {
   const hubs = useMemo(() => (cells ?? []).filter(cell => !cell.placeholder), [cells]);
@@ -96,7 +98,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
     setProject('');
     setSelected(undefined);
     setProjectShown(undefined);
-    setView(current => ({ ...current, bundle: '', tag: undefined }));
+    setView(current => ({ ...current, bundle: '', tag: undefined, filter: {} }));
   }, [profile]);
   const page = useRef<HTMLElement>(null);
   const label = useId();
@@ -107,7 +109,12 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
   const showTab = (next: DashboardTab) => save({ dashboardTab: next });
   const showActive = (status: DashboardStatus, tag?: ActiveTag) => {
     setSelected(undefined);
-    setView(current => ({ ...current, status, tag }));
+    setView(current => ({ ...current, status, tag, filter: {} }));
+    showTab('active');
+  };
+  const showModel = (model: string) => {
+    setSelected(undefined);
+    setView(current => ({ ...current, status: 'running', tag: undefined, filter: { model } }));
     showTab('active');
   };
   const openItem = (row: Row) => {
@@ -132,9 +139,11 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
             <FailureReason failure={{ reason: issue.error, detail: issue.detail }} />
             <Button size="small" onClick={read.refresh}>重试</Button>
           </div> : <EmptyState tone="alert" actions={issue.reason === 'unsupported' ? undefined
-            : <SettingsJump jump={{ to: issue.reason === 'keyRejected' ? 'key' : 'aihub' }} />}>{{
+            : issue.reason === 'mineUnsupported' ? <Button onClick={() => chooseLens('ops')}>切换到运维视角</Button>
+              : <SettingsJump jump={{ to: issue.reason === 'keyRejected' ? 'key' : 'aihub' }} />}>{{
             inactive: `${name} 当前不可用。`, stopped: '内置 AIHub 未运行。', keyRejected: 'AIHub 拒绝了此主机保存的密钥。',
             unsupported: '此 AIHub 版本过旧，不支持大盘。请联系 AIHub 管理员升级。',
+            mineUnsupported: '此 AIHub 版本过旧，不支持「只看我的」。请切换到运维视角，或联系 AIHub 管理员升级。',
           }[issue.reason]}</EmptyState>
             : !overview ? read.error ? <ReadError error={read.error} retry={read.refresh} what={`无法读取 ${name} 的大盘`} /> : <Loading what="大盘" />
               : undefined;
@@ -144,6 +153,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
       selected={selected} onSelect={setSelected} bundles={bundles.profile === profile ? bundles.list : []} onRows={onRows}
       projectOf={name => overview.projects?.find(row => row.name === name)} onAnswer={onAnswer} onOpenWorkItem={onOpenWorkItem} token={token} />
       : tab === 'pools' ? <PoolsPage profile={profile} onMachine={machine => showActive('running', { kind: 'machine', machine })} token={token} />
+        : tab === 'models' ? <ModelsPage profile={profile} lens={lens} project={project} onModel={showModel} token={token} />
         : <ProjectsPage profile={profile} aihub={name} overview={overview} selected={projectShown ?? (project || undefined)} onSelect={setProjectShown}
           onItem={openItem} token={token} />);
 

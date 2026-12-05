@@ -13,6 +13,10 @@
 //     --permission-mode dontAsk --permission-prompts none
 //     --strict-mcp-config --disable-slash-commands
 //
+// A step that declares access (Params.access, polyforge#286 dev.31) changes two values and nothing else: its compiled
+// rules join the `permissions` of the `--settings` JSON, and network open appends WebFetch,WebSearch to the tool list
+// (@polyforge/harness/access compileStep + applyClaudeStep). dontAsk refuses a denied call outright: nobody answers.
+//
 // The header of the Go file records what each flag and switch closes (measured on Claude Code 2.1.319–2.1.322).
 //
 // Not ported: ClaudeTokenMode (TS-SPLIT §9.1 E-5, summarize only), ClaudeBackgroundTools (E-8, a test-only list —
@@ -20,6 +24,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { applyClaudeStep, compileStep } from '@polyforge/harness/access';
 import { ClaudeStreamInputArgs, ClaudeStreamOutputArgs, attachClaude } from '@polyforge/harness/frame';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { PfError, WrappedError } from '@polyforge/pf-core/errors';
@@ -45,14 +50,17 @@ export const ClaudeStepTools = 'Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent';
 /** Go: claudeIsolationSettings — the flag-level settings of every Claude Code process the station spawns. */
 export const claudeIsolationSettings = '{"enabledPlugins":{"cc-plugin-agents-md@builtin":false}}';
 
-/** Go: ClaudeSettingsArgs — ~/.claude/settings.json is the only settings file read; the AGENTS.md loader off. */
-export function claudeSettingsArgs(): string[] {
-  return ['--setting-sources', 'user', '--settings', claudeIsolationSettings];
+/**
+ * Go: ClaudeSettingsArgs — ~/.claude/settings.json is the only settings file read; the AGENTS.md loader off.
+ * settings: the flag-level JSON (a step's access merged into claudeIsolationSettings; the default for the others).
+ */
+export function claudeSettingsArgs(settings: string = claudeIsolationSettings): string[] {
+  return ['--setting-sources', 'user', '--settings', settings];
 }
 
 /** Go: ClaudeIsolationArgs — `--safe-mode`, then claudeSettingsArgs (a step, a claude task). */
-export function claudeIsolationArgs(): string[] {
-  return ['--safe-mode', ...claudeSettingsArgs()];
+export function claudeIsolationArgs(settings: string = claudeIsolationSettings): string[] {
+  return ['--safe-mode', ...claudeSettingsArgs(settings)];
 }
 
 /** Go: ClaudeToolArgs — tools as the whole pre-approved surface: no prompt, no MCP server, no slash command. */
@@ -214,11 +222,12 @@ export class ClaudeSpawner implements Spawner {
   }
 
   /**
-   * Go: buildCmd — the argv above; env = stepEnv over the station's process.env with every inherited CLAUDECODE,
-   * CLAUDE_CODE_*, CLAUDE_CONFIG_DIR, ANTHROPIC_* and BASH_*_TIMEOUT_MS dropped, and the additions PF_WI_ID,
-   * PF_DAEMON_ID, claudeStepEnv, PF_DAEMON_SOCKET, the Bash timeouts, PF_TOOL_WINDOW_MS, the step env additions,
-   * NODE_COMPILE_CACHE (cfg.dataDir set) and PF_STEP_TOKEN = dispatchSecret. Rejects an invalid session id and an
-   * unreadable settings.json.
+   * Go: buildCmd — the argv above (the step's access compiled into its `--settings` and tools); env = stepEnv over
+   * the station's process.env with every inherited CLAUDECODE, CLAUDE_CODE_*, CLAUDE_CONFIG_DIR, ANTHROPIC_* and
+   * BASH_*_TIMEOUT_MS dropped, and the additions PF_WI_ID, PF_DAEMON_ID, claudeStepEnv, PF_DAEMON_SOCKET, the Bash
+   * timeouts, PF_TOOL_WINDOW_MS, the step env additions, NODE_COMPILE_CACHE (cfg.dataDir set) and PF_STEP_TOKEN =
+   * dispatchSecret. Rejects an invalid session id, an unreadable settings.json and an access the capsule path cannot
+   * carry.
    */
   async buildCmd(p: Params, dispatchSecret: string): Promise<HarnessCmd> {
     const cfg = this.cfg;
@@ -232,14 +241,17 @@ export class ClaudeSpawner implements Spawner {
     } catch (err) {
       throw new WrappedError('runtime: claude spawn refused: ', err);
     }
+    // the step's access: rules into the flag-level settings, web tools onto the surface (undeclared: both unchanged)
+    const surface = applyClaudeStep({ settings: claudeIsolationSettings, tools: ClaudeStepTools },
+      compileStep(p.access, 'claude', { capsuleDir: p.capsuleDir ?? '' }));
     const bin = this.bin();
-    const args = ['-p', ...claudeIsolationArgs(), ...ClaudeStreamOutputArgs, ...ClaudeStreamInputArgs];
+    const args = ['-p', ...claudeIsolationArgs(surface.settings), ...ClaudeStreamOutputArgs, ...ClaudeStreamInputArgs];
     if (p.resume) args.push('--resume', session);
     else args.push('--session-id', session);
     if (p.model) args.push('--model', p.model);
     // polyforge#176: the candidate's effort rides --effort
     if (p.effort) args.push(...(harness.effortArgs({ harness: harness.Claude, model: '', effort: p.effort }) ?? []));
-    args.push(...claudeToolArgs(ClaudeStepTools));
+    args.push(...claudeToolArgs(surface.tools));
     const additions: Record<string, string> = { PF_WI_ID: p.workItemID ?? '', PF_DAEMON_ID: cfg.machineID ?? '', ...claudeStepEnv() };
     if (cfg.daemonSocket) additions.PF_DAEMON_SOCKET = cfg.daemonSocket;
     // the Bash tool's timeouts follow the supervision tool window — the step's own when its lane declares one, then

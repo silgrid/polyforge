@@ -27,6 +27,9 @@
  "d30_queue_readable": [
   "TestD30QueueReadable"
  ],
+ "d31_queue_mine": [
+  "TestD31QueueMine"
+ ],
  "daemon": [
   "TestAnswerRelaysTheWords",
   "TestDaemonClientAnswerRoundtrip",
@@ -176,6 +179,9 @@
   "TestResumeAcceptLostWorkRefusedWhenNotBlocked",
   "TestResumeAcceptLostWorkRidesTheDoor",
   "TestResumeAcceptLostWorkSealSurvivesIsAnError",
+  "TestResumeLaneVersionRefusedWhenNotBlocked",
+  "TestResumeLaneVersionRepinsBeforeTheDoor",
+  "TestResumeLaneVersionRerunKeepsThePin",
   "TestResumeWithoutAcceptLostWorkSendsThePlainDoor"
  ],
  "resume_paused_guidance": [

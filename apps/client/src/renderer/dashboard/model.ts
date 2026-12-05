@@ -1,10 +1,14 @@
 // The AIHub 大盘's pure parts (design v2, polyforge#286 dev.30): its sub-pages, the lens it opens on, the numbers it
 // cannot have yet and when they come, and how a page of rows is counted, sorted and grouped. No React, no request.
-import type { AttentionReason, DashboardLens, DashboardStatus, Row } from '@polyforge/shared';
+import type { AttentionReason, DashboardLens, DashboardLiveJob, DashboardStatus, Row, RowLive } from '@polyforge/shared';
 
-/** The sub-pages dev.30 shows (v2 §18-Q1: only those with data; 模型与 harness, 用量, 操作记录 come with v0.4). */
+/**
+ * The sub-pages shown (v2 §18-Q1: only those with data): dev.30's four, and 模型与 harness from dev.31 (its 现在在跑, from
+ * the live view); 用量 and 操作记录 come with v0.4.
+ */
 export const dashboardTabs = [
   { id: 'overview', label: '运行态势' }, { id: 'active', label: '执行' }, { id: 'pools', label: '执行池' }, { id: 'projects', label: '项目' },
+  { id: 'models', label: '模型与 harness' },
 ] as const;
 export type DashboardTab = typeof dashboardTabs[number]['id'];
 export const isDashboardTab = (value: unknown): value is DashboardTab => dashboardTabs.some(tab => tab.id === value);
@@ -29,16 +33,12 @@ export const isDashboardStatus = (value: unknown): value is DashboardStatus => a
 /** A number the dashboard will have from a later release: which one, and the one-line reason it has none now (v2 §4). */
 export type Later = { since: string; why: string };
 export const later = {
-  slots: { since: 'dev.31', why: '总槽位与已用槽位要心跳 live' },
   throughput: { since: 'v0.4 M1', why: '现有工单列表按创建时间排序，算不准近 1 小时完成数' },
   successRate: { since: 'v0.4 M1', why: '要派发记录' },
-  fleetAwaiting: { since: 'dev.31', why: '他机的待答要心跳 live' },
   tokens: { since: 'v0.4 M1', why: '要派发记录' },
   cost: { since: 'v0.4 M1', why: '要派发记录与价格表' },
   stuck: { since: 'v0.4 M1', why: '要各步骤的历史耗时' },
   failed: { since: 'v0.4 M1', why: '要派发记录' },
-  throttled: { since: 'dev.31', why: '要心跳 live' },
-  mineQueued: { since: 'dev.31', why: '摘要行不带提单人' },
 } as const satisfies Record<string, Later>;
 export const laterText = ({ since, why }: Later) => `${since} 起提供 · ${why}`;
 
@@ -69,10 +69,55 @@ export function sinceText(at: string | undefined, now: number) {
   return Number.isFinite(time) ? spanText((now - time) / 1000) : undefined;
 }
 
-/** 需要关注's reasons, as tags (the host already ordered them: 本机待答 > 持有机器失联 > 受阻 > 暂停). */
+/** 执行 marks a current step that has run longer than this many minutes (v2 §18-Q4: fixed until v0.4 M1's per-step baseline). */
+export const stepOverdueMinutes = 60;
+
+/** Since when a row's current step runs, when known: its host's live summary ('' there = unknown). */
+export const stepStartOf = (row: Pick<Row, 'live'>) => row.live?.stepStartedAt || undefined;
+
+/** Whether the current step has run longer than stepOverdueMinutes at `now`; exactly that long is not yet. */
+export function stepOverdue(row: Pick<Row, 'live'>, now: number): boolean {
+  const start = Date.parse(stepStartOf(row) ?? '');
+  return Number.isFinite(start) && now - start > stepOverdueMinutes * 60_000;
+}
+
+/** 需要关注's reasons, as tags (the host already ordered them: 本机待答 > 持有机器失联 > 受阻 > 限流中 > 他机待答 > 暂停). */
 export const reasonLabels: Readonly<Record<AttentionReason, string>> = {
-  awaiting: '本机待答', stale: '持有机器已失联', blocked: '受阻', paused: '暂停',
+  awaiting: '本机待答', stale: '持有机器已失联', blocked: '受阻', throttled: '限流中', awaitingElsewhere: '他机待答', paused: '暂停',
 };
+
+const harnessNames: Readonly<Record<string, string>> = { pi: 'Pi', claude: 'Claude Code' };
+/** A live face's harness and model, `Claude Code · claude-opus-5-5`; the harness alone runs its default model. */
+export function modelText(live: Pick<RowLive, 'harness' | 'model'> | undefined): string | undefined {
+  if (!live?.harness && !live?.model) return;
+  const harness = live.harness ? harnessNames[live.harness] ?? live.harness : '';
+  return live.model ? [harness, live.model].filter(Boolean).join(' · ') : `${harness} · 默认模型`;
+}
+
+/** 模型与 harness's 现在在跑: one row per harness and model with its jobs, rate-limited and waiting ones; the most jobs first. */
+export function byModel(jobs: readonly DashboardLiveJob[]): { model: string; running: number; throttled: number; awaiting: number }[] {
+  const rows = new Map<string, { model: string; running: number; throttled: number; awaiting: number }>();
+  for (const job of jobs) {
+    const model = modelText(job) ?? '未上报';
+    const row = rows.get(model) ?? { model, running: 0, throttled: 0, awaiting: 0 };
+    row.running++;
+    if (job.throttled) row.throttled++;
+    if (job.question !== undefined) row.awaiting++;
+    rows.set(model, row);
+  }
+  return [...rows.values()].sort((a, b) => b.running - a.running || a.model.localeCompare(b.model));
+}
+
+/** The step a live face names, with its round past the first: `构建（第 2 轮）`. */
+export const stepText = (live: Pick<RowLive, 'step' | 'round'>, label: (step: string) => string) =>
+  live.step ? live.round > 1 ? `${label(live.step)}（第 ${live.round} 轮）` : label(live.step) : undefined;
+
+/** Why a running row has no live face: its machine's version sends none (the version, when known). */
+export const unreportedText = (row: Pick<Row, 'unreported'>) =>
+  row.unreported ? `该机器版本不上报${row.unreported.version ? `（${row.unreported.version}）` : ''}` : undefined;
+
+/** Why no running row has a live face: the AIHub predates the live view. */
+export const liveUnsupportedText = '此 AIHub 版本不提供实时数据：步骤、模型、待答与限流要 AIHub 升级后才有';
 
 /** A work item's number within its project (`polyforge#286` → `#286`). */
 export const itemNumber = (row: Pick<Row, 'slug' | 'project'>) =>
@@ -97,18 +142,33 @@ export function sortPage(rows: readonly Row[], status: DashboardStatus): Row[] {
 
 export const groupings = [
   { id: 'none', label: '不分组' }, { id: 'project', label: '项目' }, { id: 'bundle', label: '工作流' }, { id: 'machine', label: '机器' },
+  { id: 'step', label: '步骤' }, { id: 'harness', label: 'harness' }, { id: 'model', label: '模型' },
 ] as const;
+/** The groupings only running rows have (their live face's): the other statuses group by project, workflow or machine. */
+export const liveGroupings: readonly Grouping[] = ['step', 'harness', 'model'];
 export type Grouping = typeof groupings[number]['id'];
 export const isGrouping = (value: unknown): value is Grouping => groupings.some(group => group.id === value);
 
-/** The rows of a page in groups (in the order each group first appears); one unnamed group when not grouping. */
-export function groupPage(rows: readonly Row[], by: Grouping): { key: string; label: string; rows: Row[] }[] {
+/** What a row is grouped and filtered by, for one grouping: undefined when it has none (no live face, no lane, …). */
+export function groupValue(row: Row, by: Exclude<Grouping, 'none'>, label: (step: string) => string = step => step): string | undefined {
+  switch (by) {
+    case 'project': return row.project;
+    case 'bundle': return row.bundle;
+    case 'machine': return machineLabel(row);
+    case 'step': return row.live?.step ? label(row.live.step) : undefined;
+    case 'harness': return row.live?.harness ? harnessNames[row.live.harness] ?? row.live.harness : undefined;
+    case 'model': return modelText(row.live);
+  }
+}
+
+/** The rows in groups (in the order each group first appears); one unnamed group when not grouping. */
+export function groupPage(rows: readonly Row[], by: Grouping, stepName?: (step: string) => string): { key: string; label: string; rows: Row[] }[] {
   if (by === 'none') return [{ key: '', label: '', rows: [...rows] }];
   const groups = new Map<string, { key: string; label: string; rows: Row[] }>();
   for (const row of rows) {
-    const name = by === 'project' ? row.project : by === 'bundle' ? row.bundle : machineLabel(row);
+    const name = groupValue(row, by, stepName);
     const key = name ?? '';
-    const label = `${groupings.find(group => group.id === by)!.label}：${name ?? (by === 'machine' ? '未认领' : '无')}`;
+    const label = `${groupings.find(group => group.id === by)!.label}：${name ?? (by === 'machine' ? '未认领' : liveGroupings.includes(by) ? '未上报' : '无')}`;
     const group = groups.get(key) ?? { key, label, rows: [] };
     group.rows.push(row);
     groups.set(key, group);
@@ -116,12 +176,24 @@ export function groupPage(rows: readonly Row[], by: Grouping): { key: string; la
   return [...groups.values()];
 }
 
-/** 执行's 「仅看」 tags: the work items stale machines hold (an admin's), or one machine's. Both narrow the shown page. */
-export type ActiveTag = { kind: 'stale' } | { kind: 'machine'; machine: string };
+/**
+ * 执行's 「仅看」 tags: the work items stale machines hold (an admin's), one machine's, the rate-limited ones and the ones
+ * waiting for an answer (this host's or another's; dev.31's live faces). Each narrows the rows shown.
+ */
+export type ActiveTag = { kind: 'stale' } | { kind: 'machine'; machine: string } | { kind: 'throttled' } | { kind: 'awaiting' };
 export function tagged(rows: readonly Row[], tag: ActiveTag | undefined, stale: { machines: string[]; items: string[] } | undefined) {
   if (!tag) return [...rows];
   if (tag.kind === 'machine') return rows.filter(row => row.machine === tag.machine);
+  if (tag.kind === 'throttled') return rows.filter(row => row.live?.throttled);
+  if (tag.kind === 'awaiting') return rows.filter(row => row.local?.awaiting || row.live?.question !== undefined);
   return rows.filter(row => (row.machine !== undefined && stale?.machines.includes(row.machine)) || stale?.items.includes(row.id));
+}
+
+/** 执行's filters of running rows by their live faces and machine (dev.31): each one a value groupValue answers. */
+export type LiveFilter = Partial<Record<'step' | 'harness' | 'model' | 'machine', string>>;
+export function filtered(rows: readonly Row[], filter: LiveFilter, label?: (step: string) => string): Row[] {
+  const keys = Object.entries(filter).filter((entry): entry is [keyof LiveFilter, string] => Boolean(entry[1]));
+  return rows.filter(row => keys.every(([key, value]) => groupValue(row, key, label) === value));
 }
 
 /** 「第 26–50 条，共 112 条」; without a known total only the range. */

@@ -19,9 +19,9 @@ import { workflow } from '@polyforge/pf-core';
 import { classifyExitFacts, start as startDriver, type StartConfig } from '@polyforge/pf-engine/driver/loop';
 import { newObserve, DefaultRevalidateEvery, EvQueueFetchDenied, EvUserLaneRefused, type Handle as ObserveHandle, type Observe } from '@polyforge/pf-engine/observe';
 import { sweepAskpass, sweepCarrierTemps } from '@polyforge/pf-engine/gitops';
-import { ErrClaimClosed, fill, isClaimDeferred, newRuntime, runtimeFacade, type Runtime } from '@polyforge/pf-engine/runtime/core';
+import { ErrClaimClosed, bundleKey, fill, isClaimDeferred, newRuntime, runtimeFacade, type Runtime } from '@polyforge/pf-engine/runtime/core';
 import { CauseOperatorAttach, lifecycleCause, recoverLifecycle, terminateAgentHandle } from '@polyforge/pf-engine/runtime/recover';
-import { sweepAdoptResidue } from '@polyforge/pf-engine/runtime/scene';
+import { PublicLanes, cellPins, sweepAdoptResidue } from '@polyforge/pf-engine/runtime/scene';
 import {
   claudeConfigDir,
   defaultSpawner,
@@ -122,6 +122,12 @@ export interface HostServices {
   env: Readonly<Record<string, string | undefined>>;
   /** the directory of the station's own pf ("" = unknown) */
   pfDir: string;
+  /** the Host data dir (this host's lane confirmations live there) */
+  dataDir: string;
+  /** the Host's cache of public workflow versions (dev.31 REG-HOST), shared by every Cell */
+  laneCache: workflow.LaneCache;
+  /** the hashes every serving Cell's unfinished capsules pin: the cache never evicts them (read when it evicts) */
+  pinnedHashes(): Promise<string[]>;
   log(line: string): void;
   now(): Date;
 }
@@ -143,6 +149,8 @@ export class CellEngine implements Cell {
   readonly verifyQ: VerifyQueue;
   readonly core: CellCore;
   readonly analysis: AnalysisFace;
+  /** the Cell's view of the AIHub workflow registry: the projects' installs and the pinned versions (dev.31 REG-HOST) */
+  readonly publicLanes: PublicLanes;
   readonly runCtl = new AbortController();
   /** the run's end: Run returned (Go e.stopped) */
   readonly stopped: Promise<void>;
@@ -198,6 +206,13 @@ export class CellEngine implements Cell {
     this.verifyQ = host.admission;
     this.#slotCell = { profile: () => this.profile, executionDisabled: () => this.executionDisabled(), q: this.q };
     this.stepCell = this.#makeStepCell();
+    this.publicLanes = new PublicLanes({
+      hub: this.hub,
+      cache: host.laneCache,
+      dataDir: host.dataDir,
+      keep: () => host.pinnedHashes(),
+      log: (line) => host.log(line),
+    });
     this.jobsCell = this.#makeJobsCell();
     this.rtCfg = {
       machineID: cfg.machineID,
@@ -215,6 +230,7 @@ export class CellEngine implements Cell {
       operatorAgentDirExplicit: cfg.operatorAgentDirExplicit,
       envSecrets: [cfg.apiKey],
       stepTiers: () => this.hostLive().getStepTiers(),
+      publicLanes: this.publicLanes,
     };
     this.core = new CellCore({
       profile: cfg.profile,
@@ -247,7 +263,7 @@ export class CellEngine implements Cell {
       execDisabledRefusal: () => this.execDisabledRefusal(),
       drainRefusal: () => drainRefusal(this.core),
       workspaceFor: (project) => this.plan().workspaceFor(project),
-      laneOf: (project, bundle) => laneOf(this.jobsCell, project, bundle),
+      laneOf: (project, bundle, pin) => laneOf(this.jobsCell, project, bundle, pin ?? null),
       claimRepoNames: (wi, project) => claimRepoNamesOf(this.hub, wi, project),
       stepTiersCatalog: () => {
         const m = this.hostLive().getStepTiers();
@@ -436,6 +452,8 @@ export class CellEngine implements Cell {
         return self.cfg.workflowsDir;
       },
       plan: () => this.plan(),
+      installedLanes: (project: string) => this.publicLanes.known(project),
+      publicLaneDir: (name: string, hash: string) => this.publicLanes.cachedDir(name, hash),
       runSignal: () => this.runCtl.signal,
       shuttingDown: () => this.modes.shuttingDown(),
       drainRefusal: () => drainRefusal(this.core),
@@ -508,6 +526,7 @@ export class CellEngine implements Cell {
       loadFile: () => host.loadFile(this.profile),
       crossCellConflict: (plan) => host.crossCellConflict(this.profile, plan),
       reportUserLanes: () => void this.reportUserLanes(),
+      laneBinding: (project, bundle) => this.laneBinding(project, bundle),
       liveJobs: () => this.liveJobs(),
       liveSlots: () => this.liveSlots(),
       startQueries: () => {
@@ -562,7 +581,7 @@ export class CellEngine implements Cell {
       limitsFunc: () => this.liveLimits(),
       textRulesFunc: () => this.#textRules(),
       admission: cellAdmission(this.verifyQ),
-      hubWrites: stepHubSink(this.hub),
+      hubWrites: stepHubSink(this.hub, async (project, lane) => (await this.laneBinding(project, lane)).pin),
       forge: cellForge({ commandEnv: () => this.commandEnvLines(), leases: intervalLeasesOf(this.leases), wi, capsuleDir }),
       intervalLeases: intervalLeasesOf(this.leases),
       ownerWait: inp.ownerWait ?? null,
@@ -780,8 +799,8 @@ export class CellEngine implements Cell {
     if (!denied) this.#queueFetchDenied = false;
     let badBundles = new Map<string, Error>();
     if (items.length > 0) {
-      const pairs: [string, string][] = [];
-      for (const it of items) if (it.bundle_name) pairs.push([it.project, it.bundle_name]);
+      const pairs: [string, string, api.LanePin | null][] = [];
+      for (const it of items) if (it.bundle_name) pairs.push([it.project, it.bundle_name, it.lane_pin ?? null]);
       badBundles = await this.facade.refusedBundles(pairs);
     }
     for (const key of [...this.#bundleRefused.keys()]) if (!badBundles.has(key)) this.#bundleRefused.delete(key);
@@ -790,8 +809,8 @@ export class CellEngine implements Cell {
       const bundle = it.bundle_name;
       if (!bundle) continue; // registration tickets never execute
       const content = it.content ?? '';
-      if ((!workflow.hasAcceptance(content) || !workflow.hasAnalysis(content) || workflow.analysisUnconfirmed(content)) && requiresAcceptance(laneOf(this.jobsCell, it.project, bundle))) continue;
-      const key = `${it.project} ${bundle}`;
+      if ((!workflow.hasAcceptance(content) || !workflow.hasAnalysis(content) || workflow.analysisUnconfirmed(content)) && requiresAcceptance(laneOf(this.jobsCell, it.project, bundle, it.lane_pin ?? null))) continue;
+      const key = bundleKey(it.project, bundle, it.lane_pin ?? null);
       const berr = badBundles.get(key);
       if (berr !== undefined) {
         if (this.#bundleRefused.get(key) !== berr.message) {
@@ -817,6 +836,50 @@ export class CellEngine implements Cell {
       if (!ok) return; // auto is off: nothing more may be enqueued
       budget--;
     }
+  }
+
+  /**
+   * laneBinding (dev.31 REG-HOST, workflow-design §5.3 rule 1): what a bind of project's work item to lane carries —
+   * the lane set over the project's installs read now resolves its pin and its `exclusive` declaration. No pin when
+   * this host cannot resolve the lane, the read fails, or AIHub has no registry (it refuses a re-bind naming a pin) —
+   * the bind then goes on as before, and its first claim backfills one where AIHub keeps pins.
+   */
+  async laneBinding(project: string, lane: string): Promise<workflow.LaneBinding> {
+    const none: workflow.LaneBinding = { pin: null, exclusive: false };
+    if (this.cfg.workflowsDir === '' || lane === '') return none;
+    let installed: workflow.InstalledLane[];
+    try {
+      const read = await this.publicLanes.fresh(project);
+      if (!read.registry) return none;
+      installed = read.lanes;
+    } catch {
+      return none;
+    }
+    let ws = '';
+    try {
+      ws = this.plan().workspaceFor(project);
+    } catch {
+      ws = '';
+    }
+    try {
+      return workflow.bindingFor(workflow.LaneSet.forWorkspace(this.cfg.workflowsDir, ws, installed), lane);
+    } catch {
+      return none;
+    }
+  }
+
+  /**
+   * pinnedHashes: this Cell's share of the host's lane-cache keep set — its runtime's jobs and the unfinished capsules
+   * of its workspaces (a blocked work item's included), public lanes only. The Host unions every serving Cell's.
+   */
+  pinnedHashes(): Promise<string[]> {
+    let roots: string[] = [];
+    try {
+      roots = this.plan().workspaces().map((ws) => join(ws, 'capsules'));
+    } catch {
+      roots = [];
+    }
+    return cellPins(this.rt?.jobs.values() ?? [], roots);
   }
 
   /** Go reportUserLanes: a refused user lane is recorded once per lane and defect set. */

@@ -626,7 +626,7 @@ case $1 in
     case $entry in
       sh)
         # shellcheck disable=SC2016 # The helper's program text.
-        [[ -z $name && ${args[0]} == -c && ${args[1]} == 'chown -R -h "$1" "$2" && chmod 0700 "$2"' && ${args[2]} == hand ]]
+        [[ -z $name && ${args[0]} == -c && ${args[1]} == 'find "$2" \( -path "$2/containers/home" -o -path "$2/containers/lib" \) -prune -o -exec chown -h "$1" {} + && chmod 0700 "$2"' && ${args[2]} == hand ]]
         fail hand
         printf '%s %s\n' "${args[3]}" "${args[4]}" >> "$MOCK_STATE.owned"
         if [[ $(id -u) == 0 ]]; then bash "${args[@]}"; fi
@@ -931,6 +931,9 @@ printf '%s\n' '    ports:' '      - "127.0.0.1:3027:30141"' '    volumes:' \
   '      - type: bind' "        source: $ws_yaml" '        target: /workspace' '        bind:' '          create_host_path: false' >> "$expected"
 cmp -s "$expected" "$config/install.override.yaml" || { diff "$expected" "$config/install.override.yaml" >&2 || true; fail 'HTTP override'; }
 cmp -s "$here/compose.linux.yaml" "$config/compose.linux.yaml" || fail 'compose file copy'
+# The host container runs privileged (dev.31): the image's entrypoint starts the container engine's gate as root.
+[[ $(awk '/^  station:/ { s = 1; next } /^  [a-z]/ { s = 0 } s && /^    privileged: true$/ { n++ } END { print n + 0 }' \
+  "$config/compose.linux.yaml") == 1 ]] || fail 'the station service is not privileged'
 cmp -s "$here/Caddyfile.linux" "$config/Caddyfile.linux" || fail 'Caddyfile copy'
 for file in "$config"/*; do refute_line 'PI_WEB' "$file"; refute_line 'AIHUB' "$file"; refute_line '/root/.local/share/polyforge' "$file"; done
 refute_line 'aihub' "$MOCK_TRACE"
@@ -1063,6 +1066,7 @@ assert station['environment'] == {'PF_STATION_ORIGIN': 'https://office.example.c
                                   'PF_STATION_MACHINE_NAME': 'office-box',
                                   **({'IS_SANDBOX': '1'} if sys.argv[4].startswith('0:') else {})}, station['environment']
 assert station['init'] is True and station['stop_grace_period'] == '1m30s', station
+assert station['privileged'] is True, station
 assert station['healthcheck']['test'][:3] == ['CMD', 'node', '-e'], station['healthcheck']
 assert {(v['type'], v['source'], v['target']) for v in station['volumes']} == {
     ('bind', sys.argv[2] + '/station', '/var/lib/polyforge/station'), ('bind', sys.argv[3], '/workspace')}, station['volumes']
@@ -1882,22 +1886,34 @@ mkdir -p "$cdata/station/home/.ssh"
 printf 'key\n' > "$cdata/station/home/.ssh/id_ed25519"
 printf 'outside\n' > "$work/outside-file"
 ln -s "$work/outside-file" "$cdata/station/home/link"
+# The container engine's data (engine-gate.mjs makes it root's: image layers keep their own owners) stays as it is.
+mkdir -p "$cdata/station/containers/home" "$cdata/station/containers/lib/layer"
+chmod 0700 "$cdata/station/containers/home" "$cdata/station/containers/lib"
+printf 'blob\n' > "$cdata/station/containers/home/blob"
+chown 4242:4242 "$cdata/station/containers/lib/layer"
+printf '0.3.0\n' > "$cdata/station/containers/current"
+engine_owners() { stat -c %u:%g "$cdata/station/containers/home" "$cdata/station/containers/home/blob" \
+  "$cdata/station/containers/lib" "$cdata/station/containers/lib/layer" | tr '\n' ' '; }
+not_handed() { find "$cdata/station" \( -path "$cdata/station/containers/home" -o -path "$cdata/station/containers/lib" \) -prune \
+  -o \( ! -user "$1" -o ! -group "$1" \) -print -quit; }
 user_ok "$cdata" "$cws" 1000:1000 1000:1000
 assert_line "Handed $cdata/station and its content to uid 1000 gid 1000 (it belonged to uid 0 gid 0)." "$work/output"
-[[ -z $(find "$cdata/station" \( ! -user 1000 -o ! -group 1000 \) -print -quit) ]] || fail 'station/ content not handed to 1000'
+[[ -z $(not_handed 1000) ]] || fail 'station/ content not handed to 1000'
+[[ $(engine_owners) == '0:0 0:0 0:0 4242:4242 ' ]] || fail "the container engine's data changed owner: $(engine_owners)"
 # Written by a `docker exec` as root.
 printf 'root\n' > "$cdata/station/home/by-root"
 user_ok "$cdata" "$cws" 1001:1001 1001:1001
 assert_line "Handed $cdata/station and its content to uid 1001 gid 1001 (it belonged to uid 1000 gid 1000)." "$work/output"
-[[ -z $(find "$cdata/station" \( ! -user 1001 -o ! -group 1001 \) -print -quit) ]] || fail 'station/ content not handed to 1001'
+[[ -z $(not_handed 1001) ]] || fail 'station/ content not handed to 1001'
+[[ $(engine_owners) == '0:0 0:0 0:0 4242:4242 ' ]] || fail "the container engine's data changed owner: $(engine_owners)"
 [[ $(stat -c %u:%g "$work/outside-file") == 0:0 && $(owner_mode "$cws") == '1000:1000 700' && $(stat -c %u:%g "$cws/kept") == 1000:1000 ]] ||
   fail 'a link target or the workspace changed owner'
 user_ok "$cdata" "$cws" 1001:1001 1001:1001
 refute_line 'Handed' "$work/output"
 user_ok "$cdata" "$cws" 0:0
 assert_line "Handed $cdata/station and its content to root (it belonged to uid 1001 gid 1001)." "$work/output"
-[[ -z $(find "$cdata/station" \( ! -user 0 -o ! -group 0 \) -print -quit) ]] || fail 'station/ content not handed to root'
-printf 'PASS: host user is the installing user: root over a workspace of 1000, sudo from 1000 and 1001, new workspace under sudo; station/ handed over once on a change\n'
+[[ -z $(not_handed 0) ]] || fail 'station/ content not handed to root'
+printf 'PASS: host user is the installing user: root over a workspace of 1000, sudo from 1000 and 1001, new workspace under sudo; station/ handed over once on a change, the container engine'"'"'s data left as it was\n'
 
 # Migration from a v0.3.0-dev install with the Compose volumes `state` and
 # `workspace`: the old station binds two workspaces with --mount; the

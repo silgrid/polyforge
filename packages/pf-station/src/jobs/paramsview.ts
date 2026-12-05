@@ -24,7 +24,7 @@ export function queuedLaneOf(
   why: string,
 ): Lane {
   if (scene.bundle === '') throw new PfError(ERROR_CODES.ErrDaemonConflict, `${wi} names no bundle: ${why}, and the lane is the bundle it names`);
-  const lane = laneOf(cell, item.project, scene.bundle);
+  const lane = laneOf(cell, item.project, scene.bundle, item.lane_pin ?? null);
   if (lane === null) {
     throw new PfError(
       ERROR_CODES.ErrDaemonConflict,

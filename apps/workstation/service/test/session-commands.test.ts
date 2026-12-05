@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
+import { presets } from '@polyforge/harness/access';
 import type { SessionCommand } from '@polyforge/shared';
 import { pi } from '../adapters/pi.ts';
 import { claude } from '../adapters/fixtures/claude-adapter.ts';
@@ -147,18 +148,22 @@ test('a session under a restricted permission profile offers none of the Harness
   });
   const station = await serve({ pi: restricted(), claude: restricted() });
   const reason = '受限权限档的会话不提供扩展命令与技能。';
-  for (const [harness, profile, refused] of [['pi', 'workspace', true], ['pi', 'confirm', true], ['claude', 'read-only', true],
-    ['claude', 'confirm', false]] as const) {
+  // Every hard point runs a restricted profile (dev.30's Pi 按需确认 among them); the soft points — Claude's and Pi's
+  // 按需确认 and 防误操作 (Pi's under the access policy extension) — run natively and list their commands.
+  for (const [harness, profile, refused, access] of [['pi', 'workspace', true, presets.workspace],
+    ['pi', 'confirm', true, { ...presets.workspace, autonomy: 'ask' }], ['claude', 'read-only', true, presets['read-only']],
+    ['claude', 'confirm', false, presets.ask], ['claude', 'guard', false, presets.guard],
+    ['pi', 'ask', false, presets.ask], ['pi', 'guard', false, presets.guard]] as const) {
     const id = await station.create(harness);
-    const set = await station.post(`/api/sessions/${id}/permissions`, { profile });
+    const set = await station.post(`/api/sessions/${id}/permissions`, { access });
     assert.equal(set.status, 200, JSON.stringify(set.value));
     const { status, value } = await station.command(id, 'get_commands');
     assert.equal(status, 200);
     if (refused) assert.deepEqual(value, { commands: [], unavailable: reason }, `${harness} ${profile}`);
     else assert.deepEqual(value, { commands: [{ name: 'review', source: 'command' }] }, `${harness} ${profile}`);
   }
-  // Only Claude's 按需确认, which runs natively, was asked; no runtime started for the question.
-  assert.equal(listed, 1);
+  // Only the soft points, which run natively, were asked; no runtime started for the question.
+  assert.equal(listed, 4);
   assert.equal(starts.length, 0);
 });
 
@@ -301,7 +306,7 @@ test('a model change while the palette\'s start is in progress waits for it; a p
   const start = await h.started(1);
   let settled = false;
   const changed = h.host.configureHarness({ model: { provider: 'fixture', id: 'pi-fast' } }, () => {}).finally(() => { settled = true; });
-  await assert.rejects(h.host.configurePermissions('workspace', () => {}), h.busy);
+  await assert.rejects(h.host.configurePermissions(presets.workspace, () => {}), h.busy);
   await setImmediate();
   assert.equal(settled, false);
   start.resolve();

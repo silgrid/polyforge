@@ -13,8 +13,10 @@ package aihub
 // every other file is copied. Everything is written under S.partial,
 // fsynced, and renamed to S — a snapshot directory that exists is whole.
 //
-// restore: the snapshot is checked (manifest, the copied database's
-// sha256, integrity_check, the row counts), D.restore is built from it
+// restore: the snapshot is checked (manifest, its schema set against the
+// embedded one — a newer one refuses aihub-schema-newer before D is
+// touched —, the copied database's sha256, integrity_check, the row
+// counts), D.restore is built from it
 // under D.restore.partial (S itself is kept, usable again), then D is
 // renamed to Q (kept aside, never deleted) and D.restore to D. A crash
 // at any point re-enters cleanly with the same command: a D.restore
@@ -363,6 +365,15 @@ func Restore(dataDir, from, aside string) (string, error) {
 		}
 		return "", fmt.Errorf("--aside %s exists — name a new place for the current data dir (an aside is never overwritten)", aside)
 	}
+	// polyforge#286 dev.31: a snapshot this binary could not serve — its
+	// manifest records a schema version this binary does not embed — is
+	// refused before D is touched (the server's start gate would refuse
+	// the restored store anyway, with D already moved aside)
+	if newer, err := snapshotNewer(m); err != nil {
+		return "", err
+	} else if len(newer) > 0 {
+		return "", fmt.Errorf("aihub-schema-newer: the snapshot %s records schema version(s) %v this binary does not embed — it comes from a newer pf; nothing changed", from, newer)
+	}
 	if err := os.MkdirAll(filepath.Dir(aside), 0o750); err != nil {
 		return "", err
 	}
@@ -445,6 +456,20 @@ func Restore(dataDir, from, aside string) (string, error) {
 	}
 	crashpoint.At(crashRestoreSwapped)
 	return fmt.Sprintf("%s is the snapshot %s; the earlier data dir is at %s (kept)", dataDir, from, aside), nil
+}
+
+// snapshotNewer answers the schema versions a snapshot's manifest records
+// that this binary does not embed (none for a store without schema.json).
+func snapshotNewer(m *snapshotManifest) ([]string, error) {
+	if m.Schema == nil {
+		return nil, nil
+	}
+	embedded, err := embeddedVersions()
+	if err != nil {
+		return nil, err
+	}
+	newer, _ := schemaDiff(schemaRecord{Versions: m.Schema}, embedded)
+	return newer, nil
 }
 
 // swapIn runs restore's renames into dataDir under its swap lock.

@@ -9,7 +9,7 @@
 | 层 | 文件 | 内容 |
 |---|---|---|
 | 基础镜像 B | `base/Containerfile` | Ubuntu 24.04、私有 Node、python3、git、ssh、curl、mise、govulncheck，用户 `node`，label `ai.silgrid.polyforge.base=1`、`…base.level`（见 [基础镜像 B](base/README.md)）。每个 level 只构建一次，之后按镜像 ID 复用 |
-| 主机镜像（迁移版 M 起） | `Containerfile` | `FROM` B，加 `/opt/polyforge/bootstrap/`：stage 0（`boot/bootloader.mjs` 装为 `bundle.mjs`）、`boot-station.sh`、`enter-station.sh`、`segfetch.mjs`、新格式 `channel.json`、`base.json`（stage0 2）；stage 0 第 2 版起不带种子（[两级启动器契约 §I1.1 与附录 B](../boot/CONTRACT.md#i11-镜像内文件optpolyforgebootstrap只读层)） |
+| 主机镜像（迁移版 M 起） | `Containerfile` | `FROM` B，加 `/opt/polyforge/bootstrap/`：stage 0（`boot/bootloader.mjs` 装为 `bundle.mjs`）、`boot-station.sh`、`enter-station.sh`、容器引擎的启动门 `engine-gate.mjs`（dev.31）、`segfetch.mjs`、新格式 `channel.json`、`base.json`（stage0 2）；stage 0 第 2 版起不带种子（[两级启动器契约 §I1.1 与附录 B](../boot/CONTRACT.md#i11-镜像内文件optpolyforgebootstrap只读层)） |
 
 Mac（Kiri）用 `linux/arm64`，Linux 安装用 `linux/amd64`，是同一个 `Containerfile`。B 的 label 由主机镜像继承：`export-base.mjs` 只导出带这两个 label 的镜像，`start.mjs` 也只回收带 label 的镜像。
 
@@ -42,14 +42,25 @@ TMPDIR=/abs/shared-tmp workstation/kiri/base/test-in-image.sh polyforge-host:0.3
 
 镜像从 stage 0 第 2 版起**不带种子 Bundle**（[契约附录 B](../boot/CONTRACT.md#附录-b-stage-0-第-2-版无种子的单一引导2026-12-03owner-批准去种子单一引导)）：空卷首启时 stage 0 从 `channel.json` 的频道下载并验签最新 Bundle（与在线更新同样的校验），装好再启动；已有卷离线照常启动。构建分两个阶段：
 
-1. `bootstrap` 阶段（不进最终镜像）：复制 `bundle.mjs`（bootloader）、`segfetch.mjs`、两个 sh、`channel.json`，写 `base.json`（`level`、`version` = 构建它的发布、`platform`、`node`、`mise`、`stage0: 2`）。
-2. 最终镜像只加两层：一条 `COPY` 把整个 `/opt/polyforge/bootstrap/` 复制进来，一条不联网的 `RUN` 自检：架构；node、flock、setpriv、python3、unzip 都在；`channel.json` 的 `keyId`；`base.json` 的 level 与 stage0；环境里没有 `PF_BOOT_*`；建 `/usr/local/bin/pf` → `boot-station.sh`；镜像里**没有**名为 `pf` 的普通文件、没有 `seed/`、`/opt/polyforge/service`、`/opt/polyforge/web`；bootstrap 正好 6 个文件；`bundle.mjs self-check`（`stage0` 2、`seed` null，附录 B5）；PATH 上没有 `pi`、`claude`；状态目录与 `HOME`、`/tmp` 为空。另加 label `ai.silgrid.polyforge.stage0=2`。
+1. `bootstrap` 阶段（不进最终镜像）：复制 `bundle.mjs`（bootloader）、`segfetch.mjs`、两个 sh、`engine-gate.mjs`、`channel.json`，写 `base.json`（`level`、`version` = 构建它的发布、`platform`、`node`、`mise`、`stage0: 2`）。
+2. 最终镜像只加两层：一条 `COPY` 把整个 `/opt/polyforge/bootstrap/` 复制进来，一条不联网的 `RUN` 自检：架构；node、flock、setpriv、python3、unzip 都在；`channel.json` 的 `keyId`；`base.json` 的 level 与 stage0；环境里没有 `PF_BOOT_*`；建 `/usr/local/bin/pf` → `boot-station.sh`；镜像里**没有**名为 `pf` 的普通文件、没有 `seed/`、`/opt/polyforge/service`、`/opt/polyforge/web`；bootstrap 正好 7 个文件；`bundle.mjs self-check`（`stage0` 2、`seed` null，附录 B5）；PATH 上没有 `pi`、`claude`；状态目录与 `HOME`、`/tmp` 为空。另加 label `ai.silgrid.polyforge.stage0=2`。
 
 最终镜像设置 `NODE_ENV=production`、`XDG_CONFIG_HOME=<state>/polyforge-config`、`POLYFORGE_DATA_DIR=<state>/polyforge-data`；`PF_STATION_HOST/PORT/WEB` 由 stage 1 传给 station（`launcher/components.mjs`），镜像不再设置。Web 页面在发布端构建（`client/` 的 `npm run build:web`），只以签名的 `web` 组件进入镜像，镜像构建不再编译 client。npm 的全局配置在 B 的 `/opt/polyforge/node/etc/npmrc`。Pi 和 Claude Code 不预装，由工作站设置页按需安装到 `$HOME/.local`；Polyforge skill 与 Pi 扩展只在 Bundle 的 `station/` 里。
 
 `base/test-in-image.sh IMAGE --host [--key-id ID]` 在构建好的镜像里跑发布前的检查（8 道）：label（含 stage0）、`base.json`、`channel.json` 的 `keyId`（默认 dev key）、无种子、`bundle.mjs self-check`、离线 `status`（node 身份与 root + `PF_STATION_USER` 两种）、断网首启（backoff，`install.reason` download-network，不选任何 release）、本地测试频道首启（`base/test-channel.mjs`：测试向量密钥签的假 stage 1 Bundle，侧车容器提供，频道 channel.json 只挂到这一个容器；下载、验签、安装、READY、`docker stop --time 90` 退出码 0；`TMPDIR` 必须是 Docker 守护进程看得到的目录），再以 `node` 身份在镜像里跑 stage 0、stage 1、kiri 与 service 的测试（细节见脚本头注释）。
 
-镜像默认以 `node` 运行，入口是 `enter-station.sh`：Kiri 不加 `--user`、不设置 `PF_STATION_USER`，入口原样运行 `boot-station.sh`，stage 0、stage 1 和 `docker exec`（包括应用更新用的 `bundle.mjs status`、`check`、`upgrade`）都是 `node`（`1000:1000`）。只有 Linux 安装器的 Compose 配置以 root 启动容器并给出 `PF_STATION_USER`（运行安装器的用户），入口这时变成该用户后以同一进程运行 `boot-station.sh`，`--init` 的 tini 仍是 PID 1（见[主机用户](../README.md#主机用户)）。
+镜像默认以 `node` 运行，入口是 `enter-station.sh`。两种长期运行的启动都以 root 进入、给出 `PF_STATION_USER`，并且是特权容器（dev.31，入口要在降权前起容器引擎的启动门，见下节）：Mac 的 `start.mjs` 加 `--privileged --user 0:0 --env PF_STATION_USER=1000:1000`，`1000:1000` 就是镜像自己的 `node`，入口不改 passwd、不改属主，直接变成 `node` 运行 `boot-station.sh`；Linux 安装器的 Compose 配置以 root 启动容器（`privileged: true`），`PF_STATION_USER` 是运行安装器的用户。两种情况下入口都以同一进程运行 `boot-station.sh`，`--init` 的 tini 仍是 PID 1（见[主机用户](../README.md#主机用户)）；stage 0、stage 1、station 都是主机用户。`docker exec`（包括应用更新用的 `bundle.mjs status`、`check`、`upgrade`）和 `start.mjs` 的一次性 stage 0 容器（离线 `status`、revert）不加 `--user`、不特权，是镜像的 `node`。
+
+### 容器引擎的启动门（`engine-gate.mjs`，dev.31）
+
+容器引擎 Kiri 必须以 root 运行，而 stage 0、stage 1、station 和工单步骤都是主机用户（入口和 stage 0 都先降权）。所以入口在 root 分支里、降权之前，若容器是特权的（这个 root shell 的有效能力里有 `CAP_SYS_ADMIN`），先用 `setsid -f` 在独立会话里起 `/opt/polyforge/node/bin/node /opt/polyforge/bootstrap/engine-gate.mjs --state <状态目录> --owner <UID:GID>`（`PF_STATION_USER` 为 `0:0` 时同样起，套接字属 root）。不是特权容器，或没有 `PF_STATION_USER`（镜像自己的 `node` 启动，例如 dev.31 之前的 Mac 应用起的本机），就没有门，引擎开不了。
+
+- **套接字**：`/run/polyforge/engine.sock`，属主机用户、`0600`。主机用户的任何进程都能连，包括工单步骤的 agent；门只做一件事，所以这不比引擎套接字本身多给什么。
+- **请求**：一条连接一次运行，第一行只能是 `{"run":"<x.y.z>"}`，别的都回答 `request-invalid`。门运行 `<状态目录>/containers/bin/<版本>/kiri daemon`：`kiri` 与旁边的 `kiri-init` 必须是可执行的普通文件，真实路径就是这个路径（状态目录之下不许有符号链接），否则 `engine-not-installed`；参数（`daemon`）和环境（`PATH` 以该版本目录开头、`HOME=<状态目录>/containers/home`、`LANG`、`KIRI_SOCKET=/run/kiri/docker.sock`、`KIRI_SOCKET_GROUP=<主机用户的组>`、容器环境里的代理变量）写死，调用方给不了参数、路径或环境；同时只跑一个（`engine-busy`）。
+- **数据**：每次运行前建 `<状态目录>/containers/home`、`lib`（root、`0700`），`/var/lib/kiri` 链到 `lib`（已有别的目录时 `engine-data-invalid`），`/var/run/docker.sock` 不存在时链到引擎套接字。
+- **停止**：连接一结束（stage 1 半关、退出或崩溃），门对引擎发 SIGTERM，140 s 后对它的进程组发 SIGKILL；引擎退出后回答 `{"exit":{"code","signal"}}` 再关连接。门自己收到 SIGTERM 时同样停引擎再退出。
+- **日志**：门的几行 `engine-gate <码>` 进容器日志；引擎的输出经连接交给 stage 1，写进 `<状态目录>/containers/engine.log`。
+- **测试**：`engine-gate.test.mjs`（假 kiri，系统路径放在 `--root` 下，`--root` 只给测试用，入口从不传）、`enter-station.test.mjs`（`unshare --map-root-user --mount` 里以 `PF_STATION_USER=0:0` 起，特权时门在独立会话里起、去掉 `CAP_SYS_ADMIN` 或没有 `PF_STATION_USER` 时不起）、`launcher/test/container-engine.test.mjs`（真门加 stage 1）；`service/test/containers-image.sh` 在特权容器里跑真 Kiri。
 
 stage 0 在状态卷中保存下载的 release 和生效版本，先等 `pf` daemon 就绪，再提供工作站 HTTP 服务。配置和 daemon 数据保存在同一个状态卷的独立目录中。在设置里启动内置 AIHub 后，它自动绑定为默认 Cell（见 [二级启动器：内置 AIHub](../launcher/README.md#运行时内置-aihub)）；连接其他 AIHub 的 Cell 需要用户提供地址和密钥。内置 Workflow 可直接列出和校验。HTTP origin 检查与宿主机回环映射共同限制浏览器入口。
 
@@ -106,7 +117,7 @@ node workstation/kiri/start.mjs /path/to/base.json /path/to/base.tar.zst /path/t
 
 CLI 方式从调用方环境读这三项；`startLocal` 接收 `owner: { login, name }` 和 `aihubDefault: true`。含控制字符或超过 256 字节的值不传，`PF_STATION_AIHUB_DEFAULT` 只认 `on`。Mac 应用同时传 owner 和 `aihubDefault: true`：状态卷里还没有 `aihub/state.json` 时内置 AIHub 默认启动；在设置里停止后以文件为准。内置 AIHub 的数据在状态卷的 `aihub/` 下，运行时说明见 [二级启动器：内置 AIHub](../launcher/README.md#运行时内置-aihub)。
 
-容器名固定为 `polyforge-kiri-workstation`，带 label `ai.silgrid.polyforge.host=1`。状态卷 `polyforge-kiri-state` 挂载到 `/var/lib/polyforge/station`，工作区卷 `polyforge-kiri-workspace` 挂载到 `/workspace`。启动器遇到已在运行的同名容器会返回失败（`docker run` 失败时既不回退也不 revert），已有实例由调用方管理。通过 `docker --context kiri container stop polyforge-kiri-workstation` 停机后可重跑，两个卷会保留。映射或健康检查失败时，启动器以 `container stop --time 90`（stage 0 的停止宽限）停止本次新建的容器，并等到 `--rm` 把它删掉。
+容器名固定为 `polyforge-kiri-workstation`，带 label `ai.silgrid.polyforge.host=1`，以 `--privileged --user 0:0` 启动并带 `PF_STATION_USER=1000:1000`（dev.31，见「启动脚本」上方关于入口的说明）。状态卷 `polyforge-kiri-state` 挂载到 `/var/lib/polyforge/station`，工作区卷 `polyforge-kiri-workspace` 挂载到 `/workspace`。启动器遇到已在运行的同名容器会返回失败（`docker run` 失败时既不回退也不 revert），已有实例由调用方管理。通过 `docker --context kiri container stop polyforge-kiri-workstation` 停机后可重跑，两个卷会保留。映射或健康检查失败时，启动器以 `container stop --time 90`（stage 0 的停止宽限）停止本次新建的容器，并等到 `--rm` 把它删掉。
 
 ### 健康门
 
@@ -220,9 +231,12 @@ docker --context kiri exec polyforge-kiri-workstation /opt/polyforge/node/bin/no
 node --test workstation/kiri/start.test.mjs workstation/kiri/export-base.test.mjs workstation/kiri/boot-station.test.mjs workstation/kiri/enter-station.test.mjs
 node --test workstation/boot/*.test.mjs workstation/launcher/test/*.test.mjs
 SMOKE_UPGRADE=0.3.0-dev.27 workstation/kiri/smoke-exec-user.sh polyforge-host:0.3.0-dev.26-amd64
+SMOKE_OUT=/abs/out workstation/kiri/smoke-root-harness.sh polyforge-base:0.3.0-dev.29
 ```
 
-`enter-station.test.mjs` 核对镜像默认用户是 `node`、只有安装器的 override 以 root 启动，以及没有 `PF_STATION_USER`（或不是 root 启动）时入口原样、原进程运行命令。以 root 运行时，`boot/bootloader.test.mjs` 另核对 `bundle.mjs` 带 `PF_STATION_USER` 时先变成该用户，`launcher/test/two-stage.test.mjs` 核对经真 stage 0 的 `run-pf` 也是该用户（非 root 时这两条跳过）。`smoke-exec-user.sh` 在本机 Docker 上按 Kiri 的方式（`--init`、两个命名卷、回环端口、不加 `--user`）运行镜像，核对镜像、启动器和普通 `docker exec` 都是 `node`，`bundle.mjs check`（设 `SMOKE_UPGRADE` 时再 `upgrade`）之后状态卷里只有 `node` 的文件；资源名用 `SMOKE_NAME` 前缀，结束后删除。
+`enter-station.test.mjs` 核对镜像默认用户是 `node`、安装器的 override 与 `start.mjs` 以 root 加 `PF_STATION_USER` 启动（`start.mjs` 另带 `--privileged`、`1000:1000`），以及没有 `PF_STATION_USER`（或不是 root 启动）时入口原样、原进程运行命令。以 root 运行时，`boot/bootloader.test.mjs` 另核对 `bundle.mjs` 带 `PF_STATION_USER` 时先变成该用户，`launcher/test/two-stage.test.mjs` 核对经真 stage 0 的 `run-pf` 也是该用户（非 root 时这两条跳过）。`smoke-exec-user.sh` 在本机 Docker 上按 `start.mjs` 的方式（`--init`、`--privileged --user 0:0`、`PF_STATION_USER=1000:1000`、两个命名卷、回环端口）运行镜像，核对镜像的用户、启动器与 station 进程、普通 `docker exec` 都是 `node`（`1000:1000`），`/etc/passwd` 与镜像里的一字不差（入口没有改写），`bundle.mjs check`（设 `SMOKE_UPGRADE` 时再 `upgrade`）之后状态卷里只有 `node` 的文件；资源名用 `SMOKE_NAME` 前缀，结束后删除。
+
+`smoke-root-harness.sh` 是 root 主机安装 Harness 的真容器端到端（polyforge#286 dev.31 b16②）：按 Linux 安装器给 root 主机用户的方式运行镜像（root、`PF_STATION_USER=0:0`、`IS_SANDBOX=1`，经 `enter-station.sh` 与 `--init`，状态目录与工作空间是 root 自己的绑定目录），断网；容器里本树的 service 从源码运行（挂载方式同 `base/test-in-image.sh`，需先在仓库根 `npm ci`），另起一个只在容器 127.0.0.1 上的 https npm 源（证书由脚本用 openssl 现做，只有 station 信任），源里两个包是 service 自带的假 Pi 与假 Claude（`service/adapters/fixtures/`；假 Claude 外面套了 Claude Code 的 root 检查：root 下无 `IS_SANDBOX=1` 用 bypassPermissions 即退出 1），不调用任何模型。`smoke-root-harness.mjs` 经页面同样的路由登录、选自定义 npm 源、安装 Pi 与 Claude Code，核对两者就绪且版本对、`~/.local/bin/<id>` 是 root 的链接指向 `~/.local/lib/node_modules`、源被问到包信息与主包、官方源不可达时按所选源校验并写进日志，再各起一个原生会话发一条消息，核对历史里有这条消息（Claude 还有回复）且会话正常结束。容器名用 `SMOKE_NAME`（默认 `polyforge-root-harness-<pid>`），结束后删除；`SMOKE_OUT` 保留 `checks.json`、station 日志与源的请求记录，不设则随工作目录删除。
 
 `boot-station.test.mjs` 用假 `node` 运行启动脚本，覆盖监督锁（fd 9）、`HOME` 以 0700 创建、按绝对路径运行私有 Node 的 `bundle.mjs boot`、同一状态卷上第二个容器停在锁上、以 `pf` 调用时转为 `bundle.mjs run-pf`，以及用真 stage 0 核对锁（B1）。Harness 配置的一次性迁移已移到 stage 1（`launcher/legacy-home.mjs`，测试在 `launcher/test/units.test.mjs`）。stage 0 的测试（`boot/bootloader.test.mjs`、断电矩阵 `boot/bootloader.powerloss.test.mjs`）与 stage 1 的测试（含内置 AIHub 与 tailscaled 的端到端、经真 stage 0 的两级用例；需要 `unshare --map-root-user --net --mount` 和 `ip`，否则跳过这些用例）见 [二级启动器：测试](../launcher/README.md#测试)。`start.test.mjs` 以 shell shim 拦截 Docker CLI（`fixtures/docker.mjs` 的有状态模式：Kiri 的镜像表、容器、容器内与一次性容器里 stage 0 的回答），使用 zstd 合成归档和回环 HTTP fixture（在私有网络命名空间里运行）。覆盖清单与归档校验（SHA-256、大小、解压大小、非 zstd）、已载入就跳过、按 ID 载入后核对、`host-image.json` 各情形（首次、同一镜像、旧卷取已知旧种子、升级、试运行顺延与 2000 秒上限、失败回退与离线 revert 的 argv 和各退出码、`held`、旧镜像也失败、无旧镜像、容器立即退出、`docker run` 失败、卷被占用、试运行中被杀后重做）、只回收带 label 与已知旧 ID 的镜像、owner 与内置 AIHub 默认值只经 Docker CLI 环境进入 `docker run`、固定 context、回环映射与失败清理、CLI 退出码。`export-base.test.mjs` 用假 docker 和本机 `zstd`，核对按 ID 导出、label 与平台检查、`base.json` 被 start.mjs 接受、失败时不留输出、退出码。
 

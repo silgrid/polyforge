@@ -106,3 +106,26 @@ test('a session whose stream stays down shows the same bar on a phone, and nothi
   await expect(bar(page)).toHaveText('已重新连接');
   await expect(page.locator('[data-streaming]')).toContainText('流式');
 });
+
+test('the HTTP/1.1 hint on a phone: on the same surface, inside the screen, its ✕ a touch target; closed, it stays closed', async ({ page, request }) => {
+  // The host counts five streams of this login on every page stream's first frame; the fixture serves plain HTTP.
+  expect((await request.post('/__fixture/reset', { data: { loginStreams: 5 } })).ok()).toBe(true);
+  await openSession(page);
+  await page.getByLabel('消息', { exact: true }).fill('打开事件流');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  const hint = page.locator('.connection-bar[data-phase="pool"]');
+  await expect(hint).toHaveText('本浏览器已开 5 个主机页面，HTTP/1.1 下可能卡住，请关闭多余的标签页或窗口');
+  const width = page.viewportSize()!.width;
+  const box = (await hint.boundingBox())!;
+  expect(box.y, 'at the top of the page').toBeLessThan(80);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width, 'inside the screen').toBeLessThanOrEqual(width);
+  const close = hint.getByRole('button', { name: '关闭提示', exact: true });
+  const target = (await close.boundingBox())!;
+  expect(Math.min(target.width, target.height), 'a touch target').toBeGreaterThanOrEqual(32);
+  if (shots && width === 360) await page.screenshot({ path: `${shots}/after-phone-360-pool-hint.png` });
+  await close.click();
+  await expect(hint).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await expect(page.locator('.connection-bar')).toHaveCount(0);
+});

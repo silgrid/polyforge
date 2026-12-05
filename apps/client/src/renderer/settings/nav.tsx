@@ -14,6 +14,7 @@ import { adminCells } from './SettingsUsers.tsx';
 import { SettingsSavedHosts, SettingsWorkstations } from './SettingsWorkstations.tsx';
 import { workspacesSummary } from './SettingsWorkspaces.tsx';
 import { workstationsBridge } from '../client-workstations.ts';
+import { onPhone } from '../mobile-shell.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
 import type { IconName, PageNotice } from './ui.tsx';
 
@@ -63,6 +64,8 @@ export type SettingsNavPage = {
    * place on one (a section, a field). A phone then shows that object a level deeper, not the list.
    */
   detail?: (target: SettingsTarget) => boolean;
+  /** false: never the page 设置 opens on next time (调试: going there writes nothing). */
+  remember?: false;
 };
 
 export type SettingsNavGroup = { id: string; title?: string; pages: readonly SettingsNavPage[] };
@@ -89,6 +92,7 @@ export const settingsNav: readonly SettingsNavGroup[] = [
       onOpenPairing={() => navigate('devices', { focus: 'pair' })} /> },
     { id: 'devices', label: '手机', icon: 'phone', render: ({ props }) => <SettingsDevices connected={connected(props)} /> },
     { id: 'environment', label: '开发环境', icon: 'code', render: ({ props }) => <SettingsEnvironment connected={connected(props)} /> },
+    { id: 'debug', label: '调试', icon: 'bug', shown: () => onPhone(), remember: false, render: ({ props, active }) => props.debugPanel?.(active) },
   ] },
   { id: 'agents', pages: [
     // Harness reads the host's settings, its session defaults and model connections (App's settingsLoading/Error).

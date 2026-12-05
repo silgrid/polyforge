@@ -1,6 +1,10 @@
 // The page against a real host service, for test/connection-offline.spec.ts (CONN-MSG): the production web build
 // (vite.web.config.ts) served by the station itself (workstation/service/station.ts, PF_STATION_WEB) with a runtime the
 // test drives, behind a proxy that can take the network away. Prints `listening <port>` once ready.
+// CONN_H2=1: the proxy speaks HTTP/2 over TLS instead (a throwaway self-signed certificate made with openssl; the page's
+// origin https://127.0.0.1:<port>, a browser context with ignoreHTTPSErrors), as a host behind Caddy or tailscale serve:
+// for test/pool-hint.spec.ts, where the HTTP/1.1 hint must stay away. The network routes (network, cut, lose) are for
+// HTTP/1.1 only.
 //
 // Control routes (never forwarded):
 //   POST /__conn/session {name}       a Pi session in the workspace, named; answers {id}
@@ -13,8 +17,10 @@
 //   GET  /__conn/sent?id=             the user messages in the session's history
 // A prompt starting with `hold` is held until /__conn/settle, its reply started as Pi starts one (stamped with its time,
 // provider and model, no text yet); any other is answered at once with 「回复：<prompt>」.
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
+import { createSecureServer } from 'node:http2';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'vite';
@@ -22,6 +28,7 @@ import { readConfig } from '../../workstation/service/config.ts';
 import { createStation } from '../../workstation/service/station.ts';
 
 const port = Number(process.env.CONN_PORT);
+const h2 = process.env.CONN_H2 === '1';
 const password = 'conn-fixture-secret';
 const root = await mkdtemp(join(tmpdir(), 'pf-conn-host-'));
 const web = join(root, 'web');
@@ -54,7 +61,7 @@ const adapter = {
   },
 };
 
-const origin = `http://127.0.0.1:${port}`;
+const origin = `${h2 ? 'https' : 'http'}://127.0.0.1:${port}`;
 const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: join(root, 'state'),
   PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), PF_STATION_WEB: web });
 const station = createStation(config, { pi: adapter, claude: adapter });
@@ -139,7 +146,23 @@ async function control(req, res, url) {
   answer(res, 404, { error: 'unknown control route' });
 }
 
-const server = createServer((req, res) => {
+// HTTP/2 names the host in `:authority` and carries no connection-level headers: the request's go to the station as
+// HTTP/1.1 headers, and the station's connection-level ones stay behind.
+const hopHeaders = new Set(['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'upgrade']);
+const upstreamHeaders = headers => h2
+  ? { ...Object.fromEntries(Object.entries(headers).filter(([name]) => !name.startsWith(':'))), host: headers[':authority'] ?? headers.host }
+  : headers;
+const replyHeaders = headers => h2 ? Object.fromEntries(Object.entries(headers).filter(([name]) => !hopHeaders.has(name))) : headers;
+
+async function tls() {
+  const key = join(root, 'proxy-key.pem');
+  const cert = join(root, 'proxy-cert.pem');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', key, '-out', cert,
+    '-days', '1', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  return { key: await readFile(key), cert: await readFile(cert), allowHTTP1: true };
+}
+
+const proxy = (req, res) => {
   const url = new URL(req.url ?? '/', origin);
   if (url.pathname.startsWith('/__conn/')) {
     control(req, res, url).catch(error => answer(res, 500, { error: String(error?.message ?? error) }));
@@ -149,7 +172,9 @@ const server = createServer((req, res) => {
   if (offline && api) { req.socket.destroy(); return; }
   const dropAnswer = api && req.method === 'POST' && lose === url.pathname;
   if (dropAnswer) lose = undefined;
-  const forward = request({ host: '127.0.0.1', port: upstream, method: req.method, path: req.url, headers: req.headers }, reply => {
+  let answered;
+  const forward = request({ host: '127.0.0.1', port: upstream, method: req.method, path: req.url, headers: upstreamHeaders(req.headers) }, reply => {
+    answered = reply;
     if (api) log.push({ method: req.method, url: req.url, replayed: reply.headers['idempotent-replayed'] === 'true' });
     if (dropAnswer) {
       // The host answered in full; the page never hears it.
@@ -157,12 +182,16 @@ const server = createServer((req, res) => {
       reply.on('end', () => req.socket.destroy());
       return;
     }
-    res.writeHead(reply.statusCode, reply.headers);
+    res.writeHead(reply.statusCode, replyHeaders(reply.headers));
     reply.pipe(res);
   });
   forward.on('error', () => req.socket.destroy());
+  // The page went away before its answer ended (a closed tab, a reload, a cut): the host's side closes too, as behind a
+  // real proxy, so the host's count of a login's event streams (the HTTP/1.1 hint's) drops with it.
+  res.once('close', () => { if (!res.writableEnded && !answered?.complete) forward.destroy(); });
   req.pipe(forward);
-});
+};
+const server = h2 ? createSecureServer(await tls(), proxy) : createServer(proxy);
 server.on('connection', socket => {
   sockets.add(socket);
   socket.on('close', () => sockets.delete(socket));
@@ -170,7 +199,8 @@ server.on('connection', socket => {
 server.listen(port, '127.0.0.1', () => console.log(`listening ${port}`));
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
-    server.closeAllConnections();
+    server.closeAllConnections?.();
+    for (const socket of sockets) socket.destroy();
     server.close();
     await station.close();
     await rm(root, { recursive: true, force: true });
