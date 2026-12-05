@@ -540,14 +540,25 @@ for dirpath, dirs, files in sorted(os.walk(root)):
         c1, c0 = s['selection']['current'], s['selection']['previous']
         self.stop(new)
         docker('rm', new.name)
-        proc = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--init', '--platform', self.a.platform, '--pull', 'never',
-                               '--mount', f'type=volume,src={state},dst={STATE}', '--entrypoint', f'{BOOT}/enter-station.sh', self.info['testkeyImage'],
+        # as kiri/start.mjs offlineArgs since dev.31 (MACROOT): root, the station user root, so the root-owned state is readable
+        proc = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--init', '--user', '0:0', '--platform', self.a.platform,
+                               '--pull', 'never', '--mount', f'type=volume,src={state},dst={STATE}', '--env', 'PF_STATION_USER=0:0',
+                               '--entrypoint', f'{BOOT}/enter-station.sh', self.info['testkeyImage'],
                                NODE, f'{BOOT}/bundle.mjs', 'revert', '--expect-current', c1['id'], '--to', c0['id']],
                               capture_output=True, text=True, timeout=2400)
         lines = [line for line in proc.stdout.splitlines() if line.strip()]
         out = json.loads(lines[-1]) if lines else {}
         check('revert (offline): bundle.mjs revert in a --network none container → reverted', proc.returncode == 0 and out.get('status') == 'reverted',
               f'{proc.returncode} {out} {proc.stderr[-400:]}')
+        # The older app runs its host as node; dev.31 (MACROOT) left root's files in both volumes. docs/upgrade.md's
+        # recovery for going back to an older Mac app hands them back to node first: run that very command here.
+        rec = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--user', '0:0', '--platform', self.a.platform,
+                              '--pull', 'never', '--entrypoint', '/bin/sh', '--mount', f'type=volume,src={state},dst=/s',
+                              '--mount', f'type=volume,src={ws},dst=/w', self.info['testkeyImage'], '-c',
+                              r'find /w /s -xdev \( -path /s/containers/home -o -path /s/containers/lib \) -prune -o -uid 0 '
+                              r'-exec chown -h 1000:1000 {} +'], capture_output=True, text=True, timeout=1200)
+        check("revert (offline): upgrade.md's recovery hands root's files in both volumes back to node",
+              rec.returncode == 0, f'{rec.returncode} {rec.stderr[-400:]}')
         back = self.station('ro-back', self.a.old_image, state, ws, legacy=True)
         cookie = self.wait_login(back)
         settings = back.settings(cookie)
