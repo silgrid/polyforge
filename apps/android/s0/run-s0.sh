@@ -5,12 +5,15 @@
 # must be refused, screenshots. Exit 0 only if both self-checks have no "fail" and the mismatch is refused.
 #
 #   OUT=<dir> s0/run-s0.sh        (default OUT=./build/s0-redroid)
-# Env: WORK (as redroid.sh), ADB_PORT (15555), BG_SEC (60; the app's close delay, plan A17), SKIP_BUILD=1.
+# Env: WORK (as redroid.sh), ADB_PORT (15555), REDROID_PREFIX and REDROID_NET (as redroid.sh), BG_SEC (60; the app's
+# close delay, plan A17), SKIP_BUILD=1.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/.." && pwd)
 WORK=${WORK:-$HOME/.cache/pf286-s0}
 ADB_PORT=${ADB_PORT:-15555}
+P=${REDROID_PREFIX:-pf286-d26-redroid}
+N=${REDROID_NET:-172.31.226}
 BG_SEC=${BG_SEC:-60}
 OUT=${OUT:-$root/build/s0-redroid}
 PKG=dev.polyforge.android
@@ -64,8 +67,8 @@ log "install (fresh data)"
 "${A[@]}" shell "run-as $PKG sh -c 'mkdir -p files && cp /data/local/tmp/s0-ca.pem files/test-ca.pem'"
 "${A[@]}" logcat -c
 t0=$(date +%s%3N)
-"${A[@]}" shell su 0 am start -n $PKG/.S0Activity --es control https://172.31.226.10 --es tailnet http://tshost.tse2e.test/ \
-  --es tailnetHttps https://tshost.tse2e.test/ --es direct http://172.31.226.12:8080/ --es hostname polyforge-redroid \
+"${A[@]}" shell su 0 am start -n $PKG/.S0Activity --es control "https://$N.10" --es tailnet http://tshost.tse2e.test/ \
+  --es tailnetHttps https://tshost.tse2e.test/ --es direct "http://$N.12:8080/" --es hostname polyforge-redroid \
   --es tailnetSuffix .tse2e.test --ei bgCloseSec "$BG_SEC" >/dev/null
 wait_log 'login link ready' 60
 sleep 2; shot 01-needs-login
@@ -73,7 +76,7 @@ log "login: tap Login (Custom Tab / browser), register the link at Headscale"
 tap login || true
 sleep 2; shot 02-login-link-opened
 id=$("${A[@]}" logcat -d -s PF-S0 | grep AUTHURL | tail -1 | sed -E 's#.*/register/([A-Za-z0-9_-]+).*#\1#' | tr -d '\r')
-docker exec pf286-d26-redroid-hs headscale auth register --auth-id "$id" --user owner >/dev/null
+docker exec "$P-hs" headscale auth register --auth-id "$id" --user owner >/dev/null
 unset id
 "${A[@]}" shell su 0 am start -n $PKG/.S0Activity >/dev/null 2>&1
 wait_log 'state Running' 60
