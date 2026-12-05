@@ -223,7 +223,8 @@ function General({ props, section }: { props: SettingsViewProps; section: Genera
     </>}
     {section === 'preferences' && <>
       <SectionHead title="对话" />
-      <InlineSelect label="发送快捷键" value={prefs?.chatSendKey} options={shortcuts}
+      {/* The desktop's: a phone always breaks the line on Enter and sends with the button (owner 2026-12-05). */}
+      <InlineSelect label="发送快捷键" description="手机上回车总是换行，用发送按钮发送。" value={prefs?.chatSendKey} options={shortcuts}
         onChange={save && prefs?.chatSendKey !== undefined ? value => save({ chatSendKey: value as SettingsPreferences['chatSendKey'] }) : undefined} />
       <InlineRange label="窗格最小宽度" description="桌面分屏放不下时可左右滚动。" {...range('paneMinWidth')} />
       <section className="pf-settings-group"><SectionHead title="侧栏" />
