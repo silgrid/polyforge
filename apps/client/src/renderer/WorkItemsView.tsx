@@ -16,6 +16,7 @@ import type { TranscriptSource } from './StepTranscript.tsx';
 import { candidateLabel, dateTime, durationLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
 import type { DispatchClient, DispatchModels } from './WorkStepPreview.tsx';
 import { fetchWithLogin } from './host-login.ts';
+import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import { listWorkflows } from './workflow-client.ts';
 import type { WorkflowList } from './workflow-client.ts';
 import './list-filters.css';
@@ -549,7 +550,7 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
       {pairs.map(row => <option key={row.key} value={row.key}>{row.label}</option>)}</select></Field>
     <Field label="标题"><input aria-label="标题" required maxLength={500} value={goal} readOnly={locked}
       placeholder="例如 检查发布说明" onChange={event => setGoal(event.target.value.replace(/[\r\n]+/g, ' '))} /></Field>
-    <Field label="目标"><textarea aria-label="目标" required rows={5} value={content} readOnly={locked}
+    <Field label="目标"><textarea ref={continueMarkdownLists} aria-label="目标" required rows={5} value={content} readOnly={locked}
       placeholder="要交付什么？如何验收？" onChange={event => setContent(event.target.value)} /></Field>
     <Field label="工作流" hint={custom ? '自定义工作流仅本主机可执行：工单被别的主机认领时找不到它，会卡在队列里。' : undefined}>
       <select aria-label="工作流" value={lane} disabled={locked} onChange={event => setLane(event.target.value)}>

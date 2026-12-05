@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionModelControls.tsx, apps/client/src/renderer/session-view.css
+// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionModelControls.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/markdown-list-continuation.ts, apps/client/src/renderer/mobile-shell.ts
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
@@ -11,7 +11,9 @@ import { createFixture } from './fixture.mjs';
 
 // SessionView mounted alone with the props App.tsx passes (sendKey, location, onManageConnections and the
 // composer's memory references), backed by the same fake workstation as the App fixture.
-const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><div id="root"></div>' +
+// The page's own viewport meta (index.html), so a phone lays it out at its width.
+const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8">' +
+  '<meta name="viewport" content="width=device-width, initial-scale=1"><div id="root"></div>' +
   '<script type="module" src="/test/session-view-fixture.tsx"></script></html>';
 
 let server: Server | undefined;
@@ -272,4 +274,85 @@ test('a session with a requested model reads no catalog until its menu opens', a
   await model.click();
   await expect(page.getByRole('option', { name: /Pi Standard/ })).toBeVisible();
   expect(catalogReads()).toBe(1);
+});
+
+// Markdown list continuation (owner 2026-12-04, markdown-list-continuation.ts): a line break the box inserts in a list
+// item starts the next one, and one in an empty item ends the list.
+test('Shift+Enter continues a Markdown list, an empty item ends it and one undo takes a continuation back', async ({ page }) => {
+  await open(page);
+  const draft = page.getByRole('textbox', { name: '消息' });
+  await draft.pressSequentially('- a');
+  await draft.press('Shift+Enter');
+  await expect(draft).toHaveValue('- a\n- ');
+  await draft.press('ControlOrMeta+z');
+  await expect(draft).toHaveValue('- a');
+  await draft.press('Shift+Enter');
+  await draft.pressSequentially('b');
+  await draft.press('Shift+Enter');
+  await expect(draft).toHaveValue('- a\n- b\n- ');
+  await draft.press('Shift+Enter');
+  await expect(draft).toHaveValue('- a\n- b\n');
+  await draft.pressSequentially('1、第一项');
+  await draft.press('Shift+Enter');
+  await expect(draft).toHaveValue('- a\n- b\n1、第一项\n2、');
+  expect(await prompts(page)).toBe(0);
+  // The edits reach the draft itself, not just the box: what goes out is the continued text.
+  await draft.press('Shift+Enter');
+  await expect(draft).toHaveValue('- a\n- b\n1、第一项\n');
+  const prompt = page.waitForRequest(isPrompt);
+  await draft.press('Enter');
+  expect((await prompt).postDataJSON().message).toBe('- a\n- b\n1、第一项\n');
+});
+
+test('a line break an input method inserts while composing leaves the list alone', async ({ page }) => {
+  await open(page);
+  const draft = page.getByRole('textbox', { name: '消息' });
+  await draft.pressSequentially('- a');
+  // The input method's own line break arrives while it composes; the list does not continue on it.
+  const prevented = await draft.evaluate(element => {
+    element.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    const event = new InputEvent('beforeinput', { inputType: 'insertLineBreak', isComposing: true, bubbles: true, cancelable: true });
+    element.dispatchEvent(event);
+    element.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+    return event.defaultPrevented;
+  });
+  expect(prevented).toBe(false);
+  await expect(draft).toHaveValue('- a');
+  await draft.press('Shift+Enter');
+  await expect(draft).toHaveValue('- a\n- ');
+});
+
+// On a phone Enter only breaks the line; the send button sends (owner 2026-12-05). A phone is a touch screen at the phone
+// layout's width, as the stylesheets have it, or one of the phone apps (session-composer-layout.spec.ts).
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+
+  for (const sendKey of ['enter', 'modifier'] as const) {
+    test(`with the ${sendKey} send key Enter breaks the line and continues the list, the send button sends`, async ({ page }) => {
+      await open(page, sendKey === 'modifier' ? '?sendKey=modifier' : '');
+      const draft = page.getByRole('textbox', { name: '消息' });
+      const send = page.getByRole('button', { name: '发送', exact: true });
+      // The button names no key: none sends here.
+      await expect(send).toHaveAttribute('title', '发送');
+      await expect(send).not.toHaveAttribute('aria-keyshortcuts');
+      await draft.pressSequentially('第一行');
+      await draft.press('Enter');
+      await draft.pressSequentially('- a');
+      await draft.press('Enter');
+      await expect(draft).toHaveValue('第一行\n- a\n- ');
+      await draft.pressSequentially('b');
+      await draft.press('Enter');
+      await draft.press('Enter');
+      await expect(draft).toHaveValue('第一行\n- a\n- b\n');
+      // Neither does Ctrl+Enter from a keyboard attached to the phone.
+      await draft.press('Control+Enter');
+      expect(await prompts(page)).toBe(0);
+      const text = await draft.inputValue();
+      expect(text.startsWith('第一行\n- a\n- b\n')).toBe(true);
+      const prompt = page.waitForRequest(isPrompt);
+      await send.click();
+      expect((await prompt).postDataJSON().message).toBe(text);
+      await expect(draft).toHaveValue('');
+    });
+  }
 });

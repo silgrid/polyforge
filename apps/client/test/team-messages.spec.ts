@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/TeamMessages.tsx, apps/client/src/renderer/team-messages.css, apps/client/src/renderer/App.tsx, apps/client/src/renderer/client-state.ts
+// carries: apps/client/src/renderer/TeamMessages.tsx, apps/client/src/renderer/team-messages.css, apps/client/src/renderer/App.tsx, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/markdown-list-continuation.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -764,6 +764,21 @@ test('the inbox reads again every 15 seconds while the page is visible: a new me
   await expect.poll(listReads).toBeGreaterThan(before);
   await expect(row(page, '周遥')).toHaveAccessibleDescription('3 条未读');
   await expect(thread(page).getByText('回归报告已上传。', { exact: true })).toBeVisible();
+});
+
+test('the reply box continues a Markdown list on Enter and an empty item ends it', async ({ page }) => {
+  await signIn(page);
+  await toggle(page).click();
+  await openRow(page, '周遥');
+  const box = reply(page, '周遥');
+  await box.pressSequentially('- 远端连接');
+  await box.press('Enter');
+  await expect(box).toHaveValue('- 远端连接\n- ');
+  await box.pressSequentially('工单问答');
+  await box.press('Enter');
+  await box.press('Enter');
+  await expect(box).toHaveValue('- 远端连接\n- 工单问答\n');
+  expect(posts()).toEqual([]);
 });
 
 // Owner 12-05 (dev30-backlog §3): one toolbar row, the AIHub picker before 「N 位联系人」 and 刷新团队消息 at its right end;

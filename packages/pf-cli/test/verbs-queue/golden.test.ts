@@ -1,15 +1,11 @@
 // golden.test.ts — G1 for the queue and memory verbs (polyforge#286 dev.29
 // C2): every cli-unit run of queue, cancel, recall, remember and memory
-// (and `pf help <one of them>`), replayed through CR's harness (cut-list
-// applied) against a bin/pf built from this tree, matches the Go golden —
-// exit, stdout, stderr, the requests sent and the files written. The
-// recording is the whole of conformance/golden/cli-unit, not only C2's
-// groups: a run of these verbs inside another lane's Go test counts too.
-//
-// A failing run of these verbs is accepted only as
-//   A1 — its one difference starts at DAEMON-410's remedy, which names the
-//        station instead of the deleted `pf daemon ensure` (C0
-//        interface.md §2, an allowed difference T registers).
+// (and `pf help <one of them>`), replayed through CR's harness against a
+// bin/pf built from this tree, matches the golden — exit, stdout, stderr,
+// the requests sent and the files written. The recording is the whole of
+// conformance/golden/cli-unit, not only C2's groups: a run of these verbs
+// inside another lane's test counts too. The recording is the TS pf's own
+// (re-recorded in dev.30, test/replay/record.ts).
 // PF_C2_GOLDEN_REPORT=<file> writes the per-test counts.
 
 import { test } from 'node:test';
@@ -20,7 +16,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { replaySuite } from '../replay/suite.ts';
-import { acceptedBy, allowedGolden } from '../replay/allowed.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = join(here, '..', '..');
@@ -46,18 +41,18 @@ export function verbOf(argv: readonly string[]): string {
 const dir = mkdtempSync(join(tmpdir(), 'c2-g1-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
-test('G1: every replayed run of queue/cancel/recall/remember/memory matches the Go golden (A1 aside)', { timeout: 600_000 }, async () => {
+test('G1: every replayed run of queue/cancel/recall/remember/memory matches the golden', { timeout: 600_000 }, async () => {
   const bin = join(dir, 'pf');
   const b = spawnSync(process.execPath, [join(pkg, 'scripts', 'build.mjs'), '--outfile', bin], { cwd: pkg, encoding: 'utf8', env: { PATH: process.env.PATH! } });
   assert.equal(b.status, 0, b.stderr);
-  const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, golden: allowedGolden(dir).dir, cut: true, runTimeoutMs: 30_000, jobs: 6 });
-  const counts = { runs: 0, pass: 0, allowed: 0, skipped: 0, fail: 0 };
-  const perTest: Record<string, { runs: number; pass: number; allowed: number; skipped: number; fail: number; others: number; othersPass: number }> = {};
+  const rep = await replaySuite({ pf: `${process.execPath} ${bin}`, runTimeoutMs: 30_000, jobs: 6 });
+  const counts = { runs: 0, pass: 0, skipped: 0, fail: 0 };
+  const perTest: Record<string, { runs: number; pass: number; skipped: number; fail: number; others: number; othersPass: number }> = {};
   const fails: string[] = [];
   for (const t of rep.tests) {
     for (const r of t.runs) {
       const mine = C2_VERBS.has(verbOf(r.argv));
-      const row = (perTest[t.name] ??= { runs: 0, pass: 0, allowed: 0, skipped: 0, fail: 0, others: 0, othersPass: 0 });
+      const row = (perTest[t.name] ??= { runs: 0, pass: 0, skipped: 0, fail: 0, others: 0, othersPass: 0 });
       if (!mine) {
         row.others++;
         if (r.status === 'pass') row.othersPass++;
@@ -71,9 +66,6 @@ test('G1: every replayed run of queue/cancel/recall/remember/memory matches the 
       } else if (r.status === 'skipped') {
         counts.skipped++;
         row.skipped++;
-      } else if (acceptedBy(t.name, r.run, r.problems) !== null) {
-        counts.allowed++;
-        row.allowed++;
       } else {
         counts.fail++;
         row.fail++;

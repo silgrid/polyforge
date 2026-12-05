@@ -11,7 +11,8 @@
 
 上游：本仓 `pi-web/` 子树（fork 自 `agegr/pi-web`，见 `pi-web/PROVENANCE.md`；
 `pi-web/package.json` 版本 `0.2.0-dev.0`）里 polyforge#172/#173/#189 写的内联扩展
-`pi-web-bg-tasks`。
+`pi-web-bg-tasks`。`pi-web/` 已在 polyforge#286 dev.30 移出本仓，本文件里的 `pi-web/…` 路径
+以 v0.3.0-dev.29（3287f318）为准。
 
 | 本目录文件 | 上游文件 | 上游 sha256 |
 |---|---|---|

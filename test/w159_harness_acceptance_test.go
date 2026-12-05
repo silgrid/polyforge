@@ -424,7 +424,7 @@ func TestW159RetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 	ws := t.TempDir()
 	w079Yaml(t, ws, "steps:\n  e2e:\n    fix: { models: [claude-opus-5-5], harness: claude }\n")
 	// The minimum Claude version the station verifies against is the
-	// workstation's 2.1.326 (cut-list M4, allowed difference A-F3-1; the
+	// workstation's 2.1.326 (cut-list M4; the
 	// Go daemon's was 2.1.296, what fakepi's claude persona answers), so
 	// the fake answers 2.1.326 through a --version shim.
 	claudeBin, claudeVersion := w159VersionShim(t, "2.1.326"), "2.1.326"
@@ -453,7 +453,7 @@ func TestW159RetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 	}
 	// polyforge#286 dev.29: the doctor's `harness claude` row is gone —
 	// the claude harness facts are the station's harness list (owner
-	// ruling 12-04; allowed difference C8-2), read here as
+	// ruling 12-04), read here as
 	// GET /status?harnesses=1 (the TS dev entry injects none: listed
 	// apart, awaiting the release entry)
 	hs, err := engineHarnesses(d.sock)

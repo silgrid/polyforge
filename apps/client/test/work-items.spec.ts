@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/work-items-view.css, apps/client/src/renderer/WorkStepPreview.tsx, apps/client/src/renderer/work-step-preview.css, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/JobAnswer.tsx, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/scope-picker.css, apps/client/src/renderer/ReadFailure.tsx, apps/client/src/renderer/read-failure.css
+// carries: apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/work-items-view.css, apps/client/src/renderer/WorkStepPreview.tsx, apps/client/src/renderer/work-step-preview.css, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/JobAnswer.tsx, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/scope-picker.css, apps/client/src/renderer/ReadFailure.tsx, apps/client/src/renderer/read-failure.css, apps/client/src/renderer/markdown-list-continuation.ts, apps/client/src/renderer/mobile-shell.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { join } from 'node:path';
@@ -2570,4 +2570,47 @@ test('滚到底时列表正在按新范围重读：新第一页行数不变也�
   } finally {
     index.workspaces.splice(2);
   }
+});
+
+test('答复原文与建工单的「目标」换行时续写 Markdown 列表，空项再换行结束列表', async ({ page }) => {
+  const { answers } = await mock(page, { answer: 'ack', create: 'ok' });
+  const item = await openWaitingItem(page);
+  const input = item.getByRole('textbox', { name: '答复原文' });
+  await input.pressSequentially('1. 先做 Linux');
+  await input.press('Shift+Enter');
+  await expect(input).toHaveValue('1. 先做 Linux\n2. ');
+  await input.press('Shift+Enter');
+  await expect(input).toHaveValue('1. 先做 Linux\n');
+  expect(answers).toEqual([]);
+  const dialog = await openCreate(page);
+  const goal = dialog.getByRole('textbox', { name: '目标' });
+  await goal.pressSequentially('## Acceptance');
+  await goal.press('Enter');
+  await goal.pressSequentially('- [ ] AC1 章节齐全');
+  await goal.press('Enter');
+  await expect(goal).toHaveValue('## Acceptance\n- [ ] AC1 章节齐全\n- [ ] ');
+  await goal.press('Enter');
+  await expect(goal).toHaveValue('## Acceptance\n- [ ] AC1 章节齐全\n');
+});
+
+// On a phone Enter only breaks the line; the send button submits (owner 2026-12-05).
+test.describe('手机上', () => {
+  test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+
+  test('答复原文里回车换行并续写列表，提示随之改写，只有提交按钮提交', async ({ page }) => {
+    const { answers } = await mock(page, { answer: 'ack' });
+    const item = await openWaitingItem(page);
+    const input = item.getByRole('textbox', { name: '答复原文' });
+    await expect(item.locator('.jobs-answer-hint')).toHaveText('回车换行，点右侧按钮提交。');
+    await input.pressSequentially('1. 先做 Linux');
+    await input.press('Enter');
+    await expect(input).toHaveValue('1. 先做 Linux\n2. ');
+    await input.press('Enter');
+    await input.pressSequentially('其余稍后');
+    await expect(input).toHaveValue('1. 先做 Linux\n其余稍后');
+    expect(answers).toEqual([]);
+    await item.getByRole('button', { name: '提交答复' }).click();
+    await expect(item.getByRole('status').getByText('已记录答复 · 尚未确认投递（已排队）')).toBeVisible();
+    expect(answers).toEqual([{ wi: 'wi_286', profile: 'public', text: '1. 先做 Linux\n其余稍后' }]);
+  });
 });
