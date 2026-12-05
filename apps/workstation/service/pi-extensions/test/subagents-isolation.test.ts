@@ -12,6 +12,7 @@ import type { PiContext, ToolResult } from '../common.ts';
 import { registerSubagents } from '../subagents/index.ts';
 import { SUBAGENT_ENTRY_TYPE, SUBAGENT_NOTIFICATION_TYPE, parseAgentParams } from '../subagents/runtime.ts';
 import { WORKTREES_DIR } from '../subagents/worktree.ts';
+import { later } from '../../test/fixtures/teardown.ts';
 import { fakePi, pollUntil } from './helpers.ts';
 import { gitIn, workstation } from './isolation-helpers.ts';
 
@@ -26,10 +27,10 @@ async function setup(t: Context) {
     root: data, workspaceRoot: root, invocation: { command: process.execPath, args: [fakeChild] }, graceMs: 2_000, wakePollMs: 10, hostEnv: {},
   })!;
   const ctx = fake.ctx('session-1', join(repo, 'src'));
-  t.after(async () => {
+  later(t, () => rm(data, { recursive: true, force: true }));
+  later(t, async () => {
     await fake.emit('session_shutdown', ctx);
     await agents.settled();
-    await rm(data, { recursive: true, force: true });
   });
   await fake.emit('session_start', ctx);
   let calls = 0;
@@ -121,7 +122,7 @@ test('isolation is refused before any agent starts when the cwd is no git checko
   await assert.rejects(call({ description: 'd', prompt: 'sa4:look', isolation: 'worktree' }), /uncommitted changes to tracked files \(README\.md\)/);
   gitIn(repo, 'checkout', '--', 'README.md');
   const plain = await mkdtemp(join(tmpdir(), 'pf-plain-'));
-  t.after(() => rm(plain, { recursive: true, force: true }));
+  later(t, () => rm(plain, { recursive: true, force: true }));
   await assert.rejects(call({ description: 'd', prompt: 'sa4:look', isolation: 'worktree' }, { ...ctx, cwd: plain }), /not inside a git checkout/);
   assert.equal(fake.entriesOf(SUBAGENT_ENTRY_TYPE).length, 0);
   assert.equal(existsSync(join(data, 'subagents', 'session-1')), false);

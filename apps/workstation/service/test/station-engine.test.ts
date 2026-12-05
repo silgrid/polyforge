@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { later, stop } from './fixtures/teardown.ts';
 
 const T = { timeout: 90_000 };
 const service = fileURLToPath(new URL('..', import.meta.url));
@@ -42,7 +43,8 @@ async function freePort(): Promise<number> {
 
 test('the station starts its engine in process: the socket answers, the pages read pf over it, SIGTERM ends it 0', T, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'station-engine-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  // last, once the station is gone: it writes under the data dir until then
+  later(t, () => rm(dir, { recursive: true, force: true }));
   const home = join(dir, 'home');
   const configDir = join(home, '.config', 'polyforge');
   const workspace = join(dir, 'workspace');
@@ -66,7 +68,7 @@ test('the station starts its engine in process: the socket answers, the pages re
   child.stdout.on('data', (chunk: Buffer) => (said += chunk.toString()));
   child.stderr.on('data', (chunk: Buffer) => (said += chunk.toString()));
   const exited = new Promise<number | null>(resolve => child.on('exit', code => resolve(code)));
-  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
+  later(t, () => stop(child));
 
   // The engine serves its socket and the pages their port.
   let status: { status: number; body: string } | undefined;

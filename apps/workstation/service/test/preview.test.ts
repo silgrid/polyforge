@@ -20,6 +20,7 @@ import { SESSION_RULES } from '../adapters/session-rules.ts';
 import { readConfig } from '../config.ts';
 import { createPreview, parseListeners } from '../preview.ts';
 import { createStation } from '../station.ts';
+import { later, stop } from './fixtures/teardown.ts';
 import { openWebSocket } from './preview-ws.ts';
 
 const T = { timeout: 30_000 };
@@ -52,7 +53,7 @@ function send(port: number, method: string, path: string, headers: Record<string
 async function upstream(t: TestContext, cwd: string, address = '127.0.0.1') {
   await mkdir(cwd, { recursive: true });
   const child = spawn(process.execPath, [upstreamScript, address], { cwd, env: { PATH: process.env.PATH ?? '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] });
-  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
+  later(t, () => stop(child));
   let said = '';
   child.stderr.on('data', chunk => (said += chunk));
   const port = await new Promise<number>((resolve, reject) => {
@@ -77,7 +78,7 @@ async function freePort(): Promise<number> {
 
 async function station(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-preview-test-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const workspace = join(root, 'work');
   await mkdir(workspace);
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_PORT: '30142',
@@ -85,7 +86,7 @@ async function station(t: TestContext) {
   config.bootstrap = join(root, 'absent-bundle.mjs');
   const served = createStation(config, { pi: adapter, claude: adapter });
   served.server.listen(0, '127.0.0.1');
-  t.after(() => served.close());
+  later(t, () => served.close());
   await once(served.server, 'listening');
   const { port } = served.server.address() as AddressInfo;
   const login = await send(port, 'POST', '/api/web-auth', { host, 'content-type': 'application/json' }, JSON.stringify({ password }));
@@ -125,7 +126,7 @@ test('the listening table: IPv4 and IPv6 sockets in LISTEN, their port, address,
 
 test('the rules: a port nobody listens on, a privileged one, the host\'s own, another user\'s; the list names process and folder', T, async t => {
   const root = await mkdtemp(join(tmpdir(), 'pf-preview-proc-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const proc = join(root, 'proc');
   const workspace = join(root, 'work');
   const line = (address: string, port: number, uid: number, inode: number, state = '0A') =>
@@ -340,10 +341,10 @@ test('a listener on `::` that ::1 does not reach is reached at 127.0.0.1', T, as
   const dev = createServer((req, res) => res.end(`dev ${req.headers.host} ${req.url}`));
   dev.listen(0, '127.0.0.1');
   await once(dev, 'listening');
-  t.after(() => dev.close());
+  later(t, () => dev.close());
   const { port } = dev.address() as AddressInfo;
   const root = await mkdtemp(join(tmpdir(), 'pf-preview-v6-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'proc', 'net'), { recursive: true });
   await mkdir(join(root, 'proc', 'self', 'fd'), { recursive: true });
   await writeFile(join(root, 'proc', 'net', 'tcp'), 'header\n');
@@ -352,7 +353,7 @@ test('a listener on `::` that ::1 does not reach is reached at 127.0.0.1', T, as
   const front = createServer((req, res) => void preview.serve(req, res, new URL(req.url!, 'http://front.test'), new URL('http://front.test')));
   front.listen(0, '127.0.0.1');
   await once(front, 'listening');
-  t.after(() => front.close());
+  later(t, () => front.close());
   const reply = await send((front.address() as AddressInfo).port, 'GET', `/preview/${port}/x`, { host: 'front.test' });
   assert.equal(reply.status, 200, reply.text);
   assert.equal(reply.text, `dev localhost:${port} /preview/${port}/x`);
@@ -362,10 +363,10 @@ test('a dev server that hangs up while a 32 MB upload still arrives: the rest is
   const dev = createServer(req => void req.socket.destroy());
   dev.listen(0, '127.0.0.1');
   await once(dev, 'listening');
-  t.after(() => dev.close());
+  later(t, () => dev.close());
   const { port } = dev.address() as AddressInfo;
   const root = await mkdtemp(join(tmpdir(), 'pf-preview-hangup-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'proc', 'net'), { recursive: true });
   await mkdir(join(root, 'proc', 'self', 'fd'), { recursive: true });
   await writeFile(join(root, 'proc', 'net', 'tcp'), `header\n   0: 0100007F:${port.toString(16).toUpperCase().padStart(4, '0')} 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 778 1\n`);
@@ -373,7 +374,7 @@ test('a dev server that hangs up while a 32 MB upload still arrives: the rest is
   const front = createServer((req, res) => void preview.serve(req, res, new URL(req.url!, 'http://front.test'), new URL('http://front.test')));
   front.listen(0, '127.0.0.1');
   await once(front, 'listening');
-  t.after(() => front.close());
+  later(t, () => front.close());
   for (const size of [64 * 1024, 4 * 1024 * 1024, 32 * 1024 * 1024]) {
     const reply = await send((front.address() as AddressInfo).port, 'POST', `/preview/${port}/up`, { host: 'front.test' }, Buffer.alloc(size, 1));
     assert.equal(reply.status, 502, String(size));
@@ -385,7 +386,7 @@ test('WebSocket: the upgrade is forwarded under the same checks, a refusal passe
   const { port: dev } = await upstream(t, join(workspace, 'demo', 'app'));
   const ws = await openWebSocket(port, `/preview/${dev}/ws?token=1`, { host, cookie, origin: primary });
   assert.ok(ws.upgraded, JSON.stringify(ws));
-  t.after(() => ws.socket.destroy());
+  later(t, () => ws.socket.destroy());
   assert.deepEqual(JSON.parse(await ws.next()), { host: `localhost:${dev}`, origin: `http://localhost:${dev}`, cookie: null });
   ws.send('hi');
   assert.equal(await ws.next(), 'echo:hi');
@@ -412,7 +413,7 @@ test('open previews hold no maintenance: the lease is taken beside an open WebSo
   const { port: dev } = await upstream(t, join(workspace, 'demo', 'app'));
   const ws = await openWebSocket(port, `/preview/${dev}/ws`, { host, cookie, origin: primary });
   assert.ok(ws.upgraded);
-  t.after(() => ws.socket.destroy());
+  later(t, () => ws.socket.destroy());
   const maintenance = (action: string) => send(port, 'POST', '/api/workstation/maintenance', { host, cookie, origin: primary,
     'content-type': 'application/json' }, JSON.stringify({ action }));
   const entered = await maintenance('enter');

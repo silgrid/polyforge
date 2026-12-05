@@ -17,6 +17,7 @@ import { createGitHub } from '../github.ts';
 import type { GitHubTimeouts } from '../github.ts';
 import { HttpError } from '../http.ts';
 import { createStation } from '../station.ts';
+import { later } from './fixtures/teardown.ts';
 import { ghRelease } from './github-fixture.ts';
 
 const fakeGh = fileURLToPath(new URL('./fixtures/gh-fake.sh', import.meta.url));
@@ -32,10 +33,8 @@ async function fixture(t: TestContext, { timeouts = {}, stationIssue }: { timeou
   const make = () => createGitHub({ state, workspace, home, env: {}, request: release.request, platform: 'linux', arch: 'x64',
     stationIssue, timeouts: { stallMs: 1000, codeWaitMs: 5000, ...timeouts } });
   const github = make();
-  t.after(async () => {
-    await github.close();
-    await rm(root, { recursive: true, force: true });
-  });
+  later(t, () => rm(root, { recursive: true, force: true }));
+  later(t, () => github.close());
   const ctl = (name: string, value = '') => writeFile(join(home, '.fake-gh', name), value);
   const calls = async () => (await readFile(join(home, '.fake-gh', 'calls'), 'utf8').catch(() => '')).trim().split('\n').filter(Boolean);
   await mkdir(join(home, '.fake-gh'));
@@ -245,7 +244,7 @@ test('a station that died during a login has its gh killed at the next start', a
   assert.ok(alive(pid));
   // The next station process reads the record the first one left and ends that gh.
   const next = make();
-  t.after(() => next.close());
+  later(t, () => next.close());
   for (let attempt = 0; attempt < 100 && alive(pid); attempt++) await delay(20);
   assert.equal(alive(pid), false);
   assert.equal(existsSync(join(state, 'github-login.json')), false);
@@ -292,7 +291,7 @@ test('the station serves the GitHub routes to a signed-in page only', async t =>
   const root = await mkdtemp(join(tmpdir(), 'pf-github-station-'));
   const previousHome = process.env.HOME;
   process.env.HOME = join(root, 'home');
-  t.after(async () => {
+  later(t, async () => {
     if (previousHome === undefined) delete process.env.HOME;
     else process.env.HOME = previousHome;
     await rm(root, { recursive: true, force: true });
@@ -306,7 +305,7 @@ test('the station serves the GitHub routes to a signed-in page only', async t =>
   const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected agent launch'); } };
   const station = createStation(config, { pi: adapter, claude: adapter });
   station.server.listen(0, '127.0.0.1');
-  t.after(() => station.close());
+  later(t, () => station.close());
   await once(station.server, 'listening');
   const port = (station.server.address() as AddressInfo).port;
   const api = (path: string, cookie = '', data?: object) => new Promise<{ code: number; body: Record<string, unknown>; cookie: string }>((resolve, reject) => {
@@ -337,11 +336,11 @@ test('the station serves the GitHub routes to a signed-in page only', async t =>
 // checksum and the version check; no login.
 test('installs the real latest gh release from GitHub', { skip: process.env.PF_STATION_GITHUB_TEST_REAL !== '1', timeout: 35 * 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'pf-github-real-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const home = join(root, 'home');
   await Promise.all([mkdir(home), mkdir(join(root, 'state')), mkdir(join(root, 'workspace'))]);
   const github = createGitHub({ state: join(root, 'state'), workspace: join(root, 'workspace'), home, env: {} });
-  t.after(() => github.close());
+  later(t, () => github.close());
   await github.act({ action: 'install' }, verify);
   let status = await github.status();
   while (status.job?.state === 'running') {

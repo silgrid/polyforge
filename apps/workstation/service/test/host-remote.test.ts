@@ -21,6 +21,7 @@ import { createOrigins } from '../origins.ts';
 import type { RemoteOrigin } from '../origins.ts';
 import { createStation } from '../station.ts';
 import { installedVersion, pkgsRequest } from '../tailscale-install.ts';
+import { later } from './fixtures/teardown.ts';
 import { installFake, tailscaleRelease } from './tailscale-fixture.ts';
 
 const linux = { skip: process.platform !== 'linux' && 'needs /proc and process groups', timeout: 60_000 };
@@ -122,15 +123,16 @@ async function host(t: TestContext, { install = true, version = '1.104.7', mirro
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  t.after(async () => {
-    await remote.close();
+  // run bottom up: the remote first, the temp dir last
+  later(t, () => rm(root, { recursive: true, force: true }));
+  later(t, () => release.cleanup());
+  later(t, () => control.close());
+  later(t, () => {
     server.close();
     server.closeAllConnections();
     for (const socket of sockets) socket.destroy();
-    control.close();
-    release.cleanup();
-    await rm(root, { recursive: true, force: true });
   });
+  later(t, () => remote.close());
   const get = async (path = hostRemoteRoute) => {
     const response = await fetch(base + path);
     return { status: response.status, body: await response.json() as View & { error?: string; code?: string } };
@@ -610,7 +612,7 @@ test('the route\'s gates: an explicit Origin of this request, known actions and 
 
 test('a station that died during a login: its leftover tailscale command is killed at the next start', linux, async t => {
   const root = await mkdtemp(join(tmpdir(), 'pf-remote-reap-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const child = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' });
   child.unref();
   const pid = child.pid!;
@@ -619,7 +621,7 @@ test('a station that died during a login: its leftover tailscale command is kill
   await writeFile(join(root, 'tailscale-login.json'), JSON.stringify({ pid, start }));
   const remote = createHostRemote({ state: root, bootstrap: join(root, 'absent.mjs'), refreshMs: 0,
     origins: { remoteOrigin: dns => new URL(`https://${dns}`), setRemote() {} } });
-  t.after(() => remote.close());
+  later(t, () => remote.close());
   for (let attempt = 0; attempt < 100 && alive(pid); attempt++) await delay(20);
   assert.ok(!alive(pid));
   assert.ok(!existsSync(join(root, 'tailscale-login.json')));
@@ -627,7 +629,7 @@ test('a station that died during a login: its leftover tailscale command is kill
 
 test('the station serves /api/host/remote behind its login cookie; a POST needs the page\'s own Origin', linux, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-remote-station-')));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, 'work'));
   const password = 'host-remote-fixture';
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: 'http://127.0.0.1:1', PF_STATION_STATE: join(root, 'state'),
@@ -637,7 +639,7 @@ test('the station serves /api/host/remote behind its login cookie; a POST needs 
   const station = createStation(config, { pi: adapter, claude: adapter });
   station.server.listen(0, '127.0.0.1');
   await once(station.server, 'listening');
-  t.after(() => station.close());
+  later(t, () => station.close());
   const port = (station.server.address() as AddressInfo).port;
   config.origin.port = String(port);
   const base = `http://127.0.0.1:${port}`;
@@ -819,7 +821,7 @@ test('a station started before tailscaled answers waits for its last connected n
   const origins = createOrigins(new URL(primary));
   const next = createHostRemote({ state: h.state, bootstrap: join(h.root, 'bundle.mjs'), origins, roots: h.release.roots,
     env: { PF_STATION_TAILSCALE_PKGS: h.release.dir }, platform: 'linux', arch: 'x64', refreshMs: 0, timeouts: { cacheMs: 0 } });
-  t.after(() => next.close());
+  later(t, () => next.close());
   assert.equal(next.reconnecting('polyforge.tail-fixture.ts.net'), true, 'before its first read');
   assert.equal(next.reconnecting('other.tail-fixture.ts.net'), false);
   h.launcher.state = 'running';
@@ -843,7 +845,7 @@ test('a station that starts before the launcher listens on its control socket wa
   const origins = createOrigins(new URL(primary));
   const next = createHostRemote({ state: h.state, bootstrap: join(h.root, 'bundle.mjs'), origins, roots: h.release.roots,
     env: { PF_STATION_TAILSCALE_PKGS: h.release.dir }, platform: 'linux', arch: 'x64', refreshMs: 0, timeouts: { cacheMs: 0 } });
-  t.after(() => next.close());
+  later(t, () => next.close());
   const first = await next.view();
   assert.equal(first.state, 'unsupported');
   assert.equal(first.reason, 'not-supervised');
@@ -864,7 +866,7 @@ test('without the Bundle bootstrap the last name is refused, not waited for', li
   const origins = createOrigins(new URL(primary));
   const plain = createHostRemote({ state: h.state, bootstrap: join(h.root, 'absent-bundle.mjs'), origins, roots: h.release.roots,
     env: { PF_STATION_TAILSCALE_PKGS: h.release.dir }, platform: 'linux', arch: 'x64', refreshMs: 0, timeouts: { cacheMs: 0 } });
-  t.after(() => plain.close());
+  later(t, () => plain.close());
   assert.equal((await plain.view()).state, 'unsupported');
   assert.equal(plain.reconnecting('polyforge.tail-fixture.ts.net'), false);
 });
