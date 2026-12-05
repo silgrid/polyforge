@@ -10,7 +10,7 @@ import type { Transport } from '../shared/contract.ts';
 import { buildAtInsertText, buildEntriesFromFiles, extractAtQuery, filterFileEntries } from './file-fuzzy.ts';
 import type { FileEntry } from './file-fuzzy.ts';
 import { readSessionFileIndex } from './session-upload.ts';
-import { filterCommands, groupCommands, paletteCommands, slashQuery } from './slash-commands.ts';
+import { choiceRuns, filterCommands, groupCommands, paletteCommands, slashQuery } from './slash-commands.ts';
 import type { BuiltinCommand, PaletteCommand } from './slash-commands.ts';
 import { call } from './transport.ts';
 import './composer-menu.css';
@@ -18,6 +18,8 @@ import './composer-menu.css';
 /** How long a session's command list and file index are shown again without asking the host. */
 const fresh = 10_000;
 type Loaded<T> = { value?: T; error?: string; loading: boolean; at: number };
+/** How an option is chosen: Tab, Enter (a keyboard's), or a tap or click. */
+type Choice = 'tab' | 'enter' | 'tap';
 const nothing = { loading: false, at: 0 };
 
 type Options = {
@@ -31,7 +33,7 @@ type Options = {
   canCreate: boolean;
   /** On a phone Enter breaks the line (owner 2026-12-05): a tap chooses, Tab still does with a keyboard. */
   phone: boolean;
-  /** Runs one of the page's own commands, chosen with Enter or a tap. */
+  /** Runs one of the page's own commands, chosen with Enter or a tap (slash-commands.ts choiceRuns). */
   run: (name: BuiltinCommand['name']) => void;
 };
 
@@ -45,7 +47,9 @@ function write(box: HTMLTextAreaElement, start: number, end: number, text: strin
 }
 
 export function useComposerMenus({ transport, connectionKey, sessionId, draft, input, enabled, canCreate, phone, run }: Options) {
-  const [caret, setCaret] = useState(draft.length);
+  // Where the caret was in the text the user typed: a draft written from outside the box (「从此处编辑」, the send queue)
+  // is not that text, so it opens no 「@」 menu until the user types in it.
+  const [caret, setCaret] = useState<{ text: string; at: number }>();
   const [commands, setCommands] = useState<Loaded<SessionCommands>>(nothing);
   const [index, setIndex] = useState<Loaded<{ entries: FileEntry[]; truncated: boolean }>>(nothing);
   const [dismissed, setDismissed] = useState<string>();
@@ -53,7 +57,7 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
   const popup = useRef<HTMLDivElement>(null);
 
   const slash = enabled ? slashQuery(draft) : null;
-  const at = enabled && slash === null ? extractAtQuery(draft.slice(0, Math.min(caret, draft.length))) : null;
+  const at = enabled && slash === null && caret?.text === draft ? extractAtQuery(draft.slice(0, caret.at)) : null;
   const token = slash !== null ? `/${slash}` : at ? `@${at.start}:${at.quoted ? 'q' : 'p'}:${at.query}` : undefined;
   const open = token !== undefined && token !== dismissed;
   const kind = !open ? undefined : slash !== null ? 'slash' : 'at';
@@ -78,8 +82,8 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
       failure => setIndex(current => ({ value: current.value, error: errorText(failure), loading: false, at: Date.now() })));
   }, [kind, index.loading, index.at, sessionId]);
 
-  const palette = useMemo(() => kind === 'slash'
-    ? groupCommands(filterCommands(paletteCommands(commands.value?.commands ?? [], { canCreate }), slash ?? '')) : undefined,
+  const palette = useMemo(() => kind === 'slash' ? groupCommands(filterCommands(paletteCommands(commands.value?.commands ?? [],
+    { canCreate, canCompact: !commands.value?.unavailable }), slash ?? '')) : undefined,
   [kind, commands.value, canCreate, slash]);
   const files = useMemo(() => kind === 'at' ? filterFileEntries(index.value?.entries ?? [], at?.query ?? '') : undefined,
     [kind, index.value, at?.query]);
@@ -116,12 +120,13 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     if (kind) popup.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [kind, current, count]);
 
-  function chooseCommand(command: PaletteCommand, complete: boolean) {
+  const remember = (box: HTMLTextAreaElement) => setCaret({ text: box.value, at: box.selectionStart });
+  function chooseCommand(command: PaletteCommand, how: Choice) {
     const box = input.current;
     if (!box) return;
-    if (command.source === 'builtin' && !complete) run(command.name);
+    if (command.source === 'builtin' && choiceRuns(command, box.value, how)) run(command.name);
     else write(box, 0, box.value.length, `/${command.name} `);
-    setCaret(box.selectionStart);
+    remember(box);
   }
   function chooseFile(entry: FileEntry) {
     const box = input.current;
@@ -130,13 +135,12 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     const insert = buildAtInsertText(entry.path, entry.isDir, at.quoted);
     // Inside a quoted token the caret sits before its closing quote: the insertion brings its own.
     write(box, at.start, end + (at.quoted && box.value[end] === '"' ? 1 : 0), insert.text, insert.cursorOffset);
-    setCaret(box.selectionStart);
+    remember(box);
   }
-  /** `complete`: Tab writes a command's name into the box; Enter and a tap run one of the page's own at once. */
-  function choose(position: number, complete: boolean) {
+  function choose(position: number, how: Choice) {
     const command = palette?.ordered[position];
     const file = files?.[position];
-    if (command) chooseCommand(command, complete);
+    if (command) chooseCommand(command, how);
     else if (file) chooseFile(file);
     return Boolean(command ?? file);
   }
@@ -160,15 +164,29 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     }
     if (event.key !== 'Tab' && (event.key !== 'Enter' || phone)) return false;
     event.preventDefault();
-    choose(current, event.key === 'Tab');
+    choose(current, event.key === 'Tab' ? 'tab' : 'enter');
     return true;
+  }
+
+  /**
+   * Why this session takes no /compact — the host's `unavailable` (a restricted permission profile, the workflow-author
+   * session) — read now when the palette has not read the session's commands lately; undefined when it takes one or the
+   * host could not say.
+   */
+  async function compactRefusal(): Promise<string | undefined> {
+    if (commands.value && Date.now() - commands.at < fresh) return commands.value.unavailable;
+    try {
+      const value = await call(transport, 'sessionCommands', { key: connectionKey, id: sessionId });
+      setCommands({ value, loading: false, at: Date.now() });
+      return value.unavailable;
+    } catch { return undefined; }
   }
 
   const option = (position: number, key: string, children: ReactNode) => <button key={key} type="button" role="option"
     aria-selected={position === current} tabIndex={-1}
     // The message box keeps the focus (and a phone its keyboard).
     onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActive({ token: token!, index: position })}
-    onClick={() => choose(position, false)}>{children}</button>;
+    onClick={() => choose(position, 'tap')}>{children}</button>;
 
   let menu: ReactNode = null;
   if (palette) {
@@ -208,6 +226,11 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
       </div>
     </div>;
   }
-  // Only an @ token depends on where the caret is: a text without one moves it without a render.
-  return { menu, onKeyDown, onCaret: (box: HTMLTextAreaElement) => { if (box.value.includes('@')) setCaret(box.selectionStart); } };
+  // Only an @ token depends on where the caret is: a text without one moves it without a render. Typing records the text
+  // with its caret (onInput); a caret move counts only within the text typed (onCaret).
+  return {
+    menu, onKeyDown, compactRefusal,
+    onInput: (box: HTMLTextAreaElement) => { if (box.value.includes('@')) remember(box); },
+    onCaret: (box: HTMLTextAreaElement) => { if (box.value.includes('@') && caret?.text === box.value) remember(box); },
+  };
 }

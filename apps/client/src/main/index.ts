@@ -41,7 +41,8 @@ import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.
 import type { RemoteRecord } from './remote-workstations.ts';
 import { themeSourceCache } from './theme-source-cache.ts';
 import {
-  isThemeSource, WINDOW_FULL_SCREEN, WINDOW_FULL_SCREEN_CHANGED, WINDOW_THEME_SOURCE, windowBackground, windowChrome, windowOptions,
+  isThemeSource, isWindowCanvas, WINDOW_FULL_SCREEN, WINDOW_FULL_SCREEN_CHANGED, WINDOW_THEME_SOURCE, windowBackground, windowChrome,
+  windowOptions,
 } from './window-chrome.ts';
 import type { ThemeSource } from './window-chrome.ts';
 import { allowsAppNavigation, allowsPermission, isPageBlob, isTailscaleLoginPage, workstationOrigin } from './workstation-url.ts';
@@ -140,6 +141,8 @@ type HostView = {
   contents: WebContents;
   /** The page's last theme choice, applied when the page is shown. */
   theme?: ThemeSource;
+  /** The canvas the page gave with it (a palette it picked, such as 雾青), the window's background while it shows. */
+  canvas?: string;
   /** Set while the page loads (hidden under the shown one, in `opening`): ends the load with a failure. */
   loading?: (message: string) => void;
   /** The main process closes it: its page's end is not a failure. */
@@ -396,14 +399,18 @@ function refreshUpdateMenu() {
   }
 }
 
+/** The shown host page's canvas: the window's background instead of the scheme's; none on the launcher. */
+let windowCanvas: string | undefined;
+
 function applyWindowBackground() {
   const dark = nativeTheme.shouldUseDarkColors;
-  stage?.setBackground(windowBackground(dark));
+  stage?.setBackground(windowBackground(dark, windowCanvas));
   if (launcher && !launcher.webContents.isDestroyed()) launcher.webContents.send(THEME, dark);
 }
 
-function applyTheme(theme: ThemeSource) {
+function applyTheme(theme: ThemeSource, canvas: string | undefined) {
   nativeTheme.themeSource = theme;
+  windowCanvas = canvas;
   applyWindowBackground();
   try { themeCache.save(theme); }
   catch (error) { console.error('Cannot cache the theme for the next start:', error); }
@@ -441,6 +448,8 @@ function mainStage(): Stage {
     // the launcher page's top strip.
     ...windowOptions(process.platform, nativeTheme.shouldUseDarkColors),
   });
+  // A new window starts with the launcher's page, which has no canvas of its own.
+  windowCanvas = undefined;
   const current = createStage(window, windowBackground(nativeTheme.shouldUseDarkColors));
   const view = new WebContentsView({ webPreferences: { ...isolatedPreferences, preload: join(__dirname, '../preload/index.js') } });
   const contents = view.webContents;
@@ -478,6 +487,10 @@ function mainStage(): Stage {
 /** The launcher's page on screen in place of the host page: the host pages stay (detached), the local host runs on. */
 function showLauncherPage() {
   currentId = undefined;
+  if (windowCanvas !== undefined) {
+    windowCanvas = undefined;
+    applyWindowBackground();
+  }
   mainStage().show(launcher!);
   refreshUpdateMenu();
 }
@@ -494,7 +507,7 @@ function present(host: HostView) {
   }
   currentId = host.id;
   settleLocalSwitch(host.id === LOCAL_ID ? { ok: true } : switchFailure(failText.switchInterrupted));
-  if (host.theme && host.theme !== nativeTheme.themeSource) applyTheme(host.theme);
+  if (host.theme && (host.theme !== nativeTheme.themeSource || host.canvas !== windowCanvas)) applyTheme(host.theme, host.canvas);
   const current = mainStage();
   current.show(host.view);
   current.window.show();
@@ -1253,13 +1266,14 @@ handlePage(CLIENT_WORKSTATIONS.removeCurrent, true, (host, id) => removeShown(ho
 handlePage(CLIENT_WORKSTATIONS.signInAgain, false, (host, options) => signInAgain(host, options));
 handlePage(CLIENT_WORKSTATIONS.installerSource, false, () => installerSourceOnce());
 
-ipcMain.on(WINDOW_THEME_SOURCE, (event, theme: unknown) => {
+ipcMain.on(WINDOW_THEME_SOURCE, (event, theme: unknown, canvas: unknown) => {
   const host = senderHost(event);
   if (!host || !isThemeSource(theme)) return;
   // Each host keeps its page's choice; only the shown page changes the app's theme. A hidden page that loads reports
   // its theme too, and must not recolour the window on screen.
   host.theme = theme;
-  if (currentHost() === host) applyTheme(theme);
+  host.canvas = isWindowCanvas(canvas) ? canvas : undefined;
+  if (currentHost() === host) applyTheme(theme, host.canvas);
 });
 // A host page has a 「检查主机更新…」 listener now, or none any more.
 ipcMain.on(CLIENT_HOST_UPDATE.ready, (event, ready: unknown) => {

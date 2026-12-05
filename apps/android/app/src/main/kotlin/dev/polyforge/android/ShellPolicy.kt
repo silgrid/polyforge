@@ -9,6 +9,27 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import org.json.JSONObject
 
+/**
+ * The system bars over the host page (dev.30 SHELLFIX): edge to edge, so the colour behind them shows — the page's canvas
+ * while the page itself shows and it gave one (a palette it picked, 雾青 among them), the shell's own canvas otherwise.
+ */
+object SystemBars {
+    private val hex = Regex("^#[0-9a-fA-F]{6}$")
+
+    /** setThemeSource's canvas, `#rrggbb`, as an opaque ARGB colour; null for anything else. */
+    fun canvas(value: Any?): Int? = (value as? String)?.takeIf { hex.matches(it) }?.let { (0xFF000000L or it.substring(1).toLong(16)).toInt() }
+
+    /** Dark icons over `argb`: black contrasts more with it than white does (WCAG relative luminance). */
+    fun darkIcons(argb: Int): Boolean {
+        fun linear(shift: Int): Double {
+            val c = ((argb shr shift) and 0xFF) / 255.0
+            return if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+        }
+        val l = 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
+        return (l + 0.05) / 0.05 >= 1.05 / (l + 0.05)
+    }
+}
+
 /** The back button after the page had its turn (plan §2.2, AS3 §1). */
 object BackPolicy {
     enum class Action { HANDLED_BY_PAGE, HOST_LIST, BACKGROUND }
@@ -214,9 +235,9 @@ object Bridge {
       return () => { if (back === listener) back = null; };
     },
     reauth() { return call('reauth').then((value) => value === true); },
-    setThemeSource(theme) {
+    setThemeSource(theme, canvas) {
       if (theme !== 'system' && theme !== 'light' && theme !== 'dark') throw new TypeError('Invalid theme source.');
-      send({ t: 'theme', value: theme });
+      send(typeof canvas === 'string' ? { t: 'theme', value: theme, canvas } : { t: 'theme', value: theme });
     },
     onConnection(listener) {
       connection = listener;
@@ -250,7 +271,8 @@ object Bridge {
         data class Back(val id: Int, val handled: Boolean) : Message()
         /** `method`: reauth (answers a boolean) or clipboard (answers the clipboard's text, CLIPBOARD_MAX_CHARS at most). */
         data class Call(val id: Int, val method: String) : Message()
-        data class Theme(val value: String) : Message()
+        /** setThemeSource: `canvas` the page's --canvas for a palette it picked (雾青 among them), opaque ARGB; null when none. */
+        data class Theme(val value: String, val canvas: Int? = null) : Message()
         /** The page's connection bar: 「立即重试」. */
         object Retry : Message()
         /** A transfer's header: the file's name and type as the page gave them (cleaned later, SaveNames). `fallback`: the DownloadListener's. */
@@ -274,7 +296,7 @@ object Bridge {
             "onBack" -> Message.OnBack
             "back" -> if (o.has("id")) Message.Back(o.optInt("id"), o.optBoolean("handled")) else null
             "call" -> o.optString("method").takeIf { it in callable && o.has("id") }?.let { Message.Call(o.optInt("id"), it) }
-            "theme" -> o.optString("value").takeIf { it in setOf("system", "light", "dark") }?.let { Message.Theme(it) }
+            "theme" -> o.optString("value").takeIf { it in setOf("system", "light", "dark") }?.let { Message.Theme(it, SystemBars.canvas(o.opt("canvas"))) }
             "retry" -> Message.Retry
             "save", "share" -> {
                 if (!o.has("id") || o.opt("name") !is String || o.opt("mime") !is String) return null

@@ -1,7 +1,7 @@
 // carries: packages/shared/src/session-tools.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { contextUsage, sessionCommands, subagentWorktree, usageStats } from '../src/session-tools.ts';
+import { claudeCommandExclusions, claudeCommands, contextUsage, sessionCommands, subagentWorktree, usageStats } from '../src/session-tools.ts';
 
 test('contextUsage keeps the counts, a positive window and the bounded stats; nothing known is undefined', { timeout: 10_000 }, () => {
   assert.deepEqual(contextUsage({ usedTokens: 10, contextWindow: 200, stats: { model: 'opus', autoCompact: false } }),
@@ -43,4 +43,15 @@ test('sessionCommands keeps rows a 「/」 can name, once each, with a one-line 
   ]);
   assert.deepEqual(sessionCommands({ commands: [] }), []);
   assert.equal(sessionCommands(Array.from({ length: 600 }, (_, index) => `c${index}`)).length, 500);
+});
+
+// SLASHFIX B3, pi-web's claudeSlashCommands (polyforge#71 AC3): the commands a Claude session's 「/」 palette offers.
+test('Claude\'s commands leave out the exclusion table, compact and the names only a terminal runs', { timeout: 10_000 }, () => {
+  // pi-web's fifteen, each with its reason.
+  assert.deepEqual([...claudeCommandExclusions.keys()].sort(), ['__remote-workflow', 'agents', 'autocompact', 'clear', 'config', 'context',
+    'effort', 'fast', 'list-agents', 'mcp', 'model', 'output-style', 'rename', 'usage', 'workflow-launch-exec']);
+  for (const [name, reason] of claudeCommandExclusions) assert.ok(reason.length > 20, name);
+  const listed = sessionCommands(['compact', 'clear', 'review', 'doctor', 'model', 'deep-research', 'workflow-launch-exec']);
+  assert.deepEqual(claudeCommands(listed).map(command => command.name), ['review', 'doctor', 'deep-research']);
+  assert.deepEqual(claudeCommands(listed, ['doctor', 'color']).map(command => command.name), ['review', 'deep-research']);
 });

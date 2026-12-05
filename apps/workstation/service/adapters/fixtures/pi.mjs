@@ -64,6 +64,8 @@ let steerId;
 // running totals. get_state reports the compaction switch when PF_STATION_PI_FIXTURE_COMPACTION is on or off.
 let contextUsage;
 let sessionTotals;
+// The id of a manual compaction held until a stop ('hold'), which then cancels it as Pi does (abortCompaction).
+let compacting;
 const compaction = process.env.PF_STATION_PI_FIXTURE_COMPACTION;
 for await (const line of lines(process.stdin)) {
   const command = JSON.parse(line);
@@ -291,6 +293,11 @@ for await (const line of lines(process.stdin)) {
       respond({ steering: [], followUp: [] });
       break;
     case 'abort':
+      if (compacting) {
+        send({ type: 'compaction_end', reason: 'manual', aborted: true, willRetry: false });
+        send({ id: compacting, type: 'response', command: 'compact', success: false, error: 'Compaction cancelled' });
+        compacting = undefined;
+      }
       if (holding) {
         holding = false;
         if (!browserQueue) send({ type: 'agent_start' });
@@ -308,12 +315,17 @@ for await (const line of lines(process.stdin)) {
         { name: 'skill:polyforge', description: '把自然语言路由到 pf 动词', source: 'skill' },
       ] });
       break;
-    // Manual compaction, as Pi reports it: its start and end, then the response; 'refuse' is a session too small.
+    // Manual compaction, as Pi reports it: its start and end, then the response; 'refuse' is a session too small, 'hold'
+    // runs until a stop.
     case 'compact':
       if (process.env.PF_STATION_PI_FIXTURE_ARGS) {
         appendFileSync(process.env.PF_STATION_PI_FIXTURE_ARGS, `${JSON.stringify({ compact: command.customInstructions ?? null })}\n`);
       }
       send({ type: 'compaction_start', reason: 'manual' });
+      if (command.customInstructions === 'hold') {
+        compacting = command.id;
+        break;
+      }
       if (command.customInstructions === 'refuse') {
         send({ type: 'compaction_end', reason: 'manual', aborted: false, willRetry: false, errorMessage: 'Nothing to compact (session too small)' });
         respond(undefined, 'Nothing to compact (session too small)');

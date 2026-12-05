@@ -8,6 +8,7 @@ import type { PiRecord } from '@polyforge/harness/parse';
 import { piExtensionHandshake, type PiExtensionLaunch } from '@polyforge/harness/picompat';
 import { label, modelRef, piEfforts, sameModel, sessionCommands } from '@polyforge/shared';
 import type { HarnessPicks, RuntimeOptions, SessionCommand } from '@polyforge/shared';
+import { DeliveryRefused } from './types.ts';
 import type { Adapter, HostToolsLaunch, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { readPi } from '../settings-service.ts';
 import { createPiExtensions, piAgentWorktree, piBackgroundTask, piForegroundAgent } from '../pi-extensions.ts';
@@ -26,7 +27,8 @@ import type { HistoryImage, RawImage } from '../history-images.ts';
 type RecordValue = Record<string, unknown>;
 type Command = 'get_state' | 'set_model' | 'set_thinking_level' | 'get_available_thinking_levels' |
   'prompt' | 'steer' | 'follow_up' | 'clear_queue' | 'abort' | 'get_commands' | 'get_session_stats' | 'compact';
-type Turn = { admission?: Promise<void>; accepted: boolean; settled?: { aborted: boolean }; cancelRequested: boolean };
+// `compact`: the turn is a manual compaction (/compact), which takes no steer or follow-up.
+type Turn = { admission?: Promise<void>; accepted: boolean; settled?: { aborted: boolean }; cancelRequested: boolean; compact?: boolean };
 type Dialog = { method: string; options: unknown; expiresAt?: number; timer?: NodeJS.Timeout };
 
 const executable = () => {
@@ -300,6 +302,7 @@ class PiRuntime implements Runtime {
       // Pi's RPC reads no `/compact` prompt (the command is its TUI's): its manual compaction, answered when it ends,
       // with the rest of the line as the instructions. A stop cancels it (abort); Pi's refusal is the turn's error.
       const instructions = compact[1]?.trim();
+      turn.compact = true;
       this.input.onEvent({ type: 'agent_start' });
       turn.admission = this.request('compact', instructions ? { customInstructions: instructions } : {}).then(() => undefined, (error: Error) => {
         if (!this.closing && !turn.cancelRequested) this.input.onEvent({ type: 'prompt_error', errorMessage: error.message });
@@ -329,6 +332,8 @@ class PiRuntime implements Runtime {
     this.validatePrompt(text);
     if (this.closing) throw new Error('Pi RPC is closed');
     if (this.stop) throw new Error('Pi session is stopping');
+    // Pi runs no agent turn while it compacts: a steer or follow-up would not be taken in. Nothing is written.
+    if (this.turn?.compact) throw new DeliveryRefused('pi-compacting', 'Pi is compacting the context; send once it ends.');
     if (!this.running) throw new Error('Pi session is not running');
     const delivery = this.request(mode === 'steer' ? 'steer' : 'follow_up', {
       message: text, ...(images?.length ? { images } : {}),

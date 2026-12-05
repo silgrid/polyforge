@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { IpcRenderer } from 'electron';
 import {
-  exposedWindowChrome, isThemeSource, themeSourceSetter, TRAFFIC_LIGHT_POSITION, TRAFFIC_LIGHT_ROW_HEIGHT,
+  exposedWindowChrome, isThemeSource, isWindowCanvas, themeSourceSetter, TRAFFIC_LIGHT_POSITION, TRAFFIC_LIGHT_ROW_HEIGHT,
   WINDOW_FULL_SCREEN, WINDOW_FULL_SCREEN_CHANGED, WINDOW_THEME_SOURCE, windowBackground, windowChrome, windowOptions,
 } from '../src/main/window-chrome.ts';
 
@@ -54,9 +54,11 @@ test('every window title is fixed and never carries the workstation address', ()
   }
 });
 
-test('the window background follows the system theme', () => {
+test('the window background follows the system theme, or the canvas of the page shown', () => {
   assert.equal(windowBackground(false), '#f7f7f8');
   assert.equal(windowBackground(true), '#1e1e20');
+  assert.equal(windowBackground(false, '#ecf3f0'), '#ecf3f0');
+  assert.equal(windowBackground(true, undefined), '#1e1e20');
   assert.deepEqual(windowOptions('darwin', true), {
     title: 'Polyforge', backgroundColor: '#1e1e20', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 16 },
   });
@@ -100,5 +102,19 @@ test('setThemeSource forwards only system, light or dark', () => {
   setThemeSource('dark');
   setThemeSource('system');
   for (const value of invalid) assert.throws(() => setThemeSource(value as never), TypeError);
-  assert.deepEqual(sent, [[WINDOW_THEME_SOURCE, 'dark'], [WINDOW_THEME_SOURCE, 'system']]);
+  assert.deepEqual(sent, [[WINDOW_THEME_SOURCE, 'dark', undefined], [WINDOW_THEME_SOURCE, 'system', undefined]]);
+});
+
+test('setThemeSource carries the page\'s canvas, a #rrggbb colour, and drops anything else', () => {
+  for (const value of ['#ecf3f0', '#F7F7F8', '#1e1e20']) assert.equal(isWindowCanvas(value), true, value);
+  const invalid = ['ecf3f0', '#ecf3f', '#ecf3f00', '#ecf3fg', 'red', 'rgb(236 243 240)', '', null, undefined, 1, {}, new String('#ecf3f0')];
+  for (const value of invalid) assert.equal(isWindowCanvas(value), false, String(value));
+
+  const { ipc, sent } = fakeIpc();
+  const setThemeSource = themeSourceSetter(ipc);
+  // 雾青: light, with its canvas.
+  setThemeSource('light', '#ecf3f0');
+  for (const value of invalid) setThemeSource('light', value as never);
+  assert.deepEqual(sent, [[WINDOW_THEME_SOURCE, 'light', '#ecf3f0'], ...invalid.map(() => [WINDOW_THEME_SOURCE, 'light', undefined])]);
+  assert.throws(() => setThemeSource('mist' as never, '#ecf3f0'), TypeError);
 });

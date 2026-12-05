@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 import { access, lstat, open, opendir, realpath, rename, unlink, type FileHandle } from 'node:fs/promises';
@@ -290,15 +291,41 @@ export type IndexLimits = { files: number; scanned: number };
 const indexLimits: IndexLimits = { files: 5000, scanned: 200_000 };
 
 /**
+ * What git lists below `location` when it lies in a repository — the tracked files and the untracked ones no ignore rule
+ * covers (`git ls-files --cached --others --exclude-standard`, as pi-web's file index) — as paths relative to it: the
+ * files, every folder above one, and the folders git lists whole (an untracked repository inside, `dir/`). Undefined
+ * outside a repository or when git cannot answer. Only a filter: the walk still reads every file through held folders.
+ */
+function gitListing(location: string): Promise<{ files: Set<string>; folders: Set<string>; whole: Set<string> } | undefined> {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+  return new Promise(resolve => execFile('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'],
+    { cwd: location, env: { ...env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' }, timeout: 10_000, killSignal: 'SIGKILL', maxBuffer: 64 << 20 },
+    (error, stdout) => {
+      if (error) return resolve(undefined);
+      const listing = { files: new Set<string>(), folders: new Set<string>(), whole: new Set<string>() };
+      for (const path of stdout.split('\0')) {
+        if (!path) continue;
+        const folder = path.endsWith('/');
+        const names = (folder ? path.slice(0, -1) : path).split('/');
+        for (let depth = 1; depth < names.length; depth++) listing.folders.add(names.slice(0, depth).join('/'));
+        (folder ? listing.whole : listing.files).add(names.join('/'));
+      }
+      resolve(listing);
+    }));
+}
+
+/**
  * GET /api/sessions/<id>/file-index: the regular files below the session's working directory, as paths relative to it,
  * for the composer's 「@」 menu (the page filters them). The same walk as the search's: breadth-first, each folder's
  * names in order, so shallower files come first; folders held and never entered through a symlink, .git and
- * node_modules left out. At most `limits.files` paths and `limits.scanned` entries read; `truncated` says a cap cut
- * the list short.
+ * node_modules left out. In a git repository only what git lists (gitListing): what .gitignore ignores is left out, and
+ * a folder holding none of git's files is not entered. At most `limits.files` paths and `limits.scanned` entries read;
+ * `truncated` says a cap cut the list short.
  */
 export async function indexSessionFiles(workspace: string, cwd: string, query: string, limits = indexLimits) {
   if (query) throw new HttpError(400, 'The file index does not accept query parameters.');
-  return inSessionDirectory(workspace, cwd, [], async (root, _location, recheck) => {
+  return inSessionDirectory(workspace, cwd, [], async (root, location, recheck) => {
+    const git = await gitListing(location);
     const files: string[] = [];
     let scanned = 0;
     let truncated = false;
@@ -306,16 +333,22 @@ export async function indexSessionFiles(workspace: string, cwd: string, query: s
       truncated ||= ++scanned > limits.scanned;
       return !truncated;
     };
-    const queue: string[][] = [[]];
+    // `all`: the folder is listed whole (no repository, or one git lists whole).
+    const queue: { segments: string[]; all: boolean }[] = [{ segments: [], all: !git }];
     for (let next = 0; next < queue.length && !truncated; next += 1) {
-      const segments = queue[next];
+      const { segments, all } = queue[next];
       for (const { name, directory } of await folderEntries(root, segments, count) ?? []) {
+        const path = [...segments, name].join('/');
         if (directory) {
-          if (!unsearched.has(name) && segments.length + 2 <= maxPathDepth) queue.push([...segments, name]);
-        } else if (files.length === limits.files) {
+          const whole = all || git!.whole.has(path);
+          if (!unsearched.has(name) && segments.length + 2 <= maxPathDepth && (whole || git!.folders.has(path))) {
+            queue.push({ segments: [...segments, name], all: whole });
+          }
+        } else if (!all && !git!.files.has(path)) continue;
+        else if (files.length === limits.files) {
           truncated = true;
           break;
-        } else files.push([...segments, name].join('/'));
+        } else files.push(path);
       }
     }
     await recheck();

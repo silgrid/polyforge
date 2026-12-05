@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { attachClaude } from '@polyforge/harness/frame';
 import { ClaudeContextUsage, claudeReportedModel } from '@polyforge/harness/parse';
-import { label, sessionCommands, usageStats } from '@polyforge/shared';
+import { claudeCommands, label, sessionCommands, usageStats } from '@polyforge/shared';
 import type { SessionCommand, UsageCategory, UsageStats } from '@polyforge/shared';
 import { DeliveryRefused } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
@@ -272,7 +272,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   let model: string | undefined;
   let effort: string | undefined;
   let permissionProfile: PermissionProfile | undefined;
-  // The names the last init frame listed after 「/」 (each turn starts with one); its skills are among them.
+  // The names the last init frame listed after 「/」 (each turn starts with one), less those the palette never offers
+  // (claudeCommands); its skills are among them.
   let listed: SessionCommand[] | undefined;
   const restrictedTools: readonly string[] = restricted ? workspaceToolNames(restricted.profile) : [];
   let confirmSelected = false;
@@ -906,7 +907,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       reportModel(raw.model);
       if (Array.isArray(raw.slash_commands)) {
         const skills: unknown[] = Array.isArray(raw.skills) ? raw.skills : [];
-        listed = sessionCommands(raw.slash_commands.map((name: unknown) => ({ name, source: skills.includes(name) ? 'skill' : 'command' })));
+        listed = claudeCommands(sessionCommands(raw.slash_commands.map((name: unknown) => ({ name, source: skills.includes(name) ? 'skill' : 'command' }))),
+          Array.isArray(raw.terminal_slash_commands) ? raw.terminal_slash_commands : []);
       }
       askUsage = summaryUsage(raw.claude_code_version);
     } else if (restricted && !permissionProfile && (raw.type === 'result' || raw.type === 'assistant')) {
@@ -1129,7 +1131,7 @@ export function createClaudeAdapter(select: SelectClaude): Adapter {
     },
     async commands(cwd) {
       const executable = await select();
-      return executable ? probeClaudeCommands(executable, cwd, childEnv()) : [];
+      return executable ? probeClaudeCommands(executable, cwd, childEnv()) : null;
     },
     start: input => start(input, select),
   };
