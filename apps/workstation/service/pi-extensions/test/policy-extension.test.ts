@@ -1,12 +1,16 @@
 // The policy extension as Pi drives it (polyforge#286 dev.31 AUTH-PI; design auth-model §2.2), with a fake `pi`: the
 // load refuses a missing or invalid policy, a confirmation goes through ctx.ui.confirm (RPC: extension_ui_request),
-// no UI or a subagent blocks instead of asking, and the startup proof carries the nonce, the digest and the tools.
+// no UI or a subagent blocks instead of asking, the startup proof carries the nonce, the digest and the tools, and a
+// subagent loads the same policy (its own worktree as its write root).
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { compilePiSession, normalize, presets, type Access } from '@polyforge/harness/access';
 import { POLICY_EXTENSION, registerPolicy, type PolicyBlock, type PolicyContext, type PolicyPi } from '../policy/index.ts';
 import { POLICY_ENV, POLICY_NONCE_ENV, SUBAGENT_ENV, reasons } from '../policy/policy.ts';
+import { POLICY_EXTENSION_PATH, childArgs, childEnv } from '../subagents/runtime.ts';
+import { BUILTIN_PROFILES } from '../subagents/profiles.ts';
 
 const T = { timeout: 10_000 };
 const cwd = '/work/repo';
@@ -92,4 +96,31 @@ test('the startup proof: one notify in RPC mode with the nonce, the policy\'s SH
   // outside RPC (a terminal pi) nothing is announced
   await handlers.get('session_start')!({ type: 'session_start' }, ctx(true, { mode: 'tui' }));
   assert.equal(notes.length, 1);
+});
+
+test('a subagent of a session under a policy loads it too (-e) with the same policy; without one its argv stays as it was', T, () => {
+  const profile = BUILTIN_PROFILES.get('explore')!;
+  const base = { sessionDir: '/d/s/a', agentId: 'a', profile, model: 'p/m', thinking: 'off' };
+  const plain = childArgs(base);
+  assert.equal(plain.includes('-e'), false);
+  const governed = childArgs({ ...base, policy: POLICY_EXTENSION_PATH });
+  assert.deepEqual(governed.filter(arg => !plain.includes(arg)), ['-e', POLICY_EXTENSION_PATH]);
+  assert.ok(governed.includes('--no-extensions'), 'an explicit -e still loads under --no-extensions');
+  assert.equal(POLICY_EXTENSION_PATH, fileURLToPath(new URL('../policy/index.ts', import.meta.url)));
+  const text = policyText(presets.guard);
+  assert.deepEqual(childEnv({ PATH: '/bin', [POLICY_ENV]: text, [POLICY_NONCE_ENV]: nonce }),
+    { PATH: '/bin', [POLICY_ENV]: text, [POLICY_NONCE_ENV]: nonce, [SUBAGENT_ENV]: '1' });
+});
+
+test('a subagent in its own worktree may write there instead of the parent\'s directory; read-only and anywhere stay as they are', T, () => {
+  const worktree = '/station/.polyforge-worktrees/repo-12345678/sub';
+  const workspace = JSON.parse(childEnv({ [POLICY_ENV]: policyText(presets.guard) }, worktree)[POLICY_ENV]!);
+  assert.deepEqual(workspace, { ...JSON.parse(policyText(presets.guard)), writeRoots: [worktree] });
+  for (const access of [{ files: 'read-only' as const }, { autonomy: 'ask' as const }]) {
+    const text = policyText(access);
+    assert.equal(childEnv({ [POLICY_ENV]: text }, worktree)[POLICY_ENV], text, JSON.stringify(access));
+  }
+  // a policy that does not read goes on unchanged: the child then refuses to load it
+  assert.equal(childEnv({ [POLICY_ENV]: '{' }, worktree)[POLICY_ENV], '{');
+  assert.equal(childEnv({}, worktree)[POLICY_ENV], undefined);
 });
