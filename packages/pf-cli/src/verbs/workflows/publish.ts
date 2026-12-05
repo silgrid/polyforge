@@ -90,7 +90,7 @@ async function prepare(cli: CliContext, input: WorkflowsPublishInput): Promise<P
   const requested = input.base ?? 0;
   if (!Number.isSafeInteger(requested) || requested < 0) throw new Error(`workflows publish: base ${requested} is no version`);
   const blockers: string[] = [];
-  const { root, release } = await hostLanes(cli);
+  const { root, release } = await hostLanes(cli, 'workflows publish');
   const judged = judgeLane(dir, root);
   const name = judged.lane?.name || baseName(dir);
   const sl: JudgedLane = { name, dir, source: SourceWorkspace, lane: judged.lane, errors: judged.errors, shadowed: false };
@@ -108,11 +108,8 @@ async function prepare(cli: CliContext, input: WorkflowsPublishInput): Promise<P
   }
   if (!WORKFLOW_NAME_RE.test(name)) blockers.push(`${JSON.stringify(name)} is not a workflow name (^[a-z][a-z0-9-]{0,39}$)`);
   if (builtinName(root, name)) blockers.push(`${name} is the name of a built-in lane this host ships: a public workflow of that name would never run where the built-in one is installed — rename the lane (its directory and workflow.yaml name)`);
-  const files: WorkflowArchiveFile[] = [];
-  for (const f of laneFiles(dir)) {
-    if (f.symlink) continue; // check reports it (WFL-193), and an archive cannot carry it
-    files.push({ path: f.path, bytes: readFileSync(join(dir, f.path)) });
-  }
+  const entries = laneFiles(dir).filter((f) => !f.symlink); // check reports a symlink (WFL-193); an archive cannot carry one
+  const files: WorkflowArchiveFile[] = entries.map((f) => ({ path: f.path, bytes: readFileSync(join(dir, f.path)) }));
   const bad = checkWorkflowFiles(files);
   if (bad !== null) blockers.push(`the files are no version: ${bad}`);
   const archive = bad === null ? encodeWorkflowArchive(files) : Buffer.alloc(0);
@@ -143,7 +140,7 @@ async function prepare(cli: CliContext, input: WorkflowsPublishInput): Promise<P
     }
     const same = (workflow.versions ?? []).find((v) => v.content_hash === contentHash);
     if (same !== undefined) blockers.push(`the content equals ${refText(name, same.version)}: nothing to publish`);
-    before = textMap((await readPublicVersion(hub, { name, version: latest })).files);
+    before = textMap((await readPublicVersion(hub, { name, version: latest }, workflow)).files);
   } else if (requested !== 0) {
     blockers.push(`${name} is not published yet: its first version takes no --base`);
   }
@@ -152,7 +149,7 @@ async function prepare(cli: CliContext, input: WorkflowsPublishInput): Promise<P
     publisher: workflow ? workflow.publisher_name || workflow.publisher_user_id : '', latest,
     content_hash: contentHash, contract: ContractVersion, built_against: release,
     size: files.reduce((n, f) => n + f.bytes.length, 0),
-    files: laneFiles(dir).filter((f) => !f.symlink).map((f) => ({ path: f.path, size: f.size, sha256: f.sha256 })),
+    files: entries.map((f) => ({ path: f.path, size: f.size, sha256: f.sha256 })),
     derived_from: derived, policy_summary: judged.summary, validate, check,
     diff: diffFiles(before, textMap(files)), blockers,
   };

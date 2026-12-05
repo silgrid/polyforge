@@ -65,7 +65,7 @@ export interface InstallPlan {
 export async function workflowsInstallPlan(cli: CliContext, input: WorkflowsInstallInput): Promise<InstallPlan> {
   if (input.project === '') throw new Error('workflows install: name the project (--project <p>)');
   if (!WORKFLOW_NAME_RE.test(input.name)) throw new Error(`workflows install: ${JSON.stringify(input.name)} is not a workflow name`);
-  const { root } = await hostLanes(cli);
+  const { root } = await hostLanes(cli, 'workflows install');
   const hub = await hubFor(cli, input.project);
   const ref: VersionRef = { name: input.name, version: input.version ?? null };
   const pv = await readPublicVersion(hub, ref);
@@ -87,7 +87,7 @@ export async function workflowsInstallPlan(cli: CliContext, input: WorkflowsInst
   const wait = looserRefusal(at, looser, input.confirmRelaxations === true);
   if (wait !== null) blockers.push(wait);
   let before = new Map<string, string>();
-  if (from !== null && from.version !== version) before = textMap((await readPublicVersion(hub, { name: input.name, version: from.version })).files);
+  if (from !== null && from.version !== version) before = textMap((await readPublicVersion(hub, { name: input.name, version: from.version }, pv.workflow)).files);
   const after = from !== null && from.version === version ? before : textMap(pv.files);
   return {
     project: input.project, name: input.name, version, content_hash: pv.version.content_hash, status: pv.workflow.status,

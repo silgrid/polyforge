@@ -376,3 +376,13 @@ test('looser access: clone and install wait for the operator\'s confirmation (se
     assert.equal(r.code, 0, r.stderr);
   });
 });
+
+test('no station: the registry subcommands that judge a lane say so, naming the subcommand', T, () => withBench(async (b) => {
+  const dir = writeLane(join(b.dir, 'src'), 'alpha', laneFiles('alpha'));
+  const env = { PF_DAEMON_SOCKET: join(b.dir, 'nowhere', 'pf.sock') };
+  const r = await pf(b, ['workflows', 'publish', dir], { env });
+  assert.equal(r.code, 1);
+  assert.equal(r.stderr, 'pf: workflows publish: no lane set — the station does not answer or names no workflows dir; start the station (the workstation launcher runs it)\n');
+  const c = await pf(b, ['workflows', 'install', 'alpha', '--project', 'p'], { env });
+  assert.match(c.stderr, /^pf: workflows install: no lane set/);
+}));

@@ -45,7 +45,7 @@ export interface CloneSource {
  * the public version (the newest when none is named; a tombstone's too). Nothing is written.
  */
 export async function workflowsCloneSource(cli: CliContext, ref: VersionRef): Promise<CloneSource> {
-  const { root, release } = await hostLanes(cli);
+  const { root, release } = await hostLanes(cli, 'workflows clone');
   if (ref.version === null && builtinName(root, ref.name)) {
     const files = filesOfDir(join(root, ref.name));
     const hash = workflowArchiveHash(encodeWorkflowArchive(files));
@@ -99,7 +99,7 @@ function shellWord(s: string): string {
 export async function workflowsClone(cli: CliContext, input: WorkflowsCloneInput): Promise<CloneResult> {
   const as = input.as;
   if (!WORKFLOW_NAME_RE.test(as)) throw new Error(`workflows clone: --as ${JSON.stringify(as)} is not a workflow name (^[a-z][a-z0-9-]{0,39}$)`);
-  const { root } = await hostLanes(cli);
+  const { root } = await hostLanes(cli, 'workflows clone');
   if (builtinName(root, as)) throw new Error(`workflows clone: ${as} is the name of a built-in lane this host ships — choose another name`);
   const hub = await hubFor(cli);
   let taken: api.Workflow | null = null;
