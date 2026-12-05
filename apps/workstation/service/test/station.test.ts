@@ -2265,14 +2265,17 @@ test('over plain HTTP the login cookie has no Secure flag, and Host and Origin a
   assert.equal((await login(raw, { origin: 'http://evil.test', 'sec-fetch-site': 'cross-site' })).status, 403);
   const res = await login(raw, browser);
   assert.equal(res.status, 200);
-  const setCookie = res.headers.get('set-cookie')!;
+  // A browser at an origin with an explicit port gets its port's cookie too (several hosts at one address, dev.31).
+  const [setCookie, portCookie] = res.headers.getSetCookie();
   assert.match(setCookie, /^pi_web_session=[^;]+; HttpOnly; SameSite=Strict; Path=\/; Max-Age=\d+$/);
+  assert.equal(portCookie, setCookie.replace(/^pi_web_session=/, 'pi_web_session_30141='));
   const cookie = setCookie.split(';', 1)[0];
   assert.equal((await raw('/api/sessions', { headers: { cookie, 'sec-fetch-site': 'same-origin' } })).status, 200);
   assert.equal((await raw('/api/sessions', { headers: { cookie, host: 'office.example.test' } })).status, 403);
   assert.equal((await raw('/api/sessions', { headers: { cookie, 'sec-fetch-site': 'cross-site' } })).status, 403);
   const logout = await raw('/api/web-auth', { method: 'DELETE', headers: { cookie, ...browser } });
-  assert.equal(logout.headers.get('set-cookie'), 'pi_web_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+  assert.deepEqual(logout.headers.getSetCookie(), ['pi_web_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0',
+    'pi_web_session_30141=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0']);
 });
 
 test('sessions carry their registered workspace and the general flag; new sessions need the root or a registered workspace', { timeout: 10_000 }, async t => {
