@@ -114,7 +114,7 @@ test('Claude CLI: a truncating resume continues the same native session from bef
   let exited = Promise.withResolvers<void>();
   const start = (resumeAt?: string) => {
     exited = Promise.withResolvers<void>();
-    return claude.start({ id, cwd, stateDir, ...(resumeAt ? { resumeAt } : {}), onEvent: event => events.push(event),
+    return claude.start({ id, cwd, stateDir, access: undefined, ...(resumeAt ? { resumeAt } : {}), onEvent: event => events.push(event),
       onExit: error => { exits.push(error); exited.resolve(); } });
   };
   const ask = async (prompt: string) => {

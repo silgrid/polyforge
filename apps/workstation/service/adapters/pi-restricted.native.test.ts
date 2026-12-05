@@ -8,7 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { allowAll } from '@polyforge/harness/access';
 import { pi } from './pi.ts';
+import { accessFromProfile } from '../permissions.ts';
 import type { PermissionProfile } from '../permissions.ts';
 import type { Runtime } from './types.ts';
 
@@ -162,21 +164,21 @@ export default pi => pi.registerCommand('canary', { handler: async () => {} });`
 
   const context = (profile: PermissionProfile | undefined, authorizePermissionApplication = () => { authorizations++; }) => {
     const closed = Promise.withResolvers<void>();
-    return { id, cwd, stateDir, permissionProfile: profile, authorizePermissionApplication,
+    return { id, cwd, stateDir, access: accessFromProfile('pi', profile), authorizePermissionApplication,
       onEvent: (event: Wire) => events.push(event), onExit: () => closed.resolve(), closed: closed.promise };
   };
   async function start(profile: PermissionProfile | undefined) {
     const launch = context(profile);
     current = await pi.start(launch);
     exit = launch.closed;
-    assert.equal(current.permissionProfile?.(), profile);
+    assert.deepEqual(current.access?.(), accessFromProfile('pi', profile) ?? allowAll);
     assert.equal(current.options?.().model?.id, model);
     return current;
   }
   async function stop() {
     assert.ok(current);
     current.close();
-    assert.equal(current.permissionProfile?.(), undefined);
+    assert.equal(current.access?.(), undefined);
     await exit;
     current = undefined;
   }
@@ -209,7 +211,12 @@ export default pi => pi.registerCommand('canary', { handler: async () => {} });`
     assert.ok(requests.length > start);
   }
 
-  const capability = pi.permissionCapability!.bind(pi);
+  // The dev.30 profiles the capability lets start.
+  const capability = async (...args: Parameters<NonNullable<typeof pi.accessCapability>>) => {
+    const refusal = (await pi.accessCapability!(...args)).refusal;
+    return { profiles: (['confirm', 'workspace', 'read-only'] as const).filter(profile => refusal(accessFromProfile('pi', profile)!) === undefined),
+      reason: refusal(accessFromProfile('pi', 'workspace')!) };
+  };
   await rm(join(agent, 'settings.json'));
   assert.deepEqual((await capability(cwd)).profiles, []);
   assert.deepEqual((await capability(cwd, { model: selected })).profiles, ['confirm', 'workspace', 'read-only']);
@@ -221,7 +228,7 @@ export default pi => pi.registerCommand('canary', { handler: async () => {} });`
   const fresh = { ...context('read-only'), id: emptyId, stateDir: emptyState };
   current = await pi.start(fresh);
   exit = fresh.closed;
-  assert.equal(current.permissionProfile?.(), 'read-only');
+  assert.deepEqual(current.access?.(), accessFromProfile('pi', 'read-only'));
   assert.deepEqual(await readdir(emptyState), [`${emptyId}.jsonl`]);
   assert.equal(JSON.parse((await readFile(join(emptyState, `${emptyId}.jsonl`), 'utf8')).split('\n')[0]).cwd, cwd);
   await stop();
@@ -367,7 +374,7 @@ writeFileSync(${JSON.stringify(closedMarker)}, 'closed');
   const replacement = { ...context('read-only'), requested: { model: next } };
   current = await pi.start(replacement);
   exit = replacement.closed;
-  assert.equal(current.permissionProfile?.(), 'read-only');
+  assert.deepEqual(current.access?.(), accessFromProfile('pi', 'read-only'));
   assert.deepEqual(current.options?.().model, next);
   const replacementStart = requests.length;
   await settled(await prompt('explicit replacement', []));
