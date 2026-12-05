@@ -123,7 +123,7 @@ export const commands: readonly Command[] = [
   row('machines', GroupMgmt, 'admin', 'Machine identity/liveness face (M3, admin only; rekey is admin-only)'),
   row('projects', GroupMgmt, 'admin', 'Project and membership management (M3), plus the hard delete'),
   row('backup', GroupMgmt, 'admin', 'Write a database snapshot on the server (M4, admin only; every memory, no git repos)'),
-  row('cell', GroupMgmt, 'config', "Cells of this Host (one per AIHub profile): list — read-only; the workstation's settings add, change and remove them", true),
+  row('cell', GroupMgmt, 'config', "Cells of this Host (one per AIHub profile): list — read-only; the host page's 设置 › AIHub › 连接 adds, changes and removes them", true),
   row('doctor', GroupDiag, 'doctor', "Check this daemon's health: config, workspace mapping and layout, connectivity, harness setup", true),
   own('version', GroupDiag, 'Print the build version of this pf binary', true, async () => (await import('./version.ts')).versionVerb),
   row('init', GroupDiag, 'config', "Give a workspace its local layout: scratch/, the layout section of AGENTS.md (else CLAUDE.md), the default memory_policy block in the routed Cell's config file", true),
