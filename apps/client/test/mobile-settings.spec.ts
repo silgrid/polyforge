@@ -22,7 +22,9 @@ const nav = (page: Page) => settings(page).getByRole('navigation', { name: '设�
 const go = (page: Page, name: string) => nav(page).getByRole('button', { name, exact: true }).click();
 const head = (page: Page) => settings(page).locator('.pf-settings-head');
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
-const pages = ['外观', '使用偏好', '终端', '此主机', 'GitHub', '对外访问', '手机', '开发环境', 'Harness', '子代理', '能力档', '连接', '项目', '工作空间'];
+/** The navigation's groups as listed: each its title ('' for none), then its pages. */
+const listed = (page: Page) => nav(page).getByRole('group').evaluateAll(groups => groups.map(group =>
+  [group.querySelector('.pf-settings-nav-title')?.textContent ?? '', ...[...group.querySelectorAll('button')].map(row => row.textContent)]));
 
 async function box(locator: Locator) {
   const found = await locator.boundingBox();
@@ -67,13 +69,20 @@ test.describe('in the page, a phone browser', () => {
     const { width, height } = page.viewportSize()!;
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width, height });
     await level(page, '设置', undefined, '关闭设置');
-    // The desktop's groups and pages, in its order: 界面, 主机 and AIHub under their titles, the others untitled.
-    await expect(nav(page).getByRole('group')).toHaveCount(5);
+    // 界面, 主机 and AIHub under their titles, the others untitled (Harness, 子代理, 能力档; 工作空间).
     await expect(nav(page).locator('.pf-settings-nav-title')).toHaveText(['界面', '主机', 'AIHub']);
-    for (const [title, rows] of [['界面', pages.slice(0, 3)], ['主机', pages.slice(3, 8)], ['AIHub', pages.slice(11, 13)]] as const) {
-      await expect(nav(page).getByRole('group', { name: title, exact: true }).getByRole('button')).toHaveText([...rows]);
-    }
-    await expect(nav(page).getByRole('button')).toHaveText(pages);
+    const phoneList = await listed(page);
+    expect(phoneList.map(([title, first]) => [title, first])).toEqual([['界面', '外观'], ['主机', '此主机'], ['', 'Harness'], ['AIHub', '连接'],
+      ['', '工作空间']]);
+    // The desktop's table: wider than a phone the same window shows the desktop's navigation, the same groups and pages
+    // in the same order, and back at a phone's width the list again.
+    await page.setViewportSize({ width: 1000, height });
+    await expect(settings(page)).not.toHaveAttribute('data-phone');
+    await expect(head(page).getByRole('button', { name: '关闭设置', exact: true })).toBeVisible();
+    expect(await listed(page)).toEqual(phoneList);
+    await page.setViewportSize({ width, height });
+    await expect(settings(page)).toHaveAttribute('data-phone', 'true');
+    await level(page, '设置', undefined, '关闭设置');
     for (const row of await nav(page).getByRole('button').all()) {
       const { x, width: rowWidth, height: rowHeight } = await box(row);
       expect(rowHeight).toBeGreaterThanOrEqual(48);
