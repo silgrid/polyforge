@@ -900,6 +900,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       if (workspaces.deletedAt(session.cwd)) throw new HttpError(409, readOnlySession, { accepted: false });
       admitWrite();
       switch (input.type) {
+        // The composer's 「/」 palette; a Pi session's own Pi answers, so it may start here as 恢复 starts it.
+        case 'get_commands':
+          if (Object.keys(input).length !== 1) throw new HttpError(400, 'get_commands takes no other field.', { accepted: false });
+          return json(res, 200, { ...await host.commands(() => authorizeRequest(token)) });
         case 'set_harness_options':
           return json(res, 200, await host.configureHarness(input.change, () => authorizeRequest(token)));
         case 'fork': {
