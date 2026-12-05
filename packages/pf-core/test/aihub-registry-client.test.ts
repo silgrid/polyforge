@@ -42,7 +42,7 @@ test('the shared archive vector: the bytes and the hash the Go store pins', { ti
 
 test('every registry method: method, request URI and body on the wire; the typed answer', { timeout: 10_000 }, async () => {
   const version = '{"name":"demo","version":2,"content_hash":"sha256:ab","contract":1,"size":20,"published_at":"t","files":[{"path":"workflow.yaml","size":12,"sha256":"cd"}]}';
-  const workflow = '{"name":"demo","publisher_user_id":"usr_a","derived_from":null,"status":"active","created_at":"t","latest_version":2}';
+  const workflow = '{"name":"demo","publisher_user_id":"usr_a","derived_from":null,"status":"active","scope":"project","project_id":"prj_1","project":"alpha","created_at":"t","latest_version":2}';
   const install = '{"project_id":"prj_1","name":"demo","version":2,"content_hash":"sha256:ab","installed_by":"usr_a","installed_at":"t","status":"active","latest_version":2}';
   const archive = encodeWorkflowArchive(files);
   const { t, sent } = fake([
@@ -52,6 +52,7 @@ test('every registry method: method, request URI and body on the wire; the typed
     { status: 200, body: version },
     { status: 200, body: archive, type: 'application/octet-stream' },
     { status: 201, body: version },
+    { status: 200, body: workflow },
     { status: 200, body: workflow },
     { status: 200, body: `{"installs":[${install}]}` },
     { status: 200, body: `{"install":${install},"repinned":["wi_1"]}` },
@@ -65,9 +66,10 @@ test('every registry method: method, request URI and body on the wire; the typed
   assert.equal((await c.getWorkflow('demo')).latest_version, 2);
   assert.equal((await c.getWorkflowVersion('demo', 2)).files?.[0]?.path, 'workflow.yaml');
   assert.deepEqual(await c.workflowArchive(workflowArchiveHash(archive)), archive);
-  const req = { base: 1, contract: 1, built_against: 'v0.3.0-dev.31', content_hash: workflowArchiveHash(archive), policy_summary: { steps: {} }, archive };
+  const req = { base: 0, scope: 'project', project: 'alpha', contract: 1, built_against: 'v0.3.0-dev.31', content_hash: workflowArchiveHash(archive), policy_summary: { steps: {} }, archive };
   assert.equal((await c.publishWorkflow('demo', req)).version, 2);
   await c.deleteWorkflow('demo');
+  assert.equal((await c.widenWorkflow('demo')).scope, 'project');
   assert.equal((await c.projectWorkflows('alpha')).installs?.length, 1);
   assert.deepEqual((await c.installWorkflow('alpha', 'demo', { version: 2, repin_unclaimed: true })).repinned, ['wi_1']);
   await c.uninstallWorkflow('alpha', 'demo');
@@ -82,17 +84,19 @@ test('every registry method: method, request URI and body on the wire; the typed
     `GET /api/v1/workflow-archives/${hex}`,
     'POST /api/v1/workflows/demo/versions',
     'DELETE /api/v1/workflows/demo',
+    'POST /api/v1/workflows/demo/widen',
     'GET /api/v1/projects/alpha/workflows',
     'PUT /api/v1/projects/alpha/workflows/demo',
     'DELETE /api/v1/projects/alpha/workflows/demo',
     'POST /api/v1/work-items/alpha%233/repin',
   ]);
   assert.deepEqual(sent[5]!.body, {
-    base: 1, contract: 1, built_against: 'v0.3.0-dev.31', content_hash: workflowArchiveHash(archive),
+    base: 0, scope: 'project', project: 'alpha', contract: 1, built_against: 'v0.3.0-dev.31', content_hash: workflowArchiveHash(archive),
     policy_summary: { steps: {} }, archive: archive.toString('base64'),
   });
-  assert.deepEqual(sent[8]!.body, { version: 2, repin_unclaimed: true });
-  assert.deepEqual(sent[10]!.body, { version: 2 });
+  assert.deepEqual(sent[7]!.body, {});
+  assert.deepEqual(sent[9]!.body, { version: 2, repin_unclaimed: true });
+  assert.deepEqual(sent[11]!.body, { version: 2 });
 });
 
 test('an AIHub without the registry: the plain-text 404 is registryAbsent, a typed CORE-404 is not', { timeout: 10_000 }, async () => {
