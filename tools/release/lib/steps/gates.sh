@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
 # gates (bundle, app, image, full; RELFLOW A): the six security gates of a release as one step, on exactly the bytes
-# this run uploads (W/channel/upload from stage, and W/release/dev2/<arch> while /bundle/dev2 is not frozen), after
-# stage and before rehearse: nothing reaches the VM unless every gate passes. One report, W/gates/report.txt (a
-# PASS/FAIL/SKIP line per gate, then each gate's lines); any FAIL fails the step. Read only outside W/gates and the
-# scan cache.
+# this run uploads (W/channel/upload from stage), after stage and before rehearse: nothing reaches the VM unless every
+# gate passes. One report, W/gates/report.txt (a PASS/FAIL/SKIP line per gate, then each gate's lines); any FAIL fails
+# the step. Read only outside W/gates and the scan cache.
 #  1. secrets: lib/gates/secret-scan.py --self-test (throwaway keys), then every uploaded file, nested archives to depth
 #     8, for the signing key (DIST_KEY = KEY on dev, stdin only, scan_with_key; --expect-key-id = DIST_PUBKEY's id: the
 #     key on stdin is the channel's) and generic secrets; known
 #     harmless matches in lib/gates/secret-allow.tsv; cache STATE_DIR/scan-cache (unchanged content is replayed);
 #     hits W/gates/secret-hits.tsv (categories, member paths, match digests: never content);
 #  2. trust chain: the mirror's live dl/keys/<channel>.pem is DIST_PUBKEY (key id DEV_KEY_ID on dev); every staged
-#     envelope and the dev2 manifest.sig verify with it (lib/gates/envelopes.mjs); the host images' channel.json,
-#     app.asar and install-mac.sh carry that key only (lib/gates/trust-chain.py);
+#     envelope verifies with it (lib/gates/envelopes.mjs); the host images' channel.json, app.asar and install-mac.sh
+#     carry that key only (lib/gates/trust-chain.py);
 #  3. test knobs: the knob-audit step (before stage) ended 0 and W/knob-audit/report.txt has no FAIL line;
 #  4. APK (when one is staged): the APK's own source's android/e2e/check_apk_hooks.py --owner (W/android-src from
 #     android-smoke, else V/android), aapt2 from android_build_tools;
@@ -29,8 +28,6 @@ report=$out/report.txt
 VM_CHECK=${RELEASE_VM_CHECK:-$VM_KIT/vm-check.sh}
 want_id=$(key_id "$DIST_PUBKEY" "$DIST_CHANNEL")
 live_key=$MIRROR_ROOT/dl/keys/$DIST_CHANNEL.pem
-dev2=()
-if in_plan "$MODE" publish-legacy; then for arch in "${ARCHES[@]}"; do dev2+=("$W/release/$CHANNEL/$arch"); done; fi
 jobs=$(nproc 2> /dev/null || echo 4)
 (( jobs <= 8 )) || jobs=8
 fails=0
@@ -44,14 +41,14 @@ gate() {   # gate N NAME LOG CMD...: one gate, CMD's output in LOG; PASS when CM
 skip() { verdicts+=("SKIP  门 $1 $2：$3"); }
 in_dry() { if dry; then printf '    $ %s\n' "$(shq "$@")"; else "$@"; fi; }
 
-note "上传内容：$up（stage 的产物）$( (( ${#dev2[@]} )) && printf ' + %s' "${dev2[*]}")；报告 $report"
+note "上传内容：$up（stage 的产物）；报告 $report"
 run rm -rf "$out"
 run mkdir -p "$out"
 if ! dry; then
   [[ -f $up/PROMOTE.json ]] || die "没有 $up/PROMOTE.json：先跑 stage"
-  mapfile -t files < <(find "$up" "${dev2[@]}" -type f | LC_ALL=C sort)
+  mapfile -t files < <(find "$up" -type f | LC_ALL=C sort)
 else
-  files=("$up/…" "${dev2[@]/%//…}")
+  files=("$up/…")
 fi
 
 # 1. secrets
@@ -73,7 +70,7 @@ trust() {
     [[ $DIST_CHANNEL != dev || $want_id == "$DEV_KEY_ID" ]] || { echo "公钥的 key id $want_id 不是 $DEV_KEY_ID"; return 1; }
   fi
   in_dry node "$LIB/gates/envelopes.mjs" "$P/workstation/channel/envelope.mjs" "$live_key" "$want_id" "$DIST_CHANNEL" \
-    "$VERSION" "$up/files" "${dev2[@]}" || return 1
+    "$VERSION" "$up/files" || return 1
   linux=$(find "$up/files/dl/channels/$DIST_CHANNEL/base" -name '*.tar.zst' 2> /dev/null | head -n 1)
   mac=$(find "$up/files/dl/channels/$DIST_CHANNEL/mac" -name '*.zip' 2> /dev/null | head -n 1)
   install=$up/files/site/install-mac.sh

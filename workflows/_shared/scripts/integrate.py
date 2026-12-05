@@ -112,16 +112,15 @@ import argparse  # noqa: E402
 import datetime  # noqa: E402
 import hashlib  # noqa: E402
 import json  # noqa: E402
-import re  # noqa: E402
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple  # noqa: E402
 
-from pfstep import atomic, git, gotext, gostr, jsonout, result, stepenv  # noqa: E402
+from pfstep import atomic, git, gotext, jsonout, layout, result, stepenv  # noqa: E402
 from pfstep import integration as rules  # noqa: E402
 from pfstep import godecode as gd  # noqa: E402
 from pfstep.hub import HubError  # noqa: E402
 from pfstep.hub import Runner as HubRunner  # noqa: E402
 from pfstep.hub import runner as hub_runner  # noqa: E402
-from pfstep.gotext import quote, short_sha, trim_space  # noqa: E402
+from pfstep.gotext import or_text, quote, short, trim_space  # noqa: E402
 from pfstep.invoke import Invocation, Parser  # noqa: E402
 
 COMMAND = "integrate.py"
@@ -156,10 +155,6 @@ ERR_DAEMON_NOT_FOUND = "DAEMON-404"
 
 def now_stamp() -> str:
     return result.stamp(datetime.datetime.now(datetime.timezone.utc))
-
-
-def or_text(s: str, alt: str) -> str:
-    return alt if not trim_space(s) else s
 
 
 def or_id(slug: str, wid: str) -> str:
@@ -245,29 +240,13 @@ def is_ancestor(directory: str, a: str, b: str) -> bool:
     return git_ok(directory, "merge-base", "--is-ancestor", a, b)
 
 
-_GREEN_NAME = re.compile(r"green/([0-9]{8})-([0-9]+)", re.ASCII)
-
-
-def newest_green_of(names: Sequence[str]) -> str:
-    """The newest well-formed green tag of names: the date, then the number."""
-    best, bd, bn = "", "", -1
-    for t in names:
-        m = _GREEN_NAME.fullmatch(t)
-        if m is None:
-            continue
-        k = int(m.group(2))
-        if m.group(1) > bd or (m.group(1) == bd and k > bn):
-            best, bd, bn = t, m.group(1), k
-    return best
-
-
 def newest_green(directory: str, ref: str) -> str:
     """The newest green tag merged into ref ("" = none)."""
     try:
         out = git_run(directory, "tag", "--list", "green/*", "--merged", ref)
     except GitError:
         return ""
-    return newest_green_of(gotext.fields(out))
+    return rules.newest_green_of(gotext.fields(out))
 
 
 def green_containing(directory: str, c: str) -> str:
@@ -276,7 +255,7 @@ def green_containing(directory: str, c: str) -> str:
         out = git_run(directory, "tag", "--list", "green/*", "--contains", c)
     except GitError:
         return ""
-    return newest_green_of(gotext.fields(out))
+    return rules.newest_green_of(gotext.fields(out))
 
 
 # ---------------------------------------------------------------------------
@@ -624,10 +603,10 @@ def take_batch(repo_dir: Callable[[str], str], heads: Dict[str, Dict[str, str]],
             for c in mc[repo]:
                 if ph is None:
                     if not outside:
-                        outside = "its merge %s is in %s, which is no task repo of the batch" % (short_sha(c), repo)
+                        outside = "its merge %s is in %s, which is no task repo of the batch" % (short(c), repo)
                 elif not is_ancestor(d, c, ph["head"]):
                     if not outside:
-                        outside = "its merge %s in %s is not in the pinned head %s (merged after the pin)" % (short_sha(c), repo, short_sha(ph["head"]))
+                        outside = "its merge %s in %s is not in the pinned head %s (merged after the pin)" % (short(c), repo, short(ph["head"]))
                 elif not ph["green"] or not is_ancestor(d, c, "refs/tags/" + ph["green"]):
                     fresh[repo] = True
         if outside:
@@ -645,7 +624,7 @@ def take_batch(repo_dir: Callable[[str], str], heads: Dict[str, Dict[str, str]],
         elif green_at and green_at == ph["head"]:
             ph["skip"] = "at its newest green tag " + ph["green"]
         elif (snap["red_heads"] or {}).get(repo, "") == ph["head"]:
-            ph["skip"] = "at the head the last red gate judged (" + short_sha(ph["head"]) + ")"
+            ph["skip"] = "at the head the last red gate judged (" + short(ph["head"]) + ")"
         elif not fresh_all.get(repo):
             ph["skip"] = "no landed merge in it awaits a green tag"
         if ph["skip"]:
@@ -765,19 +744,6 @@ def holds_of(repo_dir: Callable[[str], str], snap: Mapping[str, Any]) -> List[Di
     return out
 
 
-def capsule_repos(capsule_dir: str) -> Tuple[str, List[str]]:
-    """The capsule root and its task repos (the clones under repos/,
-    sorted); ValueError naming why they are unreadable."""
-    root = os.path.abspath(capsule_dir)
-    rd = os.path.join(root, "repos")
-    try:
-        entries = list(os.scandir(rd))
-    except OSError as err:
-        raise ValueError("--capsule %s: the task repos: %s" % (root, gotext.os_error("open", err))) from None
-    out = [e.name for e in entries if e.is_dir(follow_symlinks=False) and os.path.exists(os.path.join(rd, e.name, ".git"))]
-    return root, sorted(out)
-
-
 def _parser(sub: str) -> Parser:
     p = Parser(COMMAND + " " + sub)
     p.add_argument("--pool", default="", help="a pool snapshot file (default: the pool read now through the step's hub, pf step hub list/get)")
@@ -794,7 +760,7 @@ def collect(inv: Invocation, args: List[str], environ: Mapping[str, str], hub: H
     if ns.rest:
         return inv.usage("unexpected arguments [%s]" % " ".join(ns.rest))
     try:
-        root, repos = capsule_repos(ns.capsule)
+        root, repos = layout.task_repos(ns.capsule)
     except ValueError as err:
         return inv.usage(str(err))
     try:
@@ -1172,7 +1138,7 @@ def _close_run(inv: Invocation, ns: argparse.Namespace, environ: Mapping[str, st
     if not ns.batch:
         return inv.usage("--batch <file> is required")
     try:
-        root, repos = capsule_repos(ns.capsule)
+        root, repos = layout.task_repos(ns.capsule)
     except ValueError as err:
         return inv.usage(str(err))
     try:
@@ -1288,7 +1254,7 @@ def _close_run(inv: Invocation, ns: argparse.Namespace, environ: Mapping[str, st
                 # pass beside a red repo is the red batch's, never a refusal
                 if not untagged:
                     untagged = "%s passed the gate at %s but carries no green tag (gate.py --mark-green did not write it): the batch cannot close green" % (
-                        repo, short_sha(res["commit"]))
+                        repo, short(res["commit"]))
                 continue
             greens[repo] = res["commit"]
             f["tags"][repo] = rd_["tag"]
@@ -1427,9 +1393,9 @@ def read_records_in(path: str) -> List[Dict[str, Any]]:
             # an attrs hub write rides the records file as written — the
             # integration_fix marker a fix ticket's file write is followed
             # by (the daemon judges its shape and whitelist at the batch)
-            if not isinstance(e.get("target"), str) or not gostr.trim_space(e["target"]):
+            if not isinstance(e.get("target"), str) or not gotext.trim_space(e["target"]):
                 raise InputError("%s is an attrs write naming no work item (target)" % at)
-            if not isinstance(e.get("name"), str) or not gostr.trim_space(e["name"]):
+            if not isinstance(e.get("name"), str) or not gotext.trim_space(e["name"]):
                 raise InputError("%s is an attrs write naming no attrs key (name)" % at)
             if "value" not in e:
                 raise InputError("%s is an attrs write carrying no value" % at)

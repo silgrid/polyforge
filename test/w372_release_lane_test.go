@@ -593,8 +593,8 @@ func w372AssertResumedOnce(t *testing.T, w *relWorld, out string) {
 			t.Fatalf("resume output lacks %q:\n%s", want, out)
 		}
 	}
-	if n := len(w372ReleaseFiles(t, w, "v1.2.1")); n != 4 {
-		t.Fatalf("release v1.2.1 has %d assets, want 4: %v", n, w372ReleaseFiles(t, w, "v1.2.1"))
+	if n := len(w372ReleaseFiles(t, w, "v1.2.1")); n != 3 {
+		t.Fatalf("release v1.2.1 has %d assets, want 3: %v", n, w372ReleaseFiles(t, w, "v1.2.1"))
 	}
 	if vout, err := w.run(nil, "--verify", "v1.2.1"); err != nil {
 		t.Fatalf("the resumed release must pass --verify: %v\n%s", err, vout)
@@ -619,7 +619,7 @@ func TestW372ReleaseResumesAfterAFailureAfterTheClaim(t *testing.T) {
 			t.Fatalf("the re-run must resume v1.2.1: %v\n%s", err, out)
 		}
 		calls := w.calls()
-		for _, want := range []string{"xrefs", "build", "audit", "docker build", "docker push", "npm pack", "gh release create v1.2.1"} {
+		for _, want := range []string{"xrefs", "build", "audit", "docker build", "docker push", "gh release create v1.2.1"} {
 			if relIndex(calls, want) < 0 {
 				t.Fatalf("the resume lacks %q (nothing was published before): %v", want, calls)
 			}
@@ -689,15 +689,15 @@ func TestW372ReleaseAdoptsACompleteRelease(t *testing.T) {
 // TestW372ReleaseResumeUploadsOnlyMissingAssets: a draft release holding only
 // part of its assets (a run killed mid-upload) is completed: the published
 // digest file is kept byte for byte (the image is in the registry: no binary
-// build, no image push), only the missing tarball and checksum files are
-// uploaded (never --clobber), and the draft is published.
+// build, no image push), only the missing checksum files are uploaded
+// (never --clobber), and the draft is published.
 func TestW372ReleaseResumeUploadsOnlyMissingAssets(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	if out, err := w.runPinned(nil); err != nil {
 		t.Fatalf("setup release: %v\n%s", err, out)
 	}
 	rel := filepath.Join(w.fakeRel, "v1.2.1")
-	for _, n := range []string{"silgrid-pi-web-v1.2.1.tgz", "SHA256SUMS", "release-manifest.json"} {
+	for _, n := range []string{"SHA256SUMS", "release-manifest.json"} {
 		if err := os.Remove(filepath.Join(rel, n)); err != nil {
 			t.Fatal(err)
 		}
@@ -724,8 +724,8 @@ func TestW372ReleaseResumeUploadsOnlyMissingAssets(t *testing.T) {
 			uploaded = append(uploaded, strings.TrimPrefix(c, "gh release upload asset "))
 		}
 	}
-	if strings.Join(uploaded, " ") != "silgrid-pi-web-v1.2.1.tgz SHA256SUMS release-manifest.json" {
-		t.Fatalf("uploaded %v, want exactly the 3 missing assets", uploaded)
+	if strings.Join(uploaded, " ") != "SHA256SUMS release-manifest.json" {
+		t.Fatalf("uploaded %v, want exactly the 2 missing assets", uploaded)
 	}
 	if relIndex(calls, "gh release edit v1.2.1 --draft=false") < 0 {
 		t.Fatalf("the draft was not published: %v", calls)
@@ -737,10 +737,10 @@ func TestW372ReleaseResumeUploadsOnlyMissingAssets(t *testing.T) {
 }
 
 // w372Unfinish makes a published release incomplete the way an interrupted
-// upload leaves it: no checksum files yet, and payload missing.
-func w372Unfinish(payload string) func(t *testing.T, w *relWorld, rel string) {
+// upload leaves it: no checksum files yet, and the given payloads missing.
+func w372Unfinish(payloads ...string) func(t *testing.T, w *relWorld, rel string) {
 	return func(t *testing.T, w *relWorld, rel string) {
-		for _, n := range []string{"SHA256SUMS", "release-manifest.json", payload} {
+		for _, n := range append([]string{"SHA256SUMS", "release-manifest.json"}, payloads...) {
 			if err := os.Remove(filepath.Join(rel, n)); err != nil {
 				t.Fatal(err)
 			}
@@ -760,12 +760,12 @@ func TestW372ReleaseResumeRefusesContradictions(t *testing.T) {
 		want string
 	}{
 		{"checksums published, a payload missing", func(t *testing.T, w *relWorld, rel string) {
-			_ = os.Remove(filepath.Join(rel, "silgrid-pi-web-v1.2.1.tgz"))
-		}, nil, "lacks silgrid-pi-web-v1.2.1.tgz"},
-		{"published digest is not the registry's", w372Unfinish("silgrid-pi-web-v1.2.1.tgz"), []string{"FAKE_REGISTRY_DIGEST=" + otherDigest}, "is not the registry's digest"},
+			_ = os.Remove(filepath.Join(rel, "aihub-image.digest"))
+		}, nil, "lacks aihub-image.digest"},
+		{"published digest is not the registry's", w372Unfinish(), []string{"FAKE_REGISTRY_DIGEST=" + otherDigest}, "is not the registry's digest"},
 		// (FAKE_REGISTRY_MISSING would see the setup run's push; a file that
 		// never appears keeps the image absent)
-		{"published digest, no image in the registry", w372Unfinish("silgrid-pi-web-v1.2.1.tgz"), []string{"FAKE_REGISTRY_APPEARS_ON=/nonexistent/w372"}, "the registry has no"},
+		{"published digest, no image in the registry", w372Unfinish(), []string{"FAKE_REGISTRY_APPEARS_ON=/nonexistent/w372"}, "the registry has no"},
 		{"an asset this procedure never publishes", func(t *testing.T, w *relWorld, rel string) {
 			_ = os.Remove(filepath.Join(rel, "SHA256SUMS"))
 			relWrite(t, filepath.Join(rel, "extra.bin"), "x", 0o644)
@@ -795,7 +795,7 @@ func TestW372ReleaseResumeRefusesContradictions(t *testing.T) {
 			if !strings.Contains(out, c.want) || !strings.Contains(out, "nothing published") {
 				t.Fatalf("refusal lacks %q / \"nothing published\":\n%s", c.want, out)
 			}
-			for _, no := range []string{"docker push", "gh release", "git push", "npm pack"} {
+			for _, no := range []string{"docker push", "gh release", "git push"} {
 				if relIndex(w.calls(), no) >= 0 {
 					t.Fatalf("%q ran despite the refusal: %v", no, w.calls())
 				}
@@ -841,7 +841,7 @@ func TestW372FailingAuditGateConsumesNoVersion(t *testing.T) {
 			t.Errorf("the audit failure lacks %q:\n%s", want, out)
 		}
 	}
-	for _, p := range []string{"docker push", "npm pack", "git push", "gh release"} {
+	for _, p := range []string{"docker push", "git push", "gh release"} {
 		if i := relIndex(w.calls(), p); i >= 0 {
 			t.Fatalf("%q ran after the failing audit: %v", p, w.calls())
 		}

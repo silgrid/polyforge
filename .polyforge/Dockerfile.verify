@@ -72,12 +72,11 @@ RUN set -e; arch="$(dpkg --print-architecture)"; \
     tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks; \
     rm /tmp/gitleaks.tgz
 
-# Chromium for both playwright pins: pi-web/package-lock.json resolves
-# playwright 1.63.0, webui/package-lock.json 1.64.1, and each needs its own
-# chromium build. Bump these with the lock files.
+# Chromium for webui's playwright pin: webui/package-lock.json resolves
+# playwright 1.64.1, which needs its own chromium build. Bump it with the
+# lock file.
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers
-RUN npx --yes --package=playwright@1.63.0 playwright install --with-deps chromium \
- && npx --yes --package=playwright@1.64.1 playwright install --with-deps chromium \
+RUN npx --yes --package=playwright@1.64.1 playwright install --with-deps chromium \
  && rm -rf /root/.npm /var/lib/apt/lists/*
 
 # The repository is bind-mounted at its host path and owned by the host's
