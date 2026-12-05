@@ -14,6 +14,7 @@ import { parseGolden, type ReqRec } from './golden.ts';
 import { cutFor, ruleFor } from './known.ts';
 import { fill, norm, type Layout } from './normalize.ts';
 import { replayTest } from './replay.ts';
+import { recordTest } from './record.ts';
 import { applyTreeDelta, syncTree, treeSockets } from './tree.ts';
 import type { TreeEntry } from './golden.ts';
 
@@ -382,5 +383,50 @@ describe('tree', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe('record (record.ts): the recording re-recorded from the pf under test', () => {
+  const pf = `'${process.execPath}' '${join(HERE, 'fixtures', 'fake-pf.ts')}'`;
+  const opt = { pf, repo: '/nonexistent-repo', hostPath: process.env.PATH ?? '', runTimeoutMs: 20_000 };
+  const replay = (text: string) => replayTest(parseGolden('TestTree', 'mem', text), opt);
+  const events = (text: string) => text.trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
+
+  test('a recording the pf passes is kept byte for byte', T, async () => {
+    const text = treeGolden();
+    const o = await recordTest('TestTree', text, new Set(), opt);
+    assert.deepEqual([o.text, o.changed, o.errors], [text, [], []]);
+  });
+
+  test('what the pf does otherwise is recorded — output, writes, an unrecorded request — and then replays green', T, async () => {
+    const broken = treeGolden((l) => {
+      (l[1] as { stdout: string }).stdout = 'not what it prints\n';
+      (l[1] as { tree_after: object }).tree_after = { '<tmp>/001/ws/out.txt': { t: 'f', m: 420, c: 'y' }, '<tmp>/001/ws/gone.txt': { t: 'f', m: 420, c: 'z' } };
+      l.splice(2, 1); // run 2's GET /profiles
+    });
+    assert.equal((await replay(broken)).status, 'fail');
+    const o = await recordTest('TestTree', broken, new Set(), opt);
+    assert.deepEqual([o.changed, o.requestsAdded, o.errors], [[1, 2], 1, []]);
+    const r = await replay(o.text as string);
+    assert.equal(r.status, 'pass', r.runs.flatMap((x) => x.problems).join('\n'));
+    const [, run1, req2, run2] = events(o.text as string);
+    assert.deepEqual(run1?.tree_after, { '<tmp>/001/ws/out.txt': { t: 'f', m: 420, c: 'x' } });
+    assert.deepEqual([req2?.kind, req2?.method, req2?.path, req2?.status, req2?.socket, req2?.run], ['daemon', 'GET', '/profiles', 599, '/tmp/pfp-<n>/h.sock', 2]);
+    assert.match(run2?.stdout as string, /^profiles 599 \{"code":"REPLAY-UNRECORDED"/m);
+    // a second pass over its own recording changes nothing
+    assert.equal((await recordTest('TestTree', o.text as string, new Set(), opt)).text, o.text);
+  });
+
+  test('a dropped run goes with its requests; its tree changes fold into the next run, which replays as before', T, async () => {
+    const o = await recordTest('TestTree', treeGolden(), new Set([1]), opt);
+    assert.deepEqual([o.dropped, o.changed], [[1], []]);
+    const evs = events(o.text as string);
+    assert.deepEqual(evs.map((e) => [e.kind, e.run]), [['daemon', 2], ['run', 2]]);
+    const tree = evs[1]?.tree as Record<string, unknown>;
+    assert.deepEqual(tree['<tmp>/001/ws/lanes/a/workflow.yaml'], { t: 'f', m: 420, c: 'steps: [x]\n' });
+    assert.ok(!('<tmp>/001/ws/cur' in tree) && !('<tmp>/001/ws/out.txt' in tree));
+    assert.deepEqual(evs[1]?.tree_gone, ['<tmp>/001/ws/cur', '<tmp>/001/ws/out.txt']);
+    assert.equal((await replay(o.text as string)).status, 'pass');
+    assert.equal((await recordTest('TestTree', treeGolden(), new Set([1, 2]), opt)).text, null);
   });
 });

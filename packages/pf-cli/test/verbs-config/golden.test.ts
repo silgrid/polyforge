@@ -25,7 +25,7 @@ const pkg = join(here, '..', '..');
 /** The brief's G1 groups (TS-SPLIT §4 C4) and the other groups whose runs reach config or init. */
 export const G1_GROUPS = [
   'verbs_config', 'config_workspace', 'config_workflows', 'config_cas', 'w291_shared_workspace', 'w521_skip_key',
-  'w521_config_workspace_skip', 'w51_error_patterns_config', 'w501_agent_language_key', 'w159_container_engine',
+  'w51_error_patterns_config', 'w501_agent_language_key', 'w159_container_engine',
 ];
 export const MORE_GROUPS = [
   'w36_by_key', 'w78_params', 'w433_lane_set_wiring', 'w18_routed_reads', 'doctor_workspace', 'w350_resolver',

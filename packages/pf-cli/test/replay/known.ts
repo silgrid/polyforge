@@ -16,8 +16,6 @@ export const WHY = {
   utf8: 'argv is not valid UTF-8; the recording keeps U+FFFD in its place',
   atFile: 'an @file operand: its content is not in a recording without a tree (files keeps only operands that name a file by plain path)',
   clock: 'the output is relative to the wall clock (an age or duration)',
-  seam: 'package-variable seams set in-process (workstation image paths): no env or file equivalent',
-  lock: 'the test process holds a flock (the Host lock) for the run: not reproducible from the recording',
 } as const;
 
 /** Reasons the recording itself shows (no table entry needed). A skipped run still runs for the state it
@@ -38,26 +36,14 @@ interface Known {
   runs?: Record<number, string>;
 }
 
-function all(why: string): Known {
-  return { test: why };
-}
-
 function runs(why: string, ...n: number[]): Known {
   return { runs: Object.fromEntries(n.map((i) => [i, why])) };
 }
 
 /** Tests and runs the rules do not cover, with why (grouped by their Go test file, cli/<group>_test.go). */
 export const KNOWN: Record<string, Known> = {
-  // components_version, verbs_components
-  TestComponentsVerbRejectsSeedVersionMismatch: all(WHY.seam),
-  TestComponentsVerbCancelAndStatus: all(WHY.seam),
-  TestComponentsVerbCheckAnswersCurrentAndLatest: all(WHY.seam),
-  TestComponentsVerbRollbackSwapsBackThroughTheFace: all(WHY.seam),
-  TestComponentsVerbUpgradeThroughTheFace: all(WHY.seam),
   // verbs_task
   TestTaskListAndShowRender: runs(WHY.clock, 1),
-  // w350_migrate_lock: runs 1-2 under the held lock, 3-4 after its release
-  TestW350MigrateHoldsTheHostLock: runs(WHY.lock, 1, 2),
 };
 
 /** The verb and its first operand, past the global flags. */

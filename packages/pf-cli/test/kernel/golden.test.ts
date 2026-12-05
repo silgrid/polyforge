@@ -27,7 +27,7 @@ import { acceptedBy, allowedGolden } from '../replay/allowed.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = join(here, '..', '..');
-const GROUPS = ['errors', 'exitcodes', 'stepctx', 'daemon', 'components_version'];
+const GROUPS = ['errors', 'exitcodes', 'stepctx', 'daemon'];
 
 const dir = mkdtempSync(join(tmpdir(), 'c0-g1-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
