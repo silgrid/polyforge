@@ -2738,3 +2738,29 @@ heartbeat answer carries no `telemetry_version`, so the host sends no `live`;
 the older AIHub ignores `mine=` and answers no `mine`, and a client that
 asked for `mine` refuses such an answer rather than show the unfiltered list.
 Rolling back needs nothing: no data to migrate or undo.
+## v0.3.0, a step's access takes effect at its dispatch: Claude rules, the pi guard, a prompt line and the header stamp (polyforge#286, dev.31)
+
+A step whose lane declares `access` now runs under it. A Claude step gets
+its rules in its own `--settings` — `files: read-only` refuses an edit
+under the capsule's `repos/` (`artifacts/` stays writable), `files:
+workspace` an edit outside the capsule, each denied command its
+`Bash(<glob>)` rule — and, with `network: open`, `WebFetch` and
+`WebSearch`; under the step's `dontAsk` Claude Code refuses such a call at
+once. A pi step's guard refuses the same writes and commands, every
+refusal starting `step access: blocked`; `network: open` changes nothing
+on pi (it has no web tool and its shell reaches the network either way)
+and is recorded as not enforced. The first part of the step's prompt
+states the access, so a refused call is not retried, and a resumed
+conversation whose access changed gets it restated. The dispatch's
+spawn-journal line records it as `access`, and the hand-off section
+header gains an Access row (授权 in Chinese) with the access in effect
+and what the harness did not enforce. A step that declares no access —
+every built-in lane's — runs exactly as before: the same arguments,
+environment, prompt, journal line and header.
+
+Rolling back to dev.30: dev.30 refuses a lane that declares `access` (it
+does not know the key), so that lane's work items wait in the queue; it
+reads a spawn-journal line carrying `access` with the key ignored, and the
+step agent directory keeps the guard's two new files (`access.ts`,
+`match.ts`), which dev.30's guard does not load, until a dev.31 station
+refreshes it again. Nothing to migrate or undo.
