@@ -70,6 +70,16 @@ xvfb-run -a npm run test:desktop
 - 两者都没有出现时，只能视为「未知」，不能判为失败：dev.27 之前的主机页面没有这个标记。超时后继续使用外壳原有的白屏检测（例如 `WebShell.kt` 的检测）。
 - 也可以在页面里监听 `pf-fatal` 事件，但轮询更简单，并且能覆盖事件在外壳注入监听之前就已触发的情况。
 
+### 按需加载的页面
+
+主脚本只含首屏：会话界面、输入框、会话列表，以及随它一起挂载的工单栏、团队消息和终端栏的框架。设置（导航和各页）、工单页、记忆、工作流、AIHub 大盘、数据迁移、文件栏、添加远程主机和终端的 xterm 各自是一个分块，第一次打开时才下载（`src/renderer/lazy-view.tsx`）。
+
+- 下载超过 200 ms 时，原位置显示「正在加载…」；设置显示它自己的对话框框架（位置、大小、标题和 ×）。占位的可访问名称与视图本身不同（例如「设置（正在加载）」），按名称找到的总是视图本身。
+- 下载失败（断网，或主机已更新、旧分块 404）时，原位置显示「无法加载…」和「重新加载」。浏览器在同一个页面里不会再次请求失败过的模块，所以只能重新加载页面。这类失败不会触发启动标记的 fatal。
+- 分块的样式不单独成文件：`scripts/vite-lazy-styles.mjs` 把导入方里的 `import './lazy-styles.ts?of=<视图>'` 换成该视图用到的 CSS，按原先静态导入的位置留在页面唯一的样式表里，层叠顺序不变。新增按需加载的视图时，在导入方原来 import 它的位置写这一行。
+- 分块和主脚本一样放在 `assets/` 下、按内容哈希命名，主机的静态服务同样压缩并长期缓存；service worker 安装时只预缓存首屏文件，分块在第一次使用时缓存。
+- 测试：`test/lazy-views.spec.ts`（桌面：每个入口、占位、404、文件栏焦点、Mac 应用的添加远程主机）和 `test/mobile-lazy-views.spec.ts`（手机三档）。
+
 ### macOS Apple Silicon（macOS 13+）
 
 在 `client/` 用 Node.js 22.12+ 构建本地测试 ZIP。在 Mac 上执行 `npm ci --include=dev` 和 `npm run package:mac`。打包脚本在 `.cache/` 中生成 ARM64 bundle，完成 ad-hoc 签名后再归档，输出 `release/polyforge-client_0.3.0_mac_arm64-adhoc.zip` 和对应的 blockmap，以及同一个 bundle 的 `release/polyforge-client_0.3.0_mac_arm64-adhoc.dmg` 和 `….dmg.sha256`（`sha256sum` 格式）。DMG 给浏览器下载用：卷名 Polyforge，里面是 `Polyforge.app` 和指向 `/Applications` 的链接，打开后把应用拖进「应用程序」；没有 `.DS_Store`（窗口大小、图标位置、背景图），Finder 按默认视图显示。zip 继续给 `install-mac.sh` 和应用内更新用。DMG 本身不签名，也不改变 Gatekeeper：ad-hoc 签名的应用从 DMG 拖装后，首次打开的拦截与 zip 版相同。打包最后把 zip 和 DMG 各自解开，与签名后的 bundle 逐项比对路径、权限、符号链接和内容，不一致就失败（`scripts/mac-dmg.mjs`）。macOS 上 DMG 由 `hdiutil` 生成（UDZO）。任一输出已存在时打包会退出。需要重建时，请使用单独的构建副本。
