@@ -13,6 +13,7 @@ import type { Adapter } from '../adapters/types.ts';
 import { ClaudeAccount } from '../claude-account.ts';
 import { readConfig } from '../config.ts';
 import { createStation } from '../station.ts';
+import { later } from './fixtures/teardown.ts';
 
 const origin = 'https://station.test';
 const password = 'fixture password';
@@ -23,7 +24,7 @@ const fixtureMode = 'PF_CLAUDE_ACCOUNT_FIXTURE_MODE';
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-claude-account-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const binary = join(root, "claude fixture ' $binary.mjs");
   const pidFile = join(root, 'login.pid');
   await copyFile(new URL('./fixtures/claude-account.mjs', import.meta.url), binary);
@@ -36,7 +37,7 @@ async function fixture(t: TestContext) {
   for (const [key, value] of Object.entries(env)) {
     const previous = process.env[key];
     process.env[key] = value;
-    t.after(() => {
+    later(t, () => {
       if (previous === undefined) delete process.env[key];
       else process.env[key] = previous;
     });
@@ -60,7 +61,7 @@ async function serve(t: TestContext, root: string, stationOrigin = origin) {
   const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected agent launch'); } };
   const station = createStation(config, { pi: adapter, claude: adapter });
   station.server.listen(0, '127.0.0.1');
-  t.after(() => station.close());
+  later(t, () => station.close());
   await once(station.server, 'listening');
   const port = (station.server.address() as AddressInfo).port;
   const api = (path: string, cookie = '', data?: object, method = data ? 'POST' : 'GET', source = stationOrigin) =>
@@ -198,7 +199,7 @@ test('cancel, workstation logout, and shutdown reap the native login child', asy
 test('login deadline and PTY output limit fail closed with bounded output', async t => {
   const { pid } = await fixture(t);
   const account = new ClaudeAccount(() => true, 500, () => process.env.PF_STATION_CLAUDE);
-  t.after(() => account.close());
+  later(t, () => account.close());
   const login = await account.action('owner', { action: 'start' });
   await waitFor(async () => account.get('owner', login.id), current => current.output.includes(link));
   const result = await waitFor(async () => account.get('owner', login.id), current => current.state === 'failed');
@@ -209,7 +210,7 @@ test('login deadline and PTY output limit fail closed with bounded output', asyn
 
   process.env[fixtureMode] = 'flood';
   const floodAccount = new ClaudeAccount(() => true, undefined, () => process.env.PF_STATION_CLAUDE);
-  t.after(() => floodAccount.close());
+  later(t, () => floodAccount.close());
   const flood = await floodAccount.action('owner', { action: 'start' });
   const limited = await waitFor(async () => floodAccount.get('owner', flood.id), current => current.state === 'failed');
   assert.equal(limited.output, 'Claude Code 登录输出超出上限。');

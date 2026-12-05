@@ -15,13 +15,14 @@ import {
 import type { EngineInstallProgress } from '../container-engine-install.ts';
 import { StepFailure } from '../tool-install.ts';
 import { kiriPackage, serve } from './container-engine-fixture.ts';
+import { later, stop } from './fixtures/teardown.ts';
 
 const linux = { skip: (process.platform !== 'linux' || spawnSync('dpkg-deb', ['--version']).status !== 0) && 'needs Linux, dpkg-deb and GNU tar',
   timeout: 60_000 };
 
 async function fixture(t: TestContext, options: Parameters<typeof kiriPackage>[1] = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-kiri-install-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const state = join(root, 'state');
   const { release, bytes } = kiriPackage(root, options);
   const calls: string[] = [];
@@ -111,6 +112,8 @@ await installEngine({ state: ${JSON.stringify(state)}, signal: new AbortControll
 `);
     await mkdir(join(root, 'child-pkg'));
     const proc = spawn(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning', child], { stdio: ['ignore', 'pipe', 'inherit'] });
+    // a failed assertion before the kill below leaves it stalled mid-download, writing under root
+    later(t, () => stop(proc));
     let out = '';
     proc.stdout.on('data', chunk => { out += chunk; });
     for (let i = 0; i < 200 && !out.includes('received'); i++) await delay(50);
@@ -139,7 +142,7 @@ test('an aborted install leaves nothing behind', linux, async t => {
 test('the docker CLI and buildx are linked where nothing else is, moved with the version, and an owner\'s own file is left alone',
   { timeout: 10_000 }, async t => {
     const root = await mkdtemp(join(tmpdir(), 'pf-kiri-links-'));
-    t.after(() => rm(root, { recursive: true, force: true }));
+    later(t, () => rm(root, { recursive: true, force: true }));
     const state = join(root, 'state');
     const home = join(root, 'home');
     assert.deepEqual(await linkCli(state, home, '0.3.0'), { docker: true, buildx: true });
