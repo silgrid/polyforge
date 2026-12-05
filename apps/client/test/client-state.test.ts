@@ -1,7 +1,8 @@
-// carries: apps/client/src/renderer/client-state.ts, apps/client/src/renderer/session-filter.ts
+// carries: apps/client/src/renderer/client-state.ts, apps/client/src/renderer/session-filter.ts, apps/client/src/renderer/dashboard/model.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ClientStateStore, decodeClientState, defaultClientState, maxFileTabs, withFileTabs, withFileTree } from '../src/renderer/client-state.ts';
+import { shownLens } from '../src/renderer/dashboard/model.ts';
 import { filterSessions, hideRules } from '../src/renderer/session-filter.ts';
 
 type Sent = { method: string; body?: Record<string, unknown>; keepalive?: boolean };
@@ -39,7 +40,7 @@ function workstation(saved: Record<string, unknown> = {}) {
 
 test('only known, valid saved values are taken', () => {
   assert.deepEqual(decodeClientState({
-    theme: 'dark', aihubTheme: 'sepia', chatFontSize: '18', chatContentWidth: 'wide', compact: true,
+    theme: 'dark', aihubTheme: 'dark', chatFontSize: '18', chatContentWidth: 'wide', compact: true,
     leftSidebarWidth: 300, rightSidebarWidth: -4, contactsWidth: '120',
     conversationPanel: 'files', memoryPanel: 'drawer', paneLayout: { tree: {} }, generalSessions: ['a', 'b'],
     fileTrees: { s1: ['', 'docs', 4], s2: 'docs' }, workflowTiers: { a: 'strong', b: 1 }, unknown: 1,
@@ -62,13 +63,42 @@ test('only known, valid saved values are taken', () => {
   assert.deepEqual(decodeClientState({ fileTreeWidth: 240, fileTreeHidden: true }), { fileTreeWidth: 240, fileTreeHidden: true });
   assert.deepEqual(decodeClientState({ fileTreeWidth: -1, fileTreeHidden: 'yes' }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 0 }), { sessionRecentDays: 0 });
-  // The client's theme defaults to and may be saved as 'system' (follow the OS); AIHub's page keeps light or dark.
+  // The client's theme defaults to and may be saved as 'system' (follow the OS). The removed AIHub page's own theme
+  // (aihubTheme, polyforge#286 dev.30) is not read back.
   assert.equal(defaultClientState.theme, 'system');
-  assert.deepEqual(decodeClientState({ theme: 'system', aihubTheme: 'system' }), { theme: 'system' });
+  assert.deepEqual(decodeClientState({ theme: 'system', aihubTheme: 'dark' }), { theme: 'system' });
+  assert.equal('aihubTheme' in defaultClientState, false);
   assert.deepEqual({ ...defaultClientState }.sessionRecentDays, 15);
   assert.deepEqual(defaultClientState.sessionHideRules, []);
   assert.deepEqual(decodeClientState(null), {});
   assert.deepEqual(decodeClientState([]), {});
+});
+
+test('the AIHub page keeps its AIHub, sub-page and lens; unknown values are dropped', { timeout: 10_000 }, () => {
+  assert.deepEqual(decodeClientState({ dashboardAihub: 'team-a', dashboardTab: 'pools', dashboardLens: 'mine', dashboardPanel: 'jobs' }),
+    { dashboardAihub: 'team-a', dashboardTab: 'pools', dashboardLens: 'mine', dashboardPanel: 'jobs' });
+  // 模型与 harness, 用量, 操作记录 are not dev.30 sub-pages (design v2 §18-Q1); a profile is a Cell name.
+  assert.deepEqual(decodeClientState({ dashboardAihub: '../x', dashboardTab: 'usage', dashboardLens: 'all', dashboardPanel: 'side' }), {});
+  for (const key of ['dashboardAihub', 'dashboardTab', 'dashboardLens']) assert.equal(key in defaultClientState, false, key);
+});
+
+test('the lens: an admin opens on 运维视角, anyone else on 只看我的, until a choice is saved (design v2 §18-Q3, B12)', { timeout: 10_000 }, async () => {
+  assert.equal(shownLens(undefined, true), 'ops');
+  assert.equal(shownLens(undefined, false), 'mine');
+  // Not known yet whether the key is an admin's: no lens, the page waits.
+  assert.equal(shownLens(undefined, undefined), undefined);
+  assert.equal(shownLens('mine', true), 'mine');
+  assert.equal(shownLens('ops', false), 'ops');
+  // A switch is saved in the host's UI state like every other choice, and read back after the next load.
+  const host = workstation({ theme: 'dark' });
+  const store = new ClientStateStore(host.request);
+  await store.load();
+  store.update({ dashboardLens: 'mine' });
+  await store.flush();
+  assert.deepEqual(host.patches(), [{ dashboardLens: 'mine' }]);
+  const again = new ClientStateStore(workstation(host.saved()).request);
+  await again.load();
+  assert.equal(shownLens(again.snapshot().dashboardLens, true), 'mine');
 });
 
 test('a load replaces the defaults, keeps changes made before it, and saves those', async () => {
