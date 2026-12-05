@@ -30,7 +30,7 @@ import type { SettingsPage, SettingsPlace, SettingsTarget } from './SettingsView
 import { SidebarResize } from './SidebarResize.tsx';
 import { rightSidebarMax, rightSidebarMin, shownRightSidebarWidth } from './sidebar-width.ts';
 import { OpenInFilesContext, openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } from './open-in-files.ts';
-import type { FileReveal, OpenInFiles } from './open-in-files.ts';
+import type { FileReveal, FilesWorkspace, OpenInFiles } from './open-in-files.ts';
 import type { SidebarSide } from './SidebarResize.tsx';
 import { SessionPanes } from './SessionPanes.tsx';
 import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from './pane-layout.ts';
@@ -248,6 +248,9 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const [keptFiles, setKeptFiles] = useState<string>();
   // 「在文件浏览器里打开」's last request for the files panel (open-in-files.ts), until the panel applied it.
   const [fileReveal, setFileReveal] = useState<FileReveal>();
+  // The files panel shows another registered workspace's folder while this session is selected (FILELINK2): where the
+  // session's file link was found. A session directory's open or 「回到会话目录」 ends it; another session shows its own.
+  const [fileWorkspace, setFileWorkspace] = useState<FilesWorkspace & { sessionId: string }>();
   const revealSerial = useRef(0);
   const toolButtons = useRef<Partial<Record<SidePanel, HTMLButtonElement>>>({});
   const focusPanel = useRef<SidePanel>(undefined);
@@ -612,7 +615,10 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const teamUnreadLabel = !dataBlocked && teamUnread ? `${teamUnread} 条未读` : undefined;
   const runningJobsLabel = runningJobs ? `${runningJobs} 个工单进行中` : undefined;
   const filesVisible = panelOpen && panel === 'files';
-  const filesKey = JSON.stringify([connection?.key, layout.selected, session?.id, session?.cwd]);
+  const filesWorkspace = session && fileWorkspace?.sessionId === session.id ? fileWorkspace : undefined;
+  // What the files panel reads: the session's directory, or that workspace's folder by its place id.
+  const filesPlace = filesWorkspace?.id ?? session?.id;
+  const filesKey = JSON.stringify([connection?.key, layout.selected, session?.id, session?.cwd, filesWorkspace?.id]);
   // 「在文件浏览器里打开」 (open-in-files.ts, lanes/D29/FILEIDE/interface.md): the page's one entry, the same function for
   // the App's life (a link renderer may keep it); it reads the panes of the latest render.
   const openInFilesPlace = useRef<{ connected: boolean; selected: number; panes: typeof panes; showFiles: () => void }>(undefined);
@@ -640,7 +646,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     if (!place || !now) return openInFilesFailure('no-session', request.path);
     if (now.pane !== place.selected) dispatchPanes({ type: 'select', pane: now.pane });
     place.showFiles();
-    setFileReveal({ sessionId: request.sessionId, path: result.path, kind: result.kind, line: targetLine(request.line),
+    setFileWorkspace(request.workspace && { ...request.workspace, sessionId: request.sessionId });
+    setFileReveal({ place: request.workspace?.id ?? request.sessionId, path: result.path, kind: result.kind, line: targetLine(request.line),
       serial: ++revealSerial.current });
     return result;
   }, []);
@@ -1548,17 +1555,21 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           modelScope={settingsScope} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} icon={<Icon name="jobs" />} closeIcon={<Icon name="close" />} />
         {(filesVisible || keptFiles === filesKey) && <FileExplorer key={filesKey} hidden={!filesVisible}
-          session={connection && session ? { id: session.id, cwd: session.cwd, label: currentDirectory || '会话目录' } : undefined}
-          expanded={session && clientState.fileTrees[session.id]} onExpandedChange={paths => {
-            if (session) clientStore.update({ fileTrees: withFileTree(clientStore.snapshot().fileTrees, session.id, paths) });
+          session={!connection || !session ? undefined : filesWorkspace
+            ? { id: filesWorkspace.id, cwd: filesWorkspace.path, label: filesWorkspace.name, workspace: filesWorkspace.name }
+            : { id: session.id, cwd: session.cwd, label: currentDirectory || '会话目录' }}
+          onLeaveWorkspace={() => setFileWorkspace(undefined)}
+          // A workspace's open folders and tabs are kept by its place id, as a session's by its id.
+          expanded={filesPlace ? clientState.fileTrees[filesPlace] : undefined} onExpandedChange={paths => {
+            if (filesPlace) clientStore.update({ fileTrees: withFileTree(clientStore.snapshot().fileTrees, filesPlace, paths) });
           }}
-          tabs={session && clientState.fileTabs[session.id]} onTabsChange={tabs => {
-            if (session) clientStore.update({ fileTabs: withFileTabs(clientStore.snapshot().fileTabs, session.id, tabs) });
+          tabs={filesPlace ? clientState.fileTabs[filesPlace] : undefined} onTabsChange={tabs => {
+            if (filesPlace) clientStore.update({ fileTabs: withFileTabs(clientStore.snapshot().fileTabs, filesPlace, tabs) });
           }}
           // Above 1000px the panel is the width set here; below it is an overlay of its own width (app-shell.css).
           viewport={viewport} width={viewport > 1000 ? rightWidth : undefined} treeWidth={clientState.fileTreeWidth} onTreeWidthChange={width => clientStore.update({ fileTreeWidth: width })}
           treeHidden={clientState.fileTreeHidden} onTreeHiddenChange={value => clientStore.update({ fileTreeHidden: value })}
-          reveal={session && fileReveal?.sessionId === session.id ? fileReveal : undefined}
+          reveal={filesPlace !== undefined && fileReveal?.place === filesPlace ? fileReveal : undefined}
           onRevealDone={serial => setFileReveal(current => current?.serial === serial ? undefined : current)}
           icon={Icon} onClose={closePanel} onInsert={reference => {
             if (!connection || !session) return;
