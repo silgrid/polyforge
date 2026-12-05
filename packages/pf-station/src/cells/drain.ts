@@ -5,14 +5,25 @@
 // the new-profile route, another Hub user's key is refused, an unverifiable key is never taken.
 //
 // The effective and pending keys live in core (memory) and effective-connection.json (0600); no answer carries one.
+//
+// A forced rotation (dev.31 ROTDRAIN): the safe-idle wait protects nothing once the AIHub refuses the effective key —
+// no job holds the key (the Cell's one hub client stamps it per request; git pushes use the session secret; step and
+// task environments drop it), and every held job's AIHub call with it is refused, so the wait only deadlocks (the
+// held jobs need the AIHub to finish). switchIfRejected: when GET /api/v1/me answers the effective key with the typed
+// AUTH-401 and the pending key with 200, the Cell switches at once, whatever it holds, and marks the rotation
+// (reverify_held, written with the switch) until the runtime checked every held record against the AIHub it now uses
+// (reverifyHeld: a work item that AIHub does not have — an `aihub delete` left an empty store — is released). Any
+// other answer leaves the drain as it was. The start probes before the runtime reconciles (startRotation), the
+// dispatch tick while a rotation waits on held work (rotationTick); a kill -9 at any point resumes from the record.
+// Reach: station code only — no route, no step agent; the probes go out to the Cell's AIHub with its own keys.
 
 import { createHash } from 'node:crypto';
 import { normalizeServer } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
-import { PfError, errorText } from '@polyforge/pf-core/errors';
+import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import type { CellCore } from './core.ts';
-import { readIdentity, writeEffective } from './files.ts';
+import { readEffective, readIdentity, writeEffective } from './files.ts';
 import { heartbeatRequest } from './heartbeat.ts';
 
 /** Go keyCheckTTL: how long a successful identity check of one credential stands. */
@@ -89,7 +100,7 @@ export async function checkConnectionChange(core: CellCore, newServer: string, n
   if (newKey === effective && pending !== '') {
     // the file is back on the effective key: the rotation toward a key the file no longer names is dropped
     try {
-      await writeEffective(core.dataDir, { apiKey: effective, pendingAPIKey: '' });
+      await persistConnection(core, effective, '');
     } catch (err) {
       throw internal('config reload: persist the dropped rotation: ' + errorText(err));
     }
@@ -119,7 +130,7 @@ export async function checkConnectionChange(core: CellCore, newServer: string, n
   if (effective === '') {
     // a Cell holding no credential has nothing in flight on the Hub to drain: the verified key is taken at once
     try {
-      await writeEffective(core.dataDir, { apiKey: newKey, pendingAPIKey: '' });
+      await persistConnection(core, newKey, '');
     } catch (err) {
       throw internal('config reload: persist the connection: ' + errorText(err));
     }
@@ -132,7 +143,7 @@ export async function checkConnectionChange(core: CellCore, newServer: string, n
   core.pendingKey = newKey;
   core.connNotice = '';
   try {
-    await writeEffective(core.dataDir, { apiKey: core.effectiveKey, pendingAPIKey: newKey });
+    await persistConnection(core, core.effectiveKey, newKey);
   } catch (err) {
     throw internal('config reload: persist the pending change: ' + errorText(err));
   }
@@ -189,7 +200,7 @@ export async function verifyCandidateKey(core: CellCore, key: string): Promise<s
 /** Go recordKeyRemoval: an api_key removed from the file is decided, never shadowed by the persisted copy. */
 async function recordKeyRemoval(core: CellCore, effective: string): Promise<string> {
   try {
-    await writeEffective(core.dataDir, { apiKey: effective, pendingAPIKey: '' });
+    await persistConnection(core, effective, '');
   } catch (err) {
     throw internal('config reload: persist the dropped rotation: ' + errorText(err));
   }
@@ -244,6 +255,11 @@ async function verifyKeyUser(core: CellCore, server: string, key: string): Promi
   return res.operator_id;
 }
 
+/** The connection record as the Cell holds it: apiKey and pending, the forced rotation's mark kept (ROTDRAIN). */
+async function persistConnection(core: CellCore, apiKey: string, pending: string, reverifyHeld = core.reverifyHeld): Promise<void> {
+  await writeEffective(core.dataDir, { apiKey, pendingAPIKey: pending, reverifyHeld });
+}
+
 /** Go safeIdle: no job record, no queued or in-flight submit, no admitting reservation, no admitted task. */
 export function safeIdle(core: CellCore): boolean {
   return core.admitting === 0 && core.ports.jobs().length === 0 && core.ports.queue.idle() && core.ports.tasksHeld() === 0;
@@ -260,17 +276,109 @@ export async function maybeSwitchConnection(core: CellCore): Promise<void> {
     // below except across the record's write, and every admission after the decision still finds the rotation
     // pending (it is cleared only after the write)
     if (!safeIdle(core)) return;
-    try {
-      await writeEffective(core.dataDir, { apiKey: pending, pendingAPIKey: '' });
-    } catch (err) {
-      core.ports.log(`daemon: persist the switched connection (the next tick retries): ${errorText(err)}`);
-      return;
-    }
-    core.ports.hub.setAPIKey(pending);
-    core.effectiveKey = pending;
-    core.pendingKey = '';
-    core.ports.log(`daemon: Cell ${core.profile} switched to its rotated api_key (it was idle)`);
+    if (await applySwitch(core, pending, core.reverifyHeld)) core.ports.log(`daemon: Cell ${core.profile} switched to its rotated api_key (it was idle)`);
   } finally {
     release();
   }
+}
+
+/** The switch itself (the caller holds applyLock): the record first (with mark), then the client and memory. */
+async function applySwitch(core: CellCore, pending: string, mark: boolean): Promise<boolean> {
+  try {
+    await persistConnection(core, pending, '', mark);
+  } catch (err) {
+    core.ports.log(`daemon: persist the switched connection (the next tick retries): ${errorText(err)}`);
+    return false;
+  }
+  core.ports.hub.setAPIKey(pending);
+  core.effectiveKey = pending;
+  core.pendingKey = '';
+  core.reverifyHeld = mark;
+  return true;
+}
+
+/** ROTDRAIN: what the Cell's AIHub answers GET /api/v1/me with key — ok, rejected (the typed AUTH-401 only), or unknown. */
+async function keyAnswer(core: CellCore, key: string): Promise<'ok' | 'rejected' | 'unknown'> {
+  try {
+    await core.ports.newHub(core.server, key, core.rotationTiming.timeoutMs).me();
+    return 'ok';
+  } catch (err) {
+    return asPfError(err)?.code === ERROR_CODES.ErrAuthUnauthorized ? 'rejected' : 'unknown';
+  }
+}
+
+/**
+ * ROTDRAIN: a pending rotation switches at once when the AIHub refuses the effective key (typed AUTH-401 on GET
+ * /api/v1/me) and takes the pending one (200) — the safe-idle wait is skipped, and the switch's record carries the
+ * mark that has the runtime check the held records (reverifyAfterRotation). Answers whether it switched. Runs as one
+ * turn of applyLock (a reload waits at most two probe bounds); never rejects.
+ */
+export async function switchIfRejected(core: CellCore): Promise<boolean> {
+  return core.applyLock.run(async () => {
+    const pending = core.pendingKey;
+    if (pending === '' || core.effectiveKey === '') return false;
+    if ((await keyAnswer(core, core.effectiveKey)) !== 'rejected') return false;
+    if ((await keyAnswer(core, pending)) !== 'ok') return false;
+    const held = core.ports.jobs().length;
+    if (!(await applySwitch(core, pending, true))) return false;
+    core.ports.log(
+      `daemon: Cell ${core.profile} switched to its rotated api_key at once: the AIHub refuses the old one (AUTH-401), so no work can drain on it; ${held} job record(s) go on with the new key once the runtime checked them`,
+    );
+    return true;
+  });
+}
+
+/**
+ * ROTDRAIN: the runtime's check of every held record after a forced switch (RuntimeFacade.reverifyHeld), then the
+ * mark cleared. A failed check (the runtime stopped) or a failed write keeps the mark: the tick, or the next start,
+ * checks again. Rejects as the check did.
+ */
+export async function reverifyAfterRotation(core: CellCore): Promise<void> {
+  if (!core.reverifyHeld) return;
+  const held = core.ports.jobs().length;
+  const released = await core.ports.reverifyHeld();
+  await core.applyLock.run(async () => {
+    await persistConnection(core, core.effectiveKey, core.pendingKey, false);
+    core.reverifyHeld = false;
+  });
+  core.ports.log(
+    `daemon: Cell ${core.profile}: the held records were checked after the forced key rotation — ${released} of ${held} job records released (the AIHub has no such work item; capsules quarantined), the others go on`,
+  );
+}
+
+/**
+ * ROTDRAIN: the Cell start's half, before the runtime reconciles its records — the mark a kill -9 left is read back
+ * (the reconciliation then releases a CORE-404 record, and the tick runs the check), and a pending rotation whose old
+ * key the AIHub refuses switches now, so no record is reconciled with a refused key. Never rejects.
+ */
+export async function startRotation(core: CellCore): Promise<void> {
+  try {
+    core.reverifyHeld = (await readEffective(core.dataDir))?.reverifyHeld === true;
+  } catch (err) {
+    core.ports.log(`daemon: Cell ${core.profile}: read the connection record: ${errorText(err)}`);
+  }
+  if (core.pendingKey !== '') await switchIfRejected(core);
+}
+
+/**
+ * ROTDRAIN: the dispatch tick's half — at most every rotationTiming.probeEveryMs, off the tick: while a rotation waits
+ * on held work, the probe (switchIfRejected); while the mark stands, the check. The answer settles when that run
+ * ended (the tick does not await it; tests do).
+ */
+export function rotationTick(core: CellCore): Promise<void> {
+  if (core.rotationBusy || Date.now() < core.rotationNextAt) return Promise.resolve();
+  const probe = core.pendingKey !== '' && !safeIdle(core);
+  if (!probe && !core.reverifyHeld) return Promise.resolve();
+  core.rotationBusy = true;
+  core.rotationNextAt = Date.now() + core.rotationTiming.probeEveryMs;
+  return (async () => {
+    try {
+      if (probe) await switchIfRejected(core);
+      if (core.reverifyHeld) await reverifyAfterRotation(core);
+    } catch (err) {
+      core.ports.log(`daemon: Cell ${core.profile}: the forced key rotation's check (retried): ${errorText(err)}`);
+    } finally {
+      core.rotationBusy = false;
+    }
+  })();
 }
