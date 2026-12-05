@@ -6,6 +6,7 @@ import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { PhoneHosts } from './app-hosts.ts';
 import type { ClientHosts } from './client-workstations.ts';
 import { closeMenu, menuClosing } from './details-menu.ts';
+import { shortHostName } from './session-place.ts';
 import { toast } from './ui/index.ts';
 import './workstations.css';
 
@@ -22,7 +23,10 @@ export type WorkstationMenuProps = {
    * a row switches through the app, and 「添加主机…」 goes back to the app's own host list, where hosts are added.
    */
   phone?: PhoneHosts;
-  /** The page's own host, shown until the host list arrives and without one. */
+  /**
+   * The page's own host, shown until the host list arrives and without one: a tailnet name by its first label, as the
+   * session's place line has it (session-place.ts), the full address in the title.
+   */
   own: { name: string; origin: string; local: boolean };
   /** While the page restores its login. */
   disabled?: boolean;
@@ -53,7 +57,7 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
   const [phoneList, setPhoneList] = useState<AppHost[]>();
   const [phoneOpening, setPhoneOpening] = useState<AppHost>();
   const current = phone ? phoneList?.find(row => row.current) : hosts?.current;
-  const name = current?.name ?? own.name;
+  const name = current?.name ?? shortHostName(own.name);
   const listed = phone ? phoneList?.map(phoneRow) : hosts?.rows?.map(macRow);
   const rows = listed?.length ? listed : undefined;
   const opening = phone ? phoneOpening : hosts?.opening;

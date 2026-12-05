@@ -19,7 +19,7 @@ import {
 } from '@polyforge/pf-core/contract';
 import { at } from '@polyforge/pf-core/crashpoint';
 import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
-import { ContractVersion, WorkflowFile, type Lane } from '@polyforge/pf-core/workflow';
+import { ContractVersion, WorkflowFile, type ForeignSnapshot, type Lane } from '@polyforge/pf-core/workflow';
 import {
   TaskCarrierNamespace, TaskWIPNamespace, adoptCommit, commitPush, hasCommit, head, pushStoreRefs, taskRefName,
   taskWIPRefName, type CommitPushResult, type Opts,
@@ -294,14 +294,15 @@ async function judgeAdoptLane(r: RuntimeCore, host: SceneHost, signal: AbortSign
       throw unfit(`the execution record names step(s) ${missing.join(', ')} the installed lane does not have`, { missing_steps: missing });
     }
   }
-  let sc: { version: number; kept: boolean };
+  let sc: ForeignSnapshot | null;
   try {
     sc = await snapshotContract(signal, store, meta);
   } catch (e) {
     throw new PfError(ERROR_CODES.ErrDaemonBadInput, `adopt into ${item.id} refused: the chain's lane snapshot cannot be read: ${errorText(e)}`);
   }
-  if (sc.kept) {
-    throw unfit(`the chain's lane snapshot targets workflow contract ${sc.version}, this daemon runs contract ${ContractVersion}`, { contract: sc.version });
+  if (sc !== null) {
+    const version = Number(sc.contract);
+    throw unfit(`the chain's lane snapshot targets workflow contract ${version}, this daemon runs contract ${ContractVersion}`, { contract: version });
   }
   for (const s of lane!.steps) if (done(s.id)) stepsDone.push(s.id);
 }
@@ -321,13 +322,16 @@ function stepOf(steps: StepMap, id: string): { status?: string } | null {
 }
 
 /**
- * snapshotContract answers the contract version of the chain's lane snapshot (workflows/<lane>/workflow.yaml at the
- * head) and whether the claim would keep it (keptContractSnapshot); a chain without a snapshot is not kept.
+ * snapshotContract answers whether the claim would keep the chain's lane snapshot for its contract version
+ * (keptContractSnapshot over workflows/<lane>/workflow.yaml at the head); a chain without a snapshot is not kept. It
+ * reads the lane file alone, so it judges the contract version only: unknown keys are judged with the step
+ * definitions beside them, so a chain whose snapshot only carries keys this pf does not know is staged, and its
+ * claim keeps the snapshot and parks the work item kind contract.
  */
-async function snapshotContract(signal: AbortSignal | null, store: string, meta: adoptMeta): Promise<{ version: number; kept: boolean }> {
+async function snapshotContract(signal: AbortSignal | null, store: string, meta: adoptMeta): Promise<ForeignSnapshot | null> {
   const rel = DirWorkflows + '/' + meta.lane + '/' + WorkflowFile;
   const [, eerr] = await storeGit(signal, store, 'cat-file', '-e', meta.head + ':' + rel);
-  if (eerr !== null) return { version: 0, kept: false };
+  if (eerr !== null) return null;
   const [raw, berr] = await storeGit(signal, store, 'cat-file', 'blob', meta.head + ':' + rel);
   if (berr !== null) throw berr;
   const tmp = await fsp.mkdtemp(path.join(path.dirname(store), '.lane-'));

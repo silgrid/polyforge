@@ -7,6 +7,7 @@
 //   - transport error → NO action (never act on a network error), one event, and the retry is bounded;
 //   - a config without a verifier simply skips the whole mechanism.
 
+import { existsSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { api, protocol } from '@polyforge/pf-core/contract';
@@ -190,4 +191,26 @@ test('TestRefusedPushRevalidatesAtOnce', T, async (t) => {
   writeExec(m, 3, 'code');
   const msg = await waitOB(ob, 'OBSuperseded after the refused push');
   assert.equal(msg.kind, OBSuperseded, `OB message: ${JSON.stringify(msg)}`);
+});
+
+// TS: the harness's own end. node:test runs t.after hooks in registration order, so the monitor's temp directory (made
+// first) went while its loop still ran, and a late event append landing mid-removal failed the test with ENOTEMPTY
+// (TestRefusedPushRevalidatesAtOnce, G8 2026-12-05). The directory goes only after the loop stopped and the log closed.
+test('a test monitor stops and closes its log before its directory goes', T, async () => {
+  const hooks: (() => void | Promise<void>)[] = [];
+  const { m, log, dir } = await newTestMonitor({ after: (fn) => void hooks.push(fn) }, new FakeHandle('att_end'));
+  const seen: string[] = [];
+  const stop = m.requestStop.bind(m);
+  m.requestStop = () => {
+    seen.push(`stop, directory ${existsSync(dir)}`);
+    stop();
+  };
+  const close = log.close.bind(log);
+  log.close = () => {
+    seen.push(`close, directory ${existsSync(dir)}`);
+    close();
+  };
+  for (const hook of hooks) await hook(); // in node:test's order
+  assert.deepEqual(seen, ['stop, directory true', 'close, directory true']);
+  assert.equal(existsSync(dir), false, 'the directory outlived the test');
 });

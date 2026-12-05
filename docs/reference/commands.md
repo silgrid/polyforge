@@ -1438,7 +1438,8 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
   item, and the step's next dispatch carries it. It prints `… recorded
   for step <s> (dispatch <n>, at <at>): the parked work item is woken —
   <how it continues>`. A work item no agent can start (no usable model, a
-  candidate composition that failed, a snapshot of another contract)
+  candidate composition that failed, a snapshot of another contract or
+  with keys this pf does not know)
   stays parked: `DAEMON-409` with reason `WAKE_CANNOT_START`, nothing
   recorded, naming why and the `pf resume` / `pf cancel` lines to run.
 - **Refused, nothing written.** No step agent to talk to — the workflow

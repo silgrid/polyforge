@@ -4,13 +4,14 @@
 // (no process runs; the adapter's wait polls the call ledger until terminate).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { workflow } from '@polyforge/pf-core';
 import type { Handle as SpawnHandle, Params, Spawner } from '../../src/spawn/index.ts';
 import { Link, type StepStarted } from '../../src/supervise/index.ts';
 import { Handle, finishHandle, start } from '../../src/driver/loop/start.ts';
+import { contractBlocked } from '../../src/driver/prompt/index.ts';
 import { extDef, writeStepHeader } from '../driver-prompt/helpers.ts';
 import { EventLog, waitUntil } from './helpers.ts';
 
@@ -54,7 +55,7 @@ test('a handle without a driver refuses owner messages (Go errNoDriver)', { time
   const h = new Handle(null, () => undefined, 'driver-1');
   await assert.rejects(
     h.ownerMessage(AbortSignal.timeout(1_000), 'hi', 'owner'),
-    /^Error: driver: no driver runs this work item: its lane snapshot targets another workflow contract version \(blocked, kind contract\)$/,
+    /^Error: driver: no driver runs this work item: its lane snapshot cannot run on this pf — another workflow contract version, or keys this pf does not know \(blocked, kind contract\)$/,
   );
 });
 
@@ -98,6 +99,28 @@ async function startCapsule(front: string): Promise<string> {
   await writeFile(join(bundle, 'steps', 'fix.md'), extDef('fix', 'do the fix\n'));
   return dir;
 }
+
+// polyforge#286 dev.30 PARKKEY: a relaunch over a snapshot a newer pf wrote (a step key this pf does not know, after
+// a rollback) parks the capsule blocked kind contract and runs nothing, instead of failing on the adapter's strict load.
+test('start over a snapshot with an unknown key parks it blocked (kind contract) and spawns nothing', { timeout: 20_000 }, async () => {
+  const dir = await startCapsule('steps:\n  - { id: fix, access: read-only }\n');
+  const sp = new StartSpawner();
+  const ctl = new AbortController();
+  try {
+    const h = await start(ctl.signal, { wi: 'wi_newer', capsuleDir: dir, bundleName: 'wf', spawnN: 1, spawner: sp });
+    assert.equal(h.done(), true, 'no driver behind the handle');
+    await h.exit();
+    const ex = JSON.parse(await readFile(join(dir, 'runtime-state', 'execution.json'), 'utf8')) as Record<string, unknown>;
+    assert.equal(ex['workflow_status'], 'blocked');
+    const reason = String(ex['blocked_reason']);
+    assert.ok(contractBlocked(reason) && reason.includes('steps[0](fix).access') && reason.includes('upgrade pf'), reason);
+    assert.equal(sp.params.length, 0, 'nothing was dispatched');
+    await assert.rejects(h.ownerMessage(AbortSignal.timeout(1_000), 'hi', 'owner'), /no driver runs this work item: its lane snapshot cannot run on this pf/);
+  } finally {
+    ctl.abort();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 // Go: TestStartForwardsStepCandidates — the driver's FIRST dispatch pins its model from the effective list the
 // runtime supplied (the post-precedence compose), not the bundle's own list.

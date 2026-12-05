@@ -389,6 +389,32 @@ test('every channel is registered and refuses a sender that is no host page, or 
   await assert.rejects(relay({ from: shown }, B, { method: 'GET', path: '/api/migrations' }), { message: REFUSED });
 });
 
+test('a saved host\'s certificate failure on the relay is worded by the app\'s tlsMessage for its address', async () => {
+  const handlers = new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>();
+  const asked: [string, string][] = [];
+  const saved = '无法验证 办公室 的 HTTPS 证书：到 设置 › 主机 › 这台 Mac 保存的主机 › 办公室 › 网络，点「重新取回证书」。';
+  const reg = {
+    ipc: { handle: (channel: string, handler: (event: unknown, ...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, handler); } },
+    app: { on: () => {}, getPath: () => root },
+    ready: Promise.resolve(),
+    quitting: () => false,
+    sender: (event: unknown) => (event as { from?: { id: string; shown: boolean } }).from,
+    net: { request: () => { throw new Error('net::ERR_CERT_AUTHORITY_INVALID'); } },
+    partition: () => ({}),
+    remote: (host: string) => host === B ? { name: '办公室', origin: 'https://office.test' } : undefined,
+    readKey: async () => 'k',
+    signInRemote: async () => ({ ok: true }),
+    tlsMessage: async (origin: string, name: string) => { asked.push([origin, name]); return saved; },
+    userData: root, home: root,
+    dialog: { showSaveDialog: async () => ({ canceled: true, filePath: '' }) },
+    window: () => undefined,
+  } as unknown as MigrationRegistration;
+  registerMigration(reg);
+  assert.deepEqual(await handlers.get(CLIENT_MIGRATION.relay)!({ from: hidden }, B, { method: 'GET', path: '/api/migrations' }),
+    { ok: false, code: 'tls', message: saved });
+  assert.deepEqual(asked, [['https://office.test', '办公室']]);
+});
+
 // ---- The local pump, against a stand-in Docker CLI ----
 
 const fakeDocker = String.raw`#!/usr/bin/env node

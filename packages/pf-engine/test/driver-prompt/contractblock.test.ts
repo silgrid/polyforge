@@ -68,6 +68,35 @@ test('TestContractMismatchBlocksTheStart', { timeout: 20_000 }, async (t) => {
   assert.ok(r.includes('targets workflow contract 0') && r.includes(workflow.CodeContractMissing), r);
 });
 
+/** A micro snapshot whose workflow.yaml went through edit (a newer pf's lane, or one with another defect too). */
+async function editedSnapshotCapsule(t: Cleanup, edit: (yaml: string) => string): Promise<string> {
+  const capDir = await capsuleWithShippedBundle(t, 'micro');
+  const p = join(capDir, 'workflows', 'micro', workflow.WorkflowFile);
+  const raw = await readFile(p, 'utf8');
+  const edited = edit(raw);
+  assert.notEqual(edited, raw, 'the edit applies');
+  await writeFile(p, edited);
+  return join(capDir, 'workflows', 'micro');
+}
+
+/** Two keys a newer pf may define: one on a step, one on the lane. */
+const newerKeys = (yaml: string): string => yaml.replace('  - id: fix\n', '  - id: fix\n    access: read-only\n').replace('max_rewinds:', 'policy: strict\nmax_rewinds:');
+
+// polyforge#286 dev.30 PARKKEY: a snapshot a newer pf wrote (keys this pf does not know, nothing else wrong) parks
+// like one of another contract version, instead of failing the start on the strict load.
+test('a snapshot whose only defects are unknown keys parks kind contract', { timeout: 20_000 }, async (t) => {
+  const reason = await snapshotContractMismatch(await editedSnapshotCapsule(t, newerKeys));
+  assert.ok(contractBlocked(reason), reason);
+  for (const want of ['steps[0](fix).access', 'policy', workflow.CodeUnknownKey, `workflow contract ${workflow.ContractVersion}`, 'upgrade pf', 'cancel the work item']) {
+    assert.ok(reason.includes(want), `the reason names ${want}: ${reason}`);
+  }
+  // an unknown key beside another defect is not a newer pf's lane: no park, the start fails on the load as before
+  const broken = await editedSnapshotCapsule(t, (y) => newerKeys(y).replace('max_rewinds: 3', 'max_rewinds: -1'));
+  assert.equal(await snapshotContractMismatch(broken), '');
+  const { errors } = workflow.load(broken);
+  assert.deepEqual([...new Set(errors.map((e) => e.code))].sort(), [workflow.CodeUnknownKey, workflow.CodeInvalidValue].sort());
+});
+
 test('contract block texts are Go\'s', { timeout: 5_000 }, () => {
   assert.equal(BlockerKindContract, 'contract');
   assert.equal(contractReasonPrefix, 'contract: ');

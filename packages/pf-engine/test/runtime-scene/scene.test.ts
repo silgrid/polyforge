@@ -420,6 +420,32 @@ test('TestW429ReclaimKeepsAnOldContractSnapshotBlocked', { timeout: 60_000 }, as
   assert.ok(m.targets.length > 0);
 });
 
+// polyforge#286 dev.30 PARKKEY: a chain whose snapshot a newer pf wrote (a key this pf does not know, nothing else
+// wrong) is kept like one of another contract version, so the start parks it kind contract and a resume parks it again.
+test('a re-claim keeps a snapshot whose only defects are unknown keys', { timeout: 60_000 }, async (t) => {
+  const wf = pristineBundle(t);
+  const dir = tempDir(t);
+  const remote = makeHubRepo(path.join(dir, 'remotes', 'wi_newer.git'));
+  const work = tempDir(t);
+  git(work, 'init', '-q', '-b', 'main');
+  fs.cpSync(path.join(wf, 'demo-bundle'), path.join(work, 'workflows', 'demo-bundle'), { recursive: true });
+  const p = path.join(work, 'workflows', 'demo-bundle', 'workflow.yaml');
+  const newer = fs.readFileSync(p, 'utf8').replace('{ id: step,', '{ id: step, access: read-only,');
+  assert.ok(newer.includes('access: read-only'));
+  fs.writeFileSync(p, newer);
+  git(work, 'add', '-A');
+  git(work, 'commit', '-q', '-m', "a newer pf's lane snapshot");
+  git(work, 'push', '-q', remote, 'HEAD:refs/heads/main');
+  const { r } = newRuntime(dir, { workflowsDir: wf });
+  const host = testHost(r);
+  const j = newJob(dir, 'wi_newer', { bundleName: 'demo-bundle', item: workItem({ id: 'wi_newer', project: 'proj' }) });
+  j.git.remoteURL = remote;
+  j.lane = await stageCheckedLane(r, host, j.wi, 'proj', 'demo-bundle');
+  await claimScene(r, host, j);
+  assert.equal(fs.readFileSync(path.join(j.capsuleDir, 'workflows', 'demo-bundle', 'workflow.yaml'), 'utf8'), newer, "the chain's snapshot is kept");
+  assert.equal(marker(j.capsuleDir).contract, ContractVersion);
+});
+
 test('TestW429ClaimMaterializesTheCheckedLane', { timeout: 60_000 }, async (t) => {
   const wf = pristineBundle(t);
   const dir = tempDir(t);
