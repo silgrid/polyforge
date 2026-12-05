@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
 import { workspaceIndex } from '../shared/workspace-wire.ts';
-import type { Binding, CellRef, Workspace } from '../shared/workspaces.ts';
+import type { Binding, CellRef, Workspace } from '@polyforge/shared';
 import { cellLabel, projectLabel } from './aihub-label.ts';
 import { useClientState } from './client-state.ts';
 import { ChoiceSelect } from './CheckboxSelect.tsx';

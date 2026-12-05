@@ -10,7 +10,7 @@ import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceBinding
 import {
   bindingResult, initResult, projectCandidates, workspaceAdded, workspaceDeleted, workspaceDeletePlan, workspaceFolders, workspaceIndex,
 } from './workspace-wire.ts';
-import type { InitResult, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex } from './workspaces.ts';
+import type { InitResult, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex } from '@polyforge/shared';
 
 export const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const string = (value: unknown) => typeof value === 'string' ? value : '';

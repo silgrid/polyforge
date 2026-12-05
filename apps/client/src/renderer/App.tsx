@@ -4,8 +4,8 @@ import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnes
 import type { Connection, Harness, Session, SessionList, SubagentWorktreeState, TaskRow, Transport } from '../shared/contract.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
-import { matchWorkspace } from '../shared/workspaces.ts';
-import type { Workspace, WorkspaceIndex } from '../shared/workspaces.ts';
+import { matchWorkspace } from '@polyforge/shared';
+import type { Workspace, WorkspaceIndex } from '@polyforge/shared';
 import { validWorkItem } from '../shared/jobs-wire.ts';
 import { AIHubView, aiHubPath } from './AIHubView.tsx';
 import type { BrowserTransport } from './browser-transport.ts';

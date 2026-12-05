@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 import type { FocusEvent, ReactNode } from 'react';
-import type { WorkspaceIndex } from '../../shared/workspaces.ts';
+import type { WorkspaceIndex } from '@polyforge/shared';
 import { ConfirmDialog, ErrorDetail } from '../ui/index.ts';
 import { FailureReason } from '../ReadFailure.tsx';
 import { useSettingsFeedback } from './feedback.tsx';

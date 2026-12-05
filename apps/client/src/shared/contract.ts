@@ -1,7 +1,7 @@
 import type { HarnessOptions, HarnessPicks } from './harness-options.ts';
 import type {
   BindingConflict, BindingError, InitResult, Workspace, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex,
-} from './workspaces.ts';
+} from '@polyforge/shared';
 
 export type Harness = 'pi' | 'claude';
 type HarnessUpdateStatus = 'updating' | 'updated' | 'up-to-date' | 'failed';

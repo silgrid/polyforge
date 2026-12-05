@@ -3,7 +3,7 @@ import { profileName } from './data-scope.ts';
 import { record } from './http.ts';
 import type { Data } from './http.ts';
 import type { Pf, PfCall, PfResult } from './pf-run.ts';
-import type { CellState } from './workspace-index.ts';
+import type { CellState } from '@polyforge/shared';
 
 // pf's Cell registry (`pf --json cell list`) and one Cell's configuration (`pf --profile <cell> --json config list`)
 // as the settings, projects, workspaces and built-in AIHub faces read them. Opening Settings asks each of them at
