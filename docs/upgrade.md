@@ -2539,9 +2539,8 @@ on-disk shape and no SQL changed.
   shows 「已断开 · 30 分钟内重新连上可接着用」 with 「重新连接」. A word
   selected by a double tap no longer swallows the next word typed with an
   input method, and a selection survives the soft keyboard opening or
-  closing. The phone apps still hide the terminal's entry until their phone
-  navigation lands; a phone browser shows it already. The desktop terminal
-  is unchanged.
+  closing. The phone apps show the terminal in the top bar, as a phone
+  browser does. The desktop terminal is unchanged.
 
 Rolling back to dev.29: its host keeps a detached terminal 5 minutes again
 and its page stops trying after about 5; a terminal detached longer than

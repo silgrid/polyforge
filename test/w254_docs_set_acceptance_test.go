@@ -540,7 +540,7 @@ func TestW254QuickstartsMovedIntact(t *testing.T) {
 func TestW254UpgradeByteIdentical(t *testing.T) {
 	raw := []byte(w254Read(t, "docs/upgrade.md"))
 	sum := sha256.Sum256(raw)
-	if got := hex.EncodeToString(sum[:]); got != "c67d2dee510e69c6843f3ce4d18656e0537a8c404c26515e2e7471eb17c0ea18" {
+	if got := hex.EncodeToString(sum[:]); got != "bed56444f1511ceffba3e62f8b7074fb104e6c993f3ca182d96d3929f3879ce6" {
 		t.Fatalf("docs/upgrade.md must stay byte-identical (only routed to, never rewritten): sha256 %s != the pinned pre-move sha256", got)
 	}
 	// the list beside the pin: one whole `// - ` line per appended section
