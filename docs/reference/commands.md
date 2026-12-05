@@ -706,7 +706,16 @@ pf task analysis-write --content <text|@file|->   (a running analysis task only)
 ```
 
 A task is ONE fresh harness agent started from a prompt (no session
-reuse, no resume, no retry), id `task_` + 16 hex. dev.29 starts tasks only
+reuse, no resume), id `task_` + 16 hex. It walks the project's
+task candidates by the step's own rule: a transient failure (a rate
+limit, an unavailable upstream — the step's classification, the Host's
+added patterns included) runs the same candidate again after 1 s, then
+2 s, and the third in a row moves to the next candidate; a stuck verdict,
+a model-class or any other failure moves on at once; on the last
+candidate a transient failure keeps backing off until the wall budget
+ends — `capped` with the error naming the outage, and an analysis capped
+so is re-queued once. `task show` lists each ended run: `stuck:` for a
+stuck verdict, `failed:` for a transient one. dev.29 starts tasks only
 for the station's own analysis requests — the pre-submit analysis
 (polyforge#72, `pf submit` above) and its redo (polyforge#233); the
 user-started errand is gone (cut-list D10: a session runs an errand on its
@@ -715,7 +724,9 @@ own sub-agents). A task runs in the background; `pf task show <id>`
 the report) reads it. The `--json` documents of `task list` and `task show` carry
 durations as integer **nanoseconds** in `max_duration_ns` and
 `wall_consumed_ns`; the field name states the unit, while the human output
-keeps Go durations (`20m0s`). Each `task list --json` row carries
+keeps Go durations (`20m0s`). While a task runs, `wall_consumed_ns` (and
+`show`'s `wall:` line) is the time since its start, read anew at every
+`list` and `show`; a finished task keeps the value its end recorded. Each `task list --json` row carries
 `prompt_summary` — the prompt's first non-empty line, at most 120 code points
 (empty for an empty prompt) — and no full prompt or report; `task show`
 carries both. Each row also carries `reporter` and
@@ -1933,7 +1944,9 @@ full reference.
   answers with the full tier, or a selected command that cannot run,
   records `incomplete` with the reason kept and exits non-zero, claiming
   nothing (the full bar stays `verification`'s; the owner decides a
-  full-tier fallback). The result's `details.selected` is the change
+  full-tier fallback) — except a root or nested root whose conf pins
+  `stack=none` with no fallback diagnostic: its full answer is its
+  declared bar, run and recorded like a light selection. The result's `details.selected` is the change
   analysis's machine selection record — the repo's head, tree, base and
   default branch, the engine invocations, the conf's identity, the
   selection's paths and suites, every command with its evidence (or its
@@ -2647,7 +2660,12 @@ problem: the next candidate at once, and none left parks the work item
 the same session resumes with the reminder to end with a hand-off, and
 the third in a row parks. `rate_limited` and `upstream_transient` retry
 the same model after a backoff of 1 s, doubling to at most 3 min, never
-counted. The classification is configurable on the Host (polyforge#51):
+counted — until the third such death in a row on one model, which
+switches to the next candidate at once, in a new conversation whose
+prompt names the switch (`switch_model`, `candidate_switched`); the
+backoff restarts at 1 s on the new model, and the last candidate keeps
+retrying on its own ladder, never spending the list (polyforge#286
+dev.30; the one rule a task follows too). The classification is configurable on the Host (polyforge#51):
 the `[daemon] transient_error_patterns` and `model_error_patterns` lists
 hold additional plain texts, each matched as a case-insensitive
 substring, judged after the allowance/auth row (which

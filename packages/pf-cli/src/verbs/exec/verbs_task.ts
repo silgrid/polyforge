@@ -141,6 +141,9 @@ function durationText(ns: number | bigint | undefined, truncate: boolean): strin
   return formatGoDuration(v);
 }
 
+/** The stuck-detection causes a task attempt records (rules 0, 2, 3); any other cause is a failed run. */
+const stuckCauses = new Set(['harness_silent', 'model_hung', 'tool_hung']);
+
 /** Go taskShow: one task's record and its report. */
 async function taskShowVerb(cli: CliContext, id: string): Promise<void> {
   const raw = await taskShow(await cli.opContext(), { id });
@@ -152,8 +155,11 @@ async function taskShowVerb(cli: CliContext, id: string): Promise<void> {
     b += `tokens: ${String(t.tokens_consumed ?? 0)} of ${String(t.spec?.max_tokens ?? 0)}\n`;
     if (t.candidate) b += `candidate: ${t.candidate}\n`;
     if (t.error) b += `error: ${t.error}\n`;
-    // the candidates the stuck detection ended (polyforge#72 AC9)
-    for (const a of t.attempts ?? []) b += `stuck: ${a.candidate ?? ''} (${a.cause ?? ''}): ${a.evidence ?? ''}\n`;
+    // the candidates the stuck detection ended (polyforge#72 AC9) and the runs a transient failure ended (G9FIX)
+    for (const a of t.attempts ?? []) {
+      const label = stuckCauses.has(a.cause ?? '') ? 'stuck' : 'failed';
+      b += `${label}: ${a.candidate ?? ''} (${a.cause ?? ''}): ${a.evidence ?? ''}\n`;
+    }
     if (t.truncated) b += 'truncated: true\n';
     b += `\n${t.report ?? ''}\n`;
     cli.stdout.write(b);
