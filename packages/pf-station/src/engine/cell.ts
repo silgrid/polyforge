@@ -17,7 +17,7 @@ import type { capsule } from '@polyforge/pf-core';
 import { PfError } from '@polyforge/pf-core/errors';
 import { workflow } from '@polyforge/pf-core';
 import { classifyExitFacts, start as startDriver, type StartConfig } from '@polyforge/pf-engine/driver/loop';
-import { newObserve, DefaultRevalidateEvery, EvQueueFetchDenied, EvSubmitDropped, EvUserLaneRefused, type Handle as ObserveHandle, type Observe } from '@polyforge/pf-engine/observe';
+import { newObserve, DefaultRevalidateEvery, EvQueueFetchDenied, EvUserLaneRefused, type Handle as ObserveHandle, type Observe } from '@polyforge/pf-engine/observe';
 import { sweepAskpass, sweepCarrierTemps } from '@polyforge/pf-engine/gitops';
 import { ErrClaimClosed, fill, isClaimDeferred, newRuntime, runtimeFacade, type Runtime } from '@polyforge/pf-engine/runtime/core';
 import { CauseOperatorAttach, lifecycleCause, recoverLifecycle, terminateAgentHandle } from '@polyforge/pf-engine/runtime/recover';
@@ -179,7 +179,6 @@ export class CellEngine implements Cell {
     const ns = (ms: number): bigint => BigInt(Math.round(ms * 1e6));
     const live = new LiveState(cfg.mapping, cfg.claudeBin, ns(cfg.supervision.stepTimeoutMs), ns(cfg.supervision.stallWindowMs));
     const f = cfg.startupFile;
-    live.setSummarize(f.summarize);
     live.setAgentLanguage(f.daemon.agentLanguage);
     live.setTransientErrorPatterns(f.daemon.transientErrorPatterns);
     live.setModelErrorPatterns(f.daemon.modelErrorPatterns);
@@ -508,7 +507,6 @@ export class CellEngine implements Cell {
       loadFile: () => host.loadFile(this.profile),
       crossCellConflict: (plan) => host.crossCellConflict(this.profile, plan),
       reportUserLanes: () => void this.reportUserLanes(),
-      appendEvent: (wi, kind, body) => this.#append(wi, kind, body),
       startQueries: () => {
         if (this.#queryLoop === null && !this.runCtl.signal.aborted) this.#queryLoop = queryLoop(this.jobsCell, this.runCtl.signal).catch(() => {});
       },

@@ -38,7 +38,7 @@ action: the workstation launcher runs it.
 ## Command
 
 ```
-pf ops status                                        # local jobs + auto/max + queue counters + the model-health summary (never reads aihub)
+pf ops status                                        # local jobs + auto/max + queue counters (never reads aihub)
 pf ops auto [on|off]                                 # bare: show; on: pull the ready queue itself; off: explicit pf submit only
 pf ops max [N]                                       # bare: show; N >= 1: the cap until the station restarts or a pf config set changes [daemon] max_concurrent_jobs (last action wins)
 pf ops drain --upgrade [--force]                      # the Host-level upgrade drain (polyforge#160): from here on new submits, automatic claims and one-off tasks are refused (DAEMON-409) while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses (409, the drain stays set) until --force; the refusal ends with the station restart

@@ -7,8 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { registryDump } from '../src/workflow/registry.ts';
-import { laneSchema, schemaFile, SchemaDir } from '../src/workflow/schema.ts';
+import { laneSchema, registryDump, schemaFile, SchemaDir } from './workflow/registry-render.ts';
 import { ContractVersion } from '../src/workflow/contract.ts';
 
 const repo = resolve(import.meta.dirname, '..', '..', '..');

@@ -196,7 +196,7 @@ func w286Home(t *testing.T) string {
 }
 
 // ---------------------------------------------------------------------------
-// S1 — the summarize table is the lane's only source; config list reads it.
+// S1 — the [summarize] table loads and is read as nothing (dev.30 D4).
 // ---------------------------------------------------------------------------
 func TestW286SummarizeTableIsOnlySource(t *testing.T) {
 	dir, home := t.TempDir(), w286Home(t)
@@ -210,25 +210,12 @@ models = ["pi:model-a", "claude:model-b"]
 language = "Chinese"
 interval_sec = 120
 `)
-	e := w113Env{home: home, config: cfg, json: true}
-	list := w286JSON(t, "config list", w286OK(t, "config list", e, "config", "list"))
-	if got := strings.Join(w286Strings(t, "summarize.models", w286Value(t, list, "summarize.models")), ","); got != "pi:model-a,claude:model-b" {
-		t.Fatalf("summarize.models = %q, want pi:model-a,claude:model-b", got)
-	}
-	if got := w286Value(t, list, "summarize.language"); got != "Chinese" {
-		t.Fatalf("summarize.language = %#v, want Chinese", got)
-	}
-	if got := w286Value(t, list, "summarize.interval_sec"); got != float64(120) {
-		t.Fatalf("summarize.interval_sec = %#v, want 120", got)
-	}
-	// `pf config workspace` exists in the Go pf only (cut TS-SPLIT K-2):
-	// where it exists it must not carry the
-	// family; without it `config list` is the only read face by itself.
-	t.Log("PASS W286-S1 summarize lives in cli.toml and config list is its only read face")
+	w286NoSummarizeItem(t, w113Env{home: home, config: cfg, json: true})
+	t.Log("PASS W286-S1 a [summarize] table loads and config list carries none of its keys")
 }
 
 // ---------------------------------------------------------------------------
-// S2 — optional summarize keys keep today's defaults.
+// S2 — a [summarize] table dev.29 would refuse still loads: its rows are never read (dev.30 D4).
 // ---------------------------------------------------------------------------
 func TestW286SummarizeOptionalDefaults(t *testing.T) {
 	dir, home := t.TempDir(), w286Home(t)
@@ -238,17 +225,26 @@ func TestW286SummarizeOptionalDefaults(t *testing.T) {
 	}
 	cfg := w286Config(t, dir, []w286WS{{path: ws, projects: []string{"alpha"}}}, `
 [summarize]
-models = ["pi:model-a"]
+language = "English"
+interval_sec = 0
+unexpected = "x"
 `)
-	e := w113Env{home: home, config: cfg, json: true}
+	w286NoSummarizeItem(t, w113Env{home: home, config: cfg, json: true})
+	t.Log("PASS W286-S2 the [summarize] rows are not validated any more")
+}
+
+// w286NoSummarizeItem: config list loads the file and lists no summarize.* item.
+func w286NoSummarizeItem(t *testing.T, e w113Env) {
+	t.Helper()
 	doc := w286JSON(t, "config list", w286OK(t, "config list", e, "config", "list"))
-	if got := w286Value(t, doc, "summarize.language"); got != "中文" {
-		t.Fatalf("summarize.language default = %#v, want 中文", got)
+	items, _ := doc["items"].([]any)
+	for _, it := range items {
+		if m, ok := it.(map[string]any); ok {
+			if k, _ := m["key"].(string); strings.HasPrefix(k, "summarize.") {
+				t.Fatalf("config list carries %s; the [summarize] table is never read", k)
+			}
+		}
 	}
-	if got := w286Value(t, doc, "summarize.interval_sec"); got != float64(60) {
-		t.Fatalf("summarize.interval_sec default = %#v, want 60", got)
-	}
-	t.Log("PASS W286-S2 omitted summarize keys resolve to the documented defaults")
 }
 
 // ---------------------------------------------------------------------------
@@ -309,8 +305,8 @@ func TestW286ParserMultilineAndStrict(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := w286Config(t, dir, []w286WS{{path: ws, projects: []string{"alpha"}}}, `
-[summarize]
-models = [
+[step_tiers]
+main = [
   "pi:model-a",
   "claude:model-b"
 ]
@@ -326,8 +322,8 @@ skip = [
 `)
 	e := w113Env{home: home, config: cfg, json: true}
 	doc := w286JSON(t, "config list", w286OK(t, "config list", e, "config", "list"))
-	if got := w286Strings(t, "summarize.models", w286Value(t, doc, "summarize.models")); len(got) != 2 || got[1] != "claude:model-b" {
-		t.Fatalf("multi-line summarize.models = %#v, want two whole items", got)
+	if got := w286Strings(t, "step_tiers.main", w286Value(t, doc, "step_tiers.main")); len(got) != 2 || got[1] != "claude:model-b" {
+		t.Fatalf("multi-line step_tiers.main = %#v, want two whole items", got)
 	}
 	record := w286Strings(t, "memory_policy record", w286PolicyEntry(t, doc, ws, "default")["record"])
 	if len(record) != 2 || record[0] != "Process logs, step outputs, full spec/plan, diffs" {
@@ -335,15 +331,15 @@ skip = [
 	}
 
 	bad := w286Config(t, t.TempDir(), []w286WS{{path: ws, projects: []string{"alpha"}}}, `
-[summarize]
-models = ["pi:model-a"]
+[memory_policy."`+ws+`".default]
+record = ["a"]
 unexpected = "x"
 `)
 	out, code := w286Run(t, w113Env{home: home, config: bad}, "config", "list")
 	if code == 0 {
-		t.Fatalf("an unknown summarize key loaded: %s", out)
+		t.Fatalf("an unknown memory_policy key loaded: %s", out)
 	}
-	w286MustContain(t, "the unknown-key refusal", out, "line", "models", "language", "interval_sec")
+	w286MustContain(t, "the unknown-key refusal", out, "line", "unexpected", "record", "skip")
 	t.Log("PASS W286-S4 multi-line arrays keep quoted commas as data and unknown table keys are line-named")
 }
 
@@ -443,17 +439,17 @@ func TestW286ConfigSetWritesFamilies(t *testing.T) {
 models = ["pi:model-a"]
 `)
 	e := w113Env{home: home, config: cfg}
-	w286OK(t, "config set summarize.language", e, "config", "set", "summarize.language", "Japanese")
-	text := string(w286Read(t, cfg))
-	w286MustContain(t, "cli.toml after the summarize write", text, "Japanese", "# keep this comment", "pi:model-a")
-
-	out, code := w286Run(t, e, "config", "set", "summarize.models", "pi:model-b", "--workspace", ws)
-	if code == 0 || !strings.Contains(out, "summarize.models") {
-		t.Fatalf("summarize.* accepted --workspace (exit %d): %s", code, out)
+	before := string(w286Read(t, cfg))
+	out, code := w286Run(t, e, "config", "set", "summarize.language", "Japanese")
+	if code == 0 || !strings.Contains(out, `config: unknown key "summarize.language"`) {
+		t.Fatalf("summarize.language must be an unknown key (dev.30 D4), exit %d: %s", code, out)
+	}
+	if string(w286Read(t, cfg)) != before {
+		t.Fatal("a refused summarize write changed cli.toml")
 	}
 	w286OK(t, "config set memory_policy", e, "config", "set", "memory_policy.alpha.record", `["alpha note, with comma"]`, "--workspace", ws)
-	text = string(w286Read(t, cfg))
-	w286MustContain(t, "cli.toml after the memory_policy write", text, ws, "memory_policy", "alpha note, with comma", "# keep this comment", "Japanese")
+	text := string(w286Read(t, cfg))
+	w286MustContain(t, "cli.toml after the memory_policy write", text, ws, "memory_policy", "alpha note, with comma", "# keep this comment", "pi:model-a")
 	out, code = w286Run(t, e, "config", "set", "memory_policy.alpha.skip", `["secret"]`)
 	if code == 0 {
 		t.Fatalf("memory_policy.* accepted a write without a path selection: %s", out)
@@ -463,7 +459,7 @@ models = ["pi:model-a"]
 	if strings.Contains(text, "alpha note, with comma") {
 		t.Fatalf("unset left the removed list behind:\n%s", text)
 	}
-	w286MustContain(t, "cli.toml after unset", text, "# keep this comment", "Japanese", "pi:model-a")
+	w286MustContain(t, "cli.toml after unset", text, "# keep this comment", "pi:model-a")
 	t.Log("PASS W286-S6 config set/unset use the documented keys and path selection")
 }
 
