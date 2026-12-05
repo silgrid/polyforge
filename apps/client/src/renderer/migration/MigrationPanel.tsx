@@ -1,9 +1,9 @@
 // The sidebar's 「数据迁移」 page (design lanes/D29/MIGX-DESIGN/design.md §8, order D1): ① download the export tool
 // from the target host and export in the old environment, ② the target host and workspace, ③ the source machine, its
 // login, container (into which the export tool can go straight, dev.30) and package, ④ the transfer the target host
-// runs, ⑤ the import conversation. A job belongs to its
-// target host, which keeps it going whatever this page does; the page reads it again from every host it reaches
-// (GET /api/migrations) when it shows, and every second while a transfer moves and the page is visible.
+// runs, ⑤ the import conversation. A job belongs to its target host, which keeps it going whatever this page does;
+// the page reads it again from every host it reaches (GET /api/migrations) when it shows, and every second while a
+// transfer moves and the page is visible.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MIGRATION_COPY as copy } from '../../shared/migration-copy.ts';
 import type { SshTarget } from '../../shared/client-app-bridge.ts';
