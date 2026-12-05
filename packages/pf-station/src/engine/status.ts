@@ -16,11 +16,12 @@ import { version } from '@polyforge/pf-cli/kernel';
 import { formatDuration } from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, cli, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { environ } from '@polyforge/pf-core/exec';
 import { DefaultDriverStall } from '@polyforge/pf-engine/observe';
 import { envNames } from '@polyforge/pf-engine/runtime/proc';
 import { fillDefaults } from '@polyforge/pf-engine/supervise';
 import { faceStatus, reloadStatusSnapshot, type CellRegistry } from '../cells/index.ts';
-import { decodeBody, decodeChecked } from '../jobs/body.ts';
+import { decodeBody } from '../jobs/body.ts';
 import { ErrShuttingDown, autoOffPurge, persistModeQuietly } from '../resources/index.ts';
 import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler } from '../routes/index.ts';
 import { commandPathNow, stepPathNow } from '../step/index.ts';
@@ -73,11 +74,6 @@ function supervisionStatus(c: CellEngine): cliTypes.SupervisionStatus {
   let stallNs = c.live.getStallWindow();
   if (stallNs === 0n) stallNs = BigInt(DefaultDriverStall) * 1_000_000n;
   return { step_timeout: formatDuration(BigInt(Math.round(stepMs * 1e6))), stall_window: formatDuration(stallNs) };
-}
-
-/** The station's environment as Go's os.Environ() lines. */
-function environ(env: Readonly<Record<string, string | undefined>>): string[] {
-  return Object.entries(env).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${v}`);
 }
 
 /** The Cell's harness settings for the injected GET /status?harnesses=1 provider. */
@@ -204,12 +200,10 @@ export function statusRoute(h: HostView): RouteHandler {
   };
 }
 
-/** One Cell's POST /ops/config (Go the Cell's opsConfigRoute: the body ≤ 1 MiB, json.Unmarshal). */
+/** One Cell's POST /ops/config (Go the Cell's opsConfigRoute; the body read as the Host's, decodeBody: 8 MiB, "body: "). */
 async function cellOpsConfig(c: CellEngine, raw: Uint8Array) {
   try {
-    const text = Buffer.from(raw.subarray(0, 1 << 20)).toString('utf8');
-    const body = decodeChecked(OpsConfigRequest, text, false, 'decode: ');
-    return answerJSON(200, marshal(OpsConfigResponse, await applyOpsConfig(c, body)));
+    return answerJSON(200, marshal(OpsConfigResponse, await applyOpsConfig(c, decodeBody(OpsConfigRequest, raw))));
   } catch (err) {
     return opsErr(err);
   }

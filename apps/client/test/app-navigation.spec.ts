@@ -896,7 +896,7 @@ test('before its first message a new tab switches Harness in the composer, delet
   await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
   await expect(chip).toHaveText('Claude Code');
   await expect(composer(page)).toHaveValue('先写好的草稿');
-  await expect(composer(page)).toHaveAttribute('placeholder', '给 Claude Code 发消息…');
+  await expect(composer(page)).toHaveAttribute('placeholder', '消息…输入 / 使用命令，输入 @ 查找文件');
   await expect(rail(page).getByRole('button', { name: '新会话 Pi', exact: true })).toHaveCount(0);
   await expect(rail(page).getByRole('button', { name: / Claude Code$/ }).and(page.locator('[aria-current="true"]'))).toHaveCount(1);
   const deletes = async () => (await trace(page)).filter(row => row.method === 'DELETE').map(row => row.pathname);

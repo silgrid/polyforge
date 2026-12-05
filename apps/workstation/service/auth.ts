@@ -28,6 +28,25 @@ export function fingerprint(password: string, salt: Buffer): Buffer {
   return scryptSync(password, salt, 32);
 }
 
+/**
+ * A state file bound to the host key (auth-sessions.json, devices.json): its salt and its `key` rows when it is
+ * `version` and its salted fingerprint matches password; undefined for anything else (missing, unreadable, another
+ * version, another key), so the caller starts empty and replaces the file.
+ */
+export function readKeyBound(path: string, password: string, version: number, key: string): { salt: Buffer; rows: unknown[] } | undefined {
+  const file = readSmallFile(path, 64 * 1024);
+  if (file.kind !== 'file') return;
+  try {
+    const doc = JSON.parse(file.bytes.toString('utf8')) as Record<string, unknown>;
+    if (doc?.version !== version || typeof doc.salt !== 'string' || typeof doc.password !== 'string' || !Array.isArray(doc[key])) return;
+    const salt = Buffer.from(doc.salt, 'base64');
+    const expected = Buffer.from(doc.password, 'base64');
+    const actual = fingerprint(password, salt);
+    if (salt.length !== 16 || expected.length !== actual.length || !timingSafeEqual(expected, actual)) return;
+    return { salt, rows: doc[key] as unknown[] };
+  } catch { return; }
+}
+
 type Session = { expiresAt: number; device?: string };
 type Stored = { salt: Buffer; sessions: Map<string, Session> };
 const deviceId = /^[a-f0-9]{16}$/;
@@ -36,26 +55,18 @@ const deviceId = /^[a-f0-9]{16}$/;
 // password. Version 2 (dev.26) added `device`; a version 1 file is not read, so every login of an older station ends
 // once at the upgrade (plan-android §3.3) and the file is replaced.
 function load(path: string, password: string, now: number): Stored | undefined {
-  const file = readSmallFile(path, 64 * 1024);
-  if (file.kind !== 'file') return;
-  try {
-    const doc = JSON.parse(file.bytes.toString('utf8')) as Record<string, unknown>;
-    if (doc?.version !== 2 || typeof doc.salt !== 'string' || typeof doc.password !== 'string' || !Array.isArray(doc.sessions)) return;
-    const salt = Buffer.from(doc.salt, 'base64');
-    const expected = Buffer.from(doc.password, 'base64');
-    const actual = fingerprint(password, salt);
-    if (salt.length !== 16 || expected.length !== actual.length || !timingSafeEqual(expected, actual)) return;
-    const sessions = new Map<string, Session>();
-    for (const row of doc.sessions as unknown[]) {
-      const { token, expiresAt, device } = (row ?? {}) as Record<string, unknown>;
-      if (typeof token === 'string' && /^[a-f0-9]{64}$/.test(token) && typeof expiresAt === 'number' &&
-          expiresAt > now && expiresAt <= now + (device === undefined ? lifetime : maxDeviceLifetime) && sessions.size < maxSessions &&
-          (device === undefined || (typeof device === 'string' && deviceId.test(device)))) {
-        sessions.set(token, { expiresAt, ...(device !== undefined && { device: device as string }) });
-      }
+  const stored = readKeyBound(path, password, 2, 'sessions');
+  if (!stored) return;
+  const sessions = new Map<string, Session>();
+  for (const row of stored.rows) {
+    const { token, expiresAt, device } = (row ?? {}) as Record<string, unknown>;
+    if (typeof token === 'string' && /^[a-f0-9]{64}$/.test(token) && typeof expiresAt === 'number' &&
+        expiresAt > now && expiresAt <= now + (device === undefined ? lifetime : maxDeviceLifetime) && sessions.size < maxSessions &&
+        (device === undefined || (typeof device === 'string' && deviceId.test(device)))) {
+      sessions.set(token, { expiresAt, ...(device !== undefined && { device: device as string }) });
     }
-    return { salt, sessions };
-  } catch { return; }
+  }
+  return { salt: stored.salt, sessions };
 }
 
 export class Auth {

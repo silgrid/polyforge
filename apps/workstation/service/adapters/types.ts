@@ -1,4 +1,4 @@
-import type { Catalog, HarnessPicks, RuntimeOptions } from '@polyforge/shared';
+import type { Catalog, HarnessPicks, RuntimeOptions, SessionCommand } from '@polyforge/shared';
 import type { HistoryImage, RawImage } from '../history-images.ts';
 import type { PermissionProfile } from '../permissions.ts';
 import type { PiExtensionStatus } from '@polyforge/harness/picompat';
@@ -67,6 +67,11 @@ export interface Runtime {
   configure?(picks: HarnessPicks): Promise<void>;
   permissionProfile?(): PermissionProfile | undefined;
   permissionsBusy?(): boolean;
+  /**
+   * The commands this runtime takes as a message that starts with `/name`, as it reports them now (Pi's get_commands;
+   * the names of Claude's last init frame). Undefined while it has not learned them.
+   */
+  commands?(): Promise<SessionCommand[] | undefined>;
   prompt(text: string, images?: readonly ImageAttachment[]): Promise<void>;
   deliver?(text: string, mode: 'steer' | 'followUp', images?: readonly ImageAttachment[]): Promise<void>;
   abort(): Promise<void>;
@@ -85,6 +90,11 @@ export interface Adapter {
   /** Pi only: whether its native sessions load the Bundle's extensions (Settings shows it); undefined without a Pi. */
   extensionStatus?(): Promise<PiExtensionStatus | undefined>;
   catalog?(cwd: string): Promise<Catalog | null>;
+  /**
+   * The commands a session in `cwd` takes, read without one (Claude's standalone initialize, which describes them). An
+   * adapter without it is asked through the session's own runtime (Runtime.commands).
+   */
+  commands?(cwd: string): Promise<SessionCommand[]>;
   available(): Promise<boolean>;
   start(input: RuntimeInput): Promise<Runtime>;
 }

@@ -17,10 +17,10 @@
 //      the harness's own switches) is the spawner's to set.
 
 import { timingSafeEqual } from 'node:crypto';
-import { access, constants, stat } from 'node:fs/promises';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { DirDownloads } from '@polyforge/pf-core/capsule';
 import { PfError } from '@polyforge/pf-core/errors';
+import { lookPath } from '@polyforge/pf-core/exec';
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/pf-core/layout';
 import { siblingShared } from '@polyforge/pf-core/workflow';
 import {
@@ -176,28 +176,7 @@ export async function stepPath(e: StepEnv, harnessBin: string, path?: string): P
 export async function harnessDir(bin: string, path: string = process.env.PATH ?? ''): Promise<string> {
   if (bin === '') return '';
   const p = await lookPath(bin, path);
-  return p === '' ? '' : dirname(resolve(p));
-}
-
-/**
- * Go's exec.LookPath on Unix: a name with a slash is tried directly; otherwise each PATH entry ("" is
- * ".") in order, and a match found through a relative entry is refused (Go 1.19's ErrDot). "" = none.
- */
-async function lookPath(file: string, path: string): Promise<string> {
-  if (file.includes('/')) return (await isExecutable(file)) ? file : '';
-  for (const entry of path.split(delimiter)) {
-    const dir = entry === '' ? '.' : entry;
-    const p = join(dir, file);
-    if (await isExecutable(p)) return dir.startsWith('/') ? p : '';
-  }
-  return '';
-}
-
-/** Go's findExecutable: a non-directory with an execute bit that access(2) grants. */
-async function isExecutable(p: string): Promise<boolean> {
-  const st = await stat(p).catch(() => null);
-  if (st === null || st.isDirectory() || (st.mode & 0o111) === 0) return false;
-  return access(p, constants.X_OK).then(() => true, () => false);
+  return p === null ? '' : dirname(resolve(p));
 }
 
 /** PATH values joined into one, each entry once (first kept, order kept, empty dropped) — stepenv.go:287. */
