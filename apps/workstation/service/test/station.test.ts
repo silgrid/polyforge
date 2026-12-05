@@ -19,6 +19,7 @@ import { WriteRefused } from '../../../client/src/shared/contract.ts';
 import { PiWeb } from '../../../client/src/shared/pi-web.ts';
 import { agentEvent, sse } from '../../../client/src/shared/wire.ts';
 import { allowAll, presets, sameAccess } from '@polyforge/harness/access';
+import type { Access } from '@polyforge/harness/access';
 import { DeliveryRefused } from '../adapters/types.ts';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';
 import { readConfig } from '../config.ts';
@@ -281,7 +282,7 @@ async function seedClaude(t: TestContext, root: string, id: string, cwd: string)
 
 const claudeEntry = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-test('session permission profiles validate scope and persist requested separately from active', { timeout: 10_000 }, async t => {
+test('session permissions take a point or null, word each preset for the harness, and keep the requested point apart from the active one', { timeout: 10_000 }, async t => {
   const { config, state, workspace, root } = await setup(t);
   const cwd = join(workspace, 'project');
   await mkdir(cwd);
@@ -289,7 +290,7 @@ test('session permission profiles validate scope and persist requested separatel
   const claude = fakeAdapter();
   const start = claude.adapter.start;
   claude.adapter.accessCapability = async () => ({ refusal: access => access.enforce === 'hard' ? '此环境尚未验证项目内授权和只读。' : undefined });
-  claude.adapter.start = async (input) => ({ ...await start(input), access: () => input.access });
+  claude.adapter.start = async (input) => ({ ...await start(input), access: () => input.access ?? allowAll });
   const { api, raw, close } = await serve(t, config, pi.adapter, claude.adapter);
   await api.authenticate(authorization);
   const cookie = await stationCookie(raw);
@@ -300,37 +301,56 @@ test('session permission profiles validate scope and persist requested separatel
   const post = (id: string, input: Event, originHeader = origin) => raw(path(id), {
     method: 'POST', headers: { cookie, origin: originHeader, 'content-type': 'application/json' }, body: JSON.stringify(input),
   });
+  const startable = (snapshot: Record<string, any>) => (snapshot.presets as { id: string; available: boolean }[]).filter(row => row.available).map(row => row.id);
 
   assert.equal((await raw(path(id))).status, 401);
   assert.equal((await get(raw, 'missing', cookie)).status, 404);
-  assert.equal((await post(id, { profile: 'confirm' }, 'https://other.test')).status, 403);
-  assert.equal((await post(id, { profile: 'unknown' })).status, 400);
-  assert.equal((await post(id, { profile: 'confirm', active: true })).status, 400);
+  assert.equal((await post(id, { access: presets.ask }, 'https://other.test')).status, 403);
+  // dev.30's body, a point that does not read, a second key: refused before anything is checked
+  assert.equal((await post(id, { profile: 'confirm' })).status, 400);
+  assert.equal((await post(id, { access: { ...presets.ask, autonomy: 'auto' } })).status, 400);
+  assert.equal((await post(id, { access: presets.ask, active: true })).status, 400);
   const initial = await jsonOf(await get(raw, id, cookie));
-  assert.deepEqual(initial.available, ['confirm']);
-  assert.equal(initial.requested, undefined);
-  assert.equal(initial.active, undefined);
-  for (const profile of ['workspace', 'read-only']) {
-    const response = await post(id, { profile });
+  assert.deepEqual(startable(initial), ['allow-all', 'ask', 'guard']);
+  assert.deepEqual(initial.requested, { id: 'allow-all', label: '全部放行', description: '直接改文件、运行命令和联网。', access: allowAll });
+  assert.equal(initial.active, null);
+  assert.equal(initial.reason, undefined);
+  // The host words each preset for the harness; a soft one is tagged 软约束, a hard one 隔离, 全部放行 not at all.
+  assert.deepEqual(initial.presets.map((row: { id: string; label: string; tag?: string }) => [row.id, row.label, row.tag]), [
+    ['allow-all', '全部放行', undefined], ['ask', '按需确认', '软约束'], ['guard', '防误操作', '软约束'],
+    ['workspace', '项目内隔离', '隔离'], ['read-only', '只读隔离', '隔离'],
+  ]);
+  const guard = initial.presets[2];
+  assert.deepEqual(guard.access, presets.guard);
+  assert.equal(guard.description, '只在项目内改文件，直接运行命令；push、删除类命令先问你；只管文件工具和直接写出的命令，经脚本间接执行的拦不住。');
+  assert.deepEqual(guard.strengths, { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' });
+  assert.match(initial.presets[1].description, /按 Claude 原生规则/);
+  assert.equal(initial.presets[3].reason, '此环境尚未验证项目内授权和只读。');
+  for (const access of [presets.workspace, presets['read-only']]) {
+    const response = await post(id, { access });
     assert.equal(response.status, 409);
     assert.match((await jsonOf(response)).reason, /尚未验证项目内授权和只读/);
   }
+  // A point no harness carries (hard with files any) is refused by the model's own rule.
+  assert.match((await jsonOf(await post(id, { access: { ...allowAll, network: 'off', enforce: 'hard' } }))).reason, /隔离须限定写入范围/);
+  // An adapter that reports no capability starts 全部放行 only.
   const piState = await jsonOf(await get(raw, piId, cookie));
-  assert.deepEqual(piState.available, []);
-  assert.match(piState.reason, /Pi.*隔离检查/);
-  assert.equal((await post(piId, { profile: 'confirm' })).status, 409);
+  assert.deepEqual(startable(piState), ['allow-all']);
+  assert.equal(piState.presets[1].reason, '运行时未报告可选的权限。');
+  assert.equal((await post(piId, { access: presets.ask })).status, 409);
   assert.equal(pi.calls.starts.length, 0);
   assert.equal(claude.calls.starts.length, 0);
 
   const meta = join(state, 'sessions', id, 'meta.json');
-  assert.equal(JSON.parse(await readFile(meta, 'utf8')).permissionProfile, undefined);
-  const response = await post(id, { profile: 'confirm' });
+  assert.equal(JSON.parse(await readFile(meta, 'utf8')).access, undefined);
+  const response = await post(id, { access: presets.ask });
   assert.equal(response.status, 200);
   const pending = await jsonOf(response);
-  assert.equal(pending.requested, 'confirm');
-  assert.equal(pending.active, undefined);
+  assert.equal(pending.requested.id, 'ask');
+  assert.equal(pending.active, null);
   assert.match(pending.reason, /下次启动/);
   assert.equal(claude.calls.starts.length, 0);
+  assert.deepEqual(JSON.parse(await readFile(meta, 'utf8')).access, presets.ask);
   assert.equal(JSON.parse(await readFile(meta, 'utf8')).permissionProfile, 'confirm');
   await close();
 
@@ -339,17 +359,23 @@ test('session permission profiles validate scope and persist requested separatel
   assert.deepEqual(await (await get(restarted.raw, id, newCookie)).json(), pending);
   assert.equal((await resume(restarted.raw, id, newCookie)).status, 200);
   assert.deepEqual(claude.calls.starts[0].access, presets.ask);
-  assert.deepEqual(await (await get(restarted.raw, id, newCookie)).json(), { ...initial, requested: 'confirm', active: 'confirm' });
+  const running = await (await get(restarted.raw, id, newCookie)).json();
+  assert.deepEqual(running, { ...initial, requested: pending.requested, active: pending.requested });
   assert.equal((await resume(restarted.raw, id, newCookie)).status, 200);
   assert.equal(claude.calls.starts.length, 1);
   claude.calls.starts[0].onExit();
   assert.deepEqual(await (await get(restarted.raw, id, newCookie)).json(), pending);
+  // null asks for 全部放行: both keys leave meta.json.
+  const cleared = await jsonOf(await restarted.raw(path(id), { method: 'POST', headers: {
+    cookie: newCookie, origin, 'content-type': 'application/json' }, body: JSON.stringify({ access: null }) }));
+  assert.equal(cleared.requested.id, 'allow-all');
+  assert.deepEqual([JSON.parse(await readFile(meta, 'utf8')).access, JSON.parse(await readFile(meta, 'utf8')).permissionProfile], [undefined, undefined]);
   await rename(cwd, join(root, 'outside'));
   await symlink(join(root, 'outside'), cwd);
   assert.equal((await get(restarted.raw, id, newCookie)).status, 403);
   assert.equal((await restarted.raw(path(id), { method: 'POST', headers: {
     cookie: newCookie, 'content-type': 'application/json',
-  }, body: JSON.stringify({ profile: 'confirm' }) })).status, 403);
+  }, body: JSON.stringify({ access: presets.ask }) })).status, 403);
   assert.equal(claude.calls.starts.length, 1);
 });
 
@@ -372,37 +398,37 @@ test('an idle runtime that needs a restart releases its old permission profile b
   const { id } = await api.create('pi', workspace);
   const path = `/api/sessions/${id}/permissions`;
   const get = () => raw(path, { headers: { cookie } });
-  const set = (profile: string | null) => raw(path, {
-    method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ profile }),
+  const set = (access: Access | null) => raw(path, {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ access }),
   });
-  assert.equal((await set('read-only')).status, 200);
+  assert.equal((await set(presets['read-only'])).status, 200);
   assert.equal((await resume(raw, id, cookie)).status, 200);
-  assert.equal((await jsonOf(await get())).active, 'read-only');
+  assert.equal((await jsonOf(await get())).active.id, 'read-only');
   ready = false;
-  const refused = await set('workspace');
+  const refused = await set(presets.workspace);
   assert.equal(refused.status, 409);
   const failedCheck = await jsonOf(refused);
   assert.match(failedCheck.reason, /No compatible model/);
-  assert.equal(failedCheck.requested, 'read-only');
-  assert.equal(failedCheck.active, 'read-only');
+  assert.equal(failedCheck.requested.id, 'read-only');
+  assert.equal(failedCheck.active.id, 'read-only');
   assert.equal(pi.calls.closes, 0);
   ready = true;
-  const next = await set('workspace');
+  const next = await set(presets.workspace);
   assert.equal(next.status, 200);
   const pending = await jsonOf(next);
-  assert.equal(pending.requested, 'workspace');
-  assert.equal(pending.active, undefined);
+  assert.equal(pending.requested.id, 'workspace');
+  assert.equal(pending.active, null);
   assert.equal(pi.calls.closes, 1);
   assert.equal((await resume(raw, id, cookie)).status, 409);
   assert.equal(pi.calls.starts.length, 1);
   pi.calls.starts[0].onExit();
   assert.equal((await resume(raw, id, cookie)).status, 200);
   assert.deepEqual(pi.calls.starts[1].access, presets.workspace);
-  assert.equal((await jsonOf(await get())).active, 'workspace');
+  assert.equal((await jsonOf(await get())).active.id, 'workspace');
   ready = false;
   const clear = await set(null);
   assert.equal(clear.status, 200);
-  assert.equal((await jsonOf(clear)).requested, undefined);
+  assert.equal((await jsonOf(clear)).requested.id, 'allow-all');
   assert.equal(pi.calls.closes, 2);
   pi.calls.starts[1].onExit();
   assert.equal((await resume(raw, id, cookie)).status, 200);
@@ -423,7 +449,7 @@ test('a permission change waits while the session runs, its native background ta
   const { id } = await api.create('claude', workspace);
   const post = () => raw(`/api/sessions/${id}/permissions`, { method: 'POST', headers: {
     cookie, 'content-type': 'application/json',
-  }, body: JSON.stringify({ profile: 'confirm' }) });
+  }, body: JSON.stringify({ access: presets.ask }) });
   assert.equal((await resume(raw, id, cookie)).status, 200);
   nativeBusy = true;
   assert.equal((await post()).status, 409);
@@ -437,7 +463,7 @@ test('a permission change waits while the session runs, its native background ta
   assert.equal(JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8')).permissionProfile, undefined);
   const response = await post();
   assert.equal(response.status, 200);
-  assert.equal((await jsonOf(response)).requested, 'confirm');
+  assert.equal((await jsonOf(response)).requested.id, 'ask');
   assert.equal(JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8')).permissionProfile, 'confirm');
   // The runtime took no profile at launch: it stops, and the next start takes the new one.
   assert.equal(claude.calls.closes, 1);

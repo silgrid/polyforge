@@ -317,12 +317,13 @@ if (args.includes('--version')) {
   const { sessionId } = await app.ok('/api/agent/new', { type: 'ensure_session', harness: 'claude', cwd });
   const permissions = `/api/sessions/${sessionId}/permissions`;
   const capability = await app.ok(permissions);
-  assert.deepEqual(capability.available, ['confirm']);
-  if (process.arch === 'x64') assert.match(capability.reason, /root 安装/);
-  assert.equal((await app.send(permissions, { profile: 'workspace' })).status, 409);
-  await app.ok(permissions, { profile: 'confirm' });
+  const startable = (snapshot: Record<string, any>) => (snapshot.presets as { id: string; available: boolean }[]).filter(row => row.available).map(row => row.id);
+  assert.deepEqual(startable(capability), ['allow-all', 'ask', 'guard']);
+  if (process.arch === 'x64') assert.match(capability.presets[3].reason, /root 安装/);
+  assert.equal((await app.send(permissions, { access: presets.workspace })).status, 409);
+  await app.ok(permissions, { access: presets.ask });
   await app.ok(`/api/agent/${sessionId}`, { type: 'prompt', message: 'fixture run' });
-  await app.waitFor(permissions, row => row.active === 'confirm');
+  await app.waitFor(permissions, row => row.active?.id === 'ask');
   const invocations = (await readFile(cliLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   const native = invocations.find(row => row.args.includes('--session-id'));
   assert.ok(native);
@@ -387,13 +388,13 @@ if (args.includes('--version')) {
   assert.deepEqual((await restarted.ok(harnessPath, { harness: 'claude' })).harnesses, repaired);
   await restarted.ok(`/api/agent/${piSession}`, { type: 'resume' });
   await restarted.ok(`/api/agent/${sessionId}`, { type: 'resume' });
-  assert.deepEqual((await restarted.ok(permissions)).active, 'confirm');
+  assert.equal((await restarted.ok(permissions)).active.id, 'ask');
   const resumed = (await readFile(cliLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   assert.ok(resumed.some(row => row.args.includes(piSession) && row.bin === join(prefix, 'lib', 'node_modules', piPackage, 'dist/bundle/cli.js')));
   assert.ok(resumed.some(row => row.args.includes('--resume') && row.args.includes(sessionId) && row.bin === native.bin));
-  assert.deepEqual((await restarted.ok(`/api/sessions/${piSession}/permissions`)).available, []);
-  assert.equal((await restarted.send(`/api/sessions/${piSession}/permissions`, { profile: 'read-only' })).status, 409);
-  assert.equal((await restarted.send(permissions, { profile: 'workspace' })).status, 409);
+  assert.deepEqual(startable(await restarted.ok(`/api/sessions/${piSession}/permissions`)), ['allow-all']);
+  assert.equal((await restarted.send(`/api/sessions/${piSession}/permissions`, { access: presets['read-only'] })).status, 409);
+  assert.equal((await restarted.send(permissions, { access: presets.workspace })).status, 409);
   await restarted.station.close();
 
   // Pi's restricted profiles accept every 1.x from 1.4.0 on, so a session saved with one does not hold Pi back.

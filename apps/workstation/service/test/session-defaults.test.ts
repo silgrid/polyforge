@@ -183,10 +183,13 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   const oldPi = await app.create('pi');
   const oldClaude = await app.create('claude');
   const { harnessDefaults: [piDefaults, claudeDefaults] } = await app.ok(defaultsPath);
-  assert.deepEqual(piDefaults.permissionOptions, []);
-  assert.ok(claudeDefaults.permissionOptions.some((item: { value: string }) => item.value === 'confirm'));
-  assert.equal((await app.send(defaultsPath, { harness: 'pi', field: 'permission', value: 'confirm' })).status, 409);
-  assert.equal((await app.send(defaultsPath, { harness: 'claude', field: 'permission', value: 'workspace' })).status, 409);
+  const startable = (row: { permission: { presets: { id: string; available: boolean }[] } }) =>
+    row.permission.presets.filter(preset => preset.available).map(preset => preset.id);
+  assert.deepEqual(startable(piDefaults), ['allow-all']);
+  assert.deepEqual(startable(claudeDefaults), ['allow-all', 'ask', 'guard']);
+  assert.equal((await app.send(defaultsPath, { harness: 'pi', access: { ...presets.workspace, autonomy: 'ask' } })).status, 409);
+  assert.equal((await app.send(defaultsPath, { harness: 'claude', access: presets.workspace })).status, 409);
+  assert.equal((await app.send(defaultsPath, { harness: 'claude', field: 'permission', value: 'confirm' })).status, 400);
   const piValue = JSON.stringify(['fixture', 'pi-standard']);
   assert.deepEqual(piDefaults.modelOptions[0], { value: '', label: '沿用原生默认值 · Pi Standard · fixture' });
   assert.deepEqual(piDefaults.modelOptions.find((item: { value: string }) => item.value === piValue), { value: piValue, label: 'Pi Standard · fixture' });
@@ -216,11 +219,11 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   const { harnessDefaults: [, claudeModel] } = await save('claude', 'model', 'opus');
   assert.deepEqual(claudeModel.effortOptions.map((item: { value: string }) => item.value), ['', 'low', 'medium', 'high', 'xhigh', 'max']);
   await save('claude', 'effort', 'max');
-  await save('claude', 'permission', 'confirm');
+  assert.deepEqual((await app.ok(defaultsPath, { harness: 'claude', access: presets.ask })).saved, { harness: 'claude', access: presets.ask });
 
   assert.deepEqual((await app.options(oldPi)).requested, {});
   assert.deepEqual((await app.options(oldClaude)).requested, {});
-  assert.equal((await app.ok(`/api/sessions/${oldClaude}/permissions`)).requested, undefined);
+  assert.equal((await app.ok(`/api/sessions/${oldClaude}/permissions`)).requested.id, 'allow-all');
   const newPi = await app.create('pi');
   const model = { provider: 'fixture', id: 'pi-standard' };
   assert.deepEqual(await app.options(newPi), { requested: { model, effort: 'xhigh' }, runtime: {}, locked: false });
@@ -236,13 +239,13 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
 
   const newClaude = await app.create('claude');
   const permissions = () => app.ok(`/api/sessions/${newClaude}/permissions`);
-  assert.equal((await permissions()).requested, 'confirm');
-  assert.equal((await permissions()).active, undefined);
+  assert.equal((await permissions()).requested.id, 'ask');
+  assert.equal((await permissions()).active, null);
   await app.prompt(newClaude);
   const runtime = await eventually(() => app.options(newClaude), value => !value.locked && value.runtime.model?.id === 'fixture-opus');
   assert.deepEqual(runtime.requested, { model: { id: 'opus' }, effort: 'max' });
   assert.equal(runtime.runtime.effort, undefined);
-  assert.equal((await permissions()).active, 'confirm');
+  assert.equal((await permissions()).active.id, 'ask');
   const log = (await readFile(env.PF_STATION_CLAUDE_FIXTURE_LOG, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   // The sub-agent nesting limit every non-restricted Claude start carries (adapters/claude-subagents.ts, owner 12-02) and
   // the host's session rules (adapters/session-rules.ts, FILELINK2) sit in between.
@@ -253,11 +256,11 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   const restarted = await serve();
   assert.deepEqual((await restarted.options(await restarted.create('pi'))).requested, { model: { id: 'pi-fast', provider: 'fixture' } });
   assert.deepEqual((await restarted.options(newPi)).requested, { model, effort: 'xhigh' });
-  assert.equal((await restarted.ok(defaultsPath)).harnessDefaults[1].permission, 'confirm');
-  const restored = await restarted.ok(defaultsPath, { harness: 'claude', field: 'permission', value: '' });
-  assert.equal(restored.harnessDefaults[1].permission, '');
-  assert.equal((await restarted.ok(`/api/sessions/${await restarted.create('claude')}/permissions`)).requested, undefined);
-  assert.equal((await restarted.ok(`/api/sessions/${newClaude}/permissions`)).requested, 'confirm');
+  assert.equal((await restarted.ok(defaultsPath)).harnessDefaults[1].permission.requested.id, 'ask');
+  const restored = await restarted.ok(defaultsPath, { harness: 'claude', access: null });
+  assert.equal(restored.harnessDefaults[1].permission.requested.id, 'allow-all');
+  assert.equal((await restarted.ok(`/api/sessions/${await restarted.create('claude')}/permissions`)).requested.id, 'allow-all');
+  assert.equal((await restarted.ok(`/api/sessions/${newClaude}/permissions`)).requested.id, 'ask');
   assert.deepEqual(await Promise.all(nativePaths.map(path => readFile(path, 'utf8'))), [native, native]);
 });
 
@@ -278,13 +281,13 @@ test('concurrent field saves compose, authorization is checked before commit and
   let checks = 0;
   await assert.rejects(service.write(selectPi, () => { if (++checks === 2) throw new Error('authorization expired'); }), /authorization expired/);
   assert.deepEqual(await readdir(state), []);
-  await Promise.all([service.write(selectPi, noop), service.write({ harness: 'claude', field: 'permission', value: 'confirm' }, noop)]);
+  await Promise.all([service.write(selectPi, noop), service.write({ harness: 'claude', access: presets.ask }, noop)]);
   assert.deepEqual(service.initialOptions('pi')?.requested, { model: { id: 'native-model', provider: 'fixture' } });
   assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
-  const withPiPermission = await service.write({ harness: 'pi', field: 'permission', value: 'read-only' }, noop);
-  assert.equal(withPiPermission.harnessDefaults[0].permission, 'read-only');
+  const withPiPermission = await service.write({ harness: 'pi', access: presets['read-only'] }, noop);
+  assert.equal(withPiPermission.harnessDefaults[0].permission.requested.id, 'read-only');
   assert.deepEqual(service.initialOptions('pi')?.access, presets['read-only']);
-  await assert.rejects(service.write({ harness: 'pi', field: 'permission', value: 'confirm' }, noop), { status: 409 });
+  await assert.rejects(service.write({ harness: 'pi', access: { ...presets.workspace, autonomy: 'ask' } }, noop), { status: 409 });
   await assert.rejects(service.write({ harness: 'pi', field: 'model', value: JSON.stringify([unsupported.provider, unsupported.id]) }, noop),
     { status: 409, message: 'Select a supported model' });
   assert.equal(service.initialOptions('pi')?.requested?.model?.id, model.id);
@@ -319,12 +322,12 @@ test('a defaults file that is not JSON is reported once, leaves new sessions wit
   assert.equal(service.initialOptions('pi'), undefined);
   assert.equal(service.initialOptions('claude'), undefined);
   const { harnessDefaults: [piRow, claudeRow] } = await service.read(noop);
-  assert.deepEqual([piRow.model, claudeRow.permission], ['', '']);
+  assert.deepEqual([piRow.model, claudeRow.permission.requested.id], ['', 'allow-all']);
   assert.equal(await readFile(path, 'utf8'), '{"pi":');
   assert.deepEqual(await aside(), []);
   assert.equal(reports().length, 1);
 
-  await service.write({ harness: 'claude', field: 'permission', value: 'confirm' }, noop);
+  await service.write({ harness: 'claude', access: presets.ask }, noop);
   const [moved] = await aside();
   assert.equal(await readFile(join(state, moved), 'utf8'), '{"pi":');
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { claude: { access: presets.ask, permissionProfile: 'confirm' } });
@@ -335,7 +338,7 @@ test('a defaults file that is not JSON is reported once, leaves new sessions wit
   await mkdir(path);
   assert.throws(() => service.initialOptions('pi'), { status: 503 });
   await assert.rejects(service.read(noop), { status: 503 });
-  await assert.rejects(service.write({ harness: 'claude', field: 'permission', value: '' }, noop), { status: 503 });
+  await assert.rejects(service.write({ harness: 'claude', access: null }, noop), { status: 503 });
   assert.ok((await stat(path)).isDirectory());
 });
 
@@ -349,7 +352,7 @@ test('a defaults row a newer version wrote counts as absent; the other row still
   assert.deepEqual(service.initialOptions('pi')?.requested, { model });
   assert.equal(service.initialOptions('claude'), undefined);
   const { harnessDefaults: [piRow, claudeRow] } = await service.read(noop);
-  assert.deepEqual([piRow.model, claudeRow.permission], [JSON.stringify(['fixture', 'native-model']), '']);
+  assert.deepEqual([piRow.model, claudeRow.permission.requested.id], [JSON.stringify(['fixture', 'native-model']), 'allow-all']);
   assert.equal(await readFile(path, 'utf8'), newer);
   assert.equal(reports().length, 1);
 
@@ -358,7 +361,7 @@ test('a defaults row a newer version wrote counts as absent; the other row still
   assert.equal(await readFile(join(state, moved), 'utf8'), newer);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { pi: { requested: { model, effort: 'high' } } });
   // A whole file is replaced in place again.
-  await service.write({ harness: 'claude', field: 'permission', value: 'confirm' }, noop);
+  await service.write({ harness: 'claude', access: presets.ask }, noop);
   assert.deepEqual(await aside(), [moved]);
   assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
 });

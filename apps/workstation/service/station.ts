@@ -35,8 +35,8 @@ import { createMemoryRoute } from './memory.ts';
 import { createMigrations } from './migrations.ts';
 import { createOrigins, remoteRefusal } from './origins.ts';
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
-import { accessFromProfile, harnessUpdateBlock, isPermissionProfile, needsAttestation } from './permissions.ts';
-import type { PermissionProfile } from './permissions.ts';
+import type { Access } from '@polyforge/harness/access';
+import { harnessUpdateBlock, needsAttestation, postedAccess } from './permissions.ts';
 import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from './pi-background.ts';
 import { steerMessage, steerPiSubagent } from './pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from './pi-worktree.ts';
@@ -296,8 +296,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     if (closing) throw new HttpError(503, shuttingDown, { accepted: false });
   }
 
-  function verifyPermissionWrite(token: string, harness: Harness, profile: PermissionProfile | undefined) {
-    if (!needsAttestation(accessFromProfile(harness, profile))) return () => authorizeRequest(token);
+  function verifyPermissionWrite(token: string, harness: Harness, access: Access | undefined) {
+    if (!needsAttestation(access)) return () => authorizeRequest(token);
     const revision = harnesses.revision(harness);
     return () => {
       authorizeRequest(token);
@@ -611,8 +611,11 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       if (method === 'POST') {
         const body = await readJson(req, 4096);
         verify();
-        const verifyWrite = isHarness(body.harness) && body.field === 'permission' && isPermissionProfile(body.value)
-          ? verifyPermissionWrite(token, body.harness, body.value) : verify;
+        // A new-session default point ({harness, access}); the defaults service words a body that does not read.
+        let point: Access | undefined;
+        try { point = isHarness(body.harness) && Object.hasOwn(body, 'access') ? postedAccess(body, ['harness', 'access']) : undefined; }
+        catch { point = undefined; }
+        const verifyWrite = point && isHarness(body.harness) ? verifyPermissionWrite(token, body.harness, point) : verify;
         return json(res, 200, catalogsChanged(await sessionDefaults.write(body, verifyWrite)));
       }
       throw new HttpError(405, 'Method not allowed.');
@@ -747,12 +750,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         authorizeRequest(token);
         return json(res, 200, await host.permissions(() => authorizeRequest(token)));
       }
-      const input = await readJson(req, 256);
-      if (Object.keys(input).length !== 1 || (input.profile !== null && !isPermissionProfile(input.profile))) {
-        throw new HttpError(400, 'Expected a supported permission profile identifier or null.', { accepted: false });
-      }
-      const profile = input.profile ?? undefined;
-      return json(res, 200, await host.configurePermissions(profile, verifyPermissionWrite(token, session.harness, profile)));
+      // {access: <point> | null}: the host login cookie only (authorizeRequest), which a step agent does not hold.
+      const access = postedAccess(await readJson(req, 4096), ['access']);
+      return json(res, 200, await host.configurePermissions(access, verifyPermissionWrite(token, session.harness, access)));
     }
     // A Pi session's background work (pi-background.ts): a command's log, a sub-agent's own session, a stop, and a
     // steer for a running sub-agent (pi-steer.ts), and an isolated sub-agent's worktree (pi-worktree.ts).

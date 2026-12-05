@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { allowAll, presetIds, presets } from '@polyforge/harness/access';
 import type { Access } from '@polyforge/harness/access';
-import { accessFromProfile, harnessUpdateBlock, needsAttestation, rollbackProfile, storedAccess } from '../permissions.ts';
+import { accessFromProfile, harnessUpdateBlock, needsAttestation, permissionChoice, permissionPresets, permissionRefusal, postedAccess, rollbackProfile,
+  storedAccess } from '../permissions.ts';
 import type { PermissionProfile } from '../permissions.ts';
 
 const harnesses = ['pi', 'claude'] as const;
@@ -87,4 +88,56 @@ test('a Claude update waits for a saved hard default or an open session with one
   assert.equal(harnessUpdateBlock('claude', presets.ask, [session(presets.workspace, true), session(presets['read-only'], true)]), undefined);
   // Pi's restricted profiles take any 1.x, so nothing holds a Pi update back.
   assert.equal(harnessUpdateBlock('pi', presets['read-only'], [{ harness: 'pi', access: presets.workspace }]), undefined);
+});
+
+test('the host words each preset for its harness: name, strength tag (none on 全部放行), what it lets the session do', () => {
+  const words = (harness: 'pi' | 'claude') => presetIds.map(id => {
+    const { label, tag, description } = permissionChoice(harness, presets[id]);
+    return [id, label, tag, description];
+  });
+  assert.deepEqual(words('claude'), [
+    ['allow-all', '全部放行', undefined, '直接改文件、运行命令和联网。'],
+    ['ask', '按需确认', '软约束', '改文件、运行命令或联网前先问你（按 Claude 原生规则）。'],
+    ['guard', '防误操作', '软约束', '只在项目内改文件，直接运行命令；push、删除类命令先问你；只管文件工具和直接写出的命令，经脚本间接执行的拦不住。'],
+    ['workspace', '项目内隔离', '隔离', '只能访问项目文件，每次读写前先问你；不能运行命令或联网。'],
+    ['read-only', '只读隔离', '隔离', '只能读取项目文件，每次读取前先问你；不能修改、运行命令或联网。'],
+  ]);
+  assert.deepEqual(words('pi'), [
+    ['allow-all', '全部放行', undefined, '直接改文件、运行命令。'],
+    ['ask', '按需确认', '软约束', '改文件、运行命令前先问你。'],
+    ['guard', '防误操作', '软约束', '只在项目内改文件，直接运行命令；push、删除类命令先问你；只管文件工具和直接写出的命令，经脚本间接执行的拦不住。'],
+    ['workspace', '项目内隔离', '隔离', '只能访问项目文件，可直接修改；不能运行命令或联网。'],
+    ['read-only', '只读隔离', '隔离', '只能读取项目文件；不能修改、运行命令或联网。'],
+  ]);
+  // Any other point is 自定义, described from its values: dev.30's Pi 按需确认, a soft point with rules.
+  assert.deepEqual(permissionChoice('pi', piConfirm), { id: 'custom', label: '自定义', tag: '隔离',
+    description: '只能访问项目文件，修改前先问你；不能运行命令或联网。', access: piConfirm });
+  assert.equal(permissionChoice('claude', { ...allowAll, autonomy: 'edits', network: 'off', deny: ['install', 'cmd:make deploy'] }).description,
+    '直接改文件，运行命令前先问你；不能用联网工具；装包命令、「make deploy」一律拒绝；只管文件工具和直接写出的命令，经脚本间接执行的拦不住。');
+});
+
+test('a point is refused by the model\'s own rule first, then by the host; 全部放行 never; no capability starts 全部放行 only', () => {
+  const host = { refusal: (access: Access) => access.enforce === 'hard' ? 'No isolation here.' : undefined };
+  assert.equal(permissionRefusal('claude', allowAll, undefined), undefined);
+  assert.equal(permissionRefusal('claude', presets.guard, undefined), '运行时未报告可选的权限。');
+  assert.equal(permissionRefusal('claude', presets.guard, host), undefined);
+  assert.equal(permissionRefusal('claude', presets.workspace, host), 'No isolation here.');
+  assert.equal(permissionRefusal('pi', { ...allowAll, enforce: 'hard' }, host), '隔离须限定写入范围。隔离须断网。');
+  const table = permissionPresets('claude', host);
+  assert.deepEqual(table.map(row => [row.id, row.available, row.reason]), [
+    ['allow-all', true, undefined], ['ask', true, undefined], ['guard', true, undefined],
+    ['workspace', false, 'No isolation here.'], ['read-only', false, 'No isolation here.'],
+  ]);
+  assert.deepEqual(table[4].strengths, { autonomy: 'isolation', files: 'isolation', network: 'isolation', confirm: 'isolation', deny: 'isolation' });
+  assert.deepEqual(permissionPresets('pi', host)[2].strengths,
+    { autonomy: 'native', files: 'extension', network: 'native', confirm: 'extension', deny: 'native' });
+});
+
+test('a posted point: null is 全部放行, the point is normalized, anything else is 400', () => {
+  assert.equal(postedAccess({ access: null }, ['access']), allowAll);
+  assert.deepEqual(postedAccess({ access: { confirm: ['destructive', 'push'], files: 'workspace' } }, ['access']), presets.guard);
+  assert.deepEqual(postedAccess({ harness: 'pi', access: presets.ask }, ['harness', 'access']), presets.ask);
+  for (const body of [{}, { profile: 'confirm' }, { access: 'ask' }, { access: { autonomy: 'auto' } }, { access: null, extra: 1 }]) {
+    assert.throws(() => postedAccess(body, ['access']), { status: 400 });
+  }
 });
