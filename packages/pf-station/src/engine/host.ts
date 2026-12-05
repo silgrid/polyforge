@@ -86,7 +86,7 @@ export interface DrainAnswer {
 
 /** The assembled station engine. */
 export interface EngineHost {
-  /** the station's Router: the socket face serves it; F1 calls `router.transport(identity)` in process */
+  /** the station's Router: the socket face serves it; F1 calls `router.dispatch(req, identity)` in process */
   readonly router: Router;
   /** the resolved socket path */
   readonly socket: string;

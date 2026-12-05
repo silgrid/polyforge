@@ -6,11 +6,11 @@
 // conformance/tables/uds-routes.json (dev.28) minus CUT_ROUTES; a lane attaches its handler to a row with
 // registerRoute(method, path, scope, handler) — nothing outside the table can be registered. A row without a
 // handler answers 501 (a transitional state T checks is gone). dispatch(req, identity) is the station's
-// EngineTransport (C0 F5): the socket face calls it after the token guard established the caller, and the
+// in-process transport (C0 F5): the socket face calls it after the token guard established the caller, and the
 // workstation service (F1) calls it in-process with the user identity. The Cell comes from the identity (the
 // X-PF-Profile of the user face, the token's claims of an agent), never from a request header.
 
-import type { EngineRequest, EngineResponse, EngineTransport } from '@polyforge/pf-cli/kernel';
+import type { EngineRequest, EngineResponse } from '@polyforge/pf-cli/kernel';
 import type { Claims } from '@polyforge/pf-engine/token';
 import { ERROR_CODES, UDS_ROUTES, envelopeLine } from '@polyforge/pf-core/contract';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
@@ -199,11 +199,6 @@ export class Router {
     const work = host.row !== null ? this.#run(host.row, host.params, null, ex) : this.#serveCell(ex);
     const res = await raceAbort(work, signal);
     return req.method === 'HEAD' ? { ...res, body: EMPTY } : res;
-  }
-
-  /** The EngineTransport of one caller (F1: the workstation service's in-process calls, identity = the user). */
-  transport(identity: Identity): EngineTransport {
-    return { request: (req) => this.dispatch(req, identity) };
   }
 
   /** The rows still without a handler (T: none may remain). */
