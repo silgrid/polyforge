@@ -111,9 +111,9 @@ export function SettingsVersionPopover({ trigger: custom, fromMenu, ...props }: 
     if (!button || !element) return;
     element.style.top = `${button.bottom + 6}px`;
     if (custom) {
-      // The popover's CSS width, min(272px, 100vw - 16px): it may not be laid out yet.
-      const width = Math.min(272, window.innerWidth - 16);
-      element.style.left = `${Math.max(8, Math.min(button.left, window.innerWidth - 8 - width))}px`;
+      // Only the trigger's left edge: settings-version.css keeps it 8px inside the window by its own width, the one
+      // source of that width (it is not laid out yet here, before it shows).
+      element.style.setProperty('--pf-version-left', `${button.left}px`);
     } else {
       element.style.right = `${Math.max(8, window.innerWidth - button.right)}px`;
     }
@@ -159,7 +159,8 @@ export function SettingsVersionPopover({ trigger: custom, fromMenu, ...props }: 
         aria-haspopup="dialog" aria-expanded={open} aria-controls={id}>{custom.children}</button>
       : <Button ref={trigger} size="small" popoverTarget={id} aria-haspopup="dialog" aria-expanded={open} aria-controls={id}>检查 Bundle 更新</Button>}
     {/* Focusable itself, so a click on its text keeps focus inside it rather than on a focusable ancestor outside. */}
-    <div ref={popup} id={id} className="pf-version" popover="auto" role="dialog" aria-labelledby={`${id}-title`} tabIndex={-1}
+    <div ref={popup} id={id} className="pf-version" data-align={custom ? 'start' : undefined} popover="auto" role="dialog"
+      aria-labelledby={`${id}-title`} tabIndex={-1}
       onBeforeToggle={event => {
         if (event.newState !== 'open') return;
         place();
