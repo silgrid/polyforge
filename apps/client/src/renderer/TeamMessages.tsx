@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, CSSProperties, FormEvent, ReactNode } from 'react';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
-import { randomUuid, record } from '../shared/wire.ts';
+import { isCount, randomUuid, record } from '../shared/wire.ts';
 import { ScopePicker, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
@@ -68,7 +68,6 @@ class RequestFailure extends Error {
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 const optionalString = (value: unknown) => value === undefined || typeof value === 'string';
 const isContact = (value: unknown): value is Contact => nonempty(record(value).id) && typeof record(value).name === 'string';
-const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 function isPreview(value: unknown): value is Preview {
   const { text, createdAt, mine } = record(value);
   return typeof text === 'string' && typeof createdAt === 'string' && typeof mine === 'boolean';

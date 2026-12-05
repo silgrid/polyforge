@@ -19,6 +19,7 @@ import type {
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { shellQuote } from '../shared/workstation-install.ts';
+import { isRecord } from '../shared/wire.ts';
 import { bundledEngine } from './kiri-runtime.ts';
 import { ENGINE_SOCKETS, KIRI_CONTAINER, LocalMigration } from './migration-pump.ts';
 import type { PumpJobs } from './migration-pump.ts';
@@ -113,7 +114,6 @@ grep -vF " $TAG" "$f" > "$t"; rc=$?
 cat "$t" > "$f"; rm -f "$t"
 `;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const refuse = (): never => { throw new Error(REFUSED); };
 const failure = (code: MigrationFailureCode, extra: Partial<MigrationFailure> = {}): MigrationFailure => ({ ok: false, code, ...extra });
 

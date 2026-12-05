@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { ReactNode } from 'react';
 import { errorText, WriteRefused } from '../shared/contract.ts';
 import type { JobDetail, ListFailure } from '../shared/contract.ts';
-import { jobDetail, jobDispatchResult, jobDispatchView, jobTranscript, listFailure, validProfile, validWorkItem, workflowSteps } from '../shared/jobs-wire.ts';
+import { isoTime, jobDetail, jobDispatchResult, jobDispatchView, jobTranscript, listFailure, validProfile, validWorkItem, workflowSteps } from '../shared/jobs-wire.ts';
 import { record } from '../shared/wire.ts';
 import { JobAnswerForm, JobAnswerHistory, useShellJobAnswers } from './JobAnswer.tsx';
 import { CheckboxSelect, ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
@@ -125,9 +125,6 @@ function statusSummary(labels: readonly string[]) {
 }
 /** The status a list row shows: 等待答复 for a job waiting for the owner's answer, else the AIHub's. */
 const rowStatus = (row: Row) => row.awaiting && !endedStatus(row.status) ? 'awaiting_owner' : row.status;
-
-const isoTime = (value: unknown): value is string => typeof value === 'string' &&
-  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(value) && Number.isFinite(Date.parse(value));
 
 /** A request the workstation answered with an HTTP error, by its status. */
 class RequestFailed extends Error {

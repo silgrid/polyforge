@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from 'react';
 import { rollbackReason, updateRefusal } from '../shared/bundle-update-reasons.ts';
 import type { LocalUpdatePhase } from '../shared/local-workstation-bridge.ts';
+import { record } from '../shared/wire.ts';
 import { fetchWithLogin } from './host-login.ts';
 
 export const hostUpdatePath = '/api/host/update';
@@ -69,28 +70,24 @@ type Status =
   | { phase: 'running'; id: string; version: string; step: 'downloading' | 'switching' }
   | { phase: 'done'; id: string; version: string; result: { status: string; version: string | null; reason?: string } };
 
-function object(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-}
-
 /** The host's answer, or undefined for anything else (a proxy's error page, a station not ready). */
 function readStatus(value: unknown): Status | undefined {
-  const row = object(value);
-  if (row?.phase === 'idle') return { phase: 'idle' };
-  if (typeof row?.id !== 'string' || typeof row.version !== 'string') return;
+  const row = record(value);
+  if (row.phase === 'idle') return { phase: 'idle' };
+  if (typeof row.id !== 'string' || typeof row.version !== 'string') return;
   if (row.phase === 'running' && (row.step === 'downloading' || row.step === 'switching')) {
     return { phase: 'running', id: row.id, version: row.version, step: row.step };
   }
-  const result = object(row.result);
-  if (row.phase === 'done' && typeof result?.status === 'string' && (result.version === null || typeof result.version === 'string') &&
+  const result = record(row.result);
+  if (row.phase === 'done' && typeof result.status === 'string' && (result.version === null || typeof result.version === 'string') &&
       (result.reason === undefined || typeof result.reason === 'string')) {
     return { phase: 'done', id: row.id, version: row.version,
       result: { status: result.status, version: result.version, ...(result.reason !== undefined && { reason: result.reason }) } };
   }
 }
 
-async function readBody(response: Response): Promise<Record<string, unknown> | undefined> {
-  return object(await response.json().catch(() => undefined));
+async function readBody(response: Response): Promise<Record<string, unknown>> {
+  return record(await response.json().catch(() => undefined));
 }
 
 function get(timeoutMs: number) {
@@ -126,18 +123,18 @@ export async function startHostUpdate(version: string, closeTerminals = false): 
       headers: { 'content-type': 'application/json' }, body: JSON.stringify(closeTerminals ? { version, closeTerminals } : { version }) });
   } catch { return set({ state: 'failed', message: '无法连接主机，更新没有开始。' }); }
   const body = await readBody(response);
-  const status = readStatus(response.status === 202 ? body : object(body?.update));
+  const status = readStatus(response.status === 202 ? body : body.update);
   if (status && status.phase !== 'idle' && (response.status === 202 || (response.status === 409 && status.phase === 'running'))) {
     // Started, or another window's update runs: follow it.
     if (status.phase === 'done') return finish(status.result, status.version);
     set({ state: 'running', version: status.version, step: status.step });
     return follow(status.version, status.id);
   }
-  const terminals = body?.terminals;
+  const terminals = body.terminals;
   if (response.status === 409 && typeof terminals === 'number' && Number.isSafeInteger(terminals) && terminals > 0) {
     return set({ state: 'confirm', version, terminals });
   }
-  const error = typeof body?.error === 'string' && /\p{Script=Han}/u.test(body.error) ? body.error : undefined;
+  const error = typeof body.error === 'string' && /\p{Script=Han}/u.test(body.error) ? body.error : undefined;
   set({ state: 'failed', message: response.status === 401 ? '主机登录已失效，请重新登录后重试。'
     : error ?? `主机没有开始更新（HTTP ${response.status}）。` });
 }
@@ -218,7 +215,7 @@ export function takeHostUpdateNotice(): Notice | undefined {
     const raw = sessionStorage.getItem(noticeKey);
     if (raw === null) return;
     sessionStorage.removeItem(noticeKey);
-    const value = object(JSON.parse(raw));
-    if (typeof value?.message === 'string' && value.message) return { message: value.message, error: value.error === true };
+    const value = record(JSON.parse(raw));
+    if (typeof value.message === 'string' && value.message) return { message: value.message, error: value.error === true };
   } catch { /* No notice. */ }
 }
