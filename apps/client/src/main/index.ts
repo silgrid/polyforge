@@ -36,7 +36,7 @@ import { LocalWorkstation } from './local-workstation.ts';
 import { registerLocalIpc, reloadSignedIn, signInLocal } from './local-ipc.ts';
 import { registerMigration } from './migration.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
-import { authFailure, failureStatus, netRequest, probe, signIn } from './remote-auth.ts';
+import { authFailure, failureStatus, netRequest, probe, signIn, tlsMessage } from './remote-auth.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
 import type { RemoteRecord } from './remote-workstations.ts';
 import { themeSourceCache } from './theme-source-cache.ts';
@@ -361,13 +361,19 @@ function probeStale() {
   }
 }
 
-/** Signs `origin`'s partition in with `key`; `name` names the host in the failure sentences. */
+/**
+ * Signs `origin`'s partition in with `key`; `name` names the host in the failure sentences. A certificate this Mac
+ * cannot verify says how this Mac gets the host's internal CA: by the saved host at that address and its SSH target.
+ */
 async function signInRemote(origin: string, name: string, key: string, reuse: boolean, signal?: AbortSignal) {
   const profile = await remoteSession(origin);
-  return signIn({
+  const result = await signIn({
     request: netRequest(net, profile, origin, undefined, signal), name, key, reuse,
     hasCookie: async () => (await profile.cookies.get({ url: origin, name: 'pi_web_session' })).length > 0,
   });
+  if (result.ok || result.code !== 'tls') return result;
+  const targets = await remoteInstall.targets().catch(() => ({}));
+  return { ...result, message: tlsMessage(name, origin, remotes.list(), targets) };
 }
 
 // ---- Host pages ----
