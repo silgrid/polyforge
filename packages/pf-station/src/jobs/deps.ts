@@ -170,9 +170,6 @@ export interface JobsCtx {
   now: () => Date;
 }
 
-/** Go errShuttingDown's text (modes.go:32), answered DAEMON-410 by writeAdmissionErr. */
-export const shuttingDownText = 'daemon is shutting down (DAEMON-410)';
-
 /** The request's view of the deps. */
 export function ctxOf(deps: JobsDeps, req: RouteRequest): JobsCtx {
   if (req.cell === null) throw new Error('the job routes are Cell routes: no Cell was routed');

@@ -1,7 +1,7 @@
 // carries: packages/shared/src/session-tools.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { contextUsage, subagentWorktree, usageStats } from '../src/session-tools.ts';
+import { contextUsage, sessionCommands, subagentWorktree, usageStats } from '../src/session-tools.ts';
 
 test('contextUsage keeps the counts, a positive window and the bounded stats; nothing known is undefined', { timeout: 10_000 }, () => {
   assert.deepEqual(contextUsage({ usedTokens: 10, contextWindow: 200, stats: { model: 'opus', autoCompact: false } }),
@@ -27,4 +27,20 @@ test('subagentWorktree: an absolute path, a polyforge/agent- branch and a known 
   for (const bad of [{ path: 'rel' }, { path: '/a\nb' }, { branch: 'main' }, { state: 'gone' }]) {
     assert.equal(subagentWorktree({ ...worktree, ...bad }), undefined, JSON.stringify(bad));
   }
+});
+
+test('sessionCommands keeps rows a 「/」 can name, once each, with a one-line description and no prompt template', { timeout: 10_000 }, () => {
+  assert.deepEqual(sessionCommands([
+    { name: 'review', description: ' Review\n the  tree ', source: 'extension', sourceInfo: { path: '/x' } },
+    { name: '/skill:pf', description: '', source: 'skill' },
+    { name: 'fix', source: 'prompt' }, { name: 'review', source: 'skill' }, { name: 'has space' }, { name: '' }, { name: 7 }, null,
+    'context', { name: 'long', description: 'x'.repeat(400), source: 'elsewhere' },
+  ], 'command'), [
+    { name: 'review', description: 'Review the tree', source: 'extension' },
+    { name: 'skill:pf', source: 'skill' },
+    { name: 'context', source: 'command' },
+    { name: 'long', description: `${'x'.repeat(300)}…`, source: 'command' },
+  ]);
+  assert.deepEqual(sessionCommands({ commands: [] }), []);
+  assert.equal(sessionCommands(Array.from({ length: 600 }, (_, index) => `c${index}`)).length, 500);
 });

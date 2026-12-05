@@ -19,7 +19,7 @@ import { privateKeyFromSeed } from '@polyforge/pf-core/machinesign';
 import { callEngine, DialError, newProxyClient, parseWireError, RequestError, udsHubTransport, udsTransport } from '../../src/transport/index.ts';
 import { repoRoot } from './helpers.ts';
 // read-only: B3's language-neutral call runner, so the vectors are replayed exactly as pf-core's own test replays them
-import { invoke, type Call } from '../../../pf-core/test/aihub-invoke.ts';
+import { invoke, notCarried, type Call } from '../../../pf-core/test/aihub-invoke.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'c0-transport-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -201,6 +201,7 @@ test('transport: every B3 AIHub client vector, through the station socket, puts 
   const bad: string[] = [];
   try {
     for (const [vi, v] of (file.vectors as { name: string; client: { api_key: string; header?: Pair[]; machine_id?: string; seed_hex?: string; base_path?: string }; responses: typeof queue; requests: typeof got; results: unknown[] }[]).entries()) {
+      if (rawCalls.vectors![vi]!.calls!.some((c) => notCarried.has(c.call!))) continue;
       queue = [...(v.responses ?? [])];
       got = [];
       const header: Record<string, string[]> = {};

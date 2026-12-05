@@ -18,7 +18,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '../adapters/types.ts';
 import { readConfig } from '../config.ts';
-import { searchSessionFiles, searchWorkspaces, workspacePlaceId } from '../files.ts';
+import { indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId } from '../files.ts';
 import type { WorkspacePlace } from '../files.ts';
 import { createStation } from '../station.ts';
 
@@ -310,4 +310,53 @@ test('GET workspace-search answers the other workspaces\' matches behind the hos
   assert.equal((await fetchAll(`/api/sessions/${workspacePlaceId(join(workspace, 'other'))}/files`, { headers: { cookie } })).status, 404);
   assert.equal((await fetchAll(`/api/sessions/${place}/uploads?name=a.txt`, { method: 'POST', body: 'x',
     headers: { cookie, origin, 'sec-fetch-site': 'same-origin', 'content-type': 'application/octet-stream' } })).status, 404);
+});
+
+// GET /api/sessions/<id>/file-index: the files the composer's 「@」 menu filters (files.ts indexSessionFiles; polyforge#286
+// dev.30 SLASHCMD), read inside the same boundary as the search.
+test('the index lists the files below the working directory, shallow ones first, inside the search\'s boundary', linux, async t => {
+  const { base, workspace, cwd, put } = await tree(t);
+  await put('src/lib/file fuzzy.ts');
+  await put('README.md');
+  await put('src/app.ts');
+  await put('.repo/app/main.go');
+  await put('.git/config');
+  await put('web/node_modules/pkg/index.js');
+  await mkdir(join(cwd, 'empty'));
+  await mkdir(join(base, 'outside'), { recursive: true });
+  await writeFile(join(base, 'outside', 'secret.txt'), 'outside the session');
+  await symlink(join(base, 'outside'), join(cwd, 'outside-link'));
+  await symlink(join(cwd, 'README.md'), join(cwd, 'src', 'readme-link.md'));
+  await mkdir(join(cwd, 'locked'));
+  await put('locked/hidden.txt');
+  if (!root) await chmod(join(cwd, 'locked'), 0o000);
+  assert.deepEqual(await indexSessionFiles(workspace, cwd, ''), { truncated: false, files: [
+    'README.md', ...(root ? ['locked/hidden.txt'] : []), 'src/app.ts', '.repo/app/main.go', 'src/lib/file fuzzy.ts',
+  ] });
+  // Each cap cuts the list short and says so.
+  assert.deepEqual(await indexSessionFiles(workspace, cwd, '', { files: 2, scanned: 1000 }),
+    { files: ['README.md', root ? 'locked/hidden.txt' : 'src/app.ts'], truncated: true });
+  assert.equal((await indexSessionFiles(workspace, cwd, '', { files: 100, scanned: 3 })).truncated, true);
+  await assert.rejects(indexSessionFiles(workspace, cwd, '?path=src'), { status: 400 });
+});
+
+test('GET file-index answers the session\'s files behind the host login', linux, async t => {
+  const { base, workspace, cwd, put, id, cookie, fetchAll } = await station(t);
+  await put('src/indexer/traits.rs', 'fixture');
+  await put('notes.md', 'fixture');
+  const index = (headers: Record<string, string> = { cookie }, session = id, more = '') =>
+    fetchAll(`/api/sessions/${session}/file-index${more}`, { headers });
+  const listed = await index();
+  assert.equal(listed.status, 200, listed.body);
+  assert.deepEqual(JSON.parse(listed.body), { files: ['notes.md', 'src/indexer/traits.rs'], truncated: false });
+  assert.equal((await index({ cookie }, id, '?path=src')).status, 400);
+  assert.equal((await index({ cookie }, 'missing')).status, 404);
+  assert.equal((await index({})).status, 401);
+  assert.equal((await fetchAll(`/api/sessions/${id}/file-index`, { method: 'POST', headers: { cookie, origin, 'sec-fetch-site': 'same-origin' } })).status, 405);
+  await rename(cwd, join(workspace, 'moved'));
+  await mkdir(join(base, 'outside'), { recursive: true });
+  await symlink(join(base, 'outside'), cwd);
+  const moved = await index();
+  assert.equal(moved.status, 403);
+  assert.doesNotMatch(moved.body, new RegExp(base));
 });

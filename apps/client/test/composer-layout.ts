@@ -227,7 +227,8 @@ export async function checkCompactBox(page: Page, kind: Kind, names: string[]) {
 export async function checkCompactComposer(page: Page, request: APIRequestContext, info: TestInfo, kind: Kind) {
   await checkShortHost(page);
   await checkNoRule(page);
-  expect(await placeholderFit(page)).toEqual({ text: '给 pi 发消息…', lines: 1, fits: true });
+  // pi-web's words (owner 2026-12-05): one line at every width, whole from 412 px up (the box clips its end at 360 and 390).
+  expect(await placeholderFit(page)).toEqual({ text: '消息…输入 / 使用命令，输入 @ 查找文件', lines: 1, fits: page.viewportSize()!.width >= 412 });
   // However long a placeholder gets, it keeps one line and ends in an ellipsis.
   expect((await placeholderFit(page, '输入消息以引导当前回复，或排队一条在 Agent 完成后送达的后续消息'.repeat(3))).lines).toBe(1);
   await checkCompactBox(page, kind, ['发送']);

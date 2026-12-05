@@ -180,8 +180,10 @@ export function newAppliedInfo(): AppliedInfo {
 
 /**
  * Go: (*Driver).transition — the SINGLE entry point for all execution.json mutations: the fence check runs before
- * anything else; apply validates before it mutates the live copy; a persist failure fails the driver (d.failed)
- * instead of restoring memory; the spawn counter advances only WITH the durable step_start write.
+ * anything else; a refused apply leaves the live copy as it was (dev.30 D2a: Go kept what an apply had changed
+ * before it refused — an intent write's cleared dispatch and booked wall — and the next write persisted it); a
+ * persist failure fails the driver (d.failed) instead of restoring memory; the spawn counter advances only WITH the
+ * durable step_start write.
  */
 export async function transition(d: DriverCore, req: TransitionRequest): Promise<void> {
   await d.mu.run(async () => {
@@ -194,7 +196,13 @@ export async function transition(d: DriverCore, req: TransitionRequest): Promise
     if (d.failed !== null) throw d.failed;
 
     const info = newAppliedInfo();
-    applyLocked(d, req, info);
+    const before = cloneExec(d.exec);
+    try {
+      applyLocked(d, req, info);
+    } catch (e) {
+      d.exec = before;
+      throw e;
+    }
     d.exec.version = Number(d.exec.version ?? 0) + 1;
     d.exec.updated_at = stamp(d);
 
@@ -805,7 +813,10 @@ export async function emitLocked(d: DriverCore, req: TransitionRequest, info: Ap
       failureEventsLocked(req, info, body);
       break;
     case TransEpicResume:
-      return; // the owner_rewind event (applyEpicResumeLocked) is the move's own record
+      // the move's own records (applyEpicResumeLocked): owner_rewind, then epic_resume; a stale marker has none.
+      // dev.30 D2a: Go returned here and dropped both.
+      for (const x of info.extra) await emit(d, x.kind, x.body);
+      return;
     case TransStepSkipped:
       kind = 'step_skipped';
       body['step'] = req.stepID ?? '';

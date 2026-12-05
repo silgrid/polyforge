@@ -1,5 +1,5 @@
-import { contextUsage, harnessChange, parseHarnessOptions } from '@polyforge/shared';
-import type { InitResult, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex } from '@polyforge/shared';
+import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '@polyforge/shared';
+import type { InitResult, SessionCommands, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex } from '@polyforge/shared';
 import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, WriteRefused } from './contract.ts';
 import { connectionLink } from './connection-status.ts';
 import type { ConnectionLink } from './connection-status.ts';
@@ -692,6 +692,14 @@ export class PiWeb {
   async harnessOptions(id: string, catalog: boolean) {
     const response = await this.json(`/api/agent/${id}`, 'POST', { type: 'get_harness_options', catalog });
     return parseHarnessOptions(response);
+  }
+
+  /** The session's commands for the 「/」 palette (host.ts commands); a host before dev.30 has no such command. */
+  async sessionCommands(id: string): Promise<SessionCommands> {
+    const response = await this.json(`/api/agent/${id}`, 'POST', { type: 'get_commands' });
+    if (!Array.isArray(response.commands)) throw new Error('主机未返回命令列表。');
+    return { commands: sessionCommands(response.commands), ...(typeof response.unavailable === 'string' && response.unavailable
+      ? { unavailable: response.unavailable.slice(0, 200) } : {}) };
   }
 
   async configureHarness(id: string, input: unknown) {
