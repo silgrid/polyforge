@@ -170,6 +170,40 @@ test.describe('in the page, a phone browser', () => {
     expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   });
 
+  test('every page fits the phone\'s width, and every button, field, drop-down and fold on it is 44px', async ({ page }) => {
+    test.setTimeout(120_000);
+    // Pi and Claude Code installed, an AIHub whose admin this host is (用户 listed), the fixture's projects otherwise.
+    await signIn(page, { harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' } },
+      projects: { cells: [{ profile: 'team', state: 'serving', server: 'https://hub.example.test', me: 'usr_root', projects: [] }] } });
+    await open(page);
+    const names = await nav(page).getByRole('button').allTextContents();
+    expect(names).toContain('用户');
+    const problems: string[] = [];
+    for (const name of names) {
+      await go(page, name);
+      await expect(head(page).getByRole('heading', { level: 2 })).toHaveText(name);
+      // The page as its reads leave it; a read the fixture never answers (a Claude account) is measured as it reads.
+      await expect(settings(page).getByText(/^正在读取/)).toHaveCount(0, { timeout: 3000 }).catch(() => undefined);
+      problems.push(...await settings(page).locator('.pf-settings-content').evaluate((content, page) => {
+        const found: string[] = [];
+        const bounds = content.getBoundingClientRect();
+        if (content.scrollWidth > content.clientWidth) found.push(`${page}: scrolls sideways`);
+        for (const element of content.querySelectorAll<HTMLElement>('*')) {
+          const box = element.getBoundingClientRect();
+          if (!box.width || !element.checkVisibility()) continue;
+          const name = `${page}: ${element.tagName.toLowerCase()} "${(element.textContent ?? '').trim().slice(0, 20)}"`;
+          if (box.right > bounds.right + 1 || box.left < bounds.left - 1) found.push(`${name} sticks out`);
+          if (element.matches('button, select, summary, input:not([type="checkbox"], [type="radio"], [type="range"])') && box.height < 43.5) {
+            found.push(`${name} is ${Math.round(box.height)}px`);
+          }
+        }
+        return found;
+      }, name));
+      await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
+    }
+    expect(problems).toEqual([]);
+  });
+
   test('关闭对外访问 and 退出 Tailscale first say 「这台手机会断开」 in a sheet at the screen\'s foot; a browser keeps 「退出此浏览器」', async ({ page, baseURL }) => {
     test.setTimeout(90_000);
     // The fixture's own origin stands in for the ts.net address the phone opened the page on (settings-remote.spec.ts D7).
