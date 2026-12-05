@@ -15,13 +15,14 @@ trap 'rm -rf "$T"' EXIT
 # scratch); the product tree and the pf source are this checkout (lib/common.sh REPO). Exported: every step and
 # sub-test a case starts reads it too.
 # The VM host, publishing account and key file name, and the address the publishing key may connect from are read only
-# as patterns for the leak check below (no case reaches them).
+# as patterns for the leak check below (no case reaches them). The allowed address is optional (lib/config.sh): unset,
+# it is the last, empty line, which the command substitution drops.
 real=$(bash -c '. "$1" && release_config_load && printf "%s\n" \
   "$PF_RELEASE_PUBLIC_KEY" "$PF_RELEASE_DATA_DIR" "$PF_RELEASE_LEGACY_ORIGIN" "$PF_RELEASE_DL_ORIGIN" "$PF_RELEASE_SITE_ORIGIN" \
   "$PF_RELEASE_VM_HOST" "$PF_RELEASE_VM_PUB_USER" "${PF_RELEASE_VM_PUB_KEY##*/}" "${PF_RELEASE_VM_SSH_ALLOW_FROM:-}"' \
   _ "$HERE/../lib/config.sh") || { echo '测试要本机发布配置里的公钥等只读值（见上面的错误）'; exit 1; }
 mapfile -t real <<< "$real"
-REAL_ENV_VALUES=("${real[5]}" "${real[6]}" "${real[7]}" "${real[8]}" "${real[2]#http*://}")
+REAL_ENV_VALUES=("${real[5]}" "${real[6]}" "${real[7]}" "${real[8]:-}" "${real[2]#http*://}")
 cat > "$T/release.env" <<CFG
 PF_RELEASE_PUBLIC_KEY=${real[0]}
 PF_RELEASE_DATA_DIR=${real[1]}
