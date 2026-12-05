@@ -834,7 +834,8 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
     const raw = decoded(result);
     const status = watchStatus(raw, item);
     if (status) return { status };
-    const note = watchNote(raw, item) ?? (declined(result) && result.code ? watchElsewhere.get(result.code) : undefined);
+    // CORE-410 / CORE-501 are server-class codes: pf answers them as its refusal of a watch it cannot relay
+    const note = watchNote(raw, item) ?? (result instanceof PfRefusal && result.code ? watchElsewhere.get(result.code) : undefined);
     if (note) return { status: null, note: result instanceof PfRefusal ? `${note}（${result.code}）。` : note };
     return failed(readFailure(cell.profile, '读取执行步骤', 'watch', cell, readTimeout, result, '可读的执行快照（work_item、known 与 execution）'));
   }

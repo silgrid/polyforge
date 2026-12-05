@@ -173,8 +173,11 @@ export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: 
   }
 
   const router = new Router({ cells: { resolve: profile => ({ profile }) } });
+  // A Host row that a Cell row shadows hands a Cell-stamped request to the Cell's own row, as the station does.
+  const shadowed = new Set(engineRows.filter(([, , scope]) => scope === 'cell').map(([method, path]) => `${method} ${path}`));
   for (const [method, path, scope] of engineRows) {
     router.registerRoute(method, path, scope, async req => {
+      if (scope === 'host' && shadowed.has(`${method} ${path}`) && req.identity.kind === 'user' && req.identity.profile !== '') return req.forward();
       const at = `${req.method} ${path}`;
       seen.push(`${req.identity.kind === 'user' ? req.identity.profile : '?'}|${req.method} ${req.path}${req.rawQuery ? `?${req.rawQuery}` : ''}` +
         `${req.body.length ? ` ${Buffer.from(req.body).toString('utf8')}` : ''}`);
