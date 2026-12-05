@@ -68,7 +68,8 @@ try {
   const brandButton = brand.getByRole('button', { name: `Bundle 版本 ${bundleVersion}`, exact: true });
   const panel = page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
   const tools = page.getByRole('group', { name: '工作区工具' });
-  const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+  // dev.30 (M-TERM): the Shell tool and panel are called 终端.
+  const shell = page.getByRole('complementary', { name: '终端', exact: true });
   const tab = n => shell.getByRole('tab', { name: new RegExp(`^终端 ${n}\\b`) });
   const current = shell.locator('.workspace-shell-run:not([hidden])');
   const type = async command => {
@@ -169,7 +170,7 @@ try {
   await section('终端', async () => {
     // Terminals: 「终端 1」 starts by itself in HOME; 「+」 adds 「终端 2」.
     const shellCommand = page.waitForRequest(r => r.method() === 'POST' && /^\/api\/stream\/[^/]+\/shell$/.test(new URL(r.url()).pathname));
-    await tools.getByRole('button', { name: 'Shell', exact: true }).click();
+    await tools.getByRole('button', { name: '终端', exact: true }).click();
     await shellCommand;
     await current.getByRole('status').filter({ hasText: '已连接' }).waitFor();
     assert.equal(await tab(1).getAttribute('aria-selected'), 'true');
@@ -183,7 +184,7 @@ try {
     await current.locator('.xterm-rows').filter({ hasText: 'SECOND_TAB' }).waitFor();
     await page.screenshot({ path: join(shots, 'terminals.png') });
     assert.equal(await shell.getByRole('tab').count(), 2);
-    console.log(`PASS Shell: 终端 1 started by itself in ${HOME}; 终端 2 added with 「新建终端」, both 已连接`);
+    console.log(`PASS 终端 panel: 终端 1 started by itself in ${HOME}; 终端 2 added with 「新建终端」, both 已连接`);
   });
 
   await section('更新前确认运行中的终端', async () => {
@@ -208,7 +209,7 @@ try {
     await current.getByRole('status').filter({ hasText: '主机更新前已关闭终端。' }).waitFor();
     await page.keyboard.press('Escape');
     await page.unroute(`${origin}/api/settings/components`);
-    await shell.getByRole('button', { name: '关闭 Shell 栏', exact: true }).click();
+    await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
     console.log(`PASS 更新 asked 「有 2 个终端在运行，更新会关闭它们。」; 取消 kept them; 「关闭终端并更新」 closed them (requests ${terminalRequests.join(',')}) before the bridge update began with 0 running`);
   });
 
@@ -234,7 +235,7 @@ try {
       const otherPanel = other.getByRole('dialog', { name: 'Bundle 版本', exact: true });
       await otherPanel.getByRole('status').filter({ hasText: `可更新到 ${hostUpdateTo}` }).waitFor();
       assert.equal(await otherPanel.getByRole('button', { name: '复制命令', exact: true }).count(), 0);
-      // This page may have started a terminal of its own (the saved layout reopens Shell): the host then asks first (409 with
+      // This page may have started a terminal of its own (the saved layout reopens 终端): the host then asks first (409 with
       // their count) and 「关闭终端并更新」 sends closeTerminals; without one the update starts at once. Either way: 202.
       const started = other.waitForResponse(r => new URL(r.url()).pathname === '/api/host/update' && r.request().method() === 'POST' &&
         r.status() === 202, { timeout: 120_000 });
