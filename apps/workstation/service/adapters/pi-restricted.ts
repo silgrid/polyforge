@@ -6,8 +6,8 @@ import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import type { Picks, ModelRef } from '../harness-options.ts';
-import { sameModel } from '../harness-options.ts';
+import { sameModel } from '@polyforge/shared';
+import type { HarnessPicks, ModelRef } from '@polyforge/shared';
 import { contains } from '../config.ts';
 import { HttpError, record } from '../http.ts';
 import type { PermissionProfile } from '../permissions.ts';
@@ -247,7 +247,7 @@ function workerAvailable(cwd: string): Promise<boolean> {
   return probe;
 }
 
-async function inspectReadiness(executable: string, project: string, requested?: Picks, state?: string, expectedId?: string) {
+async function inspectReadiness(executable: string, project: string, requested?: HarnessPicks, state?: string, expectedId?: string) {
   if (process.platform !== 'linux') throw new ReadinessError('此系统不支持项目内授权和只读。');
   const cwd = await realpath(project);
   if (!(await stat(cwd)).isDirectory()) throw new ReadinessError('Pi 工作区必须是目录。');
@@ -279,7 +279,7 @@ async function inspectReadiness(executable: string, project: string, requested?:
   return { bin, cwd, transcript, snapshot, selected: selectedModel };
 }
 
-export async function restrictedPiCapability(executable: string, cwd: string, requested?: Picks, stateDir?: string): Promise<PermissionCapability> {
+export async function restrictedPiCapability(executable: string, cwd: string, requested?: HarnessPicks, stateDir?: string): Promise<PermissionCapability> {
   try {
     await inspectReadiness(executable, cwd, requested, stateDir);
     return { profiles: restrictedPiProfiles };

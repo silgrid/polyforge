@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/harness-options.ts, apps/workstation/service/host.ts, apps/workstation/service/station.ts
+// carries: packages/shared/src/harness-options.ts, apps/workstation/service/host.ts, apps/workstation/service/station.ts
 // carries: apps/workstation/service/store.ts, apps/workstation/service/settings-service.ts, apps/workstation/service/adapters/*.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';

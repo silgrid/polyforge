@@ -2493,6 +2493,24 @@ the status contract and `model-health.json` from the Cell state items the
 pre-Cell layout check looks for. A script that matched the line must stop
 expecting it. Rolling back to dev.29 needs nothing.
 
+## v0.3.0, `deploy.sh` drops `--component`; the release preflight no longer needs `tar` (polyforge#286, dev.30)
+
+`.polyforge/deploy.sh` deploys the aihub service host and nothing else, so
+its `--component` flag — whose one value left after Pi Web's removal was
+the default, `aihub` — is gone. `--component aihub` (or
+`--component=aihub`), with a version or with `--preflight`, is now an
+unknown flag (exit 2), refused before any work: drop it from any script or
+runbook that passes it (the release lane never did). The preflight's
+verdict lines name no component any more: `deploy: preflight OK (target
+<host>)` and `deploy: preflight FAILED (read-only check; …)`.
+
+`.polyforge/release.sh`'s preflight no longer requires `tar`: nothing in a
+release run has used it since the Pi Web tarball left the release. No
+on-disk state, route or SQL changed.
+
+Rolling back to dev.29 needs no step of its own: dev.29's `deploy.sh`
+takes the same invocation without `--component`.
+
 ## v0.3.0, a dropped terminal is kept 30 minutes; the terminal on a phone (polyforge#286, dev.30)
 
 Two changes to the host page's terminal (Shell). No route, no stream

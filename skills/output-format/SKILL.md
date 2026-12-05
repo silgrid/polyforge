@@ -79,8 +79,8 @@ Every rule below is derived from one of these. They describe the reader, not the
 Structure is easier to hold on one screen as a picture (fact 1). When a reply analyses a
 system, an architecture, a flow or a data structure, draw it.
 
-- **Native SVG only for new diagrams.** Draw in a ```svg code block (pi-web renders the SVG
-  DOM directly; styles follow the panel theme) and add a short prose caption. Old mermaid
+- **Native SVG only for new diagrams.** Draw in a ```svg code block (the host page draws the
+  fence as a picture; `currentColor` follows its theme) and add a short prose caption. Old mermaid
   diagrams still render — historical compatibility only; never draw a new one in mermaid.
 - **Draw proactively.** When the discussion involves ≥3 subjects/components, a multi-stage
   flow, a responsibility or data handoff, or a state transition, add the diagram unasked.
@@ -197,8 +197,8 @@ may live, and it lives as a table row, not as prose.
 
 ## Panel face (session agent restating a WI's status)
 
-Pi Web caps a panel summary at 200 characters — the panel truncates on its own; this
-skill does not govern that truncation. The rules here govern the **session agent**
+The host page's work-item views show a work item's status on their own; this skill does
+not govern them. The rules here govern the **session agent**
 whenever it restates or relays a work item's status to the owner: it uses the three beats
 **current step / next step / the one thing only a human can do** in ONE live line.
 

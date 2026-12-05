@@ -5,8 +5,7 @@ package test
 // started reaches the AIHub of the work item's Cell — the deploy target
 // (the merged AIHUB_HOST, its user part dropped, any ssh alias resolved
 // LOCALLY through ssh -G) must be that Cell's server (PF_CELL_SERVER), or
-// the deploy REFUSES before any network work, both components' entry
-// point alike: the same incident that put a public release on the
+// the deploy REFUSES before any network work: the same incident that put a public release on the
 // internal hub must not repeat. The refusal names both sides. A run
 // without the Cell facts (a human running the script by hand) skips the
 // check and says so in one line; --preflight reports a mismatch as one of
@@ -91,7 +90,7 @@ func TestDeployCellTargetCheckPreflight(t *testing.T) {
 
 	good := cellWorld(t, "http://fakehost:8080")
 	out, err = good.run("", "--preflight")
-	if err != nil || !strings.Contains(out, "preflight OK for component aihub (target fakehost)") {
+	if err != nil || !strings.Contains(out, "preflight OK (target fakehost)") {
 		t.Fatalf("a matching target must keep the preflight OK, got %v\n%s", err, out)
 	}
 }

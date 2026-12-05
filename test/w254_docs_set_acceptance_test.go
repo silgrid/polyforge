@@ -532,6 +532,7 @@ func TestW254QuickstartsMovedIntact(t *testing.T) {
 // - the v0.3.0 section appended with three temporary failures switching the model and the stack=none close (polyforge#286, dev.30 G9FIX: a step's third rate-limit or upstream-transient death in a row on one model switches to the next candidate in a new conversation naming the switch, the backoff restarting, the last candidate retrying with the backoff doubling to 3 min; a task follows the same rule and an outage-capped analysis is re-queued once; a stack=none repository's close runs its conf commands as its whole selection; no SQL, no config key, no on-disk shape; rollback needs nothing)
 // - the v0.3.0 section appended with a [summarize] table read as nothing (polyforge#286, dev.30 D4: the table still loads whatever its rows say and nothing uses it, pf config set|unset summarize.* refuse an unknown key, pf config list no longer lists the three keys, nothing rewrites the file; dev.29 validates the table, so a hand-edited one is fixed or deleted before rolling back)
 // - the v0.3.0 section appended with pf ops status dropping its model-health line (polyforge#286, dev.30 D6: no station sent a summary, so the line always said none; gone with the status contract's model_health member and model-health.json in the pre-Cell layout check; a script matching the line stops expecting it; rollback needs nothing)
+// - the v0.3.0 section appended with deploy.sh dropping --component and the release preflight no longer requiring tar (polyforge#286, dev.30 DOCSPW: --component aihub is an unknown flag, exit 2, refused before any work; the preflight verdict lines name no component; release.sh's preflight tool list loses tar, which nothing used since the Pi Web tarball left)
 // - the v0.3.0 section appended with a dropped terminal kept 30 minutes and the terminal on a phone (polyforge#286, dev.30 M-TERM: detachedGraceMs 5 -> 30 minutes on the desktop as on a phone, owner Q2, the page trying as long and its ended text saying 30; on a phone a key bar with sticky Ctrl/Alt, a status line, a long-press menu with copy-everything-shown, paste through the app's readClipboard, A-/A+ in a 44 px tab bar not saved, the 30-minute banner, defect A and B fixed; no route, stream message, on-disk shape or SQL; rollback: dev.29 keeps 5 minutes again)
 // upgrade-sections:end
 // The file is only routed to, from the install ops page and the README
@@ -539,7 +540,7 @@ func TestW254QuickstartsMovedIntact(t *testing.T) {
 func TestW254UpgradeByteIdentical(t *testing.T) {
 	raw := []byte(w254Read(t, "docs/upgrade.md"))
 	sum := sha256.Sum256(raw)
-	if got := hex.EncodeToString(sum[:]); got != "d4de36cd3e059b1e0d4aee0465da1c4c66b4eb4cd567ef52826441a994e49953" {
+	if got := hex.EncodeToString(sum[:]); got != "67d14362a59ceb993a0298aac3b1dca77d0c63e385403027092f4db545eae4fe" {
 		t.Fatalf("docs/upgrade.md must stay byte-identical (only routed to, never rewritten): sha256 %s != the pinned pre-move sha256", got)
 	}
 	// the list beside the pin: one whole `// - ` line per appended section

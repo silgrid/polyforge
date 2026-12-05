@@ -10,6 +10,7 @@ import { randomUuid } from '../shared/wire.ts';
 import { copyText } from './clipboard.ts';
 import { menuClosing } from './details-menu.ts';
 import { useBackLayer, usePhone } from './mobile-shell.ts';
+import { clipboardReadable, readClipboardText } from './save-file.ts';
 import { terminalFontFamily } from './shell-preferences.ts';
 import type { TerminalPreferences } from './shell-preferences.ts';
 import { SidePanelTabs, sidePanelTabId } from './SidePanelTabs.tsx';
@@ -64,9 +65,6 @@ const phonePasteText = '无法读取剪贴板，请用输入法自带的剪贴�
 const noModifiers: Modifiers = { ctrl: false, alt: false };
 /** Pressed, a key bar or menu button keeps the focus in the terminal, so the soft keyboard neither closes nor reopens. */
 const keepFocus = (event: SyntheticEvent) => event.preventDefault();
-/** The phone apps' clipboard read (M-BRIDGE's readClipboard; ClientAppBridge), where the app offers it. */
-type ClipboardApp = { readClipboard?: () => Promise<{ text: string; truncated: boolean } | null> };
-const clipboardApp = () => (window as Window & { polyforgeClient?: ClipboardApp }).polyforgeClient;
 
 /** What a terminal takes from 设置 › 界面 › 终端. */
 function terminalOptions(preferences: TerminalPreferences) {
@@ -581,15 +579,14 @@ function TerminalRun({ tab, active, shown, phone, fontSize, preferences, transpo
   const copied = (text: string) => say(`已复制 ${lineCount(text)} 行`);
   // Reading the clipboard needs a secure context and the browser's permission; ⌘V / Ctrl+V need neither. 粘贴 reads
   // first and names the keys only when the read is refused (a browser that asks and is told no, a Mac app up to
-  // 0.3.0-dev.22, whose host sessions refuse every permission). A phone app reads it for the page where it offers
-  // readClipboard (the Android app refuses the page's own read, M-SPIKE §2); a phone without it, and without the
-  // browser's read, has no keys to name: the soft keyboard's own clipboard pastes.
-  const readable = typeof navigator.clipboard?.readText === 'function' || typeof clipboardApp()?.readClipboard === 'function';
+  // 0.3.0-dev.22, whose host sessions refuse every permission). A phone app reads it for the page (readClipboard; the
+  // Android app refuses the page's own read, M-SPIKE §2); a phone without it, and without the browser's read, has no
+  // keys to name: the soft keyboard's own clipboard pastes.
+  const readable = clipboardReadable();
   async function paste(terminal: Terminal) {
     setInputNotice('');
-    const app = clipboardApp();
     try {
-      const text = typeof app?.readClipboard === 'function' ? (await app.readClipboard())?.text ?? '' : await navigator.clipboard.readText();
+      const text = await readClipboardText();
       if (text) terminal.paste(text);
       else if (phone) say('剪贴板里没有可粘贴的文字。');
     } catch { setInputNotice(phone ? phonePasteText : `浏览器不允许读取剪贴板，请按 ${pasteKeys} 粘贴。`); }
