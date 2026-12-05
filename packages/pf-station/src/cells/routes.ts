@@ -1,11 +1,12 @@
 // routes.ts — the Cell face's route handlers (polyforge#286 dev.29 E5). Go: cells.go profilesRoute, proxyRoute;
-// lifecycle.go addProfileRoute, verifyKeyRoute, configReloadRoute; routes.go configReloadRoute, configCheckRoute.
+// lifecycle.go addProfileRoute, verifyKeyRoute, configReloadRoute; routes.go configReloadRoute, configCheckRoute
+// (dev.30 ROUTES: the Host's and the Cell's POST /config/reload are one Host row).
 //
 // Reach (project rule: every entry states whether a step agent reaches it):
 //   - Host GET /profiles, POST /profiles, POST /profiles/{profile}/verify-key, POST /config/reload and
 //     ANY /aihub/{path...}: the user face only — E0's guard refuses a step or task token DAEMON-403 before the
 //     handler (userOnly rows; /aihub adds "agents hold no AIHub access");
-//   - Cell POST /config/reload, POST /config/check: writes — the guard refuses a step or task token DAEMON-403.
+//   - Cell POST /config/check: a write — the guard refuses a step or task token DAEMON-403.
 // No handler hands an agent the Cell's AIHub key: verify-key takes a key in and never echoes it; the proxy forwards
 // on the Cell's own client inside the station.
 
@@ -61,11 +62,14 @@ export function verifyKeyRoute(deps: CellsDeps): RouteHandler {
   };
 }
 
-/** Host POST /config/reload: a named profile is the Host's to apply; default (or none) is the default Cell's own reload. */
-export function hostConfigReloadRoute(deps: CellsDeps): RouteHandler {
+/**
+ * Host POST /config/reload: a named profile is the Host's to apply (it may add or repair the Cell from its file);
+ * default (or none) is the default Cell's own reload (DAEMON-404 when it has no live runtime).
+ */
+export function configReloadRoute(deps: CellsDeps): RouteHandler {
   return async (req) => {
     const p = namedProfile(req);
-    if (p === '' || p === DefaultProfile) return req.forward();
+    if (p === '' || p === DefaultProfile) return ok(cli.ConfigReloadResponse, await reloadConfig(deps.registry.coreOf(deps.registry.resolve(DefaultProfile))));
     return ok(cli.ConfigReloadResponse, await applyProfile(deps.registry, p));
   };
 }
@@ -91,11 +95,6 @@ export function proxyRoute(deps: CellsDeps): RouteHandler {
       deps.stampSessionWriter === undefined ? sessionWriterStamp : deps.stampSessionWriter,
     );
   };
-}
-
-/** Cell POST /config/reload. */
-export function cellConfigReloadRoute(deps: CellsDeps): RouteHandler {
-  return async (req) => ok(cli.ConfigReloadResponse, await reloadConfig(deps.registry.coreOf(req.cell!)));
 }
 
 /** Cell POST /config/check {"mapping": [{workspace, projects}]}. */

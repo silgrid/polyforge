@@ -1,23 +1,22 @@
-// @polyforge/pf-station/routes — the station's route table and its in-process dispatch (polyforge#286 dev.29 E0,
-// TS-SPLIT F14). Go: internal/polyforge/daemon/routes.go (routes, handler, writeJSON/writeErr/writeErrOf) and
-// cells.go (Host.handler, route/routeTo, forward).
+// @polyforge/pf-station/routes — the station's router and its in-process dispatch (polyforge#286 dev.29 E0, TS-SPLIT
+// F14; dev.30 ROUTES: the route set is the modules' own tables). Go: internal/polyforge/daemon/routes.go (handler,
+// writeJSON/writeErr/writeErrOf) and cells.go (Host.handler, route/routeTo).
 //
-// Two layers, as in Go: the Host's own table, whose catch-all "/" forwards to the routed Cell's table. The rows are
-// conformance/tables/uds-routes.json (dev.28) minus CUT_ROUTES; a lane attaches its handler to a row with
-// registerRoute(method, path, scope, handler) — nothing outside the table can be registered. A row without a
-// handler answers 501 (a transitional state T checks is gone). dispatch(req, identity) is the station's
-// in-process transport (C0 F5): the socket face calls it after the token guard established the caller, and the
-// workstation service (F1) calls it in-process with the user identity. The Cell comes from the identity (the
-// X-PF-Profile of the user face, the token's claims of an agent), never from a request header.
+// Two layers, as in Go: the Host's own rows, then the routed Cell's. Each station module declares its rows in one
+// table (Route: scope, method, path and the handler its dependencies make) and registers it in a loop; the assembly's
+// STATION_ROUTES (engine/station.ts) gathers the tables, and test/engine/routes.test.ts pins the set. dispatch(req,
+// identity) is the station's in-process transport (C0 F5): the socket face calls it after the token guard established
+// the caller, and the workstation service (F1) calls it in-process with the user identity. The Cell comes from the
+// identity (the X-PF-Profile of the user face, the token's claims of an agent), never from a request header.
 
 import type { EngineRequest, EngineResponse } from '@polyforge/pf-cli/kernel';
 import type { Claims } from '@polyforge/pf-engine/token';
-import { ERROR_CODES, UDS_ROUTES, envelopeLine } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, envelopeLine } from '@polyforge/pf-core/contract';
 import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import { guardRefusal } from '../guard/index.ts';
 import { compile, match, parseTarget, type Pattern, type Target } from './match.ts';
 
-/** The layer a route is served at: the Host's own table, or the routed Cell's (reached through the Host's "/" forward). */
+/** The layer a route is served at: the Host's own table, or the routed Cell's (a request no Host row serves). */
 export type Scope = 'host' | 'cell';
 
 /** The human session: no Authorization header (the socket is 0600) or an in-process call of the workstation service. */
@@ -76,77 +75,40 @@ export interface RouteRequest {
   readonly cell: Cell | null;
   /** aborts when the caller is gone or the station stops */
   readonly signal: AbortSignal;
-  /** host scope: serve this same request with the routed Cell's own table (Go Host.forward); cell scope: rejects */
-  forward(): Promise<EngineResponse>;
 }
 
 /** A route's handler. A thrown PfError answers its envelope; any other throw answers DAEMON-500 (Go writeErrOf). */
 export type RouteHandler = (req: RouteRequest) => Promise<EngineResponse>;
 
-/** One row of the station's table (a dev.28 mux registration the TS station keeps). */
-export interface StationRoute {
+/** Where a row is served: its layer and its Go 1.22 ServeMux pattern. */
+export interface RoutePattern {
   readonly scope: Scope;
   /** "" = every method (the /aihub proxy) */
   readonly method: string;
   /** the pattern's path, e.g. /jobs/{wi}/answer */
   readonly path: string;
-  /** the Go handler (uds-routes.json) */
-  readonly handler: string;
-  /** the Go registration, file:line */
-  readonly site: string;
+}
+
+/** One row of a station module's route table: its pattern and the handler the module's dependencies make. */
+export interface Route<D> extends RoutePattern {
+  readonly handler: (deps: D) => RouteHandler;
+}
+
+/** One served row, as the guard reads it. */
+export interface StationRoute extends RoutePattern {
   /**
    * A Host route a step or task agent never reaches, read or write (Go: agentRefusal on GET /profiles and the
    * /aihub proxy, lifecycleRefusal, guardHostWrites): the guard refuses an agent DAEMON-403 before the handler.
+   * Go: of the Host's own routes only GET /status serves an agent.
    */
   readonly userOnly: boolean;
 }
 
-/** A dev.28 registration the TS station does not keep, and why (cut-list / TS-SPLIT §9.1 / BRIEF R2). */
-export interface CutRoute {
-  readonly scope: Scope;
-  readonly method: string;
-  readonly path: string;
-  readonly reason: string;
+/** A row and its handler, as the tables hold them. */
+interface Served {
+  readonly route: StationRoute;
+  readonly handler: RouteHandler;
 }
-
-/** The dev.28 rows dev.29 deletes: a request for one meets the router's 404, as any unknown route. */
-export const CUT_ROUTES: readonly CutRoute[] = [
-  { scope: 'host', method: 'GET', path: '/ops/unclassified', reason: 'cut-list Y2 (deferred: unclassified error list)' },
-  { scope: 'host', method: 'POST', path: '/ops/restart', reason: 'cut-list D9 (v0.2 component restart, exit 75)' },
-  { scope: 'host', method: 'POST', path: '/shutdown', reason: 'BRIEF R2 (no caller once pf ops shutdown is gone)' },
-  { scope: 'host', method: 'GET', path: '/decisions', reason: 'cut-list D1 (decision stream)' },
-  { scope: 'host', method: 'POST', path: '/decisions/dismiss', reason: 'cut-list D1 (decision stream)' },
-  { scope: 'host', method: 'PATCH', path: '/profiles/{profile}', reason: 'TS-SPLIT §9.1 R-1 (no consumer)' },
-  { scope: 'host', method: 'DELETE', path: '/profiles/{profile}', reason: 'TS-SPLIT §9.1 R-3 (only the deleted cell remove)' },
-  { scope: 'host', method: 'POST', path: '/profiles/{profile}/cleanup', reason: 'cut-list Y4 (deferred: cell cleanup)' },
-  { scope: 'cell', method: 'GET', path: '/profiles', reason: 'TS-SPLIT §9.1 R-2 (the Host answers it)' },
-  { scope: 'cell', method: 'GET', path: '/models', reason: 'cut-list Y1 (deferred: ops models)' },
-  { scope: 'cell', method: 'POST', path: '/shutdown', reason: 'BRIEF R2 (no caller once pf ops shutdown is gone)' },
-  { scope: 'cell', method: 'POST', path: '/machine/role', reason: 'cut-list D3 (ops role)' },
-  { scope: 'cell', method: 'POST', path: '/messages/{id}/analyze', reason: 'cut-list D2 (msg analyze)' },
-  { scope: 'cell', method: 'POST', path: '/messages/{id}/prompt', reason: 'cut-list D2 (msg prompt)' },
-  { scope: 'cell', method: 'GET', path: '/decisions', reason: 'cut-list D1 (decision stream)' },
-  { scope: 'cell', method: 'POST', path: '/decisions/dismiss', reason: 'cut-list D1 (decision stream)' },
-  { scope: 'cell', method: 'POST', path: '/task/spawn', reason: 'cut-list D10 (task spawn)' },
-];
-
-/** The station's rows: uds-routes.json minus CUT_ROUTES, minus the Host's "/" (the dispatcher's own forward). */
-export const STATION_ROUTES: readonly StationRoute[] = Object.freeze(
-  UDS_ROUTES.filter(
-    (r) => !(r.layer === 'host' && r.path === '/') && !CUT_ROUTES.some((c) => c.scope === r.layer && c.method === r.method && c.path === r.path),
-  ).map(
-    (r): StationRoute =>
-      Object.freeze({
-        scope: r.layer,
-        method: r.method,
-        path: r.path,
-        handler: r.handler,
-        site: r.site,
-        // Go: of the Host's own routes only GET /status serves an agent; the rest refuse it (agentRefusal)
-        userOnly: r.layer === 'host' && !(r.method === 'GET' && r.path === '/status'),
-      }),
-  ),
-);
 
 /** The most body the socket face buffers (Go's largest LimitReader: the /aihub proxy's 32 MiB); the rest is dropped. */
 export const MAX_BODY_BYTES = 32 << 20;
@@ -156,34 +118,28 @@ export interface RouterOptions {
   cells: CellResolver;
 }
 
-/** The station's route table and dispatcher. */
+/** The station's route tables (the Host's, the Cells') and dispatcher. */
 export class Router {
   readonly #cells: CellResolver;
-  readonly #handlers = new Map<StationRoute, RouteHandler>();
-  readonly #host: Pattern<StationRoute>[];
-  readonly #cell: Pattern<StationRoute>[];
+  readonly #host: Pattern<Served>[] = [];
+  readonly #cell: Pattern<Served>[] = [];
 
   constructor(opts: RouterOptions) {
     this.#cells = opts.cells;
-    this.#host = STATION_ROUTES.filter((r) => r.scope === 'host').map((r) => compile(r, r.method, r.path));
-    this.#cell = STATION_ROUTES.filter((r) => r.scope === 'cell').map((r) => compile(r, r.method, r.path));
   }
 
-  /**
-   * Attaches handler to the row (method, path, scope) of STATION_ROUTES. Throws for a row the table does not have
-   * (unknown or cut) and for a row that already has a handler.
-   */
+  /** Serves handler at the row (method, path, scope). Throws when the row already has one. */
   registerRoute(method: string, path: string, scope: Scope, handler: RouteHandler): void {
-    const row = STATION_ROUTES.find((r) => r.scope === scope && r.method === method && r.path === path);
-    if (row === undefined) throw new Error(`registerRoute: ${scope} ${patternOf(method, path)} is not a row of the station's table (conformance/tables/uds-routes.json minus CUT_ROUTES)`);
-    if (this.#handlers.has(row)) throw new Error(`registerRoute: ${scope} ${patternOf(method, path)} already has a handler`);
-    this.#handlers.set(row, handler);
+    const table = scope === 'host' ? this.#host : this.#cell;
+    if (table.some((p) => p.method === method && p.row.route.path === path)) throw new Error(`registerRoute: ${scope} ${patternOf(method, path)} already has a handler`);
+    const route: StationRoute = Object.freeze({ scope, method, path, userOnly: scope === 'host' && !(method === 'GET' && path === '/status') });
+    table.push(compile({ route, handler }, method, path));
   }
 
   /**
    * Serves one request for identity: the scope guard (an agent's refusal, DAEMON-403), then the Host table, else
-   * the identity's Cell (CellResolver) and its table; 404/405 as Go's ServeMux, 501 for a row without a handler.
-   * Every outcome is an answer; it rejects only when req.signal aborted.
+   * the identity's Cell (CellResolver) and its table; 404, or 405 with the methods either table serves the path for,
+   * as Go's ServeMux. Every outcome is an answer; it rejects only when req.signal aborted.
    */
   async dispatch(req: EngineRequest, identity: Identity): Promise<EngineResponse> {
     const signal = req.signal ?? new AbortController().signal;
@@ -191,23 +147,23 @@ export class Router {
     const target = parseTarget(req.path);
     if (target === null) return BAD_REQUEST;
     const host = match(this.#host, req.method, target.segments);
-    const refusal = guardRefusal(req.method, target.decoded, identity, host.row);
+    const refusal = guardRefusal(req.method, target.decoded, identity, host.row?.route ?? null);
     if (refusal !== '') return answerError(ERROR_CODES.ErrDaemonForbidden, refusal);
     let body = req.body ?? EMPTY;
     if (body.length > MAX_BODY_BYTES) body = body.subarray(0, MAX_BODY_BYTES);
     const ex: Exchange = { method: req.method, target, headers: handlerHeaders(req.headers), body, identity, signal };
-    const work = host.row !== null ? this.#run(host.row, host.params, null, ex) : this.#serveCell(ex);
+    const work = host.row !== null ? this.#run(host.row, host.params, null, ex) : this.#serveCell(ex, host.allow);
     const res = await raceAbort(work, signal);
     return req.method === 'HEAD' ? { ...res, body: EMPTY } : res;
   }
 
-  /** The rows still without a handler (T: none may remain). */
-  unregistered(): StationRoute[] {
-    return STATION_ROUTES.filter((r) => !this.#handlers.has(r));
+  /** The rows served, the Host's first, each table in registration order. */
+  routes(): StationRoute[] {
+    return [...this.#host, ...this.#cell].map((p) => p.row.route);
   }
 
-  /** Go Host.forward then the Cell's mux: the identity's Cell, then its table. */
-  async #serveCell(ex: Exchange): Promise<EngineResponse> {
+  /** Go Host.forward then the Cell's mux: the identity's Cell, then its table; hostAllow: the Host rows' methods for the path. */
+  async #serveCell(ex: Exchange, hostAllow: readonly string[]): Promise<EngineResponse> {
     const named = ex.identity.kind === 'user' ? ex.identity.profile : ex.identity.claims.cell;
     let cell: Cell;
     try {
@@ -215,16 +171,15 @@ export class Router {
     } catch (e) {
       return answerErrorOf(e);
     }
-    // no second guard: dispatch judged this exchange's method, path and identity before any Host row could forward()
+    // no second guard: dispatch judged this exchange's method, path and identity before either table
     const m = match(this.#cell, ex.method, ex.target.segments);
     if (m.row !== null) return this.#run(m.row, m.params, cell, ex);
-    if (m.allow.length > 0) return methodNotAllowed(m.allow);
+    const allow = [...new Set([...hostAllow, ...m.allow])].sort();
+    if (allow.length > 0) return methodNotAllowed(allow);
     return NOT_FOUND;
   }
 
-  async #run(row: StationRoute, params: Record<string, string>, cell: Cell | null, ex: Exchange): Promise<EngineResponse> {
-    const handler = this.#handlers.get(row);
-    if (handler === undefined) return plain(501, `${patternOf(row.method, row.path)}: this route has no handler in this build of the TS station yet\n`);
+  async #run(row: Served, params: Record<string, string>, cell: Cell | null, ex: Exchange): Promise<EngineResponse> {
     const req: RouteRequest = {
       method: ex.method,
       path: ex.target.escaped,
@@ -235,10 +190,9 @@ export class Router {
       identity: ex.identity,
       cell,
       signal: ex.signal,
-      forward: () => (cell === null ? this.#serveCell(ex) : Promise.reject(new Error(`forward serves a Host route only (${patternOf(row.method, row.path)} is a Cell route)`))),
     };
     try {
-      return normalize(await handler(req));
+      return normalize(await row.handler(req));
     } catch (e) {
       if (ex.signal.aborted) throw ex.signal.reason;
       return answerErrorOf(e);

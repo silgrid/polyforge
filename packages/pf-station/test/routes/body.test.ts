@@ -8,15 +8,14 @@ import { PfError } from '@polyforge/pf-core/errors';
 import { addProfileRoute } from '../../src/cells/routes.ts';
 import type { CellsDeps } from '../../src/cells/index.ts';
 import type { CellEngine } from '../../src/engine/cell.ts';
-import { cellOpsConfigRoute, hostOpsConfigRoute, type HostView } from '../../src/engine/status.ts';
+import { opsConfigRoute, type HostView } from '../../src/engine/status.ts';
 import type { RouteRequest } from '../../src/routes/index.ts';
 import { T, World } from '../analysis/fixtures.ts';
 
-function request(body: string): RouteRequest {
+function request(body: string, profile = ''): RouteRequest {
   return {
     method: 'POST', path: '/', rawQuery: '', params: {}, headers: {}, body: Buffer.from(body),
-    identity: { kind: 'user', profile: '' }, cell: null, signal: new AbortController().signal,
-    forward: () => Promise.reject(new Error('no forward here')),
+    identity: { kind: 'user', profile }, cell: null, signal: new AbortController().signal,
   };
 }
 
@@ -27,18 +26,18 @@ function answer(r: { status: number; body?: Uint8Array | string }): { status: nu
 
 /** A Cell whose switch and slots only answer (the max-only body touches nothing else). */
 const fakeCell = { modes: { auto: () => false }, q: { setMaxConcurrent: () => {}, maxConcurrent: () => 2 } } as unknown as CellEngine;
-const view = { cellOf: () => fakeCell } as unknown as HostView;
+const view = { registry: { resolve: () => 'alpha' }, cellOf: () => fakeCell } as unknown as HostView;
 
-test('POST /ops/config: the Cell layer reads the same 8 MiB as the Host layer', T, async () => {
+test('POST /ops/config: one Cell\'s request (a named profile) reads the same 8 MiB as the Host\'s', T, async () => {
   const big = JSON.stringify({ max: 2, pad: 'x'.repeat(3 << 19) }); // 1.5 MiB
-  assert.deepEqual(answer(await cellOpsConfigRoute(view)(request(big))), { status: 200, json: { auto: false, max: 2 } });
+  assert.deepEqual(answer(await opsConfigRoute(view)(request(big, 'alpha'))), { status: 200, json: { auto: false, max: 2 } });
 });
 
-test('POST /ops/config: both layers refuse a wrong-kind body with the same "body: " detail', T, async () => {
+test('POST /ops/config: a Cell\'s and the Host\'s request refuse a wrong-kind body with the same "body: " detail', T, async () => {
   const want = { status: 400, json: { code: 'DAEMON-400', detail: 'body: json: cannot unmarshal string into Go struct field opsConfigRequest.max of type int' } };
-  assert.deepEqual(answer(await cellOpsConfigRoute(view)(request('{"max":"two"}'))), want);
-  // the Host layer lets the refusal through to the Router, which answers it as the envelope above
-  await assert.rejects(hostOpsConfigRoute(view)(request('{"max":"two"}')), (e: unknown) => {
+  assert.deepEqual(answer(await opsConfigRoute(view)(request('{"max":"two"}', 'alpha'))), want);
+  // the Host's lets the refusal through to the Router, which answers it as the envelope above
+  await assert.rejects(opsConfigRoute(view)(request('{"max":"two"}')), (e: unknown) => {
     assert.ok(e instanceof PfError);
     assert.deepEqual([e.code, e.detail], [want.json.code, want.json.detail]);
     return true;

@@ -11,7 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TokenRegistry, type Claims } from '@polyforge/pf-engine/token';
-import { DEFAULT_PROFILE, Router, STATION_ROUTES, answerJSON, type Identity, type RouteRequest } from '../../src/routes/index.ts';
+import { STATION_ROUTES } from '../../src/engine/station.ts';
+import { DEFAULT_PROFILE, Router, answerJSON, type Identity, type RouteRequest } from '../../src/routes/index.ts';
 import { listenStation, type StationServer } from '../../src/server/index.ts';
 
 const T = { timeout: 20_000 };
@@ -34,7 +35,7 @@ function router(): Router {
     r.registerRoute(row.method, row.path, row.scope, async (q: RouteRequest) => {
       if (row.path === '/jobs/{wi}/wrap') await new Promise((res) => setTimeout(res, Number(new URLSearchParams(q.rawQuery).get('ms') ?? 0)));
       if (row.path === '/jobs/{wi}/artifact') return answerJSON(200, JSON.stringify('x'.repeat(Number(new URLSearchParams(q.rawQuery).get('n')))));
-      return answerJSON(200, JSON.stringify({ route: row.handler, who: describe(q.identity), cell: q.cell?.profile ?? null }));
+      return answerJSON(200, JSON.stringify({ route: `${row.scope} ${row.method} ${row.path}`, who: describe(q.identity), cell: q.cell?.profile ?? null }));
     });
   }
   return r;
@@ -152,8 +153,8 @@ test('a kill -9 leaves a stale socket; the next start removes it and serves (G3,
       child.stdout!.on('data', (d: Buffer) => (d.toString().includes('ready') ? resolve() : undefined));
       child.once('exit', (code) => reject(new Error(`fixture exited ${code}`)));
     });
-    // the fixture's router has no handlers: its 501 proves it serves the socket
-    assert.equal((await exchange(sock, req('GET', '/status'))).status, 501);
+    // the fixture's router serves no row: its 404 proves it serves the socket
+    assert.equal((await exchange(sock, req('GET', '/status'))).status, 404);
     const gone = new Promise((r) => child.once('exit', r));
     child.kill('SIGKILL');
     await gone;
@@ -185,7 +186,7 @@ test('a client that half-closes after its request still gets a slow answer (A1 S
   await withStation(async (s) => {
     const r = await exchange(s.socket, req('POST', '/jobs/wi_1/wrap?ms=300', { 'Content-Type': 'application/json' }, '{}'), { halfClose: true });
     assert.equal(r.status, 200);
-    assert.deepEqual(JSON.parse(r.body), { route: 'd.wrapRoute', who: 'user:', cell: 'default' });
+    assert.deepEqual(JSON.parse(r.body), { route: 'cell POST /jobs/{wi}/wrap', who: 'user:', cell: 'default' });
   });
 });
 
@@ -222,9 +223,9 @@ test('the token guard over the socket: the route matrix (G6)', T, async () => {
     const forged = { Authorization: 'Bearer pfst_' + 'A'.repeat(43) };
     const send = (m: string, p: string, h: Record<string, string> = {}) => exchange(s.socket, req(m, p, h, m === 'POST' ? '{}' : ''));
     // user face
-    assert.deepEqual(JSON.parse((await send('POST', '/jobs/wi_a/claim', { 'X-PF-Profile': 'alpha' })).body), { route: 'd.submitRoute()', who: 'user:alpha', cell: 'alpha' });
+    assert.deepEqual(JSON.parse((await send('POST', '/jobs/wi_a/claim', { 'X-PF-Profile': 'alpha' })).body), { route: 'cell POST /jobs/{wi}/claim', who: 'user:alpha', cell: 'alpha' });
     // step: every GET, POST /step/call; its Cell is the token's, X-PF-Profile ignored
-    assert.deepEqual(JSON.parse((await send('GET', '/jobs/wi_a/watch', { ...stepH, 'X-PF-Profile': 'alpha' })).body), { route: 'd.watchSnapshotRoute', who: 'step:wi_a', cell: 'default' });
+    assert.deepEqual(JSON.parse((await send('GET', '/jobs/wi_a/watch', { ...stepH, 'X-PF-Profile': 'alpha' })).body), { route: 'cell GET /jobs/{wi}/watch', who: 'step:wi_a', cell: 'default' });
     assert.equal((await send('GET', '/status', stepH)).status, 200);
     assert.equal((await send('POST', '/step/call', stepH)).status, 200);
     const sub = await send('POST', '/jobs/wi_a/claim', stepH);
@@ -266,7 +267,7 @@ test('one C0 udsTransport round trip (the CLI\'s station client)', T, async (t) 
     }
     const res = await engine.request({ method: 'POST', path: '/jobs/wi_a/claim', body: Buffer.from('{}') });
     assert.equal(res.status, 200);
-    assert.deepEqual(JSON.parse(Buffer.from(res.body).toString()), { route: 'd.submitRoute()', who: 'user:alpha', cell: 'alpha' });
+    assert.deepEqual(JSON.parse(Buffer.from(res.body).toString()), { route: 'cell POST /jobs/{wi}/claim', who: 'user:alpha', cell: 'alpha' });
     const asStep = transport.udsTransport({ socket: s.socket, profile: 'alpha', token: tokens.mint(step) });
     const refused = await asStep.request({ method: 'POST', path: '/jobs/wi_a/claim', body: Buffer.from('{}') });
     assert.equal(refused.status, 403);
