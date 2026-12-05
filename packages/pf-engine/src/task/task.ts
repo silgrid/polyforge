@@ -11,7 +11,7 @@
 // SummaryTailChars (the decision feed, D1), Task.Age (the CLI's list renders its own, C5).
 
 import { randomBytes } from 'node:crypto';
-import { durationString } from '@polyforge/pf-core/aihub';
+import { formatDurationMs, trimSpace } from '@polyforge/pf-core/gostd';
 import { go, protocol, type GoType } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 
@@ -48,13 +48,8 @@ export const RetentionAgeMs = 7 * 24 * 60 * 60_000;
 
 /** Go ValidateDuration: refuses a non-positive wall budget or one above the ceiling (PfError, no code; Go's text). */
 export function validateDuration(ms: number): void {
-  if (ms <= 0) throw new PfError('', `--max-duration must be positive (got ${goDuration(ms)})`);
-  if (ms > MaxDurationMs) throw new PfError('', `--max-duration ${goDuration(ms)} is above the 60m ceiling`);
-}
-
-/** time.Duration.String() of a millisecond count (fractional milliseconds carry the nanoseconds). */
-function goDuration(ms: number): string {
-  return durationString(BigInt(Math.round(ms * 1e6)));
+  if (ms <= 0) throw new PfError('', `--max-duration must be positive (got ${formatDurationMs(ms)})`);
+  if (ms > MaxDurationMs) throw new PfError('', `--max-duration ${formatDurationMs(ms)} is above the 60m ceiling`);
 }
 
 /** Go ValidateTokens: refuses a non-positive token budget or one above the ceiling (PfError, no code; Go's text). */
@@ -169,25 +164,16 @@ export function cloneTask(t: Task): Task {
   return structuredClone(t);
 }
 
-/** Go unicode.IsSpace (strings.TrimSpace's set): Latin-1's six plus NEL and NBSP, and the other White_Space runes. */
-const goSpace = '\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
-const goTrim = new RegExp(`^[${goSpace}]+|[${goSpace}]+$`, 'g');
-
-/** Go strings.TrimSpace (no U+FEFF, unlike String#trim; NEL included). */
-function goTrimSpace(s: string): string {
-  return s.replace(goTrim, '');
-}
-
 /** Bounds promptSummary. */
 export const PromptSummaryRunes = 120;
 
 /** Go PromptSummary: the list's prompt label — the first non-empty trimmed line, ≤120 code points; "" for none. */
 export function promptSummary(prompt: string): string {
   for (let line of prompt.split('\n')) {
-    line = goTrimSpace(line);
+    line = trimSpace(line);
     if (line === '') continue;
     const runes = [...line];
-    if (runes.length > PromptSummaryRunes) line = goTrimSpace(runes.slice(0, PromptSummaryRunes).join(''));
+    if (runes.length > PromptSummaryRunes) line = trimSpace(runes.slice(0, PromptSummaryRunes).join(''));
     return line;
   }
   return '';
@@ -200,7 +186,7 @@ export const ReportTailRunes = 200;
 export function reportTail(report: string): string {
   for (let rest = report; rest !== ''; ) {
     const i = rest.lastIndexOf('\n');
-    const line = goTrimSpace(rest.slice(i + 1));
+    const line = trimSpace(rest.slice(i + 1));
     if (line !== '') {
       const runes = [...line];
       if (runes.length <= ReportTailRunes) return line;

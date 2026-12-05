@@ -9,4 +9,3 @@ export * from './asks.ts';
 export * from './overrides.ts';
 export * from './spawnjournal.ts';
 export * from './subagents.ts';
-export { formatRFC3339NanoUTC, parseRFC3339Nano } from './gotime.ts';

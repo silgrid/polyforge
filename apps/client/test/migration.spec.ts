@@ -206,8 +206,11 @@ test.describe('desktop 1440', () => {
     await expect(environments.getByRole('radio', { name: v024.label })).toBeChecked();
     const steps = exportStep(page).getByRole('list', { name: v024.label }).getByRole('listitem');
     await expect(steps).toHaveCount(4);
-    await expect(steps.nth(0)).toContainText(v024.steps[0].text);
+    await expect(steps.nth(0)).toContainText('把导出工具上传到要导出的那个工作空间');
+    await expect(steps.nth(0)).toContainText(v024.steps[0].hint!);
     const paste = v024.steps[1].code!.replace('{file}', 'export-v02-kit.tar.gz').replace('{sha256}', sha);
+    expect(paste).toContain(`工作空间里有 export-v02-kit.tar.gz，sha256 应为 ${sha}`);
+    expect(paste).toContain('解压后把工作空间里的这个压缩包删掉');
     await expect(steps.nth(1).locator('code')).toHaveText(paste);
     await expect(steps.nth(1)).toContainText(v024.steps[1].hint!);
     await steps.nth(1).getByRole('button', { name: copy.source.copy, exact: true }).click();

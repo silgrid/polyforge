@@ -30,7 +30,7 @@ import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import { extensionsPointer } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { stationToken } from '../../kernel/stepctx.ts';
-import { goQuote } from '../../kernel/gostd.ts';
+import { goQuote } from '@polyforge/pf-core/gostd';
 import { callEngine, proxyBase, udsHubTransport, udsTransport } from '../../transport/index.ts';
 import { capsuleRetentionCheck } from './gitdirs.ts';
 import { commandPathCheck } from './commandpath.ts';

@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { decode, go, marshalIndent } from '@polyforge/pf-core/contract';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { stateFilePerm, type RuntimeCore } from './core.ts';
-import { isNotExist } from './state.ts';
+import { isNotExist } from '@polyforge/pf-core/gostd';
 
 /** manual-models.json's shape: map[string][]string. */
 export const manualModelsFile = go.map(go.slice(go.string));

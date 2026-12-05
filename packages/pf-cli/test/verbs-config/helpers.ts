@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after } from 'node:test';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ContractVersion, load } from '@polyforge/pf-core/workflow';
 import { run } from '../../src/kernel/index.ts';
 import { assertIsolated } from '../isolation.ts';
@@ -37,7 +37,7 @@ export class Sink {
   }
   /** what was written, as a Go string */
   text(): string {
-    return gotext.decodeGoString(Buffer.concat(this.chunks));
+    return gostd.decodeGoString(Buffer.concat(this.chunks));
   }
 }
 

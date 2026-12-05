@@ -9,9 +9,10 @@
       "id": "v024",
       "label": "v0.2.4（Pi Web）",
       "steps": [
-        { "text": "在旧环境的 Pi Web 文件浏览器里，把导出工具上传到 /root。", "skippable": true },
-        { "text": "新建一个会话，粘贴这段话：", "skippable": true,
-          "code": "家目录下有 {file}，sha256 应为 {sha256}。请核对，一致就解压到 /root/.pi/agent/skills/（应得到 export-v02/SKILL.md 和 export-v02.mjs），不一致就停下告诉我。",
+        { "text": "在旧环境的 Pi Web 文件浏览器里，把导出工具上传到要导出的那个工作空间。", "skippable": true,
+          "hint": "就是这个工作空间里会话的工作目录，文件浏览器默认就能进。" },
+        { "text": "在这个工作空间新建一个会话，粘贴这段话：", "skippable": true,
+          "code": "工作空间里有 {file}，sha256 应为 {sha256}。请核对，一致就解压到 /root/.pi/agent/skills/（应得到 export-v02/SKILL.md 和 export-v02.mjs），解压后把工作空间里的这个压缩包删掉，不一致就停下告诉我。",
           "hint": "用 Claude Code 会话时，目录换成 /root/.claude/skills/。" },
         { "text": "解压完成后说这句，按它的提问逐项回答：", "code": "用 export-v02 skill 导出" },
         { "text": "记下 AI 给出的数据包路径，回到「数据迁移」点「我已导出，下一步」。" }
