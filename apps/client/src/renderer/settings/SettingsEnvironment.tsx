@@ -9,8 +9,8 @@ import { Button, Empty, failureDetail, Icon, SectionHead } from './ui.tsx';
 import { hostJson } from '../host-login.ts';
 import './settings-environment.css';
 
-// The page's side of /api/host/env (workstation/service/host-env.ts): the host's language toolchains through mise. The
-// Bundle ships only the service directory, so these shapes are kept in step with host-env.ts by hand and by
+// The page's side of /api/host/env (workstation/service/host-env.ts): the host's language toolchains through mise. These
+// shapes are the route's answers as the page reads them (host-env.ts builds them from its own job state), kept in step by
 // client/test/settings-environment.spec.ts, which runs this page against the real route with a scripted mise.
 
 type ToolId = 'node' | 'python' | 'go' | 'java' | 'rust';

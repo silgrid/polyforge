@@ -3,6 +3,7 @@ import { createServer as httpServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/shared';
 import { LiveReply } from '../../workstation/service/live-reply.ts';
 
 const password = 'fixture-secret';
@@ -73,19 +74,6 @@ const projectText = {
   manageRepos: '只有项目维护者或管理员能管理仓库。',
   repoUnwritable: '此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。',
 };
-// The host's input rules for a repo (projects.ts): a name that is one safe directory and git ref segment, an address on
-// one line that holds no credentials, a description of one line.
-const repoName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const repoNameProblem = name => typeof name === 'string' && repoName.test(name) && !name.includes('..') && !name.endsWith('.lock') ? undefined
-  : '仓库名只能用字母、数字、.、- 和 _，以字母或数字开头，最多 64 个字符，不能含「..」或以 .lock 结尾。';
-const repoUrlProblem = url => {
-  if (typeof url !== 'string' || !url.trim()) return '请填写仓库地址。';
-  const text = url.trim();
-  if (text.length > 2048 || /[\s\x00-\x1f\x7f-\x9f]/.test(text) || text.startsWith('-')) return '仓库地址不能含空白或控制字符，不能以 - 开头，最多 2048 个字符。';
-  if (/^https?:\/\/[^/]*@/i.test(text) || /^[a-z][a-z0-9+.-]*:\/\/[^/@]*:[^/@]*@/i.test(text)) return '地址里不要写账号、密码或令牌：认领工单的主机用自己的 git 凭据克隆。';
-};
-const repoDescriptionProblem = text => typeof text === 'string' && text.trim().length <= 500 && !/[\x00-\x1f\x7f-\x9f]/.test(text) ? undefined
-  : '仓库说明最多 500 个字符，不能换行或含控制字符。';
 // pf trims a name and an address and refuses a blank one: such a list is shown read-only (reposBlock).
 const reposUnwritable = repos => repos.some(({ name, url }) => !name.trim() || !url.trim() || name !== name.trim() || url !== url.trim());
 
@@ -307,7 +295,7 @@ function createProjectsHub(options = {}, aihub, created) {
       if (cell.old || !cell.me || meOf(cell).kind === 'machine' || cell.scope) {
         return refuse(response, 403, '此 AIHub 账号不能新建项目（机器账号或只限一个项目的密钥）。', { code: 'AUTH-403' });
       }
-      if (!/^[a-z0-9][a-z0-9-_]{0,39}$/.test(input.name ?? '')) return refuse(response, 400, '项目名只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。');
+      if (!newProjectName.test(input.name ?? '')) return refuse(response, 400, '项目名只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。');
       if (cell.projects.some(project => project.name === input.name)) {
         return refuse(response, 409, '项目名已被占用，请换一个名称。', { code: 'CORE-409', detail: `CORE-409: project ${input.name} already exists` });
       }

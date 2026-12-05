@@ -1,10 +1,6 @@
-// Workspace contract of the renderer. workstation/service/workspace-index.ts
-// carries the same shapes for the service. The Bundle ships only the service
-// directory, so the service cannot import this file; nor can this file import
-// the service's: the release builds the web page (vite.web.config.ts, its own
-// Bundle component) from client/src alone. test/workspaces-parity.test.ts fails when the two copies drift.
-// A workspace is a directory the workstation registered; its Cell/project
-// bindings are pf's [workspace."<path>"] sections, one per Cell.
+// The workspace contract the host service answers (its workspaces.ts, /api/workspaces) and the page reads.
+// A workspace is a directory the host registered; its Cell/project bindings are pf's [workspace."<path>"] sections,
+// one per Cell.
 
 export type Binding = { profile: string; projects: string[] };
 /**
@@ -13,7 +9,7 @@ export type Binding = { profile: string; projects: string[] };
  */
 export type Workspace = { path: string; name: string; bindings: Binding[]; disabled?: true };
 export type CellState = 'serving' | 'degraded' | 'invalid' | 'removed' | 'pending';
-/** The host's built-in AIHub's state (workstation/service/host-aihub.ts); `unknown` when its supervisor did not say. */
+/** The host's built-in AIHub's state (the host service's host-aihub.ts); `unknown` when its supervisor did not say. */
 export type BuiltinState = 'running' | 'starting' | 'stopped' | 'failed' | 'disabled' | 'unknown';
 /**
  * `unreadable`: a serving or degraded Cell whose `pf config list` failed — its mappings are unknown, not absent.
