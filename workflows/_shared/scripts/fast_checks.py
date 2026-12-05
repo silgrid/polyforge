@@ -217,7 +217,7 @@ import traceback  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple  # noqa: E402
 
-from pfstep import container, duration, git, gostr, proc, runner  # noqa: E402
+from pfstep import container, duration, git, gostr, layout, proc, runner  # noqa: E402
 from pfstep import scoped_plan  # noqa: E402
 from pfstep.completion import completion_proof, harness_command, read_go_harness  # noqa: E402
 from pfstep.engine import TIER_LIGHT, EngineCommand, EngineReport, ReportError, decode_report  # noqa: E402
@@ -261,9 +261,6 @@ PARALLEL_DEFAULT = 2
 # How long an interrupted grouped plan waits for one worker to stop (s).
 INTERRUPT_JOIN = 5.0
 
-# A log directory's .gitignore: logs are local, never capsule chain content.
-LOGS_GITIGNORE = "# pf step command logs are local, never capsule chain content\n*\n"
-
 # The capsule's own log namespace when --out and --log-dir name none.
 FAST_CHECKS_DIR = "runtime-state/fast-checks"
 
@@ -304,37 +301,6 @@ def reusable_entry(e: Any) -> bool:
             or e["exit_code"] != 0 or e.get("confirmed") or e.get("complete")):
         return False
     return entry_key(e) is not None and isinstance(e.get("log"), str) and e["log"] != ""
-
-
-def ensure_log_dir(d: str) -> None:
-    """d created with the .gitignore that keeps it out of the capsule chain."""
-    os.makedirs(d, exist_ok=True)
-    gi = os.path.join(d, ".gitignore")
-    try:
-        with open(gi, encoding="utf-8") as f:
-            if f.read() == LOGS_GITIGNORE:
-                return
-    except OSError:
-        pass
-    with open(gi, "w", encoding="utf-8") as f:
-        f.write(LOGS_GITIGNORE)
-
-
-def next_run_dir(root: str) -> str:
-    """<root>/<n> allocated (n = one past the highest existing run)."""
-    ensure_log_dir(root)
-    n = 0
-    for name in os.listdir(root):
-        if name.isdigit() and name.isascii() and int(name) > n:
-            n = int(name)
-    while True:
-        n += 1
-        d = os.path.join(root, str(n))
-        try:
-            os.mkdir(d)
-            return d
-        except FileExistsError:
-            continue
 
 
 def parser() -> argparse.ArgumentParser:
@@ -1857,7 +1823,7 @@ def run(inv: Invocation, runtime: Optional[container.ContainerRuntime] = None) -
             logs = os.path.join(os.path.dirname(a.out), "logs") if a.out else os.path.join(capsule, FAST_CHECKS_DIR)
         # one log directory per run (Q5): a later run's executions never
         # overwrite a reused entry's original log
-        logs = next_run_dir(os.path.abspath(logs))
+        logs = layout.next_run_dir(os.path.abspath(logs))
     except OSError as err:
         return inv.usage("the log directory %s: %s" % (logs, err))
     window = inv.deadline(a.deadline)

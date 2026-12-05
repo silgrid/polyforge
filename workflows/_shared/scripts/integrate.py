@@ -115,7 +115,7 @@ import json  # noqa: E402
 import re  # noqa: E402
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple  # noqa: E402
 
-from pfstep import atomic, git, gotext, gostr, jsonout, result, stepenv  # noqa: E402
+from pfstep import atomic, git, gotext, gostr, jsonout, layout, result, stepenv  # noqa: E402
 from pfstep import integration as rules  # noqa: E402
 from pfstep import godecode as gd  # noqa: E402
 from pfstep.hub import HubError  # noqa: E402
@@ -765,19 +765,6 @@ def holds_of(repo_dir: Callable[[str], str], snap: Mapping[str, Any]) -> List[Di
     return out
 
 
-def capsule_repos(capsule_dir: str) -> Tuple[str, List[str]]:
-    """The capsule root and its task repos (the clones under repos/,
-    sorted); ValueError naming why they are unreadable."""
-    root = os.path.abspath(capsule_dir)
-    rd = os.path.join(root, "repos")
-    try:
-        entries = list(os.scandir(rd))
-    except OSError as err:
-        raise ValueError("--capsule %s: the task repos: %s" % (root, gotext.os_error("open", err))) from None
-    out = [e.name for e in entries if e.is_dir(follow_symlinks=False) and os.path.exists(os.path.join(rd, e.name, ".git"))]
-    return root, sorted(out)
-
-
 def _parser(sub: str) -> Parser:
     p = Parser(COMMAND + " " + sub)
     p.add_argument("--pool", default="", help="a pool snapshot file (default: the pool read now through the step's hub, pf step hub list/get)")
@@ -794,7 +781,7 @@ def collect(inv: Invocation, args: List[str], environ: Mapping[str, str], hub: H
     if ns.rest:
         return inv.usage("unexpected arguments [%s]" % " ".join(ns.rest))
     try:
-        root, repos = capsule_repos(ns.capsule)
+        root, repos = layout.task_repos(ns.capsule)
     except ValueError as err:
         return inv.usage(str(err))
     try:
@@ -1172,7 +1159,7 @@ def _close_run(inv: Invocation, ns: argparse.Namespace, environ: Mapping[str, st
     if not ns.batch:
         return inv.usage("--batch <file> is required")
     try:
-        root, repos = capsule_repos(ns.capsule)
+        root, repos = layout.task_repos(ns.capsule)
     except ValueError as err:
         return inv.usage(str(err))
     try:

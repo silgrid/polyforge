@@ -148,7 +148,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pfstep  # noqa: E402
-from pfstep import container, duration, gateid, git, gostr, hub, jsonout, proc, result, runner, stepenv  # noqa: E402
+from pfstep import container, duration, gateid, git, gostr, hub, jsonout, layout, proc, result, runner, stepenv  # noqa: E402
 from pfstep import integration as rules  # noqa: E402
 from pfstep import progress as step_progress  # noqa: E402
 from pfstep.audit import AUDIT_OFF_NOTE, AUDIT_INVALID_MARK, AuditParamError, read_audit  # noqa: E402
@@ -240,12 +240,9 @@ VERDICT_FLAKY = "flaky"
 VERDICT_PRE_EXISTING = "pre-existing"
 VERDICT_RED = "red"
 
-LOGS_GITIGNORE = "# pf step command logs are local, never capsule chain content\n*\n"
-
 _GREEN_NAME = re.compile(r"green/([0-9]{8})-([0-9]+)\Z", re.ASCII)
 _GATE_ID = re.compile(r"[0-9a-f]{64}\Z", re.ASCII)
 _MEMORY = re.compile(r"([0-9]+)([bkmgBKMG]?)\Z", re.ASCII)
-_RUN_DIR = re.compile(r"[+-]?[0-9]+\Z", re.ASCII)
 
 Say = Callable[[str], None]
 
@@ -294,37 +291,6 @@ def round_seconds(ns: int) -> int:
 
 def dur(ns: int) -> str:
     return duration.format(ns)
-
-
-def ensure_log_dir(d: str) -> None:
-    """d created, with the .gitignore that keeps it out of the capsule chain."""
-    os.makedirs(d, exist_ok=True)
-    gi = os.path.join(d, ".gitignore")
-    try:
-        with open(gi, encoding="utf-8") as f:
-            if f.read() == LOGS_GITIGNORE:
-                return
-    except OSError:
-        pass
-    with open(gi, "w", encoding="utf-8") as f:
-        f.write(LOGS_GITIGNORE)
-
-
-def next_run_dir(root: str) -> str:
-    """<root>/<n>, n one past the highest existing run (root kept out of the chain)."""
-    ensure_log_dir(root)
-    n = 0
-    for name in os.listdir(root):
-        if _RUN_DIR.fullmatch(name):
-            n = max(n, int(name))
-    while True:
-        n += 1
-        d = os.path.join(root, str(n))
-        try:
-            os.mkdir(d)
-            return d
-        except FileExistsError:
-            continue
 
 
 def check_memory(v: str) -> str:
@@ -2417,9 +2383,9 @@ def run(a: argparse.Namespace, env: Dict[str, str], inv: Invocation, runtime: Op
     logs = a.log_dir or (os.path.join(os.path.dirname(a.out), "logs") if a.out else "")
     try:
         if logs:
-            ensure_log_dir(logs)
+            layout.ensure_log_dir(logs)
         else:
-            logs = next_run_dir(os.path.join(capsule, "runtime-state", "gate"))
+            logs = layout.next_run_dir(os.path.join(capsule, "runtime-state", "gate"))
     except OSError as e:
         raise Usage("the log directory %s: %s" % (logs, e)) from None
     logs = os.path.abspath(logs)

@@ -93,7 +93,7 @@ import traceback  # noqa: E402
 from dataclasses import dataclass, field  # noqa: E402
 from typing import Any, Dict, List, Mapping, Optional, Tuple  # noqa: E402
 
-from pfstep import atomic, jsonout, runner  # noqa: E402
+from pfstep import atomic, jsonout, layout, runner  # noqa: E402
 from pfstep import targetbranch  # noqa: E402
 from pfstep.invoke import Invocation, duration_flag, go_list  # noqa: E402
 from pfstep.gitmerge import gostr  # noqa: E402
@@ -283,18 +283,6 @@ def read_record(path: str) -> Optional[SyncRecord]:
     except ValueError as err:
         raise GoError("%s is not a sync record: %s" % (path, err)) from None
     return rec
-
-
-def capsule_repos(capsule_dir: str) -> Tuple[str, List[str]]:
-    """The capsule root and its task repos (repos/<name> holding .git), by name."""
-    root = os.path.abspath(capsule_dir)
-    d = os.path.join(root, "repos")
-    try:
-        entries = list(os.scandir(d))
-    except OSError as err:
-        raise GoError("--capsule %s: the task repos: %s" % (root, gostr.os_error("open", d, err))) from None
-    out = sorted(e.name for e in entries if e.is_dir(follow_symlinks=False) and os.path.exists(os.path.join(d, e.name, ".git")))
-    return root, out
 
 
 def non_empty_lines(s: str) -> List[str]:
@@ -862,8 +850,8 @@ def run(inv: Invocation) -> int:
     if a.cont and a.abort:
         return inv.usage("--continue and --abort exclude each other")
     try:
-        capsule, names = capsule_repos(a.capsule)
-    except GoError as err:
+        capsule, names = layout.task_repos(a.capsule)
+    except ValueError as err:
         return inv.usage(str(err))
     if not names:
         return inv.usage("no task repo under %s/repos (run from the capsule root, or name it with --capsule)" % capsule)

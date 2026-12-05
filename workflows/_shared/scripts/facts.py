@@ -196,7 +196,7 @@ import shutil  # noqa: E402
 import time  # noqa: E402
 from typing import Any, Callable, Collection, Dict, List, Mapping, Optional, Sequence, Set, Tuple  # noqa: E402
 
-from pfstep import container, deadline, duration, git, goglob, gotext, runner, secretpat  # noqa: E402
+from pfstep import container, deadline, duration, git, goglob, gotext, layout, runner, secretpat  # noqa: E402
 from pfstep import targetbranch  # noqa: E402
 from pfstep.analysis import read_analysis, selected_problem, static_problem  # noqa: E402
 from pfstep import godecode as gd  # noqa: E402
@@ -228,8 +228,6 @@ GIT_READ_TIMEOUT = 10.0
 WORKTREE_TIMEOUT = 120.0
 
 OUTPUT_TAIL_LINES = 40
-
-LOGS_GITIGNORE = "# pf step command logs are local, never capsule chain content\n*\n"
 
 # Go RE2's \s (no vertical tab) and its POSIX [[:space:]] (with it).
 _S = r"[\t\n\f\r ]"
@@ -413,49 +411,6 @@ def rel_to(root: str, p: str) -> str:
     if rel == ".." or rel.startswith(".." + os.sep):
         return a
     return rel.replace(os.sep, "/")
-
-
-def ensure_log_dir(d: str) -> None:
-    """d, with the .gitignore that keeps it out of the capsule chain."""
-    os.makedirs(d, exist_ok=True)
-    gi = os.path.join(d, ".gitignore")
-    try:
-        with open(gi, encoding="utf-8") as f:
-            if f.read() == LOGS_GITIGNORE:
-                return
-    except (OSError, ValueError):
-        pass
-    with open(gi, "w", encoding="utf-8") as f:
-        f.write(LOGS_GITIGNORE)
-
-
-_ATOI = re.compile(r"[+-]?[0-9]+", re.ASCII)
-
-
-def next_run_dir(root: str) -> str:
-    """root/<n>, n one past the highest existing run."""
-    ensure_log_dir(root)
-    n = 0
-    for e in os.listdir(root):
-        if _ATOI.fullmatch(e):
-            n = max(n, int(e))
-    while True:
-        n += 1
-        d = os.path.join(root, str(n))
-        try:
-            os.mkdir(d)
-            return d
-        except FileExistsError:
-            continue
-
-
-def tail_lines(path: str, n: int) -> str:
-    try:
-        text = read_text(path)
-    except OSError:
-        return ""
-    lines = text.rstrip("\n").split("\n")
-    return "\n".join(lines[-n:]) if len(lines) > n else "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -2575,12 +2530,12 @@ def build(inv: Invocation, args: List[str], environ: Mapping[str, str], runtime:
                 logs = os.path.join(os.path.dirname(ns.out), "logs")
             else:
                 try:
-                    logs = next_run_dir(os.path.join(c.dir, "runtime-state", "facts"))
+                    logs = layout.next_run_dir(os.path.join(c.dir, "runtime-state", "facts"))
                 except OSError as err:
                     return inv.usage("no log directory: %s" % gotext.os_error("mkdir", err))
         logs = os.path.abspath(logs)
         try:
-            ensure_log_dir(logs)
+            layout.ensure_log_dir(logs)
         except OSError as err:
             return inv.usage("the log directory %s: %s" % (logs, gotext.os_error("mkdir", err)))
         window = ns.deadline if ns.deadline > 0 else deadline.default_deadline_for(environ)
@@ -2613,7 +2568,7 @@ def build(inv: Invocation, args: List[str], environ: Mapping[str, str], runtime:
                 return 2
             if rr.get("log"):
                 log_abs = rr["log"] if os.path.isabs(rr["log"]) else os.path.join(c.dir, rr["log"])
-                tail = secretpat.mask(tail_lines(log_abs, OUTPUT_TAIL_LINES))
+                tail = secretpat.mask(layout.tail_lines(log_abs, OUTPUT_TAIL_LINES))
                 if tail:
                     rr["output_tail"] = tail
                 inv.logs.append(rr["log"])
@@ -2800,7 +2755,7 @@ def analysis(inv: Invocation, args: List[str], environ: Mapping[str, str],
             logs = os.path.join(os.path.dirname(ns.out), "logs")
         else:
             try:
-                logs = next_run_dir(os.path.join(c.dir, "runtime-state", "facts"))
+                logs = layout.next_run_dir(os.path.join(c.dir, "runtime-state", "facts"))
             except OSError as err:
                 return inv.usage("no log directory: %s" % gotext.os_error("mkdir", err))
     window = ns.deadline if ns.deadline > 0 else deadline.default_deadline_for(environ)
