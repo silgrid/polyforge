@@ -295,6 +295,60 @@ final class AppModel: ObservableObject, WebHostEvents {
 
     func backToList() { showHosts() }
 
+    // MARK: the page's host switcher (owner 12-05 「乙」)
+
+    private var hostsProbedAt = Date.distantPast
+
+    func listHosts() -> [[String: Any]] {
+        refreshHosts()
+        let looks = status.mapValues { s -> HostSwitch.Look in
+            switch s {
+            case .checking: return .checking
+            case .online: return .online
+            case .offline(let why): return .offline(why)
+            case .refused(let why): return .refused(why)
+            }
+        }
+        let rows = HostSwitch.list(hosts, looks: looks, current: webHostId)
+        // The answer is what the host list knew; a look at every host (at most every 30 s) freshens the next one.
+        if Date().timeIntervalSince(hostsProbedAt) > 30 { hostsProbedAt = Date(); probeAll() }
+        return rows
+    }
+
+    /// A device login first (per-host data store: a host whose page is still kept needs none); only a host that let
+    /// this phone in replaces the page. A failure leaves the page as it is and says why.
+    func switchHost(_ id: String) async -> [String: Any] {
+        switch HostSwitch.plan(id: id, hosts: hostStore.all(), current: webHostId) {
+        case .current: return ["ok": true]
+        case .refuse(let code, let message): return HostSwitch.failure(code, message)
+        case .login(let host):
+            let r = route(host.origin)
+            if let p = web.page(for: host.id), p.route == r { open(host); return ["ok": true] }
+            if r == .embeddedTailnet {
+                let g = await node.awaitReady()
+                guard g == .ready else { return HostSwitch.failure("tailscale", Tailnet.gateText(g)) }
+            }
+            switch await auth.login(host.id) {
+            case .ok(let h):
+                webHostId = h.id
+                webError = nil; webBanner = nil; webGate = nil
+                showingWeb = true
+                await show(h, route: r)
+                return ["ok": true]
+            case .revoked(_, let m):
+                refreshHosts()
+                return HostSwitch.failure("revoked", m)
+            case .failed(let f):
+                let why = failureText(host.origin, f)
+                // What the login met is the host list's newest look at that host too.
+                if case .refused = f { status[host.id] = .refused(why) } else { status[host.id] = .offline(why) }
+                return HostSwitch.failure(HostSwitch.code(f), why)
+            }
+        }
+    }
+
+    func openHostList() { showHosts() }
+
     func openExternal(_ url: URL) { UIApplication.shared.open(url) }
 
     func renderGoneTooOften(hostId: String) {
