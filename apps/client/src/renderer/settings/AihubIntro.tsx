@@ -1,7 +1,7 @@
-// 设置 → Polyforge: the built-in AIHub's first-use prompt (plan-builtin-aihub §7.5, P2). On the Mac the hub starts by
-// default (PF_STATION_AIHUB_DEFAULT=on); D4 makes no project by itself, so once it runs and this host has neither a
-// project in it nor a workspace bound to it, one prompt names it and offers the next step: binding a workspace, where
-// 「新建项目〈目录名〉并绑定」 (SettingsWorkspaces.tsx) does it in one click. 「不再提示」 is kept per host in the host's
+// 设置 › AIHub › 连接: the built-in AIHub's first-use prompt (plan-builtin-aihub §7.5, P2), on that page only (K16). On the
+// Mac the hub starts by default (PF_STATION_AIHUB_DEFAULT=on); D4 makes no project by itself, so once it runs and this
+// host has neither a project in it nor a workspace bound to it, one prompt names it and offers the next step: binding a
+// workspace, where 「新建项目〈目录名〉并绑定」 (SettingsWorkspaces.tsx) does it in one click. 「不再提示」 is kept per host in the host's
 // saved UI state (/api/client-state, workstation/service/client-state.ts: opaque values per key; the page's own store
 // in client-state.ts leaves this key alone), so every browser and the Mac app see it dismissed.
 import { useEffect, useState } from 'react';
@@ -41,15 +41,13 @@ function useDismissed(connected: boolean) {
 }
 
 /**
- * The prompt. `onNext` opens the 工作空间 tab (absent on that tab: the step is right below). `onLoadProjects` reads the
- * built-in AIHub's projects: any project there means it is in use already.
+ * The prompt. `onNext` opens 工作空间. `onLoadProjects` reads the built-in AIHub's projects (each time the page shows: a
+ * project may have been made in 项目): any project there means it is in use already.
  */
-export function AihubIntro({ hub, index, connected, local, onLoadProjects, onNext, revision }: {
+export function AihubIntro({ hub, index, connected, local, onLoadProjects, onNext }: {
   hub?: HostAihub; index?: WorkspaceIndex; connected: boolean; local: boolean;
-  /** The projects are read again when it changes (the shown tab: a project may have been made in 项目). */
-  revision?: string;
   onLoadProjects?: (profile: string) => Promise<ProjectCandidates>;
-  onNext?: () => void;
+  onNext: () => void;
 }) {
   const { dismissed, dismiss } = useDismissed(connected);
   const profile = firstUseProfile(hub, index);
@@ -62,20 +60,18 @@ export function AihubIntro({ hub, index, connected, local, onLoadProjects, onNex
     onLoadProjects(profile).then(value => { if (current) setProjects(value.candidates?.length ?? 0); },
       () => { if (current) setProjects(0); });
     return () => { current = false; };
-  }, [profile, dismissed, revision]); // eslint-disable-line react-hooks/exhaustive-deps -- read once per shown tab
+  }, [profile, dismissed]); // eslint-disable-line react-hooks/exhaustive-deps -- read once per shown page
   if (!connected || !profile || dismissed !== false || projects !== 0 || !hub) return null;
   const name = hub.admin?.displayName;
   return <section className="pf-aihub-intro" aria-label="内置 AIHub 已就绪">
     <span className="pf-settings-tile" data-tone="blue" aria-hidden="true"><Icon name="computer" /></span>
     <div className="pf-settings-grow">
       <h3>内置 AIHub 已就绪</h3>
-      <p>{`${name ? `管理员 ${name}，` : ''}数据保存在${local ? '本机（导出数据时一并备份）' : '此主机'}。`}
-        {'它是此主机自带的 AIHub，你的个人项目和工单只保存在这里，与团队 AIHub 互不相通。'}</p>
-      <p>{onNext ? '下一步：把一个工作空间绑定到内置 AIHub，在「工作空间」里点「新建项目并绑定」即可。'
-        : '下一步：在下方工作空间的「内置 AIHub」里点「新建项目并绑定」。'}</p>
+      <p>{`${name ? `管理员 ${name}，` : ''}数据只存${local ? '本机' : '此主机'}，不与团队 AIHub 互通。`}</p>
+      <p>下一步：在「工作空间」里点「新建项目并绑定」。</p>
     </div>
     <div className="pf-aihub-intro-actions">
-      {onNext && <Button kind="primary" size="small" onClick={onNext}>去绑定工作空间</Button>}
+      <Button size="small" onClick={onNext}>去绑定工作空间</Button>
       <Button size="small" onClick={() => void dismiss()}>不再提示</Button>
     </div>
   </section>;

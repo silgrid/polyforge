@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { errorText } from '../../shared/contract.ts';
-import { ConfirmDialog, toast, useClosed } from '../ui/index.ts';
+import { ConfirmDialog, ErrorDetail, toast, useClosed } from '../ui/index.ts';
 import { piKeyProviders, protocolLabels, protocols, providerLabel } from './connection-types.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionHarness, ConnectionModelPick, ConnectionProtocol, EditableConnection, ModelProbe,
   ModelProbeResult, SetModelsInput } from './connection-types.ts';
@@ -10,7 +10,7 @@ import type { InlinePhase } from './inline.tsx';
 import { ModelPicker, pickOf } from './ModelPicker.tsx';
 import type { ProbeState } from './ModelPicker.tsx';
 import type { SettingsPiAuthorization } from './types.ts';
-import { Button, Icon } from './ui.tsx';
+import { Button } from './ui.tsx';
 import './connections.css';
 
 const protocolOptions = protocols.map(value => ({ value, label: protocolLabels[value] }));
@@ -33,7 +33,7 @@ function AddressHint() {
 function RestrictedNote() {
   const { draft } = useInlineGroup<{ protocol: ConnectionProtocol }>();
   return draft.protocol === 'openai-completions' ? null : <p className="pf-settings-muted pf-settings-connection-hint" role="note">
-    受限模式（项目内授权、只读）只支持 OpenAI Chat Completions 协议的连接。</p>;
+    受限模式（项目内授权、只读）只支持 Chat Completions 协议。</p>;
 }
 
 /** A row in a group that only reads: Claude Code's gateway speaks Anthropic Messages, nothing else. */
@@ -41,15 +41,16 @@ function FixedRow({ label, children }: { label: string; children: ReactNode }) {
   return <div className="pf-settings-row pf-inline-row"><span className="pf-inline-label">{label}</span><span className="pf-inline-cell">{children}</span></div>;
 }
 
-type ConnectionTest = { pending: boolean; error?: string; run?: () => void };
+type ConnectionTest = { pending: boolean; error?: string; detail?: string; run?: () => void };
 
 /**
- * A saved third-party connection edited in place: its name, protocol (Pi), address and key save as one group. A new
- * address needs the key again. 「核验配置」 asks the gateway with the saved key; 「删除」 asks first, and the host refuses
- * while a model of it is in use (onRemove rejects with its reason). Its confirmation closes at any time (owner 12-03):
- * the delete goes on; its refusal shows on the card, or in a toast once the card is gone.
+ * A saved third-party connection edited in place, a card of its own: its name, protocol (Pi), address and key save as
+ * one group. A new address needs the key again. 「测试连接」 asks the gateway with the saved key. 「删除连接」 sits at the
+ * card's end and asks first; the host refuses while a model of it is in use (onRemove rejects with its reason). Its
+ * confirmation closes at any time (owner 12-03): the delete goes on; a refusal stays in the confirmation while it is
+ * open (with `links` to where the model is used, S10), else comes as a toast. Esc or ×, never the card, closes it.
  */
-export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove, test, badge }: {
+export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove, test, badge, links }: {
   connection: EditableConnection;
   harness: ConnectionHarness;
   disabled: boolean;
@@ -57,32 +58,30 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
   onRemove?: () => Promise<void>;
   test: ConnectionTest;
   badge?: ReactNode;
+  links?: (message?: string) => ReactNode;
 }) {
   const { id, version, name, protocol, address = '', hasApiKey } = connection;
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState('');
+  const shown = useRef(false);
+  shown.current = confirming;
   const closed = useClosed();
   function remove() {
     if (!onRemove || removing) return;
     setRemoving(true);
     setRemoveError('');
-    // A success removes the card itself; only a refusal needs saying here.
-    onRemove().catch(failure => {
-      if (closed.current) toast(`删除连接 ${name} 出错：${errorText(failure)}`, { tone: 'error' });
+    // A success removes the card itself; only a refusal needs saying.
+    onRemove().then(() => { if (!closed.current) setConfirming(false); }, failure => {
+      if (closed.current || !shown.current) toast(`删除连接 ${name} 出错：${errorText(failure)}`, { tone: 'error' });
       else setRemoveError(errorText(failure));
-    }).finally(() => {
-      setRemoving(false);
-      setConfirming(false);
-    });
+    }).finally(() => { if (!closed.current) setRemoving(false); });
   }
-  return <section className="pf-settings-connection" aria-label={`连接 ${name}`}>
+  return <section className="pf-settings-card pf-settings-connection" aria-label={`连接 ${name}`}>
     <div className="pf-settings-connection-head">
-      <div className="pf-settings-grow pf-settings-harness-connection-name">{name}{badge}</div>
-      <Button icon={<Icon name="refresh" />} disabled={!test.run || disabled || test.pending} onClick={test.run}>
-        {test.pending ? '正在核验…' : '核验配置'}</Button>
-      {onRemove && <Button aria-label={`删除连接 ${name}`} disabled={disabled || removing}
-        onClick={() => { setRemoveError(''); setConfirming(true); }}>删除</Button>}
+      <div className="pf-settings-grow pf-settings-harness-connection-name"><strong>{name}</strong>{badge}</div>
+      <Button size="small" disabled={!test.run || disabled || test.pending} onClick={test.run}>
+        {test.pending ? '正在测试…' : '测试连接'}</Button>
     </div>
     <InlineGroup label={`编辑连接 ${name}`} values={{ name, protocol, address, apiKey: '' }}
       validate={draft => !sameAddress(draft.address, address) && !draft.apiKey ? '更换接口地址时请重新输入 API Key。'
@@ -91,55 +90,53 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
         ...(draft.apiKey ? { apiKey: draft.apiKey } : {}) }) : undefined}>
       <GroupField name="name" label="显示名称" layout="row" maxLength={60} validate={nameCheck} />
       {harness === 'pi' ? <><GroupSelect name="protocol" label="接口协议" layout="row" options={protocolOptions} /><RestrictedNote /></>
-        : <FixedRow label="接口协议">{protocolLabels['anthropic-messages']} · <code>settings.json</code></FixedRow>}
+        : <FixedRow label="接口协议">{protocolLabels['anthropic-messages']}</FixedRow>}
       <GroupField name="address" label="接口地址" layout="row" mono maxLength={1024} validate={addressCheck} />
       <GroupSecret name="apiKey" label="API Key" layout="row" configured={hasApiKey} validate={keyCheck}
         placeholder={hasApiKey ? '已配置' : '待配置'} />
     </InlineGroup>
-    {connection.lastCheck && <small>最近核验：{new Date(connection.lastCheck).toLocaleString('zh-CN')}</small>}
-    {test.error && <p className="pf-settings-error" role="alert">{test.error}</p>}
-    {removeError && <p className="pf-settings-error" role="alert">{removeError}</p>}
+    {connection.lastCheck && <small>最近测试：{new Date(connection.lastCheck).toLocaleString('zh-CN')}</small>}
+    {test.error && <ErrorDetail className="pf-settings-error" detail={test.detail}>{test.error}</ErrorDetail>}
+    {onRemove && <div className="pf-settings-card-end">
+      <Button size="small" kind="plain" aria-label={`删除连接 ${name}`} disabled={disabled || removing}
+        onClick={() => { setRemoveError(''); setConfirming(true); }}>删除连接</Button>
+    </div>}
     {confirming && <ConfirmDialog title={`删除连接 ${name}？`} danger busy={removing} confirmLabel="删除"
-      message={harness === 'pi' ? '从 Pi 的 models.json 删除此连接和它的模型。新会话默认值、能力档或工作流步骤仍用到其中的模型时，主机会拒绝删除。'
-        : '从 Claude Code 的 settings.json 删除此网关；之后 Claude Code 用本机登录。'}
+      message={<>
+        <ul className="pf-settings-confirm-points">{harness === 'pi'
+          ? <><li>连接和它的模型都会删除。</li><li>仍被默认值、能力档或步骤使用时会被拒绝。</li></>
+          : <><li>网关会从 Claude Code 的配置里删除。</li><li>之后 Claude Code 改用此主机上的登录。</li></>}</ul>
+        {removeError && <ErrorDetail className="pf-settings-error">{removeError}</ErrorDetail>}
+        {/* Following a link leaves this card's page: the confirmation closes with it. */}
+        {removeError && <div onClick={() => setConfirming(false)}>{links?.(removeError)}</div>}
+      </>}
       onConfirm={remove} onCancel={() => setConfirming(false)} />}
   </section>;
 }
 
-type AddDraft = {
-  kind: 'third-party' | 'provider-key'; name: string; protocol: ConnectionProtocol; address: string; apiKey: string;
-  models: readonly ConnectionModelPick[]; provider: string; providerKey: string;
-};
+type AddDraft = { name: string; protocol: ConnectionProtocol; address: string; apiKey: string; models: readonly ConnectionModelPick[] };
 /** What a probe of a new connection sent, and the host's handle for its key (its add sends the handle, not the key again). */
 type Probed = { address: string; apiKey: string; keyRef?: string };
 
 /**
- * 「＋ 添加连接」: Pi has two kinds, as tabs inside the one form (第三方 API, 预设服务商 API Key); Claude Code has its
- * gateway only. A Pi third-party connection picks its models from the gateway's list.
+ * 「＋ 添加连接」: a third-party gateway — Pi's in any of its protocols, its models picked from the gateway's list;
+ * Claude Code's one gateway. A preset provider's key is 「＋ 添加 API Key」 (AddProviderKey).
  */
-export function AddConnection({ harness, disabled, authorizations, onAdd, onSetProviderKey, onProbe }: {
+export function AddConnection({ harness, disabled, onAdd, onProbe }: {
   harness: ConnectionHarness;
   disabled: boolean;
-  authorizations?: readonly SettingsPiAuthorization[];
   onAdd?: (draft: ConnectionDraft) => Promise<void>;
-  onSetProviderKey?: (input: { provider: string; apiKey: string }) => Promise<void>;
   onProbe?: (input: ModelProbe) => Promise<ModelProbeResult>;
 }) {
   const pi = harness === 'pi';
   const probed = useRef<Probed>(undefined);
-  const values: AddDraft = { kind: onAdd ? 'third-party' : 'provider-key', name: '', protocol: pi ? 'openai-completions' : 'anthropic-messages',
-    address: '', apiKey: '', models: [], provider: '', providerKey: '' };
+  const values: AddDraft = { name: '', protocol: pi ? 'openai-completions' : 'anthropic-messages', address: '', apiKey: '', models: [] };
   const handle = (draft: AddDraft) => {
     const last = probed.current;
     return last?.keyRef && last.address === draft.address && last.apiKey === draft.apiKey ? last.keyRef : undefined;
   };
-  const blocked = (provider: string) => authorizations?.some(row => row.provider === provider && row.method !== 'api-key');
 
   async function save(draft: AddDraft) {
-    if (draft.kind === 'provider-key') {
-      if (!onSetProviderKey) throw new Error('当前无法保存 API Key。');
-      return onSetProviderKey({ provider: draft.provider, apiKey: draft.providerKey });
-    }
     if (!onAdd) throw new Error('当前无法添加连接。');
     const keyRef = handle(draft);
     try {
@@ -153,40 +150,23 @@ export function AddConnection({ harness, disabled, authorizations, onAdd, onSetP
   }
 
   return <InlineAdd label="添加连接" groupLabel={pi ? '添加连接' : '添加 Claude Code 网关'} values={values}
-    disabled={disabled || !(onAdd || (pi && onSetProviderKey))} className="pf-settings-connection-add"
+    disabled={disabled || !onAdd} className="pf-settings-connection-add"
     onOpenChange={open => { if (open) probed.current = undefined; }}
-    validate={draft => draft.kind === 'provider-key'
-      ? !draft.provider ? '请选择预设服务商。' : blocked(draft.provider) ? '此服务商已用其他方式授权，请在 Pi 中管理。'
-        : !draft.providerKey ? '请输入 API Key。' : undefined
-      : !draft.apiKey ? '请输入 API Key。' : undefined}
+    validate={draft => !draft.apiKey ? '请输入 API Key。' : undefined}
     onSave={save}>
-    {pi && <KindTabs thirdParty={Boolean(onAdd)} providerKey={Boolean(onSetProviderKey)} />}
-    <AddFields harness={harness} authorizations={authorizations} onProbe={onProbe} probed={probed} />
+    <AddFields harness={harness} onProbe={onProbe} probed={probed} />
   </InlineAdd>;
 }
 
-function KindTabs({ thirdParty, providerKey }: { thirdParty: boolean; providerKey: boolean }) {
-  const { draft, set } = useInlineGroup<AddDraft>();
-  const tabs = [['third-party', '第三方 API', thirdParty], ['provider-key', '预设服务商 API Key', providerKey]] as const;
-  return <div className="pf-settings-tabs" role="tablist" aria-label="连接方式">
-    {tabs.map(([kind, label, enabled]) => <button key={kind} type="button" role="tab" aria-selected={draft.kind === kind}
-      disabled={!enabled} onClick={() => set('kind', kind)}>{label}</button>)}
-  </div>;
-}
-
-function AddFields({ harness, authorizations, onProbe, probed }: {
-  harness: ConnectionHarness; authorizations?: readonly SettingsPiAuthorization[];
-  onProbe?: (input: ModelProbe) => Promise<ModelProbeResult>; probed: RefObject<Probed | undefined>;
+function AddFields({ harness, onProbe, probed }: {
+  harness: ConnectionHarness; onProbe?: (input: ModelProbe) => Promise<ModelProbeResult>; probed: RefObject<Probed | undefined>;
 }) {
   const { draft } = useInlineGroup<AddDraft>();
-  if (draft.kind === 'provider-key') return <div role="tabpanel" aria-label="预设服务商 API Key" className="pf-settings-connection-fields">
-    <ProviderKeyFields authorizations={authorizations} />
-  </div>;
   const pi = harness === 'pi';
-  return <div role={pi ? 'tabpanel' : undefined} aria-label={pi ? '第三方 API' : undefined} className="pf-settings-connection-fields">
+  return <div className="pf-settings-connection-fields">
     <GroupField name="name" label="显示名称" placeholder="例如 团队网关" maxLength={60} validate={nameCheck} />
     {pi ? <><GroupSelect name="protocol" label="接口协议" options={protocolOptions} /><RestrictedNote /></>
-      : <p className="pf-settings-muted">接口协议 · {protocolLabels['anthropic-messages']}；此网关用于之后新建的 Claude Code 会话。</p>}
+      : <p className="pf-settings-muted">协议 {protocolLabels['anthropic-messages']}；对之后新建的会话生效。</p>}
     <GroupField name="address" label="接口地址" mono maxLength={1024} placeholder={addressPlaceholder(draft.protocol)} validate={addressCheck} />
     <AddressHint />
     <GroupSecret name="apiKey" label="API Key" configured={false} placeholder="仅用于此接口地址" validate={keyCheck} />
@@ -194,8 +174,31 @@ function AddFields({ harness, authorizations, onProbe, probed }: {
   </div>;
 }
 
+type KeyDraft = { provider: string; providerKey: string };
+
+/**
+ * 「＋ 添加 API Key」 at the end of Pi's authorizations (S9): a provider Pi presets (its address and protocol) needs only
+ * its key, written into Pi's auth.json. A provider authorized another way (OAuth) stays in Pi.
+ */
+export function AddProviderKey({ disabled, authorizations, onSave }: {
+  disabled: boolean; authorizations?: readonly SettingsPiAuthorization[];
+  onSave?: (input: { provider: string; apiKey: string }) => Promise<void>;
+}) {
+  const blocked = (provider: string) => authorizations?.some(row => row.provider === provider && row.method !== 'api-key');
+  return <InlineAdd<KeyDraft> label="添加 API Key" values={{ provider: '', providerKey: '' }} disabled={disabled || !onSave}
+    className="pf-settings-connection-add"
+    validate={draft => !draft.provider ? '请选择预设服务商。' : blocked(draft.provider) ? '此服务商已用其他方式授权，请在 Pi 中管理。'
+      : !draft.providerKey ? '请输入 API Key。' : undefined}
+    onSave={async draft => {
+      if (!onSave) throw new Error('当前无法保存 API Key。');
+      await onSave({ provider: draft.provider, apiKey: draft.providerKey });
+    }}>
+    <div className="pf-settings-connection-fields"><ProviderKeyFields authorizations={authorizations} /></div>
+  </InlineAdd>;
+}
+
 function ProviderKeyFields({ authorizations }: { authorizations?: readonly SettingsPiAuthorization[] }) {
-  const { draft } = useInlineGroup<AddDraft>();
+  const { draft } = useInlineGroup<KeyDraft>();
   const existing = authorizations?.find(row => row.provider === draft.provider);
   const options = piKeyProviders.map(option => {
     const method = authorizations?.find(row => row.provider === option.value)?.method;
@@ -242,13 +245,15 @@ function NewConnectionModels({ onProbe, probed }: {
  * A saved Pi connection's models from its gateway's list (the host reads it with the saved key): each check adds a
  * model, each uncheck removes it, at once. Changes made while one saves go out together after it.
  */
-export function ConnectionModelPicker({ connection, onProbe, onSetModels, onSaved, disabled }: {
+export function ConnectionModelPicker({ connection, onProbe, onSetModels, onSaved, disabled, links }: {
   connection: EditableConnection;
   onProbe?: (input: ModelProbe) => Promise<ModelProbeResult>;
   onSetModels?: (input: SetModelsInput) => void | Promise<void>;
   /** After each saved change (its ✓ shows here). */
   onSaved: () => void;
   disabled: boolean;
+  /** The jumps under a refusal because a model is in use (S10). */
+  links?: (message?: string) => ReactNode;
 }) {
   const [state, setState] = useState<ProbeState>(onProbe ? { status: 'loading' } : { status: 'failed', reason: '主机不支持读取模型列表。' });
   const [desired, setDesired] = useState<ReadonlySet<string>>();
@@ -300,14 +305,17 @@ export function ConnectionModelPicker({ connection, onProbe, onSetModels, onSave
   }, [desired, phase, connection.version, savedKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selected = desired ? [...desired] : saved;
-  return <ModelPicker label={`${connection.name} · 选择模型`} state={state} selected={selected} disabled={disabled || !onSetModels}
-    phase={phase} error={error} onProbe={onProbe && probe}
-    onToggle={(id, checked) => {
-      setError('');
-      setDesired(previous => {
-        const next = new Set(previous ?? saved);
-        if (checked) next.add(id); else next.delete(id);
-        return next;
-      });
-    }} />;
+  return <>
+    <ModelPicker label={`${connection.name} · 选择模型`} state={state} selected={selected} disabled={disabled || !onSetModels}
+      phase={phase} error={error} onProbe={onProbe && probe}
+      onToggle={(id, checked) => {
+        setError('');
+        setDesired(previous => {
+          const next = new Set(previous ?? saved);
+          if (checked) next.add(id); else next.delete(id);
+          return next;
+        });
+      }} />
+    {error && links?.(error)}
+  </>;
 }

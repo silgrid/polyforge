@@ -11,6 +11,7 @@ import { sse } from '../../../client/src/shared/wire.ts';
 import { createStation } from '../station.ts';
 import type { PiExtensions } from '../pi-extensions.ts';
 import { createPiAdapter, pi } from './pi.ts';
+import { SESSION_RULES } from './session-rules.ts';
 
 async function fixture(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'pi-rpc-fixture-'));
@@ -63,7 +64,9 @@ test('without a permission profile Pi runs natively: skills load, the shell tool
   const launches = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   // The fixture cannot pass the Bundle extensions' self-check, so the session goes without them.
   assert.deepEqual(launches, [{ args: ['--mode', 'rpc', '--session-dir', input.stateDir, '--session-id', input.id,
-    '--offline', '--no-approve', '--no-mcp', '--no-prompt-templates', '--tools', 'read,bash,grep,find,ls,edit,write,ask_question'],
+    '--offline', '--no-approve', '--no-mcp', '--no-prompt-templates', '--tools', 'read,bash,grep,find,ls,edit,write,ask_question',
+    // The host's session rules (session-rules.ts, FILELINK2): the one text Claude's native start appends too.
+    '--append-system-prompt', SESSION_RULES],
   configDirs: [] }]);
 });
 
@@ -113,7 +116,7 @@ test('Pi runs on the station\'s own Node whatever node PATH finds; its tools see
 const extensionArgs = ['-e', '/bundle/station/pi-extensions/bg-tasks/index.ts', '-e', '/bundle/station/pi-extensions/subagents/index.ts'];
 const nativeArgs = (input: { id: string; stateDir: string }, tools: string, extensions: string[] = []) => ['--mode', 'rpc',
   '--session-dir', input.stateDir, '--session-id', input.id, '--offline', '--no-approve', '--no-mcp', '--no-prompt-templates',
-  '--tools', tools, ...extensions];
+  '--tools', tools, '--append-system-prompt', SESSION_RULES, ...extensions];
 const baseTools = 'read,bash,grep,find,ls,edit,write,ask_question';
 
 /** Extensions that passed their self-check; `startFailed` records what the adapter reports. */

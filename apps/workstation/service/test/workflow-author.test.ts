@@ -120,6 +120,8 @@ test('a hosted-tools Pi loads only the launch extension and its tools, and the h
   assert.equal(args[args.indexOf('--tools') + 1], authorTools.join(','));
   assert.equal(args.filter(arg => arg === '--tools').length, 1);
   assert.equal(args[args.indexOf('--system-prompt') + 1], f.hosted.systemPrompt);
+  // No session rules (adapters/session-rules.ts): the draft session has no file tools.
+  assert.equal(args.includes('--append-system-prompt'), false);
   assert.deepEqual(args.filter((_, index) => args[index - 1] === '-e'), [f.hosted.extension]);
   assert.equal(args[args.indexOf('--session-id') + 1], f.input.id);
 
