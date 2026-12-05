@@ -11,6 +11,36 @@ import { DirRuntimeState, type GoInt } from './layout.ts';
 /** The journal's file name under DirRuntimeState. */
 export const SpawnJournalFile = 'spawn-journal.jsonl';
 
+/**
+ * A dispatch's access as it took effect (polyforge#286 dev.31; workflow-contract.md "The prompt"): the step's
+ * layered `access` with every key filled from the built-in default (files any, network off, no deny) — deny in its
+ * canonical order — and each value this harness could not enforce (degraded and recorded, never refused). Recorded
+ * only for a step that declares access; the hand-off section header stamps it.
+ */
+export interface SpawnAccess {
+  files?: string;
+  network?: string;
+  deny?: string[] | null;
+  degraded?: SpawnDegradation[] | null;
+}
+/** One value the dispatch's harness could not enforce: its key, its value and the reason code. */
+export interface SpawnDegradation {
+  key?: string;
+  value?: string;
+  reason?: string;
+}
+export const SpawnDegradation: GoType<SpawnDegradation> = go.struct('capsule.SpawnDegradation', () => [
+  go.field('key', go.string),
+  go.field('value', go.string),
+  go.field('reason', go.string),
+]);
+export const SpawnAccess: GoType<SpawnAccess> = go.struct('capsule.SpawnAccess', () => [
+  go.field('files', go.string),
+  go.field('network', go.string),
+  go.field('deny', go.slice(go.string), 'omitempty'),
+  go.field('degraded', go.slice(SpawnDegradation), 'omitempty'),
+]);
+
 /** One parsed journal line; fields a line does not carry stay zero. */
 export interface SpawnJournalEntry {
   at?: string;
@@ -28,6 +58,8 @@ export interface SpawnJournalEntry {
   language?: string;
   params?: Record<string, string> | null;
   round?: GoInt;
+  /** the step's access in effect (null/absent: the step declares none — every line dev.30 wrote) */
+  access?: SpawnAccess | null;
 }
 export const SpawnJournalEntry: GoType<SpawnJournalEntry> = go.struct('capsule.SpawnJournalEntry', () => [
   go.field('at', go.string),
@@ -45,6 +77,7 @@ export const SpawnJournalEntry: GoType<SpawnJournalEntry> = go.struct('capsule.S
   go.field('language', go.string, 'omitempty'),
   go.field('params', go.map(go.string), 'omitempty'),
   go.field('round', go.int, 'omitempty'),
+  go.field('access', go.ptr(SpawnAccess), 'omitempty'),
 ]);
 
 /**
@@ -106,4 +139,22 @@ export async function dispatchLanguage(capsuleDir: string, step: string, spawnN:
   let lang = '';
   for (const e of entries) if ((e.step_id ?? '') === step && BigInt.asIntN(64, BigInt(e.spawn_n ?? 0)) === BigInt(spawnN)) lang = e.language ?? '';
   return isLanguage(lang) ? lang : DefaultLanguage;
+}
+
+/**
+ * The access the journal records for the dispatch (step, spawnN) (polyforge#286 dev.31): the last line of the
+ * dispatch wins; no line, a line without one (the step declares no access) or an unreadable journal answer null.
+ */
+export async function dispatchAccess(capsuleDir: string, step: string, spawnN: GoInt): Promise<SpawnAccess | null> {
+  let entries: SpawnJournalEntry[] = [];
+  try {
+    entries = await readSpawnJournal(capsuleDir);
+  } catch {
+    // unreadable: none
+  }
+  let access: SpawnAccess | null = null;
+  for (const e of entries) {
+    if ((e.step_id ?? '') === step && BigInt.asIntN(64, BigInt(e.spawn_n ?? 0)) === BigInt(spawnN)) access = e.access ?? null;
+  }
+  return access;
 }

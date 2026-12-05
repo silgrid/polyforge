@@ -1,0 +1,126 @@
+#!/usr/bin/python3 -I
+"""pf-vm-selfcheck: the distribution VM's daily self-check (B7, dev.31), run by pf-vm-check.timer as the publishing
+account, read only. It checks what the VM alone can see; the dev machine's vm/vm-check.sh checks the rest (DNS, the
+signatures of the live pointers, the forced command, the helpers against the kit) and reads this result back through
+`pf-channel status --json` (its `selfcheck`).
+
+  - disk: the channel root's file system at most MAX_DISK_PCT used (vm-check's limit);
+  - caddy: `systemctl is-active caddy`;
+  - each site (SITE_HOST, and DL_HOST when DL_ENABLED=1): TLS on 127.0.0.1:443 with SNI, the chain trusted by the
+    system store for that name, at least MIN_CERT_DAYS left, and a request answered 200 (the home page /, the
+    download host's speed test file, HEAD);
+  - the channel: `pf-channel status --json --verify`: ledger append-only, every published file has the ledger's
+    sha256 and is in the ledger, no unknown file under dl/channels (WARN), incoming empty (WARN); a writer holding
+    the lock (a publish running) leaves the files unjudged (WARN).
+
+One line per check on stdout (PASS/WARN/FAIL; a FAIL line starts with <3>, the journal's err priority, so
+`journalctl -p err -u pf-vm-check` lists them), the result written whole (temp + rename) to STATE as
+{"schema": 1, "time", "ok", "checks": [{"name", "level", "detail"}]}; exit 1 when any check failed.
+Env (/etc/pf-vm-check.env, remote-provision.sh): SITE_HOST, DL_HOST, DL_ENABLED (0|1), MAX_DISK_PCT (70),
+MIN_CERT_DAYS (14), PF_CHANNEL_ROOT (/srv/polyforge), PF_CHANNEL (/usr/local/bin/pf-channel), PF_VM_CHECK_STATE
+(/var/lib/pf-vm-check/last.json: pf-vm-check.service's StateDirectory). Python 3 standard library only.
+"""
+import json
+import os
+import socket
+import ssl
+import subprocess
+import sys
+import time
+
+ENV = os.environ
+ROOT = ENV.get('PF_CHANNEL_ROOT') or '/srv/polyforge'
+PF_CHANNEL = ENV.get('PF_CHANNEL') or '/usr/local/bin/pf-channel'
+STATE = ENV.get('PF_VM_CHECK_STATE') or '/var/lib/pf-vm-check/last.json'
+MAX_DISK_PCT = int(ENV.get('MAX_DISK_PCT') or 70)
+MIN_CERT_DAYS = int(ENV.get('MIN_CERT_DAYS') or 14)
+checks = []
+
+
+def check(name, level, detail):
+    checks.append({'name': name, 'level': level, 'detail': detail})
+    print(f'{"<3>" if level == "FAIL" else ""}{level}  {name}: {detail}', flush=True)
+
+
+def disk():
+    try:
+        st = os.statvfs(ROOT)
+    except OSError as e:
+        return check('disk', 'FAIL', f'{ROOT}: {e}')
+    used = 100 - (st.f_bavail * 100 // st.f_blocks) if st.f_blocks else 0
+    check('disk', 'PASS' if used <= MAX_DISK_PCT else 'FAIL', f'{used}% used (limit {MAX_DISK_PCT}%), '
+          f'{st.f_bavail * st.f_frsize // (1 << 20)} MiB free')
+
+
+def caddy():
+    try:
+        state = subprocess.run(['systemctl', 'is-active', 'caddy'], capture_output=True, text=True, timeout=20).stdout.strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        state = f'unknown ({e})'
+    check('caddy', 'PASS' if state == 'active' else 'FAIL', state or 'unknown')
+
+
+def site(host, method, path):
+    """TLS to 127.0.0.1:443 as HOST (SNI, the system's trust store, HOST's name), days left, METHOD PATH → 200."""
+    name = f'site {host}'
+    try:
+        ctx = ssl.create_default_context()
+        with socket.create_connection(('127.0.0.1', 443), timeout=20) as raw, ctx.wrap_socket(raw, server_hostname=host) as tls:
+            left = (ssl.cert_time_to_seconds(tls.getpeercert()['notAfter']) - time.time()) / 86400
+            tls.sendall(f'{method} {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: pf-vm-selfcheck\r\nConnection: close\r\n\r\n'.encode())
+            status = tls.recv(64).split(b'\r\n', 1)[0].decode('latin-1')
+    except (OSError, ssl.SSLError, KeyError, ValueError) as e:
+        return check(name, 'FAIL', f'TLS or request failed: {e}')
+    ok = left >= MIN_CERT_DAYS and status.split(' ')[1:2] == ['200']
+    check(name, 'PASS' if ok else 'FAIL', f'certificate valid {left:.0f} more days (need {MIN_CERT_DAYS}); {method} {path}: {status}')
+
+
+def channel():
+    try:
+        r = subprocess.run([PF_CHANNEL, 'status', '--json', '--verify'], capture_output=True, text=True, timeout=3600,
+                           env={**ENV, 'PF_CHANNEL_ROOT': ROOT})
+        st = json.loads(r.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        return check('channel', 'FAIL', f'pf-channel status --json --verify failed: {e}')
+    led = st.get('ledger', {})
+    check('ledger', 'PASS' if led.get('append_only') else 'FAIL',
+          f'{led.get("rows")} rows, append-only (chattr +a): {bool(led.get("append_only"))}')
+    if st.get('lock') != 'free':
+        return check('channel files', 'WARN', f'pf-channel lock is {st.get("lock")} (a publish running?): files not judged')
+    bad, unknown = [], []
+    for ch, view in sorted(st.get('channels', {}).items()):
+        bad += [f'{rel} ({"other bytes" if "mismatch" in e else "not in the ledger"})'
+                for rel, e in sorted(view.get('files', {}).items()) if 'mismatch' in e or e.get('unledgered')]
+        unknown += view.get('unknown', [])
+    nfiles = sum(len(v.get('files', {})) for v in st.get('channels', {}).values())
+    check('channel files', 'FAIL' if bad else 'PASS',
+          f'{len(bad)} of {nfiles} published files differ from the ledger: {bad[:5]}' if bad else f'{nfiles} published files = the ledger (rehashed)')
+    if unknown:
+        check('unknown files', 'WARN', f'{len(unknown)} under dl/channels: {unknown[:5]}')
+    if st.get('incoming'):
+        check('incoming', 'WARN', f'uploads left: {st["incoming"][:5]}')
+
+
+def main():
+    disk()
+    caddy()
+    if not ENV.get('SITE_HOST'):
+        check('sites', 'FAIL', 'SITE_HOST is not set (/etc/pf-vm-check.env)')
+    else:
+        site(ENV['SITE_HOST'], 'GET', '/')
+    if ENV.get('DL_ENABLED') == '1':
+        site(ENV.get('DL_HOST', ''), 'HEAD', '/speedtest/test-100m.bin')
+    channel()
+    ok = not any(c['level'] == 'FAIL' for c in checks)
+    out = {'schema': 1, 'time': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'ok': ok, 'checks': checks}
+    tmp = f'{STATE}.{os.getpid()}.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(out, f, indent=1)
+        f.write('\n')
+    os.replace(tmp, STATE)
+    print(f'pf-vm-selfcheck: {"ok" if ok else "FAILED"} ({sum(c["level"] == "FAIL" for c in checks)} FAIL) → {STATE}')
+    return 0 if ok else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

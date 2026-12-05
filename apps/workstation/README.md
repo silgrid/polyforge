@@ -4,11 +4,11 @@ Mac 和 Linux 使用同一个主机镜像（本目录名仍为 `workstation/`）
 
 ## 持久化与 harness
 
-Linux 主机以运行安装器的用户（UID:GID）运行，见「[主机用户](#主机用户)」；Mac（Kiri）以 `node` 用户（UID/GID `1000`）运行。Linux 安装把两个宿主机目录绑定进容器，不再使用 `state`、`workspace` 两个命名卷：
+Linux 主机以运行安装器的用户（UID:GID）运行，见「[主机用户](#主机用户)」；Mac（Kiri）以 `node` 用户（UID/GID `1000`）运行。两者的主机容器都以特权方式启动（dev.31，见「[容器引擎](#容器引擎)」）。Linux 安装把两个宿主机目录绑定进容器，不再使用 `state`、`workspace` 两个命名卷：
 
 | 宿主机目录 | 容器路径 | 内容 |
 | --- | --- | --- |
-| 数据目录 `--data-dir` 下的 `station/` | `/var/lib/polyforge/station` | 组件版本（`components/`）、pf 配置（`polyforge-config/`）、pf daemon 数据（`polyforge-data/`）、内置 AIHub（`aihub/`，见「[内置 AIHub](#内置-aihub)」）、对外访问（`tailscale/`，见「[对外访问](#对外访问)」）、会话与主机数据，以及主机用户的家目录 `home/`（含 Pi、Claude Code 的登录） |
+| 数据目录 `--data-dir` 下的 `station/` | `/var/lib/polyforge/station` | 组件版本（`components/`）、pf 配置（`polyforge-config/`）、pf daemon 数据（`polyforge-data/`）、内置 AIHub（`aihub/`，见「[内置 AIHub](#内置-aihub)」）、对外访问（`tailscale/`，见「[对外访问](#对外访问)」）、容器引擎（`containers/`，见「[容器引擎](#容器引擎)」）、会话与主机数据，以及主机用户的家目录 `home/`（含 Pi、Claude Code 的登录） |
 | 工作空间目录 `--workspace-dir` | `/workspace` | 工作空间根目录，每个一级子目录是一个工作空间 |
 
 数据目录的 `.pf-station/` 放安装配置，不进容器。`station/` 属主机用户、权限 `0700`，其中有密钥，备份时按密钥对待。容器内路径与旧版本相同，会话、pf 映射和 `~/.claude*` 都不需要改写。
@@ -112,15 +112,18 @@ docker update --cpus 4 --memory 8g --memory-swap 8g "$station"
 - 启动：安装时带 `--aihub`，或以后在设置页启动。带 `--aihub` 时，安装器在健康检查通过后执行 `docker exec --user <主机用户 UID:GID> <station> node /opt/polyforge/bootstrap/bundle.mjs aihub start`，再输出 `AIHub: running` 或 `AIHub: failed <代码>`，这一行紧挨在最后一行 `Resources:` 之前。代码取自启动器 stderr 的最后一行；如果最后一行不是固定代码，或者找不到 station 容器，就记为 `aihub-start-failed`。内置 AIHub 启动失败不算安装失败：主机照常可用，可以之后在设置页重试。
 - 不带 `--aihub` 时，安装器不碰内置 AIHub。开关状态由启动器保存在 `station/aihub/state.json` 里，重装和升级都沿用；停止也不删数据。
 - 管理员：内置 AIHub 第一次启动时创建。显示名取 `--aihub-owner`，默认是主机用户在服务器上的用户名（`getent passwd`；没有 passwd 条目时为 `uid<N>`）；重跑不带 `--aihub-owner` 时沿用上次给过的显示名。安装器把显示名和登录名分别写进 `install.override.yaml` 的 `PF_STATION_OWNER_NAME` 和 `PF_STATION_OWNER_LOGIN`。管理员建好之后再改这两个值不会影响他（显示名可以用 `pf users patch` 改）。安装器还写入 `PF_STATION_STATE_HOST`，即 `station/` 在宿主机上的路径，设置页据此显示数据位置。Linux 上不写 `PF_STATION_AIHUB_DEFAULT`，所以容器第一次启动时内置 AIHub 是关的。
-- 数据在 `<data-dir>/station/aihub/`：`data/` 是 AIHub 的数据库和 git 仓库，`snapshots/` 是升级前拍的快照。
+- 数据在 `<data-dir>/station/aihub/`：`data/` 是 AIHub 的数据库和 git 仓库，`snapshots/` 是升级前拍的快照，`quarantine/` 是恢复、回退、升级失败或删除时挪开的旧数据（从不自动删除，只能在设置页清空），`trash/` 是正在清空的条目。
+- 设置 → AIHub → 连接 → 内置 AIHub 的页末「危险操作」（dev.31）：「从快照恢复…」（选一份快照；当前数据挪进隔离区，快照之后写入的内容不在恢复后的数据里；有工单在跑时拒绝）、「删除数据…」（项目、工单、记忆和快照全部挪进隔离区，之后是同一管理员的空 AIHub；原来运行就在空库上重启，停着就继续停）、「清空隔离区…」（永久删除）。删除和清空要输入页面显示的主机名。隔离区那一行有「知道了」和「清理…」。
+- 非正常停止后的检查：内置 AIHub 被 kill -9、崩溃或主机断电后，下次启动前启动器先跑 `pf aihub check`（SQLite 的 quick_check，最多 10 分钟）。查出损坏就保持停止（`aihub-integrity-failed`），设置页直接给「从快照恢复…」（没有快照时给「删除数据…」）；不自动恢复，也没有「仍然启动」。超过 10 分钟照常启动并给一行提示。正常停止的启动不检查。
+- 密钥被拒时自动重发：每次启动后和运行中每 10 分钟，启动器经主机的 pf 套接字以 `default` Cell 查一次身份；内置 AIHub 拒绝这把 key（401）时，停下它、用同一管理员重发同名 key 并重新绑定。一天最多 3 次、两次至少隔 10 分钟；仍被拒就显示「故障」（`aihub-key-rejected`），停止再启动会重新计数。key 只在 `cli.toml` 和临时的 `.issue/key`（0600），不进日志。
 
 备份（其余数据见下文「重装、停机与故障」）：
 
 - 最简单：先 `docker stop` 主机容器，复制整个数据目录，再重跑安装命令启动。
-- 在线备份（内置 AIHub 运行中）：`docker exec "$station" pf backup` 只备份数据库，写到 `station/aihub/data/backups/`。之后再复制同目录下的 `git/`。
+- 在线备份（内置 AIHub 运行中）：`docker exec "$station" pf backup` 只备份数据库：经 `default` Cell 请内置 AIHub 用 `VACUUM INTO` 写一份一致的副本 `station/aihub/data/backups/aihub-<UTC>.db`，只留最新 3 份（dev.31 在真实主机上核对过：容器的默认用户执行即可，输出 `snapshot written: aihub-<UTC>.db`）。之后再复制同目录下的 `git/`。删除数据时 `backups/` 随 `data/` 一起进隔离区。
 - 不要直接复制运行中的 `aihub.db`：数据库开着 WAL，复制出来的文件可能是撕裂的。`snapshots/` 不必备份。
 
-从快照手工恢复（页面说「请按主机文档从快照恢复」或「请按主机文档手工恢复」时；设置页没有恢复按钮）：
+从快照恢复（dev.31 起设置页「危险操作」里就有，下面是主机终端里的同一件事）：
 
 - 快照由启动器拍，在 `station/aihub/snapshots/`：升级 Bundle 前拍 `<UTC>-<旧版本>-to-<新版本>`，在 Bundle 切换之外迁移数据前拍 `<UTC>-enable-<版本>`；升级提交或迁移成功后只留最新两份。
 - 恢复也由启动器做，不必先停内置 AIHub：`default` Cell 还有待办或运行中的工单时拒绝；否则停下内置 AIHub，把当前的库移到 `station/aihub/quarantine/<UTC>-before-<快照名>/`（不删除），换回快照。内置 AIHub 原本开着就接着启动（快照比当前版本旧时先迁移），原本关着就保持关。
@@ -132,11 +135,26 @@ project=pf-station-替换为安装输出的项目名
 station=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=station)
 docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub status
 docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub restore <快照名>
+docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub delete
+docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub purge <隔离区条目>...
 ```
 
 - 两条命令以 root 执行时先变成主机用户（见「主机用户」），都在 stdout 输出一行状态 JSON。`aihub status` 的 `snapshots` 列出可用快照 `[{name, createdAt, kind, from?, to?}]`（`kind` 为 `upgrade` 或 `enable`），`<快照名>` 填其中一个 `name`；数据库未通过完整性检查时选最新一份。
-- 恢复成功退出 0，输出的就是恢复后的状态：`state` 为 `running`（原本开着）或 `stopped`（原本关着），`quarantine` 里多了 `<UTC>-before-<快照名>`，设置 → AIHub 的卡片也随之显示隔离区那一行。以后随时可用 `aihub status` 再看。
-- 失败退出 1，stderr 最后一行是原因码：`aihub-busy`（前一行是 `{"running":n,"pending":m}`，等这些工单结束再试）；`daemon-idle-unconfirmed`（读不到引擎状态，稍后再试）；`aihub-snapshot-invalid`（没有这份快照或它不完整）；`operation-in-progress`（另一项启停或更新还在进行）；`restart-required`（上一次更新还没恢复完，先重启主机，见「重装、停机与故障」）；`aihub-restore-required`（恢复没做完，内置 AIHub 保持停止，数据保留未动；`station/aihub/restore.json` 记着这次恢复，内置 AIHub 下次启动前，启动器用同一快照把它续完）。
+- 恢复成功退出 0，输出的就是恢复后的状态：`state` 为 `running`（原本开着）或 `stopped`（原本关着），`aside` 是这次挪开的条目（`<UTC>-before-<快照名>`，同一秒已有同名时是 `<UTC>-2-before-…`），`quarantine` 里多了它。以后随时可用 `aihub status` 再看。`aihub delete` 同样输出状态和 `aside`（`<UTC>-deleted`）；`aihub purge` 收 1–20 个 `quarantine` 里的名字，永久删除。
+- 失败退出 1，stderr 最后一行是原因码：`aihub-busy`（前一行是 `{"running":n,"pending":m}`，等这些工单结束再试）；`daemon-idle-unconfirmed`（读不到引擎状态，稍后再试）；`aihub-snapshot-invalid`（没有这份快照或它不完整）；`aihub-snapshot-newer`（这份快照来自更高版本，当前 pf 读不了，数据未改动）；`aihub-snapshot-space`（磁盘放不下恢复，数据未改动）；`aihub-restore-failed`（pf 在动数据之前失败，数据未改动，看 `station/aihub/aihub.log`）；`aihub-quarantine-invalid`（purge 的名字不是隔离区条目）；`operation-in-progress`（另一项启停或更新还在进行）；`restart-required`（上一次更新还没恢复完，先重启主机，见「重装、停机与故障」）；`aihub-restore-required`（恢复没做完，内置 AIHub 保持停止，数据保留未动；`station/aihub/restore.json` 记着这次恢复，内置 AIHub 下次启动前，启动器用同一快照把它续完）。
+
+从隔离区手工找回数据（设置页没有这个入口，OD-AR D-7）：隔离区的每个条目都是一个完整的数据目录（删除的条目里是 `data/` 和 `snapshots/`）。在服务器上：
+
+```bash
+docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub stop
+docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub status   # 记下 quarantine 里要找回的名字
+# 以主机用户把当前 data/ 挪开（不要删），再把条目换回来；删除的条目用 <名字>/data，其余条目就是 <名字> 本身
+docker exec --user <主机用户 UID:GID> "$station" sh -c 'cd /var/lib/polyforge/station/aihub && mv data quarantine/$(date -u +%Y%m%dT%H%M%SZ)-before-manual && mv quarantine/<名字>/data data'
+docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
+```
+
+- 只在内置 AIHub 停着时换目录；`start` 会照常检查 schema（数据比当前 pf 旧就先迁移，比当前 pf 新就拒绝 `aihub-schema-newer`）。管理员要和 `state.json` 记的是同一个用户 id（同一台主机删除出来的条目都是），否则启动报 `aihub-identity-mismatch`。
+- 回退到 dev.30 时的窄缝：删除在挪完数据之后、建空库之前被打断，又在回到 dev.31 之前回退到 dev.30 并启动内置 AIHub——dev.30 建空库时不带原来的用户 id，绑定会被拒（`aihub-identity-failed`）。数据都在隔离区，不会丢，但这时不要在 dev.30 上启动内置 AIHub，先回到 dev.31 让它续完删除。删除之后数据库的 schema 比 dev.30 新时（dev.31 有新的 `deploy/sql` 版本），dev.30 启动内置 AIHub 会拒绝 `aihub-schema-newer`，快照也随删除进了隔离区，回退不能替你恢复；要回到删除前的数据，按上面的步骤从隔离区换回。dev.31 因 401 重发过 key 之后再回退 dev.30、且回退恢复了升级前的快照时，快照里没有这把新 key：dev.30 上内置 AIHub 照常运行，但拒绝 `default` Cell 的 key（`AUTH-401`），dev.30 不会自动重发；再升到 dev.31 后第一次启动就会重发恢复。
 
 ### 对外访问
 
@@ -149,6 +167,20 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub restore <�
 - **关闭与退出登录**：关闭只停 tailscaled，登录保留，再打开时直接连上；退出登录让这台设备在 Tailscale 上过期。状态在 `station/tailscale/`，重装和升级都沿用。
 - **镜像要求**：需要带这项功能的镜像。旧镜像的启动器不认识它，设置页显示「需要更新主机镜像」。
 - **计划**：Tailscale 免费的 Personal 计划只限非商业使用。
+
+### 容器引擎
+
+设置 → 主机 → 开发环境 →「容器引擎」打开后，主机里可以运行容器：浏览器终端和 agent（包括工单步骤）直接用 `docker` 和 `docker buildx`。
+
+- **引擎**：Kiri（引擎本体加 Kiri 自带的 docker CLI 和 buildx）。第一次打开时从 Kiri 的 GitHub 发布下载 `kiri_<版本>_<arch>.deb`（0.3.0：amd64 约 58 MB、arm64 约 47 MB），按仓库里钉住的大小和 sha256 校验（`service/container-engine-install.ts`），只取 `kiri`、`kiri-init`、`docker`、`docker-buildx` 四个文件装进 `station/containers/bin/<版本>/`。`~/.local/bin/docker` 和 `~/.docker/cli-plugins/docker-buildx` 是指向那里的符号链接；那两处已有别的文件时不覆盖。
+- **运行方式**：引擎必须以 root 运行，而主机里其余进程都是主机用户。主机容器以特权方式启动（Linux：`compose.linux.yaml` 的 `privileged: true`；Mac：`start.mjs` 的 `--privileged`）、以 root 进入且设了 `PF_STATION_USER`（含 `0:0`）时，入口 `enter-station.sh` 在降权前起镜像里的 `engine-gate.mjs`（root，套接字 `/run/polyforge/engine.sock` 属主机用户、`0600`）。Bundle 启动器把引擎当第五个组件：经这个门运行它，崩溃后退避重启，Bundle 切换时停下、由接下来运行的 release 再起（与 tailscaled 相同）。开关在 `station/containers/engine.json`，只有启动器写。
+- **套接字**：引擎在 `/run/kiri/docker.sock`，组是主机用户的组；`/var/run/docker.sock` 指向它（docker CLI、Testcontainers 等的默认位置），不用另配 `DOCKER_HOST`。
+- **数据**：镜像层在 `station/containers/lib/`（容器里的 `/var/lib/kiri` 是指向它的链接），镜像与卷在 `station/containers/home/`，都属 root、`0700`；Kiri 不能把数据放在容器自己的 overlay 根上。关闭只停引擎（它运行的容器随之停止），数据保留，再打开即可继续；重装和升级都沿用。引擎的输出在 `station/containers/engine.log`。
+- **特权的含义**：`privileged` 让主机容器拿到全部内核能力和设备，容器引擎因此能挂载、建网络和 cgroup。同时，主机容器里的 root，以及能用引擎套接字的主机用户和 agent，都等同于能控制宿主机（Mac 上是 Kiri 的虚拟机）。不开引擎时主机照常运行，特权只是让引擎可用。
+- **升级到特权**：已装好的 Linux 主机在下一次重装或 `--upgrade`（含设置页的「升级镜像」）时以新的 `compose.linux.yaml` 重建容器，之后才是特权的；只更新 Bundle 不重建容器，设置页一直显示「主机容器没有以特权方式启动…」。Mac 更新应用后，下一次启动本机就用新参数。换主机用户重跑安装器时，`station/containers/home` 与 `lib` 不随 `station/` 改属（引擎的镜像层有自己的属主）。
+- **网络**：默认的 bridge 网络（含 `-p` 端口映射）要宿主机内核能载入 nftables 的 masquerade 模块；关掉了内核模块自动加载的服务器（`/proc/sys/kernel/modprobe` 为空）上只有 `--network host` 和 `--network none` 能用。buildx 的 `docker-container` 构建器同理可加 `--driver-opt network=host`。
+- **不可用时**：没有 `engine-gate.mjs` 的旧镜像，设置页显示「主机镜像太旧…」；主机容器不是以特权方式启动的，显示「主机容器没有以特权方式启动…」。两种情况开关都打不开。
+- **限制**：Kiri 的 `docker save` 不带 `index.json`，发布工具的镜像核对（`tools/release/lib/steps/images.sh`）不接受，在主机里构建、测试镜像不受影响。
 
 ### SSH 自动安装
 
@@ -186,7 +218,7 @@ Mac 应用可以经 SSH 登录远程 Linux 服务器，自动完成本安装。�
 
 主机用户是运行安装器的登录用户（UID:GID）：经 SSH 安装时是 SSH 登录用户（第一期为 root）；手动安装时是运行安装器的用户（在 `docker` 组里的普通用户就是他自己）；以 root 经 `sudo` 运行时是 `sudo` 前的用户（`SUDO_UID`、`SUDO_GID`）。工作空间目录属谁不影响主机用户，安装器也不改它的属主：例如工作空间属 `ubuntu`（`1000`）、以 root 安装时，主机以 root 运行。容器在工作空间里写的文件属主机用户；宿主机上的 git 只在仓库属同一用户时才不报 dubious ownership。安装输出 `The host runs as …, the user who runs this installer; the workspace directory belongs to …`。换一个用户重跑安装器即切换，`station/` 随之改属（只改一次，输出 `Handed …`）。
 
-- 镜像默认以 `node` 运行，Kiri 照旧这样启动它。安装器写的 `install.override.yaml` 给 station 加 `user: "0:0"` 和 `PF_STATION_USER=UID:GID`：容器以 root 启动，入口 `enter-station.sh` 变成主机用户，再以同一进程运行 `boot-station.sh`；`init: true` 的 tini 仍是 PID 1，信号照常转发。没有 `PF_STATION_USER` 时入口原样运行命令。
+- 镜像默认以 `node` 运行。Mac 的 `kiri/start.mjs` 以 `--privileged --user 0:0`、`PF_STATION_USER=1000:1000`（即 `node` 本身，入口什么都不改写）启动它。`compose.linux.yaml` 给 station 加 `privileged: true`，安装器写的 `install.override.yaml` 给 station 加 `user: "0:0"` 和 `PF_STATION_USER=UID:GID`：容器以 root 启动，入口 `enter-station.sh` 变成主机用户，再以同一进程运行 `boot-station.sh`；`init: true` 的 tini 仍是 PID 1，信号照常转发。没有 `PF_STATION_USER` 时入口原样运行命令。
 - UID `0`：直接以 root 运行（GID 不为 `0` 时也是 `root:root`，GID 不生效），root 的 passwd 家目录改为 `HOME`；安装器同时设置 `IS_SANDBOX=1`，否则 Claude Code 拒绝在 root 下绕过权限确认（主机的 Claude 会话默认如此）。服务、Pi Web 和浏览器终端继承它；pf daemon 只带白名单变量，工单步骤的 Claude 用 `dontAsk`，不受这项检查影响。Pi 没有 root 限制。
 - 其他 UID：`node` 的 UID/GID 改为目标值（passwd 中占用该 UID 的其他条目删除，已有该 GID 的组保留原名），`id`、`whoami`、`getent passwd`、git 和 ssh 都能解析这个用户，家目录仍是 `HOME`；镜像里原属 `node` 的路径随之改属。两个绑定目录不在入口里改属主。
 - Linux 上 `docker exec` 默认以 root 运行（Compose 以 root 启动容器）。`node /opt/polyforge/bootstrap/bundle.mjs check|upgrade` 和 `pf` 以 root 运行时先变成 `PF_STATION_USER`，不会留下 root 的文件；其他命令在主机用户不是 root 时加 `--user node`（`node` 已是主机用户的 UID）。Mac 上 `docker exec` 照旧是 `node`。
@@ -338,7 +370,7 @@ unshare -n sh -c 'ip link set lo up && exec "$@"' netns ./channel/test/run-tests
 ./smoke-local.sh --http-remote polyforge-workstation-kiri:amd64
 ```
 
-第一条用记录命令的 Docker 替身，无需 Docker daemon；替身按挂载把安装器的辅助容器换成宿主机路径直接执行，安装器从测试用的安装包运行（`image.json`、`channel.json` 钉两个替身镜像，`segfetch.sh` 换成记录参数的替身）。另覆盖主机镜像（Docker 已有、从每个下载源下载、载入后按钉值核对、打标签、containerd 存储按 manifest digest、离线安装包、坏的 `image.json`/`channel.json`）、Docker 低于 23 时的中文原因、`--upgrade`（设置沿用、试运行顺延健康门、离线 revert 以主机用户运行、回到上一个镜像退出 10、只保留两个镜像、从老容器取 origin、HTTPS 前端、非回环地址上的 HTTP 安装改为 HTTPS 且两个目录保留）。覆盖生成的 override（两个绑定、`PF_STATION_WORKSPACE_HOST`、内置 AIHub 的三个变量、资源上限）、origin（HTTP 只在回环地址、其他地址拒绝 HTTP、IPv6 字面量与方括号、`80`/`443` 省略端口、`--bind`，含 IPv6）、各类拒绝（路径规则、目录重叠、`--mount`、无入口的旧镜像、`--cpus`/`--memory` 的格式与范围、`--aihub`/`--aihub-owner`）、资源上限（70% 默认值与取整、给定值与单位、沿用容器现值）、内置 AIHub（`--aihub` 在健康检查之后以主机用户 `docker exec`、`AIHub:` 行在最后一行之前、失败不影响安装、`--aihub-owner` 的引号处理、重跑不带它时 override 不变；`getent` 读测试用的 passwd）、对外访问的默认主机名（`uname -n` 由替身回答：清洗、截断、取不到时不写）、两个目录的属主、重跑、故障路径和旧安装清理；以 root 运行时还覆盖主机用户矩阵（root 安装到属 `1000` 的工作空间仍以 root 运行，经 sudo 从 `1000`、`1001` 安装以该用户运行，sudo 下新建的工作空间属该用户，换用户重跑时 `station/` 改属一次）和卷迁移（绑定前检、重名、空间不足、复制校验、中断续做、幂等重跑、旧卷保留，主机用户是 `1001` 或 root 时迁来的内容改属主机用户）；以其他用户运行时跳过这两部分。第二条另用本机 Compose 渲染配置。后三条在本机 Docker 上用缓存的 `linux/amd64` 镜像安装，检查 `/app/`、登录、跨源拒绝、`HOME`、主机用户（tini 下的启动进程、`IS_SANDBOX` 仅 root、`id`、`getent`、git、ssh、`npm i -g` 装进 `HOME`、在工作空间写的文件在宿主机上属主机用户）、两个目录（属主、双向读写、`PF_STATION_WORKSPACE_HOST`、数据目录上的套接字）、Bundle 状态（`bundle.mjs status`：running 且 ready，发布前频道为空也能查）、重复安装不替换容器和重建后数据保留，以及容器 `HostConfig` 的 `NanoCpus`、`Memory`、`MemorySwap`（默认 70%、`docker update` 后重装沿用、给定值）；HTTPS 还检查 Caddy CA 与端口发布。`--http-remote` 用非回环主机名走 HTTP（`--bind 127.0.0.1`），需要接受任意地址 HTTP 的主机服务。测试使用独立项目、临时目录和回环端口，结束后清理。可用 `TMPDIR` 指定临时目录，`SMOKE_PORT` 指定端口，`SMOKE_SUDO_USER=UID:GID`（需 root）像经 sudo 那样运行安装器，主机用户为该用户（默认为当前用户），`SMOKE_WORKSPACE_OWNER=UID:GID`（需 root；属别的用户时主机用户须是 root）先建好属该用户的工作空间目录（默认由安装器为主机用户新建），`SMOKE_AIHUB=1` 让第一次安装带 `--aihub` 并检查倒数第二行的 `AIHub:`，`SMOKE_UPGRADE=VERSION` 另以 root 的 `docker exec` 升级 Bundle 并检查 `station/` 里没有不属主机用户的文件（以 root 的 `docker exec` 运行 `bundle.mjs status` 和 `pf` 之后每次都查）。`--real`（root）在本机 Docker 上用 busybox 做的替身镜像（stage 0 的 `boot`/`status`/`revert` 按契约行为）走一遍真实流程：`package-installer.sh` 打三个安装包（并核对可复现、清单、拒绝无入口镜像和 http 源），本地 HTTPS 频道经 `segfetch.sh` 10 连接下载、`docker load` zstd、override 里的镜像 ID、重跑不重建、`--upgrade`、坏镜像离线 revert 并退出 10、只留两个镜像、IPv6 `--host`（前端发布在 `[::1]`）、发布在网桥网关上的 HTTP 安装经 `--upgrade` 改为 HTTPS 且数据保留；要在 `unshare -n` 里跑（本地 HTTPS 频道）。`--dind` 在各版本的一次性 Docker-in-Docker 引擎里断网后用离线安装包跑同一流程（Docker 23、24、27 是经典存储，29 是 containerd 存储）。所有名字以 `pf286-d26-lnx-` 开头（与别的测试共用本机 Docker 时用 `PF_INSTALL_TEST_REAL_PREFIX` 换一个；经 `PF_INSTALL_TEST_NAME_PREFIX` 交给安装器，仅测试用），结束后全部删除。Mac 路径（Kiri 方式启动、`docker exec` 是 `node`）见 [Kiri 说明](kiri/README.md#linux-fixture-验证)。绑定源按 Docker 守护进程看到的路径解析，在容器里运行冒烟、守护进程看不到本机 `/tmp` 时，`TMPDIR` 要指向两边共享的目录。
+第一条用记录命令的 Docker 替身，无需 Docker daemon；替身按挂载把安装器的辅助容器换成宿主机路径直接执行，安装器从测试用的安装包运行（`image.json`、`channel.json` 钉两个替身镜像，`segfetch.sh` 换成记录参数的替身）。另覆盖主机镜像（Docker 已有、从每个下载源下载、载入后按钉值核对、打标签、containerd 存储按 manifest digest、离线安装包、坏的 `image.json`/`channel.json`）、Docker 低于 23 时的中文原因、`--upgrade`（设置沿用、试运行顺延健康门、离线 revert 以主机用户运行、回到上一个镜像退出 10、只保留两个镜像、从老容器取 origin、HTTPS 前端、非回环地址上的 HTTP 安装改为 HTTPS 且两个目录保留）。覆盖复制的 `compose.linux.yaml` 里 station 是 `privileged: true`（`WORKSTATION_TEST_REAL_COMPOSE=1` 时也核对渲染结果）、生成的 override（两个绑定、`PF_STATION_WORKSPACE_HOST`、内置 AIHub 的三个变量、资源上限）、origin（HTTP 只在回环地址、其他地址拒绝 HTTP、IPv6 字面量与方括号、`80`/`443` 省略端口、`--bind`，含 IPv6）、各类拒绝（路径规则、目录重叠、`--mount`、无入口的旧镜像、`--cpus`/`--memory` 的格式与范围、`--aihub`/`--aihub-owner`）、资源上限（70% 默认值与取整、给定值与单位、沿用容器现值）、内置 AIHub（`--aihub` 在健康检查之后以主机用户 `docker exec`、`AIHub:` 行在最后一行之前、失败不影响安装、`--aihub-owner` 的引号处理、重跑不带它时 override 不变；`getent` 读测试用的 passwd）、对外访问的默认主机名（`uname -n` 由替身回答：清洗、截断、取不到时不写）、两个目录的属主、重跑、故障路径和旧安装清理；以 root 运行时还覆盖主机用户矩阵（root 安装到属 `1000` 的工作空间仍以 root 运行，经 sudo 从 `1000`、`1001` 安装以该用户运行，sudo 下新建的工作空间属该用户，换用户重跑时 `station/` 改属一次，容器引擎的 `station/containers/home`、`lib` 不改属）和卷迁移（绑定前检、重名、空间不足、复制校验、中断续做、幂等重跑、旧卷保留，主机用户是 `1001` 或 root 时迁来的内容改属主机用户）；以其他用户运行时跳过这两部分。第二条另用本机 Compose 渲染配置。后三条在本机 Docker 上用缓存的 `linux/amd64` 镜像安装，检查 `/app/`、登录、跨源拒绝、`HOME`、主机用户（tini 下的启动进程、`IS_SANDBOX` 仅 root、`id`、`getent`、git、ssh、`npm i -g` 装进 `HOME`、在工作空间写的文件在宿主机上属主机用户）、两个目录（属主、双向读写、`PF_STATION_WORKSPACE_HOST`、数据目录上的套接字）、Bundle 状态（`bundle.mjs status`：running 且 ready，发布前频道为空也能查）、重复安装不替换容器和重建后数据保留，以及容器 `HostConfig` 的 `NanoCpus`、`Memory`、`MemorySwap`（默认 70%、`docker update` 后重装沿用、给定值）和 `Privileged`（dev.31，并核对镜像的启动门 `/run/polyforge/engine.sock` 在监听，所以要用带 `engine-gate.mjs` 的镜像）；HTTPS 还检查 Caddy CA 与端口发布。`--http-remote` 用非回环主机名走 HTTP（`--bind 127.0.0.1`），需要接受任意地址 HTTP 的主机服务。测试使用独立项目、临时目录和回环端口，结束后清理。可用 `TMPDIR` 指定临时目录，`SMOKE_PORT` 指定端口，`SMOKE_SUDO_USER=UID:GID`（需 root）像经 sudo 那样运行安装器，主机用户为该用户（默认为当前用户），`SMOKE_WORKSPACE_OWNER=UID:GID`（需 root；属别的用户时主机用户须是 root）先建好属该用户的工作空间目录（默认由安装器为主机用户新建），`SMOKE_AIHUB=1` 让第一次安装带 `--aihub` 并检查倒数第二行的 `AIHub:`，`SMOKE_UPGRADE=VERSION` 另以 root 的 `docker exec` 升级 Bundle 并检查 `station/` 里没有不属主机用户的文件（以 root 的 `docker exec` 运行 `bundle.mjs status` 和 `pf` 之后每次都查）。`--real`（root）在本机 Docker 上用 busybox 做的替身镜像（stage 0 的 `boot`/`status`/`revert` 按契约行为）走一遍真实流程：`package-installer.sh` 打三个安装包（并核对可复现、清单、拒绝无入口镜像和 http 源），本地 HTTPS 频道经 `segfetch.sh` 10 连接下载、`docker load` zstd、override 里的镜像 ID、重跑不重建、`--upgrade`、坏镜像离线 revert 并退出 10、只留两个镜像、IPv6 `--host`（前端发布在 `[::1]`）、发布在网桥网关上的 HTTP 安装经 `--upgrade` 改为 HTTPS 且数据保留；要在 `unshare -n` 里跑（本地 HTTPS 频道）。`--dind` 在各版本的一次性 Docker-in-Docker 引擎里断网后用离线安装包跑同一流程（Docker 23、24、27 是经典存储，29 是 containerd 存储）。所有名字以 `pf286-d26-lnx-` 开头（与别的测试共用本机 Docker 时用 `PF_INSTALL_TEST_REAL_PREFIX` 换一个；经 `PF_INSTALL_TEST_NAME_PREFIX` 交给安装器，仅测试用），结束后全部删除。Mac 路径（Kiri 方式启动、`docker exec` 是 `node`）见 [Kiri 说明](kiri/README.md#linux-fixture-验证)。绑定源按 Docker 守护进程看到的路径解析，在容器里运行冒烟、守护进程看不到本机 `/tmp` 时，`TMPDIR` 要指向两边共享的目录。
 
 ### 安装包
 

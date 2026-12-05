@@ -82,6 +82,13 @@ test('the AIHub page keeps its AIHub, sub-page and lens; unknown values are drop
   for (const key of ['dashboardAihub', 'dashboardTab', 'dashboardLens']) assert.equal(key in defaultClientState, false, key);
 });
 
+// polyforge#286 dev.31: 设置 › AIHub › 内置's 「知道了」 — the quarantine entry seen, a quarantine name or nothing.
+test('the quarantine entry seen is kept as a quarantine name; anything else is dropped', { timeout: 10_000 }, () => {
+  assert.equal(decodeClientState({ aihubQuarantineSeen: '20261205T010203Z-before-20261201T000000Z-enable-0.3.0' }).aihubQuarantineSeen,
+    '20261205T010203Z-before-20261201T000000Z-enable-0.3.0');
+  for (const value of ['', '../x', 'a b', 7, 'x'.repeat(201)]) assert.equal(decodeClientState({ aihubQuarantineSeen: value }).aihubQuarantineSeen, undefined);
+});
+
 test('the lens: an admin opens on 运维视角, anyone else on 只看我的, until a choice is saved (design v2 §18-Q3, B12)', { timeout: 10_000 }, async () => {
   assert.equal(shownLens(undefined, true), 'ops');
   assert.equal(shownLens(undefined, false), 'mine');

@@ -42,6 +42,9 @@ interface Wf {
   publisher_name: string;
   derived_from: string | null;
   status: 'active' | 'deleted';
+  /** global, or the project (by name) a project workflow belongs to */
+  scope: 'global' | 'project';
+  project?: string;
   created_at: string;
   deleted_at?: string;
   versions: Version[];
@@ -74,14 +77,19 @@ export class FakeRegistry {
   workflows = new Map<string, Wf>();
   installs = new Map<string, Install>();
   items: PinnedItem[] = [];
+  /** the projects the caller reads (null: every one): a project workflow of another project answers like an unknown name */
+  readable: Set<string> | null = null;
   /** an override answer for the next request matching (method, path prefix) */
   forced: { method: string; prefix: string; status: number; body: string }[] = [];
 
   /** seed: a published version straight into the store (archive bytes as encodeWorkflowArchive made them). */
-  seed(name: string, archive: Buffer, opts: { publisher?: string; derivedFrom?: string | null; policy?: unknown } = {}): number {
+  seed(name: string, archive: Buffer, opts: { publisher?: string; derivedFrom?: string | null; policy?: unknown; project?: string } = {}): number {
     let w = this.workflows.get(name);
     if (!w) {
-      w = { name, publisher_user_id: opts.publisher ?? 'usr_owner', publisher_name: 'Owner', derived_from: opts.derivedFrom ?? null, status: 'active', created_at: T0, versions: [] };
+      w = {
+        name, publisher_user_id: opts.publisher ?? 'usr_owner', publisher_name: 'Owner', derived_from: opts.derivedFrom ?? null, status: 'active',
+        scope: opts.project ? 'project' : 'global', ...(opts.project ? { project: opts.project } : {}), created_at: T0, versions: [],
+      };
       this.workflows.set(name, w);
     }
     const v: Version = {
@@ -102,9 +110,14 @@ export class FakeRegistry {
     const latest = w.versions[w.versions.length - 1];
     return {
       name: w.name, publisher_user_id: w.publisher_user_id, publisher_name: w.publisher_name, derived_from: w.derived_from, status: w.status,
-      created_at: w.created_at, ...(w.deleted_at ? { deleted_at: w.deleted_at, deleted_by: 'usr_owner' } : {}),
+      scope: w.scope, ...(w.project ? { project_id: `prj_${w.project}`, project: w.project } : {}), created_at: w.created_at, ...(w.deleted_at ? { deleted_at: w.deleted_at, deleted_by: 'usr_owner' } : {}),
       latest_version: latest?.version ?? 0, ...(latest ? { latest: this.meta(latest) } : {}), ...(versions ? { versions: w.versions.map((v) => this.meta(v)) } : {}),
     };
+  }
+
+  /** visible: the caller sees w (global, or a project it reads) */
+  private visible(w: Wf | undefined): w is Wf {
+    return w !== undefined && (w.scope === 'global' || this.readable === null || this.readable.has(w.project!));
   }
 
   private installJSON(i: Install): Record<string, unknown> {
@@ -131,11 +144,19 @@ export class FakeRegistry {
     let m: RegExpExecArray | null;
     if (r.method === 'GET' && p === '/api/v1/workflows') {
       const all = url.searchParams.get('include_deleted') === '1';
-      return ok({ workflows: [...this.workflows.values()].filter((w) => all || w.status === 'active').sort((a, b) => (a.name < b.name ? -1 : 1)).map((w) => this.wfJSON(w, false)) });
+      return ok({ workflows: [...this.workflows.values()].filter((w) => this.visible(w) && (all || w.status === 'active')).sort((a, b) => (a.name < b.name ? -1 : 1)).map((w) => this.wfJSON(w, false)) });
+    }
+    if (r.method === 'POST' && (m = /^\/api\/v1\/workflows\/([^/]+)\/widen$/.exec(p))) {
+      const w = this.workflows.get(m[1]!);
+      if (!this.visible(w)) return err(404, 'CORE-404', `workflow "${m[1]}"`);
+      if (w.status === 'deleted') return err(409, 'CORE-409', `workflow ${m[1]} is deleted`, 'WORKFLOW_DELETED');
+      w.scope = 'global';
+      delete w.project;
+      return ok(this.wfJSON(w, false));
     }
     if ((m = /^\/api\/v1\/workflows\/([^/]+)$/.exec(p))) {
       const w = this.workflows.get(m[1]!);
-      if (!w) return err(404, 'CORE-404', `workflow ${m[1]} not found`);
+      if (!this.visible(w)) return err(404, 'CORE-404', `workflow "${m[1]}"`);
       if (r.method === 'GET') return ok(this.wfJSON(w, true));
       if (r.method === 'DELETE') {
         if (w.status === 'active') {
@@ -146,16 +167,18 @@ export class FakeRegistry {
       }
     }
     if (r.method === 'GET' && (m = /^\/api\/v1\/workflows\/([^/]+)\/versions\/([^/]+)$/.exec(p))) {
-      const v = this.workflows.get(m[1]!)?.versions.find((x) => String(x.version) === m![2]);
+      const w = this.workflows.get(m[1]!);
+      const v = this.visible(w) ? w.versions.find((x) => String(x.version) === m![2]) : undefined;
       if (!v) return err(404, 'CORE-404', 'version not found');
       return ok(this.meta(v));
     }
     if (r.method === 'GET' && (m = /^\/api\/v1\/workflow-archives\/([0-9a-f]{64})$/.exec(p))) {
-      for (const w of this.workflows.values()) for (const v of w.versions) if (v.content_hash === 'sha256:' + m[1]) return { status: 200, body: v.archive };
+      for (const w of this.workflows.values()) for (const v of w.versions) if (this.visible(w) && v.content_hash === 'sha256:' + m[1]) return { status: 200, body: v.archive };
       return err(404, 'CORE-404', 'archive not found');
     }
     if (r.method === 'POST' && (m = /^\/api\/v1\/workflows\/([^/]+)\/versions$/.exec(p))) {
-      const req = JSON.parse(r.body) as { base: number; derived_from?: string; contract: number; built_against?: string; content_hash: string; policy_summary?: unknown; archive: string };
+      const req = JSON.parse(r.body) as { base: number; scope?: string; project?: string; derived_from?: string; contract: number; built_against?: string; content_hash: string; policy_summary?: unknown; archive: string };
+      if (req.base === 0 && !(req.scope === 'global' && !req.project) && !(req.scope === 'project' && req.project)) return err(400, 'CORE-400', 'a base-0 publish names its scope: global, or project with project');
       const archive = Buffer.from(req.archive, 'base64');
       const hash = 'sha256:' + createHash('sha256').update(archive).digest('hex');
       if (hash !== req.content_hash) return err(400, 'CORE-400', 'the archive does not hash to content_hash', 'WORKFLOW_HASH_MISMATCH');
@@ -163,10 +186,14 @@ export class FakeRegistry {
       if (req.base === 0 && w) return err(409, 'CORE-409', `workflow ${m[1]} exists`, 'WORKFLOW_NAME_TAKEN');
       if (req.base > 0 && !w) return err(404, 'CORE-404', `workflow ${m[1]} not found`);
       if (w && w.status === 'deleted') return err(409, 'CORE-409', `workflow ${m[1]} is deleted`, 'WORKFLOW_DELETED');
+      if (w && req.scope !== undefined && (req.scope !== w.scope || (req.project ?? '') !== (w.project ?? ''))) return err(400, 'CORE-400', `workflow ${m[1]} is ${w.scope}: a new version keeps its scope`);
       if (w && req.base !== w.versions.length) return err(409, 'CORE-409', `base ${req.base} is not the newest version ${w.versions.length}`, 'WORKFLOW_BASE_STALE');
       if (w && w.versions.some((v) => v.content_hash === hash)) return err(409, 'CORE-409', 'same content', 'WORKFLOW_SAME_CONTENT');
-      const n = this.seed(m[1]!, archive, { derivedFrom: req.derived_from ?? null, policy: req.policy_summary });
+      const n = this.seed(m[1]!, archive, { derivedFrom: req.derived_from ?? null, policy: req.policy_summary, ...(req.scope === 'project' ? { project: req.project } : {}) });
       const v = this.workflows.get(m[1]!)!.versions[n - 1]!;
+      if (n === 1 && req.scope === 'project') {
+        this.installs.set(`${req.project}/${m[1]}`, { project_id: `prj_${req.project}`, name: m[1]!, version: 1, content_hash: v.content_hash, installed_by: 'usr_owner', installed_at: T0 });
+      }
       if (req.built_against) v.built_against = req.built_against;
       else delete v.built_against;
       return ok(this.meta(v), 201);
@@ -180,7 +207,8 @@ export class FakeRegistry {
       if (r.method === 'PUT') {
         const req = (r.body === '' ? {} : JSON.parse(r.body)) as { version?: number; repin_unclaimed?: boolean };
         const w = this.workflows.get(name);
-        if (!w) return err(404, 'CORE-404', `workflow ${name} not found`);
+        if (!this.visible(w)) return err(404, 'CORE-404', `workflow "${name}"`);
+        if (w.scope === 'project' && w.project !== project) return err(409, 'CORE-409', `workflow ${name} belongs to project ${w.project}`, 'WORKFLOW_PROJECT_SCOPED');
         if (w.status === 'deleted') return err(409, 'CORE-409', `workflow ${name} is deleted`, 'WORKFLOW_DELETED');
         const v = req.version ? w.versions.find((x) => x.version === req.version) : w.versions[w.versions.length - 1];
         if (!v) return err(404, 'CORE-404', 'version not found');

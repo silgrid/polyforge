@@ -374,3 +374,98 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 		}
 	})
 }
+
+// TestAihubInitUserID — polyforge#286 dev.31 (the built-in AIHub's
+// delete): `--user-id` keeps the administrator's id across a new empty
+// store. Absent by its email, the user is created with exactly that id;
+// found with the same id, it is the plain re-run; found with another id
+// (or the id taken by another email), the init is refused
+// aihub-identity-mismatch with nothing written — a Cell never changes
+// its user in place, so a new id would strand the daemon's binding.
+func TestAihubInitUserID(t *testing.T) {
+	args := func(dir, email, id string) []string {
+		return []string{"--data-dir", dir, "--key-out", filepath.Join(t.TempDir(), "k"), "--email", email,
+			"--display-name", "Ada Owner", "--role", "admin", "--project", "", "--key-name", "builtin-owner", "--user-id", id}
+	}
+	userOf := func(t *testing.T, dir, email string) string {
+		t.Helper()
+		db, err := core.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		var id string
+		if err := db.QueryRow(`SELECT id FROM users WHERE email=?1`, email).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+
+	t.Run("a new store creates the user with the given id, a re-run finds it", func(t *testing.T) {
+		dir := t.TempDir()
+		var out, errb bytes.Buffer
+		if code := initMain(args(dir, "owner@builtin.polyforge.local", "usr_Kept0123"), nil, &out, &errb); code != 0 {
+			t.Fatalf("init --user-id: %d\n%s%s", code, out.String(), errb.String())
+		}
+		if got := userOf(t, dir, "owner@builtin.polyforge.local"); got != "usr_Kept0123" {
+			t.Fatalf("the created user's id = %s, want usr_Kept0123", got)
+		}
+		if !strings.Contains(out.String(), "created the user usr_Kept0123") {
+			t.Fatalf("stdout must name the created user: %q", out.String())
+		}
+		out.Reset()
+		errb.Reset()
+		if code := initMain(args(dir, "owner@builtin.polyforge.local", "usr_Kept0123"), nil, &out, &errb); code != 0 || !strings.Contains(out.String(), "already there") {
+			t.Fatalf("the re-run with the same id: %d %q %q", code, out.String(), errb.String())
+		}
+		if _, _, _, keys, _ := initIdentity(t, dir); len(keys) != 1 {
+			t.Fatalf("one live key after the re-run, got %v", keys)
+		}
+	})
+
+	t.Run("a user found with another id is refused, nothing written", func(t *testing.T) {
+		dir := t.TempDir()
+		var out, errb bytes.Buffer
+		if code := initMain(args(dir, "owner@builtin.polyforge.local", "usr_First0001"), nil, &out, &errb); code != 0 {
+			t.Fatalf("init: %d\n%s%s", code, out.String(), errb.String())
+		}
+		before := initStoreKeys(t, dir)
+		out.Reset()
+		errb.Reset()
+		if code := initMain(args(dir, "owner@builtin.polyforge.local", "usr_Other0002"), nil, &out, &errb); code != 1 || !strings.Contains(errb.String(), "aihub-identity-mismatch") {
+			t.Fatalf("a different id: %d %q, want exit 1 with aihub-identity-mismatch", code, errb.String())
+		}
+		after := initStoreKeys(t, dir)
+		if len(after) != len(before) {
+			t.Fatalf("the refused init must leave the keys as they were: %v → %v", before, after)
+		}
+		for hash := range before {
+			if _, ok := after[hash]; !ok {
+				t.Fatal("the refused init revoked the live key")
+			}
+		}
+	})
+
+	t.Run("an id another email holds is refused", func(t *testing.T) {
+		dir := t.TempDir()
+		var out, errb bytes.Buffer
+		if code := initMain(args(dir, "someone@example.test", "usr_Taken0001"), nil, &out, &errb); code != 0 {
+			t.Fatalf("init: %d\n%s%s", code, out.String(), errb.String())
+		}
+		errb.Reset()
+		if code := initMain(args(dir, "owner@builtin.polyforge.local", "usr_Taken0001"), nil, &out, &errb); code != 1 || !strings.Contains(errb.String(), "aihub-identity-mismatch") {
+			t.Fatalf("a taken id: %d %q, want exit 1 with aihub-identity-mismatch", code, errb.String())
+		}
+	})
+
+	t.Run("a malformed id is a usage error before the store is opened", func(t *testing.T) {
+		dir := t.TempDir()
+		var out, errb bytes.Buffer
+		if code := initMain(args(dir, "owner@builtin.polyforge.local", "root"), nil, &out, &errb); code != 2 || !strings.Contains(errb.String(), "--user-id") {
+			t.Fatalf("--user-id root: %d %q, want exit 2 naming --user-id", code, errb.String())
+		}
+		if _, err := os.Stat(filepath.Join(dir, dbFile)); !os.IsNotExist(err) {
+			t.Fatalf("a refused --user-id must open no store: %v", err)
+		}
+	})
+}

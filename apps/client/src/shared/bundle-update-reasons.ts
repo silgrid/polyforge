@@ -28,11 +28,11 @@ const refusals: Record<string, string> = {
   'archive-digest-mismatch': notDownloaded,
   'archive-layout-invalid': notDownloaded,
   // The built-in AIHub's snapshot before the switch (stage 1 upgrade, launcher/supervise.mjs): nothing was drained or changed yet.
-  'aihub-snapshot-space': '磁盘剩余空间不够为内置 AIHub 拍升级前快照。请清理主机磁盘后重试。',
+  'aihub-snapshot-space': '磁盘剩余空间不够为内置 AIHub 拍升级前快照。请清理主机磁盘，或在 设置 › AIHub 清空内置 AIHub 的隔离区后重试。',
   'aihub-snapshot-failed': '未能为内置 AIHub 拍升级前快照，数据未改动。请稍后重试；仍失败时查看主机日志。',
   'upgrade-operation-failed': '更新过程出错。请稍后重试；仍失败时查看主机日志。',
   // The built-in AIHub's restore from the last update is unfinished; the bootstrap that runs the update did not answer.
-  'aihub-restore-required': '内置 AIHub 上次更新的恢复还没完成。请先按主机文档恢复，或重启主机让它重试，再更新。',
+  'aihub-restore-required': '内置 AIHub 上次更新的恢复还没完成。请先在 设置 › AIHub 内置 AIHub 的「危险操作」里从快照恢复，或重启主机让它重试，再更新。',
   'supervisor-unavailable': '无法连接主机的引导程序，请稍后重试。',
   // M's stage 1 (workstation/launcher): a switch already requested, the downloaded release's tree or layout wrong, the
   // switch record not writable.
@@ -52,10 +52,10 @@ const releaseInvalid = '新版本未通过签名或完整性校验，没有切�
 const rollbacks: Record<string, string> = {
   'component-health-failed': '新版本的主机服务未通过健康检查。',
   'upgrade-operation-failed': '切换到新版本时出错；请稍后重试，仍失败时查看主机日志。',
-  'aihub-integrity-failed': '内置 AIHub 的数据库未通过完整性检查，数据未改动；请按主机文档从快照恢复后再更新。',
-  'aihub-restore-required': '内置 AIHub 未能恢复升级前的快照，已保持停止，数据保留未动；请按主机文档手工恢复。',
+  'aihub-integrity-failed': '内置 AIHub 的数据库未通过完整性检查，数据未改动；请在 设置 › AIHub 内置 AIHub 的「危险操作」里从快照恢复后再更新。',
+  'aihub-restore-required': '内置 AIHub 未能恢复升级前的快照，已保持停止，数据保留未动；请在 设置 › AIHub 内置 AIHub 的「危险操作」里从快照恢复。',
   'aihub-snapshot-failed': '未能为内置 AIHub 拍升级前快照，数据未改动。',
-  'aihub-snapshot-space': '磁盘剩余空间不够为内置 AIHub 拍快照，数据未改动；请清理主机磁盘后重试。',
+  'aihub-snapshot-space': '磁盘剩余空间不够为内置 AIHub 拍快照，数据未改动；请清理主机磁盘，或在 设置 › AIHub 清空隔离区后重试。',
   'aihub-schema-newer': `内置 AIHub 的数据比新版本的程序还新，新版本拒绝启动它，${hubRestored}。`,
   'aihub-schema-pending': `新版本的内置 AIHub 发现数据还有未执行的升级步骤，拒绝启动，${hubRestored}。`,
   'aihub-migrate-failed': `新版本未能升级内置 AIHub 的数据，${hubRestored}；请查看主机日志。`,
@@ -81,8 +81,8 @@ const rollbacks: Record<string, string> = {
 };
 
 /**
- * The built-in AIHub's own reasons (stage 1 `aihub start|stop|restore` and a failed hub's status, host-aihub.ts):
- * a start, stop, restore or failure.
+ * The built-in AIHub's own reasons (stage 1 `aihub start|stop|restore|delete|purge`, a failed hub's status and its
+ * notice, host-aihub.ts): a start, stop, restore, delete, purge, failure or remark.
  */
 const aihubReasons: Record<string, string> = {
   'aihub-busy': '内置 AIHub 还有待办或运行中的工单，停止会打断它们。请等它们结束后再停止。',
@@ -93,10 +93,18 @@ const aihubReasons: Record<string, string> = {
   'aihub-identity-failed': '未能为内置 AIHub 建立管理员身份。请查看日志后重试。',
   'aihub-start-failed': '内置 AIHub 未能启动。请查看下方日志后重试。',
   'aihub-not-ready': '内置 AIHub 启动较慢，仍在后台启动，请稍候。',
-  'aihub-snapshot-space': '磁盘剩余空间不够为内置 AIHub 拍快照。请清理主机磁盘后重试。',
+  'aihub-snapshot-space': '磁盘剩余空间不够为内置 AIHub 拍快照或从快照恢复。请清理主机磁盘，或清空本页的隔离区后重试。',
   'aihub-snapshot-failed': '未能为内置 AIHub 拍快照，数据未改动。请稍后重试。',
-  'aihub-integrity-failed': '内置 AIHub 的数据库未通过完整性检查，数据未改动。请按主机文档从快照恢复。',
-  'aihub-restore-required': '内置 AIHub 未能恢复快照，已保持停止，数据保留未动。请按主机文档手工恢复。',
+  // dev.31: also the check after a hub that did not stop cleanly (`pf aihub check`), which holds the hub.
+  'aihub-integrity-failed': '内置 AIHub 上次没有正常停止，或数据库未通过完整性检查；已保持停止，数据未改动。可在本页「危险操作」里从快照恢复，快照之后写入的内容会进隔离区。',
+  'aihub-restore-required': '内置 AIHub 的快照恢复没有完成，已保持停止，数据保留未动。请在本页「危险操作」里再从快照恢复一次。',
+  'aihub-snapshot-newer': '这份快照来自更高版本，当前程序读不了它；数据未改动。请选另一份快照。',
+  'aihub-restore-failed': '未能从快照恢复内置 AIHub，数据未改动。请查看主机日志后重试。',
+  'aihub-key-rejected': '内置 AIHub 拒绝了此主机保存的密钥，自动重新签发 3 次后仍被拒绝。请停止后再启动内置 AIHub 重试。',
+  'aihub-identity-mismatch': '内置 AIHub 的数据里管理员与此主机记录的不同，为保护绑定拒绝启动。请从快照恢复，或删除数据后重建。',
+  'aihub-quarantine-invalid': '隔离区里没有这些条目，或它们正在使用。请刷新后重新选择。',
+  // A remark on the last start, not a failure (the status `notice`).
+  'aihub-check-timeout': '上次非正常停止后的数据库检查超过 10 分钟未完成，已照常启动。',
   // pf from G 50c1d190: a restore was killed midway; stage 1 finishes it from its journal on the next start.
   'aihub-restore-interrupted': '内置 AIHub 上次的快照恢复被中断，主机会在下次启动时接着完成。请重启主机后再试。',
   'aihub-snapshot-invalid': '没有这份快照，或它不完整。请从快照列表中重新选择。',
@@ -120,9 +128,11 @@ const aihubReasons: Record<string, string> = {
  * The sentence for a built-in AIHub `reason`; an unknown code gets a general sentence with the code. With the counts
  * of an `aihub-busy` refusal they are named.
  */
-export function aihubReason(reason: string, counts?: { running?: number; pending?: number }): string {
+export function aihubReason(reason: string, counts?: { running?: number; pending?: number }, action?: string): string {
   if (reason === 'aihub-busy' && (counts?.running !== undefined || counts?.pending !== undefined)) {
-    return `内置 AIHub 还有 ${counts.running ?? 0} 个运行中、${counts.pending ?? 0} 个待办的工单，停止会打断它们。请等它们结束后再停止。`;
+    // What the refused action would interrupt: a stop, a restore or a delete.
+    const verb = action === 'restore' ? '恢复' : action === 'delete' ? '删除数据' : '停止';
+    return `内置 AIHub 还有 ${counts.running ?? 0} 个运行中、${counts.pending ?? 0} 个待办的工单，${verb}会打断它们。请等它们结束后再${verb}。`;
   }
   return Object.hasOwn(aihubReasons, reason) ? aihubReasons[reason] : `内置 AIHub 操作未完成（${reason}）。`;
 }

@@ -269,7 +269,17 @@ Host state — the socket, `migration/` — and the read-only `layout-version`
 (`cells-v1`). dev.28's `daemon.lock` is no longer written (the launcher
 keeps one station per host) and its decision feed's `decisions.json` is
 no longer read or written (cut-list D1); a rollback to dev.28 finds both as
-dev.28 left them.
+dev.28 left them. Every Cell shares two Host files of the AIHub workflow
+registry (dev.31): `lanes/<hex>/<name>/`, the cache of the public
+workflow versions this host's claims ran (read-only, fetched by content
+hash; bounded at 256 MiB — a named constant, no conf key — least recently
+used first, never a version a local unfinished capsule pins; a
+`lanes/.tmp-*` directory is a download a kill -9 cut short, removed at
+the next start), and `lane-confirmations.json`, this host's
+confirmations of a public version's looser access keys
+([workflow contract](workflow-contract.md#pinned-lanes-and-public-workflows)).
+`pf` reads the cache under the data dir its own environment names (the
+station's, on one host). dev.30 never reads either.
 Every Cell, `default` included, writes under `cells/<profile>/`
 (`daemon-id`, `machine-key`, `runtime-state.json`, `claiming.json`,
 `submit-queue.json`, `manual-models.json`, `events/`, `git/`,
@@ -369,7 +379,21 @@ overrides the step's environment — `pf doctor` warns when it gives one of
 the adapter's own switches another value, or sets `CLAUDE_CONFIG_DIR`),
 `permissions` (a deny or ask rule refuses the matching tool call of a
 step), `sandbox` (`pf doctor` warns when it is on), `apiKeyHelper` and the
-like. A step's native session lands in
+like. A step's tool surface is pre-approved and nothing else exists
+(`--tools`/`--allowedTools Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent
+--permission-mode dontAsk --permission-prompts none`); a step whose lane
+declares `access` ([workflow-contract.md](workflow-contract.md),
+Environment) changes two arguments and nothing else: its compiled rules
+join `permissions` in the flag-level `--settings` JSON beside the
+AGENTS.md plugin switch — `files: read-only` a deny rule
+`Edit(//<capsule>/repos/**)` (Write stays, for `artifacts/`),
+`files: workspace` `blockWritesOutsideWorkingDirectories: true` (Claude
+Code 2.1.314 or later), each denied command a `Bash(<glob>)` deny rule —
+and `network: open` appends `WebFetch,WebSearch` to both tool lists.
+These flag-level rules add to the `permissions` of
+`~/.claude/settings.json` (a deny anywhere wins), and under `dontAsk` a
+denied call is refused at once. A step that declares no `access` gets the
+argv above byte for byte. A step's native session lands in
 `~/.claude/projects/<capsule path>/` beside the operator's own. The
 guided writer is the host page's Settings › Harness (a Claude model
 connection), which puts the gateway's address and key into the env block

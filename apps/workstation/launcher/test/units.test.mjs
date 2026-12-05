@@ -566,10 +566,10 @@ test('a symbolic link is never moved or followed into another tree, only logged'
   }
 });
 
-// The dev.28 stage 1 the G5 cases run (fixtures-dev28.mjs) is v0.3.0-dev.28's station/launcher/ byte for byte: a frozen
-// release, never edited here.
-test('the vendored dev.28 stage 1 is the frozen one (SHA256SUMS)', async () => {
-  const dir = join(here, 'fixtures', 'dev28-launcher');
+// The dev.28 stage 1 the G5 cases run (fixtures-dev28.mjs) is v0.3.0-dev.28's station/launcher/ byte for byte, and the
+// dev.30 one a dev.31 revert lands on (fixtures.mjs dev30LauncherDir) v0.3.0-dev.30's: frozen releases, never edited here.
+for (const release of ['dev28', 'dev30']) test(`the vendored ${release.replace('dev', 'dev.')} stage 1 is the frozen one (SHA256SUMS)`, async () => {
+  const dir = join(here, 'fixtures', `${release}-launcher`);
   const sums = (await readFile(join(dir, 'SHA256SUMS'), 'utf8')).trim().split('\n').map(line => line.split(/\s+/));
   const names = (await readdir(dir)).filter(name => name !== 'SHA256SUMS').sort();
   assert.deepEqual(sums.map(([, name]) => name).sort(), names);

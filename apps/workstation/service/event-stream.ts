@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Readable } from 'node:stream';
+import type { DebugStreams } from '@polyforge/shared';
 import type { SessionHost } from './host.ts';
 import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
@@ -15,9 +16,9 @@ export const streamRoute = /^\/api\/stream\/([a-f0-9-]{36})\/(watch|shell|close)
 export const maxStreamWatches = 4;
 /** Terminals one stream may run at a time, as many as a page's Shell shows; the workstation caps all of them too. */
 export const maxStreamTerminals = 4;
-const maxStreams = 64;
+export const maxStreams = 64;
 // A stream that cannot take this much more is cut; its page reconnects.
-const maxBufferedBytes = 4 * 1024 * 1024;
+export const maxBufferedBytes = 4 * 1024 * 1024;
 // A terminal's output waits while this much of its stream is still unsent.
 const maxShellBacklog = 256 * 1024;
 /** The page counts a stream silent for 3 heartbeats as dropped (client/src/shared/page-stream.ts idleTimeoutMs). */
@@ -25,7 +26,10 @@ export const heartbeatMs = 10_000;
 const epochPattern = /^[a-f0-9-]{36}$/;
 
 type Channel = { session: string; unsubscribe: () => void } | { terminal: string; sink: ShellSink };
-type Stream = { token: string; res: ServerResponse; channels: Map<string, Channel> };
+/** `openedAt`, `lastWriteAt`: the 调试 panel's times (debug()), assigned where the stream opens and writes. */
+type Stream = { token: string; res: ServerResponse; channels: Map<string, Channel>; openedAt: number; lastWriteAt: number };
+/** What debug() reads for the asking login; `watched`: the sessions its named stream watches (the rows' order, never sent). */
+export type StreamsDebug = Omit<DebugStreams, 'max' | 'heartbeatMs' | 'maxQueuedBytes'> & { watched: string[] };
 
 /**
  * One event stream per page (`GET /api/stream`): every session the page watches and every terminal it runs is a
@@ -43,14 +47,19 @@ export function createEventStreams({ active, session, host, shells }: {
   shells: WorkspaceShell;
 }) {
   const streams = new Map<string, Stream>();
+  // Since the service started (the 调试 panel): streams opened, refused at maxStreams, and cut for their backlog.
+  let opened = 0;
+  let refused = 0;
+  let cut = 0;
 
   function write(stream: Stream, frame: Data): boolean {
     const { res } = stream;
     if (res.writableEnded || res.destroyed) return false;
     if (!active(stream.token)) { res.end(); return false; }
     const text = `data: ${JSON.stringify(frame)}\n\n`;
-    if (res.writableLength + Buffer.byteLength(text) > maxBufferedBytes) { res.destroy(); return false; }
+    if (res.writableLength + Buffer.byteLength(text) > maxBufferedBytes) { cut++; res.destroy(); return false; }
     res.write(text);
+    stream.lastWriteAt = Date.now();
     return true;
   }
 
@@ -65,10 +74,15 @@ export function createEventStreams({ active, session, host, shells }: {
   }
 
   function open(res: ServerResponse, token: string): void {
-    if (streams.size >= maxStreams) throw new HttpError(503, 'Too many open event streams.');
+    if (streams.size >= maxStreams) {
+      refused++;
+      throw new HttpError(503, 'Too many open event streams.');
+    }
     const id = randomUUID();
-    const stream: Stream = { token, res, channels: new Map() };
+    const now = Date.now();
+    const stream: Stream = { token, res, channels: new Map(), openedAt: now, lastWriteAt: now };
     streams.set(id, stream);
+    opened++;
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'x-accel-buffering': 'no' });
     write(stream, { type: 'stream', id });
     // The client resets its idle timer on data frames, not on SSE comments.
@@ -207,6 +221,24 @@ export function createEventStreams({ active, session, host, shells }: {
     },
     close(): void {
       for (const stream of streams.values()) stream.res.end();
+    },
+    /**
+     * The 调试 panel's view (debug-snapshot.ts): every login's streams as a count, `token`'s own in the order they opened (the map's), the one
+     * named `self` marked (only when it is `token`'s). Reads only: no frame is written (write() would end a stream whose
+     * login ended), no stream id or token is returned.
+     */
+    debug(token: string, self: string | undefined): StreamsDebug {
+      const mine: StreamsDebug['mine'] = [];
+      let watched: string[] = [];
+      for (const [id, stream] of streams) {
+        if (stream.token !== token) continue;
+        const channels = [...stream.channels.values()];
+        const sessions = channels.flatMap(channel => 'session' in channel ? [channel.session] : []);
+        if (id === self) watched = sessions;
+        mine.push({ self: id === self, openedAt: stream.openedAt, lastWriteAt: stream.lastWriteAt, watches: sessions.length,
+          terminals: channels.length - sessions.length, queuedBytes: stream.res.writableLength });
+      }
+      return { total: streams.size, others: streams.size - mine.length, opened, refused, cut, mine, watched };
     },
   };
 }

@@ -2701,8 +2701,8 @@ The host service lets at most 128 pf calls wait for a slot: one more is
 refused at once with 429 `主机正忙：已有 128 个 pf 调用在排队，请稍后重试。`.
 A memory or team-message read, a team-message read mark or group change,
 and a settings write whose page has gone leave pf's queue and never run,
-as the work-item reads already did. The work-item lists share a Cell's
-`pf ops status` for 5 s.
+as the work-item reads already did. Work-item lists asked while a Cell's
+`pf ops status` read runs share that read; a read that ended is not reused.
 
 Removing a Cell's last workspace is refused (`DAEMON-409`, naming `N
 submit(s) being queued`) while a submit or automatic claim is writing its
@@ -2739,11 +2739,12 @@ the older AIHub ignores `mine=` and answers no `mine`, and a client that
 asked for `mine` refuses such an answer rather than show the unfiltered list.
 Rolling back needs nothing: no data to migrate or undo.
 
-## v0.3.0, the AIHub workflow registry: public workflows, project installs, a work item's lane pin (polyforge#286, dev.31)
+## v0.3.0, the AIHub workflow registry: published workflows, project installs, a work item's lane pin (polyforge#286, dev.31)
 
-AIHub now stores the workflows users publish. A public workflow has one
-global name (the lane name rule, `^[a-z][a-z0-9-]{0,39}$`), the user who
-first published it, and immutable versions v1, v2, …; each version keeps
+AIHub now stores the workflows users publish. A published workflow has a
+name unique across the AIHub (the lane name rule,
+`^[a-z][a-z0-9-]{0,39}$`), the user who first published it, a scope —
+global, or one project — and immutable versions v1, v2, …; each version keeps
 the lane directory's files (the authoring layout only: `workflow.yaml`,
 `README.md`, `steps|skills|fragments/<file>.md`, `tests/<file>.yaml`,
 `scripts/<file>.py`; at most 200 files, 256 KiB a file, 1 MiB in all) and
@@ -2753,20 +2754,33 @@ run as `lane_pin` (`{source, name, version, hash}`), written when it binds
 its lane and frozen at its first claim, like `bundle_name`. The built-in
 lanes never enter AIHub: they ship with the host Bundle.
 
-Who may do what: reading is open to every key; publishing a new name
-needs a human user whose key is not scoped to a project, and only that
-first publisher adds versions; deleting (a tombstone — the name is never
-reused, every version stays readable, a work item pinned to it keeps
-running, a new work item can no longer choose it) is the publisher's or
-a global admin's; installing, upgrading and uninstalling are a project
-writer's. A step agent reaches none of it: a step process holds no AIHub
+The scope is chosen at the first publish and belongs to the workflow, not
+to a version. A global workflow is readable by every key. A project
+workflow is readable only by that project's readers (its members, viewers
+included, and a global admin; not a key scoped to another project) —
+to anyone else it answers exactly as a name that does not exist — and it
+installs in its own project only; publishing it installs it there. A
+scope only widens: the original publisher can make a project workflow
+global, never the reverse. A project hard delete takes the project's
+project workflows with every version (they are installed and pinned in
+that project only); a widened one stays, and the freed name can be
+published again.
+
+Who may do what: publishing a new name needs a human user whose key is
+not scoped to a project — and, for a project workflow, the write right on
+that project; only that first publisher adds versions or widens the
+scope; deleting (a tombstone — the name is never reused, every version
+stays readable, a work item pinned to it keeps running, a new work item
+can no longer choose it) is the publisher's or a global admin's, and for
+a project workflow also that project's maintainer's; installing,
+upgrading and uninstalling are a project writer's. A step agent reaches none of it: a step process holds no AIHub
 key and the station's `/aihub` proxy refuses a step or task agent. The
 routes and their errors (existing codes only) are listed in
 `docs/design/polyforge-vnext/reference.md` §4.1, from `/workflows` on.
 
 The tables and the column ship as `deploy/sql/v0.3.1` (purely additive,
-one transaction, run-once by its probe — `0` once the three tables and
-`work_items.lane_pin` exist):
+one transaction, run-once by its probe — `0` once the three tables,
+`workflows.project_id` and `work_items.lane_pin` exist):
 
 ```sql
 -- deploy/sql/v0.3.1/upgrade.sql — the AIHub workflow registry (polyforge#286 dev.31).
@@ -2775,6 +2789,7 @@ CREATE TABLE IF NOT EXISTS workflows (
   publisher_user_id TEXT NOT NULL REFERENCES users(id),
   derived_from      TEXT,
   status            TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','deleted')),
+  project_id        TEXT REFERENCES projects(id),
   created_at        TEXT NOT NULL,
   deleted_at        TEXT,
   deleted_by        TEXT REFERENCES users(id)
@@ -2935,24 +2950,30 @@ preview rides the host's own address.
 Rolling back to dev.30: its host answers `/preview/` with 404 and its page
 has no 「预览」; nothing else needs a step.
 
-## v0.3.0, pf publishes, clones and installs public workflows (polyforge#286, dev.31)
+## v0.3.0, pf publishes, clones and installs workflows, each global or one project's (polyforge#286, dev.31)
 
 `pf workflows` gains the AIHub workflow registry's subcommands. `publish
 <lane-dir>` judges a lane the way a claiming host will and uploads it as a
-public workflow's next version (a new name takes no `--base`, a new version
-names the newest one it was reviewed against); `clone <name>[@vN] --as
-<new-name> --out <dir>` writes a built-in lane or a public version as a new
-workflow of yours and prints the publish that creates it; `install
+workflow's next version. A new workflow names its scope: `--project <p>`
+(only that project's members see it, and it is installed there with its
+first version) or `--global` (everyone on the AIHub sees it); its name is
+unique across the AIHub either way. A new version takes `--base vN`, the
+newest version it was reviewed against, and keeps the scope. `widen
+<name>` makes a project workflow global (its publisher only; a scope never
+narrows again). `clone <name>[@vN] --as <new-name> --out <dir>` writes a
+built-in lane or a published version you can see as a new workflow of
+yours and prints the publish that creates it (you add its scope); `install
 <name>[@vN] --project <p>` makes a version choosable by the project's new
 work items, upgrades it, and re-pins the project's unclaimed work items
-unless `--no-repin`; `uninstall` and `delete` take an install or a
-workflow away. Clone and install refuse access looser than the default
-unless `--yes`. The listing reads AIHub only when asked: `--public` adds
-the public catalog, `--project <p>` the project's installs with their newer
-versions; `show <name>@vN` reads a public version. Without these the
-listing's output is unchanged. The routing skill's new `workflow` verb
-routes these intents (17 routing verbs). The commands reference has the
-flags and refusals.
+unless `--no-repin` — a project workflow installs in its own project only;
+`uninstall` and `delete` take an install or a workflow away. Clone and
+install refuse access looser than the default unless `--yes`. The listing
+reads AIHub only when asked: `--public` adds the workflows you can see,
+each with its scope, `--project <p>` the project's installs with their
+scope and newer versions; `show <name>@vN` reads a published version.
+Without these the listing's output is unchanged. The routing skill's new
+`workflow` verb routes these intents. The commands reference has the flags
+and refusals.
 
 On an AIHub that predates the registry — or one whose store lacks the
 v0.3.1 schema — every registry subcommand is refused `HTTP-404: this AIHub
@@ -2966,6 +2987,7 @@ reads like any user lane under `.polyforge/workflows/`; a staging directory
 an interrupted clone leaves (`_pf-clone-*`) is skipped by every lane set,
 dev.30's included. A dev.30 pf has no registry subcommand and its routing
 skill no `workflow` verb.
+
 ## v0.3.0, the Mac app downloads its host image from the channel; 「升级镜像」 works on the Mac (polyforge#286, dev.31)
 
 The Mac app no longer carries the host image. Its package holds the local
@@ -3069,3 +3091,301 @@ Nothing is stored in an AIHub and there is no `deploy/sql` change. Rolling the
 installer back to dev.30 keeps the host on HTTPS (its `--upgrade` reads the
 saved https origin), and a dev.30 Mac app reads the moved entry as it is (an
 https address with its CA): there is nothing to migrate or undo.
+## v0.3.0, session permissions become authorization points with a new preset 防误操作; rolling back keeps them as strict or stricter (polyforge#286, dev.31)
+
+A session's permission, and each harness's 新会话默认权限, is now an
+authorization point — autonomy × files × network × confirm/deny actions ×
+strength — chosen from five presets the host words for the session's
+harness: 全部放行 (the default, unchanged: Claude still starts with
+`--permission-mode bypassPermissions` and no rule), 按需确认, **防误操作**
+(new: edits inside the project only, `git push` and destructive commands
+asked first; on Claude through an inline `--settings` whose ask rules prompt
+even under bypassPermissions), 项目内隔离 and 只读隔离 (the former 项目内授权
+and 只读, still the isolated file tools). The chip shows the preset with its
+strength tag (软约束 / 隔离); a point that is no preset shows 自定义. A preset
+this host cannot start stays listed with the host's reason. The soft presets
+bind the file and web tools and commands as written, not a script that runs
+one: they prevent accidents, they are no security boundary.
+
+- **Existing sessions and defaults read as the point they ran**: no profile
+  as 全部放行, `confirm` on Claude as 按需确认, `confirm` on Pi as the isolated
+  workspace asking before each write (shown as 自定义), `workspace` and
+  `read-only` as 项目内隔离 and 只读隔离. Nothing needs re-choosing.
+- **The routes changed shape**: `POST /api/sessions/:id/permissions` takes
+  `{access: <point> | null}` instead of `{profile}`, and the answer is
+  `{requested, active, presets, reason?}`; `POST /api/settings/session-defaults`
+  takes `{harness, access}` for the new-session point. A script that posted
+  `{profile}` gets 400. Both take the host login only, as before.
+- **A Claude session confirms its point**: the mode echoed at launch, and an
+  `init` frame that still lists a tool the point removed ends the session
+  with 「Claude 未按下发的权限启动（…）。」.
+- **On Pi, 按需确认 keeps bash and asks before each change and command**
+  (dev.30's Pi 按需确认 had no shell), through a policy extension the soft
+  presets load; 防误操作 asks before push and destructive commands the same
+  way. When the policy extension fails to load the session refuses to
+  start instead of running without it, and inside a sub-agent a call that
+  needs a confirmation is blocked (nobody can answer it there).
+- The v0.2 import's conversation starts on 按需确认 when the new-session
+  default is a hard point (项目内隔离, 只读隔离, or Pi's old 按需确认), which
+  has no shell for the import script; before, Pi's old 按需确认 stayed and the
+  script could not run.
+
+Rolling back to dev.30: `meta.json` and `session-defaults.json` keep the
+point as `access` and, beside it, the `permissionProfile` dev.30 reads,
+the same or stricter: any soft point but 全部放行 rolls back as 按需确认, so
+防误操作 asks before every change there, and on Pi it becomes the isolated
+profile, which refuses to start on a model it does not support and says
+why (failing closed, never silently 全部放行); 项目内隔离 and 只读隔离 roll back
+as themselves. dev.30 keeps the `access` key of a session it rewrites, but
+rewrites `session-defaults.json` without it when a default changes there;
+upgrading again then reads that default as its stricter profile. Upgrading
+again takes a profile changed during the rollback over the point it sat
+beside. The projection is written until
+v0.3.0 ships.
+## v0.3.0, a step's access takes effect at its dispatch: Claude rules, the pi guard, a prompt line and the header stamp (polyforge#286, dev.31)
+
+A step whose lane declares `access` now runs under it. A Claude step gets
+its rules in its own `--settings` — `files: read-only` refuses an edit
+under the capsule's `repos/` (`artifacts/` stays writable), `files:
+workspace` an edit outside the capsule, each denied command its
+`Bash(<glob>)` rule — and, with `network: open`, `WebFetch` and
+`WebSearch`; under the step's `dontAsk` Claude Code refuses such a call at
+once. A pi step's guard refuses the same writes and commands, every
+refusal starting `step access: blocked`; `network: open` changes nothing
+on pi (it has no web tool and its shell reaches the network either way)
+and is recorded as not enforced. The first part of the step's prompt
+states the access, so a refused call is not retried, and a resumed
+conversation whose access changed gets it restated. The dispatch's
+spawn-journal line records it as `access`, and the hand-off section
+header gains an Access row (授权 in Chinese) with the access in effect
+and what the harness did not enforce. A step that declares no access —
+every built-in lane's — runs exactly as before: the same arguments,
+environment, prompt, journal line and header.
+
+Rolling back to dev.30: a lane that declares `access` is refused, as the
+section "a lane step declares what its tools may touch" says. dev.30 reads a spawn-journal line carrying `access`
+with the key ignored, and the step agent directory keeps the guard's two
+new files (`access.ts`, `match.ts`), which dev.30's guard does not load,
+until a dev.31 station refreshes it again. Nothing to migrate or undo.
+
+## v0.3.0, a container engine on the host: Kiri on demand, run as root through the image's engine gate (polyforge#286, dev.31)
+
+Settings › 主机 › 开发环境 gains 容器引擎. Switched on, the host downloads
+Kiri's Debian package (`kiri_0.3.0_<amd64|arm64>.deb` from Kiri's GitHub
+release, pinned by size and sha256 in
+`apps/workstation/service/container-engine-install.ts`; a download that
+differs is refused), keeps four of its files — the engine, `kiri-init`,
+the docker CLI and buildx — in `station/containers/bin/0.3.0/`, links
+`~/.local/bin/docker` and `~/.docker/cli-plugins/docker-buildx` there
+(only where nothing else is), and the Bundle launcher runs the engine as
+its fifth component: crash restarts with backoff, a stop with every
+Bundle switch and a start by the release that runs next, the switch kept
+in `station/containers/engine.json`. Terminals and agents, work-item
+steps included, then use `docker` and `docker buildx` against
+`/var/run/docker.sock`. Switched off, the engine and its containers stop;
+images, volumes and layers stay in `station/containers/` (root's, `0700`).
+
+The engine runs as root, everything else in the host container as the
+host user, so the host image now carries a root gate,
+`/opt/polyforge/bootstrap/engine-gate.mjs`. `enter-station.sh` starts it,
+before it drops root, only in a privileged container started as root with
+`PF_STATION_USER` (`0:0` included). Its socket
+`/run/polyforge/engine.sock` is the host user's (`0600`); it runs nothing
+but `station/containers/bin/<version>/kiri daemon` with fixed arguments
+and environment, one engine at a time. The engine therefore needs the
+dev.31 host image and a privileged host container, and from this release
+both host starts give it: `compose.linux.yaml` runs the station
+`privileged: true` (entered as root with `PF_STATION_USER`, as before),
+and the Mac app's `start.mjs` runs the local host with `--privileged
+--user 0:0 --env PF_STATION_USER=1000:1000` — `node` itself, so
+`enter-station.sh` rewrites nothing and the volume keeps node's files.
+An installed Linux host becomes privileged when the installer recreates
+its container: a reinstall, or `--upgrade` (Settings' 「升级镜像」
+included); a Bundle update alone keeps the container as it was. A Mac
+starts its local host privileged once the app is updated. When the
+installer hands `station/` to another host user, `station/containers/home`
+and `station/containers/lib` keep their owners (image layers carry their
+own). On an older image the
+setting says 「主机镜像太旧，没有运行容器引擎所需的组件…」; in a container
+that is not privileged it says 「主机容器没有以特权方式启动…」; either way
+the switch cannot be turned on and nothing else changes.
+
+Privileged means the host container holds every kernel capability and
+device: root in it, and the host user and its agents through the engine
+socket, can control the machine that runs it (on a Mac, Kiri's VM). The
+default bridge network (and `-p`) needs the kernel to load nftables'
+masquerade module; on a server that disabled module loading
+(`/proc/sys/kernel/modprobe` empty) only `--network host` and
+`--network none` work, and buildx's `docker-container` builder takes
+`--driver-opt network=host`.
+
+Rollback to dev.30: a dev.30 Bundle on the new image leaves the gate
+idle — its launcher has no `containers` command and never reads
+`station/containers/` — so the engine does not run and its data stays on
+the volume; back on dev.31 with the switch still on, the engine starts
+again with it. A dev.31 Bundle on an image before dev.31 has no gate and
+shows the image message above.
+
+## v0.3.0, the built-in AIHub restores, deletes and purges from 设置, checks itself after an unclean stop and reissues a refused key (polyforge#286, dev.31)
+
+设置 › AIHub › 连接 › 内置 AIHub ends in 危险操作: 从快照恢复… (a snapshot
+to choose; the current data moves to `quarantine/<UTC>-before-<snapshot>`),
+删除数据… (data, snapshots and the switch journals move to
+`quarantine/<UTC>-deleted`; an empty store is initialized for the same
+administrator; a hub that ran starts again, a stopped one stays stopped)
+and 清空隔离区… (the entries listed when the dialog opened, deleted for
+good). Delete and purge work only once the host's name is typed. The
+launcher CLI gains `aihub delete` and `aihub purge <name>…`; `POST
+/api/host/aihub` takes `{action:'restore', snapshot}`, `{action:'delete'}`
+and `{action:'purge', names}` behind the host login (a step agent never
+reaches them; the control socket stays same-UID, as for `upgrade`). The
+quarantine line shows only for an entry newer than the one marked seen
+(「知道了」, or the owner's own restore or delete), stored in the host's
+`client-state.json` as `aihubQuarantineSeen`.
+
+A restore pf refuses before it moves anything — a snapshot whose manifest
+records a schema version this pf does not embed (`pf aihub restore` now
+refuses it `aihub-schema-newer` before the data dir is touched; the
+launcher says `aihub-snapshot-newer`), a broken snapshot, no room — leaves
+the hub as it was and drops its journal; only a restore stopped half way
+holds the hub (`aihub-restore-required`), as before. Two restores in the
+same second no longer collide: the second aside is `<UTC>-2-before-…`.
+
+The launcher writes `aihub/running.json` before it starts the hub and
+removes it when the hub exits 0. A start that finds it (a kill -9, a
+crash, a power loss) first runs the new `pf aihub check` (SQLite's
+quick_check under the store's lock, at most 10 minutes): a damaged store
+stays stopped with `aihub-integrity-failed` and the page offers the
+restore; past 10 minutes the hub starts with the notice
+`aihub-check-timeout`. Five seconds after each binding and every 10
+minutes the launcher asks the station for `GET /api/v1/me` of the default
+Cell; a typed 401 has `pf aihub init --user-id` reissue the same-named key
+for the same administrator (at most 3 times a day, 10 minutes apart, never
+while the Cell drains), after which the hub shows `aihub-key-rejected`.
+`pf aihub init --user-id` creates the user with that id, or refuses
+`aihub-identity-mismatch` with nothing written.
+
+No `deploy/sql` version and no configuration key. Rolling back to dev.30:
+dev.30 ignores `running.json`, `trash/` (its space stays taken until
+dev.31 runs again) and `aihubQuarantineSeen`, and lists the new quarantine
+entries as any other. A store a dev.31 delete created keeps the
+administrator's id, so dev.30 binds the key that delete left in
+`aihub/.issue/`; when its schema is newer than dev.30's (dev.31's
+`deploy/sql/v0.3.1`), dev.30 refuses to start the hub with
+`aihub-schema-newer`, and the snapshots went to quarantine with the
+deleted data, so a revert cannot restore one — move the data back by hand
+(`apps/workstation/README.md`, 内置 AIHub). A delete killed after its data
+moved and before the empty store was initialized must be finished by
+dev.31: dev.30 would create the administrator under a new id, which the
+default Cell refuses (`aihub-identity-failed`). A key dev.31 reissued
+(after a 401) is not in the snapshot a revert to dev.30 restores: dev.30
+then serves the built-in AIHub, but the hub refuses the default Cell's
+key (`AUTH-401`) and dev.30 has no reissue; going forward to dev.31 again
+reissues it at its first start.
+## v0.3.0, `pf queue --mine`; the dashboard's 只看我的 is filtered by the AIHub and counts the queue; a step past 60 minutes is marked (polyforge#286, dev.31)
+
+`pf queue --mine any|reported|assigned|ran` lists only the work items of
+the AIHub key's user: filed by them (`reported`), assigned to them
+(`assigned`; a claim assigns the claiming machine's operator), in a session
+on a machine they operate (`ran`), or any of these (`any`). It works with
+`--project`, `--readable`, the merged mapping, `--status`, `--bundle`,
+`--attr`, `--limit`, `--summary` and `--after`, and is refused with
+`--ready`; the value is required. The AIHub filters and echoes the value;
+against an AIHub before dev.31, which ignores the parameter and answers
+every work item, `pf queue --mine` fails with exit 1 (`queue --mine: this
+AIHub does not filter the list by owner …`) instead of showing that list.
+The shared AIHub is upgraded first, as in every release.
+
+The host page's AIHub dashboard reads 只看我的 through that filter
+(`--mine any`) instead of reading up to 200 whole work items per status
+and filtering them on the host. 我的排队 is a real count now, 执行 lists
+my queued work items too, and a work item running on a machine I operate
+counts as mine even when someone else filed it. On an AIHub before dev.31,
+只看我的 says 「此 AIHub 版本过旧，不支持「只看我的」……」 and lists
+nothing; 运维视角 is unchanged.
+
+In 执行, the 已运行 cell turns amber with 「本步已超过 60 分钟」 when the
+current step's start is known — a work item this host runs, or the
+heartbeat's live data — and the step has run more than 60 minutes. The
+threshold is fixed, not a setting.
+
+No file, socket message or table changed. The host's dashboard routes keep
+their parameters; `GET /api/dashboard/active` no longer answers `capped`,
+and its `lens=mine` cursor is the AIHub's now.
+
+Rolling back to dev.30 needs nothing: dev.30's host filters 只看我的 on the
+host again from up to 200 whole work items per status, and shows 「—」 with
+「dev.31 起提供 · 摘要行不带提单人」 for my queue. A 只看我的 page past the
+first that stays open across the rollback answers 「翻页位置无效，请刷新列表。」
+once; 刷新 starts again at the first page. dev.30's pf knows no `--mine`
+(`flag provided but not defined: -mine`).
+## v0.3.0, hosts run a public workflow by the version a work item pins (polyforge#286, dev.31)
+
+A project's lane set now has a third source: besides the built-in lanes
+and the mapped workspace's user lanes, the public workflows the project
+installed (`pf workflows install`). A name resolves built-in first, then
+installed, then user: a public workflow named like a built-in lane of the
+host's release is not selectable on that host, and a user lane named like
+an installed one is shadowed by it (`pf doctor`'s `workflow lanes` row
+warns, naming the user lane and the install).
+
+The station writes a work item's `lane_pin` when it binds a lane — a
+create or re-bind through its `/aihub` proxy (`pf file create --bundle`,
+the page, `pf file edit --bundle`) and a step's `pf step hub file --lane`
+— with the pin it resolves: the built-in lane, the project's installed
+version and its content hash, or the user lane and its content hash. A
+lane the station cannot resolve, or an AIHub without the registry, gets
+no pin and is created as before; its first claim then sends the pin its
+lane set resolves and AIHub keeps it on that first claim only.
+
+Whichever host claims a work item runs the lane its pin names. A public
+pin's version is taken from the capsule chain's snapshot when that hashes
+to it, else from the host's lane cache, else fetched from AIHub by its
+content hash with the Cell's credential (a step never reaches the
+registry) and re-hashed before it is used — another hash refuses the
+claim; an archive AIHub does not show that credential ends the claim
+blocked with the reason. A host that cannot carry the pin refuses the
+claim and the work item stays queued (`WFC-123`). A re-claim whose lane differs from the
+capsule's snapshot (a host Bundle of another release, an edited user lane,
+an explicit re-pin) appends an event section to `handoff.md` naming both
+content hashes. A public version whose steps loosen an access key past
+the built-in default ends the claim blocked, naming the keys, until the
+host's operator confirms them; confirm, then `pf resume`.
+`pf resume <id> --lane-version vN` moves a blocked work item's public pin
+to version N (recorded as `lane_repinned`) before it resumes.
+
+Two Host files are new under the data dir: `lanes/<hex>/<name>/`, the
+read-only cache of the versions this host ran (bounded at 256 MiB, least
+recently used first, never a version a local unfinished capsule pins; a
+`lanes/.tmp-*` directory is a download a kill -9 cut short and goes at the
+next start), and `lane-confirmations.json`, the host's confirmations. No
+conf key changes.
+
+Rolling back a host to dev.30 against a dev.31 AIHub: dev.30 never reads
+`lanes/` or `lane-confirmations.json`, and drops a work item's `lane_pin`
+(an unknown field). It resolves a work item's lane by name in its own lane
+set (built-in plus user lanes), so a work item on a public workflow is
+`WFC-123` there and stays queued — it never runs a wrong lane, unless the
+dev.30 host's workspace keeps a user lane of the same name, which then
+runs as dev.30 always ran it. A capsule a dev.31 host already snapshotted
+from a public workflow (its marker says `source: public`, which dev.30
+does not read) continues across a dev.30 restart from that snapshot; a
+re-claim on dev.30 stays queued. Work items on built-in lanes run as
+before. No transition code.
+
+## v0.3.0, the host page's 调试 panel (polyforge#286, dev.31)
+
+The host page gains a read-only 调试 panel: on a desktop the top bar's 调试
+icon (a bug) opens it under the bar; on a phone it is 设置 › 主机 › 调试. It
+shows this page's connections to its host (its requests, its event stream,
+and how many of HTTP/1.1's six connections per origin this browser's pages
+hold on the host) and the host's session runtimes, as states, counts and
+times, with one sentence per issue and 复制 JSON for a report. While it shows
+and the page is visible it reads the new `GET /api/workstation/debug` every
+2 s; the route reads the service's memory only, changes nothing and answers
+the host login only (a step or task agent cannot reach it).
+
+Nothing is stored: no file, table, client-state key or `deploy/sql` change.
+Rolling back to dev.30 needs nothing: the panel goes with the page, and a
+dev.31 page still open on a host rolled back reads 「主机返回 HTTP 404（主机版本不提供调试快照）」
+until it is reloaded.

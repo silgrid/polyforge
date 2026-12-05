@@ -23,12 +23,13 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// registryWriter is the registry's identity gate for a write outside a
-// project (publish, delete): a human user whose api key is not scoped to
-// a project (OD-WD1 / OD-AM14 — a machine user's key and a project-scoped
-// key never write the global registry; the "create a project" precedent).
-// Who among those may write a given workflow (its original publisher, an
-// admin's delete) is the store's check (core.RegistryManager).
+// registryWriter is the registry's identity gate for every registry write
+// (publish, delete, widen): a human user whose api key is not scoped to a
+// project (OD-WD1 / OD-AM14 — a machine user's key and a project-scoped
+// key never write the registry, a project workflow's included: owner
+// 12-05; the "create a project" precedent). Who among those may write a
+// given workflow (its original publisher, an admin's or the project
+// maintainer's delete) is the store's check (core.RegistryManager).
 func registryWriter(idn *identity) error {
 	if idn.UserType != "human" {
 		return core.Fail(api.ErrAuthForbidden, "", "the workflow registry takes publishes and deletes from a human user's key only (this key is a %s user's)", idn.UserType)
@@ -39,8 +40,34 @@ func registryWriter(idn *identity) error {
 	return nil
 }
 
-// hWorkflowCatalog serves GET /api/v1/workflows: the active public
-// workflows (include_deleted=1 adds the tombstones). Any key reads it.
+// viewer reads the caller's view of project workflows (owner 12-05)
+// before any registry call: the project read rule (a member of any role,
+// or a global admin), a key scoped to another project seeing none (no
+// AUTH-403: an invisible workflow answers as an unknown one), and the
+// memberships' roles (a project workflow's maintainer delete).
+func (s *Server) viewer(idn *identity) (core.Viewer, error) {
+	v := core.Viewer{Admin: idn.Role == "admin", Roles: map[string]string{}}
+	if idn.KeyScope != nil {
+		v.Scope = *idn.KeyScope
+	}
+	rows, err := s.DB.Query(`SELECT project_id, role FROM project_members WHERE user_id=?1`, idn.UserID)
+	if err != nil {
+		return v, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var project, role string
+		if err := rows.Scan(&project, &role); err != nil {
+			return v, err
+		}
+		v.Roles[project] = role
+	}
+	return v, rows.Err()
+}
+
+// hWorkflowCatalog serves GET /api/v1/workflows: the active workflows the
+// caller sees — every global one and the project workflows of the
+// projects it reads (include_deleted=1 adds the tombstones).
 func (s *Server) hWorkflowCatalog(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	include := false
 	switch v := r.URL.Query().Get("include_deleted"); v {
@@ -50,17 +77,26 @@ func (s *Server) hWorkflowCatalog(w http.ResponseWriter, r *http.Request, idn *i
 	default:
 		return core.Fail(api.ErrCoreBadInput, "", "include_deleted=%q: want 1 or true", v)
 	}
-	cat, err := s.Registry.Catalog(include)
+	v, err := s.viewer(idn)
+	if err != nil {
+		return err
+	}
+	cat, err := s.Registry.Catalog(include, v)
 	if err != nil {
 		return err
 	}
 	return reply(w, http.StatusOK, cat)
 }
 
-// hGetWorkflow serves GET /api/v1/workflows/{name}: one workflow (a
-// tombstone included) with every version. Any key reads it.
+// hGetWorkflow serves GET /api/v1/workflows/{name}: one workflow the
+// caller sees (a tombstone included) with every version; an invisible
+// project workflow is the unknown name's CORE-404.
 func (s *Server) hGetWorkflow(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	wf, err := s.Registry.Workflow(r.PathValue("name"))
+	v, err := s.viewer(idn)
+	if err != nil {
+		return err
+	}
+	wf, err := s.Registry.Workflow(r.PathValue("name"), v)
 	if err != nil {
 		return err
 	}
@@ -68,13 +104,17 @@ func (s *Server) hGetWorkflow(w http.ResponseWriter, r *http.Request, idn *ident
 }
 
 // hGetWorkflowVersion serves GET /api/v1/workflows/{name}/versions/{version}:
-// one version with its manifest. Any key reads it.
+// one version with its manifest, of a workflow the caller sees.
 func (s *Server) hGetWorkflowVersion(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	n, err := strconv.ParseInt(r.PathValue("version"), 10, 64)
 	if err != nil || n <= 0 {
 		return core.Fail(api.ErrCoreBadInput, "", "version %q: want a positive integer", r.PathValue("version"))
 	}
-	v, err := s.Registry.Version(r.PathValue("name"), n)
+	see, err := s.viewer(idn)
+	if err != nil {
+		return err
+	}
+	v, err := s.Registry.Version(r.PathValue("name"), n, see)
 	if err != nil {
 		return err
 	}
@@ -85,14 +125,19 @@ var archiveHexRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // hWorkflowArchive serves GET /api/v1/workflow-archives/{hash}: the
 // archive bytes of the version whose content hash is sha256:{hash} (a
-// tombstone's too — a pinned work item keeps running). Any key reads it;
-// the station fetches by a work item's pin with its Cell credential.
+// tombstone's too — a pinned work item keeps running), read from a
+// workflow the caller sees; the station fetches by a work item's pin with
+// its Cell credential (a member of the work item's project).
 func (s *Server) hWorkflowArchive(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	hash := r.PathValue("hash")
 	if !archiveHexRe.MatchString(hash) {
 		return core.Fail(api.ErrCoreBadInput, "", "archive hash %q: want the 64 lowercase hex digits of a content hash", hash)
 	}
-	archive, err := s.Registry.Archive("sha256:" + hash)
+	see, err := s.viewer(idn)
+	if err != nil {
+		return err
+	}
+	archive, err := s.Registry.Archive("sha256:"+hash, see)
 	if err != nil {
 		return err
 	}
@@ -104,7 +149,9 @@ func (s *Server) hWorkflowArchive(w http.ResponseWriter, r *http.Request, idn *i
 }
 
 // hPublishWorkflow serves POST /api/v1/workflows/{name}/versions: base 0
-// creates the name, base N adds N+1 (the original publisher only).
+// creates the name with its scope — global, or a project the caller
+// writes (the project write gate, an active project) — and base N adds
+// N+1 (the original publisher only, on a workflow it sees).
 func (s *Server) hPublishWorkflow(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	if err := registryWriter(idn); err != nil {
 		return err
@@ -113,7 +160,18 @@ func (s *Server) hPublishWorkflow(w http.ResponseWriter, r *http.Request, idn *i
 	if err := decodeBody(r, &req); err != nil {
 		return err
 	}
-	v, err := s.Registry.Publish(r.PathValue("name"), req, idn.UserID)
+	projectID := ""
+	if req.Base == 0 && req.Scope == api.WorkflowScopeProject && req.Project != "" {
+		var err error
+		if projectID, err = s.projectWriteGate(idn, req.Project); err != nil {
+			return err
+		}
+	}
+	see, err := s.viewer(idn)
+	if err != nil {
+		return err
+	}
+	v, err := s.Registry.Publish(r.PathValue("name"), req, idn.UserID, projectID, see)
 	if err != nil {
 		return err
 	}
@@ -121,12 +179,35 @@ func (s *Server) hPublishWorkflow(w http.ResponseWriter, r *http.Request, idn *i
 }
 
 // hDeleteWorkflow serves DELETE /api/v1/workflows/{name}: the tombstone,
-// by the original publisher or a global admin.
+// by the original publisher or a global admin, a project workflow also by
+// that project's maintainer.
 func (s *Server) hDeleteWorkflow(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	if err := registryWriter(idn); err != nil {
 		return err
 	}
-	wf, err := s.Registry.Delete(r.PathValue("name"), idn.UserID, idn.Role == "admin")
+	see, err := s.viewer(idn)
+	if err != nil {
+		return err
+	}
+	wf, err := s.Registry.Delete(r.PathValue("name"), idn.UserID, see)
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, wf)
+}
+
+// hWidenWorkflow serves POST /api/v1/workflows/{name}/widen: a project
+// workflow becomes global, by its original publisher (a scope never
+// narrows).
+func (s *Server) hWidenWorkflow(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	if err := registryWriter(idn); err != nil {
+		return err
+	}
+	see, err := s.viewer(idn)
+	if err != nil {
+		return err
+	}
+	wf, err := s.Registry.Widen(r.PathValue("name"), idn.UserID, see)
 	if err != nil {
 		return err
 	}
@@ -175,7 +256,11 @@ func (s *Server) hInstallWorkflow(w http.ResponseWriter, r *http.Request, idn *i
 	if err := decodeBody(r, &req); err != nil {
 		return err
 	}
-	res, err := s.Registry.Install(projectID, r.PathValue("name"), req, idn.UserID)
+	see, err := s.viewer(idn)
+	if err != nil {
+		return err
+	}
+	res, err := s.Registry.Install(projectID, r.PathValue("name"), req, idn.UserID, see)
 	if err != nil {
 		return err
 	}

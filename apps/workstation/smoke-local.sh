@@ -6,8 +6,9 @@
 # directories (owners, content in both directions, PF_STATION_WORKSPACE_HOST),
 # the Unix sockets on the bound data directory, the Bundle status (stage 0: running
 # and ready; works before anything is published to the channel), a repeat install,
-# the resource limits (70 % default, kept after docker update, given values) and
-# the recreation of the container with its data kept.
+# the resource limits (70 % default, kept after docker update, given values), the
+# privileged station with the image's engine gate listening (dev.31; the image must
+# carry kiri/engine-gate.mjs) and the recreation of the container with its data kept.
 #   --https        HTTPS front on workstation.localhost
 #   --http-remote  HTTP on a host name that is not loopback (published on
 #                  127.0.0.1 with --bind); needs a station that accepts HTTP
@@ -135,6 +136,10 @@ check_limits() {
   [[ $(((nano + 5000000) / 10000000)) == $((cpus * 100)) && $memory == $((mib << 20)) && $swap == "$memory" ]] ||
     fail "$phase: station NanoCpus Memory MemorySwap are $actual, expected $cpus CPUs and $mib MiB"
   printf 'PASS: %s limits NanoCpus Memory MemorySwap = %s\n' "$phase" "$actual"
+  # Privileged since dev.31 (compose.linux.yaml): the entrypoint started the container engine's gate as root.
+  [[ $("${engine[@]}" container inspect --format '{{.HostConfig.Privileged}}' "$(container station)") == true ]] ||
+    fail "$phase: the station is not privileged"
+  "${engine[@]}" exec "$(container station)" test -S /run/polyforge/engine.sock || fail "$phase: no engine gate in the station"
 }
 request=(curl -q --noproxy '*' --max-time 5 -sS)
 if [[ $mode != loopback ]]; then request+=(--resolve "$ws_host:$port:127.0.0.1"); fi

@@ -5,6 +5,7 @@
 // and one slim row under it: 添加附件, model, Effort, 权限档 and the context use.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
+import { permissionView } from './permission-views.ts';
 
 const model = { id: 'glm-5.3', provider: 'fixture' };
 const catalog = { models: [{ ...model, name: 'glm-5.3', efforts: ['low', 'medium', 'high'] },
@@ -42,8 +43,7 @@ export async function openComposerSession(page: Page, request: APIRequestContext
   expect((await request.post('/__fixture/reset', { data: { usage: { usedTokens: 41_200, contextWindow: 200_000 } } })).ok()).toBe(true);
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: history, entryIds: history.map((_, index) => `entry-${index}`), hasMore: false } } }));
-  await page.route('**/api/sessions/seed-pi/permissions', route => route.fulfill({ json: {
-    requested: 'workspace', active: 'workspace', available: ['confirm', 'workspace', 'unknown'] } }));
+  await page.route('**/api/sessions/seed-pi/permissions', route => route.fulfill({ json: permissionView({ requested: 'workspace', active: 'workspace' }) }));
   await page.route('**/api/agent/*', route => {
     const body = route.request().postDataJSON();
     if (body?.type !== 'get_harness_options') return route.continue();

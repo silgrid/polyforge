@@ -11,6 +11,8 @@ import { Auth, sameOrigin } from './auth.ts';
 import { ClaudeAccount, maxClaudeLoginRequestBytes } from './claude-account.ts';
 import { createClientState, maxClientStateRequestBytes } from './client-state.ts';
 import { createDashboardRoute } from './dashboard.ts';
+import { debugPath, handleDebug } from './debug-snapshot.ts';
+import type { DebugSources } from './debug-snapshot.ts';
 import { createDevices } from './devices.ts';
 import { authorizedCwd } from './config.ts';
 import type { Config } from './config.ts';
@@ -23,6 +25,7 @@ import { createGitIdentity } from './git-identity.ts';
 import { createHarnesses } from './harnesses.ts';
 import { SessionHost } from './host.ts';
 import { createHostAihub } from './host-aihub.ts';
+import { createHostContainers } from './host-containers.ts';
 import { createHostEnv } from './host-env.ts';
 import { createHostRemote } from './host-remote.ts';
 import { createHostImage } from './host-image.ts';
@@ -37,8 +40,8 @@ import { createMigrations } from './migrations.ts';
 import { createOrigins, remoteRefusal } from './origins.ts';
 import { createPreview, hostPorts, isPreviewTarget, rawReply } from './preview.ts';
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
-import { harnessUpdateBlock, isPermissionProfile, needsAttestation } from './permissions.ts';
-import type { PermissionProfile } from './permissions.ts';
+import type { Access } from '@polyforge/harness/access';
+import { harnessUpdateBlock, needsAttestation, postedAccess } from './permissions.ts';
 import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from './pi-background.ts';
 import { steerMessage, steerPiSubagent } from './pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from './pi-worktree.ts';
@@ -75,6 +78,7 @@ const readOnlySession = '工作空间已删除，此会话只读：可以查看�
 const agentRoute = /^\/api\/agent\/([A-Za-z0-9_-]{1,128})(\/lease)?$/;
 
 export function createStation(config: Config, nativeAdapters: Record<Harness, Adapter>, harnesses = createHarnesses(config)) {
+  const startedAt = Date.now();
   const { state, workspace, web } = config;
   const { executable } = harnesses;
   // PF_STATION_ORIGIN and, while 对外访问 is connected, the tailnet name: each request is answered on the one its
@@ -142,6 +146,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // GET/POST /api/host/env (开发环境, host-env.ts): language toolchains through mise; progress goes to every open page.
   const hostEnv = createHostEnv({ state, stationIssue: config.stationIssue, broadcast: frame => events.broadcast(frame) });
   routes.push(hostEnv.handle);
+  // GET/POST /api/host/containers (开发环境 › 容器引擎, host-containers.ts): Kiri installed on demand, run by the Bundle
+  // launcher through the image's engine gate. Host login cookie only (no step agent); a POST is admitted as a write.
+  const containers = createHostContainers({ state, bootstrap: config.bootstrap, stationIssue: config.stationIssue });
+  routes.push(containers.handle);
   // 预览 (preview.ts): /preview/<port>/ to a dev server inside the host behind the host login, never to the host's own
   // services; GET /api/preview/ports is the page's list. Step agents hold no host login: neither answers them.
   const preview = createPreview({ denied: [...hostPorts, config.port], workspace });
@@ -244,6 +252,16 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   let checkingMaintenance = false;
   let maintenance: { owner: string; expiresAt: number } | undefined;
 
+  // The 调试 panel's readers (debug-snapshot.ts): each reads, none changes what it reads — the lease is compared, never
+  // dropped (currentMaintenance would), and only the hosts already made are listed (hostFor would make one).
+  const debugSources: DebugSources = {
+    startedAt,
+    maintenance: () => checkingMaintenance || (maintenance !== undefined && performance.now() < maintenance.expiresAt),
+    streams: (token, self) => events.debug(token, self),
+    terminals: () => ({ running: workspaceShell.running, detached: workspaceShell.detached }),
+    sessions: () => [...hosts.values()].map(host => host.debug()),
+  };
+
   function currentMaintenance() {
     if (maintenance && performance.now() >= maintenance.expiresAt) maintenance = undefined;
     return maintenance;
@@ -271,7 +289,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         const { running, awaitingInput } = host.status();
         return running || awaitingInput;
       });
-      if (writes || harnesses.busy || workspaceShell.busy || claudeAccount.busy || github.busy || remote.busy || hostEnv.busy || active()) throw new HttpError(409, 'Workstation is busy.');
+      if (writes || harnesses.busy || workspaceShell.busy || claudeAccount.busy || github.busy || remote.busy || hostEnv.busy || containers.busy || active()) throw new HttpError(409, 'Workstation is busy.');
       // Reserve write admission before observing hosts. Their lock snapshots also
       // cover native activity and retiring or dispatching runtimes outside a turn.
       checkingMaintenance = true;
@@ -304,8 +322,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     if (closing) throw new HttpError(503, shuttingDown, { accepted: false });
   }
 
-  function verifyPermissionWrite(token: string, harness: Harness, profile: PermissionProfile | undefined) {
-    if (!needsAttestation(harness, profile)) return () => authorizeRequest(token);
+  function verifyPermissionWrite(token: string, harness: Harness, access: Access | undefined) {
+    if (!needsAttestation(access)) return () => authorizeRequest(token);
     const revision = harnesses.revision(harness);
     return () => {
       authorizeRequest(token);
@@ -525,6 +543,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     const token = auth.authenticated(req);
     if (!token) throw refused(401, loginRequired, { accepted: false });
     if (path === '/api/workstation/maintenance') return changeMaintenance(req, res, url, token, origin);
+    // A read for the 调试 panel: before write admission, so another method is 405 and a maintenance lease never holds it.
+    if (path === debugPath) return handleDebug(req, res, url, token, debugSources, authorizeRequest);
 
     const agent = method === 'POST' && path === '/api/agent/new' ? null : agentRoute.exec(path);
     let writing = false;
@@ -577,7 +597,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         const verify = () => authorizeRequest(token);
         if (updating) {
           await harnesses.update(harness, verify, () =>
-            harnessUpdateBlock(harness, sessionDefaults.initialOptions(harness)?.permissionProfile, store.sessions.values()));
+            harnessUpdateBlock(harness, sessionDefaults.initialOptions(harness)?.access, store.sessions.values()));
         }
         else await harnesses.initialize(harness, verify);
       }
@@ -639,8 +659,11 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       if (method === 'POST') {
         const body = await readJson(req, 4096);
         verify();
-        const verifyWrite = isHarness(body.harness) && body.field === 'permission' && isPermissionProfile(body.value)
-          ? verifyPermissionWrite(token, body.harness, body.value) : verify;
+        // A new-session default point ({harness, access}); the defaults service words a body that does not read.
+        let point: Access | undefined;
+        try { point = isHarness(body.harness) && Object.hasOwn(body, 'access') ? postedAccess(body, ['harness', 'access']) : undefined; }
+        catch { point = undefined; }
+        const verifyWrite = point && isHarness(body.harness) ? verifyPermissionWrite(token, body.harness, point) : verify;
         return json(res, 200, catalogsChanged(await sessionDefaults.write(body, verifyWrite)));
       }
       throw new HttpError(405, 'Method not allowed.');
@@ -775,12 +798,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         authorizeRequest(token);
         return json(res, 200, await host.permissions(() => authorizeRequest(token)));
       }
-      const input = await readJson(req, 256);
-      if (Object.keys(input).length !== 1 || (input.profile !== null && !isPermissionProfile(input.profile))) {
-        throw new HttpError(400, 'Expected a supported permission profile identifier or null.', { accepted: false });
-      }
-      const profile = input.profile ?? undefined;
-      return json(res, 200, await host.configurePermissions(profile, verifyPermissionWrite(token, session.harness, profile)));
+      // {access: <point> | null}: the host login cookie only (authorizeRequest), which a step agent does not hold.
+      const access = postedAccess(await readJson(req, 4096), ['access']);
+      return json(res, 200, await host.configurePermissions(access, verifyPermissionWrite(token, session.harness, access)));
     }
     // A Pi session's background work (pi-background.ts): a command's log, a sub-agent's own session, a stop, and a
     // steer for a running sub-agent (pi-steer.ts), and an isolated sub-agent's worktree (pi-worktree.ts).
@@ -1015,6 +1035,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     // A login's or serve's CLI ends with the station; tailscaled is the launcher's and stays.
     const remoteClosed = remote.close();
     const envClosed = hostEnv.close();
+    // An install stops (its scratch directory goes); the engine is the launcher's and stays.
+    const containersClosed = containers.close();
     // Terminals tell their pages why (an exit frame) before the streams end.
     const shellClosed = workspaceShell.close();
     hostMemory.stop();
@@ -1026,7 +1048,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       server.close(() => resolve());
       server.closeAllConnections();
     });
-    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, remoteClosed, envClosed, shellClosed, ...forks]);
+    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, remoteClosed, envClosed, containersClosed, shellClosed, ...forks]);
   }
 
   return { server, close, origins };

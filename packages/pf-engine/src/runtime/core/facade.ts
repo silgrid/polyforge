@@ -32,7 +32,7 @@ export function runtimeFacade(r: Runtime): seams.RuntimeFacade {
     canonicalID: (wi) => canonicalID(r, wi),
     start: (signal, wi, opts) => start(r, signal, wi, opts),
     loadWorkspace: (project) => loadWorkspace(r, project),
-    checkBundle: (wi, project, bundle) => checkBundle(r, wi, project, bundle),
+    checkBundle: (wi, project, bundle, pin) => checkBundle(r, wi, project, bundle, pin ?? null),
     refusedBundles: (pairs) => refusedBundles(r, pairs),
     stop: (signal, wi, reason) => stop(r, signal, wi, reason),
     driverAnswerHandle: (wi) => driverAnswerHandle(r, wi),

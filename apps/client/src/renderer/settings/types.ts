@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react';
 import type { InitResult, WorkspaceDeletePlan, WorkspaceIndex } from '@polyforge/shared';
-import type { BindingResult, Harness, ListFailure, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted } from '../../shared/contract.ts';
+import type { AccessPoint, BindingResult, Harness, ListFailure, PermissionChoice, PermissionPreset, ProjectCandidates, WorkspaceAdded, WorkspaceBinding,
+  WorkspaceDeleted } from '../../shared/contract.ts';
 import type { HarnessSetup } from '../useHarnessSetup.ts';
 import type { ThemeChoice } from '../ui/theme.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, ModelProbe, ModelProbeResult, SetModelsInput } from './connection-types.ts';
@@ -14,7 +16,8 @@ export type SettingsPage =
   | 'workstation' | 'hosts' | 'github' | 'git-identity' | 'remote' | 'devices' | 'environment'
   | 'models' | 'subagents' | 'tiers'
   | 'cells' | 'projects' | 'users'
-  | 'workspaces';
+  | 'workspaces'
+  | 'debug';
 /**
  * What an opening puts the focus on once it shows: `key` the selected host's or AIHub's key field, `pair` 手机's
  * 添加手机, `name` and `enabled` the selected workspace's name field and 启用 switch.
@@ -40,7 +43,8 @@ export type SettingsPlace = SettingsTarget & { page?: SettingsPage };
 export type SettingsAction<T = void> = (input: T) => void | Promise<void>;
 /** 使用偏好 › 入门's steps: a host to work on, a model connection, a first session. */
 export type SettingsOnboardingStep = 'workstation' | 'connection' | 'session';
-export type SettingsChoice = { value: string; label: string };
+/** A select's choice; `disabled` lists it without letting it be picked (a preset this host cannot start). */
+export type SettingsChoice = { value: string; label: string; disabled?: boolean };
 
 export type SettingsWorkstation = {
   id: string;
@@ -110,19 +114,17 @@ export type SettingsHarnessDefaults = {
   harness: Harness;
   model?: string;
   modelOptions?: readonly SettingsChoice[];
-  permission?: string;
-  permissionOptions?: readonly SettingsChoice[];
-  permissionDescription?: string;
+  /** The new-session point: the host's preset table, worded for the harness, as a session's chip has it. */
+  permission?: { requested: PermissionChoice; presets: readonly PermissionPreset[]; description?: string };
   effort?: string;
   effortOptions?: readonly SettingsChoice[];
   effortDescription?: string;
 };
 
-export type SettingsHarnessChange = {
-  harness: Harness;
-  field: 'model' | 'permission' | 'effort';
-  value: string;
-};
+/** A model or Effort field's new value, or the new-session point (one the host gave, posted back as `{harness, access}`). */
+export type SettingsHarnessChange =
+  | { harness: Harness; field: 'model' | 'effort'; value: string }
+  | { harness: Harness; access: AccessPoint };
 
 export type SettingsCell = {
   id: string;
@@ -207,7 +209,13 @@ export type SettingsViewProps = {
   place?: SettingsPlace;
   /** Each page the dialog goes to, to open on it next time (S17). */
   onNavigate?: (page: SettingsPage) => void;
+  /** 设置 › 主机 › 调试 on a phone: App's 调试 panel, `active` while the page shows (debug/DebugPanel.tsx). */
+  debugPanel?: (active: boolean) => ReactNode;
   workstation?: SettingsWorkstation;
+  /** 设置 › AIHub › 内置: the quarantine entry the owner has seen (client-state's aihubQuarantineSeen). */
+  aihubQuarantineSeen?: string;
+  /** Records it (「知道了」, or after the owner's own restore or delete); rejects when the host did not store it. */
+  onSeeAihubQuarantine?: (name: string) => Promise<void>;
   claudeLoginEnabled?: boolean;
   preferences?: SettingsPreferences;
   onChangePreferences?: SettingsAction<Partial<SettingsPreferences>>;

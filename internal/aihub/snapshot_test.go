@@ -383,6 +383,34 @@ func TestAihubRestore(t *testing.T) {
 		}
 	})
 
+	t.Run("a snapshot of a newer schema is refused before the data dir is touched", func(t *testing.T) {
+		w := newRestoreWorld(t)
+		m, err := readManifest(w.snap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Schema = append(append([]string(nil), m.Schema...), "v0.99.0")
+		raw, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(w.snap, snapshotManifestFile), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var out, errb bytes.Buffer
+		if code := restoreMain([]string{"--data-dir", w.dir, "--from", w.snap, "--aside", w.aside}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "aihub-schema-newer") {
+			t.Fatalf("a newer snapshot: %d %q, want exit 1 with aihub-schema-newer", code, errb.String())
+		}
+		if n := countUsers(t, w.dir); n != w.after {
+			t.Fatalf("a refused restore must leave the data dir as it was (users %d, want %d)", n, w.after)
+		}
+		for _, p := range []string{w.aside, filepath.Dir(w.aside), w.dir + ".restore", w.dir + ".restore.partial"} {
+			if _, err := os.Stat(p); !os.IsNotExist(err) {
+				t.Fatalf("a refused restore must leave nothing at %s", p)
+			}
+		}
+	})
+
 	t.Run("a taken aside is refused, nothing moved", func(t *testing.T) {
 		w := newRestoreWorld(t)
 		if err := os.MkdirAll(w.aside, 0o750); err != nil {

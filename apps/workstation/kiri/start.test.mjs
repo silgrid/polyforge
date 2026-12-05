@@ -176,12 +176,15 @@ test('first start: verifies and loads the base archive, runs it, and records it 
     '--pull', 'never', '--mount', 'type=volume,src=polyforge-kiri-state,dst=/var/lib/polyforge/station',
     '--entrypoint', '/opt/polyforge/bootstrap/enter-station.sh', NEW,
     '/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs', 'status']);
+  // Privileged and entered as root (dev.31): enter-station.sh starts the engine gate, then becomes node (1000:1000,
+  // the image's own user, so nothing is rewritten) for the bootstrap, as on Linux.
   assert.deepEqual(log.find(c => c.args[1] === '--detach').args, ['run', '--detach', '--rm', '--init',
+    '--privileged', '--user', '0:0',
     '--name', 'polyforge-kiri-workstation', '--label', 'ai.silgrid.polyforge.host=1',
     '--platform', platform, '--pull', 'never', '--publish', `127.0.0.1:${f.port}:30141/tcp`,
     '--mount', 'type=volume,src=polyforge-kiri-state,dst=/var/lib/polyforge/station',
     '--mount', 'type=volume,src=polyforge-kiri-workspace,dst=/workspace',
-    '--env', `PF_STATION_ORIGIN=${f.origin}`, '--env', 'PF_STATION_PASSWORD', NEW]);
+    '--env', `PF_STATION_ORIGIN=${f.origin}`, '--env', 'PF_STATION_USER=1000:1000', '--env', 'PF_STATION_PASSWORD', NEW]);
   assert.deepEqual(log.find(c => c.args[0] === 'exec').args,
     ['exec', container, '/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs', 'status']);
   assert.deepEqual(await f.hostImage(), recorded(NEW));
@@ -422,6 +425,7 @@ test('passes the host owner and the built-in AIHub default to the container thro
   const log = await f.log();
   const run = log.find(c => c.args[1] === '--detach');
   assert.deepEqual(run.args.slice(run.args.indexOf('--env')), ['--env', `PF_STATION_ORIGIN=${f.origin}`,
+    '--env', 'PF_STATION_USER=1000:1000',
     '--env', 'PF_STATION_PASSWORD', '--env', 'PF_STATION_OWNER_LOGIN', '--env', 'PF_STATION_OWNER_NAME',
     '--env', 'PF_STATION_AIHUB_DEFAULT', NEW]);
   assert.deepEqual(run.station, { PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: name, PF_STATION_AIHUB_DEFAULT: 'on' });
@@ -443,7 +447,7 @@ test('leaves out an owner value with a control character and a default other tha
     env: { PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: 'bad\nname', PF_STATION_AIHUB_DEFAULT: 'yes' } });
   await f.run();
   const run = (await f.log()).find(c => c.args[1] === '--detach');
-  assert.deepEqual(run.args.filter((arg, i) => run.args[i - 1] === '--env').slice(1), ['PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN']);
+  assert.deepEqual(run.args.filter((arg, i) => run.args[i - 1] === '--env').slice(2), ['PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN']);
   assert.deepEqual(run.station, { PF_STATION_OWNER_LOGIN: 'alice' });
 });
 

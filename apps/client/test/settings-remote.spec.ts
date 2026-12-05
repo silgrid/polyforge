@@ -33,8 +33,8 @@ async function open(page: Page, remote?: Record<string, unknown>) {
   await page.context().clearCookies();
   // The page's other station reads, answered so no read failure shows above the card in the screenshots.
   await page.route('**/api/settings/session-defaults', route => route.fulfill({ json: { harnessDefaults: [
-    { harness: 'pi', model: '', modelOptions: [], effort: '', effortOptions: [], permission: '', permissionOptions: [] },
-    { harness: 'claude', model: '', modelOptions: [], effort: '', effortOptions: [], permission: '', permissionOptions: [] },
+    { harness: 'pi', model: '', modelOptions: [], effort: '', effortOptions: [] },
+    { harness: 'claude', model: '', modelOptions: [], effort: '', effortOptions: [] },
   ] } }));
   await page.route('**/api/settings/connections', route => route.fulfill({ json: { connections: [] } }));
   await page.goto('/');

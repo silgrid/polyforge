@@ -25,7 +25,7 @@ import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/pf-core/layout';
 import { siblingShared } from '@polyforge/pf-core/workflow';
 import {
   EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvContainerEngine, EnvDeployEnv, EnvLaneDir, EnvParamPrefix,
-  EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvToolWindow, envParamName,
+  EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvStepAccess, EnvToolWindow, envParamName,
 } from '@polyforge/pf-engine/spawn';
 import { EnvStepToken, EnvTaskToken } from '@polyforge/pf-engine/token';
 import { daemonEnvAllowed } from './env.ts';
@@ -36,7 +36,9 @@ import { daemonEnvAllowed } from './env.ts';
  *   PF_WI_ID … PF_CONTAINER_ENGINE (PF_PARAM_<NAME> is EnvParamPrefix + the upper-cased name);
  * - the task agent's identity PF_TASK_ID (docs/reference/uds-routes.md:8, task/dispatch.go taskEnv) and its scratch
  *   pair PF_SCRATCH_DIR / PF_SCRATCH_RAW_DIR (task/dispatch.go:247-252, polyforge#121; added by E8);
- * - the dispatch tokens PF_STEP_TOKEN / PF_TASK_TOKEN (plan-arch §3, TS-SPLIT F4).
+ * - the dispatch tokens PF_STEP_TOKEN / PF_TASK_TOKEN (plan-arch §3, TS-SPLIT F4);
+ * - a pi step's compiled access PF_STEP_ACCESS (polyforge#286 dev.31; workflow-contract.md "Environment"): the step
+ *   guard's input, not a credential.
  * The names K0's spawn and token modules declare are taken from there.
  */
 export const STEP_ENV_PF_NAMES: readonly string[] = Object.freeze([
@@ -44,7 +46,7 @@ export const STEP_ENV_PF_NAMES: readonly string[] = Object.freeze([
   EnvCapsule, EnvLaneDir, EnvSharedDir, EnvPython,
   EnvCell, EnvCellServer, EnvDeployEnv, EnvCellTargets, EnvContainerEngine,
   'PF_TASK_ID', EnvScratchDir, EnvScratchRawDir,
-  EnvStepToken, EnvTaskToken,
+  EnvStepToken, EnvTaskToken, EnvStepAccess,
 ]);
 
 /** A step param's variable prefix (common/spawn EnvParamPrefix, K0's): PF_PARAM_ + the name upper-cased. */

@@ -95,7 +95,8 @@ const initialMessage = { id: 'msg_fixture1', seq: 1, sender_id: peer, conversati
 // The AIHub 大盘's work items (polyforge, the default Cell), filed when its part of the run starts: one for this station's
 // own engine to claim — its fix step asks the owner a question —, 26 running on another machine (with workRow and the
 // claimed one, 28: two pages of 执行), one paused on a machine whose heartbeat stopped, one blocked, two waiting to be
-// claimed and one registered ticket without a workflow, which no queue counts.
+// claimed — the first filed by the key's user, so 只看我的 counts it — and one registered ticket without a workflow, which
+// no queue counts.
 const remoteMachine = 'm-remote-1';
 const staleMachine = 'm-remote-2';
 const stepQuestion = '请确认：要继续修复吗？';
@@ -112,7 +113,7 @@ function dashboardItems(now) {
       { ...held(remoteMachine, 60 + index), ...(index < 2 ? { reporter: owner } : {}) })),
     row(310, 'paused', '持有机器失联的暂停工单', { ...held(staleMachine, 600), updated_at: ago(300) }),
     row(311, 'blocked', '等待处理的受阻工单', { updated_at: ago(200) }),
-    row(312, 'queued', '等待认领一', { updated_at: ago(10) }),
+    row(312, 'queued', '等待认领一', { reporter: owner, updated_at: ago(10) }),
     row(313, 'queued', '等待认领二', { updated_at: ago(40) }),
     row(314, 'queued', '只登记的工单', { bundle_name: null }),
   ];
@@ -153,17 +154,24 @@ function hubAnswer(hubs, cell, method, path, query, body) {
   if (method === 'GET' && cell === 'memory-e2e' && path === `/api/v1/memories/${memoryItem.id}`) {
     return query.get('format') === 'content' ? [200, '确认主机健康后再切换。', 'text/plain; charset=utf-8'] : [200, memoryItem];
   }
-  // Work items: default holds hubs.items. Its lists filter by project, status and workflow, newest first, `limit` a
-  // page with the cursor of the next; a summary row says neither who filed or claimed the work item nor where it runs.
+  // Work items: default holds hubs.items. Its lists filter by project, status, workflow and (dev.31) mine — the key's
+  // user filed it, is its assignee or operates the machine of its session: this Cell's station —, newest first, `limit` a
+  // page with the cursor of the next, the applied mine echoed; a summary row has no body but says who filed and claimed
+  // the work item and where it runs.
   const full = path === '/api/v1/work-items';
   if (method === 'GET' && (full || path === '/api/v1/work-items/summary')) {
     const wanted = (name, value) => !query.get(name) || query.get(name) === value;
+    const mine = query.get('mine');
+    const operated = row => Boolean(row.session_machine) && row.session_machine === hubs.beats[cell]?.machine_id;
+    const owned = row => !mine || ((mine === 'reported' || mine === 'any') && row.reporter === owner) ||
+      ((mine === 'assigned' || mine === 'any') && row.assignee === owner) || ((mine === 'ran' || mine === 'any') && operated(row));
     const found = cell !== 'default' ? [] : hubs.items.filter(row => wanted('project', row.project) && wanted('status', row.status) &&
-      wanted('bundle', row.bundle_name)).sort((a, b) => a.created_at !== b.created_at ? (a.created_at < b.created_at ? 1 : -1) : (a.id < b.id ? 1 : -1));
+      wanted('bundle', row.bundle_name) && owned(row)).sort((a, b) => a.created_at !== b.created_at ? (a.created_at < b.created_at ? 1 : -1) : (a.id < b.id ? 1 : -1));
     const rest = found.slice(query.get('after') ? found.findIndex(row => hubCursor(row.id) === query.get('after')) + 1 : 0);
     const page = rest.slice(0, Number(query.get('limit') ?? rest.length));
-    const summary = ({ content, reporter, assignee, session_machine, session_started_at, attrs, labels, project_id, ...row }) => row;
-    return [200, { items: full ? page : page.map(summary), total: found.length, next_cursor: rest.length > page.length ? hubCursor(page.at(-1).id) : '' }];
+    const summary = ({ content, attrs, labels, project_id, ...row }) => ({ ...row, assignee: row.assignee ?? null });
+    return [200, { items: full ? page : page.map(summary), total: found.length, next_cursor: rest.length > page.length ? hubCursor(page.at(-1).id) : '',
+      ...(mine ? { mine } : {}) }];
   }
   if (cell === 'default' && (match = /^\/api\/v1\/work-items\/([^/]+)(\/claim|\/session-verify)?$/.exec(path))) {
     const row = hubs.items.find(item => [item.id, encodeURIComponent(item.slug)].includes(match[1]));
@@ -701,27 +709,41 @@ async function run() {
       // Before the runtime reports, the model title names only the requested model.
       await check(model).not.toHaveAttribute('title', /运行时/);
       const permission = page.getByRole('button', { name: /^会话权限，/ });
-      if (pi) {
-        const piPermissions = await page.request.get(`${origin}/api/sessions/${id}/permissions`);
-        assert.equal(piPermissions.status(), 200);
-        const { available } = await piPermissions.json();
-        if (available.includes('read-only')) {
-          await permission.click();
-          const piMenu = page.getByRole('menu', { name: /Pi.*会话权限/i });
-          await check(piMenu.getByRole('menuitemradio', { name: '只读', exact: true })).toBeVisible();
-          await check(piMenu.getByRole('menuitemradio', { name: '项目内授权', exact: true })).toBeVisible();
-          await page.keyboard.press('Escape');
-        } else await check(permission).toBeDisabled();
-      } else {
-        await permission.click();
-        const permissionMenu = page.getByRole('menu', { name: 'Claude Code · 会话权限', exact: true });
-        await check(permissionMenu.getByRole('menuitemradio')).toHaveCount(1);
-        await permissionMenu.getByRole('menuitemradio', { name: /按需确认/ }).click();
-        await check(permission).toHaveAccessibleName(/^会话权限，已请求 按需确认，/);
+      // The menu is the host's preset table for this harness (GET …/permissions): the five presets by name and
+      // strength tag, the soft ones startable here (Pi's under the policy extension), a preset this host cannot start
+      // listed, not choosable, with the host's own reason.
+      const permissionsRead = await page.request.get(`${origin}/api/sessions/${id}/permissions`);
+      assert.equal(permissionsRead.status(), 200);
+      const table = await permissionsRead.json();
+      const caption = preset => preset.tag ? `${preset.label} · ${preset.tag}` : preset.label;
+      assert.deepEqual(table.presets.map(preset => [preset.id, caption(preset)]), [['allow-all', '全部放行'], ['ask', '按需确认 · 软约束'],
+        ['guard', '防误操作 · 软约束'], ['workspace', '项目内隔离 · 隔离'], ['read-only', '只读隔离 · 隔离']]);
+      assert.deepEqual(table.presets.filter(preset => preset.available).map(preset => preset.id).slice(0, 3), ['allow-all', 'ask', 'guard']);
+      assert.equal(table.requested.id, 'allow-all');
+      assert.equal(table.active, null);
+      await permission.click();
+      const permissionMenu = page.getByRole('menu', { name: `${pi ? 'pi' : 'Claude Code'} · 会话权限`, exact: true });
+      await check(permissionMenu.getByRole('menuitemradio')).toHaveCount(5);
+      for (const preset of table.presets) {
+        const item = permissionMenu.getByRole('menuitemradio', { name: caption(preset), exact: true });
+        await check(item).toHaveAttribute('aria-checked', String(preset.id === 'allow-all'));
+        if (preset.available) {
+          await check(item).not.toHaveAttribute('aria-disabled', 'true');
+          await check(item).toHaveAttribute('aria-description', preset.description);
+        } else {
+          assert.ok(preset.reason, `${exchange.harness} ${preset.id} is refused with a reason`);
+          await check(item).toHaveAttribute('aria-disabled', 'true');
+          await check(item).toHaveAttribute('aria-description', `${preset.description}本机不可用：${preset.reason}`);
+        }
+      }
+      if (pi) await page.keyboard.press('Escape');
+      else {
+        await permissionMenu.getByRole('menuitemradio', { name: '按需确认 · 软约束', exact: true }).click();
+        await check(permission).toHaveAccessibleName(/^会话权限，已请求 按需确认 · 软约束，/);
       }
       await sendOpeningStream(page, id, exchange.prompt);
       await verifyExchange(page, exchange);
-      if (!pi) await check(permission).toHaveAccessibleName('会话权限，已请求 按需确认，当前生效 按需确认');
+      if (!pi) await check(permission).toHaveAccessibleName('会话权限，已请求 按需确认 · 软约束，当前生效 按需确认 · 软约束');
       await check(model).toHaveAttribute('title', pi ? /；运行时 fixture \/ pi-standard · Effort 高$/ : /；运行时 fixture-opus · Effort 未报告$/);
       await effort.click();
       await page.getByRole('option', { name: '低', exact: true }).click();
@@ -1362,11 +1384,13 @@ async function run() {
     await check(dashSettingsAt).toHaveText('连接');
     await dashSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
-    // 只看我的: what the key's user filed or was assigned — the claimed work item and two of the other machine's.
+    // 只看我的 (the AIHub's mine=any): what the key's user filed, was assigned or runs on this station — the claimed work
+    // item and two of the other machine's running, #312 waiting in the queue.
     await dashTab('运行态势').click();
     await lens.getByRole('button', { name: '只看我的', exact: true }).click();
     await check(dash.getByText('只看我的：我提的、指派给我的、在我的机器上跑的。', { exact: true })).toBeVisible();
     await check(metric('我的运行中')).toHaveText('3');
+    await check(metric('我的排队')).toHaveText('1');
     await check(metric('待我答复')).toHaveText('1');
     await expectReadOnly();
     await lens.getByRole('button', { name: '运维视角', exact: true }).click();
@@ -1422,23 +1446,23 @@ async function run() {
     const isolatedPi = await createSession(page, 'project', 'pi');
     const profiles = await page.request.get(`${origin}/api/sessions/${isolatedPi}/permissions`);
     assert.equal(profiles.status(), 200);
-    if ((await profiles.json()).available.includes('read-only')) {
+    if ((await profiles.json()).presets.some(preset => preset.id === 'read-only' && preset.available)) {
       const isolatedPermission = page.getByRole('button', { name: /^会话权限，/ });
       await isolatedPermission.click();
-      await page.getByRole('menuitemradio', { name: '只读', exact: true }).click();
-      await check(isolatedPermission).toHaveAccessibleName('会话权限，已请求 只读，当前生效 未报告');
+      await page.getByRole('menuitemradio', { name: '只读隔离 · 隔离', exact: true }).click();
+      await check(isolatedPermission).toHaveAccessibleName('会话权限，已请求 只读隔离 · 隔离，当前生效 未报告');
       const stored = await page.request.get(`${origin}/api/sessions/${isolatedPi}/permissions`);
-      assert.equal((await stored.json()).requested, 'read-only');
+      assert.equal((await stored.json()).requested.id, 'read-only');
       await writeFile(modelsPath, JSON.stringify(modelConfig));
       await page.reload();
       const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === `/api/sessions/${isolatedPi}/permissions`);
       await page.getByRole('complementary', { name: '会话导航', exact: true }).getByRole('button', { name: '新会话 Pi', exact: true }).first().click();
       assert.equal((await refreshed).status(), 200);
       await isolatedPermission.click();
-      const restore = page.getByRole('menuitem', { name: '恢复原生默认权限', exact: true });
+      const restore = page.getByRole('menuitemradio', { name: '全部放行', exact: true });
       await check(restore).toBeEnabled();
       await restore.click();
-      await check(isolatedPermission).toHaveAccessibleName(/^会话权限，已请求 未报告，/);
+      await check(isolatedPermission).toHaveAccessibleName(/^会话权限，已请求 全部放行，/);
       console.log('PASS browser saves Pi read-only and can clear it after the selected model becomes unavailable');
     }
 

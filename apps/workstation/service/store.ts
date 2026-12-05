@@ -9,7 +9,9 @@ import type { Data } from './http.ts';
 import { historyImage, imageFile, imageFileName, imageSize, isImageMime, maxHistoryImageBytes, maxSessionImageBytes } from './history-images.ts';
 import type { HistoryImage, OmittedImage, StoredImage } from './history-images.ts';
 import { matchesMime } from './images.ts';
-import { isPermissionProfile } from './permissions.ts';
+import { allowAll, normalize, sameAccess } from '@polyforge/harness/access';
+import type { Access } from '@polyforge/harness/access';
+import { isPermissionProfile, rollbackProfile, storedAccess } from './permissions.ts';
 import type { PermissionProfile } from './permissions.ts';
 
 export type Harness = 'pi' | 'claude';
@@ -21,7 +23,11 @@ export type Session = {
   firstMessage?: string;
   inFlight: boolean;
   requested?: HarnessPicks;
-  permissionProfile?: PermissionProfile;
+  /**
+   * The session's authorization point (permissions.ts), normalized; without one the session runs 全部放行. meta.json
+   * keeps it with dev.30's `permissionProfile` beside it, its rollback projection (sessionMeta).
+   */
+  access?: Access;
   /** The runtime's last report, kept so an idle session still shows it; its statistics are `usageStats`. */
   contextUsage?: Omit<ContextUsage, 'stats'>;
   /**
@@ -45,13 +51,31 @@ export type Session = {
 /** A session's kind and draft, set once at creation (store.create). */
 export type SessionKind = { kind: 'workflow-author'; draftId: string };
 const draftIdPattern = /^[0-9a-f]{16}$/;
+
+/** A point as a session keeps it: 全部放行 is no point. */
+const keptAccess = (access: Access | undefined) => access === undefined || sameAccess(access, allowAll) ? undefined : access;
+
+/**
+ * A session's meta.json: the session, and beside its point the dev.30 profile that rolls back to the same or stricter
+ * (permissions.ts T2). Transitional: the `permissionProfile` key goes when v0.3.0 (the release) ships.
+ */
+function sessionMeta(session: Session): string {
+  return JSON.stringify({ ...session, permissionProfile: rollbackProfile(session.harness, session.access) });
+}
+
+/** A stored point: undefined when absent, null when it does not read (the session is then left out). */
+function readAccess(value: unknown): Access | undefined | null {
+  if (value === undefined) return undefined;
+  try { return normalize(value); }
+  catch { return null; }
+}
 /** The longest session name the sidebar keeps. */
 export const maxSessionTitle = 200;
 /** A session name the store keeps: trimmed, one line, at most `maxSessionTitle` characters. */
 export const validTitle = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value === value.trim() && Array.from(value).length <= maxSessionTitle &&
   !/[\u0000-\u001f\u007f]/.test(value);
-export type SessionInitialOptions = Pick<Session, 'requested' | 'permissionProfile'>;
+export type SessionInitialOptions = Pick<Session, 'requested' | 'access'>;
 export type ToolProjection = { type: 'tool'; toolKey: string; toolName: string; args?: ToolArgs; agent?: SubagentRun } & (
   | { ended?: undefined }
   | { ended: true; isError?: boolean; output?: string; diff?: ToolDiff; worktree?: SubagentWorktree; images?: (StoredImage | OmittedImage)[] }
@@ -189,11 +213,12 @@ export class SessionStore {
       catch { /* skipped below */ }
       // A session this version cannot read (a newer one wrote a value it does not know, say) is left out and left as it
       // is, so that version still finds it whole.
+      const access = readAccess(value?.access);
       if (!value || value.id !== entry.name || !isHarness(value.harness) || typeof value.cwd !== 'string' || !isAbsolute(value.cwd) ||
           typeof value.createdAt !== 'number' || typeof value.inFlight !== 'boolean' ||
           (value.firstMessage !== undefined && typeof value.firstMessage !== 'string') ||
           (value.requested !== undefined && !readPicks(value.requested, value.harness === 'pi')) ||
-          (value.permissionProfile !== undefined && !isPermissionProfile(value.permissionProfile)) ||
+          (value.permissionProfile !== undefined && !isPermissionProfile(value.permissionProfile)) || access === null ||
           (value.contextUsage !== undefined && (JSON.stringify(contextUsage(value.contextUsage)) !== JSON.stringify(value.contextUsage) ||
             record(value.contextUsage)?.stats !== undefined)) ||
           (value.kind === undefined ? value.draftId !== undefined
@@ -201,6 +226,12 @@ export class SessionStore {
         skipped.push(entry.name);
         continue;
       }
+      // The point, or the one a dev.30 rollback left in the profile beside it (permissions.ts T3); the profile itself is
+      // written again from the point (sessionMeta).
+      const point = keptAccess(storedAccess(value.harness, access, value.permissionProfile as PermissionProfile | undefined));
+      delete value.permissionProfile;
+      if (point) value.access = point;
+      else delete value.access;
       // Statistics are display-only: a part this version does not accept is dropped, never a start failure.
       if (value.usageStats !== undefined) {
         const stats = usageStats(value.usageStats);
@@ -228,9 +259,10 @@ export class SessionStore {
   stage(harness: Harness, cwd: string, options?: SessionInitialOptions, kind?: SessionKind) {
     const session: Session = { id: randomUUID(), harness, cwd, createdAt: Date.now(), inFlight: false };
     if (kind) Object.assign(session, { kind: kind.kind, draftId: kind.draftId });
-    const { requested, permissionProfile } = options ?? {};
+    const { requested } = options ?? {};
+    const access = keptAccess(options?.access);
     if (requested) session.requested = { ...requested, ...(requested.model ? { model: { ...requested.model } } : {}) };
-    if (permissionProfile) session.permissionProfile = permissionProfile;
+    if (access) session.access = access;
     const staging = mkdtempSync(join(this.root, '.new-'));
     const stateDir = join(staging, 'runtime');
     const discard = () => rmSync(staging, { recursive: true, force: true });
@@ -249,7 +281,7 @@ export class SessionStore {
           break;
         }
         if (history.length) writeFileSync(join(staging, 'history.jsonl'), history.map(row => JSON.stringify(row) + '\n').join(''), { mode: 0o600, flag: 'wx' });
-        writeFileSync(join(staging, 'meta.json'), JSON.stringify(session), { mode: 0o600, flag: 'wx' });
+        writeFileSync(join(staging, 'meta.json'), sessionMeta(session), { mode: 0o600, flag: 'wx' });
         renameSync(staging, join(this.root, session.id));
         this.sessions.set(session.id, session);
         return session;
@@ -263,13 +295,14 @@ export class SessionStore {
     return path;
   }
 
-  update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'firstMessage' | 'requested' | 'permissionProfile' | 'contextUsage' |
+  update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'firstMessage' | 'requested' | 'access' | 'contextUsage' |
     'usageStats' | 'title' | 'archived' | 'seenAt'>>): void {
     const next = { ...session, ...patch };
+    if ('access' in patch) next.access = keptAccess(patch.access);
     const dir = join(this.root, session.id);
     const tmp = join(dir, '.meta.tmp');
     rmSync(tmp, { force: true });
-    writeFileSync(tmp, JSON.stringify(next), { mode: 0o600, flag: 'wx' });
+    writeFileSync(tmp, sessionMeta(next), { mode: 0o600, flag: 'wx' });
     renameSync(tmp, join(dir, 'meta.json'));
     Object.assign(session, next);
   }
@@ -492,10 +525,11 @@ export class SessionStore {
    * (the list shows when the conversation happened, not when it was imported), and answers the session with the
    * fingerprint removeImported() compares.
    */
-  importSession(harness: Harness, cwd: string, { createdAt, title, requested, permissionProfile }: ImportOptions) {
+  importSession(harness: Harness, cwd: string, { createdAt, title, requested, access: imported }: ImportOptions) {
     const session: Session = { id: randomUUID(), harness, cwd, createdAt, inFlight: false };
+    const access = keptAccess(imported);
     if (requested) session.requested = { ...requested, ...(requested.model ? { model: { ...requested.model } } : {}) };
-    if (permissionProfile) session.permissionProfile = permissionProfile;
+    if (access) session.access = access;
     if (title) session.title = title;
     const staging = mkdtempSync(join(this.root, '.new-'));
     const stateDir = join(staging, 'runtime');
@@ -517,7 +551,7 @@ export class SessionStore {
           files.push(join(staging, 'history.jsonl'));
           writeFileSync(files[1], history.map(row => JSON.stringify(row) + '\n').join(''), { mode: 0o600, flag: 'wx' });
         }
-        writeFileSync(files[0], JSON.stringify(session), { mode: 0o600, flag: 'wx' });
+        writeFileSync(files[0], sessionMeta(session), { mode: 0o600, flag: 'wx' });
         const last = new Date(rows.reduce((latest, row) => Math.max(latest, row.at ?? 0), 0) || createdAt);
         for (const file of files) utimesSync(file, last, last);
         // Taken in the staging directory: the published session is the same files under its id.

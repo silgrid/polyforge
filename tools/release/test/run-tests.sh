@@ -7,6 +7,9 @@
 # from the ok/no wrappers, which shellcheck does not follow.
 # shellcheck disable=SC2016,SC2119,SC2120
 set -uo pipefail
+# The kit's run-time knobs never come from the caller's environment: a GATE_REUSE=0 meant for the gates (run-g.sh uses
+# the same name) or a VERIFY_* left in a shell would change what the verify cases see. Cases that need one set it.
+unset GATE_REUSE VERIFY_ONLY VERIFY_PARALLEL VERIFY_PARALLEL_MAX_LOAD VERIFY_BROWSER_WORKERS
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
@@ -235,8 +238,9 @@ ok 'publish-vm：公网后检查核对 latest 别名（302 到指针的文件）
 # The VM's helpers against the kit (preflight's vm_ready, publish-vm): dev.31's pf-channel knows base/arm64, a dev.30
 # one refuses it, so the first dev.31 release stops here until vm/provision.sh reinstalls them, and says so.
 mkdir -p "$T/helpers"
-helpers_status() {   # helpers_status PF_CHANNEL_SHA PF_CHANNEL_SSH_SHA: a status --json with those helper sha256s
-  jq -n --arg a "$1" --arg b "$2" '{helpers: {"pf-channel": (if $a == "null" then null else $a end), "pf-channel-ssh": $b}}' > "$T/helpers/vm.json"
+helpers_status() {   # helpers_status PF_CHANNEL_SHA PF_CHANNEL_SSH_SHA: a status --json with those helper sha256s (pf-vm-selfcheck the kit's)
+  jq -n --arg a "$1" --arg b "$2" --arg c "$(sha256sum "$VM_KIT/files/pf-vm-selfcheck" | cut -d ' ' -f1)" \
+    '{helpers: {"pf-channel": (if $a == "null" then null else $a end), "pf-channel-ssh": $b, "pf-vm-selfcheck": $c}}' > "$T/helpers/vm.json"
 }
 KIT_PFC=$(sha256sum "$VM_KIT/files/pf-channel" | cut -d ' ' -f1) KIT_PFCS=$(sha256sum "$VM_KIT/files/pf-channel-ssh" | cut -d ' ' -f1)
 helpers_status "$KIT_PFC" "$KIT_PFCS"
@@ -245,7 +249,7 @@ helpers_status "$(printf 'd%.0s' {1..64})" "$KIT_PFCS"
 no 'vm_helpers_current：VM 上是旧的 pf-channel → 停' vm_helpers_current "$T/helpers/vm.json"
 ok 'vm_helpers_current：停下时说哪一个不同、先用 vm/provision.sh 重装（不动频道内容）、旧的拒收 base/arm64' bash -c '
   out=$(. "$1"; vm_helpers_current "$2" 2>&1); [[ $out == *"VM 上的 pf-channel（VM dddddddddddd，kit "*"） 与 kit 不同"* && $out != *"pf-channel-ssh（VM"* &&
-    $out == *"先用 vm/provision.sh 重装 VM 上的 pf-channel 与 pf-channel-ssh"* && $out == *"不动频道内容"* && $out == *"base/arm64"* ]]' \
+    $out == *"先用 vm/provision.sh 重装 VM 上的 pf-channel、pf-channel-ssh 与 pf-vm-selfcheck"* && $out == *"不动频道内容"* && $out == *"base/arm64"* ]]' \
   _ "$LIB/common.sh" "$T/helpers/vm.json"
 helpers_status null "$KIT_PFCS"
 no 'vm_helpers_current：VM 读不到 pf-channel（null）→ 停' vm_helpers_current "$T/helpers/vm.json"
@@ -1062,6 +1066,102 @@ ok 'P2：kit 里（文档也算）没有本机路径、ssh 密钥路径、VM/旧
 # name neither the publishing account nor the hosts, which the release config gives (lib/config.sh).
 ok 'VM 的 pf-channel、pf-channel-ssh 注释里没有发布账号名与域名（中性占位）' bash -c '! grep -nE "pfpub|silgrid|polyforge\.[a-z]" "$@"' \
   _ "$VM_KIT/files/pf-channel" "$VM_KIT/files/pf-channel-ssh"
+
+# ---------------------------------------------------------------- B7: the VM's daily self-check (dev.31)
+# pf-vm-selfcheck against a temp channel root, in a network namespace of its own where a TLS server on 127.0.0.1:443
+# serves site.test with a certificate from a test CA (SSL_CERT_FILE: OpenSSL's own variable, honoured under -I); stub
+# systemctl (caddy active) and lsattr (the ledger append-only), as the VM would answer.
+SC=$T/selfcheck
+SCR=$SC/chan   # the temp channel root
+mkdir -p "$SCR/dl/channels" "$SC/bin"
+printf '# path\tsha256\tkind\tversion\tpublished\tpruned\trun\n' > "$SCR/ledger.tsv"
+printf '#!/bin/sh\necho active\n' > "$SC/bin/systemctl"
+printf '#!/bin/sh\nfor a; do last=$a; done\necho "-----a--------e------- $last"\n' > "$SC/bin/lsattr"
+chmod +x "$SC/bin/"*
+sc_ssl() { openssl "$@" 2> /dev/null; }
+sc_ssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$SC/ca.key" -out "$SC/ca.pem" -days 30 \
+  -subj '/CN=selfcheck test CA' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign'
+sc_ssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$SC/site.key" -out "$SC/site.csr" -subj '/CN=site.test'
+printf 'subjectAltName=DNS:site.test\nextendedKeyUsage=serverAuth\n' > "$SC/ext.cnf"
+sc_ssl x509 -req -in "$SC/site.csr" -CA "$SC/ca.pem" -CAkey "$SC/ca.key" -set_serial 0x5c -out "$SC/site.pem" -days 30 -extfile "$SC/ext.cnf"
+cat > "$SC/serve.py" <<'PY'
+import http.server, ssl, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def reply(self, body):
+        self.send_response(200)
+        self.send_header('Content-Length', '2')
+        self.end_headers()
+        if body:
+            self.wfile.write(b'ok')
+    def do_GET(self): self.reply(True)
+    def do_HEAD(self): self.reply(False)
+    def log_message(self, *args): pass
+srv = http.server.HTTPServer(('127.0.0.1', 443), H)
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain(f'{sys.argv[1]}/site.pem', f'{sys.argv[1]}/site.key')
+srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+srv.serve_forever()
+PY
+sc_run() {   # sc_run SITE_HOST: pf-vm-selfcheck beside the TLS server (own netns); its output, then rc=N
+  unshare -n sh -c 'ip link set lo up && exec "$@"' netns bash -c '
+    python3 -I "$1/serve.py" "$1" & srv=$!
+    for _ in $(seq 100); do (exec 3<> /dev/tcp/127.0.0.1/443) 2> /dev/null && break; sleep 0.05; done
+    env PATH="$1/bin:$PATH" SSL_CERT_FILE="$1/ca.pem" SITE_HOST="$4" DL_ENABLED=0 MAX_DISK_PCT=100 PF_CHANNEL_ROOT="$1/chan" \
+      PF_CHANNEL="$2" PF_VM_CHECK_STATE="$1/last.json" python3 -I "$3"
+    rc=$?; kill "$srv"; echo "rc=$rc"' _ "$SC" "$PF_CHANNEL" "$VM_KIT/files/pf-vm-selfcheck" "$1"
+}
+SCO=$(sc_run site.test 2>&1)
+ok 'pf-vm-selfcheck：磁盘、caddy、site.test 的证书（≥14 天）与主页 200、ledger append-only、频道文件 = ledger → 全 PASS，exit 0' bash -c '
+  [[ $1 == *"PASS  disk"* && $1 == *"PASS  caddy: active"* && $1 == *"PASS  site site.test: certificate valid "*"GET /: HTTP/1.0 200"* &&
+     $1 == *"PASS  ledger"* && $1 == *"PASS  channel files: 0 published files = the ledger"* && $1 == *"rc=0" ]]' _ "$SCO"
+ok 'pf-vm-selfcheck：结果整份写进 last.json（schema 1、ok、每项一条）' bash -c 'jq -e ".schema == 1 and .ok == true and (.checks | length) == 5" "$1/last.json"' _ "$SC"
+SCO=$(sc_run other.test 2>&1)
+ok 'pf-vm-selfcheck：证书不是这个名字 → FAIL 行带 <3>（journal err），exit 1，last.json ok false' bash -c '
+  [[ $1 == *"<3>FAIL  site other.test: TLS or request failed"* && $1 == *"rc=1" ]] && jq -e ".ok == false" "$2/last.json"' _ "$SCO" "$SC"
+eq 'pf-channel status --json 带上最后一次自检（失败的项名）' '{"failed":["site other.test"],"ok":false,"time":"x"}' bash -c '
+  PF_VM_CHECK_STATE=$1/last.json PF_CHANNEL_ROOT=$1/chan python3 -I "$2" status --json | jq -cS ".selfcheck | .time = \"x\""' _ "$SC" "$PF_CHANNEL"
+# vm-check.sh's line on it (selfcheck_verdict, from the script itself)
+scv() { bash -c 'eval "$(sed -n "/^selfcheck_verdict() {/,/^}/p" "$1")"; selfcheck_verdict "$2" "$3"' _ "$VM_KIT/vm-check.sh" "$@"; }
+NOW=$(date -d 2026-12-05T12:00:00Z +%s)
+ok 'vm-check：自检 ok 且 26 小时内 → PASS' scv '{"time":"2026-12-05T02:31:00Z","ok":true,"failed":[]}' "$NOW"
+eq 'vm-check：自检失败 → FAIL，说出失败项与 journalctl' 'daily self-check failed at 2026-12-05T02:31:00Z: site a, ledger (on the VM: journalctl -u pf-vm-check -p err)' \
+  scv '{"time":"2026-12-05T02:31:00Z","ok":false,"failed":["site a","ledger"]}' "$NOW"
+no 'vm-check：自检失败 → FAIL' scv '{"time":"2026-12-05T02:31:00Z","ok":false,"failed":["site a"]}' "$NOW"
+no 'vm-check：最后一次自检是 3 天前 → FAIL（timer 没在跑）' scv '{"time":"2026-12-02T02:31:00Z","ok":true,"failed":[]}' "$NOW"
+no 'vm-check：VM 上还没有自检结果 → FAIL（先 vm/provision.sh）' scv '' "$NOW"
+no 'vm-check：自检结果读不了 → FAIL' scv '{"error":"x: bad"}' "$NOW"
+ok 'vm-check：查 pf-vm-selfcheck 与 kit 相同，并打一行每日自检' bash -c 'grep -q "pf-vm-selfcheck installed = kit" "$1" && grep -q "selfcheck_verdict \"\$(jq -c" "$1"' _ "$VM_KIT/vm-check.sh"
+ok 'systemd：pf-vm-check.service 以发布账号只读跑 pf-vm-selfcheck（StateDirectory、ProtectSystem=strict），timer 每天一次且补跑' bash -c '
+  grep -qx "User=__PUB_USER__" "$1" && grep -qx "ExecStart=/usr/local/bin/pf-vm-selfcheck" "$1" && grep -qx "StateDirectory=pf-vm-check" "$1" &&
+  grep -qx "ProtectSystem=strict" "$1" && grep -qx "EnvironmentFile=/etc/pf-vm-check.env" "$1" && grep -qx "Type=oneshot" "$1" &&
+  grep -qx "OnCalendar=\*-\*-\* 02:30:00 UTC" "$2" && grep -qx "Persistent=true" "$2" && grep -qx "WantedBy=timers.target" "$2"' \
+  _ "$VM_KIT/files/pf-vm-check.service.tmpl" "$VM_KIT/files/pf-vm-check.timer"
+ok 'remote-provision.sh：装 pf-vm-selfcheck、按发布账号渲染 unit、写 env、enable --now timer、立即跑一次（失败不中断 provision）' bash -c '
+  grep -q "install -m 0755 \"\$STAGE_DIR/pf-vm-selfcheck\" /usr/local/bin/pf-vm-selfcheck" "$1" && grep -q "s/__PUB_USER__/\$PUB_USER/" "$1" &&
+  grep -q "/etc/pf-vm-check.env" "$1" && grep -q "systemctl enable --now pf-vm-check.timer" "$1" && grep -q "systemctl start pf-vm-check.service ||" "$1"' _ "$VM_KIT/files/remote-provision.sh"
+ok 'provision.sh：三个 helper（含 pf-vm-selfcheck）装好后与 kit 逐字节比对' grep -q '^for f in pf-channel pf-channel-ssh pf-vm-selfcheck; do' "$VM_KIT/provision.sh"
+# ---------------------------------------------------------------- B6: rebuild a VM from the mirror (dev.31)
+ok 'root-ssh.sh：root 的 ssh 只信钉住的主机公钥（自己的 known_hosts、不读用户 ssh 配置与 agent）' bash -c '
+  grep -q -- "-F /dev/null" "$1" && grep -q "UserKnownHostsFile=\$VM_KNOWN_HOSTS" "$1" && grep -q "StrictHostKeyChecking=yes" "$1" &&
+  grep -q "IdentityAgent=none" "$1" && grep -q "\[ \"\$got\" = \"\$VM_HOSTKEY\" \]" "$1"' _ "$VM_KIT/lib/root-ssh.sh"
+ok 'provision.sh 与 restore-from-mirror.sh 都先 vm_root_ssh 再用 ssh_root' bash -c '
+  for f; do a=$(grep -n "^vm_root_ssh$" "$f" | cut -d: -f1); b=$(grep -n "\"\${ssh_root\[@\]}\"" "$f" | head -n 1 | cut -d: -f1)
+    [[ -n $a && -n $b ]] && (( a < b )) || exit 1; done' _ "$VM_KIT/provision.sh" "$VM_KIT/restore-from-mirror.sh"
+RR=$T/rr
+rr_root() {   # rr_root DIR: what provision leaves on a new VM (ledger header, empty channel directories, the placeholder page)
+  mkdir -p "$1/dl/channels" "$1/pointers" "$1/latest" "$1/site" "$1/incoming"
+  printf '# path\tsha256\tkind\tversion\tpublished\tpruned\trun\n' > "$1/ledger.tsv"
+  printf 'placeholder\n' > "$1/site/index.html"
+}
+rr_check() { PF_CHANNEL_ROOT=$1 PUB_USER=pfpub MODE=check bash "$VM_KIT/files/remote-restore.sh"; }
+rr_root "$RR/fresh"
+ok 'remote-restore.sh check：刚 provision 的 VM（空 ledger、没有频道文件）→ fresh' rr_check "$RR/fresh"
+rr_root "$RR/rows"; printf 'dl/x\t%s\tblob\t-\tt\t-\tr\n' "$(printf 'a%.0s' {1..64})" >> "$RR/rows/ledger.tsv"
+no 'remote-restore.sh check：ledger 有行 → 拒绝（重建从不覆盖频道）' rr_check "$RR/rows"
+rr_root "$RR/files"; mkdir -p "$RR/files/dl/channels/dev/mac"; printf x > "$RR/files/dl/channels/dev/mac/a.zip"
+no 'remote-restore.sh check：dl/channels 有文件 → 拒绝' rr_check "$RR/files"
+no 'remote-restore.sh check：没有 ledger（没 provision）→ 拒绝' rr_check "$RR/nothing"
+no 'remote-restore.sh：坏的发布账号名 → 拒绝' env PF_CHANNEL_ROOT="$RR/fresh" PUB_USER='x;y' MODE=check bash "$VM_KIT/files/remote-restore.sh"
 mkdir -p "$T/p2-probe/lib"
 printf 'stage=%s/pf-provision\n' "/roo""t" > "$T/p2-probe/lib/a.sh"; printf 'host 192.0.2.77\n' > "$T/p2-probe/lib/b.md"
 eq 'P2 的检查能查出本机路径与配置里的地址（探针）' 2 bash -c 'wc -l <<< "$1"' _ "$(p2_hits "$T/p2-probe" 192.0.2.77/32)"

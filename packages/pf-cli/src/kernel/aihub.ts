@@ -7,8 +7,8 @@
 // verb table is the help-only face Go kept: `pf help aihub` and an
 // in-process run of the verb print the launch surface, rendered from the
 // server's flag definitions (internal/aihub/main.go DefineFlags and
-// SubcommandFlagSets: dev.28's, plus dev.30's --backup-keep), kept the same
-// as the binary's.
+// SubcommandFlagSets: dev.28's, plus dev.30's --backup-keep and dev.31's
+// init --user-id and check), kept the same as the binary's.
 
 import { accessSync, constants, realpathSync } from 'node:fs';
 import { errnoText } from '../transport/uds.ts';
@@ -29,7 +29,7 @@ export function defineAihubFlags(fs: FlagSet): void {
   fs.bool('version', false, 'print version and exit');
 }
 
-/** internal/aihub SubcommandFlagSets: init, migrate, snapshot, restore. */
+/** internal/aihub SubcommandFlagSets: init, migrate, snapshot, restore, check. */
 function subcommandFlagSets(out: Writer): FlagSet[] {
   const init = new FlagSet('pf aihub init', out);
   init.string('data-dir', DATA_DIR, DATA_DIR_USAGE);
@@ -39,6 +39,7 @@ function subcommandFlagSets(out: Writer): FlagSet[] {
   init.string('key-out', '', "the 0600 file the issued key's plaintext lands in (required; the key is never printed)");
   init.string('project', 'workstation', 'the project created with the user as its maintainer (empty: no project)');
   init.string('role', 'writer', "a created user's role: admin or writer");
+  init.string('user-id', '', 'the id the user must have: a created user gets it, a found one with another id is refused (empty: any)');
   const migrate = new FlagSet('pf aihub migrate', out);
   migrate.bool('check', false, 'list the pending versions and change nothing (exit 3 when any is pending)');
   migrate.string('data-dir', DATA_DIR, DATA_DIR_USAGE);
@@ -49,7 +50,9 @@ function subcommandFlagSets(out: Writer): FlagSet[] {
   restore.string('aside', '', 'where the current data dir is moved aside (required; must not exist; never deleted)');
   restore.string('data-dir', DATA_DIR, DATA_DIR_USAGE);
   restore.string('from', '', 'the snapshot directory to restore (required; kept as it is)');
-  return [init, migrate, snapshot, restore];
+  const check = new FlagSet('pf aihub check', out);
+  check.string('data-dir', DATA_DIR, DATA_DIR_USAGE);
+  return [init, migrate, snapshot, restore, check];
 }
 
 /** aihubServerFlagsHelp: the server's flags and each local store subcommand's. */
@@ -81,6 +84,7 @@ presentation. It needs no cli.toml and no aihub api key.
 
 pf aihub init [--data-dir D] --key-out F [--email E] [--display-name N]
               [--role admin|writer] [--project P] [--key-name K]
+              [--user-id U]
 
 The local initialization entry (polyforge#176, polyforge#286): it opens
 the core database IN PROCESS — no network listener, no HTTP route — and
@@ -97,7 +101,10 @@ issued key's plaintext lands only in the 0600 file --key-out names —
 never on stdout. On an initialized store the user is found by its email,
 never duplicated, and the same-named key is revoked and reissued. It
 records the store's schema set in <data-dir>/schema.json when the store
-has none. The host's built-in AIHub runs it.
+has none. --user-id pins the user's id: a created user gets it, and a
+user found by its email with another id (or the id held by another
+email) is refused aihub-identity-mismatch with nothing written. The
+host's built-in AIHub runs it.
 
 pf aihub migrate [--data-dir D] [--check]
 
@@ -125,9 +132,21 @@ D.restore from it (S is kept), moves D aside to Q (never deleted) and
 renames D.restore to D, both renames under a swap lock every opener of
 the store takes; the same command re-entered after a crash finishes or
 answers that it is done, and until it does an opener of D is refused
-aihub-restore-interrupted (it never creates a new store there). Both
-refuse a step or task environment and hold the single-active lock
+aihub-restore-interrupted (it never creates a new store there). A
+snapshot whose manifest records a schema version this binary does not
+embed is refused aihub-schema-newer before D is touched. Both refuse a
+step or task environment and hold the single-active lock
 (aihub-integrity-failed, aihub-snapshot-invalid name a bad copy).
+
+pf aihub check [--data-dir D]
+
+Runs SQLite's quick_check on a stopped store (the database opened
+read-write, so a WAL a killed server left is recovered first; no row
+changes): exit 0 ok, 4 damaged (aihub-integrity-failed and SQLite's
+first lines on stderr), 1 no store, the lock held or a refusal. It
+refuses a step or task environment and holds the single-active lock. The
+host's built-in AIHub runs it before it migrates or serves a store whose
+server did not stop cleanly.
 
 Flags:
 `;

@@ -1,0 +1,74 @@
+/* The 调试 panel (DebugPanel.tsx). Desktop: a layer under the top bar at the right, over the page without moving it (a
+   moved pane would resize its terminal: a write); its own scroll, 70vh at most. A phone: the settings page, one column.
+   Theme variables only. */
+.debug-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  color: var(--text);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.debug-panel:focus { outline: none; }
+.debug-panel:focus-visible { outline: 2px solid var(--line); outline-offset: -2px; }
+.debug-panel[data-variant='overlay'] {
+  position: fixed;
+  z-index: 20;
+  inset: calc(env(safe-area-inset-top, 0px) + var(--shell-toolbar-height, 42px) + 6px) 12px auto auto;
+  width: min(1040px, calc(100vw - 24px));
+  max-height: 70vh;
+  padding: 10px 12px 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--desktop-menu-radius, 8px);
+  background: var(--surface);
+  box-shadow: var(--desktop-menu-shadow, 0 6px 20px rgb(0 0 0 / 12%));
+}
+.debug-head { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.debug-head h2 { margin: 0; font-size: 1.1em; font-weight: 600; }
+.debug-head-tools { display: flex; gap: 6px; margin-inline-start: auto; }
+.debug-verdict { font-weight: 600; color: var(--muted); }
+.debug-verdict[data-tone='ok'] { color: var(--green); }
+.debug-verdict[data-tone='warning'] { color: var(--amber); }
+.debug-verdict[data-tone='error'] { color: var(--red); }
+.debug-issues { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.debug-issues li { padding: 4px 8px; border-radius: 6px; color: var(--amber); background: var(--amber-bg); }
+.debug-issues li[data-tone='error'] { color: var(--red); background: var(--red-bg); }
+.debug-sections { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.debug-panel[data-variant='page'] .debug-sections { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 820px) { .debug-sections { grid-template-columns: minmax(0, 1fr); } }
+.debug-section { min-width: 0; }
+.debug-section h3 { margin: 0 0 4px; font-size: 1em; font-weight: 600; color: var(--muted); }
+.debug-section dl { display: grid; gap: 6px; margin: 0; }
+.debug-row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 8px; }
+.debug-row dt { color: var(--muted); }
+.debug-row dd { display: grid; gap: 2px; margin: 0; min-width: 0; }
+.debug-row small, .debug-session small { color: var(--muted); font-size: 0.95em; }
+.debug-row[data-tone='ok'] dd > span { color: var(--green); }
+.debug-row[data-tone='warning'] dd > span { color: var(--amber); }
+.debug-row[data-tone='error'] dd > span { color: var(--red); }
+.debug-lines { display: grid; gap: 1px; }
+.debug-spark { display: block; width: 120px; height: 16px; fill: var(--muted); }
+.debug-spark rect[data-failed] { fill: var(--red); }
+.debug-fresh { position: relative; display: block; width: 120px; height: 4px; border-radius: 2px; background: var(--line);
+  background-image: linear-gradient(90deg, transparent calc(33.3% - 1px), var(--surface) calc(33.3% - 1px), var(--surface) 33.3%, transparent 33.3%,
+    transparent calc(66.6% - 1px), var(--surface) calc(66.6% - 1px), var(--surface) 66.6%, transparent 66.6%); }
+.debug-fresh > span { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--green); }
+.debug-fresh[data-tone='warning'] > span { background: var(--amber); }
+.debug-pool { display: inline-flex; gap: 3px; }
+.debug-pool > span { width: 14px; height: 14px; border: 1px solid var(--muted); border-radius: 3px; }
+.debug-pool > [data-kind='stream'] { background: var(--muted); }
+.debug-pool > [data-kind='poll'] { border-style: dashed; }
+.debug-pool > [data-kind='free'] { border-color: var(--line); }
+.debug-row[data-tone='warning'] .debug-pool > :not([data-kind='free']) { border-color: var(--amber); }
+.debug-row[data-tone='warning'] .debug-pool > [data-kind='stream'] { background: var(--amber); }
+.debug-row[data-tone='error'] .debug-pool > :not([data-kind='free']) { border-color: var(--red); }
+.debug-row[data-tone='error'] .debug-pool > [data-kind='stream'] { background: var(--red); }
+.debug-sessions { display: grid; gap: 6px; }
+.debug-session { display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+.debug-session-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.debug-tag { padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 0.95em; }
+.debug-tag[data-tone='warning'] { border-color: var(--amber); color: var(--amber); }
+.debug-failed { margin: 0; color: var(--red); }

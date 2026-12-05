@@ -109,8 +109,8 @@ func TestV031ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	if len(before) == 0 {
 		t.Fatal("the fixture carries no work item")
 	}
-	if got := v031Probe(t, raw); got != 4 {
-		t.Fatalf("probe on the v0.3.0 shape = %d, want 4 (three tables and the column missing)", got)
+	if got := v031Probe(t, raw); got != 5 {
+		t.Fatalf("probe on the v0.3.0 shape = %d, want 5 (three tables, workflows.project_id and the lane_pin column missing)", got)
 	}
 	applySQLText(t, raw, loadSQLFileOf(t, sqlVer031, "upgrade.sql"))
 	if got := v031Probe(t, raw); got != 0 {
@@ -138,8 +138,8 @@ func TestV031ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	}
 
 	rollbackThrough(t, raw, sqlVer031)
-	if got := v031Probe(t, raw); got != 4 {
-		t.Fatalf("probe after rollback.sql = %d, want 4", got)
+	if got := v031Probe(t, raw); got != 5 {
+		t.Fatalf("probe after rollback.sql = %d, want 5", got)
 	}
 	if n, col := v031Tables(t, raw); n != 0 || col {
 		t.Fatalf("after rollback.sql: %d registry tables, lane_pin %v; want none", n, col)

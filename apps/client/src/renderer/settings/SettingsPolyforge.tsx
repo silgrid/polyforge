@@ -160,6 +160,8 @@ function Cells({ props, id, select, aihub, navigate }: {
       </div>
       <section className="pf-settings-detail" aria-label="AIHub 详情" hidden={level.list}>{builtinSelected
         ? <BuiltinDetails read={aihub} connected={connected} local={Boolean(workstation?.local)}
+          hostName={workstation?.name || (workstation?.local ? '本机' : '主机')} seen={props.aihubQuarantineSeen}
+          onSeen={props.onSeeAihubQuarantine}
           config={defaultCell?.identity === 'builtin' && <CellConfig cell={defaultCell}
             readOnly={builtinWritable ? undefined : readOnlyReason(connected, defaultCell)}
             onSave={builtinWritable ? onSetCellLimit : undefined} onSaveTimeout={builtinWritable ? props.onSetCellTimeout : undefined} />} />
