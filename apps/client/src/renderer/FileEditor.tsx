@@ -51,6 +51,23 @@ export function FileEditor({ path, value, onChange, target }: {
   useLayoutEffect(() => {
     if (target && mark.current) scrollIntoContainer(mark.current, '.file-view-body');
   }, [target?.serial]);
+  // The browser brings the focused field and the caret into view as though the body's left edge were free, and the
+  // sticky numbers cover it: the body's scroll padding is their width, kept as it changes (digits, text size). Without it
+  // a phone's focus scrolled the first columns under the numbers, and Home on a line scrolled sideways put its start there.
+  const gutter = useRef<HTMLPreElement>(null);
+  useLayoutEffect(() => {
+    const numbers = gutter.current!;
+    const body = numbers.closest<HTMLElement>('.file-view-body');
+    if (!body) return;
+    const fit = () => { body.style.scrollPaddingInlineStart = `${Math.ceil(numbers.getBoundingClientRect().width)}px`; };
+    fit();
+    const resized = new ResizeObserver(fit);
+    resized.observe(numbers);
+    return () => {
+      resized.disconnect();
+      body.style.removeProperty('scroll-padding-inline-start');
+    };
+  }, []);
   const line = target && target.line <= lines ? target.line : undefined;
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -86,7 +103,7 @@ export function FileEditor({ path, value, onChange, target }: {
     {language && !highlight && <p className="file-view-note" role="status">
       文件超过 {highlightLimits.maxLines.toLocaleString()} 行或 {highlightLimits.maxChars / 10_000} 万字符，未做语法高亮。</p>}
     <div className="file-code file-editor">
-      <pre className="file-code-gutter" aria-hidden="true">{line ? <>
+      <pre ref={gutter} className="file-code-gutter" aria-hidden="true">{line ? <>
         {line > 1 && `${numbers(1, line - 1)}\n`}<span data-current-line="">{line}</span>{line < lines && `\n${numbers(line + 1, lines)}`}
       </> : numbers(1, lines)}</pre>
       <div className="file-editor-surface">
