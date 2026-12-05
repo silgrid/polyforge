@@ -5,8 +5,7 @@
 //
 // Reach: station code only; no route serves it and no step agent reaches it.
 
-import { GoValues } from '@polyforge/pf-core/aihub';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { decode, go, type GoType } from '@polyforge/pf-core/contract';
 import type { RecalledMemory } from '@polyforge/pf-engine/runtime/state';
 import type { StepHub } from './types.ts';
@@ -47,11 +46,11 @@ export function recallSnapshot(hub: Pick<StepHub, 'doRaw'>): (query: string, pro
  * every-token-must-match search would rarely answer.
  */
 export async function memSearch(hub: Pick<StepHub, 'doRaw'>, query: string, project: string, topK: number, excerptRunes: number): Promise<MemSearchHit[]> {
-  const v = new GoValues().set('q', query).set('match', 'any');
+  const v = new gostd.GoValues().set('q', query).set('match', 'any');
   if (project !== '') v.set('project', project);
   if (topK > 0) v.set('limit', String(topK));
   v.set('excerpt', String(excerptRunes));
   const raw = await hub.doRaw('GET', '/api/v1/memories/search?' + v.encode());
   if (raw === null) return [];
-  return (decode(SearchAnswer, gotext.decodeGoString(raw))?.items ?? []).map((h) => h ?? {});
+  return (decode(SearchAnswer, gostd.decodeGoString(raw))?.items ?? []).map((h) => h ?? {});
 }

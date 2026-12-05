@@ -4,9 +4,8 @@
 // config_validate.go [model] and checkFileRole). Every refusal names the
 // file, the line, the table and the key with Go's texts.
 
-import { base as basename } from './go/filepath.ts';
-import { goQuote, trimSpace } from './go/text.ts';
-import { isAbs } from './go/filepath.ts';
+import { base as basename, isAbs } from '../gostd/filepath.ts';
+import { goQuote, trimSpace } from '../gostd/text.ts';
 import { normalizeCandidate } from './candidate.ts';
 import { HostFileName, hostOnly, hostOnlyKeyNames, profileOfFile, validNamedProfile } from './cellcfg.ts';
 import type { Plan } from './mapping.ts';

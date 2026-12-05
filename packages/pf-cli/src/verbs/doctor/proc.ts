@@ -15,10 +15,10 @@ import { execFile, spawn } from 'node:child_process';
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
-import { goList } from '../../kernel/gostd.ts';
+import { goList } from '@polyforge/pf-core/gostd';
 
 /** taskrepo hardening: every program a repository's config can name is pinned to none (or git's own default ssh). */
-const hardening = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.sshCommand=ssh', '-c', 'diff.external='];
+export const hardening = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.sshCommand=ssh', '-c', 'diff.external='];
 
 /** The environment as Go's os.Environ() list. */
 export function environ(env: Readonly<Record<string, string | undefined>>): string[] {

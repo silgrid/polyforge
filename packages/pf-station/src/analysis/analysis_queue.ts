@@ -18,7 +18,7 @@
 
 import { readFile, rename } from 'node:fs/promises';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, decode, formatTime, go, marshal, marshalIndent, type GoType, type api } from '@polyforge/pf-core/contract';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import { conciseRule, taskProhibitedActions } from '@polyforge/pf-core/harness';
@@ -103,7 +103,7 @@ export class AnalysisQueue {
     }
     let st: { entries?: AnalysisEntry[] | null };
     try {
-      st = decode(QueueRead, gotext.decodeGoString(raw));
+      st = decode(QueueRead, gostd.decodeGoString(raw));
     } catch (e) {
       await rename(this.path, this.path + '.corrupt').catch(() => {});
       this.#log(`daemon: ${analysisQueueFile} unparsable (set aside as .corrupt): ${(e as Error).message}`);
@@ -291,7 +291,7 @@ export function contentOf(item: api.WorkItem): string {
  */
 export function analysisNeeds(face: AnalysisFace, item: api.WorkItem, retries: number): boolean {
   const bundle = item.bundle_name ?? '';
-  if (gotext.trimSpace(bundle) === '') return false;
+  if (gostd.trimSpace(bundle) === '') return false;
   if (item.status === StatusWrapped || item.status === StatusCanceled || item.status === StatusFailed) return false;
   const content = contentOf(item);
   const needs = !hasAnalysis(content) || (retries > 0 && analysisUnconfirmed(content));
@@ -534,7 +534,7 @@ export async function analysisEnqueueRoute(face: AnalysisFace, req: RouteRequest
   if ('answer' in decoded) return decoded.answer;
   const wi = decoded.v.work_item_id ?? '';
   const project = decoded.v.project ?? '';
-  if (gotext.trimSpace(wi) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'work_item_id is required');
+  if (gostd.trimSpace(wi) === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'work_item_id is required');
   let item: api.WorkItem;
   try {
     item = await face.ports.hub.getWorkItem(wi);

@@ -1,4 +1,4 @@
-import type { BackgroundTask } from '../shared/contract.ts';
+import type { BackgroundTask } from '@polyforge/shared';
 import { formatTurnDuration } from './session-turns.ts';
 
 /**

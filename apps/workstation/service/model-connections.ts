@@ -4,7 +4,7 @@ import { BlockList, isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { piEfforts } from './harness-options.ts';
+import { piEfforts } from '@polyforge/shared';
 import { minimumHarnessVersions } from './harnesses.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';

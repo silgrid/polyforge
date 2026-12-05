@@ -20,7 +20,7 @@
 //
 // Text is a Go string (text.ts: invalid UTF-8 bytes as lone surrogates).
 
-import { goQuote, trimSpace, containsAny } from './go/text.ts';
+import { goQuote, trimSpace, containsAny } from '../gostd/text.ts';
 
 /** The known flat keys (root-level wherever they appear outside a table). */
 export const coreFlatKeys: ReadonlySet<string> = new Set(['server', 'api_key', 'daemon_socket', 'user_id', 'claude_bin']);

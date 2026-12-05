@@ -1,5 +1,5 @@
+import type { InitResult, WorkspaceDeletePlan, WorkspaceIndex } from '@polyforge/shared';
 import type { BindingResult, Harness, ListFailure, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted } from '../../shared/contract.ts';
-import type { InitResult, WorkspaceDeletePlan, WorkspaceIndex } from '../../shared/workspaces.ts';
 import type { HarnessSetup } from '../useHarnessSetup.ts';
 import type { ThemeChoice } from '../ui/theme.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, ModelProbe, ModelProbeResult, SetModelsInput } from './connection-types.ts';
@@ -10,7 +10,7 @@ import type { ConnectionDraft, ConnectionEdit, ConnectionRef, ModelProbe, ModelP
  */
 export type SettingsPage =
   | 'appearance' | 'preferences' | 'terminal'
-  | 'workstation' | 'github' | 'remote' | 'devices' | 'environment'
+  | 'workstation' | 'github' | 'git-identity' | 'remote' | 'devices' | 'environment'
   | 'models' | 'subagents' | 'tiers'
   | 'cells' | 'projects' | 'users'
   | 'workspaces';

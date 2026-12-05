@@ -33,9 +33,9 @@ import { Decoder, YAMLError, decodeBool, decodeString, MappingNode, SequenceNode
 import { ParamName, ParamNameSrc, RetiredHarnessHint, UpgradeSection, paramValueProblem, type Lane, type LaneSet } from '../workflow/index.ts';
 import { normalizeCandidate } from './candidate.ts';
 import { DefaultKey } from './memorypolicy.ts';
-import { compareGo, encodeGoString, fsPath, goQuote } from './go/text.ts';
-import { join } from './go/filepath.ts';
-import { isNotExist, readFileError } from './go/oserr.ts';
+import { compareGo, encodeGoString, fsPath, goQuote } from '../gostd/text.ts';
+import { join } from '../gostd/filepath.ts';
+import { isNotExist, readFileError } from '../gostd/oserr.ts';
 
 /** The workspace-level defaults file every consumer reads. */
 export const FileName = '.polyforge.yaml';

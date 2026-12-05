@@ -1,9 +1,12 @@
 // The image zoom's arithmetic and names (ImageZoom.tsx): no DOM here. A view is the image's scale (1 = its own pixels)
 // and its top-left corner in the stage; the frame is the part of the stage the image fits into (under the toolbar).
+// An image is a picture's size too: a vector one (a diagram, an SVG file) also fits when that makes it larger.
 import type { ImageAttachment } from '../shared/contract.ts';
 
 export type ImageMime = ImageAttachment['mimeType'];
 export type Size = { width: number; height: number };
+/** The image's own size; `vector`: a picture drawn at any size (an SVG), so its fit may be larger than its own size. */
+export type ImageSize = Size & { vector?: boolean };
 export type Point = { x: number; y: number };
 export type Frame = { left: number; top: number; width: number; height: number };
 export type View = { scale: number; x: number; y: number };
@@ -13,14 +16,18 @@ const extensions: Record<ImageMime, readonly string[]> = {
 };
 const isMime = (value: unknown): value is ImageMime => typeof value === 'string' && Object.hasOwn(extensions, value);
 
-/** The scale that shows the whole image in the frame; never above its own size (pi-web's max-width/max-height 100%). */
-function fitScale(image: Size, frame: Size): number {
+/**
+ * The scale that shows the whole image in the frame: never above its own size (pi-web's max-width/max-height 100%), but
+ * a vector picture fills the frame (pi-web's diagram zoom: the picture as wide as the window).
+ */
+function fitScale(image: ImageSize, frame: Size): number {
   if (!(image.width > 0 && image.height > 0 && frame.width > 0 && frame.height > 0)) return 1;
-  return Math.min(1, frame.width / image.width, frame.height / image.height);
+  const fit = Math.min(frame.width / image.width, frame.height / image.height);
+  return image.vector ? fit : Math.min(1, fit);
 }
 
 /** The zoom's range: from the fit up to 4× the image's own pixels, or 8× the fit for a small image. */
-export function zoomLimits(image: Size, frame: Size) {
+export function zoomLimits(image: ImageSize, frame: Size) {
   const min = fitScale(image, frame);
   return { min, max: Math.max(4, min * 8) };
 }
@@ -41,12 +48,12 @@ export function clampView(view: View, image: Size, frame: Frame): View {
 }
 
 /** The whole image, centred in the frame. */
-export function fitView(image: Size, frame: Frame): View {
+export function fitView(image: ImageSize, frame: Frame): View {
   return clampView({ scale: fitScale(image, frame), x: 0, y: 0 }, image, frame);
 }
 
 /** Zooms to `scale` (within zoomLimits) keeping the image point under `at` in place, then clamps. */
-export function zoomView(view: View, scale: number, at: Point, image: Size, frame: Frame): View {
+export function zoomView(view: View, scale: number, at: Point, image: ImageSize, frame: Frame): View {
   const { min, max } = zoomLimits(image, frame);
   const next = Math.min(max, Math.max(min, scale));
   if (next === min) return fitView(image, frame);
@@ -55,7 +62,7 @@ export function zoomView(view: View, scale: number, at: Point, image: Size, fram
 }
 
 /** Whether the image is shown larger than its fit (a drag pans it, a double click goes back). */
-export function isZoomed(view: View, image: Size, frame: Frame): boolean {
+export function isZoomed(view: View, image: ImageSize, frame: Frame): boolean {
   return view.scale > zoomLimits(image, frame).min * 1.001;
 }
 
@@ -63,7 +70,7 @@ export function isZoomed(view: View, image: Size, frame: Frame): boolean {
  * A double click or tap: from the fit to twice the fit, or to the image's own pixels when those are larger, around `at`;
  * from any zoom back to the fit.
  */
-export function toggleView(view: View, at: Point, image: Size, frame: Frame): View {
+export function toggleView(view: View, at: Point, image: ImageSize, frame: Frame): View {
   if (isZoomed(view, image, frame)) return fitView(image, frame);
   const { min } = zoomLimits(image, frame);
   return zoomView(view, Math.max(1, min * 2), at, image, frame);
@@ -74,7 +81,7 @@ export function toggleView(view: View, at: Point, image: Size, frame: Frame): Vi
  * and small deltas, so it zooms faster per pixel. Lines count 16 px, pages the frame's height; one event at most halves
  * or doubles.
  */
-export function wheelView(view: View, wheel: { deltaY: number; deltaMode: number; ctrlKey: boolean }, at: Point, image: Size,
+export function wheelView(view: View, wheel: { deltaY: number; deltaMode: number; ctrlKey: boolean }, at: Point, image: ImageSize,
   frame: Frame): View {
   const pixels = wheel.deltaY * (wheel.deltaMode === 1 ? 16 : wheel.deltaMode === 2 ? frame.height : 1);
   const factor = Math.min(2, Math.max(0.5, Math.exp(-pixels * (wheel.ctrlKey ? 0.01 : 0.0015))));
@@ -88,7 +95,7 @@ const midpoint = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) /
  * Two fingers from `from` to `to`: the image scales by the change of their spread around their first midpoint and
  * follows the midpoint's move, from the view at the gesture's start.
  */
-export function pinchView(start: View, from: readonly [Point, Point], to: readonly [Point, Point], image: Size,
+export function pinchView(start: View, from: readonly [Point, Point], to: readonly [Point, Point], image: ImageSize,
   frame: Frame): View {
   const before = distance(...from);
   if (before < 1) return start;

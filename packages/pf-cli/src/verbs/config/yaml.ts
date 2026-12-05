@@ -12,14 +12,14 @@ import { resolve } from 'node:path';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 import {
-  bundlelessKey, editStepsYAML, editWorkspaceYAMLFile, gotext, HostSet, loadWorkspaceYAMLBytes, parseStepKey, pathFor, resolvePath,
+  bundlelessKey, editStepsYAML, editWorkspaceYAMLFile, HostSet, loadWorkspaceYAMLBytes, parseStepKey, pathFor, resolvePath,
   StaleKeyHint, StepLeafBy, StepLeafParams, StepLeafSkip, stepLeafValue,
 } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { LaneSet, UserLanesError } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/context.ts';
-import { goQuote } from '../../kernel/flag.ts';
 import { checkExpectation, expectsAbsent, type ConfigExpectation } from './cas.ts';
-import { put, readErrorText, sha256Hex } from './common.ts';
+import { put, sha256Hex } from './common.ts';
 import { configDaemon, type ConfigScope } from './scope.ts';
 import { loadConfigView } from './view.ts';
 import { dirProjects } from '../../shared/mapping.ts';
@@ -34,7 +34,7 @@ export async function runWorkspaceWrite(cli: CliContext, sc: ConfigScope, set: b
   if (set && pos.length !== 2) throw new Error(`config set ${key}: expected exactly one value`);
   if (!set && pos.length !== 1) throw new Error(`config unset ${key}: expected no value`);
   const sk = parseStepKey(key);
-  if (sk === null) throw new Error(`config: unknown workspace key ${goQuote(key)} (steps.<project>.<step-id>.models|skip|by, or steps.<project>.<step-id>.params.<name>)`);
+  if (sk === null) throw new Error(`config: unknown workspace key ${gostd.goQuote(key)} (steps.<project>.<step-id>.models|skip|by, or steps.<project>.<step-id>.params.<name>)`);
   const ws = resolveWorkspaceTarget(cli, sc, key, wsFlag, cwdFlag);
   // the station gate comes before anything reads or touches the file: a written step id is checked against its workflows
   const facts = await readDaemonFacts(configDaemon(cli, sc));
@@ -50,9 +50,9 @@ export async function runWorkspaceWrite(cli: CliContext, sc: ConfigScope, set: b
   let old = '';
   let oldExists = true;
   try {
-    old = gotext.readGoText(path);
+    old = gostd.readGoText(path);
   } catch (err) {
-    if ((err as { code?: string }).code !== 'ENOENT') throw new Error(`workspace ${path}: ${readErrorText(path, err)}`);
+    if ((err as { code?: string }).code !== 'ENOENT') throw new Error(`workspace ${path}: ${gostd.readFileError(path, err).message}`);
     oldExists = false;
   }
   // unsetting a key of a yaml that does not exist writes nothing (no empty file is made)
@@ -62,7 +62,7 @@ export async function runWorkspaceWrite(cli: CliContext, sc: ConfigScope, set: b
   await editWorkspaceYAMLFile(ws, edit, {
     check: (cur, exists) => {
       if (!exists && set && !expectsAbsent(exp)) throw new PfError(ERROR_CODES.ErrCoreConflict, absentYAML);
-      checkExpectation(exp, sha256Hex(gotext.encodeGoString(cur)), exists, new Map());
+      checkExpectation(exp, sha256Hex(gostd.encodeGoString(cur)), exists, new Map());
     },
   });
   if (set) warnUnmappedStepProject(cli, ws, sk.project);
@@ -82,8 +82,8 @@ function checkStepGoverns(key: string, sk: { step: string; leaf: string; param: 
   }
   if (!ids.ids?.has(sk.step)) {
     const u = ule(ids.error);
-    if (u !== null) throw new Error(`config set ${key}: ${goQuote(sk.step)} is no step of an installed lane, and the workspace's user lanes cannot be read to check it — ${u.message}`);
-    throw new Error(`config set ${key}: ${goQuote(sk.step)} is no step of an installed lane nor of the workspace's user lanes, so the key would govern nothing — ${StaleKeyHint}`);
+    if (u !== null) throw new Error(`config set ${key}: ${gostd.goQuote(sk.step)} is no step of an installed lane, and the workspace's user lanes cannot be read to check it — ${u.message}`);
+    throw new Error(`config set ${key}: ${gostd.goQuote(sk.step)} is no step of an installed lane nor of the workspace's user lanes, so the key would govern nothing — ${StaleKeyHint}`);
   }
   if (sk.leaf === StepLeafSkip) {
     const r = set.skippableSteps();
@@ -121,7 +121,7 @@ function warnUnmappedStepProject(cli: CliContext, ws: string, project: string): 
     return;
   }
   if (dirProjects(set).get(resolvePath(ws))?.includes(project)) return;
-  put(cli.stderr, `note: project ${goQuote(project)} is mapped in ${ws} by no Cell of this Host — the steps.${project} keys govern nothing until a Cell maps it there (a [workspace.${goQuote(ws)}] projects entry)\n`);
+  put(cli.stderr, `note: project ${gostd.goQuote(project)} is mapped in ${ws} by no Cell of this Host — the steps.${project} keys govern nothing until a Cell maps it there (a [workspace.${gostd.goQuote(ws)}] projects entry)\n`);
 }
 
 /** Go resolveWorkspaceTarget: --workspace <mapped path> or --cwd <dir inside one> of the scope's file. */

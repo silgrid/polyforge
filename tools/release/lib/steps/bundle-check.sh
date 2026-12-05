@@ -49,8 +49,8 @@ grep -qx supervise.mjs "$W/launcher-source.txt" || die '快照的 launcher 没�
 (cd "$migrate" && find . \( -name test -o -name e2e \) -prune -o -type f \( -name '*.mjs' -o -name '*.md' -o -name '*.json' \) \
   ! -name '*.test.mjs' -printf '%P\n' | awk '{ if (index($0, "skills/import-v02/") == 1) print; else print "migrate-v02/" $0 }' \
   | LC_ALL=C sort) > "$W/migrate-source.txt"
-for f in migrate-v02/export-v02.mjs migrate-v02/import-v02.mjs migrate-v02/manifest.schema.json migrate-v02/skills/export-v02/SKILL.md \
-    skills/import-v02/SKILL.md; do
+for f in migrate-v02/export-v02.mjs migrate-v02/import-v02.mjs migrate-v02/manifest.schema.json migrate-v02/export-guide.json \
+    migrate-v02/skills/export-v02/SKILL.md skills/import-v02/SKILL.md; do
   grep -qx "$f" "$W/migrate-source.txt" || die "快照的迁移工具缺 $f"
 done
 # A kit users took from the last release must still import: its exporter is this one or registered as released.

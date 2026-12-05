@@ -18,7 +18,7 @@ import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { ensureSubagentDir } from '@polyforge/pf-core/capsule';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { GoRawJSON, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { PiSubagentTool } from '../../supervise/index.ts';
 import { errorText } from '@polyforge/pf-core/errors';
@@ -154,7 +154,7 @@ export class PiSubagentRecorder {
       const dir = await ensureSubagentDir(this.capsuleDir, this.transcript);
       if (dir === null) {
         this.#disabled = true;
-        process.stderr.write(`driver: subagent transcripts not recorded: no trusted directory beside ${gotext.goQuote(this.transcript)}\n`);
+        process.stderr.write(`driver: subagent transcripts not recorded: no trusted directory beside ${gostd.goQuote(this.transcript)}\n`);
         return;
       }
       this.#dir = dir;

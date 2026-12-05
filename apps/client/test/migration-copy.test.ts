@@ -45,4 +45,12 @@ test('the design\'s fixed sentences (§8) are the panel\'s', () => {
   assert.equal(copy.transfer.keyLeft, '那台机器上的临时钥匙还没删掉（连不上），24 小时后会自动失效。');
   assert.equal(copy.transfer.waitingPump, '等待 Mac 应用继续搬运（重新打开应用后会自动继续）。');
   assert.equal(copy.import.noHarness, '主机上没有可用的 Harness（Pi 或 Claude Code），未能新建对话。');
+  // v0.2.4: Pi Web's file browser uploads only into a session's working directory (dev.29 pi-web lib/file-access.ts), so the
+  // kit goes into the workspace being exported, and is deleted there once unpacked (else it would be exported with it).
+  const [v024, bare] = copy.guide.environments;
+  assert.equal(v024.steps[0].text, '在旧环境的 Pi Web 文件浏览器里，把导出工具上传到要导出的那个工作空间。');
+  assert.equal(v024.steps[1].code, '工作空间里有 {file}，sha256 应为 {sha256}。请核对，一致就解压到 /root/.pi/agent/skills/'
+    + '（应得到 export-v02/SKILL.md 和 export-v02.mjs），解压后把工作空间里的这个压缩包删掉，不一致就停下告诉我。');
+  assert.doesNotMatch(JSON.stringify(v024), /上传到 \/root|家目录下有/);
+  assert.equal(bare.steps[0].code, 'scp {file} 用户@机器:~/');
 });

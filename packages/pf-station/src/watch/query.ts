@@ -7,11 +7,11 @@
 
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { config } from '@polyforge/pf-core';
+import { gostd } from '@polyforge/pf-core';
 import { ERROR_CODES, GoRawJSON, marshal, protocol, type api } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, errorText } from '@polyforge/pf-core/errors';
 import { watchFunctions, type WatchCell, type WatchCtx, type WatchDeps } from './deps.ts';
-import { goClean, holdsWI } from './util.ts';
+import { holdsWI } from './util.ts';
 import { watchSnapshot } from './watchsnap.ts';
 
 /** Go artifactMaxBytes: the artifact read bound (4 MiB). */
@@ -21,7 +21,7 @@ export const artifactMaxBytes = 4 << 20;
 export const inboxWaitMs = 25_000;
 
 /** Go strconv.Quote (fmt %q). */
-const goQuote = config.gotext.goQuote;
+const goQuote = gostd.goQuote;
 
 /**
  * Go queryLoop: long-polls the Cell's "queries" inbox (25 s) and answers each query, until signal aborts. A Cell
@@ -183,12 +183,12 @@ function blank(s: string): boolean {
 export async function safeArtifactPath(capsuleDir: string, rel: string): Promise<string> {
   if (blank(rel)) throw new PfError(ERROR_CODES.ErrCoreBadInput, 'artifact path is required');
   if (isAbsolute(rel)) throw new PfError(ERROR_CODES.ErrCoreBadInput, 'artifact path must be capsule-relative');
-  const clean = goClean(rel);
+  const clean = gostd.clean(rel);
   if (clean === '.' || clean === '..' || clean.startsWith('../')) {
     throw new PfError(ERROR_CODES.ErrCoreBadInput, 'artifact path must stay under artifacts/ (no .. components)');
   }
-  const root = goClean(join(capsuleDir, 'artifacts'));
-  const target = goClean(join(root, clean));
+  const root = gostd.clean(join(capsuleDir, 'artifacts'));
+  const target = gostd.clean(join(root, clean));
   if (!target.startsWith(root + '/')) throw new PfError(ERROR_CODES.ErrCoreBadInput, 'artifact path escapes artifacts/');
   let rootEval: string;
   try {

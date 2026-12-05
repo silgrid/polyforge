@@ -113,7 +113,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | daemon status / what's this machine running / what's happening / global state / 看看什么情况 / 全局状态 / auto-pull on/off / max concurrent jobs / the daemon is down / 升级前自检 / 自动领取开关 / 调并发 | `verbs/ops.md` (the workstation launcher runs the station: no verb starts or stops it) | daemon |
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/doctor.md` (`pf workflows validate`) | CLI (the daemon's own loader) |
-| write a workflow / edit a custom lane / design a new bundle / 写工作流 / 改工作流 / 新建自定义工作流 | Pi Web's workflow editor (the host page's Workflows view: an AI session drafts the lane, the checks gate every patch, a person reviews and publishes); a CLI user reads [docs/bundles.md](../../docs/bundles.md) and judges the draft with `pf workflows check` / `simulate` (`verbs/doctor.md`) | Pi Web; CLI |
+| write a workflow / edit a custom lane / design a new bundle / 写工作流 / 改工作流 / 新建自定义工作流 | the host page's workflow editor (its Workflows view: an AI session drafts the lane, the checks gate every patch, a person reviews and publishes); a CLI user reads [docs/bundles.md](../../docs/bundles.md) and judges the draft with `pf workflows check` / `simulate` (`verbs/doctor.md`) | host page; CLI |
 | init / install / upgrade / machine setup / 装机 / 升级 | `verbs/init.md` (machine pointer) | CLI |
 | init this workspace / initialize the workspace / write the workspace yaml / 初始化工作区 / 生成工作区配置 | `verbs/init.md` (workspace init) | CLI |
 | help / what skills / usage / 速查 / 怎么用 | `verbs/help.md` | CLI |
@@ -121,8 +121,8 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | what version / which build / what's this binary / 什么版本 / 查版本 | `verbs/version.md` | CLI |
 
 Cells and their API keys are managed on the host page (the Host's Cells —
-one per AIHub profile — are added, rekeyed and removed in the workstation's
-settings), never through the CLI or by you: no `pf` verb manages them, and
+one per AIHub profile — are added, rekeyed and removed in its Settings ›
+AIHub › Connections), never through the CLI or by you: no `pf` verb manages them, and
 an API key never passes through the session. On an owner request, point at
 the host page.
 
@@ -166,7 +166,7 @@ release, registration (the sections above); it hardcodes no project.
 The execution plane never wakes a session. Every human decision — a
 question to answer or a gate to pass, a failed / blocked / completed /
 canceled workflow, a step judged dead, candidates exhausted — is the
-human's, and the workstation's work item view is where the human sees and
+human's, and the host page's work item view is where the human sees and
 handles what waits on them. On the CLI, "what needs me?" is `pf ops status`,
 then `pf watch <wi> --once` for each work item it shows waiting
 (`verbs/watch.md`); a background task's end is in `pf task list`.
@@ -209,7 +209,7 @@ where the result will appear.
      judgment; otherwise it only notifies.
    - **Point at the work item view** when it cannot: a one-shot sub-agent
      dies when its process exits, so never start a monitor there. Tell the
-     owner the result shows in the workstation's work item view (or
+     owner the result shows in the host page's work item view (or
      `pf watch <wi> --once` / `pf task show <id>` reads it), and make no
      session-side follow-up promise.
    This fires only on a promise you made; a wait you did not promise needs

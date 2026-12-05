@@ -10,8 +10,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import {
-  compareVersions, download, fetchBytes, linuxArch, networkReason, passEnv, processStat, proxyKeys, readCapped, reapRecorded,
-  redactedTail, runFile, runLong, signalGroup, StepFailure, urlCredentials,
+  download, fetchBytes, linuxArch, networkReason, passEnv, processStat, proxyKeys, readCapped, reapRecorded, redactedTail, runFile,
+  runLong, signalGroup, StepFailure, urlCredentials,
 } from '../tool-install.ts';
 import type { Origin } from '../tool-install.ts';
 
@@ -145,10 +145,7 @@ test('networkReason names the host, the TLS failure and an unknown cause', () =>
     '下载 X超过 2 分钟没有完成，已中止。请检查主机到 h.test 的网络后重试。');
 });
 
-test('versions, architectures and the passed-on environment', () => {
-  assert.ok(compareVersions('2.81.0', '2.100.0') < 0);
-  assert.equal(compareVersions('1.104.7', '1.104.7'), 0);
-  assert.ok(compareVersions('2.0.0', '1.999.999') > 0);
+test('architectures and the passed-on environment', () => {
   assert.equal(linuxArch('linux', 'x64'), 'amd64');
   assert.equal(linuxArch('linux', 'arm64'), 'arm64');
   assert.equal(linuxArch('linux', 'ia32'), undefined);

@@ -10,7 +10,7 @@ import (
 	"unicode"
 )
 
-// The text sections (packages/pf-core/src/config/go/text.ts):
+// The text sections (packages/pf-core/src/gostd/text.ts):
 // text_quote = strconv.Quote, text_trim_space = strings.TrimSpace,
 // text_to_lower = strings.ToLower, text_bytes = Go byte strings (hex) and
 // their lossless JSON form; text_space / text_print are the [lo, hi] code
@@ -129,7 +129,7 @@ func lowerMap() [][2]int {
 }
 
 // unicodeTSPath is the TS table file text.ts imports.
-var unicodeTSPath = filepath.Join("..", "..", "..", "packages", "pf-core", "src", "config", "go", "unicode-go.ts")
+var unicodeTSPath = filepath.Join("..", "..", "..", "packages", "pf-core", "src", "gostd", "unicode-go.ts")
 
 // lowerRuns packs lowerMap as runs start, count, stride, delta: for k <
 // count, start+k*stride lowers to itself plus delta.
