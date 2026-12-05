@@ -8,7 +8,7 @@ Linux 主机以运行安装器的用户（UID:GID）运行，见「[主机用户
 
 | 宿主机目录 | 容器路径 | 内容 |
 | --- | --- | --- |
-| 数据目录 `--data-dir` 下的 `station/` | `/var/lib/polyforge/station` | 组件版本（`components/`）、pf 配置（`polyforge-config/`）、pf daemon 数据（`polyforge-data/`）、内置 AIHub（`aihub/`，见「[内置 AIHub](#内置-aihub)」）、对外访问（`tailscale/`，见「[对外访问](#对外访问)」）、容器引擎（`containers/`，见「[容器引擎](#容器引擎)」）、会话与主机数据，以及主机用户的家目录 `home/`（含 Pi、Claude Code 的登录） |
+| 数据目录 `--data-dir` 下的 `station/` | `/var/lib/polyforge/station` | 组件版本（`components/`）、pf 配置（`polyforge-config/`）、pf daemon 数据（`polyforge-data/`）、内置 AIHub（`aihub/`，见「[内置 AIHub](#内置-aihub)」）、对外访问（`tailscale/`，见「[对外访问](#对外访问)」）、容器引擎（`containers/`，见「[容器引擎](#容器引擎)」）、系统软件包清单（`system-packages.json`，见「[系统软件包](#系统软件包)」）、会话与主机数据，以及主机用户的家目录 `home/`（含 Pi、Claude Code 的登录） |
 | 工作空间目录 `--workspace-dir` | `/workspace` | 工作空间根目录，每个一级子目录是一个工作空间 |
 
 数据目录的 `.pf-station/` 放安装配置，不进容器。`station/` 属主机用户、权限 `0700`，其中有密钥，备份时按密钥对待。容器内路径与旧版本相同，会话、pf 映射和 `~/.claude*` 都不需要改写。
@@ -193,6 +193,12 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
 - **网络**：默认的 bridge 网络（含 `-p` 端口映射）要宿主机内核能载入 nftables 的 masquerade 模块；关掉了内核模块自动加载的服务器（`/proc/sys/kernel/modprobe` 为空）上只有 `--network host` 和 `--network none` 能用。buildx 的 `docker-container` 构建器同理可加 `--driver-opt network=host`。
 - **不可用时**：没有 `engine-gate.mjs` 的旧镜像，设置页显示「主机镜像太旧…」；主机容器不是以特权方式启动的，显示「主机容器没有以特权方式启动…」。两种情况开关都打不开。
 - **限制**：Kiri 的 `docker save` 不带 `index.json`，发布工具的镜像核对（`tools/release/lib/steps/images.sh`）不接受，在主机里构建、测试镜像不受影响。
+
+### 系统软件包
+
+设置 › 主机 › 开发环境 › 系统软件包（dev.31 HEALTH）用 apt-get 把 Ubuntu 软件包（gcc、libssl-dev 等）装进主机容器本身，不装到数据卷：容器重建后（升级镜像、重装等；只更新 Bundle 不重建容器）它们就没了。留在数据卷上的只有用户点名装过的包名清单 `station/system-packages.json` 和「主机启动后自动重装」开关（默认开）：开着时，station 启动后在后台把清单里缺的包装回去一次，不在启动路径上、不影响健康门，装不上不重试，只在开发环境和「健康检查」里提示；也可以随时点「全部重装」。下载源跟随开发环境的「下载源」（国内镜像用中科大的 Ubuntu 镜像，官方源用 archive.ubuntu.com，arm64 用 ports.ubuntu.com），由 apt 按镜像里的 Ubuntu 签名校验；容器里没有代理变量时只能直连。
+
+只有以 root 运行的主机能装（Linux 上以 root 运行安装器的主机；Mac 本机以 root 运行时）。主机用户不是 root 时，页面只说明怎样切换：在服务器上以 root 身份（直接以 root 登录，不经 `sudo`；经 `sudo` 时主机用户是 `sudo` 前的用户，见「[主机用户](#主机用户)」）用同一个 `--data-dir` 重跑 `install-workstation.sh --upgrade`，主机改以 root 运行，`station/` 改属一次，会话和数据都保留。不提供提权助手。基础镜像（level 4 起）自带 build-essential，清单里不需要它。接口与实现见 [service/README.md](service/README.md#系统软件包)。
 
 ### SSH 自动安装
 

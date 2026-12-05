@@ -1,0 +1,12 @@
+/* 设置 › 主机 › 健康检查 (SettingsHealth.tsx): one card per row — its state, title, connection and group on one line with
+   its fix at the right, its sentence under it, doctor's own words folded under 「详情」. Colors are the client's tokens. */
+.pf-settings-health { min-width: 0; }
+.pf-settings-health-counts { margin: 0; }
+.pf-settings-health-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.pf-settings-health-row { display: grid; gap: 4px; min-width: 0; }
+.pf-settings-health-row > p { margin: 0; overflow-wrap: anywhere; }
+.pf-settings-health-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.pf-settings-health-action { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: auto; }
+.pf-settings-health-skipped { margin-top: 16px; }
+.pf-settings-health-skipped > summary { cursor: pointer; }
+.pf-settings-health-skipped > ul { margin-top: 8px; }

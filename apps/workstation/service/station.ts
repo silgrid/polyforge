@@ -28,6 +28,7 @@ import { SessionHost } from './host.ts';
 import { createHostAihub } from './host-aihub.ts';
 import { createHostContainers } from './host-containers.ts';
 import { createHostEnv } from './host-env.ts';
+import { createHostHealth } from './host-health.ts';
 import { createHostRemote } from './host-remote.ts';
 import { createHostImage } from './host-image.ts';
 import { createHostUpdate } from './host-update.ts';
@@ -66,7 +67,8 @@ import { createWorkItemsRoute } from './work-items.ts';
 import { createWorkflows } from './workflows.ts';
 import type { RouteHandler } from './workspace-index.ts';
 import { createWorkspaces } from './workspaces.ts';
-import { offlinePf } from './station-pf.ts';
+import { offlinePf, pfEnv } from './station-pf.ts';
+import { createSystemPackages } from './system-packages.ts';
 
 const maintenanceLeaseMs = 60_000;
 // Refusals a client shows as is (a work item answer, the dispatch settings).
@@ -151,6 +153,15 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // launcher through the image's engine gate. Host login cookie only (no step agent); a POST is admitted as a write.
   const containers = createHostContainers({ state, bootstrap: config.bootstrap, stationIssue: config.stationIssue });
   routes.push(containers.handle);
+  // GET/POST /api/host/system-packages (开发环境 › 系统软件包, system-packages.ts): Ubuntu packages with apt-get into this
+  // container, by a station that runs as root; their names on the state volume. Host login cookie only (no step agent);
+  // a POST is admitted as a write. Its startup() below reinstalls, once and in the background, what a rebuilt container lacks.
+  const systemPackages = createSystemPackages({ state, bootstrap: config.bootstrap });
+  routes.push(systemPackages.handle);
+  // GET/POST /api/host/health (健康检查, host-health.ts): the Bundle's pf --json doctor in a child process, with the
+  // station pf's environment, and the download origins asked once. Host login cookie only (no step agent).
+  const health = createHostHealth({ state, pf: config.pf, env: pfEnv() });
+  routes.push(health.handle);
   // 预览 (preview.ts): /preview/<port>/ to a dev server inside the host behind the host login, never to the host's own
   // services; GET /api/preview/ports is the page's list. Step agents hold no host login: neither answers them.
   const preview = createPreview({ denied: [...hostPorts, config.port], workspace });
@@ -290,7 +301,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         const { running, awaitingInput } = host.status();
         return running || awaitingInput;
       });
-      if (writes || harnesses.busy || workspaceShell.busy || claudeAccount.busy || github.busy || remote.busy || hostEnv.busy || containers.busy || active()) throw new HttpError(409, 'Workstation is busy.');
+      if (writes || harnesses.busy || workspaceShell.busy || claudeAccount.busy || github.busy || remote.busy || hostEnv.busy || containers.busy || systemPackages.busy || active()) throw new HttpError(409, 'Workstation is busy.');
       // Reserve write admission before observing hosts. Their lock snapshots also
       // cover native activity and retiring or dispatching runtimes outside a turn.
       checkingMaintenance = true;
@@ -1040,6 +1051,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     const envClosed = hostEnv.close();
     // An install stops (its scratch directory goes); the engine is the launcher's and stays.
     const containersClosed = containers.close();
+    // An apt job and a check stop with the station (the next one's dpkg --configure -a finishes an interrupted install).
+    const packagesClosed = systemPackages.close();
+    const healthClosed = health.close();
     // Terminals tell their pages why (an exit frame) before the streams end.
     const shellClosed = workspaceShell.close();
     hostMemory.stop();
@@ -1051,8 +1065,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       server.close(() => resolve());
       server.closeAllConnections();
     });
-    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, remoteClosed, envClosed, containersClosed, shellClosed, ...forks]);
+    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, remoteClosed, envClosed, containersClosed, packagesClosed, healthClosed, shellClosed, ...forks]);
   }
 
+  // 主机启动后自动重装 (system-packages.ts): never awaited, never on the start's path.
+  systemPackages.startup();
   return { server, close, origins };
 }
