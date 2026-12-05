@@ -11,7 +11,6 @@ import { PfError } from '@polyforge/pf-core/errors';
 import { AihubError, AihubTransportError } from '@polyforge/pf-core/aihub';
 import { ErrClaimClosed } from '@polyforge/pf-engine/runtime/core';
 import type { runtime } from '@polyforge/pf-engine/seams';
-import { STATION_ROUTES } from '../../src/routes/index.ts';
 import { JOBS_ROUTES, recordSubmitRejected, announceRestart, warnMissingClones } from '../../src/jobs/index.ts';
 import { T, bench, benchCell, fakeEngine, jobInfo, json, tempDir } from './fakes.ts';
 
@@ -37,14 +36,12 @@ function claimingBench(outcome: unknown = null) {
 
 // --- the route table (owner_routes_test.go TestNoOwnerWaiveOrRewindRoute)
 
-test('TestNoOwnerWaiveOrRewindRoute: the eight job rows are the table\'s, no waive or rewind row exists', T, async () => {
-  for (const r of JOBS_ROUTES) {
-    assert.ok(STATION_ROUTES.some((s) => s.scope === 'cell' && s.method === r.method && s.path === r.path), `${r.method} ${r.path}`);
-  }
+test('TestNoOwnerWaiveOrRewindRoute: the eight job rows are served, no waive or rewind row exists', T, async () => {
   const { b } = claimingBench();
   for (const p of ['/jobs/wi_x/waive', '/jobs/wi_x/rewind']) assert.equal((await b.call('POST', p, {})).status, 404, p);
-  const unregistered = b.router.unregistered().filter((r) => r.path.startsWith('/jobs/') && JOBS_ROUTES.some((j) => j.path === r.path && j.method === r.method));
-  assert.deepEqual(unregistered, []);
+  const served = b.router.routes().map((r) => `${r.scope} ${r.method} ${r.path}`);
+  for (const r of JOBS_ROUTES) assert.ok(served.includes(`cell ${r.method} ${r.path}`), `${r.method} ${r.path}`);
+  assert.equal(JOBS_ROUTES.length, 8);
 });
 
 // --- claim (submit)

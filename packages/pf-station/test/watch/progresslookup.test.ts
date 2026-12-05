@@ -17,7 +17,7 @@ import { GoRawJSON, api, decode, marshal, protocol } from '@polyforge/pf-core/co
 import { AihubError } from '@polyforge/pf-core/aihub';
 import { PfError } from '@polyforge/pf-core/errors';
 import type { runtime } from '@polyforge/pf-engine/seams';
-import { CUT_ROUTES } from '../../src/routes/index.ts';
+import { STATION_ROUTES } from '../../src/engine/station.ts';
 import type { WatchCell, WatchCtx, WatchFace } from '../../src/watch/index.ts';
 import { RemoteSnapCache, maybeRemoteSnapshot, remoteSnapCap, remoteSnapTTL } from '../../src/watch/progresslookup.ts';
 import { T, dec, fakeCell, fakeHub, fakeRT, jobInfo, json, station, stepIdentity, tempDir, testFns, workItem } from './fixtures.ts';
@@ -270,10 +270,7 @@ test('TestRemoteFacesRefuseStepProcess', T, async () => {
     assert.deepEqual(json(res), { code: 'DAEMON-403', detail: stepRefusal(routePath!) });
   }
   // Go's third leg, POST /messages/msg_1/analyze: the TS station has no such row (cut-list D2), so no step reaches it.
-  assert.ok(
-    CUT_ROUTES.some((c) => c.scope === 'cell' && c.method === 'POST' && c.path === '/messages/{id}/analyze'),
-    'POST /messages/{id}/analyze is expected on the cut list',
-  );
+  assert.ok(!STATION_ROUTES.some((c) => c.path === '/messages/{id}/analyze'), 'POST /messages/{id}/analyze is not a station row');
   assert.equal(r.face.calls, 0, `a step process routed ${r.face.calls} remote queries`);
 });
 
