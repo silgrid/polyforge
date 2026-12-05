@@ -2946,8 +2946,9 @@ preview rides the host's own address.
 - **`/preview/<port>/…` on the host** forwards to a server listening on
   that TCP port inside the host, WebSocket (hot reload) included, after the
   host login. Refused: ports below 1024, the host's own services (30141,
-  8420, the station's own port and anything the station process listens
-  on) and a listener of another user than the host service's. The path is
+  8420, the container engine's 47391, the station's own port and anything
+  the station process listens on) and a listener of another user than the
+  host service's. The path is
   forwarded with its prefix, so the dev server must serve under the base
   `/preview/<port>/` (Vite `--base /preview/<port>/`); one that cannot
   take a base does not load there. An upload through it is held to the
@@ -3235,6 +3236,11 @@ masquerade module; on a server that disabled module loading
 (`/proc/sys/kernel/modprobe` empty) only `--network host` and
 `--network none` work, and buildx's `docker-container` builder takes
 `--driver-opt network=host`.
+
+The Mac app's 导出数据 leaves `station/containers/` out of the backup (the
+engine, its switch, images, layers, containers and volumes): an import
+starts with 容器引擎 off, and what a container kept in a volume is not in
+the backup.
 
 Rollback to dev.30: a dev.30 Bundle on the new image leaves the gate
 idle — its launcher has no `containers` command and never reads

@@ -292,7 +292,7 @@ The path goes to the dev server as it is, prefix included: the server must serve
 | Port | Answer |
 | --- | --- |
 | below 1024 | 403 |
-| 30141 (the launcher's container ingress), 8420 (the built-in AIHub), `PF_STATION_PORT` (the station; 30142 in the image) | 403: the host's own services |
+| 30141 (the launcher's container ingress), 8420 (the built-in AIHub), 47391 (the container engine's build image cache; its 80 and 443 fall under the row above), `PF_STATION_PORT` (the station; 30142 in the image) | 403: the host's own services |
 | one the station process itself listens on | 403: the host's own services |
 | one whose listener belongs to another user than the station's (root's container engine under Kiri, say) | 403 |
 | one nothing listens on | 404 page listing the ports that can be previewed |
