@@ -13,7 +13,7 @@ import { DeliveryRefused } from './types.ts';
 import type { Runtime, RuntimeInput } from './types.ts';
 import type { PermissionProfile } from '../permissions.ts';
 import { projectNotice } from '../store.ts';
-import { SESSION_RULES } from '../pi-extensions/session-rules/rules.ts';
+import { SESSION_RULES } from './session-rules.ts';
 
 type Frame = Record<string, any>;
 const fixture = new URL('./fixtures/claude.mjs', import.meta.url);
@@ -175,7 +175,7 @@ test('native default launches with bypassPermissions; confirm uses the native de
   }
 });
 
-test('every native start, confirm too, appends the host\'s session rules to Claude\'s system prompt: the text Pi\'s extension adds', testOptions, async t => {
+test('every native start, confirm too, appends the host\'s session rules to Claude\'s system prompt: the text Pi\'s native start appends', testOptions, async t => {
   const h = await environment(t);
   for (const profile of [undefined, 'confirm'] as const) {
     const live = await h.launch(profile);

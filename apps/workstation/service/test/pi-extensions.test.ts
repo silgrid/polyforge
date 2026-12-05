@@ -58,13 +58,11 @@ async function setup(t: TestContext, contents: Record<string, string> = {}) {
   return { dir, binary, root, runs };
 }
 
-test('checks once per Pi installation in a private HOME, then launches the extensions with their tools', async t => {
+test('checks once per Pi installation in a private HOME, then launches both extensions with their tools', async t => {
   const { binary, root, runs } = await setup(t);
   const extensions = createPiExtensions({ root });
   const real = await realpath(root);
-  // session-rules has no tools and sends no handshake: Pi loading it and answering proves it.
-  const expected = { args: ['-e', join(real, 'bg-tasks', 'index.ts'), '-e', join(real, 'subagents', 'index.ts'),
-    '-e', join(real, 'session-rules', 'index.ts')],
+  const expected = { args: ['-e', join(real, 'bg-tasks', 'index.ts'), '-e', join(real, 'subagents', 'index.ts')],
     tools: ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent', 'steer_subagent', 'get_subagent_result'] };
   // Settings says 尚未检测 until a native start checked this installation, also while that check runs.
   assert.deepEqual(await extensions.status(binary), { state: 'pending' });
