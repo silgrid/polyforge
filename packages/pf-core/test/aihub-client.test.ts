@@ -30,7 +30,7 @@ import {
   queryUnescape,
 } from '../src/aihub/index.ts';
 import { privateKeyFromSeed } from '../src/machinesign/index.ts';
-import { invoke, type Call } from './aihub-invoke.ts';
+import { invoke, notCarried, type Call } from './aihub-invoke.ts';
 
 const vectorText = readFileSync(join(repoRoot, 'conformance', 'tables', 'aihubclient-vectors.json'), 'utf8');
 const file = JSON.parse(vectorText);
@@ -167,9 +167,6 @@ const go_slice_entry = go.slice(LeaseJournalEntry);
 const cap = new Capture();
 test.before(() => cap.listen());
 test.after(() => cap.close());
-
-/** Go client calls the TS client does not carry (dev.30 D7: the message face's delivery cursor), their vectors skipped. */
-const notCarried = new Set(['DeliverMessage']);
 
 test('aihub client: every Go vector — same requests on the wire, same results', async () => {
   assert.ok(file.vectors.length >= 150, `only ${file.vectors.length} vectors`);
