@@ -536,13 +536,14 @@ func TestW254QuickstartsMovedIntact(t *testing.T) {
 // - the v0.3.0 section appended with a dropped terminal kept 30 minutes and the terminal on a phone (polyforge#286, dev.30 M-TERM: the Shell tool, panel, close button and settings section renamed 终端; detachedGraceMs 5 -> 30 minutes on the desktop as on a phone, owner Q2, the page trying as long and its ended text saying 30; on a phone a key bar with sticky Ctrl/Alt, a status line, a long-press menu with copy-everything-shown, paste through the app's readClipboard, A-/A+ in a 44 px tab bar not saved, the 30-minute banner, defect A and B fixed; no route, stream message, on-disk shape or SQL; rollback: dev.29 keeps 5 minutes again)
 // - the v0.3.0 section appended with YAML and JSON syntax errors in new words and a few rare YAML forms read differently (polyforge#286, dev.30 COMPAT: npm yaml parses and compose.ts builds yaml.v3's node trees, the typed-decode texts kept; JSON.parse under gojson; the forms dev.29 read and dev.30 refuses, and the three dev.30 reads and dev.29 refuses; rollback: rewrite a hand-written file in one of those three)
 // - the v0.3.0 section appended with the host page's AIHub dashboard replacing the AIHub page (polyforge#286, dev.30 DASH-UI: left-rail 「AIHub」 with four read-only pages and a remembered lens; the bottom-left aihub link and /app/aihub gone, not redirected, /app/* answers the main page; ?work-item= no longer opens the 工单 panel; client-state.json gains dashboardAihub/dashboardTab/dashboardLens/dashboardPanel and stops writing aihubTheme; no route, stream message or SQL; rollback: dev.29 ignores the unknown keys)
+// - the v0.3.0 section appended with a repeat pf pause finishing a pause aihub did not take and a project delete taking its comments (polyforge#286, dev.30 SMALL2: Stop's turn calls repeatPause for a paused record — verify, then the reconcile's replayPause while aihub says running, settle as is when it says paused with clean_pause, 503 nothing changed when unanswered; a parked pause or a pending close of a paused record now answers its 409; DeleteProject's cascade deletes wi_comments of the project's work items; no state.json field, no SQL, rollback needs nothing)
 // upgrade-sections:end
 // The file is only routed to, from the install ops page and the README
 // landing page.
 func TestW254UpgradeByteIdentical(t *testing.T) {
 	raw := []byte(w254Read(t, "docs/upgrade.md"))
 	sum := sha256.Sum256(raw)
-	if got := hex.EncodeToString(sum[:]); got != "40ea8237f128ed9e321b15d278f9afc13db6e79771b76b8cdbf9e8793e4801b8" {
+	if got := hex.EncodeToString(sum[:]); got != "b2e6964a25baf50aed15b302c77c94c1c3b320206afe509f0d24da94f363d5e1" {
 		t.Fatalf("docs/upgrade.md must stay byte-identical (only routed to, never rewritten): sha256 %s != the pinned pre-move sha256", got)
 	}
 	// the list beside the pin: one whole `// - ` line per appended section

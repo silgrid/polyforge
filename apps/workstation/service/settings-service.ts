@@ -8,13 +8,16 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { releaseVersion, nameProviders, piEfforts } from '@polyforge/shared';
 import type { Catalog } from '@polyforge/shared';
 import { piCatalog } from './adapters/pi-options.ts';
-import { cellRows, count, fileHash, readCellConfig, readRegistry, registryTimeoutMs, serverUrl } from './cells.ts';
+import { versionJSON } from '@polyforge/pf-cli/kernel';
+import { cellAdd, cellRemove, cellRotateKey } from '@polyforge/pf-cli/verbs/config';
+import { workflowsList, WorkflowsDocT } from '@polyforge/pf-cli/verbs/workflows';
+import { cellRows, count, fileHash, readCellConfig, readHostConfig, readRegistry, registryTimeoutMs, serverUrl, writeConfig } from './cells.ts';
 import { profileName as profilePattern } from './data-scope.ts';
 import { defaultCellFacts, defaultCellIdentity, readBuiltinRecord } from './host-aihub.ts';
 import { HttpError, record } from './http.ts';
-import { failureReport, readFailure } from './pf-failure.ts';
-import { pfEnv } from './pf-run.ts';
-import type { Pf, PfCall, PfResult } from './pf-run.ts';
+import type { Data } from './http.ts';
+import { failureReport, jsonOf, pfEnv, PfRefusal, pfStatus, readFailure, settled, wire } from './station-pf.ts';
+import type { Pf } from './station-pf.ts';
 import { bundleBootstrap } from './supervisor.ts';
 
 const maxBytes = 4 * 1024 * 1024;
@@ -416,19 +419,26 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     env.HOME && isAbsolute(env.HOME) ? join(env.HOME, '.config') : undefined;
   const cliConfigDir = configBase && join(configBase, 'polyforge');
 
-  /** A pf JSON document, or undefined on any failure; pf's diagnostics stay private. */
-  async function pf(call: PfCall, timeoutMs = readTimeoutMs) {
-    if (!configured) return undefined;
-    const result = await pfCalls.call(call, { cwd, timeoutMs });
-    return result.kind === 'json' ? record(result.value) : undefined;
-  }
+  /**
+   * pf's answer to one of the page's reads (refused without a usable workspace): the registry and the Host's and each
+   * Cell's configuration shared (cells.ts), the lane listing and pf's version.
+   */
+  const ready = <R>(read: () => Promise<R>): Promise<R> => configured ? read()
+    : Promise.reject(new PfRefusal('settings', { detail: 'pf 的工作目录无效。', declined: false }));
+  const registry = (fresh = false) => ready(() => readRegistry(pfCalls, cwd, fresh));
+  const hostConfig = (fresh = false) => ready(() => readHostConfig(pfCalls, cwd, fresh));
+  const cellConfig = (id: string, fresh = false) => ready(() => readCellConfig(pfCalls, cwd, id, fresh));
+  const lanes = () => ready(() => pfCalls.local('workflows', { cwd }, async cli => record(wire(WorkflowsDocT, await workflowsList(cli, cwd))) ?? {},
+    { timeoutMs: readTimeoutMs }));
+  const pfVersion = () => ready(() => pfCalls.local('version', { cwd }, async () => record(JSON.parse(versionJSON())) ?? {}, { timeoutMs: readTimeoutMs }));
+  /** A read's document, or undefined on any failure: pf's diagnostics stay private. */
+  const orNone = (read: Promise<Data>) => read.catch(() => undefined);
+  const docOf = (read: Data | PfRefusal) => read instanceof PfRefusal ? undefined : read;
+  /** A configuration write: its --json document, or undefined on any refusal. */
+  const configWrite = (at: Parameters<typeof writeConfig>[1], input: Parameters<typeof writeConfig>[2]) =>
+    orNone(ready(() => writeConfig(pfCalls, at, input, { timeoutMs: editTimeoutMs })));
 
-  /** pf's answer to one of the page's reads (refused without a usable workspace), its registry and Cell configs shared (cells.ts). */
-  const unconfigured = Promise.resolve<PfResult>({ kind: 'refused', detail: 'pf 的工作目录无效。', exit: null });
-  const pfRead = (call: PfCall) => configured ? pfCalls.call(call, { cwd, timeoutMs: readTimeoutMs }) : unconfigured;
-  const docOf = (result: PfResult) => result.kind === 'json' ? record(result.value) : undefined;
-
-  const listCells = () => pf({ verb: 'cell list' });
+  const listCells = () => orNone(registry(true));
   const writableCell = (cell: { state: string }) => cell.state === 'serving' || cell.state === 'degraded';
   const timeoutsOf = (config: ReturnType<typeof record>) => Object.fromEntries(Object.entries(cellTimeoutKeys).flatMap(([key, field]) => {
     const value = config ? cellTimeout(config, key as CellTimeoutKey) : undefined;
@@ -452,15 +462,14 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
 
   async function read() {
     const [cellRead, tierRead, workflowRead, versionRead, piResult, claudeResult, piAuthorizations, bundle, skill] = await Promise.all([
-      configured ? readRegistry(pfCalls, cwd) : unconfigured, pfRead({ verb: 'config list', host: true }), pfRead({ verb: 'workflows', cwd }),
-      pfRead({ verb: 'version' }), readPi(cwd, selectPi()),
+      settled(registry()), settled(hostConfig()), settled(lanes()), settled(pfVersion()), readPi(cwd, selectPi()),
       Promise.resolve().then(() => catalogClaude?.(cwd) ?? null).catch(() => null),
       readPiAuthorizations(), installedBundle(state, bin), skillIssue?.(),
     ]);
     const [cellDoc, tierDoc, workflowDoc, versionDoc] = [cellRead, tierRead, workflowRead, versionRead].map(docOf);
     const listed = cellsFrom(cellDoc);
     const [cellAdd, cellConfigs] = await Promise.all([cellAddCapability(cellDoc, listed),
-      Promise.all((listed ?? []).map(async cell => writableCell(cell) ? docOf(await readCellConfig(pfCalls, cwd, cell.id)) : undefined))]);
+      Promise.all((listed ?? []).map(async cell => writableCell(cell) ? orNone(cellConfig(cell.id)) : undefined))]);
     // The default Cell names its identity when it is the built-in AIHub or pf's unset placeholder (host-aihub.ts): the
     // page shows the built-in AIHub in its place, and no row for the placeholder. Any other Cell reads as before.
     const builtinRecord = readBuiltinRecord(state);
@@ -489,16 +498,15 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       models: piModels ? '模型来自 Pi 目录，可用性需单独核验。' : '无法读取 Pi 模型目录。',
       skill,
     };
-    // Each pf read the page got nothing from: pf's cause on one line, and what 「复制详情」 copies (pf-failure.ts).
-    const failure = (what: string, read: PfResult, call: PfCall, timeout: number, shape: string) => {
-      const { reason, detail } = failureReport([readFailure(what, `读取 ${what}`, cwd, call, read, timeout, shape)], `无法读取${what}。`,
-        'settings');
+    // Each pf read the page got nothing from: pf's cause on one line, and what 「复制详情」 copies (station-pf.ts).
+    const failure = (what: string, read: unknown, op: string, timeout: number, shape: string) => {
+      const { reason, detail } = failureReport([readFailure(what, `读取 ${what}`, op, { cwd }, timeout, read, shape)], `无法读取${what}。`, 'settings');
       return { reason: reason!, detail: detail! };
     };
     const failures = {
-      ...(!cells && { cells: failure('AIHub 列表', cellRead, { verb: 'cell list' }, registryTimeoutMs, '可读的 AIHub 列表（profiles）') }),
-      ...(!tiers && { tiers: failure('能力档', tierRead, { verb: 'config list', host: true }, readTimeoutMs, '可读的能力档（items）') }),
-      ...(!version && { version: failure('Polyforge 版本', versionRead, { verb: 'version' }, readTimeoutMs, '版本号（version）') }),
+      ...(!cells && { cells: failure('AIHub 列表', cellRead, 'cell list', registryTimeoutMs, '可读的 AIHub 列表（profiles）') }),
+      ...(!tiers && { tiers: failure('能力档', tierRead, 'config list', registryTimeoutMs, '可读的能力档（items）') }),
+      ...(!version && { version: failure('Polyforge 版本', versionRead, 'version', readTimeoutMs, '版本号（version）') }),
     };
     return { cells, tiers, version, ...(bundle && { bundleVersion: bundle.current, bundlePreviousVersion: bundle.previous }), issues,
       ...(Object.keys(failures).length && { failures }),
@@ -553,7 +561,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       throw new HttpError(400, '能力档名称或候选列表无效。');
     }
     if (!next.length && !before) throw new HttpError(400, '能力档至少需要一个模型。');
-    const list = () => pf({ verb: 'config list', host: true });
+    const list = () => orNone(hostConfig(true));
     const current = await list();
     const hash = fileHash(current);
     const tiers = tiersFrom(current);
@@ -562,8 +570,8 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     if (!sameList(tiers.find(tier => tier.id === id)?.candidates ?? null, before)) {
       throw new HttpError(409, '能力档配置已变化，请刷新后重试。');
     }
-    const receipt = await pf(next.length ? { verb: 'config set', host: true, key, value: JSON.stringify(next), expectHash: hash }
-      : { verb: 'config unset', host: true, key, expectHash: hash }, editTimeoutMs);
+    const receipt = await configWrite({ host: true, cwd }, next.length ? { set: true, key, value: JSON.stringify(next), expectHash: hash }
+      : { set: false, key, expectHash: hash });
     const after = tiersFrom(await list());
     verify();
     // A set reads back the same list; an unset reads back no row.
@@ -580,10 +588,10 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
         typeof limit !== 'number' || count(limit) === undefined || count(expected) === undefined || limit === expected) {
       throw new HttpError(400, 'AIHub 或并发上限无效。');
     }
-    const [registry, config] = await Promise.all([listCells(), pf({ verb: 'config list', profile: id })]);
+    const [listed, config] = await Promise.all([listCells(), orNone(cellConfig(id, true))]);
     verify();
     const hash = fileHash(config);
-    const cell = cellsFrom(registry)?.find(row => row.id === id);
+    const cell = cellsFrom(listed)?.find(row => row.id === id);
     if (!cell || !writableCell(cell) || !hash || hash === 'absent') {
       throw new HttpError(409, '当前无法修改此 AIHub 配置。');
     }
@@ -592,8 +600,8 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     if (!row || cell.limit !== expected || (row.value === undefined ? 0 : row.value) !== expected) {
       throw new HttpError(409, 'AIHub 并发上限已变化，请刷新后重试。');
     }
-    const receipt = await pf(limit === 0 ? { verb: 'config unset', profile: id, key: cellLimitKey, expectHash: hash }
-      : { verb: 'config set', profile: id, key: cellLimitKey, value: String(limit), expectHash: hash }, editTimeoutMs);
+    const receipt = await configWrite({ profile: id, cwd }, limit === 0 ? { set: false, key: cellLimitKey, expectHash: hash }
+      : { set: true, key: cellLimitKey, value: String(limit), expectHash: hash });
     const confirmed = cellsFrom(await listCells())?.find(row => row.id === id);
     verify();
     if (!receipt || !confirmed || confirmed.limit !== limit) {
@@ -611,18 +619,18 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     }
     if (sameDuration(value as string | null, expected as string | null)) throw new HttpError(400, '时长未变化，无需保存。');
     const timeoutKey = key as CellTimeoutKey;
-    const [registry, config] = await Promise.all([listCells(), pf({ verb: 'config list', profile: id })]);
+    const [listed, config] = await Promise.all([listCells(), orNone(cellConfig(id, true))]);
     verify();
     const hash = fileHash(config);
-    const cell = cellsFrom(registry)?.find(row => row.id === id);
+    const cell = cellsFrom(listed)?.find(row => row.id === id);
     if (!cell || !writableCell(cell) || !hash || hash === 'absent') throw new HttpError(409, '当前无法修改此 AIHub 配置。');
     const current = cellTimeout(config, timeoutKey);
     if (current === undefined || !sameDuration(current, expected as string | null)) {
       throw new HttpError(409, 'AIHub 超时设置已变化，请刷新后重试。');
     }
-    const receipt = await pf(value === null ? { verb: 'config unset', profile: id, key: timeoutKey, expectHash: hash }
-      : { verb: 'config set', profile: id, key: timeoutKey, value: value as string, expectHash: hash }, editTimeoutMs);
-    const confirmed = cellTimeout(await pf({ verb: 'config list', profile: id }), timeoutKey);
+    const receipt = await configWrite({ profile: id, cwd }, value === null ? { set: false, key: timeoutKey, expectHash: hash }
+      : { set: true, key: timeoutKey, value: value as string, expectHash: hash });
+    const confirmed = cellTimeout(await orNone(cellConfig(id, true)), timeoutKey);
     verify();
     if (!receipt || confirmed === undefined || !sameDuration(confirmed, value as string | null)) {
       throw new HttpError(409, '无法确认 AIHub 超时设置已保存，请刷新配置后核对。');
@@ -656,7 +664,9 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     // `shared-default`: the Cell's steps use the default Cell's model credentials (pf syncs pi's auth.json/models.json from
     // it; claude runs on ~/.claude for every Cell) — the host's one harness config. With no source pf keeps the Cell's
     // execution plane closed, and `[model] source` is restart-only, so it is set here, at creation.
-    const receipt = await pf({ verb: 'cell add', profile: id, server: origin, modelSource: 'shared-default', apiKey }, 12_000);
+    const added = await settled(ready(() => pfCalls.local('cell add', { cwd }, cli => cellAdd(cli.hostContext(),
+      { profile: id, server: origin, modelSource: 'shared-default', apiKey }), { timeoutMs: 12_000, secret: apiKey })));
+    const receipt = added instanceof PfRefusal ? undefined : record(jsonOf(added.applied));
     const applied = Array.isArray(receipt?.outcomes) && receipt.outcomes.some(entry => {
       const row = record(entry);
       return row?.key === `cell ${id}` && row.status === 'applied';
@@ -665,7 +675,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     const deadline = performance.now() + 4000;
     do {
       verify();
-      const readback = await pf({ verb: 'cell list' }, Math.max(1, Math.floor(deadline - performance.now())));
+      const readback = await orNone(ready(() => readRegistry(pfCalls, cwd, true)));
       verify();
       const cell = cellsFrom(readback)?.find(row => row.id === id);
       const observed = Array.isArray(readback?.profiles) && readback.profiles.map(record).find(row => row?.profile === id);
@@ -693,24 +703,19 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     // The built-in AIHub's key is the host's own (issued at its first start, never shown): it is not replaced here.
     const builtinRecord = id === 'default' ? readBuiltinRecord(state) : undefined;
     if (builtinRecord?.identity) {
-      const [registry, config] = await Promise.all([listCells(), pf({ verb: 'config list', profile: 'default' })]);
-      const server = cellsFrom(registry)?.find(cell => cell.id === 'default')?.server;
+      const [listed, config] = await Promise.all([listCells(), orNone(cellConfig('default', true))]);
+      const server = cellsFrom(listed)?.find(cell => cell.id === 'default')?.server;
       verify();
       if (defaultCellIdentity(builtinRecord, defaultCellFacts(config, server)) === 'builtin') {
         throw new HttpError(400, '内置 AIHub 的密钥由主机管理，不能更换。');
       }
     }
-    const result = await pfCalls.call({ verb: 'cell rotate-key', profile: id, apiKey }, { cwd, timeoutMs: 20_000 });
+    const result = await settled(ready(() => pfCalls.local('cell rotate-key', { cwd }, cli => cellRotateKey(cli.hostContext(), { profile: id, apiKey }),
+      { timeoutMs: 20_000, secret: apiKey })));
     verify();
-    if (result.kind === 'refused') {
-      const extra = result.code ? { code: result.code } : {};
-      // DAEMON-410: no daemon answers, so the token could not be verified and nothing was written.
-      throw new HttpError(result.code === 'DAEMON-410' ? 503 : 409, result.detail, extra);
-    }
-    const doc = record(result.value);
-    if (!text(doc?.status, 64)) throw new HttpError(502, 'pf 返回了无法识别的更换结果。');
-    const detail = valueOrUndefined(doc.detail, 2048)?.replaceAll(apiKey, '[redacted]') ?? '';
-    return { kind: 'cell-rotate-key' as const, id, status: doc.status, detail };
+    // DAEMON-410: no daemon answers, so the token could not be verified and nothing was written.
+    if (result instanceof PfRefusal) throw new HttpError(pfStatus(result), result.detail, result.code ? { code: result.code } : {});
+    return { kind: 'cell-rotate-key' as const, id, status: result.status, detail: result.detail?.replaceAll(apiKey, '[redacted]') ?? '' };
   }
 
   /**
@@ -722,10 +727,11 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     const { id } = input;
     if (Object.keys(input).length !== 2 || typeof id !== 'string' || !profilePattern.test(id)) throw new HttpError(400, 'AIHub 名称无效。');
     if (id === 'default') throw new HttpError(400, '默认 AIHub 不能移除。');
-    const result = await pfCalls.call({ verb: 'cell remove', profile: id }, { cwd, timeoutMs: 20_000 });
+    const result = await settled(ready(() => pfCalls.local('cell remove', { cwd }, cli => cellRemove(cli.hostContext(), { profile: id }),
+      { timeoutMs: 20_000 })));
     verify();
-    if (result.kind === 'refused') throw new HttpError(409, result.detail, { source: 'pf', ...(result.code ? { code: result.code } : {}) });
-    const outcomes = record(result.value)?.outcomes;
+    if (result instanceof PfRefusal) throw new HttpError(pfStatus(result), result.detail, { source: 'pf', ...(result.code ? { code: result.code } : {}) });
+    const outcomes = record(jsonOf(result.raw))?.outcomes;
     const removed = Array.isArray(outcomes) && outcomes.some(entry => record(entry)?.key === `cell ${id}` && record(entry)?.status === 'removed');
     if (!removed) throw new HttpError(502, '无法确认 AIHub 是否已移除，请刷新列表核对。');
     return { kind: 'cell-remove' as const, id };
@@ -770,7 +776,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
      * undefined when pf cannot report them. Callers check auth again.
      */
     async modelReferences(provider: string, modelIds: readonly string[]) {
-      const [tierDoc, workflowDoc] = await Promise.all([pf({ verb: 'config list', host: true }), pf({ verb: 'workflows', cwd })]);
+      const [tierDoc, workflowDoc] = await Promise.all([orNone(hostConfig()), orNone(lanes())]);
       return modelReferencesFrom(tierDoc, workflowDoc, provider, modelIds);
     },
   };

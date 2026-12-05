@@ -6,7 +6,8 @@ import { claudeFields, claudePublished, claudeRefusals, claudeSnapshot, claudeVa
   resolveClaudeModel } from './claude-subagent-settings.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
-import type { Pf } from './pf-run.ts';
+import { readHostConfig } from './cells.ts';
+import type { Pf } from './station-pf.ts';
 import { SUBAGENT_LIMIT, isSubagentLimit, subagentSettingsFile } from './pi-extensions/subagents/settings.ts';
 import type { SubagentModel } from './pi-extensions/subagents/settings.ts';
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
@@ -55,7 +56,6 @@ const readFailure = '无法读取主机的子代理设置。';
 const saveFailure = '无法保存主机的子代理设置。';
 const unsupported = '当前主机版本不支持修改子代理设置，请先升级主机。';
 const tierId = /^[a-z][a-z0-9-]{0,39}$/;
-const pfTimeoutMs = 5000;
 
 type Stored = { rows: Partial<Record<Harness, Data>>; damaged: boolean };
 export type PiModelChoice = 'parent' | `tier:${string}`;
@@ -114,8 +114,7 @@ export function piValues(row: Data | undefined): PiSubagentValues {
 /** The `[step_tiers]` of the host's pf config by tier id; undefined when pf cannot be read. */
 async function readTiers(pf: Pf | undefined, cwd: string): Promise<Map<string, string[]> | undefined> {
   if (!pf) return;
-  const result = await pf.call({ verb: 'config list', host: true }, { cwd, timeoutMs: pfTimeoutMs }).catch(() => undefined);
-  const items = result?.kind === 'json' ? record(result.value)?.items : undefined;
+  const items = (await readHostConfig(pf, cwd).catch(() => undefined))?.items;
   if (!Array.isArray(items)) return;
   const tiers = new Map<string, string[]>();
   for (const item of items) {

@@ -50,7 +50,9 @@ export type WorkflowRow = {
 export type DraftRow = { id: string; lane: string; head: number; ok: boolean; updatedAt: number; rejected: boolean;
   /** Its head is exactly the workspace's lane of that name: nothing in it is unpublished. */
   matchesPublished: boolean };
-export type WorkflowList = { workspace: string; builtin: WorkflowRow[]; custom: WorkflowRow[]; drafts: DraftRow[]; issue?: string };
+/** A custom lane this page deleted, no lane of its name running: `version` is its delete's history version (what it removed). */
+export type DeletedRow = { name: string; version: number; at: number };
+export type WorkflowList = { workspace: string; builtin: WorkflowRow[]; custom: WorkflowRow[]; drafts: DraftRow[]; deleted: DeletedRow[]; issue?: string };
 /** A published lane with its files' text, each step's definition and skill (WFS §1.2). */
 export type WorkflowDetail = {
   lane: Lane; texts: FileText[]; version: number | null;
@@ -295,6 +297,8 @@ export async function listWorkflows(workspace: string, signal?: AbortSignal): Pr
   return {
     workspace: text(row.workspace) || workspace, builtin: row.builtin.map(item => workflowRow(item, 'builtin')),
     custom: row.custom.map(item => workflowRow(item, 'workspace')), drafts: list(row.drafts).map(draftRow),
+    deleted: list(row.deleted).map(record).flatMap(item => typeof item.name === 'string' && item.name && count(item.version)
+      ? [{ name: item.name, version: count(item.version), at: count(item.at) }] : []),
     ...(text(row.issue) ? { issue: text(row.issue) } : {}),
   };
 }

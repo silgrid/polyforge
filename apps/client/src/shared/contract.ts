@@ -336,10 +336,10 @@ export type Action = keyof Operations;
 export type Input<A extends Action> = Operations[A][0];
 export type Output<A extends Action> = Operations[A][1];
 /**
- * `refused`: the workstation refused the write and wrote nothing; `outcomeUnknown`: it may have taken effect (`answerLost`:
+ * `outcome`: `refused` — the workstation refused the write and wrote nothing; `unknown` — it may have taken effect (`answerLost`:
  * because its answer never came, AnswerLost); `unavailable`: the request never got the host service's answer (HostUnavailable).
  */
-export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; outcomeUnknown?: true; answerLost?: true; refused?: true; unavailable?: true };
+export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; outcome?: 'unknown' | 'refused'; answerLost?: true; unavailable?: true };
 export class CommandOutcomeUnknown extends Error {}
 /**
  * A write whose answer never came (no connection, a proxy that could not reach the host, a timeout): it may have run. Sent

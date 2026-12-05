@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import { open, readdir, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { HttpError, record } from './http.ts';
+import { HttpError, record, refused } from './http.ts';
 import type { Data } from './http.ts';
 import { isPathSegment, polyforgeDataRoot, procStartTime } from './pi-extensions/common.ts';
 import { projectMessage } from './store.ts';
@@ -18,7 +18,6 @@ const transcriptLimit = 16 * 1024 * 1024;
 export const piTranscriptRows = 200;
 
 const notFound = () => new HttpError(404, '找不到这个后台任务。');
-const refused = (message: string) => new HttpError(409, message, { ok: false, outcome: 'refused' });
 
 async function workDir(kind: 'bg-tasks' | 'subagents', sessionId: string, taskId: string): Promise<string> {
   if (!isPathSegment(sessionId) || !isPathSegment(taskId)) throw notFound();
@@ -92,12 +91,12 @@ export async function stopPiBackground(sessionId: string, taskId: string, kind: 
   const pid = kind === 'bash' ? data?.wrapperPid : data?.childPid;
   const start = kind === 'bash' ? data?.wrapperStart : data?.childStart;
   if ((kind === 'bash' ? data?.id : data?.agentId) !== taskId || data?.sessionId !== sessionId || data.status !== 'running') {
-    throw refused('任务已经结束，无需停止。');
+    throw refused(409, '任务已经结束，无需停止。');
   }
   if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 1 || typeof start !== 'number' ||
-      procStartTime(pid) !== start) throw refused('任务的进程已不在或无法核对，未发送停止信号。');
+      procStartTime(pid) !== start) throw refused(409, '任务的进程已不在或无法核对，未发送停止信号。');
   try { process.kill(pid, 'SIGTERM'); }
-  catch { throw refused('任务的进程已不在，未发送停止信号。'); }
+  catch { throw refused(409, '任务的进程已不在，未发送停止信号。'); }
 }
 
 /**

@@ -244,7 +244,7 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
   const f = await fixture(t);
   const owner = await f.login();
   const names = ['PF_STATION_PASSWORD', 'ANTHROPIC_API_KEY', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR', 'OPENAI_API_KEY', 'SSH_AUTH_SOCK'];
-  // pf's configuration reaches the terminal as it reaches the service's own pf calls (pf-run.ts), so `pf --profile` finds
+  // pf's configuration reaches the terminal as it reaches the service's own pf calls (station-pf.ts), so `pf --profile` finds
   // the host's Cells there; so does a root host's IS_SANDBOX, for Claude Code's root check.
   const pf = { XDG_CONFIG_HOME: `${f.home}/.config-fixture`, POLYFORGE_DATA_DIR: `${f.home}/.pf-data-fixture`,
     PF_DAEMON_SOCKET: '/run/polyforge/fixture.sock', IS_SANDBOX: '1', MISE_DATA_DIR: `${f.home}/.mise-data-fixture` };

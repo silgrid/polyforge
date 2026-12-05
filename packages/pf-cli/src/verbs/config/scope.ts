@@ -49,23 +49,33 @@ export async function selectConfigScope(cli: CliContext, args: readonly string[]
     }
     rest.push(a);
   }
+  return { rest, scope: await configScope(cli, { host, project: configKeyProject(rest), validate: rest[0] === 'validate' }) };
+}
+
+/**
+ * The scope of one config call without argv (the station's, F1; selectConfigScope's after --host is stripped): the
+ * Host scope (host), or the Cell the invocation routes to (--profile, else the resolver, `project` its hint — the
+ * project a project-keyed key names). `validate` needs no cwd Cell.
+ */
+export async function configScope(cli: CliContext, opts: { host?: boolean; project?: string; validate?: boolean }): Promise<ConfigScope> {
+  const host = opts.host === true;
   if (host && cli.flagProfile !== '') {
     throw new Error('config: --host and --profile select contradictory scopes — the Host scope is cli.toml\'s Host-only keys, a profile selects one Cell\'s file');
   }
-  if (cli.configPath !== '') return { rest, scope: { path: cli.configPath, host, profile: '' } };
-  if (host) return { rest, scope: { path: defaultConfigPath(), host: true, profile: '' } };
+  if (cli.configPath !== '') return { path: cli.configPath, host, profile: '' };
+  if (host) return { path: defaultConfigPath(), host: true, profile: '' };
   // a project-keyed key names its Cell in a directory several Cells map
   // (polyforge#291); any other key there needs --profile or --host
-  cli.bindProject(configKeyProject(rest));
+  cli.bindProject(opts.project ?? '');
   let profile: string;
   try {
     profile = (await cli.resolveProfile(true)).profile;
   } catch (err) {
     // validate judges every Cell file: it needs no cwd Cell
-    if (cli.ambiguity !== null && rest.length > 0 && rest[0] === 'validate') return { rest, scope: { path: '', host: false, profile: '' } };
+    if (cli.ambiguity !== null && opts.validate === true) return { path: '', host: false, profile: '' };
     throw err;
   }
-  return { rest, scope: { path: join(dirname(defaultConfigPath()), cellFileName(profile)), host: false, profile } };
+  return { path: join(dirname(defaultConfigPath()), cellFileName(profile)), host: false, profile };
 }
 
 /**

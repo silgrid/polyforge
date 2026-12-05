@@ -1,10 +1,10 @@
-// carries: apps/workstation/service/workflows.ts apps/workstation/service/adapters/pi.ts apps/workstation/service/store.ts apps/workstation/service/station.ts apps/client/src/shared/workstation.ts apps/client/src/shared/pi-web.ts
+// carries: apps/workstation/service/workflows.ts apps/workstation/service/adapters/pi.ts apps/workstation/service/store.ts apps/workstation/service/station.ts apps/client/src/shared/workstation.ts apps/client/src/shared/pi-web.ts apps/workstation/service/test/station-fake.ts
 // The workflow-author session: Pi started with only the wf_* tools (adapters/pi.ts HostToolsLaunch, against a fake Pi),
 // and its wiring in the station (POST /api/sessions, the session list, the draft's deletion).
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -22,7 +22,7 @@ import type { Adapter, HostToolsLaunch, RuntimeInput } from '../adapters/types.t
 import { readConfig } from '../config.ts';
 import { createStation } from '../station.ts';
 import { authorBridge, authorTools } from '../workflows.ts';
-import { fixturePf } from './pf-fixture.ts';
+import { fakeStation, ok } from './station-fake.ts';
 
 const authorExtension = fileURLToPath(new URL('../pi-extensions/workflow-author/index.ts', import.meta.url));
 
@@ -151,6 +151,13 @@ for (const [mode, why] of [['extra-tool', 'a tool beyond the launch'], ['wrong-n
 const password = 'fixture only';
 const origin = 'https://station.test';
 
+/** The in-process station whose status names `builtin` as the built-in lane root (pf judges the drafts over it). */
+function laneStation(root: string, builtin: string) {
+  const station = fakeStation({ root: join(root, 'station') });
+  station.route('GET', '/status', ok({ version: 'dev', daemon_id: 'fake-station', workflows_dir: builtin, queue: {}, jobs: [] }));
+  return station;
+}
+
 async function station(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-author-station-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -160,18 +167,16 @@ async function station(t: TestContext) {
   const builtin = join(root, 'release', 'workflows');
   await mkdir(ws, { recursive: true });
   await mkdir(state);
-  await mkdir(join(builtin, 'develop'), { recursive: true });
-  await writeFile(join(builtin, 'develop', 'workflow.yaml'), 'contract: 1\nname: develop\ndescription: d\nsteps:\n  - id: work\n');
-  await mkdir(join(root, 'bin'));
+  await mkdir(join(builtin, 'develop', 'steps'), { recursive: true });
+  await writeFile(join(builtin, 'develop', 'workflow.yaml'), 'contract: 1\nname: develop\ndescription: d\nsteps:\n  - id: work\n    budget: { wall_minutes: 30 }\n');
+  await writeFile(join(builtin, 'develop', 'steps', 'work.md'), '---\nname: work\ndescription: the work\n---\nWork.\n');
+  // The Bundle's pf path the station is configured with (nothing runs it).
   const pf = join(root, 'bin', 'pf');
-  await copyFile(new URL('./fixtures/pf-workflows.mjs', import.meta.url), pf);
-  await chmod(pf, 0o700);
-  await writeFile(join(root, 'bin', 'pf-workflows-fixture.json'), JSON.stringify({ builtin, queue: {} }));
   await writeFile(join(state, 'workspaces.json'), JSON.stringify({ version: 1,
     workspaces: [{ path: ws, name: 'project', addedAt: '2026-12-03T00:00:00.000Z' }] }), { mode: 0o600 });
   // src.ts sets the extension beside itself; the station takes it from the config.
   const config = { ...readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: state,
-    PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf }), workflowAuthorExtension: authorExtension, pfCalls: fixturePf(pf) };
+    PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf }), workflowAuthorExtension: authorExtension, pfCalls: laneStation(root, builtin).pf };
   const starts: RuntimeInput[] = [];
   const fake: Adapter = {
     available: async () => true,
@@ -340,11 +345,10 @@ test('a real Pi runs the workflow-author session with exactly the wf_* tools, th
   await mkdir(state);
   await mkdir(join(builtin, '_authoring'), { recursive: true });
   await writeFile(join(builtin, '_authoring', 'SKILL.md'), '---\nname: workflow-authoring\n---\nAUTHORING-SKILL-BODY\n');
-  await mkdir(join(root, 'bin'));
-  const pf = join(root, 'bin', 'pf');
-  await copyFile(new URL('./fixtures/pf-workflows.mjs', import.meta.url), pf);
-  await chmod(pf, 0o700);
-  await writeFile(join(root, 'bin', 'pf-workflows-fixture.json'), JSON.stringify({ builtin, queue: {} }));
+  // pf refuses a lane set that holds no lane.
+  await mkdir(join(builtin, 'develop', 'steps'), { recursive: true });
+  await writeFile(join(builtin, 'develop', 'workflow.yaml'), 'contract: 1\nname: develop\ndescription: d\nsteps:\n  - id: work\n    budget: { wall_minutes: 30 }\n');
+  await writeFile(join(builtin, 'develop', 'steps', 'work.md'), '---\nname: work\ndescription: the work\n---\nWork.\n');
   // The operator's own extension and context file must not reach the session.
   await writeFile(join(agentDir, 'extensions', 'operator.ts'), `export default function (pi) {
     pi.registerTool({ name: 'operator_tool', label: 'x', description: 'x', parameters: { type: 'object', properties: {} }, async execute() { return { content: [] }; } });
@@ -390,7 +394,7 @@ test('a real Pi runs the workflow-author session with exactly the wf_* tools, th
   });
   const sessionId = randomUUID();
   let draftId = '';
-  const workflows = createWorkflows({ state, pf: fixturePf(pf), extension: authorExtension, registered: () => [{ path: ws }], scope: stubScope([], [ws]).scope, broadcast: () => {},
+  const workflows = createWorkflows({ state, pf: laneStation(root, builtin).pf, extension: authorExtension, registered: () => [{ path: ws }], scope: stubScope([], [ws]).scope, broadcast: () => {},
     sessions: { of: () => [sessionId], draftOf: () => draftId, busy: () => false, drop: () => {} } });
   const { serveRoute } = await import('./data-routes.ts');
   const served = await serveRoute(t, workflows.handle);

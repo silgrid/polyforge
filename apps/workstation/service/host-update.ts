@@ -4,7 +4,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, write
 import { join } from 'node:path';
 import { releaseVersion as versionPattern } from '@polyforge/shared';
 import { HttpError, record } from './http.ts';
-import { pfEnv } from './pf-run.ts';
+import { pfEnv } from './station-pf.ts';
 import { bundleBootstrap, bundleSupervised, hostRoute } from './supervisor.ts';
 import { processStat } from './tool-install.ts';
 

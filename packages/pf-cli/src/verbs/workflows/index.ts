@@ -5,10 +5,12 @@
 // subcommand runs). Reach: the local operator and Pi Web through `pf`; a step agent is refused like every management verb
 // (stepctx), and no station or aihub route is added.
 //
-// The ops F1 calls directly: workflowsValidate, workflowsShow,
-// workflowsCheck (each takes its resolved inputs and answers the document;
-// its descriptor encodes it as the CLI does).
+// The library entries the station calls in its process (F1): workflowsList,
+// workflowsValidateFor, workflowsShowFor, workflowsCheckFor and
+// workflowsSimulateDoc — each the subcommand without argv, answering its
+// document (its descriptor encodes it as the CLI does).
 
+import { GoTyped } from '@polyforge/pf-core/contract';
 import type { CliContext, FlagSet, Verb } from '../../kernel/index.ts';
 import { onlyFlags, stringFlag } from './common.ts';
 import { runWorkflowsCheck } from './check.ts';
@@ -16,10 +18,16 @@ import { runWorkflows } from './list.ts';
 import { runWorkflowsShow } from './show.ts';
 import { runWorkflowsValidate } from './validate.ts';
 
-export { workflowsValidate, ValidateReportT, type ValidateReport, type LaneReport, type WorkflowsValidateInput } from './validate.ts';
-export { workflowsShow, ShowDocT, type ShowDoc, type WorkflowsShowInput, type ShowRoots } from './show.ts';
-export { workflowsCheck, checkReportJSON, lintCodes, type CheckReport, type WorkflowsCheckInput } from './check.ts';
-export { WorkflowsDocT, fillWorkflows, fillEffective, type WorkflowsDoc } from './list.ts';
+export { workflowsValidate, workflowsValidateFor, ValidateReportT, type ValidateReport, type LaneReport, type WorkflowsValidateInput } from './validate.ts';
+export { workflowsShow, workflowsShowFor, ShowDocT, type ShowDoc, type WorkflowsShowInput, type ShowRoots } from './show.ts';
+export { workflowsCheck, workflowsCheckFor, checkReportJSON, lintCodes, type CheckReport, type WorkflowsCheckInput } from './check.ts';
+export { WorkflowsDocT, fillWorkflows, fillEffective, workflowsList, type WorkflowsDoc } from './list.ts';
+
+/** workflowsSimulateFor's document with its encoding; the simulate engine loads only when it runs (D2e). */
+export async function workflowsSimulateDoc(cli: CliContext, laneDir: string, opts: { scenario?: string; auto: boolean }): Promise<GoTyped> {
+  const m = await import('./simulate.ts');
+  return new GoTyped(m.SimulateDocT, await m.workflowsSimulateFor(cli, laneDir, opts));
+}
 
 const usage =
   'pf workflows [--cwd <dir>]\n' +

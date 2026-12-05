@@ -1143,7 +1143,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         throw new CommandOutcomeUnknown(forkUnknownText, { cause });
       });
       if (!reply.ok) {
-        if (reply.outcomeUnknown) throw new CommandOutcomeUnknown(reply.error);
+        if (reply.outcome === 'unknown') throw new CommandOutcomeUnknown(reply.error);
         throw new Error(reply.error);
       }
       row = reply.value;

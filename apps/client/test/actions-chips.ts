@@ -8,11 +8,11 @@ import { expect } from '@playwright/test';
 import type { APIRequestContext, Locator, Page, TestInfo } from '@playwright/test';
 
 const at = (minute: number) => Date.UTC(2026, 10, 30, 8, minute);
-const text = (role: 'user' | 'assistant', value: string, minute: number) =>
+export const text = (role: 'user' | 'assistant', value: string, minute: number) =>
   ({ role, content: [{ type: 'text', text: value }], timestamp: at(minute) });
 // Turn one: a reply before the answer (folded into the process, its 复制 floats at its top right) and the answer; turn two:
 // a prompt and its answer.
-const messages = [text('user', '第一问', 1), text('assistant', '先查一下', 2), text('assistant', '查完了', 3),
+export const messages = [text('user', '第一问', 1), text('assistant', '先查一下', 2), text('assistant', '查完了', 3),
   text('user', '第二问', 4), text('assistant', '第二答', 5)];
 // The pickers' model and Effort (composer-layout.ts).
 const model = { id: 'glm-5.3', provider: 'fixture' };
@@ -39,11 +39,11 @@ async function signIn(page: Page) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
-/** seed-pi with the two turns above, its first turn's process opened so the earlier reply shows. */
-export async function openThread(page: Page, request: APIRequestContext) {
+/** seed-pi with the two turns above (or `history`, which keeps them), its first turn's process opened so the earlier reply shows. */
+export async function openThread(page: Page, request: APIRequestContext, history: object[] = messages) {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
-    messages, entryIds: messages.map((_, index) => `row-${index}`), hasMore: false } } }));
+    messages: history, entryIds: history.map((_, index) => `row-${index}`), hasMore: false } } }));
   await page.route('**/api/agent/*', route => {
     const body = route.request().postDataJSON();
     if (body?.type !== 'get_harness_options') return route.fallback();

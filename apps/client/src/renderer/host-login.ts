@@ -241,7 +241,7 @@ export const hostText = {
 
 /**
  * What became of a write: 'refused' — the host wrote nothing (its `outcome: 'refused'`); 'unknown' — it may have taken
- * effect (no answer, its time ran out, a proxy's 502/503/504, a 5xx or 408 without the host's reason, `outcomeUnknown`).
+ * effect (no answer, its time ran out, a proxy's 502/503/504, a 5xx or 408 without the host's reason, `outcome: 'unknown'`).
  */
 export type HostOutcome = 'refused' | 'unknown';
 
@@ -328,7 +328,7 @@ export function hostJsonFrom(send: (path: string, init: RequestInit & { timeoutM
       throw write ? new HostError(hostText.unknown, { ...fields, outcome: 'unknown' }) : new HostError(hostUnavailableText(status), fields);
     }
     const outcome = !write ? undefined : data?.outcome === 'refused' ? 'refused'
-      : data?.outcomeUnknown === true || status === 408 || (status >= 500 && !said) ? 'unknown' : undefined;
+      : data?.outcome === 'unknown' || status === 408 || (status >= 500 && !said) ? 'unknown' : undefined;
     throw new HostError(said ?? (status === 401 ? hostText.expired : hostText.failed(status)), { ...fields, outcome });
   };
 }

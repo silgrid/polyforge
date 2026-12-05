@@ -9,6 +9,11 @@
 // project it names (bindProject/bindRef) before its first Cell-scoped
 // request; the resolution is made once per invocation, when the verb first
 // asks for a client (aihub(), engine() or opContext()).
+//
+// Every station request of an invocation goes through its StationLink: the
+// station socket for the CLI (socketLink), the station's own dispatcher for
+// the workstation service, which runs these verbs in its process. A copy
+// routed to one Cell (forCell) keeps its invocation's link.
 
 import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -45,6 +50,32 @@ export interface Reader {
   fd?: number;
 }
 
+/** Where one station request goes: the socket (with the invocation's token), a refusal to answer before any send, a time limit. */
+export interface StationRoute {
+  socket: string;
+  /** Authorization: Bearer (PF_STEP_TOKEN / PF_TASK_TOKEN; "" = the user face) */
+  token: string;
+  /** the resolver's fail-closed answer: every request answers it before anything is sent */
+  refusal?: Error | null;
+  /** the request's time limit (default the transport's) */
+  timeoutMs?: number;
+}
+
+/**
+ * How an invocation reaches the station: its pf face for a Cell (profile "" = the Host face, or the default Cell —
+ * no X-PF-Profile) and the AIHub client of a Cell through the station's /aihub proxy.
+ */
+export interface StationLink {
+  engine(profile: string, route: StationRoute): EngineTransport;
+  hub(profile: string, route: StationRoute): AihubClient;
+}
+
+/** The CLI's link: the station socket (Go: NewDaemonClient, newProxyClient). */
+export const socketLink: StationLink = {
+  engine: (profile, r) => udsTransport({ socket: r.socket, profile, token: r.token, refusal: r.refusal, timeoutMs: r.timeoutMs }),
+  hub: (profile, r) => newProxyClient(r.socket, profile, { token: r.token, refusal: r.refusal }),
+};
+
 /** What Run hands a CliContext (Go: Run's locals). */
 export interface CliInit {
   cfg: Config;
@@ -61,6 +92,8 @@ export interface CliInit {
   env: Readonly<Record<string, string | undefined>>;
   cwd: string;
   now?: () => Date;
+  /** how the invocation reaches the station (default socketLink) */
+  link?: StationLink;
 }
 
 /** One invocation's read of the station's effective index (Go: hostIndexRead). */
@@ -110,6 +143,8 @@ export class CliContext {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
   readonly now: () => Date;
+  /** how this invocation reaches the station */
+  readonly link: StationLink;
   #resolved: Resolution | null = null;
   #resolveErr: Error | null = null;
   #projectHint = '';
@@ -131,6 +166,7 @@ export class CliContext {
     this.env = init.env;
     this.cwd = init.cwd;
     this.now = init.now ?? (() => new Date());
+    this.link = init.link ?? socketLink;
   }
 
   /** The caller (identity of the OpContext). */
@@ -241,7 +277,7 @@ export class CliContext {
     if (this.#index === null) {
       const read: IndexRead = { rows: [], err: null };
       try {
-        const raw = await callEngine(udsTransport({ socket: this.hostSocket(), token: this.#token(), timeoutMs: INDEX_TIMEOUT_MS }), 'GET', '/profiles');
+        const raw = await callEngine(this.link.engine('', { socket: this.hostSocket(), token: this.#token(), timeoutMs: INDEX_TIMEOUT_MS }), 'GET', '/profiles');
         let out: cli.ProfilesResponse;
         try {
           out = decode(cli.ProfilesResponse, raw.toString('utf8'));
@@ -316,7 +352,7 @@ export class CliContext {
     const c = new CliContext({
       cfg: this.cfg, json: this.json, stdout: this.stdout, stderr: this.stderr, stdin: this.stdin, configPath: this.configPath,
       flagServer: this.flagServer, flagAPIKey: this.flagAPIKey, flagSocket: this.flagSocket, flagUser: this.flagUser,
-      flagProfile: profile, env: this.env, cwd: this.cwd, now: this.now,
+      flagProfile: profile, env: this.env, cwd: this.cwd, now: this.now, link: this.link,
     });
     c.step = this.step;
     c.task = this.task;
@@ -348,18 +384,18 @@ export class CliContext {
     let profile = '';
     if (this.step === '' && this.task === '') {
       profile = await this.cellProfile();
-      if (this.#resolveErr) return newProxyClient(this.cfg.daemonSocket, '', { refusal: this.#resolveErr });
+      if (this.#resolveErr) return this.link.hub('', { socket: this.cfg.daemonSocket, token: '', refusal: this.#resolveErr });
     }
-    return newProxyClient(this.cfg.daemonSocket, profile, { token: this.#token() });
+    return this.link.hub(profile, { socket: this.cfg.daemonSocket, token: this.#token() });
   }
   /** Go ctx.daemon(): the station transport stamped with the routed Cell (none in a step or task). */
   async engine(): Promise<EngineTransport> {
+    let profile = '';
     if (this.step === '' && this.task === '') {
-      const profile = await this.cellProfile();
-      if (this.#resolveErr) return udsTransport({ socket: this.cfg.daemonSocket, refusal: this.#resolveErr });
-      return udsTransport({ socket: this.cfg.daemonSocket, profile, token: this.#token() });
+      profile = await this.cellProfile();
+      if (this.#resolveErr) return this.link.engine('', { socket: this.cfg.daemonSocket, token: '', refusal: this.#resolveErr });
     }
-    return udsTransport({ socket: this.cfg.daemonSocket, token: this.#token() });
+    return this.link.engine(profile, { socket: this.cfg.daemonSocket, token: this.#token() });
   }
   /**
    * The station transport for an explicit route (Go: NewDaemonClient(sock)
@@ -368,7 +404,15 @@ export class CliContext {
    * config's daemon socket.
    */
   engineFor(profile: string, sock?: string): EngineTransport {
-    return udsTransport({ socket: sock ?? this.cfg.daemonSocket, profile, token: this.#token() });
+    return this.link.engine(profile, { socket: sock ?? this.cfg.daemonSocket, token: this.#token() });
+  }
+  /**
+   * The Host face as an OpContext (the Cell registry and lifecycle ops): the Host socket (--socket, PF_DAEMON_SOCKET,
+   * the Host file's daemon_socket), no Cell stamp, no Cell resolution.
+   */
+  hostContext(): OpContext {
+    const route = { socket: this.hostSocket(), token: this.#token() };
+    return { hub: this.link.hub('', route), engine: this.link.engine('', route), profile: '', identity: this.identity(), env: this.env, cwd: this.cwd, now: this.now };
   }
   /** The OpContext over aihub() and engine(): resolves the Cell (once) at this call, like Go's client constructors. */
   async opContext(): Promise<OpContext> {

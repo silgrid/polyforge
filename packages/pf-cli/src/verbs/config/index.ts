@@ -12,8 +12,12 @@ import { configVerb } from './config.ts';
 import { initVerb } from './init.ts';
 
 export * from './cell.ts';
-export { applyConfigEdit, configReload, configUsage, renderConfigOutcome, renderConfigWrite, type ConfigWriteResult } from './config.ts';
-export { configDaemon } from './scope.ts';
+export {
+  applyConfigEdit, configList, configReload, configUsage, configWrite, configWriteDoc, renderConfigOutcome, renderConfigWrite, type ConfigWriteInput,
+  type ConfigWriteResult,
+} from './config.ts';
+export { initWorkspace, type InitOutcome } from './init.ts';
+export { configDaemon, configScope } from './scope.ts';
 export { checkExpectation, checkFileExpectation, expectsAbsent, parseConfigWriteArgs, type ConfigExpectation } from './cas.ts';
 export { checkKeyScope, configKeyProject, scopePath, selectConfigScope, type ConfigScope } from './scope.ts';
 export { readDaemonFacts, stepsWritable, type DaemonFacts } from '../../shared/lanes.ts';

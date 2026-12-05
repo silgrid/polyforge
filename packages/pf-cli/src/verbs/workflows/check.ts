@@ -488,10 +488,23 @@ export async function runWorkflowsCheck(cli: CliContext, fs: FlagSet, args: stri
   const pos = parseCommandArgs(fs, args);
   onlyFlags(fs, 'workflows check', 'scenarios', 'cwd');
   if (pos.length !== 1) throw new Error(`workflows check: name one lane directory, got ${pos.length} argument(s)`);
-  if (!isDir(goAbs(cli.cwd, pos[0]!))) throw new Error(`workflows check: ${pos[0]} is not a lane directory`);
+  const rep = await workflowsCheckFor(cli, pos[0]!, { scenarios: stringFlag(fs, 'scenarios'), cwd: stringFlag(fs, 'cwd') });
+  if (cli.json) {
+    const { type, value } = checkReportJSON(rep);
+    emitJSON(cli, type, value);
+  } else printCheck(cli, rep);
+  if (!rep.ok) throw new Error('workflows check: error-level findings — see the report above');
+}
+
+/**
+ * `pf workflows check <lane-dir> [--scenarios <dir>] [--cwd <dir>]` without argv (the station's, F1): the lint report
+ * (checkReportJSON encodes it); a report with ok false is the findings' answer.
+ */
+export async function workflowsCheckFor(cli: CliContext, laneDir: string, opts: { scenarios?: string; cwd?: string }): Promise<CheckReport> {
+  if (!isDir(goAbs(cli.cwd, laneDir))) throw new Error(`workflows check: ${laneDir} is not a lane directory`);
   let ws = '';
   let projects: string[] = [];
-  const cwd = stringFlag(fs, 'cwd');
+  const cwd = opts.cwd ?? '';
   if (cwd !== '') {
     if (!isDir(goAbs(cli.cwd, cwd))) throw new Error(`workflows check: --cwd ${cwd} is not a directory`);
     const cw = await cwdWorkspace(cli, cwd);
@@ -500,27 +513,21 @@ export async function runWorkflowsCheck(cli: CliContext, fs: FlagSet, args: stri
       projects = cw.projects;
     }
   }
-  let scenarios = stringFlag(fs, 'scenarios');
+  let scenarios = opts.scenarios ?? '';
   if (scenarios !== '') {
     if (!isDir(goAbs(cli.cwd, scenarios))) throw new Error(`workflows check: --scenarios ${scenarios} is not a directory`);
     scenarios = goAbs(cli.cwd, scenarios);
   }
-  const dir = goAbs(cli.cwd, pos[0]!);
+  const dir = goAbs(cli.cwd, laneDir);
   let sl: JudgedLane;
   try {
     sl = await loadLaneDir(cli, dir);
   } catch (e) {
     throw new Wrapped(`workflows check: ${errorText(e)}`, e);
   }
-  let rep: CheckReport;
   try {
-    rep = workflowsCheck({ lane: sl, scenarios, workspace: ws, projects, hostConfigPath: cli.configPath });
+    return workflowsCheck({ lane: sl, scenarios, workspace: ws, projects, hostConfigPath: cli.configPath });
   } catch (e) {
     throw new Wrapped(`workflows check: ${errorText(e)}`, e);
   }
-  if (cli.json) {
-    const { type, value } = checkReportJSON(rep);
-    emitJSON(cli, type, value);
-  } else printCheck(cli, rep);
-  if (!rep.ok) throw new Error('workflows check: error-level findings — see the report above');
 }

@@ -86,7 +86,7 @@ function isMessage(value: unknown): value is Message {
 const at = (path: string, params: Params) => `${path}?${new URLSearchParams(params)}`;
 
 /**
- * A GET, or a write. A write the workstation marks `outcomeUnknown` (or that got no readable answer) may have taken
+ * A GET, or a write. A write the workstation marks `outcome: 'unknown'` (or that got no readable answer) may have taken
  * effect (outcomeUnknown); any other refusal wrote nothing. A refusal's `status` tells a deleted or forbidden group.
  */
 const request = (url: string, signal: AbortSignal, write?: { method: 'POST' | 'DELETE'; body?: unknown; requestId?: string }) =>

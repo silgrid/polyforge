@@ -41,7 +41,7 @@ test('the transport lists names, archive marks and message times, and renames, a
   assert.deepEqual(requests.at(-1), { method: 'PATCH', url: 'https://station.test/api/sessions/s1', body: { name: ' 改名 ' } });
   replies.push([409, { error: '会话正在运行，不能归档。', ok: false, outcome: 'refused' }]);
   assert.deepEqual(await workstation.call('archiveSession', { key, id: 's1', archived: true }),
-    { ok: false, error: '会话正在运行，不能归档。', refused: true });
+    { ok: false, error: '会话正在运行，不能归档。', outcome: 'refused' });
   replies.push([200, { ok: true, sessionId: 's1', name: '改名', archived: true }]);
   assert.deepEqual(await workstation.call('archiveSession', { key, id: 's1', archived: true }), { ok: true, value: undefined });
   assert.deepEqual(requests.at(-1), { method: 'PATCH', url: 'https://station.test/api/sessions/s1', body: { archived: true } });

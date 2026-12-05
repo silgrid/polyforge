@@ -530,5 +530,5 @@ test('a send carries its request ID; a resend of an unknown outcome skips the st
   mock.command = () => { throw new TypeError('fetch failed'); };
   leases.set(view.id, idle);
   const lost = await ws.call('send', { ...view, text: 'second', requestId: 'req-2' });
-  assert.ok(!lost.ok && lost.outcomeUnknown && lost.answerLost, JSON.stringify(lost));
+  assert.ok(!lost.ok && lost.outcome === 'unknown' && lost.answerLost, JSON.stringify(lost));
 });
