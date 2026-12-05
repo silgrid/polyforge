@@ -141,8 +141,8 @@ an explicit `--profile NAME` targets one Cell. `pf ops drain --upgrade
 upgrade drain — new work is refused on every Cell until the station
 restarts — and takes no `--profile`; a settled `pf pause` (`pause_settled`
 on its `pf ops status --json` row) does not keep the Host busy
-(polyforge#286); a pause whose `session-end(paused)` failed settles only
-after a station restart, else drain with `--force`.
+(polyforge#286); a pause whose `session-end(paused)` failed settles when
+`pf pause` is run again or at the next station restart, else drain with `--force`.
 
 ## The verb index
 

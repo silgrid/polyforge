@@ -866,7 +866,8 @@ export async function stop(r: Runtime, signal: AbortSignal | null, wi: string, r
       // one close at a time: a repeat would arm another retry, or swap the pending verdict mid-close
       throw new PfError(ERROR_CODES.ErrDaemonConflict, `${id}: its ${j.stopReason} close is already in progress (${closeRetryNote(j)})`);
     }
-    if (st === StatePaused && reason === FinishPaused) return; // the pause already holds
+    // a repeat pause: the pause holds — or, when its SessionEnd(paused) never landed, is settled now (S3)
+    if (st === StatePaused && reason === FinishPaused) return r.lc.repeatPause(j);
     if (st === StateSealing || st === StateEndPending) {
       throw new PfError(ERROR_CODES.ErrDaemonConflict, `${id}: work item is ${st}; its close is already in progress (${closeRetryNote(j)})`);
     }
@@ -1180,7 +1181,7 @@ export async function finishPause(r: Runtime, j: JobCore): Promise<void> {
   try {
     await pauseNetwork(r, j);
   } catch (err) {
-    throw new WrappedError(`runtime: ${j.wi}: session-end(paused) failed (record left paused; the next restart reconciles): `, err);
+    throw new WrappedError(`runtime: ${j.wi}: session-end(paused) failed (record left paused; pause it again, or the next restart replays it): `, err);
   }
   j.pauseSettled = true;
   send(r, { kind: RTFinished, spawn_n: 0, work_item: j.wi, reason: FinishPaused });

@@ -556,6 +556,62 @@ export function pausePending(rec: jobRecord): boolean {
   return rec.state === StatePaused && rec.clean_pause && rec.stop_reason === FinishPaused;
 }
 
+/**
+ * Runtime.replayPause (polyforge#286 dev.30 S3): replays the network half of an operator pause whose
+ * SessionEnd(paused) never landed, once the hub was verified running under this session — the one replay the
+ * reconcile (a restart, the resume door) and a repeat pause (repeatPause) share. The orphans of the torn-down agent
+ * go first; a typed refusal parks the record (close_refused, rejects DAEMON-409); any other failure rejects
+ * DAEMON-503 with the record paused and its pause still pending.
+ */
+export async function replayPause(r: Runtime, j: JobCore, note: string): Promise<void> {
+  const rec = record(j);
+  const wi = rec.work_item_id;
+  await reapOrphansOf(r, wi, j.capsuleDir);
+  tap(r, wi, 'pending_pause_replay', { session_fingerprint: rec.session_fingerprint, note });
+  try {
+    await pauseNetwork(r, j);
+  } catch (err) {
+    if (claimRefused(err) && !isStaleSession(err)) {
+      parkRefused(r, j, EventCloseRefused, rec.state, asError(err));
+      throw conflict(`${wi}: the hub refused the pending operator pause replay (${errorText(err)}); the record stays paused and is not retried automatically`);
+    }
+    throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, `${wi}: pending pause replay failed (the record stays paused, its pause still pending): ${errorText(err)}`);
+  }
+  j.pauseSettled = true;
+}
+
+/**
+ * Runtime.repeatPause (polyforge#286 dev.30 S3): a repeat operator pause of a PAUSED record, as a turn of its actor
+ * (Stop). A pause that holds — settled, or no pending operator pause (pausePending) — is left as it is. One whose
+ * SessionEnd(paused) never landed is settled now instead of at the next restart, the session verified first: the hub
+ * still running under this session → replayPause; already paused with clean_pause → that SessionEnd landed with its
+ * answer lost and nothing is resent; not ours → released (DAEMON-409); an unanswered verify → DAEMON-503, nothing
+ * changed. A settled pause releases the observe monitor as a first pause does (RTFinished paused).
+ */
+export async function repeatPause(r: Runtime, j: JobCore): Promise<void> {
+  if (j.pauseSettled || !pausePending(record(j))) return;
+  const wi = j.wi;
+  let v: api.SessionVerifyResponse;
+  try {
+    v = await r.hub.sessionVerify(wi, j.sessionID);
+  } catch (err) {
+    throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, `${wi}: session verify failed (its pending pause was not replayed; the record stays paused): ${errorText(err)}`);
+  }
+  if (!v.matches) {
+    await notOurs(r, j, v);
+    throw conflict(`the session no longer holds ${wi} (current holder ${gostd.goQuote(v.current_fingerprint ?? '')}); the local record was released`);
+  }
+  j.verified = true;
+  if (v.status === StatusRunning) {
+    await replayPause(r, j, 'session-end(paused) did not land after the pause record persisted; the pause replayed by a repeat pause');
+  } else if (v.status !== StatusPaused || !v.clean_pause) {
+    const why = v.status === StatusPaused ? 'paused without clean_pause (an operator resume cleared it)' : v.status;
+    throw conflict(`${wi}: aihub says ${why} under this session; its pending pause was not replayed`);
+  }
+  j.pauseSettled = true;
+  send(r, { kind: RTFinished, spawn_n: 0, work_item: wi, reason: FinishPaused });
+}
+
 /** conflict (restart.go:634): a DAEMON-409. */
 export function conflict(detail: string): PfError {
   return new PfError(ERROR_CODES.ErrDaemonConflict, detail);
@@ -646,21 +702,7 @@ export async function reconcileRecord(r: Runtime, j: JobCore, attachCause: strin
     return ResumeClosed;
   }
   if (v.status === StatusRunning && pausePending(rec)) {
-    await reapOrphansOf(r, wi, j.capsuleDir);
-    tap(r, wi, 'pending_pause_replay', {
-      session_fingerprint: rec.session_fingerprint,
-      note: 'crash between the pause record persist and SessionEnd(paused); the pause replayed at restart',
-    });
-    try {
-      await pauseNetwork(r, j);
-    } catch (err) {
-      if (claimRefused(err) && !isStaleSession(err)) {
-        parkRefused(r, j, EventCloseRefused, rec.state, asError(err));
-        throw conflict(`${wi}: the hub refused the pending operator pause replay (${errorText(err)}); the record stays paused and is not retried automatically`);
-      }
-      throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, `${wi}: pending pause replay failed (retrying): ${errorText(err)}`);
-    }
-    j.pauseSettled = true;
+    await replayPause(r, j, 'crash between the pause record persist and SessionEnd(paused); the pause replayed at restart');
     throw conflict(`${wi}: its pending operator pause was replayed; the record stays paused`);
   }
   if (v.status === StatusRunning) {
