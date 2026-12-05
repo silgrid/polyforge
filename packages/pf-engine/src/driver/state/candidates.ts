@@ -6,7 +6,7 @@
 // still owes — only when that attempt ran the anchor model and died model-class. The pointer is anchor+pending
 // capped at the last candidate. ModelClassStreak is not ported (cut-list review §9.1 E-7: no production caller).
 
-import { capsule } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import { GoZeroTimeNs } from './core.ts';
 import {
   CauseInfraFailure,
@@ -54,13 +54,13 @@ export function neutralCause(c: string | undefined): boolean {
  * blocked step (Supervision.resumed_at), in ns; GoZeroTimeNs = none.
  */
 export function streakEra(st: capsule.Step): bigint {
-  const t = capsule.parseRFC3339Nano(st.supervision?.resumed_at ?? '');
+  const t = gostd.parseRFC3339Nano(st.supervision?.resumed_at ?? '');
   return t ?? GoZeroTimeNs;
 }
 
 /** Go: beforeEra — the attempt started before the streak era (era in ns). */
 export function beforeEra(a: capsule.Attempt, era: bigint): boolean {
-  const t = capsule.parseRFC3339Nano(a.started_at ?? '');
+  const t = gostd.parseRFC3339Nano(a.started_at ?? '');
   return t !== null && t < era;
 }
 

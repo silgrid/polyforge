@@ -8,7 +8,7 @@ import {
   cellFileName, defaultConfigPath, DefaultKey, DefaultProfile, HostFileName, hostOnly, hostOnlyKeyNames, parseConfigKey,
   parseStepKey, StepTiersSection, type ConfigKey,
 } from '@polyforge/pf-core/config';
-import { goQuote } from '../../kernel/flag.ts';
+import { goQuote } from '@polyforge/pf-core/gostd';
 import type { CliContext } from '../../kernel/context.ts';
 import type { EngineTransport } from '../../kernel/op.ts';
 import { parseConfigWriteArgs } from './cas.ts';

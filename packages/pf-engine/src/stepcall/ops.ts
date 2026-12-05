@@ -8,7 +8,8 @@
 
 import { go, marshal, GoRawJSON, type GoType, api } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
-import { goQuote, goTrimSpace, jsonValid, unmarshalAny } from '../sessionjsonl/goio.ts';
+import { jsonValid, unmarshalAny } from '../sessionjsonl/goio.ts';
+import { goQuote, trimSpace } from '@polyforge/pf-core/gostd';
 
 // The hub verbs (`pf step hub <verb>`; a call line's verb is VerbHubPrefix + the verb).
 export const HubGet = 'get';
@@ -98,7 +99,7 @@ const attrPathSrc = '^[a-z0-9_]+(\\.[a-z0-9_]+)*$';
  * Answers the defect, null when the write is well-formed.
  */
 export function checkOp(op: Op): Error | null {
-  const blank = (v: string | undefined) => goTrimSpace(v ?? '') === '';
+  const blank = (v: string | undefined) => trimSpace(v ?? '') === '';
   switch (op.verb) {
     case HubFile:
       if (blank(op.key)) return new Error('file: --key is required (the ticket\'s identity: a replay finds the ticket filed under it)');

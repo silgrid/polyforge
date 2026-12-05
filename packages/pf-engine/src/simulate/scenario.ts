@@ -15,13 +15,13 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { config } from '@polyforge/pf-core';
-import { GoPathError, type Lane } from '@polyforge/pf-core/workflow';
+import { gostd } from '@polyforge/pf-core';
+import type { Lane } from '@polyforge/pf-core/workflow';
 import {
   AliasNode, Decoder, decodeNode, MappingNode, nodeShortTag, ScalarNode, y, YAMLError, YAMLTypeError, type Node,
 } from '@polyforge/pf-core/yaml';
 
-const { compareGo, goQuote, trimSpace } = config.gotext;
+const { compareGo, goQuote, trimSpace } = gostd;
 
 // The outcomes a scripted dispatch hands off.
 export const OutcomeDone = 'done';
@@ -215,24 +215,9 @@ function unmarshalOutcome(n: Node): Outcome {
   return o;
 }
 
-/** A Node fs error as Go's *PathError (open, or the read/stat syscall that failed). */
-function pathError(op: string, path: string, e: unknown): Error {
-  const err = e as NodeJS.ErrnoException;
-  if (typeof err?.code !== 'string') return e as Error;
-  const sys = err.syscall === 'read' || err.syscall === 'lstat' || err.syscall === 'stat' ? err.syscall : op;
-  return new GoPathError(sys, path, err.code, err.errno);
-}
-
-/** filepath.Base of a non-empty path. */
-function goBase(p: string): string {
-  const t = p.replace(/\/+$/, '');
-  if (t === '') return p === '' ? '.' : '/';
-  return t.slice(t.lastIndexOf('/') + 1);
-}
-
 /** Go: scenarioName (cli) and Load's default — a scenario file's name: its stem (filepath.Ext trimmed). */
 export function scenarioName(path: string): string {
-  const base = goBase(path);
+  const base = gostd.base(path);
   const dot = base.lastIndexOf('.');
   return dot >= 0 ? base.slice(0, dot) : base;
 }
@@ -243,7 +228,7 @@ export function load(path: string): Scenario {
   try {
     raw = readFileSync(path);
   } catch (e) {
-    throw pathError('open', path, e);
+    throw gostd.fsError('open', path, e);
   }
   const dec = new Decoder(raw);
   dec.knownFields(true);
@@ -303,7 +288,7 @@ export function loadDir(dir: string): string[] {
     ents = readdirSync(dir, { withFileTypes: true });
   } catch (e) {
     if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') return [];
-    throw pathError('open', dir, e);
+    throw gostd.fsError('open', dir, e);
   }
   return ents.filter((e) => !e.isDirectory() && e.name.endsWith('.yaml')).map((e) => join(dir, e.name)).sort(compareGo);
 }

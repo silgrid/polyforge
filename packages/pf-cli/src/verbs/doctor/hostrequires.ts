@@ -13,7 +13,7 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '@polyforge/pf-core/layout';
-import { formatGoDuration } from '../../kernel/gostd.ts';
+import { formatDuration } from '@polyforge/pf-core/gostd';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
 import { environ, runBounded } from './proc.ts';
@@ -147,7 +147,7 @@ export async function probeHostRequire(clone: string, stepPath: string, probe: s
     if (line === '') line = '(no output)';
     return [line, ''];
   }
-  if (r.timedOut) return [line, `timed out after ${formatGoDuration(BigInt(timeoutMs) * 1_000_000n)}`];
+  if (r.timedOut) return [line, `timed out after ${formatDuration(BigInt(timeoutMs) * 1_000_000n)}`];
   if (r.exited) {
     let v = `exited ${r.exitCode}`;
     if (line !== '') v += ': ' + line;

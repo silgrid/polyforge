@@ -16,9 +16,10 @@
 // them.
 
 import * as fs from 'node:fs';
-import { goQuote, trimSpace, decodeGoString } from '../config/go/text.ts';
-import { isNotExist, pathError } from '../config/go/oserr.ts';
-import { base, closeQuiet, createTemp, dir, fsPath, join, mkdirAll, readFile, removeQuiet, rename, writeAll } from '../atomicfile/goos.ts';
+import { goQuote, trimSpace, decodeGoString, fsPath } from '../gostd/text.ts';
+import { isNotExist, pathError } from '../gostd/oserr.ts';
+import { base, dir, join } from '../gostd/filepath.ts';
+import { closeQuiet, createTemp, mkdirAll, readFile, removeQuiet, rename, writeAll } from '../gostd/fs.ts';
 
 export const LayoutVersionFile = 'layout-version';
 export const CurrentLayout = 'cells-v1';

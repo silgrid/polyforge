@@ -21,8 +21,8 @@ import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
 import { hasAcceptance, hasAnalysis, requiresAcceptance } from '@polyforge/pf-core/workflow';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
-import { goQuote, parseCommandArgs, FlagSet } from '../../kernel/flag.ts';
-import { goTrimSpace, parseInt as goParseInt } from '../../kernel/gostd.ts';
+import { parseCommandArgs, FlagSet } from '../../kernel/flag.ts';
+import { goQuote, trimSpace, parseInt as goParseInt } from '@polyforge/pf-core/gostd';
 import type { EngineTransport, Op, OpContext, RawJSON } from '../../kernel/op.ts';
 import { stepModeNote } from '../../kernel/stepctx.ts';
 import { finish, finishAs, finishLine, finishOrRaw, printJSON } from '../../render/index.ts';
@@ -247,7 +247,7 @@ async function submitBlockedGuidance(hub: AihubClient, name: string): Promise<st
 }
 
 /** An execution ticket's bundle ("" = a registration ticket: the checks leave it to the station). */
-const bundleOf = (wi: api.WorkItem): string => (wi.bundle_name === null || wi.bundle_name === undefined || goTrimSpace(wi.bundle_name) === '' ? '' : wi.bundle_name);
+const bundleOf = (wi: api.WorkItem): string => (wi.bundle_name === null || wi.bundle_name === undefined || trimSpace(wi.bundle_name) === '' ? '' : wi.bundle_name);
 
 /** Go submitAcceptanceCheck: an execution ticket listing no acceptance criterion on a lane that requires one is refused. */
 async function submitAcceptanceCheck(cli: CliContext, wi: api.WorkItem, name: string): Promise<void> {
@@ -742,12 +742,12 @@ async function opsEndSession(cli: CliContext, args: string[]): Promise<void> {
   const reason = f.string('reason', '', "why the holder's session is being ended (required; recorded in the session_superseded event)");
   const rest = parseCommandArgs(f, args);
   if (rest.length !== 1) throw new Error('ops end-session: expected exactly one work item id');
-  if (goTrimSpace(reason.value) === '') throw new Error('ops end-session: --reason is required (recorded in the audit event)');
+  if (trimSpace(reason.value) === '') throw new Error('ops end-session: --reason is required (recorded in the audit event)');
   const id = rest[0]!;
   cli.bindRef(id);
   const hub = await cli.aihub();
   const name = await wiDisplayName(hub, id);
-  await hub.forceEndSession(id, goTrimSpace(reason.value));
+  await hub.forceEndSession(id, trimSpace(reason.value));
   const raw = Buffer.from(marshal(go.map(go.string), { work_item_id: id, status: 'queued' }), 'utf8');
   finish(cli, raw, () => {
     cli.stdout.write(`ended the session of ${name}; it is queued again — claim it on any daemon with \`pf submit ${id}\`\n` +

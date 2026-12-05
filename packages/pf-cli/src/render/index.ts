@@ -5,7 +5,7 @@
 // the kernel's (run.ts renderError).
 
 import { decode, go, indent, type GoType } from '@polyforge/pf-core/contract';
-import { goTrimSpace } from '../kernel/gostd.ts';
+import { trimSpace } from '@polyforge/pf-core/gostd';
 import type { Writer } from '../kernel/flag.ts';
 import type { RawJSON } from '../kernel/op.ts';
 
@@ -135,7 +135,7 @@ export function renderMemories(w: Writer, items: readonly MemorySearchHit[]): vo
   const rows = items.map((it) => {
     const tags = it.tags && it.tags.length > 0 ? it.tags.join(',') : '-';
     let summary = firstLine(it.content_excerpt ?? '');
-    if (it.title !== null && it.title !== undefined && goTrimSpace(it.title) !== '') summary = it.title;
+    if (it.title !== null && it.title !== undefined && trimSpace(it.title) !== '') summary = it.title;
     return [it.id ?? '', it.type ?? '', memoryAuthor(it.owner_display_name ?? '', it.owner_user_id ?? ''), nullable(it.writer_kind), truncate(orDash(summary), 50), it.updated_at ?? '', tags];
   });
   printTable(w, ['ID', 'TYPE', 'AUTHOR', 'WRITER', 'SUMMARY', 'UPDATED', 'TAGS'], rows);
