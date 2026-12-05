@@ -150,7 +150,7 @@ export class SessionHost {
    */
   async commands(verify: () => void): Promise<SessionCommands> {
     this.authorizeCommand();
-    if (this.session.kind || needsAttestation(this.session.harness, this.session.permissionProfile)) {
+    if (this.session.kind || needsAttestation(this.session.access)) {
       return { commands: [], unavailable: restrictedCommands };
     }
     let commands: SessionCommand[];
@@ -213,7 +213,7 @@ export class SessionHost {
   }
 
   private permissionsSnapshot({ profiles: available, reason: unavailableReason }: { profiles: PermissionProfile[]; reason?: string }) {
-    const requested = this.session.permissionProfile;
+    const requested = rollbackProfile(this.session.harness, this.session.access);
     const runtime = this.slot?.runtime;
     const active = this.slot?.retiring ? undefined : rollbackProfile(this.session.harness, runtime?.access?.());
     let reason: string;
@@ -252,7 +252,7 @@ export class SessionHost {
     if (!profile && !snapshot.requested) return snapshot;
     this.controlling = true;
     try {
-      if (snapshot.requested !== profile) this.store.update(this.session, { permissionProfile: profile });
+      if (snapshot.requested !== profile) this.store.update(this.session, { access: accessFromProfile(this.session.harness, profile) });
       // A runtime takes its profile at launch: one running with another stops, and the next prompt starts it anew.
       if (runtime && slot && (!profile || snapshot.active !== profile)) this.interrupt(slot, 'The permission profile will apply on the next launch.');
     } finally { this.controlling = false; }
@@ -297,7 +297,7 @@ export class SessionHost {
       }
       const requested: HarnessPicks = { ...old, ...change };
       if (selected && old.effort && !selected.efforts?.includes(old.effort)) delete requested.effort;
-      const profile = this.session.permissionProfile;
+      const profile = rollbackProfile(this.session.harness, this.session.access);
       if (selected && profile && this.adapter.accessCapability) {
         const capability = await this.permissionCapability(requested);
         verify();
@@ -492,7 +492,7 @@ export class SessionHost {
     try {
       runtime = await this.adapter.start({
         id: this.session.id, cwd: this.session.cwd, stateDir, requested: this.session.requested,
-        access: accessFromProfile(this.session.harness, this.session.permissionProfile), ...(slot.resumeAt !== undefined ? { resumeAt: slot.resumeAt } : {}),
+        access: this.session.access, ...(slot.resumeAt !== undefined ? { resumeAt: slot.resumeAt } : {}),
         authorizePermissionApplication: () => this.authorizeCommand(),
         saveImage: image => this.store.saveImage(this.session.id, image),
         onEvent: event => this.onEvent(slot, event),

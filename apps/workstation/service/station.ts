@@ -35,7 +35,7 @@ import { createMemoryRoute } from './memory.ts';
 import { createMigrations } from './migrations.ts';
 import { createOrigins, remoteRefusal } from './origins.ts';
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
-import { harnessUpdateBlock, isPermissionProfile, needsAttestation } from './permissions.ts';
+import { accessFromProfile, harnessUpdateBlock, isPermissionProfile, needsAttestation } from './permissions.ts';
 import type { PermissionProfile } from './permissions.ts';
 import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from './pi-background.ts';
 import { steerMessage, steerPiSubagent } from './pi-steer.ts';
@@ -297,7 +297,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   }
 
   function verifyPermissionWrite(token: string, harness: Harness, profile: PermissionProfile | undefined) {
-    if (!needsAttestation(harness, profile)) return () => authorizeRequest(token);
+    if (!needsAttestation(accessFromProfile(harness, profile))) return () => authorizeRequest(token);
     const revision = harnesses.revision(harness);
     return () => {
       authorizeRequest(token);
@@ -549,7 +549,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         const verify = () => authorizeRequest(token);
         if (updating) {
           await harnesses.update(harness, verify, () =>
-            harnessUpdateBlock(harness, sessionDefaults.initialOptions(harness)?.permissionProfile, store.sessions.values()));
+            harnessUpdateBlock(harness, sessionDefaults.initialOptions(harness)?.access, store.sessions.values()));
         }
         else await harnesses.initialize(harness, verify);
       }

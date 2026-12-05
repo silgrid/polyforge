@@ -4,7 +4,9 @@ import type { Catalog, HarnessPicks, ModelRef } from '@polyforge/shared';
 import type { Adapter } from './adapters/types.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
-import { isPermissionProfile, profileCapability } from './permissions.ts';
+import { allowAll, normalize, sameAccess } from '@polyforge/harness/access';
+import type { Access } from '@polyforge/harness/access';
+import { accessFromProfile, isPermissionProfile, profileCapability, rollbackProfile, storedAccess } from './permissions.ts';
 import type { PermissionProfile } from './permissions.ts';
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
 import { isHarness } from './store.ts';
@@ -19,7 +21,7 @@ const effortLabels: Readonly<Record<string, string>> = {
   off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高',
 };
 const permissionLabels: Record<PermissionProfile, string> = { confirm: '按需确认', workspace: '项目内授权', 'read-only': '只读' };
-type Defaults = { requested?: HarnessPicks; permissionProfile?: PermissionProfile };
+type Defaults = { requested?: HarnessPicks; access?: Access };
 type SavedDefaults = Partial<Record<Harness, Defaults>>;
 type Stored = { saved: SavedDefaults; damaged: boolean };
 type Field = 'model' | 'effort' | 'permission';
@@ -28,6 +30,25 @@ type Capability = { catalog: Catalog | null; permissions: readonly PermissionPro
 // Model values are opaque to the client. Pi IDs can repeat across providers.
 function modelValue(model: ModelRef): string {
   return model.provider === undefined ? model.id : JSON.stringify([model.provider, model.id]);
+}
+
+/** A stored point: undefined when absent, null when it does not read. */
+function readAccess(value: unknown): Access | undefined | null {
+  if (value === undefined) return undefined;
+  try { return normalize(value); }
+  catch { return null; }
+}
+
+/**
+ * The file's bytes: each harness's row with its point and, beside it, the dev.30 profile that rolls back to the same
+ * or stricter (permissions.ts T2). Transitional: the `permissionProfile` key goes when v0.3.0 (the release) ships.
+ */
+function defaultsFile(saved: SavedDefaults): string {
+  const rows = Object.fromEntries(harnesses.flatMap(harness => {
+    const row = saved[harness];
+    return row ? [[harness, { ...row, permissionProfile: rollbackProfile(harness, row.access) }]] : [];
+  }));
+  return `${JSON.stringify(rows, null, 2)}\n`;
 }
 
 // A file that is not valid as a whole is still read harness by harness: a row this version cannot read (one a newer
@@ -48,9 +69,14 @@ function load(path: string): Stored {
     if (!Object.hasOwn(data, harness)) continue;
     const row = record(data[harness]);
     const requested = row?.requested === undefined ? undefined : readPicks(row.requested, harness === 'pi');
-    if (!row || (row.requested !== undefined && !requested) ||
+    const access = readAccess(row?.access);
+    if (!row || (row.requested !== undefined && !requested) || access === null ||
         (row.permissionProfile !== undefined && !isPermissionProfile(row.permissionProfile))) damaged = true;
-    else saved[harness] = { requested, permissionProfile: row.permissionProfile as Defaults['permissionProfile'] };
+    else {
+      // The point, or the one a dev.30 rollback left in the profile (permissions.ts T3).
+      const point = storedAccess(harness, access, row.permissionProfile as PermissionProfile | undefined);
+      saved[harness] = { requested, ...(point && !sameAccess(point, allowAll) ? { access: point } : {}) };
+    }
   }
   return { saved, damaged };
 }
@@ -117,7 +143,7 @@ function project(harness: Harness, defaults: Defaults | undefined, { catalog, pe
   piGatewayNames: ReadonlyMap<string, string>) {
   const selected = defaults?.requested?.model;
   const effort = defaults?.requested?.effort;
-  const permission = defaults?.permissionProfile;
+  const permission = rollbackProfile(harness, defaults?.access);
   const nativeModel = catalog?.models.find(row => sameModel(row, catalog.defaultModel));
   const modelLabel = ({ name, id, provider }: ModelRef & { name?: string }) => {
     const suffix = (harness === 'pi' ? providerLabel(provider, piGatewayNames) : undefined) ?? provider;
@@ -155,7 +181,7 @@ function project(harness: Harness, defaults: Defaults | undefined, { catalog, pe
 
 function changeDefaults(harness: Harness, field: Field, value: string, before: Defaults | undefined, { catalog, permissions, permissionReason }: Capability): Defaults {
   const requested = { ...before?.requested };
-  let permissionProfile = before?.permissionProfile;
+  let access = before?.access;
   if (field === 'model') {
     const model = value ? catalog?.models.find(row => modelValue(row) === value) : undefined;
     if (value && !model) throw new HttpError(409, '主机的模型目录未报告此模型。');
@@ -170,9 +196,9 @@ function changeDefaults(harness: Harness, field: Field, value: string, before: D
     if (value && (!isPermissionProfile(value) || !permissions.includes(value))) {
       throw new HttpError(409, permissionReason ?? '运行时未报告此权限档。');
     }
-    permissionProfile = isPermissionProfile(value) ? value : undefined;
+    access = accessFromProfile(harness, isPermissionProfile(value) ? value : undefined);
   }
-  return { requested: Object.keys(requested).length ? requested : undefined, permissionProfile };
+  return { requested: Object.keys(requested).length ? requested : undefined, ...(access ? { access } : {}) };
 }
 
 export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames }: {
@@ -238,7 +264,8 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
         if (field === 'model' && adapters[harness].accessCapability) {
           const permission = await permissionFor(harness, next.requested);
           verify();
-          if (next.permissionProfile && !permission.profiles.includes(next.permissionProfile)) {
+          const profile = rollbackProfile(harness, next.access);
+          if (profile && !permission.profiles.includes(profile)) {
             throw new HttpError(409, permission.reason ?? '此模型与已保存的权限档不兼容。');
           }
           caps[index] = { ...caps[index], permissions: permission.profiles, permissionReason: permission.reason };
@@ -247,7 +274,7 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
         try {
           // Keep the damaged bytes for inspection; the readable rows carry over into the new file.
           if (damaged) moveAside(path);
-          writeFileAtomic(path, `${JSON.stringify(saved, null, 2)}\n`);
+          writeFileAtomic(path, defaultsFile(saved));
         } catch { throw new HttpError(503, saveFailure); }
         return { ...snapshot(saved, caps), saved: { harness, field, value } };
       });

@@ -15,6 +15,7 @@ import { readConfig } from '../config.ts';
 import { createHarnesses } from '../harnesses.ts';
 import { createStation } from '../station.ts';
 import { SessionStore } from '../store.ts';
+import { presets } from '@polyforge/harness/access';
 
 const origin = 'http://127.0.0.1:30143';
 const password = 'synthetic fixture';
@@ -397,10 +398,10 @@ if (args.includes('--version')) {
 
   // Pi's restricted profiles accept every 1.x from 1.4.0 on, so a session saved with one does not hold Pi back.
   const sessions = new SessionStore(state);
-  sessions.update(sessions.sessions.get(piSession)!, { permissionProfile: 'read-only' });
+  sessions.update(sessions.sessions.get(piSession)!, { access: presets['read-only'] });
   // Claude's restricted profiles need their one verified version: a session saved with one blocks the in-place update
   // before npm runs.
-  sessions.update(sessions.sessions.get(sessionId)!, { permissionProfile: 'workspace' });
+  sessions.update(sessions.sessions.get(sessionId)!, { access: presets.workspace });
   const guarded = await serve();
   await guarded.auth();
   piTag = '1.9.0';

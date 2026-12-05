@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { allowAll, sameAccess } from '@polyforge/harness/access';
+import { allowAll, presets, sameAccess } from '@polyforge/harness/access';
 import type { Catalog, CatalogModel, HarnessPicks } from '@polyforge/shared';
 import { claude } from '../adapters/fixtures/claude-adapter.ts';
 import { pi } from '../adapters/pi.ts';
@@ -280,10 +280,10 @@ test('concurrent field saves compose, authorization is checked before commit and
   assert.deepEqual(await readdir(state), []);
   await Promise.all([service.write(selectPi, noop), service.write({ harness: 'claude', field: 'permission', value: 'confirm' }, noop)]);
   assert.deepEqual(service.initialOptions('pi')?.requested, { model: { id: 'native-model', provider: 'fixture' } });
-  assert.equal(service.initialOptions('claude')?.permissionProfile, 'confirm');
+  assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
   const withPiPermission = await service.write({ harness: 'pi', field: 'permission', value: 'read-only' }, noop);
   assert.equal(withPiPermission.harnessDefaults[0].permission, 'read-only');
-  assert.equal(service.initialOptions('pi')?.permissionProfile, 'read-only');
+  assert.deepEqual(service.initialOptions('pi')?.access, presets['read-only']);
   await assert.rejects(service.write({ harness: 'pi', field: 'permission', value: 'confirm' }, noop), { status: 409 });
   await assert.rejects(service.write({ harness: 'pi', field: 'model', value: JSON.stringify([unsupported.provider, unsupported.id]) }, noop),
     { status: 409, message: 'Select a supported model' });
@@ -327,8 +327,8 @@ test('a defaults file that is not JSON is reported once, leaves new sessions wit
   await service.write({ harness: 'claude', field: 'permission', value: 'confirm' }, noop);
   const [moved] = await aside();
   assert.equal(await readFile(join(state, moved), 'utf8'), '{"pi":');
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { claude: { permissionProfile: 'confirm' } });
-  assert.equal(service.initialOptions('claude')?.permissionProfile, 'confirm');
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { claude: { access: presets.ask, permissionProfile: 'confirm' } });
+  assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
 
   // Something that is not a regular file is left alone and stays unreadable.
   await rm(path);
@@ -360,7 +360,7 @@ test('a defaults row a newer version wrote counts as absent; the other row still
   // A whole file is replaced in place again.
   await service.write({ harness: 'claude', field: 'permission', value: 'confirm' }, noop);
   assert.deepEqual(await aside(), [moved]);
-  assert.equal(service.initialOptions('claude')?.permissionProfile, 'confirm');
+  assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
 });
 
 test('standalone Effort follows the catalog default in settings and is checked against the active Pi model on resume', async t => {
@@ -440,4 +440,37 @@ test('Claude rechecks saved Effort against the catalog in the session directory 
   sessionCatalog = { defaultModel: { id: model.id }, models: [model] };
   await resume();
   assert.deepEqual(launched, [{ model: { id: model.id }, effort: 'high' }]);
+});
+
+test('the defaults file: dev.30 profiles read as their points, dev.31 writes the point with a projection dev.30 reads, a rollback\'s change wins', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-defaults-access-'));
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const { service, path, aside } = damagedDefaults(t, state);
+  const piConfirm = { ...presets.workspace, autonomy: 'ask' };
+  // dev.30's file: the profile only
+  for (const [profile, pi, claude] of [
+    [undefined, undefined, undefined], ['confirm', piConfirm, presets.ask], ['workspace', presets.workspace, presets.workspace],
+    ['read-only', presets['read-only'], presets['read-only']],
+  ] as const) {
+    const row = profile ? { permissionProfile: profile } : {};
+    await writeFile(path, JSON.stringify({ pi: row, claude: row }));
+    assert.deepEqual([service.initialOptions('pi')?.access, service.initialOptions('claude')?.access], [pi, claude], String(profile));
+  }
+  // dev.31 writes the point and its projection; dev.30 (REL30 session-defaults.ts load) reads only the profile.
+  await writeFile(path, JSON.stringify({ pi: { permissionProfile: 'confirm' }, claude: { access: presets.guard, permissionProfile: 'confirm' } }));
+  await service.write({ harness: 'pi', field: 'effort', value: '' }, noop);
+  assert.deepEqual(await aside(), []);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), {
+    pi: { access: piConfirm, permissionProfile: 'confirm' }, claude: { access: presets.guard, permissionProfile: 'confirm' },
+  });
+  assert.deepEqual(service.initialOptions('claude')?.access, presets.guard);
+  // A rollback's dev.30 rewrites the file from what it reads: the point is dropped, the stricter profile stays.
+  await writeFile(path, JSON.stringify({ claude: { permissionProfile: 'confirm' } }));
+  assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
+  // A profile dev.30 changed beside a point it kept: the profile wins.
+  await writeFile(path, JSON.stringify({ claude: { access: presets.guard, permissionProfile: 'read-only' } }));
+  assert.deepEqual(service.initialOptions('claude')?.access, presets['read-only']);
+  // A point this version does not read makes the row unreadable (absent, moved aside on the next save).
+  await writeFile(path, JSON.stringify({ claude: { access: { autonomy: 'auto' }, permissionProfile: 'confirm' } }));
+  assert.equal(service.initialOptions('claude'), undefined);
 });

@@ -38,6 +38,16 @@ export function rollbackProfile(harness: 'pi' | 'claude', access: Access | undef
 }
 
 /**
+ * T3: the point a stored record holds — its `access` while the profile beside it is still that point's projection;
+ * otherwise dev.30 wrote the profile during a rollback (changed, cleared, or set where no point was), and the owner's
+ * last choice is that profile, which T1 maps.
+ */
+export function storedAccess(harness: 'pi' | 'claude', access: Access | undefined, profile: PermissionProfile | undefined): Access | undefined {
+  if (access !== undefined && rollbackProfile(harness, access) === profile) return access;
+  return accessFromProfile(harness, profile);
+}
+
+/**
  * The dev.30 profiles `capability` lets start, with the reason the first one it refuses gives (the permission routes'
  * dev.30 shape until they carry points).
  */
@@ -47,23 +57,26 @@ export function profileCapability(harness: 'pi' | 'claude', capability: AccessCa
   return { profiles: refusals.filter(([, refusal]) => refusal === undefined).map(([profile]) => profile), ...(reason ? { reason } : {}) };
 }
 
-/** Whether a profile is verified against the installed Harness at launch: every Pi profile, Claude's other than confirm. */
-export function needsAttestation(harness: 'pi' | 'claude', profile: PermissionProfile | undefined): boolean {
-  return profile !== undefined && (harness === 'pi' || profile !== 'confirm');
+/**
+ * Whether a point is verified against the installed Harness at launch: a hard one, which runs the restricted profile
+ * (adapters/claude-restricted.ts, pi-restricted.ts).
+ */
+export function needsAttestation(access: Access | undefined): boolean {
+  return access?.enforce === 'hard';
 }
 
 /**
  * Why updating `harness` in place is refused, if it is. Pi's restricted profiles take any 1.x from 1.4.0 on and an update
  * stays within 1.x; Claude's need their one verified version, so the saved new-session default or an open session that
- * would resume with such a profile holds the update back. An archived one does not: restored after an update, its start
+ * would resume with a hard point holds the update back. An archived one does not: restored after an update, its start
  * refuses that profile and says how to go on (claude-restricted.ts prepareRestrictedClaude).
  */
-export function harnessUpdateBlock(harness: 'pi' | 'claude', defaultProfile: PermissionProfile | undefined,
-  sessions: Iterable<{ harness: 'pi' | 'claude'; permissionProfile?: PermissionProfile; archived?: boolean }>): string | undefined {
+export function harnessUpdateBlock(harness: 'pi' | 'claude', defaultAccess: Access | undefined,
+  sessions: Iterable<{ harness: 'pi' | 'claude'; access?: Access; archived?: boolean }>): string | undefined {
   if (harness === 'pi') return;
-  if (needsAttestation(harness, defaultProfile)) return 'Harness update would make the saved default permission profile unavailable.';
+  if (needsAttestation(defaultAccess)) return 'Harness update would make the saved default permission profile unavailable.';
   for (const session of sessions) {
-    if (session.harness === harness && !session.archived && needsAttestation(harness, session.permissionProfile)) {
+    if (session.harness === harness && !session.archived && needsAttestation(session.access)) {
       return 'Harness update would make an existing session’s saved permission profile unavailable for resume.';
     }
   }

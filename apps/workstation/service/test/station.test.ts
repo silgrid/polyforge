@@ -338,7 +338,7 @@ test('session permission profiles validate scope and persist requested separatel
   const newCookie = await stationCookie(restarted.raw);
   assert.deepEqual(await (await get(restarted.raw, id, newCookie)).json(), pending);
   assert.equal((await resume(restarted.raw, id, newCookie)).status, 200);
-  assert.equal(claude.calls.starts[0].access, presets.ask);
+  assert.deepEqual(claude.calls.starts[0].access, presets.ask);
   assert.deepEqual(await (await get(restarted.raw, id, newCookie)).json(), { ...initial, requested: 'confirm', active: 'confirm' });
   assert.equal((await resume(restarted.raw, id, newCookie)).status, 200);
   assert.equal(claude.calls.starts.length, 1);
@@ -397,7 +397,7 @@ test('an idle runtime that needs a restart releases its old permission profile b
   assert.equal(pi.calls.starts.length, 1);
   pi.calls.starts[0].onExit();
   assert.equal((await resume(raw, id, cookie)).status, 200);
-  assert.equal(pi.calls.starts[1].access, presets.workspace);
+  assert.deepEqual(pi.calls.starts[1].access, presets.workspace);
   assert.equal((await jsonOf(await get())).active, 'workspace');
   ready = false;
   const clear = await set(null);
