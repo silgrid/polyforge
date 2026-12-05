@@ -3353,16 +3353,17 @@ no pin and is created as before; its first claim then sends the pin its
 lane set resolves and AIHub keeps it on that first claim only.
 
 Whichever host claims a work item runs the lane its pin names. A public
-pin's version is taken from the capsule chain's snapshot when that hashes
-to it, else from the host's lane cache, else fetched from AIHub by its
-content hash with the Cell's credential (a step never reaches the
+pin's version is taken from the host's lane cache, else fetched from AIHub
+by its content hash with the Cell's credential (a step never reaches the
 registry) and re-hashed before it is used — another hash refuses the
 claim; an archive AIHub does not show that credential ends the claim
 blocked with the reason. A host that cannot carry the pin refuses the
-claim and the work item stays queued (`WFC-123`). A re-claim whose lane differs from the
+claim and the work item stays queued (`WFC-123`). A claim whose lane differs from the
 capsule's snapshot (a host Bundle of another release, an edited user lane,
-an explicit re-pin) appends an event section to `handoff.md` naming both
-content hashes. A public version whose steps loosen an access key past
+an explicit re-pin) — or, on a first claim of a user lane, from the content
+the work item was bound to — records a `lane_changed` event in the
+station's events log naming both content hashes, and on a re-claim also an
+event section in `handoff.md`. A public version whose steps loosen an access key past
 the built-in default ends the claim blocked, naming the keys, until the
 host's operator confirms them; confirm, then `pf resume`.
 `pf resume <id> --lane-version vN` moves a blocked work item's public pin

@@ -154,10 +154,10 @@ export function sceneHost(r: Runtime): SceneHost {
     readLane: (project, bundle) => readLane(r, project, bundle),
     checkBundle: (wi, project, bundle, pin) => checkBundle(r, wi, project, bundle, pin ?? null),
     bundleNotInstalled: (project, bundle, pin) => bundleNotInstalled(r, project, bundle, pin ?? null),
-    resolveLane: (project, bundle, pin, capsuleDir) => resolveLane(r, project, bundle, pin, capsuleDir),
+    resolveLane: (project, bundle, pin) => resolveLane(r, project, bundle, pin),
     refreshInstalls: (project) => refreshInstalls(r, project),
     unconfirmed: async (lane, hash) => (r.cfg.publicLanes ? r.cfg.publicLanes.unconfirmed(lane, hash) : []),
-    laneChanged: (j, source, before, after) => laneChanged(r, j, source, before, after),
+    laneChanged: (j, source, before, after, why) => laneChanged(r, j, source, before, after, why),
     claimRefused,
     call: (signal, wi, fn) => call(r, signal, wi, fn),
     fixTargetBranch: (j) => fixTargetBranch(r, j, lanes),
@@ -794,16 +794,18 @@ export interface ResolvedLane {
   source: string;
   pin: api.LanePin | null;
   backfill: boolean;
+  /** a workspace pin's bound content hash when the lane differs from it now (owner ruling ①: run it, record it) */
+  boundHash?: string;
 }
 
 /**
  * resolveLane: the lane the work item runs (dev.31 REG-HOST, workflow-design §5.3) — its pin's source when it has
- * one (a built-in pin this host's Bundle, a public pin its version by content hash: the capsule chain's snapshot
- * when it hashes to it, else the lane cache, else AIHub; a workspace pin the workspace's lane as it stands now),
- * else the name in the project's lane set as last read, with the pin a first claim writes. null when this host
- * cannot carry it; rejects a failed fetch.
+ * one (a built-in pin this host's Bundle, a public pin its version by content hash: the lane cache, else AIHub; a
+ * workspace pin the workspace's lane as it stands, its drift from the pinned hash answered as boundHash), else the
+ * name in the project's lane set as last read, with the pin a first claim writes. null when this host cannot carry
+ * it; rejects a failed fetch.
  */
-export async function resolveLane(r: Runtime, project: string, bundle: string, pin: api.LanePin | null, capsuleDir = ''): Promise<ResolvedLane | null> {
+export async function resolveLane(r: Runtime, project: string, bundle: string, pin: api.LanePin | null): Promise<ResolvedLane | null> {
   let set = laneSet(r, project);
   if (set.builtin === '') return null;
   if (pin === null) {
@@ -822,17 +824,19 @@ export async function resolveLane(r: Runtime, project: string, bundle: string, p
     return lanePresent(set.builtin, bundle) ? { dir: join(set.builtin, bundle), source: SourceBuiltin, pin, backfill: false } : null;
   }
   if (pin.source === SourceWorkspace) {
-    return set.user !== '' && lanePresent(set.user, bundle) ? { dir: join(set.user, bundle), source: SourceWorkspace, pin, backfill: false } : null;
+    if (set.user === '' || !lanePresent(set.user, bundle)) return null;
+    const dir = join(set.user, bundle);
+    // owner ruling ①: a workspace lane edited since the bind runs as it stands now; the drift is recorded
+    let now = '';
+    try {
+      now = laneDirHash(dir);
+    } catch {
+      now = '';
+    }
+    const drift = now !== '' && (pin.hash ?? '') !== '' && now !== pin.hash;
+    return { dir, source: SourceWorkspace, pin, backfill: false, ...(drift ? { boundHash: pin.hash } : {}) };
   }
   if (pin.source !== SourcePublic || lanePresent(set.builtin, bundle) || !r.cfg.publicLanes) return null;
-  const chain = capsuleDir === '' ? '' : join(capsuleDir, 'workflows', bundle);
-  if (chain !== '' && lanePresent(join(capsuleDir, 'workflows'), bundle)) {
-    try {
-      if (laneDirHash(chain) === pin.hash) return { dir: chain, source: SourcePublic, pin, backfill: false };
-    } catch {
-      // an unreadable snapshot: the cache or AIHub serves the version
-    }
-  }
   return { dir: await r.cfg.publicLanes.fetch(pin.name, pin.hash ?? '', pin.version), source: SourcePublic, pin, backfill: false };
 }
 
@@ -892,17 +896,23 @@ export function relaxationNote(wi: string, project: string, pin: api.LanePin | n
     `confirm them on this host (the work item page's confirm and continue, or install or clone that version on this host${install}), then pf resume ${wi}`;
 }
 
+/** EvLaneChanged: the station event of a claim whose lane differs from what the work item ran or was bound to. */
+export const EvLaneChanged = 'lane_changed';
+
 /**
- * laneChanged: a re-claim's lane snapshot differs from the one the capsule carried (a host Bundle of another release,
- * a workspace lane edited since, an explicit re-pin): one event section in artifacts/handoff.md so the steps after
- * see it. Only over an existing hand-off document (a first claim has none; the driver writes its opening). Never rejects.
+ * laneChanged: a claim's lane differs from the snapshot the capsule carried (a host Bundle of another release, a
+ * workspace lane edited since, an explicit re-pin) or — a first claim of a workspace pin — from the content hash the
+ * bind recorded: one daemon log line, one lane_changed event in the station's events log, and, over an existing
+ * hand-off document (a re-claim), one event section in artifacts/handoff.md so the steps after see it. Never rejects.
  */
-export async function laneChanged(r: Runtime, j: JobCore, source: string, before: string, after: string): Promise<void> {
-  process.stderr.write(`runtime: ${j.wi}: the lane ${j.bundleName} (${source}) differs from the capsule's snapshot: ${before} → ${after}\n`);
+export async function laneChanged(r: Runtime, j: JobCore, source: string, before: string, after: string, why: string): Promise<void> {
+  process.stderr.write(`runtime: ${j.wi}: the lane ${j.bundleName} (${source}) differs from ${why}: ${before} → ${after}\n`);
+  // the station's durable events log carries it on every claim (pf watch, the work item page)
+  r.cfg.eventTap?.(j.wi, EvLaneChanged, { lane: j.bundleName, source, before, after, against: why });
   try {
     await stat(handoffPath(j.capsuleDir));
   } catch {
-    return;
+    return; // a first claim: no hand-off document yet (the driver writes its opening); the event stands
   }
   const lang = r.cfg.live?.getAgentLanguage() ?? '';
   const l = labelsOf(lang);

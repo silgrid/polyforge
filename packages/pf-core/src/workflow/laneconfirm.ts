@@ -9,7 +9,7 @@
 //
 // keyed by content hash (the version's identity); keys are relaxationKey strings (<step>.<key>=<value>). A key a
 // later engine finds looser that the record does not hold asks again. An unreadable record confirms nothing (the
-// claim blocks, naming the record's error). Written atomically; two writers at once may lose one confirmation, which
+// claim blocks on every looser key; the daemon log names the record's error). Written atomically; two writers at once may lose one confirmation, which
 // only asks again. dev.30 never reads this file.
 
 import * as fsp from 'node:fs/promises';

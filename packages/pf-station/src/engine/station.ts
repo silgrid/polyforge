@@ -36,6 +36,7 @@ import { defaultBarLoadThreshold, DefaultMaxConcurrentBars, probePython, resolve
 import { lookPath } from '@polyforge/pf-core/exec';
 import { CellEngine, NeedsOperatorError, wipLimitMs, type HostServices } from './cell.ts';
 import { LaneCache, laneCacheRoot } from '@polyforge/pf-core/workflow';
+import { hostPins } from '@polyforge/pf-engine/runtime/scene';
 import { cellConfig, flagPinned, type CellBase, type CellConfig } from './cellconfig.ts';
 import { acquireDataDirLock, type DataDirLock } from './datalock.ts';
 import { ENGINE_EXIT, EngineRefusal, type EngineHost, type EngineOptions } from './host.ts';
@@ -224,6 +225,8 @@ class Station implements EngineHost {
       pfDir: this.#pfDir,
       dataDir: this.dataDir,
       laneCache: this.#laneCache,
+      // R1: one cache for the Host, so its keep set is every serving Cell's pins, not the downloading Cell's alone
+      pinnedHashes: () => hostPins(this.#serving().map((c) => () => c.pinnedHashes())),
       log: (line: string) => this.#opts.log(line),
       now: () => this.#now(),
     };
