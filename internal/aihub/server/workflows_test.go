@@ -50,10 +50,16 @@ func regLane(tag string) map[string]string {
 	}
 }
 
+// regPublishBody is a publish of files on base; base 0 names the global
+// scope (scopedBody names a project).
 func regPublishBody(files map[string]string, base int64) api.WorkflowPublishRequest {
 	archive, hash := regArchive(files)
-	return api.WorkflowPublishRequest{Base: base, Contract: 1, BuiltAgainst: "v0.3.0-dev.31", ContentHash: hash,
+	req := api.WorkflowPublishRequest{Base: base, Contract: 1, BuiltAgainst: "v0.3.0-dev.31", ContentHash: hash,
 		PolicySummary: json.RawMessage(`{"steps":{"build":{"network":"default"}}}`), Archive: archive}
+	if base == 0 {
+		req.Scope = api.WorkflowScopeGlobal
+	}
+	return req
 }
 
 // regEnv is the server env plus the registry's actors: alice and bob
@@ -709,7 +715,7 @@ func TestRegistryAbsentWithoutTheSchema(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/api/v1/workflows"}, {"GET", "/api/v1/workflows/demo"}, {"GET", "/api/v1/workflows/demo/versions/1"},
 		{"GET", "/api/v1/workflow-archives/" + strings.Repeat("a", 64)}, {"POST", "/api/v1/workflows/demo/versions"},
-		{"DELETE", "/api/v1/workflows/demo"}, {"GET", "/api/v1/projects/alpha/workflows"},
+		{"DELETE", "/api/v1/workflows/demo"}, {"POST", "/api/v1/workflows/demo/widen"}, {"GET", "/api/v1/projects/alpha/workflows"},
 		{"PUT", "/api/v1/projects/alpha/workflows/demo"}, {"DELETE", "/api/v1/projects/alpha/workflows/demo"},
 		{"POST", "/api/v1/work-items/" + created.ID + "/repin"},
 	} {
