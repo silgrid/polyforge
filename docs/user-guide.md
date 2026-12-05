@@ -42,7 +42,9 @@ in the host's terminal.
 
 A host joining an existing team connects to the team's AIHub from the
 host's settings (Settings › AIHub › Connections › Add AIHub, with your
-personal key). A new machine registers itself: when the key's user is a
+personal key; an AIHub admin adds users and issues their keys on Settings ›
+AIHub › Users, or with `pf users create` and `pf api-keys create --user`).
+A new machine registers itself: when the key's user is a
 member of any project (or a global admin), the daemon's first signed
 heartbeat registers it; a refused heartbeat is AUTH-403 (no project
 membership, or the machine id is another operator's) or AUTH-401
