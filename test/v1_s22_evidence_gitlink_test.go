@@ -13,11 +13,12 @@ package test
 //     a fresh commit boundary recovers the chain, which seals with NO
 //     gitlink anywhere in the published history.
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
@@ -50,28 +51,62 @@ func TestV1S22LocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {
 	// The first local refusal lands within one poll+push round.
 	waitForEvent(t, d, wi, "push_poisoned_local", 30*time.Second)
 
-	// The retries back off: the open ask keeps the Version stable, so the
-	// refusals come at the production delays (10s, then 20s, ...), never
-	// at a fixed cadence.
-	var refusals []protocol.EventEntry
-	waitUntil(t, 90*time.Second, "three poisoned-local refusals", func() bool {
+	// The retries back off. A refused push sets the next retry of the same
+	// Version 10s after the first refusal, doubling per refusal (refusal i,
+	// counted from 0, waits 10s·2^i; packages/pf-engine/src/observe/
+	// monitor.ts onPushResult), while a NEWER Version is pushed at once by
+	// design (schedulePush) — the execution moves through several Versions
+	// between fix's acceptance and review's ask (v2, v3, v4 within half a
+	// second in the runs this assertion used to red), so the first refusals
+	// can come milliseconds apart, one per Version a push round caught.
+	// Only a same-Version pair measures the delay: wait for a retry that
+	// follows at least two refusals, whose delay must be the doubled one
+	// (≥ 20s) — neither a storm nor a fixed cadence gives it. The open ask
+	// keeps the Version stable while it waits.
+	type refusal struct {
+		at      time.Time
+		version int64
+	}
+	shown := func(rs []refusal) string {
+		var b strings.Builder
+		for _, r := range rs {
+			fmt.Fprintf(&b, " v%d@%s", r.version, r.at.Format("15:04:05.000"))
+		}
+		return b.String()
+	}
+	var refusals []refusal
+	retry := -1 // the refusal a same-Version retry followed
+	waitUntil(t, 150*time.Second, "a retry of one Version after two poisoned-local refusals", func() bool {
 		refusals = refusals[:0]
 		for _, e := range d.eventsOf(t, wi) {
-			if e.Kind == "push_poisoned_local" {
-				refusals = append(refusals, e)
+			if e.Kind != "push_poisoned_local" {
+				continue
+			}
+			ts, err := time.Parse(time.RFC3339Nano, e.At)
+			if err != nil {
+				t.Fatalf("event timestamp %q: %v", e.At, err)
+			}
+			var body struct {
+				Version int64 `json:"version"`
+			}
+			if err := json.Unmarshal(e.Body, &body); err != nil {
+				t.Fatalf("push_poisoned_local body %s: %v", e.Body, err)
+			}
+			refusals = append(refusals, refusal{ts, body.Version})
+		}
+		for i := 1; i+1 < len(refusals); i++ {
+			if refusals[i].version == refusals[i+1].version {
+				retry = i
+				return true
 			}
 		}
-		return len(refusals) >= 3
+		return false
 	})
-	at := func(e protocol.EventEntry) time.Time {
-		ts, err := time.Parse(time.RFC3339Nano, e.At)
-		if err != nil {
-			t.Fatalf("event timestamp %q: %v", e.At, err)
-		}
-		return ts
-	}
-	if first, second := at(refusals[1]).Sub(at(refusals[0])), at(refusals[2]).Sub(at(refusals[1])); second < first+5*time.Second {
-		t.Fatalf("retry delays %v then %v: the second must be longer (exponential backoff)", first, second)
+	t.Logf("poisoned-local refusals:%s", shown(refusals))
+	// refusal i's own timestamp comes a moment after its retry time is set
+	if gap, want := refusals[retry+1].at.Sub(refusals[retry].at), (10*time.Second)<<retry; gap < want-time.Second {
+		t.Fatalf("refusal %d of v%d was retried after %v, want the doubled delay %v (exponential backoff); refusals:%s",
+			retry, refusals[retry].version, gap, want, shown(refusals))
 	}
 	for _, e := range d.eventsOf(t, wi) {
 		if e.Kind == "push_failed" {
