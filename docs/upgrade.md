@@ -2751,8 +2751,10 @@ the lane directory's files (the authoring layout only: `workflow.yaml`,
 their content hash. A project installs one version of a workflow, which
 lets its new work items choose it; a work item records the lane it will
 run as `lane_pin` (`{source, name, version, hash}`), written when it binds
-its lane and frozen at its first claim, like `bundle_name`. The built-in
-lanes never enter AIHub: they ship with the host Bundle.
+its lane and frozen at its first claim, like `bundle_name` — but a blocked
+work item's public pin may move to another version of its workflow (`pf
+resume --lane-version`, in the hosts' section below). The built-in lanes
+never enter AIHub: they ship with the host Bundle.
 
 The scope is chosen at the first publish and belongs to the workflow, not
 to a version. A global workflow is readable by every key. A project
@@ -2857,7 +2859,8 @@ Rolling back:
   hand from that quarantine directory.
 - A dev.30 host reading a dev.31 AIHub ignores `lane_pin` on a work item
   (an unknown field); what it does with a work item pinned to a public
-  workflow is the host's (its own section).
+  workflow is in the section "hosts run a public workflow by the version a
+  work item pins".
 ## v0.3.0, hosts report what they run to the AIHub; `pf fleet live` reads the whole fleet (polyforge#286, dev.31)
 
 Once its AIHub answers the machine heartbeat with `telemetry_version: 1`,
@@ -2969,8 +2972,8 @@ has no 「预览」; nothing else needs a step.
 `pf workflows` gains the AIHub workflow registry's subcommands. `publish
 <lane-dir>` judges a lane the way a claiming host will and uploads it as a
 workflow's next version. A new workflow names its scope: `--project <p>`
-(only that project's members see it, and it is installed there with its
-first version) or `--global` (everyone on the AIHub sees it); its name is
+(only that project's members and AIHub admins see it, and it is installed
+there with its first version) or `--global` (everyone on the AIHub sees it); its name is
 unique across the AIHub either way. A new version takes `--base vN`, the
 newest version it was reviewed against, and keeps the scope. `widen
 <name>` makes a project workflow global (its publisher only; a scope never
@@ -3319,13 +3322,16 @@ counts as mine even when someone else filed it. On an AIHub before dev.31,
 nothing; 运维视角 is unchanged.
 
 In 执行, the 已运行 cell turns amber with 「本步已超过 60 分钟」 when the
-current step's start is known — a work item this host runs, or the
-heartbeat's live data — and the step has run more than 60 minutes. The
-threshold is fixed, not a setting.
+current step's start is known — from the live summary its host reports
+(this host's jobs too; see "hosts report what they run to the AIHub") —
+and the step has run more than 60 minutes. The threshold is fixed, not a
+setting.
 
 No file, socket message or table changed. The host's dashboard routes keep
-their parameters; `GET /api/dashboard/active` no longer answers `capped`,
-and its `lens=mine` cursor is the AIHub's now.
+their parameters; `GET /api/dashboard/active` for paused, blocked or queued
+work items no longer answers `capped`, and its `lens=mine` cursor is the
+AIHub's now (the running list reads all at once with no cursor and answers
+`capped` past 200: "hosts report what they run to the AIHub").
 
 Rolling back to dev.30 needs nothing: dev.30's host filters 只看我的 on the
 host again from up to 200 whole work items per status, and shows 「—」 with
@@ -3377,7 +3383,7 @@ next start), and `lane-confirmations.json`, the host's confirmations. No
 conf key changes.
 
 Rolling back a host to dev.30 against a dev.31 AIHub: dev.30 never reads
-`lanes/` or `lane-confirmations.json`, and drops a work item's `lane_pin`
+`lanes/` or `lane-confirmations.json`, and ignores a work item's `lane_pin`
 (an unknown field). It resolves a work item's lane by name in its own lane
 set (built-in plus user lanes), so a work item on a public workflow is
 `WFC-123` there and stays queued — it never runs a wrong lane, unless the
@@ -3417,7 +3423,7 @@ key) and any step access looser than the default; a version published
 meanwhile sends the person back to a fresh review. When the workspace maps
 several AIHubs the review asks which one. A new workflow is published to one
 of the workspace's projects on that AIHub by default — only that project's
-members see it, and it is installed there in the same step — and globally
+members and AIHub admins see it, and it is installed there in the same step — and globally
 only when the person chooses so; its publisher may later widen a project
 workflow to global (never back). An AIHub that predates the
 registry is named on the page ("这个 AIHub 不支持公共工作流（版本过旧）")
