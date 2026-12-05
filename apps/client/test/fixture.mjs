@@ -747,6 +747,7 @@ export function createFixture({ tls, assets } = {}) {
   // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it) or
   // `{ dropSelf: true }` (the page's own stream missing from the answer).
   let debugOptions;
+  let previewPorts; // 预览's list (GET /api/preview/ports, workstation/service/preview.ts): `previewPorts`, none by default
   // The history's pictures (workstation/service/history-images.ts): `<session>:<sha256>` → its type and bytes, kept from
   // a prompt's images; `reset({ historyImages: [{ session, mimeType, data }] })` seeds more (a tool result's).
   let historyImages;
@@ -829,6 +830,7 @@ export function createFixture({ tls, assets } = {}) {
     jobQuestion = { id: 'ask-1', step: 'build', question: '请确认下一步。', askedAt: '2026-11-29T12:00:00Z' };
     workItemPage = options.workItemPage ?? 50;
     debugOptions = options.debug ?? {};
+    previewPorts = options.previewPorts ?? [];
   }
   reset();
 
@@ -1122,6 +1124,12 @@ export function createFixture({ tls, assets } = {}) {
       const input = ['POST', 'PATCH', 'PUT'].includes(method) ? JSON.parse((await Array.fromAsync(request)).join('') || 'null') : null;
       if (pathname === '/__fixture/reset' && method === 'POST') { reset(input ?? {}); return json(response, { ok: true }); }
       if (pathname === '/__fixture/trace' && method === 'GET') return json(response, calls);
+      // 预览: the ports, and a dev server's page under /preview/<port>/ (the host forwards it, preview.ts).
+      if (pathname === '/api/preview/ports' && method === 'GET') return json(response, { ports: previewPorts });
+      if (/^\/preview\/[1-9][0-9]*\//.test(pathname) && method === 'GET') {
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        return response.end(`<!doctype html><title>dev server</title><h1>fixture preview ${pathname}</h1>`);
+      }
       // The open page streams and their channels.
       if (pathname === '/__fixture/streams' && method === 'GET') {
         return json(response, [...streams.values()].map(page => Object.fromEntries(page.channels)));

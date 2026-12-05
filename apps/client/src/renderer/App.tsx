@@ -44,6 +44,7 @@ import { useClientState, withFileTabs, withFileTree } from './client-state.ts';
 import { filterSessions } from './session-filter.ts';
 import { usePullRefresh } from './pull-refresh.ts';
 import { topFolder, WorkspaceAdd } from './WorkspaceAdd.tsx';
+import { PreviewDialog } from './PreviewDialog.tsx';
 import type { ClientState, SidePanelChoice } from './client-state.ts';
 import { RailMenu, SessionRow } from './SessionRows.tsx';
 import { exportWorkspace } from './migration/migration-api.ts';
@@ -79,7 +80,7 @@ const listPollMs = 5_000;
 const workspaceRetryMs = [1_000, 2_000, 4_000];
 
 type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'aihub' | 'migration';
-type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add';
+type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
 /** The workspace index of one connection; `index` stays while a reread runs or fails. */
 type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; loading: boolean };
 /** A sidebar group: `w:<path>` a workspace, `d:<cwd>` an uninitialized directory. */
@@ -124,6 +125,8 @@ const icons = {
   // Two steps and the one after them: a lane's DAG.
   flow: 'M2 3h3.5v3H2zM10.5 3H14v3h-3.5zM6.2 10h3.6v3H6.2zM5.5 4.5h5M3.8 6v1.8c0 .7.5 1.2 1.2 1.2H8v1M12.2 6v1.8c0 .7-.5 1.2-1.2 1.2H8',
   // Two boxes and the arrow between them: 数据迁移.
+  // A window and the arrow out of it: 预览, a dev server's page in a new tab.
+  preview: 'M9 2.5h4.5V7m0-4.5-6 6M12 9.5v4H2.5V4h4',
 };
 
 function Icon({ name }: { name: keyof typeof icons }) {
@@ -932,6 +935,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setCenterPage('aihub');
   }
 
+  function showPreview() {
+    setMobileNav(false);
+    setDialog('preview');
+  }
+
   /**
    * 数据迁移, opened only for a workspace (its 「⋯ → 导入」, or one 添加工作空间 just made with 「从旧环境导入数据」): a new
    * migration into it on this host.
@@ -1349,6 +1357,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onClick={showWorkflows}><Icon name="flow" />工作流</button>
         <button className="shell-button shell-aihub-nav" aria-current={aihubOpen ? 'page' : undefined}
           onClick={showDashboard}><Icon name="grid" />AIHub</button>
+        {/* 预览 (PreviewDialog.tsx): the dev servers listening inside the host, opened through its /preview/<port>/. */}
+        <button className="shell-button shell-preview-nav" aria-haspopup="dialog" disabled={!connection}
+          onClick={showPreview}><Icon name="preview" />预览</button>
       </div>
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
@@ -1777,6 +1788,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         }) : <p className="muted">暂无会话</p>}
       </div>
     </Dialog>}
+    {dialog === 'preview' && connection && <PreviewDialog key={connection.key} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-add' && connection && <WorkspaceAdd key="workspace-add" transport={transport} connectionKey={connection.key}
       root={root} initialPath={addPath} onClose={() => {
         setDialog(undefined);

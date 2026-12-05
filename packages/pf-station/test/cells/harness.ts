@@ -88,6 +88,11 @@ export interface FakeRuntime {
   logs: string[];
   queriesStarted: number;
   userLanesReported: number;
+  /** the live summary's jobs and slots the ports answer (FLEET); liveFail makes liveJobs reject */
+  liveJobs: api.MachineLiveJob[];
+  liveSlots: api.MachineLiveSlots;
+  liveFail: Error | null;
+  liveReads: number;
 }
 
 /** CellPorts over a FakeRuntime and a FakeHub; newHub answers hubs[key] ?? a FakeHub on that key. */
@@ -135,6 +140,12 @@ export function fakePorts(hub: CellHub, live: LiveState, rt: FakeRuntime, newHub
     log: (line) => {
       rt.logs.push(line);
     },
+    liveJobs: async () => {
+      rt.liveReads++;
+      if (rt.liveFail !== null) throw rt.liveFail;
+      return rt.liveJobs.map((j) => ({ ...j }));
+    },
+    liveSlots: async () => ({ ...rt.liveSlots }),
   };
 }
 
@@ -201,6 +212,10 @@ export function testCell(o: TestCellOptions): TestCell {
     logs: [],
     queriesStarted: 0,
     userLanesReported: 0,
+    liveJobs: [],
+    liveSlots: { max: 4, busy: 0, pending: 0, tasks_max: 2, tasks_busy: 0 },
+    liveFail: null,
+    liveReads: 0,
   };
   const core = new CellCore({
     profile,
