@@ -1,12 +1,14 @@
-// 执行 (design v2 §5, dev.30 column): one status at a time, 25 work items a page from the host (its cursor passed back
-// as is), filtered by project (the top bar) and workflow at the AIHub, grouped by project, workflow or machine within
-// the page, and a work item's read-only detail beside the list (on a phone, instead of it).
+// 执行 (design v2 §5, dev.30 column; dev.31: 只看我的 lists queued too, a step past 60 minutes is marked): one status at
+// a time, 25 work items a page from the host (its cursor passed back as is), filtered by project (the top bar) and
+// workflow at the AIHub, grouped by project, workflow or machine within the page, and a work item's read-only detail
+// beside the list (on a phone, instead of it). 已运行 turns amber with 「本步已超过 60 分钟」 once the current step — when
+// its start is known (this host's job, or the heartbeat's live face) — has run longer than stepOverdueMinutes.
 import { useEffect } from 'react';
 import type { DashboardActive, DashboardLens, DashboardOverview, DashboardProject, DashboardStatus, Row } from '@polyforge/shared';
 import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
 import { Button } from '../ui/index.ts';
 import { ItemDetail } from './ItemDetail.tsx';
-import { activeStatuses, countText, groupings, groupPage, later, laterText, machineLabel, rangeText, sinceText, sortPage, tagged } from './model.ts';
+import { activeStatuses, countText, groupings, groupPage, machineLabel, rangeText, sinceText, sortPage, stepOverdue, stepOverdueMinutes, tagged } from './model.ts';
 import type { ActiveTag, Grouping } from './model.ts';
 import { GapNote, ItemName, Loading, ReadError, Tag } from './parts.tsx';
 import { DashboardReadError, dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
@@ -47,8 +49,7 @@ export function ActivePage({ profile, lens, project, overview, now, view, onView
   const answer = read.value as DashboardActive | undefined;
   useEffect(() => { if (answer?.items) onRows(answer.items); }, [answer, onRows]);
   const { counts, stale } = overview;
-  const count = (status: DashboardStatus) => countText(status === 'queued' && lens === 'mine' ? undefined : counts[status],
-    counts.capped.includes(status) || (status === view.status && answer?.capped === true));
+  const count = (status: DashboardStatus) => countText(counts[status], counts.capped.includes(status));
   const set = (next: Partial<ActiveView>) => onView({ ...view, ...next, paging });
   const turn = (page: number, cursors = paging.cursors) => onView({ ...view, paging: { of: list, page, cursors } });
   const rows = answer?.items ? sortPage(answer.items, view.status) : [];
@@ -57,13 +58,13 @@ export function ActivePage({ profile, lens, project, overview, now, view, onView
   const queued = view.status === 'queued';
   const total = view.bundle ? undefined : count(view.status);
   const staleRow = (row: Row) => Boolean((row.machine && stale?.machines.includes(row.machine)) || stale?.items.includes(row.id));
+  const overdueText = `本步已超过 ${stepOverdueMinutes} 分钟`;
   const columns = queued ? ['工单', '项目 · 工作流', '等待依赖', '落地锁排位', '已排队（近似）'] : ['工单', '项目 · 工作流', '机器', '已运行', '步骤', '标记'];
   const choices = [...new Set([...bundles, ...(view.bundle ? [view.bundle] : [])])].sort((a, b) => a.localeCompare(b));
   const tagText = view.tag?.kind === 'stale' ? '持有机器已失联' : view.tag ? `机器：${view.tag.machine}` : '';
   const body = !answer ? read.error ? <ReadError error={read.error} retry={read.refresh} what="无法读取执行列表" /> : <Loading what="执行列表" />
     : answer.issue ? <ReadError error={new DashboardReadError(answer.issue.error, undefined, answer.issue.detail)} retry={read.refresh} />
-      : !answer.items ? <p className="dash-empty dash-later-note">{lens === 'mine' && queued
-        ? `「我的」排队工单 ${laterText(later.mineQueued)}。` : '没有读到这一页。'}</p>
+      : !answer.items ? <p className="dash-empty">没有读到这一页。</p>
         : !shown.length ? <p className="dash-empty">{view.tag ? '本页没有符合「仅看」的工单。'
           : `没有${{ running: '运行中', paused: '暂停', blocked: '受阻', queued: '等待认领' }[view.status]}的工单。`}</p>
           : <table className="dash-table" aria-label="执行列表">
@@ -80,7 +81,8 @@ export function ActivePage({ profile, lens, project, overview, now, view, onView
                   <td data-label="已排队（近似）">{sinceText(row.updatedAt, now) ?? '—'}</td>
                 </> : <>
                   <td data-label="机器">{machineLabel(row) ?? '—'}</td>
-                  <td data-label="已运行">{sinceText(row.startedAt, now) ?? '—'}</td>
+                  <td data-label="已运行" data-tone={stepOverdue(row, now) ? 'amber' : undefined}>{sinceText(row.startedAt, now) ?? '—'}
+                    {stepOverdue(row, now) && <small>{overdueText}</small>}</td>
                   <td data-label="步骤">{row.local?.step ? stepLabel(row.local.step) : row.machine ? <span title="步骤只记在执行它的机器上">—，点开读取</span> : '—'}</td>
                   <td data-label="标记"><span className="dash-row-tags">
                     {row.local?.awaiting && <Tag tone="amber">本机待答</Tag>}

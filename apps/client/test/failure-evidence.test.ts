@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import FailureEvidence, { readZip, traceConsole } from './failure-evidence-reporter.mjs';
@@ -85,7 +85,7 @@ test('the reporter writes console.log, the fixture slice and failure-index.json 
     const { mkdir } = await import('node:fs/promises');
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'trace.zip'), trace);
-    const reporter = new FailureEvidence({ fixtureLog: log });
+    const reporter = new FailureEvidence({ fixtureLogs: [log] });
     reporter.onBegin({ projects: [{ outputDir: out }], rootDir: root });
     const make = (id: string, title: string) => ({ id, expectedStatus: 'passed', titlePath: () => ['', 'desktop', 'a.spec.ts', title],
       location: { file: join(process.cwd(), 'test/a.spec.ts'), line: 3 }, parent: { project: () => ({ name: 'desktop' }) } });
@@ -113,6 +113,37 @@ test('the reporter writes console.log, the fixture slice and failure-index.json 
     ]);
     assert.match(printed, /Failure evidence \(2\): .*failure-index\.json/);
   } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('with parallel workers a failed test gets the slice of its own slot\'s fixture log (result.parallelIndex)', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'failure-evidence-slots-'));
+  const before = process.env.CLIENT_FIXTURE_LOGS;
+  try {
+    const out = join(root, 'out');
+    const logs = [join(root, 'fixture-31866.log'), join(root, 'fixture-31886.log')];
+    await writeFile(logs[0], 'GET /slot0-before 200\n');
+    await writeFile(logs[1], 'GET /slot1-before 200\n');
+    // playwright.config.ts hands the logs over in CLIENT_FIXTURE_LOGS, slot i at entry i (path.delimiter between).
+    process.env.CLIENT_FIXTURE_LOGS = logs.join(delimiter);
+    const reporter = new FailureEvidence();
+    reporter.onBegin({ projects: [{ outputDir: out }], rootDir: root });
+    const failing = { id: 's', expectedStatus: 'passed', titlePath: () => ['', 'desktop', 'b.spec.ts', 'fails on slot 1'],
+      location: { file: join(process.cwd(), 'test/b.spec.ts'), line: 7 }, parent: { project: () => ({ name: 'desktop' }) } };
+    reporter.onTestBegin(failing, { parallelIndex: 1, retry: 0 });
+    await writeFile(logs[0], 'GET /slot0-before 200\nGET /slot0-other-worker 200\n');
+    await writeFile(logs[1], 'GET /slot1-before 200\nGET /slot1-during 500\n');
+    const stderr = process.stderr.write;
+    process.stderr.write = (() => true) as typeof process.stderr.write;
+    try {
+      reporter.onTestEnd(failing, { status: 'failed', retry: 0, parallelIndex: 1, attachments: [] });
+      reporter.onEnd();
+    } finally { process.stderr.write = stderr; }
+    const dir = join(out, 'evidence', 'desktop-b-spec-ts-fails-on-slot-1-desktop-0');
+    assert.equal(await readFile(join(dir, 'fixture-server.log'), 'utf8'), 'GET /slot1-during 500\n');
+  } finally {
+    if (before === undefined) delete process.env.CLIENT_FIXTURE_LOGS; else process.env.CLIENT_FIXTURE_LOGS = before;
     await rm(root, { recursive: true, force: true });
   }
 });

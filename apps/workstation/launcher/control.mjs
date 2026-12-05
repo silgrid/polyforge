@@ -3,6 +3,9 @@
 import { createConnection, createServer } from 'node:net';
 import { Failure } from './common.mjs';
 
+// One request line at most: an `aihub purge` names up to 20 quarantine entries of up to 200 characters (dev.31).
+const maxRequestBytes = 8192;
+
 /**
  * The server: each connection's single request goes to `dispatch(input)`; `connections` tracks open sockets;
  * `answered()` runs once an answer has been flushed (supervise.mjs leaves after answering a switch request).
@@ -16,7 +19,7 @@ export function controlServer(dispatch, connections, answered = () => {}) {
     let input = '';
     socket.on('data', function receive(chunk) {
       input += chunk.toString('utf8');
-      if (input.length > 512) return socket.destroy();
+      if (input.length > maxRequestBytes) return socket.destroy();
       if (!input.endsWith('\n')) return;
       socket.off('data', receive);
       socket.setTimeout(0);
@@ -29,13 +32,14 @@ export function controlServer(dispatch, connections, answered = () => {}) {
 }
 
 /**
- * One request on the control socket. An upgrade, a revert and a restore answer when the supervisor's own bounds end
- * them (a snapshot and a migration may take 900 s each): their CLI waits as long. Any other command gives up once
- * the connection idles for idleMs. A connection never made asked nothing: supervisor-unavailable.
+ * One request on the control socket. An upgrade, a revert, a restore and a delete answer when the supervisor's own
+ * bounds end them (a snapshot and a migration may take 900 s each; a delete's start may migrate): their CLI waits as
+ * long. Any other command gives up once the connection idles for idleMs. A connection never made asked nothing:
+ * supervisor-unavailable.
  */
 export async function ask(location, input, idleMs = 480_000) {
   const socket = createConnection(location.control);
-  if (!['upgrade', 'revert'].includes(input.command) && !(input.command === 'aihub' && input.action === 'restore')) {
+  if (!['upgrade', 'revert'].includes(input.command) && !(input.command === 'aihub' && ['restore', 'delete'].includes(input.action))) {
     socket.setTimeout(idleMs, () => socket.destroy(new Error('no response')));
   }
   try {

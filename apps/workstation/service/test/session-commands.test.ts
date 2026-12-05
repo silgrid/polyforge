@@ -148,10 +148,12 @@ test('a session under a restricted permission profile offers none of the Harness
   });
   const station = await serve({ pi: restricted(), claude: restricted() });
   const reason = '受限权限档的会话不提供扩展命令与技能。';
-  // Every hard point runs a restricted profile (dev.30's Pi 按需确认 among them); Claude's 按需确认 and 防误操作 run natively.
+  // Every hard point runs a restricted profile (dev.30's Pi 按需确认 among them); the soft points — Claude's and Pi's
+  // 按需确认 and 防误操作 (Pi's under the access policy extension) — run natively and list their commands.
   for (const [harness, profile, refused, access] of [['pi', 'workspace', true, presets.workspace],
     ['pi', 'confirm', true, { ...presets.workspace, autonomy: 'ask' }], ['claude', 'read-only', true, presets['read-only']],
-    ['claude', 'confirm', false, presets.ask], ['claude', 'guard', false, presets.guard]] as const) {
+    ['claude', 'confirm', false, presets.ask], ['claude', 'guard', false, presets.guard],
+    ['pi', 'ask', false, presets.ask], ['pi', 'guard', false, presets.guard]] as const) {
     const id = await station.create(harness);
     const set = await station.post(`/api/sessions/${id}/permissions`, { access });
     assert.equal(set.status, 200, JSON.stringify(set.value));
@@ -161,7 +163,7 @@ test('a session under a restricted permission profile offers none of the Harness
     else assert.deepEqual(value, { commands: [{ name: 'review', source: 'command' }] }, `${harness} ${profile}`);
   }
   // Only the soft points, which run natively, were asked; no runtime started for the question.
-  assert.equal(listed, 2);
+  assert.equal(listed, 4);
   assert.equal(starts.length, 0);
 });
 

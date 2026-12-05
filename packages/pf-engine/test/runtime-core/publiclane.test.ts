@@ -1,0 +1,270 @@
+// publiclane.test.ts — a claim runs the lane its pin names (polyforge#286 dev.31 REG-HOST; workflow-design §5.3):
+// a public version fetched by content hash into the host's lane cache and materialized byte for byte, whatever the
+// project installs now; a work item with no pin gets the one its lane set resolves (the claim request's backfill);
+// a fetch that does not hash to the pin, a public pin named like a built-in lane and a built-in pin this release
+// lacks are refused before anything is claimed; a public version loosening access keys this host has not confirmed
+// ends the claim blocked before any capsule exists, and once confirmed the next start runs it. Over the REAL capsule
+// scene and git (as realscene.test.ts).
+
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { encodeWorkflowArchive, workflowArchiveHash, type WorkflowArchiveFile } from '@polyforge/pf-core/aihub';
+import type { api } from '@polyforge/pf-core/contract';
+import {
+  LaneCache, confirmLaneRelaxations, laneDirHash, unconfirmedRelaxations, relaxationKey, type Lane,
+} from '@polyforge/pf-core/workflow';
+import { RTStarted, checkBundle, refusedBundles, start } from '@polyforge/pf-engine/runtime/core';
+import { PfError } from '@polyforge/pf-core/errors';
+import { PublicLanes, looserKeys } from '@polyforge/pf-engine/runtime/scene';
+import { jobOf } from '@polyforge/pf-engine/runtime/state';
+import { FakeHub, newTestRuntime, workItem, type Rig } from './helpers.ts';
+
+const builtinWorkflows = fileURLToPath(new URL('../../../../workflows', import.meta.url));
+const T = { timeout: 120_000 };
+
+function git(...args: string[]): string {
+  return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+const identity: Record<string, string> = {
+  GIT_AUTHOR_NAME: 'pf-test', GIT_AUTHOR_EMAIL: 'pf-test@invalid', GIT_COMMITTER_NAME: 'pf-test', GIT_COMMITTER_EMAIL: 'pf-test@invalid', GIT_CONFIG_NOSYSTEM: '1',
+};
+
+/** The micro lane renamed (an extra comment line makes another version). */
+function laneFiles(name: string, extra = ''): WorkflowArchiveFile[] {
+  const src = join(builtinWorkflows, 'micro');
+  const out: WorkflowArchiveFile[] = [];
+  for (const e of fs.readdirSync(src, { withFileTypes: true, recursive: true })) {
+    if (!e.isFile()) continue;
+    const rel = join(e.parentPath, e.name).slice(src.length + 1);
+    let bytes: Uint8Array = fs.readFileSync(join(src, rel));
+    if (rel === 'workflow.yaml') bytes = Buffer.from(Buffer.from(bytes).toString('utf8').replace(/^name: micro$/m, `name: ${name}`) + extra);
+    out.push({ path: rel, bytes });
+  }
+  return out;
+}
+
+/** A registry: per project its installs, per hash its archive; every archive fetch recorded. */
+class FakeRegistry {
+  installs = new Map<string, api.WorkflowInstall[]>();
+  archives = new Map<string, Uint8Array>();
+  fetched: string[] = [];
+  add(files: WorkflowArchiveFile[]): string {
+    const a = encodeWorkflowArchive(files);
+    const h = workflowArchiveHash(a);
+    this.archives.set(h, a);
+    return h;
+  }
+  install(project: string, name: string, version: number, hash: string): void {
+    const rows = (this.installs.get(project) ?? []).filter((r) => r.name !== name);
+    rows.push({ project_id: project, name, version, content_hash: hash, installed_by: 'u', installed_at: '', status: 'active', latest_version: version });
+    this.installs.set(project, rows);
+  }
+  async projectWorkflows(project: string): Promise<api.WorkflowInstallsList> {
+    return { installs: this.installs.get(project) ?? null };
+  }
+  async workflowArchive(hash: string): Promise<Uint8Array> {
+    this.fetched.push(hash);
+    const a = this.archives.get(hash);
+    if (a === undefined) throw new Error('CORE-404 no archive ' + hash);
+    return a;
+  }
+}
+
+interface PinRig {
+  rig: Rig;
+  hub: FakeHub;
+  reg: FakeRegistry;
+  cache: LaneCache;
+  hostData: string;
+  done: () => Promise<void>;
+}
+
+async function pinRig(wi: string, item: Partial<api.WorkItem>, make?: (o: ConstructorParameters<typeof PublicLanes>[0]) => PublicLanes): Promise<PinRig> {
+  const saved = Object.fromEntries(Object.keys(identity).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, identity);
+  const hub = new FakeHub();
+  hub.bundle = item.bundle_name ?? '';
+  hub.items.set(wi, workItem(wi, item));
+  const rig = await newTestRuntime({ workflowsDir: builtinWorkflows }, hub);
+  rig.scene.restore();
+  const base = join(rig.dir, 'hub-git');
+  rig.r.cfg.gitRemoteBase = base;
+  const bare = join(base, wi + '.git');
+  await mkdir(base, { recursive: true });
+  git('init', '--bare', '-q', bare);
+  git('--git-dir', bare, 'config', 'receive.shallowUpdate', 'true');
+  git('--git-dir', bare, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+  const reg = new FakeRegistry();
+  const hostData = join(rig.dir, 'host');
+  const cache = new LaneCache(join(hostData, 'lanes'));
+  const o = { hub: reg, cache, dataDir: hostData };
+  rig.r.cfg.publicLanes = make ? make(o) : new PublicLanes(o);
+  return {
+    rig, hub, reg, cache, hostData,
+    done: async () => {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      await rig.cleanup();
+    },
+  };
+}
+
+async function rejection(p: Promise<unknown>): Promise<Error> {
+  try {
+    await p;
+  } catch (e) {
+    return e as Error;
+  }
+  assert.fail('expected a rejection');
+}
+
+test('a public pin: the pinned version is fetched by hash and materialized byte for byte, whatever the project installs now', T, async () => {
+  const wi = 'wi_pub';
+  const v3 = laneFiles('pub-lane');
+  const pr = await pinRig(wi, {});
+  try {
+    const h3 = pr.reg.add(v3);
+    const h4 = pr.reg.add(laneFiles('pub-lane', '# v4\n'));
+    pr.reg.install('proj', 'pub-lane', 4, h4); // the author published v4 and the project upgraded since
+    const pin = { source: 'public', name: 'pub-lane', version: 3, hash: h3 };
+    pr.hub.bundle = 'pub-lane';
+    pr.hub.items.set(wi, workItem(wi, { bundle_name: 'pub-lane', lane_pin: pin }));
+    await start(pr.rig.r, null, wi, {});
+    assert.equal(pr.rig.toOB.drain().at(-1)?.kind, RTStarted);
+    assert.equal(pr.hub.claims[0]!.lane_pin, undefined, 'a pinned work item sends no backfill');
+    const capDir = jobOf(pr.rig.r, wi)!.capsuleDir;
+    assert.equal(laneDirHash(join(capDir, 'workflows', 'pub-lane')), h3, 'the capsule carries the pinned version');
+    const marker = JSON.parse(await readFile(join(capDir, 'sync', 'materialized.json'), 'utf8')) as { source: string; bundle_name: string };
+    assert.deepEqual([marker.bundle_name, marker.source], ['pub-lane', 'public']);
+    // the pinned version is fetched once (the installs' background read may prefetch v4; the claim never runs it)
+    assert.equal(pr.reg.fetched.filter((x) => x === h3).length, 1);
+    assert.equal(await pr.cache.has(h3, 'pub-lane'), true, 'cached for the next claim');
+  } finally {
+    await pr.done();
+  }
+});
+
+test('no pin: the lane set resolves the installed version and the claim request carries it as the backfill', T, async () => {
+  const wi = 'wi_backfill';
+  const pr = await pinRig(wi, { bundle_name: 'pub-lane' });
+  try {
+    const h = pr.reg.add(laneFiles('pub-lane'));
+    pr.reg.install('proj', 'pub-lane', 2, h);
+    await start(pr.rig.r, null, wi, {});
+    assert.deepEqual(pr.hub.claims[0]!.lane_pin, { source: 'public', name: 'pub-lane', version: 2, hash: h });
+    assert.equal(laneDirHash(join(jobOf(pr.rig.r, wi)!.capsuleDir, 'workflows', 'pub-lane')), h);
+  } finally {
+    await pr.done();
+  }
+  const wb = 'wi_backfill_builtin';
+  const pb = await pinRig(wb, { bundle_name: 'develop' });
+  try {
+    await start(pb.rig.r, null, wb, {});
+    assert.deepEqual(pb.hub.claims[0]!.lane_pin, { source: 'builtin', name: 'develop' });
+  } finally {
+    await pb.done();
+  }
+});
+
+test('refused before the claim: an archive that does not hash to the pin, a public pin named like a built-in lane, a built-in pin this release lacks', T, async () => {
+  const wi = 'wi_bad';
+  const pr = await pinRig(wi, {});
+  try {
+    const real = pr.reg.add(laneFiles('pub-lane'));
+    const forged = 'sha256:' + 'ab'.repeat(32);
+    pr.reg.archives.set(forged, pr.reg.archives.get(real)!); // AIHub answers other bytes for the pinned hash
+    pr.hub.items.set(wi, workItem(wi, { bundle_name: 'pub-lane', lane_pin: { source: 'public', name: 'pub-lane', version: 1, hash: forged } }));
+    let e = await rejection(start(pr.rig.r, null, wi, {}));
+    assert.match(e.message, /refused the claim before it was made/);
+    assert.match(e.message, /hashes to sha256:[0-9a-f]{64}, not the pinned/);
+    assert.equal(pr.hub.claimCount(), 0, 'nothing is claimed');
+    assert.equal(await pr.cache.has(forged, 'pub-lane'), false, 'nothing is cached');
+
+    pr.hub.items.set(wi, workItem(wi, { bundle_name: 'develop', lane_pin: { source: 'public', name: 'develop', version: 1, hash: real } }));
+    e = await rejection(start(pr.rig.r, null, wi, {}));
+    assert.match(e.message, /WFC-123 .*pinned to public:develop@v1.*ships a built-in lane named develop/);
+
+    pr.hub.items.set(wi, workItem(wi, { bundle_name: 'pub-lane', lane_pin: { source: 'builtin', name: 'pub-lane' } }));
+    pr.reg.install('proj', 'pub-lane', 1, real); // installed, but the pin says built-in
+    e = await rejection(start(pr.rig.r, null, wi, {}));
+    assert.match(e.message, /WFC-123 .*pinned to builtin:pub-lane, and this host's release ships no such lane/);
+    assert.equal(pr.hub.claimCount(), 0);
+  } finally {
+    await pr.done();
+  }
+});
+
+/** A PublicLanes whose versions loosen `fix.network=open` (the loader takes no access key before AUTH-STEP-KEY). */
+class LooseLanes extends PublicLanes {
+  readonly #dataDir: string;
+  constructor(o: ConstructorParameters<typeof PublicLanes>[0]) {
+    super(o);
+    this.#dataDir = o.dataDir;
+  }
+  override async unconfirmed(_lane: Pick<Lane, 'steps'>, hash: string): Promise<string[]> {
+    return unconfirmedRelaxations(this.#dataDir, hash, ['fix.network=open']);
+  }
+}
+
+test('looser access keys: the claim ends blocked naming them before any capsule exists; confirmed on this host, the next start runs', T, async () => {
+  const wi = 'wi_loose';
+  const pr = await pinRig(wi, {}, (o) => new LooseLanes(o));
+  try {
+    const h = pr.reg.add(laneFiles('pub-lane'));
+    pr.hub.bundle = 'pub-lane';
+    pr.hub.items.set(wi, workItem(wi, { bundle_name: 'pub-lane', lane_pin: { source: 'public', name: 'pub-lane', version: 5, hash: h } }));
+    const e = await rejection(start(pr.rig.r, null, wi, {}));
+    assert.match(e.message, /public:pub-lane@v5 loosens access keys this host has not confirmed: fix\.network=open/);
+    assert.match(e.message, /pf resume wi_loose/);
+    assert.equal(pr.hub.claimCount(), 1, 'claimed');
+    assert.equal(pr.hub.lastEnd()?.status, 'blocked', 'then ended blocked');
+    assert.match(pr.hub.lastEnd()?.note ?? '', /fix\.network=open/);
+    assert.equal(fs.existsSync(join(pr.rig.ws, 'capsules', wi)), false, 'no capsule was made');
+    assert.equal(jobOf(pr.rig.r, wi), null);
+
+    await confirmLaneRelaxations(pr.hostData, { hash: h, name: 'pub-lane', version: 5, keys: ['fix.network=open'], by: 'operator' });
+    await start(pr.rig.r, null, wi, {}); // pf resume's claim
+    assert.equal(pr.rig.toOB.drain().at(-1)?.kind, RTStarted);
+    assert.equal(laneDirHash(join(jobOf(pr.rig.r, wi)!.capsuleDir, 'workflows', 'pub-lane')), h);
+  } finally {
+    await pr.done();
+  }
+});
+
+test('looserKeys reads each step\'s declared access (summarizeLane): only network open is looser', { timeout: 10_000 }, () => {
+  const lane = { steps: [{ id: 'fix', access: { network: 'open' } }, { id: 'review', access: { files: 'read-only' } }, { id: 'merge' }] } as unknown as Lane;
+  assert.deepEqual(looserKeys(lane).map(relaxationKey), ['fix.network=open']);
+  assert.deepEqual(looserKeys({ steps: [] } as unknown as Lane), []);
+});
+
+test('a pinned version this credential cannot read (AIHub 404): no pre-claim refusal; the claim ends blocked with the reason, no capsule', T, async () => {
+  const wi = 'wi_hidden';
+  const pr = await pinRig(wi, {});
+  try {
+    const hidden = 'sha256:' + 'ef'.repeat(32);
+    pr.reg.workflowArchive = async (hash: string) => {
+      pr.reg.fetched.push(hash);
+      throw new PfError('CORE-404', 'workflow archive ' + hash);
+    };
+    pr.hub.bundle = 'pub-lane';
+    pr.hub.items.set(wi, workItem(wi, { bundle_name: 'pub-lane', lane_pin: { source: 'public', name: 'pub-lane', version: 2, hash: hidden } }));
+    await checkBundle(pr.rig.r, wi, 'proj', 'pub-lane', { source: 'public', name: 'pub-lane', version: 2, hash: hidden }); // the submit pre-check lets it through
+    assert.equal((await refusedBundles(pr.rig.r, [['proj', 'pub-lane', { source: 'public', name: 'pub-lane', version: 2, hash: hidden }]])).size, 0, 'the drain claims it');
+    const e = await rejection(start(pr.rig.r, null, wi, {}));
+    assert.match(e.message, /the public workflow pub-lane@v2 \(sha256:(ef){32}\) is not readable with this machine's AIHub credential/);
+    assert.equal(pr.hub.claimCount(), 1, 'claimed');
+    assert.equal(pr.hub.lastEnd()?.status, 'blocked', 'then ended blocked');
+    assert.match(pr.hub.lastEnd()?.note ?? '', /not readable .*CORE-404.*nothing ran and the work item is blocked/);
+    assert.equal(fs.existsSync(join(pr.rig.ws, 'capsules', wi)), false, 'no capsule was made');
+  } finally {
+    await pr.done();
+  }
+});

@@ -102,6 +102,26 @@ any other status the flag is refused before anything changes. Use it only
 when the user explicitly accepts the loss; otherwise continue on the
 sealing machine.
 
+A blocked work item on a public workflow (its pin names `public`,
+`name@vN`) — stuck on a broken version, or blocked because this machine has
+not confirmed the version's looser access keys — has two more moves. A
+version's looser keys (the blocked reason lists `<step>.<key>=<value>`)
+are confirmed on the work item's page on that machine, or by installing or
+cloning that version there; then a plain `pf resume <id>`. To run another
+version of the workflow instead:
+
+```
+pf resume <id> --lane-version v<M>
+```
+
+It re-pins the blocked work item to version M (aihub records
+`lane_repinned`, old version → new; the same permission as the door), then
+resumes it, so the re-claim runs vM. Only for a `blocked` work item — on
+any other status it is refused and the pin is unchanged; aihub refuses a
+pin that is not public, a version that does not exist, or the version it
+already runs. The first claim froze the pin, so this is the only way to
+move it; use it only when the user names the version.
+
 `pf wrap <id> --fail` is NOT a door into a parked workflow: the daemon
 refuses it (`DAEMON-409`; or `DAEMON-404` plus the same hint when it cannot
 see the hub status) and points back at these two moves

@@ -1,6 +1,7 @@
 // The host's /api/dashboard* routes for the AIHub 大盘 specs (apps/workstation/service/README.md「AIHub 大盘」, the wire
 // shapes of @polyforge/shared dashboard.ts), answered from fixed data in the page's own routes; everything else is the browser
-// fixture (fixture.mjs). Ten machines' worth of work: 112 running, 3 paused, 6 blocked, 37 queued on AIHub `default`.
+// fixture (fixture.mjs). Ten machines' worth of work: 112 running, 3 paused, 6 blocked, 37 queued on AIHub `default`;
+// 只看我的 keeps what the AIHub's mine=any would (filed by or assigned to 林): 40 running, 1 paused, 1 blocked, 8 queued.
 import type { Page } from '@playwright/test';
 import type {
   AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardMachines, DashboardOverview, DashboardProject, DashboardStatus, Row,
@@ -17,7 +18,7 @@ const titles = ['设置页回归清单', '模型清单重构', '安装脚本修�
 export const localRow: Row = {
   id: 'wi_286', slug: 'polyforge#286', project: 'polyforge', goal: '新 App 首期架构与最小闭环', status: 'running', bundle: 'develop', priority: 'P1',
   createdAt: minutesAgo(600), updatedAt: minutesAgo(2), reporter: 'usr_lin', assignee: 'usr_lin', machine: 'dev-1', startedAt: minutesAgo(9),
-  local: { step: 'review', awaiting: true },
+  local: { step: 'review', stepStartedAt: minutesAgo(4), awaiting: true },
 };
 
 function running(): Row[] {
@@ -39,10 +40,27 @@ const full = (status: DashboardStatus, count: number, from: number): Row[] => Ar
 }));
 const queued = (): Row[] => Array.from({ length: 37 }, (_, index) => ({
   id: `wi_q${500 + index}`, slug: `web#${500 + index}`, project: 'web', goal: `等待认领的工单 ${500 + index}`, status: 'queued',
-  bundle: bundles[index % 3], createdAt: minutesAgo(200 + index), updatedAt: minutesAgo(10 + index * 4),
+  bundle: bundles[index % 3], createdAt: minutesAgo(200 + index), updatedAt: minutesAgo(10 + index * 4), reporter: index % 5 === 0 ? 'usr_lin' : 'usr_wang',
   ...(index === 0 ? { waitingFor: [{ slug: 'web#499', status: 'running' }] } : {}),
   ...(index === 1 ? { landingLock: { state: 'waiting', positions: [{ repo: 'web', branch: 'main', position: 2 }] } } : {}),
 }));
+
+/**
+ * Running rows whose current step started at a known moment relative to `at` (ms): over 60 minutes, exactly 60, the
+ * heartbeat's live face past 60 (FLEET), and one whose step start is unknown though its session runs for 5 hours.
+ */
+export function stepRows(at: number): Row[] {
+  const iso = (minutes: number, seconds = 0) => new Date(at - minutes * 60_000 - seconds * 1000).toISOString();
+  const base = (n: number, goal: string): Row => ({ id: `wi_s${n}`, slug: `polyforge#${n}`, project: 'polyforge', goal, status: 'running', bundle: 'develop',
+    createdAt: iso(600 - n), updatedAt: iso(1), reporter: 'usr_lin', assignee: 'usr_lin', machine: 'dev-1', startedAt: iso(300) });
+  return [
+    { ...base(901, '本步刚过 60 分钟'), local: { step: 'build', stepStartedAt: iso(60, 1) } },
+    { ...base(902, '本步正好 60 分钟'), local: { step: 'build', stepStartedAt: iso(60) } },
+    { ...base(903, '他机本步 90 分钟'), machine: 'ci-1', live: { step: 'verify', round: 1, harness: 'pi', model: 'glm', stepStartedAt: iso(90),
+      throttled: false } },
+    { ...base(904, '步骤开始时间未知'), machine: 'ci-2' },
+  ];
+}
 
 export type DashState = {
   admin: boolean;
@@ -69,6 +87,7 @@ const projectRows = (state: DashState): DashboardProject[] => [
   { id: 'prj_legacy', name: 'legacy', status: 'deactivated', myRole: null, memberCount: 1, repoCount: 0, canManage: state.admin, bound: [] },
 ].filter(project => !state.noProjects && (!state.projectScope || project.name === state.projectScope)) as DashboardProject[];
 
+/** The AIHub's mine=any for 林: filed by or assigned to me (a claim assigns the machine's operator, so my machines' too). */
 const mine = (row: Row) => row.reporter === me.id || row.assignee === me.id;
 const staleMachines = ['mac-test'];
 
@@ -78,7 +97,7 @@ function overview(state: DashState, url: URL): DashboardOverview {
   const project = url.searchParams.get('project');
   const readAt = new Date().toISOString();
   const answerMe = { ...me, admin: state.admin, ...(state.projectScope ? { projectScope: state.projectScope } : {}) };
-  if (state.issue) return { profile, lens, readAt, issue: state.issue, counts: { running: null, paused: null, blocked: null, awaitingLocal: null, capped: [] },
+  if (state.issue) return { profile, lens, readAt, issue: state.issue, counts: { running: null, paused: null, blocked: null, queued: null, awaitingLocal: null, capped: [] },
     byProject: {}, attention: [], attentionTotal: 0 };
   const keep = (row: Row) => (!project || row.project === project) && (!state.projectScope || row.project === state.projectScope)
     && (lens === 'ops' || mine(row));
@@ -86,8 +105,7 @@ function overview(state: DashState, url: URL): DashboardOverview {
   const byProject: DashboardOverview['byProject'] = {};
   for (const name of projectRows(state).map(row => row.name)) {
     byProject[name] = { running: of('running').filter(row => row.project === name).length, paused: of('paused').filter(row => row.project === name).length,
-      blocked: of('blocked').filter(row => row.project === name).length,
-      ...(lens === 'ops' ? { queued: of('queued').filter(row => row.project === name).length } : {}) };
+      blocked: of('blocked').filter(row => row.project === name).length, queued: of('queued').filter(row => row.project === name).length };
   }
   const rows = state.rows.running;
   const attention = ([
@@ -101,8 +119,8 @@ function overview(state: DashState, url: URL): DashboardOverview {
     items: rows.filter(row => staleMachines.includes(row.machine ?? '')).map(row => row.id) } : undefined;
   return {
     profile, lens, readAt, me: answerMe, projects: projectRows(state),
-    counts: { running: of('running').length, paused: of('paused').length, blocked: of('blocked').length,
-      ...(lens === 'ops' ? { queued: of('queued').length } : {}), awaitingLocal: 1, capped: [] },
+    counts: { running: of('running').length, paused: of('paused').length, blocked: of('blocked').length, queued: of('queued').length,
+      awaitingLocal: 1, capped: [] },
     ...(lens === 'ops' && of('queued').length ? { queueWait: { p50: 39 * 60, p95: 2 * 3600 + 34 * 60 } } : {}),
     ...(stale ? { stale } : {}), byProject, attention, attentionTotal: attention.length + (lens === 'ops' ? 7 : 0),
     ...(lens === 'mine' ? { recent: of('running').slice(0, 8) } : {}), ...state.gap,
@@ -118,7 +136,6 @@ function active(state: DashState, url: URL): DashboardActive {
   const status = url.searchParams.get('status') as DashboardStatus;
   const lens = url.searchParams.get('lens') === 'mine' ? 'mine' : 'ops';
   const readAt = new Date().toISOString();
-  if (lens === 'mine' && status === 'queued') return { profile, status, lens, readAt };
   const project = url.searchParams.get('project');
   const bundle = url.searchParams.get('bundle');
   const rows = state.rows[status].filter(row => (!project || row.project === project) && (!bundle || row.bundle === bundle)

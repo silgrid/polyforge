@@ -3225,3 +3225,150 @@ idle — its launcher has no `containers` command and never reads
 the volume; back on dev.31 with the switch still on, the engine starts
 again with it. A dev.31 Bundle on an image before dev.31 has no gate and
 shows the image message above.
+
+## v0.3.0, the built-in AIHub restores, deletes and purges from 设置, checks itself after an unclean stop and reissues a refused key (polyforge#286, dev.31)
+
+设置 › AIHub › 连接 › 内置 AIHub ends in 危险操作: 从快照恢复… (a snapshot
+to choose; the current data moves to `quarantine/<UTC>-before-<snapshot>`),
+删除数据… (data, snapshots and the switch journals move to
+`quarantine/<UTC>-deleted`; an empty store is initialized for the same
+administrator; a hub that ran starts again, a stopped one stays stopped)
+and 清空隔离区… (the entries listed when the dialog opened, deleted for
+good). Delete and purge work only once the host's name is typed. The
+launcher CLI gains `aihub delete` and `aihub purge <name>…`; `POST
+/api/host/aihub` takes `{action:'restore', snapshot}`, `{action:'delete'}`
+and `{action:'purge', names}` behind the host login (a step agent never
+reaches them; the control socket stays same-UID, as for `upgrade`). The
+quarantine line shows only for an entry newer than the one marked seen
+(「知道了」, or the owner's own restore or delete), stored in the host's
+`client-state.json` as `aihubQuarantineSeen`.
+
+A restore pf refuses before it moves anything — a snapshot whose manifest
+records a schema version this pf does not embed (`pf aihub restore` now
+refuses it `aihub-schema-newer` before the data dir is touched; the
+launcher says `aihub-snapshot-newer`), a broken snapshot, no room — leaves
+the hub as it was and drops its journal; only a restore stopped half way
+holds the hub (`aihub-restore-required`), as before. Two restores in the
+same second no longer collide: the second aside is `<UTC>-2-before-…`.
+
+The launcher writes `aihub/running.json` before it starts the hub and
+removes it when the hub exits 0. A start that finds it (a kill -9, a
+crash, a power loss) first runs the new `pf aihub check` (SQLite's
+quick_check under the store's lock, at most 10 minutes): a damaged store
+stays stopped with `aihub-integrity-failed` and the page offers the
+restore; past 10 minutes the hub starts with the notice
+`aihub-check-timeout`. Five seconds after each binding and every 10
+minutes the launcher asks the station for `GET /api/v1/me` of the default
+Cell; a typed 401 has `pf aihub init --user-id` reissue the same-named key
+for the same administrator (at most 3 times a day, 10 minutes apart, never
+while the Cell drains), after which the hub shows `aihub-key-rejected`.
+`pf aihub init --user-id` creates the user with that id, or refuses
+`aihub-identity-mismatch` with nothing written.
+
+No `deploy/sql` version and no configuration key. Rolling back to dev.30:
+dev.30 ignores `running.json`, `trash/` (its space stays taken until
+dev.31 runs again) and `aihubQuarantineSeen`, and lists the new quarantine
+entries as any other. A store a dev.31 delete created keeps the
+administrator's id, so dev.30 binds the key that delete left in
+`aihub/.issue/`; when its schema is newer than dev.30's (dev.31's
+`deploy/sql/v0.3.1`), dev.30 refuses to start the hub with
+`aihub-schema-newer`, and the snapshots went to quarantine with the
+deleted data, so a revert cannot restore one — move the data back by hand
+(`apps/workstation/README.md`, 内置 AIHub). A delete killed after its data
+moved and before the empty store was initialized must be finished by
+dev.31: dev.30 would create the administrator under a new id, which the
+default Cell refuses (`aihub-identity-failed`). A key dev.31 reissued
+(after a 401) is not in the snapshot a revert to dev.30 restores: dev.30
+then serves the built-in AIHub, but the hub refuses the default Cell's
+key (`AUTH-401`) and dev.30 has no reissue; going forward to dev.31 again
+reissues it at its first start.
+## v0.3.0, `pf queue --mine`; the dashboard's 只看我的 is filtered by the AIHub and counts the queue; a step past 60 minutes is marked (polyforge#286, dev.31)
+
+`pf queue --mine any|reported|assigned|ran` lists only the work items of
+the AIHub key's user: filed by them (`reported`), assigned to them
+(`assigned`; a claim assigns the claiming machine's operator), in a session
+on a machine they operate (`ran`), or any of these (`any`). It works with
+`--project`, `--readable`, the merged mapping, `--status`, `--bundle`,
+`--attr`, `--limit`, `--summary` and `--after`, and is refused with
+`--ready`; the value is required. The AIHub filters and echoes the value;
+against an AIHub before dev.31, which ignores the parameter and answers
+every work item, `pf queue --mine` fails with exit 1 (`queue --mine: this
+AIHub does not filter the list by owner …`) instead of showing that list.
+The shared AIHub is upgraded first, as in every release.
+
+The host page's AIHub dashboard reads 只看我的 through that filter
+(`--mine any`) instead of reading up to 200 whole work items per status
+and filtering them on the host. 我的排队 is a real count now, 执行 lists
+my queued work items too, and a work item running on a machine I operate
+counts as mine even when someone else filed it. On an AIHub before dev.31,
+只看我的 says 「此 AIHub 版本过旧，不支持「只看我的」……」 and lists
+nothing; 运维视角 is unchanged.
+
+In 执行, the 已运行 cell turns amber with 「本步已超过 60 分钟」 when the
+current step's start is known — a work item this host runs, or the
+heartbeat's live data — and the step has run more than 60 minutes. The
+threshold is fixed, not a setting.
+
+No file, socket message or table changed. The host's dashboard routes keep
+their parameters; `GET /api/dashboard/active` no longer answers `capped`,
+and its `lens=mine` cursor is the AIHub's now.
+
+Rolling back to dev.30 needs nothing: dev.30's host filters 只看我的 on the
+host again from up to 200 whole work items per status, and shows 「—」 with
+「dev.31 起提供 · 摘要行不带提单人」 for my queue. A 只看我的 page past the
+first that stays open across the rollback answers 「翻页位置无效，请刷新列表。」
+once; 刷新 starts again at the first page. dev.30's pf knows no `--mine`
+(`flag provided but not defined: -mine`).
+## v0.3.0, hosts run a public workflow by the version a work item pins (polyforge#286, dev.31)
+
+A project's lane set now has a third source: besides the built-in lanes
+and the mapped workspace's user lanes, the public workflows the project
+installed (`pf workflows install`). A name resolves built-in first, then
+installed, then user: a public workflow named like a built-in lane of the
+host's release is not selectable on that host, and a user lane named like
+an installed one is shadowed by it (`pf doctor`'s `workflow lanes` row
+warns, naming the user lane and the install).
+
+The station writes a work item's `lane_pin` when it binds a lane — a
+create or re-bind through its `/aihub` proxy (`pf file create --bundle`,
+the page, `pf file edit --bundle`) and a step's `pf step hub file --lane`
+— with the pin it resolves: the built-in lane, the project's installed
+version and its content hash, or the user lane and its content hash. A
+lane the station cannot resolve, or an AIHub without the registry, gets
+no pin and is created as before; its first claim then sends the pin its
+lane set resolves and AIHub keeps it on that first claim only.
+
+Whichever host claims a work item runs the lane its pin names. A public
+pin's version is taken from the capsule chain's snapshot when that hashes
+to it, else from the host's lane cache, else fetched from AIHub by its
+content hash with the Cell's credential (a step never reaches the
+registry) and re-hashed before it is used — another hash refuses the
+claim; an archive AIHub does not show that credential ends the claim
+blocked with the reason. A host that cannot carry the pin refuses the
+claim and the work item stays queued (`WFC-123`). A re-claim whose lane differs from the
+capsule's snapshot (a host Bundle of another release, an edited user lane,
+an explicit re-pin) appends an event section to `handoff.md` naming both
+content hashes. A public version whose steps loosen an access key past
+the built-in default ends the claim blocked, naming the keys, until the
+host's operator confirms them; confirm, then `pf resume`.
+`pf resume <id> --lane-version vN` moves a blocked work item's public pin
+to version N (recorded as `lane_repinned`) before it resumes.
+
+Two Host files are new under the data dir: `lanes/<hex>/<name>/`, the
+read-only cache of the versions this host ran (bounded at 256 MiB, least
+recently used first, never a version a local unfinished capsule pins; a
+`lanes/.tmp-*` directory is a download a kill -9 cut short and goes at the
+next start), and `lane-confirmations.json`, the host's confirmations. No
+conf key changes.
+
+Rolling back a host to dev.30 against a dev.31 AIHub: dev.30 never reads
+`lanes/` or `lane-confirmations.json`, and drops a work item's `lane_pin`
+(an unknown field). It resolves a work item's lane by name in its own lane
+set (built-in plus user lanes), so a work item on a public workflow is
+`WFC-123` there and stays queued — it never runs a wrong lane, unless the
+dev.30 host's workspace keeps a user lane of the same name, which then
+runs as dev.30 always ran it. A capsule a dev.31 host already snapshotted
+from a public workflow (its marker says `source: public`, which dev.30
+does not read) continues across a dev.30 restart from that snapshot; a
+re-claim on dev.30 stays queued. Work items on built-in lanes run as
+before. No transition code.

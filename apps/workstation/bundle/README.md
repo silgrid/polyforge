@@ -22,7 +22,7 @@ pf-artifact/
 
 `workflows/` 和两个 skill 可以用 `git archive <commit> workflows skills/polyforge skills/output-format | tar -x -C pf-artifact` 取得，目录里的其他文件不打包。打包器检查 `pf`：首行必须是上面的 shebang，并且通过 `node --check`（dev.28 及以前的 ELF `pf` 被拒）；再运行一次 `pf --json version`，取它的 version 和 commit 给 station 盖戳。`aihub` 核对实际写入的字节与 `--aihub-sha256`，并检查 ELF 架构，所以一台机器可以给两种架构打包（CONTRACT 附录 D1、D2）。
 
-station 由打包器当场构建（`build-station.mjs`，A1 H1）：esbuild 把 `service/src.ts` 连同引擎和全部 `@polyforge/*` 包打成 `station/station.mjs`，把 `service/hub-key.ts` 打成 `station/hub-key.mjs`（launcher 绑定内置 AIHub 的 key 时 import 它，O-a）。两者都只依赖 `node:` 内置模块，Bundle 里没有 `node_modules`。也可以单独构建：`node workstation/bundle/build-station.mjs --out DIR [--version V] [--commit C]`。产物与在哪个目录构建、checkout 在哪里无关：esbuild 以仓库根为工作目录，模块注释只写相对仓库根的路径（R 的 bundle-check 重建后逐字节比）。
+station 由打包器当场构建（`build-station.mjs`，A1 H1）：esbuild 把 `service/src.ts` 连同引擎和全部 `@polyforge/*` 包打成 `station/station.mjs`，把 `service/hub-key.ts` 打成 `station/hub-key.mjs`（launcher 绑定内置 AIHub 的 key 时 import 它，O-a；dev.31 起还用它的 `probeHubKey` 探测 key 是否被拒，见 launcher README「401 自动重发」）。两者都只依赖 `node:` 内置模块，Bundle 里没有 `node_modules`。也可以单独构建：`node workstation/bundle/build-station.mjs --out DIR [--version V] [--commit C]`。产物与在哪个目录构建、checkout 在哪里无关：esbuild 以仓库根为工作目录，模块注释只写相对仓库根的路径（R 的 bundle-check 重建后逐字节比）。
 
 ```sh
 node workstation/bundle/package.mjs --version 0.3.0-dev.29 --channel dev --arch arm64 \

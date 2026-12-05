@@ -133,13 +133,24 @@ export function presetOf(access: Access): PresetId | 'custom' {
 }
 
 /**
- * A directory a compiled rule names (a session's cwd, a step's capsule): absolute, normalized, no trailing slash.
- * Glob and rule metacharacters (* ? [ ] { } ( ) \) are refused rather than escaped: a Claude path rule would read
- * them as pattern syntax.
+ * A directory compared as a path only (the Pi session policy's write root: the extension compares real paths, never a
+ * glob): absolute, normalized, no trailing slash. Any character a path can hold passes but NUL.
+ */
+export function absolutePath(key: string, dir: string): string {
+  if (typeof dir !== 'string' || !posix.isAbsolute(dir) || dir.includes('\u0000')) {
+    throw new AccessError('bad-value', key, `${key} must be an absolute path`);
+  }
+  const clean = posix.normalize(dir);
+  return clean.length > 1 && clean.endsWith('/') ? clean.slice(0, -1) : clean;
+}
+
+/**
+ * A directory a compiled rule names (a step's capsule): absolute, normalized, no trailing slash. Glob and rule
+ * metacharacters (* ? [ ] { } ( ) \) are refused rather than escaped: a Claude path rule would read them as pattern
+ * syntax.
  */
 export function absoluteDir(key: string, dir: string): string {
   if (typeof dir !== 'string' || !posix.isAbsolute(dir)) throw new AccessError('bad-value', key, `${key} must be an absolute path`);
   if (/[*?[\]{}()\\\u0000-\u001f]/.test(dir)) throw new AccessError('bad-value', key, `${key} holds a glob or rule metacharacter`);
-  const clean = posix.normalize(dir);
-  return clean.length > 1 && clean.endsWith('/') ? clean.slice(0, -1) : clean;
+  return absolutePath(key, dir);
 }

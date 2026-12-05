@@ -160,6 +160,8 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-table thead th { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: 400; background: var(--sub); }
 .dash-table tbody th { font-weight: var(--pf-ui-medium, 500); }
 .dash-table td small { display: block; }
+/* 执行's 已运行 when the current step has run past the fixed threshold (model.ts stepOverdueMinutes) */
+.dash-table td[data-tone='amber'] { background: var(--amber-bg); color: var(--amber); }
 .dash-table tr[aria-selected='true'] { background: var(--blue-bg); }
 .dash-table .dash-group th { background: var(--sub); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
 .dash-table tbody tr:last-child > * { border-bottom: 0; }

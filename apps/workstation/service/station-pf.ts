@@ -374,6 +374,8 @@ function failureCause({ refusal, timeout, shape, op }: ReadFailure): string {
       return `AIHub 版本过旧，不支持工单摘要列表，请升级 AIHub（pf 返回 ${refusal.code}：${said}）`;
     }
     if (!refusal.code && refusal.detail.startsWith('queue --after:')) return `AIHub 版本过旧，不支持工单列表分页，请升级 AIHub（pf：${said}）`;
+    // 只看我的 (polyforge#286 dev.31): an AIHub that ignores mine= answers every work item, which pf refuses
+    if (!refusal.code && refusal.detail.startsWith('queue --mine:')) return `AIHub 版本过旧，不支持按我筛选，请升级 AIHub（pf：${said}）`;
   }
   return refusal.code ? `pf 返回 ${refusal.code}：${said}` : said;
 }

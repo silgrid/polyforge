@@ -249,6 +249,17 @@ const labels: ReadonlyMap<string, Labels> = new Map([
   [LangEN, en],
 ]);
 
+/**
+ * The lane-changed event's title and line (dev.31 REG-HOST: a re-claim's lane snapshot is not the one the capsule
+ * carried), per language; kept beside Labels, whose fields the dev.28 oracle pins. Unknown languages answer
+ * DefaultLanguage's.
+ */
+export function laneChangedLabels(lang: string): { title: string; text: string } {
+  return lang !== LangZhCN
+    ? { title: 'Lane changed', text: "this claim's lane `%s` (source %s) is not the snapshot the capsule carried: content hash `%s` → `%s`; the sections above were written against the earlier content" }
+    : { title: '车道内容变更', text: '本次认领取的车道 `%s`（来源 %s）与胶囊里原有的快照不同：内容哈希 `%s` → `%s`；上面的段落基于原来的内容' };
+}
+
 /** The stamp labels of lang (a frozen table); an absent or unknown language answers DefaultLanguage's. */
 export function labelsOf(lang: string): Labels {
   return labels.get(lang) ?? labels.get(DefaultLanguage)!;

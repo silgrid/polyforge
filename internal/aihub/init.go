@@ -16,6 +16,12 @@ package aihub
 // migrate.go). v0.3.0 retired `pf first-boot`, the in-process caller;
 // the subcommand is the only entry.
 //
+// polyforge#286 dev.31 (the built-in AIHub's delete): --user-id keeps the
+// user's id across a new empty store — absent by its email, the user is
+// created with exactly that id; found (or the id held) under another
+// identity, the init is refused aihub-identity-mismatch and nothing is
+// written (a Cell never changes its user in place).
+//
 // Reach: a boot process only (the host's built-in hub's boot). The
 // entry refuses to run inside a step or task environment (PF_WI_ID /
 // PF_TASK_ID are the daemon's spawn markers — the same read `pf daemon
@@ -31,6 +37,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
@@ -68,6 +75,9 @@ type InitOptions struct {
 	// KeyName is the issued key's name: a re-run revokes the user's
 	// unrevoked keys of that name and issues a fresh one.
 	KeyName string
+	// UserID, when set, is the id the user must have: a created user
+	// gets it, a found one with another id is refused.
+	UserID string
 }
 
 // InitLocal runs the local initialization: it takes the
@@ -112,6 +122,7 @@ func InitLocal(opts InitOptions) (*core.WorkstationInitResult, error) {
 		Role:        opts.Role,
 		ProjectName: opts.Project,
 		KeyName:     opts.KeyName,
+		UserID:      opts.UserID,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("aihub init: %w", err)
@@ -124,9 +135,12 @@ func InitLocal(opts InitOptions) (*core.WorkstationInitResult, error) {
 
 // initFlags carries `pf aihub init`'s flags.
 type initFlags struct {
-	dataDir, keyOut                            *string
-	email, displayName, role, project, keyName *string
+	dataDir, keyOut                                    *string
+	email, displayName, role, project, keyName, userID *string
 }
+
+// initUserIDRe is a user id --user-id accepts: core.NewID's usr_ ids.
+var initUserIDRe = regexp.MustCompile(`^usr_[A-Za-z0-9]{1,64}$`)
 
 // defineInitFlags registers `pf aihub init`'s own flags on fset. The
 // subcommand's flag set is deliberately NOT part of DefineFlags (the
@@ -141,6 +155,7 @@ func defineInitFlags(fset *flag.FlagSet) *initFlags {
 		role:        fset.String("role", InitUserRole, "a created user's role: admin or writer"),
 		project:     fset.String("project", InitProjectName, "the project created with the user as its maintainer (empty: no project)"),
 		keyName:     fset.String("key-name", InitKeyName, "the issued key's name (a re-run revokes and reissues it)"),
+		userID:      fset.String("user-id", "", "the id the user must have: a created user gets it, a found one with another id is refused (empty: any)"),
 	}
 }
 
@@ -176,6 +191,10 @@ func initMain(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "pf aihub init: --role must be admin or writer, got %q\n", *fl.role)
 		return 2
 	}
+	if *fl.userID != "" && !initUserIDRe.MatchString(*fl.userID) {
+		fmt.Fprintf(stderr, "pf aihub init: --user-id must be a usr_ id (usr_ and 1-64 letters or digits), got %q\n", *fl.userID)
+		return 2
+	}
 	res, err := InitLocal(InitOptions{
 		DataDir:     *fl.dataDir,
 		Email:       *fl.email,
@@ -183,6 +202,7 @@ func initMain(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		Role:        *fl.role,
 		Project:     *fl.project,
 		KeyName:     *fl.keyName,
+		UserID:      *fl.userID,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "pf aihub init: %v\n", err)
