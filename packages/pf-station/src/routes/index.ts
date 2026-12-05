@@ -215,9 +215,7 @@ export class Router {
     } catch (e) {
       return answerErrorOf(e);
     }
-    // the Cell's own guard (Go refuseStepOrigin inside d.handler()): a no-op after the Host's, kept for forward()
-    const refusal = guardRefusal(ex.method, ex.target.decoded, ex.identity, null);
-    if (refusal !== '') return answerError(ERROR_CODES.ErrDaemonForbidden, refusal);
+    // no second guard: dispatch judged this exchange's method, path and identity before any Host row could forward()
     const m = match(this.#cell, ex.method, ex.target.segments);
     if (m.row !== null) return this.#run(m.row, m.params, cell, ex);
     if (m.allow.length > 0) return methodNotAllowed(m.allow);
