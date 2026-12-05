@@ -23,7 +23,7 @@ import { ERROR_CODES, decode, formatTime, go, marshal, marshalIndent, type GoTyp
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import { conciseRule, taskProhibitedActions } from '@polyforge/pf-core/harness';
 import { analysisItemCount, analysisUnconfirmed, hasAnalysis, requiresAcceptance } from '@polyforge/pf-core/workflow';
-import { ErrClosed, ErrLimit, ErrorCancelled, StateCapped, StateFailed, StateInterrupted, type Task } from '@polyforge/pf-engine/task';
+import { ErrClosed, ErrLimit, ErrorCancelled, ErrorTransientCapped, StateCapped, StateFailed, StateInterrupted, type Task } from '@polyforge/pf-engine/task';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerJSON, type RouteRequest } from '../routes/index.ts';
 import { analysisComponentsSection } from './analysis_components.ts';
@@ -463,6 +463,8 @@ export const analysisRequeueCap = 2;
  * silently — capped, failed and interrupted analyses leave ONE comment naming the task, the state and the draft's item
  * count; an interrupted one (not an owner's cancel) is re-queued, at most analysisRequeueCap times. A completed one
  * comments nothing (its gate is the unconfirmed marker). Comment and re-queue failures are logged, never the task's.
+ * G9FIX (owner ruling 2026-12-05): one the wall budget ended during an upstream outage (ErrorTransientCapped) is
+ * re-queued once — only a first analysis, one no re-queue started — and a later one capped the same way stops.
  */
 export async function onAnalysisTaskTerminal(face: AnalysisFace, t: Task): Promise<void> {
   const wi = t.spec.analysis_of ?? '';
@@ -481,7 +483,20 @@ export async function onAnalysisTaskTerminal(face: AnalysisFace, t: Task): Promi
     items = 0;
   }
   let body = `分析任务 ${t.id} ${state}：已写到第 ${items} 项（按 1–7 编号），已写部分保留在 \`## 分析\`。`;
-  if (cancelled) {
+  const outage = t.state === StateCapped && t.error === ErrorTransientCapped;
+  if (outage) {
+    body += '截停原因：候选模型全部临时失败（限流或上游不可用），墙钟预算用完。';
+    if ((t.spec.analysis_retries ?? 0) === 0) {
+      try {
+        await face.queue.requeue({ work_item_id: wi, project: t.spec.project, enqueued_at: formatTime(face.now()), retries: 1 });
+      } catch (err) {
+        face.ports.log(`daemon: analysis ${t.id} of ${wi}: the re-queue failed: ${(err as Error).message}`);
+      }
+      body += '已重新入队一次，接着已写的部分继续。';
+    } else {
+      body += '已自动重排过一次，不再重排；需要时请手动分析并写入。';
+    }
+  } else if (cancelled) {
     body += '不自动重派；需要时请重新安排或手动分析并写入。';
   } else if (t.state === StateInterrupted) {
     const n = (t.spec.analysis_retries ?? 0) + 1;

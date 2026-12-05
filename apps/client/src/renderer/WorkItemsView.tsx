@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
-import { errorText, WriteRefused } from '../shared/contract.ts';
+import { errorText } from '../shared/contract.ts';
 import type { JobDetail, ListFailure } from '../shared/contract.ts';
-import { jobDetail, jobDispatchResult, jobDispatchView, jobTranscript, listFailure, validProfile, validWorkItem, workflowSteps } from '../shared/jobs-wire.ts';
+import { isoTime, jobDetail, jobDispatchResult, jobDispatchView, jobTranscript, listFailure, validProfile, validWorkItem, workflowSteps } from '../shared/jobs-wire.ts';
 import { record } from '../shared/wire.ts';
 import { JobAnswerForm, JobAnswerHistory, useShellJobAnswers } from './JobAnswer.tsx';
 import { CheckboxSelect, ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { ListEnd, usePagedRead } from './PagedList.tsx';
-import { FailureReason } from './ReadFailure.tsx';
+import { FailureReason, ListNote } from './ReadFailure.tsx';
+import type { ListNoteProps } from './ReadFailure.tsx';
 import { ScopePicker, ScopeState, useScope } from './ScopePicker.tsx';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
+import { BackIcon, NextIcon } from './ui/icons.tsx';
 import type { DataScope, Scope, ScopeOption } from './ScopePicker.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';
 import { candidateLabel, dateTime, durationLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels } from './WorkStepPreview.tsx';
 import type { DispatchClient, DispatchModels } from './WorkStepPreview.tsx';
-import { fetchWithLogin } from './host-login.ts';
+import { HostError, hostJson, writeRefused } from './host-login.ts';
 import { continueMarkdownLists } from './markdown-list-continuation.ts';
 import { listWorkflows } from './workflow-client.ts';
 import type { WorkflowList } from './workflow-client.ts';
@@ -127,41 +128,14 @@ function statusSummary(labels: readonly string[]) {
 /** The status a list row shows: 等待答复 for a job waiting for the owner's answer, else the AIHub's. */
 const rowStatus = (row: Row) => row.awaiting && !endedStatus(row.status) ? 'awaiting_owner' : row.status;
 
-const isoTime = (value: unknown): value is string => typeof value === 'string' &&
-  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(value) && Number.isFinite(Date.parse(value));
-
-/** A request the workstation answered with an HTTP error, by its status. */
-class RequestFailed extends Error {
-  readonly status: number;
-  constructor(message: string, status: number) {
-    super(message);
-    this.status = status;
-  }
-}
 
 /**
  * One request to the workstation's work-item API: a GET, or a POST of `body`. A refusal's own text (pf's wording included)
- * is what the owner acts on. A write the workstation marks `outcome: 'refused'` wrote nothing and throws WriteRefused;
- * any other failed write may have taken effect.
+ * is what the owner acts on. A write the workstation marks `outcome: 'refused'` wrote nothing (writeRefused); any other
+ * failed write may have taken effect.
  */
-async function request(path: string, { body, signal }: { body?: unknown; signal?: AbortSignal } = {}) {
-  const write = body !== undefined;
-  let response: Response;
-  try {
-    response = await fetchWithLogin(path, {
-      method: write ? 'POST' : 'GET', mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
-      ...(write ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
-    });
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    throw new Error(write ? '主机请求未收到响应，请刷新核对结果。' : '无法连接主机，请稍后重试。', { cause: error });
-  }
-  const data = record(await response.json().catch(() => null));
-  if (response.ok) return data;
-  const message = response.status === 401 ? '主机登录已失效，请重新登录。'
-    : typeof data.error === 'string' && data.error.trim() ? data.error.slice(0, 2000) : `主机请求失败（HTTP ${response.status}）。`;
-  throw write && data.outcome === 'refused' ? new WriteRefused(message) : new RequestFailed(message, response.status);
-}
+const request = (path: string, { body, signal }: { body?: unknown; signal?: AbortSignal } = {}) =>
+  hostJson(path, { signal, ...(body !== undefined ? { method: 'POST', body } : {}) });
 
 /** The Cell a work item runs in, and the workspace whose scope the workstation checks it against. */
 const cellQuery = (wi: string, profile: string, workspace: string | undefined) => ({ wi, profile, ...(workspace ? { workspace } : {}) });
@@ -276,7 +250,7 @@ async function lookupWork(ref: string, range: Scope, signal: AbortSignal): Promi
     let data: Record<string, unknown>;
     try { data = await request(path, { signal }); } catch (error) {
       // Not in this Cell, or in a project of it outside the scope: try the next one.
-      if (error instanceof RequestFailed && (error.status === 404 || error.status === 403)) continue;
+      if (error instanceof HostError && (error.status === 404 || error.status === 403)) continue;
       throw error;
     }
     const row = parseRow(data.item, false);
@@ -334,11 +308,9 @@ function useRead<T>(path: string | undefined, load: (path: string, signal: Abort
   };
 }
 
-function Icon({ name }: { name: 'back' | 'arrow' | 'search' | 'terminal' | 'plus' }) {
+function Icon({ name }: { name: 'search' | 'terminal' | 'plus' }) {
   const paths = {
     plus: 'M8 3v10M3 8h10',
-    back: 'M13.5 8h-11m0 0 4.5-4.5M2.5 8 7 12.5',
-    arrow: 'M2.5 8h11m0 0L9 3.5M13.5 8 9 12.5',
     search: 'M11 11l3 3M12 7.4a4.6 4.6 0 1 1-9.2 0 4.6 4.6 0 0 1 9.2 0Z',
     terminal: 'M1.6 2.7h12.8v10.6H1.6zM4.3 5.7 6.6 8l-2.3 2.3M8.3 10.3h3.3',
   };
@@ -350,13 +322,7 @@ function Status({ value, label = statusLabel(value) }: { value: string; label?: 
   return <span className="work-status" data-status={value}>{label}</span>;
 }
 
-function Note({ children, retry, loading, failure }: { children: ReactNode; retry?: () => void; loading?: boolean; failure?: ListFailure }) {
-  return <div className="work-note">
-    <p role={retry ? 'alert' : loading ? 'status' : undefined}>{children}</p>
-    <FailureReason failure={failure} />
-    {retry && <Button onClick={retry}>重试</Button>}
-  </div>;
-}
+const Note = (props: Omit<ListNoteProps, 'className'>) => <ListNote className="work-note" {...props} />;
 
 /** The row's type tag beside its title: none for the default 普通. */
 function TypeTag({ row }: { row: Row }) {
@@ -431,7 +397,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
   const elapsed = task ? taskElapsed(item) : undefined;
   return <>
     <div className="work-card work-detail-summary">
-      <button type="button" className="shell-button work-link work-detail-back" data-back-action onClick={onList}><Icon name="back" />返回列表</button>
+      <button type="button" className="shell-button work-link work-detail-back" data-back-action onClick={onList}><BackIcon />返回列表</button>
       <div className="work-detail-title"><h2 tabIndex={-1}>{task || !item.goal ? titleOf(item) : `${displayRef(item)} ${item.goal}`}</h2>
         <Status value={status} /></div>
       {!task && item.content?.trim() && <WorkBody content={item.content} />}
@@ -448,8 +414,8 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
         </dd></>}
       </dl>
       {report && <p className="work-callout work-prose">{report}</p>}
-      {!read ? <Note loading>正在读取{task ? '任务' : '工单'}详情…</Note> : read.error
-        ? <Note retry={retry}>{read.error}</Note> : task && !report ? <p className="work-callout">
+      {!read ? <Note kind="loading">正在读取{task ? '任务' : '工单'}详情…</Note> : read.error
+        ? <Note kind="error" retry={retry}>{read.error}</Note> : task && !report ? <p className="work-callout">
           {activeTask(status) ? '任务仍在运行，完成后可查看报告。' : '暂无任务报告。'}
         </p> : null}
     </div>
@@ -459,15 +425,15 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
           {watchable && read?.value && <button type="button" className="shell-button work-link" onClick={execution.retry}
             disabled={!execution.read}>刷新执行步骤</button>}
           {canOpen && <button type="button" className="shell-button work-link" onClick={() => onOpenRunning(item.id)}>
-            <Icon name="arrow" />打开运行工单
+            <NextIcon />打开运行工单
           </button>}
         </div>
       </header>
       {!watchable ? <Note>暂无执行步骤</Note>
         : read?.error ? <Note>读取工单详情后才能查看执行步骤。</Note>
-          : !execution.read ? <Note loading>正在读取执行步骤…</Note>
-            : execution.read.error ? <Note retry={execution.retry}>{execution.read.error}</Note>
-              : executed?.failed ? <Note retry={execution.retry} failure={executed.failure}>{executed.failed}</Note>
+          : !execution.read ? <Note kind="loading">正在读取执行步骤…</Note>
+            : execution.read.error ? <Note kind="error" retry={execution.retry}>{execution.read.error}</Note>
+              : executed?.failed ? <Note kind="error" retry={execution.retry} failure={executed.failure}>{executed.failed}</Note>
               : executed?.note ? <Note>{executed.note}</Note>
               : progress && steps.length ? <div className="work-execution-body">
                 <StepProgress detail={progress} selected={step} onSelect={setSelectedStep} hiddenQuestionStep={hiddenQuestionStep}
@@ -529,8 +495,8 @@ function CreateWorkItem({ workspace, pairs, initial, onClose, onCreated, onUnkno
       } });
     } catch (error) {
       if (!closed.current) {
-        setState(error instanceof WriteRefused ? { error: '主机拒绝创建工单。', detail: error.message } : { error: errorText(error), unknown: true });
-      } else if (error instanceof WriteRefused) toast(`主机拒绝创建工单：${error.message}`, { tone: 'error' });
+        setState(writeRefused(error) ? { error: '主机拒绝创建工单。', detail: error.message } : { error: errorText(error), unknown: true });
+      } else if (writeRefused(error)) toast(`主机拒绝创建工单：${error.message}`, { tone: 'error' });
       else {
         toast(unknownText, { tone: 'error' });
         onUnknown();
@@ -751,7 +717,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
                 <small>{rowMeta(row, task).filter(Boolean).join(' · ')}</small></span>
               <Status value={rowStatus(row)} />
             </button>
-          </li>)}</ul> : read?.error ? <Note retry={retry}>{read.error}</Note> : !listing ? <Note loading>正在读取{label}…</Note>
+          </li>)}</ul> : read?.error ? <Note kind="error" retry={retry}>{read.error}</Note> : !listing ? <Note kind="loading">正在读取{label}…</Note>
             : <Note>{query || range.option || (!task && (!every || type)) ? `没有匹配的${label}` : `暂无${label}`}</Note>}
           {/* Rows filtered out by the search still page on: the end stays in view and reads on until a match or the end. */}
           {listing && (rows.length > 0 || paged.end !== 'done') &&
