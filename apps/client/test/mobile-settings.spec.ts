@@ -357,6 +357,33 @@ test.describe('opened at a place, the phone app', () => {
     await expect(settings(page).getByRole('button', { name: '退出此浏览器', exact: true })).toHaveCount(0);
   });
 
+  // The places the app's entries open (App.tsx openSettings, M-NAV batch 3; a workspace's 「⋯」 below, the drawer's 设置
+  // above): 「设置 Polyforge」 and the work items' AIHub link, 「前往镜像设置」, 「管理连接」, 「+」 with no Harness. Each
+  // shows its page with its place in view, fits the width with 44px targets, and goes back up.
+  for (const [entry, place, title, shown] of [
+    ['「设置 Polyforge」、工单栏 AIHub', { page: 'cells' }, '连接', undefined],
+    ['「前往镜像设置」', { page: 'workstation', section: 'image' }, '此主机', '[data-settings-section="image"]'],
+    ['「管理连接」', { page: 'models', harness: 'claude', section: 'auth' }, 'Harness', '[data-settings-section="auth"]'],
+    ['无 Harness 时「+」', { page: 'models', section: 'install' }, 'Harness', '[data-settings-section="install"]'],
+  ] as const) {
+    test(`${entry} opens its page with its place in view; it fits, and back goes to the list`, async ({ page }) => {
+      test.setTimeout(90_000);
+      await openAt(page, place);
+      await level(page, title, { Harness: '设置', 连接: '设置 › AIHub', 此主机: '设置 › 主机' }[title], '返回设置列表');
+      if (shown) await expect(settings(page).locator('.pf-settings-content').locator(shown).first()).toBeInViewport();
+      const content = settings(page).locator('.pf-settings-content');
+      expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+      await fitsWidth(page);
+      for (const target of await content.locator('button, select, input:not([type="checkbox"], [type="radio"], [type="range"])').all()) {
+        if (await target.isVisible()) expect((await box(target)).height, String(target)).toBeGreaterThanOrEqual(44);
+      }
+      expect(await back(page)).toBe(true);
+      await level(page, '设置', undefined, '关闭设置');
+      expect(await back(page)).toBe(true);
+      await expect(settings(page)).toHaveCount(0);
+    });
+  }
+
   test('opened at no page it shows the list; a page\'s link to another page shows that one, and back returns to the list', async ({ page }) => {
     test.setTimeout(90_000);
     await openAt(page, {});
@@ -376,4 +403,50 @@ test.describe('opened at a place, the phone app', () => {
     await level(page, '外观', '设置 › 界面', '返回设置列表');
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width: 820, height: 380 });
   });
+});
+
+// A workspace's 「⋯」 in the phone app's drawer (App.tsx, M-NAV batch 3) opens 工作空间 at that workspace, at the field or
+// the section its item names; the workspace list is App's, so this walks the app itself (a fake Android bridge).
+test.describe('a workspace\'s 「⋯」 in the phone app', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
+        platform: 'android', version: '0.1.0-test',
+        onBack(listener: () => boolean) {
+          window.__pfBack = listener;
+          return () => { if (window.__pfBack === listener) window.__pfBack = undefined; };
+        },
+      }) });
+    });
+  });
+
+  for (const [item, shown] of [['重命名', '[data-settings-target="name"]'], ['重新初始化', '[data-settings-section="maintenance"]'],
+    ['停用', '[data-settings-target="enabled"]']] as const) {
+    test(`「⋯ → ${item}」 opens 工作空间 with its place in view; it fits, and back goes to the list`, async ({ page }) => {
+      test.setTimeout(90_000);
+      expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', workspaces: {
+        list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'public', projects: ['polyforge'] }] }],
+        cells: [{ profile: 'public', state: 'serving', configHash: 'sha-1' }] } } })).ok()).toBe(true);
+      await page.goto('/');
+      await page.getByRole('button', { name: '设置主机', exact: true }).click();
+      await page.getByLabel('主机密码').fill('fixture-secret');
+      await page.getByRole('button', { name: '连接', exact: true }).click();
+      await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+      await page.getByRole('button', { name: '会话导航', exact: true }).click();
+      await rail(page).locator('summary[aria-label="work 工作空间菜单"]').click();
+      await rail(page).getByRole('menuitem', { name: item, exact: true }).click();
+      await level(page, '工作空间', '设置', '返回设置列表');
+      const content = settings(page).locator('.pf-settings-content');
+      await expect(content.locator(shown).first()).toBeInViewport();
+      expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+      await fitsWidth(page);
+      for (const target of await content.locator('button, select, input:not([type="checkbox"], [type="radio"], [type="range"])').all()) {
+        if (await target.isVisible()) expect((await box(target)).height, String(target)).toBeGreaterThanOrEqual(44);
+      }
+      expect(await page.evaluate(() => window.__pfBack!())).toBe(true);
+      await level(page, '设置', undefined, '关闭设置');
+      expect(await page.evaluate(() => window.__pfBack!())).toBe(true);
+      await expect(settings(page)).toHaveCount(0);
+    });
+  }
 });
