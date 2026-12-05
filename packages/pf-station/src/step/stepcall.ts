@@ -17,8 +17,7 @@
 // route refuses the user face (no token) DAEMON-403. The calls reach AIHub only through the Cell's own client,
 // scoped to the calling step's project.
 
-import { capsule } from '@polyforge/pf-core';
-import { gotext } from '@polyforge/pf-core/config';
+import { capsule, gostd } from '@polyforge/pf-core';
 import { ERROR_CODES, decode, go, marshal, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
@@ -143,7 +142,7 @@ export function stepCallHandler(given: StepDeps): RouteHandler {
       reqErr = `the call is over the ${maxStepCallBytes}-byte bound: put the detail into files and name their paths`;
     } else {
       try {
-        r = decode(StepCallRequest, gotext.decodeGoString(req.body)) ?? {};
+        r = decode(StepCallRequest, gostd.decodeGoString(req.body)) ?? {};
       } catch (e) {
         reqErr = `the call is not a valid {verb, args} JSON request: ${(e as Error).message}`;
       }
@@ -183,7 +182,7 @@ export function stepCallHandler(given: StepDeps): RouteHandler {
       } else {
         res.outcome = ans.status < 500 ? stepcall.OutcomeRefused : stepcall.OutcomeFailed;
         try {
-          const ae = decode(ApiError, gotext.decodeGoString(ans.body)) ?? {};
+          const ae = decode(ApiError, gostd.decodeGoString(ans.body)) ?? {};
           res.code = ae.code ?? '';
           res.error = ae.detail ?? '';
         } catch {
@@ -222,7 +221,7 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON | undefined): P
       return recallVerb(sc, args);
     case verb === stepcall.VerbMemoryShow: {
       const a = decodeArgs(MemoryShowArgs, args);
-      if (gotext.trimSpace(a.id ?? '') === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'memory show: the memory id is required');
+      if (gostd.trimSpace(a.id ?? '') === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'memory show: the memory id is required');
       return forwardMemoryRead(sc.cell, a.id!, sc.j.project);
     }
     case verb === stepcall.VerbLockCheck:
@@ -234,7 +233,7 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON | undefined): P
   }
   return answerError(
     ERROR_CODES.ErrDaemonBadInput,
-    `no pf step verb ${gotext.goQuote(verb)} (the verbs: handoff, ask, recall, memory.show, remember, hub.<verb>)`,
+    `no pf step verb ${gostd.goQuote(verb)} (the verbs: handoff, ask, recall, memory.show, remember, hub.<verb>)`,
   );
 }
 
@@ -256,8 +255,8 @@ const RecallArgs: GoType<{ q?: string; type?: string; tags?: string[] | null; li
  */
 async function askVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
   const a = decodeArgs(AskArgs, raw);
-  const text = gotext.trimSpace(a.text ?? '');
-  const n = Buffer.byteLength(gotext.encodeGoString(text));
+  const text = gostd.trimSpace(a.text ?? '');
+  const n = Buffer.byteLength(gostd.encodeGoString(text));
   if (text === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'ask: the question is empty');
   if (n > capsule.MaxAskBytes) {
     return answerError(
@@ -295,7 +294,7 @@ async function askVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise<Engine
  */
 async function lockCheckVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
   const a = decodeArgs(LockCheckArgs, raw);
-  const repo = gotext.trimSpace(a.repo ?? '');
+  const repo = gostd.trimSpace(a.repo ?? '');
   if (repo === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'lock-check: --repo <claim repo name> is required');
   try {
     await sc.cell.checkLease(sc.signal, sc.j.wi, repo);

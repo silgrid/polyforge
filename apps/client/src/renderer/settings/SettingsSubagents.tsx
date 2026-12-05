@@ -1,17 +1,18 @@
 import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
+import { harnessLabel } from '../../shared/contract.ts';
 import type { Harness } from '../../shared/contract.ts';
-import { fetchWithLogin } from '../host-login.ts';
+import { HostError, hostJson } from '../host-login.ts';
 import { ErrorDetail } from '../ui/index.ts';
-import { useSettingsFeedback } from './feedback.tsx';
 import { InlineField, InlineSelect, InlineSwitch } from './inline.tsx';
 import { SubagentTypesSection, TypeRefusal, readSubagentTypes } from './SettingsSubagentTypes.tsx';
 import type { SubagentTypes } from './SettingsSubagentTypes.tsx';
-import type { SettingsChoice } from './types.ts';
-import { Empty } from './ui.tsx';
+import { harnesses, installationState } from './SettingsModels.tsx';
+import type { SettingsChoice, SettingsViewProps } from './types.ts';
+import { Empty, PageHead } from './ui.tsx';
 
 /*
- * 设置 → Harness → 子代理: the owner's subagent settings, one section per harness, read from and saved to the host's
+ * 设置 › 子代理: the owner's subagent settings, one section per harness, read from and saved to the host's
  * /api/settings/subagents (workstation/service/subagent-settings.ts; the shapes are its answers as the page reads them,
  * kept in step by client/test/settings-subagents.spec.ts and the service's subagent-settings.test.ts).
  *
@@ -122,16 +123,15 @@ export function readSubagentSnapshot(value: unknown): SubagentSnapshot {
 }
 
 async function call(method: 'GET' | 'POST', body?: unknown, signal?: AbortSignal, to = path): Promise<Record<string, unknown>> {
-  const response = await fetchWithLogin(to, { method, signal, credentials: 'same-origin', redirect: 'error', cache: 'no-store',
-    ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
-  if (response.status === 404 && method === 'GET') throw new NotSupported();
-  const data = object(await response.json().catch(() => undefined));
-  const message = text(data?.error) ? data.error : `主机请求失败（HTTP ${response.status}）。`;
-  // A custom type that does not validate: the message for each field (SettingsSubagentTypes.tsx).
-  if (!response.ok && object(data?.fields)) throw new TypeRefusal(message, object(data!.fields) as Record<string, string>);
-  if (!response.ok) throw new Error(message);
-  if (!data) throw new Error('主机未返回子代理设置。');
-  return data;
+  try {
+    return await hostJson(to, { method, body, signal });
+  } catch (error) {
+    if (!(error instanceof HostError)) throw error;
+    if (error.status === 404 && method === 'GET') throw new NotSupported();
+    // A custom type that does not validate: the message for each field (SettingsSubagentTypes.tsx).
+    const fields = object(error.body.fields);
+    throw fields ? new TypeRefusal(error.message, fields as Record<string, string>) : error;
+  }
 }
 
 export async function saveSubagentSetting(harness: Harness, field: Field, value: string): Promise<SubagentSnapshot> {
@@ -146,9 +146,23 @@ export async function saveSubagentType(input: Record<string, unknown>): Promise<
   return readSubagentSnapshot(await call('POST', input, undefined, typesPath));
 }
 
+/** 设置 › 子代理 (owner Q7, its own page): a section per Harness; not installed, a section says so. */
+export function SettingsSubagentsPage({ props, active }: { props: SettingsViewProps; active: boolean }) {
+  const disabled = !props.workstation?.connected;
+  return <>
+    <PageHead title="子代理" />
+    {harnesses.map(harness => {
+      const { state } = installationState(props.harnessSetup, harness);
+      const blocked = !state && props.harnessSetup?.loading ? '正在检查安装状态…'
+        : state && state !== 'ready' ? `安装 ${harnessLabel(harness)} 后可设置子代理` : undefined;
+      return <SettingsSubagents key={harness} harness={harness} active={active} disabled={disabled} blocked={blocked} />;
+    })}
+  </>;
+}
+
 /**
- * The 子代理 block of the Harness page for `harness`: read when the page is shown (`active`), nothing for a host that
- * does not know the route. `disabled`: the page is disconnected or the harness is not installed (`blocked` says why).
+ * The 子代理 section of `harness`: read when the page is shown (`active`), nothing for a host that does not know the
+ * route. `disabled`: the page is disconnected or the harness is not installed (`blocked` says why).
  */
 export function SettingsSubagents({ harness, active, disabled, blocked }: {
   harness: Harness; active: boolean; disabled: boolean; blocked?: string;
@@ -177,18 +191,18 @@ export function SettingsSubagents({ harness, active, disabled, blocked }: {
     const claude = load.snapshot?.harnesses.claude;
     if (!claude && !load.error) return null;
     const claudeTypes = load.snapshot?.types?.items.filter(item => item.harnesses?.claude).map(item => item.name) ?? [];
-    return <SubagentsSection>{blocked ? <Empty>{blocked}</Empty> : <>
+    return <SubagentsSection harness={harness}>{blocked ? <Empty>{blocked}</Empty> : <>
       {load.error && <ErrorDetail className="pf-settings-error" detail={load.error}>无法读取子代理设置，返回此页时会重试。</ErrorDetail>}
       {load.snapshot?.issue && <p className="pf-settings-muted" role="note">{load.snapshot.issue}</p>}
       {claude && <ClaudeSubagentsSection values={claude} save={disabled || load.snapshot?.issue ? undefined : save} />}
       {load.snapshot?.types && <p className="pf-settings-muted" data-testid="claude-subagent-types">
-        自定义类型与 Pi 共用，在「Harness → Pi → 子代理 → 自定义类型」中管理；给 Claude Code 用的类型：{claudeTypes.length ? claudeTypes.join('、') : '无'}。
+        自定义类型与 Pi 共用，在本页「Pi」节中管理；给 Claude Code 用的类型：{claudeTypes.length ? claudeTypes.join('、') : '无'}。
       </p>}
     </>}</SubagentsSection>;
   }
   const pi = load.snapshot?.harnesses.pi;
   if (!pi && !load.error) return null;
-  return <SubagentsSection>{blocked ? <Empty>{blocked}</Empty> : <>
+  return <SubagentsSection harness={harness}>{blocked ? <Empty>{blocked}</Empty> : <>
     {load.error && <ErrorDetail className="pf-settings-error" detail={load.error}>无法读取子代理设置，返回此页时会重试。</ErrorDetail>}
     {load.snapshot?.issue && <p className="pf-settings-muted" role="note">{load.snapshot.issue}</p>}
     {pi && <PiSubagentsSection values={pi} save={disabled || load.snapshot?.issue ? undefined : save} />}
@@ -197,11 +211,11 @@ export function SettingsSubagents({ harness, active, disabled, blocked }: {
   </>}</SubagentsSection>;
 }
 
-/** The section frame, as the Harness page's other sections (SettingsModels.tsx HarnessSection). */
-function SubagentsSection({ children }: { children: ReactNode }) {
+/** A Harness's section of the page, named after it. */
+function SubagentsSection({ harness, children }: { harness: Harness; children: ReactNode }) {
   const titleId = useId();
-  return <section className="pf-settings-group pf-settings-harness-subagents" aria-labelledby={titleId}>
-    <div className="pf-settings-section-head"><div><h3 id={titleId}>子代理</h3></div></div>
+  return <section className="pf-settings-group pf-settings-harness-subagents" aria-labelledby={titleId} data-harness={harness}>
+    <div className="pf-settings-section-head"><h3 id={titleId}>{harnessLabel(harness)}</h3></div>
     {children}
   </section>;
 }
@@ -215,15 +229,11 @@ function modelDescription({ effective, tiersIssue }: PiSubagents['model']): stri
 }
 
 function PiSubagentsSection({ values, save }: { values: PiSubagents; save?: (field: Field, value: string) => Promise<void> }) {
-  const { notify } = useSettingsFeedback();
-  const saved = (field: Field, message: string) => save && (async (value: string) => {
-    await save(field, value);
-    notify(message);
-  });
+  const saved = (field: Field) => save && ((value: string) => save(field, value));
   const { value: limit, min, max, default: fallback } = values.limit;
-  const saveLimit = saved('limit', '子代理数量已保存');
-  const saveEnabled = saved('enabled', '启用子代理已保存');
-  const saveModel = saved('model', '子代理模型已保存');
+  const saveLimit = saved('limit');
+  const saveEnabled = saved('enabled');
+  const saveModel = saved('model');
   return <>
     <InlineSwitch label="启用子代理" checked={values.enabled}
       description="关闭后，新开的 Pi 会话不加载子代理扩展（没有 Agent 工具）；已在运行的会话不再启动新的子代理。"
@@ -252,15 +262,11 @@ function claudeModelDescription({ effective, tiersIssue }: ClaudeSubagents['mode
 }
 
 function ClaudeSubagentsSection({ values, save }: { values: ClaudeSubagents; save?: (field: Field, value: string) => Promise<void> }) {
-  const { notify } = useSettingsFeedback();
-  const saved = (field: Field, message: string) => save && (async (value: string) => {
-    await save(field, value);
-    notify(message);
-  });
+  const saved = (field: Field) => save && ((value: string) => save(field, value));
   const { value: limit, min, max, native } = values.limit;
-  const saveLimit = saved('limit', '子代理数量已保存');
-  const saveEnabled = saved('enabled', '启用子代理已保存');
-  const saveModel = saved('model', '子代理模型已保存');
+  const saveLimit = saved('limit');
+  const saveEnabled = saved('enabled');
+  const saveModel = saved('model');
   const refusal = `子代理数量须为 ${min}–${max} 之间的整数，或留空沿用 Claude 默认值。`;
   return <>
     <InlineSwitch label="启用子代理" checked={values.enabled}

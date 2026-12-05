@@ -11,7 +11,7 @@ import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { decode, go, marshalIndent } from '../contract/index.ts';
 import { WrappedError } from '../errors/index.ts';
-import { goDecodeUTF8, goTrimSpace } from '../capsule/gotext.ts';
+import { goDecodeUTF8, trimSpace } from '../gostd/text.ts';
 import { LeaseJournalEntry } from './types.ts';
 
 const Entries = go.slice(LeaseJournalEntry);
@@ -33,7 +33,7 @@ export class LeaseJournal {
 
   /** Records one request id; the same id replaces its entry. */
   add(e: LeaseJournalEntry): Promise<void> {
-    if (goTrimSpace(e.request_id ?? '') === '') return Promise.reject(new Error('aihubclient: lease journal entry carries no request id'));
+    if (trimSpace(e.request_id ?? '') === '') return Promise.reject(new Error('aihubclient: lease journal entry carries no request id'));
     return this.#locked(async () => {
       const entries = await this.#read();
       const i = entries.findIndex((x) => (x.request_id ?? '') === e.request_id);
@@ -64,7 +64,7 @@ export class LeaseJournal {
       throw new WrappedError('aihubclient: read lease journal: ', e);
     }
     const text = goDecodeUTF8(raw);
-    if (goTrimSpace(text) === '') return [];
+    if (trimSpace(text) === '') return [];
     try {
       return decode(Entries, text) ?? [];
     } catch (e) {

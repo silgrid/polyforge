@@ -9,7 +9,7 @@
 // character classes (none of these words holds a letter with a non-ASCII
 // fold partner, k or s).
 
-import { trimRightASCII, trimSpace } from './gofs.ts';
+import { trimRightASCII, trimSpace } from '../gostd/text.ts';
 
 export { AcceptanceNone, AcceptanceRequired } from './registry.ts';
 

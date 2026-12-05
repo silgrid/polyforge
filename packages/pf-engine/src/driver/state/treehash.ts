@@ -9,7 +9,7 @@ import { createHash, type Hash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { lstat, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capsule, config } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import { repoGit, taskRepoNames } from './gitfacts.ts';
 
 /** Go: treeHashFn — the test seam (production: capsuleTreeHash); not a configuration switch. */
@@ -43,7 +43,7 @@ async function hashRepos(h: Hash, capsuleRoot: string): Promise<void> {
     writeField(h, 'repo');
     writeField(h, name);
     writeField(h, 'head');
-    writeField(h, config.gotext.trimSpace(head));
+    writeField(h, gostd.trimSpace(head));
     for (const p of nulSplit(tree + cached + others)) await writeBlob(h, dir, p);
   }
 }
@@ -122,5 +122,5 @@ export function nulSplit(s: string): string[] {
     seen.add(p);
     out.push(p);
   }
-  return out.sort(config.gotext.compareGo);
+  return out.sort(gostd.compareGo);
 }

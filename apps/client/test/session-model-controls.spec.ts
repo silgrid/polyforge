@@ -9,7 +9,7 @@ for (const size of [{ width: 1440, height: 980 }, { width: 390, height: 844 }]) 
     const model = { id: 'pi-standard', provider: 'fixture' };
     // A connection added in 设置 → Harness: Pi lists it under an internal provider key, the host adds its name.
     const managed = { id: 'team-chat', provider: 'polyforge-303e0d39-c89f-47b2-82b9-303985308626', providerName: '团队网关', name: 'Team Chat' };
-    const catalog = { models: [{ ...model, name: 'Pi Standard', efforts: ['low', 'medium', 'high', 'xhigh'] }, managed] };
+    const catalog = { models: [{ ...model, name: 'Pi Standard', efforts: ['minimal', 'low', 'medium', 'high', 'xhigh'] }, managed] };
     let requested: HarnessPicks = {};
     let runtime: HarnessPicks = {};
     let running = false;
@@ -63,6 +63,8 @@ for (const size of [{ width: 1440, height: 980 }, { width: 390, height: 844 }]) 
     await expect(modelButton).toHaveAttribute('title', '选择模型，当前为 Pi Standard');
     await effortButton.click();
     const effort = page.getByRole('option', { name: '极高', exact: true });
+    // minimal reads 最低 here as on every page (CU2).
+    await expect(page.getByRole('option', { name: '最低', exact: true })).toBeVisible();
     await expect(page.getByRole('option', { name: '低', exact: true })).toBeInViewport({ ratio: 1 });
     await expect(effort).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: info.outputPath(`composer-effort-${size.width}.png`) });

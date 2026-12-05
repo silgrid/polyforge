@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { errorText } from '../shared/contract.ts';
+import { effortLabel } from '@polyforge/shared';
 import type { ContextUsage } from '@polyforge/shared';
 import type { JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '../shared/contract.ts';
 import { harnessEfforts, parseCandidate, validCandidate, workflowSteps } from '../shared/jobs-wire.ts';
@@ -43,7 +44,6 @@ const eventLabels = new Map([
 ]);
 
 const harnessLabels = { pi: 'Pi', claude: 'Claude Code' } as const;
-const effortLabels = new Map([['off', '关闭'], ['minimal', '最低'], ['low', '低'], ['medium', '中'], ['high', '高'], ['xhigh', '极高'], ['max', '最高']]);
 const tokens = new Intl.NumberFormat('zh-CN');
 export const dateTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' });
 export const clockTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
@@ -54,7 +54,7 @@ const day = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
 export function candidateLabel(value: string): string {
   const candidate = parseCandidate(value);
   if (!candidate) return value;
-  return [harnessLabels[candidate.harness], candidate.model, candidate.effort && (effortLabels.get(candidate.effort) ?? candidate.effort)]
+  return [harnessLabels[candidate.harness], candidate.model, candidate.effort && effortLabel(candidate.effort)]
     .filter(Boolean).join(' · ');
 }
 
@@ -259,7 +259,7 @@ function DispatchEditor({ row, posture, models, reading, save, onSaved }: {
         <select aria-label="Effort" value={effort} disabled={!canModels || !thinking || state.saving}
           onChange={event => change({ effort: event.target.value })}>
           <option value="">沿用模型默认</option>
-          {effortChoices.map(value => <option key={value} value={value}>{effortLabels.get(value) ?? value}</option>)}
+          {effortChoices.map(value => <option key={value} value={value}>{effortLabel(value)}</option>)}
         </select></label>
       <Button size="small" className="step-dispatch-save" title="保存下次派发设置" disabled={!changes.length || reading || Boolean(state.saving)}
         onClick={() => void submit()}>{state.saving ? '保存中…' : '保存'}</Button>

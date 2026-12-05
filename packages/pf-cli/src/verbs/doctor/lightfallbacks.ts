@@ -7,7 +7,8 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readDir, byteCompare } from './gofs.ts';
+import { readDir } from './gofs.ts';
+import { compareGo } from '@polyforge/pf-core/gostd';
 import { capsuleProject } from './gitdirs.ts';
 import { ownsCapsule, type DoctorRun } from './ladder.ts';
 import type { Row } from './report.ts';
@@ -101,6 +102,6 @@ export function lightFallbackNote(wss: readonly string[], owns: ((ws: string, pr
     }
   }
   if (capsules === 0) return '';
-  const names = [...kinds.keys()].sort(byteCompare);
+  const names = [...kinds.keys()].sort(compareGo);
   return `the latest light verification of ${capsules} capsule(s) ran full — reasons: ${names.map((k) => `${k} ×${kinds.get(k)}`).join(', ')}`;
 }

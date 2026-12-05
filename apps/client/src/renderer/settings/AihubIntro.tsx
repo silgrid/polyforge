@@ -9,7 +9,7 @@ import type { HostAihub, WorkspaceIndex } from '@polyforge/shared';
 import type { ProjectCandidates } from '../../shared/contract.ts';
 import { firstUseProfile } from './aihub-first-use.ts';
 import { Button, Icon } from './ui.tsx';
-import { fetchWithLogin } from '../host-login.ts';
+import { hostJson } from '../host-login.ts';
 import './aihub-intro.css';
 
 /** The host's saved UI state key: `{ dismissed: true, at }` once 「不再提示」 was pressed on this host. */
@@ -22,10 +22,9 @@ function useDismissed(connected: boolean) {
   useEffect(() => {
     if (!connected) return;
     const controller = new AbortController();
-    fetchWithLogin(clientStatePath, { credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: controller.signal })
-      .then(async response => {
-        if (!response.ok) return;
-        const state = (await response.json() as { state?: Record<string, unknown> })?.state;
+    hostJson(clientStatePath, { signal: controller.signal })
+      .then(data => {
+        const state = data.state as Record<string, unknown> | undefined;
         const saved = state?.[introKey];
         setDismissed(Boolean(saved && typeof saved === 'object' && (saved as { dismissed?: unknown }).dismissed === true));
       })
@@ -35,8 +34,7 @@ function useDismissed(connected: boolean) {
   async function dismiss() {
     setDismissed(true);
     // A save that fails leaves it hidden here; the next open may show it once more.
-    await fetchWithLogin(clientStatePath, { method: 'PATCH', credentials: 'same-origin', redirect: 'error',
-      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ [introKey]: { dismissed: true, at: new Date().toISOString() } }) })
+    await hostJson(clientStatePath, { method: 'PATCH', body: { [introKey]: { dismissed: true, at: new Date().toISOString() } } })
       .catch(() => undefined);
   }
   return { dismissed, dismiss };

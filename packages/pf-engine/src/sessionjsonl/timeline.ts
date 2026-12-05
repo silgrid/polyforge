@@ -15,8 +15,8 @@
 
 import { open } from 'node:fs/promises';
 import { decode, go, GO_ZERO_TIME, type GoRawJSON, type protocol } from '@polyforge/pf-core/contract';
-import { parseRFC3339Nano } from '@polyforge/pf-core/capsule';
-import { GoPathError, fixDecoded, goLen, goString, goTrimSpace, rawOf } from './goio.ts';
+import { decodeGoString, goLen, parseRFC3339Nano, trimSpace, pathError } from '@polyforge/pf-core/gostd';
+import { fixDecoded, rawOf } from './goio.ts';
 import { blockList, bool, compactJSON, obj, recordOf, str, textBlock, type RawMap } from './contextusage.ts';
 
 type Entry = protocol.TranscriptEntry;
@@ -60,7 +60,7 @@ export async function timeline(path: string, h: string, from: bigint | null, unt
   try {
     fh = await open(path, 'r');
   } catch (e) {
-    return { entries: [], err: new GoPathError('open', path, e) };
+    return { entries: [], err: pathError('open', path, e) };
   }
   const openFrom = from === null || from === GO_ZERO_NS;
   const openUntil = until === null || until === GO_ZERO_NS;
@@ -98,7 +98,7 @@ export async function timeline(path: string, h: string, from: bigint | null, unt
         ({ bytesRead: n } = await fh.read(buf, 0, buf.length, null));
       } catch (e) {
         if (parts.length > 0) take(Buffer.concat(parts));
-        return { entries: out, err: new GoPathError('read', path, e) };
+        return { entries: out, err: pathError('read', path, e) };
       }
       if (n === 0) break;
       let data = buf.subarray(0, n);
@@ -123,7 +123,7 @@ export async function timeline(path: string, h: string, from: bigint | null, unt
 
 /** One line as a JSON object; null for anything else (blank, torn, malformed, a scalar). */
 function record(line: Buffer): RawMap | null {
-  const s = goTrimSpace(goString(line));
+  const s = trimSpace(decodeGoString(line));
   if (s === '' || s[0] !== '{') return null;
   return recordOf(s);
 }

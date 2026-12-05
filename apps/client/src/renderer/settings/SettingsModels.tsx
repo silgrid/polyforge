@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ErrorDetail } from '../ui/index.ts';
-import { useSettingsFeedback } from './feedback.tsx';
 import { installationLabels } from '../useHarnessSetup.ts';
 import { FailureReason } from '../ReadFailure.tsx';
 import { harnessLabel } from '../../shared/contract.ts';
@@ -15,7 +14,6 @@ import type { SettingsCatalogModel, SettingsHarnessChange, SettingsHarnessDefaul
   SettingsModelMetadata, SettingsViewProps } from './types.ts';
 import { Button, Empty, Icon, PageHead, useSettingsAction } from './ui.tsx';
 import { invalidateSessionOptions } from '../useSessionOptions.ts';
-import { SettingsSubagents } from './SettingsSubagents.tsx';
 
 export const harnesses: readonly Harness[] = ['pi', 'claude'];
 const piAuthMethods = { 'api-key': 'API Key', oauth: 'OAuth 登录', unknown: '授权方式未知' };
@@ -159,17 +157,18 @@ function InstallFailure({ reason, detail, alert }: { reason?: string; detail?: s
  * `active`: the Harness page is the one shown (Settings keeps it mounted while another page is). `claudePanel`: Claude
  * Code's login, kept mounted while Claude Code is installed and hidden unless it is `shown`.
  */
-export function SettingsModels({ props, active, claudePanel }: {
+export function SettingsModels({ props, active, harness: initial = 'pi', claudePanel }: {
   props: SettingsViewProps; active: boolean; claudePanel: (onAuthenticated: () => void, shown: boolean) => ReactNode;
+  /** The Harness it opens on (openSettings' `harness`). */
+  harness?: Harness;
 }) {
-  const [harness, setHarness] = useState<Harness>('pi');
+  const [harness, setHarness] = useState<Harness>(initial);
   // The saved connection whose 「添加模型」 picker is open.
   const [picking, setPicking] = useState<string>();
   const [testing, setTesting] = useState<string>();
   const detailId = useId();
   const test = useSettingsAction();
   const modelRefresh = useSettingsAction();
-  const { notify } = useSettingsFeedback();
   const { workstation, harnessSetup: setup, onAddConnection, onEditConnection, onRemoveConnection, onTestConnection, onSetProviderKey, onProbeModels,
     onSetModels, onSetModelEnabled, onSetModelMetadata, onChangeHarnessDefault, onRefreshSettings, sessionDefaultsRead } = props;
   const label = harnessLabel(harness);
@@ -214,12 +213,11 @@ export function SettingsModels({ props, active, claudePanel }: {
     if (onRefreshSettings) void modelRefresh.run(onRefreshSettings);
   }
 
-  /** A write through the host: on success the catalog and every session's model choice are read again, and the footer says so. */
-  function saved<T>(write: ((input: T) => void | Promise<void>) | undefined, done: (input: T) => string) {
+  /** A write through the host: on success the catalog and every session's model choice are read again. */
+  function saved<T>(write: ((input: T) => void | Promise<void>) | undefined) {
     return write && (async (input: T) => {
       await write(input);
       refreshModels();
-      notify(done(input));
     });
   }
 
@@ -228,14 +226,13 @@ export function SettingsModels({ props, active, claudePanel }: {
     setTesting(connection.id);
     void test.run(async () => {
       await onTestConnection({ id: connection.id, version: connection.version });
-      notify('连接配置已核验');
     });
   }
 
-  const addConnection = saved(onAddConnection, () => '连接已添加');
-  const editConnection = saved(onEditConnection, () => '连接已保存');
-  const removeConnection = saved(onRemoveConnection, () => '连接已删除');
-  const setProviderKey = saved(onSetProviderKey, input => `${providerLabel(input.provider)} API Key 已保存`);
+  const addConnection = saved(onAddConnection);
+  const editConnection = saved(onEditConnection);
+  const removeConnection = saved(onRemoveConnection);
+  const setProviderKey = saved(onSetProviderKey);
   return <>
     <PageHead title="Harness" description="安装、登录与模型写在此主机上 Pi / Claude Code 自己的配置里，不经 Polyforge 直接使用它们时也生效。" />
     <div className="pf-settings-split pf-settings-harness-split">
@@ -289,15 +286,14 @@ export function SettingsModels({ props, active, claudePanel }: {
                 actions={managedPi && onSetModels && <Button icon={<Icon name={open ? 'chevron' : 'plus'} />} aria-expanded={open}
                   disabled={disabled} onClick={() => setPicking(open ? undefined : connection.id)}>添加模型</Button>}>
                 {open && managedPi && <ConnectionModelPicker connection={managedPi} disabled={disabled} onProbe={onProbeModels}
-                  onSetModels={onSetModels} onSaved={message => { refreshModels(); notify(message); }} />}
+                  onSetModels={onSetModels} onSaved={refreshModels} />}
                 {models.length ? models.map(model => {
                   const enabled = model.enabled !== false;
                   const ref = managedPi && { id: managedPi.id, version: managedPi.version, modelId: model.id };
                   return <ModelRow key={model.id} model={model} harness={harness} disabled={disabled}
                     saveMetadata={ref && onSetModelMetadata && enabled ? saved(async (metadata: SettingsModelMetadata) =>
-                      onSetModelMetadata({ ...ref, ...metadata }), () => `${model.name} 的参数已保存`) : undefined}
-                    setEnabled={ref && onSetModelEnabled ? saved(async (next: boolean) => onSetModelEnabled({ ...ref, enabled: next }),
-                      next => next ? `已启用 ${model.name}` : `已停用 ${model.name}`) : undefined} />;
+                      onSetModelMetadata({ ...ref, ...metadata })) : undefined}
+                    setEnabled={ref && onSetModelEnabled ? saved(async (next: boolean) => onSetModelEnabled({ ...ref, enabled: next })) : undefined} />;
                 }) : <Empty>暂无模型</Empty>}
               </ModelGroup>;
             })}
@@ -315,13 +311,10 @@ export function SettingsModels({ props, active, claudePanel }: {
               onChange={onChangeHarnessDefault && (async change => {
                 await onChangeHarnessDefault(change);
                 invalidateSessionOptions();
-                notify('默认值已保存');
               })} /> :
               !sessionDefaultsRead?.loading && <Empty>默认值未加载</Empty>}
           </>}
         </HarnessSection>
-        <SettingsSubagents harness={harness} active={active} disabled={disabled}
-          blocked={blocked ? waiting ? '正在检查安装状态…' : `安装 ${label} 后可设置子代理` : undefined} />
       </section>
     </div>
   </>;

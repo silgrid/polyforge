@@ -13,7 +13,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import { ERROR_CODES, decode, marshal, protocol, type api } from '@polyforge/pf-core/contract';
 import {
   BlockerKindCleanupFailed,
@@ -42,7 +42,7 @@ import { stepOriginRefusal } from '../guard/index.ts';
 import { answerError, answerJSON, type Cell, type RouteHandler } from '../routes/index.ts';
 import { contextOf, watchFunctions, type WatchCell, type WatchCtx, type WatchDeps, type WatchFns } from './deps.ts';
 import { maybeRemoteSnapshot, wouldRemote, type RemoteSnapCache } from './progresslookup.ts';
-import { own, parseInt64, queryGet, queryValues } from './util.ts';
+import { own, queryGet, queryValues } from './util.ts';
 
 // ---------------------------------------------------------------------------
 // GET /jobs/{wi}/watch?after=<seq>
@@ -54,7 +54,7 @@ export function watchSnapshotRoute(deps: WatchDeps, snapsOf: (c: Cell) => Remote
     let after = 0;
     const s = queryGet(q, 'after');
     if (s !== '') {
-      const n = parseInt64(s);
+      const n = gostd.parseInt64(s);
       if (n === null || n < 0n) return answerError(ERROR_CODES.ErrDaemonBadInput, 'after must be a non-negative integer cursor');
       // a cursor past every seq answers no events either way (seqs stay far below 2^53)
       after = Number(n);
@@ -154,7 +154,7 @@ export function leaseWaiting(l: api.LeaseProjection | null | undefined): boolean
 
 /** Go time.Now().UTC().Format(time.RFC3339Nano) on the deps clock. */
 function nowStamp(now: () => Date): string {
-  return capsule.formatRFC3339NanoUTC(BigInt(now().getTime()) * 1_000_000n);
+  return gostd.formatRFC3339NanoUTC(BigInt(now().getTime()) * 1_000_000n);
 }
 
 /**

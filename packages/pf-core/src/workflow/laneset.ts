@@ -6,7 +6,9 @@
 // A user lane never shadows a built-in one (WFC-122).
 
 import { CodeShadowsBuiltin, asLoadError, sortErrors, type ContractError, type LoadError } from './contract.ts';
-import { base, GoPathError, join, readFile } from './gofs.ts';
+import { base, join } from '../gostd/filepath.ts';
+import { GoOSError } from '../gostd/oserr.ts';
+import { readFile } from '../gostd/fs.ts';
 import { load, loadUser, type Lane, type LoadResult } from './load.ts';
 import { SourceBuiltin } from './snapshot.ts';
 import { laneDirs, lanePresent, SharedDir, WorkflowFile } from './workflow.ts';
@@ -63,7 +65,7 @@ function nameLine(file: string): number {
   try {
     raw = readFile(file);
   } catch (e) {
-    if (e instanceof GoPathError) return 0;
+    if (e instanceof GoOSError) return 0;
     throw e;
   }
   // bufio.Scanner: lines split at \n, a trailing \r dropped; a token over 64 KiB stops the scan
@@ -86,7 +88,7 @@ function laneDirsIfAny(root: string): string[] {
   try {
     return laneDirs(root);
   } catch (e) {
-    if (e instanceof GoPathError && e.code === 'ENOENT') return [];
+    if (e instanceof GoOSError && e.code === 'ENOENT') return [];
     throw e;
   }
 }

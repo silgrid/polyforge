@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The path/filepath sections (packages/pf-core/src/config/go/filepath.ts),
+// The path/filepath sections (packages/pf-core/src/gostd/filepath.ts),
 // Unix semantics: Clean, Join, IsAbs, Rel (ok = err == nil), SplitList,
 // Ext, Base, Dir, and Abs under a known working directory.
 

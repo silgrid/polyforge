@@ -17,7 +17,7 @@ import { HttpError } from '../../workstation/service/http.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 
-// 设置 → 常规 → 开发环境 against the real route (workstation/service/host-env.ts) with a scripted mise
+// 设置 → 主机 → 开发环境 against the real route (workstation/service/host-env.ts) with a scripted mise
 // (workstation/service/test/fixtures/mise-fake.mjs) steered through files in the test HOME's .fake-mise.
 const fakeMise = resolve('../workstation/service/test/fixtures/mise-fake.mjs');
 const shots = process.env.PF_ENV_SHOTS;
@@ -82,7 +82,7 @@ async function openEnvironment(page: Page) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '开发环境', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '开发环境', exact: true }).click();
   await expect(region(page)).toBeVisible();
 }
 
@@ -145,7 +145,6 @@ test.afterEach(async () => {
 test('lists the languages with recommended versions and installs one with a live log', async ({ page }) => {
   start();
   await openEnvironment(page);
-  await expect(settings(page).getByRole('heading', { name: '常规' }).locator('xpath=..')).toContainText('仅作用于当前主机。');
   await expect(region(page)).toContainText('默认版本写在 ~/.config/mise/config.toml，终端和 agent 通过 ~/.local/share/mise/shims 使用。');
   for (const [name, recommended] of [['Node.js', '26（LTS） · 推荐'], ['Python', '3.15 · 推荐'], ['Go', '1.27 · 推荐'],
     ['Java', '25（LTS，Temurin） · 推荐'], ['Rust', 'stable · 推荐']]) {
@@ -310,7 +309,7 @@ test('the log streams in on the page\'s event stream (host-env frames) without r
   await page.getByRole('button', { name: 'Shell', exact: true }).click();
   await expect(page.getByRole('complementary', { name: 'Shell', exact: true }).getByRole('status')).toHaveText('已连接');
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '开发环境', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '开发环境', exact: true }).click();
   await expect(badge(page, 'Go')).toHaveText('未安装');
   // From here on the page cannot read the status: what it shows comes from the frames.
   await page.route('**/api/host/env', route => route.request().method() === 'GET' ? route.abort('connectionrefused') : route.fallback());
@@ -330,6 +329,6 @@ test('a host that cannot be reached reads in Chinese', async ({ page }) => {
   start();
   await page.route('**/api/host/env', route => route.abort('connectionrefused'));
   await openEnvironment(page);
-  await expect(region(page).getByText('无法连接主机，请重试。', { exact: true })).toBeVisible();
+  await expect(region(page).getByText('无法连接主机，请稍后重试。', { exact: true })).toBeVisible();
   await expect(region(page)).not.toContainText('Failed to fetch');
 });

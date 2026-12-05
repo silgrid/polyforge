@@ -27,7 +27,8 @@ import { CapsuleJSON, DirArtifacts, DirRepos, Identity } from '@polyforge/pf-cor
 import { decode } from '@polyforge/pf-core/contract';
 import { isRepoClone, repoCloneDir } from '@polyforge/pf-core/layout';
 import { projectOfRef } from '../../kernel/context.ts';
-import { isNotExist, PathError, readDir, walkDir } from './gofs.ts';
+import { readDir, walkDir } from './gofs.ts';
+import { isNotExist, pathError } from '@polyforge/pf-core/gostd';
 import { ownsCapsule, proxyClient, type DoctorRun, type Env } from './ladder.ts';
 import { probeGit } from './proc.ts';
 import { capRows, fmtSize, startStation, type Row } from './report.ts';
@@ -130,7 +131,7 @@ function removeAll(p: string): Error | null {
     rmSync(p, { recursive: true, force: true });
     return null;
   } catch (e) {
-    return new PathError('unlinkat', p, e);
+    return pathError('unlinkat', p, e);
   }
 }
 
@@ -139,7 +140,7 @@ function statDir(d: RetainedDir): RetainedDir {
   try {
     d.newest = lstatSync(d.path).mtimeMs;
   } catch (e) {
-    d.err = new PathError('lstat', d.path, e).message;
+    d.err = pathError('lstat', d.path, e).message;
   }
   return d;
 }
@@ -152,7 +153,7 @@ export function measureDir(d: RetainedDir): RetainedDir {
     try {
       st = lstatSync(p);
     } catch (e) {
-      return new PathError('lstat', p, e);
+      return pathError('lstat', p, e);
     }
     const rel = p.startsWith(d.path + '/') ? p.slice(d.path.length + 1) : '';
     const top = rel.split('/')[0]!;

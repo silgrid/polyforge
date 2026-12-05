@@ -1,10 +1,10 @@
-// carries: apps/client/src/renderer/App.tsx apps/client/src/renderer/SettingsView.tsx apps/client/src/renderer/settings/SettingsShell.tsx apps/client/src/renderer/WorkspaceShell.tsx apps/client/src/renderer/shell-preferences.ts apps/client/src/renderer/index.html
+// carries: apps/client/src/renderer/App.tsx apps/client/src/renderer/SettingsView.tsx apps/client/src/renderer/settings/SettingsInterface.tsx apps/client/src/renderer/WorkspaceShell.tsx apps/client/src/renderer/shell-preferences.ts apps/client/src/renderer/index.html
 import { expect, test } from '@playwright/test';
 
 // The built page as a host serves it, under index.html's CSP: the Shell panel's terminal (the fixture's fake one) and
-// 设置 → 常规 → 使用偏好 → 终端, wired through App and saved in the host's client state.
+// 设置 → 界面 → 终端, wired through App and saved in the host's client state.
 
-test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 常规 → 使用偏好 → 终端 applies to it and saves on the host', async ({ page, request }, info) => {
+test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 界面 → 终端 applies to it and saves on the host', async ({ page, request }, info) => {
   // A font size saved earlier on this host.
   expect((await request.post('/__fixture/reset', { data: { clientState: { terminalFontSize: 15 } } })).ok()).toBe(true);
   const patches: Record<string, unknown>[] = [];
@@ -43,11 +43,12 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   // Changed while the terminal shows, a setting applies at once.
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  const section = settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '使用偏好', exact: true });
+  const section = settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '终端', exact: true });
   await section.click();
-  const size = settings.getByRole('combobox', { name: '字号' });
+  // 字号 is a slider as every font size (C10): it writes once it comes to rest.
+  const size = settings.getByRole('slider', { name: '字号' });
   await expect(size).toHaveValue('15');
-  await size.selectOption('17');
+  await size.fill('17');
   await settings.getByRole('radio', { name: '下划线' }).check();
   await expect.poll(fontSize).toBe('17px');
   await expect.poll(saved).toMatchObject({ terminalFontSize: 17, terminalCursorStyle: 'underline' });
@@ -60,7 +61,7 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   await shell.getByRole('button', { name: '关闭 Shell 栏', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await section.click();
-  await size.selectOption('12');
+  await size.fill('12');
   await expect.poll(saved).toMatchObject({ terminalFontSize: 12 });
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Shell', exact: true }).click();

@@ -8,7 +8,7 @@
 // verbs are C2's (cancel), C5's (pause) and C6's (watch).
 
 import { api } from '@polyforge/pf-core/contract';
-import { pathEscape } from '@polyforge/pf-core/aihub';
+import { pathEscape } from '@polyforge/pf-core/gostd';
 import { commands, VerbMissingError, type Command, type Verb } from '../../src/kernel/index.ts';
 import { finishAs, finishLine } from '../../src/render/index.ts';
 import { callEngine } from '../../src/transport/index.ts';

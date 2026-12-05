@@ -82,22 +82,25 @@ test('on a 普通屏 small interface text takes the regular weight, its bold tit
     await expect(panel).toBeVisible();
     await check(`panel ${name}`);
   }
-  for (const name of ['工单入口', '记忆', '工作流', '数据迁移']) {
+  for (const name of ['工单入口', '记忆', '工作流']) {
     await rail.getByRole('button', { name, exact: true }).click();
     await check(`page ${name}`);
   }
+  // 数据迁移 opens only from a workspace: its 「⋯ → 导入」.
+  await rail.locator('.shell-directory-head').filter({ has: page.locator('summary[aria-label="work 工作空间菜单"]') }).hover();
+  await rail.locator('summary[aria-label="work 工作空间菜单"]').click();
+  await rail.getByRole('menu', { name: 'work 工作空间菜单' }).getByRole('menuitem', { name: '导入', exact: true }).click();
+  await expect(page.getByRole('main', { name: '数据迁移' })).toBeVisible();
+  await check('page 数据迁移');
   await rail.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   const categories = settings.getByRole('navigation', { name: '设置分类' });
-  for (const section of ['外观', '使用偏好', '主机', 'GitHub', '对外访问', '开发环境', '入门与演示']) {
-    await settings.getByRole('button', { name: section, exact: true }).click();
-    await check(`设置 ${section}`);
+  for (const name of ['外观', '使用偏好', '终端', '此主机', 'GitHub', '对外访问', '手机', '开发环境', 'Harness', '子代理', '能力档', '连接', '项目',
+    '工作空间']) {
+    await categories.getByRole('button', { name, exact: true }).click();
+    await check(`设置 ${name}`);
   }
-  for (const category of ['Harness', '能力档', 'Polyforge']) {
-    await categories.getByRole('button', { name: category, exact: true }).click();
-    await check(`设置 ${category}`);
-  }
-  expect(views).toHaveLength(20);
+  expect(views).toHaveLength(24);
   expect(problems).toEqual([]);
 });
 

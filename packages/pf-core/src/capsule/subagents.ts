@@ -5,6 +5,7 @@
 
 import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
+import { join as goJoin } from '../gostd/filepath.ts';
 import { DirSession } from './layout.ts';
 
 /** The directory beside a capsule session transcript holding its subagents' transcripts. */
@@ -12,12 +13,6 @@ export const DirSubagents = 'subagents';
 
 function trimSuffix(s: string, suffix: string): string {
   return s.endsWith(suffix) ? s.slice(0, -suffix.length) : s;
-}
-
-/** filepath.Join: the elements joined and cleaned; "" when every element is empty. */
-function goJoin(...parts: string[]): string {
-  const kept = parts.filter((p) => p !== '');
-  return kept.length ? join(...kept) : '';
 }
 
 /** The subagent transcripts' directory of the capsule session transcript `transcript`. */
