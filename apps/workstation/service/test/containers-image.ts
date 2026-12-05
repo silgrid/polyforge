@@ -10,7 +10,9 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+// @ts-expect-error The launcher is JavaScript (node: built-ins only, no declarations).
 import { containerEngine } from '../../launcher/container-engine.mjs';
+// @ts-expect-error The launcher is JavaScript (node: built-ins only, no declarations).
 import { controlServer } from '../../launcher/control.mjs';
 import { createHostContainers } from '../host-containers.ts';
 import type { ContainersView } from '../host-containers.ts';
