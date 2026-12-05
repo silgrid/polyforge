@@ -86,6 +86,10 @@ export interface CellPorts {
   crossCellConflict(proposed: Plan): string;
   /** Go d.reportUserLanes */
   reportUserLanes(): void;
+  /** the heartbeat's live jobs (FLEET, dev.31): this Cell's GET /status rows projected (engine/live.ts) */
+  liveJobs(): Promise<api.MachineLiveJob[]>;
+  /** the heartbeat's live slots: this Cell's job ceiling, held and pending slots, its task limit and running tasks */
+  liveSlots(): Promise<api.MachineLiveSlots>;
   /** Go applyHeartbeat's `go d.queryLoop(d.runCtx)`: the machine face became available (E6 starts E3's queryLoop) */
   startQueries(): void;
   /** the daemon log (Go fmt.Fprintf(os.Stderr, …)); one line, no newline */
@@ -109,6 +113,18 @@ export interface HeartbeatState {
   degraded: string;
   /** a Hub-user mismatch a heartbeat revealed (sticky) */
   identity: string;
+  /** the last receipt's telemetry_version (0 = none: an AIHub that takes no live summary, or no receipt yet) */
+  telemetry: number;
+  /** the (state, step, question) key of the live summary the last beat carried; null = none carried yet */
+  liveKey: string | null;
+}
+
+/** The live summary's early-beat timing (heartbeat.ts; tests shorten it). */
+export interface LiveTiming {
+  /** a change is sent this long after it was seen, and never sooner than this long after the previous beat */
+  debounceMs: number;
+  /** how often the loop reads the live key between beats */
+  watchEveryMs: number;
 }
 
 /** CellCore's construction: the assembled Cell's config (Go Config fields) and its ports. */
@@ -180,7 +196,9 @@ export class CellCore {
   /** Go d.admitting */
   admitting = 0;
   /** Go d.hb */
-  readonly hb: HeartbeatState = { last: '', operator: '', degraded: '', identity: '' };
+  readonly hb: HeartbeatState = { last: '', operator: '', degraded: '', identity: '', telemetry: 0, liveKey: null };
+  /** the live summary's early-beat timing (ARCH-TELEMETRY §2.2: 5 s; the key read every 2 s) */
+  liveTiming: LiveTiming = { debounceMs: 5_000, watchEveryMs: 2_000 };
   /** Go d.face */
   face: MachineFaceState;
   /** Go d.execDisabled */
