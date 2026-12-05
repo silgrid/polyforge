@@ -16,9 +16,10 @@ import { asPfError } from '@polyforge/pf-core/errors';
 import { confirmLaneRelaxations, relaxationKey, unconfirmedRelaxations } from '@polyforge/pf-core/workflow';
 import { stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
 import type { CliContext } from '@polyforge/pf-cli/kernel';
+import { resume as resumeOp } from '@polyforge/pf-cli/verbs/exec';
 import { queue } from '@polyforge/pf-cli/verbs/queue';
 import {
-  checkReportJSON, diffFiles as fileDiffs, judgeLane, readPublicVersion, REGISTRY_ABSENT, registryRefusal, ShowDocT, ValidateReportT, workflowsCatalog, workflowsCheckFor,
+  checkReportJSON, confirmHere, diffFiles as fileDiffs, judgeLane, readPublicVersion, REGISTRY_ABSENT, registryRefusal, ShowDocT, ValidateReportT, workflowsCatalog, workflowsCheckFor,
   workflowsCloneSource, workflowsDelete, workflowsInstall, workflowsInstallPlan, workflowsInstalls, workflowsList, WorkflowsDocT, workflowsPublish,
   workflowsPublishPlan, workflowsShowFor, workflowsShowPublic, workflowsSimulateDoc, workflowsUninstall, workflowsValidateFor, workflowsWiden,
 } from '@polyforge/pf-cli/verbs/workflows';
@@ -836,10 +837,9 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     return { ok: true, wi, confirmed: keys, resumed: !(resumed instanceof PfRefusal), ...(resumed instanceof PfRefusal ? { resumeError: resumed.reason() } : {}) };
   }
 
-  /** Resumes a blocked work item (pf resume): TODO decided by main — see handoff. */
-  async function resumeBlocked(profile: string, wi: string, cwd: string): Promise<unknown> {
-    throw new PfRefusal('resume', { detail: `请运行 pf resume ${wi}`, declined: true });
-  }
+  /** Resumes a blocked work item: pf resume's blocked door (the hub's resume-blocked door, then this station's claim). */
+  const resumeBlocked = (profile: string, wi: string, cwd: string) =>
+    pf.cell('resume', { profile, cwd }, ctx => resumeOp(ctx, { id: wi }), { timeoutMs: queueTimeoutMs });
 
   // ---- one-time migration of the lanes dev.30's editor published (transition code) ----
 
@@ -1122,6 +1122,8 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     let base: DraftBase;
     let sourceLane: string | undefined;
     let derivedFrom: string | null = null;
+    // A public version cloned: its looser keys, once confirmed, are recorded on this host as an install's are.
+    let cloned: { name: string; version: number; hash: string } | null = null;
     if (from.source === 'blank') {
       source = { files: blank(name), skipped: [] };
       base = { source: 'blank' };
@@ -1165,6 +1167,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       // The same name continues the public workflow (its next version); another one is a clone of it.
       if (lane !== name) derivedFrom = clone.derived_from;
       base = { source: 'public', profile, name: lane, version: clone.version };
+      cloned = { name: lane, version: clone.version, hash: clone.content_hash };
     }
     if (sourceLane !== undefined && sourceLane !== name && source.files.has('workflow.yaml')) {
       source.files.set('workflow.yaml', source.files.get('workflow.yaml')!.replace(/^name:[ \t]*\S.*$/m, `name: ${name}`));
@@ -1186,6 +1189,8 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
         if (looser.length && input.confirmRelaxations !== true) {
           throw refuse(409, 'relaxations', `${sourceLane} 的步骤权限比默认宽松，确认后才能克隆。`, { looser });
         }
+        const pinned = cloned;
+        if (pinned && looser.length) await pf.local('workflows clone', { cwd: ws }, cli => confirmHere(cli, pinned, looser), { timeoutMs: judgeTimeoutMs });
       }
     } catch (error) {
       await rm(draftDir(id), { recursive: true, force: true });

@@ -600,6 +600,11 @@ test('a step looser than the default access (OD-AM15): a clone and an install ar
   assert.deepEqual(await readdir(join(f.state, 'workflows', 'drafts')), []);
   const clone = await f.create({ name: 'my-net', from: { source: 'public', profile: 'cell-a', name: 'net-x' }, confirmRelaxations: true });
   assert.equal(clone.status, 201, JSON.stringify(clone.body));
+  // Confirmed in a clone of the version: recorded on this host (pf's library, as for an install), never in AIHub.
+  const record = join(f.station.env.POLYFORGE_DATA_DIR, 'lane-confirmations.json');
+  const hash = f.registry.workflows.get('net-x')!.versions[0].content_hash;
+  const confirmed = async () => JSON.parse(await readFile(record, 'utf8')).confirmed.map((row: Data) => [row.hash, row.name, row.version, row.keys]);
+  assert.deepEqual(await confirmed(), [[hash, 'net-x', 1, ['work.network=open']]]);
   // Its publish review names the looser key (AIHub keeps the summary; whoever installs or clones it confirms it).
   const preview = await f.served.raw(`/api/workflow-drafts/${clone.body.draft.id}/publish`);
   assert.deepEqual(preview.body.looser, looser);
@@ -614,6 +619,7 @@ test('a step looser than the default access (OD-AM15): a clone and an install ar
   assert.equal(f.registry.installs.size, 0);
   assert.equal((await put({ confirmRelaxations: true })).status, 200);
   assert.deepEqual([...f.registry.installs.values()].map(row => [row.name, row.version]), [['net-x', 1]]);
+  assert.deepEqual(await confirmed(), [[hash, 'net-x', 1, ['work.network=open']]]);
 });
 
 test('确认并继续: a blocked work item\'s pinned public version names the looser keys this host has not confirmed; confirming records them here', async t => {
@@ -639,9 +645,14 @@ test('确认并继续: a blocked work item\'s pinned public version names the lo
   assert.equal((await confirm({}, {})).status, 403);
   assert.equal((await confirm({ hash: 'sha256:' + '0'.repeat(64) })).body.code, 'stale-preview');
   assert.equal((await confirm({ keys: ['other.network=open'] })).body.code, 'stale-preview');
+  f.station.hub('POST', '/api/v1/work-items/{wi}/resume-blocked', ok({ id: 'wi_pub1' }));
+  f.station.route('POST', '/jobs/{wi}/claim', ok({ claimed: true }));
   const done = await confirm({});
   assert.equal(done.status, 200, JSON.stringify(done.body));
-  assert.deepEqual(done.body.confirmed, ['work.network=open']);
+  assert.deepEqual([done.body.confirmed, done.body.resumed], [['work.network=open'], true]);
+  // Then pf resume's blocked door: AIHub's resume-blocked, and this station's claim.
+  assert.ok(f.station.seen.some(line => line === 'cell-a|POST /aihub/api/v1/work-items/wi_pub1/resume-blocked {}'), f.station.seen.join('\n'));
+  assert.ok(f.station.seen.some(line => line.startsWith('cell-a|POST /jobs/wi_pub1/claim ') && line.includes('"resume":true')), f.station.seen.join('\n'));
   // Recorded on this host (the Host data dir), never in AIHub: nothing is left to confirm.
   const record = JSON.parse(await readFile(join(f.station.env.POLYFORGE_DATA_DIR, 'lane-confirmations.json'), 'utf8'));
   assert.deepEqual(record.confirmed.map((row: Data) => [row.hash, row.name, row.version, row.keys, row.by]), [[hash, 'net-x', 1, ['work.network=open'], 'host page']]);
