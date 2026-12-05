@@ -93,8 +93,8 @@ object PinnedCa {
             val params = PKIXParameters(setOf(TrustAnchor(ca, null))).apply { isRevocationEnabled = false; date = now }
             CertPathValidator.getInstance("PKIX").validate(CertificateFactory.getInstance("X.509").generateCertPath(path), params)
         } catch (_: Exception) {
-            // Not every PKIX provider names its reason (Android's says "timestamp check failed" without one): a
-            // certificate of the path outside its validity is the reason given.
+            // The reason is not asked of the provider (whether Android's names one is not checked; its message on
+            // Redroid was "timestamp check failed"): a certificate of the path outside its validity is the reason given.
             val stale = path.any { c -> try { c.checkValidity(now); false } catch (_: Exception) { true } }
             return if (stale) Verdict.EXPIRED else Verdict.OTHER_CA
         }
