@@ -210,6 +210,11 @@ export interface StepSpawn {
   fresh?: boolean;
   /** Tells the retry that the previous dispatch's turn ENDED without `pf step handoff` (cause ended_without_result). */
   priorEndedWithoutResult?: boolean;
+  /**
+   * The candidate this fresh dispatch left after its transient deaths in a row (G9FIX): the prompt names the switch.
+   * "" / absent = this dispatch follows no transient switch (a model-class switch keeps its prompt unchanged).
+   */
+  transientSwitchFrom?: string;
   /** The capsule tree hash the step's latest archived attempt recorded; "" = none. The fast path requires it equal to the current tree. */
   recordedTreeHash?: string;
   /** The step has an archived attempt: this dispatch is a death-triggered re-dispatch (derived, never persisted). */

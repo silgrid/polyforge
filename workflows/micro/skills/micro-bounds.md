@@ -52,7 +52,7 @@ alone; you never write its result file.
      - anything else (a question, a doubt): answer it and `pf step ask` again.
    - **2** — not judged (the plan unreadable, a repository whose default branch, base or
      declaration cannot be read). Fix the plan when it is the plan's fault and run 1
-     again; otherwise wait one minute and run it once more; still 2: hand off `blocked`,
+     again; otherwise run it again at once, at most twice more; still 2: hand off `blocked`,
      the result's `summary` in the body and what the repository or the machine needs as
      `--reason`.
 

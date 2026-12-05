@@ -53,7 +53,7 @@ read the result and route on it.
      2; the owner wants it fixed: `fail --per-owner <the reply's at>`; the owner accepts
      the red: `waive --per-owner <the reply's at>`.
    - **2** — not judged (a line that could not start, a repository missing, the plan
-     unreadable). Wait one minute and run 2 again, at most twice more; still 2: hand off
+     unreadable). Run 2 again at once, at most twice more; still 2: hand off
      `blocked`, the result's `summary` in the body and what the repository or the machine
      needs as `--reason`.
 
