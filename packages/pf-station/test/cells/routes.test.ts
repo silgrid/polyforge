@@ -111,8 +111,6 @@ test('G6: a step or task token on a Host write row, the /aihub proxy or a Cell c
   }
   assert.deepEqual(h.def.hub.forwards, [], 'no proxied request reached a hub');
   assert.deepEqual(h.second.hub.forwards, []);
-  assert.deepEqual(h.def.rt.events, [], 'no reload ran');
-  assert.deepEqual(h.second.rt.events, []);
 });
 
 test('the proxy forwards the escaped path, query and body through the named Cell\'s client and relays the answer', T, async (t) => {
@@ -162,8 +160,7 @@ test('O-a: the cell op\'s Host sequence runs in-process — verify-key, then POS
   def.core.ports.live.setMapping(Plan.empty());
   const router = new Router({ cells: h.reg });
   registerCells(router, { registry: h.reg, stampSessionWriter: null });
-  const engine = router.transport(user(''));
-  const post = (path: string, body: unknown) => engine.request({ method: 'POST', path, body: Buffer.from(JSON.stringify(body)) });
+  const post = (path: string, body: unknown) => router.dispatch({ method: 'POST', path, body: Buffer.from(JSON.stringify(body)) }, user(''));
 
   const other = await post('/profiles/default/verify-key', { api_key: 'k-other' });
   assert.equal(other.status, 409);

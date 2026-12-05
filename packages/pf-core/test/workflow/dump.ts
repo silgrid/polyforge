@@ -13,12 +13,12 @@ import { base, bytesOf, compareGo, dir as goDir, sortedStrings, type GoStr } fro
 import { contentHash } from '../../src/workflow/snapshot.ts';
 import { LaneSet } from '../../src/workflow/laneset.ts';
 import {
-  load, loadUser, readDefinition, renderDefinition, requiresAcceptance, resourcesHeavy, resourcesHolds,
+  load, loadUser, readDefinition, renderDefinition, requiresAcceptance, resourcesHolds,
   type Lane, type Step,
 } from '../../src/workflow/load.ts';
 import { laneKeys, LockMerge, stepKeys } from '../../src/workflow/registry.ts';
-import { readSkill, skillPath, type Skill } from '../../src/workflow/skill.ts';
-import { lanePresent, stepDefinitionPath } from '../../src/workflow/workflow.ts';
+import { readSkill, skillPathIn, type Skill } from '../../src/workflow/skill.ts';
+import { lanePresent, siblingShared, stepDefinitionPath } from '../../src/workflow/workflow.ts';
 
 // --- workflow.Lane as encoding/json writes the Go struct -----------------
 
@@ -152,7 +152,7 @@ function dumpLaneValue(o: Op, dir: string, lane: Lane | null, errs: ContractErro
       const def = lane.definitionFile(s.id);
       const sd: Record<string, unknown> = {
         id: s.id, yaml_path: s.yamlPath(), key_lines: kl, hub_allowed: s.hubAllowed(), tier_candidates: lane.tierCandidates(s),
-        heavy: resourcesHeavy(s.resources), holds_merge: resourcesHolds(s.resources, LockMerge),
+        heavy: s.resources !== null && s.resources.heavy(), holds_merge: resourcesHolds(s.resources, LockMerge),
         definition_file: def.path, definition_from: def.from, step_definition_path: stepDefinitionPath(lane.dir, s.id),
         skill_file: '', skill_from: '', skill_path: '', skill: null, read_skill: null,
       };
@@ -173,7 +173,7 @@ function dumpLaneValue(o: Op, dir: string, lane: Lane | null, errs: ContractErro
         const sf = lane.skillFile(s.skill);
         sd['skill_file'] = sf.path;
         sd['skill_from'] = sf.from;
-        sd['skill_path'] = skillPath(lane.dir, s.skill);
+        sd['skill_path'] = skillPathIn(lane.dir, siblingShared(lane.dir), s.skill);
         sd['skill'] = skillOf(() => lane.skill(s.skill));
         sd['read_skill'] = skillOf(() => readSkill(lane.dir, s.skill));
       }

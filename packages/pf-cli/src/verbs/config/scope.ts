@@ -114,8 +114,6 @@ export function keySection(k: ConfigKey): [string, string] {
       return ['daemon', k.name];
     case 'workspace':
       return ['workspace', k.name];
-    case 'summarize':
-      return ['summarize', k.name.replace(/^summarize\./, '')];
     case 'policy':
       return ['memory_policy', k.name];
     case 'model':

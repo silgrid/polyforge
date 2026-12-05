@@ -39,7 +39,7 @@ import type { LiveProgress } from '@polyforge/pf-engine/observe';
 import { StatePaused, StateRunning, mergedStepOverrides } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { stepOriginRefusal } from '../guard/index.ts';
-import { answerError, answerErrorOf, answerJSON, type Cell, type RouteHandler } from '../routes/index.ts';
+import { answerError, answerJSON, type Cell, type RouteHandler } from '../routes/index.ts';
 import { contextOf, watchFunctions, type WatchCell, type WatchCtx, type WatchDeps, type WatchFns } from './deps.ts';
 import { maybeRemoteSnapshot, wouldRemote, type RemoteSnapCache } from './progresslookup.ts';
 import { own, parseInt64, queryGet, queryValues } from './util.ts';
@@ -77,11 +77,7 @@ export function watchSnapshotRoute(deps: WatchDeps, snapsOf: (c: Cell) => Remote
       const reason = stepOriginRefusal(req.method, `/jobs/${wi}/watch`, req.identity);
       if (reason !== '') return answerError(ERROR_CODES.ErrDaemonForbidden, reason);
     }
-    try {
-      snap = await maybeRemoteSnapshot(ctx, snapsOf(req.cell!), item, snap);
-    } catch (e) {
-      return answerErrorOf(e);
-    }
+    snap = await maybeRemoteSnapshot(ctx, snapsOf(req.cell!), item, snap);
     return answerJSON(200, marshal(protocol.WatchSnapshot, snap));
   };
 }

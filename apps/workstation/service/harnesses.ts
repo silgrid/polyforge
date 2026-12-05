@@ -12,6 +12,7 @@ import { contains } from './config.ts';
 import { record } from './http.ts';
 import type { Harness } from './store.ts';
 import { compareVersions, messageOf, readCapped, redactedTail as redact, StepFailure, urlCredentials } from './tool-install.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 // Pi and Claude Code are ordinary user installs under the user prefix `$HOME/.local`: npm puts the package in
 // `~/.local/lib/node_modules/<package>` and the command is `~/.local/bin/<pi|claude>` (the image's PATH includes
@@ -505,7 +506,7 @@ async function claudeConfigFacts(root: string, ccDir: string, cl: cli.HarnessSta
   try {
     read = await readClaudeSettingsEnv(ccDir);
   } catch (error) {
-    cl.settings_warning = `${error instanceof Error ? error.message : String(error)} — claude steps are refused until it is fixed`;
+    cl.settings_warning = `${errorText(error)} — claude steps are refused until it is fixed`;
     return;
   }
   if (!read) return;
