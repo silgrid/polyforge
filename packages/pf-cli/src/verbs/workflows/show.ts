@@ -111,6 +111,9 @@ export interface ShowPublic {
   version: number;
   content_hash: string;
   status: string;
+  /** global, or project with the project's name */
+  scope: string;
+  project: string;
   latest_version: number;
   publisher_user_id: string;
   publisher_name: string;
@@ -153,7 +156,8 @@ export const ShowDocT: GoType<ShowDoc> = go.struct<ShowDoc>('cli.showDoc', () =>
   go.field('steps', go.slice(ShowStepT)),
   go.field('files', go.slice(LaneFileT)),
   go.field('public', go.ptr(go.struct('cli.showPublic', () => [
-    go.field('name', S), go.field('version', go.int), go.field('content_hash', S), go.field('status', S), go.field('latest_version', go.int),
+    go.field('name', S), go.field('version', go.int), go.field('content_hash', S), go.field('status', S), go.field('scope', S), go.field('project', S),
+    go.field('latest_version', go.int),
     go.field('publisher_user_id', S), go.field('publisher_name', S), go.field('derived_from', go.ptr(S)), go.field('published_at', S),
     go.field('built_against', S), go.field('policy_summary', go.raw),
   ])), 'omitempty'),
@@ -367,7 +371,8 @@ export async function workflowsShowPublic(cli: CliContext, ref: VersionRef): Pro
     }
     const v = pv.version;
     doc.public = {
-      name: ref.name, version: v.version, content_hash: v.content_hash, status: pv.workflow.status, latest_version: pv.workflow.latest_version,
+      name: ref.name, version: v.version, content_hash: v.content_hash, status: pv.workflow.status, scope: pv.workflow.scope,
+      project: pv.workflow.project || pv.workflow.project_id || '', latest_version: pv.workflow.latest_version,
       publisher_user_id: pv.workflow.publisher_user_id, publisher_name: pv.workflow.publisher_name ?? '', derived_from: pv.workflow.derived_from ?? null,
       published_at: v.published_at, built_against: v.built_against ?? '', policy_summary: v.policy_summary ?? null,
     };
