@@ -111,11 +111,6 @@ export function resourcesHolds(r: Resources | null, lock: string): boolean {
   return r !== null && r.holds(lock);
 }
 
-/** (*Resources).Heavy on a possibly nil receiver. */
-export function resourcesHeavy(r: Resources | null): boolean {
-  return r !== null && r.heavy();
-}
-
 /** Step: one loaded step entry. */
 export class Step {
   id = '';
@@ -259,11 +254,6 @@ export class Lane {
 /** (*Lane).RequiresAcceptance on a possibly nil lane: a lane the caller could not load requires one. */
 export function requiresAcceptance(l: Lane | null | undefined): boolean {
   return l === null || l === undefined || l.requiresAcceptance();
-}
-
-/** (*Lane).KeyLine on a possibly nil lane. */
-export function laneKeyLine(l: Lane | null | undefined, key: string): number {
-  return l ? l.keyLine(key) : 0;
 }
 
 function nodeLine(n: Node | undefined): number {

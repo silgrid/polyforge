@@ -95,8 +95,8 @@ test('TestLoadWorkflowRefusesWithEveryDefect', T, async () => {
       err = e;
     }
     assert.ok(err instanceof workflow.LoadError, `LoadWorkflow = ${String(err)}`);
-    assert.ok(err.hasCode(workflow.CodeUnknownKey));
-    assert.ok(err.hasCode(workflow.CodeDefinitionMissing));
+    assert.ok(err.errors.some(c => c.code === workflow.CodeUnknownKey));
+    assert.ok(err.errors.some(c => c.code === workflow.CodeDefinitionMissing));
     assert.equal(err.errors.length, 4, 'the two removed keys and the two missing definitions');
     // Go's New surfaces the lane's load error: New loads <capsule>/workflows/<bundle> through LoadWorkflow (D2c);
     // the refusal text it surfaces is this one.

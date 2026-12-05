@@ -145,7 +145,7 @@ container the close cannot build, start or keep is the run's error (exit 2, neve
 result (the engine answered full, or a selected command cannot run) never hands off `done` without the owner's ruling — with one exception — a
 `pass`-verdict result whose selection status is `pre_existing` (every entry of its `reds[]` pre-existing on the `details.baseline` the run names): not
 this change's, handed off `done` citing the result file, the shared validator's green-equivalent evidence. Any other red or `incomplete`: fix the
-change and re-run it — a real environment blocker is `blocked`, a full-tier fallback is the owner's to settle (`pf step ask`), a residual keeping its
+change and re-run it — a real environment blocker is `blocked`, a full-tier fallback is the owner's to settle (`pf step ask`; a `stack=none` pin is no fallback — the conf's own commands are its whole selection, run and judged like a light one), a residual keeping its
 record in the result file, cited in the hand-off. Merge each touched repo's `details.selected` of its green or pre-existing result into the change
 analysis's `selected` (below), keyed by the repo, verbatim. Once the close's scoped selection has run, a step that changes no code does not re-run it
 — the reuse key is the command text, the root's subtree tree hash and the declared prerequisites, so changing artifacts alone is not a code change; a
@@ -158,8 +158,8 @@ commit facts (its ids resolving in a task repo, `test_commit` one ordinary commi
 in HEAD) and its run replayed on the tree of its `test_commit` (or of the change's base for a unit declared `pre_existing_red`) — it must be red
 there; the first the plan's two-way conformance with the diff and its `## 已定对照` mapping (an unmapped decided ruling red, named). A red — the plan's
 undeclared writes or lapsed obligations, a unit that does not resolve, whose commits name a test-first problem or whose replay is not red — is fixed
-before the hand-off, never handed off on. Exit 2 on either line is not judged: read the result's summary, wait one minute and run that line again, at
-most twice; still 2 — its failure summary goes into your hand-off and the lane goes on to `review`, which re-runs the line itself (never `blocked` for
+before the hand-off, never handed off on. Exit 2 on either line is not judged: read the result's summary, run that line again at once, at
+most twice more; still 2 — its failure summary goes into your hand-off and the lane goes on to `review`, which re-runs the line itself (never `blocked` for
 it). Then `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/facts.py" carries --json --out artifacts/facts/carries.json` — the e2e carries; a red names the repo,
 suite and reason — fix it and re-run until green, never handing off on one; exit 2 is no pass either (fix the input it names; a real machine blocker
 is `blocked`). These are the build's own runs — `review` recomputes every line fresh, so no file here is review's evidence. Read your full diff (per

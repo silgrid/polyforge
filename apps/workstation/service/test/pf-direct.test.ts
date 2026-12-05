@@ -80,8 +80,7 @@ function hub(method: string, path: string, query: string, body: string): EngineR
 function served(answer: (req: RouteRequest) => EngineResponse | Promise<EngineResponse>) {
   return async (req: RouteRequest): Promise<EngineResponse> => {
     const profile = req.identity.kind === 'user' ? req.identity.profile : '?';
-    const user = req.headers['x-pf-user'] ? ` user=${req.headers['x-pf-user']}` : '';
-    seen.push(`${profile}|${req.method} ${req.path}?${req.rawQuery} ${text(req.body)}${user}`);
+    seen.push(`${profile}|${req.method} ${req.path}?${req.rawQuery} ${text(req.body)}`);
     return answer(req);
   };
 }

@@ -27,11 +27,9 @@ export {
   type StepRetryWait,
   type ExecCommitted,
   type Fact,
-  factKind,
   type StepDead,
   type DriverStalled,
   type Verdict,
-  verdictKind,
   WakeUp,
   Queue,
   Link,
@@ -69,3 +67,15 @@ export { DefaultModelErrorGrace, judge, judgeTask } from './rules.ts';
 export { PiSubagentTool, type ToolRun, type Snapshot, Tracker, clockStart, stalestTool } from './tracker.ts';
 
 export { WaitCallFloor, WaitFormSleep, WaitFormWait, type WaitCall } from './wait.ts';
+
+export {
+  type Failover,
+  type FailoverClass,
+  CauseUpstreamTransient,
+  TransientBackoffBase,
+  TransientBackoffMax,
+  TransientSwitchStreak,
+  failover,
+  transientBackoff,
+  transientCause,
+} from './failover.ts';

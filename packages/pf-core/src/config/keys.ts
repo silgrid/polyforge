@@ -8,7 +8,6 @@ import { goQuote, trimSpace } from './go/text.ts';
 import { parseSectionHeader, StepTiersSection } from './toml.ts';
 import { stepTierName } from './tables.ts';
 import { LangEN, LangZhCN } from './daemon.ts';
-import { MaxSummarizeIntervalSec, MinSummarizeIntervalSec } from './memorypolicy.ts';
 
 /** The reload classification of one key. */
 export type ConfigClass = 'live' | 'next-claim' | 'restart-only' | 'cli-only';
@@ -18,7 +17,7 @@ export const ConfigRestartOnly: ConfigClass = 'restart-only';
 export const ConfigCLIOnly: ConfigClass = 'cli-only';
 
 /** How a `pf config` key argument addresses the file. */
-export type ConfigKeyKind = 'flat' | 'daemon' | 'workspace' | 'summarize' | 'policy' | 'model' | 'step_tiers';
+export type ConfigKeyKind = 'flat' | 'daemon' | 'workspace' | 'policy' | 'model' | 'step_tiers';
 
 interface ConfigKeyDef {
   name: string;
@@ -28,7 +27,7 @@ interface ConfigKeyDef {
 
 const d = (name: string, kind: ConfigKeyKind, cls: ConfigClass): ConfigKeyDef => ({ name, kind, class: cls });
 
-/** The one ordered key model: flat keys, [daemon] keys in the docs' order, [summarize], [model]. */
+/** The one ordered key model: flat keys, [daemon] keys in the docs' order, [model]. */
 export const configKeyDefs: readonly ConfigKeyDef[] = Object.freeze([
   d('server', 'flat', ConfigRestartOnly),
   d('api_key', 'flat', ConfigRestartOnly),
@@ -57,9 +56,6 @@ export const configKeyDefs: readonly ConfigKeyDef[] = Object.freeze([
   d('model_error_patterns', 'daemon', ConfigLive),
   d('slow_model_median_latency', 'daemon', ConfigLive),
   d('slow_model_p90_latency', 'daemon', ConfigLive),
-  d('summarize.models', 'summarize', ConfigLive),
-  d('summarize.language', 'summarize', ConfigLive),
-  d('summarize.interval_sec', 'summarize', ConfigLive),
   d('model.source', 'model', ConfigRestartOnly),
 ].map((x) => Object.freeze(x)));
 
@@ -89,7 +85,7 @@ export function configClassOf(name: string): ConfigClass | null {
 /** One parsed key argument. */
 export interface ConfigKey {
   kind: ConfigKeyKind;
-  /** flat/daemon/summarize key name, the workspace path as spelled, the policy entry, or the tier. */
+  /** flat/daemon key name, the workspace path as spelled, the policy entry, or the tier. */
   name: string;
   /** policy: the list name (record | skip). */
   list: string;
@@ -148,7 +144,7 @@ function namesOfKind(kind: ConfigKeyKind): string[] {
 
 /** The unknown-key refusal listing every known key family. */
 export function unknownConfigKey(name: string): Error {
-  return new Error(`config: unknown key ${goQuote(name)} — the known keys are the flat keys (${namesOfKind('flat').join(', ')}), the [daemon] keys (${namesOfKind('daemon').join(', ')}), the [summarize] keys (${namesOfKind('summarize').join(', ')}), memory_policy.<default|project>.record|skip, step_tiers.<tier> and whole [workspace."<path>"] sections`);
+  return new Error(`config: unknown key ${goQuote(name)} — the known keys are the flat keys (${namesOfKind('flat').join(', ')}), the [daemon] keys (${namesOfKind('daemon').join(', ')}), memory_policy.<default|project>.record|skip, step_tiers.<tier> and whole [workspace."<path>"] sections`);
 }
 
 /** classOfKey: a key argument's class (workspace sections and memory_policy are next-claim). */
@@ -204,12 +200,6 @@ export function configSchema(name: string): Record<string, unknown> | null {
       return { kind: 'duration', min_exclusive: 0 };
     case 'model.source':
       return { kind: 'model-source' };
-    case 'summarize.models':
-      return { kind: 'model-list' };
-    case 'summarize.language':
-      return { kind: 'string' };
-    case 'summarize.interval_sec':
-      return { kind: 'int', min: MinSummarizeIntervalSec, max: MaxSummarizeIntervalSec };
   }
   return null;
 }

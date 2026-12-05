@@ -317,7 +317,6 @@ export interface StatusResponse {
   step_path?: string; // StepPath string
   jobs: StatusJob[] | null; // Jobs []cli.StatusJob
   queue: QueueStats; // Queue cli.QueueStats
-  model_health?: ModelhealthSummary | null; // ModelHealth *modelhealth.Summary
   supervision?: SupervisionStatus | null; // Supervision *cli.SupervisionStatus
   reload?: ReloadStatus | null; // Reload *cli.ReloadStatus
   machine_face?: Record<string, unknown> | null; // MachineFace map[string]interface {}
@@ -342,7 +341,6 @@ export const StatusResponse: GoType<StatusResponse> = go.struct("cli.StatusRespo
   go.field("step_path", go.string, 'omitempty'),
   go.field("jobs", go.slice(StatusJob)),
   go.field("queue", QueueStats),
-  go.field("model_health", go.ptr(ModelhealthSummary), 'omitempty'),
   go.field("supervision", go.ptr(SupervisionStatus), 'omitempty'),
   go.field("reload", go.ptr(ReloadStatus), 'omitempty'),
   go.field("machine_face", go.map(go.any), 'omitempty'),

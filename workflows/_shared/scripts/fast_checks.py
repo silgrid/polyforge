@@ -140,7 +140,10 @@ targeted re-run and whole-command confirmation the per-unit bar gives.
 A selection the engine answers with the full tier is never run — the
 run records ``incomplete`` with the engine's own fallback reasons and
 exits non-zero, claiming nothing (the owner decides; the full bar stays
-verification's); a selected command that cannot run (an unmet declared
+verification's) — except a root whose conf pins ``stack=none`` with no
+fallback diagnostic: no analyzer is declared, the conf's own commands are
+its whole selection, and the close runs and records them like a light
+one; a selected command that cannot run (an unmet declared
 prerequisite) is the same incomplete, never a skip-as-green. The
 result's ``details.selected`` is the change analysis's machine
 selection record — the repo's head, tree, base and default branch, the
@@ -1435,7 +1438,9 @@ class CloseRun(CheckRun):
     two modes; a boxed close consumes none, Q3). A selection the engine
     answers with the full tier is never run: the run records incomplete
     with the engine's own fallback reasons and exits non-zero, claiming
-    nothing. The result's details.selected is the change analysis's
+    nothing — a root (or nested root) whose full answer is its declared
+    bar (scoped_plan.declared_full: a ``stack=none`` pin) excepted, run as
+    complete. The result's details.selected is the change analysis's
     machine selection record."""
 
     def __init__(self, inv: Invocation, capsule: str, repo: str, engine: str,
@@ -1693,8 +1698,12 @@ class CloseRun(CheckRun):
             return 2
         # a selection the engine answers with the full tier is never run
         # (the full bar is verification's): the run is incomplete, the
-        # engine's own reasons kept, nothing claimed
-        reasons = (scoped_plan.fallback_reasons(plan.report) if (plan.report is not None and plan.mode != TIER_LIGHT) else []) + plan.nested_full
+        # engine's own reasons kept, nothing claimed — except a root whose
+        # full answer is its declared bar (a `stack=none` pin: the conf's
+        # own commands are its whole selection), which runs as complete
+        root_full = plan.report is not None and plan.mode != TIER_LIGHT and not scoped_plan.declared_full(plan.report)
+        reasons = ((scoped_plan.fallback_reasons(plan.report) if root_full else [])
+                   + [r for r in plan.nested_full if r not in plan.nested_declared])
         if reasons:
             status, reason = "incomplete", "; ".join(reasons)
             self.details["selected"] = {self.repo: self.selected_of(head, tree, base, branch, plan, status, reason)}

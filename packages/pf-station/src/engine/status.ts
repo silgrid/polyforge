@@ -200,11 +200,7 @@ export function statusRoute(h: HostView): RouteHandler {
       const c = h.cellOf(h.registry.resolve(req.identity.profile));
       return answerJSON(200, marshal(cli.StatusResponse, await statusSnapshot(c, withHarnesses, h.harnesses)));
     }
-    try {
-      return answerJSON(200, marshal(cli.StatusResponse, await hostStatus(h, withHarnesses)));
-    } catch (err) {
-      return answerErrorOf(err);
-    }
+    return answerJSON(200, marshal(cli.StatusResponse, await hostStatus(h, withHarnesses)));
   };
 }
 
@@ -227,12 +223,7 @@ async function cellOpsConfig(c: CellEngine, raw: Uint8Array) {
 export function opsConfigRoute(h: HostView): RouteHandler {
   return async (req) => {
     if (req.identity.kind === 'user' && req.identity.profile !== '') return cellOpsConfig(h.cellOf(h.registry.resolve(req.identity.profile)), req.body);
-    let body: OpsConfigRequest;
-    try {
-      body = decodeBody(OpsConfigRequest, req.body);
-    } catch (err) {
-      return answerErrorOf(err);
-    }
+    const body: OpsConfigRequest = decodeBody(OpsConfigRequest, req.body);
     const max = body.max === null || body.max === undefined ? null : Number(body.max);
     if ((body.auto ?? null) === null && max === null) return answerError(ERROR_CODES.ErrDaemonBadInput, 'ops config requires auto and/or max');
     if (max !== null && max < 1) return answerError(ERROR_CODES.ErrDaemonBadInput, 'max must be >= 1 (DAEMON-400)');

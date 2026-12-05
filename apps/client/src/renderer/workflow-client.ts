@@ -1,3 +1,4 @@
+import { record } from '../shared/wire.ts';
 import { HostError, hostJson } from './host-login.ts';
 import type { HostJsonInit } from './host-login.ts';
 import type { FileText, ReviewItem, SimRun } from './workflow-model.ts';
@@ -103,7 +104,6 @@ async function request(path: string, init: HostJsonInit = {}): Promise<Json> {
 
 const text = (value: unknown) => typeof value === 'string' ? value : '';
 const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-const object = (value: unknown): Json => value && typeof value === 'object' && !Array.isArray(value) ? value as Json : {};
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 const maybeCount = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -112,7 +112,7 @@ const severities = new Set(['error', 'warning', 'info']);
 
 export function findings(value: unknown): Finding[] {
   return list(value).map(item => {
-    const row = object(item);
+    const row = record(item);
     return {
       code: text(row.code), file: text(row.file), message: text(row.message),
       severity: severities.has(row.severity as string) ? row.severity as Severity : 'error',
@@ -125,13 +125,13 @@ export function findings(value: unknown): Finding[] {
 const resolved = (value: unknown): Resolved => value === 'lane' || value === 'shared' ? value : 'missing';
 
 function laneStep(value: unknown, index: number): LaneStep {
-  const row = object(value);
+  const row = record(value);
   if (typeof row.id !== 'string' || !row.id) throw garbled();
-  const skill = row.skill && typeof row.skill === 'object' ? object(row.skill) : undefined;
-  const hub = object(row.hub);
-  const resources = object(row.resources);
-  const budget = object(row.budget);
-  const effective = object(row.host_effective);
+  const skill = row.skill && typeof row.skill === 'object' ? record(row.skill) : undefined;
+  const hub = record(row.hub);
+  const resources = record(row.resources);
+  const budget = record(row.budget);
+  const effective = record(row.host_effective);
   return {
     id: row.id, index: typeof row.index === 'number' ? count(row.index) : index, gate: row.gate === true, on_fail: text(row.on_fail),
     waivable: row.waivable === true, skippable: row.skippable === true, rewind_only: row.rewind_only === true,
@@ -140,7 +140,7 @@ function laneStep(value: unknown, index: number): LaneStep {
     budget: { wall_minutes: count(budget.wall_minutes), tool_minutes: count(budget.tool_minutes) },
     resources: { admission: text(resources.admission), locks: strings(resources.locks) },
     hub: { verbs: strings(hub.verbs), attrs: strings(hub.attrs), allowed: strings(hub.allowed) }, wrap_attrs: strings(row.wrap_attrs),
-    definition: { file: text(object(row.definition).file), from: resolved(object(row.definition).from) },
+    definition: { file: text(record(row.definition).file), from: resolved(record(row.definition).from) },
     skill: skill ? { name: text(skill.name), description: text(skill.description), file: text(skill.file), from: resolved(skill.from),
       commands: strings(skill.commands) } : null,
     host_effective: { models: strings(effective.models), from: text(effective.from) },
@@ -149,12 +149,12 @@ function laneStep(value: unknown, index: number): LaneStep {
 
 /** `pf workflows show`'s document (WFG §1.1); its loader errors are pf validate's (WFC-*, errors). */
 export function lane(value: unknown): Lane {
-  const row = object(value);
+  const row = record(value);
   if (typeof row.name !== 'string' || !row.name || !Array.isArray(row.steps)) throw garbled();
-  const lock = object(row.landing_lock);
+  const lock = record(row.landing_lock);
   return {
     name: row.name, source: row.source === 'builtin' || row.source === 'workspace' ? row.source : '', ok: row.ok === true,
-    errors: findings(list(row.errors).map(item => ({ ...object(item), severity: 'error', rule: 'load' }))), description: text(row.description),
+    errors: findings(list(row.errors).map(item => ({ ...record(item), severity: 'error', rule: 'load' }))), description: text(row.description),
     acceptance: row.acceptance === 'none' ? 'none' : 'required', exclusive: row.exclusive === true, max_rewinds: count(row.max_rewinds),
     landing_lock: text(lock.enter) && text(lock.exit) ? { enter: text(lock.enter), exit: text(lock.exit) } : null,
     epic: row.epic === true, steps: row.steps.map(laneStep),
@@ -163,10 +163,10 @@ export function lane(value: unknown): Lane {
 
 function review(value: unknown): ReviewItem[] {
   return list(value).flatMap((item): ReviewItem[] => {
-    const entry = object(item);
+    const entry = record(item);
     if (entry.kind === 'script' && text(entry.path)) {
       return [{ kind: 'script', path: text(entry.path), sha256: text(entry.sha256), size: count(entry.size),
-        referenced_by: list(entry.referenced_by).map(ref => ({ step: text(object(ref).step), via: text(object(ref).via) })),
+        referenced_by: list(entry.referenced_by).map(ref => ({ step: text(record(ref).step), via: text(record(ref).via) })),
         ...(typeof entry.text === 'string' ? { text: entry.text } : {}) }];
     }
     if (entry.kind === 'key' && text(entry.key)) {
@@ -182,23 +182,23 @@ const finals = new Set(['completed', 'failed_gate', 'cancelled', 'blocked', 'awa
 /** `pf workflows simulate`'s document (WFG §3.2). */
 export function simulation(value: unknown): Simulation | null {
   if (!value || typeof value !== 'object') return null;
-  const row = object(value);
+  const row = record(value);
   const scenarios = list(row.scenarios).map((item): SimRun => {
-    const run = object(item);
+    const run = record(item);
     return {
       name: text(run.name), file: text(run.file), auto: text(run.auto), ok: run.ok === true, error: text(run.error),
       final: (finals.has(run.final as string) ? run.final : '') as SimRun['final'], steps: strings(run.steps), asks: count(run.asks),
       rewinds: count(run.rewinds),
-      timeline: list(run.timeline).map(object).filter(event => typeof event.kind === 'string' && typeof event.seq === 'number')
+      timeline: list(run.timeline).map(record).filter(event => typeof event.kind === 'string' && typeof event.seq === 'number')
         .map(event => event as SimRun['timeline'][number]),
-      expect: run.expect && typeof run.expect === 'object' ? object(run.expect) : null, mismatches: strings(run.mismatches),
+      expect: run.expect && typeof run.expect === 'object' ? record(run.expect) : null, mismatches: strings(run.mismatches),
     };
   });
   return { ok: row.ok === true && scenarios.every(run => run.ok), scenarios };
 }
 
 function workflowRow(value: unknown, source: WorkflowRow['source']): WorkflowRow {
-  const row = object(value);
+  const row = record(value);
   if (typeof row.name !== 'string' || !row.name) throw garbled();
   return { name: row.name, source, description: text(row.description), steps: maybeCount(row.steps), stepIds: strings(row.stepIds),
     ok: typeof row.ok === 'boolean' ? row.ok : null, errors: count(row.errors), shadowed: row.shadowed === true,
@@ -206,31 +206,31 @@ function workflowRow(value: unknown, source: WorkflowRow['source']): WorkflowRow
 }
 
 function draftRow(value: unknown): DraftRow {
-  const row = object(value);
+  const row = record(value);
   if (typeof row.id !== 'string' || !row.id || typeof row.lane !== 'string') throw garbled();
   return { id: row.id, lane: row.lane, head: count(row.head), ok: row.ok === true, updatedAt: count(row.updatedAt), rejected: row.rejected === true,
     matchesPublished: row.matchesPublished === true };
 }
 
 function revSummary(value: unknown): RevSummary {
-  const row = object(value);
+  const row = record(value);
   return { rev: count(row.rev), author: row.author === 'ai' || row.author === 'owner' ? row.author : 'import', note: text(row.note),
     at: count(row.at), ok: row.ok === true, errors: count(row.errors), warnings: count(row.warnings) };
 }
 
 function draft(value: unknown): Draft {
-  const row = object(value);
-  const head = object(row.draft);
-  const rev = object(row.rev);
+  const row = record(value);
+  const head = record(row.draft);
+  const rev = record(row.rev);
   if (typeof head.id !== 'string' || !head.id || typeof head.lane !== 'string' || !Array.isArray(rev.files)) throw garbled();
-  const rejected = row.rejected && typeof row.rejected === 'object' ? object(row.rejected) : undefined;
-  const published = row.published && typeof row.published === 'object' ? object(row.published) : undefined;
+  const rejected = row.rejected && typeof row.rejected === 'object' ? record(row.rejected) : undefined;
+  const published = row.published && typeof row.published === 'object' ? record(row.published) : undefined;
   return {
     id: head.id, lane: head.lane, workspace: text(head.workspace), head: count(head.head), editing: head.editing === true,
     rev: {
       ...revSummary(rev),
-      files: rev.files.flatMap(item => typeof object(item).path === 'string' && typeof object(item).text === 'string'
-        ? [{ path: object(item).path as string, text: object(item).text as string }] : []),
+      files: rev.files.flatMap(item => typeof record(item).path === 'string' && typeof record(item).text === 'string'
+        ? [{ path: record(item).path as string, text: record(item).text as string }] : []),
       findings: findings(rev.findings), review: review(rev.review), simulate: simulation(rev.simulate),
       show: rev.show && typeof rev.show === 'object' ? lane(rev.show) : null,
     },
@@ -243,23 +243,23 @@ function draft(value: unknown): Draft {
 }
 
 const workItems = (value: unknown): WorkItemRef[] => list(value).map(item => {
-  const row = object(item);
+  const row = record(item);
   return { id: text(row.id), project: text(row.project), profile: text(row.profile), status: text(row.status), goal: text(row.goal),
     ...(text(row.slug) ? { slug: text(row.slug) } : {}) };
 });
 
 function fileDiffs(value: unknown): FileDiff[] {
   return list(value).map(item => {
-    const row = object(item);
+    const row = record(item);
     return { path: text(row.path), status: row.status === 'added' || row.status === 'removed' ? row.status : 'modified',
       patch: text(row.patch), added: count(row.added), removed: count(row.removed) };
   });
 }
 
 function publishPreview(value: unknown): PublishPreview {
-  const row = object(value);
+  const row = record(value);
   if (typeof row.contentHash !== 'string' || typeof row.reviewHash !== 'string') throw garbled();
-  const target = object(row.target);
+  const target = record(row.target);
   return {
     rev: count(row.rev), contentHash: row.contentHash, reviewHash: row.reviewHash, ok: row.ok === true,
     refusal: text(row.refusal) || null, findings: findings(row.findings), review: review(row.review),
@@ -285,8 +285,8 @@ export async function listWorkflows(workspace: string, signal?: AbortSignal): Pr
 /** A lane of the workspace's lane set, built-in or its own (WFS §1.2). */
 export async function readWorkflow(name: string, workspace: string, signal?: AbortSignal): Promise<WorkflowDetail> {
   const row = await request(`${base}/${encodeURIComponent(name)}${scoped(workspace)}`, { signal });
-  const texts = Object.entries(object(row.texts)).flatMap(([path, value]) => typeof value === 'string' ? [{ path, text: value }] : []);
-  const entries = <T,>(value: unknown, map: (item: Json) => T) => Object.fromEntries(Object.entries(object(value)).map(([key, item]) => [key, map(object(item))]));
+  const texts = Object.entries(record(row.texts)).flatMap(([path, value]) => typeof value === 'string' ? [{ path, text: value }] : []);
+  const entries = <T,>(value: unknown, map: (item: Json) => T) => Object.fromEntries(Object.entries(record(value)).map(([key, item]) => [key, map(record(item))]));
   return {
     lane: lane(row.show), texts, version: maybeCount(row.version),
     definitions: entries(row.definitions, item => ({ from: resolved(item.from), text: typeof item.text === 'string' ? item.text : null })),
@@ -308,7 +308,7 @@ export async function deleteWorkflow(name: string, workspace: string, expect: st
 
 export const stalePreview = (error: unknown) => error instanceof HostError && error.code === 'stale-preview' ? error.body.preview : undefined;
 export const deletePreviewOf = (value: unknown): DeletePreview => {
-  const row = object(value);
+  const row = record(value);
   return { lane: text(row.lane), workItems: workItems(row.workItems), queueIssues: strings(row.queueIssues), expect: text(row.expect) };
 };
 

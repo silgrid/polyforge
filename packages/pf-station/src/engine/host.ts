@@ -71,22 +71,9 @@ export class EngineRefusal extends Error {
   }
 }
 
-/** POST /ops/drain's request (Go opsDrainRoute). */
-export interface DrainRequest {
-  upgrade: boolean;
-  force: boolean;
-}
-
-/** POST /ops/drain's 200 answer; a refusal (no --upgrade, busy Cells without --force) throws PfError DAEMON-400/409. */
-export interface DrainAnswer {
-  upgrading: true;
-  forced: boolean;
-  detail: string;
-}
-
 /** The assembled station engine. */
 export interface EngineHost {
-  /** the station's Router: the socket face serves it; F1 calls `router.transport(identity)` in process */
+  /** the station's Router: the socket face serves it; F1 calls `router.dispatch(req, identity)` in process */
   readonly router: Router;
   /** the resolved socket path */
   readonly socket: string;
@@ -101,10 +88,6 @@ export interface EngineHost {
   readonly done: Promise<number>;
   /** Stops every Cell (in parallel) and then the socket, in the W72 order. Idempotent: later callers wait for the first. */
   shutdown(cause: string): Promise<void>;
-  /** GET /status's Host aggregate (no profile): the default Cell's facts, every Cell's jobs and block, the Host counts. */
-  status(q?: { harnesses?: boolean }): Promise<cli.StatusResponse>;
-  /** POST /ops/drain: sets the Host-wide upgrade drain first, then judges every Cell. */
-  drain(req: DrainRequest): Promise<DrainAnswer>;
 }
 
 /**

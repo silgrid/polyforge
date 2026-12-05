@@ -99,11 +99,6 @@ export class LoadError extends Error {
     this.dir = dir;
     this.errors = errors;
   }
-
-  /** HasCode: whether one of the defects carries code. */
-  hasCode(code: string): boolean {
-    return this.errors.some((c) => c.code === code);
-  }
 }
 
 /** AsLoadError: errs as a LoadError for dir (null when there are none). */

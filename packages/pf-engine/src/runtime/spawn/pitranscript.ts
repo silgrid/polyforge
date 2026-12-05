@@ -23,6 +23,7 @@ import { sessionPathFor } from '../core/index.ts';
 import type { Config } from '../state/index.ts';
 import { claudeConfigDir, stepAgentSessionsDir } from './stepagentdir.ts';
 import { syncSubagentTranscripts } from './subagents.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** Go: locateSlack — how far before the spawn moment a live transcript's mtime may sit. */
 export const locateSlackMs = 2_000;
@@ -197,7 +198,7 @@ export async function syncLiveTranscript(cfg: Pick<Config, 'harnessRoot'>, capsu
   try {
     await copyReadonly(src, dst);
   } catch (err) {
-    process.stderr.write(`runtime: transcript sync before commit failed: ${errText(err)}\n`);
+    process.stderr.write(`runtime: transcript sync before commit failed: ${errorText(err)}\n`);
   }
 }
 
@@ -277,6 +278,3 @@ function byteOrder(a: string, b: string): number {
   return Buffer.compare(Buffer.from(a), Buffer.from(b));
 }
 
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}

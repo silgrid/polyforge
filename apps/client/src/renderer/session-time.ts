@@ -23,28 +23,45 @@ export function absoluteTime(at: number): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-// One clock for every row: it ticks every 30 s while anything reads it, so the relative times move on by themselves.
-const tickMs = 30_000;
-let now = Date.now();
-let timer: ReturnType<typeof setInterval> | undefined;
-const listeners = new Set<() => void>();
+// One clock per cadence, shared by everything that reads it, ticking while anything does: the sidebar's relative times
+// move on every 30 s, a running task's elapsed time every second. Read while nothing ticks it, it is renewed once it is
+// a cadence old, so a reader that just started never shows an old time.
+type Clock = { now: number; timer?: ReturnType<typeof setInterval>; subscribe: (listener: () => void) => () => void; read: () => number };
+const clocks = new Map<number, Clock>();
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  if (!timer) {
-    now = Date.now();
-    timer = setInterval(() => {
-      now = Date.now();
-      for (const notify of listeners) notify();
-    }, tickMs);
-  }
-  return () => {
-    listeners.delete(listener);
-    if (!listeners.size) { clearInterval(timer); timer = undefined; }
+function clock(everyMs: number): Clock {
+  const known = clocks.get(everyMs);
+  if (known) return known;
+  const listeners = new Set<() => void>();
+  const made: Clock = {
+    now: Date.now(),
+    subscribe(listener) {
+      listeners.add(listener);
+      if (!made.timer) {
+        made.now = Date.now();
+        made.timer = setInterval(() => {
+          made.now = Date.now();
+          for (const notify of listeners) notify();
+        }, everyMs);
+      }
+      return () => {
+        listeners.delete(listener);
+        if (!listeners.size) { clearInterval(made.timer); made.timer = undefined; }
+      };
+    },
+    read() {
+      if (!made.timer && Date.now() - made.now >= everyMs) made.now = Date.now();
+      return made.now;
+    },
   };
+  clocks.set(everyMs, made);
+  return made;
 }
 
-/** The shared clock's time, at most 30 s old. */
-export function useNow(): number {
-  return useSyncExternalStore(subscribe, () => now);
+const still = () => () => undefined;
+
+/** The time on the shared clock of `everyMs` (30 s by default), at most that old; `ticking` false holds it still. */
+export function useNow(everyMs = 30_000, ticking = true): number {
+  const source = clock(everyMs);
+  return useSyncExternalStore(ticking ? source.subscribe : still, source.read);
 }

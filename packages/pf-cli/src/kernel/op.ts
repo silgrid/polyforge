@@ -25,7 +25,7 @@ export interface EngineRequest {
   method: string;
   /** the request target: the route path plus "?" and the encoded query when there is one */
   path: string;
-  /** extra request headers (e.g. X-PF-User); the carrier adds its own (Host, Content-Length, Authorization, X-PF-Profile) */
+  /** extra request headers; the carrier adds its own (Host, Content-Length, Authorization, X-PF-Profile) */
   headers?: Readonly<Record<string, string>>;
   /** the body bytes (JSON); null/undefined = none */
   body?: Uint8Array | null;

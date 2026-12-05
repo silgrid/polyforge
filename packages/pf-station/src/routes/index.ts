@@ -5,14 +5,14 @@
 // Two layers, as in Go: the Host's own rows, then the routed Cell's. Each station module declares its rows in one
 // table (Route: scope, method, path and the handler its dependencies make) and registers it in a loop; the assembly's
 // STATION_ROUTES (engine/station.ts) gathers the tables, and test/engine/routes.test.ts pins the set. dispatch(req,
-// identity) is the station's EngineTransport (C0 F5): the socket face calls it after the token guard established
+// identity) is the station's in-process transport (C0 F5): the socket face calls it after the token guard established
 // the caller, and the workstation service (F1) calls it in-process with the user identity. The Cell comes from the
 // identity (the X-PF-Profile of the user face, the token's claims of an agent), never from a request header.
 
-import type { EngineRequest, EngineResponse, EngineTransport } from '@polyforge/pf-cli/kernel';
+import type { EngineRequest, EngineResponse } from '@polyforge/pf-cli/kernel';
 import type { Claims } from '@polyforge/pf-engine/token';
 import { ERROR_CODES, envelopeLine } from '@polyforge/pf-core/contract';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import { guardRefusal } from '../guard/index.ts';
 import { compile, match, parseTarget, type Pattern, type Target } from './match.ts';
 
@@ -157,11 +157,6 @@ export class Router {
     return req.method === 'HEAD' ? { ...res, body: EMPTY } : res;
   }
 
-  /** The EngineTransport of one caller (F1: the workstation service's in-process calls, identity = the user). */
-  transport(identity: Identity): EngineTransport {
-    return { request: (req) => this.dispatch(req, identity) };
-  }
-
   /** The rows served, the Host's first, each table in registration order. */
   routes(): StationRoute[] {
     return [...this.#host, ...this.#cell].map((p) => p.row.route);
@@ -176,9 +171,7 @@ export class Router {
     } catch (e) {
       return answerErrorOf(e);
     }
-    // the Cell's own guard (Go refuseStepOrigin inside d.handler()): a no-op after the Host's, kept for forward()
-    const refusal = guardRefusal(ex.method, ex.target.decoded, ex.identity, null);
-    if (refusal !== '') return answerError(ERROR_CODES.ErrDaemonForbidden, refusal);
+    // no second guard: dispatch judged this exchange's method, path and identity before either table
     const m = match(this.#cell, ex.method, ex.target.segments);
     if (m.row !== null) return this.#run(m.row, m.params, cell, ex);
     const allow = [...new Set([...hostAllow, ...m.allow])].sort();
@@ -289,7 +282,7 @@ export function answerError(code: string, detail: string): EngineResponse {
 export function answerErrorOf(err: unknown): EngineResponse {
   const pe = asPfError(err);
   if (pe !== null) return envelope(pe);
-  return answerError(ERROR_CODES.ErrDaemonInternal, err instanceof Error ? err.message : String(err));
+  return answerError(ERROR_CODES.ErrDaemonInternal, errorText(err));
 }
 
 function envelope(e: PfError): EngineResponse {

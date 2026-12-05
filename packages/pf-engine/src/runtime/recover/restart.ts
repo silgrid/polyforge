@@ -22,7 +22,7 @@
 import { gotext } from '@polyforge/pf-core/config';
 import { ERROR_CODES, type api } from '@polyforge/pf-core/contract';
 import { at } from '@polyforge/pf-core/crashpoint';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import {
   EventCloseRefused, FinishBlocked, FinishPaused, RTFinished, call, claim, claimRefused, closeParked, closePending,
   closeRetryNote, dropJob, errAbandoned, errStopped, hubUnavailable, isStaleSession, newJob, parkKindRelease,
@@ -37,7 +37,7 @@ import {
 } from '../state/index.ts';
 import { isCredentialRefused, isPermanentPushRejection } from '../../gitops/index.ts';
 import {
-  boundedFail, cancelIfRequested, errText, killAgentTree, logf, parkClose, reapOrphansOf, recoverCore, recoverSeams,
+  boundedFail, cancelIfRequested, killAgentTree, logf, parkClose, reapOrphansOf, recoverCore, recoverSeams,
   tryTransition,
 } from './recover.ts';
 
@@ -195,7 +195,7 @@ export async function reconcile(r: Runtime, wi: string): Promise<void> {
       retry(r, j);
       return;
     }
-    if (err !== null) logf(`runtime: ${wi}: claiming journal replay: ${errText(err)}`);
+    if (err !== null) logf(`runtime: ${wi}: claiming journal replay: ${errorText(err)}`);
     if (j !== null && j.state === StateClaiming) dropJob(r, j); // the restart's placeholder: the claim settled otherwise
     if (jobOf(r, wi) !== j) return; // the claim's own job (or nothing) now: settled
   }
@@ -237,7 +237,7 @@ export async function replayable(r: Runtime, e: claimingRec): Promise<void> {
     err = x;
   }
   if (err !== null && !claimRefused(err)) {
-    throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, `${e.work_item_id}: claiming entry kept (aihub verify failed): ${errText(err)}`);
+    throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, `${e.work_item_id}: claiming entry kept (aihub verify failed): ${errorText(err)}`);
   }
   if (err === null && v !== null && v.matches) return;
   await clearClaimingSession(r, e.work_item_id, e.session_id);
@@ -304,7 +304,7 @@ export async function finishSealLocally(r: Runtime, j: JobCore, reason: string, 
   try {
     await sealReadOnly(j.capsuleDir);
   } catch (err) {
-    logf(`runtime: ${j.wi}: read-only seal incomplete: ${errText(err)}`);
+    logf(`runtime: ${j.wi}: read-only seal incomplete: ${errorText(err)}`);
   }
   const terr = tryTransition(j, StateDone);
   if (terr !== null) logf(`runtime: ${j.wi}: sealing job could not reach DONE: ${terr.message}`);
@@ -350,7 +350,7 @@ export async function endBlockedAtHub(r: Runtime, j: JobCore, secret: string, no
   try {
     const v = await r.hub.sessionVerify(j.wi, secret);
     if (!v.matches) {
-      logf(`runtime: ${j.wi}: blocked close failed (${errText(err)}) but the session no longer holds the work item (status ${v.status}) — settled`);
+      logf(`runtime: ${j.wi}: blocked close failed (${errorText(err)}) but the session no longer holds the work item (status ${v.status}) — settled`);
       return closeSettled;
     }
   } catch {
@@ -361,7 +361,7 @@ export async function endBlockedAtHub(r: Runtime, j: JobCore, secret: string, no
     parkRefused(r, j, EventCloseRefused, StateEndPending, asError(err));
     return closeRefused;
   }
-  logf(`runtime: ${j.wi}: session-end(blocked) failed (will retry): ${errText(err)}`);
+  logf(`runtime: ${j.wi}: session-end(blocked) failed (will retry): ${errorText(err)}`);
   return closeRetry;
 }
 
@@ -399,13 +399,13 @@ export async function closeBlocked(r: Runtime, j: JobCore, pushChain: boolean): 
         try {
           const v = await r.hub.sessionVerify(j.wi, secret);
           if (!v.matches) {
-            logf(`runtime: ${j.wi}: blocked-close chain push failed (${errText(perr)}) and the session no longer holds the work item (status ${v.status}) — settled without it`);
+            logf(`runtime: ${j.wi}: blocked-close chain push failed (${errorText(perr)}) and the session no longer holds the work item (status ${v.status}) — settled without it`);
             return closeSettled;
           }
         } catch {
           // unanswered: the push is retried before the close
         }
-        logf(`runtime: ${j.wi}: blocked-close chain push failed (will retry before the close): ${errText(perr)}`);
+        logf(`runtime: ${j.wi}: blocked-close chain push failed (will retry before the close): ${errorText(perr)}`);
         return closeRetry;
       }
       // a size refusal's paths and range join the close's note, kept with the record so a retried close carries them
@@ -419,12 +419,12 @@ export async function closeBlocked(r: Runtime, j: JobCore, pushChain: boolean): 
       } catch {
         // Go: the local head is "" when it does not read
       }
-      logf(`runtime: ${j.wi}: blocked-close chain push permanently rejected — closing without it (local head ${local} stays in the capsule): ${errText(perr)}`);
+      logf(`runtime: ${j.wi}: blocked-close chain push permanently rejected — closing without it (local head ${local} stays in the capsule): ${errorText(perr)}`);
       tap(r, j.wi, 'push_failed', pushFailedBody({
         phase: 'blocked-close',
         permanent: true,
         local_head: local,
-        error: errText(perr),
+        error: errorText(perr),
         note: 'the hub permanently refused the chain push; the blocked close goes out without it and the unpushed commits stay in the local capsule',
       }, perr));
     }
@@ -455,7 +455,7 @@ export async function fence(r: Runtime, j: JobCore): Promise<void> {
   } catch (err) {
     throw new PfError(
       ERROR_CODES.ErrDaemonHubUnavailable,
-      `${j.wi}: the restart has not verified this work item's session yet (aihub: ${errText(err)}); nothing was done`,
+      `${j.wi}: the restart has not verified this work item's session yet (aihub: ${errorText(err)}); nothing was done`,
     );
   }
   if (!v.matches) {
@@ -580,7 +580,7 @@ export async function reconcileRecord(r: Runtime, j: JobCore, attachCause: strin
     v = await r.hub.sessionVerify(wi, rec.session_id);
   } catch (err) {
     if (claimRefused(err)) {
-      logf(`runtime: ${wi}: session verify refused: ${errText(err)}`);
+      logf(`runtime: ${wi}: session verify refused: ${errorText(err)}`);
       if (rec.state === StateEndPending || rec.state === StateSealing) {
         // the record's close already ran its aftermath once: a refusal is a final answer, parked here
         parkRefused(r, j, EventSessionVerifyOutage, rec.state, new SessionVerifyOutageError(wi, asError(err)));
@@ -589,7 +589,7 @@ export async function reconcileRecord(r: Runtime, j: JobCore, attachCause: strin
       await blockUnrecoverable(r, j, new SessionVerifyOutageError(wi, asError(err)));
       throw err;
     }
-    throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, `${wi}: session verify failed (nothing was resumed; retrying): ${errText(err)}`);
+    throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, `${wi}: session verify failed (nothing was resumed; retrying): ${errorText(err)}`);
   }
   if (!v.matches) {
     if (rec.state === StateEndPending) {
@@ -640,8 +640,8 @@ export async function reconcileRecord(r: Runtime, j: JobCore, attachCause: strin
         // stopOp already parked the record (close_refused): a deterministic refusal, not an outage
         return ResumeClosed;
       }
-      tap(r, wi, 'pending_close_replay_failed', { reason: rec.stop_reason ?? '', error: errText(err) });
-      throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, `${wi}: pending close replay failed (record kept, retrying): ${errText(err)}`);
+      tap(r, wi, 'pending_close_replay_failed', { reason: rec.stop_reason ?? '', error: errorText(err) });
+      throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, `${wi}: pending close replay failed (record kept, retrying): ${errorText(err)}`);
     }
     return ResumeClosed;
   }
@@ -656,9 +656,9 @@ export async function reconcileRecord(r: Runtime, j: JobCore, attachCause: strin
     } catch (err) {
       if (claimRefused(err) && !isStaleSession(err)) {
         parkRefused(r, j, EventCloseRefused, rec.state, asError(err));
-        throw conflict(`${wi}: the hub refused the pending operator pause replay (${errText(err)}); the record stays paused and is not retried automatically`);
+        throw conflict(`${wi}: the hub refused the pending operator pause replay (${errorText(err)}); the record stays paused and is not retried automatically`);
       }
-      throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, `${wi}: pending pause replay failed (retrying): ${errText(err)}`);
+      throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, `${wi}: pending pause replay failed (retrying): ${errorText(err)}`);
     }
     j.pauseSettled = true;
     throw conflict(`${wi}: its pending operator pause was replayed; the record stays paused`);
@@ -714,13 +714,13 @@ export async function attach(r: Runtime, j: JobCore): Promise<void> {
   try {
     await persist(r);
   } catch (err) {
-    throw new PfError(ERROR_CODES.ErrDaemonInternal, errText(err));
+    throw new PfError(ERROR_CODES.ErrDaemonInternal, errorText(err));
   }
   try {
     await r.hub.sessionAttach(j.wi, { work_item_id: j.wi, session_id: j.sessionID, machine_id: r.cfg.machineID ?? '' });
   } catch (err) {
     if (asPfError(err) !== null) throw err;
-    throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, 'session attach: ' + errText(err) + '; nothing was resumed');
+    throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, 'session attach: ' + errorText(err) + '; nothing was resumed');
   }
   if (r.signal.aborted) {
     // the shutdown came while the attach was on the wire: the hub says running under our session
