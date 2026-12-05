@@ -395,6 +395,8 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     await expect(address).toHaveValue('Office2.Example.com');
     await expect(add.getByRole('status').filter({ hasText: '已把协议设为 HTTP，端口 8080 移到「对外端口」。' })).toBeVisible();
     await expect(add.getByText('HTTP 会明文传输密钥，只适合内网或 VPN。')).toBeVisible();
+    // HTTP only on a loopback host (dev.31): this one is refused until HTTPS is chosen.
+    await expect(add.getByRole('alert')).toHaveText('远程主机只能用 HTTPS；HTTP 只用于 localhost、127.0.0.0/8 或 ::1。');
     // The access address follows each field; the old 「主机地址的端口应为 …」 cannot happen.
     await port.fill('80');
     await expect(access).toHaveText('访问地址：http://office2.example.com');
@@ -416,10 +418,13 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     await expect(port).toHaveAttribute('aria-invalid', 'true');
     await expect(access).toHaveText('访问地址：—');
     await port.fill('8443');
-    // IPv6 is written in brackets; the installer takes a DNS name or IPv4 only.
+    // IPv6 is written in brackets and installed so (install-workstation.sh takes it since dev.31).
     await address.fill('2001:DB8::1');
     await expect(access).toHaveText('访问地址：https://[2001:db8::1]:8443');
-    await expect(add.getByRole('alert')).toHaveText('新建主机的地址须为域名或 IPv4 地址。');
+    await expect(add.getByRole('alert')).toHaveCount(0);
+    await add.getByText(ssh.manualInstall).click();
+    await expect(add.getByLabel('安装命令')).toContainText("--scheme https --host '[2001:db8::1]' --port 8443 ");
+    await add.getByText(ssh.manualInstall).click();
     await address.fill('office.example.com');
     await expect(add.getByRole('alert')).toHaveText('已添加这个连接地址。');
 
