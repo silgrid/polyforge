@@ -12,7 +12,7 @@ import { createClientState, maxClientStateRequestBytes } from './client-state.ts
 import { createDevices } from './devices.ts';
 import { authorizedCwd } from './config.ts';
 import type { Config } from './config.ts';
-import { readSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload, sessionFileText, workspacePlaceId } from './files.ts';
+import { readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload, sessionFileText, workspacePlaceId } from './files.ts';
 import type { WorkspacePlace } from './files.ts';
 import { sessionImageRoute } from './history-images.ts';
 import { forkSession, rewindSession } from './fork.ts';
@@ -810,17 +810,18 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       authorizeRequest(token);
       return json(res, 200, result);
     }
-    const filesRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/(files|file-preview|file-image|file-search|workspace-search)$/.exec(path);
+    const filesRoute = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/(files|file-preview|file-image|file-search|file-index|workspace-search)$/.exec(path);
     if (filesRoute) {
       if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-      const route = filesRoute[2] as 'files' | 'file-preview' | 'file-image' | 'file-search' | 'workspace-search';
+      const route = filesRoute[2] as 'files' | 'file-preview' | 'file-image' | 'file-search' | 'file-index' | 'workspace-search';
       // workspace-search asks for a session: its link, its directory searched already, its own workspace first.
       const session = route === 'workspace-search' ? store.sessions.get(filesRoute[1]) : filePlace(filesRoute[1]);
       if (!session) throw new HttpError(404, 'Session not found.');
       const own = (place: WorkspacePlace) => Number(place.path === workspaces.workspaceOf(session.cwd));
       // file-search: a reply's file link not found where it says (files.ts searchSessionFiles); workspace-search: nor
-      // anywhere in the session's directory (searchWorkspaces).
+      // anywhere in the session's directory (searchWorkspaces); file-index: the files the composer's 「@」 menu filters.
       const result = route === 'file-search' ? await searchSessionFiles(workspace, session.cwd, url.search)
+        : route === 'file-index' ? await indexSessionFiles(workspace, session.cwd, url.search)
         : route === 'workspace-search' ? await searchWorkspaces(workspace, workspacePlaces().sort((a, b) => own(b) - own(a)), url.search, session.cwd)
         : await readSessionFiles(workspace, session.cwd, url.search, route, Boolean(workspaces.deletedAt(session.cwd)));
       authorizeRequest(token);
