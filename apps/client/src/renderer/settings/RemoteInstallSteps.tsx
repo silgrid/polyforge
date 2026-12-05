@@ -267,7 +267,8 @@ export function CheckList({ checks, dockerInstall, facts, busy, docker }: {
       {item.fix && <CommandBlock label={item.message} text={item.fix} />}
       {item.id === 'docker' && item.status === 'fail' && dockerInstall && (dockerInstall.auto
         ? item.action === 'install-docker' && (docker.open ? docker.panel
-          : <div className="workstation-dialog-actions"><Button size="small" kind="primary" disabled={busy} onClick={docker.onOpen}>{dockerCopy.action}</Button></div>)
+          // Secondary: the footer's 「开始安装」 leads this step (K21).
+          : <div className="workstation-dialog-actions"><Button size="small" disabled={busy} onClick={docker.onOpen}>{dockerCopy.action}</Button></div>)
         : <p className="workstation-dialog-note workstation-dialog-manual-docker">
           {dockerInstall.reason === 'systemd' ? dockerCopy.noSystemd : dockerCopy.unsupported(facts.system)}{'\n'}{dockerCopy.manual}</p>)}
     </div>

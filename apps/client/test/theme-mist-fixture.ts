@@ -54,12 +54,15 @@ export async function signIn(page: Page) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
-/** Opens 设置 (on a phone through the session navigation) and picks `label` among the 主题 swatches. */
+/**
+ * Opens 设置 (on a phone through the session navigation, then 外观 from its list of pages) and picks `label` among the
+ * 主题 swatches.
+ */
 export async function pickTheme(page: Page, label: string) {
-  if (!(await rail(page).getByRole('button', { name: '设置', exact: true }).isVisible())) {
-    await page.getByRole('button', { name: '会话导航', exact: true }).click();
-  }
+  const phone = !(await rail(page).getByRole('button', { name: '设置', exact: true }).isVisible());
+  if (phone) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  if (phone) await settingsDialog(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '外观', exact: true }).click();
   const theme = settingsDialog(page).getByRole('group', { name: /^主题/ });
   await theme.getByText(label, { exact: true }).click();
   await expect(theme.getByRole('radio', { name: label })).toBeChecked();
