@@ -334,16 +334,18 @@ def sc_flap(origin):
     LAB_.release("eth0")
 
 
-def sc_eth(origin):
-    """A real outage: eth0 down for 4 s (no other network), as Wi-Fi → nothing → Wi-Fi."""
+def sc_eth(origin, down_s=4):
+    """A real outage: eth0 down for `down_s` seconds (default 4; no other network), as Wi-Fi → nothing → Wi-Fi; the
+    page must come back without a tap."""
+    name = "eth" if down_s == 4 else f"eth{down_s}"
     LAB_.release_eth1(); time.sleep(3)
-    set_marker("eth"); t0 = now_dev()
+    set_marker(name); t0 = now_dev()
     # eth1 down meanwhile, else it becomes the default and eth0 (adb) is torn down when it comes back
-    root("nohup sh -c \"ip link set eth1 down; sleep 1; ip link set eth0 down; sleep 4; ip link set eth0 up\" >/dev/null 2>&1 &")
-    time.sleep(20)
+    root(f"nohup sh -c \"ip link set eth1 down; sleep 1; ip link set eth0 down; sleep {down_s}; ip link set eth0 up\" >/dev/null 2>&1 &")
+    time.sleep(16 + down_s)
     adb_back()
     time.sleep(8)
-    measure("eth", t0, origin, "eth", expect_recoveries=0, allow_more=True)
+    measure(name, t0, origin, name, expect_recoveries=0, allow_more=True)
 
 
 def sc_idle(origin, minutes):
@@ -537,7 +539,7 @@ def main():
         for s in args.scenarios.split(","):
             name, _, n = s.partition(":")
             log(f"scenario {s}")
-            simple = {"second": sc_second, "lp": sc_lp, "flap": sc_flap, "eth": sc_eth, "outage": sc_outage, "unavailable": sc_unavailable}
+            simple = {"second": sc_second, "lp": sc_lp, "flap": sc_flap, "outage": sc_outage, "unavailable": sc_unavailable}
             try:
                 if name in simple:
                     simple[name](a.origin)
@@ -549,6 +551,8 @@ def main():
                     sc_keepalive(a.origin, int(n) if n else 12)
                 elif name == "restart":
                     sc_restart(a, int(n) if n else 15)
+                elif name == "eth":
+                    sc_eth(a.origin, int(n) if n else 4)
                 else:
                     raise ValueError(f"unknown scenario {s}")
             except Exception as e:  # noqa: BLE001

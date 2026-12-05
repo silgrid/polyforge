@@ -100,7 +100,7 @@ python3 -I e2e/run_e2e_ts.py --work <dir> --s0-work <redroid.sh WORK>
 ```
 
 ```sh
-# AND4: reconnect scenarios (network flap with a second network, LinkProperties, eth0 down (断网), tailnet path outage,
+# AND4: reconnect scenarios (network flap with a second network, LinkProperties, eth0 down (断网, eth[:seconds]), tailnet path outage,
 # host restart (restart[:seconds]: the station process stops and starts again, the page must come back by itself), 503,
 # background 2/15 min, idle, 后台保持连接); screenshots of every shell screen; the security gate on the built APKs (no
 # hook in the owner's APK)
