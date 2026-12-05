@@ -219,6 +219,19 @@ add(
     'lane/skills/s1.md': T('no front matter\n'),
   }),
 );
+// the step key access (polyforge#286 dev.31): its own key set, the session-only keys, the composition with defaults.access
+add(
+  step('step/access-ok', 'access: {files: read-only, network: open, deny: [push, "cmd:  docker \\t push   *  ", destructive]}\n'),
+  step('step/access-empty', 'access: {}\n', {}, HEAD + 'defaults:\n  access: {}\n'),
+  step('step/access-session-keys', 'access: {autonomy: ask, confirm: [push], enforce: hard, files: workspace}\n', {}, HEAD + 'defaults:\n  access: {enforce: soft}\n'),
+  step('step/access-unknown-dup', 'access:\n  paths: [repos]\n  files: any\n  files: workspace\n'),
+  step('step/access-bad-values', 'access: {files: everywhere, network: true, deny: [rm, "cmd:", "cmd:  ", "cmd:a\\u0001b", push, push, "cmd:git push", "cmd:git  push", 7]}\n'),
+  step('step/access-not-map', 'access: [files]\n', {}, HEAD + 'defaults:\n  access: off\n'),
+  step('step/access-deny-not-list', 'access: {deny: push, network: closed}\n'),
+  lane('step/access-compose', HEAD + 'defaults:\n  access: {network: open, deny: [install]}\nsteps:\n' +
+    '  - id: work\n  - id: check\n    access: {deny: ["cmd:docker push *"]}\n' +
+    '  - id: fix\n    access: {deny: [], network: off, files: workspace}\n'),
+);
 const skillVariants: [string, FileSpec][] = [
   ['bad-yaml', T('---\nname: [\n---\nbody\n')],
   ['not-map', T('---\n- a\n---\nbody\n')],

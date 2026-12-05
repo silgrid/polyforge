@@ -46,7 +46,7 @@ test('the authoring skill states check\'s lint codes, layout and high-risk keys 
   for (const [c, w] of lintCodes) assert.deepEqual(got.get(c), { severity: w.severity, rule: w.rule }, c);
   for (const c of got.keys()) assert.ok(lintCodes.has(c), `the skill names ${c}, which check never reports`);
   for (const p of authoringLayout) assert.ok(doc.includes('`' + p + '`'), `layout entry ${p}`);
-  for (const k of ['hub.verbs', 'hub.attrs', 'resources.locks', 'exclusive', 'landing_lock', 'human_mergeable', 'waivable', 'fast_check_proof.command', 'facts_proof.command']) {
+  for (const k of ['hub.verbs', 'hub.attrs', 'resources.locks', 'exclusive', 'landing_lock', 'human_mergeable', 'waivable', 'fast_check_proof.command', 'facts_proof.command', 'access.network']) {
     assert.ok(doc.includes('`' + k + '`'), `high-risk key ${k}`);
   }
   const row = readFileSync(join(repo, 'skills', 'polyforge', 'SKILL.md'), 'utf8').split('\n').filter((l) => l.startsWith('| write a workflow')).pop() ?? '';

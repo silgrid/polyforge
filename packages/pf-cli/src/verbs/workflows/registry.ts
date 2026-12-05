@@ -156,8 +156,8 @@ const StatusLanes: GoType<{ version?: string; workflows_dir?: string }> = go.str
   go.field('workflows_dir', go.string, 'omitempty'),
 ]);
 
-/** hostLanes: one GET /status on the Host socket: the workflows dir and the station's version. */
-export async function hostLanes(cli: CliContext): Promise<HostLanes> {
+/** hostLanes: one GET /status on the Host socket: the workflows dir and the station's version (verb names the refusal's caller). */
+export async function hostLanes(cli: CliContext, verb = 'workflows'): Promise<HostLanes> {
   let st: { version?: string; workflows_dir?: string } | null = null;
   try {
     st = decode(StatusLanes, (await callEngine(cli.engineFor('', cli.hostSocket()), 'GET', '/status')).toString('utf8'));
@@ -165,7 +165,7 @@ export async function hostLanes(cli: CliContext): Promise<HostLanes> {
     st = null;
   }
   const root = st?.workflows_dir ?? '';
-  if (root === '') throw new Error('no lane set — the station does not answer or names no workflows dir; start the station (the workstation launcher runs it)');
+  if (root === '') throw new Error(`${verb}: no lane set — the station does not answer or names no workflows dir; start the station (the workstation launcher runs it)`);
   return { root, release: st?.version ?? '' };
 }
 
@@ -232,10 +232,11 @@ export interface PublicVersion {
 
 /**
  * readPublicVersion: name@vN (the newest for null) — a tombstone's versions included — with its archive fetched by
- * its content hash, the hash re-computed and the files held to the layout and limits before anything reads them.
+ * its content hash, the hash re-computed and the files held to the layout and limits before anything reads them
+ * (read: the workflow when the caller already read it).
  */
-export async function readPublicVersion(hub: AihubClient, ref: VersionRef): Promise<PublicVersion> {
-  const workflow = await onRegistry(hub.getWorkflow(ref.name));
+export async function readPublicVersion(hub: AihubClient, ref: VersionRef, read?: api.Workflow): Promise<PublicVersion> {
+  const workflow = read ?? (await onRegistry(hub.getWorkflow(ref.name)));
   const want = ref.version ?? workflow.latest_version;
   const version = (workflow.versions ?? []).find((v) => v.version === want);
   if (version === undefined) throw new PfError(ERROR_CODES.ErrCoreNotFound, `workflow ${ref.name} has no version v${want} (its newest is v${workflow.latest_version})`);
@@ -257,16 +258,25 @@ export async function readPublicVersion(hub: AihubClient, ref: VersionRef): Prom
 
 /**
  * laneSummary: the lane's per-step access summary and its looser keys (OD-AM15), through the authorization model's
- * one summarizer. A step's access is the loader's — until the lane key `access` lands (AUTH-STEP-KEY) every step
- * keeps the built-in default; whoever merges second passes each step's `access` here.
+ * one summarizer. A step's access is the loader's composed one (its own `access`, else `defaults.access`; undefined:
+ * the built-in default).
  */
 export function laneSummary(lane: Lane): LaneAccessSummary {
-  return summarizeLane(lane.steps.map((s) => ({ id: s.id })));
+  return summarizeLane(lane.steps.map((s) => ({ id: s.id, access: s.access })));
 }
 
 /** looserText: the looser keys as one phrase ("step build network open, …"). */
 export function looserText(looser: readonly LooserKey[]): string {
   return looser.map((k) => `step ${k.step} ${k.key} ${k.value}`).join(', ');
+}
+
+/**
+ * looserRefusal: why a clone or an install of `what` waits for its operator (null: it does not) — access looser than
+ * the default is written only when confirmed (OD-AM15).
+ */
+export function looserRefusal(what: string, looser: readonly LooserKey[], confirmed: boolean): string | null {
+  if (looser.length === 0 || confirmed) return null;
+  return `${what} is looser than the default access — ${looserText(looser)}; confirm it (--yes)`;
 }
 
 /**

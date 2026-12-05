@@ -8,7 +8,7 @@ import { go } from '../../src/contract/gotype.ts';
 import { Codes, ContractVersion } from '../../src/workflow/contract.ts';
 import { sortedGo } from '../../src/gostd/text.ts';
 import {
-  budgetKeys, defaultsKeys, defKeys, fastCheckProofKeys, hubKeys, laneKeys, object, onFailKeys, Properties,
+  accessKeys, budgetKeys, defaultsKeys, defKeys, fastCheckProofKeys, hubKeys, laneKeys, object, onFailKeys, Properties,
   removedKeys, resourcesKeys, skillKeys, stepKeys, type JSONSchema, type KeySpec,
 } from '../../src/workflow/registry.ts';
 
@@ -28,17 +28,20 @@ export function keySets(): KeySet[] {
     { name: 'fast_check_proof', keys: fastCheckProofKeys },
     { name: 'facts_proof', keys: fastCheckProofKeys },
     { name: 'on_fail', keys: onFailKeys }, { name: 'resources', keys: resourcesKeys }, { name: 'hub', keys: hubKeys },
-    { name: 'budget', keys: budgetKeys }, { name: 'definition', keys: defKeys }, { name: 'skill', keys: skillKeys },
+    { name: 'access', keys: accessKeys }, { name: 'budget', keys: budgetKeys }, { name: 'definition', keys: defKeys }, { name: 'skill', keys: skillKeys },
   ];
 }
 
-/** enumValues: the closed values a key's schema allows (its enum, or its items' enum). */
+/** enumValues: the closed values a key's schema allows (its enum, or its items' enum, an anyOf's enums among them). */
 export function enumValues(s: JSONSchema | null): string[] {
   if (s === null) return [];
   const items = s['items'];
   if (items !== undefined && typeof items === 'object' && items !== null) s = items as JSONSchema;
   const vs = s['enum'];
-  return Array.isArray(vs) ? (vs as string[]) : [];
+  const out = Array.isArray(vs) ? [...(vs as string[])] : [];
+  const alts = s['anyOf'];
+  for (const a of Array.isArray(alts) ? (alts as JSONSchema[]) : []) if (Array.isArray(a['enum'])) out.push(...(a['enum'] as string[]));
+  return out;
 }
 
 /** RegistryDump: the whole registry as stable text (contract.v1.golden). */

@@ -1,8 +1,9 @@
 # knobs.tsv: every test-only switch of the product (lane TESTA, Lody item 6), read by lib/knob-audit.py.
 # Columns (tab-separated): name  kind  class  reach  where  note
 #   kind   env (process environment) | build-env (build scripts only) | android-extra (intent extra) | android-file
-#          (a file in the app's private dir) | android-component (an exported component) | ios | hook (a string that
-#          must never be in a shipped JS bundle) | marker (a test-only code path without a name of its own)
+#          (a file in the app's private dir) | android-component (a component: the APK check reports it exported, in
+#          the package but not exported, or absent) | ios | hook (a string that must never be in a shipped JS bundle) |
+#          marker (a test-only code path without a name of its own)
 #   class  bypass (can replace or switch off a signature, sha256 or TLS-trust check: must be unreachable in a release)
 #          trust (redirects a trust-relevant endpoint, the checks stay on) | test (timing, tracing, fault injection,
 #          names) | debug (debug builds only) | build (build/packaging scripts, never at run time)
@@ -52,3 +53,4 @@ finishHandle	marker	test	none	packages/pf-engine/src/driver/loop/start.ts	export
 ClaudeBackgroundTools	marker	test	none	packages/pf-engine/src/runtime/spawn/claudespawn.ts	a comment only: Go's test-only tool list is not ported (the TS test carries its own); nothing to switch
 autoAnswerBeforeCommit	marker	test	none	packages/pf-engine/src/seams/driver.ts	driver option: a test hook inside the automatic reply's serialized section; code only (tests pass a function, the station never sets it)
 autoAnswerChecked	marker	test	none	packages/pf-engine/src/seams/driver.ts	driver option: a test hook at every automatic-reply check; code only (tests pass a function, the station never sets it)
+PreviewOptions.proc	marker	test	none	workstation/service/preview.ts	createPreview options proc (a stand-in for /proc) and uid (the user whose listeners are forwarded): code only; the station (service/station.ts) passes neither, no environment or config reaches them (tests pass a temp directory)

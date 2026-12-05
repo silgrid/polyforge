@@ -103,7 +103,7 @@ async function startCapsule(front: string): Promise<string> {
 // polyforge#286 dev.30 PARKKEY: a relaunch over a snapshot a newer pf wrote (a step key this pf does not know, after
 // a rollback) parks the capsule blocked kind contract and runs nothing, instead of failing on the adapter's strict load.
 test('start over a snapshot with an unknown key parks it blocked (kind contract) and spawns nothing', { timeout: 20_000 }, async () => {
-  const dir = await startCapsule('steps:\n  - { id: fix, access: read-only }\n');
+  const dir = await startCapsule('steps:\n  - { id: fix, newer_key: x }\n');
   const sp = new StartSpawner();
   const ctl = new AbortController();
   try {
@@ -113,7 +113,7 @@ test('start over a snapshot with an unknown key parks it blocked (kind contract)
     const ex = JSON.parse(await readFile(join(dir, 'runtime-state', 'execution.json'), 'utf8')) as Record<string, unknown>;
     assert.equal(ex['workflow_status'], 'blocked');
     const reason = String(ex['blocked_reason']);
-    assert.ok(contractBlocked(reason) && reason.includes('steps[0](fix).access') && reason.includes('upgrade pf'), reason);
+    assert.ok(contractBlocked(reason) && reason.includes('steps[0](fix).newer_key') && reason.includes('upgrade pf'), reason);
     assert.equal(sp.params.length, 0, 'nothing was dispatched');
     await assert.rejects(h.ownerMessage(AbortSignal.timeout(1_000), 'hi', 'owner'), /no driver runs this work item: its lane snapshot cannot run on this pf/);
   } finally {

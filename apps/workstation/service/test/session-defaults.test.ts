@@ -185,7 +185,8 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   const { harnessDefaults: [piDefaults, claudeDefaults] } = await app.ok(defaultsPath);
   const startable = (row: { permission: { presets: { id: string; available: boolean }[] } }) =>
     row.permission.presets.filter(preset => preset.available).map(preset => preset.id);
-  assert.deepEqual(startable(piDefaults), ['allow-all']);
+  // Pi's soft points run under the policy extension; its hard ones need the restricted Pi's prerequisites, unmet here.
+  assert.deepEqual(startable(piDefaults), ['allow-all', 'ask', 'guard']);
   assert.deepEqual(startable(claudeDefaults), ['allow-all', 'ask', 'guard']);
   assert.equal((await app.send(defaultsPath, { harness: 'pi', access: { ...presets.workspace, autonomy: 'ask' } })).status, 409);
   assert.equal((await app.send(defaultsPath, { harness: 'claude', access: presets.workspace })).status, 409);

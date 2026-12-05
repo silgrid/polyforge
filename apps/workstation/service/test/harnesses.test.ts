@@ -392,7 +392,8 @@ if (args.includes('--version')) {
   const resumed = (await readFile(cliLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   assert.ok(resumed.some(row => row.args.includes(piSession) && row.bin === join(prefix, 'lib', 'node_modules', piPackage, 'dist/bundle/cli.js')));
   assert.ok(resumed.some(row => row.args.includes('--resume') && row.args.includes(sessionId) && row.bin === native.bin));
-  assert.deepEqual(startable(await restarted.ok(`/api/sessions/${piSession}/permissions`)), ['allow-all']);
+  // Pi's soft points run under the policy extension; its hard ones need the restricted Pi's prerequisites, unmet here.
+  assert.deepEqual(startable(await restarted.ok(`/api/sessions/${piSession}/permissions`)), ['allow-all', 'ask', 'guard']);
   assert.equal((await restarted.send(`/api/sessions/${piSession}/permissions`, { access: presets['read-only'] })).status, 409);
   assert.equal((await restarted.send(permissions, { access: presets.workspace })).status, 409);
   await restarted.station.close();

@@ -15,9 +15,10 @@ import { basename, join } from 'node:path';
 import { isPlaceholder, loadFileConfig, loadWorkspaceYAML, resolveSteps, type Catalog, type WorkspaceConfig } from '@polyforge/pf-core/config';
 import { go, GoTyped, type GoType } from '@polyforge/pf-core/contract';
 import {
-  acceptanceCriteria, contractErrorText, ContractVersion, LockMerge, resourcesHolds, SkillsDir, SourceWorkspace, WorkflowFile,
+  acceptanceCriteria, contractErrorText, ContractVersion, LockMerge, mappingNode, resourcesHolds, SkillsDir, SourceWorkspace, WorkflowFile,
   type Lane, type Step,
 } from '@polyforge/pf-core/workflow';
+import { relaxations } from '@polyforge/harness/access';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import {
   cwdWorkspace, emitJSON, exists, goAbs, isDir, laneFiles, loadLaneDir, onlyFlags, S, stringFlag, Wrapped,
@@ -355,6 +356,15 @@ class Linter {
     if (s.waivable) this.reviewKey('waivable', s.id, s.keyLine('waivable'), p + '.waivable', 'true');
     if (s.fastCheckProof !== null) this.reviewKey('fast_check_proof.command', s.id, s.keyLine('fast_check_proof'), p + '.fast_check_proof.command', s.fastCheckProof.command);
     if (s.factsProof !== null) this.reviewKey('facts_proof.command', s.id, s.keyLine('facts_proof'), p + '.facts_proof.command', s.factsProof.command);
+    // an access value looser than the built-in default (today network open), at the layer that declares it
+    const r = relaxations(s.access);
+    for (const key of ['files', 'network', 'deny'] as const) {
+      if (r[key] !== 'looser') continue;
+      const own = mappingNode(s.node('access'), key);
+      const value = String(s.access?.[key]);
+      if (own !== null) this.reviewKey('access.' + key, s.id, own.line, p + '.access.' + key, value);
+      else this.reviewKey('access.' + key, s.id, this.lane.keyLine('defaults'), 'defaults.access.' + key, value);
+    }
   }
 
   reviewKey(key: string, step: string, line: number, yamlPath: string, value: string): void {

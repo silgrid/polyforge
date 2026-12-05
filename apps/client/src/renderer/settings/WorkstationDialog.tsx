@@ -7,7 +7,7 @@ import { LOCAL_ORIGIN } from '../../shared/local-workstation-bridge.ts';
 import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import {
   DEFAULT_DATA_DIR, DEFAULT_DOCKER_OPTIONS, DEFAULT_SSH_PORT, DEFAULT_SSH_USER, DEFAULT_WORKSPACE_DIR, installAddressIssue,
-  installCommand, installerOutcome, installPathIssue, keyIssue, linkedWorkspaceDir, nameIssue, normalizeInstallPath, parseAddress, parseLimit,
+  installCommand, installerOutcome, installPathIssue, keyIssue, linkedWorkspaceDir, loopbackHost, nameIssue, normalizeInstallPath, parseAddress, parseLimit,
   installAddress, parseOrigin, parsePort, parseSshTarget, resourceIssue, splitHostAddress, splitPastedAddress, sshAuthIssue,
   sshTargetIssue,
 } from '../../shared/workstation-install.ts';
@@ -495,8 +495,11 @@ export function WorkstationDialog({ hosts, onClose }: WorkstationDialogProps) {
     if (action === 'upgrade') {
       const origin = parseOrigin(host.origin);
       if (!origin.ok) return;
+      // An HTTP host on a non-loopback address is reinstalled over HTTPS on the same host and port, as the installer's
+      // --upgrade moves it (dev.31); the saved one follows it when it is added again.
+      const scheme = origin.scheme === 'http' && !loopbackHost(origin.host) ? 'https' : origin.scheme;
       return startRun({ kind: 'host', key: { kind: 'keep', container: host.container }, plan: {
-        scheme: origin.scheme, host: origin.host, port: origin.port, dataDir: host.dataDir,
+        scheme, host: origin.host, port: origin.port, dataDir: host.dataDir,
         workspaceDir: host.workspaceDir ?? normalizeInstallPath(workspaceDir), ...definedLimits(limits), ...startAihub,
       } });
     }

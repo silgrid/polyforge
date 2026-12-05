@@ -4,7 +4,7 @@
  * computes the file diffs (WFS interface §2.6).
  */
 
-import type { Lane, LaneStep } from './workflow-client.ts';
+import type { Lane, LaneStep, StepAccess } from './workflow-client.ts';
 
 export type FileText = { path: string; text: string };
 
@@ -127,6 +127,32 @@ export function reviewChecklist(review: readonly ReviewItem[], files: readonly F
   ];
 }
 
+// ---- A step's access (workflow contract, "access keys") ----
+
+const filesWords = { any: '不限', workspace: '仅工单目录', 'read-only': '不改仓库' } as const;
+const networkWords = { open: '开', off: '关' } as const;
+const denyWords = (deny: readonly string[]) => deny.length ? deny.join('、') : '无';
+
+/** Every key of a step's access in words, the built-in default of an undeclared key marked (the inspector). */
+export function accessText(access: StepAccess | undefined): string {
+  const mark = (declared: boolean) => declared ? '' : '（默认）';
+  return [
+    `文件 ${filesWords[access?.files ?? 'any']}${mark(access?.files !== undefined)}`,
+    `联网 ${networkWords[access?.network ?? 'off']}${mark(access?.network !== undefined)}`,
+    `禁止 ${denyWords(access?.deny ?? [])}${mark(access?.deny !== undefined)}`,
+  ].join(' · ');
+}
+
+/** The keys a step's access declares, in one short phrase; '' when none (the step table). */
+export function accessSummary(access: StepAccess | undefined): string {
+  const parts = [
+    access?.files !== undefined && `文件 ${filesWords[access.files]}`,
+    access?.network !== undefined && `联网 ${networkWords[access.network]}`,
+    access?.deny !== undefined && `禁止 ${denyWords(access.deny)}`,
+  ].filter((part): part is string => Boolean(part));
+  return parts.length ? `工具权限 ${parts.join('，')}` : '';
+}
+
 // ---- The editor's patch cards (workflow-patch.tsx) ----
 
 /**
@@ -156,7 +182,7 @@ const stepFields: [string, (step: LaneStep) => unknown][] = [
   ['门禁', step => step.gate], ['失败回退至', step => step.on_fail], ['可豁免', step => step.waivable], ['可跳过', step => step.skippable],
   ['仅回退', step => step.rewind_only], ['人工确认点', step => step.protected_stop], ['可人工合并', step => step.human_mergeable],
   ['能力档', step => step.model_tier], ['候选模型', step => step.model_candidates], ['预算', step => step.budget],
-  ['资源', step => step.resources], ['AIHub 授权', step => step.hub.verbs], ['收尾属性', step => step.wrap_attrs],
+  ['资源', step => step.resources], ['AIHub 授权', step => step.hub.verbs], ['工具权限', step => step.access ?? null], ['收尾属性', step => step.wrap_attrs],
   ['Skill', step => step.skill && [step.skill.name, step.skill.from, step.skill.commands]], ['定义', step => step.definition.from],
 ];
 const laneFields: [string, (lane: Lane) => unknown][] = [
