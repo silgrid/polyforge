@@ -8,12 +8,16 @@ import { createFixture } from './fixture.mjs';
 import { pwaManifest } from '../pwa-manifest.mjs';
 
 const assets = resolve(process.env.CLIENT_FIXTURE_ASSETS ?? '.cache/browser-fixture');
-await build({
-  configFile: false, root: 'src/renderer', base: './', mode: 'fixture', plugins: [react(), bootGuard(), pwaManifest(), lazyStyles()],
-  // As vite.web.config.ts: elkjs is not shipped, mermaid's ELK layout gets the stub.
-  resolve: { alias: [{ find: /^elkjs(?:\/.*)?$/, replacement: resolve('src/renderer/elk-unsupported.ts') }] },
-  build: { outDir: assets, emptyOutDir: true },
-});
+// One server per parallel slot (playwright.config.ts): slot 0's builds the renderer, the others start after it is up
+// (Playwright starts its web servers one after another) and serve the same files (CLIENT_FIXTURE_BUILD=0).
+if (process.env.CLIENT_FIXTURE_BUILD !== '0') {
+  await build({
+    configFile: false, root: 'src/renderer', base: './', mode: 'fixture', plugins: [react(), bootGuard(), pwaManifest(), lazyStyles()],
+    // As vite.web.config.ts: elkjs is not shipped, mermaid's ELK layout gets the stub.
+    resolve: { alias: [{ find: /^elkjs(?:\/.*)?$/, replacement: resolve('src/renderer/elk-unsupported.ts') }] },
+    build: { outDir: assets, emptyOutDir: true },
+  });
+}
 const server = createFixture({ assets }).listen(Number(process.env.CLIENT_FIXTURE_PORT), '127.0.0.1');
 // CLIENT_FIXTURE_LOG (playwright.config.ts): one line per request, fresh each start; a failed test gets its slice as
 // fixture-server.log (test/failure-evidence-reporter.mjs, README「失败证据」).

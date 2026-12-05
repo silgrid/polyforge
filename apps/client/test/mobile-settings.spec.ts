@@ -281,7 +281,8 @@ test.describe('opened at a place, the phone app', () => {
     const fixture = createFixture({});
     const handle = fixture.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
     // As settings-place.spec.ts: the page served as is, so JSX through esbuild rather than the React plugin's preamble.
-    const vite = await createVite({ configFile: false, cacheDir: join(info.project.outputDir, 'mobile-settings-vite'),
+    // A cache per worker slot: the three phone projects run this file at the same time (playwright.config.ts).
+    const vite = await createVite({ configFile: false, cacheDir: join(info.project.outputDir, `mobile-settings-vite-${info.parallelIndex}`),
       optimizeDeps: { entries: ['test/settings-place-fixture.tsx'] }, esbuild: { jsx: 'automatic' },
       server: { middlewareMode: true, ws: false, watch: null }, logLevel: 'warn' });
     closeVite = () => vite.close();
