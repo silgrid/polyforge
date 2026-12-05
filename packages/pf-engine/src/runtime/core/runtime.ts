@@ -797,9 +797,14 @@ export interface ResolvedLane {
  * cannot carry it; rejects a failed fetch.
  */
 export async function resolveLane(r: Runtime, project: string, bundle: string, pin: api.LanePin | null, capsuleDir = ''): Promise<ResolvedLane | null> {
-  const set = laneSet(r, project);
+  let set = laneSet(r, project);
   if (set.builtin === '') return null;
   if (pin === null) {
+    if (!set.resolve(bundle).ok && r.cfg.publicLanes) {
+      // a name in no source as last read: the project may have installed it since (read again, at most every recentMs)
+      const installed = await r.cfg.publicLanes.recent(project).catch(() => null);
+      if (installed !== null) set = new LaneSet(set.builtin, set.user, installed);
+    }
     const res = set.resolve(bundle);
     if (!res.ok) return null;
     const own = pinFor(set, bundle);

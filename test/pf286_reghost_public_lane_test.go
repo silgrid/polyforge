@@ -138,10 +138,30 @@ func wiPin(t *testing.T, inst *v1Install, wi string) *api.LanePin {
 	return w.LanePin
 }
 
+// pfViaStation runs the pf CLI against d with no stand-in front: its /aihub calls reach the station's own proxy,
+// the create proxy that pins a lane (the harness's business commands relay /aihub straight to the hub instead).
+func pfViaStation(t *testing.T, d *v1Daemon, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(d.inst.pfPath, append([]string{"--config", hermeticConfigPath(t)}, args...)...)
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "PF_SERVER=") && !strings.HasPrefix(kv, "PF_API_KEY=") && !strings.HasPrefix(kv, "PF_DAEMON_SOCKET=") {
+			env = append(env, kv)
+		}
+	}
+	cmd.Env = append(append(env, "PF_USER_ID=usr_root"), underTest.cliEnv(d.sock)...)
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("pf %v through the station: %v (stdout %q stderr %q)", args, err, stdout.String(), stderr.String())
+	}
+	return stdout.String()
+}
+
 // fileThrough files an execution ticket on lane through d's station (pf file create: the create proxy pins it).
 func fileThrough(t *testing.T, d *v1Daemon, goal, lane string, actions []map[string]any) string {
 	t.Helper()
-	out := d.pf(t, "--json", "file", "create", "--project", v1Project, "--goal", goal, "--bundle", lane, "--content", v1AcceptanceContent)
+	out := pfViaStation(t, d, "--json", "file", "create", "--project", v1Project, "--goal", goal, "--bundle", lane, "--content", v1AcceptanceContent)
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -167,6 +187,23 @@ func fileDirect(t *testing.T, inst *v1Install, goal, lane string, actions []map[
 	}
 	if err := json.Unmarshal(raw, &wi); err != nil || wi.ID == "" {
 		t.Fatalf("create work item answer: %v (%s)", err, raw)
+	}
+	inst.setPlan(t, wi.ID, actions)
+	inst.trackWI(wi.ID)
+	return wi.ID
+}
+
+// fileWithPin files an execution ticket on lane straight at AIHub with an explicit lane_pin (a dev.31 station's
+// create, as a host that does not pin cannot make it: the G4 rollback cases).
+func fileWithPin(t *testing.T, inst *v1Install, goal, lane string, pin api.LanePin, actions []map[string]any) string {
+	t.Helper()
+	var wi struct {
+		ID string `json:"id"`
+	}
+	if err := inst.client.Do("POST", "/api/v1/work-items", map[string]any{
+		"project": v1Project, "goal": goal, "content": v1AcceptanceContent, "bundle_name": lane, "lane_pin": pin,
+	}, &wi); err != nil || wi.ID == "" {
+		t.Fatalf("create a pinned work item: %v", err)
 	}
 	inst.setPlan(t, wi.ID, actions)
 	inst.trackWI(wi.ID)

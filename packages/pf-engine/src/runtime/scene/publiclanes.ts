@@ -19,6 +19,9 @@ import { summarizeLane, type StepAccess } from '@polyforge/harness/access';
 /** How long a project's installs serve the synchronous readers before a background refresh. */
 export const installsTTLMs = 60_000;
 
+/** A lane not found by name reads the installs again at most this often (a lane missing for good costs one read per window). */
+export const recentMs = 10_000;
+
 /** The registry routes a Cell reads (AihubClient satisfies it). */
 export interface PublicLanesHub {
   projectWorkflows(project: string): Promise<api.WorkflowInstallsList>;
@@ -79,6 +82,13 @@ export class PublicLanes {
    */
   async refresh(project: string): Promise<InstalledLane[]> {
     return (await this.fresh(project)).lanes;
+  }
+
+  /** recent: project's installs, read again unless the last read is younger than minAgeMs (a lane not found by name). */
+  async recent(project: string, minAgeMs = recentMs): Promise<InstalledLane[]> {
+    const k = this.#known.get(project);
+    if (k !== undefined && this.#now() - k.atMs < minAgeMs) return k.lanes;
+    return this.refresh(project);
   }
 
   /**
