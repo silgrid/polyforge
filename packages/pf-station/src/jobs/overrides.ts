@@ -449,7 +449,7 @@ export function overrideWriteRoute(deps: JobsDeps): RouteHandler {
         'exactly one action per request: models (set), clear_models, tier (set), clear_tier, skip (true/false), param (set) or clear_param',
       );
     }
-    const operator = (r.operator ?? '') !== '' ? r.operator! : (req.headers['x-pf-user'] ?? '');
+    const operator = r.operator ?? '';
     const scene = await resolveOverrideScene(cell, wi, item, engine);
     // polyforge#79: a queued work item's write is the attrs-key face (params) or the local pending record (tier)
     if (scene.posture === OverridePostureQueued) {

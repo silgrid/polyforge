@@ -76,8 +76,7 @@ export function answerRoute(deps: JobsDeps): RouteHandler {
     if (wi === '') wi = req.params['wi']!;
     const p = decodeStrict(AnswerPayload, req.body);
     const text = p.answer_text ?? '';
-    let by = p.answered_by ?? '';
-    if (by === '') by = req.headers['x-pf-user'] ?? '';
+    const by = p.answered_by ?? '';
     // the automatic reply's reserved author (polyforge#239): a normal `pf answer` may not claim it
     if (by === AutoAnswerBy) {
       return answerError(

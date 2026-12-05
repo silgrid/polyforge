@@ -1,9 +1,9 @@
 {
   "recording": "cli-unit (re-recorded from a TS pf: packages/pf-cli/test/replay/record.ts)",
-  "commit": "4fdcfb8d282263ffdef7e7b41675573c0015149e",
-  "describe": "src/v0.3.0-dev.28-1103-g4fdcfb8d",
-  "pf_under_test": "lane/dev30/DEL D6 (no model-health line)",
-  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --drop <file> --only TestC5OpsIntegrateIsGone,TestOpsStatusRendersTheOriginKind,TestDaemonFaceVerbExitCodeGoldens,TestStatusSessionColumnsRawDecodeRender,TestW291SharedCwdWithoutProjectIsRefused,TestOpsStatusModelHealthSummary",
+  "commit": "ea5162bccd99ad498becd307be03e512ec09ad7f",
+  "describe": "src/v0.3.0-dev.28-1104-gea5162bc",
+  "pf_under_test": "lane/dev30/DEL D11 (no X-PF-User header)",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestAnswerRelaysTheWords,TestFollowUpResolvesLikeAnyCellCommand,TestOverrideNextDispatchHelpAndView,TestDaemonFaceVerbExitCodeGoldens,TestOverrideTierCLI,TestPF25OverrideVerbViewAndActions,TestW291SharedCwdRoutesByProject,TestW79OverrideQueuedFace,TestW78OverrideParamFlags",
   "format": "packages/pf-cli/test/replay/golden.ts (file comment)",
   "files": 355,
   "first_recording": {
