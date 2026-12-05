@@ -906,7 +906,9 @@ export class AihubClient {
   //
   // An AIHub that predates the registry, or one whose store lacks the
   // v0.3.1 schema, answers each of these the router's plain-text 404:
-  // AihubError HTTP-404 (registryAbsent tells it apart). Reachability:
+  // AihubError HTTP-404 (registryAbsent tells it apart). The frozen Go
+  // client predates them, so no Go vector holds them:
+  // test/aihub-registry-client.test.ts pins their wire. Reachability:
   // station code and the CLI's own process only, as every method here.
 
   /** The public workflows by name (the tombstones too with includeDeleted), each with its newest version. */
