@@ -115,7 +115,7 @@ test('a Claude tier resolves to its first Claude model the catalog lists, with i
   await tiers({ strong: ['pi:fixture/swift'], cheap: ['claude:gone'] });
   await service.refresh();
   assert.equal((await published()).model, 'inherit');
-  assert.match(((await service.read(noop)).harnesses.claude.model.effective as any).reason, /都不在 Claude Code 的模型目录里/);
+  assert.match(((await service.read(noop)).harnesses.claude.model.effective as any).reason, /能力档 \S+ 没有可用的 Claude Code 模型，子代理沿用父会话的模型。/);
   await service.write({ harness: 'claude', field: 'model', value: 'tier:strong' }, noop);
   assert.deepEqual((await service.read(noop)).harnesses.claude.model.effective,
     { kind: 'fallback', tier: 'strong', reason: '能力档 strong 没有 Claude Code 模型，子代理沿用父会话的模型。' });
