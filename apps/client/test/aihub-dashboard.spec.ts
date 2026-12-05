@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/dashboard/*, apps/client/src/shared/dashboard.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/app-shell.css
+// carries: apps/client/src/renderer/dashboard/*, packages/shared/src/dashboard.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/app-shell.css
 // The left rail's AIHub page (design v2 §15 B1–B4, B8, B12; v1 §11 A1, A3, A4, A7, A9): the page against the browser
 // fixture, its /api/dashboard* routes answered by aihub-dashboard-fixture.ts.
 import { expect, test } from '@playwright/test';

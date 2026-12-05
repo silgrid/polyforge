@@ -179,7 +179,7 @@ function reposOf(value: unknown): { held: HeldRepo[]; repos: ProjectRepoRow[]; b
   return { held, repos, ...(block ? { block } : {}) };
 }
 
-function projectOf(value: unknown, me: ProjectsMe | undefined):
+export function projectOf(value: unknown, me: ProjectsMe | undefined):
   { row: ProjectRow; members: ProjectMemberRow[]; repos: ProjectRepoRow[]; reposBlock?: string } | undefined {
   const doc = record(value);
   const id = line(doc?.id, 128);

@@ -3,7 +3,7 @@
 // /api/dashboard*); every change is a jump — 「去设置 ›」, 「去答复 ›」, 「在「工单」中打开 ›」 (v2 §15 B2).
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CellRef } from '@polyforge/shared';
-import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '../../shared/dashboard.ts';
+import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '@polyforge/shared';
 import { aihubName } from '../aihub-label.ts';
 import type { ClientState } from '../client-state.ts';
 import { FailureReason } from '../ReadFailure.tsx';

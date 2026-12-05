@@ -3,7 +3,7 @@
 // jumps: 「去答复 ›」, 「在「工单」中打开 ›」, 「去设置 › 工作空间」.
 import { useEffect, useRef, useState } from 'react';
 import type { JobDetail } from '../../shared/contract.ts';
-import type { DashboardItem, DashboardProject, Row } from '../../shared/dashboard.ts';
+import type { DashboardItem, DashboardProject, Row } from '@polyforge/shared';
 import { jobDetail, listFailure, workflowSteps } from '../../shared/jobs-wire.ts';
 import { dateTime, statusLabel, stepLabel } from '../WorkStepPreview.tsx';
 import { Button } from '../ui/index.ts';

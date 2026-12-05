@@ -2,7 +2,7 @@
 // through the page's one host request (hostJson). A read polls while the page is visible and pauses while it is hidden,
 // reading at once when it shows again (v2 §12).
 import { useCallback, useEffect, useState } from 'react';
-import type { DashboardLens, DashboardStatus } from '../../shared/dashboard.ts';
+import type { DashboardLens, DashboardStatus } from '@polyforge/shared';
 import { HostError, hostJson } from '../host-login.ts';
 
 /** A read that failed: the host's sentence (or the page's), the HTTP status, and the host's longer words (「详情」). */

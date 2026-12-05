@@ -1,10 +1,10 @@
 // The host's /api/dashboard* routes for the AIHub 大盘 specs (apps/workstation/service/README.md「AIHub 大盘」, the wire
-// shapes of src/shared/dashboard.ts), answered from fixed data in the page's own routes; everything else is the browser
+// shapes of @polyforge/shared dashboard.ts), answered from fixed data in the page's own routes; everything else is the browser
 // fixture (fixture.mjs). Ten machines' worth of work: 112 running, 3 paused, 6 blocked, 37 queued on AIHub `default`.
 import type { Page } from '@playwright/test';
 import type {
   AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardMachines, DashboardOverview, DashboardProject, DashboardStatus, Row,
-} from '../src/shared/dashboard.ts';
+} from '@polyforge/shared';
 
 export const me = { id: 'usr_lin', displayName: '林', kind: 'human' as const };
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
