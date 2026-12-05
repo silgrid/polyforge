@@ -15,7 +15,11 @@
 #  - User node, entrypoint enter-station.sh, cmd boot-station.sh;
 #  - W/image-<arch>/image-id.txt "<id> linux/<arch>".
 # amd64 is exported for Linux: `docker save <id> | zstd -19` → W/host/polyforge-base-<v>-amd64.tar.zst (the channel's
-# base/amd64/ file the installer pins; name as package-installer.sh requires); arm64 goes to the Mac in mac.
+# base/amd64/ file the installer pins; name as package-installer.sh requires). arm64 is exported for the Mac (MACSPLIT,
+# dev.31: the app carries no image and downloads this one): kiri/export-base.mjs (docker image save by ID, zstd -19, the
+# expansion checked with Node's zstd as start.mjs reads it) → W/host/polyforge-base-<v>-arm64.tar.zst (the channel's
+# base/arm64/ file) and W/host/polyforge-base-<v>-arm64.json (its base.json + manifestDigest from the archive's
+# index.json: what stage.sh's base/arm64 envelope and mac.sh's W/mac-base.json read).
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -103,6 +107,22 @@ if ! dry; then
   rm -f "$W/host/index.json"
   (cd "$W/host" && sha256sum "$host_file" > "$host_file.sha256")
   say "Linux 主机镜像 $host_file $(stat -c %s "$W/host/$host_file") B sha256 $(cut -d ' ' -f1 "$W/host/$host_file.sha256")"
+fi
+# Mac: the arm64 host image as the channel's base/arm64 file.
+arm_file=polyforge-base-$VERSION-arm64.tar.zst
+arm_id=$(dryval '<arm64 镜像 ID>' cut -d ' ' -f1 "$W/image-arm64/image-id.txt")
+run rm -rf "$W/host-arm64"
+run_in "$P" "$L/images-export-arm64.log" flock "$HEAVY_LOCK" node workstation/kiri/export-base.mjs "$arm_id" "$VERSION" "$W/host-arm64"
+note "W/host/$arm_file ← W/host-arm64/base.tar.zst（硬链接）；W/host/${arm_file%.tar.zst}.json ← base.json + manifestDigest（index.json 一个镜像）"
+if ! dry; then
+  ln "$W/host-arm64/base.tar.zst" "$W/host/$arm_file"
+  digest=$(zstd -dcq "$W/host/$arm_file" | tar -xOf - index.json | jq -r 'if (.manifests | length) == 1 then .manifests[0].digest else "" end')
+  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || die "$arm_file 的 index.json 不是一个镜像"
+  jq --arg d "$digest" '. + {manifestDigest: $d}' "$W/host-arm64/base.json" > "$W/host/${arm_file%.tar.zst}.json"
+  [[ $(jq -r '[.platform, .version, .level, .stage0, .imageId] | map(tostring) | join(" ")' "$W/host/${arm_file%.tar.zst}.json") == \
+     "linux/arm64 $VERSION $BASE_LEVEL $STAGE0 $arm_id" ]] || die "$arm_file 的 base.json 不是 linux/arm64 $VERSION L$BASE_LEVEL stage0 $STAGE0 $arm_id"
+  (cd "$W/host" && sha256sum "$arm_file" > "$arm_file.sha256")
+  say "Mac 主机镜像 $arm_file $(stat -c %s "$W/host/$arm_file") B sha256 $(cut -d ' ' -f1 "$W/host/$arm_file.sha256")"
 fi
 run docker buildx rm "$builder"
 created=0

@@ -7,7 +7,9 @@
 # PF_STATION_USER: the user who runs the installer, whom the image's
 # entrypoint becomes, with IS_SANDBOX for root, and for HTTPS the Caddy image's ID)
 # and supplies the project name, WORKSTATION_IMAGE (the host image's ID),
-# PF_STATION_ORIGIN, WORKSTATION_HTTPS_HOST and the password.
+# PF_STATION_ORIGIN, WORKSTATION_HTTPS_HOST and the password. A host published on
+# a non-loopback address is HTTPS only (profile https, Caddy in front); plain
+# HTTP publishes the station itself on a loopback address only.
 services:
   station:
     image: ${WORKSTATION_IMAGE:?Set WORKSTATION_IMAGE}

@@ -4,6 +4,7 @@
 // order (push, destructive, install), then the `cmd:` actions sorted, each glob trimmed with its blank runs folded
 // to one space (the matcher compares a command's words joined by one space).
 
+import { posix } from 'node:path';
 import { presetIds, presets } from './presets.ts';
 import type { Access, Action, ActionClass, Autonomy, Enforce, Files, Network, PresetId, StepAccess } from './types.ts';
 
@@ -129,4 +130,16 @@ export function sameAccess(a: Access, b: Access): boolean {
 /** The preset a point equals, else 'custom'. */
 export function presetOf(access: Access): PresetId | 'custom' {
   return presetIds.find(id => sameAccess(presets[id], access)) ?? 'custom';
+}
+
+/**
+ * A directory a compiled rule names (a session's cwd, a step's capsule): absolute, normalized, no trailing slash.
+ * Glob and rule metacharacters (* ? [ ] { } ( ) \) are refused rather than escaped: a Claude path rule would read
+ * them as pattern syntax.
+ */
+export function absoluteDir(key: string, dir: string): string {
+  if (typeof dir !== 'string' || !posix.isAbsolute(dir)) throw new AccessError('bad-value', key, `${key} must be an absolute path`);
+  if (/[*?[\]{}()\\\u0000-\u001f]/.test(dir)) throw new AccessError('bad-value', key, `${key} holds a glob or rule metacharacter`);
+  const clean = posix.normalize(dir);
+  return clean.length > 1 && clean.endsWith('/') ? clean.slice(0, -1) : clean;
 }
