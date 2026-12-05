@@ -32,14 +32,6 @@ export const messageOf = (error: unknown) => errorText(error).split('\n')[0].sli
 export const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 export const seconds = (ms: number) => ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} 分钟` : `${Math.round(ms / 1000)} 秒`;
 
-/** Compares two `major.minor.patch` versions numerically. */
-export function compareVersions(a: string, b: string): number {
-  const left = a.split('.').map(Number);
-  const right = b.split('.').map(Number);
-  for (let index = 0; index < 3; index++) if (left[index] !== right[index]) return left[index] - right[index];
-  return 0;
-}
-
 /** The architecture name of a Linux release asset for this machine, or undefined where none is published. */
 export function linuxArch(platform: string, arch: string): string | undefined {
   if (platform !== 'linux') return;

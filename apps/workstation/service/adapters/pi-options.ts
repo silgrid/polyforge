@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { label, modelRef, piEfforts } from '../harness-options.ts';
-import type { Catalog, CatalogModel, RuntimeOptions } from '../harness-options.ts';
+import { label, modelRef, piEfforts } from '@polyforge/shared';
+import type { Catalog, CatalogModel, RuntimeOptions } from '@polyforge/shared';
 import { record } from '../http.ts';
 
 type PiCatalogModel = Pick<CatalogModel, 'id' | 'name' | 'providerName' | 'efforts'> & {

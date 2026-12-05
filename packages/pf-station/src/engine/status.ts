@@ -11,7 +11,7 @@
 //     before the handler.
 
 import { version } from '@polyforge/pf-cli/kernel';
-import { durationString } from '@polyforge/pf-core/aihub';
+import { formatDuration } from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, cli, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import { environ } from '@polyforge/pf-core/exec';
@@ -71,7 +71,7 @@ function supervisionStatus(c: CellEngine): cliTypes.SupervisionStatus {
   const stepMs = fillDefaults({ stepTimeoutMs: Number(c.live.getStepTimeout()) / 1e6 }).stepTimeoutMs;
   let stallNs = c.live.getStallWindow();
   if (stallNs === 0n) stallNs = BigInt(DefaultDriverStall) * 1_000_000n;
-  return { step_timeout: durationString(BigInt(Math.round(stepMs * 1e6))), stall_window: durationString(stallNs) };
+  return { step_timeout: formatDuration(BigInt(Math.round(stepMs * 1e6))), stall_window: formatDuration(stallNs) };
 }
 
 /** The Cell's harness settings for the injected GET /status?harnesses=1 provider. */

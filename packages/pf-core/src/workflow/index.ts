@@ -20,4 +20,4 @@ export {
 } from './acceptance.ts';
 export * from './analysis.ts';
 export * from './candidate.ts';
-export { GoPathError, isNotExist, type GoStr } from './gofs.ts';
+export { type GoStr } from './gofs.ts';

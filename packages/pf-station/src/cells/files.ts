@@ -9,7 +9,8 @@ import { constants as fsc } from 'node:fs';
 import { link, open, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
-import { gotext, normalizeServer } from '@polyforge/pf-core/config';
+import { normalizeServer } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { decode, go, marshal, marshalIndent, type GoType } from '@polyforge/pf-core/contract';
 import { privateKeyFromSeed, publicKeyRaw } from '@polyforge/pf-core/machinesign';
 
@@ -65,7 +66,7 @@ async function readIfExists(path: string): Promise<Buffer | null> {
 /** Go json.Unmarshal into t: null when the bytes do not decode. */
 function decodeOrNull<T>(t: GoType<T>, raw: Uint8Array): T | null {
   try {
-    return decode(t, gotext.decodeGoString(raw));
+    return decode(t, gostd.decodeGoString(raw));
   } catch {
     return null;
   }
@@ -87,7 +88,7 @@ export async function readIdentity(dir: string): Promise<CellIdentity | null> {
 /** Go writeIdentity: MarshalIndent("", "  ") + "\n", 0600, atomically (dir created 0755). */
 export async function writeIdentity(dir: string, id: CellIdentity): Promise<void> {
   const text = marshalIndent(identityType, { server: id.server, user: id.user }, '', '  ') + '\n';
-  await writeAsync(join(dir, IdentityFile), gotext.encodeGoString(text), 0o600);
+  await writeAsync(join(dir, IdentityFile), gostd.encodeGoString(text), 0o600);
 }
 
 /** Go identityMismatch: why a Cell file's server cannot take over a profile recording another identity ("" = it can). */
@@ -101,7 +102,7 @@ export async function identityMismatch(profile: string, dir: string, server: str
     return '';
   }
   if (norm === rec.server) return '';
-  const q = gotext.goQuote(profile);
+  const q = gostd.goQuote(profile);
   return `profile ${q} belongs to the AIHub identity ${rec.server} (recorded in ${join(dir, IdentityFile)}); a different AIHub (${norm}) is another identity domain — create a new profile with another name instead of reusing ${q} (its state and history stay with the old identity)`;
 }
 
@@ -121,7 +122,7 @@ export async function readEffective(dir: string): Promise<EffectiveConnection | 
 /** Go writeEffective: json.Marshal + "\n", 0600, atomically (dir created 0755). */
 export async function writeEffective(dir: string, e: EffectiveConnection): Promise<void> {
   const text = marshal(effectiveType, { api_key: e.apiKey, pending_api_key: e.pendingAPIKey }) + '\n';
-  await writeAsync(join(dir, EffectiveFile), gotext.encodeGoString(text), 0o600);
+  await writeAsync(join(dir, EffectiveFile), gostd.encodeGoString(text), 0o600);
 }
 
 /** Go removal of the record (main.go cellConfig: a Cell file without api_key); absent is no error. */
@@ -137,11 +138,11 @@ export async function resolveDaemonID(dataDir: string, requested: string, explic
   const path = join(dataDir, DaemonIDFile);
   const raw = await readIfExists(path);
   if (raw !== null) {
-    const stored = gotext.trimSpace(gotext.decodeGoString(raw));
+    const stored = gostd.trimSpace(gostd.decodeGoString(raw));
     if (stored !== '') {
       if (explicit && requested !== stored) {
         throw new Error(
-          `daemon id mismatch: ${path} records ${gotext.goQuote(stored)} but the flag/env asks for ${gotext.goQuote(requested)}; refusing to switch identity (remove the flag/env, or delete ${path} only if you really mean a new daemon)`,
+          `daemon id mismatch: ${path} records ${gostd.goQuote(stored)} but the flag/env asks for ${gostd.goQuote(requested)}; refusing to switch identity (remove the flag/env, or delete ${path} only if you really mean a new daemon)`,
         );
       }
       return stored;
@@ -149,7 +150,7 @@ export async function resolveDaemonID(dataDir: string, requested: string, explic
   }
   if (requested === '') throw new Error('daemon id is empty');
   try {
-    await writeAsync(path, gotext.encodeGoString(requested + '\n'), 0o644);
+    await writeAsync(path, gostd.encodeGoString(requested + '\n'), 0o644);
   } catch (err) {
     throw new Error(`record daemon id: ${(err as Error).message}`, { cause: err });
   }
@@ -175,7 +176,7 @@ export async function loadOrCreateMachineKey(dataDir: string): Promise<MachineKe
     throw new Error(`read machine key ${path}: ${(err as Error).message}`, { cause: err });
   }
   if (raw === null) return createMachineKey(dataDir, path, false);
-  if (gotext.trimSpace(gotext.decodeGoString(raw)) === '') return createMachineKey(dataDir, path, true);
+  if (gostd.trimSpace(gostd.decodeGoString(raw)) === '') return createMachineKey(dataDir, path, true);
   return parseMachineKey(path, raw);
 }
 
@@ -217,7 +218,7 @@ async function createMachineKey(dataDir: string, path: string, replaceEmpty: boo
 
 /** Go parseMachineKey. */
 function parseMachineKey(path: string, raw: Uint8Array): MachineKey {
-  const text = gotext.trimSpace(gotext.decodeGoString(raw));
+  const text = gostd.trimSpace(gostd.decodeGoString(raw));
   if (!/^(?:[0-9a-fA-F]{2})*$/.test(text) || text.length !== 64) {
     throw new Error(`machine key ${path} is corrupt (want a 32-byte hex seed): fix or remove it deliberately — the daemon never regenerates an identity silently`);
   }

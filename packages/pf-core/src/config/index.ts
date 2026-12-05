@@ -20,6 +20,3 @@ export * from './wsyaml.ts';
 export * from './compose.ts';
 export * from './yamledit.ts';
 export * from './writelock.ts';
-export * as gotext from './go/text.ts';
-export * as gourl from './go/url.ts';
-export * as gofilepath from './go/filepath.ts';

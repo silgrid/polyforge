@@ -18,6 +18,7 @@ import {
 } from '../../src/runtime/spawn/stepagentdir.ts';
 import { stepAgentAssets } from '../../src/runtime/spawn/stepagentassets.ts';
 import { PiDispatchError, PiReasonResources } from '../../src/runtime/spawn/picompat.ts';
+import { isNotExist } from '@polyforge/pf-core/gostd';
 
 const T = { timeout: 20_000 };
 
@@ -39,10 +40,6 @@ function embedded(rel: string): Buffer {
   const s = stepAgentAssets.get(rel);
   assert.ok(s !== undefined, `${rel} is not embedded`);
   return Buffer.from(s, 'utf8');
-}
-
-function isNotExist(err: unknown): boolean {
-  return (err as { code?: unknown }).code === 'ENOENT';
 }
 
 async function assertAbsent(p: string, msg: string): Promise<void> {

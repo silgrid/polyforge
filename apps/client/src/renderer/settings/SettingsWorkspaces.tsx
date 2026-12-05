@@ -3,18 +3,19 @@
 // tick saves), and deleting it for good; the disabled workspaces (停用, from the sidebar) with 启用; and the pf mappings
 // whose directory the workstation has not registered. A workspace reads as its host location.
 import { useEffect, useRef, useState } from 'react';
+import { newProjectName, takenProjects } from '@polyforge/shared';
+import type {
+  BindingConflict, BuiltinState, CellRef, HostAihub, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceIndex,
+} from '@polyforge/shared';
 import type { BindingResult, ProjectCandidates } from '../../shared/contract.ts';
 import { errorText } from '../../shared/contract.ts';
 import { validProjectName } from '../../shared/workspace-wire.ts';
-import { takenProjects } from '../../shared/workspaces.ts';
-import type { BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceIndex } from '../../shared/workspaces.ts';
 import { aihubName, mappedProjects } from '../aihub-label.ts';
 import { hostLocation, InitResults, RevealInFinder, takenText, topFolder } from '../WorkspaceAdd.tsx';
 import { Dialog, ErrorDetail, Field, toast, useClosed } from '../ui/index.ts';
 import { GroupField, InlineAdd, InlineChecks, InlineField, InlineStatus, InlineSwitch, useInstant } from './inline.tsx';
-import type { HostAihub } from './aihub-client.ts';
 import { writeProject } from './projects-client.ts';
-import { newProjectName, suggestedProject } from './aihub-first-use.ts';
+import { suggestedProject } from './aihub-first-use.ts';
 import { builtinBadge } from './SettingsAihub.tsx';
 import type { SettingsViewProps } from './types.ts';
 import { Button, Empty, failureDetail, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
@@ -298,7 +299,7 @@ function CellBinding({ props, index, workspace, cell, builtin, aihub, readOnly }
       </>}
     {builtin && !down && candidates && !readOnly && onBindWorkspace && <CreateAndBind workspace={workspace}
       taken={new Set([...listed?.map(item => item.name) ?? [], ...bound, ...taken.keys()])} action={creating} done={created}
-      onCreate={name => creating.run(() => createAndBind(name))} />}
+      onCreate={async name => { await creating.run(() => createAndBind(name)); }} />}
     {conflict && <div className="pf-settings-conflict" role="group" aria-label="绑定冲突">
       <Button size="small" disabled={releasing.pending} onClick={releaseAll}>{releasing.pending ? '正在解绑并绑定…' : `从 ${places} 解绑后绑到这里`}</Button>
       <small className="pf-settings-muted">先在 {places} 解除这些项目，再绑到 {workspace.name}；中途失败时项目处于未绑定，可直接重试。</small>

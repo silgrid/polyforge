@@ -6,6 +6,15 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 - **S5/S6 (shell)**: host list, QR pairing (ZXing) and manual entry, device credential in the Android Keystore, device
   login → CookieManager → host page, the origin-restricted bridge (`platform`, `version`, `onBack`, `reauth`,
   `setThemeSource`), back button, file chooser, WebView policies, version gate, revoked/unauthorized handling.
+- **Saving, sharing, the clipboard (dev.30 M-BRIDGE, owner Q3)**: the bridge's `saveFile` / `share` stream a file to
+  the shell as a header, ArrayBuffer messages (≤ 256 KiB) and an end (`Transfers`, `SavePolicy.kt`); a host route
+  (the active origin's `/api/` only) is read by the page itself, with its own login and way to the host, so the shell
+  never sends the page's cookie. `Saves.kt` writes MediaStore Downloads (Android 10+, no permission; 8–9: the public
+  Download directory with WRITE_EXTERNAL_STORAGE, asked on the first save) and shows 「已存到「下载」 · <name>」 with
+  「打开」 (ACTION_VIEW); a share goes through the FileProvider (`cache/shared/`) or as text. `readClipboard` reads
+  ClipboardManager only within 1.5 s of a touch on the page (`ClipboardGate`). The DownloadListener hands an older
+  page's `<a download>` of a host route back to the page and decodes `data:` natively (a `blob:` one cannot be read:
+  the page's CSP keeps fetch to 'self').
 - **Embedded Tailscale (S9, A20 = go)**: the default 「Tailscale 连接方式」 (「使用手机上的 Tailscale App」 is the fallback).
   Started on demand (a tailnet host opened, 「登录 Tailscale」); closed 10 min after the app leaves the foreground
   (设置 → 后台, 1–60 min), never while 「后台保持连接」 (default off) runs its foreground service (`KeepAliveService`,

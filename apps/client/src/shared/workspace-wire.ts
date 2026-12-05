@@ -1,12 +1,13 @@
 // Reads the workstation's workspace replies (/api/workspaces…, wave2 plan §2) into the
 // shapes of ./workspaces.ts and ./contract.ts. Anything that does not match is refused
 // whole: the shell then shows a read error instead of a partial workspace list.
+import type {
+  Binding, BindingConflict, BindingError, BuiltinState, CellRef, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceFolder,
+  WorkspaceFolders, WorkspaceIndex,
+} from '@polyforge/shared';
 import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceDeleted } from './contract.ts';
 import { validProfile } from './jobs-wire.ts';
 import { isCount, record } from './wire.ts';
-import type {
-  Binding, BindingConflict, BindingError, BuiltinState, CellRef, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceFolder, WorkspaceFolders, WorkspaceIndex,
-} from './workspaces.ts';
 
 const invalid = () => new Error('主机返回了无效的工作空间数据。');
 const text = (value: unknown, max = 2000) => typeof value === 'string' ? value.slice(0, max) : '';

@@ -24,9 +24,8 @@
   border: 2px solid var(--line);
   border-top-color: var(--muted);
   border-radius: 50%;
-  animation: list-end-spin .8s linear infinite;
+  animation: pf-spin .8s linear infinite;
 }
-@keyframes list-end-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .list-end-spinner { animation-duration: 2.4s; } }
 .list-end-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .list-end-done { min-height: 30px; margin: 0; line-height: 30px; }

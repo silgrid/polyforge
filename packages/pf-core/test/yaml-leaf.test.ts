@@ -17,9 +17,9 @@ import assert from 'node:assert/strict';
 import { YAMLError } from '../src/yaml/errors.ts';
 import { GoTime, parseTimestamp } from '../src/yaml/gotime.ts';
 import { stdDecodeString } from '../src/yaml/base64.ts';
-import { parseDuration } from '../src/yaml/duration.ts';
+import { parseDuration } from '../src/gostd/duration.ts';
 import { longTag, resolve, resolvableTag, shortTag } from '../src/yaml/resolve.ts';
-import { formatFloatG, parseFloat, parseInt, parseUint, underscoreOK } from '../src/yaml/strconv.ts';
+import { formatFloatG, parseFloat, parseInt, parseUint, underscoreOK } from '../src/gostd/strconv.ts';
 import { GoUint } from '../src/yaml/values.ts';
 
 const F64 = new DataView(new ArrayBuffer(8));

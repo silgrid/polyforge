@@ -23,7 +23,7 @@ const record = (value: unknown): Frame => isObject(value) ? value : {};
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const usageParts = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens'];
 
-/** V harness-options.ts label: a printable string of at most 256 characters that is not blank. */
+/** V @polyforge/shared harness-options.ts label: a printable string of at most 256 characters that is not blank. */
 function label(value: unknown): string | undefined {
   return typeof value === 'string' && value.length <= 256 && value.trim() && !/[\u0000-\u001f\u007f]/.test(value) ? value : undefined;
 }

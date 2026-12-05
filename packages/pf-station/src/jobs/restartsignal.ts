@@ -3,7 +3,7 @@
 // replay and its submit_dropped event live with the queue, E4).
 
 import type { protocol } from '@polyforge/pf-core/contract';
-import { formatRFC3339NanoUTC } from '@polyforge/pf-core/capsule';
+import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
 import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import { EvDaemonRestarted, EvSubmitRejected } from '@polyforge/pf-engine/observe';
 

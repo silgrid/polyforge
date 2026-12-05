@@ -16,10 +16,10 @@ import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { envObject, environ, lookPathSync, startErrorText } from '@polyforge/pf-core/exec';
-import { goList } from '../../kernel/gostd.ts';
+import { goList } from '@polyforge/pf-core/gostd';
 
 /** taskrepo hardening: every program a repository's config can name is pinned to none (or git's own default ssh). */
-const hardening = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.sshCommand=ssh', '-c', 'diff.external='];
+export const hardening = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.sshCommand=ssh', '-c', 'diff.external='];
 
 /** taskrepo.Env: base minus every GIT_* and LC_ALL, plus GIT_CONFIG_NOSYSTEM=1, GIT_TERMINAL_PROMPT=0, LC_ALL=C. */
 export function gitEnv(base: readonly string[]): string[] {

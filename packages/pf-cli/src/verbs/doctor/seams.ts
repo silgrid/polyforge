@@ -19,6 +19,8 @@ export const seams = {
   probePython: (env: Env): PythonProbe => probePython(env),
   /** os.DevNull */
   devNull: '/dev/null',
+  /** extra KEY=VALUE pairs of the git identity probes (tests: GIT_CONFIG_NOSYSTEM=1) */
+  identityEnv: [] as string[],
   /** cellcfg.CellDir(DataDir(home), cell) */
   cellDataDir: (home: string, cell: string): string => cellDir(dataDir(home), cell),
 };

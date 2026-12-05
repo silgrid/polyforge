@@ -10,7 +10,7 @@
 
 import { go, type GoType } from '@polyforge/pf-core/contract';
 import { AskKindMessage, AskKindReply, type AskLine, type GoInt } from '@polyforge/pf-core/capsule';
-import { goQuote } from '../sessionjsonl/goio.ts';
+import { goQuote } from '@polyforge/pf-core/gostd';
 import { StatusWaive, VerbHandoff } from './handoff.ts';
 import { OutcomeOK, KindResult, type Line } from './ledger.ts';
 

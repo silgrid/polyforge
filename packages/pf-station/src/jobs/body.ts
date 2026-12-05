@@ -10,7 +10,7 @@
 // pf-core parser's, not Go's scanner's (registered as an allowed difference: no CLI sends one).
 
 import { ERROR_CODES, OrderedObject, decode, parseOrdered, type GoType } from '@polyforge/pf-core/contract';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { PfError } from '@polyforge/pf-core/errors';
 
 /** Go decodeBody's io.LimitReader bound. */
@@ -19,7 +19,7 @@ export const maxBodyBytes = 8 << 20;
 /** Go decodeBody: the body (at most 8 MiB read) into t; empty (only whitespace) decodes to {}; refusal "body: …". */
 export function decodeBody<T>(t: GoType<T>, body: Uint8Array): T {
   const text = Buffer.from(body.subarray(0, maxBodyBytes)).toString('utf8');
-  if (gotext.trimSpace(text) === '') return {} as T;
+  if (gostd.trimSpace(text) === '') return {} as T;
   return decodeChecked(t, text, false, 'body: ');
 }
 
@@ -29,7 +29,7 @@ export function decodeBody<T>(t: GoType<T>, body: Uint8Array): T {
  */
 export function decodeStrict<T>(t: GoType<T>, body: Uint8Array): T {
   const text = Buffer.from(body).toString('utf8');
-  if (gotext.trimSpace(text) === '') throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'decode: EOF');
+  if (gostd.trimSpace(text) === '') throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'decode: EOF');
   return decodeChecked(t, text, true, 'decode: ');
 }
 
@@ -149,7 +149,7 @@ function check(t: GoType, v: unknown, ctx: Ctx, strict: boolean): string | null 
       for (const [k, x] of v.entries) {
         const f = fields.find((g) => g.name === k) ?? fields.find((g) => fold(g.name) === fold(k));
         if (f === undefined) {
-          if (strict) return `json: unknown field ${gotext.goQuote(k)}`;
+          if (strict) return `json: unknown field ${gostd.goQuote(k)}`;
           continue;
         }
         const e = check(f.type, x, { struct: t, fields: [...ctx.fields, f.name] }, strict);

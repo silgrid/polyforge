@@ -16,7 +16,7 @@ import { ghRelease } from '../../workstation/service/test/github-fixture.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 
-// 设置 → 常规 → GitHub against the real route (workstation/service/github.ts): the release is answered in memory and
+// 设置 → 主机 → GitHub against the real route (workstation/service/github.ts): the release is answered in memory and
 // gh is fixtures/gh-fake.sh, steered through files in the test HOME's .fake-gh.
 const fakeGh = resolve('../workstation/service/test/fixtures/gh-fake.sh');
 let server: Server;
@@ -69,7 +69,7 @@ async function openGitHub(page: Page) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: 'GitHub', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'GitHub', exact: true }).click();
   await expect(region(page)).toBeVisible();
 }
 
@@ -133,7 +133,6 @@ test.afterEach(async () => {
 
 test('installs gh on the host with progress, then offers the login', async ({ page }) => {
   await openGitHub(page);
-  await expect(settings(page).getByRole('heading', { name: '常规' }).locator('xpath=..')).toContainText('仅作用于当前主机。');
   await expect(ghRow(page).getByRole('status')).toHaveText('未安装');
   await expect(ghRow(page)).toContainText('用到时从 GitHub 官方 release 下载到 ~/.local/bin/gh，并核对校验和。');
   await expect(accountRow(page).getByRole('status')).toHaveText('未登录');

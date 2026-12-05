@@ -40,6 +40,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -127,6 +128,8 @@ class UiModel {
     var themeSource by mutableStateOf("system")
     /** One host, the page had nothing to close: 「再按一次返回键回到桌面」 with a way to the host list. */
     var exitHint by mutableStateOf(false)
+    /** M-BRIDGE: a file saved into 「下载」 (with 「打开」), or why a save the page did not start failed; about 8 s. */
+    var savedHint by mutableStateOf<SavedHint?>(null)
     /** The embedded node; what the Web screen / the pairing waits for (login, approval), a logout in flight. */
     var ts by mutableStateOf(TsView())
     var webGate by mutableStateOf<Tailnet.Gate?>(null)
@@ -173,7 +176,12 @@ interface Actions {
     fun setBgMinutes(minutes: Int)
     fun copyDiagnostics()
     fun licenses()
+    /** M-BRIDGE: 「打开」 on the saved hint (ACTION_VIEW of the file). */
+    fun openSaved()
 }
+
+/** The saved hint's line; `uri` (with `mime`) when 「打开」 opens a file, `serial` restarts its 8 s. */
+data class SavedHint(val text: String, val uri: android.net.Uri? = null, val mime: String = "", val serial: Long = System.nanoTime())
 
 const val CLEARTEXT_WARNING = "明文连接：主机密钥、设备凭据和登录 Cookie 在网络上可被看到，只在可信网络使用。"
 const val HOST_URL_HINT = "这是主机网址。请在主机页「对外访问 → 手机」里点「添加手机」生成配对码"
@@ -736,6 +744,32 @@ fun ExitHint(m: UiModel, a: Actions) {
         }
     }
 }
+
+/** M-BRIDGE (design: client-phone-file-download-android): 「已存到「下载」 · <name>」 and 「打开」 at the foot, about 8 s. */
+@Composable
+fun SavedHint(m: UiModel, a: Actions) {
+    val hint = m.savedHint ?: return
+    LaunchedEffect(hint.serial) {
+        kotlinx.coroutines.delay(SAVED_HINT_MS)
+        if (m.savedHint?.serial == hint.serial) m.savedHint = null
+    }
+    val p = LocalPf.current
+    Box(Modifier.fillMaxSize().padding(PfSpace.page), contentAlignment = Alignment.BottomCenter) {
+        Surface(shape = PfShapes.card, color = if (p.dark) Color(0xFFE8E8EB) else Color(0xFF2A2A2E), shadowElevation = 6.dp,
+            modifier = Modifier.semantics { contentDescription = "saved-hint" }) {
+            Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(hint.text, style = MaterialTheme.typography.bodyMedium, color = if (p.dark) Color(0xFF1A1A1C) else Color.White,
+                    modifier = Modifier.weight(1f, fill = false), maxLines = 2)
+                if (hint.uri != null) {
+                    Spacer(Modifier.width(8.dp))
+                    PfLink("打开", a::openSaved, color = if (p.dark) Color(0xFF245BCE) else Color(0xFFA4C2F4))
+                }
+            }
+        }
+    }
+}
+
+const val SAVED_HINT_MS = 8_000L
 
 @Composable
 fun WebBanner(m: UiModel) {

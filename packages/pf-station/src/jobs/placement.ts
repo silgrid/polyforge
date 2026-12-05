@@ -6,7 +6,7 @@
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compareKeys, type api } from '@polyforge/pf-core/contract';
-import { pathEscape } from '@polyforge/pf-core/aihub';
+import { pathEscape } from '@polyforge/pf-core/gostd';
 import { CapsulesDir, repoCloneDir } from '@polyforge/pf-core/layout';
 import type { JobsCell, JobsEngine } from './deps.ts';
 

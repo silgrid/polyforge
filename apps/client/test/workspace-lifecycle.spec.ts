@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/settings/SettingsWorkspaces.tsx, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/shared/workspace-wire.ts, apps/client/src/shared/workspaces.ts
+// carries: apps/client/src/renderer/settings/SettingsWorkspaces.tsx, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/shared/workspace-wire.ts, packages/shared/src/workspaces.ts
 // A workspace's life after it is added: 停用 from the sidebar (pf and the folder untouched) and 启用 in Settings, a
 // project the AIHub maps elsewhere refused by name with a one-step 「从 A 解绑后绑到这里」, and deleting for good from
 // Settings behind the typed name, its sessions kept as read-only history under 「已删除的工作空间」.
@@ -33,8 +33,7 @@ async function workspaceMenu(page: Page, name: string, item: string) {
 
 async function openWorkspaceSettings(page: Page) {
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Polyforge', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button', { name: '工作空间', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '工作空间', exact: true }).click();
 }
 
 test.use({ viewport: { width: 1280, height: 900 } });

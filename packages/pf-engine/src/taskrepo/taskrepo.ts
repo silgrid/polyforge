@@ -16,6 +16,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import * as fsp from 'node:fs/promises';
 import { environ, envObject, lookPath, startErrorText } from '@polyforge/pf-core/exec';
+import { compareGo, strerror } from '@polyforge/pf-core/gostd';
 
 /** readTimeout bounds one git read (ms). */
 const readTimeoutMs = 10_000;
@@ -214,9 +215,7 @@ async function startFailure(file: string, dir: string, err: unknown): Promise<Er
     try {
       await fsp.stat(dir);
     } catch (serr) {
-      const code = (serr as NodeJS.ErrnoException).code;
-      const why = code === 'ENOTDIR' ? 'not a directory' : code === 'EACCES' ? 'permission denied' : 'no such file or directory';
-      return new Error(`chdir ${dir}: ${why}`, { cause: err });
+      return new Error(`chdir ${dir}: ${strerror(serr)}`, { cause: err });
     }
   }
   return startError(file, err);
@@ -291,10 +290,6 @@ export async function names(reposDir: string): Promise<string[]> {
   for (const e of ents) {
     if (e.isDirectory() && !e.name.startsWith('.')) out.push(e.name);
   }
-  return out.sort(byteCompare);
+  return out.sort(compareGo);
 }
 
-/** byteCompare orders strings as Go's sort.Strings does (UTF-8 bytes). */
-export function byteCompare(a: string, b: string): number {
-  return Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
-}

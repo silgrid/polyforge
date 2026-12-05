@@ -1,7 +1,8 @@
-// carries: apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/file-download.ts, apps/client/src/renderer/file-explorer.css, apps/client/src/renderer/file-view.css, apps/workstation/service/files.ts
+// carries: apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/file-download.ts, apps/client/src/renderer/save-file.ts, apps/client/src/renderer/file-explorer.css, apps/client/src/renderer/file-view.css, apps/workstation/service/files.ts
 // The files panel's 「下载」 against the real file routes (workstation/service/files.ts) over real files: a file row's
 // download button and the open file's 「下载」 hand the file to the browser's downloads (its bytes checked by sha256),
-// a refusal reads in words, and a phone (390) taps the same button without hovering. Screenshots go to
+// a refusal reads in words, and a phone (390) taps the same button without hovering. With a phone app that saves files
+// (dev.30 M-BRIDGE) the same button hands the app the host route instead, its failure in the panel's words. Screenshots go to
 // PF_DLFILE_SHOTS when it is set (lanes/D26-dist/DLFILE/shots).
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -160,6 +161,38 @@ test('a file row and the open file download the file as it is on the host; a ref
   await alert.getByRole('button', { name: '关闭提示', exact: true }).click();
   await expect(alert).toHaveCount(0);
   expect(downloads).toEqual([`迁移/${packageName}`, `迁移/${packageName}`, `迁移/${packageName}`, `迁移/${packageName}`, 'notes.txt']);
+});
+
+test('with a phone app that saves files the row hands the app the host route; its failure reads in the panel', async ({ page }) => {
+  await page.addInitScript(() => {
+    const win = window as unknown as { __saves: unknown[]; __saveAnswer: unknown };
+    win.__saves = [];
+    win.__saveAnswer = { ok: true };
+    // saveFile only (no phone platform): the desktop file panel stays, the save goes to the app.
+    Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
+      async saveFile(source: { url?: string }, name: string, mime: string) { win.__saves.push({ source, name, mime }); return win.__saveAnswer; },
+    }) });
+  });
+  let started = false;
+  page.on('download', () => { started = true; });
+  await signIn(page);
+  await row(page, '迁移').click();
+  await row(page, packageName).hover();
+  await downloadButton(page, packageName).click();
+  const saves = () => page.evaluate(() => (window as unknown as { __saves: unknown[] }).__saves);
+  await expect.poll(saves).toEqual([{
+    source: { url: `/api/sessions/seed-pi/file-download?${new URLSearchParams({ path: `迁移/${packageName}` })}` }, name: packageName, mime: '',
+  }]);
+  // The app says where the file went; the panel adds nothing. A failure the app reports, with the host's status, reads in words.
+  await expect(explorer(page).getByRole('alert')).toHaveCount(0);
+  await expect(explorer(page).getByRole('status').filter({ hasText: '已开始下载' })).toHaveCount(0);
+  await page.evaluate(() => {
+    (window as unknown as { __saveAnswer: unknown }).__saveAnswer = { ok: false, code: 'failed', message: '主机拒绝了下载（HTTP 409）。', status: 409 };
+  });
+  await row(page, packageName).hover();
+  await downloadButton(page, packageName).click();
+  await expect(explorer(page).getByRole('alert')).toContainText(`无法下载 ${packageName}：文件正在被改动，请稍后重试。`);
+  expect(started).toBe(false);
 });
 
 test.describe('phone 390', () => {

@@ -31,7 +31,7 @@ import type { ParamOverride, StepOverride, StepOverrides } from '../capsule/over
 import { asLoadError, type Lane, type LaneSet, type Step } from '../workflow/index.ts';
 import { WrappedError } from '../errors/index.ts';
 import { Pi, normalizeCandidate, parseCandidate } from './candidate.ts';
-import { goQuote, trimSpace } from './go/text.ts';
+import { goQuote, trimSpace } from '../gostd/text.ts';
 import { DefaultKey, TaskKey, TiersKey, type WorkspaceConfig } from './wsyaml.ts';
 
 /** The Host [step_tiers] catalog: tier → candidate list (null = none). */

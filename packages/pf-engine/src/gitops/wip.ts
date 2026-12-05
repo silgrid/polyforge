@@ -38,7 +38,6 @@ import {
   eventDetail,
   expired,
   fetchCarrierRef,
-  fields,
   gitT,
   lock,
   pushTaskRefsLocked,
@@ -46,6 +45,7 @@ import {
   type Credential,
   type Opts,
 } from './gitops.ts';
+import { fields } from '@polyforge/pf-core/gostd';
 import { escapeIgnore } from './oversize.ts';
 import { errorText } from '@polyforge/pf-core/errors';
 

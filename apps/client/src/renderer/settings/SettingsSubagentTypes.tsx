@@ -1,12 +1,11 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button, ConfirmDialog, Dialog, Field, toast, useClosed } from '../ui/index.ts';
-import { useSettingsFeedback } from './feedback.tsx';
 import type { SettingsChoice } from './types.ts';
 import './subagent-types.css';
 
 /*
- * 设置 → Harness → 子代理 → 自定义类型 (SA3): the custom subagent types Pi and Claude Code share, one Markdown file each in
+ * 设置 › 子代理 › 自定义类型 (SA3): the custom subagent types Pi and Claude Code share, one Markdown file each in
  * the host's `<data root>/agents/` (workstation/service/subagent-types.ts; format: pi-extensions/PROTOCOL.md §10).
  * The list comes with GET /api/settings/subagents (`types`); POST /api/settings/subagents/types saves
  * (`{action:'save', type, previous?}`) or deletes (`{action:'delete', name}`), answering the whole snapshot, or 400 with
@@ -85,7 +84,6 @@ export function SubagentTypesSection({ types, tierOptions, save }: {
   types: SubagentTypes; tierOptions: SettingsChoice[];
   save?: (input: Record<string, unknown>) => Promise<void>;
 }) {
-  const { notify } = useSettingsFeedback();
   const [editing, setEditing] = useState<{ previous?: string; fields: TypeFields }>();
   const [deleting, setDeleting] = useState<{ name: string; busy?: boolean; error?: string }>();
   // Whether the delete confirmation is still on screen: closing it never waits for the delete (owner 12-03).
@@ -99,7 +97,6 @@ export function SubagentTypesSection({ types, tierOptions, save }: {
     setDeleting({ name, busy: true });
     try {
       await save({ action: 'delete', name });
-      notify(`类型 ${name} 已删除`);
       if (shown()) setDeleting(undefined);
       else toast(`类型 ${name} 已删除`);
     } catch (error) {
@@ -149,10 +146,7 @@ export function SubagentTypesSection({ types, tierOptions, save }: {
     {!types.items.length && <p className="pf-settings-muted">还没有自定义类型。</p>}
     {types.truncated && <p className="pf-settings-muted" role="note">目录里的文件超过 100 个，只列出前 100 个。</p>}
     {editing && save && <TypeEditor initial={editing.fields} previous={editing.previous} types={types} tierOptions={tierOptions}
-      onClose={() => setEditing(undefined)} save={async input => {
-        await save(input);
-        notify(`类型 ${(input.type as TypeFields).name} 已保存`);
-      }} />}
+      onClose={() => setEditing(undefined)} save={save} />}
     {deleting && <ConfirmDialog title={`删除类型 ${deleting.name}？`} danger busy={deleting.busy} confirmLabel="删除"
       message={<>会删除文件 {deleting.name}.md，Pi 和 Claude Code 之后都不能再用这个类型。{deleting.error &&
         <span className="desktop-field-error" role="alert"> {deleting.error}</span>}</>}

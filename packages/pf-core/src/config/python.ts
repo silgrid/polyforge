@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
 import { startErrorText } from '../exec/index.ts';
 import { MinPython, minPythonString } from './daemon.ts';
-import { goQuote } from './go/text.ts';
+import { goQuote } from '../gostd/text.ts';
 
 export const PythonSourceConfig = '[daemon] python';
 export const PythonSourcePath = 'python3 on PATH';
