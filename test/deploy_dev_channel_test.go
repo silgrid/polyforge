@@ -454,3 +454,25 @@ func TestDevThirtyFullFlowBothShapes(t *testing.T) {
 		})
 	}
 }
+
+// TestDeployPruneOnlyTheConfirmedPlan: step 5 deletes only directories of
+// the plan --confirm-prune named; a verified backup that appears after
+// the plan (and would now fall beyond the keep) is kept and named.
+func TestDeployPruneOnlyTheConfirmedPlan(t *testing.T) {
+	d, srv, _ := retentionWorld(t)
+	late := filepath.Join(srv, "aihub-backup-v1.0.0-20250601T000000Z")
+	d.env = append(d.env, "FAKE_ON_CP_SEED="+late)
+	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0", "--confirm-prune", retentionPrune)
+	if err != nil {
+		t.Fatalf("deploy failed: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(late); err != nil {
+		t.Fatalf("a backup outside the confirmed plan was deleted: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "retention: kept on the server, not in the plan --confirm-prune named: aihub-backup-v1.0.0-20250601T000000Z") {
+		t.Errorf("the kept late backup must be named:\n%s", out)
+	}
+	if strings.Contains(strings.Join(dirNames(t, srv), " "), "aihub-backup-v2.0.0-20260101T000000Z") {
+		t.Errorf("the confirmed prune did not run:\n%s", out)
+	}
+}

@@ -1850,7 +1850,9 @@ PLAN_SRV_UNVER="$(printf '%s\n' "$PLAN_SRV_LIST" | unverified_backups)"
 PLAN_LOCAL_UNVER="$(printf '%s\n' "$PLAN_LOCAL_LIST" | unverified_backups)"
 # what the plan deletes (both sides, one name list) and what of it the
 # operator's --confirm-prune does not name
-printf '%s\n%s\n' "$PLAN_SRV_PRUNE" "$PLAN_LOCAL_PRUNE" | grep . | LC_ALL=C sort -u >"$WORK/prune.plan" || true
+printf '%s\n' "$PLAN_SRV_PRUNE" | grep . >"$WORK/prune.srv" || true
+printf '%s\n' "$PLAN_LOCAL_PRUNE" | grep . >"$WORK/prune.local" || true
+LC_ALL=C sort -u "$WORK/prune.srv" "$WORK/prune.local" >"$WORK/prune.plan"
 printf '%s' "$CONFIRM_PRUNE" | tr ',' '\n' | grep . >"$WORK/prune.confirmed" || true
 PRUNE_UNCONFIRMED="$(grep -vxF -f "$WORK/prune.confirmed" "$WORK/prune.plan" || true)"
 PRUNE_FLAG="--confirm-prune $(tr '\n' ',' <"$WORK/prune.plan" | sed 's/,$//')"
@@ -2154,12 +2156,12 @@ note "local row counts equal the frozen baseline"
 # backup is good); an unmarked backup is simply never pruned.
 rssh "touch '$SRV_BACKUP/.verified'" || note "WARN: could not mark $SRV_BACKUP verified (retention will leave it alone)"
 touch "$LOCAL_BACKUP/.verified" || note "WARN: could not mark $LOCAL_BACKUP verified (retention will leave it alone)"
-# only directories of the plan (named by --confirm-prune) are deleted: a
-# candidate that appeared since the plan is kept and named
+# only directories of each side's plan (all named by --confirm-prune) are
+# deleted: a candidate that appeared since the plan is kept and named
 SRV_LIST="$(srv_backups)" || SRV_LIST=""
 SRV_ALL="$(printf '%s\n' "$SRV_LIST" | prune_candidates)"
-SRV_PRUNE="$(printf '%s\n' "$SRV_ALL" | grep -xF -f "$WORK/prune.plan" || true)"
-SRV_SKIP="$(printf '%s\n' "$SRV_ALL" | grep . | grep -vxF -f "$WORK/prune.plan" || true)"
+SRV_PRUNE="$(printf '%s\n' "$SRV_ALL" | grep -xF -f "$WORK/prune.srv" || true)"
+SRV_SKIP="$(printf '%s\n' "$SRV_ALL" | grep . | grep -vxF -f "$WORK/prune.srv" || true)"
 [ -z "$SRV_SKIP" ] || note "retention: kept on the server, not in the plan --confirm-prune named: $(words "$SRV_SKIP")"
 if [ -n "$SRV_PRUNE" ]; then
   # shellcheck disable=SC2016,SC2086 # remote script in single quotes; names match BACKUP_NAME_RE: no blanks or quotes
@@ -2173,8 +2175,8 @@ else
 fi
 LOCAL_LIST="$(local_backups)" || LOCAL_LIST=""
 LOCAL_ALL="$(printf '%s\n' "$LOCAL_LIST" | prune_candidates)"
-LOCAL_PRUNE="$(printf '%s\n' "$LOCAL_ALL" | grep -xF -f "$WORK/prune.plan" || true)"
-LOCAL_SKIP="$(printf '%s\n' "$LOCAL_ALL" | grep . | grep -vxF -f "$WORK/prune.plan" || true)"
+LOCAL_PRUNE="$(printf '%s\n' "$LOCAL_ALL" | grep -xF -f "$WORK/prune.local" || true)"
+LOCAL_SKIP="$(printf '%s\n' "$LOCAL_ALL" | grep . | grep -vxF -f "$WORK/prune.local" || true)"
 [ -z "$LOCAL_SKIP" ] || note "retention: kept locally, not in the plan --confirm-prune named: $(words "$LOCAL_SKIP")"
 if [ -n "$LOCAL_PRUNE" ]; then
   # shellcheck disable=SC2086 # names match BACKUP_NAME_RE: no blanks or quotes
