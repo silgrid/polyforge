@@ -156,7 +156,7 @@ export function createDevices({ state, password, auth, origins, revoked }: {
     const ticket = tickets.get(key);
     if (!ticket) {
       auth.attempt(origin, false);
-      throw refuse(401, '二维码已失效（过期、已用过或已重新生成），请在主机的「设置 → 对外访问 → 手机」重新生成。', 'pairing-invalid');
+      throw refuse(401, '二维码已失效（过期、已用过或已重新生成），请在主机的「设置 › 主机 › 手机」重新生成。', 'pairing-invalid');
     }
     // A ticket shown for the ts.net address is not taken over plain HTTP, nor the other way round; it stays usable.
     if (ticket.origin !== origin.origin) {

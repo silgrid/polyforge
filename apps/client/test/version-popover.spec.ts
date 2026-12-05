@@ -55,10 +55,10 @@ test('the brand\'s version popover closes on a click outside, its button, Tab, E
   await page.locator('.shell-topbar').click({ position: { x: 200, y: 10 } });
   await closed(page, trigger);
   await open(page, trigger);
-  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: 'Shell', exact: true }).click();
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '终端', exact: true }).click();
   await closed(page, trigger);
   // A click into the terminal, which takes focus into its own textarea.
-  const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+  const shell = page.getByRole('complementary', { name: '终端', exact: true });
   await expect(shell.getByRole('status')).toHaveText('已连接');
   await open(page, trigger);
   await shell.locator('.xterm-screen').click();
@@ -102,11 +102,11 @@ test('in the Mac app the toolbar and brand rows stop moving the window while the
   expect([await region('.shell-topbar'), await region('.shell-brand')]).toEqual(['drag', 'drag']);
 });
 
-test('Settings → 主机\'s version popover closes on a click outside, its button, Tab, Esc and the window losing focus', async ({ page }) => {
+test('Settings → 主机\'s version popover closes on a click outside, its button, Tab, Esc and the window losing focus @host30', async ({ page }) => {
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
-  const trigger = settings(page).locator('button[aria-haspopup="dialog"]', { hasText: '检查更新' });
+  const trigger = settings(page).locator('button[aria-haspopup="dialog"]', { hasText: '检查 Bundle 更新' });
   await open(page, trigger);
   await settings(page).getByRole('heading', { name: '设置', exact: true }).click();
   await closed(page, trigger);
@@ -133,7 +133,7 @@ test('Settings → 主机\'s version popover closes on a click outside, its butt
   await expect(settings(page)).toBeVisible();
 });
 
-test('a newer release that needs a newer host image (blocked: base-required) offers no 更新: 「需要先更新镜像」 and the way to the image row', async ({ page }) => {
+test('a newer release that needs a newer host image (blocked: base-required) offers no 更新: 「需要先更新镜像」 and the way to the image row @host30', async ({ page }) => {
   await page.route('**/api/settings/components', route => route.fulfill({ json: {
     kind: 'bundle', current: '0.3.0-dev.19', latest: '0.3.0-dev.27', upgradable: false, blocked: 'base-required', requiredBase: 2,
     blockedMessage: '0.3.0-dev.27 需要 base level 2 的主机镜像，请先在 设置 → 常规 → 主机 →「镜像版本」更新镜像。',
@@ -142,9 +142,9 @@ test('a newer release that needs a newer host image (blocked: base-required) off
   const trigger = rail(page).locator('.shell-brand-button');
   await trigger.click();
   await expect(panel(page).getByRole('status')).toHaveText('有新版本 0.3.0-dev.27，需要先更新镜像');
-  await expect(panel(page).getByRole('note')).toHaveText('它需要 base level 2 的主机镜像，Bundle 更新带不来；请先在 设置 → 主机 更新镜像。');
+  await expect(panel(page).getByRole('note')).toHaveText('需 base level 2 的镜像：先在「镜像版本」更新。');
   await expect(panel(page).getByRole('button', { name: '前往镜像设置', exact: true })).toBeVisible();
-  await expect(panel(page).getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
+  await expect(panel(page).getByRole('button', { name: /^更新/ })).toHaveCount(0);
   // Another code: the host's own sentence, still no in-app update.
   await page.route('**/api/settings/components', route => route.fulfill({ json: {
     kind: 'bundle', current: '0.3.0-dev.19', latest: '0.3.0-dev.27', upgradable: false, blocked: 'held-by-owner',
@@ -153,7 +153,7 @@ test('a newer release that needs a newer host image (blocked: base-required) off
   await panel(page).getByRole('button', { name: '检查更新', exact: true }).click();
   await expect(panel(page).getByRole('status')).toHaveText('有新版本 0.3.0-dev.27，暂时不能在应用内更新');
   await expect(panel(page).getByRole('note')).toHaveText('0.3.0-dev.27 暂时不能在应用内更新（held-by-owner）。');
-  await expect(panel(page).getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
+  await expect(panel(page).getByRole('button', { name: /^更新/ })).toHaveCount(0);
 });
 
 /** The lines a text takes (its own text nodes only, an icon beside it is no line) and whether it is cut. */
@@ -168,7 +168,7 @@ const textLines = (locator: Locator) => locator.evaluate(el => {
   return { lines: tops.size, cut: el.scrollWidth > el.clientWidth };
 });
 
-test('the popover is 10% narrower than its former 272 px, and its texts keep one line each (owner 2026-12-03)', async ({ page }) => {
+test('the popover is 10% narrower than its former 272 px, and its texts keep one line each (owner 2026-12-03) @host30', async ({ page }) => {
   await page.route('**/api/settings', route => route.fulfill({ json: { version: 'v0.3.0-dev.28', bundleVersion: '0.3.0-dev.28',
     bundlePreviousVersion: '0.3.0-dev.27' } }));
   let latest = '0.3.0-dev.28';
@@ -194,5 +194,5 @@ test('the popover is 10% narrower than its former 272 px, and its texts keep one
   await expect(panel(page).getByRole('status')).toHaveText('可更新到 0.3.0-dev.29');
   for (const selector of ['.pf-version-number strong', '.pf-version-line'])
     expect(await textLines(panel(page).locator(selector)), selector).toEqual({ lines: 1, cut: false });
-  await expect(panel(page).getByRole('button', { name: '更新', exact: true })).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: '更新到 0.3.0-dev.29', exact: true })).toBeVisible();
 });

@@ -550,7 +550,7 @@ test('failed checks give the reason and a fix, block 开始安装 until 重新�
   expect((await named(page, 'precheck')).at(-1)?.[1]).toMatchObject({ cpus: 6 });
 });
 
-test('no Docker: 「自动安装 Docker」 shows the commands and daemon.json first, installs after 确认, then checks again', async ({ page }, info) => {
+test('no Docker: 「自动安装 Docker」 (secondary: the footer leads) shows the commands and daemon.json first, installs after 确认, then checks again @host30', async ({ page }, info) => {
   const add = await openAdd(page);
   await fillHost(page);
   const noDocker = (offer: PrecheckResult['dockerInstall']): PrecheckResult => ({ facts: { ...facts, docker: undefined, compose: undefined }, hosts: [],
@@ -559,6 +559,8 @@ test('no Docker: 「自动安装 Docker」 shows the commands and daemon.json fi
   await setResults(page, { precheck: [noDocker({ auto: true }), passing] });
   await add.getByRole('button', { name: '登录并检查' }).click();
   const row = add.getByRole('list', { name: '预检结果' }).getByRole('listitem').filter({ hasText: check.docker.missingAuto });
+  // One primary on the screen (K21): the footer's 「开始安装」 leads, so this one is secondary.
+  await expect(row.getByRole('button', { name: '自动安装 Docker' })).toHaveAttribute('data-kind', 'secondary');
   await row.getByRole('button', { name: '自动安装 Docker' }).click();
   const panel = add.getByRole('region', { name: '自动安装 Docker' });
   await expect(panel.getByLabel('Docker 数据目录（data-root）')).toHaveValue('/var/lib/docker');
@@ -596,7 +598,7 @@ test('no Docker: 「自动安装 Docker」 shows the commands and daemon.json fi
   await expect(add.getByRole('button', { name: '自动安装 Docker' })).toHaveCount(0);
 });
 
-test('hosts already on the server: their address, version and directories, 直接连接, 启动并连接 and 保留数据并升级', async ({ page }, info) => {
+test('hosts already on the server: their address, version and directories, 直接连接, 启动并连接 and 保留数据并升级 @host30', async ({ page }, info) => {
   const add = await openAdd(page);
   await fillHost(page);
   const host = (container: string, extra: Record<string, unknown>) => ({ container, dataDir: `/srv/${container}/data`,
@@ -611,9 +613,9 @@ test('hosts already on the server: their address, version and directories, 直�
   await add.getByRole('button', { name: '登录并检查' }).click();
   const list = add.getByRole('region', { name: '这台服务器上已有 4 台 Polyforge 主机' });
   const item = (origin: string) => list.getByRole('listitem', { name: origin });
-  // The address heads each row, once; the directories are the server's (宿主机) directories.
+  // The address heads each row, once; the directories are the server's own (Q13: 「服务器上」).
   await expect(item('https://old.example.com:8443').getByText('https://old.example.com:8443')).toHaveCount(1);
-  await expect(item('https://old.example.com:8443').getByRole('term')).toHaveText(['镜像版本', '数据目录（宿主机目录）', '工作空间目录（宿主机目录）']);
+  await expect(item('https://old.example.com:8443').getByRole('term')).toHaveText(['镜像版本', '数据目录（服务器上）', '工作空间目录（服务器上）']);
   await expect(item('https://old.example.com:8443').getByRole('definition')).toHaveText([
     'v0.3.0-dev.17（较旧）', '/srv/c-old/data', '/srv/c-old/workspace']);
   await expect(item('https://office.example.com:8443').getByText('已添加')).toBeVisible();
@@ -697,7 +699,7 @@ test('closing the dialog during an install asks, then cancels the run and ends t
   expect(await named(page, 'close')).toEqual([['s-1']]);
 });
 
-test('「手动安装」 keeps the copied command, with the limits filled in, and adds the host without them', async ({ page }) => {
+test('「手动安装」 keeps the copied command, with the limits filled in, and adds the host without them @host30', async ({ page }) => {
   const add = await openAdd(page);
   await fillHost(page);
   await add.getByLabel('CPU 上限（核）').fill('4');
@@ -718,6 +720,8 @@ test('「手动安装」 keeps the copied command, with the limits filled in, an
   await aihub.uncheck();
   await expect(add.getByLabel('安装命令')).toHaveText(`${manualCommand} --key-stdin`);
   await aihub.check();
+  // Secondary: the footer's 「登录并检查」 leads this step (K21).
+  await expect(add.getByRole('button', { name: '添加并打开' })).toHaveAttribute('data-kind', 'secondary');
   await add.getByRole('button', { name: '添加并打开' }).click();
   await expect(add).toHaveCount(0);
   expect(await named(page, 'add')).toEqual([[{ name: '新办公室', origin: 'https://office2.example.com:8443', key: generatedKey,
@@ -913,16 +917,17 @@ const localResources = {
   effective: { cpus: 2, memoryMiB: 8192 }, engine: 'bundled', applied: false,
 };
 
-async function openHostSettings(page: Page) {
+async function openHostSettings(page: Page, name = '此主机') {
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name, exact: true }).click();
 }
 
-test('Settings → 主机 on this Mac: the limits and what runs now; a change asks before 重启本机, 稍后 only saves', async ({ page }, info) => {
+test('此主机 on this Mac: the limits and what runs now; a change asks before 重启本机 (red), 稍后 only saves; blank fields are the defaults @host30', async ({ page }, info) => {
   await openSignedIn(page, { rows: [localRow(), office], local: localResources });
   await openHostSettings(page);
-  const row = settings(page).getByRole('region', { name: '当前主机' }).getByRole('group', { name: '资源上限' });
-  await expect(row.getByText('资源上限：CPU 7 核 · 内存 11.2 GiB（这台 Mac 10 核 / 16 GiB）')).toBeVisible();
+  const row = settings(page).getByRole('region', { name: '资源上限' });
+  await expect(row).toContainText('本设备');
+  await expect(row.getByText('CPU 7 核 · 内存 11.2 GiB（这台 Mac 10 核 / 16 GiB）')).toBeVisible();
   await expect(row.getByText('当前生效：2 核 / 8 GiB，重启本机后生效。')).toBeVisible();
   await expect(row.getByText(resources.notApplied)).toHaveCount(0);
   await row.scrollIntoViewIfNeeded();
@@ -950,8 +955,9 @@ test('Settings → 主机 on this Mac: the limits and what runs now; a change as
   await expect.poll(() => named(page, 'setResources')).toEqual([[{ cpus: 6, memoryMiB: 8192 }], [{ cpus: 6, memoryMiB: 8192 }]]);
   const ask = page.getByRole('dialog', { name: resources.restartTitle });
   await expect(ask).toContainText(resources.restartBody);
-  // The restart stops the whole Kiri engine: the user's own containers in it stop too, and the question says so.
-  await expect(ask).toContainText('同一个 Kiri 里你自己的其他容器也会被停止');
+  // The restart stops the whole Kiri engine: the user's own containers in it stop too, and the question says so; its key is red (K5).
+  await expect(ask).toContainText('同一 Kiri 里的其他容器');
+  await expect(ask.getByRole('button', { name: '重启本机' })).toHaveAttribute('data-kind', 'danger');
   await shoot(page, info, 'settings-resources-restart');
   await ask.getByRole('button', { name: '稍后' }).click();
   await expect(ask).toHaveCount(0);
@@ -959,23 +965,26 @@ test('Settings → 主机 on this Mac: the limits and what runs now; a change as
 
   await expect(cpus).toHaveValue('6');
 
-  // 恢复默认 saves null at once; 重启本机 waits for the reload, saying so, and nothing can be changed meanwhile.
-  await row.getByRole('button', { name: resources.reset }).click();
+  // No 恢复默认 of its own (BH18): both fields blank are the defaults, as a remote host's are; 重启本机 waits for the
+  // reload, saying so, and nothing can be changed meanwhile.
+  await expect(row.getByRole('button', { name: '恢复默认' })).toHaveCount(0);
+  await cpus.fill('');
+  await memory.fill('');
+  await memory.press('Enter');
   await expect.poll(async () => (await named(page, 'setResources')).at(-1)).toEqual([null]);
   await ask.getByRole('button', { name: '重启本机' }).click();
   await expect(row.getByText(resources.restarting)).toBeVisible();
   expect(await named(page, 'restartLocal')).toEqual([[]]);
-  await expect(row.getByRole('button', { name: resources.reset })).toBeDisabled();
   await expect(cpus).toHaveAttribute('readonly', '');
 });
 
-test('Settings → 主机 on this Mac: a Kiri the user started is said and refuses the restart; unknown values only say 尚未生效', async ({ page }) => {
+test('Settings → 主机 on this Mac: a Kiri the user started is said and refuses the restart; unknown values only say 尚未生效 @host30', async ({ page }) => {
   const other = { ...localResources, effective: undefined, engine: 'other', saved: { cpus: 4, memoryMiB: 6144 } };
   await openSignedIn(page, { rows: [localRow(), office], local: other });
   await setResults(page, { restartLocal: { ok: false, message: resources.userKiri, engine: 'other' } });
   await openHostSettings(page);
-  const row = settings(page).getByRole('region', { name: '当前主机' }).getByRole('group', { name: '资源上限' });
-  await expect(row.getByText('资源上限：CPU 4 核 · 内存 6 GiB（这台 Mac 10 核 / 16 GiB）')).toBeVisible();
+  const row = settings(page).getByRole('region', { name: '资源上限' });
+  await expect(row.getByText('CPU 4 核 · 内存 6 GiB（这台 Mac 10 核 / 16 GiB）')).toBeVisible();
   await expect(row.getByText(resources.notApplied)).toBeVisible();
   await expect(row.getByText(/当前生效/)).toHaveCount(0);
   await expect(row.getByText(resources.userKiri)).toBeVisible();
@@ -1002,12 +1011,12 @@ async function recordCopies(page: Page) {
   return () => page.evaluate(() => (window as unknown as { copies: string[] }).copies);
 }
 
-test('Settings → 主机 on a remote host installed over SSH: its limits in place, checked as the add dialog checks them', async ({ page }, info) => {
+test('Settings → 主机 on a remote host installed over SSH: its limits in place, checked as the add dialog checks them @host30', async ({ page }, info) => {
   const shown = { ...office, current: true };
   await openSignedIn(page, { rows: [localRow(false), shown, lab] });
   await setResults(page, { targets: officeTarget, hosts: { ok: true, facts, hosts: [remoteHost({ cpus: 5, memoryMiB: 22937 })] } });
   await openHostSettings(page);
-  const row = settings(page).getByRole('region', { name: '当前主机' }).getByRole('group', { name: '资源上限' });
+  const row = settings(page).getByRole('region', { name: '资源上限' });
   await expect(row.getByText('CPU 5 核 · 内存 22.4 GiB（服务器 8 核 / 32 GiB）')).toBeVisible();
   const limits = row.getByRole('group', { name: resources.limits });
   const cpus = limits.getByLabel('CPU 上限（核）');
@@ -1042,8 +1051,8 @@ test('Settings → 主机 on a remote host installed over SSH: its limits in pla
   await memory.fill('');
   await memory.press('Enter');
   const ask = page.getByRole('dialog', { name: resources.applyTitle });
-  await expect(ask).toContainText('改为 CPU 6 核、内存 22.4 GiB，立即生效。不会重启主机容器，进行中的会话和终端不受影响。');
-  await expect(ask).not.toContainText('调低了内存上限');
+  await expect(ask).toContainText('改为 CPU 6 核、内存 22.4 GiB，立即生效。不会重启主机容器，会话和终端不受影响。');
+  await expect(ask).not.toContainText('容器会重启');
   // 取消 sends nothing and puts the saved values back.
   await ask.getByRole('button', { name: '取消' }).click();
   await expect(ask).toHaveCount(0);
@@ -1052,7 +1061,7 @@ test('Settings → 主机 on a remote host installed over SSH: its limits in pla
   expect(await named(page, 'updateResources')).toEqual([]);
 });
 
-test('Settings → 主机 on a remote host: applying says what restarts, shows progress, reads the limits back; a failure keeps the change with its detail', async ({ page }, info) => {
+test('Settings → 主机 on a remote host: applying says what restarts, shows progress, reads the limits back; a failure keeps the change with its detail @host30', async ({ page }, info) => {
   const shown = { ...office, current: true };
   await openSignedIn(page, { rows: [localRow(false), shown] });
   await setResults(page, {
@@ -1061,7 +1070,7 @@ test('Settings → 主机 on a remote host: applying says what restarts, shows p
     updateResources: ['hold'],
   });
   await openHostSettings(page);
-  const row = settings(page).getByRole('region', { name: '当前主机' }).getByRole('group', { name: '资源上限' });
+  const row = settings(page).getByRole('region', { name: '资源上限' });
   const limits = row.getByRole('group', { name: resources.limits });
   const cpus = limits.getByLabel('CPU 上限（核）');
   const memory = limits.getByLabel('内存上限（MiB）');
@@ -1074,7 +1083,8 @@ test('Settings → 主机 on a remote host: applying says what restarts, shows p
   await memory.press('Enter');
   const ask = page.getByRole('dialog', { name: resources.applyTitle });
   await expect(ask).toContainText('改为 CPU 6 核、内存 16 GiB，立即生效。');
-  await expect(ask).toContainText('调低了内存上限：如果主机当前用的内存超过 16 GiB，系统会结束主机里的进程，主机容器随之重启，进行中的会话和终端会中断；没有超过时不会重启。');
+  // T-H14: what a lower memory limit may restart, in one point.
+  await expect(ask).toContainText('用量超过 16 GiB 时容器会重启，会话中断。');
   await expect(ask).not.toContainText(resources.applyLive);
   await shoot(page, info, 'settings-resources-remote-confirm');
   await ask.getByRole('button', { name: resources.apply }).click();
@@ -1094,7 +1104,7 @@ test('Settings → 主机 on a remote host: applying says what restarts, shows p
   await expect.poll(async () => (await named(page, 'close')).length).toBe(2);
   await shoot(page, info, 'settings-resources-remote-applied');
 
-  // Docker refuses: the sentence with its last line, 「复制详情」 with all of it; the change stays for another Enter.
+  // Docker refuses: the sentence with its last line, 「详情」 with all of it and 「复制」 (C5); the change stays for another Enter.
   const copies = await recordCopies(page);
   const refused = { ok: false, code: 'remote-failed', message: '服务器上的命令执行失败。failed to write memory.max: device or resource busy',
     detail: 'Error response from daemon: Cannot update container\nfailed to write memory.max: device or resource busy' };
@@ -1103,11 +1113,12 @@ test('Settings → 主机 on a remote host: applying says what restarts, shows p
   await cpus.press('Enter');
   await expect(ask).toContainText(resources.applyLive);
   await ask.getByRole('button', { name: resources.apply }).click();
-  await expect(row.getByRole('alert')).toHaveText(refused.message);
+  await expect(row.getByRole('alert').locator('p')).toHaveText(refused.message);
   await expect(row.getByText(resources.applied)).toHaveCount(0);
   await expect(cpus).toHaveValue('4');
-  await row.getByRole('button', { name: resources.copyDetail }).click();
-  await expect(row.getByText(resources.detailCopied)).toBeVisible();
+  await row.getByRole('alert').getByText('详情', { exact: true }).click();
+  await row.getByRole('button', { name: '复制', exact: true }).click();
+  await expect(row.getByText('已复制', { exact: true })).toBeVisible();
   expect(await copies()).toEqual([`${refused.message}\n${refused.detail}`]);
   // Copying keeps the focus in the group, so the change is still there.
   await expect(cpus).toHaveValue('4');
@@ -1118,7 +1129,7 @@ test('Settings → 主机 on a remote host: applying says what restarts, shows p
   await cpus.press('Enter');
   await ask.getByRole('button', { name: resources.apply }).click();
   await expect(limits.getByText('CPU 上限须为 1 到 8 之间的整数。')).toBeVisible();
-  await expect(row.getByRole('button', { name: resources.copyDetail })).toHaveCount(0);
+  await expect(row.getByText('详情', { exact: true })).toHaveCount(0);
   await setResults(page, { connect: [{ ok: false, code: 'auth-rejected', message: ssh.keyNotOnServer }] });
   await cpus.press('Enter');
   await ask.getByRole('button', { name: resources.apply }).click();
@@ -1126,16 +1137,16 @@ test('Settings → 主机 on a remote host: applying says what restarts, shows p
   expect(await named(page, 'updateResources')).toHaveLength(3);
 });
 
-test('Settings → 所有主机: another remote host\'s limits are edited the same way; one added by hand shows none', async ({ page }) => {
+test('这台 Mac 保存的主机: another remote host\'s limits are edited the same way; one added by hand shows none @host30', async ({ page }) => {
   await openSignedIn(page, { rows: [localRow(), office, lab] });
   await setResults(page, {
     targets: officeTarget,
     hosts: [{ ok: true, facts, hosts: [remoteHost({})] }, { ok: true, facts, hosts: [remoteHost({ cpus: 3, memoryMiB: 8192 })] }],
   });
-  await openHostSettings(page);
-  const all = settings(page).getByRole('region', { name: '所有主机' });
+  await openHostSettings(page, '这台 Mac 保存的主机');
+  const all = settings(page).getByRole('region', { name: '主机', exact: true });
   await all.getByRole('button', { name: /^办公室 Linux/ }).click();
-  const row = settings(page).getByRole('region', { name: '办公室 Linux' }).getByRole('group', { name: '资源上限' });
+  const row = settings(page).getByRole('region', { name: '办公室 Linux' }).getByRole('region', { name: '资源上限' });
   // No limit yet (a container started without one): blank fields, the server's 70 % if applied as they are.
   await expect(row.getByText(resources.unlimited)).toBeVisible();
   const limits = row.getByRole('group', { name: resources.limits });
@@ -1151,21 +1162,21 @@ test('Settings → 所有主机: another remote host\'s limits are edited the sa
   expect(await named(page, 'updateResources')).toEqual([['s-1', { container: 'c-1', cpus: 3, memoryMiB: 8192 }]]);
 
   // A host added by hand has no saved SSH target, so no row; nothing logs in for it.
-  await settings(page).getByRole('button', { name: '所有主机', exact: true }).click();
+  await settings(page).getByRole('button', { name: '返回', exact: true }).click();
   await all.getByRole('button', { name: /^实验室/ }).click();
   await expect(settings(page).getByRole('region', { name: '实验室' })).toBeVisible();
   await expect.poll(async () => (await named(page, 'targets')).length).toBe(2);
-  await expect(settings(page).getByRole('group', { name: '资源上限' })).toHaveCount(0);
+  await expect(settings(page).getByRole('region', { name: '资源上限' })).toHaveCount(0);
   expect(await named(page, 'connect')).toHaveLength(2);
 });
 
-test('Settings → 主机: a remote host\'s 网络, 直连 applied at once; an HTTPS host\'s CA trusted by its page only, 重新取回证书 over SSH', async ({ page }, info) => {
+test('Settings → 主机: a remote host\'s 网络, 直连 applied at once; an HTTPS host\'s CA trusted by its page only, 重新取回证书 over SSH @host30', async ({ page }, info) => {
   const fingerprint = Array.from({ length: 32 }, (_, index) => (index * 7 + 16).toString(16).toUpperCase().padStart(2, '0')).join(':');
   const shown = { ...office, current: true, proxy: 'system', ca: { fingerprint } };
   await openSignedIn(page, { rows: [localRow(false), shown, { ...lab, proxy: 'direct' }] });
   await setResults(page, { targets: officeTarget });
   await openHostSettings(page);
-  const network = settings(page).getByRole('region', { name: '当前主机' }).getByRole('group', { name: settingsCopy.network });
+  const network = settings(page).getByRole('region', { name: settingsCopy.network, exact: true });
   const direct = network.getByRole('switch', { name: settingsCopy.proxy });
   await expect(direct).not.toBeChecked();
   await expect(network.getByText(settingsCopy.proxyHint)).toBeVisible();
@@ -1189,24 +1200,25 @@ test('Settings → 主机: a remote host\'s 网络, 直连 applied at once; an H
   await network.getByRole('button', { name: settingsCopy.caRefetch }).click();
   await expect(network.getByText(installerCopy.noCa)).toBeVisible();
   // Another host, over HTTP and direct: the switch on, no certificate and nothing to read again.
-  const all = settings(page).getByRole('region', { name: '所有主机' });
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '这台 Mac 保存的主机', exact: true }).click();
+  const all = settings(page).getByRole('region', { name: '主机', exact: true });
   await all.getByRole('button', { name: /^实验室/ }).click();
-  const labNetwork = settings(page).getByRole('region', { name: '实验室' }).getByRole('group', { name: settingsCopy.network });
+  const labNetwork = settings(page).getByRole('region', { name: '实验室' }).getByRole('region', { name: settingsCopy.network, exact: true });
   await expect(labNetwork.getByRole('switch', { name: settingsCopy.proxy })).toBeChecked();
   await expect(labNetwork.getByText(settingsCopy.certificate)).toHaveCount(0);
   await expect(labNetwork.getByRole('button', { name: settingsCopy.caRefetch })).toHaveCount(0);
 });
 
-test('Settings → 主机: an HTTPS host without a saved CA or SSH target says the system must trust it; a Mac app without the proxy field shows no 网络', async ({ page }) => {
+test('Settings → 主机: an HTTPS host without a saved CA or SSH target says the system must trust it; a Mac app without the proxy field shows no 网络 @host30', async ({ page }) => {
   await openSignedIn(page, { rows: [localRow(false), { ...office, current: true, proxy: 'system' }] });
   await openHostSettings(page);
-  const network = settings(page).getByRole('region', { name: '当前主机' }).getByRole('group', { name: settingsCopy.network });
+  const network = settings(page).getByRole('region', { name: settingsCopy.network, exact: true });
   await expect(network.getByText(settingsCopy.caMissing)).toBeVisible();
   await expect.poll(async () => (await named(page, 'targets')).length).toBeGreaterThan(0);
   await expect(network.getByRole('button', { name: settingsCopy.caRefetch })).toHaveCount(0);
   await page.goto('about:blank');
   await openSignedIn(page, { rows: [localRow(false), { ...office, current: true }] });
   await openHostSettings(page);
-  await expect(settings(page).getByRole('region', { name: '当前主机' })).toBeVisible();
-  await expect(settings(page).getByRole('group', { name: settingsCopy.network })).toHaveCount(0);
+  await expect(settings(page).getByRole('region', { name: '版本', exact: true })).toBeVisible();
+  await expect(settings(page).getByRole('region', { name: settingsCopy.network, exact: true })).toHaveCount(0);
 });

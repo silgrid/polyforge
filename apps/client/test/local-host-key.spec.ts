@@ -11,8 +11,9 @@ const localRow = (current = true): Row => ({ id: 'local', local: true, name: '�
 const office: Row = { id: 'r-0123456789abcdef', local: false, name: '办公室 Linux', origin: 'https://office.example.com:8443', current: false, status: 'online' };
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const card = (page: Page) => settings(page).getByRole('region', { name: '当前主机' });
-const keyGroup = (page: Page) => card(page).getByRole('group', { name: '主机密钥' });
+/** 此主机's 版本 section: there on every host page. */
+const card = (page: Page) => settings(page).getByRole('region', { name: '版本', exact: true });
+const keyGroup = (page: Page) => settings(page).getByRole('region', { name: '主机密钥', exact: true });
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { __keyCalls: string[] }).__keyCalls);
 
 /** `rows` for the host bridge; `local` adds the local page's bridge (only 本机's own page has it). */
@@ -61,7 +62,7 @@ async function shots(page: Page, info: TestInfo, name: string) {
 
 test.use({ viewport: { width: 1280, height: 860 } });
 
-test('本机: 「显示主机密钥」 asks first, shows the key masked with show/hide and 「复制」, hides it after 60 s', async ({ page }, info) => {
+test('本机: 「显示主机密钥」 asks first, shows the key masked with show/hide and 「复制」, hides it after 60 s @host30', async ({ page }, info) => {
   // The page loads on a running clock, which then stops: from here on only fastForward moves the page's time, so the
   // screenshots and clicks between showing the key and the 59 s check (real seconds on a loaded host) count for
   // nothing. The test times out long before 60 s, so the pause is still ahead of the clock.
@@ -70,14 +71,15 @@ test('本机: 「显示主机密钥」 asks first, shows the key masked with sho
   await open(page, { rows: [localRow(), office], local: true });
   await page.clock.pauseAt(installed + 60_000);
   const group = keyGroup(page);
-  await expect(group.getByText('在浏览器或 Android 应用里登录这台 Mac 的主机时使用。这里不能更换主机密钥。')).toBeVisible();
+  await expect(group.getByText('在浏览器或安卓 App 里登录本机时使用。')).toBeVisible();
   await shots(page, info, 'settings-host-key');
 
   // Cancelling the confirmation reads nothing.
   await group.getByRole('button', { name: '显示主机密钥' }).click();
   const ask = page.getByRole('dialog', { name: '显示本机的主机密钥？' });
-  await expect(ask).toContainText('任何拿到它的人都能登录这台 Mac 的主机页面，包括通过 Tailscale 或「对外访问」从别的设备登录');
-  await expect(ask).toContainText('密钥会在 60 秒后或离开此页面时自动隐藏。');
+  // At most three short points (T-H4).
+  await expect(ask).toContainText('拿到它的人能登录这台 Mac 的主机。');
+  await expect(ask).toContainText('60 秒后或离开此页时自动隐藏。');
   await shots(page, info, 'settings-host-key-confirm');
   await ask.getByRole('button', { name: '取消' }).click();
   await expect(ask).toHaveCount(0);
@@ -122,12 +124,12 @@ test('本机: 「显示主机密钥」 asks first, shows the key masked with sho
   await expect(field).toHaveCount(0);
 });
 
-test('本机: 「复制主机密钥」 asks first, then says the clipboard clears in 60 s; leaving the page hides a shown key', async ({ page }, info) => {
+test('本机: 「复制主机密钥」 asks first, then says the clipboard clears in 60 s; leaving the page hides a shown key @host30', async ({ page }, info) => {
   await open(page, { rows: [localRow(), office], local: true });
   const group = keyGroup(page);
   await group.getByRole('button', { name: '复制主机密钥' }).click();
   const ask = page.getByRole('dialog', { name: '复制本机的主机密钥？' });
-  await expect(ask).toContainText('复制 60 秒后，如果剪贴板里还是这个密钥，会自动清除。');
+  await expect(ask).toContainText('60 秒后自动清除剪贴板。');
   await ask.getByRole('button', { name: '复制', exact: true }).click();
   await expect(group.getByRole('status')).toHaveText('已复制，60 秒后清除剪贴板');
   // Copying alone never puts the key in the page.
@@ -172,7 +174,7 @@ test('a refusal from the app shows its reason and no key', async ({ page }) => {
 test('no host key on a remote host\'s page, in a plain browser, or in a Mac app whose local bridge lacks it', async ({ page, context }) => {
   // A remote host shown in the Mac app: its page has the host bridge, never the local one.
   await open(page, { rows: [localRow(false), { ...office, current: true }], local: false });
-  await expect(card(page).getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
+  await expect(settings(page).getByRole('region', { name: '连接', exact: true }).getByLabel('主机名称', { exact: true })).toHaveValue('办公室 Linux');
   await expect(page.getByRole('button', { name: '显示主机密钥' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '复制主机密钥' })).toHaveCount(0);
 

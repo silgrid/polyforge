@@ -1,9 +1,10 @@
-// carries: apps/client/src/renderer/ImageZoom.tsx, apps/client/src/renderer/image-zoom.ts, apps/client/src/renderer/image-zoom.css, apps/client/src/renderer/SafeSessionMarkdown.tsx, apps/client/src/renderer/mobile-shell.ts
+// carries: apps/client/src/renderer/ImageZoom.tsx, apps/client/src/renderer/image-zoom.ts, apps/client/src/renderer/image-zoom.css, apps/client/src/renderer/SafeSessionMarkdown.tsx, apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/save-file.ts
 // A reply's image zooms in the Android app, once per phone width (playwright.config.ts phone-*), with real touches
 // (Chromium's touch events through CDP, which the page reads as pointer events): a tap opens it whole across the
 // width, a double tap zooms and goes back, one finger pans, two fingers pinch around their midpoint, a tap beside it
-// and the app's back close it. The app offers no downloads, so 「打开原图」 and 「下载」 stay out. Screenshots go to
-// PF_IMGZOOM_SHOTS when it is set (lanes/D29/IMGZOOM/shots).
+// and the app's back close it. The app opens no window of the image's own, so 「打开原图」 stays out; 「保存」 hands the
+// image to the app's saveFile (dev.30 M-NAV, M-BRIDGE's save-file.ts) and shows only where the app offers it. Screenshots
+// go to PF_IMGZOOM_SHOTS when it is set (lanes/D29/IMGZOOM/shots).
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -73,8 +74,8 @@ test('in the Android app a reply\'s image opens on a tap; double tap, one finger
     expect(fit.height).toBeCloseTo((viewport.width - 32) * 1000 / 1600, 0);
     const close = dialog.getByRole('button', { name: '关闭', exact: true });
     expect((await close.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await expect(dialog.getByRole('button', { name: '下载', exact: true })).toHaveCount(0);
-    await expect(dialog.getByRole('button', { name: '打开原图', exact: true })).toHaveCount(0);
+    // This app has no saveFile (before dev.30): nothing to save with, nor a window for the original.
+    for (const name of ['保存', '下载', '打开原图']) await expect(dialog.getByRole('button', { name, exact: true })).toHaveCount(0);
     await shoot(page, 'mobile-open');
 
     const cdp = await page.context().newCDPSession(page);
@@ -118,4 +119,50 @@ test('in the Android app a reply\'s image opens on a tap; double tap, one finger
     expect(await page.evaluate(() => window.__pfBack!())).toBe(true);
     await expect(dialog).toBeHidden();
     await expect(page.getByRole('region', { name: '会话历史' })).toBeVisible();
+  });
+
+test('in a phone app that saves files the image offers 「保存」, a finger\'s size, which hands it to the app; still no 「打开原图」',
+  async ({ page, request }) => {
+    expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+    await page.addInitScript(() => {
+      const saves: unknown[] = [];
+      (window as unknown as { __saves: unknown[] }).__saves = saves;
+      Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
+        platform: 'android', version: '0.3.0-test',
+        onBack(listener: () => boolean) {
+          window.__pfBack = listener;
+          return () => { if (window.__pfBack === listener) window.__pfBack = undefined; };
+        },
+        async saveFile(source: { bytes?: Blob }, name: string, mime: string) {
+          saves.push({ type: source.bytes?.type, size: source.bytes?.size, name, mime });
+          return { ok: true };
+        },
+      }) });
+    });
+    let downloads = 0;
+    page.on('download', () => { downloads++; });
+    await routeReply(page, `结果如下：\n\n![图表](data:image/png;base64,${photo.toString('base64')})`);
+    await page.goto('/');
+    await page.getByRole('button', { name: '设置主机', exact: true }).click();
+    await page.getByLabel('主机密码').fill('fixture-secret');
+    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await page.getByRole('button', { name: '会话导航', exact: true }).click();
+    await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
+    await page.getByRole('region', { name: '会话历史' }).getByRole('button', { name: '放大查看：图表', exact: true }).tap();
+    const dialog = page.getByRole('dialog', { name: '图片预览：图表' });
+    const save = dialog.getByRole('button', { name: '保存', exact: true });
+    await expect(save).toBeVisible();
+    await expect(save).toHaveAttribute('title', '保存图片');
+    const box = (await save.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    await expect(dialog.getByRole('button', { name: '打开原图', exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: '下载', exact: true })).toHaveCount(0);
+    await shoot(page, 'mobile-save');
+    // The app saves it (save-file.ts): its bytes, name and type go to saveFile, nothing to the browser's downloads.
+    await save.tap();
+    const saves = () => page.evaluate(() => (window as unknown as { __saves: unknown[] }).__saves);
+    await expect.poll(saves).toEqual([{ type: 'image/png', size: photo.length, name: '图表.png', mime: 'image/png' }]);
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    expect(downloads).toBe(0);
   });

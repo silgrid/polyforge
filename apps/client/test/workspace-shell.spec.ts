@@ -1,94 +1,10 @@
 // carries: apps/client/src/renderer/WorkspaceShell.tsx apps/client/src/renderer/workspace-shell.css apps/workstation/service/workspace-shell.ts apps/workstation/service/event-stream.ts apps/client/src/shared/page-stream.ts apps/client/src/renderer/settings/SettingsVersionPopover.tsx apps/client/src/renderer/settings/SettingsInterface.tsx apps/client/src/renderer/shell-preferences.ts apps/client/src/renderer/clipboard.ts apps/workstation/service/client-state.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createServer } from 'vite';
-import { fixturePassword, serveWorkspaceShellFixture } from '../../workstation/service/test/fixtures/workspace-shell.ts';
+import { selectWord, station, supported } from './workspace-shell-station.ts';
+import type { Station } from './workspace-shell-station.ts';
 
-const supported = process.platform === 'linux' && existsSync('/usr/bin/python3') && existsSync('/bin/bash');
-// The page runs under the host page's own CSP (index.html), so the terminal draws as it does there; Vite's dev styles
-// carry a nonce that the policy allows, xterm's own <style> elements do not.
-const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(readFileSync('src/renderer/index.html', 'utf8'))![1]
-  .replace("style-src 'self'", "style-src 'self' 'nonce-shell-fixture'");
-const fixtureHtml = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">` +
-  '<meta property="csp-nonce" nonce="shell-fixture"><div id="root"></div><script type="module" src="/test/workspace-shell-fixture.tsx"></script></html>';
-
-/** A real station with two sessions (fixture-one, fixture-two) and its own HOME, serving the fixture page. */
-async function station(page: Page) {
-  const root = await mkdtemp(join(tmpdir(), 'workspace-shell-browser-'));
-  const first = join(root, 'fixture-one');
-  const second = join(root, 'fixture-two');
-  const home = join(root, 'home');
-  await Promise.all([mkdir(first), mkdir(second), mkdir(home)]);
-  // A terminal without a session starts in the service's HOME.
-  const previousHome = process.env.HOME;
-  process.env.HOME = home;
-  // Its own dependency cache, scanned at startup: another spec's Vite cannot make this page reload halfway.
-  const vite = await createServer({ configFile: false, cacheDir: '.cache/vite-workspace-shell', logLevel: 'warn',
-    optimizeDeps: { entries: ['test/workspace-shell-fixture.tsx'] }, server: { middlewareMode: true, ws: false, watch: null } });
-  const server = await serveWorkspaceShellFixture(root, root, new Map([['one', first], ['two', second]]), (req, res) => {
-    if (req.url === '/') {
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      res.end(fixtureHtml);
-    } else vite.middlewares(req, res);
-  });
-  // Terminal requests on the page's event stream: [action, body] in order.
-  const requests: [string, Record<string, unknown>][] = [];
-  let streams = 0;
-  page.on('request', request => {
-    const path = new URL(request.url()).pathname;
-    if (path === '/api/stream') streams++;
-    const action = /^\/api\/stream\/[\w-]+\/(shell|close)$/.exec(path)?.[1];
-    if (action) requests.push([action, request.postDataJSON()]);
-    if (path === '/api/workstation/terminals') requests.push([request.method(), {}]);
-  });
-  const ids = Object.fromEntries(server.ids);
-  await page.addInitScript(sessions => Object.assign(window, { shellFixtureIds: sessions }), ids);
-  await page.goto(server.origin);
-  const login = await page.evaluate(async password => {
-    const response = await fetch('/api/web-auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }) });
-    return response.status;
-  }, fixturePassword);
-  expect(login).toBe(200);
-  const shell = page.getByRole('complementary', { name: 'Shell' });
-  return {
-    root, first, second, home, ids, requests, shell, dropStreams: server.dropStreams,
-    streams: () => streams,
-    opened: () => requests.filter(([action, body]) => action === 'shell' && body.type === 'open').map(([, body]) => body),
-    /** What the terminals sent as input, and their sizes, in order. */
-    inputs: () => requests.filter(([action, body]) => action === 'shell' && body.type === 'input').map(([, body]) => body.data as string),
-    sizes: () => requests.filter(([action, body]) => action === 'shell' && (body.type === 'resize' || body.type === 'open'))
-      .map(([, body]) => ({ cols: body.cols as number, rows: body.rows as number })),
-    closes: () => requests.filter(([action]) => action === 'close').map(([, body]) => body.channel),
-    tab: (n: number) => shell.getByRole('tab', { name: new RegExp(`^终端 ${n}\\b`) }),
-    /** The shown terminal's screen-reader text. */
-    screen: shell.locator('.workspace-shell-run:not([hidden]) .xterm-accessibility'),
-    /** The shown terminal's drawn rows, its cursor and its selection. */
-    rows: shell.locator('.workspace-shell-run:not([hidden]) .xterm-rows'),
-    cursor: shell.locator('.workspace-shell-run:not([hidden]) .xterm-rows .xterm-cursor'),
-    selection: shell.locator('.workspace-shell-run:not([hidden]) .xterm-selection > div'),
-    /** The shown terminal's screen, where the pointer goes (its rows take no pointer events). */
-    area: shell.locator('.workspace-shell-run:not([hidden]) .xterm-screen'),
-    status: shell.locator('.workspace-shell-run:not([hidden])').getByRole('status'),
-    async command(text: string) {
-      await shell.locator('.workspace-shell-run:not([hidden]) .xterm-helper-textarea').focus();
-      await page.keyboard.type(text);
-      await page.keyboard.press('Enter');
-    },
-    async close() {
-      await server.close();
-      await vite.close();
-      if (previousHome === undefined) delete process.env.HOME;
-      else process.env.HOME = previousHome;
-      await rm(root, { recursive: true, force: true });
-    },
-  };
-}
-
-test('Shell starts a terminal in HOME when shown; tabs run side by side and keep running while hidden or another session is selected', async ({ page }, info) => {
+test('the terminal panel starts a terminal in HOME when shown; tabs run side by side and keep running while hidden or another session is selected', async ({ page }, info) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   const f = await station(page);
   try {
@@ -115,10 +31,10 @@ test('Shell starts a terminal in HOME when shown; tabs run side by side and keep
     await expect(f.screen).not.toContainText('SECOND_TAB');
 
     // Collapsing the panel or selecting another session leaves them running: nothing closes, nothing reopens.
-    await f.shell.getByRole('button', { name: '关闭 Shell 栏' }).click();
+    await f.shell.getByRole('button', { name: '关闭终端栏' }).click();
     await expect(f.shell).toBeHidden();
     await page.getByRole('button', { name: '会话二' }).click();
-    await page.getByRole('button', { name: '打开 Shell' }).click();
+    await page.getByRole('button', { name: '打开终端' }).click();
     await expect(f.tab(1)).toHaveAttribute('aria-selected', 'true');
     await expect(f.screen).toContainText(f.home);
     expect(f.closes()).toEqual([]);
@@ -214,12 +130,12 @@ test('a dropped stream: the terminal shows it is reconnecting, comes back with i
     await expect.poll(() => f.requests.filter(([action]) => action === 'close').at(-1)?.[1]).toMatchObject({ terminal: host });
     await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/workstation/terminals')).json()).running)).toBe(0);
 
-    // A terminal the host no longer runs (a restarted host, or one detached more than 5 minutes) says so after a reload.
+    // A terminal the host no longer runs (a restarted host, or one detached more than 30 minutes) says so after a reload.
     await page.evaluate(() => sessionStorage.setItem('polyforge.workspace-shell.Fixture',
       JSON.stringify([{ n: 3, host: '00000000-0000-4000-8000-000000000000' }])));
     await page.reload();
     await page.getByRole('button', { name: '连接' }).click();
-    await expect(f.status).toHaveText('终端已结束：主机已重启，或断开超过 5 分钟。');
+    await expect(f.status).toHaveText('终端已结束：主机已重启，或断开超过 30 分钟。');
     await expect(f.tab(3).locator('.workspace-shell-dot')).toHaveAttribute('data-status', 'exited');
     await f.shell.getByRole('button', { name: '重新启动' }).click();
     await expect(f.status).toHaveText('已连接');
@@ -247,7 +163,12 @@ test('an update asks before it closes the running terminals; closing the last ta
     await page.locator('nav button[aria-haspopup="dialog"]').click();
     const version = page.getByRole('dialog', { name: 'Bundle 版本' });
     await expect(version.getByRole('status')).toHaveText('可更新到 0.3.0-dev.20');
-    await version.getByRole('button', { name: '更新', exact: true }).click();
+    // 「更新到 X」 asks first (K6), then the running terminals are named.
+    const update = async () => {
+      await version.getByRole('button', { name: '更新到 0.3.0-dev.20', exact: true }).click();
+      await version.getByRole('button', { name: '确认更新', exact: true }).click();
+    };
+    await update();
     await expect(version.getByRole('alert')).toHaveText('有 1 个终端在运行，更新会关闭它们。');
     await page.screenshot({ path: info.outputPath('update-confirm.png') });
     // 取消 leaves them running and starts nothing.
@@ -257,24 +178,24 @@ test('an update asks before it closes the running terminals; closing the last ta
     expect(f.requests.filter(([action]) => action === 'DELETE')).toEqual([]);
     await expect(f.status).toHaveText('已连接');
 
-    await version.getByRole('button', { name: '更新', exact: true }).click();
+    await update();
     await version.getByRole('button', { name: '关闭终端并更新', exact: true }).click();
     // The host closed them before the update began.
     await expect.poll(updates).toEqual([0]);
     expect(f.requests.filter(([action]) => action === 'GET' || action === 'DELETE').map(([action]) => action)).toEqual(['GET', 'GET', 'DELETE', 'GET']);
     await expect(f.status).toHaveText('主机更新前已关闭终端。');
     await expect(f.tab(1).locator('.workspace-shell-dot')).toHaveAttribute('data-status', 'exited');
-    // Nothing runs any more: the next update starts at once.
-    await version.getByRole('button', { name: '更新', exact: true }).click();
+    // Nothing runs any more: the next update starts once confirmed.
+    await update();
     await expect.poll(updates).toEqual([0, 0]);
     await expect(version.getByRole('alert')).toHaveCount(0);
     await page.keyboard.press('Escape');
 
-    // The last tab closed: no terminal starts by itself, even when Shell is shown again.
+    // The last tab closed: no terminal starts by itself, even when the panel is shown again.
     await f.shell.getByRole('button', { name: '关闭终端 1（结束其中的进程）' }).click();
     await expect(f.shell.getByRole('tab')).toHaveCount(0);
-    await f.shell.getByRole('button', { name: '关闭 Shell 栏' }).click();
-    await page.getByRole('button', { name: '打开 Shell' }).click();
+    await f.shell.getByRole('button', { name: '关闭终端栏' }).click();
+    await page.getByRole('button', { name: '打开终端' }).click();
     await expect(f.shell.getByText('没有打开的终端', { exact: false })).toBeVisible();
     expect(f.opened()).toHaveLength(1);
     await f.shell.locator('.workspace-shell-empty').getByRole('button', { name: '新建终端' }).click();
@@ -285,15 +206,9 @@ test('an update asks before it closes the running terminals; closing the last ta
   }
 });
 
-/** Double-clicks the shown terminal's last row that reads `text`: xterm selects that word. */
-async function selectWord(page: Page, f: Awaited<ReturnType<typeof station>>, text: string) {
-  const box = (await f.rows.locator(':scope > div').filter({ hasText: new RegExp(`^${text}\\s*$`) }).last().boundingBox())!;
-  await page.mouse.dblclick(box.x + 12, box.y + box.height / 2);
-  await expect(f.selection.first()).toBeVisible();
-}
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 
-test('the cursor shows and blinks under the page\'s CSP, and comes back when Shell is shown again', async ({ page }, info) => {
+test('the cursor shows and blinks under the page\'s CSP, and comes back when the panel is shown again', async ({ page }, info) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   const f = await station(page);
   try {
@@ -312,8 +227,8 @@ test('the cursor shows and blinks under the page\'s CSP, and comes back when She
     await page.screenshot({ path: info.outputPath('cursor.png') });
 
     // Away, the cursor is an outline; shown again, the terminal takes the keyboard and its cursor blinks.
-    await f.shell.getByRole('button', { name: '关闭 Shell 栏' }).click();
-    await page.getByRole('button', { name: '打开 Shell' }).click();
+    await f.shell.getByRole('button', { name: '关闭终端栏' }).click();
+    await page.getByRole('button', { name: '打开终端' }).click();
     await expect(f.shell.locator('.workspace-shell-run:not([hidden]) .xterm-helper-textarea')).toBeFocused();
     await expect(f.cursor).toHaveClass(/xterm-cursor-blink/);
     await f.command("printf 'TYPED_%s\\n' AFTER");
@@ -484,7 +399,7 @@ test('the menu\'s 粘贴 reads the clipboard first and names the keys only when 
 });
 
 /** Pastes `text` into the shown terminal the way the browser's paste event delivers it. */
-async function pasteText(f: Awaited<ReturnType<typeof station>>, text: string) {
+async function pasteText(f: Station, text: string) {
   await f.shell.locator('.workspace-shell-run:not([hidden]) .xterm-helper-textarea').evaluate((element, value) => {
     const data = new DataTransfer();
     data.setData('text/plain', value);
