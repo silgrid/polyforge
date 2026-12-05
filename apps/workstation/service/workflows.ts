@@ -602,6 +602,17 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       return { version, dir: join(dir, String(version)) };
     } finally { await rm(stage, { recursive: true, force: true }); }
   }
+  /** A history version's files and its diff to the lane the workspace runs now (to nothing once deleted); reads only. */
+  async function historyVersion(ws: string, lane: string, version: number) {
+    const value = (await versions(ws, lane)).find(row => row.version === version);
+    if (!value) throw notFound('历史版本不存在。');
+    const { files } = await readLane(join(historyRoot, wsKey(ws), lane, String(version), 'lane'));
+    const current = await published(ws, lane);
+    const now = current ? (await readLane(current.dir)).files : new Map<string, string>();
+    return { lane, workspace: ws, version: value, files: Object.fromEntries(files),
+      current: current && { contentHash: current.contentHash, version: current.version },
+      diff: diffFiles(files, now).map(({ path, status, patch, added, removed }) => ({ path, status, patch, added, removed })) };
+  }
   async function published(ws: string, lane: string) {
     const dir = join(lanesRoot(ws), lane);
     if (!await exists(dir)) return null;
@@ -1128,6 +1139,14 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     if (path === '/api/workflows') {
       if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
       return reply(200, await list(workspaceOf(url)));
+    }
+    const versionRoute = /^\/api\/workflows\/([^/]{1,200})\/history\/([^/]{1,12})$/.exec(path);
+    if (versionRoute) {
+      if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
+      const [, lane, number] = versionRoute;
+      const version = intParam(number);
+      if (!lanePattern.test(lane) || !version) throw notFound('历史版本不存在。');
+      return reply(200, await historyVersion(workspaceOf(url), lane, version));
     }
     const laneRoute = /^\/api\/workflows\/([^/]{1,200})(?:\/(history|delete))?$/.exec(path);
     if (laneRoute) {
