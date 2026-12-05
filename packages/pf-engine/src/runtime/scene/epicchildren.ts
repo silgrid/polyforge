@@ -15,9 +15,9 @@ import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { ChildrenJSON, EpicChildren, EpicResume, EpicResumeJSON, TargetBranchJSON, type EpicChild } from '@polyforge/pf-core/capsule';
 import type { capsule } from '@polyforge/pf-core';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType, type api } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/pf-core/errors';
 import type { JobCore, RuntimeCore } from '../state/index.ts';
-import { errText, isNotExist, readFile } from './goutil.ts';
+import { isNotExist, readFile } from './goutil.ts';
 import type { SceneHost } from './host.ts';
 
 /** childWrapAttr is the hub attrs key a wrapped child's landing record lives under (copied VERBATIM). */
@@ -35,7 +35,7 @@ export async function writeEpicChildren(r: RuntimeCore, host: SceneHost, j: JobC
   try {
     current = await r.hub.listChildren(j.wi);
   } catch (err) {
-    throw epicChildrenErr(j, `the children cannot be read: ${errText(err)}`);
+    throw epicChildrenErr(j, `the children cannot be read: ${errorText(err)}`);
   }
   const next: EpicChildren = { version: 0, children: snapshotChildren(current) };
   let existing = false;
@@ -43,7 +43,7 @@ export async function writeEpicChildren(r: RuntimeCore, host: SceneHost, j: JobC
   try {
     raw = (await readFile(p)).toString('utf8');
   } catch (err) {
-    if (!isNotExist(err)) throw epicChildrenErr(j, `${ChildrenJSON} is unreadable: ${errText(err)}`);
+    if (!isNotExist(err)) throw epicChildrenErr(j, `${ChildrenJSON} is unreadable: ${errorText(err)}`);
   }
   if (raw !== null) {
     existing = true;
@@ -51,7 +51,7 @@ export async function writeEpicChildren(r: RuntimeCore, host: SceneHost, j: JobC
     try {
       have = decode(EpicChildren, raw);
     } catch (err) {
-      throw epicChildrenErr(j, `${ChildrenJSON} does not parse: ${errText(err)}`);
+      throw epicChildrenErr(j, `${ChildrenJSON} does not parse: ${errorText(err)}`);
     }
     if (sameChildren(have, next)) return; // unchanged: the reviewed baseline stays byte for byte
     next.version = Number(have.version ?? 0) + 1;
@@ -65,7 +65,7 @@ export async function writeEpicChildren(r: RuntimeCore, host: SceneHost, j: JobC
     try {
       lane = await host.readLane(j.project, j.bundleName);
     } catch (err) {
-      throw epicChildrenErr(j, `the item's own lane ${j.bundleName} does not load: ${errText(err)}`);
+      throw epicChildrenErr(j, `the item's own lane ${j.bundleName} does not load: ${errorText(err)}`);
     }
     if (lane === null) {
       throw epicChildrenErr(j, `the item's own lane ${j.bundleName} is not in this daemon's lane set, so its resume_reset cannot be read`);
@@ -77,13 +77,13 @@ export async function writeEpicChildren(r: RuntimeCore, host: SceneHost, j: JobC
     try {
       await writeAsync(path.join(j.capsuleDir, EpicResumeJSON), Buffer.from(marker + '\n'), 0o644);
     } catch (err) {
-      throw epicChildrenErr(j, `${EpicResumeJSON} cannot be written: ${errText(err)}`);
+      throw epicChildrenErr(j, `${EpicResumeJSON} cannot be written: ${errorText(err)}`);
     }
   }
   try {
     await writeAsync(p, Buffer.from(marshal(EpicChildren, next) + '\n'), 0o644);
   } catch (err) {
-    throw epicChildrenErr(j, `${ChildrenJSON} cannot be written: ${errText(err)}`);
+    throw epicChildrenErr(j, `${ChildrenJSON} cannot be written: ${errorText(err)}`);
   }
 }
 

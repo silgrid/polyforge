@@ -592,11 +592,6 @@ export class AihubClient {
     return data.length === 0 ? null : rawJSON(data);
   }
 
-  /** SignedDo with a typed out (or none). */
-  async signedDo<T = undefined>(method: string, path: string, body?: unknown, out?: GoType<T>): Promise<T | undefined> {
-    const data = await this.#signed(method, path, body);
-    return out && data.length > 0 ? decodeAs(out, data) : undefined;
-  }
 
   async #signedTyped<T>(t: GoType<T>, method: string, path: string, body?: unknown): Promise<T> {
     return decodeAs(t, await this.#signed(method, path, body));
