@@ -293,6 +293,13 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const request = useRef(0);
   const stationMenu = useRef<HTMLDetailsElement>(null);
   const autoSignIn = useRef<() => void>(undefined);
+  // The Mac app menu's 「设置…」 (⌘,, S5) opens 设置 on its last page; the ref follows each render's openSettings.
+  const menuSettings = useRef<() => void>(undefined);
+  useEffect(() => {
+    const subscribe = clientApp()?.onSettingsRequest;
+    if (typeof subscribe !== 'function') return;
+    return subscribe(() => menuSettings.current?.());
+  }, []);
   const filterInput = useRef<HTMLInputElement>(null);
   // The password sign-in under way (connectWorkstation); 主机设置's ×/Esc drops it (closeConnect).
   const connectInFlight = useRef<symbol>(undefined);
@@ -824,6 +831,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
    * `{ host, focus: 'key' }`, the rail's 「需要先更新镜像」 is 此主机 at `{ section: 'image' }`). Without a page, on the
    * page shown last (S17, kept in the client state), else the first.
    */
+  menuSettings.current = () => openSettings();
   function openSettings(page?: SettingsPage, target: SettingsTarget = {}) {
     if (phoneShell()) {
       toast('手机上没有设置，请在电脑上打开 Polyforge 设置。');
@@ -1227,7 +1235,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       if (phoneShell()) toast('没有可用的 Harness，请在电脑上打开 Polyforge 设置安装。');
       else {
         toast('没有可用的 Harness，请先在设置中安装');
-        openSettings('models');
+        openSettings('models', { section: 'install' });
       }
       return;
     }
@@ -1447,10 +1455,10 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     <header className="shell-topbar">
       <button ref={mobileNavButton} className="shell-button shell-icon-button shell-mobile-nav" aria-label="会话导航" aria-expanded={mobileNav}
         aria-controls="session-navigation" onClick={() => { navFromBack.current = false; setMobileNav(!mobileNav); }}><Icon name="menu" /></button>
-      {/* The hosts only; signing out is on Settings → 主机. A phone app lists its own saved hosts here (appHosts). */}
+      {/* The hosts only; signing out is on 设置 › 主机 › 此主机. A phone app lists its own saved hosts here (appHosts). */}
       {(!phoneShell() || appHosts) && <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts}
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
-        onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })} />}
+        onKeyRejected={row => openSettings('hosts', { host: row.id, focus: 'key' })} />}
       <nav aria-label="面包屑" className="shell-crumbs">
         <span>Polyforge</span><span aria-hidden="true">/</span>
         <span aria-current="page">{workItemsOpen ? '工单' : memoryOpen ? '记忆' : workflowsOpen ? '工作流' : migrationOpen ? MIGRATION_COPY.title : '会话'}</span>
@@ -1495,9 +1503,11 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
               location={{ project: placed(row).general ? undefined : groupLabel(placed(row)), workstation: station }}
               harnessChoice={placed(row).workspace || placed(row).general ? {
                 current: row.harness === 'claude' ? 'claude' : 'pi', options: harnessOptions, busy: creating,
-                choose: harness => switchHarness(row, pane.id, harness), onManage: () => openSettings('models'),
+                // 「打开 Harness 设置」 under a Harness that cannot run: that one's install (S7).
+                choose: harness => switchHarness(row, pane.id, harness),
+                onManage: () => openSettings('models', { harness: harnessOptions.find(option => option.blocked)?.id, section: 'install' }),
               } : undefined}
-              onManageConnections={() => openSettings('models')} />
+              onManageConnections={() => openSettings('models', { harness: row.harness === 'claude' ? 'claude' : 'pi', section: 'auth' })} />
               : <main className="shell-empty" data-split={panes.length > 1}>
                 <span className="shell-empty-icon"><Icon name={connection ? 'session' : 'station'} /></span>
                 <h1>{connection ? (panes.length > 1 ? '在此窗格打开会话' : '选择会话') : '连接主机'}</h1>
@@ -1542,7 +1552,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
               session={{ ...session, title: `编辑工作流 ${lane}`, workspace }}
               composer={composers?.sessions.get(session.id) ?? emptyComposer}
               updateComposer={update => updateSessionComposer(connection.key, session.id, update)}
-              sendKey={preferences.chatSendKey} onManageConnections={() => openSettings('models')}
+              sendKey={preferences.chatSendKey} onManageConnections={() => openSettings('models', { section: 'auth' })}
               onToolEnd={tool => { if (tool.toolName.startsWith('wf_')) onChange(); }} onSettled={onChange} />}</AuthorChat> : undefined} />
         </div>}
         {(migrationOpen || migrationMounted) && <div className="shell-center-page" hidden={!migrationOpen}>

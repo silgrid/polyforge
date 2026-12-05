@@ -25,7 +25,12 @@ export type MenuActions = {
    * without a release (no bundled host image, so no base.json version): the menu has no such item then.
    */
   checkClientUpdate?(): void;
-  /** 「连接设置」: the launcher's host list, in the same window; the host pages stay and the local host keeps running. */
+  /**
+   * 「设置…」 (⌘,, S5): the shown host page opens its 设置 (polyforgeClient.onSettingsRequest); without one that can (the
+   * launcher on screen, an older host page) the launcher's host list.
+   */
+  openSettings(): void;
+  /** 「主机列表」: the launcher's host list, in the same window; the host pages stay and the local host keeps running. */
   connectionSettings(): void;
   reloadWorkstation(): void;
   /**
@@ -38,11 +43,16 @@ export type MenuActions = {
 };
 
 export function applicationMenu(platform: string, actions: MenuActions): MenuItemConstructorOptions[] {
+  const mac = platform === 'darwin';
+  // macOS keeps an app's settings in its app menu; elsewhere there is no app menu, so it leads 主机.
+  const settings: MenuItemConstructorOptions = { id: 'open-settings', label: '设置…', accelerator: 'CmdOrCtrl+,', click: actions.openSettings };
   return [
-    ...(platform === 'darwin' ? [{ label: APP_NAME, submenu: [
+    ...(mac ? [{ label: APP_NAME, submenu: [
       { role: 'about', label: `关于 ${APP_NAME}` },
       // refreshUpdateMenu in index.ts relabels it while a check runs.
       ...(actions.checkClientUpdate ? [{ id: 'update-mac-client', label: '检查更新…', click: actions.checkClientUpdate }] : []),
+      { type: 'separator' },
+      settings,
       { type: 'separator' },
       { role: 'hide', label: `隐藏 ${APP_NAME}` },
       { role: 'hideOthers', label: '隐藏其他' },
@@ -60,7 +70,8 @@ export function applicationMenu(platform: string, actions: MenuActions): MenuIte
       { role: 'selectAll', label: '全选' },
     ] },
     { label: '主机', submenu: [
-      { id: 'connection-settings', label: '连接设置', accelerator: 'CmdOrCtrl+,', click: actions.connectionSettings },
+      ...(mac ? [] : [settings]),
+      { id: 'connection-settings', label: '主机列表', click: actions.connectionSettings },
       { id: 'reload-workstation', label: '刷新主机界面', accelerator: 'CmdOrCtrl+R', click: actions.reloadWorkstation },
       { id: 'update-workstation', label: '检查主机更新…', enabled: false, accelerator: 'CommandOrControl+Shift+U',
         click: actions.updateWorkstation },

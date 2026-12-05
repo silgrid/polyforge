@@ -353,7 +353,7 @@ test('a changed server key is refused with both fingerprints until the user conf
     const login = { ...second.target, auth: { method: 'key' } as const };
     const changed = await core.connect(1, login);
     assert.deepEqual(changed, {
-      ok: false, code: 'host-changed', message: '服务器指纹和上次不同。可能是服务器重装了系统，也可能有人冒充。请先在服务器上核对。',
+      ok: false, code: 'host-changed', message: '服务器指纹变了（重装或被冒充），请先在服务器上核对。',
       hostKey: { algorithm: 'ssh-ed25519', fingerprint: fingerprint(second.blob) },
       knownHostKey: { algorithm: 'ssh-ed25519', fingerprint: fingerprint(first.blob) },
     });
@@ -391,7 +391,7 @@ test('a password login adds the app key once (0700 / 0600), checks it, and is ne
     const login = { ...server.target, trust: fingerprint(server.blob) };
     const wrong = await core.connect(1, { ...login, auth: { method: 'password', password: 'nope' } });
     assert.deepEqual(wrong, { ok: false, code: 'auth-rejected', field: 'password',
-      message: '用户名或密码不对，或服务器不允许 root 用密码登录（sshd 的 PermitRootLogin）。可以改用应用公钥。' });
+      message: '用户名或密码不对，或服务器禁止 root 密码登录（sshd 的 PermitRootLogin）；可改用公钥。' });
     for (let attempt = 0; attempt < 2; attempt++) {
       const added = await core.connect(1, { ...login, auth: { method: 'password', password: 'pa ss' } });
       assert.deepEqual(added.ok && added.keyAdded, true);
@@ -416,7 +416,7 @@ test('password logins: keyboard-interactive, a server without passwords, a key t
   try {
     assert.deepEqual((await login(keyboard)).ok, true);
     assert.deepEqual(await login(keysOnly), { ok: false, code: 'password-not-allowed',
-      message: '这台服务器不允许用密码登录。请在服务器上以 root 运行追加命令，再用应用公钥登录。' });
+      message: '服务器禁止密码登录：先以 root 运行追加命令，再用公钥。' });
     assert.equal(code(await login(strict)), 'key-not-accepted');
     assert.deepEqual(await login(user), { ok: false, code: 'not-root', message: '第一期需要用 root 登录部署。' });
     assert.equal(existsSync(user.authorized), false);
@@ -534,15 +534,15 @@ test('install: the key goes in only after the install marker, logs stream masked
 test('install failures: the installer\'s sentence, the download, an origin that differs, a Mac that cannot reach the host', async () => {
   const cases: [Record<string, string>, Partial<RemoteInstallDeps>, object][] = [
     // Exit 10: the upgrade went back to the previous image; the host still runs it. Said so even without the last line.
-    [{ FAKE_INSTALL: 'rollback' }, {}, { ok: false, code: 'install-failed', message: '新的主机镜像没能启动，主机已回到上一镜像继续运行，数据未受影响。可以直接连接这台主机；请把这个情况反馈给我们。' }],
-    [{ FAKE_INSTALL: 'rollback-quiet' }, {}, { ok: false, code: 'install-failed', message: '新的主机镜像没能启动，主机已回到上一镜像继续运行，数据未受影响。可以直接连接这台主机；请把这个情况反馈给我们。' }],
-    [{ FAKE_INSTALL: 'pull' }, {}, { ok: false, code: 'install-failed', message: '下载镜像失败，请检查服务器能否访问 dl.polyforge.silgrid.ai（需要代理时设置 https_proxy）。重试会接着已下载的部分继续。' }],
+    [{ FAKE_INSTALL: 'rollback' }, {}, { ok: false, code: 'install-failed', message: '新镜像没起来，已回到上一镜像，数据无损，可直接连接。' }],
+    [{ FAKE_INSTALL: 'rollback-quiet' }, {}, { ok: false, code: 'install-failed', message: '新镜像没起来，已回到上一镜像，数据无损，可直接连接。' }],
+    [{ FAKE_INSTALL: 'pull' }, {}, { ok: false, code: 'install-failed', message: '镜像下载失败：检查服务器能否访问 dl.polyforge.silgrid.ai（代理设 https_proxy）；重试会续传。' }],
     [{ FAKE_DOWNLOAD_FAIL: '1' }, {}, { ok: false, code: 'install-failed',
-      message: '服务器访问不到下载站 dl.example.com，下载不了安装包和主机镜像。请检查服务器的代理和防火墙；需要代理时设置 https_proxy 后重新检查。' }],
+      message: '服务器连不上下载站 dl.example.com，请检查代理和防火墙后重新检查（代理设 https_proxy）。' }],
     [{ FAKE_ORIGIN: 'https://elsewhere.example.com:8443' }, {}, { ok: false, code: 'install-failed',
       message: '安装器报告的地址 https://elsewhere.example.com:8443 与填写的 https://office.example.com:8443 不一致，未添加。' }],
     [{ FAKE_PROBE: '401' }, { addHost: async () => ({ ok: false, code: 'unreachable', message: 'x' }) }, { ok: false, code: 'unreachable',
-      message: '主机已在服务器上运行，但这台 Mac 连不上 https://office.example.com:8443。请在服务器上放行端口 8443，云服务器还要改安全组。',
+      message: '主机已运行但连不上 https://office.example.com:8443：请放行端口 8443（云服务器含安全组）。',
       fix: 'ufw allow 8443/tcp\nfirewall-cmd --add-port=8443/tcp --permanent && firewall-cmd --reload' }],
     [{ FAKE_PROBE: '000' }, { addHost: async () => ({ ok: false, code: 'timeout', message: 'x' }) }, { ok: false, code: 'unreachable',
       message: '主机没有响应。可在服务器上查看容器日志后重试。' }],
@@ -805,7 +805,7 @@ test('HTTPS: the host\'s internal CA is read from its own Caddy front and goes w
       const started = await made.core.install(1, id, { name: '办公室', plan, key: { kind: 'new', key: 'k-0123456789' } });
       assert.ok(started.ok, JSON.stringify(started));
       assert.deepEqual(await made.done(started.run), { ok: false, code: 'remote-failed',
-        message: '没能从服务器取回主机的 HTTPS 证书（Caddy 内部证书颁发机构），未添加。请确认 Caddy 容器在运行后重试。',
+        message: '没取回主机的 HTTPS 证书，未添加；确认 Caddy 在运行后重试。',
         fix: 'docker ps --filter label=com.docker.compose.service=caddy' });
       assert.deepEqual(made.calls.add, []);
       assert.equal(caScripts(server).length, 3);
@@ -860,7 +860,7 @@ test('fetchHostCa: a saved HTTPS host\'s CA read again over its saved SSH target
     assert.deepEqual(await http.core.fetchHostCa(1, office.id), { ok: false, code: 'invalid', message: '这台主机用 HTTP 访问，没有 HTTPS 证书。' });
     rmSync(join(server.dir, 'caddy-root'));
     assert.deepEqual(await made.core.fetchHostCa(1, office.id), { ok: false, code: 'remote-failed',
-      message: '没能从服务器取回主机的 HTTPS 证书（Caddy 内部证书颁发机构），未添加。请确认 Caddy 容器在运行后重试。',
+      message: '没取回主机的 HTTPS 证书，未添加；确认 Caddy 在运行后重试。',
       fix: 'docker ps --filter label=com.docker.compose.service=caddy' });
     // The host is no longer on the server at its address.
     writeFileSync(join(server.dir, 'caddy-root'), caRoot.pem);
@@ -1048,19 +1048,19 @@ test('image upgrade job: the newest installer checked by sha256, --upgrade on th
     [{}, result => assert.deepEqual(result, { ok: true, version: '0.3.0-dev.27' })],
     // Exit 10: the host runs its previous image again; the installer's lines come along to copy.
     [{ FAKE_INSTALL: 'rollback' }, result => {
-      assert.deepEqual([result.ok, result.code, result.message], [false, 'rolled-back', '新的主机镜像没能启动，主机已回到上一镜像继续运行，数据未受影响。']);
+      assert.deepEqual([result.ok, result.code, result.message], [false, 'rolled-back', '新镜像没起来，已回到上一镜像，数据无损。']);
       assert.match(result.detail, /did not start \(health-timeout\); the host runs the previous image/);
       assert.ok(!result.detail.includes('station key'));
     }],
-    [{ FAKE_INSTALL: 'rollback-quiet' }, result => assert.deepEqual([result.code, result.message], ['rolled-back', '新的主机镜像没能启动，主机已回到上一镜像继续运行，数据未受影响。'])],
+    [{ FAKE_INSTALL: 'rollback-quiet' }, result => assert.deepEqual([result.code, result.message], ['rolled-back', '新镜像没起来，已回到上一镜像，数据无损。'])],
     [{ FAKE_INSTALL: 'pull' }, result => {
       assert.deepEqual([result.code, result.message], ['install-failed',
-        '下载镜像失败，请检查服务器能否访问 dl.polyforge.silgrid.ai（需要代理时设置 https_proxy）。重试会接着已下载的部分继续。']);
+        '镜像下载失败：检查服务器能否访问 dl.polyforge.silgrid.ai（代理设 https_proxy）；重试会续传。']);
       assert.match(result.detail, /downloading the host image failed \(http-403\)/);
     }],
     [{ FAKE_DOWNLOAD_FAIL: '1' }, result => {
       assert.deepEqual([result.code, result.message], ['install-failed',
-        '服务器访问不到下载站 dl.example.com，下载不了安装包和主机镜像。请检查服务器的代理和防火墙；需要代理时设置 https_proxy 后重新检查。']);
+        '服务器连不上下载站 dl.example.com，请检查代理和防火墙后重新检查（代理设 https_proxy）。']);
       assert.match(result.detail, /404/);
     }],
   ];
@@ -1155,7 +1155,7 @@ test('image upgrade job refusals: an unknown host, no SSH target, no installer o
     latest = async () => ({ ...source, sha256: '0'.repeat(64) });
     const result = await outcome();
     assert.deepEqual([result.ok, result.code, result.message], [false, 'install-failed',
-      '服务器下载到的安装包与更新频道签名清单里的 sha256 不一致，已停止，主机没有改动。请稍后重试。']);
+      '安装包校验不符，已停止，主机未改动。请稍后重试。']);
     assert.match(result.detail ?? '', /FAILED/);
     assert.ok(!existsSync(join(server.dir, 'installer-args')));
     // No SSH target saved for the host (added by hand).

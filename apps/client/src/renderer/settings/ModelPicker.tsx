@@ -1,6 +1,7 @@
 import { useDeferredValue, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { ConnectionModelPick, GatewayModel } from './connection-types.ts';
+import { ErrorDetail } from '../ui/index.ts';
 import { Button, Icon } from './ui.tsx';
 import { InlineStatus } from './inline.tsx';
 import type { InlinePhase } from './inline.tsx';
@@ -99,7 +100,8 @@ export function ModelPicker({ label, state, selected, onToggle, onProbe, probeDi
     </div>
     {state.status === 'idle' && onProbe && <p className="pf-settings-muted">填好接口地址和 API Key 后读取网关的模型列表，或手动输入模型 ID。</p>}
     {state.status === 'loading' && <p className="pf-settings-muted" role="status">正在读取网关的模型列表…</p>}
-    {state.status === 'failed' && <p className="pf-settings-error" role="alert">无法读取模型列表：{state.reason} 可手动输入模型 ID。</p>}
+    {state.status === 'failed' && <ErrorDetail className="pf-settings-error" detail={state.reason}>
+      {typed ? '无法读取模型列表，可手动输入模型 ID。' : '无法读取模型列表。'}</ErrorDetail>}
     {error && <p className="pf-settings-error" role="alert">{error}</p>}
     {rows.length > 0 && <ul className="pf-model-picker-list" aria-label="模型列表">
       {shown.map(model => <li key={model.id}>

@@ -11,7 +11,8 @@ import { SettingsRemote } from './SettingsRemote.tsx';
 import { SettingsSubagentsPage } from './SettingsSubagents.tsx';
 import { SettingsTiers } from './SettingsTiers.tsx';
 import { adminCells } from './SettingsUsers.tsx';
-import { SettingsWorkstations } from './SettingsWorkstations.tsx';
+import { SettingsSavedHosts, SettingsWorkstations } from './SettingsWorkstations.tsx';
+import { workstationsBridge } from '../client-workstations.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
 import type { IconName, PageNotice } from './ui.tsx';
 
@@ -65,7 +66,10 @@ export const settingsNav: readonly SettingsNavGroup[] = [
   ] },
   { id: 'host', title: '主机', pages: [
     { id: 'workstation', label: '此主机', icon: 'computer', read: props => props.polyforgeSettingsRead,
-      render: ({ props, target }) => <SettingsWorkstations props={props} target={target} /> },
+      render: ({ props, target, navigate }) => <SettingsWorkstations props={props} target={target} navigate={navigate} /> },
+    // The Mac app's saved hosts (owner Q3): a list kept on this Mac, so only where its host bridge is.
+    { id: 'hosts', label: '这台 Mac 保存的主机', icon: 'grid', shown: () => Boolean(workstationsBridge()),
+      render: ({ target, navigate }) => <SettingsSavedHosts target={target} navigate={navigate} /> },
     { id: 'github', label: 'GitHub', icon: 'link', render: ({ props }) => <SettingsGitHub enabled={connected(props)} /> },
     { id: 'git-identity', label: 'Git 身份', icon: 'person', render: ({ props }) => <SettingsGitIdentity enabled={connected(props)} /> },
     { id: 'remote', label: '对外访问', icon: 'globe', render: ({ props, navigate }) => <SettingsRemote enabled={connected(props)}
@@ -75,14 +79,19 @@ export const settingsNav: readonly SettingsNavGroup[] = [
   ] },
   { id: 'agents', pages: [
     // Harness reads the host's settings, its session defaults and model connections (App's settingsLoading/Error).
+    // Its sections open by openSettings('models', { harness, section }): 'install', 'auth', 'models', 'defaults'.
     { id: 'models', label: 'Harness', icon: 'spark', keep: true,
       read: props => ({ loading: props.settingsLoading, error: props.settingsError }),
-      render: ({ props, active, target }) => <SettingsModels key={`${props.workstation?.id ?? ''}-${Boolean(props.claudeLoginEnabled)}`}
-        props={props} active={active} harness={target.harness} claudePanel={(onAuthenticated, shown) => <ClaudeLogin
-          active={active && shown} hidden={!shown} enabled={Boolean(props.claudeLoginEnabled)} onAuthenticated={onAuthenticated} />} /> },
-    { id: 'subagents', label: '子代理', icon: 'agents', render: ({ props, active }) => <SettingsSubagentsPage props={props} active={active} /> },
+      // The station kept an operator's own entry where it links the polyforge skill for Harness sessions (inventory b10).
+      notices: props => [props.issues?.skill ? { id: 'skill', content: props.issues.skill } : undefined],
+      render: ({ props, active, target, navigate }) => <SettingsModels key={`${props.workstation?.id ?? ''}-${Boolean(props.claudeLoginEnabled)}`}
+        props={props} active={active} harness={target.harness} onOpenTiers={() => navigate('tiers')}
+        claudePanel={(onAuthenticated, shown, revision) => <ClaudeLogin active={active && shown} hidden={!shown} revision={revision}
+          enabled={Boolean(props.claudeLoginEnabled)} onAuthenticated={onAuthenticated} />} /> },
+    { id: 'subagents', label: '子代理', icon: 'agents',
+      render: ({ props, active, navigate }) => <SettingsSubagentsPage props={props} active={active} onOpenTiers={() => navigate('tiers')} /> },
     { id: 'tiers', label: '能力档', icon: 'flow', read: props => props.polyforgeSettingsRead,
-      render: ({ props, navigate }) => <SettingsTiers props={props} onOpenHarness={() => navigate('models')} /> },
+      render: ({ props, navigate }) => <SettingsTiers props={props} onOpenHarness={() => navigate('models', { section: 'auth' })} /> },
   ] },
   { id: 'aihub', title: 'AIHub', pages: [
     { id: 'cells', label: '连接', icon: 'grid', mount: 'aihub', read: cellsRead, notices: cellsNotices,
