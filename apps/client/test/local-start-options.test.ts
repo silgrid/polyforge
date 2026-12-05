@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { HostBase } from '../src/main/host-base.ts';
-import { LocalWorkstation, localStartOptions, STOP_GRACE_SECONDS, STOP_TIMEOUT_MS, stopArgs } from '../src/main/local-workstation.ts';
+import { LOCAL_HAND_FAILED, LOCAL_HANDING, LocalHandError, LocalWorkstation, localStartOptions, startKiri, STOP_GRACE_SECONDS,
+  STOP_TIMEOUT_MS, stopArgs } from '../src/main/local-workstation.ts';
 import { runtimeFiles } from '../src/main/kiri-runtime.ts';
 
 const noChannel = (dir: string) => new HostBase({ dir: join(dir, 'host-base'), envelopeFetch: async () => { throw new Error('offline'); },
@@ -50,4 +51,39 @@ test('the local host stops with stage 0\'s grace: docker stop --time 90, and the
   assert.equal(STOP_GRACE_SECONDS, 90);
   assert.deepEqual(stopArgs('c0ffee'), ['container', 'stop', '--time', '90', 'c0ffee']);
   assert.ok(STOP_TIMEOUT_MS >= 100_000);
+});
+
+// start.mjs (workstation/kiri/start.mjs handVolumes) says on stderr when it hands the volumes to root and when that
+// failed; startKiri turns the first into the container step's line and the second into its own sentence. Any other
+// stderr stays out of the UI. A stand-in start.mjs writes the lines the way the real one does.
+test('a start that hands the volumes to root shows a line while it runs and says what to do when it fails', { timeout: 30_000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'pf-local-hand-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, 'start.mjs'), `export async function startLocal(options) {
+  if (options.hand) process.stderr.write('kiri-start hand-volumes\\n');
+  await new Promise(resolve => setTimeout(resolve, 50));
+  if (options.fail) {
+    if (options.hand) process.stderr.write('kiri-start hand-volumes-failed\\n');
+    throw new Error('Could not hand the volumes to the host user (root); start again to go on with it.');
+  }
+  process.stderr.write('kiri-start hand-volumes-x\\nkiri-start revert-error\\n');
+  return { ok: true };
+}
+`);
+  const run = async (options: object) => {
+    const lines: number[] = [];
+    try { return { result: await startKiri(dir, options, () => lines.push(Date.now())), lines: lines.length }; }
+    catch (error) { return { error, lines: lines.length }; }
+  };
+  assert.deepEqual(await run({}), { result: { ok: true }, lines: 0 });
+  assert.deepEqual(await run({ hand: true }), { result: { ok: true }, lines: 1 });
+  const failed = await run({ hand: true, fail: true });
+  assert.ok(failed.error instanceof LocalHandError);
+  assert.equal((failed.error as Error).message, LOCAL_HAND_FAILED);
+  assert.equal(failed.lines, 1);
+  // Another failure is not the handover's: the caller's general sentence.
+  const other = await run({ fail: true });
+  assert.ok(other.error instanceof Error && !(other.error instanceof LocalHandError));
+  assert.equal(LOCAL_HANDING, '正在把本机数据交给新的主机用户 root（只做一次，数据多时要几分钟）…');
+  assert.equal(LOCAL_HAND_FAILED, '本机数据没能全部交给新的主机用户 root，本机没有启动。点「重试」会接着做完（已交接的不再重做）；仍失败时请退出 Polyforge 后重新打开再试。');
 });

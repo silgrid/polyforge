@@ -3763,6 +3763,165 @@ the tab shows 「工作空间根目录不可用，终端未启动。」 with 「
 again once the root is back. Nothing to do on the host; rolling back to
 dev.30 starts new terminals in HOME again.
 
+## v0.3.0, the terminal takes a colour theme chosen in Settings (polyforge#286, dev.31)
+
+Settings › 界面 › 终端 › 终端面板 has a new last row, 主题: ten choices,
+each a small preview drawn in its own colours (a prompt, a listing and the
+16 ANSI colours). 默认 is the terminal as it was and stays the default, so
+a terminal nobody configures looks the same; 跟随界面 takes GitHub Light
+while the page is 浅色 or 雾青 and 默认 while it is 深色, and changes with
+the page's theme; One Dark, Dracula, Nord, Solarized Dark, Solarized
+Light, Gruvbox Dark, Tokyo Night and GitHub Light carry their upstream
+terminal colours (sources and licences beside the table in
+`apps/client/src/renderer/terminal-themes.ts`, and in `NOTICE`), except
+that upstream Solarized has one text colour equal to its background in
+each palette, changed here for readability: Solarized Dark's bright black
+is base01 and Solarized Light's bright white base1. A choice repaints every
+open terminal at once, and the panel around it — its background, the
+line an ended or reconnecting terminal shows and its buttons — takes the
+palette's colours instead of the fixed dark ones.
+
+The choice is kept with the rest of the page's state on the host, as the
+client-state key `terminalTheme`; no other stored or sent shape changes.
+
+Rollback: a dev.30 page ignores the key (it reads only the keys it knows)
+and draws its terminals in the old colours; the key stays in the host's
+`client-state.json` untouched, and the next dev.31 page picks it up again.
+## v0.3.0, a host health check in Settings, and system packages installed into the host container on demand (polyforge#286, dev.31)
+
+设置 → 主机 → 健康检查 (after 此主机) checks the host on a click. The host
+runs the Bundle's own `pf --json doctor` — the same checks `pf doctor` gives
+in a terminal, which stays as it was — and asks the origins its installs
+download from once (the Ubuntu archive or USTC's mirror, Harness's npm
+registry, GitHub, the update channel). The page lists doctor's rows together
+with what the other settings pages already know (system packages, the host
+image, the built-in AIHub, the container engine, remote access): 需要处理
+first, each with a Chinese title, one sentence and its fix — a page to open,
+全部重装, or a `pf doctor --prune-…` command to copy — and doctor's own words
+under 详情. New routes `GET/POST /api/host/health` and
+`GET/POST /api/host/system-packages`, a host login only; a step agent cannot
+reach them.
+
+设置 → 主机 → 开发环境 → 系统软件包 installs Ubuntu packages (Debian package
+names) with apt-get into the host container itself, not onto the data
+volume: after the container is rebuilt (an image upgrade, a reinstall — a
+Bundle update does not rebuild it) they are gone. The names asked for, and the
+switch 「主机启动后自动重装」, stay in `station/system-packages.json` on the
+state volume. With the switch on (the default) the host, once it has started,
+reinstalls in the background what the list names and the container lacks —
+never on the start's path, no part of its health gate, one attempt; a failure
+(offline: `apt-get update --error-on=any` fails) shows on that page and in
+健康检查, and 全部重装 retries. The sources follow 开发环境's 下载源 (国内镜像:
+mirrors.ustc.edu.cn; 官方源: archive/security.ubuntu.com, ports.ubuntu.com on
+arm64), signed by the image's Ubuntu keyring. Only a host that runs as root
+installs (a Linux host whose installer ran as root; the Mac's own host once it
+runs as root). On another the page says how to switch: rerun the installer as
+root — logged in as root, not through sudo — with the same `--data-dir` and
+`--upgrade`; `station/` is handed to root once, sessions and data stay. There
+is no privilege helper. The image is unchanged (base level 4 keeps
+build-essential; it may leave the base image only once system packages are
+proven on both architectures, the hosts that compile run as root, and a
+release rebuilds B anyway — then as a new level, saying so here).
+
+Rolling back to a dev.30 Bundle: `station/system-packages.json` is left on the
+volume and not read; packages already installed stay until the container is
+rebuilt; the two pages and routes go with the Bundle.
+
+## v0.3.0, the Mac's local host runs as root, its volumes from before are handed to root once, and its container is kept when it stops (polyforge#286, dev.31)
+
+The Mac app's `start.mjs` now starts the local host with
+`--privileged --user 0:0 --env PF_STATION_USER=0:0 --env IS_SANDBOX=1`:
+the Mac's host user is root, as on a Linux host installed over SSH. Its
+two volumes are Kiri's named volumes inside Kiri's VM, so nothing on
+macOS becomes root's. In the host, a terminal's `id` says
+`uid=0(root)` (the home directory is still `HOME` on the state volume),
+`apt` installs system packages, and Claude Code sessions skip their
+permission prompts as before (`IS_SANDBOX=1`, inherited by the service,
+Pi Web and terminals). New files are root's. Stage 0's one-shot runs
+(the offline `status` and `revert`) and the v0.2 migration's writes
+(`docker exec -i --user 0:0`) are root too.
+
+Before dev.31 the Mac's host user was the image's `node` (1000:1000), so
+an existing volume holds node's files; root reads and writes them, but
+root's git refuses a repository another user owns (`detected dubious
+ownership`) and root's ssh refuses another user's `~/.ssh/config`. So
+before it runs a new container, `start.mjs` checks the volumes in a
+one-shot root container of the same image and, until the state volume's
+own directory belongs to `0:0`, hands every file of uid 1000 in both
+volumes to root: the workspace volume first, then the state volume's
+content, that directory last — its owner is the mark, so a handover cut
+short (the app quit, the Mac lost power) is redone whole on the next
+start. The container engine's data (`station/containers/home` and
+`lib`) and other users' files keep their owners; a host running on the
+volumes holds stage 0's supervisor lock, and the handover then changes
+nothing. While it runs, the start page's step 3 says
+「正在把本机数据交给新的主机用户 root（只做一次，数据多时要几分钟）…」.
+It takes time with the number of files: measured on an amd64 server,
+about 0.7 s for 100,000 files and 5.8 s for 1,000,000; Kiri's VM disk on
+a Mac is slower. It has its own 30-minute limit; a handover that does not
+finish starts no container and the page says
+「本机数据没能全部交给新的主机用户 root，本机没有启动。点「重试」会接着做完（已交接的不再重做）；仍失败时请退出 Polyforge 后重新打开再试。」.
+Every new container costs one more short one-shot container (the check);
+starting the kept container (below) checks nothing.
+Turning the Mac's host user back into `node` some day would need the
+same handover the other way; nothing does that now.
+
+The host container is kept, as Compose keeps a Linux host's: no `--rm`
+any more, and `--restart unless-stopped`. Quitting the app stops it
+(`docker stop --time 90`, as before) and it stays there, stopped; the
+next start of the same configuration only starts it again. Its label
+`ai.silgrid.polyforge.config` is the SHA-256 of its `docker run`
+arguments and the station environment's values (the password and the
+owner included; the label holds only the digest). A start whose
+configuration differs — another image (an image upgrade, a trial, a
+return to the previous image), another argument, user, password or
+owner — stops and removes the old container, hands the volumes over if
+needed and runs a new one; 重启本机 (Kiri's limits) and an app update that
+changes no argument start the kept one. A kept container that cannot
+start, or one that fails the health gate, is stopped and removed, and the
+next start makes a new one. Image collection still never forces: the
+image of a kept container stays until the container is replaced. System
+packages installed into the Mac's host container (设置 → 主机 → 开发环境 →
+系统软件包) therefore stay across quits and restarts; only a rebuild loses
+them, and the host reinstalls them then (the section above).
+
+A behaviour change comes with the restart policy: a container the app
+left running — after an app crash or a power loss — is started again by
+Kiri when its engine starts (the app's next start), and the app then
+takes it over through the same health gate instead of failing on its
+name as before. A container stopped by the app's quit stays stopped.
+
+Rolling back to dev.30 within the dev.31 app — the Bundle's 「版本回退」
+or an image that fails its health gate and goes back to the previous
+one — keeps root: the dev.31 `start.mjs` starts whatever image runs, and
+a dev.30 Bundle runs as root as it does on an SSH-installed Linux host.
+Starting the local host from the dev.30 Mac app instead fails, and
+nothing on the volumes changes: its `docker run --rm --name
+polyforge-kiri-workstation` meets the stopped container of that name
+(a name conflict), and without it the dev.30 host runs as `node` with no
+root at all and cannot enter the state volume's root-owned directory
+(`0700`); the page says 「无法启动本机…」. To recover:
+
+1. The simplest: install the dev.31 (or a later) Polyforge again. Nothing
+   else is needed; the data is as it was.
+2. To use the dev.30 app anyway: open it once (it starts Kiri, then says
+   it cannot start the host) and quit it; paste these three commands into
+   the Mac's Terminal — the app's own docker, the stopped container
+   removed, root's files in both volumes handed back to `node`
+   (1000:1000) except the container engine's data, which may take a few
+   minutes — then open the dev.30 app again:
+
+   ```sh
+   D="$HOME/Library/Application Support/polyforge-client/kiri-runtime/Kiri.app/Contents/Resources/bin/docker"
+   "$D" --context kiri rm -f polyforge-kiri-workstation
+   "$D" --context kiri run --rm --network none --user 0:0 --entrypoint /bin/sh \
+     --mount type=volume,src=polyforge-kiri-state,dst=/s --mount type=volume,src=polyforge-kiri-workspace,dst=/w \
+     "$("$D" --context kiri image ls --no-trunc --filter label=ai.silgrid.polyforge.base=1 --format '{{.ID}}' | head -n 1)" \
+     -c 'find /w /s -xdev \( -path /s/containers/home -o -path /s/containers/lib \) -prune -o -uid 0 -exec chown -h 1000:1000 {} +'
+   ```
+
+   Back on dev.31 later, its first start hands the volumes to root again.
+
 ## v0.3.0, one server holds several hosts, told apart by the name they are added under (polyforge#286, dev.31)
 
 A Linux server can carry several hosts, each its own Compose project with its

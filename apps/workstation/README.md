@@ -8,7 +8,7 @@ Linux 主机以运行安装器的用户（UID:GID）运行，见「[主机用户
 
 | 宿主机目录 | 容器路径 | 内容 |
 | --- | --- | --- |
-| 数据目录 `--data-dir` 下的 `station/` | `/var/lib/polyforge/station` | 组件版本（`components/`）、pf 配置（`polyforge-config/`）、pf daemon 数据（`polyforge-data/`）、内置 AIHub（`aihub/`，见「[内置 AIHub](#内置-aihub)」）、对外访问（`tailscale/`，见「[对外访问](#对外访问)」）、容器引擎（`containers/`，见「[容器引擎](#容器引擎)」）、会话与主机数据，以及主机用户的家目录 `home/`（含 Pi、Claude Code 的登录） |
+| 数据目录 `--data-dir` 下的 `station/` | `/var/lib/polyforge/station` | 组件版本（`components/`）、pf 配置（`polyforge-config/`）、pf daemon 数据（`polyforge-data/`）、内置 AIHub（`aihub/`，见「[内置 AIHub](#内置-aihub)」）、对外访问（`tailscale/`，见「[对外访问](#对外访问)」）、容器引擎（`containers/`，见「[容器引擎](#容器引擎)」）、系统软件包清单（`system-packages.json`，见「[系统软件包](#系统软件包)」）、会话与主机数据，以及主机用户的家目录 `home/`（含 Pi、Claude Code 的登录） |
 | 工作空间目录 `--workspace-dir` | `/workspace` | 工作空间根目录，每个一级子目录是一个工作空间 |
 
 数据目录的 `.pf-station/` 放安装配置，不进容器。`station/` 属主机用户、权限 `0700`，其中有密钥，备份时按密钥对待。容器内路径与旧版本相同，会话、pf 映射和 `~/.claude*` 都不需要改写。
@@ -194,6 +194,12 @@ docker exec "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start
 - **不可用时**：没有 `engine-gate.mjs` 的旧镜像，设置页显示「主机镜像太旧…」；主机容器不是以特权方式启动的，显示「主机容器没有以特权方式启动…」。两种情况开关都打不开。
 - **限制**：Kiri 的 `docker save` 不带 `index.json`，发布工具的镜像核对（`tools/release/lib/steps/images.sh`）不接受，在主机里构建、测试镜像不受影响。
 
+### 系统软件包
+
+设置 › 主机 › 开发环境 › 系统软件包（dev.31 HEALTH）用 apt-get 把 Ubuntu 软件包（gcc、libssl-dev 等）装进主机容器本身，不装到数据卷：容器重建后（升级镜像、重装等；只更新 Bundle 不重建容器）它们就没了。留在数据卷上的只有用户点名装过的包名清单 `station/system-packages.json` 和「主机启动后自动重装」开关（默认开）：开着时，station 启动后在后台把清单里缺的包装回去一次，不在启动路径上、不影响健康门，装不上不重试，只在开发环境和「健康检查」里提示；也可以随时点「全部重装」。下载源跟随开发环境的「下载源」（国内镜像用中科大的 Ubuntu 镜像，官方源用 archive.ubuntu.com，arm64 用 ports.ubuntu.com），由 apt 按镜像里的 Ubuntu 签名校验；容器里没有代理变量时只能直连。
+
+只有以 root 运行的主机能装（Linux 上以 root 运行安装器的主机；Mac 本机以 root 运行时）。主机用户不是 root 时，页面只说明怎样切换：在服务器上以 root 身份（直接以 root 登录，不经 `sudo`；经 `sudo` 时主机用户是 `sudo` 前的用户，见「[主机用户](#主机用户)」）用同一个 `--data-dir` 重跑 `install-workstation.sh --upgrade`，主机改以 root 运行，`station/` 改属一次，会话和数据都保留。不提供提权助手。基础镜像（level 4 起）自带 build-essential，清单里不需要它。接口与实现见 [service/README.md](service/README.md#系统软件包)。
+
 ### SSH 自动安装
 
 Mac 应用可以经 SSH 登录远程 Linux 服务器，自动完成本安装。第一期必须以 root 登录。
@@ -230,10 +236,10 @@ Mac 应用可以经 SSH 登录远程 Linux 服务器，自动完成本安装。�
 
 主机用户是运行安装器的登录用户（UID:GID）：经 SSH 安装时是 SSH 登录用户（第一期为 root）；手动安装时是运行安装器的用户（在 `docker` 组里的普通用户就是他自己）；以 root 经 `sudo` 运行时是 `sudo` 前的用户（`SUDO_UID`、`SUDO_GID`）。工作空间目录属谁不影响主机用户，安装器也不改它的属主：例如工作空间属 `ubuntu`（`1000`）、以 root 安装时，主机以 root 运行。容器在工作空间里写的文件属主机用户；宿主机上的 git 只在仓库属同一用户时才不报 dubious ownership。安装输出 `The host runs as …, the user who runs this installer; the workspace directory belongs to …`。换一个用户重跑安装器即切换，`station/` 随之改属（只改一次，输出 `Handed …`）。
 
-- 镜像默认以 `node` 运行。Mac 的 `kiri/start.mjs` 以 `--privileged --user 0:0`、`PF_STATION_USER=1000:1000`（即 `node` 本身，入口什么都不改写）启动它。`compose.linux.yaml` 给 station 加 `privileged: true`，安装器写的 `install.override.yaml` 给 station 加 `user: "0:0"` 和 `PF_STATION_USER=UID:GID`：容器以 root 启动，入口 `enter-station.sh` 变成主机用户，再以同一进程运行 `boot-station.sh`；`init: true` 的 tini 仍是 PID 1，信号照常转发。没有 `PF_STATION_USER` 时入口原样运行命令。
+- 镜像默认以 `node` 运行。Mac 的主机用户是 root（dev.31）：`kiri/start.mjs` 以 `--privileged --user 0:0`、`PF_STATION_USER=0:0`、`IS_SANDBOX=1` 启动它，dev.31 之前属 `node` 的老卷在首次启动时一次性交给 root（[Kiri 本机：主机用户 root 与卷的交接](kiri/README.md#主机用户-root-与卷的交接dev31)）。`compose.linux.yaml` 给 station 加 `privileged: true`，安装器写的 `install.override.yaml` 给 station 加 `user: "0:0"` 和 `PF_STATION_USER=UID:GID`：容器以 root 启动，入口 `enter-station.sh` 变成主机用户，再以同一进程运行 `boot-station.sh`；`init: true` 的 tini 仍是 PID 1，信号照常转发。没有 `PF_STATION_USER` 时入口原样运行命令。
 - UID `0`：直接以 root 运行（GID 不为 `0` 时也是 `root:root`，GID 不生效），root 的 passwd 家目录改为 `HOME`；安装器同时设置 `IS_SANDBOX=1`，否则 Claude Code 拒绝在 root 下绕过权限确认（主机的 Claude 会话默认如此）。服务、Pi Web 和浏览器终端继承它；pf daemon 只带白名单变量，工单步骤的 Claude 用 `dontAsk`，不受这项检查影响。Pi 没有 root 限制。
 - 其他 UID：`node` 的 UID/GID 改为目标值（passwd 中占用该 UID 的其他条目删除，已有该 GID 的组保留原名），`id`、`whoami`、`getent passwd`、git 和 ssh 都能解析这个用户，家目录仍是 `HOME`；镜像里原属 `node` 的路径随之改属。两个绑定目录不在入口里改属主。
-- Linux 上 `docker exec` 默认以 root 运行（Compose 以 root 启动容器）。`node /opt/polyforge/bootstrap/bundle.mjs check|upgrade` 和 `pf` 以 root 运行时先变成 `PF_STATION_USER`，不会留下 root 的文件；其他命令在主机用户不是 root 时加 `--user node`（`node` 已是主机用户的 UID）。Mac 本机（dev.31 起同样以 root 启动）也一样：`bundle.mjs` 先变成 `PF_STATION_USER`，应用的迁移写包加 `--user node`。
+- Linux 上 `docker exec` 默认以 root 运行（Compose 以 root 启动容器）。`node /opt/polyforge/bootstrap/bundle.mjs check|upgrade` 和 `pf` 以 root 运行时先变成 `PF_STATION_USER`，不会留下 root 的文件；其他命令在主机用户不是 root 时加 `--user node`（`node` 已是主机用户的 UID）。Mac 本机的主机用户就是 root（dev.31）：`docker exec` 本来就是主机用户，应用的迁移写包带 `--user 0:0`。
 - 安装器要求镜像带这个入口；更早的镜像报 `the workstation image predates running as the installing user`，请用与安装器同版本的镜像。
 
 ### HTTPS 与外层代理

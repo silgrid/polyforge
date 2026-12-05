@@ -35,7 +35,7 @@ S0 启动时（任何子命令）必须先检查：`base.json` 可解析且 `lev
 
 | 路径 | 唯一写者 | 格式 | 老镜像（dev.22–25）怎么看 |
 |---|---|---|---|
-| `supervisor.lock` | `boot-station.sh` 打开（fd 9）并 `flock` 一辈子；离线 `revert` 时由 S0 取 | 空文件；**文件名不变** | 同一把锁，互斥 |
+| `supervisor.lock` | `boot-station.sh` 打开（fd 9）并 `flock` 一辈子；离线 `revert` 时由 S0 取；Mac `start.mjs` 把老卷交给 root 时也取（dev.31，`handScript`，取不到就什么都不改） | 空文件；**文件名不变** | 同一把锁，互斥 |
 | `selection.json` | **只有 S0** | §I1.4（与 dev.22–25 逐字段相同） | 原样可读可写 |
 | `releases/<uuid>/` | 创建者：S0（种子）或 S1（下载）；创建后内容只读 | §I2.1 | 可运行（四个根目录布局不变） |
 | `releases/<uuid>/.release.json` | 创建该 release 的一方；S0 在「种子等同补签」（§I1.17）时补写 | §I2.2 | 忽略 |

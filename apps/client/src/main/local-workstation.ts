@@ -61,14 +61,40 @@ function childEnv() {
   return env;
 }
 
-/** Runs start.mjs's startLocal(options) in Electron's Node and resolves its one-line JSON result. */
-async function startKiri(directory: string, options: object): Promise<unknown> {
+// The first start on dev.31 hands the volumes from node to root, the Mac's host user (kiri/start.mjs handVolumes),
+// saying so on stderr; only these two exact lines are read from it.
+export const LOCAL_HANDING = '正在把本机数据交给新的主机用户 root（只做一次，数据多时要几分钟）…';
+export const LOCAL_HAND_FAILED = '本机数据没能全部交给新的主机用户 root，本机没有启动。点「重试」会接着做完（已交接的不再重做）；' +
+  '仍失败时请退出 Polyforge 后重新打开再试。';
+/** A start that stopped because the volumes could not be handed to root; its message is LOCAL_HAND_FAILED. */
+export class LocalHandError extends Error {
+  constructor() { super(LOCAL_HAND_FAILED); }
+}
+
+/**
+ * Runs start.mjs's startLocal(options) in Electron's Node and resolves its one-line JSON result. `handing` hears that
+ * the volumes are being handed to root; a start that failed there rejects with LocalHandError.
+ */
+export async function startKiri(directory: string, options: object, handing: () => void = () => {}): Promise<unknown> {
   const command = execute(process.execPath, ['--input-type=module', '--eval', runKiri,
     join(directory, 'start.mjs'), 'startLocal'], {
     cwd: directory, env: { ...childEnv(), ELECTRON_RUN_AS_NODE: '1' }, maxBuffer: 8192,
   });
   command.child.stdin?.on('error', () => { /* The child may exit before reading the pipe. */ }).end(JSON.stringify(options));
-  const line = (await command).stdout.replace(/\r?\n$/, '');
+  let handFailed = false;
+  let partial = '';
+  command.child.stderr?.on('data', (chunk: Buffer | string) => {
+    const lines = (partial + String(chunk)).split('\n');
+    partial = lines.pop()!.slice(-256);
+    for (const line of lines) {
+      if (line === 'kiri-start hand-volumes') handing();
+      else if (line === 'kiri-start hand-volumes-failed') handFailed = true;
+    }
+  });
+  let stdout: string;
+  try { ({ stdout } = await command); }
+  catch (error) { throw handFailed ? new LocalHandError() : error; }
+  const line = stdout.replace(/\r?\n$/, '');
   if (/[\r\n]/.test(line)) throw new Error('Invalid Kiri result.');
   return JSON.parse(line);
 }
@@ -270,7 +296,8 @@ export class LocalWorkstation {
       // Once Docker starts, wait for the owned container ID so close() can stop it safely. The owner names the
       // built-in AIHub's administrator; it rides the Docker CLI's environment like the password.
       const live = liveId(await startKiri(this.directory,
-        localStartOptions(this.hostBase.files(base), this.userData, runtime, launch.password, owner)));
+        localStartOptions(this.hostBase.files(base), this.userData, runtime, launch.password, owner),
+        () => step('container', LOCAL_HANDING)));
       launch.id = live.id;
       this.image = live.image;
     });
@@ -283,9 +310,9 @@ export class LocalWorkstation {
       if (launch.closing) return false;
       launch.password = '';
       this.launch = undefined;
-      // The image's own reasons (no network on a first start, a refused download, an image below the app's level) say
-      // what to do; anything else is the general sentence.
-      throw new Error(error instanceof HostBaseError ? error.message : startFailure);
+      // The image's own reasons (no network on a first start, a refused download, an image below the app's level) and
+      // a handover that did not finish say what to do; anything else is the general sentence.
+      throw new Error(error instanceof HostBaseError || error instanceof LocalHandError ? error.message : startFailure);
     }
   }
 
