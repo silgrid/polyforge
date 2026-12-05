@@ -716,3 +716,45 @@ for (const { prompt, error } of [
     await assert.rejects(runtime.prompt('unreachable'), /closed/);
   });
 }
+
+// The composer's 「/」 palette (polyforge#286 dev.30 SLASHCMD).
+test('a Pi session lists its extension commands and skills, never a prompt template', { timeout: 5_000 }, async t => {
+  const { exit, input } = await fixture(t);
+  const runtime = await pi.start(input);
+  assert.deepEqual(await runtime.commands!(), [
+    { name: 'review', description: 'Review the working tree', source: 'extension' },
+    { name: 'skill:polyforge', description: '把自然语言路由到 pf 动词', source: 'skill' },
+  ]);
+  runtime.close();
+  assert.equal(await exit, undefined);
+});
+
+test('/compact is Pi\'s manual compaction with the rest of the line as its instructions; any other slash line is a prompt', { timeout: 5_000 }, async t => {
+  const { dir, events, exit, input } = await fixture(t);
+  const log = join(dir, 'args.jsonl');
+  process.env.PF_STATION_PI_FIXTURE_ARGS = log;
+  const runtime = await pi.start(input);
+  const turn = async (text: string) => {
+    const from = events.length;
+    await runtime.prompt(text);
+    const deadline = Date.now() + 3000;
+    while (!events.slice(from).some(event => event.type === 'prompt_done')) {
+      if (Date.now() > deadline) assert.fail(`the turn of ${JSON.stringify(text)} did not end: ${events.slice(from).map(event => event.type).join(', ')}`);
+      await setImmediate();
+    }
+    return events.slice(from).map(event => event.type);
+  };
+  assert.deepEqual(await turn('/compact'), ['agent_start', 'compaction_start', 'compaction_end', 'prompt_done']);
+  assert.deepEqual(await turn('  /compact  保留计划\n和待办 '), ['agent_start', 'compaction_start', 'compaction_end', 'prompt_done']);
+  // Pi's refusal (a session too small, one already compacted) is the turn's error.
+  const from = events.length;
+  assert.deepEqual(await turn('/compact refuse'), ['agent_start', 'compaction_start', 'compaction_end', 'prompt_error', 'prompt_done']);
+  assert.equal(events.slice(from).find(event => event.type === 'prompt_error')?.errorMessage, 'Nothing to compact (session too small)');
+  // '/compacted' and '/skill:polyforge' are Pi's to read.
+  assert.ok((await turn('/skill:polyforge 列出工单')).includes('agent_settled'));
+  assert.ok(!(await turn('/compacted')).includes('compaction_start'));
+  const compacted = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line)).filter(row => 'compact' in row);
+  assert.deepEqual(compacted, [{ compact: null }, { compact: '保留计划\n和待办' }, { compact: 'refuse' }]);
+  runtime.close();
+  assert.equal(await exit, undefined);
+});

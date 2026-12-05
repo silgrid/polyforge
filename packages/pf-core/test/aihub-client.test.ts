@@ -19,7 +19,7 @@ import { repoRoot } from '../scripts/gen-contract.ts';
 import { decode, go, GoRawJSON, marshal } from '../src/contract/index.ts';
 import { AihubClient, AihubTransportError, LeaseJournal, LeaseJournalEntry } from '../src/aihub/index.ts';
 import { privateKeyFromSeed } from '../src/machinesign/index.ts';
-import { invoke, type Call } from './aihub-invoke.ts';
+import { invoke, notCarried, type Call } from './aihub-invoke.ts';
 
 const vectorText = readFileSync(join(repoRoot, 'conformance', 'tables', 'aihubclient-vectors.json'), 'utf8');
 const file = JSON.parse(vectorText);
@@ -161,6 +161,7 @@ test('aihub client: every Go vector — same requests on the wire, same results'
   assert.ok(file.vectors.length >= 150, `only ${file.vectors.length} vectors`);
   const bad: string[] = [];
   for (const [vi, v] of (file.vectors as { name: string; client: ClientCfg; calls: Call[]; responses: Canned[]; requests: Recorded[]; results: unknown[] }[]).entries()) {
+    if (v.calls.some((c) => notCarried.has(c.call))) continue;
     cap.queue = [...(v.responses ?? [])];
     cap.got = [];
     const c = client(v.client, cap.origin, v.requests);

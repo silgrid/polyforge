@@ -17,6 +17,15 @@ const catalog = [
   { value: 'sonnet', displayName: 'Claude Sonnet Fixture', resolvedModel: 'fixture-sonnet', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] },
   { value: 'haiku', displayName: 'Claude Haiku Fixture', resolvedModel: 'fixture-haiku', supportsEffort: false },
 ];
+// What `initialize` reports as the commands (a description and a hint each) and each `init` as their names: a custom
+// command added since the report has a name only, and one the session no longer has is in the report only.
+const commands = [
+  { name: 'compact', description: 'Clear conversation history but keep a summary in context', argumentHint: '<optional custom summarization instructions>' },
+  { name: 'review', description: 'Review a pull request', argumentHint: '' },
+  { name: 'deep-research', description: 'Deep research harness', argumentHint: '' },
+  { name: 'retired', description: 'Only the report names it', argumentHint: '' },
+];
+const slashCommands = { slash_commands: ['compact', 'review', 'deep-research', 'release-notes'], skills: ['deep-research'] };
 if (args.includes('--no-session-persistence')) {
   assert.deepEqual(args, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
     '--no-session-persistence', '--permission-prompts', 'none']);
@@ -31,7 +40,7 @@ if (args.includes('--no-session-persistence')) {
     const frame = JSON.parse(line);
     assert.equal(frame.type, 'control_request');
     assert.deepEqual(frame.request, { subtype: 'initialize' });
-    console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id, response: { models: reported } } }));
+    console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id, response: { models: reported, commands } } }));
   }
   process.exit(0);
 }
@@ -406,7 +415,7 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       if (prompt !== 'browser-steer') permission('before-steer');
       continue;
     }
-    if (turn === 1) emit({ type: 'system', subtype: 'init', model: activeModel });
+    if (turn === 1) emit({ type: 'system', subtype: 'init', model: activeModel, ...slashCommands });
     if (Array.isArray(prompt)) {
       finish(`received ${prompt.filter(block => block.type === 'image').length} image(s)`);
       continue;

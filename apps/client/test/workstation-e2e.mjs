@@ -808,18 +808,18 @@ async function run() {
     await check(composer).toBeVisible();
     console.log('PASS settings returns the engine\'s Cells, and the 工作流 page lists the lane set pf judges');
 
-    // Settings → 主机 has two layers (IMGUPD, dev.27): 「镜像版本」 (this host runs from a source tree, no image) and
+    // 设置 › 主机 › 此主机 has two layers (IMGUPD, dev.27): 「镜像版本」 (this host runs from a source tree, no image) and
     // 「Bundle 版本」, whose popover checks as it opens. This host is not run by the Bundle (no
     // components/selection.json): it has no update check (owner Q8 #16, dev.25) and answers 502 (that it asks pf
     // nothing: settings-service.test.ts「a host the Bundle does not run has no update check」).
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const stationSettings = page.getByRole('dialog', { name: '设置', exact: true });
     await stationSettings.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '此主机', exact: true }).click();
-    await check(stationSettings).toContainText('开发环境（无主机镜像）');
-    await stationSettings.locator('button[aria-haspopup="dialog"]', { hasText: '检查更新' }).click();
+    await check(stationSettings).toContainText('源码运行（无主机镜像）');
+    await stationSettings.locator('button[aria-haspopup="dialog"]', { hasText: '检查 Bundle 更新' }).click();
     const versionPanel = page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
     await check(versionPanel.getByRole('alert')).toHaveText('无法读取主机版本或频道。');
-    await check(versionPanel.getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
+    await check(versionPanel.getByRole('button', { name: /^更新/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await check(versionPanel).toBeHidden();
     await stationSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
@@ -925,8 +925,8 @@ async function run() {
     await page.getByRole('button', { name: new RegExp(`^${exchanges[1].prompt} `) }).click();
     console.log('PASS settings defaults initialize new sessions without changing existing session picks');
 
-    await page.getByRole('button', { name: 'Shell', exact: true }).click();
-    const shell = page.getByRole('complementary', { name: 'Shell', exact: true });
+    await page.getByRole('button', { name: '终端', exact: true }).click();
+    const shell = page.getByRole('complementary', { name: '终端', exact: true });
     // Opening Shell starts 「终端 1」 by itself.
     await check(shell.getByRole('status')).toHaveText('已连接');
     const shellInput = shell.locator('.xterm-helper-textarea');
@@ -934,7 +934,7 @@ async function run() {
     await page.keyboard.type("printf '%s%s\\n' 'SHELL-' 'E2E-OK'");
     await page.keyboard.press('Enter');
     await check(shell.locator('.xterm-rows')).toContainText('SHELL-E2E-OK');
-    await shell.getByRole('button', { name: '关闭 Shell 栏', exact: true }).click();
+    await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
     console.log('PASS Shell opens the real local PTY and displays command output');
 
     await page.getByRole('button', { name: '团队消息', exact: true }).click();
@@ -1090,21 +1090,6 @@ async function run() {
       }
     }
 
-    await page.getByRole('link', { name: 'aihub', exact: true }).click();
-    await check(page).toHaveURL(`${origin}/app/aihub`);
-    await page.getByRole('button', { name: '查看全部工单', exact: true }).click();
-    await page.getByRole('table', { name: '工单队列', exact: true }).getByRole('button', { name: /#286/ }).click();
-    await check(page.getByText(/验证工单详情来自主机。/)).toBeVisible();
-    // Its steps as this station's engine reads them: held by another machine, so no question to answer here and no
-    // 「在 Polyforge 中处理」 (a pending question and its answer need a job of this station: work-items.spec.ts).
-    await page.getByRole('button', { name: '刷新执行状态', exact: true }).click();
-    await check(page.getByText('此工单由其他机器执行，本机看不到它的执行步骤。', { exact: true })).toBeVisible();
-    await check(page.getByRole('link', { name: '在 Polyforge 中处理' })).toHaveCount(0);
-    // The work-item link that card carries opens the workstation's jobs panel, which lists this station's engine's jobs:
-    // none.
-    await page.goto(`${origin}/app/?${new URLSearchParams({ 'work-item': workRow.id })}`);
-    await check(page.getByRole('complementary', { name: '工单', exact: true }).getByText('暂无活动工单', { exact: true })).toBeVisible();
-    console.log('PASS independent AIHub queue reads the item from the Cell\'s AIHub and its steps from the engine; the work-item link opens the jobs panel');
     await page.goto(`${origin}/app/`);
     // The reload reopens this workstation's last panes and tabs.
     await check(page.getByRole('tab', { selected: true }).first()).toBeVisible();
@@ -1143,11 +1128,12 @@ async function run() {
     assert.deepEqual(hubs.unexpected, []);
     console.log('PASS each Cell talks to its own AIHub with its own key');
 
-    // Signing out is on Settings → 主机 (the station menu lists workstations only).
+    // Signing out is 此主机's 「退出此浏览器」, asked first (the station menu lists workstations only).
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const signOutSettings = page.getByRole('dialog', { name: '设置', exact: true });
     await signOutSettings.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '此主机', exact: true }).click();
-    await signOutSettings.getByRole('button', { name: '退出登录', exact: true }).click();
+    await signOutSettings.getByRole('button', { name: '退出此浏览器', exact: true }).click();
+    await page.getByRole('dialog', { name: '退出此浏览器？', exact: true }).getByRole('button', { name: '退出', exact: true }).click();
     await check(page.getByRole('heading', { name: '连接主机', exact: true })).toBeVisible();
     assert.ok(!(await page.context().cookies()).some(cookie => cookie.name === 'pi_web_session'));
     console.log('PASS logout clears the workstation session cookie');

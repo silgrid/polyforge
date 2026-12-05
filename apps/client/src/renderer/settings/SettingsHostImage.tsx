@@ -1,6 +1,7 @@
-// Settings → 常规 → 主机 →「镜像版本」 (owner 2026-12-03): the image layer of the two-layer update. The row shows the
-// host's image (base.json's version and base level; a dev.22–25 image as 「旧版镜像（…）」); its 「检查更新」 checks the
-// image only. On this Mac's own host the image ships inside the app, so the check is the app's (the menu's 「检查更新…」).
+// 设置 › 主机 › 此主机 ›「镜像版本」 (owner 2026-12-03): the image layer of the two-layer update. The row shows the
+// host's image (base.json's version and base level; a dev.22–25 image as 「旧版镜像（…）」); its 「检查镜像更新」 checks
+// the image only. On this Mac's own host the image ships inside the app: the row has no check, only the app menu's
+// 「检查更新…」 updates it (owner Q11).
 // A Linux host checks GET /api/host/image/check: an update only for a legacy image, a higher base level, a newer stage 0
 // or a marked security fix — a newer full release alone is the Bundle's update (the rail's version). With an SSH target
 // the add dialog saved, 「升级镜像」 runs install-workstation.sh --upgrade over SSH after a confirmation; without one (a
@@ -11,14 +12,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Ref } from 'react';
 import type { ClientWorkstation, ImageUpgradeJob, SshFailure, SshTarget } from '../../shared/client-app-bridge.ts';
-import type { AppUpdateCheck } from '../../shared/local-workstation-bridge.ts';
 import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import { imageUpgradeCommand, installerProgress } from '../../shared/workstation-install.ts';
 import { remoteInstallBridge, settleRemote } from '../client-workstations.ts';
 import type { RemoteInstall } from '../../shared/client-app-bridge.ts';
-import { localBridge } from '../LocalUpdateStatus.tsx';
-import { FailureReason } from '../ReadFailure.tsx';
-import { ConfirmDialog } from '../ui/index.ts';
+import { ErrorDetail } from '../ui/ErrorDetail.tsx';
+import { ConfirmActionDialog, useConfirmAction } from './confirm-action.tsx';
 import { checkHostImage, readHostImage } from './host-image-client.ts';
 import type { HostImageCheck, HostImageView } from './host-image-client.ts';
 import { CommandBlock } from './RemoteInstallSteps.tsx';
@@ -28,53 +27,64 @@ const { image: copy } = WORKSTATION_COPY;
 
 type Checked =
   | { kind: 'image'; result: HostImageCheck }
-  | { kind: 'app'; result: AppUpdateCheck }
   | { kind: 'error'; message: string };
 
-/** The image facts read once per page, and the state of its 「检查更新」. */
-export function useHostImage(connected: boolean, local: boolean) {
+/** The image facts read when the page opens and on its section's 「刷新」, and the state of 「检查镜像更新」. */
+export function useHostImage(connected: boolean) {
   const [view, setView] = useState<HostImageView | null>();
   const [readError, setReadError] = useState('');
+  const [round, setRound] = useState(0);
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<Checked>();
-  const appCheck = local && typeof localBridge()?.checkAppUpdate === 'function';
   useEffect(() => {
     if (!connected) return;
     const controller = new AbortController();
+    setReadError('');
     readHostImage(controller.signal).then(found => setView(found ?? null),
       failure => { if (!controller.signal.aborted) setReadError((failure as Error).message); });
     return () => controller.abort();
-  }, [connected]);
+  }, [connected, round]);
 
   const check = useCallback(async () => {
     setChecking(true);
     setChecked(undefined);
     try {
-      if (appCheck) setChecked({ kind: 'app', result: await localBridge()!.checkAppUpdate!() });
-      else {
-        const result = await checkHostImage();
-        setChecked(result ? { kind: 'image', result } : { kind: 'error', message: copy.unsupported });
-        if (result) setView({ image: result.image, host: result.host });
-      }
+      const result = await checkHostImage();
+      setChecked(result ? { kind: 'image', result } : { kind: 'error', message: copy.unsupported });
+      if (result) setView({ image: result.image, host: result.host });
     } catch (failure) {
       setChecked({ kind: 'error', message: (failure as Error).message || copy.failed });
     } finally { setChecking(false); }
-  }, [appCheck]);
-  return { view, readError, checking, checked, check, appCheck };
+  }, []);
+  const reload = useCallback(() => {
+    setChecked(undefined);
+    setRound(value => value + 1);
+  }, []);
+  return { view, readError, checking, checked, check, reload };
 }
 export type HostImageState = ReturnType<typeof useHostImage>;
 
-/** The row's value: the image's version and base level, a legacy image, or why it is unknown. */
-export function HostImageValue({ state, buttonRef }: { state: HostImageState; buttonRef?: Ref<HTMLButtonElement> }) {
+/**
+ * The row's value: the image's version and base level, a legacy image, or why it is unknown; and 「检查镜像更新」
+ * except on this Mac's own host (`local`), whose image the app carries.
+ */
+export function HostImageValue({ state, local, buttonRef }: { state: HostImageState; local: boolean; buttonRef?: Ref<HTMLButtonElement> }) {
   const { view, readError, checking, check } = state;
   const image = view?.image;
   const text = view === undefined ? (readError ? copy.unknown : copy.reading) : view === null ? copy.unknown
     : image!.kind === 'base' ? copy.base(image!.version, image!.level, image!.stage0) : image!.kind === 'legacy' ? copy.legacy(image!.version) : copy.none;
   return <>
     <code>{text}</code>
-    <Button ref={buttonRef} size="small" disabled={checking || view === null || image?.kind === 'none'} aria-busy={checking || undefined}
-      onClick={() => void check()}>{copy.check}</Button>
+    {!local && <Button ref={buttonRef} size="small" disabled={checking || view === null || image?.kind === 'none'} aria-busy={checking || undefined}
+      onClick={() => void check()}>{copy.check}</Button>}
   </>;
+}
+
+/** The row's one help line: on this Mac the app updates the image; a host before the image route says why it is unknown (C17). */
+export function hostImageHelp(state: HostImageState, local: boolean): string | undefined {
+  if (local) return copy.macApp;
+  if (state.view === null) return copy.unsupported;
+  return undefined;
 }
 
 /** The image upgrade bridge of a Mac app since dev.27 (its job members), for a remote host's id; undefined otherwise. */
@@ -129,28 +139,17 @@ export function useImageJob(row?: ClientWorkstation) {
 }
 export type ImageJobState = ReturnType<typeof useImageJob>;
 
-/** Below the host card's facts: the check's outcome and what to do about it, and the host's image upgrade job. */
+/** Under the image row: the check's outcome and what to do about it, and the host's image upgrade job. */
 export function HostImageStatus({ state, row, job }: { state: HostImageState; row?: ClientWorkstation; job: ImageJobState }) {
-  const { checking, checked, readError, appCheck } = state;
+  const { checking, checked, readError } = state;
   return <div className="pf-settings-host-image" role="group" aria-label={WORKSTATION_COPY.settings.version}>
-    {appCheck && <small className="pf-settings-muted">{copy.macApp}</small>}
-    {readError && !checked && <p className="pf-settings-muted">{readError}</p>}
-    {checking && <p className="pf-settings-muted" role="status">{appCheck ? copy.macBusy : copy.checking}</p>}
+    {readError && !checked && <ErrorDetail className="pf-settings-error" role="status">{readError}</ErrorDetail>}
+    {checking && <p className="pf-settings-muted" role="status">{copy.checking}</p>}
     {!checking && checked?.kind === 'error' && <p className="pf-settings-error" role="alert">{checked.message}</p>}
-    {!checking && checked?.kind === 'app' && <p role="status">{appLine(checked.result)}</p>}
     {!checking && checked?.kind === 'image' && <ImageVerdict result={checked.result} row={row} job={job} />}
     {job.refusal && <p className="pf-settings-error" role="alert">{job.refusal.message}</p>}
     {job.job && <ImageJob state={job} />}
   </div>;
-}
-
-function appLine(result: AppUpdateCheck) {
-  switch (result.status) {
-    case 'latest': return copy.macLatest(result.current);
-    case 'offered': return copy.macOffered(result.version);
-    case 'busy': return copy.macBusy;
-    default: return copy.macFailed;
-  }
 }
 
 function ImageVerdict({ result, row, job }: { result: HostImageCheck; row?: ClientWorkstation; job: ImageJobState }) {
@@ -205,16 +204,18 @@ function LinuxUpgrade({ row, version, installer, dataDir, job }: {
   </div>;
 }
 
-/** 「升级镜像」 and its confirmation; hidden while the host's job runs or after it upgraded the image. */
+/**
+ * 「升级镜像」 and its confirmation; hidden while the host's job runs or after it upgraded the image. The job starts in
+ * the Mac app and outlives the dialog, so confirming closes it; a refusal before any job shows under the row.
+ */
 function SshUpgrade({ version, job }: { version: string; job: ImageJobState }) {
-  const [asking, setAsking] = useState(false);
+  const asking = useConfirmAction();
   const current = job.job;
   if (current && (!current.result || current.result.ok)) return null;
   return <div className="pf-settings-host-image-upgrade">
-    <div><Button kind="primary" onClick={() => setAsking(true)}>{copy.upgrade}</Button></div>
-    {asking && <ConfirmDialog title={copy.confirmTitle} confirmLabel={copy.confirm} danger
-      message={<div className="pf-settings-host-image-ask">{copy.confirmBody(version).map(text => <p key={text}>{text}</p>)}</div>}
-      onConfirm={() => { setAsking(false); void job.start(); }} onCancel={() => setAsking(false)} />}
+    <div><Button kind="primary" onClick={() => asking.ask(true)}>{copy.upgrade}</Button></div>
+    <ConfirmActionDialog action={asking} title={copy.confirmTitle} confirmLabel={copy.confirm} points={copy.confirmBody}
+      more={copy.confirmMore(version).map(text => <p key={text}>{text}</p>)} onConfirm={() => { void job.start(); }} />
   </div>;
 }
 
@@ -239,16 +240,16 @@ function ImageJob({ state }: { state: ImageJobState }) {
   }
   const dismiss = <Button size="small" onClick={() => void state.dismiss()}>{copy.dismiss}</Button>;
   if (result.ok) {
+    // The reload is the step that matters now (BH15): it leads.
     return <div className="pf-settings-host-image-upgrade pf-settings-host-image-done" role="status">
       <p>{copy.done(result.version)}</p>
       <div className="pf-settings-host-image-actions">
-        <Button size="small" onClick={() => window.location.reload()}>{copy.reload}</Button>{dismiss}
+        <Button kind="primary" size="small" onClick={() => window.location.reload()}>{copy.reload}</Button>{dismiss}
       </div>
     </div>;
   }
-  const failure = { reason: result.code === 'rolled-back' ? copy.rolledBack : result.message, ...(result.detail && { detail: result.detail }) };
   return <div className="pf-settings-host-image-upgrade">
-    <FailureReason failure={failure} className="pf-settings-host-image-failure" alert />
+    <ErrorDetail className="pf-settings-error" detail={result.detail}>{result.code === 'rolled-back' ? copy.rolledBack : result.message}</ErrorDetail>
     <div className="pf-settings-host-image-actions">{dismiss}</div>
   </div>;
 }

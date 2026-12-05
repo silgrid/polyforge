@@ -1,7 +1,9 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { ComponentType, RefObject } from 'react';
-import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
+import type { AppHost, ClientWorkstation } from '../shared/client-app-bridge.ts';
+import { errorText } from '../shared/contract.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
+import type { PhoneHosts } from './app-hosts.ts';
 import type { ClientHosts } from './client-workstations.ts';
 import { closeMenu, menuClosing } from './details-menu.ts';
 import { toast } from './ui/index.ts';
@@ -15,6 +17,11 @@ export type WorkstationMenuProps = {
   ref?: RefObject<HTMLDetailsElement | null>;
   /** The Mac app's hosts; without them (an older app, a browser) the menu lists the page's own host only. */
   hosts?: ClientHosts;
+  /**
+   * A phone app's saved hosts (app-hosts.ts, owner 12-05 「乙」) in place of the Mac app's: read each time the menu opens,
+   * a row switches through the app, and 「添加主机…」 goes back to the app's own host list, where hosts are added.
+   */
+  phone?: PhoneHosts;
   /** The page's own host, shown until the host list arrives and without one. */
   own: { name: string; origin: string; local: boolean };
   /** While the page restores its login. */
@@ -26,37 +33,69 @@ export type WorkstationMenuProps = {
   onKeyRejected(row: ClientWorkstation): void;
 };
 
+/** A row as the menu draws it: the Mac app's host or the phone app's, its second line and the mark after it. */
+type Row = { id: string; name: string; hint: string; current: boolean; badge?: string };
+const macRow = (row: ClientWorkstation): Row => ({
+  id: row.id, name: row.name, hint: row.local ? menu.localHint : row.origin, current: row.current,
+  badge: row.status === 'offline' ? menu.offline : undefined,
+});
+const phoneBadges: Partial<Record<AppHost['status'], string>> = { offline: menu.offline, refused: menu.refused, revoked: menu.revoked };
+/** The app's reason (offline, refused) under the name, else its address; a host that removed this phone: pair again. */
+const phoneRow = (row: AppHost): Row => ({
+  id: row.id, name: row.name, hint: row.status === 'revoked' ? menu.revokedHint : row.detail ?? row.origin, current: row.current,
+  badge: phoneBadges[row.status],
+});
+
 /** The top bar's host menu (design workstation.js:47-57): the hosts, the shown one checked, and 「添加远程主机」. */
-export function WorkstationMenu({ ref, hosts, own, disabled, icon: Icon, onAdd, onKeyRejected }: WorkstationMenuProps) {
+export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, onAdd, onKeyRejected }: WorkstationMenuProps) {
   const ownRef = useRef<HTMLDetailsElement>(null);
   const details = ref ?? ownRef;
-  const current = hosts?.current;
+  const [phoneList, setPhoneList] = useState<AppHost[]>();
+  const [phoneOpening, setPhoneOpening] = useState<AppHost>();
+  const current = phone ? phoneList?.find(row => row.current) : hosts?.current;
   const name = current?.name ?? own.name;
-  const rows = hosts?.rows?.length ? hosts.rows : undefined;
-  const waiting = Boolean(disabled || hosts?.opening || hosts?.signingIn);
+  const listed = phone ? phoneList?.map(phoneRow) : hosts?.rows?.map(macRow);
+  const rows = listed?.length ? listed : undefined;
+  const opening = phone ? phoneOpening : hosts?.opening;
+  const waiting = Boolean(disabled || opening || hosts?.signingIn);
 
   /** Closes the menu and puts focus on its summary, where a dialog opened next returns it. */
   function close() {
     if (details.current) closeMenu(details.current);
   }
 
-  async function choose(row: ClientWorkstation) {
-    if (row.current || !hosts) return close();
+  async function choose(id: string) {
+    const row = phone ? phoneList?.find(item => item.id === id) : hosts?.rows?.find(item => item.id === id);
+    if (!row || row.current || !(phone || hosts)) return close();
     if (waiting) return;
-    const result = await hosts.open(row);
-    if (!result) return;
-    // Opened: this window is hidden now, so it shows a closed menu when it comes back.
+    let result;
+    if (phone) {
+      setPhoneOpening(row as AppHost);
+      try {
+        result = await phone.switchTo(id);
+      } catch (error) {
+        result = { ok: false as const, code: 'failed' as const, message: menu.switchFailed(errorText(error)) };
+      } finally {
+        setPhoneOpening(undefined);
+      }
+    } else {
+      result = await hosts!.open(row as ClientWorkstation);
+      if (!result) return;
+    }
+    // Opened: this page is replaced or hidden now, so it shows a closed menu if it comes back.
     if (result.ok) {
       if (details.current) details.current.open = false;
       return;
     }
     close();
     toast(result.message, { tone: 'error', durationMs: 8000 });
-    if (result.code === 'key-rejected' && !row.local) onKeyRejected(row);
+    if (!phone && result.code === 'key-rejected' && !(row as ClientWorkstation).local) onKeyRejected(row as ClientWorkstation);
   }
 
   return <details ref={details} className="shell-station-menu" onToggle={event => {
-    if (event.currentTarget.open) hosts?.refresh();
+    if (!event.currentTarget.open) return;
+    hosts?.refresh();
+    phone?.list().then(setPhoneList, () => undefined);
   }} {...menuClosing}>
     <summary className="shell-button" aria-label={menu.summary(name)} title={current?.origin ?? own.origin}>
       <Icon name="station" /><span>{name}</span><Icon name="chevron" />
@@ -64,17 +103,19 @@ export function WorkstationMenu({ ref, hosts, own, disabled, icon: Icon, onAdd, 
     <div className="shell-station-popover" role="group" aria-label={TERM.host} aria-busy={waiting || undefined}>
       {rows ? rows.map(row => <button key={row.id} type="button" className="shell-button shell-station-option"
         aria-current={row.current || undefined} aria-disabled={(waiting && !row.current) || undefined} disabled={disabled}
-        onClick={() => void choose(row)}>
-        <Icon name="station" /><span><strong>{row.name}</strong><small>{row.local ? menu.localHint : row.origin}</small></span>
-        {row.current ? <Icon name="check" /> : row.status === 'offline' && <small className="shell-station-offline">{menu.offline}</small>}
+        onClick={() => void choose(row.id)}>
+        <Icon name="station" /><span><strong>{row.name}</strong><small>{row.hint}</small></span>
+        {row.current ? <Icon name="check" /> : row.badge && <small className="shell-station-offline">{row.badge}</small>}
       </button>) : <button type="button" className="shell-button shell-station-option" aria-current="true" disabled={disabled} onClick={close}>
         <Icon name="station" /><span><strong>{name}</strong><small>{own.local ? menu.localHint : own.origin}</small></span><Icon name="check" />
       </button>}
-      {hosts?.opening && <p className="shell-station-status" role="status">{menu.opening(hosts.opening.name)}</p>}
-      {hosts && <div className="shell-station-footer">
-        <button type="button" className="shell-button" disabled={waiting} onClick={() => { close(); onAdd(); }}>
-          <Icon name="plus" />{menu.add}
-        </button>
+      {opening && <p className="shell-station-status" role="status">{menu.opening(opening.name)}</p>}
+      {(hosts || phone) && <div className="shell-station-footer">
+        <button type="button" className="shell-button" disabled={waiting} onClick={() => {
+          close();
+          if (phone) phone.openList();
+          else onAdd();
+        }}><Icon name="plus" />{phone ? menu.phoneAdd : menu.add}</button>
       </div>}
     </div>
   </details>;

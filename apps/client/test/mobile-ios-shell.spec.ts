@@ -111,7 +111,7 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 430, heig
   test.describe(`iPhone ${width}×${height}`, () => {
     test.use({ viewport: { width, height }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: appAgent });
 
-    test('the page knows the iPhone app as a phone app: data-shell ios, phone features only, no host menu, inside the safe area', async ({ page }, info) => {
+    test('the page knows the iPhone app as a phone app: data-shell ios, its host switcher, inside the safe area', async ({ page }, info) => {
       await insets(page);
       await iosApp(page);
       await signIn(page);
@@ -125,10 +125,10 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 430, heig
       expect(await messages(page)).toEqual([{ t: 'hello' }, { t: 'onBack' }, { t: 'theme', value: 'system' }]);
       // The phone apps offer the files panel and the terminal too (dev.30 M-NAV), the same on the iPhone.
       await expect(tool(page, '文件')).toBeVisible();
-      await expect(tool(page, 'Shell')).toBeVisible();
+      await expect(tool(page, '终端')).toBeVisible();
       await expect(tool(page, '工单')).toBeVisible();
-      // The app's host list switches hosts (AND2): no page-level host menu.
-      await expect(page.getByRole('banner').locator('.shell-station-menu')).toHaveCount(0);
+      // The app's saved hosts switch from the top bar's host menu (owner 12-05 「乙」, the shim's listHosts …).
+      await expect(page.getByRole('banner').locator('.shell-station-menu')).toHaveCount(1);
       // The status bar and the home indicator stay clear: the page pads itself (the app lays the WKWebView under both).
       expect(await page.locator('.app-shell').evaluate(element => [getComputedStyle(element).paddingTop, getComputedStyle(element).paddingBottom]))
         .toEqual(['59px', '34px']);
@@ -136,11 +136,17 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 430, heig
       await fitsWidth(page);
       await shot(page, info, '01-home');
       expect(await swipe(page)).toBe(false);
+      // Through the app's own shim: opening the menu asks for the saved hosts, 「添加主机…」 opens the app's list.
+      const hostMenu = page.getByRole('banner').locator('.shell-station-menu');
+      await hostMenu.locator('summary').click();
+      await hostMenu.getByRole('button', { name: '添加主机…', exact: true }).click();
+      await expect.poll(() => messages(page)).toEqual(expect.arrayContaining([{ t: 'hosts' }, { t: 'hostList' }]));
+      await expect(hostMenu.getByRole('group', { name: '主机' })).toBeHidden();
 
       await navButton(page).click();
       await expect(rail(page)).toBeVisible();
       await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
-      await expect(rail(page).getByRole('link', { name: 'aihub' })).toBeVisible();
+      await expect(rail(page).getByRole('button', { name: 'AIHub', exact: true })).toBeVisible();
       // The drawer lies over the whole window: its content starts below the status bar.
       expect(await rail(page).evaluate(element => getComputedStyle(element).paddingTop)).toBe('59px');
       await shot(page, info, '02-session-list');

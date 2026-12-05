@@ -8,12 +8,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import react from '@vitejs/plugin-react';
-import { build } from 'vite';
 import { createGitIdentity } from '../../workstation/service/git-identity.ts';
 import { HttpError } from '../../workstation/service/http.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
-import { createFixture } from './fixture.mjs';
+import { createFixture, fixtureAssets } from './fixture.mjs';
 
 // 设置 › 主机 › Git 身份 against the real route (workstation/service/git-identity.ts) and a real git, its HOME a temporary
 // directory: nothing reads or writes the machine's own ~/.gitconfig.
@@ -82,9 +80,7 @@ test.beforeAll(async ({}, info) => {
   const cert = join(work, 'cert.pem');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
     '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-days', '1'], { stdio: 'ignore' });
-  const assets = join(work, 'assets');
-  await build({ configFile: false, root: resolve('src/renderer'), base: './', plugins: [react()],
-    build: { outDir: assets, emptyOutDir: true }, logLevel: 'warn' });
+  const assets = fixtureAssets();
   server = createFixture({ assets, tls: { key: readFileSync(key), cert: readFileSync(cert) } });
   const fallback = server.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
   server.removeListener('request', fallback);

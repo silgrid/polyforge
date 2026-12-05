@@ -879,10 +879,6 @@ export class AihubClient {
     // seq is Go's int64: a bigint is marshalled exactly (go.int takes number | bigint)
     return this.#call('POST', '/api/v1/messages/ack', new GoTypedBody(api.AckMessage, { conversation_id: convID, seq: seq as number }));
   }
-  /** Advances the caller's machine delivery cursor only. */
-  async deliverMessage(convID: string, seq: number): Promise<void> {
-    await this.#call('POST', '/api/v1/messages/delivered', new GoTypedBody(api.AckMessage, { conversation_id: convID, seq }));
-  }
 
   // ---- leases (the landing lock's signed client half) ------------------------
 

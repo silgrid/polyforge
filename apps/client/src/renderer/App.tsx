@@ -6,16 +6,16 @@ import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnes
 import type { Connection, Harness, Session, SessionList, SubagentWorktreeState, TaskRow, Transport } from '../shared/contract.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
-import { validWorkItem } from '../shared/jobs-wire.ts';
-import { AIHubView, aiHubPath } from './AIHubView.tsx';
 import type { BrowserTransport } from './browser-transport.ts';
 import { clientApp, useClientWorkstations } from './client-workstations.ts';
 import { WorkstationMenu } from './WorkstationMenu.tsx';
+import { phoneHosts } from './app-hosts.ts';
 import { WorkstationDialog } from './settings/WorkstationDialog.tsx';
 import { call } from './transport.ts';
 import { FileExplorer } from './FileExplorer.tsx';
 import { JobsPane } from './JobsPane.tsx';
 import { HostMemoryNotice } from './HostMemoryNotice.tsx';
+import { DashboardView } from './dashboard/DashboardView.tsx';
 import { MemoryView } from './MemoryView.tsx';
 import { WorkItemsView } from './WorkItemsView.tsx';
 import { WorkflowsView } from './WorkflowsView.tsx';
@@ -55,7 +55,7 @@ import { WorkspaceShell } from './WorkspaceShell.tsx';
 import { installationLabels, useHarnessSetup } from './useHarnessSetup.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
-import { phoneShell, useBackLayer } from './mobile-shell.ts';
+import { onPhone, phoneShell, useBackLayer } from './mobile-shell.ts';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, setAppThemeSource, themeChoiceUpdate, themeScheme, themeSwitch, toast, useDocumentTheme } from './ui/index.ts';
 import { BackIcon } from './ui/icons.tsx';
 import './pull-refresh.css';
@@ -75,7 +75,7 @@ const listPollMs = 5_000;
  */
 const workspaceRetryMs = [1_000, 2_000, 4_000];
 
-type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'migration';
+type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'aihub' | 'migration';
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add';
 /** The workspace index of one connection; `index` stays while a reread runs or fails. */
 type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; loading: boolean };
@@ -86,12 +86,12 @@ const deletedKey = (name: string) => `x:${name}`;
 const directoryKey = (cwd: string) => `d:${cwd}`;
 // The workstation keeps each page's side panel choice under its own key.
 const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel', workflows: 'workflowsPanel',
-  migration: 'migrationPanel' } as const satisfies
+  aihub: 'dashboardPanel', migration: 'migrationPanel' } as const satisfies
   Record<CenterPage, keyof ClientState>;
 
 type Drawer = SidePanelChoice;
 type SidePanel = Exclude<Drawer, 'closed'>;
-const panelLabels = { jobs: '工单', messages: '团队消息', files: '文件', shell: 'Shell' } as const;
+const panelLabels = { jobs: '工单', messages: '团队消息', files: '文件', shell: '终端' } as const;
 const panelIcons = { jobs: 'jobs', messages: 'message', files: 'folder', shell: 'terminal' } as const;
 
 const icons = {
@@ -181,15 +181,14 @@ function AuthorChat({ transport, connection, draftId, children }: {
   </div>;
 }
 
-export function App({ transport }: { transport: BrowserTransport }) {
-  return window.location.pathname === aiHubPath ? <AIHubView /> : <ClientApp transport={transport} />;
-}
-
 /** The page of the host that serves it, signed in with the browser's login cookie (browser-transport.ts). */
-function ClientApp({ transport }: { transport: BrowserTransport }) {
+export function App({ transport }: { transport: BrowserTransport }) {
   const { origin } = transport;
   // The Mac app's hosts; a browser and an older app have none and sign in with the host password.
   const hosts = useClientWorkstations();
+  // A phone app's saved hosts for the top bar's host menu (app-hosts.ts, owner 12-05 「乙」); none in a browser, a Mac app
+  // or an older phone app, which switches hosts in its own host list only (AND2).
+  const [appHosts] = useState(() => phoneShell() ? phoneHosts() : undefined);
   const [connected, setConnection] = useState<Connection>();
   const [restoring, setRestoring] = useState(true);
   const [password, setPassword] = useState('');
@@ -267,21 +266,16 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const mobileNavButton = useRef<HTMLButtonElement>(null);
   const [viewport, setViewport] = useState(() => window.innerWidth);
   const [workItemFocus, setWorkItemFocus] = useState<WorkItemFocus>();
-  const [runningJobFocus, setRunningJobFocus] = useState<{ wi: string } | undefined>(() => {
-    if (window.location.pathname !== '/app/') return undefined;
-    const values = new URLSearchParams(window.location.search).getAll('work-item');
-    return values.length === 1 && validWorkItem(values[0]) ? { wi: values[0] } : undefined;
-  });
-  // A work-item link opens the jobs panel for this visit without changing the saved choice.
-  const [linkedPanel, setLinkedPanel] = useState<Drawer | undefined>(() => runningJobFocus ? 'jobs' : undefined);
+  // The work item the jobs panel shows next (a page's 「去答复 ›」, 工单's running job), until it did.
+  const [runningJobFocus, setRunningJobFocus] = useState<{ wi: string }>();
   // A phone app's side panel, for this visit only: the desktop's saved choices stay as they are (plan-android §4).
-  const [phonePanel, setPhonePanel] = useState<Drawer>(() => runningJobFocus ? 'jobs' : 'closed');
+  const [phonePanel, setPhonePanel] = useState<Drawer>('closed');
   // The drawer a back press opened from a conversation: the next back press leaves the app instead of closing it.
   const navFromBack = useRef(false);
   // Each center page remembers its own side panel; an unset page uses its default (see `panel`).
   const drawers: Partial<Record<CenterPage, Drawer>> = {
-    conversation: linkedPanel ?? clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
-    workflows: clientState.workflowsPanel, migration: clientState.migrationPanel,
+    conversation: clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
+    workflows: clientState.workflowsPanel, aihub: clientState.dashboardPanel, migration: clientState.migrationPanel,
   };
   const [centerPage, setCenterPage] = useState<CenterPage>('conversation');
   const conversations = useRef<HTMLDivElement>(null);
@@ -289,6 +283,13 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const request = useRef(0);
   const stationMenu = useRef<HTMLDetailsElement>(null);
   const autoSignIn = useRef<() => void>(undefined);
+  // The Mac app menu's 「设置…」 (⌘,, S5) opens 设置 on its last page; the ref follows each render's openSettings.
+  const menuSettings = useRef<() => void>(undefined);
+  useEffect(() => {
+    const subscribe = clientApp()?.onSettingsRequest;
+    if (typeof subscribe !== 'function') return;
+    return subscribe(() => menuSettings.current?.());
+  }, []);
   const filterInput = useRef<HTMLInputElement>(null);
   // The password sign-in under way (connectWorkstation); 主机设置's ×/Esc drops it (closeConnect).
   const connectInFlight = useRef<symbol>(undefined);
@@ -478,6 +479,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const memoryOpen = centerPage === 'memory';
   const workItemsOpen = centerPage === 'work-items';
   const workflowsOpen = centerPage === 'workflows';
+  const aihubOpen = centerPage === 'aihub';
   const migrationOpen = centerPage === 'migration';
   // The 数据迁移 page stays mounted once opened (hidden elsewhere): what it was choosing survives a look at a conversation.
   const [migrationMounted, setMigrationMounted] = useState(false);
@@ -486,7 +488,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   // Until the memory page gets its own choice it keeps a wide non-jobs panel from the conversation page.
   const savedPanel: Drawer = onConversationPage ? conversationPanel
     : memoryOpen ? drawers.memory ?? (viewport > 1000 && conversationPanel !== 'jobs' ? conversationPanel : 'closed')
-      : workItemsOpen ? drawers['work-items'] ?? 'closed' : workflowsOpen ? drawers.workflows ?? 'closed' : drawers.migration ?? 'closed';
+      : workItemsOpen ? drawers['work-items'] ?? 'closed' : workflowsOpen ? drawers.workflows ?? 'closed'
+        : aihubOpen ? drawers.aihub ?? 'closed' : drawers.migration ?? 'closed';
   const panel = phoneShell() ? phonePanel : savedPanel;
   const panelOpen = panel !== 'closed';
   const { leftSidebarWidth, rightSidebarWidth } = clientState;
@@ -605,11 +608,10 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const connections = managedConnections.rows;
   // Signing in: the Mac app signs in again with the saved key; a browser asks for the host password.
   const signInLabel = hosts ? WORKSTATION_COPY.expiredAction : '登录主机';
-  const polyforgeConnectionAction = !restoring ? connection
+  // The data pages' 「设置 Polyforge」 (AIHub › 连接), or signing in.
+  const dataConnectionAction = !restoring ? connection
     ? { label: '设置 Polyforge', run: () => openSettings('cells') }
     : { label: signInLabel, run: signIn } : undefined;
-  // Phones have no settings (plan-android §4): the data pages' 「设置 Polyforge」 is left out there.
-  const dataConnectionAction = phoneShell() && connection ? undefined : polyforgeConnectionAction;
   // The data pages' 「尚未添加工作空间」 empty state opens the same dialog as the sidebar's 「+」.
   const addWorkspaceAction = connection ? () => openWorkspaceAdd() : undefined;
   const connectPolyforgeHint = restoring ? '正在检查主机登录状态…' : '请先登录主机。';
@@ -818,17 +820,15 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   /**
    * Opens 设置 at `page` and where on it (settings/types.ts SettingsTarget: a host that refused its saved key is
    * `{ host, focus: 'key' }`, the rail's 「需要先更新镜像」 is 此主机 at `{ section: 'image' }`). Without a page, on the
-   * page shown last (S17, kept in the client state), else the first.
+   * page shown last (S17, kept in the client state), else the first; a phone (the phone apps too, since dev.30) on
+   * 设置's list.
    */
+  menuSettings.current = () => openSettings();
   function openSettings(page?: SettingsPage, target: SettingsTarget = {}) {
-    if (phoneShell()) {
-      toast('手机上没有设置，请在电脑上打开 Polyforge 设置。');
-      return;
-    }
     setDialog(undefined);
     if (stationMenu.current) stationMenu.current.open = false;
     setMobileNav(false);
-    setSettings({ ...target, page: page ?? settingsPageOf(clientStore.snapshot().settingsPage) ?? 'appearance' });
+    setSettings({ ...target, page: page ?? (onPhone() ? undefined : settingsPageOf(clientStore.snapshot().settingsPage) ?? 'appearance') });
   }
 
   function closeMobileNav() {
@@ -841,7 +841,6 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
       setPhonePanel(value);
       return;
     }
-    if (page === 'conversation') setLinkedPanel(undefined);
     clientStore.update({ [panelKeys[page]]: value });
   }
 
@@ -879,6 +878,11 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   function showWorkflows() {
     setMobileNav(false);
     setCenterPage('workflows');
+  }
+
+  function showDashboard() {
+    setMobileNav(false);
+    setCenterPage('aihub');
   }
 
   /**
@@ -1219,12 +1223,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     setMobileNav(false);
     if (viewport <= 1000 && drawers.conversation && drawers.conversation !== 'closed') setPanel('closed', 'conversation');
     if (!startHarness) {
-      // A phone has no settings (openSettings' own sentence would replace this one): one sentence says where to go.
-      if (phoneShell()) toast('没有可用的 Harness，请在电脑上打开 Polyforge 设置安装。');
-      else {
-        toast('没有可用的 Harness，请先在设置中安装');
-        openSettings('models', { section: 'install' });
-      }
+      toast('没有可用的 Harness，请先在设置中安装');
+      openSettings('models', { section: 'install' });
       return;
     }
     void startSession(cwd, startHarness, row => {
@@ -1303,6 +1303,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
           onClick={showMemory}><Icon name="folder" />记忆</button>
         <button className="shell-button shell-workflows-nav" aria-current={workflowsOpen ? 'page' : undefined}
           onClick={showWorkflows}><Icon name="flow" />工作流</button>
+        <button className="shell-button shell-aihub-nav" aria-current={aihubOpen ? 'page' : undefined}
+          onClick={showDashboard}><Icon name="grid" />AIHub</button>
       </div>
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}
@@ -1436,19 +1438,20 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
         onClick={() => setShowArchived(true)}><Icon name="archive" />已归档 {archivedCount}</button>}
       <div className="shell-rail-footer">
         <button className="shell-button" onClick={() => openSettings()}><Icon name="settings" />设置</button>
-        <a className="shell-button shell-footer-destination" href={aiHubPath}><Icon name="grid" />aihub</a>
       </div>
     </aside>
     <SidebarResize side="left" width={leftWidth} min={176} max={340} onResize={width => resizeSidebar('left', width)} />
     <header className="shell-topbar">
       <button ref={mobileNavButton} className="shell-button shell-icon-button shell-mobile-nav" aria-label="会话导航" aria-expanded={mobileNav}
         aria-controls="session-navigation" onClick={() => { navFromBack.current = false; setMobileNav(!mobileNav); }}><Icon name="menu" /></button>
-      {/* The hosts only; signing out is on Settings → 主机. A phone app switches hosts in its own host list (AND2). */}
-      {!phoneShell() && <WorkstationMenu ref={stationMenu} hosts={hosts} own={{ name: station, origin, local: localStation }}
-        disabled={restoring} icon={Icon} onAdd={openHostDialog} onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })} />}
+      {/* The hosts only; signing out is on 设置 › 主机 › 此主机. A phone app lists its own saved hosts here (appHosts). */}
+      {(!phoneShell() || appHosts) && <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts}
+        own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
+        onKeyRejected={row => openSettings('hosts', { host: row.id, focus: 'key' })} />}
       <nav aria-label="面包屑" className="shell-crumbs">
         <span>Polyforge</span><span aria-hidden="true">/</span>
-        <span aria-current="page">{workItemsOpen ? '工单' : memoryOpen ? '记忆' : workflowsOpen ? '工作流' : migrationOpen ? MIGRATION_COPY.title : '会话'}</span>
+        <span aria-current="page">{workItemsOpen ? '工单' : memoryOpen ? '记忆' : workflowsOpen ? '工作流' : aihubOpen ? 'AIHub'
+          : migrationOpen ? MIGRATION_COPY.title : '会话'}</span>
       </nav>
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(['jobs', 'messages', 'files', 'shell'] as const).map(which =>
@@ -1494,7 +1497,8 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
                 choose: harness => switchHarness(row, pane.id, harness),
                 onManage: () => openSettings('models', { harness: harnessOptions.find(option => option.blocked)?.id, section: 'install' }),
               } : undefined}
-              onManageConnections={() => openSettings('models', { harness: row.harness === 'claude' ? 'claude' : 'pi', section: 'auth' })} />
+              onManageConnections={() => openSettings('models', { harness: row.harness === 'claude' ? 'claude' : 'pi', section: 'auth' })}
+              onNewSession={canCreate ? () => newSession(pane.id) : undefined} />
               : <main className="shell-empty" data-split={panes.length > 1}>
                 <span className="shell-empty-icon"><Icon name={connection ? 'session' : 'station'} /></span>
                 <h1>{connection ? (panes.length > 1 ? '在此窗格打开会话' : '选择会话') : '连接主机'}</h1>
@@ -1541,6 +1545,12 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
               updateComposer={update => updateSessionComposer(connection.key, session.id, update)}
               sendKey={preferences.chatSendKey} onManageConnections={() => openSettings('models', { section: 'auth' })}
               onToolEnd={tool => { if (tool.toolName.startsWith('wf_')) onChange(); }} onSettled={onChange} />}</AuthorChat> : undefined} />
+        </div>}
+        {aihubOpen && <div className="shell-center-page">
+          <DashboardView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction}
+            cells={workspaceIndex?.cells} cellsError={workspaceIndex ? undefined : workspaceState?.error} openSettings={openSettings}
+            onAnswer={wi => { setRunningJobFocus({ wi }); setPanel('jobs', 'aihub'); }} onOpenWorkItem={openWorkItem}
+            saved={clientState} save={patch => clientStore.update(patch)} />
         </div>}
         {(migrationOpen || migrationMounted) && <div className="shell-center-page" hidden={!migrationOpen}>
           <MigrationPanel key={connection?.key ?? 'migration:disconnected'} hosts={hosts} station={station} localStation={localStation}

@@ -14,7 +14,7 @@
 // mangled.
 //
 // Expanding a flow entry renders each value with yaml.Marshal of a
-// flow-styled yaml.Node; lane B1's yaml port has no emitter, so the slice
+// flow-styled yaml.Node; src/yaml has no emitter, so the slice
 // of gopkg.in/yaml.v3 v3.0.1 encode.go (encoder.node) and emitterc.go that
 // such a Marshal reaches is ported below (the flow states, scalar analysis
 // and writers, tags, anchors, comments). The block-collection states are

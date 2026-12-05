@@ -11,7 +11,7 @@ import type { UsersAccessRead } from './users-client.ts';
  */
 export type SettingsPage =
   | 'appearance' | 'preferences' | 'terminal'
-  | 'workstation' | 'github' | 'git-identity' | 'remote' | 'devices' | 'environment'
+  | 'workstation' | 'hosts' | 'github' | 'git-identity' | 'remote' | 'devices' | 'environment'
   | 'models' | 'subagents' | 'tiers'
   | 'cells' | 'projects' | 'users'
   | 'workspaces';
@@ -22,7 +22,7 @@ export type SettingsPage =
 export type SettingsFocus = 'key' | 'pair' | 'name' | 'enabled';
 /**
  * Where on its page 设置 opens (openSettings' second argument). Each is a selection the page starts on: `host` a saved
- * host (此主机 page), `cell` an AIHub (连接, 项目), `project` one of its projects (项目, with `cell`), `workspace` a
+ * host (这台 Mac 保存的主机; on 此主机 the shown one), `cell` an AIHub (连接, 项目), `project` one of its projects (项目, with `cell`), `workspace` a
  * workspace (工作空间), `harness` a Harness (Harness, 子代理). `focus` puts the caret in that field of the selection;
  * `section` scrolls to the Section of that id (ui.tsx Section `id`; 'image' is 此主机's image row).
  */
@@ -35,8 +35,8 @@ export type SettingsTarget = {
   focus?: SettingsFocus;
   section?: string;
 };
-/** A page and where on it. */
-export type SettingsPlace = SettingsTarget & { page: SettingsPage };
+/** A page and where on it; no page: a phone's first level, the list of pages (a desktop's first page). */
+export type SettingsPlace = SettingsTarget & { page?: SettingsPage };
 export type SettingsAction<T = void> = (input: T) => void | Promise<void>;
 /** 使用偏好 › 入门's steps: a host to work on, a model connection, a first session. */
 export type SettingsOnboardingStep = 'workstation' | 'connection' | 'session';
@@ -203,7 +203,7 @@ export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' |
 export type SettingsViewProps = {
   open: boolean;
   onClose: () => void;
-  /** Where the dialog opens; without it, on the first page. A new place opens the dialog again there. */
+  /** Where the dialog opens; without it (or its page), on the first page, a phone's on its list. A new place opens the dialog again there. */
   place?: SettingsPlace;
   /** Each page the dialog goes to, to open on it next time (S17). */
   onNavigate?: (page: SettingsPage) => void;
@@ -249,9 +249,9 @@ export type SettingsViewProps = {
   bundleVersion?: string;
   /** The installed Bundle's previous version; null when it has none. */
   bundlePreviousVersion?: string | null;
-  /** Asks the workstation's channel for its newest version (the 主机 page's 「检查更新」). */
+  /** Asks the workstation's channel for its newest version (此主机's 「检查 Bundle 更新」). */
   checkComponents?: (signal: AbortSignal) => Promise<SettingsComponentsCheck>;
-  /** 「退出登录」 on the 主机 page; App gives it to a browser only: the Mac app signs each host in by itself. */
+  /** 「退出此浏览器」 at the end of 此主机; App gives it to a browser only: the Mac app signs each host in by itself. */
   onSignOut?: SettingsAction;
   onAddCell?: SettingsAction<SettingsCellInput>;
   onSetCellLimit?: SettingsAction<{ id: string; limit: number; expected: number }>;

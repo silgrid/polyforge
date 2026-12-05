@@ -2510,3 +2510,100 @@ on-disk state, route or SQL changed.
 
 Rolling back to dev.29 needs no step of its own: dev.29's `deploy.sh`
 takes the same invocation without `--component`.
+
+## v0.3.0, a dropped terminal is kept 30 minutes; the terminal on a phone (polyforge#286, dev.30)
+
+Three changes to the host page's terminal. No route, no stream message, no
+on-disk shape and no SQL changed.
+
+- **「Shell」 is called 「终端」**: the top bar's tool, the panel and its
+  close button (「关闭终端栏」), and the 设置 › 界面 › 终端 section
+  (「终端面板」), as the phone design and the settings page call it. A
+  script or test that finds them by name must use the new names.
+
+- **A terminal no page holds is kept 30 minutes instead of 5** (owner
+  ruling of 2026-12-04, the same on a desktop and a phone). When its page's
+  stream drops (a network blip, a laptop or a phone asleep) or the page
+  reloads, the host keeps the shell and its jobs running, with its newest
+  1 MiB of output, for 30 minutes for a page to attach it again, and the
+  page keeps trying for as long. A terminal past that is ended as before
+  and its tab says 「终端已结束：主机已重启，或断开超过 30 分钟。」. A
+  detached terminal still counts toward the host's 8, so a closed laptop's
+  terminals hold their places longer: close the tab (×) to end one at once.
+- **The terminal on a phone** (a phone app, or a touch screen up to 700 px
+  wide): a key bar under it — Esc, Tab, sticky Ctrl and Alt, the arrows,
+  `|` `~` `/` `-`, paste and the soft keyboard's toggle — and a status line;
+  a long press opens its menu, which adds 「复制全部可见内容」; paste reads
+  the clipboard through the phone app where the app offers it; A−/A+ in a
+  44 px tab bar size this panel's text without saving it; a dropped stream
+  shows 「已断开 · 30 分钟内重新连上可接着用」 with 「重新连接」. A word
+  selected by a double tap no longer swallows the next word typed with an
+  input method, and a selection survives the soft keyboard opening or
+  closing. The phone apps show the terminal in the top bar, as a phone
+  browser does. The desktop terminal is unchanged.
+
+Rolling back to dev.29: its host keeps a detached terminal 5 minutes again
+and its page stops trying after about 5; a terminal detached longer than
+that when the rollback lands is gone. Nothing else needs a step.
+
+## v0.3.0, YAML and JSON syntax errors read in new words; a few rare YAML forms read differently (polyforge#286, dev.30)
+
+pf parses YAML (a lane's `workflow.yaml` and test scenarios, a skill's or
+`workflow.md`'s frontmatter, `.polyforge.yaml`) with the npm `yaml` parser
+and JSON with Node's own. What a file means is unchanged: keys, values and
+their types are read as before (`0777`, `1_000`, a timestamp, `True`), and
+so are anchors and the lines reports name. No on-disk shape, route, stream
+message or SQL changed; what pf writes is byte for byte what dev.29 wrote.
+
+- **Syntax errors read in new words.** A YAML file that does not parse is
+  reported as `yaml: line N: <npm yaml's message>`, for example
+  `yaml: line 2: Flow sequence in block collection must be sufficiently
+  indented and end with a ]` where dev.29 said `yaml: line 1: did not find
+  expected node content`; the line can differ too. A JSON body that does
+  not parse is refused with `json: <Node's message>` (`json: Unexpected
+  token …`) instead of `json: invalid character at offset N`. The codes
+  (WFC-110, DAEMON-400, …) and the type errors (`yaml: unmarshal errors:
+  …`) are unchanged; a script that matches a syntax error's text must
+  follow the new words.
+- **Read by dev.29, refused now**: an alias to an anchor of an earlier
+  document; `\'` inside double quotes; a flow collection whose next line is
+  not indented under its key; a `%` directive right after content, with no
+  `...` before it; the verbatim tag `!<!>`; inside `{…}` or `[…]`, a tag
+  directly followed by `,` `[` `]` `{` or `}` (dev.29 read those characters
+  as part of the tag, so the structure was not the one it looks like);
+  lines separated by a NEL (U+0085) alone. `pf config set` on a
+  `.polyforge.yaml` whose flow-style entry holds one of these leaves that
+  entry as written instead of expanding it. Rewrite such a file in plain
+  form.
+- **Refused by dev.29, read now**: `?` followed by a tab inside `[…]`;
+  `{&a :- 1}`; a byte-order mark right after a block scalar's `|` in a
+  later document. pf never writes these forms.
+- A NEL (U+0085) inside a value is kept as a character; dev.29 folded it
+  into a space.
+
+Rolling back to dev.29 needs no step for anything pf wrote. A hand-written
+YAML file in one of the three forms dev.30 reads and dev.29 refuses must be
+rewritten before the rollback, or dev.29 refuses it (a lane with WFC-110,
+`.polyforge.yaml` with its refusal).
+
+## v0.3.0, the host page's AIHub dashboard replaces the AIHub page (polyforge#286, dev.30)
+
+The host page's left rail gains 「AIHub」, a read-only dashboard of the
+AIHub this host is bound to: 运行态势, 执行, 执行池 and 项目. An
+administrator opens it on the operations view and anyone else on 只看我的;
+the choice is remembered. Nothing on it writes.
+
+- **Removed**: the 「aihub」 link at the bottom left and the separate page
+  `/app/aihub`. The old address is not redirected: the host answers every
+  `/app/*` path with the main page, so a bookmark of it opens the host page.
+- **`/app/?work-item=<id>`** no longer opens the 工单 panel at that work
+  item; the old page was the only thing that made such links.
+- **The host's `client-state.json`** gains four keys (`dashboardAihub`,
+  `dashboardTab`, `dashboardLens`, `dashboardPanel`) and no longer writes
+  `aihubTheme`; a value already there is left in the file.
+
+No route of the host service, no stream message and no SQL changed.
+
+Rolling back to dev.29 needs no step of its own: dev.29 takes only the
+client-state keys it knows, so it ignores the four new ones and still
+finds `aihubTheme` where an earlier version left it.

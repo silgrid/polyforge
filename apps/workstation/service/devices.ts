@@ -1,11 +1,11 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { fingerprint } from './auth.ts';
+import { fingerprint, readKeyBound } from './auth.ts';
 import type { Auth } from './auth.ts';
 import { HttpError, json, readJson } from './http.ts';
 import type { Origins } from './origins.ts';
-import { readSmallFile, writeFileAtomic } from './state-file.ts';
+import { writeFileAtomic } from './state-file.ts';
 import type { RouteHandler } from './workspace-index.ts';
 
 // Paired phones (plan-android §3, the Android app's S1; the iPhone app, plan-ios, pairs the same way with platform
@@ -75,26 +75,18 @@ function browserSafe(origin: URL): boolean {
 }
 
 function load(path: string, password: string): { salt: Buffer; devices: Map<string, Device> } | undefined {
-  const file = readSmallFile(path, 64 * 1024);
-  if (file.kind !== 'file') return;
-  try {
-    const doc = JSON.parse(file.bytes.toString('utf8')) as Record<string, unknown>;
-    if (doc?.version !== 1 || typeof doc.salt !== 'string' || typeof doc.password !== 'string' || !Array.isArray(doc.devices)) return;
-    const salt = Buffer.from(doc.salt, 'base64');
-    const expected = Buffer.from(doc.password, 'base64');
-    const actual = fingerprint(password, salt);
-    if (salt.length !== 16 || expected.length !== actual.length || !timingSafeEqual(expected, actual)) return;
-    const devices = new Map<string, Device>();
-    for (const row of doc.devices as unknown[]) {
-      const { id, name, platform, createdAt, lastSeenAt, origin, credential } = (row ?? {}) as Record<string, unknown>;
-      if (typeof id === 'string' && idPattern.test(id) && deviceName(name) === name && isPlatform(platform) &&
-          Number.isSafeInteger(createdAt) && Number.isSafeInteger(lastSeenAt) && typeof origin === 'string' &&
-          typeof credential === 'string' && /^[a-f0-9]{64}$/.test(credential) && devices.size < maxDevices) {
-        devices.set(id, { id, name: name as string, platform, createdAt: createdAt as number, lastSeenAt: lastSeenAt as number, origin, credential });
-      }
+  const stored = readKeyBound(path, password, 1, 'devices');
+  if (!stored) return;
+  const devices = new Map<string, Device>();
+  for (const row of stored.rows) {
+    const { id, name, platform, createdAt, lastSeenAt, origin, credential } = (row ?? {}) as Record<string, unknown>;
+    if (typeof id === 'string' && idPattern.test(id) && deviceName(name) === name && isPlatform(platform) &&
+        Number.isSafeInteger(createdAt) && Number.isSafeInteger(lastSeenAt) && typeof origin === 'string' &&
+        typeof credential === 'string' && /^[a-f0-9]{64}$/.test(credential) && devices.size < maxDevices) {
+      devices.set(id, { id, name: name as string, platform, createdAt: createdAt as number, lastSeenAt: lastSeenAt as number, origin, credential });
     }
-    return { salt, devices };
-  } catch { return; }
+  }
+  return { salt: stored.salt, devices };
 }
 
 export function createDevices({ state, password, auth, origins, revoked }: {
@@ -164,7 +156,7 @@ export function createDevices({ state, password, auth, origins, revoked }: {
     const ticket = tickets.get(key);
     if (!ticket) {
       auth.attempt(origin, false);
-      throw refuse(401, '二维码已失效（过期、已用过或已重新生成），请在主机的「设置 → 对外访问 → 手机」重新生成。', 'pairing-invalid');
+      throw refuse(401, '二维码已失效（过期、已用过或已重新生成），请在主机的「设置 › 主机 › 手机」重新生成。', 'pairing-invalid');
     }
     // A ticket shown for the ts.net address is not taken over plain HTTP, nor the other way round; it stays usable.
     if (ticket.origin !== origin.origin) {

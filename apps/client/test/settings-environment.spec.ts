@@ -9,13 +9,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import react from '@vitejs/plugin-react';
-import { build } from 'vite';
 import { createHostEnv } from '../../workstation/service/host-env.ts';
 import type { HostEnvOptions } from '../../workstation/service/host-env.ts';
 import { HttpError } from '../../workstation/service/http.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
-import { createFixture } from './fixture.mjs';
+import { createFixture, fixtureAssets } from './fixture.mjs';
 
 // 设置 → 主机 → 开发环境 against the real route (workstation/service/host-env.ts) with a scripted mise
 // (workstation/service/test/fixtures/mise-fake.mjs) steered through files in the test HOME's .fake-mise.
@@ -94,9 +92,7 @@ test.beforeAll(async ({}, info) => {
   const cert = join(work, 'cert.pem');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
     '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-days', '1'], { stdio: 'ignore' });
-  const assets = join(work, 'assets');
-  await build({ configFile: false, root: resolve('src/renderer'), base: './', plugins: [react()],
-    build: { outDir: assets, emptyOutDir: true }, logLevel: 'warn' });
+  const assets = fixtureAssets();
   server = createFixture({ assets, tls: { key: readFileSync(key), cert: readFileSync(cert) } });
   const fallback = server.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
   server.removeListener('request', fallback);
@@ -142,10 +138,14 @@ test.afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-test('lists the languages with recommended versions and installs one with a live log', async ({ page }) => {
+test('lists the languages with recommended versions and installs one with a live log @host30', async ({ page }) => {
   start();
   await openEnvironment(page);
-  await expect(region(page)).toContainText('默认版本写在 ~/.config/mise/config.toml，终端和 agent 通过 ~/.local/share/mise/shims 使用。');
+  // The paths are under 「了解更多」 (§2.2 rule 2); the page says one line.
+  await expect(region(page)).toContainText('用 mise 在此主机安装语言工具链，更新镜像后仍在。');
+  await expect(region(page)).toContainText('默认版本写在 ~/.config/mise/config.toml，终端和 agent 通过 ~/.local/share/mise/shims 使用；mise 2026.12.0。');
+  // Every button of a language is small (K23); 删除 is plain, apart from 设为默认.
+  await expect(tool(page, 'Node.js').getByRole('button', { name: '安装 Node.js' })).toHaveAttribute('data-size', 'small');
   for (const [name, recommended] of [['Node.js', '26（LTS） · 推荐'], ['Python', '3.15 · 推荐'], ['Go', '1.27 · 推荐'],
     ['Java', '25（LTS，Temurin） · 推荐'], ['Rust', 'stable · 推荐']]) {
     await expect(badge(page, name)).toHaveText('未安装');
@@ -180,7 +180,7 @@ test('lists the languages with recommended versions and installs one with a live
   await shoot(page, '03-installed', progress(page));
 });
 
-test('cancels an install, says why one failed with a copyable detail', async ({ page, context }) => {
+test('cancels an install, says why one failed with a copyable detail @host30', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   start();
   await openEnvironment(page);
@@ -197,10 +197,12 @@ test('cancels an install, says why one failed with a copyable detail', async ({ 
   await tool(page, 'Go').getByRole('button', { name: '安装 Go' }).click();
   await expect(progress(page).getByRole('status')).toHaveText(/^安装 Go 1\.27 失败。/);
   const reason = '安装 Go 1.27 失败（mise 退出码 1）：HTTP status client error (404 Not Found) for url (https://mirrors.example/go1.27.4.linux-amd64.tar.gz.sha256)。';
-  await expect(progress(page).getByRole('alert')).toHaveText(reason);
+  await expect(progress(page).getByRole('alert').locator('p')).toHaveText(reason);
   await shoot(page, '04-failed', progress(page));
   await expectFits(page, 'a failure');
-  await progress(page).getByRole('button', { name: '复制详情' }).click();
+  // mise's output under 「详情」, with 「复制」 (C5).
+  await progress(page).getByRole('alert').getByText('详情', { exact: true }).click();
+  await progress(page).getByRole('button', { name: '复制', exact: true }).click();
   await expect(progress(page).getByText('已复制')).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toContain(`${reason}\n命令：mise use --global --pin go@1.27\n镜像：国内镜像\n--- 输出末尾 ---\n`);
@@ -208,7 +210,7 @@ test('cancels an install, says why one failed with a copyable detail', async ({ 
   await expect(badge(page, 'Go')).toHaveText('未安装');
 });
 
-test('sets a default, removes after asking, switches the mirror, installs a custom version', async ({ page }) => {
+test('sets a default, removes after asking, switches the mirror, installs a custom version @host30', async ({ page }) => {
   start();
   await openEnvironment(page);
   const node = tool(page, 'Node.js');
@@ -224,9 +226,11 @@ test('sets a default, removes after asking, switches the mirror, installs a cust
   expect(readFileSync(join(home, '.config', 'mise', 'config.toml'), 'utf8')).toContain('node = "24.15.1"');
   await shoot(page, '05-two-versions', tool(page, 'Node.js'));
 
+  await expect(node.getByRole('button', { name: '删除 Node.js 24.15.1' })).toHaveAttribute('data-kind', 'plain');
   await node.getByRole('button', { name: '删除 Node.js 24.15.1' }).click();
   const confirm = page.getByRole('dialog', { name: '删除 Node.js 24.15.1？' });
-  await expect(confirm).toContainText('这是当前的默认版本');
+  await expect(confirm).toContainText('这是默认版本，删除后终端和 agent 将用不到它。');
+  await expect(confirm.getByRole('button', { name: '删除' })).toHaveAttribute('data-kind', 'danger');
   await confirm.getByRole('button', { name: '取消' }).click();
   await expect(confirm).toHaveCount(0);
   await node.getByRole('button', { name: '删除 Node.js 24.15.1' }).click();
@@ -237,7 +241,8 @@ test('sets a default, removes after asking, switches the mirror, installs a cust
   await expect(progress(page).getByRole('status')).toHaveText(/^已删除 Node\.js 24\.15\.1。/);
 
   await region(page).getByRole('radio', { name: '官方源' }).click();
-  await expect(region(page)).toContainText('官方源：nodejs.org、dl.google.com、GitHub（Python、Java）、static.rust-lang.org。');
+  // The help says how the chosen source differs (§2.2 rule 5); each mirror under 「了解更多」.
+  await expect(region(page).getByRole('group', { name: /^下载源/ })).toContainText('官方源：各语言官网与 GitHub。');
   expect(JSON.parse(readFileSync(join(root, 'state', 'host-env.json'), 'utf8'))).toEqual({ mirror: 'official' });
 
   const python = tool(page, 'Python');
@@ -256,7 +261,7 @@ test('sets a default, removes after asking, switches the mirror, installs a cust
 
 // SETFIX C3 (polyforge#286): a mirror the host refuses is not shown as saved; the choice goes back to the host's value and
 // the reason shows under it.
-test('a mirror the host refuses goes back to the host\'s value and says why under it', async ({ page }) => {
+test('a mirror the host refuses goes back to the host\'s value and says why under it @host30', async ({ page }) => {
   start();
   const refusal = '主机正在关闭，请稍后再试。';
   await page.route(`${origin}/api/host/env`, route => route.request().method() === 'POST' && route.request().postDataJSON()?.action === 'mirror'
@@ -269,7 +274,7 @@ test('a mirror the host refuses goes back to the host\'s value and says why unde
   await expect(mirror.getByRole('radio', { name: '国内镜像' })).toBeChecked();
   await expect(mirror.getByRole('radio', { name: '官方源' })).not.toBeChecked();
   await expect(mirror.getByRole('status', { name: '已保存' })).toHaveCount(0);
-  await expect(mirror).toContainText('国内镜像：Node.js 用 npmmirror');
+  await expect(mirror).toContainText('国内镜像加速 Node、Python、Go、Rust；Java 走官方源。');
   expect(existsSync(join(root, 'state', 'host-env.json'))).toBe(false);
 });
 
@@ -306,8 +311,8 @@ test('the log streams in on the page\'s event stream (host-env frames) without r
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   // A terminal opens the page's event stream.
-  await page.getByRole('button', { name: 'Shell', exact: true }).click();
-  await expect(page.getByRole('complementary', { name: 'Shell', exact: true }).getByRole('status')).toHaveText('已连接');
+  await page.getByRole('button', { name: '终端', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: '终端', exact: true }).getByRole('status')).toHaveText('已连接');
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '开发环境', exact: true }).click();
   await expect(badge(page, 'Go')).toHaveText('未安装');

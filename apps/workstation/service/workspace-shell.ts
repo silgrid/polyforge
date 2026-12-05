@@ -23,8 +23,11 @@ const maxQueuedBytes = 256 * 1024;
  * page gets it throttled and the replay buffer keeps only the newest replayBytes.
  */
 export const terminalLifetimeMs = 12 * 60 * 60 * 1000;
-/** How long a terminal no page holds keeps running for a page to attach it again (its stream dropped, the page reloaded). */
-export const detachedGraceMs = 5 * 60 * 1000;
+/**
+ * How long a terminal no page holds keeps running for a page to attach it again (its stream dropped, the page reloaded, a
+ * phone slept): 30 minutes, the same on a desktop and a phone (owner Q2, dev.30).
+ */
+export const detachedGraceMs = 30 * 60 * 1000;
 /**
  * The newest output each terminal keeps for a page that attaches it: 1 MiB, the client's default scrollback (10 000
  * rows) at about 100 bytes a row. Kept for every terminal, held or not, so the workstation holds at most

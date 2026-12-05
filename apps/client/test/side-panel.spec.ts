@@ -11,7 +11,7 @@ const headers = {
   // The files panel opens in two columns at 1440 (owner 12-04): its tab header sits beside the tree's own header.
   jobs: '.jobs-pane > header', files: '.shell-files-panel header.side-tabs-head', messages: '.team-messages > header', shell: '.workspace-shell > header',
 } as const;
-const labels = { jobs: '工单', files: '文件', messages: '团队消息', shell: 'Shell' } as const;
+const labels = { jobs: '工单', files: '文件', messages: '团队消息', shell: '终端' } as const;
 
 async function signIn(page: Page) {
   await page.goto('/');
@@ -80,8 +80,8 @@ test('each category has its own row of tabs; Shell keeps its terminal across cat
   await expect(panel(page, '文件').getByRole('navigation', { name: '项目文件树' })).toBeVisible();
   await expect(panel(page, '文件').getByRole('tablist', { name: '文件标签' }).getByRole('tab')).toHaveCount(0);
 
-  await tool(page, 'Shell').click();
-  const shell = panel(page, 'Shell');
+  await tool(page, '终端').click();
+  const shell = panel(page, '终端');
   // Shown for the first time, Shell starts 「终端 1」 in HOME by itself (the open names no session).
   await expect(shell.getByRole('tablist', { name: '终端' }).getByRole('tab')).toHaveText([/^终端 1/]);
   await expect(shell.getByRole('status')).toHaveText('已连接');
@@ -96,12 +96,12 @@ test('each category has its own row of tabs; Shell keeps its terminal across cat
   // Another category, a collapsed panel and another session leave the terminal running.
   await tool(page, '文件').click();
   await expect(shell).toBeHidden();
-  await tool(page, 'Shell').click();
+  await tool(page, '终端').click();
   await expect(shell.locator('.xterm-rows')).toContainText('echo kept');
-  await shell.getByRole('button', { name: '关闭 Shell 栏', exact: true }).click();
+  await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
   await expect(shell).toBeHidden();
   await rail(page).getByRole('button', { name: 'Claude 历史' }).click();
-  await tool(page, 'Shell').click();
+  await tool(page, '终端').click();
   await expect(shell.locator('.xterm-rows')).toContainText('echo kept');
   await expect(shell.getByRole('status')).toHaveText('已连接');
   expect(shellRequests.filter(body => body.type === 'open')).toHaveLength(1);

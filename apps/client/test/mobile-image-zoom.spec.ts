@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/ImageZoom.tsx, apps/client/src/renderer/image-zoom.ts, apps/client/src/renderer/image-zoom.css, apps/client/src/renderer/SafeSessionMarkdown.tsx, apps/client/src/renderer/mobile-shell.ts
+// carries: apps/client/src/renderer/ImageZoom.tsx, apps/client/src/renderer/image-zoom.ts, apps/client/src/renderer/image-zoom.css, apps/client/src/renderer/SafeSessionMarkdown.tsx, apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/save-file.ts
 // A reply's image zooms in the Android app, once per phone width (playwright.config.ts phone-*), with real touches
 // (Chromium's touch events through CDP, which the page reads as pointer events): a tap opens it whole across the
 // width, a double tap zooms and goes back, one finger pans, two fingers pinch around their midpoint, a tap beside it

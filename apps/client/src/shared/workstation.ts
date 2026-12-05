@@ -322,6 +322,12 @@ export class Workstation {
         if (this.active !== state) throw new Error('主机连接已切换。');
         return result;
       }
+      case 'sessionCommands': {
+        if (session.archived) throw new Error('归档会话没有可用的命令。');
+        const result = await state.api.sessionCommands(session.id);
+        if (this.active !== state) throw new Error('主机连接已切换。');
+        return result;
+      }
       case 'watch': {
         const token = input.watch;
         if (!validId(token)) throw new Error('事件流标识无效。');

@@ -5,12 +5,10 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Server } from 'node:https';
 import { join, resolve } from 'node:path';
-import react from '@vitejs/plugin-react';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { build } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
-import { createFixture } from './fixture.mjs';
+import { createFixture, fixtureAssets } from './fixture.mjs';
 import { pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
 import { fontSize, screens } from './screens.ts';
@@ -109,9 +107,7 @@ test.beforeAll(async ({}, testInfo) => {
   const cert = join(work, 'cert.pem');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
     '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-days', '1'], { stdio: 'ignore' });
-  const assets = join(work, 'assets');
-  await build({ configFile: false, root: resolve('src/renderer'), base: './', plugins: [react()],
-    build: { outDir: assets, emptyOutDir: true }, logLevel: 'warn' });
+  const assets = fixtureAssets();
   const https: Server = createFixture({ assets, tls: { key: readFileSync(key), cert: readFileSync(cert) } });
   server = https;
   const fallback = https.listeners('request')[0];
@@ -452,7 +448,8 @@ test('late history and send results stay with their conversation and connection'
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
-  await settings.getByRole('button', { name: '退出登录', exact: true }).click();
+  await settings.getByRole('button', { name: '退出此浏览器', exact: true }).click();
+  await page.getByRole('dialog', { name: '退出此浏览器？' }).getByRole('button', { name: '退出', exact: true }).click();
   await expect(panel(page).getByText('请先登录主机。')).toBeVisible();
   index = structuredClone(conversations);
   threads = new Map([[zhouId, [message('new-login', '新连接正文', '09:55')]]]);
