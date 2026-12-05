@@ -500,7 +500,49 @@ func lines(rows [][2]string) []byte {
 	return b.Bytes()
 }
 
-// TestLaneDumpsAreCurrent pins the dumps of every case.
+// goDiverges lists the cases the Go loader answers differently from the TS
+// loader that records the dumps, with why; each must still differ (an entry
+// whose case agrees again is stale and fails).
+var goDiverges = map[string]string{
+	"lane/description-nel#0": "U+0085 in a plain scalar: npm yaml (YAML 1.2) keeps it as content, yaml.v3 (YAML 1.1) folds it into a line break; dev.30 COMPAT took npm yaml's reading",
+}
+
+// syntaxCut replaces the words of every YAML syntax error a dump line
+// carries — after its "yaml: ", to the end of the JSON string — with
+// "<syntax error>": npm yaml words them since dev.30 COMPAT, yaml.v3 in its
+// own words. The typed decoder's "yaml: unmarshal errors" is a port and stays
+// whole.
+func syntaxCut(line string) string {
+	const mark = "yaml: "
+	var b strings.Builder
+	for {
+		i := strings.Index(line, mark)
+		if i < 0 {
+			b.WriteString(line)
+			return b.String()
+		}
+		b.WriteString(line[:i+len(mark)])
+		line = line[i+len(mark):]
+		if strings.HasPrefix(line, "unmarshal errors") {
+			continue
+		}
+		j := 0
+		for j < len(line) && line[j] != '"' {
+			if line[j] == '\\' {
+				j++
+			}
+			j++
+		}
+		b.WriteString("<syntax error>")
+		line = line[min(j, len(line)):]
+	}
+}
+
+// TestLaneDumpsAreCurrent holds the Go loader to the recorded dumps. Since
+// dev.30 they are the TS loader's (packages/pf-core/test/workflow-dumps.test.ts
+// records them with PF_RECORD_GOLDEN=1, a new case appended): every case
+// the Go loader dumps is recorded and equal, case by case, its YAML syntax
+// errors compared up to their "yaml: " (syntaxCut), goDiverges apart.
 func TestLaneDumpsAreCurrent(t *testing.T) {
 	if os.Getenv("PF_LANE_DUMP_IN") != "" {
 		t.Skip("fuzz mode (TestLaneDumpFuzz)")
@@ -508,19 +550,33 @@ func TestLaneDumpsAreCurrent(t *testing.T) {
 	enterRoot(t)
 	rows := repoOps(t)
 	rows = append(rows, synthOps(t, readCases(t, casesPath))...)
-	got := lines(rows)
-	if os.Getenv("PF_WRITE_LANE_DUMPS") == "1" {
-		if err := os.WriteFile(dumpsPath, got, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(dumpsPath)
+	raw, err := os.ReadFile(dumpsPath)
 	if err != nil {
-		t.Fatalf("%v (write it: %s)", err, regen)
+		t.Fatal(err)
 	}
-	if !bytes.Equal(want, got) {
-		t.Fatalf("%s is stale: run %s", dumpsPath, regen)
+	want := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
+		name, dump, _ := strings.Cut(line, "\t")
+		want[name] = dump
+	}
+	got := map[string]bool{}
+	for _, r := range rows {
+		got[r[0]] = true
+		recorded, ok := want[r[0]]
+		why, diverges := goDiverges[r[0]]
+		switch {
+		case !ok:
+			t.Errorf("%s: no recorded dump (record it from TS: PF_RECORD_GOLDEN=1 node --conditions=source --test packages/pf-core/test/workflow-dumps.test.ts)", r[0])
+		case diverges && syntaxCut(recorded) == syntaxCut(r[1]):
+			t.Errorf("%s: Go agrees with TS again; drop it from goDiverges (%s)", r[0], why)
+		case !diverges && syntaxCut(recorded) != syntaxCut(r[1]):
+			t.Errorf("%s:\n  recorded: %s\n  go:       %s", r[0], recorded, r[1])
+		}
+	}
+	for name := range want {
+		if !got[name] {
+			t.Errorf("%s: recorded, but no Go case dumps it", name)
+		}
 	}
 }
 

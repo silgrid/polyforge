@@ -432,6 +432,18 @@ test('a restore the supervisor answers late: 202 with pending restore, polled; i
   await delay(50);
   const after = await route.get();
   assert.deepEqual([after.pending, after.refused], [undefined, { action: 'restore', code: 'aihub-restore-required' }]);
+  // A late answer that did it (review J3): its aside stays for the next reads (the page marks it seen), until the next
+  // action starts.
+  const second = await route.post({ action: 'restore', snapshot: '20261201T000000Z-0.3.0-dev.24-to-0.3.0-dev.25' });
+  assert.equal(second.status, 202);
+  release({ value: { ...running, aside: '20261205T010203Z-before-20261201T000000Z-0.3.0-dev.24-to-0.3.0-dev.25' } });
+  await delay(50);
+  const done = await route.get();
+  assert.deepEqual([done.pending, done.refused, done.aside],
+    [undefined, undefined, '20261205T010203Z-before-20261201T000000Z-0.3.0-dev.24-to-0.3.0-dev.25']);
+  host.answers.purge = { value: running };
+  await route.post({ action: 'purge', names: ['20261201T000000Z-before-x'] });
+  assert.equal((await route.get()).aside, undefined);
 });
 
 test('GET passes the check under way, its timeout notice and the quarantine\'s size', linux, async t => {

@@ -2751,8 +2751,10 @@ the lane directory's files (the authoring layout only: `workflow.yaml`,
 their content hash. A project installs one version of a workflow, which
 lets its new work items choose it; a work item records the lane it will
 run as `lane_pin` (`{source, name, version, hash}`), written when it binds
-its lane and frozen at its first claim, like `bundle_name`. The built-in
-lanes never enter AIHub: they ship with the host Bundle.
+its lane and frozen at its first claim, like `bundle_name` — but a blocked
+work item's public pin may move to another version of its workflow (`pf
+resume --lane-version`, in the hosts' section below). The built-in lanes
+never enter AIHub: they ship with the host Bundle.
 
 The scope is chosen at the first publish and belongs to the workflow, not
 to a version. A global workflow is readable by every key. A project
@@ -2857,7 +2859,8 @@ Rolling back:
   hand from that quarantine directory.
 - A dev.30 host reading a dev.31 AIHub ignores `lane_pin` on a work item
   (an unknown field); what it does with a work item pinned to a public
-  workflow is the host's (its own section).
+  workflow is in the section "hosts run a public workflow by the version a
+  work item pins".
 ## v0.3.0, hosts report what they run to the AIHub; `pf fleet live` reads the whole fleet (polyforge#286, dev.31)
 
 Once its AIHub answers the machine heartbeat with `telemetry_version: 1`,
@@ -2969,8 +2972,8 @@ has no 「预览」; nothing else needs a step.
 `pf workflows` gains the AIHub workflow registry's subcommands. `publish
 <lane-dir>` judges a lane the way a claiming host will and uploads it as a
 workflow's next version. A new workflow names its scope: `--project <p>`
-(only that project's members see it, and it is installed there with its
-first version) or `--global` (everyone on the AIHub sees it); its name is
+(only that project's members and AIHub admins see it, and it is installed
+there with its first version) or `--global` (everyone on the AIHub sees it); its name is
 unique across the AIHub either way. A new version takes `--base vN`, the
 newest version it was reviewed against, and keeps the scope. `widen
 <name>` makes a project workflow global (its publisher only; a scope never
@@ -3279,23 +3282,41 @@ while the Cell drains), after which the hub shows `aihub-key-rejected`.
 `pf aihub init --user-id` creates the user with that id, or refuses
 `aihub-identity-mismatch` with nothing written.
 
-No `deploy/sql` version and no configuration key. Rolling back to dev.30:
-dev.30 ignores `running.json`, `trash/` (its space stays taken until
-dev.31 runs again) and `aihubQuarantineSeen`, and lists the new quarantine
-entries as any other. A store a dev.31 delete created keeps the
-administrator's id, so dev.30 binds the key that delete left in
-`aihub/.issue/`; when its schema is newer than dev.30's (dev.31's
-`deploy/sql/v0.3.1`), dev.30 refuses to start the hub with
-`aihub-schema-newer`, and the snapshots went to quarantine with the
-deleted data, so a revert cannot restore one — move the data back by hand
-(`apps/workstation/README.md`, 内置 AIHub). A delete killed after its data
-moved and before the empty store was initialized must be finished by
-dev.31: dev.30 would create the administrator under a new id, which the
-default Cell refuses (`aihub-identity-failed`). A key dev.31 reissued
-(after a 401) is not in the snapshot a revert to dev.30 restores: dev.30
-then serves the built-in AIHub, but the hub refuses the default Cell's
-key (`AUTH-401`) and dev.30 has no reissue; going forward to dev.31 again
-reissues it at its first start.
+No `deploy/sql` version and no configuration key. A delete whose renames
+cannot finish holds the hub at `aihub-delete-unfinished` (the next start
+finishes it first, never starting on what is left); a restore or delete
+that answered 202 leaves its aside in the next reads, so the page marks
+the owner's own entry seen; a rollback killed after its restore no longer
+restores twice; before READY the check is bounded by what stage 0's
+1800 s READY cap leaves after one pf step (`aihub-check-timeout` when
+nothing is left).
+
+Rolling back to dev.30: dev.30 ignores `running.json`, `trash/` (its space
+stays taken until dev.31 runs again) and `aihubQuarantineSeen`, and lists
+the new quarantine entries as any other. After a dev.31 delete the store
+is dev.31's schema (`deploy/sql/v0.3.1`), both before the delete (now in
+quarantine) and after, and the upgrade snapshot went to
+`quarantine/<UTC>-deleted/snapshots/` with the data: an online revert with
+the hub running is refused `revert-no-snapshot` (nothing changes); one with
+the hub stopped succeeds, and dev.30 then refuses to start the hub
+(`aihub-schema-newer`). To go back with the data of the moment before the
+upgrade, stop the hub on dev.31, revert, and on dev.30 move that snapshot
+back into `aihub/snapshots/`, drop the key the delete issued from the
+default Cell (`pf config unset api_key`: the snapshot does not know it),
+restore it with `bundle.mjs aihub restore` and start the hub, which
+reissues a key for the same administrator (`apps/workstation/README.md`,
+内置 AIHub). A delete killed after its data moved and before the empty
+store was initialized must be finished by dev.31 before a revert: dev.30
+starts an enabled hub by itself, creates the administrator under a new id
+(rewriting `state.json`), which the default Cell refuses
+(`aihub-identity-failed`), and back on dev.31 the delete cannot finish
+over the store dev.30 created (`aihub-delete-unfinished`) until it is
+moved aside and `state.json`'s user id put back by hand. A key dev.31
+reissued (after a 401, or a delete) is not in the snapshot a revert to
+dev.30 restores: dev.30 then serves the built-in AIHub, but the hub
+refuses the default Cell's key (`AUTH-401`) and dev.30 has no reissue;
+going forward to dev.31 again reissues it at its first start, or on dev.30
+`pf config unset api_key` and a stop and start of the hub do.
 ## v0.3.0, `pf queue --mine`; the dashboard's 只看我的 is filtered by the AIHub and counts the queue; a step past 60 minutes is marked (polyforge#286, dev.31)
 
 `pf queue --mine any|reported|assigned|ran` lists only the work items of
@@ -3319,13 +3340,16 @@ counts as mine even when someone else filed it. On an AIHub before dev.31,
 nothing; 运维视角 is unchanged.
 
 In 执行, the 已运行 cell turns amber with 「本步已超过 60 分钟」 when the
-current step's start is known — a work item this host runs, or the
-heartbeat's live data — and the step has run more than 60 minutes. The
-threshold is fixed, not a setting.
+current step's start is known — from the live summary its host reports
+(this host's jobs too; see "hosts report what they run to the AIHub") —
+and the step has run more than 60 minutes. The threshold is fixed, not a
+setting.
 
 No file, socket message or table changed. The host's dashboard routes keep
-their parameters; `GET /api/dashboard/active` no longer answers `capped`,
-and its `lens=mine` cursor is the AIHub's now.
+their parameters; `GET /api/dashboard/active` for paused, blocked or queued
+work items no longer answers `capped`, and its `lens=mine` cursor is the
+AIHub's now (the running list reads all at once with no cursor and answers
+`capped` past 200: "hosts report what they run to the AIHub").
 
 Rolling back to dev.30 needs nothing: dev.30's host filters 只看我的 on the
 host again from up to 200 whole work items per status, and shows 「—」 with
@@ -3377,7 +3401,7 @@ next start), and `lane-confirmations.json`, the host's confirmations. No
 conf key changes.
 
 Rolling back a host to dev.30 against a dev.31 AIHub: dev.30 never reads
-`lanes/` or `lane-confirmations.json`, and drops a work item's `lane_pin`
+`lanes/` or `lane-confirmations.json`, and ignores a work item's `lane_pin`
 (an unknown field). It resolves a work item's lane by name in its own lane
 set (built-in plus user lanes), so a work item on a public workflow is
 `WFC-123` there and stays queued — it never runs a wrong lane, unless the
@@ -3417,7 +3441,7 @@ key) and any step access looser than the default; a version published
 meanwhile sends the person back to a fresh review. When the workspace maps
 several AIHubs the review asks which one. A new workflow is published to one
 of the workspace's projects on that AIHub by default — only that project's
-members see it, and it is installed there in the same step — and globally
+members and AIHub admins see it, and it is installed there in the same step — and globally
 only when the person chooses so; its publisher may later widen a project
 workflow to global (never back). An AIHub that predates the
 registry is named on the page ("这个 AIHub 不支持公共工作流（版本过旧）")

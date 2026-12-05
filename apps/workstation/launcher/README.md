@@ -235,19 +235,20 @@ restore 在两次 rename 之间被杀时，`data/` 不存在而 `data.restore/` 
 - 忙碌检查之后先看空间：快照要复制的文件（不算硬链接的 git 对象）加 64 MiB，不够就拒绝 `aihub-snapshot-space`，什么都不动。
 - aside 用唯一名：`<UTC>-before-<快照>`，同一秒已有同名（或 `restore.json` 正引用它）时依次试 `<UTC>-2-before-<快照>` … `<UTC>-99-…`。名字只用 `[0-9A-Za-z.+-]`、以 UTC 时间开头、不超过 200 字符，dev.30 的校验照样接受。回滚和迁移失败的恢复用快照名本身，冲突时同样插序号。
 - pf 失败后按文件系统判断：`data/` 在、`data.restore/` 不在、`quarantine/<aside>` 不在，就是 pf 在动数据之前拒绝了。这时删掉 `restore.json`，hub 回到原来的状态，按 pf 的话拒绝：`aihub-snapshot-newer`（快照记录了本 pf 不认识的 schema 版本，pf 报 `aihub-schema-newer`）、`aihub-snapshot-invalid`、`aihub-integrity-failed`，其他失败 `aihub-restore-failed`。只有确实换到一半才报 `aihub-restore-required`，保留日志。启动时续做的恢复（`resumeRestore`）遇到同样的事前拒绝，也删掉日志、在原库上照常启动（`launcher aihub-restore-dropped`），不再挂起。恢复成功后删掉 `running.json`（被换走的库才是它说的那个）。
-- 回滚、revert 里的恢复失败仍一律是 `aihub-restore-required`（切换的日志拦着 hub）。
+- 回滚、revert 里的恢复失败仍一律是 `aihub-restore-required`（切换的日志拦着 hub）。回滚的恢复做完、`restore.json` 已删而 `upgrade.json` 还没删时被杀：下次 `rollbackHub` 看到库在、没有 `data.restore`、`quarantine/<快照名>` 已在，就只删日志，不再恢复第二次。
 
 ### 删除与清空（dev.31，OD-AR D-1–D-4）
 
 - **删除**（`aihub delete`）：拒绝 `recovering`、忙碌（`aihub-busy`）。停 hub → 建 `quarantine/<UTC>-deleted.partial/`（唯一名同上）→ 把 `data/`、`data.restore/`、`snapshots/`、`upgrade.json`、`restore.json` 逐个改名进去，删掉 `.issue/`（旧库的明文 key 不带进隔离区）和 `running.json` → fsync → 改名为 `<UTC>-deleted`。`state.json` 有身份就 `pf aihub init --user-id`，新 key 写进 `.issue/key`。hub 原来启用就在空库上启动并绑定，原来停着就继续停（key 等下次启动再绑）。挪走 `upgrade.json` 等于替代未完成的切换，与手工恢复同理。
 - **清空**（`aihub purge <名字>…`）：每个名字必须是隔离区里的目录、不以 `.partial` 结尾，1–20 个、不重复，否则拒绝 `aihub-quarantine-invalid`，什么都不动。逐个改名为 `trash/<名字>-<8 位随机>`，fsync，回答，再在后台 `rm -rf`。`trash/` 不叫 `.tmp-*`：dev.30 的 `repairHub` 用不带递归的 `rm` 删 `aihub/.tmp-*`，碰到目录会出错。
-- **被杀之后**：stage 1 每次启动先处理 `quarantine/*.partial`：把剩下的挪进去再改名（`launcher aihub-delete-resumed`；之后的 hub 启动发现没有库，按身份 `init --user-id`），并在后台清 `trash/`。状态的 `quarantine` 不列 `.partial`。
+- **被杀之后**：stage 1 每次启动先处理 `quarantine/*.partial`：把剩下的挪进去再改名（`launcher aihub-delete-resumed`；之后的 hub 启动发现没有库，按身份 `init --user-id`），并在后台清 `trash/`。每次 hub 启动（首次、退避重启、start 命令）也先做这一步；做不完（改名失败）就不启动，hub 显示 `failed`、原因 `aihub-delete-unfinished`，不自动重试，下一次 start 再试。删除动作本身中途改名失败也一样：hub 停在 `aihub-delete-unfinished`，答复这个码。状态的 `quarantine` 不列 `.partial`。
 
 ### 非正常停止后的检查（dev.31，OD-AR D-5、D-6）
 
 - spawn hub 之前写 `aihub/running.json` `{release, startedAt}` 并 fsync；hub 以退出码 0 退出（SIGTERM 的正常关停）时同步删掉。SIGKILL、崩溃、断电都会留下它。
 - 每次 hub 启动在续完恢复之后、迁移之前，看到标记（且有库）就用本 release 的 pf 跑 `pf aihub check`（quick_check，持有库的锁），上限 10 分钟：0 照常（`launcher aihub-check-ok`）；4 损坏，不迁移、不启动，原因 `aihub-integrity-failed`，标记保留，下次启动还查，不自动恢复快照，也不提供「仍然启动」；超时照常启动，状态带 `notice: 'aihub-check-timeout'`。代管 dev.22–25 的 legacy release 时跳过（它的 pf 不认识 `check`，会在默认目录起服务；`launcher aihub-check-unsupported`）。
 - 检查期间状态带 `checking: true`；start 命令照旧在 120 s 后答 `aihub-not-ready`，检查继续。
+- **READY 之前的上限**：首次 boot 里 hub 先于工作站服务启动，整个过程在 stage 0 的 READY 上限（1800 s，CONTRACT §I1.10）之内。所以 READY 之前检查的上限取 `min(10 分钟, 1800 s − 已用时间 − 960 s)`（960 s 留给后面的一步 pf 操作和其余启动），用完就不检查、照常启动并带 `notice: 'aihub-check-timeout'`（`checkTimeout`）。READY 之后（退避重启、start 命令）仍是 10 分钟。注意：快照 900 s 加迁移 900 s 本身就可能超过 READY 上限，这是迁移原有的风险，检查不再加重它。
 
 ### 401 自动重发（dev.31，OD-AR D-9）
 
@@ -273,12 +274,12 @@ restore 在两次 rename 之间被杀时，`data/` 不存在而 `data.restore/` 
 - `operation-in-progress`
 - `restart-required`
 - `daemon-idle-unconfirmed`
-- dev.31：`aihub-snapshot-newer`、`aihub-restore-failed`、`aihub-identity-mismatch`、`aihub-quarantine-invalid`、`aihub-key-rejected`；提示（`notice`，不是故障）`aihub-check-timeout`
+- dev.31：`aihub-snapshot-newer`、`aihub-restore-failed`、`aihub-identity-mismatch`、`aihub-quarantine-invalid`、`aihub-key-rejected`、`aihub-delete-unfinished`；提示（`notice`，不是故障）`aihub-check-timeout`
 
 只出现在诊断行（`launcher <code>`）里的码：
 
 - `aihub-restored`、`aihub-reverted`、`aihub-kept`、`aihub-restore-resumed`
-- dev.31：`aihub-restore-dropped`、`aihub-deleted`、`aihub-delete-resumed`、`aihub-delete-unfinished`、`aihub-purged`、`aihub-check-ok`、`aihub-check-unsupported`、`aihub-key-reissue`
+- dev.31：`aihub-restore-dropped`、`aihub-deleted`、`aihub-delete-resumed`、`aihub-purged`、`aihub-check-ok`、`aihub-check-unsupported`、`aihub-key-reissue`
 - `aihub-snapshot-discarded`
 - `aihub-upgrade-committed`
 - `switch-requested-<kind>`、`switch-committed`

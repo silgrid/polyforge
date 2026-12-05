@@ -68,7 +68,13 @@ def site(host, method, path):
         with socket.create_connection(('127.0.0.1', 443), timeout=20) as raw, ctx.wrap_socket(raw, server_hostname=host) as tls:
             left = (ssl.cert_time_to_seconds(tls.getpeercert()['notAfter']) - time.time()) / 86400
             tls.sendall(f'{method} {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: pf-vm-selfcheck\r\nConnection: close\r\n\r\n'.encode())
-            status = tls.recv(64).split(b'\r\n', 1)[0].decode('latin-1')
+            head = b''
+            while b'\r\n' not in head and len(head) < 4096:
+                chunk = tls.recv(4096)
+                if not chunk:
+                    break
+                head += chunk
+            status = head.split(b'\r\n', 1)[0].decode('latin-1')
     except (OSError, ssl.SSLError, KeyError, ValueError) as e:
         return check(name, 'FAIL', f'TLS or request failed: {e}')
     ok = left >= MIN_CERT_DAYS and status.split(' ')[1:2] == ['200']
