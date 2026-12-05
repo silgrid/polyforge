@@ -553,6 +553,11 @@ func TestPF286RegHostProjectWorkflowRunsOnItsProject(t *testing.T) {
 	inst := newV1Install(t)
 	v1 := publishScoped(t, inst, pubLane, 0, pubLaneFiles(t, inst, pubLane, ""), api.WorkflowScopeProject, v1Project)
 	installLane(t, inst, pubLane, 1, false)
+	// the scope holds: a key outside the project reads the version as an unknown one (404)
+	_, outsider := w11MintKey(t, inst, "reghost-outsider")
+	if err := aihubclient.New(inst.url, outsider).Do("GET", "/api/v1/workflow-archives/"+strings.TrimPrefix(v1.ContentHash, "sha256:"), nil, nil); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("a key outside the project read the project workflow's archive: %v", err)
+	}
 	d := newV1Daemon(t, inst, optMachineID("m-member"), optAPIKey(memberKey(t, inst, "reghost-member")))
 	d.start()
 	wi := fileThrough(t, d, "reghost: a project workflow runs on its project's host", pubLane, twoSteps)
