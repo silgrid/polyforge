@@ -20,11 +20,6 @@ export function appleMobile(userAgent: string, touchPoints = 0): boolean {
   return /\b(iPhone|iPad|iPod)\b/.test(userAgent) || (/\bMacintosh\b/.test(userAgent) && touchPoints > 1);
 }
 
-/** Any phone or tablet browser (the settings page and the install guide speak to it). */
-export function phoneBrowser(userAgent: string, touchPoints = 0): boolean {
-  return appleMobile(userAgent, touchPoints) || /\bAndroid\b/.test(userAgent);
-}
-
 /**
  * A Polyforge app around the page (the Mac app's bridge; the phone apps' bridge or user agent token, after
  * installMobileShell): never an installed web app, and it registers no worker.

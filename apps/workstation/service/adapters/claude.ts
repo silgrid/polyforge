@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { attachClaude } from '@polyforge/harness/frame';
-import { ClaudeContextUsage, claudeReportedModel, decodeClaude } from '@polyforge/harness/parse';
+import { ClaudeContextUsage, claudeReportedModel } from '@polyforge/harness/parse';
 import { DeliveryRefused } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { label } from '../harness-options.ts';

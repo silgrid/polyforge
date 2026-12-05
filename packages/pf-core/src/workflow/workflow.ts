@@ -64,10 +64,6 @@ export function sharedFragmentIn(shared: string, name: string): string {
   return join(shared, name + '.md');
 }
 
-/** PrinciplesVar/PrinciplesFile: the reserved shared fragment every definition may include. */
-export const PrinciplesVar = 'principles';
-export const PrinciplesFile = 'principles.md';
-
 /** A {{name}} placeholder found in raw: [start, end) and its name. */
 export interface PlaceholderMatch {
   start: number;

@@ -10,7 +10,9 @@
 //     `projects = ["a", "b"]`;
 //   - one `[daemon]`, `[summarize]`, `[model]` and `[step_tiers]` table each,
 //     and the `[memory_policy."<path>".<entry>]` family: their raw rows are
-//     answered with their lines and validated by daemon.ts / tables.ts;
+//     answered with their lines and validated by daemon.ts / tables.ts —
+//     except `[summarize]`, the cut summarize lane's table, accepted and
+//     never read (dev.30 D4);
 //   - an array value may span lines until its closing `]`; items are quoted
 //     strings, a comma inside quotes is data, one trailing comma is allowed;
 //   - no escapes: a double-quoted value holding a backslash is refused; a `#`

@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from 'react';
 import { rollbackReason, updateRefusal } from '../shared/bundle-update-reasons.ts';
 import type { LocalUpdatePhase } from '../shared/local-workstation-bridge.ts';
+import { record } from '../shared/wire.ts';
 import { HostError, hostJson } from './host-login.ts';
 
 export const hostUpdatePath = '/api/host/update';
@@ -69,20 +70,16 @@ type Status =
   | { phase: 'running'; id: string; version: string; step: 'downloading' | 'switching' }
   | { phase: 'done'; id: string; version: string; result: { status: string; version: string | null; reason?: string } };
 
-function object(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-}
-
 /** The host's answer, or undefined for anything else (a proxy's error page, a station not ready). */
 function readStatus(value: unknown): Status | undefined {
-  const row = object(value);
-  if (row?.phase === 'idle') return { phase: 'idle' };
-  if (typeof row?.id !== 'string' || typeof row.version !== 'string') return;
+  const row = record(value);
+  if (row.phase === 'idle') return { phase: 'idle' };
+  if (typeof row.id !== 'string' || typeof row.version !== 'string') return;
   if (row.phase === 'running' && (row.step === 'downloading' || row.step === 'switching')) {
     return { phase: 'running', id: row.id, version: row.version, step: row.step };
   }
-  const result = object(row.result);
-  if (row.phase === 'done' && typeof result?.status === 'string' && (result.version === null || typeof result.version === 'string') &&
+  const result = record(row.result);
+  if (row.phase === 'done' && typeof result.status === 'string' && (result.version === null || typeof result.version === 'string') &&
       (result.reason === undefined || typeof result.reason === 'string')) {
     return { phase: 'done', id: row.id, version: row.version,
       result: { status: result.status, version: result.version, ...(result.reason !== undefined && { reason: result.reason }) } };
@@ -123,7 +120,7 @@ export async function startHostUpdate(version: string, closeTerminals = false): 
     refusal = error;
     body = error.body;
   }
-  const status = readStatus(refusal ? object(body.update) : body);
+  const status = readStatus(refusal ? body.update : body);
   if (status && status.phase !== 'idle' && (!refusal || (refusal.status === 409 && status.phase === 'running'))) {
     // Started, or another window's update runs: follow it.
     if (status.phase === 'done') return finish(status.result, status.version);
@@ -215,7 +212,7 @@ export function takeHostUpdateNotice(): Notice | undefined {
     const raw = sessionStorage.getItem(noticeKey);
     if (raw === null) return;
     sessionStorage.removeItem(noticeKey);
-    const value = object(JSON.parse(raw));
-    if (typeof value?.message === 'string' && value.message) return { message: value.message, error: value.error === true };
+    const value = record(JSON.parse(raw));
+    if (typeof value.message === 'string' && value.message) return { message: value.message, error: value.error === true };
   } catch { /* No notice. */ }
 }

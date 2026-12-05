@@ -36,6 +36,7 @@ import {
   append, executions, pendingOps, read, resolveRefs, type AppendOptions, type Line, type Op,
 } from '../stepcall/index.ts';
 import { goQuote } from '../sessionjsonl/goio.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** Makes the writes: the station's aihub binding. Each write is idempotent on the hub's side, as the replay relies on. */
 export interface Sink {
@@ -82,10 +83,6 @@ export class DropError extends Error {
     this.name = 'DropError';
     this.dropped = dropped;
   }
-}
-
-function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }
 
 /**
@@ -139,17 +136,17 @@ export async function execute(
     if (failed) {
       line.outcome = ExecFailed;
       line.ref = '';
-      line.error = errText(werr);
+      line.error = errorText(werr);
     }
     try {
       await append(capsuleDir, line, opts);
     } catch (aerr) {
       if (failed) {
-        throw new ExecuteError(`write ${id} (${op.verb}): ${errText(werr)} (and its failure is not recorded: ${errText(aerr)})`, out, werr);
+        throw new ExecuteError(`write ${id} (${op.verb}): ${errorText(werr)} (and its failure is not recorded: ${errorText(aerr)})`, out, werr);
       }
-      throw new ExecuteError(`write ${id} (${op.verb}) was made but its execution is not recorded: ${errText(aerr)}`, out, aerr);
+      throw new ExecuteError(`write ${id} (${op.verb}) was made but its execution is not recorded: ${errorText(aerr)}`, out, aerr);
     }
-    if (failed) throw new ExecuteError(`write ${id} (${op.verb}): ${errText(werr)}`, out, werr);
+    if (failed) throw new ExecuteError(`write ${id} (${op.verb}): ${errorText(werr)}`, out, werr);
     if (op.verb === HubFile) refs.set(op.key ?? '', ref);
     out.push({ op: id, verb: op.verb, key: op.key ?? '', ref, replayed: false });
   }

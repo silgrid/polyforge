@@ -152,7 +152,7 @@ func DefineFlags(fs *flag.FlagSet) *Flags {
 	fs.StringVar(&f.dataDir, "data-dir", f.dataDir, "AIHub data directory")
 	fs.StringVar(&f.listen, "listen", ":8420", "HTTP listen address")
 	fs.DurationVar(&f.janitorFreq, "git-janitor-period", f.janitorFreq, "bare-repo gc/repack period")
-	fs.IntVar(&f.backupKeep, "backup-keep", f.backupKeep, "how many aihub-<time>.db database snapshots backups/ keeps after each new one (at least 1)")
+	fs.IntVar(&f.backupKeep, "backup-keep", f.backupKeep, "how many aihub-<time>.db database snapshots backups/ keeps after each new one (at least 1: below 1 the server exits 2)")
 	fs.DurationVar(&f.staleAfter, "machines-stale-after", f.staleAfter, "machines liveness threshold for the stale projection (default 5m = 5× heartbeat default)")
 	fs.BoolVar(&f.showVersion, "version", false, "print version and exit")
 	return f

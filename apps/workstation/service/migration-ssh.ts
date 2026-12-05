@@ -153,9 +153,12 @@ export function parseProbe(text: string): Probe | undefined {
 /** Where a package lives on the source machine: inside a container (running or not), or the machine's own file. */
 export type Place = { docker: string; container?: string; running?: boolean };
 
-/** `script` run on the source: in the running container through `docker exec`, else on the machine itself. */
-export function inPlace(place: Place, script: string): string {
-  return place.container && place.running ? `${place.docker} exec ${q(place.container)} sh -c ${q(script)}` : `sh -c ${q(script)}`;
+/**
+ * `script` run on the source: in the running container through `docker exec` (`-i` when `stdin`: the script reads
+ * the ssh's input), else on the machine itself.
+ */
+export function inPlace(place: Place, script: string, stdin = false): string {
+  return place.container && place.running ? `${place.docker} exec ${stdin ? '-i ' : ''}${q(place.container)} sh -c ${q(script)}` : `sh -c ${q(script)}`;
 }
 
 /** The size and mtime of `path`, GNU or BSD stat. */

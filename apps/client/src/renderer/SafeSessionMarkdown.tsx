@@ -1,10 +1,10 @@
-import { Component, createContext, memo, useContext, useEffect, useState } from 'react';
+import { Component, createContext, memo, useContext, useState } from 'react';
 import type { ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { Components, Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Element, ElementContent } from 'hast';
-import { copyText } from './clipboard.ts';
+import { CopyButton } from './CopyButton.tsx';
 import { FileLinkButton, FileLinkIcon, useFileLinkOpen } from './FileLinks.tsx';
 import { fileLinkFromCode, fileLinkFromHref, fileLinkFromWebUrl } from './file-link.ts';
 import { useHighlightedCode } from './code-highlight.ts';
@@ -12,7 +12,6 @@ import { sessionFileDownloadUrl } from './file-download.ts';
 import { ImageZoom } from './ImageZoom.tsx';
 import { markdownImage } from './image-zoom.ts';
 import { MarkdownDiagram } from './MarkdownDiagram.tsx';
-import { SessionIcon } from './SessionIcon.tsx';
 import './code-highlight.css';
 import './session-markdown.css';
 
@@ -40,7 +39,6 @@ const urlTransform: NonNullable<Options['urlTransform']> = (url, key) => {
 
 const nodeText = (node: ElementContent): string => node.type === 'text' ? node.value : node.type === 'element' ? node.children.map(nodeText).join('') : '';
 
-const copiedMs = 1_500;
 
 /** The session whose working directory a reply's relative image paths name; none outside a session's messages. */
 const ImageSession = createContext<string | undefined>(undefined);
@@ -100,21 +98,12 @@ function CodeBlock({ code, language, highlight, actions, note }: {
   code: string; language?: string; highlight: boolean; actions?: ReactNode; note?: ReactNode;
 }) {
   const nodes = useHighlightedCode(code, highlight ? language : undefined);
-  const [copy, setCopy] = useState<'copied' | 'failed'>();
-  useEffect(() => {
-    if (!copy) return;
-    const timer = setTimeout(() => setCopy(undefined), copiedMs);
-    return () => clearTimeout(timer);
-  }, [copy]);
   return <div className="session-code">
     <div className="session-code-head">
       <span className="session-code-language">{language || '文本'}</span>
       <span className="session-code-actions">
         {actions}
-        <button type="button" className="session-code-action" title="复制代码" data-copied={copy === 'copied' || undefined}
-          onClick={() => copyText(code.replace(/\n$/, '')).then(() => setCopy('copied'), () => setCopy('failed'))}>
-          <SessionIcon name={copy === 'copied' ? 'check' : 'copy'} />{copy === 'copied' ? '已复制' : copy === 'failed' ? '复制失败' : '复制'}
-        </button>
+        <CopyButton className="session-code-action" title="复制代码" text={code.replace(/\n$/, '')} />
       </span>
     </div>
     {note}

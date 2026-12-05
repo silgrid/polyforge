@@ -13,28 +13,23 @@ import { fileCell, hubCell, setBusy, statusOf } from './helpers-a.ts';
 
 const T = { timeout: 20_000 };
 
-// Go reload_test.go:17 TestReloadAppliesSummarizeLiveAndPolicyNextClaim
-test('TestReloadAppliesSummarizeLiveAndPolicyNextClaim: [summarize] applies live, [memory_policy] is next-claim, a hand edit waits for the reload', T, async (t) => {
+// Go reload_test.go:17 TestReloadAppliesSummarizeLiveAndPolicyNextClaim, less the cut summarize lane (dev.30 D4)
+test('TestReloadAppliesPolicyNextClaim: [memory_policy] is next-claim and a hand edit waits for the reload; a [summarize] table is accepted and reports nothing', T, async (t) => {
   const c = fileCell(t);
   const live = c.core.ports.live;
-  assert.equal(live.getSummarize().models, null, 'premise: no table, lane off');
   c.write(`\n[summarize]\nmodels = ["pi:m-a"]\nlanguage = "Japanese"\n\n[memory_policy."${c.ws}".default]\nrecord = ["r"]\n`);
-  assert.equal(live.getSummarize().models, null, 'a hand edit was served before any reload');
-  let status = statusOf(await reloadConfig(c.core));
-  assert.equal(status['summarize.models'], 'applied/live', JSON.stringify(status));
-  assert.equal(status['summarize.language'], 'applied/live');
-  assert.equal(status[MemoryPolicyLabel], 'next-claim/next-claim');
-  assert.equal(status['summarize.interval_sec'], undefined, 'an unchanged key must not be reported');
-  assert.deepEqual(live.getSummarize(), { models: ['pi:m-a'], language: 'Japanese', intervalSec: 60 });
+  assert.equal(live.memoryPolicyOf(c.ws), null, 'a hand edit was served before any reload');
+  const status = statusOf(await reloadConfig(c.core));
+  assert.equal(status[MemoryPolicyLabel], 'next-claim/next-claim', JSON.stringify(status));
+  assert.deepEqual(Object.keys(status).filter((k) => k.startsWith('summarize')), [], JSON.stringify(status));
   assert.deepEqual(live.memoryPolicyOf(c.ws)?.get('default')?.record, ['r']);
-  // an unrelated reload reports neither family again
+  // an unrelated reload reports the family no more
   for (const o of (await reloadConfig(c.core)).outcomes ?? []) {
-    assert.ok(o.key !== MemoryPolicyLabel && !o.key.startsWith('summarize.'), `an unchanged reload reported ${JSON.stringify(o)}`);
+    assert.ok(o.key !== MemoryPolicyLabel && !o.key.startsWith('summarize'), `an unchanged reload reported ${JSON.stringify(o)}`);
   }
-  // removing the table turns the lane off live
+  // removing both tables takes the policy away; nothing else is reported
   c.write('');
-  status = statusOf(await reloadConfig(c.core));
-  assert.equal(live.getSummarize().models, null, 'a removed table left the lane on');
+  await reloadConfig(c.core);
   assert.equal(live.memoryPolicyOf(c.ws), null, 'a removed family left the policy in place');
 });
 

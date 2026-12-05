@@ -20,8 +20,3 @@ export function httpStatusOf(code: string): number {
   const n = Number(digits);
   return n < 400 || n > 599 ? 500 : n;
 }
-
-/** The CLI's exit code for a typed refusal: 2 for a 5xx code, else 1. */
-export function exitCodeOf(code: string): 1 | 2 {
-  return httpStatusOf(code) >= 500 ? 2 : 1;
-}

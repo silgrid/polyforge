@@ -286,29 +286,15 @@ func TestW22KeySchemaComesFromTheValidator(t *testing.T) {
 	if _, ok := num("max_concurrent_jobs", "max"); ok {
 		t.Fatalf("max_concurrent_jobs has no upper bound in the validator; the schema must not invent one: %v", schemas["max_concurrent_jobs"])
 	}
-	if got := kind("summarize.interval_sec"); got != "int" {
-		t.Fatalf("summarize.interval_sec schema kind = %q, want int (schemas: %v)", got, schemas)
-	}
-	if min, ok := num("summarize.interval_sec", "min"); !ok || min != 10 {
-		t.Fatalf("summarize.interval_sec schema must carry min=10; got %v", schemas["summarize.interval_sec"])
-	}
-	if max, ok := num("summarize.interval_sec", "max"); !ok || max != 3600 {
-		t.Fatalf("summarize.interval_sec schema must carry max=3600; got %v", schemas["summarize.interval_sec"])
-	}
 	for _, key := range []string{"step_timeout", "stall_window"} {
 		if got := kind(key); got != "duration" {
 			t.Fatalf("%s schema kind = %q, want duration (schemas: %v)", key, got, schemas)
 		}
 	}
-	if got := kind("summarize.language"); got != "string" {
-		t.Fatalf("summarize.language schema kind = %q, want string (schemas: %v)", got, schemas)
-	}
-	if got := kind("summarize.models"); got != "model-list" {
-		t.Fatalf("summarize.models schema kind = %q, want model-list (schemas: %v)", got, schemas)
-	}
-	if s, ok := schemas["summarize.language"]; ok {
-		if _, hasEnum := s["enum"]; hasEnum {
-			t.Fatalf("the validator holds no language enum; the schema must not invent one: %v", s)
+	// the file's [summarize] table loads and is read as nothing (dev.30 D4): no summarize.* key, no schema
+	for key := range schemas {
+		if strings.HasPrefix(key, "summarize.") {
+			t.Fatalf("config list carries %s; the [summarize] table is accepted and never read (schemas: %v)", key, schemas)
 		}
 	}
 }
@@ -412,12 +398,10 @@ func TestW22FirstWriterWinsInsideTheLock(t *testing.T) {
 // Scenario 7 — the validated, byte-preserving summarize write.
 // ---------------------------------------------------------------------------
 
-// TestW22WorkspaceSummarizeWritePinned pins the spec's "Validated write"
-// (now in cli.toml's [summarize] table): a valid summarize
-// write is atomic, keeps every other byte, is judged by the same validator
-// the daemon applies, needs no path flag (and refuses one), an invalid value
-// is refused with the file byte-identical, and a language-only write cannot
-// create a table without `models`.
+// TestW22WorkspaceSummarizeWritePinned (dev.30 D4): the summarize keys are
+// gone — a write of one is refused as an unknown key with the file
+// byte-identical, the file's existing [summarize] table still loads, and the
+// read carries no summarize item.
 func TestW22WorkspaceSummarizeWritePinned(t *testing.T) {
 	ws := t.TempDir()
 	home := t.TempDir()
@@ -426,70 +410,24 @@ func TestW22WorkspaceSummarizeWritePinned(t *testing.T) {
 			"\n[workspace.\""+ws+"\"]\nprojects = [\"e2e\"]\n"+
 			"\n# operator comment\n[summarize]\nmodels = [\"pi:zeta\", \"pi:alpha\"]\ninterval_sec = 30\n")
 	env := w113Env{home: home, config: cfg}
-	yamlPath := w22WriteFile(t, filepath.Join(ws, ".polyforge.yaml"), "steps:\n  e2e:\n    default: { models: [\"pi:zeta\"] }\n")
-	yamlBefore := string(w22Read(t, yamlPath))
-	before := string(w22Read(t, cfg))
-	beforeSHA := w3SHA(t, cfg)
-
-	out, code := w3PF(t, nil, env, "", "config", "set", "summarize.interval_sec", "10", "--expect-hash", beforeSHA)
-	if code != 0 {
-		t.Fatalf("a valid summarize write was refused: exit %d (%q)", code, out)
-	}
-	after := string(w22Read(t, cfg))
-	if !strings.Contains(after, "interval_sec = 10") {
-		t.Fatalf("the written value is not in the file:\n%s", after)
-	}
-	if n := w3DiffLines(t, before, after); n != 1 {
-		t.Fatalf("the write changed %d lines, want exactly the target one:\n%s", n, after)
-	}
-	for _, keep := range []string{"# operator comment", "models = [\"pi:zeta\", \"pi:alpha\"]", "[workspace."} {
-		if !strings.Contains(after, keep) {
-			t.Fatalf("the write dropped %q:\n%s", keep, after)
+	for _, key := range []string{"summarize.interval_sec", "summarize.language", "summarize.models"} {
+		before := w3SHA(t, cfg)
+		out, code := w3PF(t, nil, env, "", "config", "set", key, "10", "--expect-hash", before)
+		if code == 0 || !strings.Contains(out, "config: unknown key \""+key+"\"") {
+			t.Fatalf("config set %s must refuse it as an unknown key: exit %d (%q)", key, code, out)
+		}
+		if got := w3SHA(t, cfg); got != before {
+			t.Fatalf("the refused %s write touched the file: %s != %s", key, got, before)
 		}
 	}
-	if string(w22Read(t, yamlPath)) != yamlBefore {
-		t.Fatal("a summarize write touched the workspace yaml")
-	}
-
-	// An independent read (no daemon) shows the value.
 	readOut, readCode := w3PF(t, nil, w113Env{home: home, config: cfg, json: true}, "", "config", "list")
 	if readCode != 0 {
-		t.Fatalf("an independent read after the write: exit %d (%q)", readCode, readOut)
+		t.Fatalf("a file carrying [summarize] must still load: exit %d (%q)", readCode, readOut)
 	}
-	if it := w22Items(t, w22JSON(t, "config list", readOut))["summarize.interval_sec"]; w22Str(it["value"]) != "10" {
-		t.Fatalf("an independent read after the write must show interval_sec 10; got %v", it)
-	}
-
-	// A path flag is refused naming the key.
-	flagOut, flagCode := w3PF(t, nil, env, "", "config", "set", "summarize.interval_sec", "20", "--workspace", ws)
-	if flagCode == 0 || !strings.Contains(flagOut, "summarize.interval_sec") {
-		t.Fatalf("summarize.* with --workspace must refuse naming the key: exit %d (%q)", flagCode, flagOut)
-	}
-
-	// An invalid value is refused with the validator's own error, file intact.
-	invalidSHA := w3SHA(t, cfg)
-	badOut, badCode := w3PF(t, nil, env, "", "config", "set", "summarize.interval_sec", "9", "--expect-hash", invalidSHA)
-	if badCode == 0 {
-		t.Fatalf("a summarize.interval_sec of 9 was accepted: %q", badOut)
-	}
-	if got := w3SHA(t, cfg); got != invalidSHA {
-		t.Fatalf("the refused write touched the file: %s != %s", got, invalidSHA)
-	}
-	if !strings.Contains(badOut, "interval_sec") {
-		t.Fatalf("the refusal must be the validator's own error naming the key; got %q", badOut)
-	}
-
-	// A language-only write cannot create a table without `models`.
-	cfg2 := w22WriteFile(t, filepath.Join(home, "cli.toml"),
-		"server = \"http://127.0.0.1:1\"\nuser_id = \"usr_root\"\n"+
-			"\n[workspace.\""+ws+"\"]\nprojects = [\"e2e\"]\n")
-	coldBefore := w3SHA(t, cfg2)
-	coldOut, coldCode := w3PF(t, nil, w113Env{home: home, config: cfg2}, "", "config", "set", "summarize.language", "English")
-	if coldCode == 0 || !strings.Contains(coldOut, "models") {
-		t.Fatalf("a summarize.language write without models was accepted: %q", coldOut)
-	}
-	if w3SHA(t, cfg2) != coldBefore {
-		t.Fatal("a refused write changed cli.toml")
+	for key := range w22Items(t, w22JSON(t, "config list", readOut)) {
+		if strings.HasPrefix(key, "summarize.") {
+			t.Fatalf("config list carries %s; the [summarize] table is never read", key)
+		}
 	}
 }
 
