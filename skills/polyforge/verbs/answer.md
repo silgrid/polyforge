@@ -25,8 +25,8 @@ failed dispatch retries with the words, an open ask re-enters with the
 answer). The command opens the work item's door with your own
 key first (the one `pf resume` opens), then the daemon records the words
 and claims the work item. Only a park no agent can start (no usable model,
-a snapshot of another contract) is refused — then `pf resume` after the
-fix, or `pf cancel`.
+a snapshot of another contract or with keys this pf does not know) is
+refused — then `pf resume` after the fix, or `pf cancel`.
 
 ## Triggers
 
@@ -72,7 +72,7 @@ work item is woken — <how it continues>`.
 |---|---|---|
 | `DAEMON-409` (no driver handle) | The work item has no live driver handle (the workflow is between derivations) | Retry shortly, after the daemon re-derives the workflow. |
 | `DAEMON-409` (no step agent) | No step agent can be talked to: the workflow is terminal, or no step is in progress under a dispatch | Nothing is running to talk to — check `pf watch <id> --once`. |
-| `DAEMON-409` `WAKE_CANNOT_START` | The work item is parked and its agent cannot start (no usable model, a failed candidate composition, a lane snapshot of another contract); nothing was recorded | Relay the reason; fix it (e.g. the step's models in `.polyforge.yaml`), then `pf resume <id>` (`resume.md`), or `pf cancel <id>`. |
+| `DAEMON-409` `WAKE_CANNOT_START` | The work item is parked and its agent cannot start (no usable model, a failed candidate composition, a lane snapshot of another contract or with keys this pf does not know); nothing was recorded | Relay the reason; fix it (e.g. the step's models in `.polyforge.yaml`), then `pf resume <id>` (`resume.md`), or `pf cancel <id>`. |
 | (door refused) `answer: <id> is parked …; opening its door was refused` | aihub refused the resume door with your key (you are not the reporter, a maintainer, an admin or the machine's operator) | Nothing was recorded; ask someone who may resume it. |
 | `DAEMON-409` (disabled Cell) | The Cell's execution plane is closed (the error names why) | Nothing was recorded; fix the Cell's cause first. |
 | `DAEMON-400` (empty or oversize message) | The `--text` words are blank or over 64 KiB; nothing was recorded | Say it in words, at most 64 KiB (split a longer message). |
