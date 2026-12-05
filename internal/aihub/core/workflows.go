@@ -605,7 +605,8 @@ func (m *RegistryManager) Uninstall(projectID, name string) (*api.WorkflowInstal
 // checkLanePinTx validates a work item's lane pin against its project and
 // bundle name: the shape per source, the name equal to bundle, and a
 // public pin naming an active workflow's version — with its hash — that
-// is the project's current install.
+// is the project's current install (an unknown workflow: CORE-409
+// WORKFLOW_NOT_INSTALLED, a tombstone WORKFLOW_DELETED).
 func checkLanePinTx(q queryRower, projectID string, bundle any, pin *api.LanePin) error {
 	name, _ := bundle.(string)
 	if name == "" {
@@ -633,6 +634,13 @@ func checkLanePinTx(q queryRower, projectID string, bundle any, pin *api.LanePin
 		return Fail(api.ErrCoreBadInput, "", "a public lane_pin carries a version (≥ 1) and its content hash (sha256:<hex>)")
 	}
 	w, err := loadWorkflow(q, pin.Name)
+	if isNotFound(err) {
+		// an unknown workflow is never installed: the same 409 as an
+		// uninstalled one, so a claim carrying such a pin is never mistaken
+		// for the claim route's missing-work-item CORE-404
+		return Fail(api.ErrCoreConflict, api.ReasonWorkflowNotInstalled,
+			"lane_pin names workflow %q, which does not exist: install a published workflow first (pf workflows install)", pin.Name)
+	}
 	if err != nil {
 		return err
 	}
