@@ -521,9 +521,8 @@ async function run() {
     const unbound = await cellFile('cli-messages-e2e.toml');
     await sidebar.getByRole('button', { name: '设置', exact: true }).click();
     const bindDialog = page.getByRole('dialog', { name: '设置', exact: true });
-    await bindDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: 'Polyforge', exact: true }).click();
-    // Workspaces are their own tab beside Cells and 项目 (the workflows have their own page, dev.28).
-    await bindDialog.getByRole('navigation', { name: 'Polyforge 配置', exact: true }).getByRole('button', { name: '工作空间', exact: true }).click();
+    // Workspaces are a settings page of their own (dev.30).
+    await bindDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '工作空间', exact: true }).click();
     await bindDialog.getByRole('navigation', { name: '工作空间列表', exact: true }).getByRole('button', { name: /^project/ }).click();
     const messagesCell = bindDialog.getByRole('region', { name: '工作空间详情' }).getByRole('region', { name: 'AIHub messages-e2e', exact: true });
     // The Cell's projects are ticked in place: a tick saves.
@@ -815,7 +814,7 @@ async function run() {
     // nothing: settings-service.test.ts「a host the Bundle does not run has no update check」).
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const stationSettings = page.getByRole('dialog', { name: '设置', exact: true });
-    await stationSettings.getByRole('navigation', { name: '常规分类', exact: true }).getByRole('button', { name: '主机', exact: true }).click();
+    await stationSettings.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '此主机', exact: true }).click();
     await check(stationSettings).toContainText('开发环境（无主机镜像）');
     await stationSettings.locator('button[aria-haspopup="dialog"]', { hasText: '检查更新' }).click();
     const versionPanel = page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
@@ -1147,7 +1146,7 @@ async function run() {
     // Signing out is on Settings → 主机 (the station menu lists workstations only).
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const signOutSettings = page.getByRole('dialog', { name: '设置', exact: true });
-    await signOutSettings.getByRole('navigation', { name: '常规分类', exact: true }).getByRole('button', { name: '主机', exact: true }).click();
+    await signOutSettings.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '此主机', exact: true }).click();
     await signOutSettings.getByRole('button', { name: '退出登录', exact: true }).click();
     await check(page.getByRole('heading', { name: '连接主机', exact: true })).toBeVisible();
     assert.ok(!(await page.context().cookies()).some(cookie => cookie.name === 'pi_web_session'));

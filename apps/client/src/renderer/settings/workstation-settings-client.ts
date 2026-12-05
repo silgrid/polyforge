@@ -271,92 +271,80 @@ export async function saveWorkstationSessionDefault(input: SettingsHarnessChange
   return rows;
 }
 
-/** `saving`: the last save of this scope; the next one starts after it (the host applies them one at a time too). */
-type DefaultsScope = { saveEpoch: number; saving: Promise<void> };
-type SessionDefaultsLoad = { scope: DefaultsScope; revision: number; rows?: SettingsHarnessDefaults[]; error?: string };
+/** A scope's reads and writes: `epoch` counts its writes, so a read that started before one is not shown. */
+type ReadScope = { epoch: number };
+type ScopedLoad<T, F> = { scope: ReadScope; revision: number; data?: T; failure?: F };
 
-/** Pass a changed scope on reconnect. Load only while the browser is authenticated. */
-export function useWorkstationSessionDefaults(scope: string | undefined, active: boolean) {
-  const generation = useMemo<DefaultsScope | undefined>(() => scope ? { saveEpoch: 0, saving: Promise.resolve() } : undefined, [scope]);
-  const [load, setLoad] = useState<SessionDefaultsLoad>();
-  const [revision, setRevision] = useState(0);
-  const onRefreshSessionDefaults = useCallback(() => setRevision(value => value + 1), []);
-  useEffect(() => {
-    if (!generation) { setLoad(undefined); return; }
-    if (!active) return;
-    const controller = new AbortController();
-    const scopeState = generation;
-    const epoch = scopeState.saveEpoch;
-    function finish(commit: () => void) {
-      if (controller.signal.aborted) return;
-      if (epoch !== scopeState.saveEpoch) onRefreshSessionDefaults();
-      else commit();
-    }
-    readWorkstationSessionDefaults(controller.signal).then(rows => finish(() => setLoad({ scope: generation, revision, rows })),
-      error => finish(() => setLoad(previous => ({ scope: generation, revision,
-        rows: previous?.scope === generation ? previous.rows : undefined,
-        error: error instanceof Error ? error.message : '当前无法读取会话默认值。',
-      }))));
-    return () => controller.abort();
-  }, [generation, active, revision, onRefreshSessionDefaults]);
-
-  const current = generation && load?.scope === generation ? load : undefined;
-  const loading = Boolean(active && generation && current?.revision !== revision);
-  const onChangeHarnessDefault: SettingsViewProps['onChangeHarnessDefault'] = generation && current?.rows && !current.error && active && !loading ? async input => {
-    // Each default applies on change (settings/inline.tsx): one changed while another saves waits its turn instead of
-    // being refused, so a quick model-then-Effort change keeps both.
-    const save = generation.saving.then(async () => {
-      const rows = await saveWorkstationSessionDefault(input);
-      generation.saveEpoch++;
-      setLoad(previous => previous?.scope === generation ? { ...previous, rows, error: undefined } : previous);
-    });
-    generation.saving = save.catch(() => undefined);
-    return save;
-  } : undefined;
-  return {
-    harnessDefaults: current?.rows,
-    onChangeHarnessDefault,
-    sessionDefaultsLoading: loading,
-    sessionDefaultsError: loading ? undefined : current?.error,
-    onRefreshSessionDefaults: scope ? onRefreshSessionDefaults : undefined,
-  };
-}
-
-type SettingsScope = { writeEpoch: number };
-type Load = { scope: SettingsScope; revision: number; snapshot?: SettingsSnapshot; error?: string; status?: number };
-
-/** Pass a changed scope on reconnect. Load only while the browser is authenticated. */
-export function useWorkstationSettings(scope: string | undefined, active: boolean) {
-  const generation = useMemo<SettingsScope | undefined>(() => scope ? { writeEpoch: 0 } : undefined, [scope]);
-  const [load, setLoad] = useState<Load>();
+/**
+ * One host read kept per scope (pass a changed scope on reconnect), read while `active` and again on refresh(). A
+ * write (`wrote`) ends the reads already running: an answer from before it is dropped and read again, so it never
+ * shows over the write; `project` updates what is shown meanwhile. A failed read keeps what this scope read before.
+ */
+function useScopedRead<T, F>(scope: string | undefined, active: boolean, read: (signal: AbortSignal) => Promise<T>,
+  failed: (error: unknown) => F) {
+  const generation = useMemo<ReadScope | undefined>(() => scope ? { epoch: 0 } : undefined, [scope]);
+  const [load, setLoad] = useState<ScopedLoad<T, F>>();
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision(value => value + 1), []);
   useEffect(() => {
     if (!generation) { setLoad(undefined); return; }
     if (!active) return;
     const controller = new AbortController();
-    const scopeState = generation;
-    const epoch = scopeState.writeEpoch;
+    const epoch = generation.epoch;
     function finish(commit: () => void) {
       if (controller.signal.aborted) return;
-      if (epoch !== scopeState.writeEpoch) refresh();
+      if (epoch !== generation!.epoch) refresh();
       else commit();
     }
-    readSettings(controller.signal).then(snapshot => finish(() => setLoad({ scope: generation, revision, snapshot })), error => finish(() => {
-      setLoad(previous => ({ scope: generation, revision, snapshot: previous?.scope === generation ? previous.snapshot : undefined,
-        status: error instanceof SettingsHttpError ? error.status : undefined,
-        error: error instanceof Error ? error.message : '当前无法读取主机设置。' }));
-    }));
+    read(controller.signal).then(data => finish(() => setLoad({ scope: generation, revision, data })),
+      error => finish(() => setLoad(previous => ({ scope: generation, revision,
+        data: previous?.scope === generation ? previous.data : undefined, failure: failed(error) }))));
     return () => controller.abort();
-  }, [generation, active, revision, refresh]);
+  }, [generation, active, revision, refresh, read, failed]);
   const current = generation && load?.scope === generation ? load : undefined;
   const loading = Boolean(active && generation && current?.revision !== revision);
-  const error = loading ? undefined : current?.error;
-  const update = (project: (snapshot: SettingsSnapshot) => SettingsSnapshot) => {
+  function wrote(project?: (data: T) => T) {
     if (!generation) return;
-    generation.writeEpoch++;
-    setLoad(previous => previous?.scope === generation && previous.snapshot ? { ...previous, snapshot: project(previous.snapshot) } : previous);
+    generation.epoch++;
+    if (project) setLoad(previous => previous?.scope === generation && previous.data ? { ...previous, data: project(previous.data) } : previous);
+  }
+  return { current, loading, refresh, wrote };
+}
+
+const sessionDefaultsFailure = (error: unknown) => error instanceof Error ? error.message : '当前无法读取会话默认值。';
+const settingsFailure = (error: unknown) => ({ message: error instanceof Error ? error.message : '当前无法读取主机设置。',
+  status: error instanceof SettingsHttpError ? error.status : undefined });
+
+/** Pass a changed scope on reconnect. Load only while the browser is authenticated. */
+export function useWorkstationSessionDefaults(scope: string | undefined, active: boolean) {
+  const { current, loading, refresh, wrote } = useScopedRead(scope, active, readWorkstationSessionDefaults, sessionDefaultsFailure);
+  // The scope's last save; the next one starts after it (the host applies them one at a time too).
+  const queue = useMemo(() => scope ? { saving: Promise.resolve() } : undefined, [scope]);
+  const onChangeHarnessDefault: SettingsViewProps['onChangeHarnessDefault'] = queue && current?.data && !current.failure && active && !loading ? async input => {
+    // Each default applies on change (settings/inline.tsx): one changed while another saves waits its turn instead of
+    // being refused, so a quick model-then-Effort change keeps both.
+    const save = queue.saving.then(async () => {
+      const rows = await saveWorkstationSessionDefault(input);
+      wrote(() => rows);
+    });
+    queue.saving = save.catch(() => undefined);
+    return save;
+  } : undefined;
+  return {
+    harnessDefaults: current?.data,
+    onChangeHarnessDefault,
+    sessionDefaultsLoading: loading,
+    sessionDefaultsError: loading ? undefined : current?.failure,
+    onRefreshSessionDefaults: scope ? refresh : undefined,
   };
+}
+
+/** Pass a changed scope on reconnect. Load only while the browser is authenticated. */
+export function useWorkstationSettings(scope: string | undefined, active: boolean) {
+  const { current: load, loading, refresh, wrote } = useScopedRead(scope, active, readSettings, settingsFailure);
+  const current = load && { snapshot: load.data, error: load.failure?.message, status: load.failure?.status };
+  const error = loading ? undefined : current?.error;
+  const update = (project: (snapshot: SettingsSnapshot) => SettingsSnapshot) => wrote(project);
   const onSaveTier: SettingsViewProps['onSaveTier'] = current?.snapshot?.canWriteTiers ? async input => {
     const result = await request('/api/settings/config', undefined, 'POST', { kind: 'tier', ...input });
     const tier = result.tier as SettingsTier | undefined;

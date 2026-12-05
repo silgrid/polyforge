@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/SettingsView.tsx apps/client/src/renderer/settings/ConnectionForm.tsx apps/client/src/renderer/settings/SettingsModels.tsx apps/client/src/renderer/settings/ModelPicker.tsx apps/client/src/renderer/settings/connection-types.ts apps/client/src/renderer/settings/connections.css apps/client/src/renderer/settings/inline.tsx apps/client/src/renderer/settings/SettingsOnboarding.tsx apps/client/src/renderer/settings/feedback.tsx apps/client/src/renderer/settings/workstation-connections-client.ts apps/client/src/renderer/settings-view.css apps/workstation/service/model-connections.ts
+// carries: apps/client/src/renderer/SettingsView.tsx apps/client/src/renderer/settings/ConnectionForm.tsx apps/client/src/renderer/settings/SettingsModels.tsx apps/client/src/renderer/settings/ModelPicker.tsx apps/client/src/renderer/settings/connection-types.ts apps/client/src/renderer/settings/connections.css apps/client/src/renderer/settings/inline.tsx apps/client/src/renderer/settings/SettingsOnboarding.tsx apps/client/src/renderer/settings/workstation-connections-client.ts apps/client/src/renderer/settings-view.css apps/workstation/service/model-connections.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
@@ -275,7 +275,6 @@ test('Pi add form tabs, discard by Esc or leaving, preset key, picking a saved c
     const dialog = settingsDialog(page);
     const auth = page.getByRole('region', { name: '授权状态（登录）', exact: true });
     const models = page.getByRole('region', { name: '模型列表管理', exact: true });
-    const feedback = dialog.locator('.pf-settings-footer').getByRole('status');
     const add = auth.getByRole('button', { name: '添加连接', exact: true });
     const form = auth.getByRole('group', { name: '添加连接', exact: true });
     const modelsPath = join(piDir, 'models.json');
@@ -316,7 +315,6 @@ test('Pi add form tabs, discard by Esc or leaving, preset key, picking a saved c
     const keyReceipt = await keySaved;
     expect(keyReceipt.request().postDataJSON()).toEqual({ action: 'set-provider-key', provider: 'deepseek', apiKey: providerKey });
     expect(await keyReceipt.text()).not.toContain(providerKey);
-    await expect(feedback).toHaveText('DeepSeek API Key 已保存');
     await expect(form).toHaveCount(0);
     expect(JSON.parse(await readFile(authPath, 'utf8'))).toEqual({ deepseek: { type: 'api_key', key: providerKey } });
     const stored = auth.getByLabel('DeepSeek API Key', { exact: true });
@@ -324,7 +322,6 @@ test('Pi add form tabs, discard by Esc or leaving, preset key, picking a saved c
     expect(await (await page.request.get(`${origin}/api/settings`)).text()).not.toContain(providerKey);
     await stored.fill('fixture-provider-browser-secret-2');
     await stored.press('Enter');
-    await expect(feedback).toHaveText('DeepSeek API Key 已保存');
     await expect(stored).toHaveValue('');
     expect(JSON.parse(await readFile(authPath, 'utf8'))).toEqual({ deepseek: { type: 'api_key', key: 'fixture-provider-browser-secret-2' } });
 
@@ -341,7 +338,6 @@ test('Pi add form tabs, discard by Esc or leaving, preset key, picking a saved c
     const added = posted(page);
     await form.getByLabel('显示名称').press('Enter');
     expect((await added).request().postDataJSON()).toMatchObject({ action: 'add', apiKey: 'fixture-pi-browser-secret', models: [{ id: 'fixture-chat' }] });
-    await expect(feedback).toHaveText('连接已添加');
     const [id] = Object.keys(JSON.parse(await readFile(modelsPath, 'utf8')).providers);
 
     // 「添加模型」 on the saved connection: the gateway's list with the saved key; a check adds, an uncheck removes, at once.
@@ -355,12 +351,10 @@ test('Pi add form tabs, discard by Esc or leaving, preset key, picking a saved c
     await picker.getByRole('checkbox', { name: 'fixture-coder' }).check();
     expect((await picked).request().postDataJSON()).toEqual({ action: 'set-models', id, version: expect.any(String),
       add: [{ id: 'fixture-coder', contextTokens: 64000, imageInput: false }] });
-    await expect(feedback).toHaveText('模型已添加');
     await expect(group.getByText('2 个模型', { exact: true })).toBeVisible();
     const dropped = posted(page);
     await picker.getByRole('checkbox', { name: 'fixture-chat' }).uncheck();
     expect((await dropped).request().postDataJSON()).toEqual({ action: 'set-models', id, version: expect.any(String), remove: ['fixture-chat'] });
-    await expect(feedback).toHaveText('模型已移除');
     expect(JSON.parse(await readFile(modelsPath, 'utf8')).providers[id].models).toEqual([{ id: 'fixture-coder', contextWindow: 64000, input: ['text'] }]);
 
     // Model parameters: prefilled from the list, saved as one group with Enter.
@@ -378,7 +372,6 @@ test('Pi add form tabs, discard by Esc or leaving, preset key, picking a saved c
     await parameters.getByRole('checkbox', { name: '极高', exact: true }).press('Enter');
     expect((await metadataSaved).request().postDataJSON()).toEqual({ action: 'set-model-metadata', id, version: expect.any(String),
       modelId: 'fixture-coder', contextTokens: 200000, imageInput: true, efforts: ['low', 'high', 'xhigh'] });
-    await expect(feedback).toHaveText('fixture-coder 的参数已保存');
     await expect(group.locator('summary').filter({ hasText: 'fixture-coder' }).getByText('思考 低–极高', { exact: true })).toBeVisible();
     await expect(context).toHaveValue('200000');
     await expect(parameters.getByRole('checkbox', { name: '中', exact: true })).not.toBeChecked();
@@ -390,12 +383,11 @@ test('Pi add form tabs, discard by Esc or leaving, preset key, picking a saved c
     const toggled = posted(page);
     await enabled.uncheck();
     expect((await toggled).request().postDataJSON()).toMatchObject({ action: 'set-model-enabled', modelId: 'fixture-coder', enabled: false });
-    await expect(feedback).toHaveText('已停用 fixture-coder');
     await expect(group.getByText('已停用', { exact: true })).toBeVisible();
     expect(JSON.parse(await readFile(modelsPath, 'utf8')).providers[id].polyforgeConnection.disabledModels)
       .toEqual([expect.objectContaining({ id: 'fixture-coder', contextWindow: 200000 })]);
     await enabled.check();
-    await expect(feedback).toHaveText('已启用 fixture-coder');
+    await expect(group.getByText('已停用', { exact: true })).toHaveCount(0);
     // The new-session default cannot be disabled or removed: the switch and the checkbox go back with the reason.
     await writeFile(join(root, 'session-defaults.json'), JSON.stringify({ pi: { requested: { model: { provider: id, id: 'fixture-coder' } } } }));
     await enabled.click();
@@ -405,9 +397,8 @@ test('Pi add form tabs, discard by Esc or leaving, preset key, picking a saved c
     await expect(picker.getByRole('alert')).toContainText('是新会话默认值，请先在「默认值」中改用其他模型。');
     await expect(picker.getByRole('checkbox', { name: 'fixture-coder' })).toBeChecked();
 
-    // The three-step guide opens from 常规 and hands over to the settings pages.
-    await dialog.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '常规', exact: true }).click();
-    await dialog.getByRole('button', { name: '入门与演示' }).click();
+    // The three-step guide opens from 使用偏好 and hands over to the settings pages.
+    await dialog.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '使用偏好', exact: true }).click();
     await dialog.getByRole('button', { name: '打开引导' }).click();
     const guide = page.getByRole('dialog', { name: '首次使用' });
     await expect(guide.getByRole('listitem')).toHaveCount(3);
@@ -445,7 +436,6 @@ test('a managed model restores Pi\'s default thinking levels', async ({ page }) 
     await piDefault.press('Enter');
     expect((await saved).request().postDataJSON()).toEqual({ action: 'set-model-metadata', id: provider, version: expect.any(String),
       modelId: 'deep-chat', efforts: null });
-    await expect(dialog.locator('.pf-settings-footer').getByRole('status')).toHaveText('deep-chat 的参数已保存');
     expect(JSON.parse(await readFile(modelsPath, 'utf8')).providers[provider].models).toEqual([{ id: 'deep-chat' }]);
     await expect(piDefault).toBeChecked();
     await expect(revert).toHaveCount(0);
@@ -481,7 +471,6 @@ test('a saved connection is deleted after a confirmation, and leaves Pi\'s model
     await confirm.getByRole('button', { name: '删除', exact: true }).click();
     expect((await removed).request().postDataJSON()).toEqual({ action: 'remove', id: provider, version: expect.any(String) });
     await expect(card).toHaveCount(0);
-    await expect(dialog.locator('.pf-settings-footer').getByRole('status')).toHaveText('连接已删除');
     expect(JSON.parse(await readFile(modelsPath, 'utf8')).providers?.[provider]).toBeUndefined();
   });
 });

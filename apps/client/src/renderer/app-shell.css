@@ -162,13 +162,12 @@
 /* The status slot (pi-web's RunningSessionIndicator / UnreadSessionIndicator): the icon, a spinner, amber, a green dot. */
 .shell-session-status { display: grid; place-items: center; flex: none; width: 12px; height: 12px; margin-top: 2px; }
 .shell-session-status .shell-icon { width: 12px; height: 12px; }
-.shell-session-spinner { color: var(--blue); animation: shell-session-spin .9s linear infinite; }
+.shell-session-spinner { color: var(--blue); animation: pf-spin .9s linear infinite; }
 .shell-session-status[data-activity='awaiting'] { color: var(--amber); }
 .shell-session-unread { position: relative; }
 .shell-session-unread::before, .shell-session-unread::after { content: ''; grid-area: 1 / 1; width: 6px; height: 6px; border-radius: 50%; }
 .shell-session-unread::before { background: var(--green); }
 .shell-session-unread::after { box-sizing: border-box; border: 1.4px solid var(--green); animation: shell-session-pulse 1.6s ease-out infinite; }
-@keyframes shell-session-spin { to { transform: rotate(1turn); } }
 @keyframes shell-session-pulse { 0% { transform: scale(1); opacity: .55; } 70%, 100% { transform: scale(2.2); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .shell-session-spinner { animation-duration: 2.4s; }

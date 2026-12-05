@@ -105,7 +105,7 @@ test('in the Mac app the toolbar and brand rows stop moving the window while the
 test('Settings → 主机\'s version popover closes on a click outside, its button, Tab, Esc and the window losing focus', async ({ page }) => {
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '主机', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
   const trigger = settings(page).locator('button[aria-haspopup="dialog"]', { hasText: '检查更新' });
   await open(page, trigger);
   await settings(page).getByRole('heading', { name: '设置', exact: true }).click();

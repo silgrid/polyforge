@@ -19,7 +19,7 @@ import './settings-devices.css';
  */
 
 const pollMs = 2000;
-const cleartextWarning = '明文连接：二维码里的一次性票据、手机的设备凭据和登录 Cookie 在网络上可被看到，只在可信网络使用；公网主机建议打开上面的对外访问，经 Tailscale 连接。';
+const cleartextWarning = '明文连接：二维码里的一次性票据、手机的设备凭据和登录 Cookie 在网络上可被看到，只在可信网络使用；公网主机建议打开「对外访问」，经 Tailscale 连接。';
 
 function clock(seconds: number) {
   const total = Math.max(0, Math.ceil(seconds));
@@ -152,17 +152,21 @@ export function SettingsDevices({ enabled }: { enabled: boolean }) {
   const expired = Boolean(shown) && remaining <= 0;
   const fingerprint = androidApp.certificateSha256;
 
-  return <section id="settings-devices" className="pf-settings-devices" aria-label="手机" tabIndex={-1}>
-    <SectionHead title="手机" actions={list?.canPair && !shown ? <Button size="small" kind="primary" icon={<Icon name="plus" />}
+  const canPair = Boolean(list?.canPair && !shown);
+  // An opening at 添加手机 (openSettings focus 'pair', 对外访问's pointer) lands on it; read, a host that cannot pair on
+  // the block itself, which says why.
+  return <section id="settings-devices" className="pf-settings-devices" aria-label="手机" tabIndex={-1}
+    data-settings-target={!canPair && !loading ? 'pair' : undefined}>
+    <SectionHead title="手机" actions={canPair && list ? <Button size="small" kind="primary" icon={<Icon name="plus" />} data-settings-target="pair"
       disabled={pending === 'pair' || list.devices.length >= list.max} onClick={() => void pair()}>
       {pending === 'pair' ? '正在生成…' : '添加手机'}</Button> : undefined} />
     <ul className="pf-settings-devices-ways" aria-label="两种添加方式">
       <li><strong>Polyforge 安卓 App</strong>
         <span className="pf-settings-muted">在 App 里点「扫码添加主机」，扫描「添加手机」的二维码。</span></li>
       <li><strong>任意手机浏览器 + Tailscale App（iPhone 用这种）</strong>
-        <span className="pf-settings-muted">先打开上面的对外访问。手机装官方 Tailscale App，登录与此主机相同的 Tailscale 账号并连接；用系统相机扫描「添加手机」的二维码，在打开的页面点「登录此浏览器」，再按提示「添加到主屏幕」。</span></li>
+        <span className="pf-settings-muted">先打开「对外访问」。手机装官方 Tailscale App，登录与此主机相同的 Tailscale 账号并连接；用系统相机扫描「添加手机」的二维码，在打开的页面点「登录此浏览器」，再按提示「添加到主屏幕」。</span></li>
     </ul>
-    <p className="pf-settings-muted">上面的网址码只打开页面，要输入主机密钥；「添加手机」的码免输密钥，5 分钟内有效、只能用一次。iPhone 主屏幕上的 Polyforge 与 Safari 不共用登录：第一次从主屏幕打开若要求登录，再生成一个码，在主屏幕 App 里粘贴配对链接（扫码后在页面点「复制配对链接」，或点二维码旁的「复制链接」发到手机），也可以输入主机密钥。每台设备有自己的登录，可在下面单独移除；更换主机密钥会移除全部设备。</p>
+    <p className="pf-settings-muted">「对外访问」的网址码只打开页面，要输入主机密钥；「添加手机」的码免输密钥，5 分钟内有效、只能用一次。iPhone 主屏幕上的 Polyforge 与 Safari 不共用登录：第一次从主屏幕打开若要求登录，再生成一个码，在主屏幕 App 里粘贴配对链接（扫码后在页面点「复制配对链接」，或点二维码旁的「复制链接」发到手机），也可以输入主机密钥。每台设备有自己的登录，可在下面单独移除；更换主机密钥会移除全部设备。</p>
     <div className="pf-settings-devices-app" role="group" aria-label="安卓 App">
       <a className="desktop-button" data-kind="secondary" data-size="small" href={androidApp.downloadUrl} target="_blank" rel="noreferrer noopener">
         <Icon name="download" />下载安卓 App</a>
@@ -204,9 +208,9 @@ export function SettingsDevices({ enabled }: { enabled: boolean }) {
             </div>
           </div>
           {shown.cleartext && <p className="pf-settings-devices-warning" role="note">{cleartextWarning}
-            {' 手机浏览器不能用此码登录（只有安卓 App 可以）：要用 iPhone 或手机浏览器，请先打开上面的对外访问，再重新生成。'}</p>}
+            {' 手机浏览器不能用此码登录（只有安卓 App 可以）：要用 iPhone 或手机浏览器，请先打开「对外访问」，再重新生成。'}</p>}
           {loopbackOrigin(shown.origin) && <p className="pf-settings-devices-warning" role="note">
-            此地址只在这台电脑上可用，手机打不开。请从手机能访问的地址（例如局域网 IP）打开此页再添加，或先打开上面的对外访问。</p>}
+            此地址只在这台电脑上可用，手机打不开。请从手机能访问的地址（例如局域网 IP）打开此页再添加，或先打开「对外访问」。</p>}
         </div>}
         {added && <p className="pf-settings-muted" role="status">{added}</p>}
         <DeviceRows list={list} pending={pending === 'remove'} onRemove={setRemoving} />

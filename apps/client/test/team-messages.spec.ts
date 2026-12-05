@@ -451,7 +451,7 @@ test('late history and send results stay with their conversation and connection'
   // Signing out is on Settings → 主机 (the station menu lists workstations only).
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '主机', exact: true }).click();
+  await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '此主机', exact: true }).click();
   await settings.getByRole('button', { name: '退出登录', exact: true }).click();
   await expect(panel(page).getByText('请先登录主机。')).toBeVisible();
   index = structuredClone(conversations);

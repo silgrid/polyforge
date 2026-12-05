@@ -550,7 +550,7 @@ test('「终端输入队列已满」 goes away once the queue has drained', asyn
   }
 });
 
-test('设置 → 常规 → 使用偏好 → 终端: history, cursor and font apply to the running terminal at once, refit it, and are kept for the next page', async ({ page }, info) => {
+test('设置 → 界面 → 终端: history, cursor and font apply to the running terminal at once, refit it, and are kept for the next page', async ({ page }, info) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   const f = await station(page);
   // The first line of the terminal's history: Shift+PageUp, a page at a time, until the screen stops moving.
@@ -576,7 +576,7 @@ test('设置 → 常规 → 使用偏好 → 终端: history, cursor and font ap
 
     await page.getByRole('button', { name: '设置', exact: true }).click();
     const settings = page.getByRole('dialog', { name: '设置', exact: true });
-    await settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '使用偏好', exact: true }).click();
+    await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '终端', exact: true }).click();
     const history = settings.getByRole('textbox', { name: '历史行数' });
     await expect(history).toHaveValue('10000');
     await expect(settings.getByRole('radio', { name: '方块' })).toBeChecked();
@@ -638,7 +638,7 @@ test('设置 → 常规 → 使用偏好 → 终端: history, cursor and font ap
       .toEqual(['18px', '"DejaVu Sans Mono", Menlo, monospace']);
     await expect(f.cursor).toHaveClass(/xterm-cursor-bar/);
     await page.getByRole('button', { name: '设置', exact: true }).click();
-    await settings.getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '使用偏好', exact: true }).click();
+    await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '终端', exact: true }).click();
     await expect(settings.getByRole('textbox', { name: '历史行数' })).toHaveValue('1000');
     await expect(settings.getByRole('textbox', { name: '自定义字体' })).toHaveValue('"DejaVu Sans Mono", Menlo');
   } finally {

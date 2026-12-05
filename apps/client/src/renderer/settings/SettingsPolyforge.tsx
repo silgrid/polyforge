@@ -3,9 +3,8 @@ import type { FocusEvent, ReactNode } from 'react';
 import type { WorkspaceIndex } from '../../shared/workspaces.ts';
 import { ConfirmDialog, ErrorDetail } from '../ui/index.ts';
 import { FailureReason } from '../ReadFailure.tsx';
-import { useSettingsFeedback } from './feedback.tsx';
 import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlineGroup } from './inline.tsx';
-import type { SettingsCell, SettingsCellTimeout, SettingsRotateResult, SettingsRotateStatus, SettingsViewProps } from './types.ts';
+import type { SettingsCell, SettingsCellTimeout, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsTarget, SettingsViewProps } from './types.ts';
 import { Button, Empty, failureDetail, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
 import { WorkspacesTab } from './SettingsWorkspaces.tsx';
 import { SettingsProjects } from './SettingsProjects.tsx';
@@ -14,37 +13,31 @@ import type { HostAihubRead } from './aihub-client.ts';
 import { AihubEmpty, BuiltinDetails, BuiltinRow, builtinRowId } from './SettingsAihub.tsx';
 import { AihubIntro } from './AihubIntro.tsx';
 
+/** The AIHub pages (连接, 项目) and 工作空间: one mounted part while either shows (nav.tsx `mount`). */
 export type PolyforgeTab = 'cells' | 'projects' | 'workspaces';
 
-export function SettingsPolyforge({ props, tab, selectTab, focusWorkspace }: {
+export function SettingsPolyforge({ props, tab, target, navigate }: {
   props: SettingsViewProps;
   tab: PolyforgeTab;
-  selectTab: (tab: PolyforgeTab) => void;
-  /** The workspace the 工作空间 tab opens on. */
-  focusWorkspace?: string;
+  /** Where 设置 opened: the AIHub (`cell`), its project and the workspace these pages start on. */
+  target: SettingsTarget;
+  navigate: (page: SettingsPage) => void;
 }) {
-  // Both selections outlive a tab switch.
-  const [cell, selectCell] = useState<string>();
-  const [workspace, selectWorkspace] = useState(focusWorkspace);
-  // The built-in AIHub, read once for the three tabs that show it; once a start or stop settles, the Cells and the
+  // Both selections outlive a switch between these pages.
+  const [cell, selectCell] = useState(target.cell);
+  const [workspace, selectWorkspace] = useState(target.workspace);
+  // The built-in AIHub, read once for the three pages that show it; once a start or stop settles, the Cells and the
   // workspace bindings are read again (the default Cell's state follows the hub).
   const aihub = useHostAihub(Boolean(props.workstation?.connected), () => {
     void props.onRefreshSettings?.();
     props.onRefreshWorkspaces?.();
   });
   return <>
-    {/* The host's sentence while its pf engine does not run (F2): once, above the tabs, so every tab has it. */}
-    {props.issues?.engine && <p className="pf-settings-error" role="alert">{props.issues.engine}</p>}
-    <nav className="pf-settings-segments pf-settings-poly-tabs" aria-label="Polyforge 配置">
-      <button type="button" aria-pressed={tab === 'cells'} onClick={() => selectTab('cells')}><Icon name="grid" /> AIHub</button>
-      <button type="button" aria-pressed={tab === 'projects'} onClick={() => selectTab('projects')}><Icon name="person" /> 项目</button>
-      <button type="button" aria-pressed={tab === 'workspaces'} onClick={() => selectTab('workspaces')}><Icon name="folder" /> 工作空间</button>
-    </nav>
-    {/* The built-in AIHub's first use (§7.5): on every tab, read again on each tab switch. */}
+    {/* The built-in AIHub's first use (§7.5): on every page, read again on each switch. */}
     <AihubIntro revision={tab} hub={aihub.data} index={props.workspaces} connected={Boolean(props.workstation?.connected)}
       local={Boolean(props.workstation?.local)} onLoadProjects={props.onLoadProjects}
-      onNext={tab === 'workspaces' ? undefined : () => selectTab('workspaces')} />
-    {tab === 'projects' ? <SettingsProjects props={props} aihub={aihub} /> : tab === 'workspaces'
+      onNext={tab === 'workspaces' ? undefined : () => navigate('workspaces')} />
+    {tab === 'projects' ? <SettingsProjects props={props} aihub={aihub} target={target} /> : tab === 'workspaces'
       ? <WorkspacesTab props={props} selected={workspace} onSelect={selectWorkspace} aihub={aihub.data} />
       : <Cells props={props} id={cell} select={selectCell} aihub={aihub} />}
   </>;
@@ -285,13 +278,11 @@ function CellDetails({ cell, mappings, onSave, onSaveTimeout, rotate, remove }: 
 function CellConfig({ cell, onSave, onSaveTimeout, rotate }: {
   cell: SettingsCell; onSave: SettingsViewProps['onSetCellLimit']; onSaveTimeout: SettingsViewProps['onSetCellTimeout']; rotate?: ReactNode;
 }) {
-  const { notify } = useSettingsFeedback();
   const limit = cell.limit;
   const saveLimit = onSave && limit !== undefined ? async (value: string) => {
     const next = Number(value);
     if (next === limit) return;
     await onSave({ id: cell.id, limit: next, expected: limit });
-    notify('AIHub 并发上限已保存');
   } : undefined;
   const timeouts = timeoutFields.map(field => {
     const current = field.key === 'step_timeout' ? cell.stepTimeout : cell.stallWindow;
@@ -300,7 +291,6 @@ function CellConfig({ cell, onSave, onSaveTimeout, rotate }: {
       const next = value || null;
       if (sameDuration(next, current)) return;
       await onSaveTimeout({ id: cell.id, key: field.key, value: next, expected: current });
-      notify(`${field.label}已保存`);
     } : undefined;
     return { ...field, current, save };
   });
@@ -377,7 +367,7 @@ function RotateToken({ cell, run }: { cell: SettingsCell; run: SettingsViewProps
     const box = event.currentTarget;
     if (!box.contains(event.relatedTarget)) setTimeout(() => { if (!box.contains(document.activeElement)) clear(); });
   }
-  return <div className="pf-settings-rotate" onChange={clear} onBlur={leave}
+  return <div className="pf-settings-rotate" data-settings-target="key" onChange={clear} onBlur={leave}
     onKeyDownCapture={event => { if (event.key === 'Escape') clear(); }}
     onClick={event => { if (event.target instanceof Element && event.target.closest('button')) clear(); }}>
     <InlineSecret label="AIHub Token" configured description="新 Token 须属同一用户，经 AIHub 校验后替换旧 Token。"
