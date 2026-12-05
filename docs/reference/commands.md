@@ -2318,7 +2318,10 @@ non-placeholder list); with `--cwd` inside a mapped workspace it adds
 `workspace`, `projects` and per step `effective`, `skip`, `by` and
 `param_values` — the listing's own resolution. Every field is present (an
 empty list, map or string when undeclared; `null` for an undeclared
-object). A lane directory whose `workflow.yaml` is missing, empty or no
+object) but `access`: each step's composed `access` (its own keys, else
+`defaults.access`'s) and `defaults.access` print only where a layer
+declares a key, each of `files`, `network` and `deny` only when declared,
+so a lane without the key prints as before. A lane directory whose `workflow.yaml` is missing, empty or no
 YAML still prints: `ok: false` with its `WFC-110`, no steps and its files.
 A lane name the set does not carry, a directory that does not exist and a
 `--cwd` that is no directory exit 1 with no document. A file's `kind` is
@@ -2365,8 +2368,11 @@ the lane is published: every script under `scripts/` (`kind: script`,
 skill's `commands`, a `*_proof.command`, its definition or its skill text)
 and every high-risk key (`kind: key`: `hub.verbs`, `hub.attrs`,
 `resources.locks`, `exclusive`, `landing_lock`, `human_mergeable`,
-`waivable`, `fast_check_proof.command`, `facts_proof.command`, with its
-file:line, YAML path and value). An error-level finding exits 1; a
+`waivable`, `fast_check_proof.command`, `facts_proof.command`, and an
+`access` value looser than the built-in default — `access.network: open`,
+one per step it applies to, at the layer declaring it (the step's own
+`access`, else `defaults.access`) —, with its file:line, YAML path and
+value). An error-level finding exits 1; a
 directory that is no lane exits 1 with no document. It reads files only
 and runs no lane script.
 

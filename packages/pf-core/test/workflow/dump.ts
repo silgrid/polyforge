@@ -16,7 +16,7 @@ import { contentHash } from '../../src/workflow/snapshot.ts';
 import { LaneSet } from '../../src/workflow/laneset.ts';
 import {
   load, loadUser, readDefinition, renderDefinition, requiresAcceptance, resourcesHolds,
-  type Lane, type Step,
+  type Lane, type Step, type StepAccess,
 } from '../../src/workflow/load.ts';
 import { laneKeys, LockMerge, stepKeys } from '../../src/workflow/registry.ts';
 import { readSkill, skillPathIn, type Skill } from '../../src/workflow/skill.ts';
@@ -29,7 +29,12 @@ const strs = go.slice(go.string);
 
 const UncountedT = go.struct('workflow.UncountedRewinds', () => [go.field('ReasonContains', S), go.field('Max', go.int)]);
 const LeaseT = go.struct('workflow.LeaseInterval', () => [go.field('Enter', S), go.field('Exit', S)]);
-const DefaultsT = go.struct('workflow.Defaults', () => [go.field('ModelCandidates', strs), go.field('Tiers', go.map(strs))]);
+const AccessT = go.struct('workflow.StepAccess', () => [
+  go.field('Files', S, 'omitempty'), go.field('Network', S, 'omitempty'), go.field('Deny', strs, 'omitempty'),
+]);
+const DefaultsT = go.struct('workflow.Defaults', () => [
+  go.field('ModelCandidates', strs), go.field('Tiers', go.map(strs)), go.field('Access', go.ptr(AccessT), 'omitempty'),
+]);
 const ResourcesT = go.struct('workflow.Resources', () => [go.field('Admission', S), go.field('Locks', strs)]);
 const ProofT = go.struct('workflow.FastCheckProof', () => [go.field('Result', S), go.field('Command', S)]);
 const StepT = go.struct('workflow.Step', () => [
@@ -38,7 +43,7 @@ const StepT = go.struct('workflow.Step', () => [
   go.field('RewindOnly', go.bool), go.field('HumanMergeable', go.bool), go.field('ProtectedStop', go.bool),
   go.field('ToolMinutes', go.int), go.field('ModelTier', S), go.field('Skill', S), go.field('Resources', go.ptr(ResourcesT)),
   go.field('Hub', strs), go.field('HubAttrs', strs), go.field('WrapAttrs', strs), go.field('FastCheckProof', go.ptr(ProofT)),
-  go.field('FactsProof', go.ptr(ProofT)), go.field('Params', go.map(S)),
+  go.field('FactsProof', go.ptr(ProofT)), go.field('Params', go.map(S)), go.field('Access', go.ptr(AccessT), 'omitempty'),
 ]);
 const LaneT = go.struct('workflow.Lane', () => [
   go.field('Dir', S), go.field('Shared', S), go.field('Contract', go.int), go.field('Name', S), go.field('Description', S),
@@ -56,8 +61,12 @@ function goStep(s: Step): unknown {
     Hub: s.hub, HubAttrs: s.hubAttrs, WrapAttrs: s.wrapAttrs,
     FastCheckProof: s.fastCheckProof && { Result: s.fastCheckProof.result, Command: s.fastCheckProof.command },
     FactsProof: s.factsProof && { Result: s.factsProof.result, Command: s.factsProof.command },
-    Params: s.params,
+    Params: s.params, Access: goAccess(s.access),
   };
+}
+
+function goAccess(a: StepAccess | undefined): unknown {
+  return a === undefined ? null : { Files: a.files ?? '', Network: a.network ?? '', Deny: a.deny ?? null };
 }
 
 function goLane(l: Lane | null): unknown {
@@ -67,7 +76,7 @@ function goLane(l: Lane | null): unknown {
     UncountedRewinds: l.uncountedRewinds && { ReasonContains: l.uncountedRewinds.reasonContains, Max: l.uncountedRewinds.max },
     Exclusive: l.exclusive, Acceptance: l.acceptance, ChildrenBranch: l.childrenBranch, Epic: l.epic, ResumeReset: l.resumeReset,
     LeaseInterval: l.leaseInterval && { Enter: l.leaseInterval.enter, Exit: l.leaseInterval.exit },
-    Defaults: l.defaults && { ModelCandidates: l.defaults.modelCandidates, Tiers: l.defaults.tiers },
+    Defaults: l.defaults && { ModelCandidates: l.defaults.modelCandidates, Tiers: l.defaults.tiers, Access: goAccess(l.defaults.access) },
     Steps: l.steps.length === 0 ? null : l.steps.map(goStep),
   };
 }
