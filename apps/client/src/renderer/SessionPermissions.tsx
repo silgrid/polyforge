@@ -40,8 +40,8 @@ async function readPermissions(path: string, signal: AbortSignal, profile?: Perm
   try {
     result = await hostJson(path, { signal, timeoutMs: 8_000, ...(profile !== undefined ? { method: 'POST', body: { profile } } : {}) });
   } catch (error) {
-    // The route's own refusals are in English: the page says the host's `reason`, or that it has no state.
-    if (error instanceof HostError && error.status !== 401 && typeof error.body.error === 'string') {
+    // The route's own answers to a refusal word it in English: the page says their `reason`, or that it has no state.
+    if (error instanceof HostError && error.status !== 401 && Object.keys(error.body).length) {
       throw new Error(reasonOf(error.body) ?? '主机未返回权限档状态。', { cause: error });
     }
     throw error;
