@@ -91,8 +91,8 @@ export function answer(status: number, parsed: unknown): Record<string, unknown>
   return parsed;
 }
 
-/** The login and the package search wait on an SSH login or a find on the source machine (design §1.1: 60 s). */
-const timeoutFor = (path: string) => /\/(?:login|packages)(?:\?|$)/.test(path) ? 60_000 : 30_000;
+/** The login, the package search and the kit's install wait on an SSH login or a command on the source machine (design §1.1: 60 s). */
+const timeoutFor = (path: string) => /\/(?:login|packages|kit)(?:\?|$)/.test(path) ? 60_000 : 30_000;
 
 /** The page's own host, same origin. */
 export const sameOriginRequest: HostRequest = async (method, path, body) => {
@@ -159,6 +159,7 @@ const bridgeText: Partial<Record<MigrationFailure['code'], (name: string, detail
   'container-stopped': () => MIGRATION_COPY.source.containerStopped,
   'not-package': () => MIGRATION_COPY.source.notPackage,
   'docker-failed': (_name, detail) => MIGRATION_COPY.failure.docker(detail ?? ''),
+  'install-failed': (_name, detail) => MIGRATION_COPY.kit.cannot(detail ?? ''),
   state: () => MIGRATION_COPY.failure.state,
 };
 
@@ -208,6 +209,8 @@ export function migrationApi(request: HostRequest) {
       return list<MigrationPackage>(await request('GET', `${at(id, 'packages')}${query ? `?${query}` : ''}`), 'packages');
     },
     start: async (id: string, input: { container?: string; path: string }) => job(await request('POST', at(id, 'start'), input)),
+    /** 「把导出工具装进这个容器」 (dev.30): the directories the host installed the kit into, in the container's terms. */
+    installKit: async (id: string, container: string) => list<string>(await request('POST', at(id, 'kit'), { container }), 'installed'),
     get: async (id: string) => job(await request('GET', at(id))),
     cancel: async (id: string) => job(await request('POST', at(id, 'cancel'))),
     retry: async (id: string) => job(await request('POST', at(id, 'retry'))),

@@ -5,13 +5,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { gunzipSync } from 'node:zlib';
 import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
 import { checkSpace, enabledWorkspace, exportKit, importDir, importDirName, kitFile, landPackage, packagePath, readRecord } from './import-v02-upload.ts';
 import type { ImportV02Deps } from './import-v02-upload.ts';
 import { judge, runSamehost, selfContainerId, stopCommand } from './migration-samehost.ts';
 import type { SamehostPlan } from './migration-samehost.ts';
-import { installKeyScript as installScript, removeKeyScript as removeScript } from './migration-scripts.ts';
+import { installKeyScript as installScript, installKitScript, removeKeyScript as removeScript } from './migration-scripts.ts';
 import { defaultTools, inPlace, keyArgs, keygen, keyscan, lastLine, parsePeek, parseProbe, peekScript, probeCommand, q, readManifest,
   runKey, runPassword, shaScript, sidecarSha, sshFailure, streamTo, tarFirstFile } from './migration-ssh.ts';
 import type { ManifestSummary, Outcome, Place, Probe, SshFailure, SshTools, Target } from './migration-ssh.ts';
@@ -69,7 +70,7 @@ type Timings = { backoff: number[]; watchdog: number; tick: number; pumpIdle: nu
 const defaultTimings: Timings = { backoff: [1, 2, 4, 8, 15, 30].map(s => s * 1000), watchdog: 20_000, tick: 1000, pumpIdle: 30_000,
   keySweep: 3600_000, keyLifetime: 25 * 3600_000 };
 
-const route = /^\/api\/migrations(?:\/(kit|[0-9a-f]{16})(?:\/(login|containers|packages|start|cancel|retry|pumped|import))?)?$/;
+const route = /^\/api\/migrations(?:\/(kit|[0-9a-f]{16})(?:\/(login|containers|packages|start|cancel|retry|pumped|import|kit))?)?$/;
 /** A job holding this host's one transfer slot. */
 const occupying: ReadonlySet<Status> = new Set(['transferring', 'reconnecting', 'waiting-pump', 'verifying']);
 const cancelable: ReadonlySet<Status> = new Set(['login', 'ready', 'transferring', 'reconnecting', 'waiting-pump', 'verifying', 'failed', 'needs-auth']);
@@ -97,6 +98,9 @@ const copy = {
   mismatch: '传完的文件与原包不一致，已删除。请重新传输。',
   samehostRedo: '复制中断，已清掉半截文件，正在从头重来。',
   vanished: '数据包在那台机器上不见了。',
+  kitMissing: '目标主机没有导出工具，请先升级它。',
+  kitStopped: '这个容器没有运行，装不进去。请先在旧环境启动它。',
+  kitFailed: (reason: string) => `装不进这个容器：${reason}`,
 };
 
 function hostLabel(): string {
@@ -860,6 +864,28 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
     return { packages: found };
   }
 
+  /**
+   * 「把导出工具装进这个容器」: this host's export kit into a running container on the source, through the job's key
+   * (installKitScript, as the container's default user). The job stays as it is; trying again installs again.
+   */
+  async function installKit(job: Job, req: IncomingMessage, verify: () => void): Promise<Data> {
+    const input = await readJson(req, maxBody);
+    exactKeys(input, ['container']);
+    const { container } = input;
+    if (!containerName(container)) throw fail(400, 'invalid', '容器无效。');
+    requireReady(job);
+    const kit = await exportKit(options.kit);
+    if (!kit) throw fail(404, 'kit-missing', copy.kitMissing);
+    verify();
+    if (!await containerState(job, container)) throw fail(409, 'container-stopped', copy.kitStopped);
+    const where: Place = { docker: dockerOf(job), container, running: true };
+    const outcome = await ssh(job, inPlace(where, installKitScript, true), { input: gunzipSync(kit.bytes), timeoutMs: 60_000 });
+    const error = routeFailure(job, outcome);
+    if (error) throw error;
+    if (outcome.code !== 0) throw fail(502, 'install-failed', copy.kitFailed(lastLine(outcome.stderr) || `exit ${outcome.code}`));
+    return { installed: outcome.stdout.toString('utf8').split('\n').filter(line => line.startsWith('/') && !control.test(line)) };
+  }
+
   async function start(job: Job, req: IncomingMessage, verify: () => void): Promise<Data> {
     const input = await readJson(req, maxBody);
     exactKeys(input, ['container', 'path'], ['path']);
@@ -1007,7 +1033,7 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
   }
 
   const reads: Record<string, (job: Job, url: URL, verify: () => void) => Promise<Data>> = { containers, packages };
-  const writes: Record<string, (job: Job, req: IncomingMessage, verify: () => void) => Promise<Data>> = { login, start, cancel, retry, pumped, import: importJob };
+  const writes: Record<string, (job: Job, req: IncomingMessage, verify: () => void) => Promise<Data>> = { login, start, cancel, retry, pumped, import: importJob, kit: installKit };
 
   async function dispatch(req: IncomingMessage, res: ServerResponse, url: URL, verify: () => void, head?: string, action?: string): Promise<void> {
     const method = req.method;
@@ -1022,7 +1048,7 @@ export function createMigrations(options: MigrationsOptions): { handle: RouteHan
       if (method !== 'GET') throw fail(405, 'method', 'Method not allowed.');
       plain();
       const kit = await exportKit(options.kit);
-      if (!kit) throw fail(404, 'kit-missing', '目标主机没有导出工具，请先升级它。');
+      if (!kit) throw fail(404, 'kit-missing', copy.kitMissing);
       verify();
       res.writeHead(200, { 'content-type': 'application/gzip', 'content-length': String(kit.bytes.length),
         'content-disposition': `attachment; filename="${kitFile}"`, 'x-kit-sha256': kit.sha256 });
