@@ -3,11 +3,11 @@ import { AihubClient, decodeAnswer } from '@polyforge/pf-core/aihub';
 import type { HubTransport } from '@polyforge/pf-core/aihub';
 import { defaultDaemonSocket, defaultServer, loadConfig, Plan, withEnv, zeroDaemonSettings } from '@polyforge/pf-core/config';
 import type { Config } from '@polyforge/pf-core/config';
-import { api, cli as wire, decode, marshal, protocol } from '@polyforge/pf-core/contract';
-import { PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { api, cli as wire, marshal, protocol } from '@polyforge/pf-core/contract';
+import { PfError } from '@polyforge/pf-core/errors';
 import { CliContext, exitCode, FlagSet, parseCommandArgs, renderError, versionJSON } from '@polyforge/pf-cli/kernel';
-import type { EngineRequest, EngineResponse, EngineTransport, OpContext, Reader, Verb, Writer } from '@polyforge/pf-cli/kernel';
-import { callEngine, ENGINE_TIMEOUT_MS, proxyBase } from '@polyforge/pf-cli/transport';
+import type { EngineRequest, EngineResponse, EngineTransport, OpContext, Reader, StationLink, Verb, Writer } from '@polyforge/pf-cli/kernel';
+import { ENGINE_TIMEOUT_MS, proxyBase } from '@polyforge/pf-cli/transport';
 import { msgAck, msgContacts, msgConversations, msgGroupCreate, msgGroupDelete, msgMessages, msgSend, parseReposJSON, projectsCreate, projectsGet,
   projectsList, projectsMembersAdd, projectsMembersRemove, projectsMembersSetRole, projectsPatch, usersSearch, whoami } from '@polyforge/pf-cli/verbs/admin';
 import { cellAdd, cellList, cellRemove, cellRotateKey, verbs as configVerbs } from '@polyforge/pf-cli/verbs/config';
@@ -55,47 +55,6 @@ class Capture implements Writer {
   }
   bytes(): Buffer {
     return Buffer.concat(this.chunks);
-  }
-}
-
-/** A CliContext whose station requests go to the in-process engine (no socket); everything else is the CLI's own. */
-class StationCli extends CliContext {
-  readonly #face: (profile: string) => EngineTransport;
-  readonly #hub: (profile: string, refusal?: Error) => AihubClient;
-  #index: Promise<Awaited<ReturnType<CliContext['hostIndex']>>> | null = null;
-
-  constructor(init: ConstructorParameters<typeof CliContext>[0], face: (profile: string) => EngineTransport,
-    hub: (profile: string, refusal?: Error) => AihubClient) {
-    super(init);
-    this.#face = face;
-    this.#hub = hub;
-  }
-
-  /** Go hostIndex: the station's effective workspace index (GET /profiles), read once. */
-  override hostIndex(): ReturnType<CliContext['hostIndex']> {
-    this.#index ??= (async () => {
-      const raw = await callEngine(this.#face(''), 'GET', '/profiles');
-      let out: wire.ProfilesResponse;
-      try { out = decode(wire.ProfilesResponse, raw.toString('utf8')); }
-      catch (e) { throw new WrappedError('GET /profiles: unreadable answer: ', e); }
-      return (out?.index ?? []).map(r => ({ profile: r.profile ?? '', workspace: r.workspace ?? '', projects: r.projects ?? [] }));
-    })();
-    return this.#index;
-  }
-
-  override async aihub(): Promise<AihubClient> {
-    const profile = await this.cellProfile();
-    return this.resolveErr ? this.#hub('', this.resolveErr) : this.#hub(profile);
-  }
-
-  override async engine(): Promise<EngineTransport> {
-    const profile = await this.cellProfile();
-    const refusal = this.resolveErr;
-    return refusal ? { request: () => Promise.reject(refusal) } : this.#face(profile);
-  }
-
-  override engineFor(profile: string): EngineTransport {
-    return this.#face(profile);
   }
 }
 
@@ -150,7 +109,7 @@ export function createDirectPf(opts: DirectPfOptions): Pf {
     return {
       request(req) {
         const engine = opts.engine();
-        if (!engine) return Promise.reject(new Error(notRunning()));
+        if (!engine) return Promise.reject(new PfError('DAEMON-410', notRunning()));
         const signal = req.signal ? AbortSignal.any([req.signal, deadline]) : deadline;
         return stationScope(() => engine.dispatch({ ...req, signal }, identity));
       },
@@ -189,10 +148,14 @@ export function createDirectPf(opts: DirectPfOptions): Pf {
       }
     }
     const stdinReader: Reader = { readAll: () => Buffer.from(input, 'utf8') };
-    const cli = new StationCli({
+    const link: StationLink = {
+      engine: (profile, route) => route.refusal ? { request: () => Promise.reject(route.refusal) } : face(profile, deadline),
+      hub: (profile, route) => hub(profile, deadline, route.refusal ?? undefined),
+    };
+    const cli = new CliContext({
       cfg, json: true, stdout, stderr, stdin: stdinReader, configPath: '', flagServer: '', flagAPIKey: '', flagSocket: '', flagUser: '',
-      flagProfile: 'profile' in call && call.profile ? call.profile : '', env, cwd, now,
-    }, profile => face(profile, deadline), (profile, refusal) => hub(profile, deadline, refusal));
+      flagProfile: 'profile' in call && call.profile ? call.profile : '', env, cwd, now, link,
+    });
     const context = async (): Promise<OpContext> => ({ ...await cli.opContext(), signal: deadline });
     const hostContext = (): OpContext => ({
       hub: hub('', deadline), engine: face('', deadline), profile: '', identity: cli.identity(), env, cwd, now, signal: deadline,
@@ -357,7 +320,7 @@ export function createDirectPf(opts: DirectPfOptions): Pf {
 }
 
 /** The library verb `pf <verb> …` runs, with the station's CliContext (Go Run's tail: the flags, the verb, its error). */
-async function runVerb(cli: StationCli, table: Record<string, Verb>, argv: readonly string[]): Promise<number> {
+async function runVerb(cli: CliContext, table: Record<string, Verb>, argv: readonly string[]): Promise<number> {
   const verb = table[argv[0]!]!;
   const fs = new FlagSet(`pf ${argv[0]}`, cli.stderr);
   verb.setup(fs);
@@ -376,7 +339,7 @@ async function runVerb(cli: StationCli, table: Record<string, Verb>, argv: reado
  * `pf file create --project=<p> --goal=<g> [--bundle=<b>] --content=-` (create.ts runCreate): placed, filed, and — for a
  * fresh execution ticket whose lane wants it — its analysis asked for (the notice on stderr, as pf writes it).
  */
-async function fileCreateCall(cli: StationCli, context: () => Promise<OpContext>, call: Extract<PfCall, { verb: 'file create' }>,
+async function fileCreateCall(cli: CliContext, context: () => Promise<OpContext>, call: Extract<PfCall, { verb: 'file create' }>,
   stdout: Capture): Promise<number> {
   await checkPlacementProject(cli, 'file create', call.project);
   if (!call.goal) throw new Error('file create: --goal is required (or use --stdin with a full JSON body)');
