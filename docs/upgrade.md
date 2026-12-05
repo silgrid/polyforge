@@ -3762,3 +3762,28 @@ If the workspace root is missing or replaced, the terminal does not start:
 the tab shows 「工作空间根目录不可用，终端未启动。」 with 「重新启动」, which tries
 again once the root is back. Nothing to do on the host; rolling back to
 dev.30 starts new terminals in HOME again.
+
+## v0.3.0, the terminal takes a colour theme chosen in Settings (polyforge#286, dev.31)
+
+Settings › 界面 › 终端 › 终端面板 has a new last row, 主题: ten choices,
+each a small preview drawn in its own colours (a prompt, a listing and the
+16 ANSI colours). 默认 is the terminal as it was and stays the default, so
+a terminal nobody configures looks the same; 跟随界面 takes GitHub Light
+while the page is 浅色 or 雾青 and 默认 while it is 深色, and changes with
+the page's theme; One Dark, Dracula, Nord, Solarized Dark, Solarized
+Light, Gruvbox Dark, Tokyo Night and GitHub Light carry their upstream
+terminal colours (sources and licences beside the table in
+`apps/client/src/renderer/terminal-themes.ts`, and in `NOTICE`), except
+that upstream Solarized has one text colour equal to its background in
+each palette, changed here for readability: Solarized Dark's bright black
+is base01 and Solarized Light's bright white base1. A choice repaints every
+open terminal at once, and the panel around it — its background, the
+line an ended or reconnecting terminal shows and its buttons — takes the
+palette's colours instead of the fixed dark ones.
+
+The choice is kept with the rest of the page's state on the host, as the
+client-state key `terminalTheme`; no other stored or sent shape changes.
+
+Rollback: a dev.30 page ignores the key (it reads only the keys it knows)
+and draws its terminals in the old colours; the key stays in the host's
+`client-state.json` untouched, and the next dev.31 page picks it up again.

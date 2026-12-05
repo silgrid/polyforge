@@ -67,7 +67,7 @@ export type SettingsPreferences = {
   /** Whole px in 10 px steps (../shell-preferences.ts rangePreferences), kept as its digits as the presets were. */
   paneMinWidth?: `${number}`;
   compact?: boolean;
-  /** The Shell panel's terminals (../shell-preferences.ts): lines each keeps, its cursor and its font. */
+  /** The Shell panel's terminals (../shell-preferences.ts): lines each keeps, its cursor, its font and its colours. */
   terminalScrollback?: number;
   terminalCursorStyle?: 'block' | 'bar' | 'underline';
   terminalCursorBlink?: boolean;
@@ -75,6 +75,9 @@ export type SettingsPreferences = {
   terminalFont?: 'system' | 'menlo' | 'sf-mono' | 'jetbrains-mono' | 'fira-code' | 'cascadia-code' | 'custom';
   terminalFontCustom?: string;
   terminalFontSize?: number;
+  /** The terminals' colours (../terminal-themes.ts): a palette, or `follow`, which takes one by the page's theme. */
+  terminalTheme?: 'default' | 'follow' | 'one-dark' | 'dracula' | 'nord' | 'solarized-dark' | 'solarized-light' | 'gruvbox-dark'
+    | 'tokyo-night' | 'github-light';
 };
 
 export type SettingsModel = {

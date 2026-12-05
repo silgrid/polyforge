@@ -25,9 +25,9 @@
   gap: 10px;
   min-height: 42px;
   padding: 5px 10px;
-  border-bottom: 1px solid #323b49;
+  border-bottom: 1px solid var(--pf-term-line);
   font-size: calc(12px * var(--pf-ui-scale, 1));
-  color: #bbc6d6;
+  color: var(--pf-term-muted);
 }
 
 .workspace-shell-controls button,
@@ -35,27 +35,27 @@
   flex: none;
   min-height: 29px;
   padding: 2px 9px;
-  border: 1px solid #4e5c71;
+  border: 1px solid var(--pf-term-button-line);
   border-radius: 5px;
-  background: #232c39;
-  color: #e2eaf7;
+  background: var(--pf-term-button);
+  color: var(--pf-term-button-text);
 }
 
 /* Beats style.css's neutral button hover (same specificity, later sheet), which left light text on a light tint. */
 .workspace-shell-controls button:hover:not(:disabled),
-.workspace-shell-empty button:hover:not(:disabled) { background: #303e52; }
+.workspace-shell-empty button:hover:not(:disabled) { background: var(--pf-term-button-hover); }
 .workspace-shell-controls button:focus-visible,
-.workspace-shell-empty button:focus-visible { outline: 2px solid #8bbaff; outline-offset: 2px; }
+.workspace-shell-empty button:focus-visible { outline: 2px solid var(--pf-term-focus); outline-offset: 2px; }
 .workspace-shell-controls [role='status'] { flex: 1; overflow-wrap: anywhere; }
 
-.workspace-shell-empty { display: grid; justify-items: start; gap: 8px; padding: 10px; color: #bbc6d6; font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1.5; }
+.workspace-shell-empty { display: grid; justify-items: start; gap: 8px; padding: 10px; color: var(--pf-term-muted); font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1.5; }
 .workspace-shell-empty p { margin: 0; }
 
 .workspace-shell-info {
   flex: none;
   margin: 0;
   padding: 10px;
-  color: #bbc6d6;
+  color: var(--pf-term-muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.5;
 }
@@ -69,8 +69,8 @@
 }
 
 .workspace-shell-terminal .xterm { height: 100%; }
-/* Below the last whole row xterm shows its viewport, black by default: it takes the theme's background (WorkspaceShell.tsx). */
-.workspace-shell-terminal .xterm .xterm-viewport { background-color: #171c24; }
+/* Below the last whole row xterm shows its viewport, black by default: it takes the palette's background (WorkspaceShell.tsx). */
+.workspace-shell-terminal .xterm .xterm-viewport { background-color: var(--pf-term-bg); }
 
 /* The terminal's right-click menu, placed at the pointer (WorkspaceShell.tsx keeps it inside the run). */
 .shell-group-popover.workspace-shell-context { position: absolute; inset: auto; z-index: 20; min-width: 168px; color: var(--text); }
