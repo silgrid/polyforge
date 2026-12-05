@@ -520,7 +520,7 @@ test('ships the v0.2 migration tools: station/migrate-v02 and the import skill a
   const shipped = names.filter(name => name.startsWith('station/migrate-v02/') || name.startsWith('station/skills/import-v02/'));
   assert.deepEqual(shipped, Object.values(sources).sort());
   for (const name of ['station/migrate-v02/export-v02.mjs', 'station/migrate-v02/import-v02.mjs', 'station/migrate-v02/manifest.schema.json',
-    'station/migrate-v02/skills/export-v02/SKILL.md', 'station/skills/import-v02/SKILL.md', 'station/pi-extensions/workflow-author/index.ts']) {
+    'station/migrate-v02/export-guide.json', 'station/migrate-v02/skills/export-v02/SKILL.md', 'station/skills/import-v02/SKILL.md', 'station/pi-extensions/workflow-author/index.ts']) {
     assert.ok(names.includes(name), name);
   }
   assert.ok(names.every(name => !/^station\/(?:migrate-v02|skills\/import-v02)\/(?:.*\/)?(?:test|e2e)\//.test(name)));
@@ -555,7 +555,7 @@ test('rejects migration inputs the Bundle could not carry; test/ and e2e/ stay o
   let result = run({ migrate: join(root, 'no-migrate') });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Missing the v0\.2 migration directory/);
-  for (const name of ['export-v02.mjs', 'import-v02.mjs', 'manifest.schema.json', 'skills/export-v02/SKILL.md', 'skills/import-v02/SKILL.md']) {
+  for (const name of ['export-v02.mjs', 'import-v02.mjs', 'manifest.schema.json', 'export-guide.json', 'skills/export-v02/SKILL.md', 'skills/import-v02/SKILL.md']) {
     const moved = join(root, 'moved');
     await writeFile(moved, await readFile(join(migrate, name)));
     await rm(join(migrate, name));

@@ -362,6 +362,7 @@ test('the kit: 404 kit-missing without the Bundle files; the same gzip as the ex
   mkdirSync(join(kit, 'skills', 'export-v02'), { recursive: true });
   writeFileSync(join(kit, 'export-v02.mjs'), 'console.log("export");\n');
   writeFileSync(join(kit, 'skills', 'export-v02', 'SKILL.md'), '---\nname: export-v02\n---\n');
+  writeFileSync(join(kit, 'export-guide.json'), readFileSync(new URL('../../migrate-v02/export-guide.json', import.meta.url)));
   await b.restart({ kit });
   const got = await b.call('GET', '/api/migrations/kit');
   assert.equal(got.status, 200);
@@ -383,6 +384,7 @@ test('the kit into a running container (POST <id>/kit): both skills directories,
   mkdirSync(join(kit, 'skills', 'export-v02'), { recursive: true });
   writeFileSync(join(kit, 'export-v02.mjs'), 'console.log("export");\n');
   writeFileSync(join(kit, 'skills', 'export-v02', 'SKILL.md'), '---\nname: export-v02\n---\n');
+  writeFileSync(join(kit, 'export-guide.json'), readFileSync(new URL('../../migrate-v02/export-guide.json', import.meta.url)));
   await b.restart({ kit });
   const pi = join(b.home, '.pi', 'agent', 'skills');
   const claude = join(b.home, '.claude', 'skills');
@@ -393,7 +395,7 @@ test('the kit into a running container (POST <id>/kit): both skills directories,
   const installed = await b.ok('POST', kitPath, { container: 'old' });
   assert.deepEqual(installed, { installed: [join(pi, 'export-v02'), join(claude, 'export-v02')] });
   for (const dir of [pi, claude]) {
-    assert.deepEqual(readdirSync(join(dir, 'export-v02')).sort(), ['SKILL.md', 'export-v02.mjs'], dir);
+    assert.deepEqual(readdirSync(join(dir, 'export-v02')).sort(), ['SKILL.md', 'export-v02.mjs', '使用说明.txt'], dir);
     assert.equal(readFileSync(join(dir, 'export-v02', 'export-v02.mjs'), 'utf8'), 'console.log("export");\n');
     assert.deepEqual(readdirSync(dir), ['export-v02'], `${dir}: no temporary directory left`);
   }
