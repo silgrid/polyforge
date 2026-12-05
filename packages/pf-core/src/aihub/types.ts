@@ -71,6 +71,24 @@ export interface WorkItemFilter {
   attrs?: string[] | null;
   limit?: number;
   after?: string;
+  /**
+   * the caller's own work items (polyforge#286 dev.31): reported, assigned,
+   * ran or any. The answer echoes it in its "mine" field; an AIHub before
+   * it ignores the parameter and echoes nothing — the caller refuses then.
+   */
+  mine?: string;
+}
+
+/**
+ * A GET /api/v1/fleet/live query (polyforge#286 dev.31): empty fields are
+ * left off. project narrows the jobs to one project (name or id), mine to
+ * the caller's own (as WorkItemFilter.mine, echoed alike), machine to one
+ * machine id.
+ */
+export interface FleetLiveQuery {
+  project?: string;
+  mine?: string;
+  machine?: string;
 }
 
 /** One lease acquisition cycle the station owns; the grant token is deliberately absent. */
