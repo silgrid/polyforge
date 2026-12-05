@@ -9,10 +9,12 @@
 // dev.25: the host runs as the user who runs the installer, here the root login (IS_SANDBOX=1), started as root by the
 // installer's override (user 0:0) and lowered by enter-station.sh (a no-op for root); a cancelled install removes the
 // Compose project it created. Feature checks are dev.25's: update them here.
-// dev.29 (CONN-MAC): an HTTPS install, the add dialog's default, on another port: the app reads the front's internal CA
-// over the same SSH and the sign-in trusts that CA alone, to an IPv4 address without SNI as Chromium connects
-// (Caddyfile.linux default_sni); connecting to it directly reads the CA again. CADDY_TAR (a docker save of the Caddy
-// image the package pins, .tar or .tar.zst) is loaded into the server first, as IMAGE is.
+// dev.29 (CONN-MAC): HTTPS, the add dialog's default: the app reads the front's internal CA over the same SSH and the
+// sign-in trusts that CA alone, to an IPv4 address without SNI as Chromium connects (Caddyfile.linux default_sni);
+// connecting to it directly reads the CA again. dev.31 (HTTPS-HOST): a host published on a non-loopback address is
+// HTTPS only (install-workstation.sh refuses plain HTTP there, the client's installPlanIssue likewise), so every install
+// here is HTTPS: CADDY_TAR (a docker save of the Caddy image the package pins, .tar or .tar.zst) is loaded into the
+// server before the first one, as IMAGE is.
 // Env (all required): SRC (client source root), PKG (installer tarball), TAG (vX.Y.Z-dev.N), IMAGE (local amd64 image),
 // EXPECT_BUNDLE (the Bundle version the installed host must run: the image's channel serves it),
 // PREFIX (container/volume name prefix, the run's pf286-devN-sshd), DIND_IMAGE, CADDY_TAR. Everything is removed at the end.
@@ -68,6 +70,9 @@ try {
   assert.equal(pins.imageId, id, 'the package pins the image under test');
   const loaded = inside("docker image ls -a -q --no-trunc").split('\n');
   assert.ok(loaded.includes(pins.imageId) || loaded.includes(pins.manifestDigest), `loaded ${loaded.join(' ')}`);
+  const caddyTar = process.env.CADDY_TAR!;
+  execFileSync('bash', ['-o', 'pipefail', '-c', `${caddyTar.endsWith('.zst') ? 'zstd -dc' : 'cat'} -- "$1" | docker exec -i ${name} docker load`, 'load', caddyTar],
+    { stdio: ['ignore', 'ignore', 'inherit'] });
   ssl('req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', join(tls, 'ca.key'), '-out',
     join(tls, 'ca.crt'), '-days', '1', '-subj', '/CN=pf ssh-e2e CA', '-addext', 'basicConstraints=critical,CA:TRUE', '-addext',
     'keyUsage=critical,keyCertSign');
@@ -104,7 +109,10 @@ try {
       request.on('timeout', () => request.destroy(new Error('timeout')));
       request.end(init.body);
     });
-  /** As signIn, over HTTPS trusting the host's internal CA alone (main/index.ts: its partition trusts it, nothing else). */
+  /**
+   * main/index.ts addHost signs in with the key before it saves and opens: the same here, against the real host, over
+   * HTTPS trusting the host's internal CA alone (its partition trusts it, nothing else).
+   */
   const signInSecure = async (origin: string, key: string, ca: string) => {
     const login = await secure(new URL('/api/web-auth', origin), ca, { method: 'POST', headers: { 'content-type': 'application/json', origin },
       body: JSON.stringify({ password: key }) });
@@ -114,23 +122,13 @@ try {
     assert.equal(settings.status, 200);
     return (JSON.parse(settings.body) as { bundleVersion?: string }).bundleVersion;
   };
-  // main/index.ts addHost signs in with the key before it saves and opens: the same here, against the real host.
-  const signIn = async (origin: string, key: string) => {
-    const response = await fetch(new URL('/api/web-auth', origin), { method: 'POST', headers: { 'content-type': 'application/json', origin },
-      body: JSON.stringify({ password: key }), signal: AbortSignal.timeout(10_000) });
-    const cookie = response.headers.get('set-cookie')?.split(';')[0];
-    assert.equal(response.status, 200, `sign-in ${origin}`);
-    assert.ok(cookie);
-    const settings = await fetch(new URL('/api/settings', origin), { headers: { cookie, origin }, signal: AbortSignal.timeout(30_000) });
-    assert.equal(settings.status, 200);
-    return (await settings.json() as { bundleVersion?: string }).bundleVersion;
-  };
   const core = new RemoteInstaller({
     userData: mkdtempSync(join(tmpdir(), `${prefix}-`)), installerSource: async () => source, saved: () => [],
     addHost: async (input: typeof added[number]) => {
       added.push(input);
-      const bundle = input.ca ? await signInSecure(input.origin, input.key, input.ca) : await signIn(input.origin, input.key);
-      console.log(`addHost ${input.origin} signed in${input.ca ? ' (its internal CA only)' : ''}: Bundle ${bundle}`);
+      assert.ok(input.ca, `addHost ${input.origin} without the front's CA`);
+      const bundle = await signInSecure(input.origin, input.key, input.ca!);
+      console.log(`addHost ${input.origin} signed in (its internal CA only): Bundle ${bundle}`);
       return { ok: true, id: 'r-00000000000000e2' };
     },
     updateHost: async () => ({ ok: true }), emit: (_owner: number, event: typeof events[number]) => events.push(event), retryDelay: 500,
@@ -158,7 +156,8 @@ try {
   const session = (login as { session: string }).session;
 
   step('precheck with Docker already there: nothing fails, Docker and Compose pass');
-  const plan = { scheme: 'http', host: ip, port: 18080, dataDir: '/srv/pf/data', workspaceDir: '/srv/pf/workspace' } as const;
+  const plan = { scheme: 'https', host: ip, port: 18443, dataDir: '/srv/pf/data', workspaceDir: '/srv/pf/workspace' } as const;
+  const origin = `https://${ip}:18443`;
   const checked = await core.precheck(1, session, plan);
   assert.equal(checked.ok, true, JSON.stringify(checked));
   console.log(JSON.stringify(checked.checks));
@@ -173,7 +172,7 @@ try {
   assert.equal(checked.dockerInstall, undefined);
   assert.deepEqual(checked.hosts, []);
 
-  step('install: download, the real installer with --cpus/--memory, Compose health check, verify, open');
+  step('install (HTTPS): download, the real installer with --cpus/--memory, Compose health check, verify, open; the front\'s CA read over the same SSH, the only one trusted');
   const key = `e2e-${Date.now()}-0123456789abcdefghijklmnopqrstuvwxyz`;
   const began = Date.now();
   const run = await core.install(1, session, { name: '办公室', plan: { ...plan, cpus: 2, memoryMiB: 2048 }, key: { kind: 'new', key } });
@@ -186,12 +185,36 @@ try {
   assert.deepEqual(events.filter(event => event.run === (run as { run: string }).run && event.type === 'phase').map(event => event.phase),
     ['download', 'install', 'verify', 'open']);
   assert.ok(log.some(line => line === 'Resources: cpus=2 memory=2048m'), 'Resources line');
-  assert.ok(log.some(line => line.startsWith('Workstation available at http://')), 'available line');
+  assert.ok(log.some(line => line.startsWith(`Workstation available at ${origin}/app/`)), 'available line');
   assert.ok(!JSON.stringify(events).includes(key), 'the key never reaches an event');
   assert.equal(added.length, 1);
-  assert.deepEqual({ ...added[0], key: undefined }, { name: '办公室', origin: `http://${ip}:18080`, key: undefined,
-    install: { scheme: 'http', host: ip, port: 18080, dataDir: '/srv/pf/data', workspaceDir: '/srv/pf/workspace' } });
+  assert.deepEqual({ ...added[0], key: undefined, ca: undefined }, { name: '办公室', origin, key: undefined, ca: undefined,
+    install: { scheme: 'https', host: ip, port: 18443, dataDir: '/srv/pf/data', workspaceDir: '/srv/pf/workspace' } });
   assert.equal(added[0].key, key);
+  const caddy = inside(`docker ps -q --filter label=com.docker.compose.project=pf-station-${createHash('sha256').update(plan.dataDir).digest('hex').slice(0, 24)} ` +
+    '--filter label=com.docker.compose.service=caddy');
+  const served = hostCa(inside(`docker exec ${caddy} cat /data/caddy/pki/authorities/local/root.crt`));
+  assert.ok(served && added[0].ca === served.pem, 'the CA handed to addHost is the front\'s root certificate');
+  console.log(`CA: ${served!.fingerprint} (Caddy ${caddy}), read over SSH and handed to addHost`);
+  // The served chain is issued under that CA for the IP address, as host-trust.ts checks a handshake; without SNI.
+  const chain = await new Promise<string[]>((resolve, reject) => {
+    const socket = tlsConnect({ host: ip, port: 18443, ca: served!.pem }, () => {
+      const pems: string[] = [];
+      for (let cert = socket.getPeerCertificate(true); cert?.raw && !pems.some(pem => pem.includes(cert.raw.toString('base64').slice(0, 64)));
+        cert = cert.issuerCertificate) {
+        pems.push(`-----BEGIN CERTIFICATE-----\n${cert.raw.toString('base64').match(/.{1,64}/g)!.join('\n')}\n-----END CERTIFICATE-----\n`);
+        if (cert.issuerCertificate === cert) break;
+      }
+      socket.end();
+      resolve(pems);
+    });
+    socket.on('error', reject);
+  });
+  assert.equal(issuedUnder(ip, chain.slice(0, 2), served!.pem), true);
+  assert.equal(issuedUnder(`${ip}0`, chain.slice(0, 2), served!.pem), false);
+  // This machine's own roots do not trust it: only the CA read over SSH does.
+  await assert.rejects(secure(new URL('/api/web-auth', origin), undefined), /certificate|self.signed|issuer/i);
+  console.log(`HTTPS: ${origin} signed in trusting its internal CA alone, no SNI (${chain.length} certificates served)`);
   const station = inside("docker ps -q --filter label=com.docker.compose.service=station | head -n 1");
   // The installer caps swap with memory (memswap_limit = mem_limit). An engine without swap limit support (docker info
   // SwapLimit false: since dev.25 the DinD's inner engine says so, dev.24's did not) drops that cap with a warning and
@@ -223,7 +246,7 @@ try {
   step('cancel: a second install on another port, Ctrl-C to its process group while it runs');
   const again = await core.connect(1, { ...target, auth: { method: 'key' } });
   const second = (again as { session: string }).session;
-  const plan2 = { ...plan, port: 18081, dataDir: '/srv/pf2/data', workspaceDir: '/srv/pf2/workspace' };
+  const plan2 = { ...plan, port: 18444, dataDir: '/srv/pf2/data', workspaceDir: '/srv/pf2/workspace' };
   const hang = await core.install(1, second, { name: '第二台', plan: plan2, key: { kind: 'new', key: `${key}-2` } });
   assert.equal(hang.ok, true, JSON.stringify(hang));
   const hangRun = (hang as { run: string }).run;
@@ -248,11 +271,11 @@ try {
   assert.equal(inside('docker ps -q --filter label=com.docker.compose.service=station'), station);
   console.log(`the cancel left nothing of ${cancelledProject}; the first host ${station} still runs`);
 
-  step('existing hosts: listed with origin, version and limits; connecting directly reads the key back over SSH');
+  step('existing hosts: listed with origin, version and limits; connecting directly reads the key and the CA back over SSH');
   const listed = await core.hosts(1, second);
   assert.equal(listed.ok, true, JSON.stringify(listed));
   console.log(JSON.stringify(listed.hosts));
-  const host = listed.hosts.find((row: { origin: string }) => row.origin === `http://${ip}:18080`);
+  const host = listed.hosts.find((row: { origin: string }) => row.origin === origin);
   assert.ok(host, 'the first host is listed');
   assert.deepEqual([host.state, host.version, host.dataDir, host.workspaceDir, host.cpus, host.memoryMiB],
     ['running', tag, '/srv/pf/data', '/srv/pf/workspace', 2, 2048]);
@@ -261,54 +284,7 @@ try {
   assert.deepEqual(direct, { ok: true, id: 'r-00000000000000e2' }, JSON.stringify(direct));
   assert.equal(added.length, 2);
   assert.equal(added[1].key, key, 'the key read back over SSH is the installed one');
-  step('HTTPS, the add dialog\'s default: an install on another port; the front\'s CA read over the same SSH, the only one trusted');
-  const caddyTar = process.env.CADDY_TAR!;
-  execFileSync('bash', ['-o', 'pipefail', '-c', `${caddyTar.endsWith('.zst') ? 'zstd -dc' : 'cat'} -- "$1" | docker exec -i ${name} docker load`, 'load', caddyTar],
-    { stdio: ['ignore', 'ignore', 'inherit'] });
-  const httpsPlan = { scheme: 'https', host: ip, port: 18443, dataDir: '/srv/pfs/data', workspaceDir: '/srv/pfs/workspace' } as const;
-  const httpsOrigin = `https://${ip}:18443`;
-  const third = (await core.connect(1, { ...target, auth: { method: 'key' } }) as { session: string }).session;
-  const httpsKey = `${key}-https`;
-  const httpsRun = await core.install(1, third, { name: '加密', plan: httpsPlan, key: { kind: 'new', key: httpsKey } });
-  assert.equal(httpsRun.ok, true, JSON.stringify(httpsRun));
-  const httpsResult = await done((httpsRun as { run: string }).run);
-  assert.deepEqual(httpsResult, { ok: true, id: 'r-00000000000000e2' }, `${JSON.stringify(httpsResult)}\n${logOf((httpsRun as { run: string }).run).slice(-15).join('\n')}`);
-  assert.ok(logOf((httpsRun as { run: string }).run).some(line => line.startsWith(`Workstation available at ${httpsOrigin}/app/`)), 'https available line');
-  const securedAdd = added.at(-1)!;
-  assert.equal(securedAdd.origin, httpsOrigin);
-  assert.equal(securedAdd.key, httpsKey);
-  const caddy = inside(`docker ps -q --filter label=com.docker.compose.project=pf-station-${createHash('sha256').update(httpsPlan.dataDir).digest('hex').slice(0, 24)} ` +
-    '--filter label=com.docker.compose.service=caddy');
-  const served = hostCa(inside(`docker exec ${caddy} cat /data/caddy/pki/authorities/local/root.crt`));
-  assert.ok(served && securedAdd.ca === served.pem, 'the CA handed to addHost is the front\'s root certificate');
-  console.log(`CA: ${served!.fingerprint} (Caddy ${caddy}), read over SSH and handed to addHost`);
-  // The served chain is issued under that CA for the IP address, as host-trust.ts checks a handshake; without SNI.
-  const chain = await new Promise<string[]>((resolve, reject) => {
-    const socket = tlsConnect({ host: ip, port: 18443, ca: served!.pem }, () => {
-      const pems: string[] = [];
-      for (let cert = socket.getPeerCertificate(true); cert?.raw && !pems.some(pem => pem.includes(cert.raw.toString('base64').slice(0, 64)));
-        cert = cert.issuerCertificate) {
-        pems.push(`-----BEGIN CERTIFICATE-----\n${cert.raw.toString('base64').match(/.{1,64}/g)!.join('\n')}\n-----END CERTIFICATE-----\n`);
-        if (cert.issuerCertificate === cert) break;
-      }
-      socket.end();
-      resolve(pems);
-    });
-    socket.on('error', reject);
-  });
-  assert.equal(issuedUnder(ip, chain.slice(0, 2), served!.pem), true);
-  assert.equal(issuedUnder(`${ip}0`, chain.slice(0, 2), served!.pem), false);
-  // This machine's own roots do not trust it: only the CA read over SSH does.
-  await assert.rejects(secure(new URL('/api/web-auth', httpsOrigin), undefined), /certificate|self.signed|issuer/i);
-  console.log(`HTTPS: ${httpsOrigin} signed in trusting its internal CA alone, no SNI (${chain.length} certificates served)`);
-  // The install ended its session (the new host opened): connecting directly is a new login.
-  const fourth = (await core.connect(1, { ...target, auth: { method: 'key' } }) as { session: string }).session;
-  const httpsListed = await core.hosts(1, fourth);
-  const httpsHost = httpsListed.ok && httpsListed.hosts.find((row: { origin: string }) => row.origin === httpsOrigin);
-  assert.ok(httpsHost, JSON.stringify(httpsListed));
-  assert.deepEqual(await core.connectExisting(1, fourth, { container: httpsHost.container, name: '加密' }), { ok: true, id: 'r-00000000000000e2' });
-  assert.equal(added.at(-1)!.ca, served!.pem, 'connecting directly reads the same CA');
-  assert.ok(!JSON.stringify(events).includes(httpsKey), 'the key never reaches an event');
+  assert.equal(added[1].ca, served!.pem, 'connecting directly reads the same CA');
   console.log(`PASS: SSH e2e against OpenSSH ${inside('sshd -V 2>&1 || true').split('\n')[0]} with Docker ${inside("docker version -f '{{.Server.Version}}'")}`);
 } catch (error) {
   // What the server's containers said, for the record.

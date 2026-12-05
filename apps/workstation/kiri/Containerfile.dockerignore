@@ -5,3 +5,4 @@
 !workstation/boot/segfetch.mjs
 !workstation/kiri/boot-station.sh
 !workstation/kiri/enter-station.sh
+!workstation/kiri/engine-gate.mjs

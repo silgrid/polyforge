@@ -52,8 +52,11 @@ export async function onRegistry<T>(p: Promise<T>): Promise<T> {
   }
 }
 
-/** The registry's statuses and refusal reasons (api/workflows.go; every code an existing one). */
+/** The registry's statuses, scopes and refusal reasons (api/workflows.go; every code an existing one). */
 export const WorkflowDeleted = 'deleted';
+export const WorkflowScopeGlobal = 'global';
+export const WorkflowScopeProject = 'project';
+export const ReasonWorkflowProjectScoped = 'WORKFLOW_PROJECT_SCOPED';
 export const ReasonWorkflowBaseStale = 'WORKFLOW_BASE_STALE';
 export const ReasonWorkflowNameTaken = 'WORKFLOW_NAME_TAKEN';
 export const ReasonWorkflowDeleted = 'WORKFLOW_DELETED';
@@ -133,6 +136,16 @@ export function refText(name: string, version: number): string {
   return `${name}@v${version}`;
 }
 
+/** scopeText: a workflow's scope as one phrase ("global", "project P"). */
+export function scopeText(w: Pick<api.Workflow, 'scope' | 'project' | 'project_id'>): string {
+  return w.scope === WorkflowScopeProject ? `project ${w.project || w.project_id || '?'}` : w.scope || WorkflowScopeGlobal;
+}
+
+/** inProject: the project-scoped workflow w belongs to project p (named by its name or its id). */
+export function inProject(w: Pick<api.Workflow, 'project' | 'project_id'>, p: string): boolean {
+  return p !== '' && (p === w.project || p === w.project_id);
+}
+
 /** A clone's derivation record: builtin:<name>@<release>#sha256:<hex> (a built-in lane) or <name>@v<N> (a public version). */
 const derivedBuiltinRe = /^builtin:[a-z][a-z0-9-]{0,39}@[^\s@#]+#sha256:[0-9a-f]{64}$/;
 const derivedPublicRe = /^[a-z][a-z0-9-]{0,39}@v[1-9][0-9]*$/;
@@ -156,8 +169,8 @@ const StatusLanes: GoType<{ version?: string; workflows_dir?: string }> = go.str
   go.field('workflows_dir', go.string, 'omitempty'),
 ]);
 
-/** hostLanes: one GET /status on the Host socket: the workflows dir and the station's version. */
-export async function hostLanes(cli: CliContext): Promise<HostLanes> {
+/** hostLanes: one GET /status on the Host socket: the workflows dir and the station's version (verb names the refusal's caller). */
+export async function hostLanes(cli: CliContext, verb = 'workflows'): Promise<HostLanes> {
   let st: { version?: string; workflows_dir?: string } | null = null;
   try {
     st = decode(StatusLanes, (await callEngine(cli.engineFor('', cli.hostSocket()), 'GET', '/status')).toString('utf8'));
@@ -165,7 +178,7 @@ export async function hostLanes(cli: CliContext): Promise<HostLanes> {
     st = null;
   }
   const root = st?.workflows_dir ?? '';
-  if (root === '') throw new Error('no lane set — the station does not answer or names no workflows dir; start the station (the workstation launcher runs it)');
+  if (root === '') throw new Error(`${verb}: no lane set — the station does not answer or names no workflows dir; start the station (the workstation launcher runs it)`);
   return { root, release: st?.version ?? '' };
 }
 
@@ -232,10 +245,11 @@ export interface PublicVersion {
 
 /**
  * readPublicVersion: name@vN (the newest for null) — a tombstone's versions included — with its archive fetched by
- * its content hash, the hash re-computed and the files held to the layout and limits before anything reads them.
+ * its content hash, the hash re-computed and the files held to the layout and limits before anything reads them
+ * (read: the workflow when the caller already read it).
  */
-export async function readPublicVersion(hub: AihubClient, ref: VersionRef): Promise<PublicVersion> {
-  const workflow = await onRegistry(hub.getWorkflow(ref.name));
+export async function readPublicVersion(hub: AihubClient, ref: VersionRef, read?: api.Workflow): Promise<PublicVersion> {
+  const workflow = read ?? (await onRegistry(hub.getWorkflow(ref.name)));
   const want = ref.version ?? workflow.latest_version;
   const version = (workflow.versions ?? []).find((v) => v.version === want);
   if (version === undefined) throw new PfError(ERROR_CODES.ErrCoreNotFound, `workflow ${ref.name} has no version v${want} (its newest is v${workflow.latest_version})`);
@@ -257,16 +271,25 @@ export async function readPublicVersion(hub: AihubClient, ref: VersionRef): Prom
 
 /**
  * laneSummary: the lane's per-step access summary and its looser keys (OD-AM15), through the authorization model's
- * one summarizer. A step's access is the loader's — until the lane key `access` lands (AUTH-STEP-KEY) every step
- * keeps the built-in default; whoever merges second passes each step's `access` here.
+ * one summarizer. A step's access is the loader's composed one (its own `access`, else `defaults.access`; undefined:
+ * the built-in default).
  */
 export function laneSummary(lane: Lane): LaneAccessSummary {
-  return summarizeLane(lane.steps.map((s) => ({ id: s.id })));
+  return summarizeLane(lane.steps.map((s) => ({ id: s.id, access: s.access })));
 }
 
 /** looserText: the looser keys as one phrase ("step build network open, …"). */
 export function looserText(looser: readonly LooserKey[]): string {
   return looser.map((k) => `step ${k.step} ${k.key} ${k.value}`).join(', ');
+}
+
+/**
+ * looserRefusal: why a clone or an install of `what` waits for its operator (null: it does not) — access looser than
+ * the default is written only when confirmed (OD-AM15).
+ */
+export function looserRefusal(what: string, looser: readonly LooserKey[], confirmed: boolean): string | null {
+  if (looser.length === 0 || confirmed) return null;
+  return `${what} is looser than the default access — ${looserText(looser)}; confirm it (--yes)`;
 }
 
 /**
@@ -315,9 +338,42 @@ export async function workflowsDelete(cli: CliContext, input: { name: string }):
   try {
     return await onRegistry(hub.deleteWorkflow(input.name));
   } catch (e) {
-    if (asPfError(e)?.code === 'AUTH-403') throw withHint(e, 'only its publisher or an admin deletes a workflow, with an unscoped key');
+    if (asPfError(e)?.code === 'AUTH-403') throw withHint(e, 'only its publisher or an admin deletes a workflow (a project workflow also that project\'s maintainer), with an unscoped key');
     throw e;
   }
+}
+
+/**
+ * workflowsWiden: makes a project workflow global (its original publisher only; owner 12-05): every key sees it and
+ * any project may install it. A scope only widens — there is no way back; an already global workflow answers as it is.
+ */
+export async function workflowsWiden(cli: CliContext, input: { name: string }): Promise<api.Workflow> {
+  if (!WORKFLOW_NAME_RE.test(input.name)) throw new Error(`workflows widen: ${JSON.stringify(input.name)} is not a workflow name`);
+  const hub = await hubFor(cli);
+  try {
+    return await onRegistry(hub.widenWorkflow(input.name));
+  } catch (e) {
+    if (asPfError(e)?.code === 'AUTH-403') throw withHint(e, 'only its original publisher widens a workflow, with an unscoped key');
+    throw e;
+  }
+}
+
+// ---- `pf workflows widen` --------------------------------------------------------------
+
+/** runWorkflowsWiden: `pf workflows widen <name> --yes` (args: what follows `widen`). */
+export async function runWorkflowsWiden(cli: CliContext, fs: FlagSet, args: string[]): Promise<void> {
+  const pos = parseCommandArgs(fs, args);
+  onlyFlags(fs, 'workflows widen', 'yes');
+  if (pos.length !== 1) throw new Error(`workflows widen: name one workflow, got ${pos.length} argument(s)`);
+  const ref = parseRef(pos[0]!, 'workflows widen');
+  if (ref.version !== null) throw new Error('workflows widen: a scope belongs to the workflow, not a version (no @v<N>)');
+  if (fs.lookup('yes')!.value.string() !== 'true') {
+    throw new Error(`workflows widen: widening ${ref.name} to global lets every key of the AIHub see it and any project install it, and a scope never narrows again; re-run with --yes`);
+  }
+  registryCli(cli);
+  const w = await workflowsWiden(cli, { name: ref.name });
+  if (cli.json) emitJSON(cli, api.Workflow, w);
+  else cli.stdout.write(`${w.name} is global: every key sees it and any project may install it\n`);
 }
 
 // ---- `pf workflows delete` ------------------------------------------------------------

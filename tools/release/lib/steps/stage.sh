@@ -36,7 +36,9 @@
 #  2. The VM's site files (`status --json`) must equal the mirror's (an out-of-band page change stops the run).
 #  3. stage.mjs site: build.mjs builds the page from the mirror's live mac/android envelopes (it verifies them with
 #     DIST_PUBKEY); only built files whose bytes differ from the mirror's site/ go up (W/channel/upload); plan.json
-#     says changed/added/unchanged/liveOnly. site_only_guard (lib/common.sh) then refuses anything but site/ files.
+#     says changed/added/unchanged/remove/liveOnly: remove = live files pf-channel published that the build no longer
+#     writes (deleted by this run, b8), liveOnly = the others (never deleted). site_only_guard (lib/common.sh) then
+#     refuses anything but site/ files.
 #  4. W/channel/site.diff (diff -u live → built) is printed. Nothing changed: W/channel/noop, no upload, no run;
 #     dev-release.sh stops there.
 # --dry-run: builds into a temp dir from the commit (or SITE_V) and prints the same diff against the mirror; writes
@@ -46,9 +48,10 @@ set -euo pipefail
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
 need_channel_context
 
-site_diff() {   # site_diff STAGE_DIR: diff -u of every changed/added file (live → built), the unchanged and liveOnly counts
+site_diff() {   # site_diff STAGE_DIR: the files removed and kept live only, diff -u of every changed/added file (live → built)
   local out=$1 p
-  jq -r '.site | "主页：变了 \(.changed | length)，新增 \(.added | length)，未变 \(.unchanged | length)，只在线上（不删除）\(.liveOnly | length)"' "$out/plan.json"
+  jq -r '.site | "主页：变了 \(.changed | length)，新增 \(.added | length)，未变 \(.unchanged | length)，删除 \(.remove | length)（发布过、这次不再生成），只在线上 \(.liveOnly | length)（不是发布写的，保留）"' "$out/plan.json"
+  for p in $(jq -r '.site.remove[]' "$out/plan.json"); do printf '删除（发布过、这次不再生成）：site/%s\n' "$p"; done
   for p in $(jq -r '.site.liveOnly[]' "$out/plan.json"); do printf '只在线上（保留）：site/%s\n' "$p"; done
   for p in $(jq -r '.site.changed[], .site.added[]' "$out/plan.json"); do
     diff -u --label "live site/$p" --label "new  site/$p" "$( [[ -f $MIRROR_ROOT/site/$p ]] && echo "$MIRROR_ROOT/site/$p" || echo /dev/null)" \
@@ -132,6 +135,7 @@ if [[ ${1:-} == --site-only ]]; then
   cat "$CW/site.diff"
   printf '%s\n' "$run_name" > "$CW/run"
   jq -r '.pointers | to_entries[] | "site    \(.key) \(.value)"' "$CW/plan.json"
+  jq -r '.site.remove[] | "remove  site/\(.)"' "$CW/plan.json"
   exit 0
 fi
 input=$W/channel-input/items.json
@@ -222,3 +226,5 @@ printf '%s\n' "$run_name" > "$CW/run"
 tail -n 1 "$L/stage.log"
 jq -r '.pointers | keys[] | "pointer \(.)"' "$CW/plan.json"
 jq -r '.files | to_entries[] | "file    \(.key) \(.value.sha256) \(.value.size)"' "$CW/plan.json"
+# The page build's removals (b8): site files pf-channel published that this page no longer has; rehearse lists them again.
+jq -r '.site.remove // [] | .[] | "remove  site/\(.)（发布过、这次主页不再生成）"' "$CW/plan.json"

@@ -21,6 +21,8 @@ function untimed(event: ReturnType<typeof agentEvent>) {
 import { createPiAdapter, pi } from './pi.ts';
 import { listPiForkAnchors, rewindPiSession } from './pi-fork.ts';
 import { createPiExtensions } from '../pi-extensions.ts';
+import { reasons } from '../pi-extensions/policy/policy.ts';
+import { normalize, presets } from '@polyforge/harness/access';
 import type { PiExtensionStatus } from '@polyforge/harness/picompat';
 import { piBackgroundOutput, stopPiBackground } from '../pi-background.ts';
 import { projectNotice } from '../store.ts';
@@ -728,4 +730,97 @@ test('Pi CLI RPC: a native session carries the host\'s session rules in its syst
   // The compaction summarized the first prompt away; the rules are still in the system prompt.
   assert.equal((after.messages as Wire[]).some(message => message.role === 'user' && text(message) === 'first prompt'), false);
   assert.ok(systemOf(after).includes(SESSION_RULES), systemOf(after).slice(-1200));
+});
+
+test('Pi CLI RPC: a soft point runs under the access policy extension: 按需确认 asks over the host dialog, deny blocks bash and bg_run, a subagent inherits it, a policy that fails to load stops the start', {
+  skip: process.env.PF_STATION_PI_TEST_REAL !== '1', timeout: 120_000,
+}, async t => {
+  // The parent (offered Agent) follows the prompt; a child runs the command its prompt names and echoes the result.
+  const { root } = await extensionHome(t, (n, chunk, body) => {
+    const last = (body.messages as Wire[]).at(-1);
+    const parent = ((body.tools ?? []) as Wire[]).some(tool => (tool.function as Wire).name === 'Agent');
+    const call = (name: string, args: Wire) => {
+      chunk({ tool_calls: [{ index: 0, id: `fixture-${n}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
+      chunk({}, 'tool_calls');
+    };
+    if (last?.role === 'tool') return chunk({ content: parent ? 'ack' : `child saw: ${text(last)}` }, 'stop');
+    const said = text(last);
+    let match: RegExpExecArray | null;
+    if (!parent) {
+      if ((match = /child runs: (.*)$/s.exec(said))) return call('bash', { command: match[1] });
+      return chunk({ content: 'child done' }, 'stop');
+    }
+    if ((match = /^run: (.*)$/s.exec(said))) return call('bash', { command: match[1] });
+    if ((match = /^bg: (.*)$/s.exec(said))) return call('bg_run', { command: match[1] });
+    if ((match = /^agent: (.*)$/s.exec(said))) return call('Agent', { description: 'run a command', prompt: `child runs: ${match[1]}`, subagent_type: 'explore' });
+    chunk({ content: 'ok' }, 'stop');
+  });
+  const cwd = join(root, 'worktree');
+  const untilLong = async <T>(find: () => T | undefined, what: string): Promise<T> => {
+    const deadline = Date.now() + 30_000;
+    for (;;) {
+      const found = find();
+      if (found !== undefined) return found;
+      if (Date.now() >= deadline) throw new Error(`Timed out waiting for ${what}`);
+      await delay(20);
+    }
+  };
+  const extensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
+  const start = async (access: ReturnType<typeof normalize>, policyExtension?: string) => {
+    const events: Wire[] = [];
+    const exits: (Error | undefined)[] = [];
+    const stateDir = join(root, 'state', randomUUID());
+    await mkdir(stateDir, { recursive: true });
+    const runtime = await createPiAdapter(undefined, extensions, policyExtension).start({ id: randomUUID(), cwd, stateDir, access,
+      onEvent: event => events.push(event), onExit: error => exits.push(error) });
+    t.after(() => runtime.close());
+    const run = async (prompt: string, answer?: boolean) => {
+      const from = events.length;
+      await runtime.prompt(prompt);
+      if (answer !== undefined) {
+        const dialog = await untilLong(() => events.slice(from).find(event => event.type === 'extension_ui_request' && event.method === 'confirm'), `confirm for ${prompt}`);
+        await runtime.answer!(String(dialog.id), { confirmed: answer });
+      }
+      await untilLong(() => events.slice(from).find(event => event.type === 'prompt_done'), `end of ${prompt}`);
+      return events.slice(from);
+    };
+    const ended = (slice: Wire[], tool: string) => slice.find(event => event.type === 'tool_execution_end' && event.toolName === tool)!;
+    return { runtime, events, run, ended };
+  };
+
+  // 1. 按需确认: a bash call is asked over the host's dialog; allowed it runs, declined it is blocked with the fixed reason.
+  const ask = await start(normalize(presets.ask));
+  assert.deepEqual(ask.runtime.access?.(), normalize(presets.ask));
+  // the startup proof never reaches the page
+  assert.equal(ask.events.some(event => event.type === 'extension_ui_request' && String(event.message).includes('polyforgeExtension')), false);
+  let slice = await ask.run('run: echo asked-and-allowed', true);
+  const dialog = slice.find(event => event.type === 'extension_ui_request' && event.method === 'confirm')!;
+  assert.equal(dialog.title, 'pi 请求使用 bash');
+  assert.equal(dialog.message, 'echo asked-and-allowed');
+  assert.equal(ask.ended(slice, 'bash').isError, false);
+  assert.match(text(ask.ended(slice, 'bash').result as Wire), /asked-and-allowed/);
+  slice = await ask.run('run: echo declined', false);
+  assert.equal(text(ask.ended(slice, 'bash').result as Wire), reasons.declined('bash'));
+
+  // 2. 防误操作 with a denied command: blocked in bash and in the background-command tool, without a dialog.
+  const access = normalize({ ...presets.guard, deny: ['cmd:make deploy'] });
+  const guard = await start(access);
+  assert.deepEqual(guard.runtime.access?.(), access);
+  for (const [prompt, tool] of [['run: make deploy', 'bash'], ['bg: make deploy', 'bg_run']] as const) {
+    slice = await guard.run(prompt);
+    assert.equal(text(guard.ended(slice, tool).result as Wire), reasons.denied('cmd:make deploy', 'make deploy'), prompt);
+    assert.equal(slice.some(event => event.type === 'extension_ui_request' && event.method === 'confirm'), false, prompt);
+  }
+
+  // 3. A subagent runs under the same policy: its denied command is blocked, and one that needs a confirmation too.
+  slice = await guard.run('agent: make deploy');
+  assert.match(text(guard.ended(slice, 'Agent').result as Wire), new RegExp(reasons.denied('cmd:make deploy', 'make deploy').slice(0, 60).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  slice = await guard.run('agent: git push origin main');
+  assert.match(text(guard.ended(slice, 'Agent').result as Wire), /subagent cannot ask for/);
+  assert.equal(slice.some(event => event.type === 'extension_ui_request' && event.method === 'confirm'), false);
+
+  // 4. A policy extension that fails to load: the start fails, no session runs without it.
+  const broken = join(root, 'broken-policy.ts');
+  await writeFile(broken, 'export default function () { throw new Error("fixture policy refuses to load"); }\n');
+  await assert.rejects(start(access, broken), /fixture policy refuses to load|Failed to load extension/);
 });

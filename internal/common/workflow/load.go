@@ -202,6 +202,23 @@ type UncountedRewinds struct {
 type Defaults struct {
 	ModelCandidates []string
 	Tiers           map[string][]string
+	// Access is `defaults.access` as declared (nil = none): the layer under
+	// every step's own access.
+	Access *StepAccess `json:",omitempty"`
+}
+
+// StepAccess is an `access` map (a step's, `defaults.access`; auth-model
+// §4.1): the keys it declares, each "" (nil) when undeclared. Files is
+// one of AccessFilesScopes, Network one of AccessNetworkValues, Deny the
+// actions in declaration order — a class of AccessActionClasses or
+// `cmd:<glob>`, the glob trimmed and its blank runs folded to one space;
+// a declared empty list is non-nil. @polyforge/harness/access's StepAccess
+// is its TS twin, and its step compiler gives an undeclared key the
+// built-in default.
+type StepAccess struct {
+	Files   string   `json:",omitempty"`
+	Network string   `json:",omitempty"`
+	Deny    []string `json:",omitempty"`
 }
 
 // Resources is a step's declared resources (`resources`): the heavy-run
@@ -295,6 +312,10 @@ type Step struct {
 	// step's PF_PARAM_<NAME> environment variable; a parameter the
 	// definition never uses is allowed (a script may read it).
 	Params map[string]string
+	// Access is the step's composed `access` (nil = no layer declares a
+	// key): each key from the step's own map, else defaults.access; Deny is
+	// one layer's list, never merged.
+	Access *StepAccess `json:",omitempty"`
 
 	// varLines are the workflow.yaml lines of the vars' keys (a
 	// vars_files var's: its vars_files key) and path the
@@ -482,6 +503,13 @@ func (l *loader) load() *Lane {
 		return lane
 	}
 	lane.Steps = l.steps(file, off, stepsNode)
+	for i := range lane.Steps {
+		var under *StepAccess
+		if lane.Defaults != nil {
+			under = lane.Defaults.Access
+		}
+		lane.Steps[i].Access = composeAccess(lane.Steps[i].Access, under)
+	}
 
 	// lane-wide rules over the steps
 	onFail := false
@@ -785,6 +813,9 @@ func (l *loader) defaults(file string, off int, n *yaml.Node) *Defaults {
 	if t, ok := keys["tiers"]; ok {
 		d.Tiers = l.tiers(file, off, t, "defaults.tiers")
 	}
+	if a, ok := keys["access"]; ok {
+		d.Access = l.access(file, off, a, "defaults.access")
+	}
 	return d
 }
 
@@ -1040,7 +1071,130 @@ func (l *loader) step(file string, off int, n *yaml.Node, path string, seen map[
 	if v, ok := keys["params"]; ok {
 		s.Params = l.stepParams(file, off, v, join(path, "params"), &s)
 	}
+	if v, ok := keys["access"]; ok {
+		s.Access = l.access(file, off, v, join(path, "access"))
+	}
 	return s
+}
+
+// access decodes an `access` map (a step's, `defaults.access`): a
+// duplicate key is WFC-110; a session's key (AccessSessionOnlyHints), an
+// unknown key and a bad value are WFC-112 — a session's key with its
+// rewrite. It answers the keys it could read.
+func (l *loader) access(file string, off int, n *yaml.Node, path string) *StepAccess {
+	a := &StepAccess{}
+	if n.Kind != yaml.MappingNode {
+		l.at(CodeInvalidValue, file, off, n, path, "want a mapping of files, network and deny")
+		return a
+	}
+	keys := map[string]*yaml.Node{}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := n.Content[i], n.Content[i+1]
+		p := join(path, k.Value)
+		if _, dup := keys[k.Value]; dup {
+			l.at(CodeLaneFile, file, off, k, p, "duplicate key")
+			continue
+		}
+		keys[k.Value] = v
+		if hint, ok := AccessSessionOnlyHints[k.Value]; ok {
+			l.at(CodeInvalidValue, file, off, k, p, "%s", hint)
+			continue
+		}
+		if _, ok := accessKeys[k.Value]; !ok {
+			l.at(CodeInvalidValue, file, off, k, p, "%q is not an access key (a step's access takes files, network and deny)", k.Value)
+		}
+	}
+	if v, ok := keys["files"]; ok {
+		if s, good := l.stringValue(file, off, v, join(path, "files")); good {
+			if contains(AccessFilesScopes, s) {
+				a.Files = s
+			} else {
+				l.at(CodeInvalidValue, file, off, v, join(path, "files"), "%q is not a files scope (want any, workspace or read-only)", s)
+			}
+		}
+	}
+	if v, ok := keys["network"]; ok {
+		if s, good := l.stringValue(file, off, v, join(path, "network")); good {
+			if contains(AccessNetworkValues, s) {
+				a.Network = s
+			} else {
+				l.at(CodeInvalidValue, file, off, v, join(path, "network"), "%q is not a network value (want open or off)", s)
+			}
+		}
+	}
+	if v, ok := keys["deny"]; ok {
+		a.Deny = l.accessDeny(file, off, v, join(path, "deny"))
+	}
+	return a
+}
+
+// accessDeny decodes `access.deny`: each action a built-in class or a
+// `cmd:<glob>` whose glob, control characters aside (a tab folds like a
+// blank), trims to a command — kept trimmed with its blank runs folded to
+// one space — and each at most once.
+func (l *loader) accessDeny(file string, off int, n *yaml.Node, path string) []string {
+	if n.Kind != yaml.SequenceNode {
+		l.at(CodeInvalidValue, file, off, n, path, "want a list of actions")
+		return nil
+	}
+	out := []string{}
+	for i, c := range n.Content {
+		p := fmt.Sprintf("%s[%d]", path, i)
+		v, good := l.stringValue(file, off, c, p)
+		if !good {
+			continue
+		}
+		action := v
+		if !contains(AccessActionClasses, v) {
+			glob, isCmd := strings.CutPrefix(v, AccessCmdPrefix)
+			switch {
+			case !isCmd:
+				l.at(CodeInvalidValue, file, off, c, p, "%q is not an action (want push, destructive, install or cmd:<glob>)", v)
+				continue
+			case strings.ContainsFunc(strings.ReplaceAll(glob, "\t", " "), func(r rune) bool { return r < 0x20 || r == 0x7f }):
+				l.at(CodeInvalidValue, file, off, c, p, "%q: a cmd: glob holds no control character", v)
+				continue
+			case strings.TrimSpace(glob) == "":
+				l.at(CodeInvalidValue, file, off, c, p, "%q names no command (cmd:<glob>, e.g. cmd:docker push *)", v)
+				continue
+			}
+			action = AccessCmdPrefix + accessBlanks.ReplaceAllString(strings.TrimSpace(glob), " ")
+		}
+		if contains(out, action) {
+			l.at(CodeInvalidValue, file, off, c, p, "action %q is listed twice", action)
+			continue
+		}
+		out = append(out, action)
+	}
+	return out
+}
+
+// accessBlanks is a run of blanks a cmd: glob folds to one space.
+var accessBlanks = regexp.MustCompile(`[ \t]+`)
+
+// composeAccess composes a step's access from its own map over the layer
+// under it (defaults.access): each key from the nearest layer that
+// declares it, nil when neither declares one.
+func composeAccess(own, under *StepAccess) *StepAccess {
+	out := &StepAccess{}
+	for _, layer := range []*StepAccess{under, own} {
+		if layer == nil {
+			continue
+		}
+		if layer.Files != "" {
+			out.Files = layer.Files
+		}
+		if layer.Network != "" {
+			out.Network = layer.Network
+		}
+		if layer.Deny != nil {
+			out.Deny = layer.Deny
+		}
+	}
+	if out.Files == "" && out.Network == "" && out.Deny == nil {
+		return nil
+	}
+	return out
 }
 
 // MaxParamValueBytes bounds one parameter's value (a step entry's `params`

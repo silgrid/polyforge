@@ -34,7 +34,7 @@ function AddressHint() {
 function RestrictedNote() {
   const { draft } = useInlineGroup<{ protocol: ConnectionProtocol }>();
   return draft.protocol === 'openai-completions' ? null : <p className="pf-settings-muted pf-settings-connection-hint" role="note">
-    受限模式（项目内授权、只读）只支持 Chat Completions 协议。</p>;
+    隔离权限（项目内隔离、只读隔离）只支持 Chat Completions 协议。</p>;
 }
 
 /** A row in a group that only reads: Claude Code's gateway speaks Anthropic Messages, nothing else. */

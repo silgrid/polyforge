@@ -7,13 +7,15 @@
 #  - the old server, which no release changes: /bundle/dev still DEV_FROZEN (files, signatures), /bundle/dev2 still
 #    DEV2_FROZEN on both arches (files), online the same bytes as the files;
 #  - the distribution channel: DIST_CHANNEL given, VERSION newer than every live series and the index in the mirror;
+#    app: the mirror's live base/arm64 verifies (the arm64 host image the Mac app pairs with, MACSPLIT);
 #    a real run also asks the VM (read only, the publishing account's forced command): helpers = kit, no lock, mirror = VM, TLS ≥ 14 days;
 #  - full: Caddy pinned consistently (CADDY_IMAGE's local ID = CADDY_IMAGE_ID, its repo digest = CADDY_SOURCE's, the
 #    archived file's record = both; compose.linux.yaml names no digest of its own any more), base image B archived or
 #    buildable, the checkout's channel/envelope.mjs, site/build.mjs, kiri/base;
 #  - the last release / last full release recorded in the state (the smoke's start image);
 #  - the external fixtures (Playwright browsers, GTK libraries, certutil; full: rcodesign, Kiri runtime);
-#  - full: none of this version's image tags exists yet;
+#  - full: none of this version's image tags exists yet; image/full: an arm64 container runs (uname -m = aarch64 in the
+#    recorded arm64 host image: binfmt's qemu-aarch64 is registered, A2);
 #  - W/channel-before/<arch>: a verified copy of what /bundle/dev2 serves now (mac's UPGRADE.md {{VIA}}).
 # A dry run evaluates the local, read-only checks (no network, no Docker) and prints what a real run would find.
 set -euo pipefail
@@ -80,14 +82,11 @@ online_same() {   # the online channel serves the local files' bytes (manifest, 
   rm -rf "$tmp"
 }
 vm_ready() {   # read only: status of the VM against the kit and the mirror (publish-vm checks the same again)
-  local tmp h
+  local tmp
   tmp=$(mktemp -d)
   pub_ssh status --json --verify > "$tmp/vm.json" || { rm -rf "$tmp"; echo "取不到 VM 状态（$PUB_USER）"; return 1; }
   pfc_at "$MIRROR_ROOT" status --json --verify > "$tmp/mirror.json"
-  for h in pf-channel pf-channel-ssh; do
-    [[ $(jq -r --arg h "$h" '.helpers[$h]' "$tmp/vm.json") == "$(sha256sum "$VM_KIT/files/$h" | cut -d ' ' -f1)" ]] ||
-      { rm -rf "$tmp"; echo "VM 上的 $h 与 kit 不同"; return 1; }
-  done
+  vm_helpers_current "$tmp/vm.json" 2>&1 || { rm -rf "$tmp"; return 1; }
   [[ $(jq -r .lock "$tmp/vm.json") == free && $(jq -r .ledger.append_only "$tmp/vm.json") == true ]] ||
     { rm -rf "$tmp"; echo 'VM 锁被占或 ledger 不是 append-only'; return 1; }
   [[ $(channel_view "$tmp/vm.json" "$DIST_CHANNEL") == "$(channel_view "$tmp/mirror.json" "$DIST_CHANNEL")" ]] ||
@@ -153,14 +152,10 @@ apk_source_ok() {   # app/full: a pinned APK carries its source archive (android
 m_image_ok() {   # smoke-bundle's M start image (common.sh M_*) is here with its recorded ID
   [[ $(docker image inspect --format '{{.Id}}' "$M_IMAGE_amd64" 2> /dev/null) == "$M_IMAGE_ID_amd64" ]] || { echo "$M_IMAGE_amd64 不在或 ID 不是 $M_IMAGE_ID_amd64"; return 1; }
 }
-mac_archive_ok() {   # app: the last image release's Mac export is archived, intact and seedless (stage0 ≥ 2)
-  local dir
-  dir=$(mac_base_dir "${FULL_VERSION:-?}")
-  [[ -f $dir/base.json && -f $dir/base.tar.zst ]] || { echo "$dir 没有 base.json/base.tar.zst（先发一次 image 或 full）"; return 1; }
-  [[ $(sha256sum "$dir/base.tar.zst" | cut -d ' ' -f1) == "$(jq -r .sha256 "$dir/base.json")" ]] || { echo "$dir 的 base.tar.zst 与 base.json 不符"; return 1; }
-  jq -e '.stage0 >= 2' "$dir/base.json" > /dev/null || { echo "$dir 的镜像不是无种子镜像（stage0 < 2）"; return 1; }
-  echo "Mac 镜像存档 $dir（$(jq -r '"\(.version) L\(.level) stage0 \(.stage0)"' "$dir/base.json")）"
-}
+# mac_base_live: app: the channel's live base/arm64 in the mirror verifies (key id, channel, kind base, linux/arm64): the
+# arm64 host image the Mac app pairs with (MACSPLIT; the mac step reads it again). Read with the checkout's envelope.mjs:
+# the freeze has not run yet.
+mac_base_live() { P=$APPS live_mac_base "$MIRROR_ROOT" "$DIST_CHANNEL"; }
 images_recorded() {
   local arch image id
   for arch in "${ARCHES[@]}"; do
@@ -194,7 +189,7 @@ verdict "/bundle/$CHANNEL 仍冻结在 $DEV2_FROZEN（两个架构的文件）" 
 verdict "版本 $VERSION 新于频道 ${DIST_CHANNEL:-?} 的全部上线系列（镜像目录 $MIRROR_ROOT）" mirror_newer
 verdict '上次 full 发布的状态（冒烟起点镜像）' state_full
 verdict "Bundle 的 requires.base $BUNDLE_REQUIRES_BASE ≤ 镜像 level $BASE_LEVEL（level-1 主机照常收到）" test "$BUNDLE_REQUIRES_BASE" -le "$BASE_LEVEL"
-[[ $MODE != app ]] || verdict '上次镜像发布的 Mac 镜像存档（app 用它打包）' mac_archive_ok
+[[ $MODE != app ]] || verdict "频道 ${DIST_CHANNEL:-?} 有验过签的 base/arm64（Mac 应用配对的主机镜像，镜像目录 $MIRROR_ROOT）" mac_base_live
 ! stages_kind "$MODE" android || verdict 'Android APK 与其源码存档（只随 app/full 发布）' apk_source_ok
 if builds_images "$MODE"; then
   verdict "caddy 钉值一致（记录 $ARTIFACTS/caddy/caddy.json、compose.linux.yaml 无别的 digest）" caddy_static
@@ -205,6 +200,7 @@ if dry; then
   note "VM（只读，$PUB_USER）：status --json --verify；helper sha = kit、无锁、ledger +a、$DIST_CHANNEL 与镜像目录一致；dl 与主页证书 ≥ 14 天"
   note "Docker：docker info；记录的起点镜像 ID：${FULL_IMAGE_amd64:-<last-full 缺>} ${FULL_IMAGE_ID_amd64:-}；$CADDY_IMAGE = $CADDY_IMAGE_ID、RepoDigests 含 ${CADDY_SOURCE##*@}"
   [[ $MODE == bundle ]] || note "full：$(host_tag '{arm64,amd64}') 尚不存在；$SSHD_IMAGE 在本机；docker buildx 可用"
+  ! builds_images "$MODE" || note "arm64 运行探针：docker run --platform linux/arm64 ${FULL_IMAGE_arm64:-<last-full arm64>} 的 uname -m 必须是 aarch64（binfmt 重启后会丢：tonistiigi/binfmt --install arm64 重新注册）"
   for arch in "${ARCHES[@]}"; do
     note "频道快照：$PUBLIC/bundle/$CHANNEL/$arch/{manifest.json,manifest.sig,bundle-<当前>-$arch.zip} → $W/channel-before/$arch/（验签、核 sha）"
   done
@@ -218,6 +214,7 @@ verdict "dl 与主页证书 ≥ 14 天" tls_days
 verdict 'Docker 可用' docker info --format '{{.ServerVersion}}'
 verdict "$CADDY_IMAGE 在本机，ID 与来源 digest 是钉值" caddy_pinned
 verdict '起点镜像在本机且 ID 与记录一致' images_recorded
+! builds_images "$MODE" || verdict "arm64 容器能运行：$FULL_IMAGE_arm64 里 uname -m = aarch64（binfmt 的 qemu-aarch64）" arm64_runs "$FULL_IMAGE_arm64"
 ! in_plan "$MODE" smoke-bundle || verdict "smoke-bundle 的 M 起点镜像 $M_IMAGE_amd64 在本机且 ID 一致" m_image_ok
 if builds_images "$MODE"; then
   verdict 'docker buildx 可用' docker buildx version

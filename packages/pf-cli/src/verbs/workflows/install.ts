@@ -25,8 +25,9 @@ import { emitJSON, onlyFlags, S, stringFlag } from './common.ts';
 import { diffFiles, type FileDiff } from './diff.ts';
 import { FileDiffT } from './publish.ts';
 import {
-  contractText, hostLanes, hubFor, judgeLane, looserText, onRegistry, parseRef, readPublicVersion, refText, registryCli, textMap,
-  WorkflowDeleted, withStaged, workflowsUninstall, type VersionRef,
+  contractText, hostLanes, hubFor, judgeLane, looserRefusal, looserText, onRegistry, parseRef, readPublicVersion, refText, registryCli, textMap,
+  inProject, reasonOf, ReasonWorkflowProjectScoped, scopeText, WorkflowDeleted, WorkflowScopeProject, withHint, withStaged, workflowsUninstall,
+  type VersionRef,
 } from './registry.ts';
 
 /** WorkflowsInstallInput: the project, the workflow and its version (null = the newest), the re-pin, the confirmation. */
@@ -49,6 +50,9 @@ export interface InstallPlan {
   /** the workflow's status (active|deleted) and newest version */
   status: string;
   latest: number;
+  /** the workflow's scope (global|project) and, for a project workflow, its project's name */
+  workflow_scope: string;
+  workflow_project: string;
   /** the project's install it replaces (null: a new install) */
   from: api.WorkflowInstall | null;
   policy_summary: LaneAccessSummary | null;
@@ -65,7 +69,7 @@ export interface InstallPlan {
 export async function workflowsInstallPlan(cli: CliContext, input: WorkflowsInstallInput): Promise<InstallPlan> {
   if (input.project === '') throw new Error('workflows install: name the project (--project <p>)');
   if (!WORKFLOW_NAME_RE.test(input.name)) throw new Error(`workflows install: ${JSON.stringify(input.name)} is not a workflow name`);
-  const { root } = await hostLanes(cli);
+  const { root } = await hostLanes(cli, 'workflows install');
   const hub = await hubFor(cli, input.project);
   const ref: VersionRef = { name: input.name, version: input.version ?? null };
   const pv = await readPublicVersion(hub, ref);
@@ -74,6 +78,9 @@ export async function workflowsInstallPlan(cli: CliContext, input: WorkflowsInst
   const version = pv.version.version;
   const at = refText(input.name, version);
   const blockers: string[] = [];
+  if (pv.workflow.scope === WorkflowScopeProject && !inProject(pv.workflow, input.project)) {
+    blockers.push(`${input.name} belongs to ${scopeText(pv.workflow)}: a project workflow installs in its own project only — its publisher may widen it to global (pf workflows widen ${input.name})`);
+  }
   if (pv.workflow.status === WorkflowDeleted) blockers.push(`${input.name} was deleted by its publisher: it takes no new install or upgrade (an installed version keeps running its pinned work items; clone it to keep maintaining it)`);
   const judged = await withStaged(input.name, pv.files, (dir) => {
     const j = judgeLane(dir, root);
@@ -84,13 +91,15 @@ export async function workflowsInstallPlan(cli: CliContext, input: WorkflowsInst
   });
   if (judged.summary === null) blockers.push(`this host's lane loader cannot read ${at} (${contractText(judged.errors)}), so its access cannot be judged here — install it from a host whose release reads it`);
   const looser = [...(judged.summary?.looser ?? [])];
-  if (looser.length > 0 && input.confirmRelaxations !== true) blockers.push(`${at} is looser than the default access — ${looserText(looser)}; confirm it (--yes)`);
+  const wait = looserRefusal(at, looser, input.confirmRelaxations === true);
+  if (wait !== null) blockers.push(wait);
   let before = new Map<string, string>();
-  if (from !== null && from.version !== version) before = textMap((await readPublicVersion(hub, { name: input.name, version: from.version })).files);
+  if (from !== null && from.version !== version) before = textMap((await readPublicVersion(hub, { name: input.name, version: from.version }, pv.workflow)).files);
   const after = from !== null && from.version === version ? before : textMap(pv.files);
   return {
     project: input.project, name: input.name, version, content_hash: pv.version.content_hash, status: pv.workflow.status,
-    latest: pv.workflow.latest_version, from, policy_summary: judged.summary, looser, review: judged.review,
+    latest: pv.workflow.latest_version, workflow_scope: pv.workflow.scope, workflow_project: pv.workflow.project || pv.workflow.project_id || '',
+    from, policy_summary: judged.summary, looser, review: judged.review,
     diff: from !== null && from.version === version ? [] : diffFiles(before, after), repin_unclaimed: input.repinUnclaimed ?? true, blockers,
   };
 }
@@ -102,9 +111,18 @@ export async function workflowsInstallPlan(cli: CliContext, input: WorkflowsInst
 export async function workflowsInstall(cli: CliContext, input: WorkflowsInstallInput): Promise<{ plan: InstallPlan; result: api.WorkflowInstallResult }> {
   const plan = await workflowsInstallPlan(cli, input);
   if (plan.blockers.length > 0) throw new Error(`workflows install: ${plan.blockers.join('; ')}`);
-  const hub = await hubFor(cli, input.project);
-  const result = await onRegistry(hub.installWorkflow(plan.project, plan.name, { version: plan.version, repin_unclaimed: plan.repin_unclaimed }));
-  return { plan, result };
+  return { plan, result: await sendInstall(cli, plan) };
+}
+
+/** sendInstall: the install of the judged version; AIHub's refusals keep their code and reason, with the next move added. */
+async function sendInstall(cli: CliContext, plan: InstallPlan): Promise<api.WorkflowInstallResult> {
+  const hub = await hubFor(cli, plan.project);
+  try {
+    return await onRegistry(hub.installWorkflow(plan.project, plan.name, { version: plan.version, repin_unclaimed: plan.repin_unclaimed }));
+  } catch (e) {
+    if (reasonOf(e) === ReasonWorkflowProjectScoped) throw withHint(e, `a project workflow installs in its own project only; its publisher may widen it to global (pf workflows widen ${plan.name})`);
+    throw e;
+  }
 }
 
 // ---- the CLI face ---------------------------------------------------------------------
@@ -118,7 +136,7 @@ const LooserT = go.struct<LooserKey>('access.LooserKey', () => [go.field('step',
 const InstallDocT: GoType<InstallDoc> = go.struct<InstallDoc>('cli.installDoc', () => [
   go.field('plan', go.struct('cli.installPlan', () => [
     go.field('project', S), go.field('name', S), go.field('version', go.int), go.field('content_hash', S), go.field('status', S),
-    go.field('latest', go.int), go.field('from', go.ptr(api.WorkflowInstall)), go.field('policy_summary', go.any), go.field('looser', go.slice(LooserT)),
+    go.field('latest', go.int), go.field('workflow_scope', S), go.field('workflow_project', S), go.field('from', go.ptr(api.WorkflowInstall)), go.field('policy_summary', go.any), go.field('looser', go.slice(LooserT)),
     go.field('review', go.any), go.field('diff', go.slice(FileDiffT)), go.field('repin_unclaimed', go.bool), go.field('blockers', go.slice(S)),
   ])),
   go.field('result', go.ptr(api.WorkflowInstallResult)),
@@ -130,13 +148,14 @@ function installText(plan: InstallPlan, result: api.WorkflowInstallResult | null
   let b = plan.from === null ? `install ${at} in project ${plan.project}\n`
     : plan.from.version === plan.version ? `install ${at} in project ${plan.project} (already installed)\n`
     : `${plan.from.version < plan.version ? 'upgrade' : 'move'} ${plan.name} in project ${plan.project}: v${plan.from.version} → v${plan.version}\n`;
+  b += `  scope: ${scopeText({ scope: plan.workflow_scope, project: plan.workflow_project })}\n`;
   if (plan.latest > plan.version) b += `  a newer version exists: v${plan.latest}\n`;
   b += plan.looser.length === 0 ? '  access: no step loosens the default\n' : `  access: looser than the default — ${looserText(plan.looser)}\n`;
   for (const r of plan.review) b += r.kind === 'script' ? `  review  script ${r.path} sha256 ${r.sha256}\n` : `  review  key ${r.path} = ${r.value}\n`;
   if (plan.from !== null) for (const d of plan.diff) b += `  ${d.status.padEnd(8)} ${d.path} +${d.added} −${d.removed}\n`;
   for (const r of plan.blockers) b += `blocked: ${r}\n`;
   if (result !== null) {
-    b += `installed ${refText(result.install.name, result.install.version)} in project ${result.install.project_id}\n`;
+    b += `installed ${refText(result.install.name, result.install.version)} in project ${plan.project}\n`;
     const ids = result.repinned ?? [];
     b += plan.repin_unclaimed ? `re-pinned ${ids.length} unclaimed work item(s)${ids.length > 0 ? ': ' + ids.join(', ') : ''}\n` : 'unclaimed work items keep their pin (--no-repin)\n';
   }
@@ -159,7 +178,7 @@ export async function runWorkflowsInstall(cli: CliContext, fs: FlagSet, args: st
   const plan = await workflowsInstallPlan(cli, input);
   let result: api.WorkflowInstallResult | null = null;
   if (plan.blockers.length === 0 && fs.lookup('dry-run')!.value.string() !== 'true') {
-    result = await onRegistry((await hubFor(cli, project)).installWorkflow(project, plan.name, { version: plan.version, repin_unclaimed: plan.repin_unclaimed }));
+    result = await sendInstall(cli, plan);
   }
   if (cli.json) {
     emitJSON(cli, InstallDocT, { plan: { ...plan, policy_summary: plan.policy_summary, review: plan.review.map(reviewJSONOf) }, result });
@@ -190,5 +209,5 @@ export async function runWorkflowsUninstall(cli: CliContext, fs: FlagSet, args: 
   registryCli(cli);
   const removed = await workflowsUninstall(cli, { project, name: ref.name });
   if (cli.json) emitJSON(cli, UninstallT, removed);
-  else cli.stdout.write(`uninstalled ${refText(removed.name, removed.version)} from project ${removed.project_id}; its pinned work items keep running it, and a new work item can no longer choose it\n`);
+  else cli.stdout.write(`uninstalled ${refText(removed.name, removed.version)} from project ${project}; its pinned work items keep running it, and a new work item can no longer choose it\n`);
 }

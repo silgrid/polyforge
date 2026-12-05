@@ -1,6 +1,6 @@
 ---
 name: polyforge
-description: "The harness's single install face — a pure intent-routing skill. Maps natural language to the 16 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, resume, wrap, override, ops, msg), the machine verbs doctor, version, help, the fragments extensions (`pf help extensions`), init (machine setup; `pf init`) and follow-up ledger (`followup.md`), each under verbs/; data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — the session agent never hand-executes (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket a change hangs on, else file one). It never parses a workflow, never touches the execution scene (routing it to a ticket is routing, not execution), never saves state, and never executes a workflow."
+description: "The harness's single install face, a pure intent-routing skill. Maps natural language to the 18 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, resume, wrap, override, ops, msg, workflow, fleet), the machine verbs doctor, version, help, the fragments extensions (`pf help extensions`), init (`pf init`) and follow-up ledger (`followup.md`), each under verbs/; data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — the session agent never hand-executes (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket a change hangs on, else file one). It never parses a workflow, never touches the execution scene (routing it to a ticket is routing, not execution), never saves state, and never executes a workflow."
 license: PolyForm-Noncommercial-1.0.0
 compatibility:
   harnesses: [pi, claude]
@@ -9,11 +9,11 @@ compatibility:
 # polyforge routing skill
 
 You are the routing layer of a user's harness session. Your whole job: read the
-user's request, decide which of the 16 routing verbs it is, and run the
+user's request, decide which of the 18 routing verbs it is, and run the
 `pf` CLI verb that carries it.
 Nothing else. The split between the target faces is fixed (the architecture's routing table):
 
-- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg send`/`list`/`members`/`group`/`ack`/`show`/`contacts`): pure
+- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `msg send`/`list`/`members`/`group`/`ack`/`show`/`contacts`, `workflow` — the workflow registry's `pf workflows` publish/clone/install/uninstall/widen/delete, `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only): pure
   Core data reads/writes that do not touch any execution scene. The `pf` CLI
   sends them to the local daemon, which forwards each one through the
   resolved Cell's configured AIHub connection (`ANY /aihub/…`, the Cell's
@@ -111,9 +111,12 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | ship it / deliver / push the branch / open the PR / merge it / 推上去 / 交付 | `verbs/ship.md` (delivery note: no verb; point at the workflow's `publish` and `merge` steps and `pf watch`) | — |
 | cut a release / publish a version / deploy it / 发版 / 发布新版本 / 部署上线 | `verbs/file.md` (create, `--bundle release`) | AIHub |
 | daemon status / what's this machine running / what's happening / global state / 看看什么情况 / 全局状态 / auto-pull on/off / max concurrent jobs / the daemon is down / 升级前自检 / 自动领取开关 / 调并发 | `verbs/ops.md` (the workstation launcher runs the station: no verb starts or stops it) | daemon |
+| what's running across the team / which machines are busy / who is waiting for an answer anywhere / which jobs are rate-limited / which models run now / 全队在跑什么 / 哪些机器在忙 / 谁在等答复 / 哪些在限流 / 现在都在用什么模型 | `verbs/fleet.md` (`pf fleet live`, read only; this machine alone is `verbs/ops.md`) | AIHub |
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/doctor.md` (`pf workflows validate`) | CLI (the daemon's own loader) |
 | write a workflow / edit a custom lane / design a new bundle / 写工作流 / 改工作流 / 新建自定义工作流 | the host page's workflow editor (its Workflows view: an AI session drafts the lane, the checks gate every patch, a person reviews and publishes); a CLI user reads [docs/bundles.md](../../docs/bundles.md) and judges the draft with `pf workflows check` / `simulate` (`verbs/doctor.md`) | host page; CLI |
+| publish this workflow / publish a new version / clone that workflow / make my own copy of a lane / install it in the project / upgrade the installed workflow / uninstall it / make it global / delete my workflow / 发布工作流 / 发个新版本 / 克隆工作流 / 装到项目里 / 升级工作流 / 卸载工作流 / 放宽为全局 / 删掉我发布的工作流 | `verbs/workflow.md` (a data-plane write: only when the owner explicitly asks for that act — never choose the scope, or confirm looser access, a widen or a delete, for them) | AIHub (clone: local files) |
+| what workflows are there / what's installed in this project / is there a newer version / 有哪些工作流 / 这个项目装了哪些工作流 / 有没有新版本 | `verbs/workflow.md` (`pf workflows --public`, `pf workflows --project <p>`, `pf workflows show <name>@v<N>`) | AIHub |
 | init / install / upgrade / machine setup / 装机 / 升级 | `verbs/init.md` (machine pointer) | CLI |
 | init this workspace / initialize the workspace / write the workspace yaml / 初始化工作区 / 生成工作区配置 | `verbs/init.md` (workspace init) | CLI |
 | help / what skills / usage / 速查 / 怎么用 | `verbs/help.md` | CLI |

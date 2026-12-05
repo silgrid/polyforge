@@ -50,10 +50,16 @@ func regLane(tag string) map[string]string {
 	}
 }
 
+// regPublishBody is a publish of files on base; base 0 names the global
+// scope (scopedBody names a project).
 func regPublishBody(files map[string]string, base int64) api.WorkflowPublishRequest {
 	archive, hash := regArchive(files)
-	return api.WorkflowPublishRequest{Base: base, Contract: 1, BuiltAgainst: "v0.3.0-dev.31", ContentHash: hash,
+	req := api.WorkflowPublishRequest{Base: base, Contract: 1, BuiltAgainst: "v0.3.0-dev.31", ContentHash: hash,
 		PolicySummary: json.RawMessage(`{"steps":{"build":{"network":"default"}}}`), Archive: archive}
+	if base == 0 {
+		req.Scope = api.WorkflowScopeGlobal
+	}
+	return req
 }
 
 // regEnv is the server env plus the registry's actors: alice and bob
@@ -504,6 +510,9 @@ func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
 	code, body := r.do(t, "POST", "/api/v1/work-items", r.alice,
 		map[string]any{"project": "alpha", "goal": "no bundle", "lane_pin": api.LanePin{Source: "builtin", Name: "develop"}}, nil)
 	r.wantErr(t, "a pin without a bundle", code, body, api.ErrCoreBadInput, "", http.StatusBadRequest)
+	unknown := &api.LanePin{Source: "public", Name: "nosuch", Version: 1, Hash: hash}
+	code, body, _ = r.createPinned(t, r.alice, "nosuch", unknown)
+	r.wantErr(t, "a public pin naming an unknown workflow", code, body, api.ErrCoreConflict, api.ReasonWorkflowNotInstalled, http.StatusConflict)
 	wrongHash := publicPin(v1)
 	wrongHash.Hash = hash
 	code, body, _ = r.createPinned(t, r.alice, "demo", wrongHash)
@@ -555,6 +564,11 @@ func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
 	if code, body := claim(bare.ID, "s-bad", &api.LanePin{Source: "public", Name: "demo", Version: 1, Hash: hash}); code != http.StatusConflict {
 		t.Fatalf("a first claim with a bad pin: %d %s", code, body)
 	}
+	// a pin naming an unknown workflow on a claim: 409, never the claim
+	// route's missing-work-item 404
+	_, _, typo := r.createPinned(t, r.alice, "typo", nil)
+	code, body = claim(typo.ID, "s-typo", &api.LanePin{Source: "public", Name: "typo", Version: 1, Hash: hash})
+	r.wantErr(t, "a first claim pinning an unknown workflow", code, body, api.ErrCoreConflict, api.ReasonWorkflowNotInstalled, http.StatusConflict)
 	if got := r.getWI(t, bare.ID); got.Status != api.StatusQueued || got.LanePin != nil {
 		t.Fatalf("a refused claim wrote: %+v", got)
 	}
@@ -566,6 +580,9 @@ func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
 	}
 	code, body = r.do(t, "PATCH", "/api/v1/work-items/"+bare.ID, r.alice, map[string]any{"lane_pin": nil}, nil)
 	r.wantErr(t, "a pin after the first claim", code, body, api.ErrCoreBadInput, "IMMUTABLE", http.StatusBadRequest)
+	if !strings.Contains(string(body), "lane_pin") {
+		t.Fatalf("the frozen-pin refusal does not name lane_pin: %s", body)
+	}
 
 	// a work item claimed first without a pin is never backfilled later
 	_, _, late := r.createPinned(t, r.alice, "demo", nil)
@@ -616,6 +633,26 @@ func TestRepinOnlyABlockedPublicPin(t *testing.T) {
 	code, body, got := repin(wi.ID, 2)
 	if code != http.StatusOK || got.LanePin == nil || got.LanePin.Version != 2 || got.Status != api.StatusBlocked {
 		t.Fatalf("repin a blocked work item: %d %s", code, body)
+	}
+	var withEvents struct {
+		Attrs struct {
+			Events []struct {
+				Type    string `json:"type"`
+				Actor   string `json:"actor"`
+				Payload struct {
+					From api.LanePin `json:"from"`
+					To   api.LanePin `json:"to"`
+					By   string      `json:"by"`
+				} `json:"payload"`
+			} `json:"events"`
+		} `json:"attrs"`
+	}
+	r.do(t, "GET", "/api/v1/work-items/"+wi.ID+"?include=events", r.key, nil, &withEvents)
+	evs := withEvents.Attrs.Events
+	last := evs[len(evs)-1]
+	if last.Type != "lane_repinned" || last.Actor != r.aliceID || last.Payload.By != "repin" ||
+		last.Payload.From != *publicPin(v1) || last.Payload.To != *got.LanePin {
+		t.Fatalf("the repin event: %+v", last)
 	}
 	// a builtin pin is never re-pinned
 	_, _, b := r.createPinned(t, r.alice, "develop", &api.LanePin{Source: "builtin", Name: "develop"})
@@ -678,7 +715,7 @@ func TestRegistryAbsentWithoutTheSchema(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/api/v1/workflows"}, {"GET", "/api/v1/workflows/demo"}, {"GET", "/api/v1/workflows/demo/versions/1"},
 		{"GET", "/api/v1/workflow-archives/" + strings.Repeat("a", 64)}, {"POST", "/api/v1/workflows/demo/versions"},
-		{"DELETE", "/api/v1/workflows/demo"}, {"GET", "/api/v1/projects/alpha/workflows"},
+		{"DELETE", "/api/v1/workflows/demo"}, {"POST", "/api/v1/workflows/demo/widen"}, {"GET", "/api/v1/projects/alpha/workflows"},
 		{"PUT", "/api/v1/projects/alpha/workflows/demo"}, {"DELETE", "/api/v1/projects/alpha/workflows/demo"},
 		{"POST", "/api/v1/work-items/" + created.ID + "/repin"},
 	} {

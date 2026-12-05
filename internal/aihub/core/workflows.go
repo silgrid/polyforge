@@ -21,8 +21,18 @@ package core
 // is the TS codec of the same format.
 //
 // Identity checks that need no row (a human user, a key not scoped to a
-// project) are the server's (server/workflows.go); the ones that need the
-// row (the original publisher, the admin's delete) are here.
+// project, the write right on a project a publish names) are the
+// server's (server/workflows.go); the ones that need the row (the
+// original publisher, the admin's or the project maintainer's delete, the
+// scope's visibility) are here.
+//
+// Scope (owner 12-05): a workflow is global (project_id NULL) or belongs
+// to one project. A project workflow is visible only to a caller who
+// reads that project (the caller's Viewer); to anyone else every read and
+// write here answers exactly what an unknown name answers. A scope only
+// widens (Widen). The name stays unique across the AIHub, so a base-0
+// publish of a name an invisible workflow holds still answers
+// WORKFLOW_NAME_TAKEN.
 
 import (
 	"bytes"
@@ -37,6 +47,34 @@ import (
 
 	"github.com/silgrid/polyforge/internal/common/api"
 )
+
+// Viewer is the caller's view of project workflows, read by the server
+// before any registry call: the store has one connection, so nothing is
+// looked up while a registry transaction holds it.
+type Viewer struct {
+	// Admin: a global admin reads every project.
+	Admin bool
+	// Scope is the api key's project scope ("" = unscoped): a key scoped to
+	// another project sees none of its workflows.
+	Scope string
+	// Roles maps each project the user is a member of to its role.
+	Roles map[string]string
+}
+
+// Sees answers whether the viewer reads projectID's project workflows
+// (the project read rule: a member of any role, or a global admin).
+func (v Viewer) Sees(projectID string) bool {
+	if v.Scope != "" && v.Scope != projectID {
+		return false
+	}
+	return v.Admin || v.Roles[projectID] != ""
+}
+
+// Maintains answers whether the viewer maintains projectID (a project
+// workflow's delete right).
+func (v Viewer) Maintains(projectID string) bool {
+	return (v.Scope == "" || v.Scope == projectID) && v.Roles[projectID] == "maintainer"
+}
 
 // RegistryManager is the workflow registry's persistence.
 type RegistryManager struct {
@@ -156,24 +194,35 @@ func scanVersion(scan func(dest ...any) error) (api.WorkflowVersion, error) {
 	return v, nil
 }
 
-// workflowCols reads a workflow row with its publisher's display name and
-// newest version number.
-const workflowCols = `w.name, w.publisher_user_id, COALESCE(u.display_name,''), w.derived_from, w.status, w.created_at,
+// workflowCols reads a workflow row with its publisher's display name,
+// its scope's project (id and name) and its newest version number.
+const workflowCols = `w.name, w.publisher_user_id, COALESCE(u.display_name,''), w.derived_from, w.status,
+	w.project_id, COALESCE(p.name,''), w.created_at,
 	w.deleted_at, w.deleted_by, COALESCE((SELECT MAX(version) FROM workflow_versions v WHERE v.name=w.name), 0)`
 
-const workflowFrom = ` FROM workflows w LEFT JOIN users u ON u.id = w.publisher_user_id`
+const workflowFrom = ` FROM workflows w LEFT JOIN users u ON u.id = w.publisher_user_id LEFT JOIN projects p ON p.id = w.project_id`
 
 func scanWorkflow(scan func(dest ...any) error) (api.Workflow, error) {
 	var w api.Workflow
-	var derived, deletedAt, deletedBy sql.NullString
-	if err := scan(&w.Name, &w.PublisherUserID, &w.PublisherName, &derived, &w.Status, &w.CreatedAt,
-		&deletedAt, &deletedBy, &w.LatestVersion); err != nil {
+	var derived, project, deletedAt, deletedBy sql.NullString
+	var projectName string
+	if err := scan(&w.Name, &w.PublisherUserID, &w.PublisherName, &derived, &w.Status, &project, &projectName,
+		&w.CreatedAt, &deletedAt, &deletedBy, &w.LatestVersion); err != nil {
 		return w, err
 	}
 	w.DerivedFrom = nullStringPtr(derived)
 	w.DeletedAt = nullStringPtr(deletedAt)
 	w.DeletedBy = nullStringPtr(deletedBy)
+	w.Scope = api.WorkflowScopeGlobal
+	if project.Valid {
+		w.Scope, w.ProjectID, w.ProjectName = api.WorkflowScopeProject, project.String, projectName
+	}
 	return w, nil
+}
+
+// visible answers whether v sees w (a global workflow: always).
+func visible(w *api.Workflow, v Viewer) bool {
+	return w.ProjectID == "" || v.Sees(w.ProjectID)
 }
 
 // latestOf answers the newest version of name (no files); nil when none.
@@ -188,9 +237,9 @@ func latestOf(q queryRower, name string, latest int64) (*api.WorkflowVersion, er
 	return &v, nil
 }
 
-// Catalog answers the active workflows by name, each with its newest
-// version; includeDeleted adds the tombstones.
-func (m *RegistryManager) Catalog(includeDeleted bool) (*api.WorkflowCatalog, error) {
+// Catalog answers the active workflows see sees by name, each with its
+// newest version; includeDeleted adds the tombstones.
+func (m *RegistryManager) Catalog(includeDeleted bool, see Viewer) (*api.WorkflowCatalog, error) {
 	q := `SELECT ` + workflowCols + workflowFrom
 	if !includeDeleted {
 		q += ` WHERE w.status='active'`
@@ -199,18 +248,24 @@ func (m *RegistryManager) Catalog(includeDeleted bool) (*api.WorkflowCatalog, er
 	if err != nil {
 		return nil, err
 	}
-	var out []api.Workflow
+	var all []api.Workflow
 	for rows.Next() {
 		w, err := scanWorkflow(rows.Scan)
 		if err != nil {
 			rows.Close()
 			return nil, err
 		}
-		out = append(out, w)
+		all = append(all, w)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	var out []api.Workflow
+	for i := range all {
+		if visible(&all[i], see) {
+			out = append(out, all[i])
+		}
 	}
 	for i := range out {
 		if out[i].Latest, err = latestOf(m.db, out[i].Name, out[i].LatestVersion); err != nil {
@@ -235,10 +290,23 @@ func loadWorkflow(q queryRower, name string) (*api.Workflow, error) {
 	return &w, nil
 }
 
-// Workflow answers one workflow (a tombstone included) with every version
-// ascending and its newest one.
-func (m *RegistryManager) Workflow(name string) (*api.Workflow, error) {
-	w, err := loadWorkflow(m.db, name)
+// loadVisible answers one workflow row see sees: an invisible one is the
+// same CORE-404 as an unknown name.
+func loadVisible(q queryRower, name string, see Viewer) (*api.Workflow, error) {
+	w, err := loadWorkflow(q, name)
+	if err != nil {
+		return nil, err
+	}
+	if !visible(w, see) {
+		return nil, Fail(api.ErrCoreNotFound, "", "workflow %q", name)
+	}
+	return w, nil
+}
+
+// Workflow answers one workflow see sees (a tombstone included) with every
+// version ascending and its newest one.
+func (m *RegistryManager) Workflow(name string, see Viewer) (*api.Workflow, error) {
+	w, err := loadVisible(m.db, name, see)
 	if err != nil {
 		return nil, err
 	}
@@ -264,8 +332,15 @@ func (m *RegistryManager) Workflow(name string) (*api.Workflow, error) {
 	return w, nil
 }
 
-// Version answers one version with its manifest.
-func (m *RegistryManager) Version(name string, version int64) (*api.WorkflowVersion, error) {
+// Version answers one version of a workflow see sees, with its manifest;
+// an unknown or invisible workflow answers as a missing version does.
+func (m *RegistryManager) Version(name string, version int64, see Viewer) (*api.WorkflowVersion, error) {
+	if _, err := loadVisible(m.db, name, see); err != nil {
+		if isNotFound(err) {
+			return nil, Fail(api.ErrCoreNotFound, "", "workflow %s@v%d", name, version)
+		}
+		return nil, err
+	}
 	return versionWithFiles(m.db, name, version)
 }
 
@@ -290,23 +365,49 @@ func versionWithFiles(q queryRower, name string, version int64) (*api.WorkflowVe
 	return &v, nil
 }
 
-// Archive answers the archive whose content hash is contentHash (any
-// workflow's: an equal hash is an equal archive); a tombstone's versions
-// included.
-func (m *RegistryManager) Archive(contentHash string) ([]byte, error) {
-	var archive []byte
-	err := m.db.QueryRow(`SELECT archive FROM workflow_versions WHERE content_hash=?1 LIMIT 1`, contentHash).Scan(&archive)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, Fail(api.ErrCoreNotFound, "", "workflow archive %s", contentHash)
+// Archive answers the archive whose content hash is contentHash, read
+// from a version of any workflow see sees (an equal hash is an equal
+// archive); a tombstone's versions included. Seen by none: the unknown
+// hash's CORE-404.
+func (m *RegistryManager) Archive(contentHash string, see Viewer) ([]byte, error) {
+	rows, err := m.db.Query(`SELECT v.archive, w.project_id FROM workflow_versions v JOIN workflows w ON w.name = v.name
+		WHERE v.content_hash=?1 ORDER BY w.project_id IS NOT NULL, v.name`, contentHash)
+	if err != nil {
+		return nil, err
 	}
-	return archive, err
+	type cand struct {
+		archive []byte
+		project sql.NullString
+	}
+	var cands []cand
+	for rows.Next() {
+		var c cand
+		if err := rows.Scan(&c.archive, &c.project); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		cands = append(cands, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, c := range cands {
+		if !c.project.Valid || see.Sees(c.project.String) {
+			return c.archive, nil
+		}
+	}
+	return nil, Fail(api.ErrCoreNotFound, "", "workflow archive %s", contentHash)
 }
 
 // Publish stores one new version of name, published by publisher (the
 // server already required a human user with an unscoped key): base 0
-// creates the name, base N adds N+1 when N is the newest and publisher is
-// the original publisher.
-func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, publisher string) (*api.WorkflowVersion, error) {
+// creates the name with its scope — global, or the project projectID the
+// server resolved and found the publisher may write, the new workflow
+// installed there in the same transaction — and base N adds N+1 to a
+// workflow see sees when N is the newest and publisher is the original
+// publisher (the scope inherited).
+func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, publisher, projectID string, see Viewer) (*api.WorkflowVersion, error) {
 	if !api.WorkflowNameRe.MatchString(name) {
 		return nil, Fail(api.ErrCoreBadInput, "", "workflow name %q: want ^[a-z][a-z0-9-]{0,39}$", name)
 	}
@@ -321,6 +422,22 @@ func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, p
 	}
 	if req.DerivedFrom != nil && req.Base > 0 {
 		return nil, Fail(api.ErrCoreBadInput, "", "derived_from is recorded with the name: only a base-0 publish carries it")
+	}
+	if req.Base == 0 {
+		switch req.Scope {
+		case api.WorkflowScopeGlobal:
+			if req.Project != "" {
+				return nil, Fail(api.ErrCoreBadInput, "", "a global workflow names no project (drop project, or publish with scope project)")
+			}
+		case api.WorkflowScopeProject:
+			if req.Project == "" || projectID == "" {
+				return nil, Fail(api.ErrCoreBadInput, "", "scope project needs project: the project the workflow belongs to")
+			}
+		case "":
+			return nil, Fail(api.ErrCoreBadInput, "", "scope is required with base 0: global, or project with project (there is no implicit global)")
+		default:
+			return nil, Fail(api.ErrCoreBadInput, "", "scope %q: want global or project", req.Scope)
+		}
 	}
 	var policy any
 	if p := bytes.TrimSpace(req.PolicySummary); len(p) > 0 && string(p) != "null" {
@@ -346,6 +463,12 @@ func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, p
 	defer tx.Rollback()
 	now := Now()
 	w, err := loadWorkflow(tx, name)
+	if err == nil && req.Base != 0 {
+		// a later version: the workflow must be one the publisher sees
+		if w, err = loadVisible(tx, name, see); err != nil && isNotFound(err) {
+			return nil, Fail(api.ErrCoreNotFound, "", "workflow %q (base %d names a version of a workflow that does not exist)", name, req.Base)
+		}
+	}
 	var version int64
 	switch {
 	case err != nil && !isNotFound(err):
@@ -354,8 +477,12 @@ func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, p
 		if req.Base != 0 {
 			return nil, Fail(api.ErrCoreNotFound, "", "workflow %q (base %d names a version of a workflow that does not exist)", name, req.Base)
 		}
-		if _, err := tx.Exec(`INSERT INTO workflows(name, publisher_user_id, derived_from, status, created_at)
-			VALUES (?1,?2,?3,'active',?4)`, name, publisher, nullableString(req.DerivedFrom), now); err != nil {
+		var project any // NULL: a global workflow
+		if projectID != "" {
+			project = projectID
+		}
+		if _, err := tx.Exec(`INSERT INTO workflows(name, publisher_user_id, derived_from, status, project_id, created_at)
+			VALUES (?1,?2,?3,'active',?4,?5)`, name, publisher, nullableString(req.DerivedFrom), project, now); err != nil {
 			return nil, err
 		}
 		version = 1
@@ -363,6 +490,16 @@ func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, p
 		if req.Base == 0 {
 			return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowNameTaken,
 				"workflow %q exists (a name is never reused): publish a new version with its newest version as base, or clone it under a new name", name)
+		}
+		if (req.Scope != "" && req.Scope != w.Scope) ||
+			(req.Project != "" && (w.ProjectID == "" || (req.Project != w.ProjectID && req.Project != w.ProjectName))) {
+			scope := w.Scope
+			if w.ProjectID != "" {
+				scope += " " + w.ProjectName
+			}
+			return nil, Fail(api.ErrCoreBadInput, "",
+				"the scope belongs to workflow %q (%s), not to a version: omit scope and project (a scope only widens: POST /api/v1/workflows/%s/widen)",
+				name, scope, name)
 		}
 		if w.PublisherUserID != publisher {
 			return nil, Fail(api.ErrAuthForbidden, "",
@@ -391,6 +528,13 @@ func (m *RegistryManager) Publish(name string, req api.WorkflowPublishRequest, p
 		name, version, req.ContentHash, req.Contract, req.BuiltAgainst, string(manifest), req.Archive, size, policy, now); err != nil {
 		return nil, err
 	}
+	if version == 1 && projectID != "" {
+		// a project workflow: installed in its project at once
+		if _, err := tx.Exec(`INSERT INTO workflow_installs(project_id, name, version, installed_by, installed_at)
+			VALUES (?1,?2,1,?3,?4)`, projectID, name, publisher, now); err != nil {
+			return nil, err
+		}
+	}
 	v, err := versionWithFiles(tx, name, version)
 	if err != nil {
 		return nil, err
@@ -407,24 +551,62 @@ func isNotFound(err error) bool {
 	return errors.As(err, &ae) && ae.Code == api.ErrCoreNotFound
 }
 
-// Delete tombstones name: the original publisher or a global admin. A
-// tombstone deleted again answers as it stands.
-func (m *RegistryManager) Delete(name, actor string, admin bool) (*api.Workflow, error) {
+// Delete tombstones name, a workflow see sees: a global one by its
+// original publisher or a global admin; a project one also by that
+// project's maintainer. A tombstone deleted again answers as it stands.
+func (m *RegistryManager) Delete(name, actor string, see Viewer) (*api.Workflow, error) {
 	tx, err := m.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	w, err := loadWorkflow(tx, name)
+	w, err := loadVisible(tx, name, see)
 	if err != nil {
 		return nil, err
 	}
-	if w.PublisherUserID != actor && !admin {
+	allowed := w.PublisherUserID == actor || see.Admin || (w.ProjectID != "" && see.Maintains(w.ProjectID))
+	if !allowed {
+		if w.ProjectID != "" {
+			return nil, Fail(api.ErrAuthForbidden, "", "only workflow %q's original publisher, an admin or project %s's maintainer deletes it", name, w.ProjectName)
+		}
 		return nil, Fail(api.ErrAuthForbidden, "", "only workflow %q's original publisher or an admin deletes it", name)
 	}
 	if w.Status != api.WorkflowDeleted {
 		if _, err := tx.Exec(`UPDATE workflows SET status='deleted', deleted_at=?2, deleted_by=?3 WHERE name=?1`,
 			name, Now(), actor); err != nil {
+			return nil, err
+		}
+		if w, err = loadWorkflow(tx, name); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+// Widen makes a project workflow see sees global: its original publisher
+// only (a scope never narrows; a global one answers as it stands; a
+// tombstone takes no change).
+func (m *RegistryManager) Widen(name, actor string, see Viewer) (*api.Workflow, error) {
+	tx, err := m.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	w, err := loadVisible(tx, name, see)
+	if err != nil {
+		return nil, err
+	}
+	if w.PublisherUserID != actor {
+		return nil, Fail(api.ErrAuthForbidden, "", "only workflow %q's original publisher widens its scope", name)
+	}
+	if w.Status == api.WorkflowDeleted {
+		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowDeleted, "workflow %q is deleted: its scope no longer changes", name)
+	}
+	if w.ProjectID != "" {
+		if _, err := tx.Exec(`UPDATE workflows SET project_id=NULL WHERE name=?1`, name); err != nil {
 			return nil, err
 		}
 		if w, err = loadWorkflow(tx, name); err != nil {
@@ -481,12 +663,14 @@ func (m *RegistryManager) Installs(projectID string) (*api.WorkflowInstallsList,
 }
 
 // Install installs, upgrades or moves name in projectID to req.Version
-// (0 = the newest); a tombstone takes no install. With RepinUnclaimed the
+// (0 = the newest); the workflow must be one see sees (else the unknown
+// name's CORE-404) and, a project workflow, projectID's own; a tombstone
+// takes no install. With RepinUnclaimed the
 // same transaction re-pins every work item of the project pinned to the
 // workflow and still inside the R2 window (queued, never claimed, no
 // claimed child of a bound parent) to the installed version, each with a
 // lane_repinned event.
-func (m *RegistryManager) Install(projectID, name string, req api.WorkflowInstallRequest, actor string) (*api.WorkflowInstallResult, error) {
+func (m *RegistryManager) Install(projectID, name string, req api.WorkflowInstallRequest, actor string, see Viewer) (*api.WorkflowInstallResult, error) {
 	if req.Version < 0 {
 		return nil, Fail(api.ErrCoreBadInput, "", "version must be a published version (0 = the newest)")
 	}
@@ -495,9 +679,13 @@ func (m *RegistryManager) Install(projectID, name string, req api.WorkflowInstal
 		return nil, err
 	}
 	defer tx.Rollback()
-	w, err := loadWorkflow(tx, name)
+	w, err := loadVisible(tx, name, see)
 	if err != nil {
 		return nil, err
+	}
+	if w.ProjectID != "" && w.ProjectID != projectID {
+		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowProjectScoped,
+			"workflow %q belongs to project %s and installs there only (its publisher may widen it to global)", name, w.ProjectName)
 	}
 	if w.Status == api.WorkflowDeleted {
 		return nil, Fail(api.ErrCoreConflict, api.ReasonWorkflowDeleted, "workflow %q is deleted: it takes no new install", name)
@@ -605,7 +793,8 @@ func (m *RegistryManager) Uninstall(projectID, name string) (*api.WorkflowInstal
 // checkLanePinTx validates a work item's lane pin against its project and
 // bundle name: the shape per source, the name equal to bundle, and a
 // public pin naming an active workflow's version — with its hash — that
-// is the project's current install.
+// is the project's current install (an unknown workflow: CORE-409
+// WORKFLOW_NOT_INSTALLED, a tombstone WORKFLOW_DELETED).
 func checkLanePinTx(q queryRower, projectID string, bundle any, pin *api.LanePin) error {
 	name, _ := bundle.(string)
 	if name == "" {
@@ -633,6 +822,13 @@ func checkLanePinTx(q queryRower, projectID string, bundle any, pin *api.LanePin
 		return Fail(api.ErrCoreBadInput, "", "a public lane_pin carries a version (≥ 1) and its content hash (sha256:<hex>)")
 	}
 	w, err := loadWorkflow(q, pin.Name)
+	if isNotFound(err) {
+		// an unknown workflow is never installed: the same 409 as an
+		// uninstalled one, so a claim carrying such a pin is never mistaken
+		// for the claim route's missing-work-item CORE-404
+		return Fail(api.ErrCoreConflict, api.ReasonWorkflowNotInstalled,
+			"lane_pin names workflow %q, which does not exist: install a published workflow first (pf workflows install)", pin.Name)
+	}
 	if err != nil {
 		return err
 	}

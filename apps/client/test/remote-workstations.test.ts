@@ -109,6 +109,30 @@ test('updating keeps the id; a new address drops the install parameters; an empt
   assert.equal((await store.update('r-0000000000000000', { name: 'x' })).ok, false);
 });
 
+test('the installer\'s move of an HTTP host to HTTPS on the same host and port keeps its install parameters, as HTTPS, with the CA', async () => {
+  const dir = await profile();
+  const store = new RemoteWorkstations(dir);
+  await store.load();
+  const ca = hostCa(root.pem)!.pem;
+  const http = { ...install, scheme: 'http' as const, port: 8080 };
+  const office = await added(store, { name: '办公室', origin: 'http://office.example.com:8080', key: 'k', install: http, proxy: 'direct' });
+  const moved = await store.update(office.id, { origin: 'https://office.example.com:8080', ca });
+  assert.deepEqual(moved, { ok: true, record: { id: office.id, name: '办公室', origin: 'https://office.example.com:8080',
+    install: { ...http, scheme: 'https' }, proxy: 'direct', ca } });
+  assert.equal(await store.readKey(office.id), 'k');
+  // Port 80 keeps its number over HTTPS.
+  const lab = await added(store, { name: '实验室', origin: 'http://10.0.0.5', key: 'k', install: { ...http, host: '10.0.0.5', port: 80 } });
+  assert.deepEqual(await store.update(lab.id, { origin: 'https://10.0.0.5:80' }), { ok: true, record: { id: lab.id, name: '实验室',
+    origin: 'https://10.0.0.5:80', install: { ...http, scheme: 'https', host: '10.0.0.5', port: 80 } } });
+  // Another host or port is another host: its install parameters go.
+  const third = await added(store, { name: '别处', origin: 'http://other.example.com:8080', key: 'k', install: { ...http, host: 'other.example.com' } });
+  assert.deepEqual(await store.update(third.id, { origin: 'https://other.example.com:8443' }),
+    { ok: true, record: { id: third.id, name: '别处', origin: 'https://other.example.com:8443' } });
+  const again = new RemoteWorkstations(dir);
+  assert.deepEqual(await again.load(), {});
+  assert.equal(again.list().length, 3);
+});
+
 test('each host\'s proxy mode and an HTTPS host\'s CA are saved with it, read back at start, and checked', async () => {
   const dir = await profile();
   const store = new RemoteWorkstations(dir);
