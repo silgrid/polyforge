@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { useClientState } from '../src/renderer/client-state.ts';
 import { ConnectionBar } from '../src/renderer/ConnectionBar.tsx';
+import { handleBack } from '../src/renderer/mobile-shell.ts';
 import { mergePreferences, terminalPreferences } from '../src/renderer/shell-preferences.ts';
 import { SettingsView } from '../src/renderer/SettingsView.tsx';
 import { call, workstationTransport } from '../src/renderer/transport.ts';
@@ -48,4 +49,6 @@ function Fixture() {
   </div>;
 }
 
+// A phone app's back button or gesture, as installMobileShell hands it to handleBack (the specs call it).
+Object.assign(window, { shellFixtureBack: () => handleBack() });
 createRoot(document.getElementById('root')!).render(<Fixture />);

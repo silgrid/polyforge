@@ -328,10 +328,10 @@ type Operations = {
   watch: [{ key: string; id: string; watch: string; resume?: true }, void];
   unwatch: [{ key: string; watch: string }, void];
   /**
-   * Starts a terminal in HOME, or in session `id`'s directory; its events arrive as packets on channel `terminal`.
-   * The host runs at most 4 on a page and 8 in all. With `attach` it takes the running terminal of that host id (its
-   * stream dropped, the page reloaded) onto channel `terminal` instead, with its output from byte `since`; `'gone'`
-   * when the host no longer runs it (detached too long, stopped, or the host restarted).
+   * Starts a terminal in the workspace root, or in session `id`'s directory; its events arrive as packets on channel
+   * `terminal`. The host runs at most 4 on a page and 8 in all. With `attach` it takes the running terminal of that host
+   * id (its stream dropped, the page reloaded) onto channel `terminal` instead, with its output from byte `since`;
+   * `'gone'` when the host no longer runs it (detached too long, stopped, or the host restarted).
    */
   openTerminal: [{ key: string; id?: string; terminal: string; cols: number; rows: number; attach?: { terminal: string; since: number } }, void | 'gone'];
   terminalInput: [{ key: string; terminal: string } & TerminalCommand, void];

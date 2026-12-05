@@ -110,8 +110,9 @@ test('Shell toolbar opens and closes the terminal panel for the active workstati
   await tool.click();
   await expect(tool).toHaveAttribute('aria-expanded', 'true');
   await expect(shell).toBeVisible();
-  // On the host's own page opening Shell starts a terminal in HOME; its 「+」 menu offers the open session's directory.
-  await expect(shell.getByRole('tab', { name: /^终端 1/ })).toHaveAttribute('title', / · 主目录 · 运行中$/);
+  // On the host's own page opening Shell starts a terminal in the workspace root; its 「+」 menu offers the open
+  // session's directory.
+  await expect(shell.getByRole('tab', { name: /^终端 1/ })).toHaveAttribute('title', / · 工作空间根目录 · 运行中$/);
   await shell.locator('summary[aria-label="新建终端的位置"]').click();
   await expect(shell.getByRole('menuitem', { name: '在会话目录新建终端', exact: true })).toHaveAttribute('title', '/fixture/work');
   await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
