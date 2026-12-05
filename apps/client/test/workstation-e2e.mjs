@@ -709,27 +709,41 @@ async function run() {
       // Before the runtime reports, the model title names only the requested model.
       await check(model).not.toHaveAttribute('title', /运行时/);
       const permission = page.getByRole('button', { name: /^会话权限，/ });
-      if (pi) {
-        const piPermissions = await page.request.get(`${origin}/api/sessions/${id}/permissions`);
-        assert.equal(piPermissions.status(), 200);
-        const { presets } = await piPermissions.json();
-        await permission.click();
-        const piMenu = page.getByRole('menu', { name: /Pi.*会话权限/i });
-        // The five presets are listed whether or not this host can start them; the host says why one cannot.
-        await check(piMenu.getByRole('menuitemradio', { name: /^只读隔离 · 隔离/ })).toBeVisible();
-        await check(piMenu.getByRole('menuitemradio', { name: /^项目内隔离 · 隔离/ })).toBeVisible();
-        assert.equal(presets.length, 5);
-        await page.keyboard.press('Escape');
-      } else {
-        await permission.click();
-        const permissionMenu = page.getByRole('menu', { name: 'Claude Code · 会话权限', exact: true });
-        await check(permissionMenu.getByRole('menuitemradio')).toHaveCount(1);
-        await permissionMenu.getByRole('menuitemradio', { name: /按需确认/ }).click();
-        await check(permission).toHaveAccessibleName(/^会话权限，已请求 按需确认，/);
+      // The menu is the host's preset table for this harness (GET …/permissions): the five presets by name and
+      // strength tag, the soft ones startable here (Pi's under the policy extension), a preset this host cannot start
+      // listed, not choosable, with the host's own reason.
+      const permissionsRead = await page.request.get(`${origin}/api/sessions/${id}/permissions`);
+      assert.equal(permissionsRead.status(), 200);
+      const table = await permissionsRead.json();
+      const caption = preset => preset.tag ? `${preset.label} · ${preset.tag}` : preset.label;
+      assert.deepEqual(table.presets.map(preset => [preset.id, caption(preset)]), [['allow-all', '全部放行'], ['ask', '按需确认 · 软约束'],
+        ['guard', '防误操作 · 软约束'], ['workspace', '项目内隔离 · 隔离'], ['read-only', '只读隔离 · 隔离']]);
+      assert.deepEqual(table.presets.filter(preset => preset.available).map(preset => preset.id).slice(0, 3), ['allow-all', 'ask', 'guard']);
+      assert.equal(table.requested.id, 'allow-all');
+      assert.equal(table.active, null);
+      await permission.click();
+      const permissionMenu = page.getByRole('menu', { name: `${pi ? 'pi' : 'Claude Code'} · 会话权限`, exact: true });
+      await check(permissionMenu.getByRole('menuitemradio')).toHaveCount(5);
+      for (const preset of table.presets) {
+        const item = permissionMenu.getByRole('menuitemradio', { name: caption(preset), exact: true });
+        await check(item).toHaveAttribute('aria-checked', String(preset.id === 'allow-all'));
+        if (preset.available) {
+          await check(item).not.toHaveAttribute('aria-disabled', 'true');
+          await check(item).toHaveAttribute('aria-description', preset.description);
+        } else {
+          assert.ok(preset.reason, `${exchange.harness} ${preset.id} is refused with a reason`);
+          await check(item).toHaveAttribute('aria-disabled', 'true');
+          await check(item).toHaveAttribute('aria-description', `${preset.description}本机不可用：${preset.reason}`);
+        }
+      }
+      if (pi) await page.keyboard.press('Escape');
+      else {
+        await permissionMenu.getByRole('menuitemradio', { name: '按需确认 · 软约束', exact: true }).click();
+        await check(permission).toHaveAccessibleName(/^会话权限，已请求 按需确认 · 软约束，/);
       }
       await sendOpeningStream(page, id, exchange.prompt);
       await verifyExchange(page, exchange);
-      if (!pi) await check(permission).toHaveAccessibleName('会话权限，已请求 按需确认，当前生效 按需确认');
+      if (!pi) await check(permission).toHaveAccessibleName('会话权限，已请求 按需确认 · 软约束，当前生效 按需确认 · 软约束');
       await check(model).toHaveAttribute('title', pi ? /；运行时 fixture \/ pi-standard · Effort 高$/ : /；运行时 fixture-opus · Effort 未报告$/);
       await effort.click();
       await page.getByRole('option', { name: '低', exact: true }).click();
