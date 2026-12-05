@@ -18,7 +18,7 @@ import type { ModelConnection } from '../model-connections.ts';
 import { HttpError } from '../http.ts';
 import { createSettingsService } from '../settings-service.ts';
 import { createStation } from '../station.ts';
-import { fixturePf } from './pf-fixture.ts';
+import { settingsStation } from './settings-station.ts';
 
 const chatModel = 'fixture/team-chat';
 const authDraft = { action: 'add', harness: 'pi', protocol: 'openai-completions', name: '团队网关',
@@ -354,37 +354,35 @@ test('Pi set-models refuses removing the default or a referenced model by name a
 
 test('one set-models write reads pf once however many models it removes, and a referenced one still refuses the whole write', async t => {
   const fx = await isolated(t);
-  // The settings fixture pf answers in the workspace and records each call there; it needs a config home.
+  // The settings station: its Cell files under a config home of the sandbox.
   const pf = join(fx.root, 'fake-pf');
-  await copyFile(new URL('./fixtures/pf-settings.mjs', import.meta.url), pf);
-  await chmod(pf, 0o700);
+  const station = settingsStation(fx.cwd, join(fx.root, 'config'));
   const configHome = process.env.XDG_CONFIG_HOME;
   process.env.XDG_CONFIG_HOME = join(fx.root, 'config');
   t.after(() => {
     if (configHome === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = configHome;
   });
-  const settings = createSettingsService({ pf: fixturePf(pf), bin: pf, cwd: fx.cwd, selectPi: () => undefined });
+  const settings = createSettingsService({ pf: station.pf, bin: pf, cwd: fx.cwd, selectPi: () => undefined });
   const service = createModelConnections({ ...fx, modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
-  const calls = join(fx.cwd, 'calls.jsonl');
-  const pfCalls = async () => (await readFile(calls, 'utf8')).trim().split('\n').map(line => (JSON.parse(line) as string[]).slice(1, 3).join(' ')).sort();
+  // One read of the tiers (the Host's file, in process) and one of the lanes (the registry and the station facts).
+  const pfCalls = async () => [...station.seen].sort();
   const removed = Array.from({ length: 20 }, (_, index) => `fixture/m${index}`);
   const [saved] = (await service.write({ ...draft, models: [{ id: chatModel }, ...removed.map(id => ({ id }))] })).connections;
   const set = { action: 'set-models', ...ref(saved), remove: removed };
 
   // A capability tier names the 13th model: the twelve before it pass, it refuses by name, and nothing is written.
-  const state = join(fx.cwd, 'fake-state.json');
-  await writeFile(state, JSON.stringify({ limit: 2, tiers: { strong: [`pi:${saved.id}/fixture/m12:high`] } }));
+  station.state({ limit: 2, tiers: { strong: [`pi:${saved.id}/fixture/m12:high`] } });
   const before = await readFile(fx.models, 'utf8');
   await assert.rejects(service.write(set), failure(409, '模型「fixture/m12」仍被引用：能力档 strong。请先改用其他模型。'));
-  assert.deepEqual(await pfCalls(), ['config list', 'workflows --cwd']);
+  assert.deepEqual(await pfCalls(), ['|GET /profiles', '|GET /status']);
   assert.equal(await readFile(fx.models, 'utf8'), before);
 
-  await rm(state);
-  await rm(calls);
+  station.state({ limit: 2 });
+  station.reset();
   const [trimmed] = (await service.write(set)).connections;
   assert.deepEqual(trimmed.models, [modelRow(chatModel)]);
-  assert.deepEqual(await pfCalls(), ['config list', 'workflows --cwd']);
+  assert.deepEqual(await pfCalls(), ['|GET /profiles', '|GET /status']);
 });
 
 test('Pi model metadata maps to native models.json fields and preserves the rest under the revision guard', async t => {

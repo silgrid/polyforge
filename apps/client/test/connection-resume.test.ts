@@ -172,7 +172,7 @@ test('a send whose answer was lost after the host ran it is AnswerLost; sent aga
   await f.packetsUntil(0, packet => packet.event.type === 'connected');
   f.proxy.loseAnswer(req => req.method === 'POST' && req.url === `/api/agent/${f.id}`);
   const lost = await f.ws.call('send', { ...view, text: 'only once', requestId: 'send-1' });
-  assert.ok(!lost.ok && lost.outcomeUnknown && lost.answerLost, JSON.stringify(lost));
+  assert.ok(!lost.ok && lost.outcome === 'unknown' && lost.answerLost, JSON.stringify(lost));
   assert.deepEqual(await f.userMessages(), ['only once'], 'the host ran it');
   // The page saw its stream drop too (the proxy cut that connection); it watches again, then sends again.
   if (f.packets.at(-1)?.event.type === 'lost') {

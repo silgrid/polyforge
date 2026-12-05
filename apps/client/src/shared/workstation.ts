@@ -161,9 +161,9 @@ export class Workstation {
     try {
       return { ok: true as const, value: await this.perform(action, record(input), signal) };
     } catch (error) {
-      return { ok: false as const, error: errorText(error), ...(error instanceof CommandOutcomeUnknown ? { outcomeUnknown: true as const } : {}),
+      return { ok: false as const, error: errorText(error), ...(error instanceof CommandOutcomeUnknown ? { outcome: 'unknown' as const } : {}),
         ...(error instanceof AnswerLost ? { answerLost: true as const } : {}),
-        ...(error instanceof WriteRefused ? { refused: true as const } : {}), ...(error instanceof HostUnavailable ? { unavailable: true as const } : {}) };
+        ...(error instanceof WriteRefused ? { outcome: 'refused' as const } : {}), ...(error instanceof HostUnavailable ? { unavailable: true as const } : {}) };
     }
   }
 

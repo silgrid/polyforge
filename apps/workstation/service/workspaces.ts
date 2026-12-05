@@ -1,19 +1,24 @@
 import { constants } from 'node:fs';
 import { access, chmod, lstat, mkdir, readdir, rm, rmdir } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
+import { projectsGet, projectsList } from '@polyforge/pf-cli/verbs/admin';
+import { initWorkspace } from '@polyforge/pf-cli/verbs/config';
+import { opsStatus } from '@polyforge/pf-cli/verbs/exec';
 import { matchWorkspace } from '@polyforge/shared';
 import type {
   Binding, BindingConflict, BindingError, BuiltinState, CellRef, CellState, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceFolder,
   WorkspaceFolders, WorkspaceIndex,
 } from '@polyforge/shared';
-import { cellRows, fileHash, readCellConfig, readRegistry } from './cells.ts';
+import { cellRows, fileHash, readCellConfig, readRegistry, writeConfig } from './cells.ts';
 import { contains } from './config.ts';
 import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
 import type { DefaultCell } from './host-aihub.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
-import { pfReason } from './pf-run.ts';
-import type { Pf, PfCall, PfResult } from './pf-run.ts';
+import { jsonOf, pfHttpError, PfRefusal, settled, wireDoc } from './station-pf.ts';
+import type { Pf } from './station-pf.ts';
+import type { OpContext } from '@polyforge/pf-cli/kernel';
+import type { ConfigWriteInput } from '@polyforge/pf-cli/verbs/config';
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
 import type { Pair, RouteHandler, WorkspaceActivity, WorkspaceScope } from './workspace-index.ts';
 
@@ -98,9 +103,9 @@ function builtinBlock(cell: CellRef | undefined): string | undefined {
 }
 const nested = (a: string, b: string) => a !== b && (contains(a, b) || contains(b, a));
 
-function failure(result: PfResult): string {
-  if (result.kind === 'refused') return pfReason(result);
-  return '返回结果无法识别。';
+/** pf's words for a call it did not answer usably. */
+function failure(result: unknown): string {
+  return result instanceof PfRefusal ? result.reason() : '返回结果无法识别。';
 }
 
 /** pf `config list` rows `[workspace."<path>"]` = "a,b" of one Cell; undefined when the document is not a config list. */
@@ -191,7 +196,13 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, now
   let cached: { at: number; view: Promise<PfView> } | undefined;
   let writing = false;
 
-  const run = (call: PfCall, cwd = root, timeoutMs = 10_000) => pf.call(call, { cwd, timeoutMs });
+  /** One Cell's business read through pf in the root (10 s): its value, or pf's refusal. */
+  const read = <R>(op: string, profile: string, body: (ctx: OpContext) => Promise<R>) => settled(pf.cell(op, { profile, cwd: root }, body, { timeoutMs: 10_000 }));
+  /** A configuration write of the Cell `profile`; a refusal throws as the route answers it (refusedWrite). */
+  const write = async (profile: string, input: ConfigWriteInput) => {
+    try { await writeConfig(pf, { profile, cwd: root }, input, { timeoutMs: editTimeoutMs }); }
+    catch (error) { throw refusedWrite(error, profile); }
+  };
 
   function save(next: Entry[], gone: Tombstone[] = damaged ? [] : deleted): void {
     const text = `${JSON.stringify({ version: 1, workspaces: next, ...(gone.length ? { deleted: gone } : {}) }, null, 2)}\n`;
@@ -214,13 +225,13 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, now
 
   /** pf's Cells and their mappings; `fresh` (before a write) never shares a read that started earlier (cells.ts). */
   async function readPf(fresh: boolean): Promise<PfView> {
-    const [listed, defaultCell] = await Promise.all([readRegistry(pf, root, fresh), builtin?.()]);
+    const [listed, defaultCell] = await Promise.all([settled(readRegistry(pf, root, fresh)), builtin?.()]);
     // The default Cell as the built-in AIHub (with its state) or pf's unset placeholder; any other Cell has no mark.
     const mark = (profile: string) => profile !== 'default' ? {}
       : defaultCell?.identity === 'builtin' ? { builtin: defaultCell.state === 'unsupported' ? 'unknown' as const : defaultCell.state }
       : defaultCell?.identity === 'placeholder' ? { placeholder: true as const } : {};
-    if (listed.kind !== 'json') return { unavailable: `无法读取 AIHub 列表（${failure(listed)}）` };
-    const registry = cellRows(record(listed.value));
+    if (listed instanceof PfRefusal) return { unavailable: `无法读取 AIHub 列表（${failure(listed)}）` };
+    const registry = cellRows(listed);
     if (!registry) return { unavailable: '无法读取 AIHub 列表（返回结果无法识别）' };
     const rows = registry.map(({ profile, state }) => ({ profile, state }));
     const configs = await Promise.all(rows.map(row => writableState(row.state) ? readCell(row.profile, fresh) : undefined));
@@ -238,8 +249,8 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, now
 
   /** One Cell's config; `fresh` unless the page only reads (every check before a write reads anew). */
   async function readCell(profile: string, fresh = true): Promise<CellConfig | undefined> {
-    const result = await readCellConfig(pf, root, profile, fresh);
-    return result.kind === 'json' ? cellConfig(record(result.value), profile) : undefined;
+    const result = await settled(readCellConfig(pf, root, profile, fresh));
+    return result instanceof PfRefusal ? undefined : cellConfig(result, profile);
   }
 
   /** pf's cells and mappings, shared for 10 s; `fresh` (every check before a write) bypasses and refreshes the cache. */
@@ -303,9 +314,10 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, now
   }
 
   async function init(path: string, profile: string | null): Promise<InitResult> {
-    const result = await run({ verb: 'init', ...(profile ? { profile } : {}), path }, path, editTimeoutMs);
-    if (result.kind !== 'json') return { ok: false, profile, error: failure(result) };
-    const doc = record(result.value);
+    const result = await settled(pf.local('init', { ...(profile ? { profile } : {}), cwd: path }, cli => initWorkspace(cli, { dir: path }),
+      { timeoutMs: editTimeoutMs }));
+    if (result instanceof PfRefusal) return { ok: false, profile, error: failure(result) };
+    const doc = record(wireDoc(result.doc));
     const memoryPolicy = doc?.memory_policy;
     const notesFile = doc?.notes_path;
     if ((memoryPolicy !== 'inserted' && memoryPolicy !== 'unchanged' && memoryPolicy !== 'unmapped') ||
@@ -351,11 +363,11 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, now
    * AIHub answers, whichever the first such project met.
    */
   async function readableProjects(profile: string, names: readonly string[]): Promise<{ name: string; ok: boolean }[]> {
-    const results = await mapLimited(names, projectChecks, project => run({ verb: 'projects get', profile, project }));
+    const results = await mapLimited(names, projectChecks, project => read('projects get', profile, ctx => projectsGet(ctx, { project })));
     for (const result of results) {
-      if (result.kind === 'refused' && (result.code === 'DAEMON-410' || result.code === 'DAEMON-503')) throw new HttpError(503, result.detail);
+      if (result instanceof PfRefusal && (result.code === 'DAEMON-410' || result.code === 'DAEMON-503')) throw new HttpError(503, result.detail);
     }
-    return names.map((name, index) => ({ name, ok: results[index].kind === 'json' }));
+    return names.map((name, index) => ({ name, ok: !(results[index] instanceof PfRefusal) }));
   }
 
   /**
@@ -383,10 +395,9 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, now
   async function writeBinding(path: string, { profile, projects }: Binding): Promise<BindingError | undefined> {
     const config = await readCell(profile);
     if (!config) return { profile, error: configUnreadable };
-    const written = await run({ verb: 'config set', profile, key: `[workspace."${path}"]`, value: `projects=${projects.join(',')}`,
-      expectHash: config.hash }, root, editTimeoutMs);
-    if (written.kind === 'json') return;
-    if (written.kind !== 'refused') return { profile, error: failure(written) };
+    const written = await settled(writeConfig(pf, { profile, cwd: root },
+      { set: true, key: `[workspace."${path}"]`, value: `projects=${projects.join(',')}`, expectHash: config.hash }, { timeoutMs: editTimeoutMs }));
+    if (!(written instanceof PfRefusal)) return;
     const taken = takenBy(written.detail, profile);
     if (taken) return { profile, error: conflictText(taken) };
     return { profile, error: written.detail, ...(written.code ? { code: written.code } : {}) };
@@ -495,10 +506,10 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, now
 
   /** One Cell's local work items on the projects it maps to `row.path`: any job record holds the folder (a capsule in it). */
   async function heldWork(row: Mapping): Promise<string[]> {
-    const status = await run({ verb: 'ops status', profile: row.profile });
-    const jobs = status.kind === 'json' ? record(status.value)?.jobs : undefined;
-    if (status.kind !== 'json' || (jobs !== null && !Array.isArray(jobs))) {
-      return [`无法读取 AIHub ${row.profile} 的本地工单（${status.kind === 'json' ? '返回结果无法识别' : failure(status)}），暂不删除。`];
+    const status = await read('ops status', row.profile, ctx => opsStatus(ctx));
+    const jobs = status instanceof PfRefusal ? undefined : record(jsonOf(status))?.jobs;
+    if (status instanceof PfRefusal || (jobs !== null && !Array.isArray(jobs))) {
+      return [`无法读取 AIHub ${row.profile} 的本地工单（${failure(status)}），暂不删除。`];
     }
     // A job record without its slug has an unknown project: it holds the folder too.
     const held = (jobs ?? []).flatMap(raw => {
@@ -623,8 +634,7 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, now
         for (const [profile, config] of configs) {
           let hash = config.hash;
           for (const name of config.declared(entry.path)) hash = await dropPolicy(profile, entry.path, name, hash);
-          const written = await run({ verb: 'config unset', profile, key: `[workspace."${entry.path}"]`, expectHash: hash }, root, editTimeoutMs);
-          if (written.kind !== 'json') throw refusedWrite(written, profile);
+          await write(profile, { set: false, key: `[workspace."${entry.path}"]`, expectHash: hash });
         }
       } catch (error) {
         throw error instanceof HttpError ? new HttpError(error.status, `${error.message}\n${kept}`, error.extra) : error;
@@ -667,9 +677,10 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, now
     // The built-in AIHub not running has no list to give: the page greys it with its reason.
     const cell = profile === 'default' ? await builtin?.() : undefined;
     if (cell?.identity === 'builtin' && cell.state !== 'unsupported' && builtinDown.has(cell.state)) return { candidates: null, reason: 'stopped' };
-    const result = await run({ verb: 'projects list', profile });
-    if (result.kind === 'json' && Array.isArray(record(result.value)?.items)) {
-      const items = record(result.value)!.items as unknown[];
+    const result = await read('projects list', profile, ctx => projectsList(ctx, {}));
+    const listed = result instanceof PfRefusal ? undefined : record(jsonOf(result))?.items;
+    if (Array.isArray(listed)) {
+      const items = listed as unknown[];
       return { candidates: items.flatMap(raw => {
         const item = record(raw);
         if (!item || typeof item.name !== 'string' || !projectPattern.test(item.name) || item.status === 'deactivated') return [];
@@ -684,11 +695,11 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, now
    * A pf refusal of a config write in Cell `profile`, as the route answers it: pf's own text, marked as pf's; a
    * project the Cell maps elsewhere reads in the owner's words, with the conflict.
    */
-  function refusedWrite(result: PfResult, profile: string): HttpError {
-    if (result.kind !== 'refused') return new HttpError(502, '返回结果无法识别。');
-    const taken = takenBy(result.detail, profile);
+  function refusedWrite(error: unknown, profile: string): unknown {
+    if (!(error instanceof PfRefusal)) return error;
+    const taken = takenBy(error.detail, profile);
     if (taken) return new HttpError(409, conflictText(taken), { conflicts: [taken] });
-    return new HttpError(409, result.detail, { ...(result.code ? { code: result.code } : {}), source: 'pf' });
+    return pfHttpError(error, error.detail, { extra: { source: 'pf' } });
   }
 
   /**
@@ -698,9 +709,7 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, now
   async function dropPolicy(profile: string, path: string, entry: string, expected: string): Promise<string> {
     let hash = expected;
     for (const list of ['record', 'skip']) {
-      const written = await run({ verb: 'config unset', profile, key: `memory_policy.${entry}.${list}`, workspace: path, expectHash: hash },
-        root, editTimeoutMs);
-      if (written.kind !== 'json') throw refusedWrite(written, profile);
+      await write(profile, { set: false, key: `memory_policy.${entry}.${list}`, workspace: path, expectHash: hash });
       const after = await readCell(profile);
       if (!after) throw new HttpError(503, `已移除 ${entry} 记忆策略的一部分，但随后无法读取该 AIHub 的配置；请刷新后重试。`);
       hash = after.hash;
@@ -761,23 +770,21 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, now
       }
       verify();
       const section = (at: string) => `[workspace."${at}"]`;
-      const write = (at: string, keep: readonly string[], hash: string) => run(keep.length
-        ? { verb: 'config set', profile, key: section(at), value: `projects=${keep.join(',')}`, expectHash: hash }
-        : { verb: 'config unset', profile, key: section(at), expectHash: hash }, root, editTimeoutMs);
+      const map = (at: string, keep: readonly string[], hash: string) => write(profile, keep.length
+        ? { set: true, key: section(at), value: `projects=${keep.join(',')}`, expectHash: hash }
+        : { set: false, key: section(at), expectHash: hash });
       let hash = expectHash;
       try {
         for (const item of releases) {
           for (const name of item.dropped) hash = await dropPolicy(profile, item.path, name, hash);
-          const written = await write(item.path, item.rest, hash);
-          if (written.kind !== 'json') throw refusedWrite(written, profile);
+          await map(item.path, item.rest, hash);
           const after = await readCell(profile);
           if (!after) throw new HttpError(503, `已从 ${nameOf(item.path) ?? item.path} 解绑，但随后无法读取该 AIHub 的配置；请刷新后重试。`);
           hash = after.hash;
         }
         try {
           for (const name of orphaned) hash = await dropPolicy(profile, entry.path, name, hash);
-          const written = await write(entry.path, names, hash);
-          if (written.kind !== 'json') throw refusedWrite(written, profile);
+          await map(entry.path, names, hash);
         } catch (error) {
           // The released directories gave their projects up already: saying so keeps the next step obvious.
           if (!releases.length || !(error instanceof HttpError)) throw error;

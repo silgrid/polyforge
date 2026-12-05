@@ -30,6 +30,28 @@ export function json(res: ServerResponse, status: number, value: Data): void {
   res.end(JSON.stringify(value));
 }
 
+/** A write refused before anything was written: `{ok: false, outcome: 'refused'}` beside the message. */
+export function refused(status: number, message: string, extra: Data = {}): HttpError {
+  return new HttpError(status, message, { ...extra, ok: false, outcome: 'refused' });
+}
+
+/**
+ * A write's error that names no outcome yet is a refusal: it came before the write ran (a request check, the scope,
+ * the preflight, the login check). Errors after the write ran name their outcome themselves.
+ */
+export function writeError(error: unknown): unknown {
+  if (!(error instanceof HttpError) || error.extra.outcome !== undefined) return error;
+  return refused(error.status, error.message, error.extra);
+}
+
+/** Aborts when the response's connection closes before the answer was sent (the client gave up or timed out). */
+export function requestAborted(res: ServerResponse): AbortSignal {
+  const gone = new AbortController();
+  if (res.destroyed && !res.writableFinished) gone.abort();
+  else res.once('close', () => { if (!res.writableFinished) gone.abort(); });
+  return gone.signal;
+}
+
 export async function readJson(req: IncomingMessage, limit = 640 * 1024): Promise<Data> {
   const type = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
   if (type !== 'application/json') throw new HttpError(415, 'Expected application/json.');

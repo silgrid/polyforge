@@ -15,7 +15,7 @@ import { claude } from '../adapters/fixtures/claude-adapter.ts';
 import { claudeSubagentArgs, claudeSubagentsFile, readClaudeSubagents } from '../adapters/claude-subagents.ts';
 import { claudeCandidate, resolveClaudeModel } from '../claude-subagent-settings.ts';
 import { createSubagentSettings } from '../subagent-settings.ts';
-import { fixturePf } from './pf-fixture.ts';
+import { settingsStation } from './settings-station.ts';
 
 const noop = () => {};
 const configHome = await mkdtemp(join(tmpdir(), 'station-claude-subagents-config-'));
@@ -34,16 +34,14 @@ async function fixture(t: { after(fn: () => unknown): void }) {
   const cwd = join(root, 'pf-cwd');
   const dataRoot = join(root, 'home', '.pi', 'agent', 'polyforge');
   await Promise.all([mkdir(state), mkdir(cwd)]);
-  const pf = join(root, 'pf');
-  await copyFile(new URL('./fixtures/pf-settings.mjs', import.meta.url), pf);
-  await chmod(pf, 0o700);
+  const station = settingsStation(cwd, join(root, 'config'));
   const reads = { pi: 0, claude: 0 };
   const create = (options: { dataRoot?: string | null; models?: Catalog | null } = {}) => createSubagentSettings({
-    state, cwd, pf: fixturePf(pf), dataRoot: options.dataRoot === null ? undefined : options.dataRoot ?? dataRoot,
+    state, cwd, pf: station.pf, dataRoot: options.dataRoot === null ? undefined : options.dataRoot ?? dataRoot,
     catalog: async () => { reads.pi++; return null; },
     claudeCatalog: async () => { reads.claude++; return options.models === undefined ? claudeCatalog : options.models; },
   });
-  const tiers = (value: Record<string, string[]>) => writeFile(join(cwd, 'fake-state.json'), JSON.stringify({ limit: 2, tiers: value }));
+  const tiers = async (value: Record<string, string[]>) => station.state({ limit: 2, tiers: value });
   const published = async () => JSON.parse(await readFile(claudeSubagentsFile(dataRoot), 'utf8'));
   const saved = async () => JSON.parse(await readFile(join(state, 'subagent-settings.json'), 'utf8'));
   return { root, state, dataRoot, create, tiers, published, saved, reads };

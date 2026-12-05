@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { HttpError } from './http.ts';
+import { HttpError, refused } from './http.ts';
 import { piWorkDir, readPiRecord } from './pi-background.ts';
 import { isPathSegment, polyforgeDataRoot, procStartTime } from './pi-extensions/common.ts';
 import {
@@ -25,7 +25,6 @@ export type PiWorktreeView = {
   changes?: WorktreeChanges;
 };
 
-const refused = (status: number, message: string) => new HttpError(status, message, { ok: false, outcome: 'refused' });
 
 async function load(sessionId: string, agentId: string, root: string) {
   const dir = await piWorkDir('subagents', sessionId, agentId);

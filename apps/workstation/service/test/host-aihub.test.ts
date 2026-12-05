@@ -1,7 +1,7 @@
-// carries: apps/workstation/service/host-aihub.ts apps/workstation/service/station.ts apps/workstation/service/projects.ts apps/workstation/service/workspaces.ts apps/workstation/service/settings-service.ts apps/workstation/service/config.ts
+// carries: apps/workstation/service/host-aihub.ts apps/workstation/service/station.ts apps/workstation/service/projects.ts apps/workstation/service/workspaces.ts apps/workstation/service/settings-service.ts apps/workstation/service/config.ts apps/workstation/service/test/station-fake.ts apps/workstation/service/test/projects-hub.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createServer as createSocketServer } from 'node:net';
 import type { AddressInfo, Socket } from 'node:net';
@@ -23,7 +23,8 @@ import { createSettingsService } from '../settings-service.ts';
 import { createStation } from '../station.ts';
 import { createWorkspaces } from '../workspaces.ts';
 import { serveRoute } from './data-routes.ts';
-import { fixturePf } from './pf-fixture.ts';
+import { projectsHub } from './projects-hub.ts';
+import { fakeStation, ok } from './station-fake.ts';
 
 const linux = { skip: process.platform !== 'linux', timeout: 30_000 };
 const password = 'host-aihub-fixture';
@@ -33,30 +34,37 @@ const running = { enabled: true, state: 'running', admin, address: '127.0.0.1:84
   usage: { dataBytes: 1_048_576, snapshotBytes: 524_288, measuredAt: '2026-12-02T01:00:00Z' },
   snapshots: [{ name: '20261201T000000Z-0.3.0-dev.24-to-0.3.0-dev.25', createdAt: '2026-12-01T00:00:00Z', kind: 'upgrade',
     from: '0.3.0-dev.24', to: '0.3.0-dev.25' }] };
-/** `pf --profile default config list` items: a key set or not, the server row as pf prints it. */
-const config = (key: boolean, server = 'http://localhost:8420') => ({ file: { exists: true, sha256: 'a'.repeat(64) },
-  items: [{ key: 'server', value: server, source: 'default' }, { key: 'api_key', ...(key ? { set: true } : {}), source: key ? 'file' : 'default' }] });
+/** The default Cell's file (cli.toml): a key set or not, its server. */
+type DefaultFile = { key: boolean; server: string };
+const config = (key: boolean, server = 'http://localhost:8420'): DefaultFile => ({ key, server });
+/** cli.toml as a DefaultFile says, or a file pf cannot parse (pf's view of the default Cell cannot be read). */
+const defaultToml = (file: DefaultFile | 'unreadable') => file === 'unreadable' ? 'server = [unterminated\n'
+  : `server = ${JSON.stringify(file.server)}\n${file.key ? 'api_key = "fixture-key"\n' : ''}`;
+/** The users of a fake AIHub whose key is the admin's. */
+const owner = [{ id: 'usr_owner', display_name: '张三', user_type: 'human', role: 'admin' }];
+const projectRows = (names: string[]) => names.map(name => ({ id: `prj_${name}`, name, status: 'active', members: [] }));
 
 type Answer = Record<string, unknown> | ((input: Record<string, unknown>) => Promise<Record<string, unknown>>);
 
 /**
  * A Bundle host's state directory: the bootstrap file, the supervisor's control socket (answering `answers[action]`,
- * recording each request), the fake pf whose default Cell is `default-config.json`, and aihub/state.json when given.
+ * recording each request), the in-process station whose default Cell file is `defaultConfig`, and aihub/state.json when
+ * given. `pf`: the Bundle's pf path the station is configured with (nothing runs it).
  */
 async function bundleHost(t: TestContext, { record, defaultConfig, answers = {} }: {
-  record?: unknown; defaultConfig?: unknown; answers?: Record<string, Answer>;
-} = {}) {
+  record?: unknown; defaultConfig: DefaultFile | 'unreadable'; answers?: Record<string, Answer>;
+}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-host-aihub-')));
   const state = join(root, 'state');
-  const tools = join(root, 'tools');
   const workspace = join(root, 'work');
-  for (const dir of [join(state, 'components'), join(state, 'aihub'), tools, workspace]) await mkdir(dir, { recursive: true });
+  for (const dir of [join(state, 'components'), join(state, 'aihub'), workspace]) await mkdir(dir, { recursive: true });
   const bootstrap = join(root, 'bundle.mjs');
   await writeFile(bootstrap, '// fake bootstrap\n');
-  const pf = join(tools, 'pf');
-  await copyFile(new URL('./fixtures/pf-aihub.mjs', import.meta.url), pf);
-  await chmod(pf, 0o700);
-  if (defaultConfig) await writeFile(join(tools, 'default-config.json'), JSON.stringify(defaultConfig));
+  const pf = join(root, 'bin', 'pf');
+  const station = fakeStation({ root: join(root, 'station'), cells: {} });
+  /** Rewrites the default Cell's file. */
+  const writeDefault = (file: DefaultFile | 'unreadable') => writeFile(join(station.configDir, 'cli.toml'), defaultToml(file), { mode: 0o600 });
+  await writeDefault(defaultConfig);
   if (record) await writeFile(join(state, 'aihub', 'state.json'), JSON.stringify(record), { mode: 0o600 });
   const requests: Record<string, unknown>[] = [];
   const sockets = new Set<Socket>();
@@ -80,16 +88,14 @@ async function bundleHost(t: TestContext, { record, defaultConfig, answers = {} 
     control.close();
     await rm(root, { recursive: true, force: true });
   });
-  const pfCalls = async () => (await readFile(join(tools, 'calls.jsonl'), 'utf8').catch(() => '')).trim().split('\n').filter(Boolean)
-    .map(line => JSON.parse(line) as string[]);
-  return { root, state, tools, workspace, bootstrap, pf, requests, answers, pfCalls, control };
+  return { root, state, workspace, bootstrap, pf, station, writeDefault, requests, answers, control };
 }
 
 async function serveAihub(t: TestContext, host: Awaited<ReturnType<typeof bundleHost>>, options: { stateHost?: string | null;
   answerWait?: number; bootstrap?: string; env?: NodeJS.ProcessEnv } = {}) {
   const origin = new URL('http://127.0.0.1');
   let changed = 0;
-  const aihub = createHostAihub({ state: host.state, pf: fixturePf(host.pf), cwd: host.workspace, bootstrap: options.bootstrap ?? host.bootstrap,
+  const aihub = createHostAihub({ state: host.state, pf: host.station.pf, cwd: host.workspace, bootstrap: options.bootstrap ?? host.bootstrap,
     env: options.env ?? { PF_STATION_LAUNCHER: 'm1' },
     stateHost: options.stateHost === undefined ? '/srv/polyforge/station' : options.stateHost, answerWait: options.answerWait ?? 2000, onChanged: () => { changed++; } });
   const server = createServer((req, res) => {
@@ -139,8 +145,10 @@ test('the default Cell\'s identity: builtin, placeholder, foreign, or unknown wi
     assert.ok(!isBuiltinServer(server), server);
   }
   // pf's rows: api_key's `set` is omitted when no key is set; a document without the row reports nothing.
-  assert.deepEqual(defaultCellFacts(config(true)), { apiKey: true, server: 'http://localhost:8420' });
-  assert.deepEqual(defaultCellFacts(config(false)), { apiKey: false, server: 'http://localhost:8420' });
+  const listed = (key: boolean) => ({ file: { exists: true, sha256: 'a'.repeat(64) }, items: [{ key: 'server', value: 'http://localhost:8420', source: 'file' },
+    { key: 'api_key', ...(key ? { set: true } : {}), source: key ? 'file' : 'default' }] });
+  assert.deepEqual(defaultCellFacts(listed(true)), { apiKey: true, server: 'http://localhost:8420' });
+  assert.deepEqual(defaultCellFacts(listed(false)), { apiKey: false, server: 'http://localhost:8420' });
   assert.deepEqual(defaultCellFacts({ items: [] }, 'https://hub.example.test/'), { server: 'https://hub.example.test/' });
   assert.deepEqual(defaultCellFacts(undefined), {});
 });
@@ -258,7 +266,7 @@ test('GET names a foreign default Cell\'s server; a placeholder has no record an
   assert.equal(empty.identity, 'placeholder');
   assert.equal(empty.defaultServer, undefined);
   // pf cannot be read: no identity is claimed.
-  const unread = await bundleHost(t, { answers: { status: { value: { enabled: false, state: 'disabled' } } } });
+  const unread = await bundleHost(t, { defaultConfig: 'unreadable', answers: { status: { value: { enabled: false, state: 'disabled' } } } });
   assert.equal((await (await serveAihub(t, unread)).get()).identity, undefined);
 });
 
@@ -364,7 +372,7 @@ test('the station serves the route behind its login and Origin, and admits a sta
   assert.equal(stationConfig.stateHost, '/srv/polyforge/station');
   assert.equal(readConfig({ ...env, PF_STATION_STATE_HOST: 'relative/path' }).stateHost, null);
   stationConfig.bootstrap = host.bootstrap;
-  stationConfig.pfCalls = fixturePf(host.pf);
+  stationConfig.pfCalls = host.station.pf;
   const station = createStation(stationConfig, { pi: adapter, claude: adapter });
   station.server.listen(0, '127.0.0.1');
   t.after(() => station.close());
@@ -404,29 +412,25 @@ test('the station serves the route behind its login and Origin, and admits a sta
 test('projects: the placeholder default is left out, the built-in AIHub comes first, and while it is down pf is not asked', async t => {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'pf-aihub-projects-')));
   t.after(() => rm(base, { recursive: true, force: true }));
-  const bin = join(base, 'pf');
-  await copyFile(new URL('./fixtures/pf-projects.mjs', import.meta.url), bin);
-  await chmod(bin, 0o700);
-  const users = [{ id: 'usr_owner', display_name: '张三', user_type: 'human', role: 'admin' }];
-  await writeFile(join(base, 'hub.json'), JSON.stringify({
+  const hub = projectsHub(base, {
     cells: [{ profile: 'public', state: 'serving', server: 'https://public.example.com:443' },
       { profile: 'default', state: 'degraded', server: 'http://localhost:8420' }],
-    hubs: { public: { me: 'usr_owner', users, projects: [] }, default: { me: 'usr_owner', users, projects: [] } },
-  }));
+    hubs: { public: { me: 'usr_owner', users: owner, projects: [] }, default: { me: 'usr_owner', users: owner, projects: [] } },
+  });
   let cell: DefaultCell = { identity: 'placeholder', state: 'unsupported' };
-  const served = await serveRoute(t, createProjectsRoute({ pf: fixturePf(bin), cwd: base,
-    builtin: async () => cell }));
-  const calls = async () => (await readFile(join(base, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line).argv as string[]);
+  const served = await serveRoute(t, createProjectsRoute({ pf: hub.pf, cwd: base, builtin: async () => cell }));
+  /** Whether the default Cell's AIHub was asked anything. */
+  const askedDefault = () => hub.calls().some(call => call.profile === 'default');
 
   assert.deepEqual((await served.raw('/api/settings/projects')).body.cells.map((row: { profile: string }) => row.profile), ['public']);
-  assert.ok(!(await calls()).some(argv => argv[1] === 'default'));
+  assert.ok(!askedDefault());
 
   cell = { identity: 'builtin', state: 'stopped' };
   const stopped = (await served.raw('/api/settings/projects')).body.cells;
   assert.deepEqual(stopped[0], { profile: 'default', state: 'degraded', server: 'http://localhost:8420', builtin: true, canCreate: false,
     createBlock: '内置 AIHub 已停止，启动后可管理项目。', issue: { reason: 'stopped', error: '内置 AIHub 已停止，启动后可管理项目。' } });
   assert.equal(stopped[1].profile, 'public');
-  assert.ok(!(await calls()).some(argv => argv[1] === 'default'));
+  assert.ok(!askedDefault());
   cell = { identity: 'builtin', state: 'starting' };
   assert.equal((await served.raw('/api/settings/projects')).body.cells[0].issue.error, '内置 AIHub 正在启动，就绪后可管理项目。');
   cell = { identity: 'builtin', state: 'failed' };
@@ -451,14 +455,11 @@ test('workspaces: the index marks the built-in AIHub and the placeholder; bindin
   t.after(() => rm(base, { recursive: true, force: true }));
   const root = join(base, 'workspace');
   const state = join(base, 'state');
-  const tools = join(base, 'tools');
-  for (const dir of [root, state, tools, join(root, 'alpha')]) await mkdir(dir, { recursive: true });
-  const bin = join(tools, 'pf');
-  await copyFile(new URL('./fixtures/pf-workspaces.mjs', import.meta.url), bin);
-  await chmod(bin, 0o700);
-  await writeFile(join(tools, 'pf-state.json'), JSON.stringify({ cells: [{ profile: 'default', state: 'degraded' }, { profile: 'public', state: 'serving' }] }));
+  for (const dir of [root, state, join(root, 'alpha')]) await mkdir(dir, { recursive: true });
+  const hub = projectsHub(join(base, 'station'), { cells: [{ profile: 'default', state: 'degraded' }, { profile: 'public', state: 'serving' }],
+    hubs: { default: { me: 'usr_owner', users: owner, projects: projectRows(['alpha', 'beta']) } } });
   let cell: DefaultCell = { identity: 'builtin', state: 'stopped' };
-  const service = createWorkspaces({ pf: fixturePf(bin), root, state, builtin: async () => cell });
+  const service = createWorkspaces({ pf: hub.pf, root, state, builtin: async () => cell });
   const served = await serveRoute(t, service.handle);
   const index = async () => { service.invalidate(); return (await served.raw('/api/workspaces')).body; };
 
@@ -495,23 +496,23 @@ test('workspaces: the index marks the built-in AIHub and the placeholder; bindin
 
 test('settings: the default Cell names its identity, and the built-in AIHub\'s key is not replaced from the page', linux, async t => {
   const host = await bundleHost(t, { defaultConfig: config(false) });
-  await writeFile(join(host.tools, 'cell-list.json'), JSON.stringify({ dir: '/fixture/config', profiles: [
+  host.station.route('GET', '/profiles', ok({ dir: '/fixture/config', profiles: [
     { profile: 'default', state: 'degraded', valid: true, server: 'http://localhost:8420', workspaces: [] },
     { profile: 'public', state: 'serving', valid: true, server: 'https://hub.example.test:443', workspaces: [] },
-  ] }));
-  const service = createSettingsService({ pf: fixturePf(host.pf), bin: host.pf, cwd: host.workspace, state: host.state, selectPi: () => undefined });
+  ] }), 'host');
+  const service = createSettingsService({ pf: host.station.pf, bin: host.pf, cwd: host.workspace, state: host.state, selectPi: () => undefined });
   const verify = () => {};
   const identities = async () => (await service.read(verify)).cells?.map(cell => [cell.id, (cell as { identity?: string }).identity]);
   // No record, no key, localhost:8420: pf's placeholder. Another Cell has no mark.
   assert.deepEqual(await identities(), [['default', 'placeholder'], ['public', undefined]]);
   await writeFile(join(host.state, 'aihub', 'state.json'), JSON.stringify({ enabled: true, identity: admin }));
-  await writeFile(join(host.tools, 'default-config.json'), JSON.stringify(config(true)));
+  await host.writeDefault(config(true));
   assert.deepEqual(await identities(), [['default', 'builtin'], ['public', undefined]]);
   await assert.rejects(service.write({ kind: 'cell-rotate-key', id: 'default', apiKey: 'fixture-rotated-key' }, verify),
     (error: HttpError) => error.status === 400 && error.message === '内置 AIHub 的密钥由主机管理，不能更换。');
-  assert.ok(!(await host.pfCalls()).some(argv => argv.includes('rotate-key')));
+  assert.ok(!host.station.seen.some(line => line.includes('verify-key')));
   // The owner pointed the default Cell elsewhere: foreign, shown and rotated as before.
-  await writeFile(join(host.tools, 'default-config.json'), JSON.stringify(config(true, 'https://hub.example.test')));
+  await host.writeDefault(config(true, 'https://hub.example.test'));
   assert.deepEqual(await identities(), [['default', undefined], ['public', undefined]]);
   const rotated = await service.write({ kind: 'cell-rotate-key', id: 'default', apiKey: 'fixture-rotated-key' }, verify);
   assert.equal(rotated.kind, 'cell-rotate-key');
@@ -530,16 +531,11 @@ test('Mac first use (PF_STATION_AIHUB_DEFAULT=on): the built-in AIHub runs with 
   assert.deepEqual([view.identity, view.state, view.enabled, view.admin?.displayName, view.dataPath], ['builtin', 'running', true, '张三', null]);
   assert.deepEqual(await aihub.defaultCell(), { identity: 'builtin', state: 'running' });
 
-  const projectsPf = join(host.root, 'projects', 'pf');
-  await mkdir(join(host.root, 'projects'));
-  await copyFile(new URL('./fixtures/pf-projects.mjs', import.meta.url), projectsPf);
-  await chmod(projectsPf, 0o700);
-  const users = [{ id: 'usr_owner', display_name: '张三', user_type: 'human', role: 'admin' }];
-  await writeFile(join(host.root, 'projects', 'hub.json'), JSON.stringify({
+  const hub = projectsHub(join(host.root, 'projects'), {
     cells: [{ profile: 'default', state: 'serving', server: 'http://localhost:8420' }],
-    hubs: { default: { me: 'usr_owner', users, projects: [] } },
-  }));
-  const projects = await serveRoute(t, createProjectsRoute({ pf: fixturePf(projectsPf), cwd: host.workspace, builtin: aihub.defaultCell }));
+    hubs: { default: { me: 'usr_owner', users: owner, projects: [] } },
+  });
+  const projects = await serveRoute(t, createProjectsRoute({ pf: hub.pf, cwd: host.workspace, builtin: aihub.defaultCell }));
   const first = (await projects.raw('/api/settings/projects')).body.cells;
   assert.equal(first.length, 1);
   assert.deepEqual([first[0].profile, first[0].builtin, first[0].canCreate, first[0].projects, first[0].me.admin], ['default', true, true, [], true]);
@@ -549,15 +545,10 @@ test('Mac first use (PF_STATION_AIHUB_DEFAULT=on): the built-in AIHub runs with 
   assert.deepEqual([created.body.detail.project.name, created.body.detail.project.myRole], ['work', 'maintainer']);
   assert.deepEqual((await projects.raw('/api/settings/projects')).body.cells[0].projects.map((row: { name: string }) => row.name), ['work']);
 
-  // The workspace routes read the same AIHub (here another fake pf, whose `projects get` knows the new project).
+  // The workspace routes read the same AIHub through the same station: its `projects get` knows the new project.
   const root = join(host.root, 'workspace');
-  const tools = join(host.root, 'ws-tools');
-  for (const dir of [join(root, 'work'), tools]) await mkdir(dir, { recursive: true });
-  const workspacesPf = join(tools, 'pf');
-  await copyFile(new URL('./fixtures/pf-workspaces.mjs', import.meta.url), workspacesPf);
-  await chmod(workspacesPf, 0o700);
-  await writeFile(join(tools, 'pf-state.json'), JSON.stringify({ cells: [{ profile: 'default', state: 'serving' }], projects: ['work'] }));
-  const service = createWorkspaces({ pf: fixturePf(workspacesPf), root, state: host.state, builtin: aihub.defaultCell });
+  await mkdir(join(root, 'work'), { recursive: true });
+  const service = createWorkspaces({ pf: hub.pf, root, state: host.state, builtin: aihub.defaultCell });
   const workspaces = await serveRoute(t, service.handle);
   assert.equal((await workspaces.raw('/api/workspaces', { method: 'POST', body: { name: 'work', create: false, bindings: [] } })).status, 200);
   const index = (await workspaces.raw('/api/workspaces')).body;
@@ -584,28 +575,17 @@ test('a remote host stays off by default: disabled, the placeholder default is n
   assert.deepEqual([view.identity, view.state, view.enabled, view.admin], ['placeholder', 'disabled', false, undefined]);
   assert.deepEqual(await aihub.defaultCell(), { identity: 'placeholder', state: 'unsupported' });
 
-  const projectsPf = join(host.root, 'projects', 'pf');
-  await mkdir(join(host.root, 'projects'));
-  await copyFile(new URL('./fixtures/pf-projects.mjs', import.meta.url), projectsPf);
-  await chmod(projectsPf, 0o700);
-  const users = [{ id: 'usr_me', display_name: '李四', user_type: 'human' }];
-  await writeFile(join(host.root, 'projects', 'hub.json'), JSON.stringify({
+  const hub = projectsHub(join(host.root, 'projects'), {
     cells: [{ profile: 'default', state: 'degraded', server: 'http://localhost:8420' }, { profile: 'public', state: 'serving', server: 'https://hub.example.test:443' }],
-    hubs: { public: { me: 'usr_me', users, projects: [] } },
-  }));
-  const projects = await serveRoute(t, createProjectsRoute({ pf: fixturePf(projectsPf), cwd: host.workspace, builtin: aihub.defaultCell }));
+    hubs: { public: { me: 'usr_me', users: [{ id: 'usr_me', display_name: '李四', user_type: 'human' }], projects: [] } },
+  });
+  const projects = await serveRoute(t, createProjectsRoute({ pf: hub.pf, cwd: host.workspace, builtin: aihub.defaultCell }));
   assert.deepEqual((await projects.raw('/api/settings/projects')).body.cells.map((row: { profile: string }) => row.profile), ['public']);
-  const asked = (await readFile(join(host.root, 'projects', 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line).argv as string[]);
-  assert.ok(!asked.some(argv => argv[1] === 'default'));
+  assert.ok(!hub.calls().some(call => call.profile === 'default'));
 
   const root = join(host.root, 'workspace');
-  const tools = join(host.root, 'ws-tools');
-  for (const dir of [join(root, 'work'), tools]) await mkdir(dir, { recursive: true });
-  const workspacesPf = join(tools, 'pf');
-  await copyFile(new URL('./fixtures/pf-workspaces.mjs', import.meta.url), workspacesPf);
-  await chmod(workspacesPf, 0o700);
-  await writeFile(join(tools, 'pf-state.json'), JSON.stringify({ cells: [{ profile: 'default', state: 'degraded' }, { profile: 'public', state: 'serving' }] }));
-  const workspaces = await serveRoute(t, createWorkspaces({ pf: fixturePf(workspacesPf), root, state: host.state, builtin: aihub.defaultCell }).handle);
+  await mkdir(join(root, 'work'), { recursive: true });
+  const workspaces = await serveRoute(t, createWorkspaces({ pf: hub.pf, root, state: host.state, builtin: aihub.defaultCell }).handle);
   assert.equal((await workspaces.raw('/api/workspaces', { method: 'POST', body: { name: 'work', create: false, bindings: [] } })).status, 200);
   const index = (await workspaces.raw('/api/workspaces')).body;
   assert.deepEqual(index.cells.map((row: Record<string, unknown>) => [row.profile, row.builtin, row.placeholder]),

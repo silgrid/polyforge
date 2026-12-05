@@ -1,41 +1,72 @@
 import { isIP } from 'node:net';
+import { cellList, configList, configScope, configWrite, configWriteDoc } from '@polyforge/pf-cli/verbs/config';
+import type { ConfigWriteInput } from '@polyforge/pf-cli/verbs/config';
 import { profileName } from './data-scope.ts';
+import { localRegistry } from './engine-state.ts';
 import { record } from './http.ts';
 import type { Data } from './http.ts';
-import type { Pf, PfCall, PfResult } from './pf-run.ts';
+import { jsonOf, wireDoc } from './station-pf.ts';
+import type { Pf, PfCallOptions } from './station-pf.ts';
 import type { CellState } from '@polyforge/shared';
 
-// pf's Cell registry (`pf --json cell list`) and one Cell's configuration (`pf --profile <cell> --json config list`)
-// as the settings, projects, workspaces and built-in AIHub faces read them. Opening Settings asks each of them at
-// once: a read asked for while the same one runs shares it, so the page makes one pf call per read instead of one
-// per route. A read that starts after it ended runs anew, and a `fresh` one (the check before a write) never shares an
-// older one: it starts its own, which later readers share.
+// The Host and Cell files as the settings, projects, workspaces and built-in AIHub faces read and write them through
+// the station's pf: the Cell registry (`cell list`: GET /profiles), one Cell's or the Host's configuration (`config
+// list`) and a configuration write (`config set|unset`). Opening Settings asks each read at once: a read asked for
+// while the same one runs shares it, so the page makes one pf call per read instead of one per route. A read that
+// starts after it ended runs anew, and a `fresh` one (the check before a write) never shares an older one: it starts
+// its own, which later readers share. Each read answers its JSON document or rejects with pf's PfRefusal.
 
 const cellStates: ReadonlySet<string> = new Set<CellState>(['serving', 'degraded', 'invalid', 'removed', 'pending']);
-/** The time limit of a shared read: pf answers both from its own files and the daemon on this machine. */
+/** The time limit of a shared read: pf answers both from its own files and the engine in this process. */
 export const registryTimeoutMs = 10_000;
-const reads = new WeakMap<Pf, Map<string, Promise<PfResult>>>();
+const reads = new WeakMap<Pf, Map<string, Promise<Data>>>();
 
-function shared(pf: Pf, cwd: string, call: PfCall, fresh: boolean): Promise<PfResult> {
-  const mine = reads.get(pf) ?? new Map<string, Promise<PfResult>>();
+function shared(pf: Pf, key: unknown[], fresh: boolean, read: () => Promise<unknown>): Promise<Data> {
+  const mine = reads.get(pf) ?? new Map<string, Promise<Data>>();
   reads.set(pf, mine);
-  const key = JSON.stringify([cwd, call]);
-  const running = fresh ? undefined : mine.get(key);
+  const id = JSON.stringify(key);
+  const running = fresh ? undefined : mine.get(id);
   if (running) return running;
-  const read = pf.call(call, { cwd, timeoutMs: registryTimeoutMs });
-  mine.set(key, read);
-  void read.finally(() => { if (mine.get(key) === read) mine.delete(key); });
-  return read;
+  const started = read().then(value => record(value) ?? {});
+  mine.set(id, started);
+  void started.finally(() => { if (mine.get(id) === started) mine.delete(id); }).catch(() => {});
+  return started;
 }
 
-/** `pf --json cell list` in `cwd`. */
-export function readRegistry(pf: Pf, cwd: string, fresh = false): Promise<PfResult> {
-  return shared(pf, cwd, { verb: 'cell list' }, fresh);
+/**
+ * The Cell registry (cli.ProfilesResponse) in `cwd`; while no engine runs, as the Host and Cell files say it
+ * (engine-state.ts localRegistry), so Settings can read and fix them.
+ */
+export function readRegistry(pf: Pf, cwd: string, fresh = false): Promise<Data> {
+  return shared(pf, [cwd, 'cell list'], fresh, () => pf.local('cell list', { cwd }, async cli => {
+    const down = pf.engineDown();
+    return down === undefined ? jsonOf(await cellList(cli.hostContext(), {})) : JSON.parse(localRegistry(down));
+  }, { timeoutMs: registryTimeoutMs }));
 }
 
-/** `pf --profile <cell> --json config list` in `cwd`. */
-export function readCellConfig(pf: Pf, cwd: string, profile: string, fresh = false): Promise<PfResult> {
-  return shared(pf, cwd, { verb: 'config list', profile }, fresh);
+/** One Cell's configuration (`config list` of its file) in `cwd`. */
+export function readCellConfig(pf: Pf, cwd: string, profile: string, fresh = false): Promise<Data> {
+  return shared(pf, [cwd, 'config list', profile], fresh, () => pf.local('config list', { profile, cwd },
+    async cli => wireDoc(configList(cli, await configScope(cli, {}))), { timeoutMs: registryTimeoutMs }));
+}
+
+/** The Host scope's configuration (`config list --host`: cli.toml's Host-only keys) in `cwd`. */
+export function readHostConfig(pf: Pf, cwd: string, fresh = false): Promise<Data> {
+  return shared(pf, [cwd, 'config list --host'], fresh, () => pf.local('config list', { cwd },
+    async cli => wireDoc(configList(cli, await configScope(cli, { host: true }))), { timeoutMs: registryTimeoutMs }));
+}
+
+/**
+ * One configuration write in `cwd`: the Host scope (`host`), or the file of the Cell `profile` (a workspace's init
+ * included, see workspaces.ts). Answers the write's --json document: the station's reload outcomes, `not-running` while
+ * no engine runs; {} for a workspace step key, whose write reports nothing.
+ */
+export async function writeConfig(pf: Pf, at: { host: true; cwd: string } | { profile: string; cwd: string }, input: ConfigWriteInput,
+  options: PfCallOptions = {}): Promise<Data> {
+  const host = 'host' in at;
+  const written = await pf.local(input.set ? 'config set' : 'config unset', { ...(host ? {} : { profile: at.profile }), cwd: at.cwd },
+    async cli => configWrite(cli, await configScope(cli, { host }), input), options);
+  return written ? record(wireDoc(configWriteDoc(written))) ?? {} : {};
 }
 
 /** A count pf reports: a non-negative safe integer. */

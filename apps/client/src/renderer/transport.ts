@@ -31,7 +31,7 @@ export async function call<A extends Action>(transport: Transport, action: A, in
     throw failure;
   }
   if (!result.ok) {
-    throw result.outcomeUnknown ? new (result.answerLost ? AnswerLost : CommandOutcomeUnknown)(result.error) : result.refused ? new WriteRefused(result.error)
+    throw result.outcome === 'unknown' ? new (result.answerLost ? AnswerLost : CommandOutcomeUnknown)(result.error) : result.outcome === 'refused' ? new WriteRefused(result.error)
       : result.unavailable ? new HostUnavailable(result.error) : new Error(result.error);
   }
   return result.value;

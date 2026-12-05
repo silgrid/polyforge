@@ -1,7 +1,13 @@
 import { isAbsolute } from 'node:path';
 import { pairOutOfScope, profileName, projectName, scopePairs, scopeUnavailable, workspaceParam } from './data-scope.ts';
 import { HttpError, json, record } from './http.ts';
-import type { Pf, PfCall } from './pf-run.ts';
+import type { OpContext } from '@polyforge/pf-cli/kernel';
+import { projectsGet } from '@polyforge/pf-cli/verbs/admin';
+import { checkPlacementProject } from '@polyforge/pf-cli/verbs/file';
+import { memoryJSONWithContent, readMemory, recall } from '@polyforge/pf-cli/verbs/queue';
+import { jsonOf } from './station-pf.ts';
+import type { Pf } from './station-pf.ts';
+import type { CliContext } from '@polyforge/pf-cli/kernel';
 import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 // Keep the source fields and body cap aligned with pi-web/lib/polyforge-memory*.ts.
@@ -69,11 +75,12 @@ function capBody(content: string): string {
   return content.slice(0, end);
 }
 
-/** pf is the station's pf (pf-run.ts). */
+/** pf is the station's pf (station-pf.ts). */
 export function createMemoryReader(pf: Pf) {
-  async function read(scope: MemoryScope, call: PfCall): Promise<JsonObject | undefined> {
-    const result = await pf.call(call, { cwd: scope.cwd, timeoutMs: readTimeoutMs });
-    return result.kind === 'json' ? record(result.value) : undefined;
+  /** One read of the scope's Cell: the answer's JSON object, or undefined on any refusal. */
+  async function read(scope: MemoryScope, op: string, body: (ctx: OpContext, cli: CliContext) => Promise<Uint8Array | null>): Promise<JsonObject | undefined> {
+    return pf.cell(op, { profile: scope.profile, cwd: scope.cwd }, async (ctx, cli) => record(jsonOf(await body(ctx, cli))), { timeoutMs: readTimeoutMs })
+      .catch(() => undefined);
   }
 
   return {
@@ -92,8 +99,12 @@ export function createMemoryReader(pf: Pf) {
 
       const project = scope.project;
       const limit = query === undefined ? browseLimit : searchLimit;
-      const raw = await read(scope, { verb: 'recall', profile: scope.profile, project, limit,
-        ...(query === undefined ? { sort: 'updated' as const } : { query }), ...(after !== undefined ? { after } : {}) });
+      // a project the routed Cell does not map is refused before any request, as `pf recall --project` does
+      const raw = await read(scope, 'recall', async (ctx, cli) => {
+        await checkPlacementProject(cli, 'recall', project);
+        return recall(ctx, { project, q: query ?? '', any: false, type: '', tags: '', limit, after: after ?? '', sort: query === undefined ? 'updated' : '',
+          writerKind: '' });
+      });
       if (!raw || !Array.isArray(raw.items)) return { ok: false, reason: 'unavailable' };
       const items: MemoryHit[] = [];
       for (const entry of raw.items.slice(0, limit)) {
@@ -111,11 +122,14 @@ export function createMemoryReader(pf: Pf) {
       // `memory show` takes only an ID. Resolve the authorized project name to
       // its ID before allowing the detail's metadata or body to leave the reader.
       const pinned = { profile: scope.profile, project: scope.project, cwd: scope.cwd };
-      const project = await read(pinned, { verb: 'projects get', profile: pinned.profile, project: pinned.project });
+      const project = await read(pinned, 'projects get', ctx => projectsGet(ctx, { project: pinned.project }));
       if (!project || project.name !== pinned.project || !token(project.id, 128, projectId)) {
         return { ok: false, reason: 'unavailable' };
       }
-      const raw = await read(pinned, { verb: 'memory show', profile: pinned.profile, id });
+      const raw = await read(pinned, 'memory show', async ctx => {
+        const shown = await readMemory(ctx, id as string);
+        return memoryJSONWithContent(shown.meta, shown.body);
+      });
       if (!raw || raw.id !== id || raw.project_id !== project.id || typeof raw.content !== 'string') {
         return { ok: false, reason: 'unavailable' };
       }
