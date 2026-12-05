@@ -605,7 +605,8 @@ func extendingSubsections(t *testing.T) []string {
 // TestHelpExtensionsIndexesTheExtendingSubsections (polyforge#229): `pf
 // help extensions` — command.ts's extensionPoints and printExtensions —
 // indexes every docs/extending.md subsection once, in order, names the
-// summarize and memory policy keys, and points at the daily-use guide.
+// memory policy key, and points at the daily-use guide. (dev.30 DEL took
+// the [summarize] keys and their subsection out: nine items now.)
 func TestHelpExtensionsIndexesTheExtendingSubsections(t *testing.T) {
 	src := w68Raw(t, pfCLISrc+"/kernel/command.ts")
 	block := regexp.MustCompile(`(?s)const extensionPoints: readonly \[string, string\]\[\] = \[(.*?)\n\];`).FindStringSubmatch(src)
@@ -622,14 +623,17 @@ func TestHelpExtensionsIndexesTheExtendingSubsections(t *testing.T) {
 		t.Fatalf("help index subsections %q, want exactly the docs/extending.md subsections %q (one line each, same order)", got, want)
 	}
 	joined := strings.Join(whats, "\n")
-	if !strings.Contains(joined, "cli.toml [summarize] models, language, interval_sec") || !strings.Contains(joined, `cli.toml [memory_policy."<path>".<entry>]`) {
-		t.Fatalf("the index does not name summarize.language, summarize.interval_sec and the memory policy table:\n%s", joined)
+	if !strings.Contains(joined, `cli.toml [memory_policy."<path>".<entry>]`) {
+		t.Fatalf("the index does not name the memory policy table:\n%s", joined)
+	}
+	if strings.Contains(joined, "summarize") {
+		t.Fatalf("the index still names the removed [summarize] keys:\n%s", joined)
 	}
 	if !strings.Contains(src, "Daily-use guide: docs/user-guide.md") {
 		t.Fatal("the extensions index must name the daily-use guide (docs/user-guide.md, polyforge#241)")
 	}
-	if len(want) != 10 {
-		t.Fatalf("docs/extending.md has %d subsections %q, want the 10 inventory items", len(want), want)
+	if len(want) != 9 {
+		t.Fatalf("docs/extending.md has %d subsections %q, want the 9 inventory items", len(want), want)
 	}
 }
 
