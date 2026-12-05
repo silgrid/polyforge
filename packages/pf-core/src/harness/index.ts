@@ -10,7 +10,6 @@ export {
   validHarness,
   Efforts,
   validEffort,
-  effortsOf,
   type Candidate,
   candidateString,
   PrefixHint,

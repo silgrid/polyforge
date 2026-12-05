@@ -1,24 +1,27 @@
-// The config/go primitives against the Go standard library itself: every
-// vector of conformance/tables/b2-gocompat-vectors.json (written by Go, see
-// conformance/go/b2gocompat) replayed through the TS port. Strings in the
-// file carry invalid UTF-8 bytes as lone surrogates U+DC80–U+DCFF, the form
-// text.ts's decodeGoString gives them.
+// The gostd module against the Go standard library itself: every vector
+// conformance/tables/ holds for it — b2-gocompat-vectors.json (written by Go,
+// see conformance/go/b2gocompat), c0-flag-vectors.json (quote, durations;
+// conformance/go/c0xval) and aihubclient-vectors.json (url, values,
+// durations; conformance/go/aihubcall) — replayed through the TS port.
+// Strings in the files carry invalid UTF-8 bytes as lone surrogates
+// U+DC80–U+DCFF, the form text.ts's decodeGoString gives them.
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join as pathJoin } from 'node:path';
 import { repoRoot } from '../scripts/gen-contract.ts';
-import { atoi, parseBool, parseFloat64 } from '../src/config/go/strconv.ts';
-import { formatDuration, parseDuration } from '../src/config/go/duration.ts';
-import { parseURL } from '../src/config/go/url.ts';
-import * as fp from '../src/config/go/filepath.ts';
+import * as fp from '../src/gostd/filepath.ts';
 import {
-  decodeGoString, encodeGoString, goLen, goQuote, goToLower, isGoPrint, isGoSpace, trimSpace,
-} from '../src/config/go/text.ts';
+  atoi, decodeGoString, encodeGoString, formatDuration, GoValues, goLen, goQuote, goToLower, isGoPrint, isGoSpace, parseBool,
+  parseDuration, parseFloat64, parseURL, pathEscape, pathUnescape, queryEscape, queryUnescape, trimSpace,
+} from '../src/gostd/index.ts';
 
 type Json = any;
-const V: Json = JSON.parse(readFileSync(pathJoin(repoRoot, 'conformance', 'tables', 'b2-gocompat-vectors.json'), 'utf8'));
+const table = (name: string): Json => JSON.parse(readFileSync(pathJoin(repoRoot, 'conformance', 'tables', name), 'utf8'));
+const V: Json = table('b2-gocompat-vectors.json');
+const C0: Json = table('c0-flag-vectors.json');
+const AH: Json = table('aihubclient-vectors.json');
 
 /** Runs fn over every vector; fn returns null on a match or a description of the difference. */
 function check<T>(t: TestContext, name: string, list: T[] | undefined, fn: (v: T) => string | null): void {
@@ -39,6 +42,7 @@ function check<T>(t: TestContext, name: string, list: T[] | undefined, fn: (v: T
 
 const q = (s: string): string => goQuote(s);
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
 
 // ---------------------------------------------------------------- strconv
 
@@ -91,6 +95,7 @@ test('time.Duration.String', (t) => {
     return got === v.out ? null : `${v.ns}: got ${q(got)}, Go ${q(v.out)}`;
   });
 });
+
 
 // ---------------------------------------------------------------- net/url
 
@@ -213,4 +218,50 @@ test('text.ts: unicode.ToLower over every code point', () => {
     if (goToLower(String.fromCodePoint(cp)) !== String.fromCodePoint(want)) diff.push(cp);
   }
   assert.deepEqual(toRanges(diff), []);
+});
+
+// ---------------------------------------------------------------- c0-flag-vectors.json
+
+test('c0: strconv.Quote and time.Duration parse/print', (t) => {
+  check(t, 'c0 quote', C0.quote, ([s, want]: [string, string]) => (goQuote(s) === want ? null : `${JSON.stringify(s)}: got ${goQuote(s)}, Go ${want}`));
+  check(t, 'c0 durations', C0.durations, ([s, want]: [string, string]) => {
+    const ns = parseDuration(s);
+    const got = ns === null ? 'error' : formatDuration(ns);
+    return got === want ? null : `${JSON.stringify(s)}: got ${got}, Go ${want}`;
+  });
+});
+
+// ---------------------------------------------------------------- aihubclient-vectors.json
+
+const b64OrNull = (fn: () => Buffer): string | null => {
+  try {
+    return fn().toString('base64');
+  } catch {
+    return null;
+  }
+};
+
+test('aihubclient: net/url escaping and unescaping, Values.Encode', (t) => {
+  check(t, 'aihubclient url', AH.url, (v: Json) => {
+    const got = {
+      path_escape: pathEscape(v.in),
+      query_escape: queryEscape(v.in),
+      path_unescape: b64OrNull(() => pathUnescape(v.in)),
+      query_unescape: b64OrNull(() => queryUnescape(v.in)),
+    };
+    const want = { path_escape: v.path_escape, query_escape: v.query_escape, path_unescape: v.path_unescape, query_unescape: v.query_unescape };
+    return same(got, want) ? null : `${JSON.stringify(v.in)}: got ${JSON.stringify(got)}, Go ${JSON.stringify(want)}`;
+  });
+  check(t, 'aihubclient values', AH.values, (v: Json) => {
+    const q = new GoValues();
+    for (const [k, x] of v.pairs ?? []) q.add(k, x);
+    return q.encode() === v.encode ? null : `${JSON.stringify(v.pairs)}: got ${q.encode()}, Go ${v.encode}`;
+  });
+});
+
+test('aihubclient: time.Duration.String', (t) => {
+  check(t, 'aihubclient durations', AH.durations, (v: Json) => {
+    const got = formatDuration(BigInt(v.ns));
+    return got === v.want ? null : `${v.ns}: got ${got}, Go ${v.want}`;
+  });
 });

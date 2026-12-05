@@ -17,7 +17,7 @@
 // The streaks are read from the archived attempts within the streak era, so a crash-recovered driver decides
 // exactly as its predecessor would have.
 
-import { capsule, config } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import {
   CauseEndedWithoutResult,
   CauseHarnessSilent,
@@ -50,6 +50,7 @@ import {
   type TransitionRequest,
 } from './transition.ts';
 import { toolWindowMs, type StepSpec } from './workflow.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 // Failure causes recorded on attempts (Attempt.failure_cause): the supervisor verdict causes plus the driver's
 // own exit sub-classes.
@@ -88,9 +89,6 @@ export const DefaultMaxStepFailures = MaxEwrStreak;
 export const NoUsableModelBlockPrefix = 'no usable model: ';
 /** the transient backoff (supervise/failover.ts, the one ladder a step and a task wait by), ms */
 export { TransientBackoffBase, TransientBackoffMax, transientBackoff, transientCause };
-/** the D7 names of the transient backoff */
-export const RateLimitBackoffBase = TransientBackoffBase;
-export const RateLimitBackoffMax = TransientBackoffMax;
 
 /** StepFailure is one failed dispatch handed to the step_failed transition (supervision.go:340). */
 export interface StepFailure {
@@ -220,18 +218,13 @@ export function retryOwed(exec: capsule.Execution | null, now: Date): [waitMs: n
   }
   const backoff = decidedBackoff(list.slice(0, j), a.failure_cause, a.candidate ?? '');
   if (backoff <= 0) return [0, ''];
-  const at = capsule.parseRFC3339Nano(a.interrupted_at ?? '');
+  const at = gostd.parseRFC3339Nano(a.interrupted_at ?? '');
   if (at === null) return [0, ''];
   const backoffNs = BigInt(backoff) * 1_000_000n;
   const waitNs = at + backoffNs - BigInt(now.getTime()) * 1_000_000n;
   if (waitNs <= 0n) return [0, ''];
   const owed = waitNs < backoffNs ? waitNs : backoffNs;
   return [Number(owed) / 1_000_000, a.failure_cause ?? ''];
-}
-
-/** Go: rateLimitBackoff — the transient backoff under its D7 name. */
-export function rateLimitBackoff(streak: number): number {
-  return transientBackoff(streak);
 }
 
 /**
@@ -313,7 +306,7 @@ export function decideFailureLocked(d: DriverCore, stepID: string, st: capsule.S
       dec.relaxWallMs = doubledMs(wall, Number(sup.relaxed_wall_ms ?? 0));
       break;
   }
-  const q = config.gotext.goQuote;
+  const q = gostd.goQuote;
   if (transientCause(cause)) {
     dec.count = Number(sup.failure_count ?? 0);
     const cands = effectiveCandidates(d, stepID) ?? [];
@@ -444,6 +437,6 @@ export async function emit(d: DriverCore, kind: string, body: Record<string, unk
   try {
     await d.log.append(d.wi.id, kind, body);
   } catch (e) {
-    process.stderr.write(`driver: ${d.wi.id}: event ${kind} append failed (degraded, state unaffected): ${e instanceof Error ? e.message : String(e)}\n`);
+    process.stderr.write(`driver: ${d.wi.id}: event ${kind} append failed (degraded, state unaffected): ${errorText(e)}\n`);
   }
 }

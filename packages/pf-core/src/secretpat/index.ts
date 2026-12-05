@@ -89,12 +89,6 @@ const MASKS: readonly (readonly [RegExp, string])[] = [
 
 const GLOBAL = PATTERNS.map((p) => new RegExp(p.re.source, 'gu'));
 
-/** The first matching pattern's name, or null for clean text (Go's Scan). */
-export function scan(text: string): string | null {
-  for (const p of PATTERNS) if (p.re.test(text)) return p.name;
-  return null;
-}
-
 /**
  * text with every credential-shaped substring replaced (Go's Mask): the
  * masks' shapes by `***`, then each pattern's by `[masked <name>]`.

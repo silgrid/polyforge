@@ -8,15 +8,15 @@
 // before any request; the ops run them again for a direct caller.
 
 import type { Plan } from '@polyforge/pf-core/config';
-import { pathEscape, GoValues, type AihubClient, type WorkItemFilter } from '@polyforge/pf-core/aihub';
-import { api, cli, decode, ERROR_CODES, go, type GoType } from '@polyforge/pf-core/contract';
+import { type AihubClient, type WorkItemFilter } from '@polyforge/pf-core/aihub';
+import { pathEscape, GoValues, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
+import { cli, decode, ERROR_CODES, go, type GoType } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
-import { goQuote, goTrimSpace } from '../../kernel/gostd.ts';
 import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';
 import { itemList } from '../../render/index.ts';
 import { callEngine } from '../../transport/index.ts';
 import { laneResolver, type FactsReader } from '../../shared/lanes.ts';
-import { decodeMemoryMeta, recallTypeFilter, type MemoryMetaView } from '../../shared/memory.ts';
+import { recallTypeFilter } from '../../shared/memory.ts';
 import { markNeedsInteraction, type WIView } from './render.ts';
 
 const bytes = (raw: Uint8Array | null): string => (raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '');
@@ -225,7 +225,7 @@ export interface RecallQuery {
  * at the station is search-only).
  */
 export function recallCheck(input: RecallInput, task: boolean): RecallQuery {
-  const browse = goTrimSpace(input.q ?? '') === '';
+  const browse = trimSpace(input.q ?? '') === '';
   const after = input.after ?? '';
   const sort = input.sort ?? '';
   const writerKind = input.writerKind ?? '';
@@ -327,7 +327,7 @@ export const rememberProjectRequired = (): Error => new Error('remember: --proje
 
 /** rememberCheck: --type required, then the --related ids (both before any request). */
 export function rememberCheck(input: Pick<RememberInput, 'type' | 'related'>): string[] {
-  if (goTrimSpace(input.type) === '') throw new Error('remember: --type is required (e.g. experience.debug)');
+  if (trimSpace(input.type) === '') throw new Error('remember: --type is required (e.g. experience.debug)');
   return relatedMemoryIDs(input.related ?? '');
 }
 
@@ -347,7 +347,7 @@ export function relatedMemoryIDs(list: string): string[] {
 export const remember: Op<RememberInput, RawJSON | null> = async (ctx, input) => {
   const related = rememberCheck(input);
   if (input.project === '') throw rememberProjectRequired();
-  if (goTrimSpace(input.content) === '') throw new Error('remember: content is required');
+  if (trimSpace(input.content) === '') throw new Error('remember: content is required');
   const body: Record<string, unknown> = { project: input.project, type: input.type, content: input.content, visibility: input.visibility ?? 'project' };
   if ((input.title ?? '') !== '') body.title = input.title;
   if ((input.tags ?? '') !== '') body.tags = input.tags!.split(',');
@@ -360,13 +360,6 @@ export const remember: Op<RememberInput, RawJSON | null> = async (ctx, input) =>
 // ---------------------------------------------------------------------------
 // memory show / redact
 // ---------------------------------------------------------------------------
-
-/** One memory as memory show reads it: the server's metadata JSON, the body bytes, and the header's decode of the metadata. */
-export interface MemoryShown {
-  meta: RawJSON | null;
-  body: Buffer;
-  view: MemoryMetaView;
-}
 
 const TaskMemory: GoType<{ meta?: unknown; content?: string }> = go.struct('cli.taskMemory', () => [go.field('meta', go.raw), go.field('content', go.string)]);
 
@@ -393,16 +386,6 @@ export async function readMemory(ctx: OpContext, id: string): Promise<{ meta: Ra
   return { meta: Buffer.from(metaText, 'utf8'), body: Buffer.from(doc.content ?? '', 'utf8') };
 }
 
-/**
- * memoryShow: one memory by id — its metadata (verbatim), its full body
- * and the metadata's decode. Ids are globally unique and visibility is the
- * server's: an unknown or invisible id is the server's typed 404.
- */
-export const memoryShow: Op<{ id: string }, MemoryShown> = async (ctx, input) => {
-  const { meta, body } = await readMemory(ctx, input.id);
-  return { meta, body, view: decodeMemoryMeta(meta) };
-};
-
 /** memory redact inside a task agent: DAEMON-403 (a task reads memories only). */
 export function redactRefusal(taskID: string): PfError {
   return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf memory redact refused inside a task agent: a task reads memories (\`pf recall\`, \`pf memory show\`) only; redaction is a human session's write (PF_TASK_ID=${taskID} is set — unset it if this is not a task)`);
@@ -413,7 +396,3 @@ export const memoryRedact: Op<{ id: string }, RawJSON | null> = async (ctx, inpu
   if (ctx.identity.task !== '') throw redactRefusal(ctx.env.PF_TASK_ID ?? '');
   return ctx.hub.doRaw('POST', '/api/v1/memories/' + pathEscape(input.id) + '/redact');
 };
-
-/** api.WorkItem / api.Memory: the human renderers' decodes of cancel and remember. */
-export const CancelAnswer = api.WorkItem;
-export const RememberAnswer = api.Memory;

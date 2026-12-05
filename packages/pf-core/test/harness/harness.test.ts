@@ -136,7 +136,7 @@ test('TestParseCandidateEffort', { timeout: 5_000 }, () => {
     assert.ok(harness.validEffort(e), e);
     harness.parseCandidate('pi:m:' + e);
   }
-  assert.ok(!harness.validEffort('') && !harness.validEffort('ultra') && harness.effortsOf('codex') === null);
+  assert.ok(!harness.validEffort('') && !harness.validEffort('ultra'));
 });
 
 test('TestEffortArgs', { timeout: 5_000 }, () => {

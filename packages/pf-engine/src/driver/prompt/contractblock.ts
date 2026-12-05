@@ -5,8 +5,8 @@
 
 import { readFile } from 'node:fs/promises';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
-import { Execution, formatRFC3339NanoUTC } from '@polyforge/pf-core/capsule';
-import { gotext } from '@polyforge/pf-core/config';
+import { Execution } from '@polyforge/pf-core/capsule';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { decode } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import { CodeContractMissing, CodeContractVersion, ContractVersion, UpgradeSection, load } from '@polyforge/pf-core/workflow';
@@ -38,7 +38,7 @@ export async function snapshotContractMismatch(bundleDir: string): Promise<strin
     const got = lane !== null ? lane.contract : 0;
     return (
       `${contractReasonPrefix}the capsule's lane snapshot targets workflow contract ${got}, this daemon implements contract ${ContractVersion} (${e.code}); ` +
-      `it cannot run here — see docs/upgrade.md, section ${gotext.goQuote(UpgradeSection)}`
+      `it cannot run here — see docs/upgrade.md, section ${gostd.goQuote(UpgradeSection)}`
     );
   }
   return '';
@@ -71,6 +71,6 @@ export async function blockOnContract(execPath: string, wi: string, reason: stri
   ex.blocked_reason = reason;
   const v = BigInt(ex.version ?? 0) + 1n;
   ex.version = Number.isSafeInteger(Number(v)) ? Number(v) : v;
-  ex.updated_at = formatRFC3339NanoUTC(BigInt((now ?? (() => new Date()))().getTime()) * 1_000_000n);
+  ex.updated_at = gostd.formatRFC3339NanoUTC(BigInt((now ?? (() => new Date()))().getTime()) * 1_000_000n);
   await writeAsync(execPath, Buffer.from(marshalExecution(ex), 'utf8'), 0o644);
 }

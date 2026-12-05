@@ -13,20 +13,16 @@
 // Reach: a task token only. The guard (E0) refuses a step token (step wording) before this handler; the handler
 // refuses the user face and every task that is not a running analysis task of this Cell (DAEMON-403).
 
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, go, type GoType, type api } from '@polyforge/pf-core/contract';
 import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import { analysisUnconfirmed, autoAnalysisMarker, hasAnalysis, replaceAnalysisSection, sectionEndingLine } from '@polyforge/pf-core/workflow';
 import { StateRunning, type Task } from '@polyforge/pf-engine/task';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { TASK_ANALYSIS_WRITE_PATH } from '../guard/index.ts';
-import { answerError, answerErrorOf, type RouteRequest } from '../routes/index.ts';
+import { answerError, type RouteRequest } from '../routes/index.ts';
 import { answerState, contentOf } from './analysis_queue.ts';
 import { decodeBody } from './body.ts';
 import type { AnalysisFace } from './face.ts';
-
-/** Go taskAnalysisWritePath. */
-export const taskAnalysisWritePath = TASK_ANALYSIS_WRITE_PATH;
 
 /** Go analysisWriteAttempts: the CAS retry bound (a third refusal is answered; the task retries on its next draft). */
 export const analysisWriteAttempts = 3;
@@ -54,21 +50,17 @@ export async function taskAnalysisWriteRoute(face: AnalysisFace, req: RouteReque
   const decoded = decodeBody(WriteRequest, req.body);
   if ('answer' in decoded) return decoded.answer;
   const content = decoded.v.content ?? '';
-  if (gotext.trimSpace(content) === '') {
+  if (gostd.trimSpace(content) === '') {
     return answerError(ERROR_CODES.ErrDaemonBadInput, "analysis-write: the draft content is required (the CLI's --content takes text, @file or -)");
   }
   const { line, found } = sectionEndingLine(content);
   if (found) {
     return answerError(
       ERROR_CODES.ErrDaemonBadInput,
-      'analysis-write: the draft line ' + gotext.goQuote(line) + ' would end the `## 分析` section — use ### or deeper headings, and no line (a code-block comment included) may start with "# " or "## "; the ticket is unchanged',
+      'analysis-write: the draft line ' + gostd.goQuote(line) + ' would end the `## 分析` section — use ### or deeper headings, and no line (a code-block comment included) may start with "# " or "## "; the ticket is unchanged',
     );
   }
-  try {
-    await writeAnalysisSection(face, tk.id, wi, content);
-  } catch (err) {
-    return answerErrorOf(err);
-  }
+  await writeAnalysisSection(face, tk.id, wi, content);
   return answerState({ state: 'written' });
 }
 

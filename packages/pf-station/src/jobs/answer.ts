@@ -9,9 +9,10 @@
 import { join } from 'node:path';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { ERROR_CODES, GoRawJSON, go, marshal, protocol, type GoType, type api } from '@polyforge/pf-core/contract';
-import { AutoAnswerBy, ExecutionJSON, WorkflowStatusBlocked, WorkflowStatusRunning, appendAsk, formatRFC3339NanoUTC } from '@polyforge/pf-core/capsule';
+import { AutoAnswerBy, ExecutionJSON, WorkflowStatusBlocked, WorkflowStatusRunning, appendAsk } from '@polyforge/pf-core/capsule';
+import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
 import type { capsule } from '@polyforge/pf-core';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/pf-core/errors';
 import { EvOwnerMessage, OwnerMessageError, WakeCannotStart, WakePaused, type Wake } from '@polyforge/pf-engine/driver/interact';
 import { ErrClaimClosed } from '@polyforge/pf-engine/runtime/core';
 import { ResumeAttached } from '@polyforge/pf-engine/runtime/recover';
@@ -19,7 +20,7 @@ import { StatePaused } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { decodeStrict } from './body.ts';
-import { StatusBlocked, StatusPaused, errText, isError, resolveWI, tapRuntimeEvent } from './daemon.ts';
+import { StatusBlocked, StatusPaused, isError, resolveWI, tapRuntimeEvent } from './daemon.ts';
 import { ctxOf, shuttingDownText, type JobsCtx, type JobsDeps } from './deps.ts';
 import { ReqOrigin, originOf } from './identity.ts';
 import { loadExecution, readExecutionFile } from './watchsnap.ts';
@@ -76,8 +77,7 @@ export function answerRoute(deps: JobsDeps): RouteHandler {
     if (wi === '') wi = req.params['wi']!;
     const p = decodeStrict(AnswerPayload, req.body);
     const text = p.answer_text ?? '';
-    let by = p.answered_by ?? '';
-    if (by === '') by = req.headers['x-pf-user'] ?? '';
+    const by = p.answered_by ?? '';
     // the automatic reply's reserved author (polyforge#239): a normal `pf answer` may not claim it
     if (by === AutoAnswerBy) {
       return answerError(
@@ -97,13 +97,13 @@ export function answerRoute(deps: JobsDeps): RouteHandler {
         try {
           return ack(200, await h.ownerMessage(req.signal, text, by));
         } catch (err) {
-          if (engine.isInvalidOwnerMessage(err)) return answerError(ERROR_CODES.ErrDaemonBadInput, errText(err));
+          if (engine.isInvalidOwnerMessage(err)) return answerError(ERROR_CODES.ErrDaemonBadInput, errorText(err));
           if (!engine.isParked(err)) {
             const got = err instanceof OwnerMessageError ? err.ack : null;
             // nothing recorded: no step agent to talk to
-            if (got === null || (got.at ?? '') === '') return answerError(ERROR_CODES.ErrDaemonConflict, errText(err));
+            if (got === null || (got.at ?? '') === '') return answerError(ERROR_CODES.ErrDaemonConflict, errorText(err));
             // recorded, not delivered to the live process: the next dispatch carries it
-            return ack(200, { ...got, disposition: 'resume', note: errText(err) });
+            return ack(200, { ...got, disposition: 'resume', note: errorText(err) });
           }
           // the driver parked the workflow and the close is under way: the park's wake below answers it
         }
@@ -133,7 +133,7 @@ async function answerParked(
   try {
     engine.validateOwnerMessage(text);
   } catch (err) {
-    return answerError(ERROR_CODES.ErrDaemonBadInput, errText(err));
+    return answerError(ERROR_CODES.ErrDaemonBadInput, errorText(err));
   }
   let park: string;
   let dir: string;
@@ -214,13 +214,9 @@ async function answerParked(
   try {
     line = await engine.ownerMessageLine(dir, wk.step, wk.spawn, text, by, at);
   } catch (err) {
-    return answerError(ERROR_CODES.ErrDaemonInternal, errText(err));
+    return answerError(ERROR_CODES.ErrDaemonInternal, errorText(err));
   }
-  try {
-    await wakePark(ctx, wi, park, dir, line, originOf(p.origin));
-  } catch (err) {
-    return answerErrorOf(err);
-  }
+  await wakePark(ctx, wi, park, dir, line, originOf(p.origin));
   const body = engine.ownerMessageEvent(line);
   body['park'] = park;
   body['wake'] = wk.kind;
@@ -252,7 +248,7 @@ async function wakePark(ctx: JobsCtx, wi: string, park: string, dir: string, lin
     try {
       await appendAsk(dir, line);
     } catch (err) {
-      throw new PfError(ERROR_CODES.ErrDaemonInternal, 'the owner message was not recorded (nothing woken): ' + errText(err));
+      throw new PfError(ERROR_CODES.ErrDaemonInternal, 'the owner message was not recorded (nothing woken): ' + errorText(err));
     }
     let outcome: string;
     try {
@@ -260,7 +256,7 @@ async function wakePark(ctx: JobsCtx, wi: string, park: string, dir: string, lin
     } catch (err) {
       throw new PfError(
         ERROR_CODES.ErrDaemonConflict,
-        `the message is recorded, but the paused session did not resume (${errText(err)}): \`pf resume ${wi}\` continues it with the message`,
+        `the message is recorded, but the paused session did not resume (${errorText(err)}): \`pf resume ${wi}\` continues it with the message`,
       );
     }
     if (outcome !== ResumeAttached) {
@@ -274,7 +270,7 @@ async function wakePark(ctx: JobsCtx, wi: string, park: string, dir: string, lin
   try {
     await rt.start(ctx.cell.runSignal(), wi, { origin, ownerMessage: line });
   } catch (err) {
-    let detail = errText(err);
+    let detail = errorText(err);
     if (isError(err, ErrClaimClosed)) detail = 'a pf wrap/pause landed while the claim was materializing: ' + detail;
     throw new PfError(
       ERROR_CODES.ErrDaemonConflict,

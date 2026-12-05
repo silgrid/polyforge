@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { capsule } from '@polyforge/pf-core';
+import { capsule, gostd } from '@polyforge/pf-core';
 import {
   candidatePointer,
   CauseGateFailRewind,
@@ -92,7 +92,7 @@ test('TestClassStreak', T, () => {
   const ewr = (m: string): capsule.Attempt => att(FailEndedWithoutResult, m);
   const isEwr = (c: string): boolean => c === FailEndedWithoutResult;
   const zero = GoZeroTimeNs;
-  const era = capsule.parseRFC3339Nano('2026-01-01T00:05:00Z')!;
+  const era = gostd.parseRFC3339Nano('2026-01-01T00:05:00Z')!;
   const cases: [string, capsule.Attempt[] | null, (c: string) => boolean, bigint, number][] = [
     ['none', null, isEwr, zero, 0],
     ['two plain', [ewr('a'), ewr('a')], isEwr, zero, 2],

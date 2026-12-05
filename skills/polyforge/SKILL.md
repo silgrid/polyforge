@@ -122,7 +122,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 
 Cells and their API keys are managed on the host page (the Host's Cells —
 one per AIHub profile — are added, rekeyed and removed in its Settings ›
-Polyforge › AIHub), never through the CLI or by you: no `pf` verb manages them, and
+AIHub › Connections), never through the CLI or by you: no `pf` verb manages them, and
 an API key never passes through the session. On an owner request, point at
 the host page.
 

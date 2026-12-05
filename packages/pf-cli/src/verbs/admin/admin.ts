@@ -11,9 +11,9 @@ import { join } from 'node:path';
 import { api, go, type GoType } from '@polyforge/pf-core/contract';
 import { dataDir } from '@polyforge/pf-core/config';
 import { privateKeyFromSeed, publicKeyRaw } from '@polyforge/pf-core/machinesign';
-import { goQuote, parseCommandArgs, subFlags, type Verb } from '../../kernel/index.ts';
+import { parseCommandArgs, subFlags, type Verb } from '../../kernel/index.ts';
+import { goQuote, readFileError, trimSpace } from '@polyforge/pf-core/gostd';
 import { finish, finishAs, finishLine, finishOrRaw, itemList, printJSON } from '../../render/index.ts';
-import { errnoText, goTrimSpace } from '../../transport/index.ts';
 import {
   apiKeysCreate, apiKeysList, apiKeysRevoke, backup, machinesList, machinesRekey, usersCreate, usersGet, usersList, usersPatch, usersSearch, whoami,
 } from './ops.ts';
@@ -91,7 +91,7 @@ export const usersVerb: Verb = {
         return;
       }
       case 'search': {
-        if (rest.length !== 1 || goTrimSpace(rest[0]!) === '') throw new Error('users search: expected exactly one non-blank search text (quote a name with spaces)');
+        if (rest.length !== 1 || trimSpace(rest[0]!) === '') throw new Error('users search: expected exactly one non-blank search text (quote a name with spaces)');
         const raw = await usersSearch(ctx, { text: rest[0]! });
         finishAs(cli, raw, UserSummaryList, (l) => renderUserSearch(cli.stdout, l));
         return;
@@ -179,10 +179,9 @@ export function publicKeyFromFile(path: string): string {
   try {
     raw = readFileSync(path);
   } catch (e) {
-    const code = (e as NodeJS.ErrnoException).code;
-    throw new Error(`read ${path}: ${code === 'EISDIR' ? `read ${path}: is a directory` : `open ${path}: ${errnoText(code)}`}`, { cause: e });
+    throw new Error(`read ${path}: ${readFileError(path, e).message}`, { cause: e });
   }
-  const text = goTrimSpace(raw.toString('utf8'));
+  const text = trimSpace(raw.toString('utf8'));
   if (/^(?:[0-9a-fA-F]{2})*$/.test(text) && text.length === 64) return publicKeyRaw(privateKeyFromSeed(Buffer.from(text, 'hex'))).toString('base64');
   const b = stdBase64(text);
   // a raw seed and a raw public key are both 32 bytes: 32 reads as a seed

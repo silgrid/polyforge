@@ -4,9 +4,9 @@
 
 import { setTimeout as sleep } from 'node:timers/promises';
 import { version } from '@polyforge/pf-cli/kernel';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import type { api } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import { StateClaiming, StateRecovering, StateRunning, StateSealing } from '@polyforge/pf-engine/runtime/state';
 import type { CellCore, CellJob } from './core.ts';
 import { missingCredential } from './drain.ts';
@@ -38,7 +38,7 @@ export async function heartbeatLoop(core: CellCore, signal: AbortSignal): Promis
       noteHeartbeat(core, '', err);
       failStreak++;
       delay = nextHeartbeatDelay(base, failStreak);
-      core.ports.log(`daemon: heartbeat failed (${failStreak} consecutive): ${errText(err)}; retry in ${durationString(delay)}`);
+      core.ports.log(`daemon: heartbeat failed (${failStreak} consecutive): ${errorText(err)}; retry in ${gostd.formatDurationMs(delay)}`);
     }
   }
 }
@@ -91,8 +91,8 @@ export function identityConflict(core: CellCore): string {
 /** Go noteHeartbeat: one outcome (err null = success). */
 export function noteHeartbeat(core: CellCore, operator: string, err: unknown): void {
   if (err !== null && err !== undefined) {
-    core.hb.last = 'error: ' + errText(err);
-    if (hubFailure(err)) core.hb.degraded = errText(err);
+    core.hb.last = 'error: ' + errorText(err);
+    if (hubFailure(err)) core.hb.degraded = errorText(err);
     return;
   }
   core.hb.last = 'ok';
@@ -124,12 +124,12 @@ export function liveWIIDs(jobs: readonly CellJob[]): string[] {
   for (const j of jobs) {
     if (j.state === StateClaiming || j.state === StateRunning || j.state === StateRecovering || j.state === StateSealing) out.push(j.workItem);
   }
-  return out.sort(gotext.compareGo);
+  return out.sort(gostd.compareGo);
 }
 
 /** Go noteHubFailure: a failed Hub round trip (the proxy's transport error). */
 export function noteHubFailure(core: CellCore, err: unknown): void {
-  core.hb.degraded = errText(err);
+  core.hb.degraded = errorText(err);
 }
 
 /** Go noteHubOK. */
@@ -150,29 +150,4 @@ export function hubFailure(err: unknown): boolean {
   const pe = asPfError(err);
   if (pe === null) return true;
   return pe.httpStatus === 401 || pe.httpStatus >= 500;
-}
-
-/** Go err.Error(). */
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
-/** Go time.Duration.String() of a whole number of milliseconds. */
-export function durationString(ms: number): string {
-  if (ms === 0) return '0s';
-  const neg = ms < 0;
-  let u = Math.abs(ms);
-  if (u < 1000) return (neg ? '-' : '') + `${u}ms`;
-  const h = Math.floor(u / 3_600_000);
-  u -= h * 3_600_000;
-  const m = Math.floor(u / 60_000);
-  u -= m * 60_000;
-  const s = Math.floor(u / 1000);
-  const frac = u - s * 1000;
-  let sec = String(s);
-  if (frac !== 0) sec += '.' + String(frac).padStart(3, '0').replace(/0+$/, '');
-  let out = sec + 's';
-  if (h > 0 || m > 0) out = `${m}m` + out;
-  if (h > 0) out = `${h}h` + out;
-  return (neg ? '-' : '') + out;
 }

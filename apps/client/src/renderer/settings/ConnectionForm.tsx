@@ -67,7 +67,7 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
     if (!onRemove || removing) return;
     setRemoving(true);
     setRemoveError('');
-    // A success removes the card itself (and says so in the settings footer); only a refusal needs saying here.
+    // A success removes the card itself; only a refusal needs saying here.
     onRemove().catch(failure => {
       if (closed.current) toast(`删除连接 ${name} 出错：${errorText(failure)}`, { tone: 'error' });
       else setRemoveError(errorText(failure));
@@ -246,7 +246,8 @@ export function ConnectionModelPicker({ connection, onProbe, onSetModels, onSave
   connection: EditableConnection;
   onProbe?: (input: ModelProbe) => Promise<ModelProbeResult>;
   onSetModels?: (input: SetModelsInput) => void | Promise<void>;
-  onSaved: (message: string) => void;
+  /** After each saved change (its ✓ shows here). */
+  onSaved: () => void;
   disabled: boolean;
 }) {
   const [state, setState] = useState<ProbeState>(onProbe ? { status: 'loading' } : { status: 'failed', reason: '主机不支持读取模型列表。' });
@@ -288,7 +289,7 @@ export function ConnectionModelPicker({ connection, onProbe, onSetModels, onSave
       if (!live.current) return;
       setPhase('saved');
       setTimeout(() => { if (live.current) setPhase(now => now === 'saved' ? 'idle' : now); }, 1600);
-      onSaved(add.length && remove.length ? '模型已更新' : add.length ? '模型已添加' : '模型已移除');
+      onSaved();
     }, failure => {
       if (!live.current) return;
       sentAt.current = undefined;

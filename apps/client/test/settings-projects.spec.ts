@@ -36,10 +36,7 @@ async function openProjects(page: Page, projects?: Record<string, unknown>) {
   const drawer = page.getByRole('button', { name: '会话导航', exact: true });
   if (await drawer.isVisible()) await drawer.click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Polyforge', exact: true }).click();
-  const tabs = settings(page).getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button');
-  await expect(tabs).toHaveText(['AIHub', '项目', '工作空间']);
-  await tabs.filter({ hasText: '项目' }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '项目', exact: true }).click();
   await expect(settings(page).getByRole('heading', { name: '项目', exact: true })).toBeVisible();
 }
 

@@ -10,11 +10,12 @@
 // one remediation sentence, and a unit whose cover cannot be read is a skip
 // note — never a faked green. Warn-only; never writes, never fetches.
 
-import { join, normalize } from 'node:path';
+import { join } from 'node:path';
 import { isRepoClone } from '@polyforge/pf-core/layout';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
-import { isNotExist, readDir } from './gofs.ts';
+import { readDir } from './gofs.ts';
+import { clean, isNotExist } from '@polyforge/pf-core/gostd';
 import { proxyClient, type DoctorRun, type Env } from './ladder.ts';
 import { probeGit } from './proc.ts';
 import { capRows, type Row } from './report.ts';
@@ -33,8 +34,6 @@ export interface RepoUnit {
   checked: string;
 }
 
-const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
 /** Go workspaceRepoUnits: the scan units of one workspace's .repo/ (none when there is no .repo/). */
 export async function workspaceRepoUnits(env: Env, ws: string): Promise<RepoUnit[]> {
   const repoDir = join(ws, '.repo');
@@ -43,7 +42,7 @@ export async function workspaceRepoUnits(env: Env, ws: string): Promise<RepoUnit
     entries = readDir(repoDir);
   } catch (e) {
     if (isNotExist(e)) return [];
-    return [{ dir: repoDir, cloneName: '.repo', branch: '', dirty: false, unpushed: false, checked: errText(e) }];
+    return [{ dir: repoDir, cloneName: '.repo', branch: '', dirty: false, unpushed: false, checked: errorText(e) }];
   }
   const seen = new Set<string>();
   const units: RepoUnit[] = [];
@@ -63,7 +62,7 @@ export async function workspaceRepoUnits(env: Env, ws: string): Promise<RepoUnit
     try {
       wts = await cloneWorktreeDirs(env, u.dir);
     } catch (e) {
-      u.checked = errText(e);
+      u.checked = errorText(e);
       continue;
     }
     for (const wt of wts) {
@@ -75,14 +74,6 @@ export async function workspaceRepoUnits(env: Env, ws: string): Promise<RepoUnit
     }
   }
   return units;
-}
-
-/** filepath.Clean of an absolute or relative path. */
-function clean(p: string): string {
-  if (p === '') return '.';
-  let c = normalize(p);
-  if (c.length > 1 && c.endsWith('/')) c = c.slice(0, -1);
-  return c;
 }
 
 /** Go cloneWorktreeDirs: every `worktree <path>` row of `git worktree list --porcelain`, cleaned. */
@@ -99,7 +90,7 @@ async function probeRepoUnit(env: Env, u: RepoUnit): Promise<void> {
   try {
     status = await probeGit(env, u.dir, 'status', '--porcelain');
   } catch (e) {
-    u.checked = errText(e);
+    u.checked = errorText(e);
     return;
   }
   u.dirty = status.trim() !== '';
@@ -117,7 +108,7 @@ async function probeRepoUnit(env: Env, u: RepoUnit): Promise<void> {
   try {
     contained = await probeGit(env, u.dir, 'branch', '-r', '--contains', 'HEAD');
   } catch (e) {
-    u.checked = errText(e);
+    u.checked = errorText(e);
     return;
   }
   u.unpushed = contained.trim() === '';
@@ -221,7 +212,7 @@ async function cloneUnitVerdict(u: RepoUnit, aihub: AihubClient, reg: RepoRegist
           note: `${u.dir}: branch ${u.branch} names work item ${slug} (aihub answers 404: it does not exist — the delivery face covers nothing) with ${facts.join(' and ')}; ${await cloneRemediation(u.cloneName, reg)}`,
         };
       }
-      return { kind: 'skip', note: `${u.dir}: branch ${u.branch} names work item ${slug} (the delivery face): WI state not decidable — aihub answered: ${errText(err)} (skipped without a faked green)` };
+      return { kind: 'skip', note: `${u.dir}: branch ${u.branch} names work item ${slug} (the delivery face): WI state not decidable — aihub answered: ${errorText(err)} (skipped without a faked green)` };
     }
     if (inFlightWI.includes(status)) return { kind: '', note: '' };
     return {
@@ -250,7 +241,7 @@ export async function repoClonesCheck(r: DoctorRun): Promise<Row> {
   }
   if (warnNotes.length > 0) {
     const parts = [`${warnNotes.length} .repo clone unit(s) with uncovered change(s): ${capRows(warnNotes).join('; ')} — nothing is moved or committed; the remediation is each unit's`];
-    if (reg.answer !== null) parts.push(`the assignment face is incomplete: ${errText(reg.answer)}`);
+    if (reg.answer !== null) parts.push(`the assignment face is incomplete: ${errorText(reg.answer)}`);
     if (skipNotes.length > 0) parts.push(`also skipped (no faked green): ${capRows(skipNotes).join('; ')}`);
     return ['warn', parts.join('; ')];
   }

@@ -2470,6 +2470,29 @@ Rolling back to dev.29 needs no step of its own: dev.29 reads every state
 dev.30 wrote, and a step dev.30 switched continues on its new model under
 dev.29's rule (a transient failure retried on that model, never switched).
 
+## v0.3.0, a `[summarize]` table is read as nothing (polyforge#286, dev.30)
+
+The summarize lane went in dev.29; dev.30 also stops reading its
+`cli.toml` table. A file that still carries `[summarize]` loads as before
+— now whatever its rows say — and nothing uses it; `pf config set|unset
+summarize.*` refuses the key as unknown and `pf config list` no longer
+shows the three keys. Nothing rewrites your file.
+
+Rolling back to dev.29: dev.29 validates the table and refuses a file
+whose `[summarize]` rows it rejects (no `models`, an unprefixed candidate,
+an `interval_sec` outside 10–3600, an unknown key). A table written by
+dev.28 or dev.29 passes; if you edited one by hand since, fix or delete it
+before the rollback.
+
+## v0.3.0, `pf ops status` drops its model-health line (polyforge#286, dev.30)
+
+No station has sent a model-health summary since dev.29, so `pf ops
+status` printed `model health: no model-health summary from this daemon`
+every time; the line is gone, and with it the `model_health` member of
+the status contract and `model-health.json` from the Cell state items the
+pre-Cell layout check looks for. A script that matched the line must stop
+expecting it. Rolling back to dev.29 needs nothing.
+
 ## v0.3.0, `deploy.sh` drops `--component`; the release preflight no longer needs `tar` (polyforge#286, dev.30)
 
 `.polyforge/deploy.sh` deploys the aihub service host and nothing else, so

@@ -18,9 +18,10 @@ import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { ensureSubagentDir } from '@polyforge/pf-core/capsule';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { GoRawJSON, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { PiSubagentTool } from '../../supervise/index.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** Go: piSubagentResult — one child of a subagent call. */
 interface PiSubagentResult {
@@ -116,7 +117,7 @@ export class PiSubagentRecorder {
     this.#chain = this.#chain
       .then(() => this.#process(line))
       .catch((e: unknown) => {
-        process.stderr.write(`driver: subagent transcripts: ${e instanceof Error ? e.message : String(e)}\n`);
+        process.stderr.write(`driver: subagent transcripts: ${errorText(e)}\n`);
       });
   }
 
@@ -153,7 +154,7 @@ export class PiSubagentRecorder {
       const dir = await ensureSubagentDir(this.capsuleDir, this.transcript);
       if (dir === null) {
         this.#disabled = true;
-        process.stderr.write(`driver: subagent transcripts not recorded: no trusted directory beside ${gotext.goQuote(this.transcript)}\n`);
+        process.stderr.write(`driver: subagent transcripts not recorded: no trusted directory beside ${gostd.goQuote(this.transcript)}\n`);
         return;
       }
       this.#dir = dir;
@@ -167,7 +168,7 @@ export class PiSubagentRecorder {
       try {
         await this.#record(rec.toolCallId, i, res, finished);
       } catch (e) {
-        process.stderr.write(`driver: subagent transcript ${rec.toolCallId}-${i}: ${e instanceof Error ? e.message : String(e)}\n`);
+        process.stderr.write(`driver: subagent transcript ${rec.toolCallId}-${i}: ${errorText(e)}\n`);
       }
     }
   }

@@ -73,8 +73,8 @@ the installer's reference.
 - **The Mac app** updates through its **Check for Updates…** menu item, or
   the install line again ([getting started](getting-started.md)).
 - **A host's Bundle** — its service, web pages, `pf`, workflows and skills —
-  updates inside the host: a host's updates show on Settings › General ›
-  Host. The host's launcher runs the update as one transaction, and it is
+  updates inside the host: a host's updates show on Settings › Host ›
+  This host. The host's launcher runs the update as one transaction, and it is
   what keeps the station, the built-in AIHub and tailscaled alive — there is
   no other supervisor.
 - **A Linux host's image** is upgraded with a newer installer package:
@@ -112,7 +112,7 @@ publishes (`ghcr.io/silgrid/polyforge-aihub:<tag>`, linux/amd64, entrypoint
 `/aihub`, the one binary `cmd/aihub` builds), deployed on its service host with
 `.polyforge/deploy.sh <version> --confirm <version>` —
 [release](reference/release.md). A host connects to it from Settings ›
-Polyforge › AIHub › **Add AIHub** with the server address and a personal API
+AIHub › Connections › **Add AIHub** with the server address and a personal API
 key (`pf_k1_…`) from its admin ([getting started](getting-started.md),
 step 6); its projects then bind to workspaces beside the built-in AIHub's.
 A host's built-in AIHub is never deployed this way: it ships inside the
@@ -129,7 +129,7 @@ fails closed without them — a missing tool is a red bar (on the release
 host, a preflight problem before any gate), never a skip:
 
 - **npm** — comes with Node.js (Linux: `apt install nodejs npm`; on a host,
-  Settings › General › Development environment installs Node.js and Go
+  Settings › Host › Development environment installs Node.js and Go
   through mise).
 - **govulncheck**, pinned:
   `go install golang.org/x/vuln/cmd/govulncheck@v1.10.0` (needs Go 1.26 or

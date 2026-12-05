@@ -33,8 +33,7 @@ async function workspaceMenu(page: Page, name: string, item: string) {
 
 async function openWorkspaceSettings(page: Page) {
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Polyforge', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button', { name: '工作空间', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '工作空间', exact: true }).click();
 }
 
 test.use({ viewport: { width: 1280, height: 900 } });

@@ -77,11 +77,6 @@ export { toolWindowEnv } from './toolwindow.ts';
 
 export {
   type PiDispatchReason,
-  PiReasonVersion,
-  PiReasonFlag,
-  PiReasonAPI,
-  PiReasonToolRegistration,
-  PiReasonTimeout,
   PiReasonResources,
   PiReasonInvalidParam,
   type PiDispatchFacts,

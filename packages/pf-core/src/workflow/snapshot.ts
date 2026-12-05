@@ -3,7 +3,9 @@
 // source a claim records and the content hash of the snapshot's files.
 
 import { createHash } from 'node:crypto';
-import { join, readFile, sortedStrings } from './gofs.ts';
+import { join } from '../gostd/filepath.ts';
+import { readFile } from '../gostd/fs.ts';
+import { sortedGo } from '../gostd/text.ts';
 
 /** SourceBuiltin: the snapshot source of a lane the release ships. */
 export const SourceBuiltin = 'builtin';
@@ -17,7 +19,7 @@ export const SourceBuiltin = 'builtin';
 export function contentHash(root: string, rels: string[]): string {
   const h = createHash('sha256');
   const enc = new TextEncoder();
-  for (const rel of sortedStrings(rels)) {
+  for (const rel of sortedGo(rels)) {
     const raw = readFile(join(root, rel));
     const relBytes = enc.encode(rel);
     h.update(enc.encode(`${relBytes.length}:`));

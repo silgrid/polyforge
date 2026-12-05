@@ -1,21 +1,17 @@
-/* In-place editing (inline.tsx). Colors are the client's tokens, so light and dark follow the root's data-theme. A value
-   reads as text until hovered or focused; a blank group being added shows its field borders. */
+/* In-place editing (inline.tsx). Colors are the client's tokens, so light and dark follow the root's data-theme. An
+   editable value always shows a light border; a read-only one reads as text. */
 .pf-inline { min-width: 0; }
 .pf-inline:focus { outline: none; }
 .pf-inline-group { display: grid; gap: 8px; padding: 8px 0; }
-/* A group whose fields are rows (layout="row") is a run of settings rows: no gap or padding of its own, and the line
-   between two rows also falls between its rows and a row or row group beside it. */
+/* A group whose fields are rows (layout="row") is a run of settings rows: no gap or padding of its own. */
 .pf-inline-group:has(> .pf-inline-row) { gap: 0; padding: 0; }
-:is(.pf-settings-row, .pf-inline-group:has(> .pf-inline-row)) + .pf-inline-group > .pf-inline-row:first-child,
-.pf-inline-group:has(> .pf-inline-row) + .pf-settings-row { border-top: 1px solid var(--line); }
-.pf-inline-group[data-adding] { padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; background: var(--sub); }
-.pf-inline-row > .pf-inline-label { min-width: 0; }
-.pf-inline-row > .pf-inline-label small { display: block; }
-.pf-inline-cell { display: grid; justify-items: end; gap: 2px; flex: 0 1 min(360px, 60%); min-width: 0; }
-.pf-inline-cell .pf-inline-error { justify-self: stretch; text-align: end; }
+/* A blank group being added is a card (settings-view.css .pf-settings-card). */
+.pf-inline-group[data-adding] { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+/* A row's control column: a text field fills it up to 420px, a choice keeps its size; the error under it. */
+.pf-inline-cell { display: grid; justify-items: stretch; gap: 2px; width: min(100%, 420px); }
 .pf-inline-control { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .pf-inline-cell > .pf-inline-control { width: 100%; }
-.pf-inline-instant { justify-content: end; }
+.pf-inline-instant { justify-content: start; justify-self: start; max-width: 100%; }
 .pf-inline-stack { display: grid; gap: 3px; min-width: 0; }
 .pf-inline-stack-label { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-inline-description { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -27,9 +23,9 @@
   min-width: 0;
   min-height: calc(30px * var(--pf-ui-scale, 1));
   padding: 5px 8px;
-  border: 1px solid transparent;
+  border: 1px solid var(--line);
   border-radius: 5px;
-  background: transparent;
+  background: var(--surface);
   color: var(--text);
   font: inherit;
   cursor: text;
@@ -38,16 +34,14 @@
 :is(.pf-settings, .pf-inline-scope) textarea.pf-inline-input { resize: vertical; line-height: 1.45; }
 :is(.pf-settings, .pf-inline-scope) .pf-inline-mono { font-family: var(--pf-font-mono); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline-input::placeholder { color: var(--muted); }
-:is(.pf-settings, .pf-inline-scope) .pf-inline:not([data-readonly]) .pf-inline-input:hover { border-color: var(--line); background: var(--surface); }
+:is(.pf-settings, .pf-inline-scope) .pf-inline:not([data-readonly]) .pf-inline-input:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--line)); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline-input:focus {
   border-color: var(--blue);
   background: var(--surface);
   outline: none;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 18%, transparent);
 }
-:is(.pf-settings, .pf-inline-scope) .pf-inline[data-readonly] .pf-inline-input { cursor: default; }
-:is(.pf-settings, .pf-inline-scope) .pf-inline[data-adding] .pf-inline-input,
-:is(.pf-settings, .pf-inline-scope) .pf-inline-input[aria-invalid='true'] { border-color: var(--line); background: var(--surface); }
+:is(.pf-settings, .pf-inline-scope) .pf-inline[data-readonly] .pf-inline-input { border-color: transparent; background: transparent; cursor: default; }
 :is(.pf-settings, .pf-inline-scope) .pf-inline-input[aria-invalid='true'] { border-color: var(--red); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline[aria-busy='true'] .pf-inline-input { color: var(--muted); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline-select { min-width: 0; max-width: 100%; }
@@ -71,7 +65,7 @@
   border: 1.5px solid color-mix(in srgb, var(--muted) 35%, transparent);
   border-top-color: var(--blue);
   border-radius: 50%;
-  animation: pf-inline-spin .8s linear infinite;
+  animation: pf-spin .8s linear infinite;
 }
 .pf-inline-saved { display: inline-flex; color: var(--green); animation: pf-inline-fade 1.6s ease-in forwards; }
 .pf-inline-saved .pf-settings-icon { width: 14px; height: 14px; stroke-width: 1.6; }
@@ -97,6 +91,7 @@
 .pf-inline-group-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 4px 10px; min-height: 20px; }
 .pf-inline-group-foot .pf-inline-error { flex: 1 1 100%; text-align: end; }
 .pf-inline-error { margin: 2px 0 0; }
+.pf-inline-cell .pf-inline-error { margin: 0; }
 
 .pf-inline-choice, .pf-inline-checks { min-width: 0; margin: 0; padding: 4px 0; border: 0; }
 .pf-inline-choice legend, .pf-inline-checks legend { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -106,11 +101,11 @@
 .pf-inline-segments label[data-checked] { background: var(--blue-bg); color: var(--blue); }
 .pf-inline-segments input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .pf-inline-segments label:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: -2px; }
-/* An InlineRadio given the class pf-settings-row reads as the rows around it: its label on the left, the segments on the
-   right, a refusal on a line of its own. A floated legend is a flex item rather than the fieldset's caption. */
-.pf-inline-choice.pf-settings-row { flex-wrap: wrap; }
+/* An InlineRadio given the class pf-settings-row reads as the rows around it: its label in the label column, the
+   segments in the control column, a description or refusal under both. A floated legend is a grid item rather than the
+   fieldset's caption. */
 .pf-inline-choice.pf-settings-row > legend { float: left; margin: 0; color: inherit; font-size: inherit; }
-.pf-inline-choice.pf-settings-row > .pf-inline-error { flex: 1 1 100%; text-align: end; }
+.pf-inline-choice.pf-settings-row > .pf-inline-segments { justify-self: start; }
 .pf-inline-check-options { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .pf-inline-check-options label { display: inline-flex; align-items: center; gap: 5px; }
 
@@ -129,7 +124,6 @@
 }
 :is(.pf-settings, .pf-inline-scope) .pf-inline-add-button:not(:disabled):hover { background: var(--hover); }
 
-@keyframes pf-inline-spin { to { transform: rotate(1turn); } }
 @keyframes pf-inline-fade { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .pf-inline-spin { animation-duration: 2.4s; }

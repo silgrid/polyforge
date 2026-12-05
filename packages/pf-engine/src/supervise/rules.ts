@@ -8,8 +8,7 @@
 // fmt prints a time.Duration (Round, then String), so a failure record reads
 // the same whichever pf judged it.
 
-import { durationString } from '@polyforge/pf-core/aihub';
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import {
   CauseEndedWithoutResult,
   CauseHarnessSilent,
@@ -57,7 +56,7 @@ function roundNs(d: bigint, m: bigint): bigint {
 
 /** fmt's %s of d.Round(m) for a ms duration. */
 function dur(ms: number, round: bigint = 1n): string {
-  return durationString(roundNs(nsOf(ms), round));
+  return gostd.formatDuration(roundNs(nsOf(ms), round));
 }
 
 /** Go: a.Sub(b) in ms with b undefined = the zero time (the result saturates far past every bound). */
@@ -176,12 +175,12 @@ function judgeRules23(s: Snapshot, now: Date, dead: Dead): StepDead | null {
       if (tool.lastActive === undefined) {
         return dead(
           CauseToolHung,
-          `tool ${gotext.goQuote(tool.name)} still running after ${dur(run, SECOND)} (bound ${dur(toolBound, SECOND)}); args: ${tool.args}`,
+          `tool ${gostd.goQuote(tool.name)} still running after ${dur(run, SECOND)} (bound ${dur(toolBound, SECOND)}); args: ${tool.args}`,
         );
       }
       return dead(
         CauseToolHung,
-        `sub-agent call ${gotext.goQuote(tool.name)} silent for ${dur(run, SECOND)} since its last inner activity, running ${dur(now.getTime() - tool.since.getTime(), SECOND)} in total (bound ${dur(toolBound, SECOND)}); args: ${tool.args}`,
+        `sub-agent call ${gostd.goQuote(tool.name)} silent for ${dur(run, SECOND)} since its last inner activity, running ${dur(now.getTime() - tool.since.getTime(), SECOND)} in total (bound ${dur(toolBound, SECOND)}); args: ${tool.args}`,
       );
     }
   }

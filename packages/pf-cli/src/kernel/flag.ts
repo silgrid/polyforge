@@ -8,9 +8,7 @@
 // PrintDefaults' exact layout. parseCommandArgs is cli.go's interleaving
 // of flags and positionals.
 
-import { formatGoDuration, goQuote, parseBool, parseGoDuration, parseInt } from './gostd.ts';
-
-export { formatGoDuration, goList, goQuote, padRunes, parseGoDuration } from './gostd.ts';
+import { formatDuration, goQuote, parseBool, parseDuration, parseInt } from '@polyforge/pf-core/gostd';
 
 /** The set's output sink (Go: io.Writer). */
 export interface Writer {
@@ -134,10 +132,10 @@ class DurationValue implements Value, Ref<number> {
     return Number(this.#ns) / 1e6;
   }
   string(): string {
-    return formatGoDuration(this.#ns);
+    return formatDuration(this.#ns);
   }
   set(s: string): void {
-    const ns = parseGoDuration(s);
+    const ns = parseDuration(s);
     this.#ns = ns ?? 0n;
     if (ns === null) throw new Error(errParse);
   }

@@ -1,6 +1,6 @@
-// text.ts — Go string semantics the config and layout ports need
-// (polyforge#286 dev.29 B2): a lossless bytes↔string mapping, Go's
-// unicode.IsSpace / strings.TrimSpace, per-rune strings.ToLower,
+// text.ts — Go string semantics (polyforge#286 dev.29 B2; the one copy
+// since dev.30 GOSTD): a lossless bytes↔string mapping, utf8.DecodeRune,
+// Go's unicode.IsSpace / strings.TrimSpace, per-rune strings.ToLower,
 // strconv.Quote (fmt %q) and the code-point string order of sort.Strings.
 //
 // A Go string is bytes; a file holding invalid UTF-8 still parses and an
@@ -12,10 +12,37 @@
 // surrogate, so the mapping is lossless in both directions.
 
 import { readFileSync } from 'node:fs';
-import { compareKeys } from '../../contract/gojson.ts';
+import { compareKeys } from '../contract/gojson.ts';
 import { GO_LOWER_RUNS, GO_PRINT_RANGES } from './unicode-go.ts';
 
 const strict = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+/**
+ * utf8.DecodeRune at b[i]: [rune, width]; an invalid or short sequence is
+ * [0xfffd, 1], as Go decodes it (a valid U+FFFD is [0xfffd, 3]).
+ */
+export function decodeRune(b: Uint8Array, i: number): [number, number] {
+  const c0 = b[i]!;
+  if (c0 < 0x80) return [c0, 1];
+  const need = c0 >= 0xc2 && c0 <= 0xdf ? 2 : c0 >= 0xe0 && c0 <= 0xef ? 3 : c0 >= 0xf0 && c0 <= 0xf4 ? 4 : 0;
+  if (need === 0 || i + need > b.length) return [0xfffd, 1];
+  let lo = 0x80;
+  let hi = 0xbf;
+  if (c0 === 0xe0) lo = 0xa0;
+  else if (c0 === 0xed) hi = 0x9f;
+  else if (c0 === 0xf0) lo = 0x90;
+  else if (c0 === 0xf4) hi = 0x8f;
+  const c1 = b[i + 1]!;
+  if (c1 < lo || c1 > hi) return [0xfffd, 1];
+  let r = need === 2 ? c0 & 0x1f : need === 3 ? c0 & 0x0f : c0 & 0x07;
+  r = (r << 6) | (c1 & 0x3f);
+  for (let k = 2; k < need; k++) {
+    const c = b[i + k]!;
+    if (c < 0x80 || c > 0xbf) return [0xfffd, 1];
+    r = (r << 6) | (c & 0x3f);
+  }
+  return [r, need];
+}
 
 /** Bytes → string, invalid bytes as lone surrogates U+DC80–U+DCFF. */
 export function decodeGoString(b: Uint8Array): string {
@@ -25,43 +52,40 @@ export function decodeGoString(b: Uint8Array): string {
     // fall through to the byte-wise decoder
   }
   let out = '';
-  let i = 0;
-  const n = b.length;
-  while (i < n) {
-    const c = b[i]!;
-    if (c < 0x80) {
-      out += String.fromCharCode(c);
-      i++;
-      continue;
-    }
-    const w = runeWidth(b, i);
-    if (w === 0) {
-      out += String.fromCharCode(0xdc00 + c);
-      i++;
-      continue;
-    }
-    let cp: number;
-    if (w === 2) cp = ((c & 0x1f) << 6) | (b[i + 1]! & 0x3f);
-    else if (w === 3) cp = ((c & 0x0f) << 12) | ((b[i + 1]! & 0x3f) << 6) | (b[i + 2]! & 0x3f);
-    else cp = ((c & 0x07) << 18) | ((b[i + 1]! & 0x3f) << 12) | ((b[i + 2]! & 0x3f) << 6) | (b[i + 3]! & 0x3f);
-    out += String.fromCodePoint(cp);
+  for (let i = 0; i < b.length;) {
+    const [r, w] = decodeRune(b, i);
+    out += b[i]! >= 0x80 && w === 1 ? String.fromCharCode(0xdc00 + b[i]!) : String.fromCodePoint(r);
     i += w;
   }
   return out;
 }
 
-/** The width of the valid UTF-8 sequence at b[i] (Go's acceptance ranges), 0 = invalid. */
-function runeWidth(b: Uint8Array, i: number): number {
-  const c = b[i]!;
-  const cont = (j: number, lo = 0x80, hi = 0xbf) => i + j < b.length && b[i + j]! >= lo && b[i + j]! <= hi;
-  if (c >= 0xc2 && c <= 0xdf) return cont(1) ? 2 : 0;
-  if (c === 0xe0) return cont(1, 0xa0) && cont(2) ? 3 : 0;
-  if ((c >= 0xe1 && c <= 0xec) || c === 0xee || c === 0xef) return cont(1) && cont(2) ? 3 : 0;
-  if (c === 0xed) return cont(1, 0x80, 0x9f) && cont(2) ? 3 : 0;
-  if (c === 0xf0) return cont(1, 0x90) && cont(2) && cont(3) ? 4 : 0;
-  if (c >= 0xf1 && c <= 0xf3) return cont(1) && cont(2) && cont(3) ? 4 : 0;
-  if (c === 0xf4) return cont(1, 0x80, 0x8f) && cont(2) && cont(3) ? 4 : 0;
-  return 0;
+/**
+ * Bytes as Go reads them rune by rune (utf8.DecodeRune): each byte that does
+ * not start a valid sequence is one U+FFFD — what encoding/json writes for a
+ * Go string's invalid bytes, and what json.Unmarshal stores for them. (A
+ * WHATWG TextDecoder writes one U+FFFD per maximal invalid subpart instead.)
+ */
+export function goDecodeUTF8(b: Uint8Array): string {
+  try {
+    return strict.decode(b);
+  } catch {
+    // fall through to the rune-wise decoder
+  }
+  let out = '';
+  for (let i = 0; i < b.length;) {
+    const [r, w] = decodeRune(b, i);
+    out += String.fromCodePoint(r);
+    i += w;
+  }
+  return out;
+}
+
+/** fmt's %.Ns on bytes: the first n runes (an invalid byte is one rune), bytes kept. */
+export function truncateRunes(b: Uint8Array, n: number): Uint8Array {
+  let i = 0;
+  for (let runes = 0; i < b.length && runes < n; runes++) i += decodeRune(b, i)[1];
+  return b.subarray(0, i);
 }
 
 const SURROGATE = /[\ud800-\udfff]/;
@@ -145,6 +169,11 @@ export function trimRightASCII(s: string, cutset: string): string {
   let end = s.length;
   while (end > 0 && cutset.includes(s[end - 1]!)) end--;
   return s.slice(0, end);
+}
+
+/** strings.Fields: the runs of non-space characters. */
+export function fields(s: string): string[] {
+  return s.split(/[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/).filter((x) => x !== '');
 }
 
 /** strings.ContainsAny. */
@@ -259,6 +288,17 @@ function hexPad(n: number, w: number): string {
 export const compareGo: (a: string, b: string) => number = compareKeys;
 
 /** sort.Strings on a copy. */
-export function sortedGo(list: readonly string[]): string[] {
+export function sortedGo(list: Iterable<string>): string[] {
   return [...list].sort(compareGo);
+}
+
+/** fmt's %v of a []string: "[a b c]". */
+export function goList(xs: readonly string[]): string {
+  return '[' + xs.join(' ') + ']';
+}
+
+/** fmt's %-<width>s: s padded with spaces to width runes. */
+export function padRunes(s: string, width: number): string {
+  const n = [...s].length;
+  return n >= width ? s : s + ' '.repeat(width - n);
 }

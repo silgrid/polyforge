@@ -6,13 +6,14 @@
 // never a guess. PF_SERVER/PF_API_KEY are never applied (a Cell's connection
 // comes only from its file).
 
-import { closeSync, lstatSync, mkdirSync, openSync, rmSync, statSync } from 'node:fs';
+import { closeSync, openSync, rmSync, statSync } from 'node:fs';
 import { randomInt } from 'node:crypto';
 import { ERROR_CODES } from '../contract/gen/errors.ts';
 import { PfError, WrappedError, asError } from '../errors/index.ts';
-import { fsPath, goQuote, readGoText, trimSpace } from './go/text.ts';
-import { base as basename, dir as dirname, isAbs, join } from './go/filepath.ts';
-import { isNotExist, pathError, readFileError } from './go/oserr.ts';
+import { fsPath, goQuote, readGoText, trimSpace } from '../gostd/text.ts';
+import { base as basename, dir as dirname, isAbs, join } from '../gostd/filepath.ts';
+import { isNotExist, pathError, readFileError } from '../gostd/oserr.ts';
+import { mkdirAll } from '../gostd/fs.ts';
 import {
   DefaultProfile, HostFileName, cellFileName, clashKey, clashReasons, conflicts, discover, normalizeServer,
   profileOfFile, workspaceClashes, type Clash, type IndexEntry, type Party, type WorkspaceProjects,
@@ -21,9 +22,8 @@ import { AmbiguityError, Plan, userHomeDir, type Entry } from './mapping.ts';
 import { configEnv, type Env } from './env.ts';
 import { parseDaemonTable, zeroDaemonSettings, type DaemonSettings } from './daemon.ts';
 import {
-  checkFileRole, parseModelTable, parsePolicyTables, parseStepTiersTable, parseSummarizeTable, type MemoryPolicyFamily,
+  checkFileRole, parseModelTable, parsePolicyTables, parseStepTiersTable, type MemoryPolicyFamily,
 } from './tables.ts';
-import type { SummarizeSettings } from './memorypolicy.ts';
 import { parseConfigTOML, UnknownKeyError } from './toml.ts';
 
 /** The default aihub listen address. */
@@ -39,8 +39,6 @@ export interface Config {
   mapping: Plan;
   claudeBin: string;
   daemon: DaemonSettings;
-  /** The [summarize] table (null = absent). */
-  summarize: SummarizeSettings | null;
   /** The [memory_policy."<path>".<entry>] family (null = none declared). */
   memoryPolicy: MemoryPolicyFamily | null;
   /** A named Cell's [model] source ("" = none). */
@@ -60,7 +58,7 @@ export class ApiError extends PfError {
 function emptyConfig(server: string, daemonSocket: string): Config {
   return {
     server, apiKey: '', daemonSocket, userID: '', mapping: Plan.empty(), claudeBin: '', daemon: zeroDaemonSettings(),
-    summarize: null, memoryPolicy: null, modelSource: '', stepTiers: null,
+    memoryPolicy: null, modelSource: '', stepTiers: null,
   };
 }
 
@@ -142,7 +140,7 @@ function applyConfigText(cfg: Config, path: string, text: string): void {
   cfg.daemon = parseDaemonTable(path, p.daemon);
   cfg.modelSource = parseModelTable(path, p.model);
   cfg.stepTiers = parseStepTiersTable(path, p.stepTiers);
-  cfg.summarize = parseSummarizeTable(path, p.summarize);
+  // p.summarize (the cut summarize lane's table) is accepted and never read (dev.30 D4)
   const entries: Entry[] = p.sections.map((s) => ({ workspace: s.key, projects: s.projects }));
   let plan: Plan;
   try {
@@ -187,32 +185,6 @@ export function validateWorkspaceRoot(ws: string): void {
     rmSync(fsPath(name));
   } catch (err) {
     throw new Error(`workspace ${ws}: capsules/ write probe residue: ${pathError('remove', name, err).message}`);
-  }
-}
-
-/** os.MkdirAll with Go's error: the first failing path, op "mkdir" (or "mkdir" over a non-directory). */
-function mkdirAll(p: string, mode: number): void {
-  let st;
-  try {
-    st = statSync(fsPath(p));
-  } catch {
-    st = null; // any stat error takes the slow path, as in Go
-  }
-  if (st !== null) {
-    if (st.isDirectory()) return;
-    throw pathError('mkdir', p, { code: 'ENOTDIR' });
-  }
-  const parent = dirname(p);
-  if (parent !== p) mkdirAll(parent, mode);
-  try {
-    mkdirSync(fsPath(p), { mode });
-  } catch (err) {
-    try {
-      if (lstatSync(fsPath(p)).isDirectory()) return;
-    } catch {
-      // fall through to the mkdir error
-    }
-    throw pathError('mkdir', p, err);
   }
 }
 

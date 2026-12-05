@@ -1,7 +1,9 @@
 // duration.ts — Go 1.26's time.ParseDuration and time.Duration.String
-// (polyforge#286 dev.29 B2), ported from time/format.go and time/time.go
-// with uint64 arithmetic as BigInt; pinned by conformance/go/b2gocompat
-// (test/config-go-compat.test.ts). A Duration is int64 nanoseconds: bigint.
+// (polyforge#286 dev.29 B1/B2/B3/C0; one copy since dev.30 GOSTD), ported
+// from time/format.go and time/time.go with uint64 arithmetic as BigInt;
+// Copyright The Go Authors, BSD-style license. Pinned by conformance/tables/
+// b2-gocompat-vectors.json, c0-flag-vectors.json and aihubclient-vectors.json
+// (test/gostd-vectors.test.ts). A Duration is int64 nanoseconds: bigint.
 
 const ONE_63 = 1n << 63n;
 
@@ -138,4 +140,9 @@ function fmtFrac(v: bigint, prec: number): [string, bigint] {
     v /= 10n;
   }
   return [print ? '.' + digits : '', v];
+}
+
+/** time.Duration.String of a millisecond count (a fraction carries the nanoseconds, rounded). */
+export function formatDurationMs(ms: number): string {
+  return formatDuration(BigInt(Math.round(ms * 1e6)));
 }

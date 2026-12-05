@@ -13,16 +13,17 @@
 // from liveTranscript to the locator, and a Date argument carries milliseconds.
 
 import { lstat, readdir, realpath } from 'node:fs/promises';
-import { dirname, join, normalize } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { capsule } from '@polyforge/pf-core';
-import { DirSession, parseRFC3339Nano, readSpawnJournal, type SpawnJournalEntry } from '@polyforge/pf-core/capsule';
+import { DirSession, readSpawnJournal, type SpawnJournalEntry } from '@polyforge/pf-core/capsule';
+import { clean, goQuote, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { Claude, locateClaudeSession, of } from '@polyforge/pf-core/harness';
 import { copyReadonly } from '../../sessionjsonl/index.ts';
-import { goQuote } from '../../sessionjsonl/goio.ts';
 import { sessionPathFor } from '../core/index.ts';
 import type { Config } from '../state/index.ts';
 import { claudeConfigDir, stepAgentSessionsDir } from './stepagentdir.ts';
 import { syncSubagentTranscripts } from './subagents.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** Go: locateSlack — how far before the spawn moment a live transcript's mtime may sit. */
 export const locateSlackMs = 2_000;
@@ -197,7 +198,7 @@ export async function syncLiveTranscript(cfg: Pick<Config, 'harnessRoot'>, capsu
   try {
     await copyReadonly(src, dst);
   } catch (err) {
-    process.stderr.write(`runtime: transcript sync before commit failed: ${errText(err)}\n`);
+    process.stderr.write(`runtime: transcript sync before commit failed: ${errorText(err)}\n`);
   }
 }
 
@@ -252,12 +253,6 @@ function namesPath(token: string): boolean {
   return token.includes('/') || token.includes('\\');
 }
 
-/** filepath.Clean: path.normalize without its kept trailing separator. */
-function clean(p: string): string {
-  const n = normalize(p);
-  return n.length > 1 && n.endsWith('/') ? n.slice(0, -1) : n;
-}
-
 /** filepath.EvalSymlinks: Go answers "." for ""; everything else is realpath (see the header). */
 async function evalSymlinks(p: string): Promise<string> {
   return p === '' ? '.' : realpath(p);
@@ -277,6 +272,3 @@ function byteOrder(a: string, b: string): number {
   return Buffer.compare(Buffer.from(a), Buffer.from(b));
 }
 
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}

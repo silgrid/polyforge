@@ -204,7 +204,8 @@ test('源代码 in the card\'s head swaps the picture for its code under the sam
   await expect(host.locator('text')).toHaveText('宽图');
   const sizes = await host.evaluate(node => {
     const svg = node.shadowRoot!.querySelector('svg')!;
-    const box = node.parentElement!;
+    // The box around the picture (its zoom button between them).
+    const box = node.closest('.svg-picture')!;
     return { svg: svg.getBoundingClientRect().width, host: box.clientWidth, scroll: box.scrollWidth, viewBox: svg.getAttribute('viewBox') };
   });
   expect(sizes.viewBox).toBe('0 0 2400 200');
