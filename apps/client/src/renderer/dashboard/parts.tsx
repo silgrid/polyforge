@@ -33,11 +33,14 @@ function place(jump: Jump, profile: string | undefined): { label: string; path: 
   }
 }
 
-/** 「去设置 › 项目」: opens 设置 at that place; on a phone, 「请在电脑上打开 设置 › AIHub › 项目」. */
-export function SettingsJump({ jump, label }: { jump: Jump; label?: string }) {
+/**
+ * 「去设置 › 项目」: opens 设置 at that place; on a phone, 「请在电脑上打开 设置 › AIHub › 项目」 — or nothing, for a jump
+ * that is only a shortcut (`shortcut`).
+ */
+export function SettingsJump({ jump, label, shortcut }: { jump: Jump; label?: string; shortcut?: boolean }) {
   const { profile, open, phone } = useContext(SettingsJumpContext);
   const where = place(jump, profile);
-  if (phone) return <span className="dash-settings-hint">请在电脑上打开 {settingsPath(...where.path)}</span>;
+  if (phone) return shortcut ? null : <span className="dash-settings-hint">请在电脑上打开 {settingsPath(...where.path)}</span>;
   return <button type="button" className="dash-link" onClick={() => open(where.page, where.target)}>{label ?? `去设置 › ${where.label}`}</button>;
 }
 

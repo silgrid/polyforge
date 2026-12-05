@@ -55,17 +55,22 @@ function Detail({ profile, name, overview, onItem, token }: {
   </div>;
 }
 
-export function ProjectsPage({ profile, overview, selected, onSelect, onItem, token }: {
-  profile: string; overview: DashboardOverview; selected?: string; onSelect: (name: string | undefined) => void; onItem: (row: Row) => void;
-  token: number;
+/** No project to show: the sentence for an admin (none on the AIHub) or anyone else (a member of none), and the jump. */
+export function NoProjects({ aihub, admin }: { aihub: string; admin: boolean }) {
+  return <div className="dash-empty-state">
+    <p className="dash-empty">{admin ? `${aihub} 还没有项目。` : `你在 ${aihub} 上还不是任何项目的成员。`}</p>
+    <SettingsJump jump={{ to: 'project' }} />
+  </div>;
+}
+
+export function ProjectsPage({ profile, aihub, overview, selected, onSelect, onItem, token }: {
+  profile: string; aihub: string; overview: DashboardOverview; selected?: string; onSelect: (name: string | undefined) => void;
+  onItem: (row: Row) => void; token: number;
 }) {
   const projects = overview.projects ?? [];
   const admin = Boolean(overview.me?.admin && !overview.me.projectScope);
   if (!overview.projects) return <p className="dash-empty">项目列表没有读到。</p>;
-  if (!projects.length) return <div className="dash-empty-state">
-    <p className="dash-empty">{admin ? '此 AIHub 还没有项目。' : '你在此 AIHub 上还不是任何项目的成员。'}</p>
-    <SettingsJump jump={{ to: 'project' }} />
-  </div>;
+  if (!projects.length) return <NoProjects aihub={aihub} admin={admin} />;
   const shown = projects.find(project => project.name === selected);
   return <div className="dash-projects" data-detail={shown ? true : undefined}>
     <nav className="dash-card dash-project-list" aria-label="项目列表"><ul>{projects.map(project => <li key={project.id}>

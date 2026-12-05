@@ -12,6 +12,7 @@
   line-height: 1.5;
 }
 .dash:focus { outline: 0; }
+.dash :is(h1, h2, h3, h4, p, ul, ol, dl, dd) { margin: 0; }
 .dash-content { max-width: 1440px; min-width: 0; min-height: 100%; margin-inline: auto; padding: 14px 20px 24px; background: var(--surface); }
 .dash-head h1 { font-size: calc(21px * var(--pf-ui-scale, 1)); font-weight: 700; line-height: 27px; }
 .dash-head p { margin-top: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -55,6 +56,7 @@
   font-size: calc(12px * var(--pf-ui-scale, 1));
   white-space: nowrap;
 }
+.dash-status-tabs { justify-self: start; }
 .dash-lens button[aria-pressed='true'], .dash-status-tabs button[aria-pressed='true'] { border-color: var(--line); background: var(--surface); color: var(--blue); }
 
 .dash-banner, .dash-note {
@@ -155,6 +157,7 @@ button.dash-metric-value:hover { color: var(--blue); }
 /* Tables: desktop columns; cards with the column's name before each cell where the page is narrow. */
 .dash-table { width: 100%; border-collapse: collapse; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .dash-table th, .dash-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+.dash-table :is(thead th, td[data-label='机器'], td[data-label='已运行'], td[data-label='步骤'], td[data-label^='已排队']) { white-space: nowrap; }
 .dash-table thead th { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: 400; background: var(--sub); }
 .dash-table tbody th { font-weight: 500; }
 .dash-table td small { display: block; }

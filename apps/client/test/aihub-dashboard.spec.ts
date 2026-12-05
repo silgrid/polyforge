@@ -1,0 +1,372 @@
+// carries: apps/client/src/renderer/dashboard/*, apps/client/src/shared/dashboard.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/app-shell.css
+// The left rail's AIHub page (design v2 §15 B1–B4, B8, B12; v1 §11 A1, A3, A4, A7, A9): the page against the browser
+// fixture, its /api/dashboard* routes answered by aihub-dashboard-fixture.ts.
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { cursorOf, dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
+import type { DashRequest, DashState } from './aihub-dashboard-fixture.ts';
+
+const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
+const settingsCell = (id: string, server: string) => ({ id, name: id, state: 'serving', server, limit: 0, effectiveLimit: 8,
+  stepTimeout: null, stallWindow: null, workspaces: [] });
+const settingsRead = { cells: [settingsCell('default', 'https://hub.example.test/'), settingsCell('team', 'https://team.example.test/')],
+  canAddCells: true, canWriteCells: true };
+const cells = [{ profile: 'default', state: 'serving', configHash: 'sha-1' }, { profile: 'team', state: 'serving', configHash: 'sha-2' }];
+
+const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const dash = (page: Page) => page.getByRole('main', { name: 'AIHub', exact: true });
+const tabs = (page: Page) => dash(page).getByRole('navigation', { name: 'AIHub 子页' });
+const tab = (page: Page, name: string) => tabs(page).getByRole('button', { name, exact: true });
+const metric = (page: Page, name: string) => dash(page).getByRole('region', { name, exact: true });
+const list = (page: Page) => dash(page).getByRole('table', { name: '执行列表' });
+const listRows = (page: Page) => list(page).locator('tbody tr:not(.dash-group)');
+const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
+const settingsPage = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类' }).locator('[aria-current="page"]');
+const overviewReads = (requests: DashRequest[]) => requests.filter(call => call.path === '/api/dashboard');
+
+async function openDashboard(page: Page, state: DashState = dashState(), reset: Record<string, unknown> = {}) {
+  expect((await page.request.post('/__fixture/reset', { data: { settings: settingsRead, workspaces: { cells }, ...reset } })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  const requests = await routeDashboard(page, state);
+  await page.goto('/');
+  await rail(page).getByRole('button', { name: 'AIHub', exact: true }).click();
+  await expect(dash(page)).toBeVisible();
+  return requests;
+}
+
+/** B2: nothing on the page writes — no operation button, none named for a change. */
+async function expectReadOnly(page: Page) {
+  await expect(dash(page).locator('.dash-op')).toHaveCount(0);
+  await expect(dash(page).getByRole('button', { name: /保存|删除|添加|新建|编辑|修改|创建|提交/ })).toHaveCount(0);
+  const text = await dash(page).innerText();
+  for (const word of forbiddenWords) expect(text, word).not.toContain(word);
+}
+
+/** B4: a cell of a later release holds no number of its own — only 「—」 and 「vX 起提供 · 原因」. */
+async function expectLater(cell: Locator, since: string) {
+  await expect(cell.locator('.dash-metric-value')).toHaveCount(0);
+  await expect(cell.locator('.dash-later-value')).toHaveText('—');
+  await expect(cell).toContainText(`${since} 起提供 · `);
+  const shown = (await cell.innerText()).replace(/(dev\.31|v0\.4 M\d) 起提供 · .*/s, '').replace(/近 1 小时|24 小时|（24 小时）/g, '');
+  expect(shown).not.toMatch(/\d/);
+}
+
+test.use({ viewport: { width: 1440, height: 1000 } });
+
+test('the rail opens AIHub after 工作流; 运行态势 counts what it can and marks the rest for later, read-only (A1, B2–B5, B8)', async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const requests = await openDashboard(page);
+  // The rail: 工作流, then AIHub; the old bottom-left 「aihub」 link is gone.
+  const links = rail(page).locator('.shell-rail-links .shell-button');
+  await expect(links).toHaveText(['工单', '记忆', '工作流', 'AIHub', /迁移/]);
+  await expect(page.getByRole('link', { name: 'aihub' })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: '面包屑' })).toContainText('AIHub');
+  await expect(tabs(page).getByRole('button')).toHaveText(['运行态势', '执行', '执行池', '项目']);
+  await expect(dash(page).getByText('以 林 身份（管理员）')).toBeVisible();
+  await expect(dash(page).getByRole('group', { name: '视角' }).getByRole('button', { name: '运维视角' })).toHaveAttribute('aria-pressed', 'true');
+  // What dev.30 counts.
+  await expect(metric(page, '运行中').locator('.dash-metric-value')).toHaveText('112');
+  await expect(metric(page, '排队深度').locator('.dash-metric-value')).toHaveText('37');
+  await expect(metric(page, '排队已等待').locator('.dash-metric-value')).toHaveText('p50 39 分钟');
+  await expect(metric(page, '排队已等待')).toContainText('p95 2 小时 34 分 · 按进入排队的时间近似');
+  await expect(metric(page, '等待答复').locator('.dash-metric-value')).toHaveText('1');
+  await expect(metric(page, '机器失联').locator('.dash-metric-value')).toHaveText('1');
+  // What it cannot: 槽位 and 全队待答 inside their cells, the rest as whole cells.
+  await expect(metric(page, '运行中').locator('.dash-later-value')).toHaveText('—');
+  await expect(metric(page, '运行中')).toContainText('dev.31 起提供 · 总槽位与已用槽位要心跳 live');
+  await expect(metric(page, '等待答复').locator('.dash-later-value')).toHaveText('—');
+  await expect(metric(page, '等待答复')).toContainText('dev.31 起提供 · 他机的待答要心跳 live');
+  for (const [name, since] of [['每小时吞吐', 'v0.4 M1'], ['成功率', 'v0.4 M1'], ['今日 token', 'v0.4 M1'], ['今日成本', 'v0.4 M1'],
+    ['卡住超时', 'v0.4 M1'], ['失败（24 小时）', 'v0.4 M1'], ['限流中', 'dev.31']] as const) await expectLater(metric(page, name), since);
+  // 需要关注: one row per work item, in the host's order, all its reasons on that one row; 本机待答 offers 去答复.
+  const attention = dash(page).getByRole('region', { name: /^需要关注/ });
+  await expect(attention.getByRole('heading')).toHaveText('需要关注（12）');
+  await expect(attention.locator('.dash-row .dash-ref')).toHaveText(['#286', '#302', '#700', '#420', '#701']);
+  await expect(attention.locator('li').nth(2).locator('.dash-tag')).toHaveText(['持有机器已失联', '暂停']);
+  await expect(attention.locator('li').first().getByRole('button', { name: '去答复 ›' })).toBeVisible();
+  await expect(attention.getByRole('button', { name: '还有 7 张，在「执行」中查看 ›' })).toBeVisible();
+  // 项目分布: an unbound project says so, with its jump; a deactivated one is marked.
+  const byProject = dash(page).getByRole('region', { name: '项目分布' });
+  await expect(byProject.getByRole('row', { name: /^web/ })).toContainText('未绑定');
+  await expect(byProject.getByRole('row', { name: /^legacy/ })).toContainText('已停用');
+  await expectReadOnly(page);
+  await page.screenshot({ path: info.outputPath('aihub-overview.png'), fullPage: true });
+  for (const name of ['执行', '执行池', '项目']) {
+    await tab(page, name).click();
+    await expect(tab(page, name)).toHaveAttribute('aria-current', 'page');
+    await expect(dash(page).locator('.dash-loading')).toHaveCount(0);
+    await expectReadOnly(page);
+  }
+  expect(requests.length).toBeGreaterThanOrEqual(3);
+  expect(requests.every(call => call.method === 'GET')).toBe(true);
+  expect(overviewReads(requests).every(call => call.params.profile === 'default' && call.params.lens === 'ops')).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('只看我的: mine only, queued marked for dev.31; the choice is saved (B6 page, B12)', async ({ page }) => {
+  const requests = await openDashboard(page);
+  const lens = dash(page).getByRole('group', { name: '视角' });
+  const saved = page.waitForRequest(request => new URL(request.url()).pathname === '/api/client-state' && request.method() === 'PATCH'
+    && JSON.stringify(request.postDataJSON()).includes('dashboardLens'));
+  await lens.getByRole('button', { name: '只看我的' }).click();
+  expect((await saved).postDataJSON()).toMatchObject({ dashboardLens: 'mine' });
+  await expect(dash(page).getByText('只看我的：我提的、指派给我的、在我的机器上跑的。')).toBeVisible();
+  await expect(metric(page, '我的运行中').locator('.dash-metric-value')).toHaveText('40');
+  await expectLater(metric(page, '我的排队'), 'dev.31');
+  await expect(metric(page, '我的排队')).toContainText('摘要行不带提单人');
+  await expect(dash(page).getByRole('region', { name: /^我的执行/ }).locator('.dash-row')).toHaveCount(8);
+  expect(overviewReads(requests).at(-1)?.params.lens).toBe('mine');
+  // 执行's queue under 只看我的: no rows, the reason instead.
+  await tab(page, '执行').click();
+  await dash(page).getByRole('group', { name: '状态' }).getByRole('button', { name: /^排队/ }).click();
+  await expect(dash(page).getByRole('group', { name: '状态' }).getByRole('button', { name: /^排队/ })).toHaveText('排队（可执行） —');
+  await expect(dash(page).getByText('「我的」排队工单 dev.31 起提供 · 摘要行不带提单人。')).toBeVisible();
+  await lens.getByRole('button', { name: '运维视角' }).click();
+  await expect(listRows(page)).toHaveCount(25);
+});
+
+test('a member\'s first visit opens on 只看我的 and shows no stale machines (B12)', async ({ page }) => {
+  const member = await openDashboard(page, dashState({ admin: false }));
+  const lens = dash(page).getByRole('group', { name: '视角' });
+  await expect(lens.getByRole('button', { name: '只看我的' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dash(page).getByText('以 林 身份（成员）')).toBeVisible();
+  await expect(metric(page, '我的运行中')).toBeVisible();
+  expect(overviewReads(member).at(-1)?.params.lens).toBe('mine');
+  // A member sees no stale machines.
+  await lens.getByRole('button', { name: '运维视角' }).click();
+  await expect(metric(page, '机器失联')).toContainText('仅 AIHub 管理员可见');
+  await expect(metric(page, '机器失联').locator('.dash-metric-value')).toHaveText('—');
+});
+
+test('执行: 25 a page, the cursor passed back as is; workflow and project filters at the host; grouping within the page (B1 A6 page, B4)', async ({ page }, info) => {
+  const requests = await openDashboard(page);
+  await tab(page, '执行').click();
+  const status = dash(page).getByRole('group', { name: '状态' });
+  await expect(status.getByRole('button')).toHaveText(['运行中 112', '暂停 3', '受阻 6', '排队（可执行） 37']);
+  await expect(listRows(page)).toHaveCount(25);
+  const pager = dash(page).locator('.dash-pager');
+  await expect(pager.locator('span')).toHaveText('第 1–25 条，共 112 条');
+  // The longest running first within the page; this host's own job names its step and its waiting answer.
+  await expect(list(page).getByRole('row', { name: /#286/ })).toContainText('审查');
+  await expect(list(page).getByRole('row', { name: /#286/ })).toContainText('本机待答');
+  await expect(list(page).getByRole('row', { name: /#303/ })).toContainText('—，点开读取');
+  await page.screenshot({ path: info.outputPath('aihub-active.png'), fullPage: true });
+  await pager.getByRole('button', { name: '下一页' }).click();
+  await expect(pager.locator('span')).toHaveText('第 26–50 条，共 112 条');
+  const active = () => requests.filter(call => call.path === '/api/dashboard/active');
+  expect(active().at(-1)?.params).toEqual({ profile: 'default', status: 'running', lens: 'ops', cursor: cursorOf(25) });
+  await pager.getByRole('button', { name: '下一页' }).click();
+  await expect(pager.locator('span')).toHaveText('第 51–75 条，共 112 条');
+  await pager.getByRole('button', { name: '上一页' }).click();
+  await expect(pager.locator('span')).toHaveText('第 26–50 条，共 112 条');
+  expect(active().at(-1)?.params.cursor).toBe(cursorOf(25));
+  // A workflow: the AIHub filters (no total then), from the first page.
+  await dash(page).getByRole('combobox', { name: '工作流' }).selectOption('micro');
+  await expect(pager.locator('span')).toHaveText('第 1–25 条');
+  expect(active().at(-1)?.params).toEqual({ profile: 'default', status: 'running', bundle: 'micro', lens: 'ops' });
+  await expect(list(page).locator('tbody td[data-label="项目 · 工作流"] small')).toHaveText(Array(25).fill('micro'));
+  // Grouped by machine, within this page.
+  await dash(page).getByRole('combobox', { name: '分组' }).selectOption('machine');
+  await expect(list(page).locator('.dash-group th').first()).toHaveText(/^机器：\S+ · 本页 \d+ 张$/);
+  const groups = await list(page).locator('.dash-group th').allInnerTexts();
+  expect(groups.reduce((sum, text) => sum + Number(/本页 (\d+) 张/.exec(text)![1]), 0)).toBe(25);
+  // The project in the top bar narrows every read.
+  await dash(page).getByRole('combobox', { name: '项目', exact: true }).selectOption('web');
+  await expect.poll(() => active().at(-1)?.params.project).toBe('web');
+  expect(overviewReads(requests).at(-1)?.params.project).toBe('web');
+  await expect(list(page).locator('tbody td[data-label="项目 · 工作流"] > span').filter({ hasNotText: 'web' })).toHaveCount(0);
+  await expect(listRows(page)).not.toHaveCount(0);
+  // The queue: summary rows, what each waits for.
+  await dash(page).getByRole('combobox', { name: '项目', exact: true }).selectOption('');
+  await dash(page).getByRole('combobox', { name: '工作流' }).selectOption('');
+  await dash(page).getByRole('combobox', { name: '分组' }).selectOption('none');
+  await status.getByRole('button', { name: /^排队/ }).click();
+  await expect(list(page).locator('thead th')).toHaveText(['工单', '项目 · 工作流', '等待依赖', '落地锁排位', '已排队（近似）']);
+  await expect(list(page).getByRole('row', { name: /#500/ })).toContainText('web#499（运行中）');
+  await expect(list(page).getByRole('row', { name: /#501/ })).toContainText('web main 第 2 位');
+});
+
+test('仅看：失联 from 运行态势 and 「机器：X」 from 执行池 narrow the page; 执行池 for an admin', async ({ page }) => {
+  await openDashboard(page);
+  await metric(page, '机器失联').locator('.dash-metric-value').click();
+  await expect(tab(page, '执行')).toHaveAttribute('aria-current', 'page');
+  await expect(dash(page).locator('.dash-chip')).toContainText('仅看：持有机器已失联（本页）');
+  await expect(listRows(page)).not.toHaveCount(0);
+  await expect(list(page).locator('tbody td[data-label="机器"]')).toHaveText(Array(await listRows(page).count()).fill('mac-test'));
+  await dash(page).getByRole('button', { name: '清除「仅看：持有机器已失联」' }).click();
+  await expect(listRows(page)).toHaveCount(25);
+  await tab(page, '执行池').click();
+  await expect(dash(page).getByText(/dev\.30 还没有执行池/)).toBeVisible();
+  const machines = dash(page).getByRole('table', { name: '机器' });
+  await expect(machines.locator('tbody tr')).toHaveCount(5);
+  await expect(machines.getByRole('row', { name: /^mac-test/ })).toContainText('失联 18 分钟');
+  await machines.getByRole('row', { name: /^ci-1/ }).getByRole('button', { name: /张 ›$/ }).click();
+  await expect(dash(page).locator('.dash-chip')).toContainText('仅看：机器：ci-1（本页）');
+  await expect(list(page).locator('tbody td[data-label="机器"]')).toHaveText(Array(await listRows(page).count()).fill('ci-1'));
+});
+
+test('执行池 for a member: only the machines that run what they may read, and why', async ({ page }) => {
+  await openDashboard(page, dashState({ admin: false }), { clientState: { dashboardTab: 'pools' } });
+  await expect(dash(page).getByText('执行池、心跳与槽位仅 AIHub 管理员可见；这里列出正在执行你可见工单的机器。')).toBeVisible();
+  await expect(dash(page).getByRole('table', { name: '机器' }).locator('tbody tr')).toHaveCount(2);
+});
+
+test('a work item\'s detail is read-only: this host\'s steps, another machine\'s read once on request, and the jumps out', async ({ page }) => {
+  const requests = await openDashboard(page);
+  await tab(page, '执行').click();
+  await list(page).getByRole('row', { name: /#286/ }).getByRole('button').click();
+  const detail = dash(page).getByRole('region', { name: '工单详情' });
+  await expect(detail.getByRole('heading', { level: 3 })).toHaveText('#286 新 App 首期架构与最小闭环');
+  await expect(detail).toContainText('「新 App 首期架构与最小闭环」的工单正文。');
+  await expect(detail.locator('.dash-steps li[aria-current="step"]')).toContainText('审查等待答复');
+  await expect(detail).toContainText('等待答复：确认首期支持平台？');
+  await expect(detail.getByRole('button', { name: '读取一次进度' })).toHaveCount(0);
+  // Another machine's work item: its steps only when asked, once.
+  await list(page).getByRole('row', { name: /#301/ }).getByRole('button').click();
+  await expect(detail.getByRole('heading', { level: 3 })).toContainText('#301');
+  const progress = () => requests.filter(call => call.path === '/api/dashboard/progress' && call.params.wi === 'wi_r301');
+  await expect(detail).toContainText('在 ci-2 上运行。');
+  expect(progress()).toHaveLength(0);
+  await detail.getByRole('button', { name: '读取一次进度' }).click();
+  await expect(detail.locator('.dash-steps li[aria-current="step"]')).toContainText('验证运行中');
+  await expect(detail).toContainText(/读取于 \d\d:\d\d:\d\d · 只读这一次，不会自动刷新/);
+  expect(progress()).toHaveLength(1);
+  // The work item of an unbound project: no 「在「工单」中打开」, the way to bind it instead.
+  await expect(detail.getByRole('button', { name: '在「工单」中打开 ›' })).toHaveCount(0);
+  await expect(detail).toContainText('本机未绑定此项目');
+  // 去答复 opens the side panel's 工单 at this work item.
+  await list(page).getByRole('row', { name: /#286/ }).getByRole('button').click();
+  await expect(detail.getByRole('button', { name: '在「工单」中打开 ›' })).toBeVisible();
+  await detail.getByRole('button', { name: '去答复 ›' }).click();
+  await expect(page.getByRole('complementary', { name: '工单', exact: true })).toBeVisible();
+  await expect(dash(page)).toBeVisible();
+  await detail.getByRole('button', { name: '在「工单」中打开 ›' }).click();
+  await expect(page.getByRole('navigation', { name: '面包屑' })).toContainText('工单');
+});
+
+test('the projects the key reads: all for an admin, one for a scoped key, none for a member of none (A3)', async ({ page }) => {
+  await openDashboard(page, dashState(), { clientState: { dashboardTab: 'projects' } });
+  const projects = dash(page).getByRole('navigation', { name: '项目列表' }).getByRole('button');
+  await expect(projects).toHaveText([/^polyforge维护者/, /^web可写/, /^sandbox非成员/, /^legacy非成员 · 已停用/]);
+});
+
+test('a key scoped to one project reads that one, and says so (A3)', async ({ page }) => {
+  await openDashboard(page, dashState({ admin: false, projectScope: 'web' }), { clientState: { dashboardTab: 'projects', dashboardLens: 'ops' } });
+  await expect(dash(page).getByText('此密钥仅限项目 web')).toBeVisible();
+  await expect(dash(page).getByRole('navigation', { name: '项目列表' }).getByRole('button')).toHaveText([/^web/]);
+  await expect(dash(page).getByRole('combobox', { name: '项目', exact: true }).locator('option')).toHaveText(['全部项目', 'web']);
+});
+
+test('a member of no project: the empty state and 「去设置 › 项目」 (A3, A4)', async ({ page }) => {
+  await openDashboard(page, dashState({ admin: false, noProjects: true }), { clientState: { dashboardTab: 'projects' } });
+  await expect(dash(page).getByText('你在 AIHub default 上还不是任何项目的成员。')).toBeVisible();
+  await dash(page).getByRole('button', { name: '去设置 › 项目' }).click();
+  await expect(settingsPage(page)).toHaveText('项目');
+});
+
+test('「去设置 ›」 opens 设置 where it says: the AIHub, a project, 工作空间, 用户 (A4)', async ({ page }) => {
+  test.setTimeout(90_000);
+  await openDashboard(page);
+  const pressed = (name: string) => settings(page).getByRole('button', { name: new RegExp(`^${name}`) }).first();
+  await dash(page).getByRole('button', { name: '管理 AIHub 连接 ›' }).click();
+  await expect(settingsPage(page)).toHaveText('连接');
+  await expect(settings(page).getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button', { name: /^default/ })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(settings(page)).toHaveCount(0);
+  await dash(page).getByRole('region', { name: '项目分布' }).getByRole('row', { name: /^web/ }).getByRole('button', { name: '去设置 › 工作空间' }).click();
+  await expect(settingsPage(page)).toHaveText('工作空间');
+  await page.keyboard.press('Escape');
+  await tab(page, '项目').click();
+  await dash(page).getByRole('navigation', { name: '项目列表' }).getByRole('button', { name: /^polyforge/ }).click();
+  const project = dash(page).getByRole('region', { name: '项目详情' });
+  await expect(project).toContainText('我的角色 维护者 · 成员 3 · 仓库 2');
+  await expect(project).toContainText('现在：运行 38 · 排队 0 · 受阻 0');
+  await expect(project).toContainText('本机绑定：/fixture/work');
+  await expect(project.getByRole('region', { name: /^成员/ })).toContainText('林（我）');
+  await project.getByRole('button', { name: '去设置 › 项目' }).click();
+  await expect(settingsPage(page)).toHaveText('项目');
+  const team = settings(page).getByRole('navigation', { name: '项目列表', exact: true }).getByRole('region', { name: 'AIHub default', exact: true });
+  await expect(team.getByRole('button', { name: /^polyforge/ })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await tab(page, '执行池').click();
+  await dash(page).getByRole('button', { name: '去设置 › 用户' }).click();
+  // 用户 has no page of its own yet: it opens on AIHub › 连接 (SETFRAME's stand-in) with this AIHub selected.
+  await expect(settingsPage(page)).toHaveText('连接');
+  await expect(pressed('default')).toBeVisible();
+});
+
+test('whole-read states: a refused key, an old AIHub, a failed read with 复制详情, then a part that failed (A3, B1)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const state = dashState({ issue: { reason: 'keyRejected', error: 'AIHub 拒绝了密钥', code: 'AUTH-401' } });
+  await openDashboard(page, state);
+  await expect(dash(page).getByText('AIHub 拒绝了此主机保存的密钥。')).toBeVisible();
+  await dash(page).getByRole('button', { name: '去设置 › AIHub（更换密钥）' }).click();
+  await expect(settingsPage(page)).toHaveText('连接');
+  await expect(settings(page).locator('[data-settings-target="key"] input')).toBeFocused();
+  await page.keyboard.press('Escape');
+  state.issue = { reason: 'unsupported', error: 'old' };
+  await dash(page).getByRole('button', { name: '刷新' }).click();
+  await expect(dash(page).getByText('此 AIHub 版本过旧，不支持大盘。请联系 AIHub 管理员升级。')).toBeVisible();
+  await expect(dash(page).getByRole('button', { name: /^去设置/ })).toHaveCount(0);
+  state.issue = { reason: 'unavailable', error: 'default：pf 返回 CORE-503：hub busy', detail: 'queue --readable --summary --status running' };
+  await dash(page).getByRole('button', { name: '刷新' }).click();
+  await expect(dash(page).getByRole('alert').filter({ hasText: '无法读取 AIHub default 的工单。' })).toBeVisible();
+  await expect(dash(page).getByText('default：pf 返回 CORE-503：hub busy')).toBeVisible();
+  await expect(dash(page).getByRole('button', { name: '复制详情' })).toBeVisible();
+  state.issue = undefined;
+  state.gap = { unavailable: '无法读取受阻的工单。', reason: 'default：pf 返回 CORE-500', detail: 'queue --status blocked' };
+  await dash(page).getByRole('button', { name: '重试' }).click();
+  await expect(metric(page, '运行中').locator('.dash-metric-value')).toHaveText('112');
+  await expect(dash(page).getByRole('alert').filter({ hasText: '无法读取受阻的工单。' })).toBeVisible();
+});
+
+test('an AIHub this host cannot use now leaves the others readable; without any AIHub the page says so', async ({ page }) => {
+  await openDashboard(page, dashState(), { workspaces: { cells: [{ profile: 'default', state: 'invalid', configHash: null }, cells[1]] },
+    clientState: { dashboardAihub: 'default' } });
+  await expect(dash(page).getByText('AIHub default 当前不可用：配置无效。')).toBeVisible();
+  await dash(page).getByRole('combobox', { name: 'AIHub' }).selectOption('team');
+  await expect(metric(page, '运行中').locator('.dash-metric-value')).toHaveText('112');
+});
+
+test('no AIHub at all: the placeholder default Cell does not count', async ({ page }) => {
+  await openDashboard(page, dashState(), { workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1', placeholder: true }] } });
+  await expect(dash(page).getByText('尚未连接 AIHub。')).toBeVisible();
+  await expect(dash(page).getByRole('button', { name: '去设置 › AIHub' })).toBeVisible();
+});
+
+test('reads pause while the page is hidden, read at once when it shows, then every 30 s (A7)', async ({ page }) => {
+  await page.clock.install();
+  const requests = await openDashboard(page);
+  await expect(metric(page, '运行中').locator('.dash-metric-value')).toHaveText('112');
+  const hidden = (value: boolean) => page.evaluate(next => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => next });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => next ? 'hidden' : 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, value);
+  const before = overviewReads(requests).length;
+  await page.clock.fastForward('00:31');
+  await expect.poll(() => overviewReads(requests).length).toBe(before + 1);
+  await hidden(true);
+  const quiet = requests.length;
+  await page.clock.fastForward('02:00');
+  await page.waitForTimeout(200);
+  expect(requests.length).toBe(quiet);
+  await hidden(false);
+  await expect.poll(() => overviewReads(requests).length).toBe(before + 2);
+  await page.clock.fastForward('00:31');
+  await expect.poll(() => overviewReads(requests).length).toBe(before + 3);
+});
+
+test('the old /app/aihub address is the main page now, without a redirect (A1, A9)', async ({ page, baseURL }) => {
+  expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  // As the host does for any /app/* path without an extension (static.ts): the page itself.
+  await page.route(/\/app\/aihub$/, async route => route.fulfill({ response: await route.fetch({ url: `${baseURL}/` }) }));
+  await page.route(/\/app\/assets\//, async route => route.fulfill({ response: await route.fetch({ url: route.request().url().replace('/app/assets/', '/assets/') }) }));
+  await page.goto('/app/aihub');
+  await expect(rail(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/aihub$/);
+  await expect(page.getByRole('main', { name: 'AIHub', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'aihub' })).toHaveCount(0);
+});

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '../../shared/dashboard.ts';
 import type { CellRef } from '../../shared/workspaces.ts';
 import { aihubName } from '../aihub-label.ts';
-import { useClientState } from '../client-state.ts';
+import type { ClientState } from '../client-state.ts';
 import { phoneShell } from '../mobile-shell.ts';
 import { FailureReason } from '../ReadFailure.tsx';
 import type { SettingsPage, SettingsTarget } from '../settings/types.ts';
@@ -32,6 +32,9 @@ type Props = {
   onAnswer: (wi: string) => void;
   /** 「在「工单」中打开 ›」, for a work item of a project this host maps. */
   onOpenWorkItem?: (wi: string) => void;
+  /** The page's saved choices, from the shell's one UI-state store, and how to change them. */
+  saved: Pick<ClientState, 'dashboardAihub' | 'dashboardTab' | 'dashboardLens'>;
+  save: (patch: Partial<Pick<ClientState, 'dashboardAihub' | 'dashboardTab' | 'dashboardLens'>>) => void;
 };
 
 const cellStates: Readonly<Record<string, string>> = { invalid: '配置无效', removed: '已移除', pending: '待应用' };
@@ -53,8 +56,7 @@ async function readOverview(path: string, signal: AbortSignal): Promise<Dashboar
 
 const firstView: ActiveView = { status: 'running', bundle: '', grouping: 'none', paging: { of: '', page: 0, cursors: [undefined] } };
 
-export function DashboardView({ blocked, connectionAction, cells, cellsError, openSettings, onAnswer, onOpenWorkItem }: Props) {
-  const [saved, store] = useClientState();
+export function DashboardView({ blocked, connectionAction, cells, cellsError, openSettings, onAnswer, onOpenWorkItem, saved, save }: Props) {
   const hubs = useMemo(() => (cells ?? []).filter(cell => !cell.placeholder), [cells]);
   const hub = hubs.find(cell => cell.profile === saved.dashboardAihub)
     ?? hubs.find(cell => !cellProblem(cell, aihubName(cells, cell.profile))) ?? hubs[0];
@@ -103,7 +105,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
   useLayoutEffect(() => { page.current?.focus({ preventScroll: true }); }, []);
   const jumps = useMemo<SettingsJumps>(() => ({ profile, open: openSettings, phone: phoneShell() !== undefined }), [profile, openSettings]);
 
-  const showTab = (next: DashboardTab) => store.update({ dashboardTab: next });
+  const showTab = (next: DashboardTab) => save({ dashboardTab: next });
   const showActive = (status: DashboardStatus, tag?: ActiveTag) => {
     setSelected(undefined);
     setView(current => ({ ...current, status, tag }));
@@ -116,7 +118,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
   };
   const chooseLens = (next: DashboardLens) => {
     setSelected(undefined);
-    store.update({ dashboardLens: next });
+    save({ dashboardLens: next });
   };
   const now = Date.now();
 
@@ -138,12 +140,12 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
             : !overview ? read.error ? <ReadError error={read.error} retry={read.refresh} what={`无法读取 ${name} 的大盘`} /> : <Loading what="大盘" />
               : undefined;
   const content = overview && profile && lens && (tab === 'overview'
-    ? <OverviewPage overview={overview} now={now} onActive={showActive} onItem={openItem} onAnswer={onAnswer} />
+    ? <OverviewPage overview={overview} aihub={name} now={now} onActive={showActive} onItem={openItem} onAnswer={onAnswer} />
     : tab === 'active' ? <ActivePage profile={profile} lens={lens} project={project} overview={overview} now={now} view={view} onView={setView}
       selected={selected} onSelect={setSelected} bundles={bundles.profile === profile ? bundles.list : []} onRows={onRows}
       projectOf={name => overview.projects?.find(row => row.name === name)} onAnswer={onAnswer} onOpenWorkItem={onOpenWorkItem} token={token} />
       : tab === 'pools' ? <PoolsPage profile={profile} onMachine={machine => showActive('running', { kind: 'machine', machine })} token={token} />
-        : <ProjectsPage profile={profile} overview={overview} selected={projectShown ?? (project || undefined)} onSelect={setProjectShown}
+        : <ProjectsPage profile={profile} aihub={name} overview={overview} selected={projectShown ?? (project || undefined)} onSelect={setProjectShown}
           onItem={openItem} token={token} />);
 
   return <SettingsJumpContext.Provider value={jumps}>
@@ -155,11 +157,11 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
         </header>
         {!blocked && hubs.length > 0 && <div className="dash-bar">
           <label className="dash-field"><span>AIHub</span>{hubs.length > 1
-            ? <select aria-label="AIHub" value={profile} onChange={event => store.update({ dashboardAihub: event.target.value })}>
+            ? <select aria-label="AIHub" value={profile} onChange={event => save({ dashboardAihub: event.target.value })}>
               {hubs.map(cell => <option key={cell.profile} value={cell.profile}>{aihubName(cells, cell.profile)}
                 {cellProblem(cell, '') ? '（不可用）' : ''}</option>)}</select>
             : <strong>{name}</strong>}</label>
-          <SettingsJump jump={{ to: 'aihub' }} label="管理 AIHub 连接 ›" />
+          <SettingsJump jump={{ to: 'aihub' }} label="管理 AIHub 连接 ›" shortcut />
           {readable && <>
             <label className="dash-field"><span>项目</span><select aria-label="项目" value={project}
               onChange={event => { setProject(event.target.value); setSelected(undefined); setProjectShown(undefined); }}>

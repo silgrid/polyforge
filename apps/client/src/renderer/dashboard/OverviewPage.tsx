@@ -6,9 +6,12 @@ import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
 import { countText, later, machineLabel, reasonLabels, sinceText, spanText } from './model.ts';
 import type { ActiveTag, Later } from './model.ts';
 import { ItemName, LaterValue, SettingsJump, Tag } from './parts.tsx';
+import { NoProjects } from './ProjectsPage.tsx';
 
 type Props = {
   overview: DashboardOverview;
+  /** The AIHub's name, as the page writes it. */
+  aihub: string;
   now: number;
   /** Shows 执行 at a status, narrowed by a 「仅看」 tag. */
   onActive: (status: DashboardStatus, tag?: ActiveTag) => void;
@@ -53,7 +56,7 @@ function Attention({ overview, onItem, onAnswer, onMore }: Pick<Props, 'overview
 }
 
 /** 项目分布: each readable project's running, queued and blocked work items, and whether this host maps it. */
-function Projects({ overview }: { overview: DashboardOverview }) {
+function Projects({ overview, aihub }: { overview: DashboardOverview; aihub: string }) {
   const mine = overview.lens === 'mine';
   const names = overview.projects?.map(project => project.name) ?? Object.keys(overview.byProject);
   const project = (name: string) => overview.projects?.find(row => row.name === name);
@@ -74,7 +77,7 @@ function Projects({ overview }: { overview: DashboardOverview }) {
             : <span className="dash-bind"><span className="dash-warn">未绑定</span><SettingsJump jump={{ to: 'workspaces' }} /></span>}</td>
         </tr>;
       })}</tbody>
-    </table> : <p className="dash-empty">没有可读的项目。</p>}
+    </table> : <NoProjects aihub={aihub} admin={Boolean(overview.me?.admin && !overview.me.projectScope)} />}
   </section>;
 }
 
@@ -92,7 +95,7 @@ function Recent({ rows, now, onItem }: { rows: Row[]; now: number; onItem: (row:
   </section>;
 }
 
-export function OverviewPage({ overview, now, onActive, onItem, onAnswer }: Props) {
+export function OverviewPage({ overview, aihub, now, onActive, onItem, onAnswer }: Props) {
   const { counts, me, stale, queueWait } = overview;
   const capped = (status: DashboardStatus) => counts.capped.includes(status);
   const admin = Boolean(me?.admin && !me.projectScope);
@@ -144,7 +147,7 @@ export function OverviewPage({ overview, now, onActive, onItem, onAnswer }: Prop
     </section>
     <div className="dash-columns">
       <Attention overview={overview} onItem={onItem} onAnswer={onAnswer} onMore={onMore} />
-      <Projects overview={overview} />
+      <Projects overview={overview} aihub={aihub} />
     </div>
   </div>;
 }

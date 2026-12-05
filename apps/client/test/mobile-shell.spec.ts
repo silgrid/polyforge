@@ -111,7 +111,9 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await navButton(page).click();
   await expect(rail(page)).toBeVisible();
   await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeHidden();
-  await expect(rail(page).getByRole('link', { name: 'aihub' })).toBeHidden();
+  // The AIHub page is a rail page on a phone too (design v1 §14-3); the old 「aihub」 link is gone.
+  await expect(rail(page).getByRole('button', { name: 'AIHub', exact: true })).toBeVisible();
+  await expect(rail(page).getByRole('link', { name: 'aihub' })).toHaveCount(0);
   await shot(page, info, '02-session-list');
   expect(await back(page)).toBe(true);
   await expect(rail(page)).toBeHidden();
