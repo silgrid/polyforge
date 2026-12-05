@@ -138,8 +138,8 @@ export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted }: {
           description={workspace.disabled ? '已停用：侧栏和选择器里不显示。' : '停用后从侧栏和选择器隐藏，目录和映射保留。'}
           onChange={onSetWorkspaceDisabled && (on => onSetWorkspaceDisabled(workspace.path, !on))} />
       </div>
-      {workspace.disabled && <p className="pf-settings-note" role="note">停用不会停止自动认领{mapped.length ? `（${mapped.join('、')}）` : ''}；
-        要停止，请解除下方的项目绑定。</p>}
+      {workspace.disabled && <p className="pf-settings-note" role="note">
+        {`停用不会停止自动认领${mapped.length ? `（${mapped.join('、')}）` : ''}；要停止，请解除下方的项目绑定。`}</p>}
     </Section>
     <Section title="项目绑定" scope="host">
       {index.unavailable && <ErrorDetail className="pf-settings-error" detail={index.unavailable}>无法读取 AIHub 配置，项目暂不可编辑。</ErrorDetail>}

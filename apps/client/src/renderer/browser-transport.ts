@@ -46,8 +46,8 @@ export function browserTransport(): BrowserTransport & {
   return {
     ...transport,
     // The page's own sign-in is a new login too: whatever waited for one goes on.
-    async call(action, input) {
-      const reply = await transport.call(action, input);
+    async call(action, input, signal) {
+      const reply = await transport.call(action, input, signal);
       if (action === 'connect' && reply.ok) renewal.reset();
       return reply;
     },

@@ -34,7 +34,7 @@ export function SettingsUsers({ props, target }: { props: SettingsViewProps; tar
     {!cells.length ? <ReadState loading={access?.loading} error={access?.error ?? (access?.data ? '没有你能管理用户的 AIHub。' : undefined)}
       what="AIHub 账号" onRetry={access?.refresh} />
       : <>
-        {cells.length > 1 && <div className="pf-settings-segments pf-users-hubs" role="group" aria-label="AIHub">
+        {cells.length > 1 && <div className="pf-settings-segments pf-users-hubs" role="group" aria-label="选择 AIHub">
           {cells.map(item => <button key={item.profile} type="button" aria-pressed={item === cell} onClick={() => choose(item.profile)}>
             {cellName(item)}</button>)}
         </div>}

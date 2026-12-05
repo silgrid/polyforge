@@ -97,7 +97,7 @@ test('{ page: users, cell } for an AIHub admin opens 用户 on that AIHub, once 
   const admin = { cells: projects.cells.map(cell => ({ ...cell, me: 'usr_root' })) };
   await openAt(page, { page: 'users', cell: 'team' }, admin);
   await expect(current(page)).toHaveText('用户');
-  await expect(settings(page).getByRole('group', { name: 'AIHub', exact: true }).getByRole('button', { name: 'AIHub team' }))
+  await expect(settings(page).getByRole('group', { name: '选择 AIHub', exact: true }).getByRole('button', { name: 'AIHub team' }))
     .toHaveAttribute('aria-pressed', 'true');
   await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team · 团队共享');
 });

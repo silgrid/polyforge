@@ -48,7 +48,7 @@ test('an admin lists the AIHub\'s users, adds one in place and issues a key show
   await users.click();
   await expect(settings(page).getByRole('heading', { name: '用户', exact: true, level: 2 })).toBeVisible();
   // Only the AIHub the key administers: no choice to make with one.
-  await expect(settings(page).getByRole('group', { name: 'AIHub', exact: true })).toHaveCount(0);
+  await expect(settings(page).getByRole('group', { name: '选择 AIHub', exact: true })).toHaveCount(0);
   const section = settings(page).getByRole('region', { name: /^用户（\d+）$/ });
   await expect(section).toContainText('AIHub team · 团队共享');
   await expect(userRow(page, '管理员')).toContainText('管理员（我）');
@@ -87,7 +87,7 @@ test('an opening at 用户 with an AIHub picks it among the ones the key adminis
   await signIn(page, [{ ...admin, profile: 'alpha' }, admin]);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await nav(page).getByRole('button', { name: '用户', exact: true }).click();
-  const hubs = settings(page).getByRole('group', { name: 'AIHub', exact: true });
+  const hubs = settings(page).getByRole('group', { name: '选择 AIHub', exact: true });
   await expect(hubs.getByRole('button')).toHaveText(['AIHub alpha', 'AIHub team']);
   await expect(hubs.getByRole('button', { name: 'AIHub alpha' })).toHaveAttribute('aria-pressed', 'true');
   await hubs.getByRole('button', { name: 'AIHub team' }).click();
