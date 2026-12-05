@@ -148,7 +148,7 @@ async function fakeHost(page: Page, options: Options = {}) {
   type DraftState = { id: string; lane: string; workspace: string; editing: boolean; base: Json; derivedFrom: string | null; revs: Rev[];
     rejected: Json | null; sessionId: string | null; turns: number; published: { profile: string; version: number; rev: number } | null };
   type Public = { name: string; publisher: string; publisherId: string; status: 'active' | 'deleted'; derivedFrom: string | null;
-    versions: { version: number; files: Record<string, string>; publishedAt: string }[] };
+    versions: { version: number; files: Record<string, string>; publishedAt: string }[]; project?: string };
   const notesV2 = { 'workflow.yaml': 'name: notes\nsteps:\n  - id: draft\n  - id: check\n', 'README.md': '# notes\n\n起草并核对。\n',
     'steps/draft.md': '# draft\n', 'steps/check.md': '# check\n' };
   // The AIHub `public` the polyforge workspace maps (its project polyforge): two public workflows, one its author deleted.
@@ -157,6 +157,9 @@ async function fakeHost(page: Page, options: Options = {}) {
       versions: [{ version: 1, files: teamV1, publishedAt: '2026-12-01T09:00:00Z' }, { version: 2, files: teamV2, publishedAt: '2026-12-02T09:00:00Z' }] }],
     ['old-flow', { name: 'old-flow', publisher: 'Owner', publisherId: 'usr_owner', status: 'deleted', derivedFrom: null,
       versions: [{ version: 1, files: { 'workflow.yaml': 'name: old-flow\nsteps:\n  - id: work\n' }, publishedAt: '2026-11-20T09:00:00Z' }] }],
+    // A project workflow of mine: only polyforge's members see it, and only polyforge installs it.
+    ['lab-check', { name: 'lab-check', publisher: 'Owner', publisherId: 'usr_owner', status: 'active', derivedFrom: null, project: 'polyforge',
+      versions: [{ version: 1, files: { 'workflow.yaml': 'name: lab-check\nsteps:\n  - id: check\n' }, publishedAt: '2026-12-04T09:00:00Z' }] }],
   ]);
   const installs = new Map<string, number>([['team-review', 1]]);
   const repinned: string[][] = [];
@@ -166,6 +169,7 @@ async function fakeHost(page: Page, options: Options = {}) {
   const publicRow = (item: Public) => ({ name: item.name, status: item.status, latest: latestOf(item).version, publisher: item.publisher,
     publisherId: item.publisherId, derivedFrom: item.derivedFrom, publishedAt: latestOf(item).publishedAt, deletedAt: item.status === 'deleted' ? 't' : null,
     mine: item.publisherId === me.id, canDelete: item.status === 'active' && (item.publisherId === me.id || me.admin),
+    scope: item.project ? 'project' : 'global', project: item.project ?? null,
     drafts: [...drafts.values()].filter(draft => draft.lane === item.name).map(draft => draft.id) });
   const installRow = (name: string, version: number) => ({ name, version, latest: latestOf(publics.get(name)!).version,
     status: publics.get(name)!.status, contentHash: `h-${name}-${version}`, installedBy: 'usr_owner', installedAt: '2026-12-03T09:00:00Z' });
@@ -233,12 +237,15 @@ async function fakeHost(page: Page, options: Options = {}) {
         added: now.filter(line => !old.includes(line)).length, removed: old.filter(line => !now.includes(line)).length }];
     });
   /** The publish review of a draft's head to the AIHub `public`: based on the newest version there (0: a new workflow). */
-  const preview = (draft: DraftState, reviewHash = `review-${head(draft).rev}`) => {
+  const preview = (draft: DraftState, reviewHash = `review-${head(draft).rev}`, chosen: { scope?: string | null; project?: string | null } = {}) => {
     const rev = head(draft);
     const target = publics.get(draft.lane);
+    // A new workflow's scope: the workspace's project unless global is chosen; a new version keeps its workflow's.
+    const project = target ? target.project ?? null : chosen.scope === 'global' ? null : chosen.project || 'polyforge';
     const base = target ? latestOf(target).version : 0;
     const blockers = [...revOk(rev) ? [] : ['the lane does not load'], ...target && target.publisherId !== me.id ? ['only its publisher adds a version'] : []];
     return { draftId: draft.id, lane: draft.lane, workspace: draft.workspace, rev: rev.rev, profile: 'public', profiles: [{ profile: 'public', builtin: false }],
+      scope: project ? 'project' : 'global', project, projects: ['polyforge'],
       name: draft.lane, base, version: base + 1, exists: Boolean(target), status: target?.status ?? '', publisher: target?.publisher ?? '', latest: base,
       contentHash: `sha256:hash-${rev.rev}`, reviewHash, derivedFrom: base === 0 ? draft.derivedFrom : null, looser: [], ok: blockers.length === 0, blockers,
       findings: rev.findings, review: rev.review.map(item => item.kind === 'script' ? { ...item, text: rev.files[item.path as string] } : item),
@@ -304,7 +311,7 @@ async function fakeHost(page: Page, options: Options = {}) {
         definitions: Object.fromEntries(lane.steps.map(item => [item.id, { from: item.definition.from, text: `# ${item.id}\n\n${item.id} 的步骤定义。\n` }])),
         skills: Object.fromEntries(lane.steps.flatMap(item => item.skill ? [[item.id, { name: (item.skill as Json).name, from: 'shared', text: '# build skill\n' }]] : [])) });
     }
-    const publicMatch = pathname.match(/^\/api\/public-workflows\/([a-z0-9-]+)(?:\/versions\/(\d+))?$/);
+    const publicMatch = pathname.match(/^\/api\/public-workflows\/([a-z0-9-]+)(?:\/versions\/(\d+)|\/widen)?$/);
     if (publicMatch) {
       const item = publics.get(publicMatch[1]);
       if (options.oldHub) return send({ error: absentText, code: 'registry-absent' }, 501);
@@ -313,6 +320,10 @@ async function fakeHost(page: Page, options: Options = {}) {
         const at = item.versions.find(entry => entry.version === Number(publicMatch[2]))!;
         return send({ profile: 'public', name: item.name, version: { version: at.version, contentHash: `h-${at.version}`, publishedAt: at.publishedAt, builtAgainst: 'dev', size: 1, contract: 1 },
           latest: latestOf(item).version, status: item.status, files: at.files, diff: diff(at.files, latestOf(item).files) });
+      }
+      if (method === 'POST' && pathname.endsWith('/widen')) {
+        delete item.project;
+        return send({ ok: true, profile: 'public', name: item.name, scope: 'global' });
       }
       if (method === 'DELETE') {
         if (searchParams.get('confirm') !== item.name) return send({ error: '请输入工作流的名字确认删除。', code: 'bad-request' }, 400);
@@ -415,7 +426,7 @@ async function fakeHost(page: Page, options: Options = {}) {
     if (draft && draftMatch![2] === 'publish' && method === 'GET') {
       if (await held('publishPreview')) return;
       if (options.oldHub) return send({ error: absentText, code: 'registry-absent' }, 501);
-      return send(preview(draft));
+      return send(preview(draft, undefined, { scope: searchParams.get('scope'), project: searchParams.get('project') }));
     }
     if (draft && draftMatch![2] === 'publish' && method === 'POST') {
       if (await held('publish')) return;
@@ -424,9 +435,12 @@ async function fakeHost(page: Page, options: Options = {}) {
         return send({ error: '预览已过期。', code: 'stale-preview', preview: preview(draft, `review-${head(draft).rev}b`) }, 409);
       }
       if (body.reviewHash !== `review-${head(draft).rev}b` && options.staleOnce) return send({ error: 'stale', code: 'stale-preview', preview: preview(draft) }, 409);
-      const target = publics.get(draft.lane) ?? { name: draft.lane, publisher: 'Owner', publisherId: me.id, status: 'active' as const, derivedFrom: draft.derivedFrom, versions: [] };
+      const target: Public = publics.get(draft.lane) ?? { name: draft.lane, publisher: 'Owner', publisherId: me.id, status: 'active' as const, derivedFrom: draft.derivedFrom,
+        versions: [], ...(body.scope === 'project' ? { project: String(body.project) } : {}) };
       const version = (target.versions.at(-1)?.version ?? 0) + 1;
       target.versions.push({ version, files: head(draft).files, publishedAt: '2026-12-05T09:00:00Z' });
+      // A new project workflow is installed into its project in the same step.
+      if (version === 1 && target.project === 'polyforge') installs.set(draft.lane, 1);
       publics.set(draft.lane, target);
       draft.published = { profile: 'public', version, rev: head(draft).rev };
       draft.editing = true;
@@ -491,7 +505,9 @@ test('lists the built-in, installed, public, local and draft workflows of the pi
   await expect(group(page, '本项目已安装').getByRole('button', { name: /^team-review/ })).toContainText('已安装 v1有新版本 v2');
   await expect(group(page, '本项目已安装').getByRole('heading', { name: '项目 polyforge' })).toBeVisible();
   // The AIHub's public workflows (its deleted ones fold at the foot).
-  await expect(names(page, '公共目录 AIHub public')).toHaveText(['team-review']);
+  // By scope: the global ones, then this workspace's project's (only its members see those).
+  await expect(names(page, '公共目录 AIHub public')).toHaveText(['team-review', 'lab-check']);
+  await expect(group(page, '公共目录 AIHub public').locator('.wf-group h3')).toHaveText(['全局', '本项目 · polyforge']);
   await expect(group(page, '公共目录 AIHub public').getByRole('button', { name: /^team-review/ })).toContainText('v2 · 林');
   await expect(group(page, '已删除')).toContainText('已删除（1）');
   await expect(names(page, '本地工作流')).toHaveText(['broken', 'notes', 'release']);
@@ -705,12 +721,12 @@ test('the editor: AI patches move the draft rev by rev, the DAG, diff and checks
   await expect(review).toBeHidden();
   await expect(page.getByText('已发布 docs-flow v1')).toBeVisible();
   expect(bodies.filter(item => item.path.endsWith('/publish')).map(item => item.body)).toEqual([
-    { rev: 3, profile: 'public', base: 0, contentHash: 'sha256:hash-3', reviewHash: 'review-3' },
-    { rev: 3, profile: 'public', base: 0, contentHash: 'sha256:hash-3', reviewHash: 'review-3b' },
+    { rev: 3, profile: 'public', base: 0, contentHash: 'sha256:hash-3', reviewHash: 'review-3', scope: 'project', project: 'polyforge' },
+    { rev: 3, profile: 'public', base: 0, contentHash: 'sha256:hash-3', reviewHash: 'review-3b', scope: 'project', project: 'polyforge' },
   ]);
   // The page shows the new public workflow; the draft stays (it now continues that workflow) and holds nothing unpublished.
   await expect(title(page)).toHaveText('docs-flow');
-  await expect(detail(page)).toContainText('公共 · AIHub public · v1');
+  await expect(detail(page)).toContainText('公共 · AIHub public · 项目 polyforge · v1');
   await expect(names(page, '公共目录 AIHub public')).toContainText(['docs-flow']);
   await expect(names(page, '草稿')).toHaveText(['docs-flow']);
   await expect(group(page, '草稿').getByRole('button', { name: /^docs-flow/ })).toContainText('编辑公共工作流 · rev 3 · 已发布 v1');
@@ -838,7 +854,7 @@ test('发布审阅 and 放弃草稿 close at any time: the preview read is abort
   await page.keyboard.press('Escape');
   await expect(review).toBeHidden();
   publish.resolve();
-  await expect(toastText(page)).toHaveText('已发布 quick v1');
+  await expect(toastText(page)).toHaveText('已发布 quick v1并安装到项目 polyforge');
   await expect(toastText(page)).toHaveCount(0, { timeout: 6_000 });
 
   // The draft's discard is refused (its AI conversation runs): closed meanwhile, the reason comes as a toast and the
@@ -1068,7 +1084,7 @@ test('a window narrower than 900 px edits in one column: the conversation folds 
   await review.getByRole('button', { name: '发布为 v1' }).click();
   await expect(page.getByText('已发布 docs-flow v1')).toBeVisible();
   expect(bodies.filter(item => item.path.endsWith('/publish')).map(item => item.body)).toEqual([
-    { rev: 3, profile: 'public', base: 0, contentHash: 'sha256:hash-3', reviewHash: 'review-3' }]);
+    { rev: 3, profile: 'public', base: 0, contentHash: 'sha256:hash-3', reviewHash: 'review-3', scope: 'project', project: 'polyforge' }]);
   await expect(title(page)).toHaveText('docs-flow');
 });
 
@@ -1077,7 +1093,7 @@ test('a public workflow: its versions read and compared with the newest; a clone
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(url);
   await group(page, '公共目录 AIHub public').getByRole('button', { name: /^team-review/ }).click();
-  await expect(detail(page).locator('.wf-detail-head p')).toContainText('公共 · AIHub public · v2 · 发布者 林');
+  await expect(detail(page).locator('.wf-detail-head p')).toContainText('公共 · AIHub public · 全局 · v2 · 发布者 林');
   await expect(detail(page)).toContainText('派生自 builtin:develop@v0.3.0#sha256:ab');
   // Installed by this workspace's project, with a newer version there.
   await expect(detail(page).getByRole('list', { name: '本工作空间的项目' })).toContainText('项目 polyforge已安装 v1有新版本 v2');
@@ -1141,6 +1157,48 @@ test('a public workflow: its versions read and compared with the newest; a clone
   expect(bodies.filter(item => item.path.endsWith('/publish')).map(item => [item.body.base, item.body.profile])).toEqual([[0, 'public'], [1, 'public']]);
 });
 
+test('a workflow\'s scope: the catalog by scope, a new workflow goes to the project unless global is chosen, a project workflow installs into its project only and its publisher widens it', async ({ page }, info) => {
+  const { bodies, publics } = await fakeHost(page);
+  await page.goto(url);
+  await group(page, '公共目录 AIHub public').getByRole('button', { name: /^lab-check/ }).click();
+  await expect(detail(page).locator('.wf-detail-head p')).toContainText('公共 · AIHub public · 项目 polyforge · v1 · 发布者 Owner');
+  await expect(detail(page).getByRole('note')).toContainText('项目工作流：只有项目 polyforge 的成员看得到，也只能安装到这个项目。');
+  await detail(page).getByRole('button', { name: '改为全局…' }).click();
+  const widen = page.getByRole('dialog', { name: '把 lab-check 改为全局？' });
+  await expect(widen).toContainText('只能放宽：改为全局后不能再改回项目范围。');
+  await page.screenshot({ path: info.outputPath('wfreg-widen-1440.png') });
+  await widen.getByRole('button', { name: '改为全局', exact: true }).click();
+  await expect(widen).toBeHidden();
+  expect(bodies.some(item => item.path === '/api/public-workflows/lab-check/widen' && item.method === 'POST')).toBe(true);
+  expect(publics.get('lab-check')?.project).toBeUndefined();
+  await expect(detail(page).locator('.wf-detail-head p')).toContainText('公共 · AIHub public · 全局 · v1');
+  await expect(detail(page).getByRole('button', { name: '改为全局…' })).toHaveCount(0);
+
+  // A new workflow: the review asks its scope, the workspace's project by default; global only when chosen.
+  await page.getByRole('button', { name: '新建工作流' }).click();
+  const create = page.getByRole('dialog', { name: '新建工作流' });
+  await create.getByRole('textbox', { name: '名称' }).fill('quick');
+  await create.getByRole('button', { name: '新建草稿' }).click();
+  await editor(page).getByRole('button', { name: '发布到 AIHub…' }).click();
+  const review = page.getByRole('dialog', { name: '发布到 AIHub：quick' });
+  const scope = review.getByRole('group', { name: '范围' });
+  await expect(scope.getByRole('radio', { name: /^项目 polyforge/ })).toBeChecked();
+  await expect(scope.getByRole('radio', { name: /^全局/ })).not.toBeChecked();
+  await page.screenshot({ path: info.outputPath('wfreg-publish-scope-1440.png') });
+  // Each choice is reviewed afresh by the host.
+  await scope.getByRole('radio', { name: /^全局/ }).click();
+  await expect(scope.getByRole('radio', { name: /^全局/ })).toBeChecked();
+  await expect(review).toContainText('全局：AIHub public 上所有人看得到，各项目自行安装');
+  await scope.getByRole('radio', { name: /^项目 polyforge/ }).click();
+  await expect(scope.getByRole('radio', { name: /^项目 polyforge/ })).toBeChecked();
+  await review.getByText('我已审阅以上全部改动', { exact: false }).click();
+  await review.getByRole('button', { name: '发布为 v1' }).click();
+  await expect(page.getByText('已发布 quick v1并安装到项目 polyforge')).toBeVisible();
+  expect(bodies.filter(item => item.path.endsWith('/publish')).map(item => [item.body.scope, item.body.project])).toEqual([['project', 'polyforge']]);
+  // Published to the project, it is installed there in the same step.
+  await expect(names(page, '本项目已安装')).toContainText(['quick']);
+});
+
 test('删除 is offered to a workflow\'s publisher or an admin only, takes its name typed, and leaves a readable, clonable tombstone', async ({ page }, info) => {
   const { bodies, requests } = await fakeHost(page, { admin: true });
   await page.goto(url);
@@ -1158,7 +1216,7 @@ test('删除 is offered to a workflow\'s publisher or an admin only, takes its n
   await expect(confirm).toBeHidden();
   await expect(toastText(page)).toHaveText('已删除公共工作流 team-review');
   expect(requests).toContain(`DELETE /api/public-workflows/team-review?${new URLSearchParams({ profile: 'public', confirm: 'team-review' })}`);
-  await expect(group(page, '公共目录 AIHub public')).toContainText('这个 AIHub 还没有公共工作流');
+  await expect(names(page, '公共目录 AIHub public')).toHaveText(['lab-check']);
   // Its install says so; it is never offered again, but its versions read and it can be cloned to keep it going.
   await expect(group(page, '本项目已安装').getByRole('button', { name: /^team-review/ })).toContainText('作者已删除，不再更新');
   const gone = list(page).getByRole('region', { name: '已删除', exact: true });
