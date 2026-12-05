@@ -1,8 +1,9 @@
-// carries: apps/client/src/renderer/settings/SettingsSubagents.tsx apps/client/src/renderer/settings/nav.tsx apps/workstation/service/subagent-settings.ts apps/workstation/service/claude-subagent-settings.ts
+// carries: apps/client/src/renderer/settings/SettingsSubagents.tsx apps/client/src/renderer/settings/SettingsTiers.tsx apps/client/src/renderer/settings/nav.tsx apps/workstation/service/subagent-settings.ts apps/workstation/service/claude-subagent-settings.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// 设置 → 子代理 (SettingsSubagents.tsx, a page of its own since dev.30: a section per Harness) against a scripted
+// 设置 → 子代理 (SettingsSubagents.tsx, a page of its own since dev.30: a section per Harness and one for the custom
+// types both share, read once for the page) against a scripted
 // /api/settings/subagents in the shapes of the host's subagent-settings.ts (its own test runs them against pf's settings
 // fixture).
 
@@ -58,9 +59,13 @@ test.beforeEach(async ({ request }) => {
 test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bounds, 子代理模型 by tier with what it resolves to', async ({ page }) => {
   const pi: Pi = { enabled: true, limit: 20, model: 'parent' };
   let refuse: string | undefined;
+  let gets = 0;
   const posts: unknown[] = [];
   await page.route('**/api/settings/subagents', async route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: snapshot(pi) });
+    if (route.request().method() === 'GET') {
+      gets++;
+      return route.fulfill({ json: snapshot(pi) });
+    }
     const saved = route.request().postDataJSON();
     posts.push(saved);
     if (refuse) return route.fulfill({ status: 503, json: { error: refuse } });
@@ -70,17 +75,21 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
     await route.fulfill({ json: { ...snapshot(pi), saved } });
   });
   await openHarness(page);
-  // A section per Harness, Pi first.
+  // A section per Harness, Pi first, read once for the page; each says where it writes.
   await expect(detail(page).getByRole('heading', { level: 3 })).toHaveText(['Pi', 'Claude Code']);
+  await expect(section(page)).toContainText('此主机');
+  expect(gets).toBe(1);
   const enabled = section(page).getByRole('switch', { name: /启用子代理/ });
   const limit = section(page).getByRole('textbox', { name: '子代理数量', exact: true });
   const model = section(page).getByRole('combobox', { name: '子代理模型', exact: true });
   await expect(enabled).toBeChecked();
   await expect(limit).toHaveValue('20');
   await expect(model).toHaveValue('parent');
-  await expect(section(page)).toContainText('每个 Pi 会话同时运行的子代理上限（前台、后台、继续运行的都算），1–32，默认 20。');
-  await expect(section(page)).toContainText('子代理使用父会话当前的模型和思考档位（继续运行的子代理也一样）。');
-  await expect(section(page)).toContainText('关闭后，新开的 Pi 会话不加载子代理扩展（没有 Agent 工具）');
+  // Each help is one line of at most 40 characters.
+  await expect(section(page)).toContainText('每个会话同时运行的上限，1–32，默认 20；每个约 110 MB。');
+  await expect(section(page)).toContainText('子代理用父会话当前的模型和思考档位。');
+  await expect(section(page)).toContainText('关闭后新会话没有 Agent 工具，运行中的会话不再派新子代理。');
+  for (const help of await detail(page).locator('.pf-settings-help').allTextContents()) expect(help.length).toBeLessThanOrEqual(40);
 
   // 子代理数量: outside 1–32 or not a whole number says why and sends nothing; a valid one is saved.
   for (const value of ['0', '33', '2.5', 'abc']) {
@@ -103,10 +112,12 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
   // 子代理模型: a configured tier names the model it resolves to; an unconfigured one says it falls back.
   await model.selectOption('tier:strong');
   await expect.poll(() => posts.at(-1)).toEqual({ harness: 'pi', field: 'model', value: 'tier:strong' });
-  await expect(section(page)).toContainText('能力档 strong → Fast Model · fixture，思考 高。');
+  await expect(section(page)).toContainText('实际：Fast Model · fixture，思考 高（能力档 strong 首个 Pi 模型）。');
   await model.selectOption('tier:default');
   await expect(section(page)).toContainText('能力档 default 未配置，子代理沿用父会话的模型。');
   await expect(section(page).locator('[data-effective="fallback"]')).toBeVisible();
+  // A tier names where its models are set: 「去能力档 ›」 goes there.
+  await expect(section(page).getByRole('button', { name: '去能力档 ›', exact: true })).toBeVisible();
 
   // A host refusal says why and keeps the saved value.
   refuse = '无法保存主机的子代理设置。';
@@ -115,6 +126,8 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
   await expect(model).toHaveValue('tier:default');
   expect(pi.model).toBe('tier:default');
 
+  await section(page).getByRole('button', { name: '去能力档 ›', exact: true }).click();
+  await expect(settings(page).getByRole('heading', { name: '能力档', exact: true, level: 2 })).toBeVisible();
 });
 
 test('Claude Code\'s 子代理 section: native defaults, 子代理数量 empty for Claude\'s own 20, strict 跟随父会话 / tier, no nesting', async ({ page }) => {
@@ -138,9 +151,12 @@ test('Claude Code\'s 子代理 section: native defaults, 子代理数量 empty f
   await expect(limit).toHaveValue('');
   await expect(limit).toHaveAttribute('placeholder', '默认（20）');
   await expect(model).toHaveValue('native');
-  await expect(claudeSection).toContainText('按 Claude 自己的规则：Agent 调用指定的模型，否则代理定义里的模型，否则跟随父会话。');
-  await expect(claudeSection).toContainText('子代理不能再派子代理');
-  await expect(claudeSection).toContainText('留空沿用 Claude 默认值 20');
+  await expect(claudeSection).toContainText('按 Claude 规则：调用指定 > 类型定义 > 父会话。');
+  // The rules beyond one line fold into 「了解更多」.
+  await expect(claudeSection.getByText('子代理不能再派子代理', { exact: false })).toBeHidden();
+  await claudeSection.getByText('了解更多', { exact: true }).click();
+  await expect(claudeSection.getByText('子代理不能再派子代理', { exact: false })).toBeVisible();
+  await expect(claudeSection).toContainText('留空用默认 20');
 
   for (const value of ['0', '33', 'x']) {
     await limit.fill(value);
@@ -160,31 +176,53 @@ test('Claude Code\'s 子代理 section: native defaults, 子代理数量 empty f
   // Strict modes say that the call's and the definitions' models are ignored.
   await model.selectOption('parent');
   await expect.poll(() => posts.at(-1)).toEqual({ harness: 'claude', field: 'model', value: 'parent' });
-  await expect(claudeSection).toContainText('所有子代理（含工作流）使用父会话当前的模型，忽略调用和代理定义（含自定义类型）里指定的模型。');
+  await expect(claudeSection).toContainText('所有子代理用父会话的模型，忽略调用和类型里的指定。');
   await model.selectOption('tier:strong');
-  await expect(claudeSection).toContainText('能力档 strong → Opus，Effort 高。所有子代理使用这个模型，忽略调用和代理定义');
+  await expect(claudeSection).toContainText('实际：Opus，思考档位 高；忽略调用和类型里的指定。');
   await model.selectOption('tier:default');
   await expect(claudeSection.locator('[data-effective="fallback"]')).toHaveText('能力档 default 未配置，子代理沿用父会话的模型。');
 
   await enabled.click();
   await expect.poll(() => posts.at(-1)).toEqual({ harness: 'claude', field: 'enabled', value: 'false' });
-  await expect(claudeSection.getByRole('note')).toHaveText('子代理已关闭，以下设置在重新启用后生效。');
+  await expect(claudeSection.getByRole('note')).toHaveText('子代理已关闭；数量和模型在重新启用后生效。');
   await claudeSection.screenshot({ path: test.info().outputPath('claude.png') });
 });
 
-test('a host from before dev.26 does not know the route, and the 子代理 section is not shown', async ({ page }) => {
+test('a host from before dev.26 does not know the route: the page says it has no 子代理 settings', async ({ page }) => {
   await page.route('**/api/settings/subagents', route => route.fulfill({ status: 404, json: { error: 'Not found.' } }));
   await openHarness(page);
   await expect(detail(page).getByRole('heading', { name: '子代理', exact: true, level: 2 })).toBeVisible();
+  await expect(detail(page).getByText('此主机版本没有子代理设置，请先升级主机。', { exact: true })).toBeVisible();
   await expect(section(page)).toHaveCount(0);
   await expect(section(page, 'Claude Code')).toHaveCount(0);
+});
+
+test('the page says it is reading, and a failed read says why under 「详情」 with 「重试」 beside it', async ({ page }) => {
+  const held = Promise.withResolvers<void>();
+  let fail = true;
+  await page.route('**/api/settings/subagents', async route => {
+    await held.promise;
+    if (fail) return route.fulfill({ status: 503, json: { error: '主机暂时无法读取子代理设置。' } });
+    return route.fulfill({ json: snapshot({ enabled: true, limit: 20, model: 'parent' }) });
+  });
+  await openHarness(page);
+  await expect(detail(page).getByRole('status')).toHaveText('正在读取子代理设置…');
+  held.resolve();
+  await expect(detail(page).getByRole('alert')).toContainText('无法读取子代理设置。');
+  await detail(page).getByText('详情', { exact: true }).click();
+  await expect(detail(page).getByRole('alert')).toContainText('主机暂时无法读取子代理设置。');
+  fail = false;
+  await detail(page).getByRole('button', { name: '重试', exact: true }).click();
+  await expect(section(page).getByRole('switch', { name: /启用子代理/ })).toBeChecked();
+  await expect(detail(page).getByRole('alert')).toHaveCount(0);
 });
 
 test('an outdated app or image: the host\'s reason shows and the settings are read only', async ({ page }) => {
   await page.route('**/api/settings/subagents', route => route.fulfill({ json: {
     issue: '当前主机版本不支持修改子代理设置，请先升级主机。', ...snapshot({ enabled: true, limit: 20, model: 'parent' }) } }));
   await openHarness(page);
-  await expect(section(page).getByRole('note')).toHaveText('当前主机版本不支持修改子代理设置，请先升级主机。');
+  // The reason shows once, atop the page.
+  await expect(detail(page).getByRole('note')).toHaveText('当前主机版本不支持修改子代理设置，请先升级主机。');
   await expect(section(page).getByRole('switch', { name: /启用子代理/ })).toBeDisabled();
   await expect(section(page).getByRole('combobox', { name: '子代理模型', exact: true })).toBeDisabled();
   await section(page).screenshot({ path: test.info().outputPath('pi-readonly.png') });

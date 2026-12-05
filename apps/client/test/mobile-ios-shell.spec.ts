@@ -123,9 +123,9 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 430, heig
       // The page registered onBack (the app's 5 s 「主机页面版本较旧」 check) right after the shim's hello, then set the
       // app's theme to its own.
       expect(await messages(page)).toEqual([{ t: 'hello' }, { t: 'onBack' }, { t: 'theme', value: 'system' }]);
-      // What phones do not offer (plan-android §4, the same on the iPhone); 工单 stays.
-      await expect(tool(page, '文件')).toBeHidden();
-      await expect(tool(page, 'Shell')).toBeHidden();
+      // The phone apps offer the files panel and the terminal too (dev.30 M-NAV), the same on the iPhone.
+      await expect(tool(page, '文件')).toBeVisible();
+      await expect(tool(page, 'Shell')).toBeVisible();
       await expect(tool(page, '工单')).toBeVisible();
       // The app's host list switches hosts (AND2): no page-level host menu.
       await expect(page.getByRole('banner').locator('.shell-station-menu')).toHaveCount(0);
@@ -139,8 +139,8 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 430, heig
 
       await navButton(page).click();
       await expect(rail(page)).toBeVisible();
-      await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeHidden();
-      await expect(rail(page).getByRole('link', { name: 'aihub' })).toBeHidden();
+      await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
+      await expect(rail(page).getByRole('link', { name: 'aihub' })).toBeVisible();
       // The drawer lies over the whole window: its content starts below the status bar.
       expect(await rail(page).evaluate(element => getComputedStyle(element).paddingTop)).toBe('59px');
       await shot(page, info, '02-session-list');
@@ -273,7 +273,6 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 430, heig
       await iosApp(page, { bridge: false });
       await signIn(page);
       await expect(page.locator('html')).toHaveAttribute('data-shell', 'ios');
-      await expect(tool(page, '文件')).toBeHidden();
       await expect(page.getByRole('banner').locator('.shell-station-menu')).toHaveCount(0);
 
       const safari = await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: { width, height }, isMobile: true,
@@ -282,6 +281,7 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 430, heig
       await signIn(plain);
       await expect(plain.locator('html')).not.toHaveAttribute('data-shell');
       await expect(tool(plain, '文件')).toBeVisible();
+      await expect(plain.getByRole('banner').locator('.shell-station-menu')).toHaveCount(1);
       await safari.close();
     });
   });
