@@ -1,11 +1,12 @@
 #!/bin/bash
-# The image's entrypoint. The image runs as node (Kiri, the Mac): then, or
-# without PF_STATION_USER, it runs the command unchanged. The Linux installer's
-# Compose file starts the container as root with PF_STATION_USER=UID:GID, the
-# user who ran the installer: then it becomes that user and runs the
-# command (boot-station.sh) in its own place, so tini (Compose `init`) stays
-# PID 1 and passes signals to the bootstrap. bundle.mjs does the same for a
-# root `docker exec`.
+# The image's entrypoint. The image runs as node: then, or without
+# PF_STATION_USER, it runs the command unchanged. Both long-running starts
+# enter it as root with PF_STATION_USER=UID:GID, the host user: the Linux
+# installer's Compose file (the user who ran the installer) and the Mac's
+# kiri/start.mjs (0:0, root, since dev.31). Then it becomes that user and runs
+# the command (boot-station.sh) in its own place, so tini (`init`) stays PID 1
+# and passes signals to the bootstrap. bundle.mjs does the same for a root
+# `docker exec`.
 #
 # UID 0 runs as root itself (root's own group, whatever the GID), with root's
 # passwd home moved to HOME. Any other UID is given to node (passwd and group),

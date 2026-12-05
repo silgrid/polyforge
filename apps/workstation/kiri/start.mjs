@@ -366,6 +366,7 @@ async function containerRunning(docker, container) {
  * another handover does.
  */
 export const handScript = `set -eu
+umask 077
 state=$1 workspace=$2
 if [ "$(stat -c %u:%g "$state")" = 0:0 ]; then echo handed; exit 0; fi
 if [ "$3" = check ]; then echo unhanded; exit 0; fi

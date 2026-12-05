@@ -3701,3 +3701,50 @@ Rollback: an older image has no compilers again; nothing on the state
 volume changes. A dev.30 Bundle runs on a level-4 image as on any other
 (its `requires.base` is 1); its 开发环境 page still says the compiler is
 missing.
+
+## v0.3.0, the Mac's local host runs as root; volumes from before are handed to root once (polyforge#286, dev.31)
+
+The Mac app's `start.mjs` now starts the local host with
+`--privileged --user 0:0 --env PF_STATION_USER=0:0 --env IS_SANDBOX=1`:
+the Mac's host user is root, as on a Linux host installed over SSH. Its
+two volumes are Kiri's named volumes inside Kiri's VM, so nothing on
+macOS becomes root's. In the host, a terminal's `id` says
+`uid=0(root)` (the home directory is still `HOME` on the state volume),
+`apt` installs system packages, and Claude Code sessions skip their
+permission prompts as before (`IS_SANDBOX=1`, inherited by the service,
+Pi Web and terminals). New files are root's. Stage 0's one-shot runs
+(the offline `status` and `revert`) and the v0.2 migration's writes
+(`docker exec -i --user 0:0`) are root too.
+
+Before dev.31 the Mac's host user was the image's `node` (1000:1000), so
+an existing volume holds node's files; root reads and writes them, but
+root's git refuses a repository another user owns (`detected dubious
+ownership`) and root's ssh refuses another user's `~/.ssh/config`. So
+before it starts a container, `start.mjs` checks the volumes in a
+one-shot root container of the same image and, until the state volume's
+own directory belongs to `0:0`, hands every file of uid 1000 in both
+volumes to root: the workspace volume first, then the state volume's
+content, that directory last — its owner is the mark, so a handover cut
+short (the app quit, the Mac lost power) is redone whole on the next
+start. The container engine's data (`station/containers/home` and
+`lib`) and other users' files keep their owners; a host running on the
+volumes holds stage 0's supervisor lock, and the handover then changes
+nothing. While it runs, the start page's step 3 says
+「正在把本机数据交给新的主机用户 root（只做一次，数据多时要几分钟）…」.
+It takes time with the number of files: measured on an amd64 server,
+about 0.7 s for 100,000 files and 5.8 s for 1,000,000; Kiri's VM disk on
+a Mac is slower. It has its own 30-minute limit; a handover that does not
+finish starts no container and the page says
+「本机数据没能全部交给新的主机用户 root，本机没有启动。点「重试」会接着做完（已交接的不再重做）；仍失败时请退出 Polyforge 后重新打开再试。」.
+Every later start costs one more short one-shot container (the check).
+Turning the Mac's host user back into `node` some day would need the
+same handover the other way; nothing does that now.
+
+Rolling back to dev.30 within the dev.31 app — the Bundle's 「版本回退」
+or an image that fails its health gate and goes back to the previous
+one — keeps root: the dev.31 `start.mjs` starts whatever image runs, and
+a dev.30 Bundle runs as root as it does on an SSH-installed Linux host.
+Starting the local host from the dev.30 Mac app instead runs it as
+`node` with no root at all: it cannot enter the state volume's root-owned
+directory (`0700`), so the host does not start (「无法启动本机…」) and
+nothing on the volumes changes.
