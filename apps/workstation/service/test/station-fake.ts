@@ -4,10 +4,9 @@
 // overrides, answer, tasks, analysis) — and a fake AIHub behind its /aihub proxy. The service's own Pf runs against it
 // (createStationPf), so a test drives the real pf library ops and checks the requests they made. Nothing reads this
 // machine's HOME or config, and nothing listens on a socket.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { HostSet, indexOf, withEnv } from '@polyforge/pf-core/config';
 import { answerError, answerJSON, Router } from '@polyforge/pf-station/routes';
@@ -15,8 +14,17 @@ import type { RouteRequest, Scope } from '@polyforge/pf-station/routes';
 import { createStationPf } from '../station-pf.ts';
 import type { Pf } from '../station-pf.ts';
 
-/** The repository's built-in lanes: the station's workflows dir. */
-export const builtinLanes = fileURLToPath(new URL('../../../../workflows', import.meta.url));
+/**
+ * The repository's built-in lanes, the station's workflows dir: the nearest workflows/ holding the develop lane above
+ * the working directory (the service's tests and the client's Playwright specs both run inside the repository). Found
+ * without import.meta: the Playwright specs load this file as CommonJS.
+ */
+export const builtinLanes = (() => {
+  for (let dir = process.cwd(); ; dir = dirname(dir)) {
+    if (existsSync(join(dir, 'workflows', 'develop', 'workflow.yaml'))) return join(dir, 'workflows');
+    if (dirname(dir) === dir) return '';
+  }
+})();
 
 /** One served request as a handler sees it. */
 export type FakeRequest = {

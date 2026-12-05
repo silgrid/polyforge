@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/**, apps/client/src/renderer/settings-view.css, apps/workstation/service/settings-service.ts, apps/client/src/shared/workspace-wire.ts
+// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/**, apps/client/src/renderer/settings-view.css, apps/workstation/service/settings-service.ts, apps/client/src/shared/workspace-wire.ts, apps/workstation/service/test/settings-station.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,8 +12,10 @@ import { build } from 'vite';
 import type { SettingsHarnessDefaults } from '../src/renderer/settings/types.ts';
 import { HttpError, readJson } from '../../workstation/service/http.ts';
 import { createHostImage } from '../../workstation/service/host-image.ts';
+import { HostSet, withEnv } from '@polyforge/pf-core/config';
 import { createSettingsService } from '../../workstation/service/settings-service.ts';
-import { fixturePf } from '../../workstation/service/test/pf-fixture.ts';
+import { settingsStation } from '../../workstation/service/test/settings-station.ts';
+import type { SettingsStation } from '../../workstation/service/test/settings-station.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 import { scopeButton, scopeChoices } from './scope-picker.ts';
@@ -23,11 +25,25 @@ let server: Server;
 let origin: string;
 let root: string;
 let service: ReturnType<typeof createSettingsService>;
+/** The in-process station the settings service's pf runs against (its steering files beside it, see settings-station.ts). */
+let station: SettingsStation;
 let rejectReads: boolean;
 const currentBundle = { id: '00000000-0000-4000-8000-000000000006', version: '0.3.0-dev.6' };
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const category = (page: Page, name: string) => settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name, exact: true });
 const harnessPanel = (page: Page) => settings(page).getByRole('region', { name: 'Harness 设置', exact: true });
+/** The default Cell's file as text. */
+const hostFile = () => readFileSync(join(station.configDir, 'cli.toml'), 'utf8');
+/**
+ * What the default Cell's file says, as pf reads it: the concurrency limit (0 = unset), the step timeout and stall window
+ * in minutes (0 = unset), and the Host's [step_tiers] rows.
+ */
+const stored = () => {
+  const { host } = withEnv(station.env, () => HostSet.load(''));
+  const minutes = (ns: bigint) => Number(ns / 60_000_000_000n);
+  return { limit: host.daemon.cellMaxConcurrentJobs, stepTimeout: minutes(host.daemon.stepTimeout), stallWindow: minutes(host.daemon.stallWindow),
+    tiers: Object.fromEntries(host.stepTiers ?? []) };
+};
 const harnessList = (page: Page) => harnessPanel(page).getByRole('navigation', { name: 'Harness 列表', exact: true });
 const harnessDetail = (page: Page) => harnessPanel(page).getByRole('region', { name: 'Harness 详情', exact: true });
 const harnessSection = (page: Page, name: string) => harnessDetail(page).getByRole('region', { name, exact: true });
@@ -180,16 +196,19 @@ test.afterEach(() => {
 
 test.beforeEach(async ({ page }, info) => {
   const cwd = info.outputPath('station');
+  // The installed Bundle's pf path (it tells the Bundle) is the fake Pi the settings probe.
   const bin = join(cwd, 'components', 'releases', currentBundle.id, 'bin', 'pf');
   mkdirSync(dirname(bin), { recursive: true });
-  copyFileSync(resolve('../workstation/service/test/fixtures/pf-settings.mjs'), bin);
+  copyFileSync(resolve('../workstation/service/test/fixtures/pi-settings.mjs'), bin);
   chmodSync(bin, 0o700);
   const configHome = join(cwd, 'config');
   mkdirSync(join(configHome, 'polyforge'), { recursive: true });
-  // The fixture pf runs with the service's environment at call time (pf-run.ts pfEnv), so the test's Cell files stay in place until it ends.
+  // The service names the Cell files' directory from its environment when it is made; the station's pf gets the same
+  // directory in its own environment.
   originalConfigHome = process.env.XDG_CONFIG_HOME;
   process.env.XDG_CONFIG_HOME = configHome;
-  service = createSettingsService({ pf: fixturePf(bin), bin, cwd, selectPi: () => bin, state: cwd });
+  station = settingsStation(cwd, configHome);
+  service = createSettingsService({ pf: station.pf, bin, cwd, selectPi: () => bin, state: cwd });
   rejectReads = false;
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
 });
@@ -1315,8 +1334,7 @@ test('edits Cell settings in place; the Workflow tab is gone (工作流 is its o
     { kind: 'cell-timeout', id: 'default', key: 'stall_window', value: null },
   ]);
   // The last write (the emptied field) may still be on its way to the host: read the disk until it lands.
-  await expect.poll(() => JSON.parse(readFileSync(info.outputPath('station', 'fake-state.json'), 'utf8')))
-    .toEqual({ limit: 3, step_timeout: '45m', tiers: { strong: ['pi:fixture/swift:high'] } });
+  await expect.poll(stored).toEqual({ limit: 3, stepTimeout: 45, stallWindow: 0, tiers: { strong: ['pi:fixture/swift:high'] } });
 });
 
 test('recovers from a read failure and does not claim a conflicting write saved', async ({ page }, info) => {
@@ -1331,7 +1349,7 @@ test('recovers from a read failure and does not claim a conflicting write saved'
   const cellConfig = settings(page).getByRole('region', { name: 'AIHub 配置' });
   const limit = cellConfig.getByRole('textbox', { name: 'AIHub 并发上限', exact: true });
   await expect(limit).toHaveValue('2');
-  writeFileSync(info.outputPath('station', 'fake-state.json'), JSON.stringify({ limit: 5, tiers: {} }));
+  station.state({ limit: 5, tiers: {} });
   await limit.fill('4');
   await limit.press('Enter');
   // The refusal stays in red on its field with the draft, and nothing claims a save; Esc goes back to the value read.
@@ -1342,7 +1360,7 @@ test('recovers from a read failure and does not claim a conflicting write saved'
   await limit.press('Escape');
   await expect(limit).toHaveValue('2');
   await expect(cellConfig.getByRole('alert')).toHaveCount(0);
-  expect(JSON.parse(readFileSync(info.outputPath('station', 'fake-state.json'), 'utf8')).limit).toBe(5);
+  expect(stored().limit).toBe(5);
   // Removing a candidate applies once confirmed (it is the custom tier's last); refused, the list stays as it was and says why.
   await category(page, '能力档').click();
   const tierDetail = settings(page).getByRole('region', { name: '能力档详情' });
@@ -1358,7 +1376,7 @@ test('recovers from a read failure and does not claim a conflicting write saved'
 // host's model connections; pf stores no empty tier, so the last model's removal unsets the row.
 const tierList = (page: Page) => settings(page).getByRole('navigation', { name: '能力档列表', exact: true });
 const tierDetail = (page: Page) => settings(page).getByRole('region', { name: '能力档详情', exact: true });
-const storedTiers = (info: TestInfo) => JSON.parse(readFileSync(info.outputPath('station', 'fake-state.json'), 'utf8')).tiers;
+const storedTiers = (_info: TestInfo) => stored().tiers;
 const tierWrites = (writes: Record<string, unknown>[]) => writes.filter(write => write.kind === 'tier');
 
 function recordWrites(page: Page) {
@@ -1370,7 +1388,7 @@ function recordWrites(page: Page) {
 }
 
 test('能力档 lists default and the lanes\' tiers as 未配置, adds models to one, and adds a custom tier only with a model', async ({ page }, info) => {
-  writeFileSync(info.outputPath('station', 'fake-state.json'), JSON.stringify({ limit: 2, tiers: {} }));
+  station.state({ limit: 2, tiers: {} });
   const writes = recordWrites(page);
   await signIn(page);
   await openSettings(page);
@@ -1461,7 +1479,7 @@ test('能力档 lists default and the lanes\' tiers as 未配置, adds models to
 // (internal/common/harness ParseCandidate; Q8 #8): `qwen3:32b` is offered and saved whole, a model whose ID itself ends in an
 // effort word is not, and the picker says why.
 test('能力档 offers a model whose ID has a colon, not one whose ID ends in an effort word, and says why under the picker', async ({ page }, info) => {
-  writeFileSync(info.outputPath('station', 'fake-state.json'), JSON.stringify({ limit: 2, tiers: {} }));
+  station.state({ limit: 2, tiers: {} });
   await page.route(`${origin}/api/settings`, async route => {
     const response = await route.fetch();
     const snapshot = await response.json();
@@ -1493,8 +1511,7 @@ test('能力档 names a connection\'s model by its name and the connection, neve
   const key = 'polyforge-b6857920-0589-438d-bb45-f097e4bd6513';
   const gone = 'polyforge-0b1c2d3e-4f50-4617-8829-3a4b5c6d7e8f';
   const internal = /polyforge-[0-9a-f]{8}-[0-9a-f]{4}-/;
-  writeFileSync(info.outputPath('station', 'fake-state.json'), JSON.stringify({ limit: 2,
-    tiers: { cheap: [`pi:${key}/gpt-6.2-sol:high`, `pi:${gone}/old-model`] } }));
+  station.state({ limit: 2, tiers: { cheap: [`pi:${key}/gpt-6.2-sol:high`, `pi:${gone}/old-model`] } });
   await page.route(`${origin}/api/settings`, async route => {
     const response = await route.fetch();
     const snapshot = await response.json();
@@ -1553,8 +1570,7 @@ test('能力档 names a connection\'s model by its name and the connection, neve
 });
 
 test('能力档: the last model\'s removal returns a built-in tier to 未配置 and deletes a custom one once confirmed', async ({ page }, info) => {
-  writeFileSync(info.outputPath('station', 'fake-state.json'), JSON.stringify({ limit: 2,
-    tiers: { cheap: ['pi:fixture/swift'], strong: ['pi:fixture/swift:high'] } }));
+  station.state({ limit: 2, tiers: { cheap: ['pi:fixture/swift'], strong: ['pi:fixture/swift:high'] } });
   await signIn(page);
   await openSettings(page);
   await category(page, '能力档').click();
@@ -1585,6 +1601,7 @@ test('能力档: the last model\'s removal returns a built-in tier to 未配置 
 
 test('能力档 without a model connection points to Harness instead of a picker', async ({ page }, info) => {
   writeFileSync(info.outputPath('station', 'no-models'), '1');
+  const before = hostFile();
   await signIn(page);
   await openSettings(page);
   await category(page, '能力档').click();
@@ -1603,8 +1620,9 @@ test('能力档 without a model connection points to Harness instead of a picker
   await form.getByRole('button', { name: '前往 Harness' }).click();
   await expect(harnessPanel(page)).toBeVisible();
   await expect(category(page, 'Harness')).toHaveAttribute('aria-current', 'page');
-  // Nothing was written: the fixture's pf never saved a state.
-  expect(existsSync(info.outputPath('station', 'fake-state.json'))).toBe(false);
+  // Nothing was written: the default Cell's file is as it was, and pf asked no reload.
+  expect(hostFile()).toBe(before);
+  expect(station.seen.filter(line => line.includes('/config/reload'))).toEqual([]);
 });
 
 test('adds a Cell in place: each field is checked, a refusal keeps the draft beside a list refresh, and a retry adds it', async ({ page }, info) => {
@@ -1746,7 +1764,8 @@ test('a settings area pf could not read names pf\'s cause and copies the details
   await failure.getByRole('button', { name: '复制详情', exact: true }).click();
   await expect(failure.getByText('已复制', { exact: true })).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
-  expect(copied).toContain('命令：pf --json cell list');
+  // D12: the details name the in-process call, not a pf command line.
+  expect(copied).toContain('调用：进程内调用 cell list');
   expect(copied.split('\n')[0]).toBe(await failure.locator('.read-failure-reason').textContent());
 });
 
@@ -2010,14 +2029,11 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
 });
 
 test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ page }, info) => {
-  const station = info.outputPath('station');
-  const file = join(station, 'config', 'polyforge', 'cli-team-dev.toml');
-  writeFileSync(file, '# fixture\n');
-  // The fake pf serves a second Cell; while `holds-work` exists, pf refuses to remove it.
-  writeFileSync(join(station, 'fake-state.json'), JSON.stringify({ limit: 2, tiers: { strong: ['pi:fixture/swift:high'] }, added: {
-    profile: 'team-dev', file, server: 'https://other-hub.example.test/', valid: true, state: 'serving', workspaces: ['/fixture/work'],
-    machine_id: 'fixture-new-id', heartbeat: 'ok' } }));
-  writeFileSync(join(station, 'holds-work'), '1');
+  const dir = info.outputPath('station');
+  const file = join(station.configDir, 'cli-team-dev.toml');
+  // A second Cell's file; while `holds-work` exists, the Host refuses to remove it.
+  station.cell('team-dev', { server: 'https://other-hub.example.test/', apiKey: 'fixture-team-key' });
+  writeFileSync(join(dir, 'holds-work'), '1');
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: { workspaces: {
     list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'team-dev', projects: ['sandbox'] }] }],
     cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }, { profile: 'team-dev', state: 'serving', configHash: 'sha-2' }],
@@ -2062,7 +2078,7 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
   await expect(confirm).toHaveCount(0);
   expect(existsSync(file)).toBe(true);
 
-  rmSync(join(station, 'holds-work'));
+  rmSync(join(dir, 'holds-work'));
   await remove.click();
   await confirm.getByRole('button', { name: '确认移除', exact: true }).click();
   await expect(dialog.getByRole('status').filter({ hasText: '已移除 AIHub' })).toHaveText('已移除 AIHub team-dev，历史记录保留在此主机。');
