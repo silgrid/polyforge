@@ -3089,8 +3089,8 @@ and what the harness did not enforce. A step that declares no access —
 every built-in lane's — runs exactly as before: the same arguments,
 environment, prompt, journal line and header.
 
-Rolling back to dev.30: a lane that declares `access` is refused as the
-section above says. dev.30 reads a spawn-journal line carrying `access`
+Rolling back to dev.30: a lane that declares `access` is refused, as the
+section "a lane step declares what its tools may touch" says. dev.30 reads a spawn-journal line carrying `access`
 with the key ignored, and the step agent directory keeps the guard's two
 new files (`access.ts`, `match.ts`), which dev.30's guard does not load,
 until a dev.31 station refreshes it again. Nothing to migrate or undo.
