@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
-import type { Row } from '@polyforge/shared';
+import type { DashboardLiveJob, Row, RowLive } from '@polyforge/shared';
 import {
-  countText, dashboardTabs, groupPage, itemNumber, later, laterText, rangeText, sinceText, sortPage, spanText, stepOverdue, stepOverdueMinutes,
-  stepStartOf, tagged,
+  byModel, countText, dashboardTabs, filtered, groupPage, groupValue, itemNumber, later, laterText, modelText, rangeText, sinceText, sortPage, spanText,
+  stepOverdue, stepOverdueMinutes, stepStartOf, stepText, tagged, unreportedText,
 } from '../src/renderer/dashboard/model.ts';
 import { dashboardPaths } from '../src/renderer/dashboard/reads.ts';
 
@@ -16,8 +16,8 @@ import { dashboardPaths } from '../src/renderer/dashboard/reads.ts';
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
 const row = (id: string, extra: Partial<Row> = {}): Row => ({ id, slug: `polyforge#${id.slice(3)}`, project: 'polyforge', goal: id, status: 'running', ...extra });
 
-test('dev.30 shows four sub-pages: 运行态势, 执行, 执行池, 项目 (v2 §18-Q1, B3)', { timeout: 10_000 }, () => {
-  assert.deepEqual(dashboardTabs.map(tab => tab.label), ['运行态势', '执行', '执行池', '项目']);
+test('the sub-pages with data: dev.30\'s four and dev.31\'s 模型与 harness (v2 §18-Q1, B3)', { timeout: 10_000 }, () => {
+  assert.deepEqual(dashboardTabs.map(tab => tab.label), ['运行态势', '执行', '执行池', '项目', '模型与 harness']);
 });
 
 test('a count reads — when unknown and 200+ when its read stopped at 200', { timeout: 10_000 }, () => {
@@ -40,30 +40,63 @@ test('spans of time are coarse and Chinese', { timeout: 10_000 }, () => {
 
 test('a placeholder names the release and the reason, and has no number of its own', { timeout: 10_000 }, () => {
   assert.equal(laterText(later.throughput), 'v0.4 M1 起提供 · 现有工单列表按创建时间排序，算不准近 1 小时完成数');
-  assert.equal(laterText(later.slots), 'dev.31 起提供 · 总槽位与已用槽位要心跳 live');
-  for (const [name, entry] of Object.entries(later)) assert.match(entry.since, /^(dev\.31|v0\.4 M[1-4])$/, name);
+  // dev.31's placeholders are gone: the slots, the fleet's questions and the rate-limited jobs come from the live view
+  for (const name of ['slots', 'fleetAwaiting', 'throttled']) assert.equal(name in later, false, name);
+  for (const [name, entry] of Object.entries(later)) assert.match(entry.since, /^v0\.4 M[1-4]$/, name);
 });
 
 test('a placeholder of 只看我的\'s queue is gone: dev.31 counts it (v2 §18-Q2)', { timeout: 10_000 }, () => {
   assert.equal('mineQueued' in later, false);
 });
 
-test('a current step past 60 minutes is overdue, exactly 60 is not; its start is the heartbeat\'s, else this host\'s job\'s (v2 §18-Q4)', { timeout: 10_000 }, () => {
+const live = (extra: Partial<RowLive> = {}): RowLive =>
+  ({ state: 'running', step: 'build', round: 1, harness: 'pi', model: 'glm-5.3', stepStartedAt: '', throttled: false, ...extra });
+
+test('a current step past 60 minutes is overdue, exactly 60 is not; its start is its host\'s live summary\'s (v2 §18-Q4)', { timeout: 10_000 }, () => {
   assert.equal(stepOverdueMinutes, 60);
   const now = Date.parse('2026-12-05T12:00:00Z');
-  const local = (startedAt: string) => row('wi_1', { local: { step: 'build', stepStartedAt: startedAt } });
-  assert.equal(stepOverdue(local('2026-12-05T11:00:00Z'), now), false);
-  assert.equal(stepOverdue(local('2026-12-05T10:59:59Z'), now), true);
-  assert.equal(stepOverdue(local('2026-12-05T11:00:00.001Z'), now), false);
-  assert.equal(stepOverdue(local('2026-12-05T10:59:59.999Z'), now), true);
-  // no known step start: never marked, however long the session ran
+  const at = (startedAt: string) => row('wi_1', { live: live({ stepStartedAt: startedAt }) });
+  assert.equal(stepOverdue(at('2026-12-05T11:00:00Z'), now), false);
+  assert.equal(stepOverdue(at('2026-12-05T10:59:59Z'), now), true);
+  assert.equal(stepOverdue(at('2026-12-05T11:00:00.001Z'), now), false);
+  assert.equal(stepOverdue(at('2026-12-05T10:59:59.999Z'), now), true);
+  // no known step start: never marked, however long the session ran (no live summary, or one without a start)
   assert.equal(stepOverdue(row('wi_2', { startedAt: '2026-12-05T01:00:00Z' }), now), false);
-  assert.equal(stepOverdue(row('wi_3', { local: { step: 'build' } }), now), false);
-  // the live face wins over this host's own snapshot
-  const live = { step: 'build', round: 1, harness: 'pi', model: 'glm', stepStartedAt: '2026-12-05T10:00:00Z', throttled: false };
-  const both = row('wi_4', { live, local: { step: 'build', stepStartedAt: '2026-12-05T11:30:00Z' } });
-  assert.equal(stepStartOf(both), '2026-12-05T10:00:00Z');
-  assert.equal(stepOverdue(both, now), true);
+  assert.equal(stepOverdue(row('wi_3', { live: live() }), now), false);
+  assert.equal(stepStartOf(row('wi_3', { live: live() })), undefined);
+  // this host's own job has no second source: the live summary is the one
+  assert.equal(stepOverdue(row('wi_4', { local: {}, live: live({ stepStartedAt: '2026-12-05T10:00:00Z' }) }), now), true);
+});
+
+test('dev.31 live faces: model and step words, why a row has none, and 现在在跑 per model', { timeout: 10_000 }, () => {
+  assert.equal(modelText(live({ harness: 'claude', model: 'claude-opus-5-5' })), 'Claude Code · claude-opus-5-5');
+  assert.equal(modelText(live({ model: '' })), 'Pi · 默认模型');
+  assert.equal(modelText(undefined), undefined);
+  assert.equal(stepText(live({ step: 'build', round: 2 }), step => `「${step}」`), '「build」（第 2 轮）');
+  assert.equal(stepText(live({ step: '' }), step => step), undefined);
+  assert.equal(unreportedText(row('wi_5', { unreported: { version: '0.3.0-dev.30' } })), '该机器版本不上报（0.3.0-dev.30）');
+  assert.equal(unreportedText(row('wi_6', { unreported: {} })), '该机器版本不上报');
+  assert.equal(unreportedText(row('wi_7')), undefined);
+  const job = (wi: string, extra: Partial<RowLive>): DashboardLiveJob => ({ ...live(extra), wi, slug: wi, project: 'polyforge', machine: 'm' });
+  assert.deepEqual(byModel([job('a', {}), job('b', { throttled: true }), job('c', { harness: 'claude', model: 'opus', question: '?' }), job('d', { harness: '', model: '' })]), [
+    { model: 'Pi · glm-5.3', running: 2, throttled: 1, awaiting: 0 },
+    { model: 'Claude Code · opus', running: 1, throttled: 0, awaiting: 1 },
+    { model: '未上报', running: 1, throttled: 0, awaiting: 0 },
+  ]);
+});
+
+test('dev.31 running rows filter and group by step, harness, model and machine over all of them; 仅看 rate-limited or waiting', { timeout: 10_000 }, () => {
+  const rows = [row('wi_1', { machine: 'm-a', live: live({ step: 'build' }) }), row('wi_2', { machine: 'm-b', live: live({ step: 'review', harness: 'claude', model: 'opus', throttled: true }) }),
+    row('wi_3', { machine: 'm-a', unreported: {} }), row('wi_4', { machine: 'm-b', local: { awaiting: true }, live: live({ question: '?' }) })];
+  assert.equal(groupValue(rows[1]!, 'harness'), 'Claude Code');
+  assert.equal(groupValue(rows[2]!, 'step'), undefined);
+  assert.deepEqual(filtered(rows, { model: 'Pi · glm-5.3' }).map(item => item.id), ['wi_1', 'wi_4']);
+  assert.deepEqual(filtered(rows, { machine: 'm-b', step: 'review' }).map(item => item.id), ['wi_2']);
+  assert.deepEqual(filtered(rows, {}).length, 4);
+  assert.deepEqual(groupPage(rows, 'step').map(group => [group.label, group.rows.length]), [['步骤：build', 2], ['步骤：review', 1], ['步骤：未上报', 1]]);
+  assert.deepEqual(groupPage(rows, 'model').map(group => group.label), ['模型：Pi · glm-5.3', '模型：Claude Code · opus', '模型：未上报']);
+  assert.deepEqual(tagged(rows, { kind: 'throttled' }, undefined).map(item => item.id), ['wi_2']);
+  assert.deepEqual(tagged(rows, { kind: 'awaiting' }, undefined).map(item => item.id), ['wi_4']);
 });
 
 test('a page of 执行: the longest running first, the longest queued first, within the page', { timeout: 10_000 }, () => {

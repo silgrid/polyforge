@@ -53,6 +53,7 @@ import {
   askWarmWindowMs,
   autoAnswer,
   AwaitingOwnerEnd,
+  inLeaseInterval,
   markAwaitingOwner,
   newRelayState,
   openAsk,
@@ -634,8 +635,11 @@ export async function awaitDispatch(
         if (ask === null) continue;
         awaiting = new AwaitingOwnerEnd(ask, now(d));
         await markAwaitingOwner(d, stepID, n, ask);
-        // contract 2 (Q9 ③): a dispatch holding declared resources keeps no warm window
-        if (stepDeclaresResources(d, stepID)) return await endWarm();
+        // contract 2 (Q9 ③): a dispatch holding declared resources keeps no warm window; nor does one holding the
+        // landing lock (a step inside the lane's interval): the plan pass that parks on the question gives the lock
+        // back while a person decides (releaseLeaseForAsk), and a resident process would keep every other work item of
+        // the repositories off it for the whole window (polyforge#286 dev.31)
+        if (stepDeclaresResources(d, stepID) || (d.leaseHold !== null && inLeaseInterval(d, stepID))) return await endWarm();
         warmAt = Date.now() + askWarmWindowMs(d);
         continue;
       }

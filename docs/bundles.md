@@ -487,11 +487,11 @@ lane set.
 
 ## Checking and simulating a custom lane
 
-A custom lane — a user lane one workspace keeps, written by hand or
-drafted in the host page's Workflows view (an AI session that edits a draft
-only through patches these checks pass; the session's instructions are
-the release's `workflows/_authoring/SKILL.md`) — is judged by three
-read-only verbs before it is published
+A custom lane — a user lane one workspace keeps by hand, or a draft in the
+host page's Workflows view (an AI session that edits a draft only through
+patches these checks pass; the session's instructions are the release's
+`workflows/_authoring/SKILL.md`) that is published to AIHub — is judged by
+three read-only verbs before it is published
 ([commands reference](reference/commands.md#pf-workflows-show--one-lane-as-the-loader-read-it)):
 
 - `pf workflows show <lane> [--cwd <dir>]` prints the lane as the loader
@@ -557,9 +557,11 @@ step that carries it.
 
 The host page's Workflows view keeps each revision of a draft in a mirror
 of a workspace (`<drafts>/<id>/rev/<n>/ws/.polyforge/workflows/<lane>/`), so
-`pf workflows validate` judges the draft as the user lane it will become,
-and publishing it writes the reviewed files to the workspace's
-`.polyforge/workflows/<lane>/`.
+`pf workflows validate` judges the draft as a user lane, and publishing it
+uploads the reviewed revision to AIHub as a public workflow's next version
+(below) — the same judgment and review as `pf workflows publish`. The view
+never writes a workspace: a user lane kept by hand stays as it is, and a
+draft copied from it is how it moves to AIHub.
 
 ## Publishing and installing a workflow
 

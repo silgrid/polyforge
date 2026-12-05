@@ -506,13 +506,23 @@ func spawnJournalSelf(wi string) (spawnJournalEntry, bool) {
 // lastSpawnEntry reads the newest journal line (loose: unparsable lines
 // are skipped; a missing journal is not an error — the caller parks).
 func lastSpawnEntry(wi string) (spawnJournalEntry, bool) {
+	all := spawnEntries(wi)
+	if len(all) == 0 {
+		return spawnJournalEntry{}, false
+	}
+	return all[len(all)-1], true
+}
+
+// spawnEntries reads the work item's spawn-journal lines in order (loose:
+// unparsable lines and other work items' lines are skipped; a missing
+// journal answers none).
+func spawnEntries(wi string) []spawnJournalEntry {
 	path := filepath.Join("runtime-state", "spawn-journal.jsonl")
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return spawnJournalEntry{}, false
+		return nil
 	}
-	var last spawnJournalEntry
-	found := false
+	var out []spawnJournalEntry
 	for _, line := range strings.Split(string(raw), "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
@@ -524,9 +534,27 @@ func lastSpawnEntry(wi string) (spawnJournalEntry, bool) {
 		if wi != "" && e.WorkItem != "" && e.WorkItem != wi {
 			continue
 		}
-		last, found = e, true
+		out = append(out, e)
 	}
-	return last, found
+	return out
+}
+
+// stepDispatchN answers which dispatch of its step self is (1 for the
+// step's first): the distinct spawn ordinals the journal records for
+// self's step, up to self's own (a by-step plan's cursor, plan.ByStep).
+func stepDispatchN(wi string, self spawnJournalEntry) int {
+	return countStepSpawns(spawnEntries(wi), self)
+}
+
+// countStepSpawns is stepDispatchN over the given journal entries.
+func countStepSpawns(entries []spawnJournalEntry, self spawnJournalEntry) int {
+	seen := map[int]bool{self.SpawnN: true}
+	for _, e := range entries {
+		if e.Step == self.Step && e.SpawnN > 0 && e.SpawnN < self.SpawnN {
+			seen[e.SpawnN] = true
+		}
+	}
+	return len(seen)
 }
 
 // transcriptPathOf resolves this process's transcript file: the --session

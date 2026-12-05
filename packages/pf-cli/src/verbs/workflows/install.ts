@@ -25,7 +25,7 @@ import { emitJSON, onlyFlags, S, stringFlag } from './common.ts';
 import { diffFiles, type FileDiff } from './diff.ts';
 import { FileDiffT } from './publish.ts';
 import {
-  contractText, hostLanes, hubFor, judgeLane, looserRefusal, looserText, onRegistry, parseRef, readPublicVersion, refText, registryCli, textMap,
+  confirmHere, contractText, hostLanes, hubFor, judgeLane, looserRefusal, looserText, onRegistry, parseRef, readPublicVersion, refText, registryCli, textMap,
   inProject, reasonOf, ReasonWorkflowProjectScoped, scopeText, WorkflowDeleted, WorkflowScopeProject, withHint, withStaged, workflowsUninstall,
   type VersionRef,
 } from './registry.ts';
@@ -117,12 +117,16 @@ export async function workflowsInstall(cli: CliContext, input: WorkflowsInstallI
 /** sendInstall: the install of the judged version; AIHub's refusals keep their code and reason, with the next move added. */
 async function sendInstall(cli: CliContext, plan: InstallPlan): Promise<api.WorkflowInstallResult> {
   const hub = await hubFor(cli, plan.project);
+  let result: api.WorkflowInstallResult;
   try {
-    return await onRegistry(hub.installWorkflow(plan.project, plan.name, { version: plan.version, repin_unclaimed: plan.repin_unclaimed }));
+    result = await onRegistry(hub.installWorkflow(plan.project, plan.name, { version: plan.version, repin_unclaimed: plan.repin_unclaimed }));
   } catch (e) {
     if (reasonOf(e) === ReasonWorkflowProjectScoped) throw withHint(e, `a project workflow installs in its own project only; its publisher may widen it to global (pf workflows widen ${plan.name})`);
     throw e;
   }
+  // A plan with looser keys reaches here only confirmed (a blocker otherwise): this host keeps that confirmation.
+  await confirmHere(cli, { name: plan.name, version: plan.version, hash: plan.content_hash }, plan.looser);
+  return result;
 }
 
 // ---- the CLI face ---------------------------------------------------------------------
