@@ -17,7 +17,8 @@ const launcher: Launcher = {
   openWorkstation: id => ipcRenderer.invoke(OPEN_WORKSTATION, id),
   addWorkstation: input => ipcRenderer.invoke(ADD_WORKSTATION, input),
   onStatus: listener => {
-    ipcRenderer.on(STATUS, (_event, message: string, busy: boolean, step?: LocalStartStep) => listener(message, busy, step));
+    ipcRenderer.on(STATUS, (_event, message: string, busy: boolean, step?: LocalStartStep, detail?: string) =>
+      listener(message, busy, step, typeof detail === 'string' ? detail : undefined));
   },
   dark: ipcRenderer.sendSync(THEME) === true,
   onTheme: listener => { ipcRenderer.on(THEME, (_event, dark: unknown) => listener(dark === true)); },
