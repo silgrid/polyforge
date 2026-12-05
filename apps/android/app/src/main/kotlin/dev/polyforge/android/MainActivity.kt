@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -90,7 +91,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     private var loadJob: Job? = null
     private val onTs: () -> Unit = { tsChanged() }
     private val onTsRestart: () -> Unit = { run(watch.nodeRestarted()) }
-    private val onNetwork: (String, ConnectionWatch.Net?) -> Unit = { kind, net -> runOnUiThread { run(watch.network(kind, net)) } }
+    private val onNetwork: (String, ConnectionWatch.Net?) -> Unit = { kind, net -> runOnUiThread { run(watch.network(kind, net)); networkOnList() } }
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         m.notificationsDenied = !ok
         Log.i(TAG, "notification permission ${if (ok) "granted" else "denied"}")
@@ -253,28 +254,41 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     /** Debug previews (screenshots) own the host list's state. */
     internal var previewing = false
 
+    /**
+     * The host list's look at each host (ANDSTATUS: HostChecks — a probe without an answer is tried again, a new look
+     * replaces the one in flight). A tailnet host the embedded node does not carry yet shows the node's state instead.
+     */
+    private val checks by lazy {
+        HostChecks(lifecycleScope, SystemClock::elapsedRealtime,
+            probe = { h -> withContext(Dispatchers.IO) { app.api(h.origin, h.pinnedCa).probe() } },
+            blocked = { h ->
+                if (!EmbeddedTs.carries(h.origin) || EmbeddedTs.gate() == Tailnet.Gate.Ready) null
+                else if (TsNode.started) Tailnet.gateText(EmbeddedTs.gate()) else "内置 Tailscale 未连接"
+            },
+            describe = { h, f -> failureText(h.origin, f) },
+            publish = { id, st -> m.status = m.status + (id to st) },
+            note = { watch.note(it) })
+    }
+
     private fun probeAll() {
         if (previewing) return
-        for (h in m.hosts) {
-            if (h.revoked) continue
-            if (EmbeddedTs.carries(h.origin) && EmbeddedTs.gate() != Tailnet.Gate.Ready) {
-                m.status = m.status + (h.id to HostStatus.Offline(if (TsNode.started) Tailnet.gateText(EmbeddedTs.gate()) else "内置 Tailscale 未连接"))
-                continue
-            }
-            m.status = m.status + (h.id to HostStatus.Checking)
-            lifecycleScope.launch {
-                val r = withContext(Dispatchers.IO) { app.api(h.origin, h.pinnedCa).probe() }
-                val st = when (r) {
-                    is HostApi.Result.Ok -> HostStatus.Online
-                    is HostApi.Result.Err -> when (r.failure) {
-                        is HostApi.Failure.Refused -> HostStatus.Refused(failureText(h.origin, r.failure))
-                        is HostApi.Failure.Reconnecting -> HostStatus.Offline("主机正在重新连接，稍后自动恢复")
-                        else -> HostStatus.Offline(r.failure.message)
-                    }
-                }
-                m.status = m.status + (h.id to st)
-            }
-        }
+        checks.checkAll(m.hosts)
+    }
+
+    /** A network change while the list is shown (foreground): every host is looked at again once the changes settle. */
+    private fun networkOnList() {
+        if (previewing || m.screen != Screen.Hosts || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        checks.networkChanged { if (m.screen == Screen.Hosts) m.hosts else emptyList() }
+    }
+
+    /**
+     * 「⋯ › 刷新状态」: that host is looked at again now. A tailnet host the embedded node carries needs the node: it is
+     * started if it is not running (idempotent; its Running state looks at the host again, tsChanged).
+     */
+    override fun refreshStatus(host: Host) {
+        watch.note("host list: 刷新状态 ${host.id}")
+        if (EmbeddedTs.carries(host.origin)) EmbeddedTs.start()
+        checks.check(app.hosts.get(host.id) ?: host)
     }
 
     override fun hosts() = showHosts()
@@ -488,9 +502,18 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
             app.settings.tsControl, TsNode.storedKeys() > 0 || TsNode.info.optString("loginName").isNotEmpty())
     }
 
+    /** The node's state the host list's tailnet rows last followed (tsChanged looks at them again when it changes). */
+    private var listGate: Tailnet.Gate? = null
+
     private fun tsChanged() {
         refreshTs()
         val g = m.ts.gate
+        // The rows of the hosts the node carries follow its state: its sentence, or (Running) a look at each host. Only a
+        // change: every listener call while Running would restart the looks in flight.
+        if (g != listGate) {
+            listGate = g
+            if (m.screen == Screen.Hosts && !previewing) checks.checkAll(m.hosts.filter { EmbeddedTs.carries(it.origin) })
+        }
         if (g == Tailnet.Gate.Ready) {
             if (tsLoginOpen) {
                 tsLoginOpen = false
@@ -499,7 +522,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
             }
             val next = afterTsReady
             if (next != null) { afterTsReady = null; m.webGate = null; m.pairGate = null; next() }
-            if (m.screen == Screen.Hosts) probeAll()
         } else if (m.webGate != null && m.webGate != g && g != Tailnet.Gate.Starting) {
             m.webGate = g
         } else if (m.pairGate != null && m.pairGate != g && g != Tailnet.Gate.Starting) {
