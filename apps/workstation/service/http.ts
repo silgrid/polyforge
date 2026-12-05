@@ -30,6 +30,14 @@ export function json(res: ServerResponse, status: number, value: Data): void {
   res.end(JSON.stringify(value));
 }
 
+/** Aborts when the response's connection closes before the answer was sent (the client gave up or timed out). */
+export function requestAborted(res: ServerResponse): AbortSignal {
+  const gone = new AbortController();
+  if (res.destroyed && !res.writableFinished) gone.abort();
+  else res.once('close', () => { if (!res.writableFinished) gone.abort(); });
+  return gone.signal;
+}
+
 export async function readJson(req: IncomingMessage, limit = 640 * 1024): Promise<Data> {
   const type = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
   if (type !== 'application/json') throw new HttpError(415, 'Expected application/json.');
