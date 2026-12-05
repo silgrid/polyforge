@@ -37,9 +37,11 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
   // The page's own root carries the theme in App; a fixture without App gets it from here.
   const shownTheme = useResolvedTheme(props.preferences?.theme);
   const groups = visibleNav(props);
+  // The page asked for stays asked for: one listed only once a read answers (AIHub › 用户 for an admin) shows then;
+  // until it is listed, landingPage gives the page standing in for it.
   const [at, setAt] = useState<At>(() => {
     const { page, ...target } = props.place ?? {};
-    return { page: landingPage(page, groups).id, target, visits: {} };
+    return { page: page ?? landingPage(undefined, groups).id, target, visits: {} };
   });
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -97,7 +99,7 @@ function SettingsDialog({ props }: { props: SettingsViewProps }) {
 
   function navigate(page: SettingsPage, target: SettingsTarget = {}) {
     const placed = Object.keys(target).length > 0;
-    if (page === row.id && !placed) return;
+    if (page === at.page && !placed) return;
     navigated.current = true;
     const mount = mountOf(landingPage(page, groups));
     setAt(previous => ({ page, target, visits: placed ? { ...previous.visits, [mount]: (previous.visits[mount] ?? 0) + 1 } : previous.visits }));

@@ -202,8 +202,10 @@ function TextView({ path, text, truncated, size, mode, target, onEdit, editor }:
  * 插入到草稿, 复制路径). 编辑 opens the editor under one row of tools — 保存, 撤销, 重做, 缩进, 减少缩进 — that keep the
  * soft keyboard up; 完成 or back leaves it, asking first while the edit is unsaved (继续编辑 or 放弃修改).
  */
-export function FileView({ sessionId, path, revision, onInsert, downloading = false, onDownload, target, phone }: {
+export function FileView({ sessionId, path, revision, onInsert, referenceRoot, downloading = false, onDownload, target, phone }: {
   sessionId: string; path: string; revision: number; onInsert: (reference: string) => void;
+  /** 「插入草稿」 writes the absolute path below this folder (another workspace's file, FILELINK2), not `path`. */
+  referenceRoot?: string;
   /** The file's download is being prepared. */
   downloading?: boolean; onDownload: () => void;
   /** A line to scroll to and mark (「在文件浏览器里打开」, open-in-files.ts). */
@@ -244,8 +246,10 @@ export function FileView({ sessionId, path, revision, onInsert, downloading = fa
   const labels = kind === 'json' ? ['格式化', '原文'] : ['预览', '源码'];
   const save = (overwrite = false) => void fileEdits.save(sessionId, path, { overwrite });
   const name = path.split('/').pop() ?? path;
+  // Another workspace's file is its absolute path (FILELINK2's session rule), for 插入草稿 and a phone's 复制路径.
+  const reference = referenceRoot === undefined ? path : `${referenceRoot.replace(/\/$/, '')}/${path}`;
   const insert = () => {
-    onInsert(`@${/[\s"\\]/.test(path) ? JSON.stringify(path) : path}`);
+    onInsert(`@${/[\s"\\]/.test(reference) ? JSON.stringify(reference) : reference}`);
     // A phone's draft is behind the files page: the insert shows.
     if (phone) toast('已插入草稿。');
     else setInserted(count => count + 1);
@@ -291,7 +295,7 @@ export function FileView({ sessionId, path, revision, onInsert, downloading = fa
           ...switchable ? [{ label: `显示${labels[otherMode === 'preview' ? 0 : 1]}`, run: () => setMode(otherMode) }] : [],
           { label: '下载', run: onDownload, disabled: downloading },
           { label: '插入到草稿', run: insert },
-          { label: '复制路径', run: () => void copyText(path).then(() => toast('已复制路径。'), () => toast('无法复制路径。', { tone: 'error' })) },
+          { label: '复制路径', run: () => void copyText(reference).then(() => toast('已复制路径。'), () => toast('无法复制路径。', { tone: 'error' })) },
         ]} />
       </>}
     </header>

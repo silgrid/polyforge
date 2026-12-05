@@ -8,18 +8,10 @@
 // The routes (registerCells) are the user face only; see routes.ts for each row's reach. The AIHub key lives in the
 // Cell's hub client inside the station process; no route returns it.
 
-import type { Router } from '../routes/index.ts';
+import type { Route, Router } from '../routes/index.ts';
 import type { SessionWriterStamp } from './proxy.ts';
 import type { CellRegistry } from './registry.ts';
-import {
-  addProfileRoute,
-  cellConfigReloadRoute,
-  configCheckRoute,
-  hostConfigReloadRoute,
-  profilesRoute,
-  proxyRoute,
-  verifyKeyRoute,
-} from './routes.ts';
+import { addProfileRoute, configCheckRoute, configReloadRoute, profilesRoute, proxyRoute, verifyKeyRoute } from './routes.ts';
 
 export * from './files.ts';
 export * from './core.ts';
@@ -46,24 +38,17 @@ export interface CellsDeps {
   stampSessionWriter?: SessionWriterStamp | null;
 }
 
-/** The Cell face's rows (uds-routes.json): five Host rows and two Cell rows. */
-export const CELLS_ROUTES = Object.freeze([
-  { scope: 'host', method: 'GET', path: '/profiles' },
-  { scope: 'host', method: 'POST', path: '/profiles' },
-  { scope: 'host', method: 'POST', path: '/profiles/{profile}/verify-key' },
-  { scope: 'host', method: 'POST', path: '/config/reload' },
-  { scope: 'host', method: '', path: '/aihub/{path...}' },
-  { scope: 'cell', method: 'POST', path: '/config/reload' },
-  { scope: 'cell', method: 'POST', path: '/config/check' },
-] as const);
+/** The Cell face's rows: five Host rows and one Cell row. */
+export const CELLS_ROUTES: readonly Route<CellsDeps>[] = Object.freeze([
+  { scope: 'host', method: 'GET', path: '/profiles', handler: profilesRoute },
+  { scope: 'host', method: 'POST', path: '/profiles', handler: addProfileRoute },
+  { scope: 'host', method: 'POST', path: '/profiles/{profile}/verify-key', handler: verifyKeyRoute },
+  { scope: 'host', method: 'POST', path: '/config/reload', handler: configReloadRoute },
+  { scope: 'host', method: '', path: '/aihub/{path...}', handler: proxyRoute },
+  { scope: 'cell', method: 'POST', path: '/config/check', handler: configCheckRoute },
+]);
 
-/** Attaches the Cell face's seven rows (CELLS_ROUTES). */
+/** Attaches the Cell face's rows (CELLS_ROUTES). */
 export function registerCells(router: Pick<Router, 'registerRoute'>, deps: CellsDeps): void {
-  router.registerRoute('GET', '/profiles', 'host', profilesRoute(deps));
-  router.registerRoute('POST', '/profiles', 'host', addProfileRoute(deps));
-  router.registerRoute('POST', '/profiles/{profile}/verify-key', 'host', verifyKeyRoute(deps));
-  router.registerRoute('POST', '/config/reload', 'host', hostConfigReloadRoute(deps));
-  router.registerRoute('', '/aihub/{path...}', 'host', proxyRoute(deps));
-  router.registerRoute('POST', '/config/reload', 'cell', cellConfigReloadRoute(deps));
-  router.registerRoute('POST', '/config/check', 'cell', configCheckRoute(deps));
+  for (const r of CELLS_ROUTES) router.registerRoute(r.method, r.path, r.scope, r.handler(deps));
 }

@@ -22,7 +22,11 @@ type Entry = { name: string; path: string; kind: 'directory' | 'file' };
 type Listing = { path: string; entries: Entry[]; truncated: boolean };
 type Resource<T> = { value: T } | { error: string };
 type Icon = ComponentType<{ name: 'chevron' | 'close' | 'refresh' }>;
-type Session = { id: string; cwd: string; label: string };
+/**
+ * What the panel reads: a session's directory, or (FILELINK2) another registered workspace's folder where the session's
+ * file link was found — `id` its place id, `workspace` its name, the panel marked 「来自工作空间 <名>」.
+ */
+type Session = { id: string; cwd: string; label: string; workspace?: string };
 
 /** The tree's tab id in FileTabs.active. */
 const tree = '';
@@ -183,8 +187,10 @@ function foldersTo(path: string, kind: FileReveal['kind']) {
 // header, then a file under its own (FileView.tsx), then its editor — that 返回 and the back gesture step out of.
 export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, expanded: paths = [], onExpandedChange,
   tabs = noTabs, onTabsChange, viewport, width: expectedWidth, treeWidth, onTreeWidthChange, treeHidden = false, onTreeHiddenChange, reveal,
-  onRevealDone }: {
+  onRevealDone, onLeaveWorkspace }: {
   session?: Session; hidden: boolean; icon: Icon; onClose: () => void; onInsert: (reference: string) => void;
+  /** 「回到会话目录」 from another workspace's folder. */
+  onLeaveWorkspace?: () => void;
   expanded?: readonly string[]; onExpandedChange: (paths: string[]) => void;
   /** The session's open file tabs (client state); undefined is none. */
   tabs?: FileTabs; onTabsChange: (tabs: FileTabs) => void;
@@ -386,12 +392,18 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const treeNav = session && <nav aria-label="项目文件树"><Directory path="" sessionId={session.id} revision={revision} icon={Icon}
     activePath={active !== tree ? active : lastOpen} onOpen={openFile} expanded={expanded} onToggle={toggle}
     downloading={downloading} onDownload={path => void download(path)} reveal={revealRow} /></nav>;
+  // Another workspace's file goes into the session's draft by its absolute path (the session rule for such files).
   const fileView = session && active !== tree && <FileView key={active} sessionId={session.id} path={active} revision={revision}
-    onInsert={onInsert} downloading={downloading.has(active)} onDownload={() => void download(active)}
+    onInsert={onInsert} referenceRoot={session.workspace !== undefined ? session.cwd : undefined}
+    downloading={downloading.has(active)} onDownload={() => void download(active)}
     target={target?.path === active ? target : undefined} phone={phone ? { active: !hidden, back: () => {
       focusTab.current = true;
       onTabsChange({ paths: open.paths, active: tree });
     } } : undefined} />;
+  const origin = session?.workspace !== undefined && <div className="file-explorer-origin" role="note">
+    <span title={session.cwd}>来自工作空间 {session.workspace}</span>
+    {onLeaveWorkspace && <button type="button" onClick={onLeaveWorkspace}>回到会话目录</button>}
+  </div>;
   const panel = (content: ReactNode) => <div id={panelId} className="file-explorer-panel"
     role={activeIndex >= 0 ? 'tabpanel' : undefined} aria-labelledby={activeIndex >= 0 ? sidePanelTabId(panelId, activeIndex) : undefined}>
     {content}
@@ -421,6 +433,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
             onClick={() => onTreeHiddenChange(false)}><TreeToggleIcon /></button>}
           {refresh}
         </>)}
+        {origin}
         {panel(fileView || <div className="shell-panel-empty"><FileTypeIcon name="file" />
           <p>{treeHidden ? '未打开文件。' : '在左侧文件树中选择文件。'}</p></div>)}
       </div>
@@ -432,6 +445,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
         <button type="button" className="shell-button shell-icon-button" aria-label="关闭文件栏" title="关闭文件栏" onClick={onClose}>
           <Icon name="close" /></button>
       </header>}
+      {origin}
       <div id={panelId} className="file-explorer-panel">
         <div className="file-explorer-body" hidden={active !== tree}>
           {treeNav || <div className="shell-panel-empty"><FileTypeIcon name="folder" /><p>未打开会话</p></div>}
@@ -440,6 +454,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
       </div>
     </> : <>
       {header(refresh)}
+      {origin}
       {panel(<>
         <div className="file-explorer-body" hidden={active !== tree}>
           {treeNav || <div className="shell-panel-empty"><FileTypeIcon name="folder" /><p>未打开会话</p></div>}

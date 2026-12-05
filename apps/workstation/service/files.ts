@@ -8,6 +8,7 @@ import type { ImageAttachment } from './adapters/types.ts';
 import { authorizedCwd } from './config.ts';
 import { HttpError, json } from './http.ts';
 import { matchesMime } from './images.ts';
+import { matchWorkspace } from '@polyforge/shared';
 import type { RouteHandler } from './workspace-index.ts';
 
 const maxEntries = 200;
@@ -35,10 +36,10 @@ function validName(name: string): boolean {
     !/^[A-Za-z]:|[/\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(name);
 }
 
-function requestPath(query: string, file: boolean): string {
+/** The query's one `path` value, decoded once; malformed escapes and UTF-8 and a second `path` are refused. */
+function queryPath(query: string): string {
   let value: string | undefined;
   try {
-    // Decode form values once and reject malformed escapes and UTF-8.
     for (const field of query.slice(1).split('&')) {
       const [key, ...parts] = field.replaceAll('+', ' ').split('=');
       if (decodeURIComponent(key) !== 'path') continue;
@@ -48,12 +49,19 @@ function requestPath(query: string, file: boolean): string {
   } catch {
     throw new HttpError(400, 'Expected one valid file path.');
   }
-  const path = value ?? '';
-  if (!file && !path) return '';
+  return value ?? '';
+}
+
+/** Whether `path` is a relative path the file routes take: within their lengths and depth, no empty, `.` or `..` name. */
+function relativeNames(path: string): boolean {
   const segments = path.split('/');
-  if (Buffer.byteLength(path) > maxPathBytes || segments.length > maxPathDepth || !segments.every(validName)) {
-    throw new HttpError(400, 'Expected a path relative to the session directory.');
-  }
+  return Buffer.byteLength(path) <= maxPathBytes && segments.length <= maxPathDepth && segments.every(validName);
+}
+
+function requestPath(query: string, file: boolean): string {
+  const path = queryPath(query);
+  if (!file && !path) return '';
+  if (!relativeNames(path)) throw new HttpError(400, 'Expected a path relative to the session directory.');
   return path;
 }
 
@@ -229,7 +237,8 @@ export async function readSessionFiles(workspace: string, cwd: string, query: st
   });
 }
 
-export type SearchLimits = { matches: number; scanned: number };
+/** The search's caps: matches listed, entries read, and (a workspace search's) the time it ends by (`Date.now()`). */
+export type SearchLimits = { matches: number; scanned: number; deadline?: number };
 const searchLimits: SearchLimits = { matches: 20, scanned: 200_000 };
 /** Folders the search does not enter: a repository's object store and installed packages. */
 const unsearched = new Set(['.git', 'node_modules']);
@@ -262,7 +271,7 @@ export async function searchSessionFiles(workspace: string, cwd: string, query: 
     let scanned = 0;
     let truncated = false;
     const count = () => {
-      truncated ||= ++scanned > limits.scanned;
+      truncated ||= ++scanned > limits.scanned || (limits.deadline !== undefined && Date.now() > limits.deadline);
       return !truncated;
     };
     const found = (match: string) => {
@@ -315,6 +324,73 @@ export async function searchSessionFiles(workspace: string, cwd: string, query: 
     await recheck();
     return { path, matches, truncated };
   });
+}
+
+/** A registered workspace as the file routes read it: its place id (workspacePlaceId), name and folder. */
+export type WorkspacePlace = { id: string; name: string; path: string };
+/** A file found in a registered workspace: the workspace's place id, name and folder, and the path below that folder. */
+export type WorkspaceMatch = { workspace: string; name: string; root: string; path: string };
+
+/**
+ * The file routes' id for a registered workspace's folder (FILELINK2): the files panel reads another workspace than
+ * the session's directory through /api/sessions/<place id>/… (station.ts filePlace). Stable for the folder, and never
+ * a session's id (those are UUIDs).
+ */
+export function workspacePlaceId(path: string): string {
+  return `workspace-${createHash('sha256').update(path).digest('hex').slice(0, 32)}`;
+}
+
+/** The whole workspace search's time (searchWorkspaces); each workspace keeps the session search's caps. */
+const workspaceSearchMs = 5_000;
+
+/**
+ * GET /api/sessions/<id>/workspace-search?path=: where a reply's file link lies among the host's registered workspaces
+ * once the session's own places missed it (FILELINK2, client file-link.ts resolveFileLink). An absolute `path` names
+ * the workspace whose folder holds it, the innermost one, without reading the disk: the files panel's open checks the
+ * file as the file routes do. A relative one is looked up by suffix as searchSessionFiles does, in each workspace in
+ * turn but `skip` (the session's directory, searched already): the workspaces share the match cap and the time
+ * (`ms`), each has the scan cap, and `truncated` says a cap cut the list short. A workspace the file routes cannot
+ * read (gone, replaced by a symlink, outside the host root) is left out.
+ */
+export async function searchWorkspaces(workspace: string, places: readonly WorkspacePlace[], query: string, skip?: string,
+  limits: SearchLimits = searchLimits, ms = workspaceSearchMs) {
+  const path = queryPath(query);
+  const match = (place: WorkspacePlace, below: string): WorkspaceMatch => ({ workspace: place.id, name: place.name, root: place.path, path: below });
+  if (path.startsWith('/')) {
+    // As POSIX: `.` goes, `..` climbs one name and stays at the root.
+    const names: string[] = [];
+    for (const name of path.split('/')) {
+      if (name === '..') names.pop();
+      else if (name && name !== '.') names.push(name);
+    }
+    const absolute = `/${names.join('/')}`;
+    const holder = places.find(place => place.path === matchWorkspace(places, absolute));
+    if (!holder) return { path, matches: [], truncated: false };
+    const below = absolute.slice(holder.path.length).replace(/^\//, '');
+    if (below && !relativeNames(below)) throw new HttpError(400, 'Expected a file path.');
+    return { path, matches: [match(holder, below)], truncated: false };
+  }
+  requestPath(query, true);
+  const deadline = Date.now() + ms;
+  const matches: WorkspaceMatch[] = [];
+  let truncated = false;
+  for (const place of places) {
+    if (place.path === skip) continue;
+    if (matches.length === limits.matches || Date.now() > deadline) {
+      truncated = true;
+      break;
+    }
+    let found: Awaited<ReturnType<typeof searchSessionFiles>>;
+    try {
+      found = await searchSessionFiles(workspace, place.path, query, { ...limits, matches: limits.matches - matches.length, deadline });
+    } catch (error) {
+      if (error instanceof HttpError && error.status !== 500) continue;
+      throw error;
+    }
+    matches.push(...found.matches.map(below => match(place, below)));
+    truncated ||= found.truncated;
+  }
+  return { path, matches, truncated };
 }
 
 const downloadChunkBytes = 256 * 1024;

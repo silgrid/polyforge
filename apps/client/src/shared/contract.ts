@@ -348,7 +348,8 @@ export class WriteRefused extends Error {}
  */
 export class HostUnavailable extends Error {}
 export interface Transport {
-  call<A extends Action>(action: A, input: Input<A>): Promise<Reply<Output<A>>>;
+  /** `signal` stops a read that takes one (the workspace index, folders and projects: their dialog closed). */
+  call<A extends Action>(action: A, input: Input<A>, signal?: AbortSignal): Promise<Reply<Output<A>>>;
   onEvent(listener: (packet: EventPacket) => void): () => void;
   harnessInstallations(key: string, signal: AbortSignal, harness?: Harness, action?: 'update'): Promise<HarnessInstallations>;
   /** Chooses the host's npm registry (`npmmirror`, `npmjs` or an https address); rejects with the host's reason. */
