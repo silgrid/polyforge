@@ -109,7 +109,7 @@ test('the drawer\'s rows are compact: one-line rows 36 px apart, two-line rows b
   const drawer = rail(page);
   await expect(drawer).toBeVisible();
   const top = async (locator: Locator) => (await box(locator)).top;
-  const links = ['工单入口', '记忆', '工作流', 'AIHub'].map(name => drawer.getByRole('button', { name, exact: true }));
+  const links = ['工单入口', '记忆', '工作流', 'AIHub', '预览'].map(name => drawer.getByRole('button', { name, exact: true }));
   for (let at = 1; at < links.length; at++) {
     const step = await top(links[at]) - await top(links[at - 1]);
     expect(step, `${at}`).toBeLessThanOrEqual(38);
@@ -120,7 +120,7 @@ test('the drawer\'s rows are compact: one-line rows 36 px apart, two-line rows b
   const sessions = drawer.locator('.shell-session-row');
   expect(await sessions.count()).toBeGreaterThanOrEqual(2);
   expect(await top(sessions.nth(1)) - await top(sessions.nth(0))).toBeLessThanOrEqual(46);
-  // From the last page link (AIHub) to the 工作空间 heading below the dividing line: the halved blank.
+  // From the last page link (预览, dev.31 PREVIEW) to the 工作空间 heading below the dividing line: the halved blank.
   const heading = drawer.getByRole('button', { name: '工作空间', exact: true });
   expect(await top(heading) - await top(links.at(-1)!)).toBeLessThanOrEqual(46);
   // The type keeps its size; a row is as wide as the drawer's column.
