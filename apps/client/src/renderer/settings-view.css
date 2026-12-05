@@ -297,10 +297,10 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-tabs [role='tab']:not([aria-selected='true']):hover { color: var(--text); }
 .pf-settings-tabs [aria-selected='true'] { border-color: var(--line); background: var(--surface); color: var(--text); }
 .pf-settings-tabs [role='tab']:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
-/* 常规 (SettingsView, dev.29's layout): its pages listed on the left, their icons grey. */
+/* 界面 and 主机 (SettingsView, dev.29's layout): their pages listed on the left, the icons grey. */
 .pf-settings-general > .pf-settings-split > nav { user-select: none; }
 .pf-settings-general > .pf-settings-split > nav .pf-settings-icon { color: var(--muted); }
-/* Each column scrolls on its own (owner 12-05, as 工单 and 记忆): on a page that lists objects beside one (常规's pages,
+/* Each column scrolls on its own (owner 12-05, as 工单 and 记忆): on a page that lists objects beside one (界面, 主机,
    Harness, AIHub, 工作空间 …) the title stays, the list and the details each scroll; the navigation scrolls alone too. */
 .pf-settings:not([data-phone]) .pf-settings-content:has(> .pf-settings-general, > .pf-settings-page:not([hidden]) > .pf-settings-split) {
   display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0;

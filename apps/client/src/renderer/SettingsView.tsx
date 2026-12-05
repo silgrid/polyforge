@@ -83,8 +83,8 @@ function SettingsFrame({ props, failed }: { props: SettingsViewProps; failed: bo
 type At = { page: SettingsPage; target: SettingsTarget; visits: Readonly<Record<string, number>>; list: boolean; detail: boolean };
 
 /**
- * The dialog: its title and ×, the categories on the left (settings/nav.tsx desktopRows, dev.29's layout: 常规 lists
- * its pages in a second column beside the page), the page on the right with one notice place atop it; each column
+ * The dialog: its title and ×, the categories on the left (settings/nav.tsx desktopRows, dev.29's layout: 界面 and 主机
+ * list their pages in a second column beside the page), the page on the right with one notice place atop it; each column
  * scrolls on its own. Every change saves where it is made (its row's ✓), so there is no footer and no 「完成」: × and
  * Esc close it (owner Q10).
  *
@@ -152,7 +152,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
       return;
     }
     scroll.current?.scrollTo(0, 0);
-    // 常规's page column scrolls on its own (its list keeps its place).
+    // A list category's page column scrolls on its own (its list keeps its place).
     scroll.current?.querySelector('.pf-settings-general .pf-settings-detail')?.scrollTo(0, 0);
     // Back on a page's list from its object: the object's row.
     if (phone && left.current) {
@@ -314,7 +314,8 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
               onRetry={props.onRefreshSettings && (() => void props.onRefreshSettings?.())} /> } : undefined,
         ]} />
         {category?.kind === 'list' ? <>
-          {/* 常规 (dev.29's layout): its title, its pages listed on the left, the page shown on the right; each scrolls alone. */}
+          {/* 界面 or 主机 (dev.29's layout): its title, its pages listed on the left, the page shown on the right; each
+              scrolls alone. */}
           <div className="pf-settings-general">
             <PageHead title={category.label} />
             <div className="pf-settings-split">
