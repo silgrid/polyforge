@@ -25,7 +25,7 @@ FROM scratch AS bundle-channel
 FROM base AS bootstrap
 ARG TARGETARCH
 ARG PF_IMAGE_VERSION
-ARG PF_BASE_LEVEL=3
+ARG PF_BASE_LEVEL=4
 USER root
 COPY --chmod=0444 workstation/boot/bootloader.mjs /opt/polyforge/bootstrap/bundle.mjs
 COPY --chmod=0444 workstation/boot/segfetch.mjs /opt/polyforge/bootstrap/segfetch.mjs
@@ -53,7 +53,7 @@ RUN --network=none set -eu; \
 
 FROM base
 ARG TARGETARCH
-ARG PF_BASE_LEVEL=3
+ARG PF_BASE_LEVEL=4
 ARG PF_CHANNEL_KEY_ID=dev-1a312310322d2bf5
 ARG PF_REVISION=unknown
 LABEL org.opencontainers.image.revision=$PF_REVISION \

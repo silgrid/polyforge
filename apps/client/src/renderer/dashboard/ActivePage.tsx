@@ -128,10 +128,11 @@ export function ActivePage({ profile, lens, project, overview, now, view, onView
           </table>;
   return <div className="dash-active" data-detail={selected ? true : undefined}>
     <div className="dash-list">
-      <div className="dash-status-tabs" role="group" aria-label="状态">{activeStatuses.map(status =>
-        <button key={status.id} type="button" aria-pressed={view.status === status.id}
-          onClick={() => { onSelect(undefined); set({ status: status.id }); }}>{status.label} {count(status.id)}</button>)}</div>
+      {/* The statuses, then the filters and the grouping, on one row as far as the width allows (owner 12-05). */}
       <div className="dash-toolbar">
+        <div className="dash-status-tabs" role="group" aria-label="状态">{activeStatuses.map(status =>
+          <button key={status.id} type="button" aria-pressed={view.status === status.id}
+            onClick={() => { onSelect(undefined); set({ status: status.id }); }}>{status.label} {count(status.id)}</button>)}</div>
         <label>工作流<select aria-label="工作流" value={view.bundle} onChange={event => set({ bundle: event.target.value })}>
           <option value="">全部工作流</option>{choices.map(name => <option key={name} value={name}>{name}</option>)}
         </select></label>

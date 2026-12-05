@@ -208,6 +208,74 @@ test('执行: running read whole and shown 25 a page; the others 25 a page with 
   await expect(list(page).getByRole('row', { name: /#501/ })).toContainText('web main 第 2 位');
 });
 
+/** The vertical centre of each locator's box, rounded. */
+const middles = (locators: Locator[]) => Promise.all(locators.map(locator =>
+  locator.evaluate(element => { const { top, height } = element.getBoundingClientRect(); return Math.round(top + height / 2); })));
+/** How many lines a block's text takes: its height over its line height. */
+const lines = (locator: Locator) => locator.evaluate(element => {
+  const style = getComputedStyle(element);
+  const height = element.getBoundingClientRect().height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+  return Math.round(height / parseFloat(style.lineHeight));
+});
+
+// Owner 12-05 (feedback 2): what fits on one row is not spread over two — 执行's statuses with its workflow and grouping,
+// 执行池's short values, a member with their role, a detail's 「返回列表」 with its title, a field's name; 现在在跑's note
+// sits inside its card's padding.
+test('one row where it fits: 执行\'s statuses and filters, 执行池\'s rows, a member\'s role, a detail\'s back and title (owner 12-05)', async ({ page }, info) => {
+  await openDashboard(page);
+  await tab(page, '执行').click();
+  const status = dash(page).getByRole('group', { name: '状态' });
+  const combo = (name: string) => dash(page).getByRole('combobox', { name, exact: true });
+  await status.getByRole('button', { name: /^排队/ }).click();
+  await expect(listRows(page)).toHaveCount(25);
+  // 排队 (and 暂停, 受阻): the statuses, 工作流 and 分组 on the one row.
+  expect(new Set(await middles([status, combo('工作流'), combo('分组')])).size).toBe(1);
+  await page.screenshot({ path: info.outputPath('aihub-active-one-row.png') });
+  // 运行中 adds four filters: they follow on the same row and wrap only where it runs out.
+  await status.getByRole('button', { name: /^运行中/ }).click();
+  await expect(combo('步骤')).toBeVisible();
+  const [statusRow, workflowRow] = await middles([status, combo('工作流')]);
+  expect(workflowRow).toBe(statusRow);
+  // 执行池: a machine's short values stay whole, so a row the 槽位 note does not stretch is one line.
+  await tab(page, '执行池').click();
+  const machines = dash(page).getByRole('table', { name: '机器' });
+  for (const label of ['机器', '操作者', '角色', '启动方式', '版本', '心跳', '状态']) {
+    expect(await lines(machines.getByRole('row', { name: /^dev-1 / }).locator(`[data-label="${label}"]`)), label).toBe(1);
+  }
+  // 模型与 harness: the live note inside 现在在跑 keeps the card's padding.
+  await tab(page, '模型与 harness').click();
+  const now = dash(page).getByRole('region', { name: '现在在跑' });
+  const note = now.locator('.dash-foot');
+  await expect(note).toBeVisible();
+  const [card, foot] = await Promise.all([now, note].map(locator => locator.evaluate(element =>
+    element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft))));
+  expect(foot - card).toBeGreaterThanOrEqual(12);
+  // 项目 at 1440: the detail beside its list has no 「返回列表」; a member's role follows the name on its line.
+  await tab(page, '项目').click();
+  await dash(page).getByRole('navigation', { name: '项目列表' }).getByRole('button', { name: /^polyforge/ }).click();
+  const project = dash(page).getByRole('region', { name: '项目详情' });
+  await expect(project.getByRole('button', { name: '返回列表' })).toBeHidden();
+  for (const member of await project.locator('.dash-members li').all()) expect(await lines(member)).toBe(1);
+  // 1280 wide: the page is too narrow for a work item's detail beside the list, so it takes the list's place, and
+  // 「返回列表」 shares its row with the title; a field's name, 「harness · 模型」 too, is one line. The project's detail is
+  // still beside its list there, without 「返回列表」.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(project.getByRole('button', { name: '返回列表' })).toBeHidden();
+  await tab(page, '执行').click();
+  await listRows(page).first().getByRole('button').first().click();
+  const detail = dash(page).getByRole('region', { name: '工单详情' });
+  const back = detail.getByRole('button', { name: '返回列表' });
+  await expect(back).toBeVisible();
+  const [link, title] = await Promise.all([back, detail.getByRole('heading', { level: 3 })].map(locator => locator.evaluate(element => {
+    const { top, bottom } = element.getBoundingClientRect();
+    return { top, bottom };
+  })));
+  expect(link.top).toBeGreaterThanOrEqual(title.top - 2);
+  expect(link.bottom).toBeLessThanOrEqual(title.bottom + 2);
+  for (const name of await detail.locator('.dash-fields dt').all()) expect(await lines(name), await name.innerText()).toBe(1);
+  await page.screenshot({ path: info.outputPath('aihub-detail-back.png') });
+});
+
 test('执行: a current step past 60 minutes turns 已运行 amber with 「本步已超过 60 分钟」; exactly 60 or an unknown start is not marked (v2 §18-Q4)', async ({ page }, info) => {
   const at = Date.parse('2026-12-05T12:00:00Z');
   await page.clock.setFixedTime(at);

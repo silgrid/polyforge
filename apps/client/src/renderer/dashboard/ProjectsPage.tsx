@@ -34,7 +34,7 @@ function Detail({ profile, name, overview, onItem, token }: {
     <div className="dash-columns">
       <section className="dash-card" aria-labelledby="dash-members">
         <h4 className="dash-card-head" id="dash-members">成员（{members.length}）</h4>
-        {members.length ? <ul className="dash-plain">{members.map(member => <li key={member.id}>
+        {members.length ? <ul className="dash-plain dash-members">{members.map(member => <li key={member.id}>
           {member.displayName}{member.me && '（我）'} <small>{roleLabels[member.role]}</small></li>)}</ul> : <p className="dash-empty">没有成员。</p>}
       </section>
       <section className="dash-card" aria-labelledby="dash-repos">

@@ -24,9 +24,13 @@ import { errorText } from '@polyforge/pf-core/errors';
 // from npmmirror's python-build-standalone mirror, checks it against that release's SHA256SUMS, unpacks it into
 // `$MISE_DATA_DIR/installs/python/<version>` (where mise adopts it as installed) and then runs `mise use`. Java has no
 // mirror (Temurin from Adoptium). A host without mise (images before base B, dev.22–25) is read-only: 「需要更新主机镜像」.
+// The Python, Go and Rust notes say what a missing C compiler costs only where /usr/bin/cc is absent: base level 4
+// (dev.31) brings build-essential, earlier images have no compiler.
 
 const route = '/api/host/env';
 export const defaultMise = '/usr/local/bin/mise';
+/** The C compiler base image B carries from level 4 (build-essential); the missing-compiler notes go with it. */
+export const defaultCompiler = '/usr/bin/cc';
 /** npmmirror's copy of github.com/astral-sh/python-build-standalone releases: `<tag>/<file>`, JSON listings. */
 export const defaultPythonMirror = 'https://registry.npmmirror.com/-/binary/python-build-standalone/';
 export const mirrors = {
@@ -53,7 +57,8 @@ const defaultTimeouts: HostEnvTimeouts = {
 
 export type ToolId = 'node' | 'python' | 'go' | 'java' | 'rust';
 type Choice = { version: string; label: string; recommended?: true };
-type Tool = { id: ToolId; label: string; choices: Choice[]; note?: string; mirror: string };
+/** `noCompiler`: a sentence added to `note` only on a host without a C compiler (images before base level 4). */
+type Tool = { id: ToolId; label: string; choices: Choice[]; note?: string; noCompiler?: string; mirror: string };
 /**
  * The languages Settings offers and their recommended versions (2026-12): the newest LTS or stable first, then a few
  * recent ones. A major or minor prefix lets mise pick its newest release, and `--pin` writes that exact release.
@@ -65,17 +70,17 @@ export const hostEnvTools: readonly Tool[] = [
   { id: 'python', label: 'Python', mirror: 'npmmirror.com（python-build-standalone）', choices: [
     { version: '3.15', label: '3.15', recommended: true }, { version: '3.14', label: '3.14' }, { version: '3.13', label: '3.13' },
     { version: '3.12', label: '3.12' }],
-  note: '预编译版本（python-build-standalone）。主机镜像没有 C 编译器，需要编译的 pip 包装不上。' },
+  note: '预编译版本（python-build-standalone）。', noCompiler: '主机镜像没有 C 编译器，需要编译的 pip 包装不上。' },
   { id: 'go', label: 'Go', mirror: 'mirrors.ustc.edu.cn', choices: [
     { version: '1.27', label: '1.27', recommended: true }, { version: '1.26', label: '1.26' }],
-  note: '主机镜像没有 C 编译器，cgo 不可用（Go 会自动关闭 cgo）。' },
+  noCompiler: '主机镜像没有 C 编译器，cgo 不可用（Go 会自动关闭 cgo）。' },
   { id: 'java', label: 'Java', mirror: '', choices: [
     { version: 'temurin-25', label: '25（LTS，Temurin）', recommended: true }, { version: 'temurin-21', label: '21（LTS，Temurin）' },
     { version: 'temurin-17', label: '17（LTS，Temurin）' }, { version: 'temurin-27', label: '27（Temurin）' }],
   note: '没有国内镜像，从 Adoptium（GitHub）下载。' },
   { id: 'rust', label: 'Rust', mirror: 'rsproxy.cn', choices: [
     { version: 'stable', label: 'stable', recommended: true }, { version: '1.99', label: '1.99' }, { version: '1.98', label: '1.98' }],
-  note: '用 rustup 的 minimal 配置安装（rustc、cargo、rust-std）。主机镜像没有链接器（cc），多数 crate 无法构建。' },
+  note: '用 rustup 的 minimal 配置安装（rustc、cargo、rust-std）。', noCompiler: '主机镜像没有链接器（cc），多数 crate 无法构建。' },
 ];
 const toolIds = new Set<string>(hostEnvTools.map(tool => tool.id));
 const toolOf = (id: ToolId) => hostEnvTools.find(tool => tool.id === id)!;
@@ -161,6 +166,8 @@ export type HostEnvOptions = {
   /** Where mise's directory variables, TMPDIR, the proxy and the CA variables come from. */
   env?: NodeJS.ProcessEnv;
   mise?: string;
+  /** The C compiler whose absence the Python, Go and Rust notes mention (defaultCompiler). */
+  compiler?: string;
   /** A host-wide frame to every open page (event-stream.ts broadcast). */
   broadcast?: (frame: Data) => void;
   request?: typeof fetch;
@@ -171,7 +178,7 @@ export type HostEnvOptions = {
 };
 
 export function createHostEnv({ state, stationIssue, home = homedir(), env: baseEnv = process.env, mise = defaultMise,
-  broadcast = () => {}, request = fetch, pythonMirror = defaultPythonMirror, timeouts: overrides = {},
+  compiler = defaultCompiler, broadcast = () => {}, request = fetch, pythonMirror = defaultPythonMirror, timeouts: overrides = {},
   platform = process.platform, arch = process.arch }: HostEnvOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const dirs = {
@@ -298,7 +305,8 @@ export function createHostEnv({ state, stationIssue, home = homedir(), env: base
   }
 
   function blankTool(tool: Tool): ToolStatus {
-    return { id: tool.id, label: tool.label, choices: tool.choices, ...(tool.note && { note: tool.note }),
+    const note = `${tool.note ?? ''}${tool.noCompiler && !executable(compiler) ? tool.noCompiler : ''}`;
+    return { id: tool.id, label: tool.label, choices: tool.choices, ...(note && { note }),
       ...(tool.mirror && { mirror: tool.mirror }), installed: [] };
   }
 

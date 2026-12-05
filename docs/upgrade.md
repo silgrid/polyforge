@@ -3610,6 +3610,15 @@ Because the shims come first, a step whose command names a tool mise also
 provides runs mise's version — `node` too, when mise has one. Set
 `command_path` to keep a step off the shims.
 
+`pf doctor`'s `daemon command path` row names a missing tool mise has
+installed (`$MISE_DATA_DIR/installs/<tool>`, or its shim) as mise's, and
+its fix is mise's shims directory first in `command_path` (`pf config set
+command_path '<shims>:…'`), or, with the key set, removing it — no longer
+a bare "set `command_path` to a PATH that holds them", which led to a
+tool's own version directory being written into it. Such a directory
+stops working at mise's next version; replace it with the shims directory,
+or unset the key.
+
 Rolling back to dev.30 needs nothing: nothing is stored. A dev.30 station
 runs its steps under its own `PATH` again.
 
@@ -3666,3 +3675,54 @@ hidden.
 
 Rolling back to dev.30 needs nothing: nothing is stored or sent
 differently. A dev.30 page shows the marks in the sidebar only.
+## v0.3.0, the host image carries gcc, g++ and make: base image level 4 (polyforge#286, dev.31)
+
+Base image B now installs `build-essential` (gcc and g++ 13, make, the C
+library headers, dpkg-dev; without its recommends), so a project whose
+checks or native modules compile C or C++ — a `doctor` that asks for gcc
+and make, a pip package with a C extension, cgo, Rust's linker `cc` —
+works in a host's terminal, its agents and its work-item steps. A change
+of what B carries is a new level: B is level 4 (`PF_BASE_LEVEL`,
+`tools/release/lib/common.sh` `BASE_LEVEL`), built once for both
+architectures by this release and archived under `base/L4/`. B grows by
+about 240 MiB on disk and 64 MiB compressed (amd64, measured: the apt
+layer 131 → 378 MB, zstd -19 29 → 96 MB; arm64 about the same).
+
+Hosts on an older image see 「有新镜像可用」 under Settings › 主机 › 此主机,
+since the channel's level is higher than theirs; the image upgrade
+(Linux: 「升级镜像」 or the installer's `--upgrade`; Mac: 「升级镜像」)
+brings the compilers. Nothing requires it: Bundles keep `requires.base`
+1 and the Mac app's minimum base level stays 1, so the dev.31 Bundle runs
+on every image since dev.26. Settings › 开发环境's notes about a missing C
+compiler (Python's pip builds, Go's cgo, Rust's linker) show only where
+`/usr/bin/cc` is absent.
+
+Rollback: an older image has no compilers again; nothing on the state
+volume changes. A dev.30 Bundle runs on a level-4 image as on any other
+(its `requires.base` is 1); its 开发环境 page still says the compiler is
+missing.
+
+## v0.3.0, the Android app's host list no longer says a reachable host is offline; 「⋯」 gains 刷新状态 (polyforge#286, dev.31)
+
+The Android app's host list could show 「离线 · 连不上主机（网络错误）」 (or
+「（超时）」) beside 「内置 Tailscale · 已连接」 for a ts.net host that opened
+fine. The list probed each host once per trigger and kept the result; it
+probed the moment the built-in Tailscale turned 已连接 — also when it starts
+again after the app comes back from the background — when the path to the
+host still needs a few seconds, and an older probe that failed late could
+overwrite a newer success.
+
+- A probe that gets no answer is tried again for up to 20 seconds while the
+  row says 检查中…; only then does it say 离线 with the reason. An answer
+  (online, a refusal, a host reconnecting, a certificate refused) shows at
+  once, worded as before.
+- The list looks again when it is shown, when the app comes back to it, when
+  the built-in Tailscale's state changes, and 2 seconds after the phone's
+  network changes while it is shown. 「⋯ › 刷新状态」 on a host looks at it
+  now.
+- 设置 → 关于 →「复制诊断」 records each attempt without an answer with its
+  cause.
+
+The host is unchanged: nothing to do on it. The app ships in the same APK as
+this release's other Android changes. Rolling back to the dev.30 app brings
+the old list back; nothing stored changes.

@@ -22,7 +22,7 @@ Mac（Kiri）用 `linux/arm64`，Linux 安装用 `linux/amd64`，是同一个 `C
 | `PF_IMAGE_VERSION` | 镜像自己的版本（构建它的那次发布），写进 `base.json`；与卷上的 Bundle 无关 |
 | `PF_REVISION` | 可选，源码版本 label `org.opencontainers.image.revision` |
 | `PF_CHANNEL_KEY_ID` | `channel.json` 的 `keyId` 必须等于它。默认 `dev-1a312310322d2bf5`（dev 频道）；只有用测试密钥签名的一次性测试镜像才传别的值 |
-| `PF_BASE_LEVEL` | B 的 level，默认 `3`，写进 `base.json`（`base/test-in-image.sh --host` 核对它与 label 相同） |
+| `PF_BASE_LEVEL` | B 的 level，默认 `4`，写进 `base.json`（`base/test-in-image.sh --host` 核对它与 label 相同） |
 
 ```sh
 cd apps
