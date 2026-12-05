@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
+import type { BackgroundTask, ContextUsage, ModelRef } from '@polyforge/shared';
 import { connectionSnapshot, subscribeConnection } from '../shared/connection-status.ts';
 import { AnswerLost, CommandOutcomeUnknown, errorText, harnessLabel, HostUnavailable, runtimeCapability } from '../shared/contract.ts';
-import type { Answer, BackgroundTask, Connection, ContextUsage, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, ReplyStamp, Session, Transport } from '../shared/contract.ts';
+import type {
+  Answer, Connection, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, ReplyStamp, Session, Transport,
+} from '../shared/contract.ts';
 import { connectionLink } from '../shared/connection-status.ts';
 import type { ConnectionLink } from '../shared/connection-status.ts';
 import { randomUuid } from '../shared/wire.ts';
@@ -28,7 +31,6 @@ import { modelDisplay } from './model-label.ts';
 import { SessionIcon } from './SessionIcon.tsx';
 import { SessionModelControls } from './SessionModelControls.tsx';
 import type { HarnessChoice } from './SessionModelControls.tsx';
-import type { ModelRef } from '../shared/harness-options.ts';
 import { useSessionOptions } from './useSessionOptions.ts';
 import { sentAttachments, uploadSessionFile } from './session-upload.ts';
 import { sessionPlace } from './session-place.ts';

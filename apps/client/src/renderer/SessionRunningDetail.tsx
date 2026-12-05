@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
+import type { BackgroundTask, ToolArgs } from '@polyforge/shared';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
-import type { BackgroundOutput, BackgroundTask, BackgroundTranscript, ToolArgs, Transport } from '../shared/contract.ts';
+import type { BackgroundOutput, BackgroundTranscript, Transport } from '../shared/contract.ts';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { SessionIcon } from './SessionIcon.tsx';
 import { agentLabel, toolStateLabel, toolTitle } from './SessionTools.tsx';

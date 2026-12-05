@@ -990,7 +990,7 @@ fi
 # the ghcr.io push credential only AFTER the tag was pushed (#265: the login
 # was skipped because docker's config already named ghcr.io, with a
 # credential that could not push).
-#   - tools: git gh docker npm node sha256sum tar, plus make and go for the
+#   - tools: git gh docker npm node sha256sum, plus make and go for the
 #     default build, and python3 always (the green batch's pins file is
 #     parsed with it; the default xrefs gate and the default dependency
 #     audit's scope engine need it too - python3 >= 3.9, an older one is a
@@ -1012,7 +1012,7 @@ fi
 PF_PROBLEMS=""
 pf_problem() { PF_PROBLEMS="$PF_PROBLEMS
   - $*"; }
-_need="git gh docker npm node sha256sum tar python3"
+_need="git gh docker npm node sha256sum python3"
 [ -n "${RELEASE_BUILD_CMD:-}" ] || _need="$_need make go"
 # the default dependency audit's Go surface (polyforge#113): a root go.mod
 # gives the engine's audit command --go, whose govulncheck loads every Go

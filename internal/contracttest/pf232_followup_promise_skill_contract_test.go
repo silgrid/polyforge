@@ -10,7 +10,8 @@ package test
 // mechanical action the owner already approved for that exact case), or tell
 // the owner where the result shows and promise no session-side follow-up
 // (polyforge#286 dev.29 deletes the decision feed, cut-list D1: the result
-// shows in the workstation's work item view). A one-shot sub-agent must never start a
+// shows in the host page's work item view; dev.30 names the page, not the
+// retired "workstation"). A one-shot sub-agent must never start a
 // monitor; the rule fires only on a promise. The "Human decisions" section
 // stops claiming there is no watcher to start, and file.md, submit.md and
 // watch.md point at the same rule from the places a promise is made.
@@ -115,7 +116,7 @@ func TestPF232FollowupPromiseSkillContract(t *testing.T) {
 	for _, want := range []string{
 		"one-shot sub-agent",
 		"never start a monitor",
-		"the workstation's work item view",
+		"the host page's work item view",
 		"no session-side follow-up promise",
 	} {
 		if !strings.Contains(rules, want) {

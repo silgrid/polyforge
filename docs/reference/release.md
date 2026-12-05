@@ -216,13 +216,12 @@ seconds of downtime (no startup auto-migration, see
 [upgrade.md](../upgrade.md)), reading the new server's version with
 `pf aihub -version`.
 
-`deploy.sh` has one component behind that one entry:
-`.polyforge/deploy.sh <version> --confirm <version> [--component aihub]`,
+`deploy.sh` deploys the AIHub path above and nothing else:
+`.polyforge/deploy.sh <version> --confirm <version>`,
 reachable by the release workflow's deploy step and a human operator (both
-need the confirmation). `--component` defaults to `aihub`, the only
-component: the AIHub path above (the `pi-web` component left with
-`pi-web/` in polyforge#286 dev.30 and is an unknown component now, exit
-2).
+need the confirmation). (The `pi-web` component left with `pi-web/` in
+polyforge#286 dev.30, and with it the `--component` flag that chose
+between the two: it is an unknown flag now, exit 2.)
 
 The deploy configuration follows the work item's Cell: the daemon gives
 every step process its Cell's facts — `PF_CELL` (the Cell's name),
@@ -230,7 +229,7 @@ every step process its Cell's facts — `PF_CELL` (the Cell's name),
 configuration file its deploys read: `deploy.env` for the default Cell,
 `deploy-<profile>.env` for a named one, in the Host configuration
 directory) — and `deploy.sh` reads that file when it is set, refusing,
-before any work and both components alike, when it does not exist — a Cell
+before any work, when it does not exist — a Cell
 never falls back to another Cell's configuration — and checks, before
 any network work, that the merged `AIHUB_HOST` names that Cell's server
 (`ssh -G` resolves an alias locally), refusing with both values otherwise;
@@ -243,8 +242,8 @@ Cell's facts — `PF_CELL_TARGETS`, one line per Cell: its profile, its
 server and its deploy configuration file — and every Cell whose deploy
 configuration file exists is one deploy target; a Cell without one (a
 client only) is not. With fewer than two targets the run is the
-single-target one above, unchanged. With two or more, `deploy.sh
---component aihub` checks before any network work — a real deploy,
+single-target one above, unchanged. With two or more, `deploy.sh`
+checks before any network work — a real deploy,
 `--dry-run` and `--preflight` alike, the preflight naming every target
 first: the work item's Cell must be one of the targets; every target's
 configuration (the merged `AIHUB_HOST`) must point at its own Cell's
@@ -279,7 +278,7 @@ audit command, and go and govulncheck when the repository root carries a
 go.mod
 (the audit's `--go` surface runs on the release host, after the build) —
 so a missing tool is a preflight problem, never a red audit after the
-test gate and the build. `deploy.sh --preflight [--component aihub]`
+test gate and the build. `deploy.sh --preflight`
 takes no version and changes nothing: the required variables, the local
 tools, gh's login, ssh `BatchMode` to `AIHUB_HOST`, the server tools,
 docker compose and the running container, every problem in one message;

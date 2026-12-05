@@ -4,17 +4,19 @@
 // Node 24 stdlib only. Usage:
 //   node site/build.mjs --mac-envelope manifest-<v>.json [--android-envelope android-manifest-<v>.json] --public-key dev.pem --out DIR
 //        [--channel dev] [--dl-origin https://dl.polyforge.silgrid.ai] [--site-origin https://polyforge.silgrid.ai]
-// The envelope ({key, payload, signature}) is verified with the public key before anything is read from it; the
+// The envelope ({key, payload, signature}) is verified with the public key (../workstation/channel/envelope.mjs, beside
+// this file in every tree that builds the page) before anything is read from it; the
 // version, size, sha256 and file names on the pages and the values pinned in install-mac.sh all come from its
 // payload. Home page download buttons use the stable URL <dl>/channels/<channel>/<mac|android>/latest, and the Mac DMG's
 // <dl>/channels/<channel>/mac/latest.dmg when the mac envelope names one (the VM answers 302 to the versioned file the
 // live signed pointer names, R/vm/PROVISION.md); /verify/ links the versioned files. Nothing is fetched at build time. Writes DIR/{index.html, verify/index.html, 404.html, style.css, copy.js,
 // favicon.svg, install-mac.sh, SHA256SUMS}; DIR must not exist or be empty.
-import { createHash, createPublicKey, verify } from 'node:crypto';
+import { createHash, createPublicKey } from 'node:crypto';
 import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { EnvelopeError, verifyEnvelope } from '../workstation/channel/envelope.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const GiB = 1024 ** 3;
@@ -40,17 +42,10 @@ export function keyInfo(pem, channel) {
 
 /** Verify a signed envelope ({key, payload, signature}) and return its parsed payload. LABEL prefixes errors. */
 function readEnvelope(text, { key, keyId }, label = '') {
-  let envelope;
-  try { envelope = JSON.parse(text); } catch { fail(`${label}envelope: not JSON`); }
-  if (!envelope || typeof envelope !== 'object' || Object.keys(envelope).sort().join() !== 'key,payload,signature') fail(`${label}envelope: keys must be exactly key, payload, signature`);
-  const { key: id, payload, signature } = envelope;
-  if (id !== keyId) fail(`${label}envelope: key ${JSON.stringify(id)} is not ${keyId}`);
-  const b64 = /^[A-Za-z0-9+/]+={0,2}$/;
-  if (typeof payload !== 'string' || !b64.test(payload) || typeof signature !== 'string' || !b64.test(signature)) fail(`${label}envelope: payload and signature must be base64`);
-  const bytes = Buffer.from(payload, 'base64');
-  const sig = Buffer.from(signature, 'base64');
-  if (sig.length !== 64 || !verify(null, bytes, key, sig)) fail(`${label}envelope: signature does not verify`);
-  try { return JSON.parse(bytes.toString('utf8')); } catch { fail(`${label}payload: not JSON`); }
+  try { return verifyEnvelope(Buffer.from(text), key, { keyId }).payload; } catch (error) {
+    if (error instanceof EnvelopeError) fail(`${label}envelope: ${error.message.replace(/^Envelope /, '')}`);
+    throw error;
+  }
 }
 
 /** Verify a signed envelope and return its parsed mac-app payload. */

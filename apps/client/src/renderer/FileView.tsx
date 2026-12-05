@@ -173,8 +173,10 @@ function TextView({ path, text, truncated, size, mode, target, onEdit }: {
  * away; Ctrl/⌘+S or 「保存」 saves it; a file changed elsewhere offers 重新载入 or 仍然覆盖); any other says why it is
  * read-only.
  */
-export function FileView({ sessionId, path, revision, onInsert, downloading = false, onDownload, target }: {
+export function FileView({ sessionId, path, revision, onInsert, referenceRoot, downloading = false, onDownload, target }: {
   sessionId: string; path: string; revision: number; onInsert: (reference: string) => void;
+  /** 「插入草稿」 writes the absolute path below this folder (another workspace's file, FILELINK2), not `path`. */
+  referenceRoot?: string;
   /** The file's download is being prepared. */
   downloading?: boolean; onDownload: () => void;
   /** A line to scroll to and mark (「在文件浏览器里打开」, open-in-files.ts). */
@@ -232,7 +234,8 @@ export function FileView({ sessionId, path, revision, onInsert, downloading = fa
       <button type="button" className="file-view-download" disabled={downloading} aria-busy={downloading || undefined}
         onClick={onDownload}>下载</button>
       <button type="button" className="file-view-insert" onClick={() => {
-        onInsert(`@${/[\s"\\]/.test(path) ? JSON.stringify(path) : path}`);
+        const reference = referenceRoot === undefined ? path : `${referenceRoot.replace(/\/$/, '')}/${path}`;
+        onInsert(`@${/[\s"\\]/.test(reference) ? JSON.stringify(reference) : reference}`);
         setInserted(count => count + 1);
       }}>插入草稿</button>
     </div>

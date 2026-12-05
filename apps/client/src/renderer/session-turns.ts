@@ -1,3 +1,4 @@
+import type { ModelRef } from '@polyforge/shared';
 /**
  * A transcript's turns, as pi-web lays them out (ChatWindow, message-display.ts): each user message anchors a turn,
  * and a finished turn folds its process — the replies and tool calls before its final answer — under one line.
@@ -15,7 +16,6 @@
  * the fold line, right over its answer, where pi-web puts the model label of a reply (owner 2026-12-03). The replies
  * continue it; one whose model differs from the reply shown before it marks the switch.
  */
-import type { ModelRef } from '../shared/harness-options.ts';
 
 export type TurnRow = {
   /** A message's role, or a notice row; a tool row has none. */
