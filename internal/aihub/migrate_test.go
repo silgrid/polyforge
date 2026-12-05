@@ -416,14 +416,16 @@ func TestAihubMigrate(t *testing.T) {
 		dir := initStore(t)
 		withExtraVersions(t, map[string]map[string]string{"v0.9.1": {
 			"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "rollback.sql": "SELECT 1;\n"}})
-		raw := []byte(`{"versions":["v0.3.0","v0.9.1"],"applying":"v0.9.1"}` + "\n")
+		inFlight := append(append([]string(nil), embedded...), "v0.9.1")
+		versions, _ := json.Marshal(inFlight)
+		raw := []byte(`{"versions":` + string(versions) + `,"applying":"v0.9.1"}` + "\n")
 		if err := os.WriteFile(filepath.Join(dir, schemaFile), raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		var old struct {
 			Versions []string `json:"versions"`
 		}
-		if err := json.Unmarshal(raw, &old); err != nil || !reflect.DeepEqual(old.Versions, []string{"v0.3.0", "v0.9.1"}) {
+		if err := json.Unmarshal(raw, &old); err != nil || !reflect.DeepEqual(old.Versions, inFlight) {
 			t.Fatalf("the versions-only reader: %v %v", old.Versions, err)
 		}
 		if code, out, _ := migrateRun(t, "--data-dir", dir, "--check"); code != migrateExitPending || strings.TrimSpace(out) != "pending v0.9.1" {
