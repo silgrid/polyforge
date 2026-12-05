@@ -45,6 +45,16 @@ test('back tries the drawer, the panel, a detail, the page, then the conversatio
   assert.equal(closeLayers([], 'drawer'), false);
 });
 
+test('a level inside the panel (the files panel\'s file, its editor) goes back before the panel closes, after the drawer', () => {
+  const calls: string[] = [];
+  const layer = (rank: BackLayer['rank'], name: string): BackLayer => ({ rank, close: () => { calls.push(name); } });
+  // The panel's layer registered after the level's (React runs a child's effects first): the level still goes first.
+  const layers = [layer('panel-level', 'file'), layer('panel', 'panel'), layer('drawer', 'drawer')];
+  assert.deepEqual(backOrder(layers).map(item => item.rank), ['drawer', 'panel-level', 'panel']);
+  assert.equal(closeLayers(layers.slice(0, 2), 'drawer', 'detail'), true);
+  assert.deepEqual(calls, ['file']);
+});
+
 test('the keyboard inset counts a covering keyboard only', () => {
   assert.equal(keyboardInset(800, null), 0);
   // The app or the browser shrank the page: the visual viewport is the whole layout viewport.
