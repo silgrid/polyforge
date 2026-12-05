@@ -15,6 +15,7 @@ import { readSessionFiles, searchSessionFiles, sessionFileDownload, sessionFileT
 import { sessionImageRoute } from './history-images.ts';
 import { forkSession, rewindSession } from './fork.ts';
 import { createGitHub } from './github.ts';
+import { createGitIdentity } from './git-identity.ts';
 import { createHarnesses } from './harnesses.ts';
 import { nameProviders } from './harness-options.ts';
 import { SessionHost } from './host.ts';
@@ -114,6 +115,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // 设置 → 常规 → GitHub (github.ts): this host's gh and its github.com login, shared with the terminal and the steps.
   const github = createGitHub({ state, workspace, stationIssue: config.stationIssue });
   routes.push(github.handle);
+  // 设置 → 主机 → Git 身份 (git-identity.ts): the default identity and per-remote rules in this host's ~/.gitconfig.
+  routes.push(createGitIdentity({ stationIssue: config.stationIssue }).handle);
   const workspaceShell = new WorkspaceShell(workspace, token => auth.active(token));
   // The page's update of its own host (host-update.ts): the Bundle bootstrap's upgrade, run detached; it closes the
   // terminals once the page confirmed, and reports `switching` while the update holds the maintenance lease.
