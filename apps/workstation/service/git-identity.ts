@@ -130,10 +130,10 @@ export function checkEmail(value: unknown): string {
   return email;
 }
 
-/** `git version 2.43.0` → whether hasconfig:remote.*.url works (2.36+). */
+/** `git version 2.43.0` → whether hasconfig:remote.*.url works (2.36+); an unreadable version counts as new enough (pf doctor's rule). */
 export function supportsHasconfig(version: string): boolean {
   const match = /(\d+)\.(\d+)/.exec(version);
-  if (!match) return false;
+  if (!match) return true;
   const [major, minor] = [Number(match[1]), Number(match[2])];
   return major > hasconfigMinimum[0] || (major === hasconfigMinimum[0] && minor >= hasconfigMinimum[1]);
 }
@@ -222,9 +222,10 @@ export function createGitIdentity({ stationIssue, home = homedir(), env: baseEnv
   /** Where git reads an include path from: `~/` is HOME, a relative path is next to ~/.gitconfig. */
   const resolved = (value: string) => value.startsWith('~/') ? join(home, value.slice(2)) : isAbsolute(value) ? value : join(home, value);
 
-  /** The last user.name / user.email of a config file; unreadable files answer undefined. */
+  /** The last user.name / user.email of a config file; a missing or unreadable file answers undefined. */
   async function identity(path: string): Promise<{ name?: string; email?: string } | undefined> {
     try {
+      await stat(path);
       const list = await entries(path);
       const last = (key: string) => list.filter(([k]) => k === key).at(-1)?.[1] || undefined;
       return { name: last('user.name'), email: last('user.email') };
