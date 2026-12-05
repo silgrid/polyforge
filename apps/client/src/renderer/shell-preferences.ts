@@ -15,13 +15,14 @@ export const terminalFontSizes = { min: 11, max: 20 } as const;
 /**
  * The preferences set with a slider in 设置 › 界面 (InlineRange), kept as their digits: whole px from min in steps.
  * 对话字号 is pi-web's (12–24, step 1); 界面字号 is the sidebar title's size (11–18), one for each kind of screen;
- * 窗格最小宽度 spans the presets it replaced, in pi-web's 10 px steps.
+ * 窗格最小宽度 is 600–1980 px (owner 12-05; it was 280–640, a stored value outside the range reads as the default) in
+ * pi-web's 10 px steps.
  */
 export const rangePreferences = {
   chatFontSize: { min: 12, max: 24, step: 1 },
   uiFontSizeStandard: { min: 11, max: 18, step: 1 },
   uiFontSizeHighDpi: { min: 11, max: 18, step: 1 },
-  paneMinWidth: { min: 280, max: 640, step: 10 },
+  paneMinWidth: { min: 600, max: 1980, step: 10 },
 } as const;
 export type RangePreference = keyof typeof rangePreferences;
 const maxFontStack = 200;

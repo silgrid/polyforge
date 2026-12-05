@@ -23,7 +23,10 @@
 .pf-users-hubs [aria-pressed='true'] { border-color: var(--line); background: var(--surface); color: var(--text); }
 .pf-users-list { margin: 0; padding: 0; list-style: none; }
 .pf-users-row + .pf-users-row { border-top: 1px solid var(--line); }
-.pf-users-row .pf-settings-grow small { overflow-wrap: anywhere; }
+/* One line a user (owner 12-05): the name, then its id, type, role, keys and e-mail on the same line, cut short when long. */
+.pf-settings:not([data-phone]) .pf-users-row .pf-settings-harness-line { flex-wrap: nowrap; padding-block: 3px; }
+.pf-settings:not([data-phone]) .pf-users-row .pf-settings-grow { display: flex; align-items: baseline; gap: 8px; overflow: hidden; white-space: nowrap; }
+.pf-settings:not([data-phone]) .pf-users-row .pf-settings-grow small { display: inline; margin: 0; overflow: hidden; text-overflow: ellipsis; }
 .pf-users-key { display: grid; gap: 6px; margin-bottom: 8px; }
 .pf-users-key p { margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-users-key-text { overflow-wrap: anywhere; user-select: all; }
@@ -31,3 +34,20 @@
 .pf-settings-binding + .pf-settings-binding { margin-top: 8px; }
 .pf-settings-binding-head { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: 600; }
 .pf-settings .pf-settings-workspace-add { margin-top: 6px; }
+/* A desktop's AIHub page (SettingsPolyforge.tsx, owner 12-05): each AIHub's projects fold under its row, a chevron at
+   its left; a project row is indented under it. */
+.pf-aihub-tree-item + .pf-aihub-tree-item { margin-top: 4px; }
+.pf-aihub-tree-head { display: flex; align-items: center; gap: 2px; }
+.pf-aihub-tree-head > .pf-settings-list-row { flex: 1 1 auto; min-width: 0; }
+.pf-settings .pf-aihub-tree-fold { display: grid; flex: none; place-items: center; width: 20px; height: 28px; padding: 0; border: 0;
+  border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; }
+.pf-settings .pf-aihub-tree-fold:hover { background: var(--hover); }
+.pf-aihub-tree-fold[aria-expanded='false'] .pf-settings-icon { transform: rotate(-90deg); }
+.pf-aihub-tree-projects { display: grid; gap: 2px; margin: 2px 0 6px 22px; }
+.pf-settings .pf-aihub-tree-projects .pf-settings-list-row { min-height: 34px; padding: 4px 8px; }
+.pf-settings .pf-aihub-tree-projects .pf-settings-list-row + .pf-settings-list-row { margin-top: 0; }
+.pf-aihub-tree-projects .pf-settings-list-row[data-status='deactivated'] { color: var(--muted); }
+.pf-aihub-tree-projects > p { padding: 4px 8px; }
+/* A row under its chevron is narrower: its name and line each on one line, cut short; its blue says it is picked. */
+.pf-aihub-tree-head .pf-settings-grow > small, .pf-aihub-tree-projects .pf-settings-grow > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-aihub-tree-head .pf-settings-list-row > .pf-settings-icon { display: none; }

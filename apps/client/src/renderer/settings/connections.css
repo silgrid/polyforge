@@ -1,6 +1,6 @@
 /* 设置 › Harness (SettingsModels.tsx, ConnectionForm.tsx, ModelPicker.tsx, ClaudeLogin.tsx) and 能力档's picker; the client's
    tokens follow the root's data-theme. */
-/* Pi or Claude Code: a segmented choice (as inline.css .pf-inline-segments) above the page's full-width sections. */
+/* Pi or Claude Code: on a desktop a list left of the details (below); on a narrow window a segmented choice above them. */
 .pf-settings-harness-list { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; margin-bottom: 14px; overflow: hidden;
   border: 1px solid var(--line); border-radius: 6px; }
 .pf-settings .pf-settings-harness-list button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 14px;
@@ -10,6 +10,13 @@
 .pf-settings .pf-settings-harness-list button[aria-pressed='true'] { background: var(--blue-bg); color: var(--blue); }
 .pf-settings .pf-settings-harness-list button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .pf-settings-harness-list small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+/* A desktop lists Pi and Claude Code on the left of the Harness shown (dev.29's layout, owner 12-05); a phone keeps its
+   card of rows (settings-view.css). */
+.pf-settings:not([data-phone]) .pf-settings-harness-split > .pf-settings-harness-list { display: block; width: auto; max-width: none; margin: 0;
+  border: 0; border-radius: 0; }
+.pf-settings:not([data-phone]) .pf-settings-harness-list button.pf-settings-list-row { width: 100%; min-height: 42px; padding: 6px 8px;
+  border-radius: 6px; font-size: inherit; }
+.pf-settings:not([data-phone]) .pf-settings-harness-list button.pf-settings-list-row + button { margin-top: 4px; border-inline-start: 0; }
 /* The install line: the state and its words on the left; the host's npm registry left of 更新到最新版 or 初始化, the two on
    one line 8px apart, the select as tall as the button. A narrow page wraps the actions under the state. */
 .pf-settings-harness-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-block: 5px; }

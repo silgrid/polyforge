@@ -19,8 +19,10 @@ import { writeProject } from './projects-client.ts';
 import { suggestedProject } from './aihub-first-use.ts';
 import { builtinBadge } from './SettingsAihub.tsx';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
-import { Button, DangerZone, Empty, failureDetail, Help, Icon, PageHead, ReadState, Row, Section, SectionHead, StatusBadge, useDetailLevel,
-  useSettingsAction } from './ui.tsx';
+import { usePhone } from '../mobile-shell.ts';
+import { Button, DangerZone, Empty, failureDetail, Help, Icon, PageHead, PageTabs, ReadState, Row, Section, SectionHead, StatusBadge, useDetailLevel,
+  usePageTab, useSettingsAction } from './ui.tsx';
+import type { PageTab } from './ui.tsx';
 import './aihub-intro.css';
 
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
@@ -63,8 +65,10 @@ export function workspacesSummary(props: SettingsViewProps) {
  * 工作空间: the list (240 px) and the selected workspace. `selected` is a workspace path or 'unregistered'; the first
  * enabled workspace shows until one is picked. 刷新 at the page head reads the whole index again (K20).
  */
-export function WorkspacesTab({ props, selected, onSelect, aihub, navigate }: {
+export function WorkspacesTab({ props, selected, onSelect, aihub, navigate, section }: {
   props: SettingsViewProps; selected?: string; onSelect: (selection: string | undefined) => void;
+  /** The section 设置 opened at (openSettings' `section`): a desktop shows the tab holding it. */
+  section?: string;
   /** The host's built-in AIHub, live (aihub-client.ts): its binding greys while it is not running. */
   aihub?: HostAihub;
   navigate: Navigate;
@@ -83,7 +87,7 @@ export function WorkspacesTab({ props, selected, onSelect, aihub, navigate }: {
       <WorkspaceNav props={props} selected={shown} hidden={level.detail} onSelect={selection => { onSelect(selection); level.open(); }} />
       <section className="pf-settings-detail" aria-label="工作空间详情" hidden={level.list}>
         {shown === 'unregistered' ? <UnregisteredMappings props={props} />
-          : shown && <WorkspaceDetail key={shown} props={props} path={shown} aihub={aihub} navigate={navigate}
+          : shown && <WorkspaceDetail key={shown} props={props} path={shown} aihub={aihub} navigate={navigate} section={section}
             onDeleted={() => { onSelect(undefined); level.close(); }} />}
       </section>
     </div>
@@ -126,13 +130,20 @@ export function WorkspaceNav({ props, selected, hidden, onSelect }: {
 
 const unregisteredTitle = '未登记的映射';
 
-/** One workspace, edited in place; `onDeleted` after a delete. */
-export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted }: {
-  props: SettingsViewProps; path: string; aihub?: HostAihub; navigate: Navigate; onDeleted?: () => void;
+/** A desktop's tabs of a workspace (owner 12-05): its name and state, its project bindings, its upkeep. */
+const workspaceTabs = [
+  { id: 'basics', label: '基本信息' }, { id: 'bindings', label: '项目绑定' }, { id: 'upkeep', label: '维护', sections: ['maintenance'] },
+] as const satisfies readonly PageTab<string>[];
+
+/** One workspace, edited in place; `onDeleted` after a delete. `section`: the one it opens at (a desktop shows its tab). */
+export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted, section }: {
+  props: SettingsViewProps; path: string; aihub?: HostAihub; navigate: Navigate; onDeleted?: () => void; section?: string;
 }) {
   const index = props.workspaces;
   const workspace = index?.workspaces.find(item => item.path === path);
   const [deleting, setDeleting] = useState(false);
+  const [tab, setTab] = usePageTab<typeof workspaceTabs[number]['id']>(workspaceTabs, section);
+  const phone = usePhone();
   if (!index || !workspace) return <Empty>此工作空间已不在登记中</Empty>;
   const cells = bindable(index.cells);
   const folder = topFolder(index.root, workspace.path);
@@ -141,6 +152,8 @@ export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted }: {
   return <>
     <PageHead title={workspace.name} badge={workspace.disabled ? { label: '已停用', tone: 'amber' } : undefined}
       description={`主机位置：${hostLocation(index, workspace.path)}`} actions={folder && <RevealInFinder name={folder} />} />
+    {!phone && <PageTabs label={`${workspace.name} 设置`} tabs={workspaceTabs} value={tab} onChange={setTab} />}
+    <div role="tabpanel" hidden={!phone && tab !== 'basics'}>
     <Section title="基本信息" scope="host" className="pf-settings-workspace-basics">
       <div data-settings-target="name">
         <InlineField label="名称" value={workspace.name} maxLength={64} validate={nameProblem} description="只改显示的名称，目录不变。"
@@ -152,8 +165,10 @@ export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted }: {
           onChange={onSetWorkspaceDisabled && (on => onSetWorkspaceDisabled(workspace.path, !on))} />
       </div>
       {workspace.disabled && <p className="pf-settings-note" role="note">
-        {`停用不会停止自动认领${mapped.length ? `（${mapped.join('、')}）` : ''}；要停止，请解除下方的项目绑定。`}</p>}
+        {`停用不会停止自动认领${mapped.length ? `（${mapped.join('、')}）` : ''}；要停止，请解除${phone ? '下方的' : '「项目绑定」里的'}项目绑定。`}</p>}
     </Section>
+    </div>
+    <div role="tabpanel" hidden={!phone && tab !== 'bindings'}>
     <Section title="项目绑定" scope="host">
       {index.unavailable && <ErrorDetail className="pf-settings-error" detail={index.unavailable}>无法读取 AIHub 配置，项目暂不可编辑。</ErrorDetail>}
       {cells.length ? <>
@@ -165,12 +180,15 @@ export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted }: {
         <Button size="small" onClick={() => navigate('cells')}>去添加 AIHub ›</Button>
       </>}
     </Section>
+    </div>
+    <div role="tabpanel" hidden={!phone && tab !== 'upkeep'}>
     <Maintenance props={props} workspace={workspace} />
     <DangerZone>
       <Row label="删除工作空间" help="解除全部映射并删除目录，无法恢复；会话留作只读历史。">
         <Button size="small" disabled={!props.onDeleteWorkspace || !props.onWorkspaceDeletePlan} onClick={() => setDeleting(true)}>删除工作空间</Button>
       </Row>
     </DangerZone>
+    </div>
     {deleting && <DeleteWorkspace props={props} index={index} workspace={workspace} onClose={() => setDeleting(false)}
       onDeleted={() => { setDeleting(false); onDeleted?.(); }} />}
   </>;

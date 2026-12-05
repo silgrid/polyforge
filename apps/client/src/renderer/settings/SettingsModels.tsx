@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { ReactNode } from 'react';
 import { useNow } from '../session-time.ts';
 import { ErrorDetail } from '../ui/index.ts';
@@ -14,7 +15,8 @@ import { GroupField, GroupSelect, InlineField, InlineGroup, InlineSecret, Inline
 import { SETTINGS_TERMS } from './terms.ts';
 import type { SettingsCatalogModel, SettingsHarnessChange, SettingsHarnessDefaults, SettingsModel, SettingsModelConnection,
   SettingsModelMetadata, SettingsViewProps } from './types.ts';
-import { Button, Empty, Help, Icon, PageHead, Row, Section, StatusBadge, useDetailLevel, useSettingsAction } from './ui.tsx';
+import { Button, Empty, Help, Icon, PageHead, PageTabs, Row, Section, StatusBadge, useDetailLevel, usePageTab, useSettingsAction } from './ui.tsx';
+import type { PageTab } from './ui.tsx';
 import { invalidateSessionOptions } from '../useSessionOptions.ts';
 import { usePhone } from '../mobile-shell.ts';
 
@@ -24,9 +26,10 @@ const piEffortOrder = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'
 const imageOptions = [{ value: '', label: '未知' }, { value: 'true', label: '支持' }, { value: 'false', label: '不支持' }];
 
 /*
- * 设置 › Harness (dev.30 SETPAGE-HARNESS): Pi or Claude Code picked at the top (a segmented choice, the page keeps its
- * full width), then its four sections, each a Section of ui.tsx that openSettings('models', { harness, section }) can
- * open at: 'install' 安装状态, 'auth' 授权状态（登录）, 'models' 模型列表管理, 'defaults' 默认值. One 「刷新」 at the page's
+ * 设置 › Harness: Pi and Claude Code listed on the left, the one picked on the right (dev.29's layout, owner 12-05),
+ * its four sections in three tabs on a desktop (安装与登录 · 模型 · 默认值, owner 12-05), each a Section of ui.tsx that
+ * openSettings('models', { harness, section }) can open at (its tab shows): 'install' 安装状态, 'auth' 授权状态（登录）,
+ * 'models' 模型列表管理, 'defaults' 默认值. One 「刷新」 at the page's
  * head reads everything the page shows again (the installs, Claude Code's login, the host's settings with the catalogs,
  * the connections and the defaults): those are one read on the host, so no section has a refresh of its own. On a
  * phone (dev.31 PHONESET) Pi and Claude Code are a list, each row its install, and the one picked shows a level deeper
@@ -195,14 +198,27 @@ function InstallFailure({ reason, detail, alert }: { reason?: string; detail?: s
  * Code's login, kept mounted while Claude Code is installed and hidden unless it is `shown`; a new `revision` (the
  * page's 「刷新」) reads its state again. `onOpenTiers`: 设置 › 能力档 (a refusal's 「去能力档 ›」).
  */
-export function SettingsModels({ props, active, harness: initial = 'pi', claudePanel, onOpenTiers }: {
+/** A desktop's tabs of a Harness (owner 12-05): its install and login, its models, its defaults. */
+const harnessTabs = [
+  { id: 'setup', label: '安装与登录', sections: ['install', 'auth'] }, { id: 'models', label: '模型', sections: ['models'] },
+  { id: 'defaults', label: '默认值', sections: ['defaults'] },
+] as const satisfies readonly PageTab<string>[];
+type HarnessTab = typeof harnessTabs[number]['id'];
+
+export function SettingsModels({ props, active, harness: initial = 'pi', section, claudePanel, onOpenTiers }: {
   props: SettingsViewProps; active: boolean;
   claudePanel: (onAuthenticated: () => void, shown: boolean, revision: number) => ReactNode;
   /** The Harness it opens on (openSettings' `harness`). */
   harness?: Harness;
+  /** The section it opens on (openSettings' `section`): a desktop shows the tab holding it. */
+  section?: string;
   onOpenTiers?: () => void;
 }) {
   const [harness, setHarness] = useState<Harness>(initial);
+  const [tab, setTab] = usePageTab<HarnessTab>(harnessTabs, section);
+  const phone = usePhone();
+  // A tab's sections show while it is picked; a phone shows them all.
+  const shows = (id: HarnessTab) => phone || tab === id;
   // The saved connection whose 「选择模型」 picker is open.
   const [picking, setPicking] = useState<string>();
   const [testing, setTesting] = useState<string>();
@@ -268,8 +284,9 @@ export function SettingsModels({ props, active, harness: initial = 'pi', claudeP
     void onRefreshSettings?.();
   }
 
-  /** 「去默认值 ›」: the 默认值 section of this page, its first choice focused. */
+  /** 「去默认值 ›」: the 默认值 section of this page (its tab), its first choice focused. */
   function goToDefaults() {
+    flushSync(() => setTab('defaults'));
     const section = page.current?.querySelector<HTMLElement>('[data-settings-section="defaults"]');
     section?.scrollIntoView({ block: 'start' });
     section?.querySelector<HTMLElement>('select')?.focus({ preventScroll: true });
@@ -300,17 +317,25 @@ export function SettingsModels({ props, active, harness: initial = 'pi', claudeP
     {!level.detail && <PageHead title="Harness" description="改的是 Pi / Claude Code 自己的配置，直接使用它们时也生效。"
       actions={onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={disabled || refreshing}
         aria-busy={refreshing || undefined} onClick={refreshAll}>刷新</Button>} />}
+    {/* Pi and Claude Code listed on the left, the one picked on the right (dev.29's layout, owner 12-05). */}
+    <div className="pf-settings-split pf-settings-harness-split">
     <nav className="pf-settings-harness-list" aria-label="Harness 列表" hidden={level.detail}>
       {harnesses.map(id => {
         const { state: status, updating } = installationState(setup, id);
         const name = harnessLabel(id);
-        // A phone's list says every install, 已安装 too; a desktop's choice only what is not ready.
+        // A phone's list says every install, 已安装 too; a desktop's list only what is not ready.
         const note = updating ? '更新中…' : status && (level.list || status !== 'ready') ? installationLabels[status] : undefined;
-        return <button key={id} type="button" aria-label={name} aria-controls={detailId} aria-pressed={harness === id}
-          onClick={() => { selectHarness(id); level.open(); }}>{name}{note && <small>{note}</small>}</button>;
+        // A desktop's rows as dev.29's: a tile, the name with its note under it; a phone's a card row, the note at its right.
+        return <button key={id} type="button" className={phone ? undefined : 'pf-settings-list-row'} aria-label={name} aria-controls={detailId}
+          aria-pressed={harness === id} onClick={() => { selectHarness(id); level.open(); }}>
+          {phone ? <>{name}{note && <small>{note}</small>}</> : <>
+            <span className="pf-settings-tile" data-tone="neutral"><Icon name={id === 'pi' ? 'terminal' : 'spark'} /></span>
+            <span className="pf-settings-grow">{name}{note && <small>{note}</small>}</span></>}</button>;
       })}
     </nav>
     <div id={detailId} role="region" className="pf-settings-harness-detail" aria-label="Harness 详情" data-harness={harness} hidden={level.list}>
+      {!phone && <PageTabs label={`${label} 设置`} tabs={harnessTabs} value={tab} onChange={setTab} />}
+      <div role="tabpanel" hidden={!shows('setup')}>
       <Section id="install" title="安装状态" scope="host">
         <HarnessInstallation harness={harness} setup={setup} connected={Boolean(workstation?.connected)}
           extensions={harness === 'pi' ? setup?.piExtensions : undefined} />
@@ -329,6 +354,8 @@ export function SettingsModels({ props, active, harness: initial = 'pi', claudeP
           {!hasGateway && <AddConnection key={harness} harness={harness} disabled={disabled} onAdd={addConnection} onProbe={onProbeModels} />}
         </>}
       </Section>
+      </div>
+      <div role="tabpanel" hidden={!shows('models')}>
       <Section id="models" title="模型列表管理" scope="host">
         {blocked ? <Empty>{waiting ? '正在检查安装状态…' : '安装后可管理模型'}</Empty> : <>
           {(catalog || configuredGroups.length > 0) && <Help>{modelCount} 个模型 · {configuredGroups.length} 个已配置连接</Help>}
@@ -372,6 +399,8 @@ export function SettingsModels({ props, active, harness: initial = 'pi', claudeP
           </details>}
         </>}
       </Section>
+      </div>
+      <div role="tabpanel" hidden={!shows('defaults')}>
       <Section id="defaults" title="默认值" scope="host" className="pf-settings-harness-defaults">
         {blocked ? <Empty>{waiting ? '正在检查安装状态…' : '安装后可设置新会话默认值'}</Empty> : <>
           {sessionDefaultsRead?.loading && <p className="pf-settings-muted" role="status">正在读取会话默认值…</p>}
@@ -385,6 +414,8 @@ export function SettingsModels({ props, active, harness: initial = 'pi', claudeP
             !sessionDefaultsRead?.loading && <Empty>默认值未加载</Empty>}
         </>}
       </Section>
+      </div>
+    </div>
     </div>
   </div>;
 }
