@@ -73,8 +73,8 @@ h1 { font-size: 15px; font-weight: 600; line-height: 1.35; }
 .hint { margin-top: 6px; color: var(--muted); font-size: 12px; }
 .step { margin-top: 4px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
-/* A thin bar in three steps: done steps filled, the current one sweeping. Without a step it is one sweeping track. */
-.progress { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; height: 3px; margin-top: 14px; }
+/* A thin bar in four steps: done steps filled, the current one sweeping. Without a step it is one sweeping track. */
+.progress { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; height: 3px; margin-top: 14px; }
 .progress i { position: relative; overflow: hidden; border-radius: 2px; background: var(--hover); }
 .progress i.done { background: var(--blue); }
 .progress i.current::after, .progress.indeterminate i:first-child::after {

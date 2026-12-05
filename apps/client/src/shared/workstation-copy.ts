@@ -252,14 +252,15 @@ export const WORKSTATION_COPY = {
    * This Mac's host runs its previous host image (workstation/kiri/start.mjs `image`): the app's new image did not
    * become healthy and was rolled back ('reverted'), or it failed on an earlier start and is held back ('held').
    */
+  /** This Mac's host image did not start (start.mjs reverted or held it back); the image comes from the channel (MACSPLIT). */
   localImage: {
     reverted: {
-      message: '新版本无法启动，已回到上一版本',
-      detail: `这个应用自带的${TERM.host}镜像没有正常启动，${TERM.local}已经换回之前的镜像运行，数据未受影响。请把这个情况反馈给我们。`,
+      message: '新镜像无法启动，已回到上一镜像',
+      detail: `从分发频道下载的${TERM.host}镜像没有正常启动，${TERM.local}已经换回之前的镜像运行，数据未受影响。请把这个情况反馈给我们。`,
     },
     held: {
-      message: '新版本无法启动，已回到上一版本',
-      detail: `这个应用自带的${TERM.host}镜像上次没能启动，${TERM.local}继续用之前的镜像运行。安装更新的 Polyforge 后会再试。请把这个情况反馈给我们。`,
+      message: '新镜像无法启动，已回到上一镜像',
+      detail: `从分发频道下载的${TERM.host}镜像上次没能启动，${TERM.local}继续用之前的镜像运行。频道有更新的镜像后，可在 设置 › ${TERM.host} › 此${TERM.host}「升级镜像」再试。请把这个情况反馈给我们。`,
     },
   },
   /** The add dialog's SSH login (新建 Docker 主机). A `fix` is commands to run on the server as root, one per line. */
@@ -605,10 +606,22 @@ export const WORKSTATION_COPY = {
     manualPlaceholder: '把命令里的 <安装时的数据目录> 换成安装时的 --data-dir。',
     copyCommand: '复制命令',
     commandCopied: '已复制命令。',
-    /** The Mac's local host (owner Q11): the image ships inside the app, so only the app menu's 「检查更新…」 updates it. */
+    /**
+     * The Mac's local host in an app before MACSPLIT (dev.30 and older: the image ships inside the app), whose bridge has
+     * no upgradeImage: only the app menu's 「检查更新…」 updates it.
+     */
     macApp: '随 Polyforge 应用更新，用菜单「检查更新…」。',
-    /** A Mac host's page in a browser: the app updates it. */
-    macBrowser: '在这台 Mac 上用菜单「检查更新…」更新应用即可。',
+    /** A Mac host's page in a browser: the Mac app upgrades its own host's image (an app before dev.31 updates itself first). */
+    macBrowser: `在这台 Mac 上打开 Polyforge 应用，到 设置 › ${TERM.host} › 此${TERM.host} 点「升级镜像」（旧版应用先用菜单「检查更新…」更新应用）。`,
+    /** This Mac's own host since MACSPLIT (dev.31): the image comes from the channel, the app downloads and loads it. */
+    localConfirmMore: (version: string) => [
+      `从分发频道下载主机镜像 ${version}（arm64），按签名清单核对 sha256 后载入本机的 Kiri，再用它重启${TERM.local}。`,
+      '保留（都在数据卷里）：已装的 Bundle、AIHub 数据、会话、凭据、$HOME/.local 下的 Harness、mise 工具链、Tailscale 登录。',
+    ],
+    /** The main process took the upgrade: its steps show in the page's update strip, its outcome as a toast. */
+    localStarted: `正在升级${TERM.local}镜像，进度显示在页面顶部；${TERM.local}重启后页面会自动刷新。`,
+    localDone: (version: string) => `${TERM.local}镜像已升级到 ${version}，${TERM.local}已重启。`,
+    localRolledBack: `新镜像没能通过健康检查，已回到上一镜像，${TERM.local}继续可用，数据未受影响。`,
   },
   resources: {
     title: '资源上限',

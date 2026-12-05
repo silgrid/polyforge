@@ -11,6 +11,7 @@ const copy = WORKSTATION_COPY;
 // What each local start step does, in plain words (see LOCAL_START_STEPS).
 const steps: Record<LocalStartStep, { label: string; detail: string }> = {
   runtime: { label: '准备运行环境', detail: '首次启动需安装运行环境，之后会更快。' },
+  image: { label: '准备主机镜像', detail: '首次启动要从分发频道下载主机镜像，之后不再下载。' },
   container: { label: '启动主机容器', detail: '首次启动需载入镜像，可能要几分钟。' },
   interface: { label: '打开主机界面', detail: '正在登录本机并载入界面。' },
 };
@@ -75,7 +76,7 @@ function showProgress(step?: LocalStartStep) {
   progress.setAttribute('aria-valuetext', text);
 }
 
-function showLocal(message: string, connecting: boolean, step?: LocalStartStep) {
+function showLocal(message: string, connecting: boolean, step?: LocalStartStep, progressLine?: string) {
   const starting = connecting && message === LOCAL_STARTING;
   const failed = !connecting && !!message;
   title.textContent = starting ? '正在启动本机' : connecting ? '请稍候' : failed ? '无法打开本机' : '本机已停止';
@@ -85,7 +86,7 @@ function showLocal(message: string, connecting: boolean, step?: LocalStartStep) 
   stepLine.hidden = !starting;
   progress.hidden = !connecting;
   if (connecting) showProgress(starting ? step : undefined);
-  detail.textContent = starting ? step ? steps[step].detail : '首次启动可能需要几分钟。' : '';
+  detail.textContent = starting ? step ? progressLine ?? steps[step].detail : '首次启动可能需要几分钟。' : '';
   detail.hidden = !detail.textContent;
   // A start can be cancelled while it runs (as 「取消连接」 in the host list); a cleanup cannot.
   startupCancel.hidden = !starting;
@@ -103,14 +104,14 @@ function setBusy(value: boolean) {
   for (const control of [nameInput, addressInput, keyInput, submit]) control.disabled = busy;
 }
 
-function showStatus(message: string, connecting = false, cancellable = connecting, step?: LocalStartStep) {
+function showStatus(message: string, connecting = false, cancellable = connecting, step?: LocalStartStep, progressLine?: string) {
   if (localView) {
     busy = connecting;
-    showLocal(message, connecting, step);
+    showLocal(message, connecting, step, progressLine);
     return;
   }
   status.textContent = connecting && message === LOCAL_STARTING && step
-    ? `正在启动本机 · 第 ${LOCAL_START_STEPS.indexOf(step) + 1} 步，共 ${LOCAL_START_STEPS.length} 步：${steps[step].label}…`
+    ? `正在启动本机 · 第 ${LOCAL_START_STEPS.indexOf(step) + 1} 步，共 ${LOCAL_START_STEPS.length} 步：${progressLine ?? `${steps[step].label}…`}`
     : message;
   status.classList.toggle('error', !connecting && !!message);
   cancel.hidden = !cancellable;
@@ -172,8 +173,8 @@ window.polyforgeLauncher.onWorkstations(next => {
   renderHosts();
   if (!localView) void refreshAvailability();
 });
-window.polyforgeLauncher.onStatus((message, waiting, step) => {
-  showStatus(message, waiting, waiting && message === LOCAL_STARTING, step);
+window.polyforgeLauncher.onStatus((message, waiting, step, progressLine) => {
+  showStatus(message, waiting, waiting && message === LOCAL_STARTING, step, progressLine);
   if (!localView) void refreshAvailability();
 });
 

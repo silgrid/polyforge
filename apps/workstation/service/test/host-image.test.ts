@@ -36,6 +36,12 @@ const macApp = (version: string, extra: Record<string, unknown> = {}) => ({
   schema: 2, kind: 'mac-app', channel: 'test', version, published: '2026-12-03T00:00:00Z', arch: 'arm64', baseLevel: 1,
   file: `Polyforge-${version}-arm64.zip`, size: 3, sha256: 'c'.repeat(64), ...extra,
 });
+/** The channel's arm64 base (MACSPLIT, dev.31): what a Mac host's image check reads. */
+const arm64Base = (version: string, extra: Record<string, unknown> = {}) => ({
+  schema: 2, kind: 'base', channel: 'test', version, published: '2026-12-05T00:00:00Z', platform: 'linux/arm64', level: 1, stage0: 2,
+  security: false, imageId: `sha256:${'e'.repeat(64)}`, rawSize: 9, file: `polyforge-base-${version}-arm64.tar.zst`, size: 3,
+  sha256: 'd'.repeat(64), ...extra,
+});
 
 /** A channel server (files by path) and an image directory with base.json / channel.json / seed version as asked. */
 async function fixture(t: TestContext) {
@@ -246,19 +252,29 @@ test('check on a legacy image: always an update (the migration), read from the n
     channelError: { code: 'channel-unavailable', message: '无法连接更新频道，请稍后重试。' } });
 });
 
-test('check on a Mac host reads the signed mac-app envelope (baseLevel); a development station has nothing to check', async t => {
+test('check on a Mac host reads the signed base/arm64 envelope (MACSPLIT); a development station has nothing to check', async t => {
   const f = await fixture(t);
   await f.mImage(1);
   const mac = await serve(t, createHostImage({ ...f.paths, host: {} }));
-  f.publish('mac/manifest.json', envelope(macApp('0.3.0-dev.30')));
+  // The Mac app no longer carries the image: its envelope is not what the image check reads.
+  f.publish('mac/manifest.json', envelope(macApp('0.3.0-dev.31', { baseLevel: 9 })));
   let body = await (await mac(hostImageCheckRoute)).json() as Record<string, any>;
   assert.deepEqual(body.host, { platform: 'mac', dataDir: null });
-  assert.deepEqual(body.latest, { version: '0.3.0-dev.30', release: '0.3.0-dev.30', level: 1, stage0: 1, security: false,
-    published: '2026-12-03T00:00:00Z' });
+  assert.equal(body.latest, null);
   assert.deepEqual(body.update, { available: false, reasons: [] });
-  f.publish('mac/manifest.json', envelope(macApp('0.3.0-dev.31', { baseLevel: 2 })));
+  f.publish('base/arm64/manifest.json', envelope(arm64Base('0.3.0-dev.31', { stage0: 1 })));
   body = await (await mac(hostImageCheckRoute)).json() as Record<string, any>;
-  assert.deepEqual(body.update, { available: true, reasons: ['base-level'] });
+  assert.deepEqual(body.latest, { version: '0.3.0-dev.31', release: '0.3.0-dev.31', level: 1, stage0: 1, security: false,
+    published: '2026-12-05T00:00:00Z' });
+  assert.deepEqual(body.update, { available: false, reasons: [] });
+  f.publish('base/arm64/manifest.json', envelope(arm64Base('0.3.0-dev.32', { level: 2 })));
+  body = await (await mac(hostImageCheckRoute)).json() as Record<string, any>;
+  assert.deepEqual(body.update, { available: true, reasons: ['base-level', 'stage0'] });
+  // Only a linux/arm64 base.
+  f.publish('base/arm64/manifest.json', envelope(arm64Base('0.3.0-dev.32', { platform: 'linux/amd64' })));
+  const wrong = await mac(hostImageCheckRoute);
+  assert.equal(wrong.status, 502);
+  assert.equal((await wrong.json() as Record<string, unknown>).code, 'manifest-invalid');
 
   // base.json without a readable channel.json: nothing to check against.
   await rm(f.paths.channelFile);

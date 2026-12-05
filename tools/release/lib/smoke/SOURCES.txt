@@ -40,3 +40,7 @@
 #   「旧版镜像（<seed>）」 with 「有新镜像可用」. Transition code, deleted with the legacy images.
 # dev.30 (RELLEGACY, 2026-12-05): /bundle/dev2 stays frozen at dev.28, so the old-format path is gone: smoke.py (and
 #   lib/steps/smoke.sh, the smoke-<arch> steps) and legacy-image-check.mjs deleted; ui-check.mjs stays (precheck --ui-host).
+# dev.31 (MACSPLIT, 2026-12-05): the Mac app carries no host image; verify-mac.py checks Resources/kiri through kiri_checks
+#   (start.mjs, the Kiri runtime, release.json = the release and MIN_BASE_LEVEL, no base/; the paired arm64 base,
+#   W/mac-base.json, reaches that level) and the main bundle's base/arm64, host-base, release.json and
+#   local-workstation:upgrade-image wording instead of base/base.json.
