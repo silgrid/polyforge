@@ -227,8 +227,10 @@ async function ownerCase(page: Page, phone: boolean) {
   // Not in the session's workspace: found in gmi-ws, the files panel switching to it and saying so.
   await fileLink(page, 'ieops-datachain/kv-indexer/Cargo.toml')[phone ? 'tap' : 'click']();
   await expect(originNote(page)).toContainText('来自工作空间 gmi-ws');
-  await expect(tab(page, 'Cargo.toml')).toHaveAttribute('aria-selected', 'true');
-  await expect(fileView(page).locator('.file-view-path')).toHaveText('.repo/ieops-datachain/kv-indexer/Cargo.toml');
+  // A phone's files page has no tabs: the file's own header names it over its path (M-FILES).
+  if (phone) await expect(explorer(page).getByRole('heading', { name: 'Cargo.toml', level: 2, exact: true })).toBeVisible();
+  else await expect(tab(page, 'Cargo.toml')).toHaveAttribute('aria-selected', 'true');
+  await expect(fileView(page).locator(phone ? '.file-phone-title span' : '.file-view-path')).toHaveText('.repo/ieops-datachain/kv-indexer/Cargo.toml');
   await expect(fileView(page)).toContainText('name = "kv-indexer"');
   await expect(page.locator('.session-notices')).toBeEmpty();
   await shoot(page, `filelink2-${phone ? 390 : 1280}-other-workspace`);
@@ -314,7 +316,7 @@ test.describe('phone 390', () => {
     await shoot(page, 'filelink-390-reply');
     await fileLink(page, 'scheduling/selector/reference.rs 第 3 行').tap();
     await expect(explorer(page)).toBeVisible();
-    await expect(tab(page, 'reference.rs')).toHaveAttribute('aria-selected', 'true');
+    await expect(explorer(page).getByRole('heading', { name: 'reference.rs', level: 2, exact: true })).toBeVisible();
     await expect(currentLine(page)).toHaveText('3');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await shoot(page, 'filelink-390-opened');

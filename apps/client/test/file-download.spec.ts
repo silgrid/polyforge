@@ -214,7 +214,9 @@ test.describe('phone 390', () => {
     await row(page, packageName).tap();
     const view = explorer(page).locator('.file-view');
     await expect(view).toContainText('二进制文件');
-    await expect(view.getByRole('button', { name: '下载', exact: true })).toBeVisible();
+    // A phone's file has its 下载 under ⋯ (M-FILES, mobile-files.spec.ts).
+    await view.locator('summary[aria-label="更多操作"]').tap();
+    await expect(view.getByRole('menuitem', { name: '下载', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await shoot(page, '05-file-view-390');
   });
