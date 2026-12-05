@@ -74,12 +74,12 @@ export function PairLanding({ valid }: { valid: boolean }) {
     <section className="pf-pair-card" aria-labelledby="pf-pair-title">
       <h1 id="pf-pair-title">登录 Polyforge</h1>
       {!valid ? <>
-        <p role="alert">此配对链接不完整或已损坏。请在主机的「设置 → 对外访问 → 手机」点「添加手机」重新生成二维码，再用手机相机扫描。</p>
+        <p role="alert">此配对链接不完整或已损坏。请在主机的「设置 › 主机 › 手机」点「添加手机」重新生成二维码，再用手机相机扫描。</p>
         <p><a href="./">打开此主机的网页版</a></p>
       </> : !allowed ? <>
         <p>这是主机 <code>{host}</code> 的手机配对码。</p>
         <p className="pf-pair-warning" role="alert">此地址是明文 http：浏览器只能经 https 地址配对（30 天的登录 Cookie 不能在网络上明文传送）。
-          请在主机上打开「设置 → 对外访问」，再用新的二维码（ts.net 地址）扫码；也可以用 Polyforge 安卓 App 扫这个码。</p>
+          请在主机上开启「设置 › 主机 › 对外访问」，再在「手机」页用新的二维码（ts.net 地址）扫码；也可以用 Polyforge 安卓 App 扫这个码。</p>
       </> : state.kind === 'copied' ? <div className="pf-pair-steps" role="status">
         <p><strong>已复制配对链接。</strong>此浏览器没有登录，配对码留给主屏幕 App 使用（5 分钟内有效，只能用一次）：</p>
         <ol>

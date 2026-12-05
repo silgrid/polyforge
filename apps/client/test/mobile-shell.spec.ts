@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/session-view.css, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/desktop-surfaces.css, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/index.html, apps/client/src/renderer/main.tsx, apps/client/src/shared/client-app-bridge.ts, apps/brand/icon-small.svg
+// carries: apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/session-view.css, apps/client/src/renderer/memory-view.css, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/desktop-surfaces.css, apps/client/src/renderer/jobs-pane.css, apps/client/src/renderer/index.html, apps/client/src/renderer/main.tsx, apps/client/src/shared/client-app-bridge.ts, apps/brand/icon-small.svg, apps/client/src/renderer/WorkstationMenu.tsx, apps/client/src/renderer/app-hosts.ts, apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/WorkspaceShell.tsx
 // The host page in the Android app (plan-android §2.4, §8 S3), once per phone width (playwright.config.ts phone-*):
 // a fake window.polyforgeClient stands in for the app's bridge, and `back` presses its back button.
 import { expect, test } from '@playwright/test';
@@ -24,11 +24,14 @@ const memories = [
 const workItem = { id: 'wi_fixture1', slug: 'polyforge#999', project: 'polyforge', profile: 'public', status: 'needs_input',
   goal: '验证手机上的工单答复', createdAt: '2026-11-29T11:00:00Z' };
 
-/** The Android app's bridge as the page sees it: platform, version and the back button (plan-android §2.3). */
+/**
+ * The Android app's bridge as the page sees it: platform, version and the back button (plan-android §2.3). Configurable,
+ * so a test's own init script may put a later app's bridge in its place.
+ */
 async function fakeBridge(page: Page) {
   await page.addInitScript(() => {
     window.__pfBackSubscriptions = 0;
-    Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
+    Object.defineProperty(window, 'polyforgeClient', { configurable: true, value: Object.freeze({
       platform: 'android', version: '0.1.0-test',
       onBack(listener: () => boolean) {
         window.__pfBackSubscriptions!++;
@@ -100,7 +103,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(tool(page, '文件')).toBeVisible();
   await expect(tool(page, '终端')).toBeVisible();
   await expect(tool(page, '工单')).toBeVisible();
-  // Nor the page's own host menu: the app's host list switches hosts (AND2).
+  // An app before dev.30 (no listHosts) has no host switcher in the page: its own host list switches hosts (AND2).
   await expect(page.getByRole('banner').locator('.shell-station-menu')).toHaveCount(0);
   // The top bar's buttons follow its 15% shorter height (owner 2026-12-03): 37 px, a 32 px target at least
   // (mobile-chrome-height.spec.ts); approve and answer below stay 44, the composer's 停止 is one size smaller.
@@ -308,6 +311,79 @@ test('the Android shell\'s top bar holds five finger-wide tools; files and the t
     expect(await back(page)).toBe(true);
     await expect(shell).toBeHidden();
     await expect(page.getByText('Pi 历史回答')).toBeVisible();
+  });
+
+// The app's saved hosts in the top bar (owner 12-05 「乙」): the desktop's host menu at the left, its rows the app's
+// listHosts; a row switches through switchHost, a failure leaves the page and says the app's reason; 「添加主机…」 goes
+// back to the app's own host list, where hosts are added.
+test('the Android app switches hosts from the top bar: its saved hosts, a failure stays and says why, 添加主机… opens its list',
+  async ({ page }, info) => {
+    await page.addInitScript(() => {
+      const calls: string[] = [];
+      (window as unknown as { __hostCalls: string[] }).__hostCalls = calls;
+      const hosts = [
+        { id: 'h1', name: '开发机', origin: location.origin, current: true, status: 'online' },
+        { id: 'h2', name: '办公室', origin: 'https://office.example.ts.net', current: false, status: 'offline', detail: '主机没有响应' },
+        { id: 'h3', name: '旧主机', origin: 'https://old.example.ts.net', current: false, status: 'revoked' },
+      ];
+      Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
+        platform: 'android', version: '0.3.0-test',
+        onBack(listener: () => boolean) {
+          window.__pfBack = listener;
+          return () => { if (window.__pfBack === listener) window.__pfBack = undefined; };
+        },
+        async listHosts() { calls.push('list'); return hosts; },
+        async switchHost(id: string) {
+          calls.push(`switch ${id}`);
+          return id === 'h1' ? { ok: true } : { ok: false, code: 'unreachable', message: '连不上「办公室」：主机没有响应。' };
+        },
+        openHostList() { calls.push('open list'); },
+      }) });
+    }, undefined);
+    const calls = () => page.evaluate(() => (window as unknown as { __hostCalls: string[] }).__hostCalls);
+    await signIn(page);
+    const menu = page.getByRole('banner').locator('.shell-station-menu');
+    const summary = menu.locator('summary');
+    await expect(summary).toBeVisible();
+    // At the top bar's left, beside the drawer button; the five tools still fit.
+    expect((await summary.boundingBox())!.x).toBeLessThan((await tool(page, '工单').boundingBox())!.x);
+    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
+    await fitsWidth(page);
+
+    await summary.click();
+    const hosts = menu.getByRole('group', { name: '主机' });
+    await expect(hosts.getByRole('button', { name: /开发机/ })).toHaveAttribute('aria-current', 'true');
+    await expect(summary).toHaveAccessibleName('切换主机，当前为 开发机');
+    const office = hosts.getByRole('button', { name: /办公室/ });
+    await expect(office).toContainText('离线');
+    await expect(office).toContainText('主机没有响应');
+    // A host that removed this phone: pair again in the app's list.
+    const removed = hosts.getByRole('button', { name: /旧主机/ });
+    await expect(removed).toContainText('已移除');
+    await expect(removed).toContainText('在「添加主机…」里重新配对');
+    for (const row of await hosts.getByRole('button').all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await fitsWidth(page);
+    await shot(page, info, '14-hosts');
+    expect(await calls()).toEqual(['list']);
+    // Back closes an open host menu first.
+    expect(await back(page)).toBe(true);
+    await expect(hosts).toBeHidden();
+
+    // A failed switch: the page stays, the menu closes, the app's reason shows.
+    await summary.click();
+    await office.click();
+    await expect(page.locator('.desktop-toast-host')).toContainText('连不上「办公室」：主机没有响应。');
+    await expect(hosts).toBeHidden();
+    await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+    // The shown host: nothing to switch, the menu closes.
+    await summary.click();
+    await hosts.getByRole('button', { name: /开发机/ }).click();
+    await expect(hosts).toBeHidden();
+    // 「添加主机…」: the app's own host list.
+    await summary.click();
+    await hosts.getByRole('button', { name: '添加主机…', exact: true }).click();
+    await expect(hosts).toBeHidden();
+    expect(await calls()).toEqual(['list', 'list', 'switch h2', 'list', 'list', 'open list']);
   });
 
 test('back closes the overlays top first: dialog, menu, drawer, panel, then history', async ({ page }) => {

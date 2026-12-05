@@ -11,6 +11,7 @@ import { AIHubView, aiHubPath } from './AIHubView.tsx';
 import type { BrowserTransport } from './browser-transport.ts';
 import { clientApp, useClientWorkstations } from './client-workstations.ts';
 import { WorkstationMenu } from './WorkstationMenu.tsx';
+import { phoneHosts } from './app-hosts.ts';
 import { WorkstationDialog } from './settings/WorkstationDialog.tsx';
 import { call } from './transport.ts';
 import { FileExplorer } from './FileExplorer.tsx';
@@ -190,6 +191,9 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const { origin } = transport;
   // The Mac app's hosts; a browser and an older app have none and sign in with the host password.
   const hosts = useClientWorkstations();
+  // A phone app's saved hosts for the top bar's host menu (app-hosts.ts, owner 12-05 「乙」); none in a browser, a Mac app
+  // or an older phone app, which switches hosts in its own host list only (AND2).
+  const [appHosts] = useState(() => phoneShell() ? phoneHosts() : undefined);
   const [connected, setConnection] = useState<Connection>();
   const [restoring, setRestoring] = useState(true);
   const [password, setPassword] = useState('');
@@ -289,6 +293,13 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
   const request = useRef(0);
   const stationMenu = useRef<HTMLDetailsElement>(null);
   const autoSignIn = useRef<() => void>(undefined);
+  // The Mac app menu's 「设置…」 (⌘,, S5) opens 设置 on its last page; the ref follows each render's openSettings.
+  const menuSettings = useRef<() => void>(undefined);
+  useEffect(() => {
+    const subscribe = clientApp()?.onSettingsRequest;
+    if (typeof subscribe !== 'function') return;
+    return subscribe(() => menuSettings.current?.());
+  }, []);
   const filterInput = useRef<HTMLInputElement>(null);
   // The password sign-in under way (connectWorkstation); 主机设置's ×/Esc drops it (closeConnect).
   const connectInFlight = useRef<symbol>(undefined);
@@ -820,6 +831,7 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
    * `{ host, focus: 'key' }`, the rail's 「需要先更新镜像」 is 此主机 at `{ section: 'image' }`). Without a page, on the
    * page shown last (S17, kept in the client state), else the first.
    */
+  menuSettings.current = () => openSettings();
   function openSettings(page?: SettingsPage, target: SettingsTarget = {}) {
     if (phoneShell()) {
       toast('手机上没有设置，请在电脑上打开 Polyforge 设置。');
@@ -1443,9 +1455,10 @@ function ClientApp({ transport }: { transport: BrowserTransport }) {
     <header className="shell-topbar">
       <button ref={mobileNavButton} className="shell-button shell-icon-button shell-mobile-nav" aria-label="会话导航" aria-expanded={mobileNav}
         aria-controls="session-navigation" onClick={() => { navFromBack.current = false; setMobileNav(!mobileNav); }}><Icon name="menu" /></button>
-      {/* The hosts only; signing out is on Settings → 主机. A phone app switches hosts in its own host list (AND2). */}
-      {!phoneShell() && <WorkstationMenu ref={stationMenu} hosts={hosts} own={{ name: station, origin, local: localStation }}
-        disabled={restoring} icon={Icon} onAdd={openHostDialog} onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })} />}
+      {/* The hosts only; signing out is on 设置 › 主机 › 此主机. A phone app lists its own saved hosts here (appHosts). */}
+      {(!phoneShell() || appHosts) && <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts}
+        own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
+        onKeyRejected={row => openSettings('hosts', { host: row.id, focus: 'key' })} />}
       <nav aria-label="面包屑" className="shell-crumbs">
         <span>Polyforge</span><span aria-hidden="true">/</span>
         <span aria-current="page">{workItemsOpen ? '工单' : memoryOpen ? '记忆' : workflowsOpen ? '工作流' : migrationOpen ? MIGRATION_COPY.title : '会话'}</span>
