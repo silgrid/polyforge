@@ -91,4 +91,8 @@ test("no engine: a Cell's engine face and its AIHub both refuse DAEMON-410 with 
   assert.ok(existsSync(join(root, 'home', '.config', 'polyforge', 'cli-second.toml')));
   assert.ok(!(added.kind === 'refused' && added.code), JSON.stringify(added));
   rmSync(join(root, 'home', '.config', 'polyforge', 'cli-second.toml'));
+  // a configuration write (what Settings fixes a refused start with) stands, and applies at the next start
+  const written = await pf.call({ verb: 'config set', host: true, key: 'step_tiers.strong', value: '["pi:fixture/strong"]' }, { cwd: root, timeoutMs: 30_000 });
+  assert.equal(written.kind, 'json', JSON.stringify(written));
+  assert.deepEqual((written as { value: { outcomes: { status: string }[] } }).value.outcomes.map(o => o.status), ['not-running']);
 });

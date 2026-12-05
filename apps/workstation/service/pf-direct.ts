@@ -7,7 +7,7 @@ import { api, cli as wire, marshal, protocol } from '@polyforge/pf-core/contract
 import { PfError } from '@polyforge/pf-core/errors';
 import { CliContext, exitCode, FlagSet, parseCommandArgs, renderError, versionJSON } from '@polyforge/pf-cli/kernel';
 import type { EngineRequest, EngineResponse, EngineTransport, OpContext, Reader, StationLink, Verb, Writer } from '@polyforge/pf-cli/kernel';
-import { ENGINE_TIMEOUT_MS, proxyBase } from '@polyforge/pf-cli/transport';
+import { ENGINE_TIMEOUT_MS, proxyBase, StationDownError } from '@polyforge/pf-cli/transport';
 import { msgAck, msgContacts, msgConversations, msgGroupCreate, msgGroupDelete, msgMessages, msgSend, parseReposJSON, projectsCreate, projectsGet,
   projectsList, projectsMembersAdd, projectsMembersRemove, projectsMembersSetRole, projectsPatch, usersSearch, whoami } from '@polyforge/pf-cli/verbs/admin';
 import { cellAdd, cellList, cellRemove, cellRotateKey, verbs as configVerbs } from '@polyforge/pf-cli/verbs/config';
@@ -109,7 +109,7 @@ export function createDirectPf(opts: DirectPfOptions): Pf {
     return {
       request(req) {
         const engine = opts.engine();
-        if (!engine) return Promise.reject(new PfError('DAEMON-410', notRunning()));
+        if (!engine) return Promise.reject(new StationDownError(notRunning()));
         const signal = req.signal ? AbortSignal.any([req.signal, deadline]) : deadline;
         return stationScope(() => engine.dispatch({ ...req, signal }, identity));
       },
@@ -123,7 +123,7 @@ export function createDirectPf(opts: DirectPfOptions): Pf {
       async send(x) {
         if (refusal) throw refusal;
         const engine = opts.engine();
-        if (!engine) throw new PfError('DAEMON-410', notRunning());
+        if (!engine) throw new StationDownError(notRunning());
         const headers: Record<string, string> = {};
         for (let i = 0; i + 1 < x.headers.length; i += 2) headers[x.headers[i]!.toLowerCase()] = x.headers[i + 1]!;
         const signal = AbortSignal.any([x.signal, deadline]);

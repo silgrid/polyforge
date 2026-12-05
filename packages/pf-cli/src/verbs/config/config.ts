@@ -10,7 +10,7 @@
 
 import { statSync } from 'node:fs';
 import { cli as wire, decode, go, GoTyped } from '@polyforge/pf-core/contract';
-import { asPfError, WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import {
   ConfigCLIOnly, ConfigLines, configKeyDefs, configSchema, ConfigSectionClass, classOfKey, configClassOf, configSetValue, DefaultKey,
   DefaultLanguage, DefaultProfile, editConfigFile, gotext, HostSet, isWorkspaceKey, MemoryPolicyClass, MemoryPolicyLabel, parseConfigKey,
@@ -21,7 +21,7 @@ import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import type { EngineTransport } from '../../kernel/op.ts';
 import { goQuote } from '../../kernel/flag.ts';
-import { callEngine } from '../../transport/index.ts';
+import { callEngine, noStationAnswer } from '../../transport/index.ts';
 import { checkFileExpectation, parseConfigWriteArgs, type ConfigExpectation } from './cas.ts';
 import { emitJSON, orUnset, put, readAPIKey } from './common.ts';
 import { checkKeyScope, configDaemon, listedInScope, scopePath, selectConfigScope, type ConfigScope } from './scope.ts';
@@ -427,7 +427,7 @@ export async function applyConfigEdit(cli: CliContext, sc: ConfigScope, k: Confi
   return { notes, label: configKeyLabel(k), cls: classOfKey(k), nextClaim: k.kind === 'workspace' || k.kind === 'policy', reload };
 }
 
-/** Go DaemonClient.ConfigReload: POST /config/reload; null when no station answers (a typed refusal throws). */
+/** Go DaemonClient.ConfigReload: POST /config/reload; null when no station answers (noStationAnswer; a typed refusal throws). */
 export async function configReload(d: EngineTransport): Promise<wire.ConfigReloadResponse | null> {
   try {
     const raw = await callEngine(d, 'POST', '/config/reload', { body: {} });
@@ -437,7 +437,7 @@ export async function configReload(d: EngineTransport): Promise<wire.ConfigReloa
       return null; // Go: an undecodable answer is no typed refusal — the write stands, "not running"
     }
   } catch (err) {
-    if (asPfError(err) !== null) throw err;
+    if (!noStationAnswer(err)) throw err;
     return null;
   }
 }
@@ -463,7 +463,7 @@ async function preflightMapping(cli: CliContext, sc: ConfigScope, path: string, 
   try {
     await callEngine(configDaemon(cli, sc), 'POST', '/config/check', { body: { mapping: mappingEntries(proposed.mapping) } });
   } catch (err) {
-    if (asPfError(err) !== null) throw err;
+    if (!noStationAnswer(err)) throw err;
   }
 }
 

@@ -25,7 +25,7 @@ import type { Verb } from '../../kernel/command.ts';
 import { goQuote, padRunes } from '../../kernel/flag.ts';
 import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';
 import { finishAs } from '../../render/index.ts';
-import { callEngine } from '../../transport/index.ts';
+import { callEngine, noStationAnswer } from '../../transport/index.ts';
 import { readErrorText } from './common.ts';
 
 /** The directory the Cell files live in: the Host file's (Go: filepath.Dir(DefaultConfigPath())). */
@@ -33,16 +33,12 @@ function cellDir(ctx: OpContext): string {
   return dirname(defaultConfigPath(ctx.env));
 }
 
-/**
- * A station request; null = no station answered — the exchange failed, or the station's engine does not run
- * (DAEMON-410, its in-process face's answer); any other typed refusal throws.
- */
+/** A station request; null = no station answered (noStationAnswer); a typed refusal throws. */
 async function hostCall(ctx: OpContext, method: string, path: string, body?: unknown): Promise<RawJSON | null> {
   try {
     return await callEngine(ctx.engine, method, path, { body, signal: ctx.signal });
   } catch (err) {
-    const ae = asPfError(err);
-    if (ae !== null && ae.code !== ERROR_CODES.ErrDaemonGone) throw err;
+    if (!noStationAnswer(err)) throw err;
     return null;
   }
 }
@@ -198,7 +194,7 @@ export const cellRotateKey: Op<CellRotateKeyInput, RotateKeyResult> = async (ctx
   try {
     raw = await callEngine(ctx.engine, 'POST', `/profiles/${profile}/verify-key`, { body: { api_key: key }, signal: ctx.signal });
   } catch (err) {
-    if (asPfError(err) !== null) throw err;
+    if (!noStationAnswer(err)) throw err;
     throw new PfError(ERROR_CODES.ErrDaemonGone, `cell rotate-key: no daemon answers (${(err as Error).message}), so the new api key cannot be verified against Cell ${profile}'s AIHub identity — nothing was written; start the station (the workstation launcher runs it) and retry`);
   }
   let v: cli.KeyVerifyResponse;

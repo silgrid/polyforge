@@ -9,7 +9,7 @@
 
 import { AihubClient, decodeAnswer, type HubTransport } from '@polyforge/pf-core/aihub';
 import { api, decode, go, GoRawJSON, marshal } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { asPfError, PfError } from '@polyforge/pf-core/errors';
 import type { EngineTransport, RawJSON } from '../kernel/op.ts';
 import { goQuote, goTrimSpace } from '../kernel/gostd.ts';
 
@@ -33,6 +33,23 @@ export class RequestError extends Error {
     super(message, options);
     this.name = 'RequestError';
   }
+}
+
+/**
+ * No station answered: DAEMON-410 that is no station's answer — the /aihub proxy's failed dial, or the station's own
+ * in-process face while its engine does not run. A request that met it sent nothing.
+ */
+export class StationDownError extends PfError {
+  constructor(detail: string, options?: ErrorOptions) {
+    super('DAEMON-410', detail, undefined, options);
+    this.name = 'StationDownError';
+  }
+}
+
+/** Whether a station request went unanswered: its exchange did not complete, or no station runs (StationDownError). */
+export function noStationAnswer(err: unknown): boolean {
+  const ae = asPfError(err);
+  return ae === null || ae instanceof StationDownError;
 }
 
 /** The station transport's options. */
@@ -162,7 +179,7 @@ export function udsHubTransport(opts: { socket: string; token?: string; refusal?
       try {
         ans = await udsExchange({ socket: opts.socket, method: x.method, target: x.requestURI, headers, body: x.body, signal: x.signal });
       } catch (e) {
-        if (e instanceof DialError) throw new PfError('DAEMON-410', stationDownDetail(opts.socket, e.reason), undefined, { cause: e });
+        if (e instanceof DialError) throw new StationDownError(stationDownDetail(opts.socket, e.reason), { cause: e });
         throw e;
       }
       return decodeAnswer(ans.status, ans.headers, ans.body, x.gzip);

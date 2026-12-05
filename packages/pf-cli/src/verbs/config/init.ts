@@ -12,13 +12,14 @@
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { go, GoTyped, marshal } from '@polyforge/pf-core/contract';
-import { asPfError, WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError } from '@polyforge/pf-core/errors';
 import { DefaultProfile, gotext, HostSet, initMemoryPolicy } from '@polyforge/pf-core/config';
 import { init as initLayout, ScratchDir, type InitResult } from '@polyforge/pf-core/layout';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { goQuote } from '../../kernel/flag.ts';
 import { out } from '../../render/index.ts';
+import { noStationAnswer } from '../../transport/index.ts';
 import { configReload } from './config.ts';
 import { configDaemon } from './scope.ts';
 import { scopePath, selectConfigScope } from './scope.ts';
@@ -159,7 +160,7 @@ async function initCells(cli: CliContext, res: InitResult, ws: string, targets: 
     try {
       await configReload(cli.engineFor(t.profile, cli.hostSocket()));
     } catch (err) {
-      if (asPfError(err) !== null) hints.push(`Cell ${t.profile}: the running daemon refused the reload: ${(err as Error).message}`);
+      if (!noStationAnswer(err)) hints.push(`Cell ${t.profile}: the running daemon refused the reload: ${(err as Error).message}`);
     }
   }
   if (cli.json) {
