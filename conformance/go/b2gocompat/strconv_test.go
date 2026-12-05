@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// The strconv sections (packages/pf-core/src/config/go/strconv.ts):
+// The strconv sections (packages/pf-core/src/gostd/strconv.ts):
 // atoi = strconv.Atoi, parse_float = strconv.ParseFloat(s, 64) with the
 // IEEE bits of the value, parse_bool = strconv.ParseBool. ok is err == nil.
 

@@ -15,12 +15,12 @@ import { dirname, join } from 'node:path';
 import { DirRepos } from '@polyforge/pf-core/capsule';
 import { isRepoClone, repoCloneDir } from '@polyforge/pf-core/layout';
 import { probe, readCommitted, remove, type Declaration } from './capsulegc.ts';
-import { isNotExist, readDir } from './gofs.ts';
+import { readDir } from './gofs.ts';
+import { isNotExist } from '@polyforge/pf-core/gostd';
 import { liveJobs, scanRetainedDirs, terminalState, workItemStates, type RetainedDir } from './gitdirs.ts';
 import { ownsCapsule, proxyClient, type DoctorRun } from './ladder.ts';
 import { capRows, fmtSize, startStation, type Row } from './report.ts';
-
-const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** One removable directory of one prune run. */
 interface GCCandidate {
@@ -84,7 +84,7 @@ export async function rebuildablesCheck(r: DoctorRun, dataDir: string): Promise<
     try {
       entries = readDir(reposDir);
     } catch (e) {
-      if (!isNotExist(e)) t.kept.push(reposDir + ': ' + errText(e));
+      if (!isNotExist(e)) t.kept.push(reposDir + ': ' + errorText(e));
       continue;
     }
     for (const e of entries) {
@@ -96,7 +96,7 @@ export async function rebuildablesCheck(r: DoctorRun, dataDir: string): Promise<
       try {
         decl = await readCommitted(r.env, repoCloneDir(ws, e.name), '');
       } catch (err) {
-        t.kept.push(clone + ': the declaration could not be read: ' + errText(err));
+        t.kept.push(clone + ': the declaration could not be read: ' + errorText(err));
         continue;
       }
       if (decl === null) continue; // declares nothing: the capsule keeps today's behavior (AC3)
@@ -105,7 +105,7 @@ export async function rebuildablesCheck(r: DoctorRun, dataDir: string): Promise<
         try {
           tgt = await probe(r.env, clone, rel);
         } catch (err) {
-          t.kept.push(clone + '/' + rel + ': ' + errText(err));
+          t.kept.push(clone + '/' + rel + ': ' + errorText(err));
           continue;
         }
         if (tgt === null) continue; // not there: nothing to reclaim
@@ -142,7 +142,7 @@ export async function rebuildablesCheck(r: DoctorRun, dataDir: string): Promise<
       try {
         remove(c.clone, c.rel);
       } catch (err) {
-        allErrs.push(`${c.clone}/${c.rel}: ${errText(err)}`);
+        allErrs.push(`${c.clone}/${c.rel}: ${errorText(err)}`);
         continue;
       }
       removed.push(`${join(c.clone, c.rel)} (declared at ${c.decl.ref} ${c.decl.sha})`);

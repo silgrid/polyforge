@@ -1,37 +1,12 @@
 // internal.ts — small Go-runtime equivalents the interaction files share (polyforge#286 dev.29 D2d). Not part of
 // the module's face: index.ts does not export this file.
 
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError, errorText } from '@polyforge/pf-core/errors';
 
 /** Go's `%v` of an error value: its Error() text, `<nil>` for none. */
 export function errText(err: unknown): string {
   if (err === null || err === undefined) return '<nil>';
-  return err instanceof Error ? err.message : String(err);
-}
-
-/** Go's time.Duration.String() of a whole number of milliseconds ("0s", "1.5s", "31m0s", "1h0m5s", "250ms"). */
-export function goDurationString(ms: number): string {
-  const total = Math.trunc(ms);
-  if (total === 0) return '0s';
-  const neg = total < 0;
-  let v = Math.abs(total);
-  let out: string;
-  if (v < 1000) {
-    out = `${v}ms`;
-  } else {
-    const frac = v % 1000;
-    v = Math.floor(v / 1000);
-    let s = String(v % 60);
-    if (frac !== 0) s += '.' + String(frac).padStart(3, '0').replace(/0+$/, '');
-    out = s + 's';
-    v = Math.floor(v / 60);
-    if (v > 0) {
-      out = String(v % 60) + 'm' + out;
-      v = Math.floor(v / 60);
-      if (v > 0) out = String(v) + 'h' + out;
-    }
-  }
-  return neg ? '-' + out : out;
+  return errorText(err);
 }
 
 /**

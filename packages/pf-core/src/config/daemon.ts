@@ -4,10 +4,10 @@
 // Durations are nanoseconds as bigint (Go's time.Duration, exact).
 
 import { availableParallelism } from 'node:os';
-import { goQuote, trimSpace } from './go/text.ts';
-import { isAbs, splitList } from './go/filepath.ts';
-import { parseDuration } from './go/duration.ts';
-import { atoi, parseFloat64, parseBool } from './go/strconv.ts';
+import { goQuote, trimSpace } from '../gostd/text.ts';
+import { isAbs, splitList } from '../gostd/filepath.ts';
+import { parseDuration } from '../gostd/duration.ts';
+import { atoi, parseFloat64, parseBool } from '../gostd/strconv.ts';
 import { coreFlatKeys, parseQuotedArray, parseQuotedValue, type KV } from './toml.ts';
 
 export const LangEN = 'en';

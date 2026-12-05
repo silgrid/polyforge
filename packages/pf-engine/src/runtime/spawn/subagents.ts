@@ -6,12 +6,13 @@
 // by the driver from the step's stdout (driver/subagentrec, D2b): nothing of pi's is copied here.
 
 import { lstat } from 'node:fs/promises';
-import { basename, join, normalize } from 'node:path';
+import { basename, join } from 'node:path';
 import { ensureSubagentDir, readSpawnJournal, type SpawnJournalEntry } from '@polyforge/pf-core/capsule';
 import { Claude, claudeSubagentFiles, of, validSessionID } from '@polyforge/pf-core/harness';
 import { copyReadonly } from '../../sessionjsonl/index.ts';
-import { GoPathError, goQuote } from '../../sessionjsonl/goio.ts';
+import { clean, goQuote, pathError } from '@polyforge/pf-core/gostd';
 import { sessionPathFor } from '../core/index.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /**
  * Go: SyncSubagentTranscripts — best-effort (failures written to process.stderr, never a rejection): one claude
@@ -45,7 +46,7 @@ export async function syncSubagentTranscripts(claudeConfigDir: string, capsuleDi
       try {
         await copyIfChanged(src, join(dir, basename(src)));
       } catch (err) {
-        process.stderr.write(`runtime: subagent sync: ${err instanceof Error ? err.message : String(err)}\n`);
+        process.stderr.write(`runtime: subagent sync: ${errorText(err)}\n`);
       }
     }
   }
@@ -60,7 +61,7 @@ export async function copyIfChanged(src: string, dst: string): Promise<void> {
   try {
     si = await lstat(src, { bigint: true });
   } catch (err) {
-    throw new GoPathError('lstat', src, err);
+    throw pathError('lstat', src, err);
   }
   if (!si.isFile()) throw new Error(`${src} is not a regular file`);
   let di;
@@ -76,8 +77,3 @@ export async function copyIfChanged(src: string, dst: string): Promise<void> {
   await copyReadonly(src, dst);
 }
 
-/** filepath.Clean: path.normalize without its kept trailing separator. */
-function clean(p: string): string {
-  const n = normalize(p);
-  return n.length > 1 && n.endsWith('/') ? n.slice(0, -1) : n;
-}

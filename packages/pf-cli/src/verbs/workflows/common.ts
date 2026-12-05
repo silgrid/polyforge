@@ -11,16 +11,18 @@
 // made that tree; the built-in lanes root is the station's workflows dir.
 
 import { createHash } from 'node:crypto';
-import { lstatSync, readdirSync, readFileSync, statSync, type Dirent } from 'node:fs';
-import { basename, dirname, join, normalize, relative, resolve } from 'node:path';
+import { lstatSync, readdirSync, statSync, type Dirent } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import type { Plan } from '@polyforge/pf-core/config';
 import { encodeLine, go, type GoType } from '@polyforge/pf-core/contract';
+import { base, clean, compareGo, fsError, readFile } from '@polyforge/pf-core/gostd';
 import {
-  CodeLaneFile, GoPathError, LaneSet, loadUser, load, SharedDir, SkillsDir, SourceWorkspace, userLanesRoot, WorkflowFile,
+  CodeLaneFile, LaneSet, loadUser, load, SharedDir, SkillsDir, SourceWorkspace, userLanesRoot, WorkflowFile,
   type ContractError, type SetLane,
 } from '@polyforge/pf-core/workflow';
 import type { CliContext, FlagSet } from '../../kernel/index.ts';
 import { readHostFacts } from '../../shared/lanes.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
 /** An error carrying its cause (Go's fmt.Errorf with %w): a typed refusal inside stays the one rendered. */
 export class Wrapped extends Error {
@@ -30,39 +32,9 @@ export class Wrapped extends Error {
   }
 }
 
-/** err.Error() of anything thrown. */
-export function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
-/** Go's string order (bytes of the UTF-8 encoding). */
-export function compareGo(a: string, b: string): number {
-  return a === b ? 0 : Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
-}
-
 /** sortedKeys: a map's keys in Go string order. */
 export function sortedKeys<V>(m: ReadonlyMap<string, V> | null | undefined): string[] {
   return m ? [...m.keys()].sort(compareGo) : [];
-}
-
-/** fmt %v of a []string: "[a b]". */
-export function goSliceV(xs: readonly string[]): string {
-  return '[' + xs.join(' ') + ']';
-}
-
-/** filepath.Clean. */
-export function goClean(p: string): string {
-  if (p === '') return '.';
-  const n = normalize(p);
-  return n.length > 1 && n.endsWith('/') ? n.slice(0, -1) : n;
-}
-
-/** filepath.Base. */
-export function goBase(p: string): string {
-  if (p === '') return '.';
-  const t = p.replace(/\/+$/, '');
-  if (t === '') return '/';
-  return basename(t);
 }
 
 /** filepath.Abs against the invocation's working directory. */
@@ -86,23 +58,6 @@ export function exists(p: string): boolean {
     return true;
   } catch {
     return false;
-  }
-}
-
-/** A Node fs error as Go's *PathError (op: open, or the syscall that failed for read/lstat/stat). */
-export function pathError(op: string, path: string, e: unknown): Error {
-  const err = e as NodeJS.ErrnoException;
-  if (typeof err?.code !== 'string') return e as Error;
-  const sys = err.syscall === 'read' || err.syscall === 'lstat' || err.syscall === 'stat' ? err.syscall : op;
-  return new GoPathError(sys, path, err.code, err.errno);
-}
-
-/** os.ReadFile with Go's error text. */
-export function goReadFile(path: string): Buffer {
-  try {
-    return readFileSync(path);
-  } catch (e) {
-    throw pathError('open', path, e);
   }
 }
 
@@ -198,19 +153,19 @@ export async function loadLaneDir(cli: CliContext, d: string): Promise<JudgedLan
   const { ws, ok } = userLaneWorkspace(abs);
   if (!ok) {
     const { lane, errors } = load(d);
-    return { name: goBase(goClean(d)), dir: d, source: '', lane, errors, shadowed: false };
+    return { name: base(clean(d)), dir: d, source: '', lane, errors, shadowed: false };
   }
   let root: string;
   try {
     root = (await laneSetRoot(cli)).root;
   } catch (e) {
-    throw new Wrapped(`${d} is a user lane of ${ws}, judged over the built-in lanes: ${errText(e)}`, e);
+    throw new Wrapped(`${d} is a user lane of ${ws}, judged over the built-in lanes: ${errorText(e)}`, e);
   }
   let lanes: SetLane[];
   try {
     lanes = LaneSet.forWorkspace(root, ws).userLanes();
   } catch (e) {
-    throw new Wrapped(`the user lanes of ${ws} are unreadable: ${errText(e)}`, e);
+    throw new Wrapped(`the user lanes of ${ws} are unreadable: ${errorText(e)}`, e);
   }
   for (const sl of lanes) if (sl.dir === abs) return sl;
   return notAUserLane(root, abs);
@@ -218,7 +173,7 @@ export async function loadLaneDir(cli: CliContext, d: string): Promise<JudgedLan
 
 /** notAUserLane: a directory under a user lane root the set does not list (`_`-prefixed: no lane; else read by the user lane loader). */
 export function notAUserLane(root: string, dir: string): JudgedLane {
-  const name = goBase(dir);
+  const name = base(dir);
   if (name.startsWith('_')) {
     const err: ContractError = {
       code: CodeLaneFile, file: dir, line: 0, path: '',
@@ -329,7 +284,7 @@ function entryOf(rel: string, p: string, d: { isSymbolicLink(): boolean; isFile(
     return f;
   }
   if (!d.isFile()) return null; // a device, pipe or socket is no lane file
-  const raw = goReadFile(p);
+  const raw = readFile(p);
   f.size = raw.length;
   f.sha256 = createHash('sha256').update(raw).digest('hex');
   return f;
@@ -346,7 +301,7 @@ export function laneFiles(dir: string): LaneFile[] {
   try {
     root = lstatSync(dir);
   } catch (e) {
-    throw pathError('lstat', dir, e);
+    throw fsError('lstat', dir, e);
   }
   // filepath.Rel(dir, p), slash-separated
   const rel = (p: string): string => relative(dir, p) || '.';
@@ -355,7 +310,7 @@ export function laneFiles(dir: string): LaneFile[] {
     try {
       ents = readdirSync(p, { withFileTypes: true });
     } catch (e) {
-      throw pathError('open', p, e);
+      throw fsError('open', p, e);
     }
     ents.sort((a, b) => compareGo(a.name, b.name));
     for (const e of ents) {

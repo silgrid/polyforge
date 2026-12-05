@@ -10,9 +10,9 @@
 // descriptions, as Go does.
 
 import { api } from '@polyforge/pf-core/contract';
-import { goQuote, parseCommandArgs, readOneLine, StringList, subFlags, termiosOK, type CliContext, type OpContext, type Reader, type Verb } from '../../kernel/index.ts';
+import { parseCommandArgs, readOneLine, StringList, subFlags, termiosOK, type CliContext, type OpContext, type Reader, type Verb } from '../../kernel/index.ts';
+import { goQuote, trimSpace } from '@polyforge/pf-core/gostd';
 import { finish, finishAs, finishLine, itemList, printJSON } from '../../render/index.ts';
-import { goTrimSpace } from '../../transport/index.ts';
 import {
   decodeStruct, MemberList, projectsCreate, projectsDeactivate, projectsDelete, projectsGet, projectsList, projectsMembersAdd, projectsMembersList,
   projectsMembersRemove, projectsMembersSetRole, projectsPatch, projectsRestore,
@@ -169,7 +169,7 @@ async function deleteProject(cli: CliContext, ctx: OpContext, idOrName: string, 
     } catch (e) {
       throw new Error(`projects delete: ${(e as Error).message}`, { cause: e });
     }
-    const answer = goTrimSpace(line);
+    const answer = trimSpace(line);
     if (answer !== (res.name ?? '')) throw new Error(`projects delete: canceled (${goQuote(answer)} does not name the project ${goQuote(res.name ?? '')})`);
   }
   const raw = await projectsDelete(ctx, { project: idOrName, dryRun: false });

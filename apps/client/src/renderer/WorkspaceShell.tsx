@@ -68,7 +68,7 @@ const keepFocus = (event: SyntheticEvent) => event.preventDefault();
 type ClipboardApp = { readClipboard?: () => Promise<{ text: string; truncated: boolean } | null> };
 const clipboardApp = () => (window as Window & { polyforgeClient?: ClipboardApp }).polyforgeClient;
 
-/** What a terminal takes from 设置 → 常规 → 使用偏好 → 终端. */
+/** What a terminal takes from 设置 › 界面 › 终端. */
 function terminalOptions(preferences: TerminalPreferences) {
   return {
     scrollback: preferences.terminalScrollback, cursorStyle: preferences.terminalCursorStyle, cursorBlink: preferences.terminalCursorBlink,
@@ -793,7 +793,7 @@ function keepTabs(station: string, tabs: Tab[]) {
  */
 export function WorkspaceShell({ session, transport, connection, station, onClose, hidden, preferences }: {
   session?: Session; transport: Transport; connection?: string; station: string; onClose: () => void; hidden: boolean;
-  /** 设置 → 常规 → 使用偏好 → 终端; a change applies to the running terminals at once. */
+  /** 设置 › 界面 › 终端; a change applies to the running terminals at once. */
   preferences: TerminalPreferences;
 }) {
   const panelId = useId();

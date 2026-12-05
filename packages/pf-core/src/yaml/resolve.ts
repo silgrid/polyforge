@@ -9,7 +9,7 @@
 
 import { failf, goPanic } from './errors.ts';
 import { parseTimestamp } from './gotime.ts';
-import { parseFloat, parseInt, parseUint } from './strconv.ts';
+import { parseFloat, parseInt, parseUint } from '../gostd/strconv.ts';
 import { GoUint, type GoValue } from './values.ts';
 
 export { parseTimestamp } from './gotime.ts';

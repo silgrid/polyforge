@@ -86,8 +86,6 @@ export interface CellPorts {
   crossCellConflict(proposed: Plan): string;
   /** Go d.reportUserLanes */
   reportUserLanes(): void;
-  /** Go d.obs.Events().Append (null = no observe lane) */
-  appendEvent: ((wi: string, kind: string, body: Record<string, unknown>) => Promise<void>) | null;
   /** Go applyHeartbeat's `go d.queryLoop(d.runCtx)`: the machine face became available (E6 starts E3's queryLoop) */
   startQueries(): void;
   /** the daemon log (Go fmt.Fprintf(os.Stderr, …)); one line, no newline */

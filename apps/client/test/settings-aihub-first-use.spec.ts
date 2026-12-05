@@ -9,8 +9,9 @@ import type { Page, TestInfo } from '@playwright/test';
 // off by default (the hub disabled, the default Cell pf's placeholder): no prompt, nothing to bind.
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const tab = (page: Page, name: 'AIHub' | '项目' | '工作空间') =>
-  settings(page).getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button', { name, exact: true });
+/** AIHub › 连接 / 项目 and 工作空间, pages of 设置's navigation (dev.30). */
+const tab = (page: Page, name: 'AIHub' | '项目' | '工作空间') => settings(page).getByRole('navigation', { name: '设置分类' })
+  .getByRole('button', { name: name === 'AIHub' ? '连接' : name, exact: true });
 const intro = (page: Page) => settings(page).getByRole('region', { name: '内置 AIHub 已就绪', exact: true });
 const workspaceDetail = (page: Page) => settings(page).getByRole('region', { name: '工作空间详情', exact: true });
 const builtinBinding = (page: Page) => workspaceDetail(page).getByRole('region', { name: '内置 AIHub', exact: true });
@@ -46,7 +47,6 @@ async function open(page: Page, options: Record<string, unknown>, which: 'AIHub'
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Polyforge', exact: true }).click();
   await tab(page, which).click();
 }
 
@@ -80,7 +80,7 @@ test('first use: one prompt names the built-in AIHub and its administrator, and 
   await expect(group.getByText('还没有项目')).toBeVisible();
   await expect(group.getByText('也可以在「工作空间」里为一个目录一键「新建项目并绑定」。')).toBeVisible();
   await intro(page).getByRole('button', { name: '去绑定工作空间', exact: true }).click();
-  await expect(tab(page, '工作空间')).toHaveAttribute('aria-pressed', 'true');
+  await expect(tab(page, '工作空间')).toHaveAttribute('aria-current', 'page');
   await expect(intro(page)).toBeVisible();
   await expect(intro(page).getByRole('button', { name: '去绑定工作空间', exact: true })).toHaveCount(0);
   await expect(builtinBinding(page).getByRole('button', { name: '新建项目 work 并绑定', exact: true })).toBeVisible();

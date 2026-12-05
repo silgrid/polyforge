@@ -11,8 +11,9 @@ const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exac
 const list = (page: Page) => settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true });
 const detail = (page: Page) => settings(page).getByRole('region', { name: 'AIHub 详情', exact: true });
 const info = (page: Page) => detail(page).getByRole('definition');
-const tab = (page: Page, name: 'AIHub' | '项目' | '工作空间') =>
-  settings(page).getByRole('navigation', { name: 'Polyforge 配置' }).getByRole('button', { name, exact: true });
+/** AIHub › 连接 / 项目 and 工作空间, pages of 设置's navigation (dev.30). */
+const tab = (page: Page, name: 'AIHub' | '项目' | '工作空间') => settings(page).getByRole('navigation', { name: '设置分类' })
+  .getByRole('button', { name: name === 'AIHub' ? '连接' : name, exact: true });
 type Trace = { method: string; pathname: string; action?: string }[];
 
 const admin = { userId: 'usr_owner', displayName: '张三', login: 'zhang' };
@@ -34,7 +35,6 @@ async function open(page: Page, options: Record<string, unknown>, which: 'AIHub'
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Polyforge', exact: true }).click();
   await tab(page, which).click();
 }
 

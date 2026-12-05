@@ -11,8 +11,7 @@
 
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capsule, workflow } from '@polyforge/pf-core';
-import { gotext } from '@polyforge/pf-core/config';
+import { capsule, gostd, workflow } from '@polyforge/pf-core';
 import { GoRawJSON, go, marshal } from '@polyforge/pf-core/contract';
 import { at as crashAt } from '@polyforge/pf-core/crashpoint';
 import { drop, execute, type Sink } from '../../pendingwrites/index.ts';
@@ -170,7 +169,7 @@ export function stepBlockedParts(reason: string): [why: string, evidence: string
  */
 export function handoffShape(res: driver.StepResult): void {
   const h = handoffOf(res);
-  let reason = gotext.trimSpace(h.reason ?? '');
+  let reason = gostd.trimSpace(h.reason ?? '');
   const where = `artifacts/handoff.md, the section of step ${res.stepID}'s call ${res.handoffCall}`;
   if (reason === '') reason = 'see ' + where;
   res.intent = null;
@@ -344,7 +343,7 @@ export async function writeHandoffOpening(d: DriverCore): Promise<void> {
   cell(l.goal, doc.goal ?? '');
   b += `\n## ${l.acceptance}\n\n`;
   const acc = workflow.acceptanceSection(doc.content ?? '');
-  if (acc.found && gotext.trimSpace(acc.text) !== '') {
+  if (acc.found && gostd.trimSpace(acc.text) !== '') {
     b += acc.text + '\n';
   } else {
     b += l.noAcceptance + '\n';
@@ -407,7 +406,7 @@ export async function handoffEvents(
   const perOwner = h.per_owner ?? '';
   let trigger = sprintf(l.triggerText, stepID, roundOf(before, stepID), h.status, res.handoffCall);
   if (perOwner !== '') trigger += sprintf(l.triggerPerOwner, perOwner);
-  let reason = gotext.trimSpace(h.reason ?? '');
+  let reason = gostd.trimSpace(h.reason ?? '');
   if (reason === '') reason = l.reasonSeeBody;
   const rewindsBefore = before.rewind_stats?.rewinds ?? null;
   const rewindsAfter = after.rewind_stats?.rewinds ?? null;

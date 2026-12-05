@@ -71,18 +71,6 @@ export function formatRFC3339(v: string | Date | null | undefined): string {
   return m[1]! + zone;
 }
 
-/** fmt's %.1f (strconv 'f', 1): correctly rounded, an exact tie to even (JS toFixed rounds a tie up). */
-export function fixed1(x: number): string {
-  const q = x * 4;
-  if (Number.isFinite(x) && Number.isInteger(q) && Math.abs(q) % 2 === 1) {
-    // x = odd/4: x*10 is exactly k.5 — round half to even
-    const k = Math.trunc(x * 10);
-    const even = Math.abs(k) % 2 === 0 ? k : k + Math.sign(x);
-    return (even / 10).toFixed(1);
-  }
-  return x.toFixed(1);
-}
-
 /** fmt's %v of an interface value from JSON (string, number, bool, nil); a number in Go's %v (strconv 'g' shortest). */
 export function goV(v: unknown): string {
   if (v === undefined || v === null) return '<nil>';

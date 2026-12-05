@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { decode, marshal, marshalIndent, go, type GoType } from '../src/contract/index.ts';
 import * as capsule from '../src/capsule/index.ts';
+import * as gostd from '../src/gostd/index.ts';
 import { repoRoot } from '../scripts/gen-contract.ts';
 
 const file = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'capsule-vectors.json'), 'utf8'));
@@ -45,9 +46,10 @@ const TYPES: Record<string, GoType<any>> = {
 
 test('capsule: constants are Go’s', () => {
   const got: Record<string, unknown> = {};
-  for (const k of Object.keys(file.constants)) got[k] = (capsule as Record<string, unknown>)[k];
-  got.MaxGitRequestBodyBytes = String(capsule.MaxGitRequestBodyBytes);
-  assert.deepEqual(got, file.constants);
+  // MaxGitRequestBodyBytes is the AIHub git proxy's cap alone: nothing in TS reads it
+  const { MaxGitRequestBodyBytes: _hubOnly, ...want } = file.constants;
+  for (const k of Object.keys(want)) got[k] = (capsule as Record<string, unknown>)[k];
+  assert.deepEqual(got, want);
 });
 
 test('capsule: every record type decodes and re-encodes as Go does', () => {
@@ -139,7 +141,7 @@ test('capsule: currentDispatch', () => {
 test('capsule: awaitingSince takes the stamps time.Parse(RFC3339Nano) takes', () => {
   for (const v of file.awaiting_since) {
     const got = capsule.awaitingSince(lineList(v.lines), v.step, v.spawn, v.ask_at, BigInt(v.now_ns));
-    assert.equal(got === null ? '' : capsule.formatRFC3339NanoUTC(got), v.ok ? v.at : '', v.lines);
+    assert.equal(got === null ? '' : gostd.formatRFC3339NanoUTC(got), v.ok ? v.at : '', v.lines);
   }
 });
 

@@ -5,13 +5,13 @@
 // panic texts, Node.Decode per scalar, and Unmarshal into a struct, a
 // map[string]interface{} and an interface{} with Go's dynamic types — and
 // every "typed" vector: Unmarshal into richer Go types, declared as type
-// descriptors in src/yaml/conformance.ts.
+// descriptors in test/yaml-conformance.ts.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { compareRecord, compareTyped, type GoRecord, type TypedVec } from '../src/yaml/conformance.ts';
+import { compareRecord, compareTyped, type GoRecord, type TypedVec } from './yaml-conformance.ts';
 import { repoRoot } from '../scripts/gen-contract.ts';
 
 const file = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'yaml-vectors.json'), 'utf8')) as {

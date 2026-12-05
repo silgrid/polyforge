@@ -18,10 +18,10 @@ import { join } from 'node:path';
 import type { Config } from '@polyforge/pf-core/config';
 import { ClaudeNotes, layoutBlock, layoutSection, layoutSectionText, notes, scratch, ScratchDir, strayEntries } from '@polyforge/pf-core/layout';
 import { FileName } from '@polyforge/pf-core/config';
-import { goQuote } from '../../kernel/gostd.ts';
+import { goQuote } from '@polyforge/pf-core/gostd';
 import { capRows, docChLayout, docChMemPolicy, docChScratch, type DoctorCheck } from './report.ts';
+import { errorText } from '@polyforge/pf-core/errors';
 
-const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const trimNL = (s: string): string => (s.endsWith('\n') ? s.slice(0, -1) : s);
 
 /** Go workspaceLayoutCheck: warns about entries outside the convention. */
@@ -41,13 +41,13 @@ export function workspaceLayoutCheck(wss: readonly string[]): DoctorCheck {
     }
     const path = join(ws, name);
     if (nerr !== null) {
-      errs.push(`${ws}: ${msg(nerr)}`);
+      errs.push(`${ws}: ${errorText(nerr)}`);
     } else {
       let sec: { exists: boolean; has: boolean } | null = null;
       try {
         sec = layoutSection(path);
       } catch (e) {
-        errs.push(`${path}: ${msg(e)}`);
+        errs.push(`${path}: ${errorText(e)}`);
       }
       if (sec !== null && sec.exists && !sec.has) {
         notesOut.push(`${path} has no <!-- polyforge:layout --> section in its polyforge-managed block — run \`pf init ${ws}\` to add it`);
@@ -59,7 +59,7 @@ export function workspaceLayoutCheck(wss: readonly string[]): DoctorCheck {
           const { text } = layoutSectionText(path);
           if (trimNL(text) !== trimNL(layoutBlock())) notesOut.push(`${path} carries an outdated layout section — run \`pf init ${ws}\` to refresh it`);
         } catch (e) {
-          errs.push(`${path}: ${msg(e)}`);
+          errs.push(`${path}: ${errorText(e)}`);
         }
       }
     }
@@ -70,7 +70,7 @@ export function workspaceLayoutCheck(wss: readonly string[]): DoctorCheck {
     try {
       strays = strayEntries(ws);
     } catch (e) {
-      errs.push(`${ws}: ${msg(e)}`);
+      errs.push(`${ws}: ${errorText(e)}`);
       continue;
     }
     for (const s of strays) rows.push(`${join(ws, s.path)} → ${s.dest}`);
@@ -122,7 +122,7 @@ export function scratchCheck(wss: readonly string[], now: Date, prune: boolean):
     try {
       rep = scratch(ws, nowNs, prune);
     } catch (e) {
-      errs.push(`${ws}: ${msg(e)}`);
+      errs.push(`${ws}: ${errorText(e)}`);
       continue;
     }
     for (const n of rep.stale) stale.push(join(ws, ScratchDir, n));

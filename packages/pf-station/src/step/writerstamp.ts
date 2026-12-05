@@ -7,7 +7,7 @@
 //
 // Reach: the /aihub proxy's (E5; a human session only — agents are refused DAEMON-403 by the guard before it).
 
-import { gotext } from '@polyforge/pf-core/config';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 
@@ -25,7 +25,7 @@ export function stampSessionWriter(machineID: string, method: string, bizPath: s
   let fields: Record<string, unknown> | null = null;
   try {
     // json.Unmarshal into map[string]json.RawMessage: a repeated key keeps its last value
-    fields = decode(go.map(go.raw), gotext.decodeGoString(body)) as Record<string, unknown> | null;
+    fields = decode(go.map(go.raw), gostd.decodeGoString(body)) as Record<string, unknown> | null;
   } catch {
     fields = null;
   }
@@ -38,11 +38,11 @@ export function stampSessionWriter(machineID: string, method: string, bizPath: s
   fields['writer_kind'] = new GoRawJSON('"session"');
   fields['writer_details'] = new GoRawJSON(marshal(go.map(go.string), { machine: machineID, cell: profile }));
   // json.Marshal of the map: keys sorted, each value compacted
-  return gotext.encodeGoString(marshal(go.map(go.raw), fields));
+  return gostd.encodeGoString(marshal(go.map(go.raw), fields));
 }
 
 /** Go's %.60q of a byte slice: its first 60 runes, quoted. */
 function quote60(b: Uint8Array): string {
   // the precision counts runes (an invalid byte is one)
-  return gotext.goQuote(Array.from(gotext.decodeGoString(b)).slice(0, 60).join(''));
+  return gostd.goQuote(Array.from(gostd.decodeGoString(b)).slice(0, 60).join(''));
 }

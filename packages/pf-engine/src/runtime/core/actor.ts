@@ -13,7 +13,7 @@
 // await outside a turn of the work item's own queue.
 
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/pf-core/errors';
 import { canonicalID, type JobCore, type mailbox } from '../state/index.ts';
 import { EventRetryExhausted } from './lifecycle.ts';
 import type { Runtime } from './runtime.ts';
@@ -190,7 +190,7 @@ async function runBox(r: Runtime, wi: string, box: mailbox): Promise<void> {
       await next();
     } catch (err) {
       // Go's turns answer through their own channels and never panic; a throw here is a bug, not an answer
-      process.stderr.write(`runtime: ${wi}: an actor turn threw: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.stderr.write(`runtime: ${wi}: an actor turn threw: ${errorText(err)}\n`);
     }
   }
 }

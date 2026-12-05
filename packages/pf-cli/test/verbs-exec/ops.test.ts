@@ -72,11 +72,11 @@ test('claim: priority as given, models only when set, origin only with a user (G
   assert.equal(e.seen[2]!.body, '{"priority":"low"}');
 });
 
-test('answerRoute: the payload is the body (two fields), the answerer rides X-PF-User; a wake carries the origin (AnswerRoundtrip)', { timeout: 10_000 }, async () => {
+test('answerRoute: the payload is the body (two fields), the answerer rides it alone (no X-PF-User, dev.30 D11); a wake carries the origin (AnswerRoundtrip)', { timeout: 10_000 }, async () => {
   const e = fakeEngine({ 'POST /jobs/wi_abc/answer': [ok({ applied: true, delivered: true }), ok({})] });
   await d.answerRoute(e, 'wi_abc', { answer_text: 'yes, proceed', answered_by: 'usr_9' }, 'usr_owner');
   assert.equal(e.seen[0]!.body, '{"answer_text":"yes, proceed","answered_by":"usr_9"}');
-  assert.equal(e.seen[0]!.headers['X-PF-User'], 'usr_9');
+  assert.equal(e.seen[0]!.headers['X-PF-User'], undefined);
   await d.answerRoute(e, 'wi_abc', { answer_text: 'go', answered_by: 'usr_9', wake: 'paused' }, 'usr_owner');
   assert.equal(e.seen[1]!.body, '{"answer_text":"go","answered_by":"usr_9","wake":"paused","origin":{"owner":"usr_owner"}}');
 });
@@ -95,7 +95,8 @@ test('answer op: a reply is relayed once; the answerer defaults to the caller; l
   const { hub, seen } = fakeHub({});
   const res = await answer(ctxOf(e, hub, 'usr_9'), { wi: 'wi_abc', text: 'yes' });
   assert.equal(res.ack.delivered, true);
-  assert.equal(e.seen[0]!.headers['X-PF-User'], 'usr_9');
+  assert.equal(e.seen[0]!.body, '{"answer_text":"yes","answered_by":"usr_9"}');
+  assert.equal(e.seen[0]!.headers['X-PF-User'], undefined);
   assert.equal(seen.length, 0);
   await assert.rejects(answer(ctxOf(e, hub, 'usr_9'), { wi: 'wi_abc', text: '' }), /^Error: answer: --text is required$/);
   await assert.rejects(answer(ctxOf(e, hub, ''), { wi: 'wi_abc', text: 'x' }), /answered_by identity required/);
@@ -149,14 +150,14 @@ test('overrideRequest: Go verbs_override.go checks and the one change it builds'
   assert.deepEqual(overrideRequest({ wi: 'w', step: 's', models: ' pi:a , claude:b' }, ''), { step: 's', operator: '', models: ['pi:a', 'claude:b'] });
 });
 
-test('override op: the view reads GET overrides; a change POSTs it with X-PF-User (empty when no operator)', { timeout: 10_000 }, async () => {
+test('override op: the view reads GET overrides; a change POSTs it, the operator in the body alone (no X-PF-User, dev.30 D11)', { timeout: 10_000 }, async () => {
   const e = fakeEngine({ 'GET /jobs/wi_1/overrides': [ok({ work_item: 'wi_1', posture: 'queued', steps: [] })], 'POST /jobs/wi_1/overrides': [ok({ changed: true })] });
   const view = await override(ctxOf(e, fakeHub({}).hub), { wi: 'wi_1' });
   assert.equal(view.kind, 'view');
   const write = await override(ctxOf(e, fakeHub({}).hub), { wi: 'wi_1', step: 'review', clearParam: 'flag' });
   assert.equal(write.kind, 'write');
   assert.equal(e.seen[1]!.body, '{"step":"review","clear_param":"flag"}');
-  assert.equal(e.seen[1]!.headers['X-PF-User'], '');
+  assert.equal(e.seen[1]!.headers['X-PF-User'], undefined);
 });
 
 test('taskList / taskShow: the routed Cell\'s list and one task, raw; a refusal is the PfError', { timeout: 10_000 }, async () => {
