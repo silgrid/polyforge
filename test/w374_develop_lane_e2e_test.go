@@ -76,8 +76,10 @@ package test
 // words verbatim, the agent's reason) — the landing itself names none.
 //
 // TestV2DevelopSyncRewindKeepsBuildsWork: a real conflict the sync agent
-// will not resolve goes back to build through the owner: on the reply the
-// agent runs the sync script's `--abort` line and hands off `rewind --to build
+// will not resolve goes back to build through the owner: the asking
+// process ends at the question (sync is inside the landing-lock interval:
+// no warm window), the reply resumes the session in a new dispatch, and
+// there the agent runs the sync script's `--abort` line and hands off `rewind --to build
 // --per-owner <the reply's at>`; build commits on a clean tree, and the
 // next sync starts over from that commit — nothing discarded — and the
 // lane lands it.
@@ -1024,8 +1026,11 @@ func TestV2DevelopVerificationRedAskedThenWaived(t *testing.T) {
 
 // TestV2DevelopSyncRewindKeepsBuildsWork: a real conflict the sync agent
 // decides is not its to resolve goes back to build without losing what
-// build does next — the agent asks the owner, and on the reply runs
-// the sync script's `--abort` line (the merge in progress aborted, the sync's record
+// build does next — the agent asks the owner; sync is inside the lane's
+// landing-lock interval, so its process ends at the question (no warm
+// window: the lock goes back while the owner decides) and the reply
+// resumes the session in a new dispatch, which runs the sync script's
+// `--abort` line (the merge in progress aborted, the sync's record
 // dropped) before it hands off `rewind --to build --per-owner <the
 // reply's at>`; build adapts the change to the default branch and commits
 // on a clean tree; the next sync starts over from build's commit (nothing
@@ -1040,12 +1045,13 @@ func TestV2DevelopSyncRewindKeepsBuildsWork(t *testing.T) {
 		buildAction(w374Build("u1 red then green", x.planFiles())),
 		x.reviewAction("facts", premise),
 		// sync: the real conflict (exit 1), not the agent's to resolve: it
-		// asks; on the owner's reply it aborts the sync, then hands off
-		// rewind to build citing the reply
-		{"do": "envelope", "id": "sync", "end_turn": true, "run": []string{x.syncCheck(), w374SyncLine, "pf step ask " + shellQuote(question)},
-			"on_message": map[string]any{"do": "envelope", "id": "sync", "outcome": "intent", "no_started_at": true,
-				"run":         []string{w374AbortLine, x.intent("rewind", "sync", "build")},
-				"intent_file": "artifacts/sync-intent.json"}},
+		// asks, and its turn ends with no hand-off
+		{"do": "envelope", "id": "sync", "end_turn": true, "run": []string{x.syncCheck(), w374SyncLine, "pf step ask " + shellQuote(question)}},
+		// the owner's reply resumes the session in the next dispatch: it
+		// aborts the sync, then hands off rewind to build citing the reply
+		{"do": "envelope", "id": "sync", "outcome": "intent", "no_started_at": true,
+			"run":         []string{w374AbortLine, x.intent("rewind", "sync", "build")},
+			"intent_file": "artifacts/sync-intent.json"},
 		// build, resumed by the owner's send-back, adapts and commits
 		buildAction([]string{adapt, w374Units, w374Output("u1 adapted to main's answer (the owner's send-back from sync)")}),
 		x.reviewAction("facts"),
@@ -1056,19 +1062,44 @@ func TestV2DevelopSyncRewindKeepsBuildsWork(t *testing.T) {
 	}, nil)
 	d := startDeliverDaemon(t, x.inst, x.w, wi)
 
+	var askSpawn float64
 	waitUntil(t, 300*time.Second, "the sync agent's ask", func() bool {
 		for _, e := range v26cAwaiting(t, d.dataDir, wi) {
-			if v26cBody(e)["step"] == "sync" {
+			if b := v26cBody(e); b["step"] == "sync" {
+				askSpawn, _ = b["spawn_n"].(float64)
 				return true
 			}
 		}
 		return false
+	})
+	// syncEvent answers whether wi has an event of kind whose body names
+	// step sync and matches
+	syncEvent := func(kind string, match func(map[string]any) bool) bool {
+		for _, e := range v26cEvents(t, d.dataDir, wi) {
+			if b := v26cBody(e); e.Kind == kind && b["step"] == "sync" && match(b) {
+				return true
+			}
+		}
+		return false
+	}
+	// inside the landing-lock interval the asking process keeps no warm
+	// window: the ask's dispatch ends at the question (a resident process
+	// would hold the lock for the whole window, 15 m by default)
+	waitUntil(t, 30*time.Second, "the sync ask's dispatch ending at the question (dispatch_ended outcome awaiting_owner: no warm window inside the landing-lock interval)", func() bool {
+		return syncEvent("dispatch_ended", func(b map[string]any) bool { return b["spawn_n"] == askSpawn && b["outcome"] == "awaiting_owner" })
 	})
 	d.pf(t, "answer", wi, "--text", "yes — send it back, build should adapt to main's answer", "--by", "usr_root")
 	waitWorkflowStatus(t, d, wi, "completed", 300*time.Second)
 	x.inst.waitWIStatus(t, wi, "wrapped", 60*time.Second)
 	capDir := d.capsuleDir(wi)
 	repo := filepath.Join(capDir, "repos", "demo")
+
+	// the reply went to a new dispatch resuming sync's session (the ask's
+	// spawn + 1), never into the ended process
+	if !syncEvent("step_started", func(b map[string]any) bool { return b["spawn_n"] == askSpawn+1 && b["resume"] == true }) ||
+		!syncEvent("delivered", func(b map[string]any) bool { return b["kind"] == "reply" && b["spawn_n"] == askSpawn+1 }) {
+		t.Fatalf("the owner's reply resumes sync in a new dispatch (spawn %v, resume) and is delivered there: %v", askSpawn+1, d.eventKinds(t, wi))
+	}
 
 	if exits := w374RunExits(t, capDir, w374AbortLine); len(exits) != 1 || exits[0] != 0 {
 		t.Fatalf("the sync agent aborted the sync before handing back: the abort line exits %v", exits)
