@@ -12,7 +12,10 @@ first time in a session. `pf <verb> -help` prints only that verb's own
 registered flags (empty for verbs whose flags live on sub-actions) and
 exits 2.
 
-Delivery has no verb (`verbs/ship.md`). The newcomer mainline is the
+Delivery has no verb (`verbs/ship.md`). The public workflow registry —
+publish, clone, install, upgrade, uninstall, delete — is the `workflow`
+routing verb, `pf workflows`' registry subcommands (`verbs/workflow.md`);
+writing a lane is the host page's workflow editor. The newcomer mainline is the
 Polyforge Mac app: `docs/getting-started.md` — the
 app, its local host and built-in AIHub, a Linux remote host added by the
 app's wizard, a workspace bound to an AIHub project, and what a work item

@@ -17,11 +17,12 @@ export const THEME = 'launcher:theme';
 export const LOCAL_STARTING = '正在启动本机，首次启动可能需要几分钟…';
 export const LOCAL_LAUNCHER_SEARCH = '?view=local';
 /**
- * A local start's steps, in order: the Kiri runtime (install or verify, then wake its VM), the container (load the seed
- * image when Kiri lacks it, run it and wait for the service) and the interface (sign in and load the page). The main
- * process sends each with LOCAL_STARTING.
+ * A local start's steps, in order: the Kiri runtime (install or verify, then wake its VM), the host image (the stored
+ * one, or the channel's downloaded and checked: the first start, MACSPLIT), the container (load the image when Kiri
+ * lacks it, run it and wait for the service) and the interface (sign in and load the page). The main process sends each
+ * with LOCAL_STARTING; the image step also its download's progress line.
  */
-export const LOCAL_START_STEPS = ['runtime', 'container', 'interface'] as const;
+export const LOCAL_START_STEPS = ['runtime', 'image', 'container', 'interface'] as const;
 export type LocalStartStep = (typeof LOCAL_START_STEPS)[number];
 
 /** A local start's outcome: `error` says why it did not start ('' when it needs no words: shown already, or cancelled). */
@@ -39,8 +40,8 @@ export type Launcher = {
   openWorkstation: (id: WorkstationId) => Promise<WorkstationResult>;
   /** 「连接已有主机」: checks the address and key by signing in, saves the host, then opens it. */
   addWorkstation: (input: { name: string; origin: string; key: string }) => Promise<WorkstationResult<{ id: WorkstationId }>>;
-  /** `step` comes only with LOCAL_STARTING, once the local start reaches it. */
-  onStatus: (listener: (message: string, busy: boolean, step?: LocalStartStep) => void) => void;
+  /** `step` comes only with LOCAL_STARTING, once the local start reaches it; `detail`, the image download's progress. */
+  onStatus: (listener: (message: string, busy: boolean, step?: LocalStartStep, detail?: string) => void) => void;
   /** The theme when the page loaded; onTheme reports each later change. */
   dark: boolean;
   onTheme: (listener: (dark: boolean) => void) => void;
