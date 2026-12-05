@@ -46,7 +46,7 @@ import {
   type RequestURL,
 } from '../gostd/url.ts';
 import { formatDuration } from '../gostd/duration.ts';
-import { CreateWorkItemRequest, WorkItemEvent, type MemorySearch, type WorkItemFilter } from './types.ts';
+import { CreateWorkItemRequest, WorkItemEvent, type FleetLiveQuery, type MemorySearch, type WorkItemFilter } from './types.ts';
 
 /** The answer bound (Go: io.LimitReader 32 MiB): a longer answer is cut, not refused. */
 export const MAX_ANSWER_BYTES = 32 << 20;
@@ -351,12 +351,27 @@ function filterPath(base: string, f: WorkItemFilter): string {
     ['bundle', f.bundle],
     ['parent', f.parent],
     ['after', f.after],
+    ['mine', f.mine],
   ] as const) {
     if (v) q.set(k, v);
   }
   for (const a of f.attrs ?? []) q.add('attr', a);
   if ((f.limit ?? 0) > 0) q.set('limit', String(f.limit));
   return base + '?' + q.encode();
+}
+
+/** The fleet's live view path: its set parameters, sorted; none, no query. */
+function fleetLivePath(f: FleetLiveQuery): string {
+  const q = new GoValues();
+  for (const [k, v] of [
+    ['project', f.project],
+    ['mine', f.mine],
+    ['machine', f.machine],
+  ] as const) {
+    if (v) q.set(k, v);
+  }
+  const enc = q.encode();
+  return '/api/v1/fleet/live' + (enc ? '?' + enc : '');
 }
 
 const WorkItems = go.struct<{ items?: api.WorkItem[] | null }>('aihubclient.items', () => [go.field('items', go.slice(api.WorkItem))]);
@@ -783,6 +798,19 @@ export class AihubClient {
     return this.#raw('GET', '/api/v1/machines');
   }
 
+  /**
+   * The fleet's live view (polyforge#286 dev.31): the machines whose last
+   * heartbeat summary AIHub keeps, each with the jobs the caller may read
+   * (an AIHub before it answers CORE-404 — the caller's, never a fallback).
+   */
+  fleetLive(q: FleetLiveQuery): Promise<api.FleetLive> {
+    return this.#typed(api.FleetLive, 'GET', fleetLivePath(q));
+  }
+  /** fleetLive's answer byte for byte (`--json`). */
+  fleetLiveRaw(q: FleetLiveQuery): Promise<Buffer | null> {
+    return this.#raw('GET', fleetLivePath(q));
+  }
+
   /** Long-polls the signed holder feed; waitMs > 0 is sent as a Go duration. */
   inbox(faces: string, waitMs: number): Promise<api.MachineInbox> {
     let path = '/api/v1/machines/inbox?faces=' + queryEscape(faces);
@@ -901,6 +929,59 @@ export class AihubClient {
   #lease<T>(kind: string, verb: string, t: GoType<T>, body: T): Promise<api.LeaseGrant> {
     return this.#signedTyped(api.LeaseGrant, 'POST', '/api/v1/leases/' + p(kind) + '/' + verb, new GoTypedBody(t, body));
   }
+
+  // ---- the workflow registry (polyforge#286 dev.31; api/workflows.go) --------
+  //
+  // An AIHub that predates the registry, or one whose store lacks the
+  // v0.3.1 schema, answers each of these the router's plain-text 404:
+  // AihubError HTTP-404 (registryAbsent tells it apart). Reachability:
+  // station code and the CLI's own process only, as every method here.
+
+  /** The public workflows by name (the tombstones too with includeDeleted), each with its newest version. */
+  workflowCatalog(includeDeleted = false): Promise<api.WorkflowCatalog> {
+    return this.#typed(api.WorkflowCatalog, 'GET', '/api/v1/workflows' + (includeDeleted ? '?include_deleted=1' : ''));
+  }
+  /** One public workflow (a tombstone included) with every version, ascending (no manifests). */
+  getWorkflow(name: string): Promise<api.Workflow> {
+    return this.#typed(api.Workflow, 'GET', '/api/v1/workflows/' + p(name));
+  }
+  /** One version with its manifest (files). */
+  getWorkflowVersion(name: string, version: number): Promise<api.WorkflowVersion> {
+    return this.#typed(api.WorkflowVersion, 'GET', '/api/v1/workflows/' + p(name) + '/versions/' + String(version));
+  }
+  /** The archive whose content hash is contentHash ("sha256:<hex>"): the bare bytes, not JSON (workflowarchive.ts decodes them). */
+  workflowArchive(contentHash: string): Promise<Buffer> {
+    return this.#call('GET', '/api/v1/workflow-archives/' + p(contentHash.replace(/^sha256:/, '')), undefined);
+  }
+  /** Publishes a version: base 0 creates the name, base N adds N+1 (CORE-409 WORKFLOW_BASE_STALE when N is not the newest). */
+  publishWorkflow(name: string, req: api.WorkflowPublishRequest): Promise<api.WorkflowVersion> {
+    return this.#typed(api.WorkflowVersion, 'POST', '/api/v1/workflows/' + p(name) + '/versions', new GoTypedBody(api.WorkflowPublishRequest, req));
+  }
+  /** Deletes a workflow: a tombstone (the publisher or an admin); every version stays readable. */
+  deleteWorkflow(name: string): Promise<api.Workflow> {
+    return this.#typed(api.Workflow, 'DELETE', '/api/v1/workflows/' + p(name));
+  }
+  /** One project's installs. */
+  projectWorkflows(project: string): Promise<api.WorkflowInstallsList> {
+    return this.#typed(api.WorkflowInstallsList, 'GET', '/api/v1/projects/' + p(project) + '/workflows');
+  }
+  /** Installs, upgrades or moves one workflow in a project (version 0 = the newest); repin_unclaimed re-pins its unclaimed work items. */
+  installWorkflow(project: string, name: string, req: api.WorkflowInstallRequest): Promise<api.WorkflowInstallResult> {
+    return this.#typed(api.WorkflowInstallResult, 'PUT', '/api/v1/projects/' + p(project) + '/workflows/' + p(name), new GoTypedBody(api.WorkflowInstallRequest, req));
+  }
+  /** Uninstalls one workflow from a project; answers the removed install. */
+  uninstallWorkflow(project: string, name: string): Promise<api.WorkflowInstall> {
+    return this.#typed(api.WorkflowInstall, 'DELETE', '/api/v1/projects/' + p(project) + '/workflows/' + p(name));
+  }
+  /** Re-pins a BLOCKED work item's public lane to another version of its workflow (`pf resume --lane-version`). */
+  repinWorkItem(idOrSlug: string, req: api.LaneRepinRequest): Promise<api.WorkItem> {
+    return this.#typed(api.WorkItem, 'POST', '/api/v1/work-items/' + wi(idOrSlug) + '/repin', new GoTypedBody(api.LaneRepinRequest, req));
+  }
+}
+
+/** registryAbsent: err is the plain-text 404 an AIHub without the workflow registry answers a registry route. */
+export function registryAbsent(err: unknown): boolean {
+  return err instanceof AihubError && err.code === 'HTTP-404';
 }
 
 /** isDomainOrSubdomain: whether sub is parent or a subdomain of it (Go's redirect credential rule). */

@@ -356,6 +356,8 @@ case "$cmd" in
           cp "$2" "$FAKE_GH/$tag/.body"; shift 2 ;;
         --title|-R) shift 2 ;;
         --verify-tag) shift ;;
+        # a pre-release (the dev channel's): kept as a marker file
+        --prerelease) : > "$FAKE_GH/$tag/.prerelease"; shift ;;
         *) cp "$1" "$FAKE_GH/$tag/"; shift ;;
       esac
     done

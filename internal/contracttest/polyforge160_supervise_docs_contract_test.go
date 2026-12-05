@@ -8,8 +8,9 @@ package test
 // section, with the ensure no-op note), the doctor verb doc carries the
 // container pass row and the tmux exemption, the ops verb doc names the
 // drain action, the UDS route table names POST /ops/drain, and
-// docs/upgrade.md's appended section is listed in the byte-identity
-// pin's comment (the pin itself is TestW254UpgradeByteIdentical's bar).
+// docs/upgrade.md carries the appended section after the cache-volume one
+// (polyforge#286 dev.31 dropped the list of sections beside the upgrade.md
+// pin it was also checked in).
 // polyforge#286 dev.29 deletes `pf supervise` and `pf daemon` (the
 // workstation launcher keeps the station running), so the routing skill's
 // supervise fragment and the doctor's container-supervision row are gone
@@ -59,8 +60,8 @@ func TestPF160SuperviseDocsContract(t *testing.T) {
 		t.Error("docs/reference/uds-routes.md lacks the POST /ops/drain row")
 	}
 
-	// upgrade.md: the appended section is the LAST one and the pin's list
-	// carries its whole line (the append-only bar)
+	// upgrade.md: the appended section comes after the one before it
+	// (the append-only bar)
 	upgrade := w68Raw(t, "docs/upgrade.md")
 	heading := "## v0.2.4, the container supervisor and the upgrade drain (polyforge#160)"
 	if !strings.Contains(upgrade, heading) {
@@ -68,13 +69,5 @@ func TestPF160SuperviseDocsContract(t *testing.T) {
 	}
 	if strings.LastIndex(upgrade, heading) < strings.LastIndex(upgrade, "## v0.2.4, the per-clone-path cache volume (polyforge#153)") {
 		t.Error("docs/upgrade.md is append-only — the new section must come after the cache-volume one")
-	}
-	// the pin list lives in test/w254's own source comment; check the
-	// whole line is there between the two markers
-	pin := w68Raw(t, "test/w254_docs_set_acceptance_test.go")
-	b := strings.Index(pin, "// upgrade-sections:begin")
-	e := strings.Index(pin, "// upgrade-sections:end")
-	if b < 0 || e < b || !strings.Contains(pin[b:e], "the container supervisor and the upgrade drain (polyforge#160") {
-		t.Error("the upgrade-sections pin list lacks the new section's line (TestW254UpgradeByteIdentical's comment)")
 	}
 }
