@@ -70,4 +70,14 @@ export { PiSubagentTool, type ToolRun, type Snapshot, Tracker, clockStart, stale
 
 export { WaitCallFloor, WaitFormSleep, WaitFormWait, type WaitCall } from './wait.ts';
 
-export { type Failover, type FailoverClass, TransientSwitchStreak, failover } from './failover.ts';
+export {
+  type Failover,
+  type FailoverClass,
+  CauseUpstreamTransient,
+  TransientBackoffBase,
+  TransientBackoffMax,
+  TransientSwitchStreak,
+  failover,
+  transientBackoff,
+  transientCause,
+} from './failover.ts';

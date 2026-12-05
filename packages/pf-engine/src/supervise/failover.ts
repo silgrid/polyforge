@@ -11,8 +11,30 @@
 //     the list.
 //
 // The classification of a failure (which class a death is) stays the driver's one classifier
-// (driver/loop/supervision.ts classifyWaitFailureWith, with the Host's added patterns); the backoff's length is
-// the caller's (the step's transientBackoff ladder, read back from its ledger after a crash).
+// (driver/loop/supervision.ts classifyWaitFailureWith, with the Host's added patterns; the station hands a task's
+// runner the same one, as a task imports no driver module); the transient vocabulary and the backoff ladder both
+// lanes wait by live here, one definition below both.
+
+import { CauseRateLimited } from './contract.ts';
+
+/** the upstream's return was corrupted or the transport dropped mid-flight: transient, never counted */
+export const CauseUpstreamTransient = 'upstream_transient';
+
+/** transientCause — the transient class: a rate limit or an upstream transient. */
+export function transientCause(cause: string | undefined): boolean {
+  return cause === CauseRateLimited || cause === CauseUpstreamTransient;
+}
+
+/** the transient backoff, ms: TransientBackoffBase doubling to TransientBackoffMax, no retry-count bound */
+export const TransientBackoffBase = 1_000;
+export const TransientBackoffMax = 3 * 60_000;
+
+/** transientBackoff — the wait (ms) before the (streak+1)-th consecutive transient re-dispatch on one candidate. */
+export function transientBackoff(streak: number): number {
+  let d = TransientBackoffBase;
+  for (let i = 0; i < streak && d < TransientBackoffMax; i++) d *= 2;
+  return Math.min(d, TransientBackoffMax);
+}
 
 /** The transient deaths in a row on one candidate that move the walk to the next candidate (no config key). */
 export const TransientSwitchStreak = 3;

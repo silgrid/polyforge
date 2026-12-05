@@ -22,9 +22,7 @@ import { PfError } from '@polyforge/pf-core/errors';
 import { conciseRule, of as harnessOf, parseCandidate, taskProhibitedActions } from '@polyforge/pf-core/harness';
 import { EnvScratchDir, EnvScratchRawDir, taskScratch } from '@polyforge/pf-core/layout';
 import { supportsUsage } from '@polyforge/harness/parse';
-import { transientBackoff, transientCause } from '../driver/state/supervision.ts';
-import type { driver } from '../seams/index.ts';
-import { failover, type Defaults } from '../supervise/index.ts';
+import { failover, transientBackoff, transientCause, type Defaults } from '../supervise/index.ts';
 import { RunFailure, StuckError, type Runner, type RunOutcome } from './dispatch.ts';
 import { createdNs, type Store } from './store.ts';
 import {
@@ -139,8 +137,6 @@ export interface Config {
   limits?: (() => Defaults) | null;
   /** Go PromptFor: the prompt ONE candidate runs with, consulted before every dispatch (analysis re-read); "" = the spec's */
   promptFor?: ((t: Task) => Promise<string>) | null;
-  /** the Host's added failure-classification rules, live (the step's own; null = the built-in rows only) */
-  textRules?: (() => driver.TextRules | null) | null;
   /** waits the transient backoff (ms), ending early when signal aborts; null = the clock (tests inject one) */
   sleep?: ((ms: number, signal: AbortSignal) => Promise<void>) | null;
 }
@@ -415,7 +411,7 @@ export class Manager {
         out = await this.cfg.runner.run(signal, {
           candidate: c, prompt, maxTokens: t.spec.max_tokens - tokens, workDir: dir, taskID: t.id,
           workItem: t.spec.analysis_of ?? '', attempt: n, scratchTaskDir: e.scratchTask, scratchRawDir: e.scratchRaw,
-          limits: limits(), textRules: this.cfg.textRules?.() ?? null,
+          limits: limits(),
           onContext: (u) => {
             if (u) e.t.context = u;
             else delete e.t.context;

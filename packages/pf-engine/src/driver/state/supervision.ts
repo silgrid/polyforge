@@ -29,7 +29,12 @@ import {
   CauseToolHung,
   fillDefaults,
   type FilledDefaults,
+  CauseUpstreamTransient,
   failover,
+  transientBackoff,
+  transientCause,
+  TransientBackoffBase,
+  TransientBackoffMax,
 } from '../../supervise/index.ts';
 import { beforeEra, candidatePointer, isModelClass, streakEra } from './candidates.ts';
 import { stepOf, type DriverCore } from './core.ts';
@@ -60,7 +65,7 @@ export const FailRateLimited = CauseRateLimited;
 /** the process exited without a result and its last signal or exit text names a model problem */
 export const FailExitModel = 'exit_model_class';
 /** the upstream's return was corrupted or the transport dropped mid-flight: transient, never counted */
-export const FailUpstreamTransient = 'upstream_transient';
+export const FailUpstreamTransient = CauseUpstreamTransient;
 /** the driver's own I/O failed or the harness reported a host error */
 export const FailExitHost = 'exit_host_class';
 /** any other exit without a result (crash, operator kill, envelope never written) */
@@ -81,9 +86,8 @@ export const MaxTimeouts = 2;
 export const DefaultMaxStepFailures = MaxEwrStreak;
 /** opens the blocked reason of a step whose model-class death found no candidate left (no message wakes it) */
 export const NoUsableModelBlockPrefix = 'no usable model: ';
-/** the transient backoff, ms: TransientBackoffBase doubling to TransientBackoffMax, no retry-count bound */
-export const TransientBackoffBase = 1_000;
-export const TransientBackoffMax = 3 * 60_000;
+/** the transient backoff (supervise/failover.ts, the one ladder a step and a task wait by), ms */
+export { TransientBackoffBase, TransientBackoffMax, transientBackoff, transientCause };
 /** the D7 names of the transient backoff */
 export const RateLimitBackoffBase = TransientBackoffBase;
 export const RateLimitBackoffMax = TransientBackoffMax;
@@ -126,11 +130,6 @@ export interface FailureDecision {
   backoffMs: number;
 }
 
-/** Go: transientCause — the transient class: the same model after the backoff (the third in a row switches), never counted. */
-export function transientCause(cause: string | undefined): boolean {
-  return cause === FailRateLimited || cause === FailUpstreamTransient;
-}
-
 /** Go: timeoutCause — the timeout class: the bound doubled, one resume. */
 export function timeoutCause(cause: string | undefined): boolean {
   return cause === FailStepTimeoutLongTask || cause === FailToolHung;
@@ -166,13 +165,6 @@ export function classStreak(attempts: readonly capsule.Attempt[] | null | undefi
     break;
   }
   return n;
-}
-
-/** Go: transientBackoff — the wait (ms) before the (streak+1)-th consecutive transient re-dispatch. */
-export function transientBackoff(streak: number): number {
-  let d = TransientBackoffBase;
-  for (let i = 0; i < streak && d < TransientBackoffMax; i++) d *= 2;
-  return Math.min(d, TransientBackoffMax);
 }
 
 /**

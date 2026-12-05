@@ -52,6 +52,7 @@ export {
 
 export {
   type RunSpec,
+  type RunExitFacts,
   RunFailure,
   StuckError,
   type RunResult,

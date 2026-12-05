@@ -3,7 +3,7 @@
 // and the last candidate keeps backing off on a transient death instead of spending the list.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TransientSwitchStreak, failover } from '../../src/supervise/index.ts';
+import { TransientBackoffMax, TransientSwitchStreak, failover, transientBackoff, transientCause } from '../../src/supervise/index.ts';
 
 const T = { timeout: 5_000 };
 
@@ -26,4 +26,11 @@ test('a model-class death moves on at once, and spends the list on the last cand
   assert.deepEqual(failover('model', 0, true), { kind: 'next' });
   assert.deepEqual(failover('model', 5, true), { kind: 'next' });
   assert.deepEqual(failover('model', 0, false), { kind: 'spent' });
+});
+
+test('the transient ladder doubles from 1 s and caps at 3 min; the class is a rate limit or an upstream transient', T, () => {
+  assert.deepEqual([0, 1, 2, 3, 7, 8, 40].map(transientBackoff), [1_000, 2_000, 4_000, 8_000, 128_000, 180_000, 180_000]);
+  assert.equal(TransientBackoffMax, 180_000);
+  assert.ok(transientCause('rate_limited') && transientCause('upstream_transient'));
+  assert.ok(!transientCause('exit_model_class') && !transientCause('model_hung') && !transientCause(undefined));
 });
