@@ -4,7 +4,7 @@ import { projectsCreate, projectsGet, projectsList, projectsMembersAdd, projects
 import { cellRows, readRegistry, serverUrl } from './cells.ts';
 import { isProfile, isProject } from './data-scope.ts';
 import type { AihubState, DefaultCell } from './host-aihub.ts';
-import { HttpError, json, readJson, record } from './http.ts';
+import { HttpError, json, readJson, record, writeError } from './http.ts';
 import type { Data } from './http.ts';
 import { jsonOf, pfHttpError, PfRefusal, settled } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
@@ -395,11 +395,6 @@ function wroteNothing(result: unknown): boolean {
   return result instanceof PfRefusal && result.declined;
 }
 
-/** A write's error that names no outcome yet came before pf ran the write: nothing was written. */
-function writeError(error: unknown): unknown {
-  if (!(error instanceof HttpError) || error.extra.outcome !== undefined) return error;
-  return new HttpError(error.status, error.message, { ...error.extra, ok: false, outcome: 'refused' });
-}
 
 function writeInput(input: Data): WriteInput {
   const { action, profile } = input;

@@ -370,10 +370,10 @@ test('dispatch settings travel through the connected workstation with the select
   }
   mock.override = () => Response.json({ ok: false, outcome: 'refused', error: 'DAEMON-409: skip: step merge already started' }, { status: 409 });
   const refused = await ws.call('jobOverride', { key, wi, profile: 'lab', step: 'merge', change: { action: 'skip' } });
-  assert.deepEqual(refused, { ok: false, error: 'DAEMON-409: skip: step merge already started', refused: true });
+  assert.deepEqual(refused, { ok: false, error: 'DAEMON-409: skip: step merge already started', outcome: 'refused' });
   mock.override = () => Response.json({ ok: false, outcome: 'unknown', error: '无法确认派发设置是否已保存，请刷新核对。' }, { status: 502 });
   const unknown = await ws.call('jobOverride', { key, wi, profile: 'lab', step: 'merge', change: { action: 'skip' } });
-  assert.ok(!unknown.ok && !unknown.refused);
+  assert.ok(!unknown.ok && unknown.outcome !== 'refused');
   assert.match(unknown.error, /无法确认派发设置是否已保存/);
   assert.equal(calls.length, 4);
 });

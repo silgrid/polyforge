@@ -205,7 +205,7 @@ test.beforeAll(async ({}, testInfo) => {
       response.write('{"message":', () => response.destroy());
       return;
     }
-    if (outcome === 'unknown') return json(response, { error: '回执丢失', outcomeUnknown: true }, 502);
+    if (outcome === 'unknown') return json(response, { error: '回执丢失', ok: false, outcome: 'unknown' }, 502);
     json(response, { message: sent, conversationId });
   });
   https.listen(0, '127.0.0.1');

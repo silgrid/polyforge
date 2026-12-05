@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { HttpError, record } from './http.ts';
+import { HttpError, record, refused } from './http.ts';
 import { openRecordFile, piWorkDir, readPiRecord } from './pi-background.ts';
 import { procStartTime } from './pi-extensions/common.ts';
 
@@ -18,7 +18,6 @@ export const steerAnswerMs = 5_000;
 const pollMs = 50;
 const answerLimit = 16 * 1024;
 
-const refused = (status: number, message: string) => new HttpError(status, message, { ok: false, outcome: 'refused' });
 const ended = () => refused(409, '子 Agent 已经结束，插话未送达。');
 
 /** The steer text of a request body `{message}`: trimmed, 1…8 KiB of UTF-8. */

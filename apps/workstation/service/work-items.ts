@@ -6,7 +6,7 @@ import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pai
   workspaceParam } from './data-scope.ts';
 import type { Cell } from './data-scope.ts';
 import { claudeEfforts, piEfforts } from './harness-options.ts';
-import { HttpError, json, readJson, record, requestAborted } from './http.ts';
+import { HttpError, json, readJson, record, refused, requestAborted, writeError } from './http.ts';
 import type { Data } from './http.ts';
 import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from './station-pf.ts';
 import type { Pf, ReadFailure } from './station-pf.ts';
@@ -485,18 +485,6 @@ function ownerAck(raw: Data | undefined) {
     ...(disposition ? { disposition } : {}) };
 }
 
-function refused(status: number, error: string, reason?: string): HttpError {
-  return new HttpError(status, error, { ok: false, outcome: 'refused', ...(reason ? { reason } : {}) });
-}
-
-/**
- * A write's error that names no outcome yet is a refusal: it came before pf ran the write (a request check, the scope,
- * the preflight, the login check). Errors after pf ran it name their outcome themselves.
- */
-function writeError(error: unknown): unknown {
-  if (!(error instanceof HttpError) || error.extra.outcome !== undefined) return error;
-  return new HttpError(error.status, error.message, { ...error.extra, ok: false, outcome: 'refused' });
-}
 
 /** The login check once pf ran a write: a session that ended meanwhile cannot tell whether pf wrote. */
 function verifyWritten(verify: Verify) {

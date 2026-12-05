@@ -23,7 +23,7 @@ import { createHostEnv } from './host-env.ts';
 import { createHostRemote } from './host-remote.ts';
 import { createHostImage } from './host-image.ts';
 import { createHostUpdate } from './host-update.ts';
-import { HttpError, json, readJson } from './http.ts';
+import { HttpError, json, readJson, refused } from './http.ts';
 import type { Data } from './http.ts';
 import { maxSessionCommandBytes, readImages } from './images.ts';
 import { importV02Sessions } from './import-v02-sessions.ts';
@@ -299,16 +299,15 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
    * terminal running there. Deleting a session with its messages is POST …/delete (deleteWithHistory).
    */
   function removeSession(res: ServerResponse, url: URL, id: string): void {
-    const refuse = (status: number, message: string) => new HttpError(status, message, { ok: false, outcome: 'refused' });
-    if (url.search) throw refuse(400, '删除会话不接受查询参数。');
+    if (url.search) throw refused(400, '删除会话不接受查询参数。');
     const session = store.sessions.get(id);
-    if (!session) throw refuse(404, 'Session not found.');
+    if (!session) throw refused(404, 'Session not found.');
     const host = hosts.get(id);
     const status = host?.status();
     if (status?.running || status?.awaitingInput || host?.held) {
-      throw refuse(409, '会话正在运行，不能删除。');
+      throw refused(409, '会话正在运行，不能删除。');
     }
-    if (!store.unused(session)) throw refuse(409, '会话已有消息，不能删除。');
+    if (!store.unused(session)) throw refused(409, '会话已有消息，不能删除。');
     dropSession(id);
     json(res, 200, { ok: true, sessionId: id });
   }
@@ -336,30 +335,29 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
    * never past now). Answers the row's new `{name, archived, seenAt}`.
    */
   async function changeSession(req: IncomingMessage, res: ServerResponse, url: URL, token: string, id: string): Promise<void> {
-    const refuse = (status: number, message: string) => new HttpError(status, message, { ok: false, outcome: 'refused' });
-    if (url.search) throw refuse(400, '会话设置不接受查询参数。');
+    if (url.search) throw refused(400, '会话设置不接受查询参数。');
     const input = await readJson(req, 2048).catch((error: unknown) => {
-      throw error instanceof HttpError ? refuse(error.status, error.message) : error;
+      throw error instanceof HttpError ? refused(error.status, error.message) : error;
     });
     try { authorizeRequest(token); } catch (error) {
       throw error instanceof HttpError ? new HttpError(error.status, error.message, { ...error.extra, ok: false, outcome: 'refused' }) : error;
     }
     const keys = Object.keys(input);
-    if (keys.length !== 1 || !['name', 'archived', 'seenAt'].includes(keys[0])) throw refuse(400, '请只修改会话名称、归档状态或已读位置中的一项。');
+    if (keys.length !== 1 || !['name', 'archived', 'seenAt'].includes(keys[0])) throw refused(400, '请只修改会话名称、归档状态或已读位置中的一项。');
     const session = store.sessions.get(id);
-    if (!session) throw refuse(404, 'Session not found.');
+    if (!session) throw refused(404, 'Session not found.');
     if (keys[0] === 'name') {
-      if (typeof input.name !== 'string') throw refuse(400, '会话名称无效。');
+      if (typeof input.name !== 'string') throw refused(400, '会话名称无效。');
       const name = input.name.trim();
-      if (name && !validTitle(name)) throw refuse(400, `会话名称须为一行文字，最多 ${maxSessionTitle} 个字符。`);
+      if (name && !validTitle(name)) throw refused(400, `会话名称须为一行文字，最多 ${maxSessionTitle} 个字符。`);
       if ((name || undefined) !== session.title) store.update(session, { title: name || undefined });
     } else if (keys[0] === 'archived') {
-      if (typeof input.archived !== 'boolean') throw refuse(400, '归档状态无效。');
-      if (input.archived && sessionBusy(id)) throw refuse(409, '会话正在运行，不能归档。');
+      if (typeof input.archived !== 'boolean') throw refused(400, '归档状态无效。');
+      if (input.archived && sessionBusy(id)) throw refused(409, '会话正在运行，不能归档。');
       if (input.archived !== (session.archived === true)) store.update(session, { archived: input.archived || undefined });
     } else {
       const at = input.seenAt;
-      if (typeof at !== 'number' || !Number.isSafeInteger(at) || at <= 0) throw refuse(400, '已读位置无效。');
+      if (typeof at !== 'number' || !Number.isSafeInteger(at) || at <= 0) throw refused(400, '已读位置无效。');
       const seenAt = Math.min(at, Date.now());
       if (seenAt > (session.seenAt ?? 0)) store.update(session, { seenAt });
     }
@@ -377,30 +375,29 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
    * checks and the removal run without awaiting, so a prompt that started meanwhile refuses the delete.
    */
   async function deleteWithHistory(res: ServerResponse, url: URL, id: string): Promise<void> {
-    const refuse = (status: number, message: string) => new HttpError(status, message, { ok: false, outcome: 'refused' });
     // `?worktrees=remove`: the owner chose to remove the session's kept sub-agent worktrees with it (pi-worktree.ts).
     const removeWorktrees = url.search === '?worktrees=remove';
-    if (url.search && !removeWorktrees) throw refuse(400, '删除会话不接受查询参数。');
+    if (url.search && !removeWorktrees) throw refused(400, '删除会话不接受查询参数。');
     const session = store.sessions.get(id);
-    if (!session) throw refuse(404, 'Session not found.');
+    if (!session) throw refused(404, 'Session not found.');
     await hosts.get(id)?.stopForDelete();
     // Before anything of the session goes: its agent records are what makes a worktree trusted for removal.
     if (removeWorktrees && session.harness === 'pi') {
       for (const { agentId } of await piSessionWorktrees(id, workspace)) {
         try { await removePiSubagentWorktree(id, agentId, workspace); }
         catch (error) {
-          if (error instanceof HttpError) throw refuse(409, `会话未删除：${error.message}`);
+          if (error instanceof HttpError) throw refused(409, `会话未删除：${error.message}`);
           throw error;
         }
       }
     }
     const transcript = session.harness === 'claude' ? (await claudeTranscript(id, join(home, '.claude')).catch(() => undefined))?.path : undefined;
-    if (store.sessions.get(id) !== session) throw refuse(404, 'Session not found.');
-    if (sessionBusy(id)) throw refuse(409, '会话又开始运行，未删除，请重试。');
+    if (store.sessions.get(id) !== session) throw refused(404, 'Session not found.');
+    if (sessionBusy(id)) throw refused(409, '会话又开始运行，未删除，请重试。');
     if (transcript) {
       try { unlinkSync(transcript); }
       catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw refuse(500, '无法删除 Claude Code 的会话文件，会话未删除。');
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw refused(500, '无法删除 Claude Code 的会话文件，会话未删除。');
       }
     }
     dropSession(id);

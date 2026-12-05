@@ -5,7 +5,7 @@ import { authorizedCwd } from './config.ts';
 import { catalogModel, sameModel, selection } from './harness-options.ts';
 import type { Catalog, Picks } from './harness-options.ts';
 import { toolImages } from './history-images.ts';
-import { HttpError, record } from './http.ts';
+import { HttpError, record, refused } from './http.ts';
 import type { Data } from './http.ts';
 import { LiveReply } from './live-reply.ts';
 import type { PermissionProfile } from './permissions.ts';
@@ -106,12 +106,11 @@ export class SessionHost {
    * refuses it; nothing is stopped then. Refusals carry the write contract's `outcome: 'refused'`.
    */
   async stopForDelete(): Promise<void> {
-    const refuse = (status: number, message: string) => new HttpError(status, message, { ok: false, outcome: 'refused' });
-    if (this.forkLock) throw refuse(409, '会话正在创建分支，请稍后再删除。');
-    if (this.controlling || this.delivering) throw refuse(409, '会话正在处理另一条命令，请稍后再删除。');
+    if (this.forkLock) throw refused(409, '会话正在创建分支，请稍后再删除。');
+    if (this.controlling || this.delivering) throw refused(409, '会话正在处理另一条命令，请稍后再删除。');
     const slot = this.slot;
     if (!slot) return;
-    await this.stop(slot, '会话已删除，本轮已停止。', refuse(504, '会话没能在 10 秒内停止，未删除。'));
+    await this.stop(slot, '会话已删除，本轮已停止。', refused(504, '会话没能在 10 秒内停止，未删除。'));
   }
 
   private catalog(): Promise<Catalog | null> {

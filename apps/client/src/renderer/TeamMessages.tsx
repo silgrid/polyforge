@@ -94,7 +94,7 @@ function isMessage(value: unknown): value is Message {
 const at = (path: string, params: Params) => `${path}?${new URLSearchParams(params)}`;
 
 /**
- * A GET, or a write. A write the workstation marks `outcomeUnknown` (or that got no readable answer) may have taken
+ * A GET, or a write. A write the workstation marks `outcome: 'unknown'` (or that got no readable answer) may have taken
  * effect: CommandOutcomeUnknown. Any other refusal wrote nothing. A GET that got no readable answer says so in Chinese.
  */
 async function request(url: string, signal: AbortSignal, write?: { method: 'POST' | 'DELETE'; body?: unknown; requestId?: string }) {
@@ -122,7 +122,7 @@ async function request(url: string, signal: AbortSignal, write?: { method: 'POST
     throw new Error(answered ? '主机返回了无效的响应。' : '无法连接主机，请稍后重试。', { cause });
   }
   const error = nonempty(body.error) ? body.error : `团队消息请求失败（HTTP ${response.status}）。`;
-  if (write && (body.outcomeUnknown === true || response.status === 408 || (response.status >= 500 && !nonempty(body.error)))) {
+  if (write && (body.outcome === 'unknown' || response.status === 408 || (response.status >= 500 && !nonempty(body.error)))) {
     throw new CommandOutcomeUnknown(error);
   }
   if (!response.ok) throw new RequestFailure(error, response.status);
