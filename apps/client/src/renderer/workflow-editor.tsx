@@ -31,9 +31,11 @@ const authors = { import: '导入', owner: '手动', ai: 'AI' };
  * editor is one column, the conversation above the preview and foldable. `readOnly` (a phone, owner 12-04 Q4) shows the
  * draft without the conversation, editing or publishing.
  */
-export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderChat, readOnly }: {
-  draftId: string; onBack: () => void; onGone: () => void; onPublished: (lane: string) => void;
+export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderChat, readOnly, publishBlocked }: {
+  draftId: string; onBack: () => void; onGone: () => void; onPublished: (lane: string, profile: string) => void;
   renderChat?: RenderChat; readOnly: boolean;
+  /** Why nothing can be published from this workspace (no AIHub mapped, or none supports public workflows); publishing is greyed out. */
+  publishBlocked?: string;
 }) {
   const [draft, setDraft] = useState<Draft>();
   const [error, setError] = useState<string>();
@@ -123,20 +125,22 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
     <header className="wf-editor-head">
       <button type="button" className="shell-button wf-link" data-back-action onClick={onBack}>返回列表</button>
       <h2 tabIndex={-1}>{draft.lane}<small className="wf-badge">草稿 rev {draft.head}</small>
-        {draft.editing && <small className="wf-badge">编辑已发布{draft.published?.version ? ` v${draft.published.version}` : ''}</small>}
-        {draft.restoredFrom !== null && <small className="wf-badge" data-tone="blue">
-          {draft.editing ? `回滚自 v${draft.restoredFrom}` : `复制自历史 v${draft.restoredFrom}`}</small>}</h2>
+        {draft.editing && draft.base.source === 'public' && <small className="wf-badge">编辑公共工作流（来自 v{draft.base.version}）</small>}
+        {draft.derivedFrom && <small className="wf-badge" data-tone="blue">克隆自 {draft.derivedFrom.replace(/#.*$/, '')}</small>}
+        {draft.published && <small className="wf-badge" data-tone="green">已发布 v{draft.published.version}</small>}</h2>
       <p className="wf-editor-status" role="status">
         {draft.rejected ? <span className="wf-error">✗ 最后一次{draft.rejected.author === 'ai' ? ' AI ' : '手动'}修改被拒（rev 仍为 {draft.head}）</span>
           : rev.ok ? <span className="wf-ok">✓ rev {rev.rev} 已校验</span>
             : <span className="wf-error">rev {rev.rev} 有 {errors} 个错误{rev.author === 'import' ? '（导入的内容，修改后须通过校验）' : ''}</span>}
       </p>
       {!readOnly && <div className="wf-actions">
-        <Button kind="primary" disabled={!rev.ok} title={rev.ok ? undefined : '校验通过后才能发布'} onClick={() => setPublishing(true)}>发布…</Button>
+        <Button kind="primary" disabled={!rev.ok || Boolean(publishBlocked)} title={publishBlocked ?? (rev.ok ? undefined : '校验通过后才能发布')}
+          onClick={() => setPublishing(true)}>发布到 AIHub…</Button>
         <Button kind="danger" onClick={() => setDiscarding({})}>放弃草稿</Button>
       </div>}
     </header>
     {readOnly && <p className="wf-notice" role="note">手机上只能查看草稿：编辑工作流请在电脑或平板上打开。</p>}
+    {!readOnly && publishBlocked && <p className="wf-notice" role="note">{publishBlocked}</p>}
     <div className="wf-editor-body">
       {!readOnly && <div className="wf-chat" data-folded={chatFolded || undefined}>
         <button type="button" className="shell-button wf-link wf-chat-toggle" aria-expanded={!chatFolded} onClick={() => setChatFolded(value => !value)}>
@@ -147,7 +151,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
             {renderChat({ draftId: draft.id, workspace: draft.workspace, lane: draft.lane, onChange: reload })}</ToolCardContext.Provider>
             : <div className="wf-chat-start">
               <h3>与 AI 一起编辑</h3>
-              <p className="wf-muted">AI 只能用专用工具读写这份草稿：每次修改都先经过校验，通过才成为新版本，不能运行命令、联网或改动已发布的工作流。</p>
+              <p className="wf-muted">AI 只能用专用工具读写这份草稿：每次修改都先经过校验，通过才成为新版本，不能运行命令、联网或发布到 AIHub。</p>
               <Button kind="primary" disabled={!renderChat} onClick={() => setChatOpen(true)}>开始对话</Button>
             </div>}
         </div>
@@ -187,21 +191,21 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
         </details>
       </div>
     </div>
-    {publishing && <PublishReview draft={draft} onClose={() => setPublishing(false)} onPublished={(name, version) => {
+    {publishing && <PublishReview draft={draft} onClose={() => setPublishing(false)} onPublished={(name, version, profile) => {
       setPublishing(false);
       toast(`已发布 ${name} v${version}`);
-      onPublished(name);
+      onPublished(name, profile);
     }} />}
     {discarding && <ConfirmDialog title="放弃草稿？" danger confirmLabel="放弃" busy={discarding.busy}
       onCancel={() => setDiscarding(undefined)} onConfirm={() => void discard()}
       message={<>
-        <p>放弃草稿「{draft.lane}」？它的全部版本和 AI 对话记录都会删除，无法恢复。{draft.editing ? '已发布的工作流不受影响。' : ''}</p>
+        <p>放弃草稿「{draft.lane}」？它的全部版本和 AI 对话记录都会删除，无法恢复。{draft.editing || draft.published ? 'AIHub 上已发布的版本不受影响。' : ''}</p>
         {discarding.error && <p className="wf-error" role="alert">{discarding.error}</p>}
       </>} />}
   </section>;
 }
 
-/** The head against the published lane (or blank) or the rev before it. */
+/** The head against the rev this draft published last (or blank) or the rev before it. */
 function DraftDiff({ draft }: { draft: Draft }) {
   const [from, setFrom] = useState<'published' | 'previous'>('published');
   const [read, setRead] = useState<{ key: string; files?: FileDiff[]; error?: string }>();
@@ -215,7 +219,7 @@ function DraftDiff({ draft }: { draft: Draft }) {
   const current = read?.key === key ? read : undefined;
   return <section className="wf-diff-tab" aria-label="改动">
     <div className="work-segments" role="group" aria-label="对比对象">
-      <button type="button" aria-pressed={from === 'published'} onClick={() => setFrom('published')}>{draft.published ? '对比发布版' : '对比空白'}</button>
+      <button type="button" aria-pressed={from === 'published'} onClick={() => setFrom('published')}>{draft.published ? `对比已发布的 v${draft.published.version}` : '对比空白'}</button>
       <button type="button" aria-pressed={from === 'previous'} disabled={draft.head < 2} onClick={() => setFrom('previous')}>对比上一版本</button>
     </div>
     {current?.error ? <ErrorDetail>{`无法读取改动：${current.error}`}</ErrorDetail>
