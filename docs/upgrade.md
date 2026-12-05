@@ -2715,6 +2715,7 @@ Rolling back to dev.30 needs nothing: no file, socket message or table
 changed. A dev.30 service queues every pf call again and reads the jobs
 anew for each list; a dev.30 station queues such a submit on the closed
 plane again, where it waits until a workspace is mapped.
+
 ## v0.3.0, the AIHub keeps the fleet's live summary in memory and filters work-item lists by mine (polyforge#286, dev.31)
 
 The AIHub accepts an optional `live` summary on the machine heartbeat (each
@@ -2861,6 +2862,7 @@ Rolling back:
   (an unknown field); what it does with a work item pinned to a public
   workflow is in the section "hosts run a public workflow by the version a
   work item pins".
+
 ## v0.3.0, hosts report what they run to the AIHub; `pf fleet live` reads the whole fleet (polyforge#286, dev.31)
 
 Once its AIHub answers the machine heartbeat with `telemetry_version: 1`,
@@ -2910,6 +2912,7 @@ machine out of the live view. A dev.30 station reads an events log holding
 its name). A dev.30 pf has no `pf fleet`, and a dev.30 host page's
 dashboard reads as it did in dev.30 (the step of this host's jobs only,
 「读取一次进度」 for the rest, no live numbers).
+
 ## v0.3.0, an upgrade downloads only the changed components; the host's channel requests go through a proxy (polyforge#286, dev.31)
 
 An upgrade no longer fetches all four component ZIPs: a component whose
@@ -2946,8 +2949,9 @@ preview rides the host's own address.
 - **`/preview/<port>/…` on the host** forwards to a server listening on
   that TCP port inside the host, WebSocket (hot reload) included, after the
   host login. Refused: ports below 1024, the host's own services (30141,
-  8420, the station's own port and anything the station process listens
-  on) and a listener of another user than the host service's. The path is
+  8420, the container engine's 47391, the station's own port and anything
+  the station process listens on) and a listener of another user than the
+  host service's. The path is
   forwarded with its prefix, so the dev server must serve under the base
   `/preview/<port>/` (Vite `--base /preview/<port>/`); one that cannot
   take a base does not load there. An upload through it is held to the
@@ -3108,6 +3112,7 @@ Nothing is stored in an AIHub and there is no `deploy/sql` change. Rolling the
 installer back to dev.30 keeps the host on HTTPS (its `--upgrade` reads the
 saved https origin), and a dev.30 Mac app reads the moved entry as it is (an
 https address with its CA): there is nothing to migrate or undo.
+
 ## v0.3.0, session permissions become authorization points with a new preset 防误操作; rolling back keeps them as strict or stricter (polyforge#286, dev.31)
 
 A session's permission, and each harness's 新会话默认权限, is now an
@@ -3159,6 +3164,7 @@ upgrading again then reads that default as its stricter profile. Upgrading
 again takes a profile changed during the rollback over the point it sat
 beside. The projection is written until
 v0.3.0 ships.
+
 ## v0.3.0, a step's access takes effect at its dispatch: Claude rules, the pi guard, a prompt line and the header stamp (polyforge#286, dev.31)
 
 A step whose lane declares `access` now runs under it. A Claude step gets
@@ -3236,7 +3242,12 @@ masquerade module; on a server that disabled module loading
 `--network none` work, and buildx's `docker-container` builder takes
 `--driver-opt network=host`.
 
-Rollback to dev.30: a dev.30 Bundle on the new image leaves the gate
+The Mac app's 导出数据 leaves `station/containers/` out of the backup (the
+engine, its switch, images, layers, containers and volumes): an import
+starts with 容器引擎 off, and what a container kept in a volume is not in
+the backup.
+
+Rolling back to dev.30: a dev.30 Bundle on the new image leaves the gate
 idle — its launcher has no `containers` command and never reads
 `station/containers/` — so the engine does not run and its data stays on
 the volume; back on dev.31 with the switch still on, the engine starts
@@ -3321,6 +3332,7 @@ dev.30 restores: dev.30 then serves the built-in AIHub, but the hub
 refuses the default Cell's key (`AUTH-401`) and dev.30 has no reissue;
 going forward to dev.31 again reissues it at its first start, or on dev.30
 `pf config unset api_key` and a stop and start of the hub do.
+
 ## v0.3.0, `pf queue --mine`; the dashboard's 只看我的 is filtered by the AIHub and counts the queue; a step past 60 minutes is marked (polyforge#286, dev.31)
 
 `pf queue --mine any|reported|assigned|ran` lists only the work items of
@@ -3361,6 +3373,7 @@ host again from up to 200 whole work items per status, and shows 「—」 with
 first that stays open across the rollback answers 「翻页位置无效，请刷新列表。」
 once; 刷新 starts again at the first page. dev.30's pf knows no `--mine`
 (`flag provided but not defined: -mine`).
+
 ## v0.3.0, hosts run a public workflow by the version a work item pins (polyforge#286, dev.31)
 
 A project's lane set now has a third source: besides the built-in lanes
@@ -3433,7 +3446,6 @@ Rolling back to dev.30 needs nothing: the panel goes with the page, and a
 dev.31 page still open on a host rolled back reads 「主机返回 HTTP 404（主机版本不提供调试快照）」
 until it is reloaded.
 
-
 ## v0.3.0, the host page's workflow editor publishes to AIHub; the page installs, clones and deletes public workflows (polyforge#286, dev.31)
 
 The 工作流 page's editor now publishes a draft to an AIHub the workspace
@@ -3504,6 +3516,7 @@ Drafts made under dev.31 stay readable: `draft.json` keeps every field
 dev.30 reads (a draft that continues a public workflow is marked editing,
 so dev.30 would publish it over a workspace lane of the same name, with its
 diff shown first); the public versions and installs stay on the AIHub.
+
 ## v0.3.0, a step that asks inside the landing-lock interval gives the lock back at once (polyforge#286, dev.31)
 
 A step inside its lane's `landing_lock` interval (develop's and epic's
@@ -3597,6 +3610,15 @@ Because the shims come first, a step whose command names a tool mise also
 provides runs mise's version — `node` too, when mise has one. Set
 `command_path` to keep a step off the shims.
 
+`pf doctor`'s `daemon command path` row names a missing tool mise has
+installed (`$MISE_DATA_DIR/installs/<tool>`, or its shim) as mise's, and
+its fix is mise's shims directory first in `command_path` (`pf config set
+command_path '<shims>:…'`), or, with the key set, removing it — no longer
+a bare "set `command_path` to a PATH that holds them", which led to a
+tool's own version directory being written into it. Such a directory
+stops working at mise's next version; replace it with the shims directory,
+or unset the key.
+
 Rolling back to dev.30 needs nothing: nothing is stored. A dev.30 station
 runs its steps under its own `PATH` again.
 
@@ -3634,3 +3656,48 @@ reads. A dev.30 app ignores the `ca` field in `hosts.json` (it reads its
 fields by name) and refuses such a host's certificate as before; a code with
 a fingerprint is no pairing code to it. A downgraded app needs a reinstall
 anyway (a lower version code).
+
+## v0.3.0, a session's tab shows the sidebar's running, waiting and unread marks (polyforge#286, dev.31)
+
+The host page's session tabs, in the desktop and the phone tab bar, now
+show before their title the mark the session's sidebar row shows: a
+spinner while it runs, amber while it waits for an answer, a green dot for
+messages not seen yet. The tab on show never has the green dot, as its row
+never does. Row and tab read one rule, by session id from the host's
+session list (read every 5 seconds while the page is visible), so they
+never disagree. A tab without a mark starts with its title, as before; a
+marked tab's screen-reader description and tooltip add 运行中, 等待答复 or
+有新消息.
+
+On a phone only the selected pane counts as on show: a session open in
+another pane now gets its green dot, where before it was marked seen while
+hidden.
+
+Rolling back to dev.30 needs nothing: nothing is stored or sent
+differently. A dev.30 page shows the marks in the sidebar only.
+## v0.3.0, the host image carries gcc, g++ and make: base image level 4 (polyforge#286, dev.31)
+
+Base image B now installs `build-essential` (gcc and g++ 13, make, the C
+library headers, dpkg-dev; without its recommends), so a project whose
+checks or native modules compile C or C++ — a `doctor` that asks for gcc
+and make, a pip package with a C extension, cgo, Rust's linker `cc` —
+works in a host's terminal, its agents and its work-item steps. A change
+of what B carries is a new level: B is level 4 (`PF_BASE_LEVEL`,
+`tools/release/lib/common.sh` `BASE_LEVEL`), built once for both
+architectures by this release and archived under `base/L4/`. B grows by
+about 240 MiB on disk and 64 MiB compressed (amd64, measured: the apt
+layer 131 → 378 MB, zstd -19 29 → 96 MB; arm64 about the same).
+
+Hosts on an older image see 「有新镜像可用」 under Settings › 主机 › 此主机,
+since the channel's level is higher than theirs; the image upgrade
+(Linux: 「升级镜像」 or the installer's `--upgrade`; Mac: 「升级镜像」)
+brings the compilers. Nothing requires it: Bundles keep `requires.base`
+1 and the Mac app's minimum base level stays 1, so the dev.31 Bundle runs
+on every image since dev.26. Settings › 开发环境's notes about a missing C
+compiler (Python's pip builds, Go's cgo, Rust's linker) show only where
+`/usr/bin/cc` is absent.
+
+Rollback: an older image has no compilers again; nothing on the state
+volume changes. A dev.30 Bundle runs on a level-4 image as on any other
+(its `requires.base` is 1); its 开发环境 page still says the compiler is
+missing.

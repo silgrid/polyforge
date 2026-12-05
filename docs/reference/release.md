@@ -82,7 +82,7 @@ How the lane runs the procedures: each
 step's own agent runs its procedure itself — in the owner repo, inside one
 tool call, under the daemon's command PATH (the step's own `PATH`: the
 `[daemon] command_path` the daemon's own in-process commands run under,
-its own PATH when unset), the output teed into the capsule
+the PATH the station hands its engine when unset), the output teed into the capsule
 (`artifacts/release.log`, `artifacts/deploy.log`); the step's report is
 what the procedure printed, and the next step
 re-derives everything from the remote. What an operator sees: the

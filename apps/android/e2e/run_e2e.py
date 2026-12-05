@@ -253,7 +253,7 @@ class Station:
                "PF_STATION_STATE": os.path.join(self.dir, "state"), "PF_STATION_WORKSPACE": os.path.join(self.dir, "work"),
                "PF_STATION_WEB": os.path.join(WORK, "web"), "PF_STATION_PF": os.path.join(WORK, "absent-pf")}
         logf = open(os.path.join(OUT, f"station-{self.name}.log"), "a")
-        self.proc = subprocess.Popen(["node", "--disable-warning=ExperimentalWarning", os.path.join(V, "workstation/service/src.ts")],
+        self.proc = subprocess.Popen(["node", "--disable-warning=ExperimentalWarning", "--conditions=source", os.path.join(V, "workstation/service/src.ts")],
                                      env=env, stdout=logf, stderr=logf, cwd=self.dir, start_new_session=True)
         for _ in range(60):
             try:

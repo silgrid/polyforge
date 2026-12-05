@@ -13,6 +13,7 @@
 //   POST /__conn/lose {path}          the next POST to `path` runs on the host, and its answer is dropped
 //   POST /__conn/emit {id, text}      the held turn of session `id` streams `text`
 //   POST /__conn/settle {id}          the held turn ends with the reply it streamed
+//   POST /__conn/ask {id}             the held turn of session `id` asks the owner a yes/no question (until it settles)
 //   GET  /__conn/log                  the /api/ requests that reached the host: {method, url, replayed}
 //   GET  /__conn/sent?id=             the user messages in the session's history
 // A prompt starting with `hold` is held until /__conn/settle, its reply started as Pi starts one (stamped with its time,
@@ -127,6 +128,11 @@ async function control(req, res, url) {
       const turn = await heldTurn(input.id);
       turn.text += input.text;
       turn.emit({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: input.text } });
+      return answer(res, 200, { ok: true });
+    }
+    case '/__conn/ask': {
+      const turn = await heldTurn(input.id);
+      turn.emit({ type: 'extension_ui_request', id: `ask-${input.id}`, method: 'confirm', title: '继续吗？', message: '确认后继续。' });
       return answer(res, 200, { ok: true });
     }
     case '/__conn/settle': {

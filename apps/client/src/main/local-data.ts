@@ -90,7 +90,10 @@ export function backupName(now: Date) {
 // AIHub's snapshots (state/aihub/snapshots: copies the host keeps for its own Bundle switches) stay out of the
 // archive, anchored so a workspace path of the same name stays in; the hub's data and quarantine go in. So does
 // tailscaled's state directory (state/tailscale/state: the node and machine keys of 对外访问): an import on another
-// machine would clone this host's tailnet identity; there 对外访问 asks for a new login instead (needs-reauth).
+// machine would clone this host's tailnet identity; there 对外访问 asks for a new login instead (needs-reauth). The
+// container engine's directory (state/containers: its downloaded binaries, its switch, and the images, layers, containers
+// and volumes it keeps — root's, possibly large) stays out too: an import starts with 容器引擎 off, and switching it
+// on downloads the engine again; what a container kept in a volume is not in the backup.
 const helperScript = String.raw`
 export LC_ALL=C TZ=UTC
 unset TAR_OPTIONS POSIXLY_CORRECT GZIP
@@ -102,7 +105,7 @@ if [ "$1" = check ]; then
   exit 0
 fi
 tar --create --gzip --file="$target" --directory=/from --numeric-owner --one-file-system --sort=name \
-  --anchored --exclude=state/aihub/snapshots --exclude=state/tailscale/state state workspace 2>/dev/null
+  --anchored --exclude=state/aihub/snapshots --exclude=state/tailscale/state --exclude=state/containers state workspace 2>/dev/null
 gzip --test "$target"
 `;
 

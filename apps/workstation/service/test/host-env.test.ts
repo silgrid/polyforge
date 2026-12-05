@@ -76,6 +76,28 @@ test('a host without mise is read-only: 需要更新主机镜像, every change r
     (error: unknown) => error instanceof HttpError && error.status === 409 && /需要更新主机镜像/.test(error.message));
 });
 
+// Level 4 images (base B, dev.31) carry build-essential: the sentences about a missing C compiler show only where the
+// host has no /usr/bin/cc (an older image).
+test('the missing-compiler notes show only on a host without a C compiler', async t => {
+  const without = await fixture(t, { compiler: '/nonexistent/cc' });
+  const notes = async (hostEnv: typeof without.hostEnv) => Object.fromEntries((await hostEnv.status()).tools.map(tool => [tool.id, tool.note]));
+  assert.deepEqual(await notes(without.hostEnv), {
+    node: undefined,
+    python: '预编译版本（python-build-standalone）。主机镜像没有 C 编译器，需要编译的 pip 包装不上。',
+    go: '主机镜像没有 C 编译器，cgo 不可用（Go 会自动关闭 cgo）。',
+    java: '没有国内镜像，从 Adoptium（GitHub）下载。',
+    rust: '用 rustup 的 minimal 配置安装（rustc、cargo、rust-std）。主机镜像没有链接器（cc），多数 crate 无法构建。',
+  });
+  const cc = join(without.root, 'bin', 'cc');
+  await writeFile(cc, '#!/bin/sh\n');
+  await chmod(cc, 0o755);
+  const withCc = await fixture(t, { compiler: cc });
+  assert.deepEqual(await notes(withCc.hostEnv), {
+    node: undefined, python: '预编译版本（python-build-standalone）。', go: undefined, java: '没有国内镜像，从 Adoptium（GitHub）下载。',
+    rust: '用 rustup 的 minimal 配置安装（rustc、cargo、rust-std）。',
+  });
+});
+
 test('an outdated Mac app or image (stationIssue) installs nothing', async t => {
   const { hostEnv, calls } = await fixture(t, { stationIssue: '此主机的应用版本过旧。' });
   const status = await hostEnv.status();

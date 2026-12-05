@@ -24,7 +24,7 @@ export const setScale = (page: Page, scale: number) =>
 export async function checkTabs(pane: Locator, titles: string[], max: number, step: string) {
   const rows = await pane.locator('.pane-tab').evaluateAll(tabs => tabs.map(tab => {
     const select = tab.querySelector('.pane-tab-select')!;
-    const text = select.querySelector('span')!;
+    const text = select.querySelector('.pane-tab-title')!;
     return {
       tooltip: select.getAttribute('title'), width: tab.getBoundingClientRect().width, cut: text.scrollWidth > text.clientWidth,
       ellipsis: getComputedStyle(text).textOverflow, icons: select.querySelectorAll('svg, .shell-icon').length,
