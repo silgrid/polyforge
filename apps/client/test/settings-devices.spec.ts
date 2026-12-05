@@ -74,7 +74,7 @@ async function open(page: Page, state: Partial<Devices> = {}): Promise<Devices> 
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '对外访问', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '手机', exact: true }).click();
   await expect(block(page)).toBeVisible();
   await expect(block(page).getByText('正在读取手机列表…')).toHaveCount(0);
   return devices;

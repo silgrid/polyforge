@@ -3,7 +3,6 @@ import type { KeyboardEvent, PointerEvent } from 'react';
 import { harnessEfforts } from '../../shared/jobs-wire.ts';
 import { ConfirmDialog } from '../ui/index.ts';
 import { FailureReason } from '../ReadFailure.tsx';
-import { useSettingsFeedback } from './feedback.tsx';
 import { GroupField, InlineAdd, useInlineGroup } from './inline.tsx';
 import { ModelPicker } from './ModelPicker.tsx';
 import type { PickerModel } from './ModelPicker.tsx';
@@ -78,7 +77,6 @@ export function SettingsTiers({ props, onOpenHarness }: { props: SettingsViewPro
   const [deleting, setDeleting] = useState<SettingsTier>();
   const [announcement, setAnnouncement] = useState('');
   const action = useSettingsAction();
-  const { notify } = useSettingsFeedback();
   const hintId = useId();
   const { tiers, onSaveTier, workstation } = props;
   const selected = tiers?.find(tier => tier.id === id) ?? tiers?.[0];
@@ -94,7 +92,8 @@ export function SettingsTiers({ props, onOpenHarness }: { props: SettingsViewPro
     const stored = tiers?.find(item => item.id === tier)?.candidates;
     await onSaveTier({ id: tier, candidates: next, expected: stored?.length ? stored : null });
     select(tier);
-    notify(done);
+    // The list shows the change; a screen reader hears it.
+    setAnnouncement(done);
   }
 
   /** Removing and reordering apply at once; a refusal leaves the list as it was, with the reason above it. */

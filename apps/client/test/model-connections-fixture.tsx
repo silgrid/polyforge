@@ -13,7 +13,7 @@ function Fixture() {
   const [settingsPage, setSettingsPage] = useState<'models' | 'workstation'>('models');
   const [onboarding, setOnboarding] = useState(false);
   return <>
-    <SettingsView open initialPage={settingsPage} onClose={() => {}} connections={connections.rows}
+    <SettingsView open place={{ page: settingsPage }} onClose={() => {}} connections={connections.rows}
       workstation={{ id: 'fixture', name: '连接 Fixture', address: location.origin, connected: true }}
       piAuthorizations={settings.piAuthorizations}
       onRefreshSettings={() => { settings.onRefreshSettings?.(); connections.refresh(); }}

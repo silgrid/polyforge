@@ -1,0 +1,125 @@
+import type { ReactNode } from 'react';
+import { ClaudeLogin } from './ClaudeLogin.tsx';
+import { AppearancePage, PreferencesPage, TerminalPage } from './SettingsInterface.tsx';
+import { SettingsDevices } from './SettingsDevices.tsx';
+import { SettingsEnvironment } from './SettingsEnvironment.tsx';
+import { SettingsGitHub } from './SettingsGitHub.tsx';
+import { SettingsModels } from './SettingsModels.tsx';
+import { SettingsPolyforge } from './SettingsPolyforge.tsx';
+import { SettingsRemote } from './SettingsRemote.tsx';
+import { SettingsSubagentsPage } from './SettingsSubagents.tsx';
+import { SettingsTiers } from './SettingsTiers.tsx';
+import { SettingsWorkstations } from './SettingsWorkstations.tsx';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
+import type { IconName, PageNotice } from './ui.tsx';
+
+/*
+ * 设置's navigation (owner Q2, Q4, Q7): groups of pages, the one table the desktop dialog's left column and the phone's
+ * two-level frame both draw. A group with a title is a titled list (界面, 主机, AIHub); one without is a list of pages
+ * that stand alone (Harness, 子代理, 能力档; 工作空间). A page lane adds its page as a row here and nowhere else.
+ */
+
+/** What a page's render gets. */
+export type SettingsPageContext = {
+  props: SettingsViewProps;
+  /** The page shown: a row sharing its `mount` renders for each of them. */
+  page: SettingsPage;
+  /** Whether it shows now (a `keep` page renders while another one shows). */
+  active: boolean;
+  /** Where on it 设置 opened, when it opened on this page (or one sharing its mount); else empty. */
+  target: SettingsTarget;
+  /** Goes to another page, at `target` there. */
+  navigate: (page: SettingsPage, target?: SettingsTarget) => void;
+};
+
+export type SettingsNavPage = {
+  id: SettingsPage;
+  label: string;
+  icon: IconName;
+  render: (context: SettingsPageContext) => ReactNode;
+  /** Rows of one mount keep one mounted page while either shows: its selections outlive a switch between them. */
+  mount?: string;
+  /** Kept mounted while hidden (Harness: Claude Code's login runs on). */
+  keep?: boolean;
+  /** Listed only while it answers true (a page only the Mac app has, one only an AIHub admin sees). */
+  shown?: (props: SettingsViewProps) => boolean;
+  /** The data the page reads from App, its state atop the page (ReadState) with 「重试」. */
+  read?: (props: SettingsViewProps) => { loading?: boolean; error?: string } | undefined;
+  /** Notices of its own atop the page (the dialog's one notice place). */
+  notices?: (props: SettingsViewProps) => readonly (PageNotice | undefined)[];
+};
+
+export type SettingsNavGroup = { id: string; title?: string; pages: readonly SettingsNavPage[] };
+
+const connected = (props: SettingsViewProps) => Boolean(props.workstation?.connected);
+/** The host's sentence while its pf engine does not run (F2), atop every AIHub page and 工作空间. */
+const engine = (props: SettingsViewProps) => [props.issues?.engine ? { id: 'engine', tone: 'error' as const, content: props.issues.engine } : undefined];
+
+export const settingsNav: readonly SettingsNavGroup[] = [
+  { id: 'interface', title: '界面', pages: [
+    { id: 'appearance', label: '外观', icon: 'moon', render: ({ props }) => <AppearancePage props={props} /> },
+    { id: 'preferences', label: '使用偏好', icon: 'settings', render: ({ props }) => <PreferencesPage props={props} /> },
+    { id: 'terminal', label: '终端', icon: 'terminal', render: ({ props }) => <TerminalPage props={props} /> },
+  ] },
+  { id: 'host', title: '主机', pages: [
+    { id: 'workstation', label: '此主机', icon: 'computer', read: props => props.polyforgeSettingsRead,
+      render: ({ props, target }) => <SettingsWorkstations props={props} target={target} /> },
+    { id: 'github', label: 'GitHub', icon: 'link', render: ({ props }) => <SettingsGitHub enabled={connected(props)} /> },
+    { id: 'remote', label: '对外访问', icon: 'globe', render: ({ props }) => <SettingsRemote enabled={connected(props)} /> },
+    { id: 'devices', label: '手机', icon: 'phone', render: ({ props }) => <SettingsDevices enabled={connected(props)} /> },
+    { id: 'environment', label: '开发环境', icon: 'code', render: ({ props }) => <SettingsEnvironment enabled={connected(props)} /> },
+  ] },
+  { id: 'agents', pages: [
+    // Harness reads the host's settings, its session defaults and model connections (App's settingsLoading/Error).
+    { id: 'models', label: 'Harness', icon: 'spark', keep: true,
+      read: props => ({ loading: props.settingsLoading, error: props.settingsError }),
+      render: ({ props, active, target }) => <SettingsModels key={`${props.workstation?.id ?? ''}-${Boolean(props.claudeLoginEnabled)}`}
+        props={props} active={active} harness={target.harness} claudePanel={(onAuthenticated, shown) => <ClaudeLogin
+          active={active && shown} hidden={!shown} enabled={Boolean(props.claudeLoginEnabled)} onAuthenticated={onAuthenticated} />} /> },
+    { id: 'subagents', label: '子代理', icon: 'agents', render: ({ props, active }) => <SettingsSubagentsPage props={props} active={active} /> },
+    { id: 'tiers', label: '能力档', icon: 'flow', read: props => props.polyforgeSettingsRead,
+      render: ({ props, navigate }) => <SettingsTiers props={props} onOpenHarness={() => navigate('models')} /> },
+  ] },
+  { id: 'aihub', title: 'AIHub', pages: [
+    { id: 'cells', label: '连接', icon: 'grid', mount: 'aihub', notices: engine,
+      render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="cells" target={target} navigate={navigate} /> },
+    { id: 'projects', label: '项目', icon: 'person', mount: 'aihub', notices: engine,
+      render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="projects" target={target} navigate={navigate} /> },
+  ] },
+  { id: 'workspaces', pages: [
+    { id: 'workspaces', label: '工作空间', icon: 'folder', mount: 'aihub', notices: engine,
+      render: ({ props, target, navigate }) => <SettingsPolyforge props={props} tab="workspaces" target={target} navigate={navigate} /> },
+  ] },
+];
+
+/** A page no row lists yet, and the page an opening at it lands on until one does. */
+const unlisted: Partial<Record<SettingsPage, SettingsPage>> = {
+  // AIHub › 用户: SETPAGE-AIHUB lists it and deletes this line.
+  users: 'cells',
+};
+
+/** The groups and pages listed for these props. */
+export function visibleNav(props: SettingsViewProps): SettingsNavGroup[] {
+  return settingsNav.map(group => ({ ...group, pages: group.pages.filter(page => page.shown?.(props) ?? true) }))
+    .filter(group => group.pages.length);
+}
+
+/** A remembered page's id, when the navigation knows it. */
+export function settingsPageOf(value: unknown): SettingsPage | undefined {
+  return typeof value === 'string' && (settingsNav.some(group => group.pages.some(page => page.id === value)) || value in unlisted)
+    ? value as SettingsPage : undefined;
+}
+
+/**
+ * The row an opening at `page` lands on: that page when listed; one not listed for these props, the first listed page
+ * of its group; one no row lists yet, the page standing in for it; nothing given, the first page.
+ */
+export function landingPage(page: SettingsPage | undefined, groups: readonly SettingsNavGroup[]): SettingsNavPage {
+  const rows = groups.flatMap(group => group.pages);
+  const listed = rows.find(row => row.id === page);
+  if (listed) return listed;
+  const group = settingsNav.find(item => item.pages.some(row => row.id === page));
+  const sibling = group && groups.find(item => item.id === group.id)?.pages[0];
+  const standIn = page && unlisted[page];
+  return sibling ?? (standIn && rows.find(row => row.id === standIn)) ?? rows[0];
+}

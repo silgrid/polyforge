@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { qrPath } from '../src/renderer/settings/qr.ts';
 
-// 设置 → 常规 → 对外访问 (Tailscale private mode) against the fixture's GET/POST /api/host/remote (test/fixture.mjs
+// 设置 → 主机 → 对外访问 (Tailscale private mode) against the fixture's GET/POST /api/host/remote (test/fixture.mjs
 // createRemote): every state of the route, the switch and what each state asks for, the QR codes, the version row (D6),
 // the access switch (D2), and the confirmation before 关闭 or 退出登录 cuts off a page opened through the tailnet (D7).
 
@@ -39,7 +39,7 @@ async function open(page: Page, remote?: Record<string, unknown>) {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '对外访问', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '对外访问', exact: true }).click();
   await expect(card(page)).toBeVisible();
   await expect(card(page).getByText('正在读取', { exact: false })).toHaveCount(0);
 }
@@ -407,8 +407,8 @@ test('the address QR says it opens in the phone\'s browser and is no pairing cod
 
   // A host too old for phones has no 添加手机: the pointer leads to the block itself, which says why.
   devices = 'old';
-  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: 'GitHub', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '常规分类' }).getByRole('button', { name: '对外访问', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'GitHub', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '对外访问', exact: true }).click();
   await expect(phones.getByText('此主机版本过旧，不支持添加手机。请先更新主机。')).toBeVisible();
   await expect(phones).not.toBeInViewport({ ratio: 1 });
   await main(page).getByRole('note', { name: '配对安卓 App' }).getByRole('button', { name: '添加手机', exact: true }).click();

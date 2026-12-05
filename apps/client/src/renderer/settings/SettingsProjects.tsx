@@ -10,7 +10,7 @@ import type {
 } from './projects-client.ts';
 import type { HostAihubRead } from './aihub-client.ts';
 import { newProjectName } from './aihub-first-use.ts';
-import type { SettingsViewProps } from './types.ts';
+import type { SettingsTarget, SettingsViewProps } from './types.ts';
 import { Button, Empty, failureDetail, Icon, PageHead, SectionHead, useSettingsAction } from './ui.tsx';
 import './settings-projects.css';
 
@@ -35,11 +35,14 @@ function myRoleText(row: ProjectRow, cell: ProjectsCell | undefined) {
   return row.myRole ? roleText[row.myRole] : cell?.me?.admin ? '管理员' : cell?.me ? '非成员' : '角色未知';
 }
 
-/** `aihub`: the host's built-in AIHub (aihub-client.ts): its group offers 「启动」 while it is stopped. */
-export function SettingsProjects({ props, aihub }: { props: SettingsViewProps; aihub?: HostAihubRead }) {
+/**
+ * `aihub`: the host's built-in AIHub (aihub-client.ts): its group offers 「启动」 while it is stopped. `target`: the
+ * project (of the AIHub `cell`) it opens on.
+ */
+export function SettingsProjects({ props, aihub, target = {} }: { props: SettingsViewProps; aihub?: HostAihubRead; target?: SettingsTarget }) {
   const connected = Boolean(props.workstation?.connected);
   const [list, setList] = useState<Read<ProjectsList>>({ loading: connected });
-  const [selection, setSelection] = useState<Selection>();
+  const [selection, setSelection] = useState<Selection | undefined>(target.cell && target.project ? { profile: target.cell, name: target.project } : undefined);
   const [detail, setDetail] = useState<Read<ProjectDetail>>({ loading: false });
   const listAbort = useRef<AbortController>(undefined);
   const detailAbort = useRef<AbortController>(undefined);

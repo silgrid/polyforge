@@ -115,8 +115,8 @@ const builtinHub = {
 };
 async function openHub(page: Page) {
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  // Polyforge opens on its AIHub tab, which reads the host's AIHub.
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Polyforge', exact: true }).click();
+  // AIHub › 连接 reads the host's AIHub.
+  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '连接', exact: true }).click();
   return settings(page).getByRole('region', { name: 'AIHub 详情', exact: true });
 }
 
